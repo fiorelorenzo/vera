@@ -12,7 +12,7 @@
 //
 // The calls on the file system are the synchronous ones: hundreds of thousands of entries are one short call each, several times quicker than a round trip through
 // the thread pool each, and the event loop, and the pool, are everybody else's again every `SLICE` entries.
-import { chmodSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, opendirSync, openSync, readFileSync, readSync, renameSync, rmdirSync, unlinkSync, writeSync } from "node:fs";
+import { chmodSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, opendirSync, openSync, readFileSync, readSync, renameSync, rmdirSync, unlinkSync, writeSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -34,6 +34,21 @@ export class TreeChanged extends Error {}
 
 const failure = (code, message) => Object.assign(new Error(message), { code });
 const mountOf = ({ fd }) => /^mnt_id:\s*(\d+)$/m.exec(readFileSync(`/proc/self/fdinfo/${fd}`, "utf8"))[1];
+
+/** Every step here is taken through `/proc/self/fd`: without it (a system other than Linux, a /proc that is not mounted) nothing is walked or removed. */
+function needsProc() {
+  if (!existsSync("/proc/self/fdinfo")) throw failure("ENOSYS", "walking or removing a folder needs Linux with /proc mounted: /proc/self/fd is not there");
+}
+
+/** False only when the entry itself is not there: an ENOENT from anything else (a /proc that cannot be read) is no proof of that. */
+function present(at) {
+  try {
+    lstatSync(at);
+    return true;
+  } catch (error) {
+    return error.code !== "ENOENT";
+  }
+}
 
 function openFolder(path) {
   const fd = openSync(path, AT);
@@ -128,6 +143,7 @@ async function eachEntry(folder, turn, failed, each) {
   try {
     dir = opendirSync(folder.self, { encoding: "buffer", bufferSize: 128 });
   } catch (error) {
+    // Through an open handle, "not there" is a folder removed meanwhile: nothing is left in it to list.
     return error.code === "ENOENT" ? undefined : failed(error);
   }
   try {
@@ -136,7 +152,7 @@ async function eachEntry(folder, turn, failed, each) {
       try {
         entry = dir.readSync();
       } catch (error) {
-        return await failed(error);
+        return error.code === "ENOENT" ? undefined : await failed(error);
       }
       if (!entry) return undefined;
       const wait = turn();
@@ -168,6 +184,7 @@ function turns() {
  *   here (memory grows with the depth). `memory` is how many folders still to walk are held before they go to a file.
  */
 export async function walkTree(root, { file = () => {}, folder = () => true, failed = (error) => { throw error; }, reopen = false, paths = false, memory = 4096 } = {}) {
+  needsProc();
   const pending = createStack(memory);
   const held = [];
   const names = [];
@@ -287,14 +304,17 @@ export async function measureTree(dir, { strict = false, deep = false, maxEntrie
 /**
  * Removes `path` and all under it, whatever it is: a link goes and what it points at stays; nothing there is no error. A folder the owner was shut out of is opened
  * again. What cannot be removed (a mount, another user's file) does not keep the rest: all else goes, then the first refusal is thrown. What is made while it goes is
- * removed too, for a bounded number of passes. No path it uses is longer than `path` and two names, and what it holds in memory does not grow with the tree.
+ * removed too, for a bounded number of passes. No path it uses is longer than `path` and two names, and what it holds in memory does not grow with the tree. It
+ * returns only when `path` is not there any more.
  * @param {string} path
  */
 export async function removeTree(path) {
+  needsProc();
   let refusal = null;
   let passes = 100;
-  const refused = (error) => {
-    if (error.code !== "ENOENT") refusal ??= error;
+  /** Keeps the first refusal. "Not there" is one too, unless `at`, what was being worked on, is itself gone. */
+  const refused = (error, at) => {
+    if (error.code !== "ENOENT" || at === undefined || present(at)) refusal ??= error;
   };
   /** False when `at` is a folder; else it is gone, or refused. */
   const unlinked = (at) => {
@@ -302,7 +322,7 @@ export async function removeTree(path) {
       unlinkSync(at);
     } catch (error) {
       if (error.code === "EISDIR") return false;
-      refused(error);
+      refused(error, at);
     }
     return true;
   };
@@ -313,7 +333,7 @@ export async function removeTree(path) {
     } catch (error) {
       if (error.code === "ENOTEMPTY") return false;
       if (error.code === "ENOTDIR") return unlinked(at);
-      refused(error);
+      refused(error, at);
     }
     return true;
   };
@@ -325,7 +345,7 @@ export async function removeTree(path) {
     } catch (error) {
       // A file or a link now: the next turn unlinks it.
       if ((error.code === "ENOTDIR" || error.code === "ELOOP") && passes-- > 0) continue;
-      refused(error);
+      refused(error, path);
       break;
     }
     try {
@@ -349,7 +369,7 @@ export async function removeTree(path) {
             renameSync(at, top.at(Buffer.from(`${lifted}${count}`)));
             count += 1;
           } catch (error) {
-            refused(error);
+            refused(error, at);
           }
           return undefined;
         });
@@ -360,7 +380,7 @@ export async function removeTree(path) {
         try {
           folder = enterFolder(at, mount, true);
         } catch (error) {
-          return refused(error);
+          return refused(error, at);
         }
         try {
           await emptied(folder);
@@ -377,7 +397,7 @@ export async function removeTree(path) {
         await gone(Buffer.from(`${lifted}${next}`));
       }
     } catch (error) {
-      refused(error);
+      refused(error, path);
       break;
     } finally {
       closeSync(top.fd);
@@ -389,5 +409,7 @@ export async function removeTree(path) {
       break;
     }
   }
+  // The last word is the disk's: whatever was said on the way, a root that is still there was not removed.
+  if (!refusal && present(path)) refusal = failure("ENOTEMPTY", "the folder is still there after it was removed");
   if (refusal) throw refusal;
 }

@@ -40,8 +40,11 @@ import { serviceAccess } from "../../tenant/service-access.mjs";
 import { createRoutes } from "./routes.mjs";
 import { createWorkspace } from "./workspace.mjs";
 import { testIdentity } from "../../secrets/identity.fixture.mjs";
+import { needsProc } from "../../../deploy/test-sandbox/prerequisites.mjs";
 
-test("POST /v1/save and GET /v1/file both answer on the service's one handler, and what the first saves the second reads back", async (t) => {
+const NO_PROC = needsProc();
+
+test("POST /v1/save and GET /v1/file both answer on the service's one handler, and what the first saves the second reads back", { skip: NO_PROC }, async (t) => {
   const KEYS = testIdentity("t");
   const KEY = KEYS.head;
   const dir = mkdtempSync(join(tmpdir(), "workspace-routes-"));

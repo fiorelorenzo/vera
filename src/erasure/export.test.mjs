@@ -19,6 +19,9 @@ import { workspaceExporters } from "../services/workspace/export.mjs";
 import { createDrafts } from "../services/workspace/desktop-drafts.mjs";
 import { ownsRecord } from "../tenant/scope.mjs";
 import { createErasureRoute } from "./route.mjs";
+import { needsProc } from "../../deploy/test-sandbox/prerequisites.mjs";
+
+const NO_PROC = needsProc();
 
 const { createStaging, readBundle } = createRequire(import.meta.url)("../../apps/librechat/api/server/services/tenantExportBundle.js");
 const ADA = "a".repeat(24);
@@ -64,7 +67,7 @@ test("the door gives a person's part to the export identity alone, the owner's t
   assert.deepEqual(files, { "notes/who.txt": OWNER });
 });
 
-test("files come whole, a link is not followed, one that does not fit is named, a store that fails says so", async (t) => {
+test("files come whole, a link is not followed, one that does not fit is named, a store that fails says so", { skip: NO_PROC }, async (t) => {
   const source = mkdtempSync(join(tmpdir(), "export-source-"));
   t.after(() => rmSync(source, { recursive: true, force: true }));
   mkdirSync(join(source, "sub"));
@@ -87,7 +90,7 @@ test("files come whole, a link is not followed, one that does not fit is named, 
   assert.equal(results.broken.state, "failed");
 });
 
-test("a folder nested past any name an export keeps is named as left out, and what is above it comes", async (t) => {
+test("a folder nested past any name an export keeps is named as left out, and what is above it comes", { skip: NO_PROC }, async (t) => {
   const source = mkdtempSync(join(tmpdir(), "export-deep-"));
   t.after(() => rmSync(source, { recursive: true, force: true }));
   const deep = join(source, ...Array(12).fill("d".repeat(200)));

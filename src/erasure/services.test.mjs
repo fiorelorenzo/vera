@@ -40,6 +40,9 @@ import { createWorkspace } from "../services/workspace/workspace.mjs";
 import { bankFor } from "../tenant/memory-bank.mjs";
 import { fieldReplacer, opaqueIdOf, redactText, rewriteAuthors, versionsHolding } from "./forget.mjs";
 import { createErasureRoute } from "./route.mjs";
+import { needsProc } from "../../deploy/test-sandbox/prerequisites.mjs";
+
+const NO_PROC = needsProc();
 
 const KEY = "k".repeat(64);
 const ADA = "a".repeat(24);
@@ -309,7 +312,7 @@ test("memory: their own archive and what the cleanup keeps of it go; the owner's
   assert.equal((await erase(ada)).memory.state, "nothing");
 });
 
-test("workspace files: their folders go, the other person's stay, and no id removes anything", async (t) => {
+test("workspace files: their folders go, the other person's stay, and no id removes anything", { skip: NO_PROC }, async (t) => {
   const dir = temp(t);
   const workspace = createWorkspace({ dir });
   for (const userId of [ADA, GRACE]) {
