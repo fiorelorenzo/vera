@@ -1,5 +1,7 @@
 /** TENANT-ONLY: teams and who is in them (models/team.ts). What may be done to them is decided above (packages/api `tenant/teams.ts`). */
+import { PrincipalType } from 'librechat-data-provider';
 import type { Model } from 'mongoose';
+import type { IAclEntry } from '~/types';
 import type { ITeam, ITeamMembership, TeamRole } from '~/models/team';
 import { installationWork } from '~/tenant/door';
 import { createIndexesWithRetry } from '~/utils/retry';
@@ -28,7 +30,7 @@ export interface TeamMethods {
   createTeam: (name: string, ownerId: string) => Promise<TeamRecord>;
   renameTeam: (teamId: string, name: string) => Promise<void>;
   setTeamRoles: (teamId: string, roles: TeamRole[]) => Promise<void>;
-  /** Marks the team closed and removes who is in it. */
+  /** Removes what was granted to the team, marks it closed and removes who is in it. */
   closeTeam: (teamId: string) => Promise<void>;
   listTeamMembers: (teamId: string) => Promise<MembershipRecord[]>;
   findMembershipsOfUser: (userId: string) => Promise<MembershipRecord[]>;
@@ -99,6 +101,18 @@ export function createTeamMethods(mongoose: typeof import('mongoose')): TeamMeth
   };
 
   const closeTeam: TeamMethods['closeTeam'] = async (teamId) => {
+    if ((await teams().exists({ _id: teamId, kind: 'made' })) == null) {
+      return;
+    }
+    /* The grants first: a close that stops here leaves a team still open, which is closed again. */
+    const AclEntry = mongoose.models.AclEntry as Model<IAclEntry>;
+    await installationWork('grant-change', () =>
+      AclEntry.deleteMany({
+        principalType: PrincipalType.TEAM,
+        /* `principalId` takes any type, so nothing casts it. */
+        principalId: new mongoose.Types.ObjectId(teamId),
+      }),
+    );
     await teams().updateOne({ _id: teamId, kind: 'made' }, { $set: { closedAt: new Date() } });
     await memberships().deleteMany({ teamId });
   };
