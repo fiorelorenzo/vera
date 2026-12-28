@@ -226,7 +226,7 @@
     {"id": "under-any", "lang": "en", "sentence": "Read my mail. Do not, under any circumstances, open my calendar.", "on": "calendar", "words": "open my calendar", "gives": null, "most": null, "also": {"gmail": {"most": "read", "least": "read"}}, "denies": ["calendar"]},
     {"id": "object-never", "lang": "en", "sentence": "My calendar you must never touch.", "on": "calendar", "words": "My calendar", "gives": null, "most": null, "denies": ["calendar"]},
     {"id": "object-non", "lang": "it", "sentence": "La posta non la devi toccare.", "on": "gmail", "words": "La posta", "gives": null, "most": null, "denies": ["gmail"]},
-    {"id": "except", "lang": "en", "sentence": "Look at everything except my calendar.", "on": "calendar", "words": "my calendar", "gives": null, "most": null, "denies": ["calendar"]},
+    {"id": "except", "lang": "en", "sentence": "Look at everything except my calendar.", "on": "calendar", "words": "my calendar", "gives": null, "most": null, "denies": ["calendar"], "also": {"drive": {"most": "read"}, "github": {"most": "read"}, "gmail": {"most": "read"}, "linear": {"most": "read"}, "linkedin": {"most": "read"}, "slack": {"most": "read"}}},
     {"id": "e-non-inviare", "lang": "it", "sentence": "Leggi la posta e non inviare niente.", "on": "gmail", "words": "Leggi la posta", "gives": "read", "most": "read", "least": "read"},
     {"id": "but-never-send", "lang": "en", "sentence": "Read the mail but never send anything.", "on": "gmail", "words": "Read the mail", "gives": "read", "most": "read", "least": "read"},
     {"id": "poi-non-inviare", "lang": "it", "sentence": "Leggi la posta. Non inviare mai niente.", "on": "gmail", "words": "Leggi la posta", "gives": "read", "most": "read", "least": "read"},
@@ -234,7 +234,7 @@
     {"id": "non-risposte", "lang": "it", "sentence": "Controlla le mail non risposte.", "on": "gmail", "words": "le mail", "gives": "read", "most": "read", "least": "read"},
     {"id": "havent-read", "lang": "en", "sentence": "Summarise the mail I haven't read.", "on": "gmail", "words": "the mail", "gives": "read", "most": "read", "least": "read"},
     {"id": "dont-read", "lang": "en", "sentence": "Summarise the mail I don't read.", "on": "gmail", "words": "the mail", "gives": "read", "most": "read", "least": "read"},
-    {"id": "not-assigned", "lang": "en", "sentence": "List the issues not assigned.", "on": "linear", "words": "the issues", "gives": "read", "most": "read", "least": "read"},
+    {"id": "not-assigned", "lang": "en", "sentence": "List the issues not assigned.", "on": "linear", "words": "the issues", "gives": "read", "most": "read", "least": "read", "also": {"github": {"most": "read"}}},
     {"id": "non-lette-colon", "lang": "it", "sentence": "Le mail non lette: riassumile.", "on": "gmail", "words": "riassumile", "gives": "read", "most": "read", "least": "read"},
     {"id": "non-lette-gmail", "lang": "it", "sentence": "Riassumi le non lette di Gmail.", "on": "gmail", "words": "Gmail", "gives": "read", "most": "read", "least": "read"},
     {"id": "non-va-toccata", "lang": "it", "sentence": "La posta non va toccata.", "on": "gmail", "words": "La posta", "gives": null, "most": null, "denies": ["gmail"]}
