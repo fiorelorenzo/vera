@@ -472,6 +472,23 @@ export function checkDocs({ root, facts }) {
   }
   findings.push(...languageFindings(root, known, texts));
   for (const [page, text] of texts) findings.push(...voiceWords(page, text));
+  findings.push(...guidePlaceFindings(root, known, texts));
+  return findings;
+}
+
+/** Where the head names the pages its "?" open. */
+export const GUIDE_PLACES_FILE = "apps/librechat/client/src/components/Guide/places.ts";
+
+/** A "?" that names a page the guide does not have, a technical reference included: it would open onto nothing. */
+function guidePlaceFindings(root, known, texts) {
+  if (!known.has(GUIDE_PLACES_FILE)) return [];
+  const findings = [];
+  for (const [index, line] of readFileSync(path.join(root, GUIDE_PLACES_FILE), "utf8").split("\n").entries()) {
+    for (const [, id] of line.matchAll(/'((?:use|administer)\/[^']*)'/g)) {
+      const page = `docs/${id}.md`;
+      if (!known.has(page) || texts.get(page).startsWith(REFERENCE_MARK)) findings.push(`${GUIDE_PLACES_FILE}:${index + 1}: no page of the guide ${page}`);
+    }
+  }
   return findings;
 }
 

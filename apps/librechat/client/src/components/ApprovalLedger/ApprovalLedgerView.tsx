@@ -1,3 +1,4 @@
+import GuideHelp from '~/components/Guide/GuideHelp';
 import { useEffect, useState } from 'react';
 import { ClipboardCheck, Search } from 'lucide-react';
 import { Button, Input } from '@librechat/client';
@@ -50,7 +51,11 @@ export default function ApprovalLedgerView() {
   };
 
   return (
-    <PageShell title={localize('com_ledger_title')} width="wide">
+    <PageShell
+      title={localize('com_ledger_title')}
+      width="wide"
+      actions={<GuideHelp place="approvals" />}
+    >
       <WaitingSection />
 
       <h2 className="text-base font-semibold">{localize('com_ledger_record')}</h2>

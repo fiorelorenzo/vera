@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useContext, useEffect, useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Check, ChevronDown, CircleAlert, CircleCheck, CircleX, Copy, Info } from 'lucide-react';
 import {
@@ -10,6 +10,8 @@ import {
   OGDialogTitle,
 } from '@librechat/client';
 import { Loading } from '~/components/Loading';
+import { GuideAreaContext } from '~/components/Guide/context';
+import GuideHelp from '~/components/Guide/GuideHelp';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 
@@ -99,19 +101,24 @@ export function AreaIntro({
   /** The page's header already says this title at every width (a page that is one area, such as Connections): it is never drawn twice. */
   titleInHeader?: boolean;
 }) {
+  const place = useContext(GuideAreaContext);
   return (
     <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
       {/* A basis of 16rem, not 0: below that the actions wrap under the text instead of squeezing it to one word a line. */}
       <div className="min-w-0 flex-[1_1_16rem]">
         {/* On a phone the page header already carries this title: it is not drawn twice, but it stays in the outline so the blocks below are h3 under an h2. */}
-        <h2
-          className={cn(
-            'sr-only text-lg font-semibold tracking-tight',
-            !titleInHeader && 'md:not-sr-only',
-          )}
-        >
-          {title}
-        </h2>
+        <div className="flex items-center gap-1">
+          <h2
+            className={cn(
+              'sr-only text-lg font-semibold tracking-tight',
+              !titleInHeader && 'md:not-sr-only',
+            )}
+          >
+            {title}
+          </h2>
+          {/* On a phone the page's header carries it, beside the title. */}
+          {place ? <GuideHelp place={place} className="-my-2 hidden md:inline-flex" /> : null}
+        </div>
         {text ? <p className="text-text-secondary mt-0.5 text-sm">{text}</p> : null}
       </div>
       {action}

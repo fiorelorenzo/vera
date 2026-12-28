@@ -8,6 +8,7 @@ Vera è un assistente per una persona o una piccola squadra, in una chat sul web
 - **Un browser, con approvazioni.** Un agente può guidare un vero Chrome in un contenitore che raggiunge solo gli indirizzi che elenchi. Un passo rischioso, per esempio pagare, inviare o eliminare, ti chiede prima un sì nella chat, e una password la inserisce nella pagina il controllo del browser, mai il modello.
 - **Le chiavi.** Una chiave che serve alle tue macchine resta sigillata sul server e va solo alla macchina che hai indicato, per la persona che hai indicato, e ogni lettura è registrata.
 - **Approvazioni.** Un'azione impostata per chiedere (spesso mandare una mail, pubblicare un messaggio, cancellare) si ferma fuori dal modello finché non dici di sì. Quali strumenti chiedono lo decide il file dell'installazione, che può far chiedere anche ogni strumento non classificato.
+- **La guida.** Queste pagine sono dentro Vera: premi il tuo nome in fondo alla barra laterale, poi **Guida**, e cercaci dentro. Un **?** accanto a una pagina, a una sezione delle Impostazioni o a una scheda apre la pagina che ne parla sopra quello che stai facendo; Esc o indietro la chiudono.
 - **Impostazioni.** Modelli e account, connettori, agenti, persone e ruoli, backup e aggiornamenti si cambiano dalle **Impostazioni**, con una cronologia che si può annullare e un registro di chi ha fatto cosa.
 
 La parte che vedi, la chat, deriva da [LibreChat](https://github.com/danny-avila/LibreChat).

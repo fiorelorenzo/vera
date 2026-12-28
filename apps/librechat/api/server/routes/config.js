@@ -251,7 +251,7 @@ function buildPostLoginPayload(appConfig) {
       isBirthday() ||
       isEnabled(process.env.SHOW_BIRTHDAY_ICON) ||
       process.env.SHOW_BIRTHDAY_ICON === '',
-    helpAndFaqURL: process.env.HELP_AND_FAQ_URL || 'https://librechat.ai',
+    helpAndFaqURL: process.env.HELP_AND_FAQ_URL || undefined,
     /** Product patch: the account menu offers the memory view only where one is configured. */
     memoryBrowserEnabled: isMemoryBrowserConfigured(),
     /** TENANT-ONLY: apps outside Vera may be let in (`features.outside`), so the settings offer the page of who is in. */

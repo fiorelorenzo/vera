@@ -160,6 +160,16 @@ const GUIDE = {
   "docs/use/it/chat.md": "# La chat\n",
 };
 
+test("a \"?\" of the head that names a page the guide does not have is a finding", () => {
+  const places = "apps/librechat/client/src/components/Guide/places.ts";
+  const reference = { "docs/use/README.md": `${GUIDE["docs/use/README.md"]}[R](r.md)\n`, "docs/use/r.md": "<!-- reference: English only -->\n\n# R\n" };
+  const source = "export const GUIDE_PLACES = {\n  chat: 'use/chat',\n  gone: 'use/gone',\n  r: 'use/r',\n};\n";
+  assert.deepEqual(history([["docs: guide", { ...GUIDE, ...reference, [places]: source }]]), [
+    `${places}:3: no page of the guide docs/use/gone.md`,
+    `${places}:4: no page of the guide docs/use/r.md`,
+  ]);
+});
+
 test("the guide has each page in both languages, a technical reference in English alone", () => {
   assert.deepEqual(history([["docs: guide", GUIDE]]), []);
   const reference = { "docs/administer/README.md": "# A\n\n[R](r.md)\n", "docs/administer/r.md": "<!-- reference: English only -->\n\n# R\n" };
