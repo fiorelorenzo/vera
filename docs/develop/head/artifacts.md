@@ -99,8 +99,10 @@ An agent that wants a decision on a sketch, a set of options or a diagram publis
   session owns.
 - **Sharing.** An artifact is private to the person it was published for until they share it, from the button beside its title in the viewer,
   with chosen people of the installation or with everyone in it (`share: { everyone, users }` in the manifest, written only by the
-  artifacts service, which refuses anyone but the owner). `services/publishedArtifacts.js` reads the mount with one rule, `roleOf`:
-  `owner` (`ownsRecord`), `reader` (shared with everyone, or with the signed-in person's account id) or nothing, which is "not found"
+  artifacts service, which refuses anyone but the owner). The manifest may also name teams (`share.teams`), which nothing writes yet:
+  whoever is in one then reads it, the owner's share panel names them, and a rewrite of the share, an erasure and an export keep or
+  say them ([Teams as a principal](../identity.md#teams-as-a-principal)). `services/publishedArtifacts.js` reads the mount with one rule, `roleOf`:
+  `owner` (`ownsRecord`), `reader` (shared with everyone, with the signed-in person's account id or with a team they are in) or nothing, which is "not found"
   as before. Every read goes through it: the list (rows carry `role`, the owner's `shared`), the ticket, the thumbnail and the answers
   module's own read, so a person it was not shared with gets the same 404 on each, and unsharing removes it on the next load. A
   reader gets no `share` and no other person's id, and `seen` is theirs (`seenBy`, recorded by the service when their ticket is asked
