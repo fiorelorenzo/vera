@@ -70,6 +70,16 @@ A person account is somebody's own account that is in no role of the installatio
 
 `PERSON`, like `GUEST`, is a reserved name: a role of the tenant file cannot take it, whatever the case.
 
+## Teams
+
+With `features.teams` in the tenant file, people make teams beside the installation's own, over `/api/tenant/teams`. A team starts with three roles, `owner`, `administrator` (everything but closing it) and `member` (put things in, take things out), can add its own and change what the last two may; a person holds any number and may do what any of them allows. Nobody gives, changes or takes away a permission they lack, and a team always keeps an owner. The installation's own team is read only here: its people and roles stay the file's.
+
+Making a team needs the installation capability `teams.create`; inviting needs `teams.invite` (people who have an account) or `teams.invite.new` (anybody, since a new address makes an account), and the team's own permission too. Administrators hold all three; another role holds what `grants` gives it. A release before these names refuses a file that uses them, so write them only where a rollback lands on a release that knows them.
+
+A person is in one team at most for now, so on an installation whose accounts are its own team nobody can make a second one.
+
+When a team's only owner is erased, it passes to its longest-standing administrator, else its longest-standing member, and closes when there is nobody.
+
 ## Capabilities
 
 | Name | Holds |

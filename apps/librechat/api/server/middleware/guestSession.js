@@ -27,8 +27,8 @@
  * doubled slashes, so a path spelled in an unusual way is refused here even where a router would have served it: the list errs to refusing.
  *
  * A person account (role `PERSON`, docs/administer/multi-user.md, "Person accounts") passes the same gate with a list of its own:
- * its sign-in and second factor, its own record, terms, export and erasure, the reading of its own role and the screens of its
- * first minutes. Nothing shared by the installation is on it.
+ * its sign-in and second factor, its own record, terms, export and erasure, the reading of its own role, the screens of its
+ * first minutes and its teams. Nothing shared by the installation is on it.
  */
 const passport = require('passport');
 const { isGuest, isPerson } = require('~/server/services/guestRole');
@@ -81,6 +81,8 @@ const PERSON_ALLOWED = [
   ['GET', new RegExp('^/api/user/export/file$')],
   ['GET', new RegExp('^/api/roles/PERSON$')],
   ['*', new RegExp('^/api/tenant/first-minutes$')],
+  /* the teams they are in: each call is judged by their place in the team (`routes/tenantTeams.js`) */
+  ['*', new RegExp(`^/api/tenant/teams(/${SEG}){0,3}$`)],
 ];
 
 function allows(list, method, path) {

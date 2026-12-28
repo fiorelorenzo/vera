@@ -1,17 +1,56 @@
-/** TENANT-ONLY: teams (models/team.ts). */
+/** TENANT-ONLY: teams and who is in them (models/team.ts). What may be done to them is decided above (packages/api `tenant/teams.ts`). */
 import type { Model } from 'mongoose';
-import type { ITeam } from '~/models/team';
+import type { ITeam, ITeamMembership, TeamRole } from '~/models/team';
+
+export type TeamRecord = Pick<
+  ITeam,
+  '_id' | 'tenantId' | 'kind' | 'name' | 'roles' | 'createdBy' | 'createdAt' | 'closedAt'
+>;
+export type MembershipRecord = Pick<
+  ITeamMembership,
+  '_id' | 'teamId' | 'userId' | 'roles' | 'invitedBy' | 'joinedAt'
+>;
+
+/** A team whose last owner is gone, and who it passed to; no heir means nobody was left and it was closed. */
+export interface TeamHandOn {
+  teamId: string;
+  name: string;
+  heirId: string | null;
+}
 
 export interface TeamMethods {
   ensureHomeTeam: () => Promise<void>;
+  findHomeTeam: () => Promise<TeamRecord | null>;
+  /** An open team by id, or null. */
+  findTeam: (teamId: string) => Promise<TeamRecord | null>;
+  createTeam: (name: string, ownerId: string) => Promise<TeamRecord>;
+  renameTeam: (teamId: string, name: string) => Promise<void>;
+  setTeamRoles: (teamId: string, roles: TeamRole[]) => Promise<void>;
+  /** Marks the team closed and removes who is in it. */
+  closeTeam: (teamId: string) => Promise<void>;
+  listTeamMembers: (teamId: string) => Promise<MembershipRecord[]>;
+  findMembershipsOfUser: (userId: string) => Promise<MembershipRecord[]>;
+  findMembership: (teamId: string, userId: string) => Promise<MembershipRecord | null>;
+  setMembershipRoles: (teamId: string, userId: string, roles: string[]) => Promise<void>;
+  removeMembership: (teamId: string, userId: string) => Promise<void>;
+  /** Puts a removed membership back as it was. */
+  restoreMembership: (membership: MembershipRecord) => Promise<void>;
+  /** Passes on every team `userId` alone owns: to the longest-standing administrator, else member, else it closes. */
+  handOnTeamsOf: (userId: string) => Promise<TeamHandOn[]>;
 }
 
 export function createTeamMethods(mongoose: typeof import('mongoose')): TeamMethods {
+  const teams = () => mongoose.models.VeraTeam as Model<ITeam>;
+  const memberships = () => mongoose.models.VeraMembership as Model<ITeamMembership>;
+
   /** The installation's own team, made once: a second start finds it, and two starting together leave one. */
   async function ensureHomeTeam(): Promise<void> {
-    const Team = mongoose.models.VeraTeam as Model<ITeam>;
     try {
-      await Team.updateOne({ kind: 'home' }, { $setOnInsert: { kind: 'home' } }, { upsert: true });
+      await teams().updateOne(
+        { kind: 'home' },
+        { $setOnInsert: { kind: 'home' } },
+        { upsert: true },
+      );
     } catch (error) {
       if ((error as { code?: number }).code !== 11000) {
         throw error;
@@ -19,5 +58,99 @@ export function createTeamMethods(mongoose: typeof import('mongoose')): TeamMeth
     }
   }
 
-  return { ensureHomeTeam };
+  const findHomeTeam: TeamMethods['findHomeTeam'] = () =>
+    teams().findOne({ kind: 'home' }).lean<TeamRecord | null>();
+
+  const findTeam: TeamMethods['findTeam'] = async (teamId) =>
+    mongoose.isValidObjectId(teamId)
+      ? teams().findOne({ _id: teamId, closedAt: null }).lean<TeamRecord | null>()
+      : null;
+
+  const createTeam: TeamMethods['createTeam'] = async (name, ownerId) => {
+    const team = await teams().create({ kind: 'made', name, createdBy: ownerId });
+    await memberships().create({ teamId: team._id, userId: ownerId, roles: ['owner'] });
+    return team.toObject<TeamRecord>();
+  };
+
+  const renameTeam: TeamMethods['renameTeam'] = async (teamId, name) => {
+    await teams().updateOne({ _id: teamId }, { $set: { name } });
+  };
+
+  const setTeamRoles: TeamMethods['setTeamRoles'] = async (teamId, roles) => {
+    await teams().updateOne({ _id: teamId }, { $set: { roles } });
+  };
+
+  const closeTeam: TeamMethods['closeTeam'] = async (teamId) => {
+    await teams().updateOne({ _id: teamId, kind: 'made' }, { $set: { closedAt: new Date() } });
+    await memberships().deleteMany({ teamId });
+  };
+
+  const listTeamMembers: TeamMethods['listTeamMembers'] = (teamId) =>
+    memberships().find({ teamId }).sort({ joinedAt: 1, _id: 1 }).lean<MembershipRecord[]>();
+
+  const findMembershipsOfUser: TeamMethods['findMembershipsOfUser'] = (userId) =>
+    memberships().find({ userId }).sort({ joinedAt: 1, _id: 1 }).lean<MembershipRecord[]>();
+
+  const findMembership: TeamMethods['findMembership'] = async (teamId, userId) =>
+    mongoose.isValidObjectId(userId)
+      ? memberships().findOne({ teamId, userId }).lean<MembershipRecord | null>()
+      : null;
+
+  const setMembershipRoles: TeamMethods['setMembershipRoles'] = async (teamId, userId, roles) => {
+    await memberships().updateOne({ teamId, userId }, { $set: { roles } });
+  };
+
+  const removeMembership: TeamMethods['removeMembership'] = async (teamId, userId) => {
+    await memberships().deleteOne({ teamId, userId });
+  };
+
+  const restoreMembership: TeamMethods['restoreMembership'] = async (membership) => {
+    await memberships().create(membership);
+  };
+
+  const handOnTeamsOf: TeamMethods['handOnTeamsOf'] = async (userId) => {
+    const handed: TeamHandOn[] = [];
+    for (const held of await findMembershipsOfUser(userId)) {
+      const teamId = String(held.teamId);
+      const team = held.roles.includes('owner') ? await findTeam(teamId) : null;
+      if (team == null) {
+        continue;
+      }
+      const others = (await listTeamMembers(teamId)).filter(
+        (member) => String(member.userId) !== userId,
+      );
+      if (others.some((member) => member.roles.includes('owner'))) {
+        continue;
+      }
+      const heir = others.find((member) => member.roles.includes('administrator')) ?? others[0];
+      if (heir == null) {
+        await closeTeam(teamId);
+      } else {
+        await setMembershipRoles(teamId, String(heir.userId), ['owner', ...heir.roles]);
+      }
+      handed.push({
+        teamId,
+        name: team.name ?? '',
+        heirId: heir ? String(heir.userId) : null,
+      });
+    }
+    return handed;
+  };
+
+  return {
+    ensureHomeTeam,
+    findHomeTeam,
+    findTeam,
+    createTeam,
+    renameTeam,
+    setTeamRoles,
+    closeTeam,
+    listTeamMembers,
+    findMembershipsOfUser,
+    findMembership,
+    setMembershipRoles,
+    removeMembership,
+    restoreMembership,
+    handOnTeamsOf,
+  };
 }

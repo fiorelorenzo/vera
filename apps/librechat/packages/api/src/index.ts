@@ -72,6 +72,8 @@ export * from './html';
 export * from './tenant/texts';
 export * from './tenant/roleSum';
 export * from './tenant/extraRoles';
+export * from './tenant/teams';
+export * from './tenant/teamHoldings';
 /* OAuth */
 export * from './oauth';
 export * from './mcp/oauth/OAuthReconnectionManager';
