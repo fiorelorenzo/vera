@@ -5,19 +5,20 @@
  * what they hold is the app's words and what answered them. Its own module, with no dependency of Vera's own, so any reader can ask it.
  */
 const mongoose = require('mongoose');
-const { tenantCollection, installationWork } = require('@librechat/data-schemas');
+const { tenantCollection } = require('@librechat/data-schemas');
 
-/** `conversationIds` without the asked ones, in order. `src/shared/asked-chats.mjs` is the services' same read. */
-async function withoutAsked(conversationIds, connection = mongoose.connection) {
+/** The person's `conversationIds` without the asked ones, in order. `src/shared/asked-chats.mjs` is the services' same read. */
+async function withoutAsked(userId, conversationIds, connection = mongoose.connection) {
   if (conversationIds.length === 0) {
     return [];
   }
-  /* The jobs that read it have already chosen the chats, by their owner. */
-  const rows = await installationWork('timed-job', () =>
-    tenantCollection(connection.collection('tenantoutsideasks'))
-      .find({ conversationId: { $in: conversationIds } }, { projection: { conversationId: 1 } })
-      .toArray(),
-  );
+  /* A chat's mark, a copy's included, is written under the id of the person whose chat it is. */
+  const rows = await tenantCollection(connection.collection('tenantoutsideasks'))
+    .find(
+      { userId: String(userId), conversationId: { $in: conversationIds } },
+      { projection: { conversationId: 1 } },
+    )
+    .toArray();
   const asked = new Set(rows.map((row) => row.conversationId));
   return conversationIds.filter((id) => !asked.has(id));
 }
