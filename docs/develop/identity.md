@@ -154,18 +154,20 @@ It covers the person and shared collections kept by a model or by `tenantCollect
 - **Only the head is covered.** The services that read the database with their own drivers (skills, planning, projects, routine notify, Settings, the spend ledger) report nothing.
 - **Silence means nothing ran.** A path nobody used while it was on is never listed.
 - **Another person** is only told apart where the owner is an account id and somebody is signed in. Another person's email or owner hash goes unsaid, and so do the encrypted collections.
-- **Named work and open records are not said.** The installation's own work (`installationWork`, `runAsSystem`) and a query that asks only for records a grant opened to the person asking (see below) are left out; a change to an open record only where the grant was to change it. A `save()` is never left out for that.
+- **Named work and open records are not said.** The installation's own work (`installationWork`, `runAsSystem`) and a query that asks only for records a grant opened to the person asking (see below) are left out; a change to an open record only where the grant was to change it.
 - **Exceptions are wide.** `OWNER_EXCEPTIONS` (`packages/data-schemas/src/tenant/owner.ts`) skips all of `aclentries`.
 - A native query written without the wrapper, a model's own `bulkWrite`, a `$lookup` or `$unionWith` into another collection, an owner an update or a replacement removes, and an upsert written as a pipeline are not judged. A team's records (`verateams`, `veramemberships`) name their team, or the person a membership is about; which teams the asking person is in is not known where the query runs, so another team's id is not told apart. The query a `populate` makes may name no file.
 
-### Refusing them (designed, not built)
+### Refusing them
 
-The next step refuses what the report lists. It is off until a line of its own in `install.env` turns it on, and turning it on turns the report on too, so every refusal is also a line there with its place.
+`VERA_OWNER_REFUSE=true` in `install.env` ([running](../operate/running.md#refusing-queries-that-name-no-owner)) refuses what the report lists. It is off unless set, and turns the report on too, so every refused place is also a line there, marked `refused`.
 
-- **What is refused** is exactly what the report says today: the same judge, the same exceptions, work named as the installation's and records a grant opened still pass. A refused query never runs, so nothing is half written by it; what the same request wrote before it stays.
-- **What a person sees** is an error, never an empty list or "not found", which would read as their data being gone. The request answers `500` with the code `OWNER_UNNAMED`, and the screen says: "Vera stopped this to keep each person's data apart. Nothing of yours was lost. Tell whoever runs Vera." An answer being streamed ends with the same words. A schedule or another job with nobody at hand records its run as failed with them, and is tried again as any failed run is.
-- **What the administrator sees** is the line in `owner-report.jsonl`, the same sentence in the head's log with the collection and the calling file, never a filter or a record, and `veractl doctor` saying that refusals happened since the last start.
+- **What is refused** is exactly what the report says: the same judge, the same exceptions; work named as the installation's and records a grant opened still pass. It applies wherever the query is in a tenant, which on an installation is every query that runs. A refused query throws `OwnerRefusedError` (the collection, the operation, the place) before it runs, so nothing is half written by it; what the same request wrote before it stays.
+- **What a person sees** is an error, never an empty list or "not found", which would read as their data being gone. A request in which anything was refused is answered `500` with the code `OWNER_UNNAMED`, whatever its handler made of the error (`middleware/ownerRefusal.ts`), and the app shows: "Vera stopped this to keep each person's data apart. Nothing of yours was lost. Tell whoever runs Vera." An answer already being streamed ends with its own error. A job with nobody at hand fails as any failed run does.
+- **What the administrator sees** is the line in `owner-report.jsonl`, an error in the head's log each time with the collection and the calling file, never a filter or a record, and `veractl doctor` warning that queries were refused.
 - **How it is turned back**: remove the line, or set it to `false`, and run `veractl up`. Nothing stored differs between refusing and not, so there is nothing to repair, and `veractl rollback` to a release from before works as for any other.
+
+`packages/data-schemas/src/tenant/ownerRefusal.spec.ts` asks every collection that has an owner for another person's record with the owner taken out of the query. What the report does not see (above) is not refused either.
 
 It becomes the default only after the report has stayed empty, apart from the places with a written reason, in the full suites and for some days on a real installation.
 

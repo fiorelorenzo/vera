@@ -627,6 +627,17 @@ export function checkWorkspaceRunTimeout(tenant) {
   return { name, status: "warn", reason: `the workspace server's timeout is ${server.timeout / 1000}s, shorter than a run may last (workspace.jobs.timeoutSeconds ${needed / 1000 - 30}s): the chat gives up on a long run while it goes on; set the server's timeout to at least ${needed}` };
 }
 
+/** Queries the head refused for naming no owner (`VERA_OWNER_REFUSE`), from the report kept with its logs. */
+export function checkOwnerRefusals(dataDir) {
+  const name = "owner-refusals";
+  const file = dataDir ? join(dataDir, "logs", "owner-report.jsonl") : "";
+  if (!file || !existsSync(file)) return { name, status: "skipped", reason: "no report of queries that name no owner" };
+  const refused = readFileSync(file, "utf8").split("\n").filter((line) => line.includes('"refused":true'));
+  const places = new Set(refused);
+  if (places.size === 0) return { name, status: "pass", reason: "nothing refused" };
+  return { name, status: "warn", reason: `${places.size} refused queries are listed in ${file}: somebody was told Vera stopped them. Keep the file for whoever fixes it; VERA_OWNER_REFUSE=false in install.env and veractl up stops refusing` };
+}
+
 /** The release record of the installation the tenant file belongs to, or null when there is none to read (a box that is not an install, an unreadable state directory). */
 function installedRecord(tenantId) {
   try {
@@ -702,6 +713,8 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
   const installServers = checkInstallServers(tenant);
   const sandboxImage = checkSandboxImage(tenant, installedRecord(tenant.id), installEnv.VERA_LOADED_SANDBOX_IMAGE);
   const workspaceRunTimeout = checkWorkspaceRunTimeout(tenant);
+  const composeEnv = join(defaultOutDir(tenant.id), "compose.env");
+  const ownerRefusals = checkOwnerRefusals(existsSync(composeEnv) ? /^VERA_DATA=(.+)$/m.exec(readFileSync(composeEnv, "utf8"))?.[1] : undefined);
   // After the servers' rows, and awaited on its own: a run takes seconds, and nothing else in the report waits on it.
   const sandboxRun = await checkSandboxRun(tenant, { clientsDir, offline });
   const desktopRun = await checkDesktopRun(tenant, { clientsDir, offline });
@@ -710,7 +723,7 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
   // The paths a host firewall cuts, each asked from inside a container, the way an agent and Hindsight reach it.
   const paths = offline ? [{ name: "paths", status: "skipped", reason: "offline" }] : [...(await checkSocketPaths(tenant)), ...(await checkMetadataReach(tenant))];
   const anyFail = [...features, ...servers, door, apps, ...services, gates, handoffs, ...access, ...skills, ...search, ...gws, ...subscriptionProxy, ...installServers, ...paths, ...code, openid, sharepoint, openidAccounts, peopleAddresses, awsStaticKey, bedrockCredential, ...bedrockModels, residency, sandboxImage, sandboxRun, desktopRun, fileStorage, ...(memoryDatabase ? [memoryDatabase] : [])].some((c) => c.status === "fail");
-  const report = { unstamped, recordOwners, features, servers, door: { name: tenant.domain, ...door }, apps, services, gates, handoffs, access, skills, search, gws, subscriptionProxy, installServers, paths, openid, sharepoint, openidAccounts, peopleAddresses, awsStaticKey, bedrockCredential, bedrockModels, residency, sandboxImage, sandboxRun, desktopRun, workspaceRunTimeout, code, fileStorage, memoryDatabase };
+  const report = { unstamped, recordOwners, features, servers, door: { name: tenant.domain, ...door }, apps, services, gates, handoffs, access, skills, search, gws, subscriptionProxy, installServers, paths, openid, sharepoint, openidAccounts, peopleAddresses, awsStaticKey, bedrockCredential, bedrockModels, residency, sandboxImage, sandboxRun, desktopRun, workspaceRunTimeout, ownerRefusals, code, fileStorage, memoryDatabase };
   if (json) {
     log(JSON.stringify(report, null, 2));
   } else {
@@ -737,6 +750,7 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
     log(`sandbox-run: ${sandboxRun.status}${sandboxRun.reason ? ` (${sandboxRun.reason})` : ""}`);
     if (tenant.features.desktop) log(`desktop-run: ${desktopRun.status}${desktopRun.reason ? ` (${desktopRun.reason})` : ""}`);
     log(`workspace-run-timeout: ${workspaceRunTimeout.status}${workspaceRunTimeout.reason ? ` (${workspaceRunTimeout.reason})` : ""}`);
+    log(`${ownerRefusals.name}: ${ownerRefusals.status}${ownerRefusals.reason ? ` (${ownerRefusals.reason})` : ""}`);
     log(`aws-static-key: ${awsStaticKey.status}${awsStaticKey.reason ? ` (${awsStaticKey.reason})` : ""}`);
     log(`bedrock-credential: ${bedrockCredential.status}${bedrockCredential.reason ? ` (${bedrockCredential.reason})` : ""}`);
     for (const m of bedrockModels) log(`${m.name}: ${m.status}${m.reason ? ` (${m.reason})` : ""}`);

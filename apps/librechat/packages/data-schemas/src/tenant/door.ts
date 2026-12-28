@@ -332,6 +332,7 @@ function within(filter: unknown, tables: readonly Table[]): boolean {
 }
 
 const WRITES: Record<string, true> = {
+  save: true,
   updateOne: true,
   updateMany: true,
   replaceOne: true,
