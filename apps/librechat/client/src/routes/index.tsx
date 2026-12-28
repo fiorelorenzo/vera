@@ -72,6 +72,11 @@ const loadFirstMinutes = () =>
     ),
   }));
 
+const loadGuideView = () =>
+  importWithRecovery(() => import('~/components/Guide/GuideView')).then((m) => ({
+    Component: m.default,
+  }));
+
 const loadApprovalLedgerView = () =>
   import('~/components/ApprovalLedger').then((m) => ({
     Component: m.default,
@@ -309,6 +314,11 @@ export const router = createBrowserRouter(
                 {
                   path: 'files/*',
                   lazy: loadWorkspaceFilesView,
+                },
+                {
+                  /** TENANT-ONLY: the guide. */
+                  path: 'guide/:door?/:page?',
+                  lazy: loadGuideView,
                 },
                 {
                   path: 'approvals',

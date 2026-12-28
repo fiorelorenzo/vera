@@ -1,4 +1,4 @@
-const { logger } = require('@librechat/data-schemas');
+const { logger, installationWork } = require('@librechat/data-schemas');
 const { Constants, APPROVED_IN_CHAT_MARK } = require('librechat-data-provider');
 const { agentLabel, storedAgentId } = require('./ownVoiceIds');
 const db = require('~/models');
@@ -494,13 +494,16 @@ async function listApprovalLedger({
   /** Required here, not at the top: the write paths above load with every MCP call, and a suite
    * that mocks `@librechat/data-schemas` must not have to build the models to import them. */
   const { User, Agent, Conversation } = require('~/db/models');
-  const page = await db.listApprovalLedger({
-    ...(canReadAll ? {} : { user: viewerId }),
-    state,
-    q,
-    cursor,
-    limit,
-  });
+  const list = () =>
+    db.listApprovalLedger({
+      ...(canReadAll ? {} : { user: viewerId }),
+      state,
+      q,
+      cursor,
+      limit,
+    });
+  /* TENANT-ONLY: everybody's rows are an administrator's to read, after the capability check (`canReadAll`). */
+  const page = await (canReadAll ? installationWork('administration', list) : list());
 
   const viewer = String(viewerId);
   const userIds = [...new Set(page.rows.map((row) => String(row.user)))];
@@ -517,14 +520,18 @@ async function listApprovalLedger({
   ];
   const [users, agents, conversations] = await Promise.all([
     userIds.length > 0
-      ? User.find({ _id: { $in: userIds } })
-          .select('name username email')
-          .lean()
+      ? installationWork('directory', () =>
+          User.find({ _id: { $in: userIds } })
+            .select('name username email')
+            .lean(),
+        )
       : [],
     agentIds.length > 0
-      ? Agent.find({ id: { $in: agentIds } })
-          .select('id name')
-          .lean()
+      ? installationWork('directory', () =>
+          Agent.find({ id: { $in: agentIds } })
+            .select('id name')
+            .lean(),
+        )
       : [],
     ownConversationIds.length > 0
       ? Conversation.find({ user: viewer, conversationId: { $in: ownConversationIds } })

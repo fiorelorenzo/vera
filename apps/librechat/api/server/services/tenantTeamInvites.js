@@ -75,13 +75,21 @@ function defaultTeamInvites() {
     addMembership: db.addMembership,
     listTeamMembers: db.listTeamMembers,
     removeMembership: db.removeMembership,
-    endTokens: (filter) => Token().updateMany(filter, { $set: { 'metadata.ended': true } }),
+    /* A team's invitations: tokens picked by their team, whose ids are nobody's account. */
+    endTokens: (filter) =>
+      installationWork('invitation-list', () =>
+        Token().updateMany(filter, { $set: { 'metadata.ended': true } }),
+      ),
     isListed: isListedAddress,
     inTooManyTeams,
-    listTokens: (filter) => Token().find(filter).sort({ createdAt: -1 }).lean(),
+    listTokens: (filter) =>
+      installationWork('invitation-list', () =>
+        Token().find(filter).sort({ createdAt: -1 }).lean(),
+      ),
     createToken: (record) => Token().create(record),
-    claimToken: (filter) => Token().findOneAndDelete(filter).lean(),
-    deleteTokens: (filter) => Token().deleteMany(filter),
+    claimToken: (filter) =>
+      installationWork('invitation-list', () => Token().findOneAndDelete(filter).lean()),
+    deleteTokens: (filter) => installationWork('invitation-list', () => Token().deleteMany(filter)),
     findUser: db.findUser,
     findUsers: db.findUsers,
     mayInvite,

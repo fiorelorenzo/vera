@@ -736,7 +736,21 @@ function createErasures(deps) {
     }
   }
 
-  return { request, run, cancel, release: releaseHeldAddress, get, list, retry, tick };
+  /* An erasure's jobs name nobody once over: what an administrator does with them is the erasure's own work. */
+  const asErasure =
+    (work) =>
+    (...args) =>
+      installationWork('erasure', () => work(...args));
+  return {
+    request,
+    run,
+    cancel: asErasure(cancel),
+    release: asErasure(releaseHeldAddress),
+    get: asErasure(get),
+    list: asErasure(list),
+    retry,
+    tick,
+  };
 }
 
 /** The addresses of the erasures not over yet, which nobody may be invited or added by. */

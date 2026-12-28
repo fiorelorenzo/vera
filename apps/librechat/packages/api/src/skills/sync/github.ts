@@ -2204,7 +2204,9 @@ function syncSourceInTenantContext(params: {
   if (!params.source.tenantId) {
     return syncSource(params);
   }
-  return tenantStorage.run({ tenantId: params.source.tenantId }, async () => syncSource(params));
+  /* TENANT-ONLY: the sync of a source writes skills whose author is no account. */
+  const job = { tenantId: params.source.tenantId, installation: 'timed-job' as const };
+  return tenantStorage.run(job, async () => syncSource(params));
 }
 
 function getGithubConfig(config: SkillSyncConfig | undefined): {

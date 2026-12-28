@@ -57,6 +57,8 @@ import ChatSettingsProvider from './ChatSettings';
 import { useHealthCheck } from '~/data-provider';
 import { Banner } from '~/components/Banners';
 import ChatRecord from './Record';
+/** TENANT-ONLY (components/Guide): a page of the guide opened over where the person is. */
+import GuideSheetHost from '~/components/Guide/GuideSheetHost';
 import store from '~/store';
 /** TENANT-ONLY (see hooks/useTenantInbox.ts). Must never reach a pr/* branch. */
 import useTenantInbox from '~/hooks/useTenantInbox';
@@ -296,6 +298,7 @@ function RootLayout() {
                 </div>
               </PromptGroupsProvider>
               <KeyboardShortcutsProvider />
+              <GuideSheetHost />
               <ReplyNotifications />
               <MessagesRetention />
               <AnalyticsConsent

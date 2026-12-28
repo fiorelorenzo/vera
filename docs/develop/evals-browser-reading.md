@@ -8,7 +8,7 @@ shows what was lost and what was saved. Everything is in `tools/evals/browser-re
 ## Running one
 
 ```
-node tools/evals/browser-reading/cli.mjs run --out <result.json>
+node tools/evals/browser-reading/cli.mjs run --out <result.json> [--reading-limit <characters>]
 node tools/evals/browser-reading/cli.mjs report <result.json>
 node tools/evals/browser-reading/cli.mjs compare <before.json> <after.json>
 ```
@@ -30,8 +30,8 @@ tabs, navigation, uploads, drags, dialogs), so that their definitions are not pa
 
 ## The questions
 
-Four pages, six questions each: a stock table of 200 lines, a shop of 36 identical cards in six categories, a long article with
-numbered contents and in-text links, and a hall's page with two forms, one of them behind a dialog. Each page asks for something
+Five pages, six questions each: a stock table of 200 lines, a shop of 36 identical cards in six categories, a long article with
+numbered contents and in-text links, a hall's page with two forms, one of them behind a dialog, and a cooperative's handbook of over 100,000 characters in the shortened tree (chapters, lending lists), which is read in parts: four of its answers are in parts a long reading only names. Each page asks for something
 at the top, in the middle, far down, in a link's address, about order or place, and for an action. They are in `pages.mjs`,
 where each expected answer is read from the data the page is built of.
 
@@ -76,6 +76,26 @@ One run on 27 December 2026, the same model, image and questions, with the guard
 The characters of the middle question went from 26,476 to 14,851. One snapshot of each page went from 52,189 to 31,205 (depot), 26,476
 to 13,756 (shop), 19,433 to 15,449 (garden, which is mostly prose) and 4,677 to 2,900 (hall). The model asked for a `verbose` snapshot
 where it did before, which is untouched.
+
+## A long page read in parts
+
+One run on 27 December 2026, the same model and image, with the guard cutting a reading over 40,000 characters into parts
+([servers/browser.md](servers/browser.md), "A long page") and offering `within`, `find` and `full` on every page, each a new reading:
+
+| Page | Right | Tool calls | Input tokens | Output tokens | Characters read |
+| --- | --- | --- | --- | --- | --- |
+| depot | 6/6 | 10 | 144338 | 1343 | 125273 |
+| shop | 6/6 | 9 | 75318 | 956 | 38732 |
+| garden | 6/6 | 8 | 71786 | 884 | 64769 |
+| hall | 6/6 | 10 | 59764 | 1130 | 19509 |
+| handbook | 6/6 | 9 | 87312 | 1068 | 58062 |
+| all | 30/30 | 46 | 438518 | 5381 | 306345 |
+
+The handbook read whole (`--reading-limit 100000000`, measured with the first version of the parts, which changes nothing of a whole
+reading): 6/6, 9 calls, 225088 input tokens, 219588 characters. The four pages under the limit are never cut, and still the model
+used `find` on them: 37 calls where the run above had 30, and 351,206 input tokens where it had 406,364.
+
+`--reading-limit <characters>` sets the limit for a run.
 
 ## Tests
 

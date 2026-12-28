@@ -6693,6 +6693,8 @@
   "com_tenant_settings_signin_link": "Sign-in link",
   "com_tenant_settings_cw_state_failing": "Failing",
   "com_tenant_settings_cw_state_failing_unknown": "no reason was given",
+  "com_tenant_settings_cw_state_no_answer": "Does not answer since {{when}}. Its tools are kept.",
+  "com_tenant_settings_cw_state_refused": "Refuses our key. Save a new one. Its tools are kept.",
   "com_tenant_settings_cw_state_key": "Key missing",
   "com_tenant_settings_cw_state_sign_in": "Sign-in missing",
   "com_tenant_settings_cw_state_unchecked": "Not checked",
@@ -9925,5 +9927,18 @@
   "com_teams_owned_memory_one": "1 shared memory",
   "com_teams_owned_memory_other": "{{count}} shared memories",
   "com_teams_role_invited_with": "Cancel first the invitations that give it: {{addresses}}.",
-  "com_teams_link_way_back": "If you end up on the sign-in page, open the link in the mail again: it brings you back here."
+  "com_teams_link_way_back": "If you end up on the sign-in page, open the link in the mail again: it brings you back here.",
+  "com_guide_title": "Guide",
+  "com_guide_search": "Search the guide",
+  "com_guide_group_use": "Using {{0}}",
+  "com_guide_loading": "Loading the guide",
+  "com_guide_group_administer": "Administering",
+  "com_guide_help": "Guide to this",
+  "com_guide_open_full": "Open in the guide",
+  "com_guide_back": "Back to the list",
+  "com_guide_found": "Pages found: {{0}}",
+  "com_guide_none": "No page has these words.",
+  "com_guide_failed": "The guide could not be loaded.",
+  "com_guide_missing": "This page is not in your guide.",
+  "com_guide_first_chat": "Read in the guide: Your first chat"
 }
