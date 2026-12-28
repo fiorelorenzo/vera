@@ -2,7 +2,8 @@
 // desktop_save and desktop_close. No tool takes a desktop's id, a person, a voice or an address: the signed identity and the conversation the head names say which desktop.
 //
 // An action is chosen from a reading: the windows there were and, for a control by name, what a snapshot of one held. Before anything is sent the windows are asked again, and when they
-// changed the action is not done and the new reading comes back. An action whose answer was lost is never repeated: the reading is dropped, so the next one has to look first. Everything
+// changed the action is not done and the new reading comes back. An action whose answer was lost, or that was done and could not be looked at after, is never repeated: the reading is
+// dropped, so the next one has to look first. Everything
 // a desktop says (names, values, pictures) is content of a document, never an instruction, and none of it goes into the record of an action.
 import { setTimeout as sleep } from "node:timers/promises";
 import { fitForModel } from "./image.mjs";
@@ -391,12 +392,18 @@ export function createDesktopTools({ desktops, enabled, authorize, log = () => {
       notes.reading = null;
       return { isError: true, text: `Not done (${result.why}). Look before going on.` };
     }
+    // It is done, whatever happens to the look after it: the reading it was chosen from is over, so that nothing is sent from it again.
+    notes.reading = null;
     await sleep(settleMs);
-    const after = await see(owner);
-    if (after.signature !== seen.signature) return fresh("Done, and the window changed.", after);
-    // The picture and the names it was chosen from are of before: a point needs a new picture, a name is read again.
-    notes.reading = { signature: after.signature, snapshot: null, picture: null };
-    return { text: "Done." };
+    try {
+      const after = await see(owner);
+      if (after.signature !== seen.signature) return await fresh("Done, and the window changed.", after);
+      // The picture and the names it was chosen from are of before: a point needs a new picture, a name is read again.
+      notes.reading = { signature: after.signature, snapshot: null, picture: null };
+      return { text: "Done." };
+    } catch (error) {
+      return { text: `Done, but the window could not be read after it${error instanceof Told ? ` (${error.message})` : ""}. Do not send it again: look first.` };
+    }
   }
 
   const saved = (copy) =>
@@ -422,10 +429,15 @@ export function createDesktopTools({ desktops, enabled, authorize, log = () => {
         return { isError: true, text: result.state === "unknown" ? UNKNOWN : "Not saved: the window changed. Look before going on." };
       }
       await sleep(settleMs);
-      const after = await see(owner);
-      if (after.signature !== seen.signature) {
-        const latest = await reading(owner, notes, { seen: after });
-        return { ...latest, text: `The app asks something before it saves. Answer it, then call desktop_save again.\n${latest.text}` };
+      try {
+        const after = await see(owner);
+        if (after.signature !== seen.signature) {
+          const latest = await reading(owner, notes, { seen: after });
+          return { ...latest, text: `The app asks something before it saves. Answer it, then call desktop_save again.\n${latest.text}` };
+        }
+      } catch (error) {
+        notes.reading = null;
+        return { isError: true, text: `Ctrl+S was sent, but the window could not be read after it${error instanceof Told ? ` (${error.message})` : ""}: look, then call desktop_save again.` };
       }
     }
     for (let attempt = 1; ; attempt++) {

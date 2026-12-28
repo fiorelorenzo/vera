@@ -10,7 +10,7 @@ A throwaway desktop for one app and one document: LibreOffice (Writer, Calc or I
 | the controller (NOCA's `computer_controller`) | python | `127.0.0.1:8000` of a container with no other interface, TLS, its own token |
 | Xtigervnc, the session and accessibility buses, openbox, LibreOffice | | unix sockets in `/tmp` only; no VNC port |
 
-`deploy/desktop-container/entrypoint.mjs` starts the display, the buses, the window manager and the controller, then the front, and waits. LibreOffice starts only when its document arrives (`PUT /document`), and the desktop is ready once its window shows, or once a question it asks before the document has stayed up two seconds (the import settings of a CSV, a password). When any of them exits, LibreOffice closed by its own menu included, the container says `desktop: <which> exited` on stderr and ends; once the document showed, it ends 20 seconds later, so that what was saved is taken out first. Closing the document (Ctrl+W, File > Close) ends it in the same way, with `desktop: the document was closed` (`deploy/desktop-container/watch.py`); a dialog, a print preview, a second window of the document or saving it under another name does not. The controller's certificate and token are made at each start. LibreOffice's home is the document directory, so "Save" of a new document and "Save as" start where a saved file is taken out from.
+`deploy/desktop-container/entrypoint.mjs` starts the display, the buses, the window manager and the controller, then the front, and waits. LibreOffice starts only when its document arrives (`PUT /document`), and the desktop is ready once its window shows, or once a question it asks before the document has stayed up two seconds (the import settings of a CSV, a password). Whether to update a presentation's links is never among them: the watcher answers it. When any of them exits, LibreOffice closed by its own menu included, the container says `desktop: <which> exited` on stderr and ends; once the document showed, it ends 20 seconds later, so that what was saved is taken out first. Closing the document (Ctrl+W, File > Close) ends it in the same way, with `desktop: the document was closed` (`deploy/desktop-container/watch.py`); a dialog, a print preview, a second window of the document or saving it under another name does not. The controller's certificate and token are made at each start. LibreOffice's home is the document directory, so "Save" of a new document and "Save as" start where a saved file is taken out from.
 
 ## Build
 
@@ -101,7 +101,7 @@ With `features.desktop` off the address lists no tool, and a tenant file whose v
 - **They changed**: the action is not done and the new reading comes back (the picture, and a dialog's controls).
 - **The controller refused it as stale** with nothing sent: it is repeated once, only for the control of the same name, role and place, in the same windows.
 - **Its answer was lost** (no answer, a 5xx, an `unknown` result): it is never repeated, and the next action is refused until a new reading.
-- **After an action that was done**, the windows are asked once more, and a change is answered with the new reading.
+- **After an action that was done**, the windows are asked once more, and a change is answered with the new reading. Where that look fails, the answer is still that it was done and must not be sent again, and the next action needs a new reading.
 
 A point is one of the last picture, and only until the next action. Readings give no coordinates: what LibreOffice's accessibility tree says of where a control is does not count its menu bar.
 
@@ -155,7 +155,7 @@ The bodies and answers are the controller's own (its `controllers/docs/computer.
 
 ## What a hostile document can reach
 
-LibreOffice runs with macros and scripts off, no link updated (DDE included), no linked content loaded and no offer to load it, and no presentation remote control (`deploy/desktop-container/lockdown.xcd`, every setting final, so neither a document nor a user profile changes it). Embedded objects stay usable, since a chart is one and LibreOffice aborts on inserting a chart without them.
+LibreOffice runs with macros and scripts off, no link updated in Calc or Writer (DDE included), no linked content loaded and no offer to load it, and no presentation remote control (`deploy/desktop-container/lockdown.xcd`, every setting final, so neither a document nor a user profile changes it). Impress and Draw have no setting against updating links: they ask, with yes as the default, and the watcher answers no before the desktop is handed to anyone (`watch.py`). Embedded objects stay usable, since a chart is one and LibreOffice aborts on inserting a chart without them.
 
 Treat that as the first line only and assume a document can take LibreOffice over. **Everything in the container is one user, so it then owns the whole container**: without a capability or a setuid program the parts cannot run as different users. It can read the bearer (from `/proc/1/environ`), the controller's token and key, and the documents; it can stand in for the front, open as many connections to the service as it likes and lie in what it answers. So:
 

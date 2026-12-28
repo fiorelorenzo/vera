@@ -32,6 +32,8 @@ function app() {
     sent: [],
     /** The scope of every snapshot asked. */
     scopes: [],
+    /** The windows cannot be asked. */
+    blind: false,
     /** Answers the next transactions, else they are dispatched: (body, res, container) */
     onAction: [],
   };
@@ -48,6 +50,7 @@ function app() {
     req.on("end", () => {
       const body = chunks.length ? JSON.parse(Buffer.concat(chunks)) : undefined;
       if (url.pathname === "/accessibility/roots") {
+        if (fake.blind) return res.destroy();
         const desktop = { root_id: "d", kind: "desktop", title: "Desktop", provider: "linux-x11", focused: false };
         return data(res, { roots: [desktop, ...fake.windows.flatMap((window) => [{ ...window, provider: "linux-x11" }, { ...window, root_id: `s${window.root_id}`, title: window.accessible ?? window.title, provider: "linux_atspi", focused: false, active: window.focused }])] });
       }
@@ -153,6 +156,21 @@ test("an action whose answer was lost is sent once and never again, and the next
   assert.match(lost.text, /not known.*not repeated/);
   assert.equal(records.at(-1).result, "unknown");
   assert.match((await call("desktop_act", { action: "press", name: "Bold" })).text, /^Not done: look first/);
+  assert.equal(fake.sent.length, 1);
+});
+
+test("an action that was done and could not be looked at after is said done, and is not sent again from what was read before", async (t) => {
+  const installed = await installation(t);
+  const { call, fake } = installed;
+  await open(installed);
+  fake.onAction.push((body, res) => {
+    fake.blind = true;
+    fake.dispatched(body, res);
+  });
+  const done = await call("desktop_act", { action: "keys", keys: "down" });
+  assert.match(done.text, /^Done, but the window could not be read.*Do not send it again: look first\.$/);
+  fake.blind = false;
+  assert.match((await call("desktop_act", { action: "keys", keys: "down" })).text, /^Not done: look first/);
   assert.equal(fake.sent.length, 1);
 });
 

@@ -9,8 +9,9 @@
         <prop oor:name="DisableMacrosExecution" oor:finalized="true"><value>true</value></prop>
         <prop oor:name="MacroSecurityLevel" oor:finalized="true"><value>3</value></prop>
         <prop oor:name="SecureURL" oor:finalized="true"><value/></prop>
-        <!-- Embedded objects stay usable (DisableActiveContent is left off): a chart is one, and with them off LibreOffice aborts when a chart is inserted. A DDE link is not followed because
-             no link is ever updated (Calc's Content/Update/Link below), and there is no Java, plugin or network here for an object to reach. -->
+        <!-- Embedded objects stay usable (DisableActiveContent is left off): a chart is one, and with them off LibreOffice aborts when a chart is inserted. Links, DDE included, are
+             never updated: by the Calc and Writer settings below, and in Impress and Draw, which have no such setting and ask, by the watcher answering no (watch.py). There is no
+             Java, plugin or network here for an object to reach. -->
         <prop oor:name="DisableActiveContent" oor:finalized="true"><value>false</value></prop>
         <!-- Linked content of a document from outside a trusted location (none is) is not loaded. -->
         <prop oor:name="BlockUntrustedRefererLinks" oor:finalized="true"><value>true</value></prop>
