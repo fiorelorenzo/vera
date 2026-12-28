@@ -13,8 +13,8 @@ export const guideSheetAtom = atom<GuideSheetState>(null);
 export function useOpenGuide() {
   const setSheet = useSetAtom(guideSheetAtom);
   return useCallback(
-    (page: string) => {
-      const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    /* The pressed element is passed in: Safari does not focus a button on a click. */
+    (page: string, opener: HTMLElement | null = null) => {
       if (window.history.state?.guideSheet !== true) {
         window.history.pushState({ ...window.history.state, guideSheet: true }, '');
       }

@@ -20,7 +20,7 @@ export default function GuideHelp({ place, className }: { place: GuidePlace; cla
         'text-text-secondary hover:bg-surface-hover hover:text-text-primary focus-visible:ring-text-primary grid size-11 shrink-0 place-items-center rounded-lg focus-visible:ring-2 focus-visible:outline-none',
         className,
       )}
-      onClick={() => open(GUIDE_PLACES[place])}
+      onClick={(event) => open(GUIDE_PLACES[place], event.currentTarget)}
     >
       <CircleHelp className="size-5" aria-hidden="true" />
     </button>

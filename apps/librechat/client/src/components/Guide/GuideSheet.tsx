@@ -71,6 +71,11 @@ export default function GuideSheet() {
           }}
           className="bg-presentation border-border-medium text-text-primary motion-safe:data-[state=open]:animate-in motion-safe:data-[state=open]:slide-in-from-bottom md:motion-safe:data-[state=open]:slide-in-from-right fixed inset-x-0 bottom-0 z-[140] flex h-[80dvh] flex-col rounded-t-2xl border-t focus-visible:outline-none md:inset-y-0 md:right-0 md:left-auto md:h-full md:w-[26rem] md:rounded-none md:border-t-0 md:border-l"
         >
+          {/* The sheet's grab handle, on a phone. */}
+          <div
+            aria-hidden="true"
+            className="bg-border-medium mx-auto mt-2 h-1 w-9 shrink-0 rounded-full md:hidden"
+          />
           <div className="border-border-light flex min-h-14 shrink-0 items-center gap-2 border-b py-1 ps-4 pe-2">
             <BookOpen aria-hidden="true" className="text-text-secondary size-4 shrink-0" />
             <DialogPrimitive.Title className="text-text-secondary min-w-0 flex-1 truncate text-sm font-medium">

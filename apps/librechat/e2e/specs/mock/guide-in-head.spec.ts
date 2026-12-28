@@ -8,7 +8,7 @@ test('the guide opens from the account menu and is searched', async ({ page }) =
   await expect(page).toHaveURL(/\/guide$/);
 
   await page.getByRole('searchbox', { name: 'Search the guide' }).fill('password');
-  await page.getByRole('button', { name: /^Browsers and passwords/ }).click();
+  await page.getByRole('button', { name: /Browsers and passwords/ }).click();
   await expect(page.getByRole('heading', { name: 'Browsers and passwords' })).toBeVisible();
 });
 

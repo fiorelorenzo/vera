@@ -146,7 +146,7 @@ export default function StillMissing() {
         type="button"
         aria-haspopup="dialog"
         className="border-border-light text-link focus-visible:ring-text-primary flex min-h-11 w-full items-center gap-2 border-t text-start text-sm font-medium focus-visible:ring-2 focus-visible:outline-none"
-        onClick={() => openGuide(GUIDE_PLACES['first-chat'])}
+        onClick={(event) => openGuide(GUIDE_PLACES['first-chat'], event.currentTarget)}
       >
         <BookOpen className="size-4 shrink-0" aria-hidden="true" />
         {localize('com_guide_first_chat')}

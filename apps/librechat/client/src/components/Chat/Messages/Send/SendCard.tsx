@@ -302,7 +302,7 @@ function CardBody({
       testId="send-card"
       flush
       /* The frame clips by default, which would hold the buttons at the card's end instead of the screen's. */
-      className="bg-surface-primary overflow-visible"
+      className="bg-surface-primary relative overflow-visible"
       motionKey={shown.length}
     >
       <h3 id={titleId} className="sr-only">

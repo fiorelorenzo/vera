@@ -1,16 +1,10 @@
-import { useState } from 'react';
 import { ChevronRight, Search } from 'lucide-react';
 import type { GuideDoor, GuidePage } from './api';
 import { marked, searchGuide, wordsOf } from './search';
-import type { TranslationKeys } from '~/hooks';
+import { GUIDE_GROUPS } from './groups';
 import { useGetStartupConfig } from '~/data-provider';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
-
-const GROUPS: Array<[GuideDoor, TranslationKeys]> = [
-  ['use', 'com_guide_group_use'],
-  ['administer', 'com_guide_group_administer'],
-];
 
 const ROW =
   'hover:bg-surface-hover focus-visible:ring-ring-primary flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2 text-start focus-visible:ring-2 focus-visible:outline-none';
@@ -31,15 +25,18 @@ function Marked({ text, words }: { text: string; words: string[] }) {
 export default function GuideList({
   pages,
   current,
+  query,
+  onQuery,
   onPick,
 }: {
   pages: GuidePage[];
   current?: string;
+  query: string;
+  onQuery: (query: string) => void;
   onPick: (id: string) => void;
 }) {
   const localize = useLocalize();
   const appTitle = useGetStartupConfig().data?.appTitle ?? '';
-  const [query, setQuery] = useState('');
   const words = wordsOf(query);
   const hits = searchGuide(pages, query);
 
@@ -57,7 +54,7 @@ export default function GuideList({
           autoComplete="off"
           aria-label={localize('com_guide_search')}
           placeholder={localize('com_guide_search')}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={(event) => onQuery(event.target.value)}
           className="border-border-medium bg-surface-secondary text-text-primary focus-visible:outline-text-primary h-11 w-full min-w-0 rounded-lg border pr-3 pl-9 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
         />
       </div>
@@ -72,6 +69,9 @@ export default function GuideList({
             {hits.map(({ page, snippet }) => (
               <li key={page.id}>
                 <button type="button" className={cn(ROW, 'block')} onClick={() => onPick(page.id)}>
+                  <span className="text-text-secondary block text-xs">
+                    {localize(GUIDE_GROUPS[page.door], { 0: appTitle })}
+                  </span>
                   <span className="block text-sm font-medium">
                     <Marked text={page.title} words={words} />
                   </span>
@@ -84,7 +84,7 @@ export default function GuideList({
           </ul>
         </>
       ) : (
-        GROUPS.map(([door, heading]) => {
+        (Object.keys(GUIDE_GROUPS) as GuideDoor[]).map((door) => {
           const own = pages.filter((page) => page.door === door);
           return own.length === 0 ? null : (
             <div key={door} role="group" aria-labelledby={`guide-group-${door}`} className="mb-3">
@@ -92,9 +92,9 @@ export default function GuideList({
                 id={`guide-group-${door}`}
                 className="text-text-secondary px-3 pt-2 pb-1 text-xs font-semibold"
               >
-                {localize(heading, { 0: appTitle })}
+                {localize(GUIDE_GROUPS[door], { 0: appTitle })}
               </h2>
-              <ul>
+              <ul className="divide-border-light divide-y">
                 {own.map((page) => (
                   <li key={page.id}>
                     <button

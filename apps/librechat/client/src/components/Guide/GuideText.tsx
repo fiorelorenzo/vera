@@ -54,13 +54,21 @@ function GuideText({
       pre: ({ children }) => (
         <pre className="bg-surface-secondary my-2 overflow-x-auto rounded-lg p-3">{children}</pre>
       ),
+      /* No wider than the phone it was taken on; a press opens it whole, to read a desktop one. */
       img: ({ src, alt }) => (
-        <img
-          src={pictureUrl(String(src))}
-          alt={alt ?? ''}
-          loading="lazy"
-          className="border-border-light my-3 h-auto w-full max-w-md rounded-lg border"
-        />
+        <a
+          href={pictureUrl(String(src))}
+          target="_blank"
+          rel="noreferrer"
+          className="focus-visible:ring-ring-primary my-3 block w-full max-w-97.5 rounded-lg focus-visible:ring-2 focus-visible:outline-none"
+        >
+          <img
+            src={pictureUrl(String(src))}
+            alt={alt ?? ''}
+            loading="lazy"
+            className="border-border-light h-auto w-full rounded-lg border"
+          />
+        </a>
       ),
       a: ({ href = '', children }) => {
         if (/^https?:\/\//.test(href)) {
