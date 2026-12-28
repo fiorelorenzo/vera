@@ -46,9 +46,8 @@ const forThose = (may) => (req, res, next) =>
 const managesPeople = forThose((user) => can(user, 'users.manage'));
 const readsProfiles = forThose((user) => can(user, 'settings.read'));
 /* The host asks as its sync account, an administrator of the head that no role of the tenant file lists. */
-const readsPasskeys = forThose(
-  (user) => user.role === SystemRoles.ADMIN || can(user, 'users.manage'),
-);
+const mayReadPasskeys = (user) => user.role === SystemRoles.ADMIN || can(user, 'users.manage');
+const readsPasskeys = forThose(mayReadPasskeys);
 
 /** The people of the head with an address, sorted so the 500 kept are always the same. */
 const listUsers = (fields) =>
@@ -59,7 +58,7 @@ const listUsers = (fields) =>
     .lean();
 
 router.get('/passkeys', readsPasskeys, async (req, res) => {
-  if (req.user.role !== SystemRoles.ADMIN && !can(req.user, 'users.manage')) {
+  if (!mayReadPasskeys(req.user)) {
     return forbidden(res);
   }
   try {
