@@ -15,7 +15,7 @@ const PEOPLE = [
   'dot@example.com',
   'mia@example.com',
   'mel@example.com',
-  '',
+  /* No empty address: the services give it no role, since that is somebody outside the installation, whom the head knows by role and never by address. */
 ];
 const VOICES = ['support', 'sales-bot', 'other', 'sam-private'];
 /** Whose a record is: the stamps a record may carry (none is the owner's) and the people who may ask, with the owner's head id too. */
@@ -460,12 +460,11 @@ describe('tenantAccess against packages/core (the host rule)', () => {
     expect(access.canUseVoice(user('sam@example.com'), 'other')).toBe(false);
     // a declared role with an empty voices list holds every voice
     expect(access.canUseVoice(user('olga@example.com'), 'sales-bot')).toBe(true);
-    // everyone else is the member role; a caller with no address holds no role at all
+    // everyone else is the member role, and an unnamed caller is a member too
     expect(access.canUseVoice(user('rando@example.com'), 'sales-bot')).toBe(false);
     expect(access.canUseVoice(user('rando@example.com'), 'support')).toBe(true);
     expect(access.can(user('rando@example.com'), 'browser.use')).toBe(false);
-    expect(access.can({ id: 'x' }, 'settings.read')).toBe(false);
-    expect(access.canUseVoice({ id: 'x' }, 'support')).toBe(false);
+    expect(access.can({ id: 'x' }, 'settings.read')).toBe(true);
     expect(access.can(null, 'settings.write')).toBe(false);
   });
 
@@ -602,7 +601,7 @@ describe('tenantAccess against packages/core (the host rule)', () => {
       owner: false,
     });
     expect(access.settingsAccess(undefined)).toEqual({
-      read: false,
+      read: true,
       write: false,
       credentials: false,
       users: false,

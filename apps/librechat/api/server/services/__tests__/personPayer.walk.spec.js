@@ -24,6 +24,9 @@ const BUILDS = [
   /function initialize(OpenAI|Anthropic|Google|Custom|Bedrock)\(/,
   /audio\/(speech|transcriptions)|text-to-speech/,
   /:generateContent|\/embed`/,
+  /\}(\/v1)?\/(chat\/completions|messages|responses|query)[`?]/,
+  /new (AzureChatOpenAI|Chat\w+|\w*Embeddings)\(/,
+  /\b(createCodeExecutionTool|createBashExecutionTool)\(/,
   /process\.env\.\w*(OPENAI|ANTHROPIC|GOOGLE|GEMINI|ASSISTANTS|AZURE|BEDROCK|IMAGE_GEN|DALLE|FLUX|SD_|OCR|MISTRAL|SERPER|TAVILY|SUBSCRIPTION_PROXY)\w*KEY\b/,
   /uploadMistralOCR\b|loadAuthValues\(\{|loadWebSearchAuth\(\{/,
 ];
@@ -34,56 +37,55 @@ const NO_CALL = 'reads configuration or lists models: no model is asked';
 
 /** Every file the walk finds, and either the case below that calls it as a person account or why no case is needed. */
 const KNOWN = {
-  'api/app/clients/tools/structured/FluxAPI.js': { called: 'paid tools' },
-  'api/app/clients/tools/structured/GeminiImageGen.js': { called: 'paid tools' },
-  'api/app/clients/tools/structured/OpenAIImageTools.js': { called: 'paid tools' },
-  'api/app/clients/tools/util/handleTools.js': { called: 'paid tools' },
-  'api/server/controllers/agents/client.js': { because: BY_OPTIONS },
-  'api/server/controllers/tools.js': { because: NO_CALL },
-  'api/server/middleware/moderateText.js': { because: 'the moderation endpoint is free of charge' },
-  'api/server/routes/codeModels.js': { because: BY_OPTIONS },
-  'api/server/services/Config/EndpointService.js': { because: NO_CALL },
-  'api/server/services/Endpoints/agents/initialize.js': { because: NO_CALL },
-  'api/server/services/Endpoints/assistants/initalize.js': { called: 'assistants' },
-  'api/server/services/Endpoints/azureAssistants/initialize.js': { called: 'Azure assistants' },
-  'api/server/services/Files/Audio/STTService.js': { called: 'speech to text' },
-  'api/server/services/Files/Audio/TTSService.js': { called: 'text to speech' },
-  'api/server/services/Files/VectorDB/crud.js': { called: 'embeddings' },
-  'api/server/services/Files/strategies.js': {
-    because: '`process.js` picks no configured OCR for a person account (`process.spec.js`)',
-  },
-  'api/server/services/firstMinutes.js': { because: BY_OPTIONS },
-  'api/server/services/quickPrompts/model.js': { because: BY_OPTIONS },
-  'api/strategies/googleStrategy.js': { because: 'sign-in with Google: no model' },
-  'packages/api/src/agents/activityLabels/host.ts': { because: BY_OPTIONS },
-  'packages/api/src/agents/activityLabels/runtime.ts': { because: BY_OPTIONS },
-  'packages/api/src/agents/initialize.ts': { because: BY_OPTIONS },
-  'packages/api/src/agents/memory.ts': { because: BY_OPTIONS },
-  'packages/api/src/agents/remoteSdk/client.ts': { because: BY_OPTIONS },
-  'packages/api/src/agents/run.ts': { called: 'summaries on another provider' },
-  'packages/api/src/endpoints/anthropic/initialize.ts': { called: 'Anthropic' },
-  'packages/api/src/endpoints/anthropic/llm.ts': { because: BY_OPTIONS },
-  'packages/api/src/endpoints/anthropic/vertex.ts': { called: 'Anthropic on Vertex' },
-  'packages/api/src/endpoints/bedrock/initialize.ts': { called: 'Bedrock' },
-  'packages/api/src/endpoints/config/endpoints.ts': { because: NO_CALL },
-  'packages/api/src/endpoints/config/providers.ts': { called: 'OpenAI' },
-  'packages/api/src/endpoints/config/responses.ts': { because: BY_OPTIONS },
-  'packages/api/src/endpoints/custom/initialize.ts': { called: 'a custom endpoint' },
-  'packages/api/src/endpoints/google/initialize.ts': { called: 'Google' },
-  'packages/api/src/endpoints/google/llm.ts': { because: BY_OPTIONS },
-  'packages/api/src/endpoints/models.ts': { because: NO_CALL },
-  'packages/api/src/endpoints/openai/config.ts': { because: BY_OPTIONS },
-  'packages/api/src/endpoints/ownVendor.ts': { called: 'OpenAI' },
-  'packages/api/src/endpoints/openai/initialize.ts': { called: 'OpenAI' },
-  'packages/api/src/files/mistral/crud.ts': {
-    because: '`process.js` picks no configured OCR for a person account (`process.spec.js`)',
-  },
-  'packages/api/src/files/provision/service.ts': {
-    because: 'sends files to the code sandbox; embeddings go through `uploadVectors`',
-  },
-  'packages/api/src/tools/pictures/generate.ts': { called: 'pictures' },
-  'packages/api/src/utils/azure.ts': { because: NO_CALL },
-  'packages/api/src/web/web.ts': { called: 'paid tools' },
+  'api/app/clients/tools/structured/FluxAPI.js': { calls: 1, called: 'paid tools' },
+  'api/app/clients/tools/structured/GeminiImageGen.js': { calls: 3, called: 'paid tools' },
+  'api/app/clients/tools/structured/OpenAIImageTools.js': { calls: 4, called: 'paid tools' },
+  'api/app/clients/tools/util/handleTools.js': { calls: 5, called: 'paid tools' },
+  'api/server/controllers/agents/client.js': { calls: 5, because: BY_OPTIONS },
+  'api/server/controllers/tools.js': { calls: 1, because: NO_CALL },
+  'api/server/middleware/moderateText.js': { calls: 1, because: 'the moderation endpoint is free of charge' },
+  'api/server/routes/codeModels.js': { calls: 3, because: BY_OPTIONS },
+  'api/server/services/Config/EndpointService.js': { calls: 2, because: NO_CALL },
+  'api/server/services/Endpoints/agents/initialize.js': { calls: 1, because: NO_CALL },
+  'api/server/services/Endpoints/assistants/initalize.js': { calls: 1, called: 'assistants' },
+  'api/server/services/Endpoints/azureAssistants/initialize.js': { calls: 1, called: 'Azure assistants' },
+  'api/server/services/Files/Audio/STTService.js': { calls: 2, called: 'speech to text' },
+  'api/server/services/Files/Audio/TTSService.js': { calls: 3, called: 'text to speech' },
+  'api/server/services/Files/VectorDB/crud.js': { calls: 1, called: 'embeddings' },
+  'api/server/services/Files/strategies.js': { calls: 2, because: '`process.js` picks no configured OCR for a person account (`process.spec.js`)' },
+  'api/server/services/ToolService.js': { calls: 1, called: 'code execution' },
+  'api/server/services/firstMinutes.js': { calls: 2, because: BY_OPTIONS },
+  'api/server/services/quickPrompts/model.js': { calls: 3, because: BY_OPTIONS },
+  'api/server/utils/sendEmail.js': { calls: 1, because: 'mail: no model' },
+  'api/strategies/googleStrategy.js': { calls: 2, because: 'sign-in with Google: no model' },
+  'packages/api/src/agents/activityLabels/host.ts': { calls: 4, because: BY_OPTIONS },
+  'packages/api/src/agents/activityLabels/runtime.ts': { calls: 1, because: BY_OPTIONS },
+  'packages/api/src/agents/initialize.ts': { calls: 3, because: BY_OPTIONS },
+  'packages/api/src/agents/memory.ts': { calls: 1, because: BY_OPTIONS },
+  'packages/api/src/agents/remoteSdk/client.ts': { calls: 1, because: BY_OPTIONS },
+  'packages/api/src/agents/run.ts': { calls: 8, called: 'summaries on another provider' },
+  'packages/api/src/endpoints/anthropic/initialize.ts': { calls: 2, called: 'Anthropic' },
+  'packages/api/src/endpoints/anthropic/llm.ts': { calls: 1, because: BY_OPTIONS },
+  'packages/api/src/endpoints/anthropic/vertex.ts': { calls: 1, called: 'Anthropic on Vertex' },
+  'packages/api/src/endpoints/bedrock/initialize.ts': { calls: 1, called: 'Bedrock' },
+  'packages/api/src/endpoints/config/endpoints.ts': { calls: 1, because: NO_CALL },
+  'packages/api/src/endpoints/config/providers.ts': { calls: 2, called: 'OpenAI' },
+  'packages/api/src/endpoints/config/responses.ts': { calls: 1, because: BY_OPTIONS },
+  'packages/api/src/endpoints/custom/initialize.ts': { calls: 3, called: 'a custom endpoint' },
+  'packages/api/src/endpoints/google/initialize.ts': { calls: 2, called: 'Google' },
+  'packages/api/src/endpoints/google/llm.ts': { calls: 1, because: BY_OPTIONS },
+  'packages/api/src/endpoints/models.ts': { calls: 3, because: NO_CALL },
+  'packages/api/src/endpoints/openai/config.ts': { calls: 3, because: BY_OPTIONS },
+  'packages/api/src/endpoints/ownVendor.ts': { calls: 3, called: 'OpenAI' },
+  'packages/api/src/endpoints/openai/initialize.ts': { calls: 2, called: 'OpenAI' },
+  'packages/api/src/files/mistral/crud.ts': { calls: 2, because: '`process.js` picks no configured OCR for a person account (`process.spec.js`)' },
+  'packages/api/src/files/provision/service.ts': { calls: 1, because: 'sends files to the code sandbox; embeddings go through `uploadVectors`' },
+  'packages/api/src/files/rag.ts': { calls: 1, called: 'document search' },
+  'packages/api/src/files/rag/context.ts': { calls: 1, called: 'document search' },
+  'packages/api/src/files/rag/search.ts': { calls: 1, called: 'document search' },
+  'packages/api/src/tools/pictures/generate.ts': { calls: 2, called: 'pictures' },
+  'packages/api/src/utils/azure.ts': { calls: 2, because: NO_CALL },
+  'packages/api/src/web/web.ts': { calls: 4, called: 'paid tools' },
 };
 
 function builders(dir, found) {
@@ -97,8 +99,12 @@ function builders(dir, found) {
       const code = fs
         .readFileSync(path.join(LIBRECHAT, file), 'utf8')
         .replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '');
-      if (BUILDS.some((mark) => mark.test(code))) {
-        found.push(file);
+      const calls = BUILDS.reduce(
+        (sum, mark) => sum + (code.match(new RegExp(mark.source, 'g'))?.length ?? 0),
+        0,
+      );
+      if (calls > 0) {
+        found[file] = calls;
       }
     }
   }
@@ -236,6 +242,7 @@ const PAID_TOOLS = [
   'azure-ai-search',
   'traversaal_search',
   'file_search',
+  'execute_code',
 ];
 
 /** How each builder is called as a person account with no key: it must refuse with `own_key_needed`. */
@@ -331,6 +338,34 @@ const CASES = {
       ).rejects.toThrow(NEEDED);
     }
   },
+  'code execution': () => {
+    const { getCodeApiAuthHeaders } = require('@librechat/api');
+    return expect(getCodeApiAuthHeaders(request(person()))).rejects.toThrow(NEEDED);
+  },
+  'document search': async () => {
+    const { createRagContextHandlers, hasEntityEmbeddings } = require('@librechat/api');
+    await expect(
+      hasEntityEmbeddings({ userId: uid, file_id: 'f1', entity_id: 'a1', query: 'boat' }),
+    ).rejects.toThrow(NEEDED);
+    const handlers = createRagContextHandlers({
+      req: request(person()),
+      userMessageContent: 'What is in it?',
+      ragApiUrl: base,
+      httpClient: require('axios'),
+      isEnabled: () => false,
+      generateShortLivedToken: () => 'token',
+      logAxiosError: () => {},
+    });
+    await handlers.processFile({ file_id: 'f1', filename: 'a.txt', embedded: true });
+    await expect(handlers.createContext()).rejects.toThrow(NEEDED);
+  },
+  'a person with no record': async () => {
+    const stranger = { id: '7'.repeat(24), email: 'nobody@outside.test' };
+    await expect(options('openAI', 'gpt-5', stranger)).rejects.toThrow(NEEDED);
+    await expect(options('openAI', 'gpt-5', { email: 'no-id@outside.test' })).rejects.toThrow(
+      NEEDED,
+    );
+  },
   pictures: async () => {
     const { createPictureTool } = require('@librechat/api');
     const said = await createPictureTool({ user: person() }).invoke({ prompt: 'a boat' });
@@ -340,8 +375,11 @@ const CASES = {
 
 describe('a person account never spends the installation’s money', () => {
   it('knows every file that builds a model client, calls a paid service or reads an installation key', () => {
-    const found = ROOTS.reduce((files, root) => builders(root, files), []);
-    expect(found.sort()).toEqual(Object.keys(KNOWN).sort());
+    const found = ROOTS.reduce((files, root) => builders(root, files), {});
+    /* The count is per file, so one more call in a known file is judged like a new file. */
+    expect(found).toEqual(
+      Object.fromEntries(Object.entries(KNOWN).map(([file, { calls }]) => [file, calls])),
+    );
     for (const [file, { called, because }] of Object.entries(KNOWN)) {
       expect([file, called == null ? because != null : CASES[called] != null]).toEqual([file, true]);
     }

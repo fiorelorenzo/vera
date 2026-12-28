@@ -202,24 +202,6 @@ const GUEST = Object.freeze({
 /** What a person account holds of the installation (`guestRole.js`), whatever the tenant file says: nothing, not one section. */
 const PERSON = Object.freeze({ ...GUEST, kind: 'person', grants: new Set(), sections: [] });
 
-/** No address, no role (`blocksOf` in `src/tenant/capabilities.mjs`): a member's kind with nothing of a member's, every kind of account refused. */
-const NO_ADDRESS = Object.freeze({
-  ...PERSON,
-  kind: 'member',
-  grants: new Set(),
-  cannotConnect: Object.freeze([
-    'google',
-    'services',
-    'whatsapp',
-    'telegram',
-    'browser',
-    'machine',
-    'plan',
-    'github',
-    'key',
-  ]),
-});
-
 /**
  * What `accessOf` answers when the tenant layer is inactive (plain upstream): no Settings grant, the product's own scoping and
  * skill grants, every voice, connector, model, and every section the rail can show.
@@ -266,9 +248,6 @@ const sumOf = (blocks, read) => [...new Set(blocks.flatMap(read))];
  */
 function roleAccess(access, user) {
   const email = normalizeEmail(user?.email);
-  if (email === '') {
-    return NO_ADDRESS;
-  }
   const { declared, blocks } = blocksOf(access, email);
   const voicePicker = blocks.some((block) => block.voicePicker === true);
   if ((email && email === normalizeEmail(access.owner)) || declared[0]?.admin === true) {

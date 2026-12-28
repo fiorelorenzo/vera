@@ -59,8 +59,11 @@ const PROJECT_AUDIENCES = new Set(['projects', 'planning', 'code-read']);
 /** The audience a paired machine's agent reaches with no voice: the value names the machine instead. */
 const MACHINE_AUDIENCES = new Set(['projects']);
 const PROJECT = /^[0-9a-f]{24}$/;
-/** The audiences a person account is signed for. A service joins when its door serves somebody outside the installation; none does yet. */
-const OUTSIDE_AUDIENCES = new Set();
+/**
+ * The audiences a person account is signed for: a service joins when its door serves somebody outside the installation. Their own API keys
+ * so far: `own-keys` for their browser's list, add and remove, `own-key` for the model client reading the key.
+ */
+const OUTSIDE_AUDIENCES = new Set(['own-keys', 'own-key']);
 
 const b64 = (value) => Buffer.from(value).toString('base64url');
 

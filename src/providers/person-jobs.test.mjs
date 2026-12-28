@@ -202,6 +202,7 @@ test("a person account with their own key pays with it, and the job waits once i
   try {
     const session = await double.jobs.open({ job: "skills", person: stranger });
     await session.call({ messages: ASK });
+    assert.deepEqual([...new Set(double.asked.map((ask) => ask.version))], ["v3"], "the service says it asks for somebody outside");
     people[stranger.address].ownKey = { own: false };
     await assert.rejects(session.call({ messages: ASK }), { name: "JobWaitingError", reason: "own_key_needed" });
     assert.deepEqual(model.calls.map((call) => call.headers["x-api-key"]), ["pat-own-key"]);
