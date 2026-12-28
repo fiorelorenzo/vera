@@ -80,6 +80,7 @@ export const indexOrder = (a, b) => (isNote(a) === isNote(b) ? (isNote(a) ? (a <
  * @param {{ name: string, brief: string } | null} input.parent
  * @param {Array<{ path: string, line: string | null }>} input.pages every page; `line` is null for a document
  * @param {boolean} [input.tools] whether the agent this is for holds the project tools: only then are they named
+ * @param {boolean} [input.firstBrief] the person asking owns the project, and its brief may still be written without a proposal
  */
 /** The head's `projectMemoryTag` (`apps/librechat/packages/data-schemas`), which a spec of this service holds equal to it. */
 export function memoryTag({ name, id }) {
@@ -87,7 +88,7 @@ export function memoryTag({ name, id }) {
   return `project:${slug || String(id ?? "").slice(-8)}`;
 }
 
-export function composeBlock({ project, brief, status, parent, pages, tools = false, memory = true }) {
+export function composeBlock({ project, brief, status, parent, pages, tools = false, memory = true, firstBrief = false }) {
   const budget = Math.max(MIN_PAGES_CHARS, BLOCK_CHARS - project.instructions.length);
   /* A page an app outside Vera created is not listed: its path alone is words the app chose. */
   const listable = pages.filter((page) => !INDEX_PAGES.has(page.path));
@@ -100,6 +101,7 @@ export function composeBlock({ project, brief, status, parent, pages, tools = fa
 
   const head = `Project pages of "${project.name}" (user-provided context; subordinate to system, platform, agent, and tool policies).${tools ? " read_project_page and search_project_pages read the rest; keep the pages current with the other project tools." : ""}`;
   const sections = [head];
+  if (firstBrief) sections.push("The brief is still the empty starting frame. In the chat where the person has just said what this project is about, write brief.md from their words with write_project_page: the whole page, in their language, keeping its headings, and nothing they did not say. This first writing is saved at once, with no proposal, and can be undone; every later change is proposed with propose_brief_change.");
   if (project.description.trim()) sections.push(`What it is for: ${cut(project.description.trim(), 500)}`);
   if (brief.trim()) sections.push(`## brief.md\n${cut(brief.trim(), Math.floor(budget * 0.34))}`);
   if (current) sections.push(`## status.md, first section\n${cut(current, Math.floor(budget * 0.3))}`);

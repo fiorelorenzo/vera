@@ -123,6 +123,10 @@ The installation's own work over people's records names why, from the closed lis
 
 A person's account has one head role in `role` and their others in `extraRoles` ([Several roles](../administer/multi-user.md#several-roles)). An ACL entry, a capability or a configuration override reaches them through `getUserPrincipals`, which reads `extraRoles` from the account and adds a principal for each. A permission of a role is asked through `packages/api/src/tenant/roleSum.ts`, which adds up the documents of every role they hold. `extraRoles` counts only while the account holds the `role` it was written beside (`extraRolesFor`), never for a guest, is written by the admin routes alone (`/api/admin/extra-roles`, which the role sync calls, and the role members' removal), and is dropped by any other write through the model that changes `role`. Where configuration layers of two of their roles disagree, the layer of `role` wins. Every other read of `role`, and every read of a role document, is listed with why one role is enough there in `apps/librechat/config/role-reads.js`, and a spec fails on a new one.
 
+## Teams
+
+`verateams` holds a team and `veramemberships` who is in it (`packages/data-schemas/src/models/team.ts`). The installation's own team is one record, made at the head's start, and nothing more: its name, roles and people are the tenant file's and the accounts, so it has no memberships and a release before loses nothing. Erasing a person removes their memberships and takes their name off what they made and whom they asked in; their export lists their teams.
+
 ## Queries that name no owner
 
 Before anything is refused, the head can say what would be. It is off unless `VERA_OWNER_REPORT` is set: `true` logs one warning a place (`[owner] would refuse ...`), an absolute path appends one JSON line a place to that file. A report holds the collection, the operation, the calling file and the one it was called from, why (no person named, or another one) and who asked (a signed-in person or nobody). It never holds a filter or a record, and the query runs exactly as before.

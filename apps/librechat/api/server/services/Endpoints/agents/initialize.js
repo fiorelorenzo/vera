@@ -115,6 +115,7 @@ const { processAddedConvo } = require('./addedConvo');
 const { addReachNote } = require('~/server/services/tenantReach');
 const { addAnswerNote, offServers } = require('~/server/services/tenantVera');
 const programKeys = require('~/server/services/outside/programKeys');
+const { neverATarget } = require('~/server/services/ownAgents');
 const { resolveTurnModel, addModelNote } = require('~/server/services/tenantModel');
 const { scheduledAgent } = require('~/server/services/tenantScheduleModel');
 const { addOtherVoicesNote } = require('~/server/services/tenantOtherVoices');
@@ -260,7 +261,9 @@ const initializeClientWithProvider = async ({
   }
   const appConfig = req.config;
   /* TENANT: the run of an event a program key sent finds no voice behind a handoff or a subagent that the key does not reach. */
-  const reached = programKeys.narrowing(req);
+  /** TENANT-ONLY: a person's own agent and the base of those are never delegated or handed off to (`ownAgents.js`). */
+  const narrowed = programKeys.narrowing(req);
+  const reached = (load) => neverATarget(narrowed(load));
   /* A run a program key narrows starts no turn by itself: that turn would carry no key to be judged by. */
   const completionWakeupsEnabled =
     backgroundCompletionWakeupsEnabled(appConfig?.endpoints?.[EModelEndpoint.agents]) &&

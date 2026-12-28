@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { needs } from "../../../deploy/test-sandbox/prerequisites.mjs";
 import { sandboxPolicyFromTenant, serve } from "../../install/docker-guard.mjs";
-import { dockerClient } from "./docker-api.mjs";
+import { dockerClient, sandboxRuntime } from "./docker-api.mjs";
 import { createSandbox } from "./sandbox.mjs";
 import { createWorkspace } from "./workspace.mjs";
 
@@ -43,7 +43,7 @@ async function rig(jobs = JOBS, timing = {}) {
   const refusals = [];
   const guard = serve({ policy, socket, upstream: DAEMON, log: (line) => (String(line).includes("refused") ? refusals.push(line) : undefined) });
   await new Promise((resolve) => (guard.listening ? resolve() : guard.once("listening", resolve)));
-  const sandbox = createSandbox({ workspace, docker: dockerClient({ socketPath: socket }), tenantId: "t", image: IMAGE, hostRoot: realpathSync(data), jobs, ...timing });
+  const sandbox = createSandbox({ workspace, runs: sandboxRuntime(dockerClient({ socketPath: socket })), tenantId: "t", image: IMAGE, hostRoot: realpathSync(data), jobs, ...timing });
   const files = (caller) => join(data, "people", `u-${caller.userId}`, "files", caller.voice);
   /** A file the service writes is the service's own (mode 0600, uid of the test); the container is uid 1000, which on a machine where the test runs as another user may not touch it. */
   const put = async (caller, path, content) => {

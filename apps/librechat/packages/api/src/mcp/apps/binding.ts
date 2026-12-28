@@ -1,3 +1,4 @@
+import { digestTenant } from '@librechat/data-schemas';
 import { createHmac, timingSafeEqual } from 'crypto';
 import type { MCPConnectionTarget, MCPOptions } from '../types';
 import { getMCPAppToolsPublicationGeneration } from '../toolsChanged';
@@ -61,8 +62,12 @@ export function createMCPAppBindingCodec(secret: string): MCPAppBindingCodec {
         return false;
       }
       const actual = Buffer.from(binding);
-      const expected = Buffer.from(create(subject));
-      return actual.length === expected.length && timingSafeEqual(actual, expected);
+      /* TENANT-ONLY: a view made before the installation's records had its tenant holds none. */
+      const forms = [subject, { ...subject, tenantId: digestTenant(subject.tenantId) }];
+      return forms.some((form) => {
+        const expected = Buffer.from(create(form));
+        return actual.length === expected.length && timingSafeEqual(actual, expected);
+      });
     },
   };
 }

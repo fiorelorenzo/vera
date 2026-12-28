@@ -55,9 +55,9 @@ export const STORES = [
     collections: ["tenantsharedprojects"],
   },
   {
-    id: "grants", export: "their groups and role grants and the guests they invited; what others shared with them is the others'", by: "head", how: "erase",
-    holds: "what was shared with them and when they opened a chat of it, their group memberships and role grants, the guests they invited",
-    models: ["AclEntry", "Group", "SystemGrant", "TenantGuest"],
+    id: "grants", export: "their teams, groups and role grants and the guests they invited; what others shared with them is the others'", by: "head", how: "erase",
+    holds: "what was shared with them and when they opened a chat of it, their group memberships and role grants, the guests they invited, their teams",
+    models: ["AclEntry", "Group", "SystemGrant", "TenantGuest", "VeraMembership", "VeraTeam"],
     collections: ["groups", "tokens", "pluginauths", "users"],
   },
   { id: "usage", export: "their spending ledger and balance", by: "head", how: "erase", holds: "their spending ledger and balance", models: ["Transaction", "Balance"] },

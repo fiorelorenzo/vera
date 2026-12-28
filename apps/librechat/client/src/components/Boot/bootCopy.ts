@@ -1,7 +1,7 @@
 /**
  * TENANT-ONLY. What the first screen is drawn from, kept on this device so a reload draws the app at
  * once and reads it again behind it: the config, the roles, the endpoints, the voices, the voice a chat
- * was set up with, the plan account the next turn uses, the quick prompts and the matters of Vera's
+ * was set up with, the plan account the next turn uses, the person's teams, the quick prompts and the matters of Vera's
  * rounds. Never a chat's title or messages, nor the words of a prompt written from them or of a matter:
  * of those only how many there are, so their room is held. One person and one build at a time; signing out removes it, in every tab.
  */
@@ -11,6 +11,7 @@ import { QUICK_PROMPTS_KEY } from '~/data-provider/QuickPrompts';
 import type { QuickPromptsAnswer } from '~/data-provider/QuickPrompts';
 import { MATTERS_KEY } from '~/data-provider/Initiative/matters';
 import type { MattersAnswer } from '~/data-provider/Initiative/matters';
+import { TEAMS_KEY } from '~/data-provider/Teams';
 
 export const BOOT_COPY_KEY = 'boot-copy';
 /**
@@ -58,6 +59,9 @@ export function isKept(key: QueryKey): boolean {
       return key.length === 1;
     case 'tenant-accounts':
       return key[1] === 'next';
+    /* The person's teams, so a reload draws their names where they were. */
+    case TEAMS_KEY[0]:
+      return key.length === 1;
     case QueryKeys.agents: {
       const params = key[1] as Record<string, unknown> | undefined;
       return params?.requiredPermission === PermissionBits.VIEW && Object.keys(params).length === 1;
@@ -179,6 +183,8 @@ function write(queryClient: QueryClient, user: string): void {
     .getQueryCache()
     .getAll()
     .filter((query) => isKept(query.queryKey) && query.state.data !== undefined)
+    /* "No teams here" is never kept: a restored one is not asked again, so teams turned on since would never show. */
+    .filter((query) => query.queryKey[0] !== TEAMS_KEY[0] || query.state.data !== null)
     .map((query): [QueryKey, unknown] => [query.queryKey, kept(query.queryKey, query.state.data)]);
   try {
     localStorage.setItem(BOOT_COPY_KEY, JSON.stringify({ user, build: build(), entries }));

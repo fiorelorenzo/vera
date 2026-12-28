@@ -27,7 +27,7 @@ import { CliError } from "./errors.mjs";
 import { runSync } from "./sync.mjs";
 import { avatarDigests, avatarsChanged, avatarsPending, uploadingPictures } from "./avatars.mjs";
 import { defaultOutDir, liveAccessFile, runRender } from "./render.mjs";
-import { AGENTS_FILE, recreateForNewAgents, refreshHead, runningHeadAccess, runSyncRoles, runUp } from "./up.mjs";
+import { AGENTS_FILE, recreateForNewAgents, refreshHead, refuseFailedSync, runningHeadAccess, runSyncRoles, runUp } from "./up.mjs";
 import { resolveTenant } from "./tenant-resolve.mjs";
 import { isDeepStrictEqual } from "node:util";
 import { accessForHead, withoutMembers } from "../../tenant/access-export.mjs";
@@ -127,7 +127,7 @@ export async function runApply({ repoRoot, tenant: tenantId, class: restartClass
         if (avatars) log("a voice's picture changed: the sync uploads the pictures again");
         return (deps.sync ?? runSync)({ repoRoot, tenant: tenantId, write: true, record: false, avatars }, log);
       });
-      if (synced.exitCode !== 0) throw new CliError(`sync-agents.mjs exited ${synced.exitCode}`, { exitCode: 1 });
+      refuseFailedSync(synced, stateDir, agentsBefore);
       const recreated = await recreateForNewAgents({ repoRoot, tenantId, compose, outDir: stateDir, before: agentsBefore }, log, { render: deps.render, up: deps.up });
       if (!recreated && restartClass === "sync") await refreshHead({ repoRoot, tenantId, compose }, log, { ask: deps.ask, restart: deps.restart });
     }

@@ -21,6 +21,7 @@ import type { ScheduleMCPConsentStorage } from './scheduleConsent';
 import type { ClearFileCodeEnvRefsParams } from '~/types/file';
 import type { FileStorageMethods } from './fileStorage';
 import { createToolApprovalGrantMethods } from './toolApprovalGrant';
+import { createTeamMethods, type TeamMethods } from './team'; // TENANT-ONLY
 import { createScheduleMCPConsentStorage } from './scheduleConsent';
 export { createScheduleMCPConsentStorage } from './scheduleConsent';
 export type { ScheduleMCPConsentStorage, ScheduleConsentSnapshot } from './scheduleConsent';
@@ -336,6 +337,7 @@ export { createMCPLastToolListMethods, type MCPLastToolListHolder, type MCPLastT
 export type AllMethods = PermissionPrincipalStorage &
   SubagentContentMethods &
   ToolApprovalGrantStorage &
+  TeamMethods & // TENANT-ONLY
   UserMethods &
   SessionMethods &
   TokenMethods &
@@ -593,6 +595,7 @@ export function createMethods(
       getChannelStorageConfig: deps.getChannelStorageConfig,
     }),
     ...createToolApprovalGrantMethods(mongoose),
+    ...createTeamMethods(mongoose), // TENANT-ONLY
     ...createSessionMethods(mongoose),
     ...createTokenMethods(mongoose),
     ...createTokenListMethods(mongoose),
@@ -601,7 +604,7 @@ export function createMethods(
     ...createResourceLockMethods(mongoose),
     ...createSubagentContentMethods(mongoose),
     ...createPasskeyMethods(mongoose),
-    ...createPersonAgentMethods(mongoose),
+    ...createPersonAgentMethods(mongoose, { deleteAgent: agentMethods.deleteAgent }),
     ...roleMethods,
     ...createKeyMethods(mongoose),
     ...createFileMethods(mongoose),
@@ -779,4 +782,4 @@ export type {
 export { recordAgentEventActorReceiptMetric, setAgentEventActorReceiptMetricObserver };
 
 export { createToolFavoriteMethods } from './favorite';
-export { personAgentNameKey } from './personAgent';
+export { personAgentNameKey, OWN_AGENT_PREFIX, OWN_BASE_CATEGORY } from './personAgent';

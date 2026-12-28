@@ -42,6 +42,7 @@ export default function PageShell({
   title,
   titleTestId,
   leading,
+  mark,
   meta,
   actions,
   width = 'reading',
@@ -55,6 +56,8 @@ export default function PageShell({
   titleTestId?: string;
   /** The phone's leading control; the sidebar's button when absent. Never drawn from 768px. */
   leading?: ReactNode;
+  /** What stands for the thing the page is about, before its title: a team's mark. */
+  mark?: ReactNode;
   /** A short fact after the title: a count, a state. */
   meta?: ReactNode;
   /** What the page does, at the right end of the header. */
@@ -85,6 +88,7 @@ export default function PageShell({
               {leading ?? <OpenSidebar className={PAGE_LEADING} />}
             </div>
           ) : null}
+          {mark}
           <h1
             data-testid={titleTestId}
             data-page-title=""

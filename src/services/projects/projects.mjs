@@ -1,6 +1,7 @@
 // What a caller may reach and do. A caller is `{ userId, email, voice?, machine? }` from the head's signed identity and nothing else
 // (`../../tenant/service-access.mjs`). Every operation starts from the projects that person can read (`records`), narrowed to the
 // voice's own for a call through a client voice, so a project outside that reach answers as one that does not exist.
+import { createHash } from "node:crypto";
 import { composeBlock, firstLine, firstLineAt, FROM_OUTSIDE } from "./context.mjs";
 import { ProjectError, isPagePath } from "./store.mjs";
 
@@ -33,18 +34,24 @@ export function textOf(content) {
 const stamped = (file, change) => ({ ...file, updatedAt: change?.at ?? null, author: change?.author ?? null, actor: change?.actor ?? null, voice: change?.voice ?? null, chat: change?.chat ?? null, commit: change?.commit ?? null, op: change?.op ?? null });
 
 const seedSubject = "start from the frame";
+const BRIEF = "brief.md";
+/** How long after the owner sends an answer on the question's screen the chat it started may write the brief unasked. */
+const ARMED_MS = 60 * 60 * 1000;
+/** The head's clock stamps the chat, this one the arming. */
+const SKEW_MS = 60 * 1000;
+const digest = (words) => createHash("sha256").update(words.trim()).digest("hex");
 const MAX_MATCHES = 40;
 const READS_AT_ONCE = 8;
 
 /**
  * @param {object} deps
  * @param {ReturnType<import("./store.mjs").createStore>} deps.store
- * @param {{ list(userId: string): Promise<Array<object>> }} deps.records
+ * @param {{ list(userId: string): Promise<Array<object>>, opening(userId: string, conversationId: string): Promise<{ projectId: string, at: number, text: string } | null> }} deps.records
  * @param {() => Record<string, string | Buffer>} [deps.frame]  the installation's frame
  * @param {ReturnType<import("./proposals.mjs").createProposals>} [deps.proposals]
  * @param {() => boolean} [deps.memory]  whether the installation keeps a memory, whose tags a chat's block then names
  */
-export function createProjects({ store, records, frame = () => ({}), proposals, removed, memory = () => true }) {
+export function createProjects({ store, records, frame = () => ({}), proposals, removed, memory = () => true, now = Date.now }) {
   async function reachable(caller) {
     const reached = (await records.list(caller.userId)).filter((project) => inReach(caller, project));
     // A project that is read again has its pages again, before anything is started in their place.
@@ -85,6 +92,73 @@ export function createProjects({ store, records, frame = () => ({}), proposals, 
       // Two first openings at once: the second finds the pages already there.
       if (error.code !== "conflict") throw error;
     });
+  }
+
+  /**
+   * Whether the brief is still the one the project started with: the only change that ever touched it is the one that put the
+   * starting pages there. Read from the history, so a brief emptied, deleted or undone back to the frame counts as touched.
+   */
+  async function briefUntouched(repo) {
+    const changes = await store.history(repo, { path: BRIEF, limit: 2 });
+    return changes.length === 1 && changes[0].op === "frame";
+  }
+
+  /**
+   * Whether the first brief is still on offer, which is when the page asks what the project is about: the owner's project, made by them less than a day ago (`firstBriefUntil`),
+   * the offer not spent (put aside, or a proposed brief answered), no sub-project shared (its members read this brief, and would
+   * get it with no card), and the brief untouched. The offer alone writes nothing (`armedFirstBrief`).
+   */
+  async function firstBriefOpen(project) {
+    if (project.access !== "owner" || !(project.firstBriefUntil > now()) || proposals?.firstBriefSpent(project.id)) return false;
+    if ((await records.list(project.userId)).some((child) => child.parentId === project.id && child.shared)) return false;
+    return briefUntouched(project.id);
+  }
+
+  /**
+   * The words the owner just sent from the question's screen, while the offer stands. Only this lets a write skip the proposal:
+   * a schedule or a round never answers there, so it only proposes. Sent again, the new words and their hour replace the old.
+   */
+  async function armFirstBrief(caller, id, words) {
+    const project = await open(caller, id);
+    if (caller.voice || caller.machine || !(await firstBriefOpen(project))) throw new ProjectError("forbidden", "this project's first brief is not on offer");
+    if (typeof words !== "string" || !words.trim()) throw new ProjectError("invalid", "words is the answer sent, as text");
+    proposals.armFirstBrief(project.id, { words: digest(words), at: now() });
+  }
+
+  /** What the owner armed, while its hour and the offer last; else null. */
+  async function armedFirstBrief(project) {
+    const armed = proposals?.firstBriefArmed(project.id);
+    return armed && now() - armed.at < ARMED_MS && (await firstBriefOpen(project)) ? armed : null;
+  }
+
+  /** Whether this chat is the one the armed answer started: begun since, filed in the project, and opening with those words. */
+  async function startedBy(caller, project, armed, conversationId) {
+    const opening = conversationId ? await records.opening(caller.userId, conversationId) : null;
+    return opening !== null && opening.projectId === project.id && opening.at >= armed.at - SKEW_MS && digest(opening.text) === armed.words;
+  }
+
+  /** The owner put the question aside: the offer is over for good. */
+  async function putFirstBriefAside(caller, id) {
+    const project = await open(caller, id);
+    if (project.access !== "owner") throw new ProjectError("forbidden", "only the project's owner puts its first question aside");
+    proposals?.spendFirstBrief(project.id);
+  }
+
+  /**
+   * The one write of a brief that is not a proposal: the first, from what its owner just said the project is about. Only through a
+   * voice, in a chat of that project (both from the signed identity), while `armedFirstBrief`, and from the chat the armed answer
+   * started (`conversationId` is the head's, sent beside the call: no argument reaches it). The write is on the version read before
+   * those checks, so of two at once one is refused.
+   */
+  async function writeFirstBrief(caller, id, content, actor, conversationId) {
+    const project = await openToWrite(caller, id);
+    const refused = () => new ProjectError("invalid", "the brief changes only when the person accepts: use propose_brief_change");
+    if (!caller.voice || caller.machine || caller.project !== project.id) throw refused();
+    await seed(caller, project, { writing: true });
+    const base = (await store.files(project.id)).find((file) => file.path === BRIEF)?.version;
+    const armed = await armedFirstBrief(project);
+    if (!armed || !(await startedBy(caller, project, armed, conversationId))) throw refused();
+    return store.write(project.id, [{ path: BRIEF, content, base }], actor);
   }
 
   /** The brief of a project and of the one it sits under, which a sub-project reads. */
@@ -159,6 +233,7 @@ export function createProjects({ store, records, frame = () => ({}), proposals, 
       pages: await linesOf(project.id, files),
       tools,
       memory: memory(),
+      firstBrief: tools && (await armedFirstBrief(project)) !== null,
     });
   }
 
@@ -166,7 +241,7 @@ export function createProjects({ store, records, frame = () => ({}), proposals, 
     const project = await open(caller, id);
     await seed(caller, project);
     const [files, changes] = await Promise.all([store.files(project.id), store.lastChanges(project.id)]);
-    return { project, pages: files.map((file) => stamped(file, changes.get(file.path))) };
+    return { project, pages: files.map((file) => stamped(file, changes.get(file.path))), firstBrief: await firstBriefOpen(project) };
   }
 
   async function read(caller, id, path) {
@@ -273,6 +348,8 @@ export function createProjects({ store, records, frame = () => ({}), proposals, 
     let written = null;
     if (accept && proposal.kind === "entry") written = await append(project.id, proposal, actor);
     else if (accept) written = await store.write(project.id, [{ path: proposal.path, content: proposal.content, base: proposal.base }], actor, { op: "accept" });
+    /* Yes or no to a proposed brief, the person has decided what the brief is: nothing writes it unasked after that. */
+    if (proposal.kind !== "entry" && proposal.path === BRIEF) proposals.spendFirstBrief(project.id);
     proposals.remove(project.id, proposal.id);
     return { accepted: accept, commit: written?.commit ?? null };
   }
@@ -289,5 +366,5 @@ export function createProjects({ store, records, frame = () => ({}), proposals, 
     return had ? 1 : 0;
   }
 
-  return { list: reachable, open, pages, read, brief, context, write, history, undo, search, addNote, propose, pending, decide, removeGone };
+  return { list: reachable, open, pages, read, brief, context, write, writeFirstBrief, armFirstBrief, putFirstBriefAside, history, undo, search, addNote, propose, pending, decide, removeGone };
 }

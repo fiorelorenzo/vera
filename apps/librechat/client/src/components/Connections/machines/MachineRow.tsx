@@ -4,6 +4,7 @@ import { ChevronDown, KeyRound, Pencil, PowerOff, Trash2 } from 'lucide-react';
 import { Button, Input, StatusBadge } from '@librechat/client';
 import { LOOK as SHARED } from '~/components/Status/vocabulary';
 import type { Look } from '~/components/Status/vocabulary';
+import type { TranslationKeys } from '~/hooks';
 import { useLocalize } from '~/hooks';
 import { cn, formatAgo, formatDay } from '~/utils';
 import { Callout, ENTER, StepDialog } from '~/components/TenantSettings/ui';
@@ -44,6 +45,7 @@ const LOOK: Record<MachineState, Look> = {
   stale: SHARED.attention,
   new: SHARED.waiting,
   attention: SHARED.failed,
+  ended: SHARED.stopped,
   revoked: { tone: 'warning', icon: PowerOff },
 };
 
@@ -52,6 +54,7 @@ const STATE_WORD = {
   stale: 'com_machines_state_stale',
   new: 'com_machines_state_new',
   attention: 'com_machines_state_attention',
+  ended: 'com_machines_state_ended',
   revoked: 'com_machines_state_revoked',
 } as const satisfies Record<MachineState, string>;
 
@@ -465,7 +468,10 @@ function RenameDialog({ machine, onClose }: { machine: Machine; onClose: () => v
 function RotateDialog({ machine, onClose }: { machine: Machine; onClose: () => void }) {
   const localize = useLocalize();
   const rotate = useRotateKey();
-  const pairAgain = failureOf(rotate.error).code === 'PAIR_AGAIN';
+  const { code } = failureOf(rotate.error);
+  let failed: TranslationKeys = 'com_machines_rotate_failed';
+  if (code === 'PAIR_AGAIN') failed = 'com_machines_rotate_pair';
+  if (code === 'MACHINE_KEY_ENDED') failed = 'com_machines_rotate_ended';
   return (
     <StepDialog
       open
@@ -498,7 +504,7 @@ function RotateDialog({ machine, onClose }: { machine: Machine; onClose: () => v
       <p className="text-text-secondary text-sm">{localize('com_machines_rotate_help')}</p>
       {rotate.isError ? (
         <p role="alert" className="text-status-error text-sm">
-          {localize(pairAgain ? 'com_machines_rotate_pair' : 'com_machines_rotate_failed')}
+          {localize(failed)}
         </p>
       ) : null}
     </StepDialog>
@@ -618,6 +624,10 @@ export function MachineRow({
           : localize('com_machines_note_never');
       case 'new':
         return localize('com_machines_note_new');
+      case 'ended':
+        return localize('com_machines_note_ended', {
+          date: formatDay(machine.endsAt ?? '', lang),
+        });
       case 'revoked':
         return localize('com_machines_note_revoked');
       default:
@@ -626,6 +636,24 @@ export function MachineRow({
           : localize('com_machines_note_unused');
     }
   })();
+  /** When the key was last used and when it ends, for as long as it works. */
+  let keyLine: string | null = null;
+  if (machine.endsAt && state !== 'ended' && state !== 'revoked') {
+    const date = formatDay(machine.endsAt, lang);
+    keyLine = machine.lastSeenAt
+      ? localize('com_machines_key_used_ends', {
+          when: formatAgo(machine.lastSeenAt, lang),
+          date,
+        })
+      : localize('com_machines_key_unused_ends', { date });
+  }
+  const status = (
+    <>
+      <StatusBadge {...look} label={localize(STATE_WORD[state])} />
+      {note ? <span className="text-text-secondary block text-xs">{note}</span> : null}
+      {keyLine ? <span className="text-text-secondary block text-xs">{keyLine}</span> : null}
+    </>
+  );
 
   if (owner !== undefined) {
     return (
@@ -646,10 +674,7 @@ export function MachineRow({
             </span>
           )}
         </Cell>
-        <Cell label={localize('com_machines_col_state')}>
-          <StatusBadge {...look} label={localize(STATE_WORD[state])} />
-          {note ? <span className="text-text-secondary block text-xs">{note}</span> : null}
-        </Cell>
+        <Cell label={localize('com_machines_col_state')}>{status}</Cell>
         <Cell label={localize('com_machines_col_agents')}>
           {machine.agents.length > 0 ? (
             <AgentChips agents={machine.agents} />
@@ -689,10 +714,7 @@ export function MachineRow({
         <span className="block min-w-0 text-sm font-semibold break-words">{machine.name}</span>
         <span className="text-text-secondary block text-xs">{meta}</span>
       </Cell>
-      <Cell label={localize('com_machines_col_state')}>
-        <StatusBadge {...look} label={localize(STATE_WORD[state])} />
-        {note ? <span className="text-text-secondary block text-xs">{note}</span> : null}
-      </Cell>
+      <Cell label={localize('com_machines_col_state')}>{status}</Cell>
       <Cell label={localize('com_machines_col_agents')}>
         {machine.agents.length > 0 ? (
           <AgentChips agents={machine.agents} />

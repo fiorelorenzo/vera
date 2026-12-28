@@ -701,7 +701,7 @@ export interface AgentDeps {
 /** The agent fields a models list reads. */
 export type AgentModelSummary = Pick<
   IAgent,
-  '_id' | 'id' | 'name' | 'description' | 'provider' | 'author'
+  '_id' | 'id' | 'name' | 'description' | 'provider' | 'author' | 'category'
 > & { createdAt?: Date };
 
 export interface AgentGraphNode {
@@ -1496,7 +1496,7 @@ export function createAgentMethods(
     const Agent = mongoose.models.Agent as Model<IAgent>;
     return await Agent.find(
       { _id: { $in: agentIds } },
-      { id: 1, name: 1, description: 1, provider: 1, author: 1, createdAt: 1 },
+      { id: 1, name: 1, description: 1, provider: 1, author: 1, createdAt: 1, category: 1 },
     ).lean<AgentModelSummary[]>();
   }
 

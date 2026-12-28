@@ -32,6 +32,8 @@ export type CreateChatProjectInput = {
   parentProjectId?: string | null;
   /** TENANT-ONLY: the voice the project is bound to; `null` leaves it to the chat voice alone. */
   voice?: string | null;
+  /** TENANT-ONLY: the person is making it and will be asked what it is about. Read at creation alone. */
+  firstBrief?: boolean;
   /** TENANT-ONLY: older memory tags that belong to the project. */
   memoryTags?: string[];
   /** TENANT-ONLY: set only by the route that checked them against the tracker (`tenantProjectWork.js`). */
@@ -46,6 +48,9 @@ export type UpdateChatProjectInput = Partial<CreateChatProjectInput> & {
 
 /** A reference is `<provider id>/<model id>`; this bounds what the project row stores, the allowed-list check is the caller's. */
 export const MAX_MODEL_OVERRIDE_LENGTH = 200;
+
+/** How long after a project is made its first brief may still be written with no proposal. */
+export const FIRST_BRIEF_MS: number = 24 * 60 * 60 * 1000;
 
 export const CHAT_PROJECT_CONFLICT = 'Project revision conflict';
 
@@ -421,6 +426,7 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
 
     const project = await ChatProject.create({
       ...sanitized,
+      ...(input.firstBrief === true && { firstBriefUntil: new Date(Date.now() + FIRST_BRIEF_MS) }),
       user,
       conversationCount: 0,
       lastConversationAt: null,
@@ -450,8 +456,8 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     }
     /* A chat turn of a member reads the record again (its plan, its context). */
     leaveOpen(pass);
-    /** The owner's activity, older tags and tracker links are theirs: a member gets their own activity and no link. */
-    const { trackerLinks: _links, ...record } = project;
+    /** The owner's activity, older tags, tracker links and first question are theirs: a member gets their own activity alone. */
+    const { trackerLinks: _links, firstBriefUntil: _until, ...record } = project;
     return { ...record, ...(await ownActivity(user, project)), access } as IChatProject;
   }
 

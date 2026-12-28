@@ -14,6 +14,7 @@ import { createAgentTriggerUserPurgeModel } from './triggerUserPurge';
 import { createRefreshTokenBridgeModel } from './refreshTokenBridge';
 import { createAgentTriggerDeliveryModel } from './triggerDelivery';
 import { createToolApprovalGrantModel } from './toolApprovalGrant';
+import { createTeamModel, createTeamMembershipModel } from './team'; // TENANT-ONLY
 import { createSkillUploadIntentModel } from './skillUploadIntent';
 import { createSubagentContentModel } from './subagentContent';
 import { createChannelIdentityModel } from './channelIdentity';
@@ -78,6 +79,9 @@ export function createModels(mongoose: typeof import('mongoose')): {
   StoredResponse: ReturnType<typeof createStoredResponseModel>;
   ResponseScope: ReturnType<typeof createResponseScopeModel>;
   ToolApprovalGrant: ReturnType<typeof createToolApprovalGrantModel>;
+  /* TENANT-ONLY */
+  VeraTeam: ReturnType<typeof createTeamModel>;
+  VeraMembership: ReturnType<typeof createTeamMembershipModel>;
   Token: ReturnType<typeof createTokenModel>;
   Session: ReturnType<typeof createSessionModel>;
   Passkey: ReturnType<typeof createPasskeyModel>;
@@ -152,6 +156,9 @@ export function createModels(mongoose: typeof import('mongoose')): {
     StoredResponse: createStoredResponseModel(mongoose),
     ResponseScope: createResponseScopeModel(mongoose),
     ToolApprovalGrant: createToolApprovalGrantModel(mongoose),
+    /* TENANT-ONLY */
+    VeraTeam: createTeamModel(mongoose),
+    VeraMembership: createTeamMembershipModel(mongoose),
     Token: createTokenModel(mongoose),
     Session: createSessionModel(mongoose),
     Passkey: createPasskeyModel(mongoose),
