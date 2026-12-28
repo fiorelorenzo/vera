@@ -116,6 +116,7 @@ const { addReachNote } = require('~/server/services/tenantReach');
 const { addAnswerNote, offServers } = require('~/server/services/tenantVera');
 const programKeys = require('~/server/services/outside/programKeys');
 const { neverATarget } = require('~/server/services/ownAgents');
+const { isPerson } = require('~/server/services/guestRole');
 const { resolveTurnModel, addModelNote } = require('~/server/services/tenantModel');
 const { scheduledAgent } = require('~/server/services/tenantScheduleModel');
 const { addOtherVoicesNote } = require('~/server/services/tenantOtherVoices');
@@ -399,13 +400,16 @@ const initializeClientWithProvider = async ({
         throw new Error('Agent not found');
       }
 
-      const validationResult = await validateAgentModel({
-        req,
-        res,
-        getEndpointModels,
-        logViolation,
-        agent: primaryAgent,
-      });
+      /** TENANT-ONLY: the model of somebody only in a team is one of the product's vendors', chosen against their keys, not the installation's list. */
+      const validationResult = isPerson(req.user)
+        ? { isValid: true }
+        : await validateAgentModel({
+            req,
+            res,
+            getEndpointModels,
+            logViolation,
+            agent: primaryAgent,
+          });
       if (!validationResult.isValid) {
         throw new Error(validationResult.error?.message);
       }
@@ -728,13 +732,15 @@ const initializeClientWithProvider = async ({
 
   /** TENANT-ONLY: the model of this turn, by conversation, then project, then the voice's own, and only one the
    *  person's role lists; the voice's stored agent is never touched, this is a per-run copy. */
-  const modelChoice = await resolveTurnModel({
-    req,
-    endpointOption,
-    requestConversation,
-    storedAgent: storedPrimaryAgent,
-    getChatProject: db.getChatProject,
-  });
+  const modelChoice = isPerson(req.user)
+    ? { agent: storedPrimaryAgent }
+    : await resolveTurnModel({
+        req,
+        endpointOption,
+        requestConversation,
+        storedAgent: storedPrimaryAgent,
+        getChatProject: db.getChatProject,
+      });
   /** TENANT-ONLY: a scheduled chat's own model and effort, else the installation's for scheduled chats (`tenantScheduleModel.js`). */
   const primaryAgent = await scheduledAgent({
     req,
@@ -757,7 +763,10 @@ const initializeClientWithProvider = async ({
   const fileSearchAvailable = fileSearchCapabilityEnabled && toolRoleGrants?.fileSearch === true;
 
   const agentConfigs = new Map();
-  const allowedProviders = new Set(appConfig?.endpoints?.[EModelEndpoint.agents]?.allowedProviders);
+  /** TENANT-ONLY: which providers the installation's agents may use says nothing of a person's own key. */
+  const allowedProviders = new Set(
+    isPerson(req.user) ? [] : appConfig?.endpoints?.[EModelEndpoint.agents]?.allowedProviders,
+  );
 
   /** Event-driven mode: only load tool definitions, not full instances */
   const loadTools = createToolLoader(
