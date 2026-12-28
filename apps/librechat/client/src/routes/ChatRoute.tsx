@@ -19,7 +19,7 @@ import {
   logger,
   clearMessagesCache,
 } from '~/utils';
-import { isOwnVoice } from '~/utils/ownAgents';
+import { firstSpec, isOwnVoice } from '~/utils/ownAgents';
 import {
   usePrefetchConversationMessages,
   useGetConvoIdQuery,
@@ -221,9 +221,26 @@ export default function ChatRoute() {
     if (startupConfig?.voicePicker === false && !isOwnVoice(queryParams.spec)) {
       delete queryParams.spec;
     }
+    /* TENANT-ONLY: a link to an agent of one's own that is not here opens a new chat with the first agent, and says so. */
+    const specList = startupConfig?.modelSpecs?.list ?? [];
+    const notHere =
+      isNewConvo &&
+      isOwnVoice(queryParams.spec) &&
+      !specList.some((spec) => spec.name === queryParams.spec);
+    /* The device's copy of the config may be from before the agent was made: the fresh one answers. */
+    if (notHere && startupQuery.dataUpdatedAt === COPIED_AT) {
+      return;
+    }
+    const instead = notHere ? firstSpec(specList) : undefined;
+    if (notHere) {
+      delete queryParams.spec;
+    }
     const querySettings = processValidSettings(queryParams);
 
     const getNewConvoPreset = () => {
+      if (instead) {
+        return getModelSpecPreset(instead);
+      }
       /** A spec named in the URL is an explicit selection: it must resolve to its own
        * full preset, or stale last-selection state (endpoint/agent) fills the gaps.
        * Names absent from the client config (e.g. `showInMenu: false`) stay in the
@@ -266,6 +283,12 @@ export default function ChatRoute() {
       }
 
       hasSetConversation.current = true;
+      if (instead) {
+        showToast({
+          message: localize('com_own_agents_new_chat_instead', { name: instead.label }),
+          severity: NotificationSeverity.INFO,
+        });
+      }
     } else if (initialConvoQuery.data && endpointsQuery.data) {
       logger.log('conversation', 'ChatRoute initialConvoQuery', initialConvoQuery.data);
       newConversation({

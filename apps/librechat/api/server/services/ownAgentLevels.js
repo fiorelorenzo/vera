@@ -26,6 +26,10 @@
  * on it waits for them. It is left out of the turn, refused where a call runs, told to the model once and to the person in
  * one line, which says which of the two it is: gone, or to be connected again. Nothing is written: when it comes back it
  * works again.
+ *
+ * What the person changes on the agent's page between two turns (a level, a connector added or taken off) is told to the
+ * model once: each answer keeps what its turn ran with (`metadata.ownConnectors`), and the next one compares it with the
+ * record (`noteChanged`).
  */
 const { logger } = require('@librechat/data-schemas');
 const { Constants, normalizeServerName, splitMCPToolKey } = require('librechat-data-provider');
@@ -53,9 +57,18 @@ const db = () => require('~/models');
  */
 const JUDGED = new Map();
 
-/** On a request: what Settings answered of each server's tools, and what the agents its turn compiled go on without. */
+/** On a request: what Settings answered of each server's tools, what the agents its turn compiled go on without, and run with. */
 const ANSWERS = Symbol('ownAgentAnswers');
 const LOST = Symbol('ownAgentLost');
+const RAN = Symbol('ownAgentRan');
+
+/** A level as the model is told of it; `none` is a connector the agent does not have. */
+const DOES = {
+  read: 'only read',
+  prepare: 'read and make drafts',
+  write: 'read and make changes, sending included, asking first where it asks',
+  none: 'nothing, as it is not one of this agent’s services',
+};
 
 const NOTICE = {
   en: (service, agent) => `${service} is no longer available. ${agent} goes on without it.`,
@@ -200,14 +213,85 @@ function noteLost(req, agentId, agent, lost) {
   const expired = named(true);
   return [
     gone.length > 0 &&
-      `These services this agent was given are no longer available: ${gone.join(', ')}.`,
+      `These services this agent was given are gone: ${gone.join(', ')}. The person cannot bring one back from here: never tell them to connect, reconnect or sign in to it, and if what you are asked needs it, say only that it is no longer available.`,
     expired.length > 0 &&
-      `These services this agent was given have to be connected again by the person before you can use them: ${expired.join(', ')}.`,
-    'Go on without them: do not offer them or claim to have used them, and say that one is missing, or has to be connected again, only if what you are asked needs it.',
+      `These services this agent was given are signed out: ${expired.join(', ')}. The person can sign in to them again on the Connections page (/connections): if what you are asked needs one, tell them that.`,
+    'Go on without them: do not offer them or claim to have used them, and speak of them only if what you are asked needs one.',
   ]
     .filter(Boolean)
     .join(' ');
 }
+
+/** The id of the message the turn of `req` answers after: a resumed approval carries none, the paused turn's job says it. */
+async function turnParent(req) {
+  if (!req.resumeReplayed) {
+    return req.body?.parentMessageId;
+  }
+  const { GenerationJobManager } = require('@librechat/api');
+  const job = await GenerationJobManager.getJob(req.body.conversationId);
+  return job?.metadata?.userMessage?.parentMessageId;
+}
+
+/** What the last answer of the agent `agentId` in this branch of the chat ran with, or undefined where none says. */
+async function lastRanWith(req, agentId) {
+  const conversationId = req.body?.conversationId;
+  if (!conversationId || conversationId === Constants.NEW_CONVO) {
+    return undefined;
+  }
+  const from = await turnParent(req);
+  if (!from || from === Constants.NO_PARENT) {
+    return undefined;
+  }
+  const rows = await db().getMessages(
+    { conversationId, user: req.user.id },
+    'messageId parentMessageId isCreatedByUser metadata.ownConnectors',
+  );
+  const byId = new Map(rows.map((row) => [row.messageId, row]));
+  for (let row = byId.get(from); row; row = byId.get(row.parentMessageId)) {
+    byId.delete(row.messageId);
+    const ran = !row.isCreatedByUser && row.metadata?.ownConnectors?.[agentId];
+    if (ran) {
+      return ran;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Keeps what the turn of the agent `agentId` runs with for its answer, and gives the note for its model of what the person
+ * changed since the last one. A connector in `lost` is `noteLost`'s to tell of.
+ * @param {import('express').Request} req
+ * @param {string} agentId
+ * @param {{ server: string, level: string }[]} connectors the record's now
+ * @param {{ server: string }[]} lost
+ * @returns {Promise<string | undefined>}
+ */
+async function noteChanged(req, agentId, connectors, lost) {
+  req[RAN] ??= {};
+  req[RAN][agentId] = connectors.map(({ server, level }) => ({ server, level }));
+  const before = await lastRanWith(req, agentId);
+  if (!before) {
+    return undefined;
+  }
+  const was = levelsOf({ connectors: before });
+  const now = levelsOf({ connectors });
+  const gone = new Set(lost.map(({ server }) => server));
+  const changed = [...new Set([...was.keys(), ...now.keys()])].filter(
+    (server) => !gone.has(server) && was.get(server) !== now.get(server),
+  );
+  if (changed.length === 0) {
+    return undefined;
+  }
+  const configs = await serverConfigs(req.user);
+  const changes = changed.map(
+    (server) =>
+      `${configs[server]?.title || server}: before you could ${DOES[was.get(server) ?? 'none']}; now you can ${DOES[now.get(server) ?? 'none']}.`,
+  );
+  return `Since your last answer in this conversation the person you work for changed, on this agent's page, what it may do. ${changes.join(' ')} It was their choice and it is what counts now: do not retry a tool you used earlier that you no longer have, and do not send them to an administrator or to connect or sign in again. If what they ask needs more than you have, say so, and that they can change it on this agent's page.`;
+}
+
+/** What the answer of this turn carries of what its agents ran with (`metadata.ownConnectors`, by agent). */
+const ranMetadata = (req) => req?.[RAN];
 
 /**
  * The connectors of `unchecked` that the turn of the agent `agent` goes on without, Settings not having said what they may
@@ -445,7 +529,7 @@ async function catalogOf(user, server, config) {
 }
 
 /** The levels a connector can offer with these tools, and why each other one is missing. */
-function levelsOffered({ read, prepare, unasked, write, writeOnly, argued }) {
+function levelsOffered({ read, prepare, unasked, write, writeOnly, argued, known }) {
   const missing = {};
   if (write === 0) {
     return { levels: [], missing: Object.fromEntries(LEVELS.map((l) => [l, 'all_denied'])) };
@@ -460,7 +544,8 @@ function levelsOffered({ read, prepare, unasked, write, writeOnly, argued }) {
   if (prepare === 0) {
     missing.prepare = unasked === 0 ? 'everything_asks' : 'nothing_prepares';
   } else if (prepare === read) {
-    missing.prepare = 'same_as_read';
+    /* A connector the product does not know says nothing of which actions only make drafts. */
+    missing.prepare = known ? 'same_as_read' : 'drafts_untold';
   } else if (prepare === write && !argued) {
     /* With a rule on some call's arguments the two differ: one refuses there, the other asks or runs. */
     missing.prepare = 'same_as_write';
@@ -548,6 +633,7 @@ async function offeredLevels(req, reachable) {
       write: open.length,
       writeOnly: entry.writeOnly,
       argued: open.some(({ key, upstream }) => toldByArguments(policy, key, entry, upstream)),
+      known: entry.about !== undefined,
     });
   };
   return Object.fromEntries(
@@ -806,8 +892,10 @@ module.exports = {
   lostForSchedule,
   lostLines,
   noteLost,
+  noteChanged,
   noteUnasked,
   lostMetadata,
+  ranMetadata,
   connectorGate,
   refuseCalls,
   mayAppCall,

@@ -116,6 +116,20 @@ describe('describeQuestions', () => {
     expect(question?.line).toBe('Non so cosa cambia né se si può annullare.');
   });
 
+  it.each([
+    ['it', 'Non so cosa cambia né se si può annullare.'],
+    ['en', 'I do not know what it changes or whether it can be undone.'],
+  ] as const)('ends the sentence of a value once (%s)', (language, unknown) => {
+    const line = (body: string) =>
+      ask(action('do_it_mcp_linear', { note: body }), { language })?.line;
+    expect(line('Consegna entro oggi.')).toBe(`Note: Consegna entro oggi. ${unknown}`);
+    expect(line('Serve entro oggi?')).toBe(`Note: Serve entro oggi? ${unknown}`);
+    expect(line('Così:')).toBe(`Note: Così. ${unknown}`);
+    /* Cut right after a full stop: one ellipsis and nothing beside it. */
+    const head = `${'abc '.repeat(11)}ab`;
+    expect(line(`${head}. ${'abc '.repeat(10)}`)).toBe(`Note: ${head}… ${unknown}`);
+  });
+
   it('never shows a secret, in the sentence or in the details', () => {
     const question = ask(
       action('connect_thing_mcp_acme', {

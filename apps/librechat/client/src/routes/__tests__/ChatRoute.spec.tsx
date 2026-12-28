@@ -15,6 +15,7 @@ const mockHasSetConversation = { current: true };
 let mockConversation: Partial<TConversation> | null = { conversationId: 'chat-a' };
 const mockConfig = {};
 const mockRefetchStartup = jest.fn();
+const mockShowToast = jest.fn();
 const mockRefetchEndpoints = jest.fn();
 let mockDefaultSpec: { name: string; preset: object } | undefined;
 let mockQuerySettings: (params: Record<string, string>) => object = () => ({});
@@ -96,7 +97,7 @@ jest.mock('~/Providers', () => ({
 jest.mock('@librechat/client', () => ({
   Spinner: () => <span />,
   Button: (props: React.ButtonHTMLAttributes<HTMLButtonElement>) => <button {...props} />,
-  useToastContext: () => ({ showToast: jest.fn() }),
+  useToastContext: () => ({ showToast: mockShowToast }),
 }));
 jest.mock('~/utils', () => ({
   cn: (...classes: unknown[]) => classes.filter(Boolean).join(' '),
@@ -471,4 +472,38 @@ it.each([
 
   await waitFor(() => expect(mockNewConversation).toHaveBeenCalled());
   expect(mockNewConversation.mock.calls[0][0].preset).toMatchObject({ spec: opened });
+});
+
+/* TENANT-ONLY */
+it('a link to an agent of one’s own that is not here opens a new chat with the first agent, and says so once', async () => {
+  const spec = (name: string, extra: object = {}) => ({
+    name,
+    label: name,
+    preset: { endpoint: 'agents' },
+    ...extra,
+  });
+  mockShowToast.mockClear();
+  mockQuerySettings = (params) => params;
+  /* The last one picked is not what stands in for it. */
+  mockDefaultSpec = spec('work');
+  mockConversation = null;
+  mockHasSetConversation.current = false;
+  const data = {
+    voicePicker: true,
+    modelSpecs: { list: [spec('work'), spec('vera', { softDefault: true })] },
+  };
+  /* The device's copy may be older than the agent: nothing is said on it. */
+  mockStartupQuery = { ...mockStartupQuery, data, dataUpdatedAt: 1 };
+  setup([`/c/new?spec=own-${'d'.repeat(24)}`]);
+  expect(mockNewConversation).not.toHaveBeenCalled();
+
+  act(() => {
+    mockStartupQuery = { ...mockStartupQuery, data: { ...data }, dataUpdatedAt: 1000 };
+    mockSetConversation();
+  });
+
+  await waitFor(() => expect(mockNewConversation).toHaveBeenCalledTimes(1));
+  expect(mockNewConversation.mock.calls[0][0].preset).toMatchObject({ spec: 'vera' });
+  expect(mockShowToast).toHaveBeenCalledTimes(1);
+  expect(mockShowToast.mock.calls[0][0].message).toBe('com_own_agents_new_chat_instead');
 });

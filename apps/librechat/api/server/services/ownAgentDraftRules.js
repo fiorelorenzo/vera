@@ -75,6 +75,7 @@ const SYSTEM = [
   'connectors: only those the sentence asks for. For each one:',
   '- "words": the words of the sentence that ask for it, copied exactly as written, as few as say it. If no words of the sentence ask for it, leave the connector out.',
   '- "level": one of its "levels". "write" only if the sentence asks to act where others see it (send, reply, publish, delete, create); then "words" begins with that verb. Otherwise "prepare" where the sentence asks to prepare or draft, else "read".',
+  'A connector the sentence asks for is listed even where none of its "levels" is as low as that, as with one that offers only "write" for a sentence that only asks to read: give it the level the sentence asks for. It stays off until the person switches it on, so "instructions" must hold with it off and promise nothing it cannot do until then: say what to do with it once it is switched on. Where a connector offers no "prepare" and the sentence asks to prepare or draft, do not tell the agent to save drafts in it: tell it to write the draft in the chat.',
   'With a vague sentence, still give a name and instructions, and list no connector.',
 ].join('\n');
 
@@ -401,8 +402,9 @@ function shortened(words) {
 
 /**
  * The connectors the answer asks for that the sentence asks for, each at a level it offers, and in `asked` the words that ask.
- * Where code kept one below "write", or off, for want of a verb that asks to act, its entry says `needsWrite` (with a null
- * `level` where it is off), so that the person can turn it on; never where the sentence denies a verb that acts.
+ * Where code kept one below "write" for want of a verb that asks to act, its entry says `needsWrite`, never where the
+ * sentence denies a verb that acts; one left off because it offers no level as low as the one asked says it too, with a
+ * null `level`. Either way the person can turn it on.
  */
 function connectorsOf(answer, sentence, offered) {
   const given = new Map();
@@ -444,8 +446,11 @@ function connectorsOf(answer, sentence, offered) {
     if (level) {
       given.set(connector.id, { server: connector.id, level });
     }
+    /* One left off for want of a lower level is always said: a denial of acting does not make the person's request go away. */
     const needsWrite =
-      level !== 'write' && (asksWrite || !level) && connector.levels.includes('write') && !forbids;
+      level !== 'write' &&
+      (!level || (asksWrite && !forbids)) &&
+      connector.levels.includes('write');
     if (level || (needsWrite && !asked[connector.id])) {
       asked[connector.id] = {
         level: level ?? null,

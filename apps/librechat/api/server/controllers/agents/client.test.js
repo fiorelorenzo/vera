@@ -12552,4 +12552,22 @@ describe('the answer of a turn that went without a connector', () => {
       notices: ['CRM is no longer available. Scout goes on without it.'],
     });
   });
+
+  it('carries what a person’s own agent ran with, for the next turn to compare', async () => {
+    const req = { user: { id: 'user-123' }, headers: {}, body: {}, config: {} };
+    const { noteChanged } = require('~/server/services/ownAgentLevels');
+    await noteChanged(req, 'agent_own_x', [{ server: 'crm', level: 'read' }], []);
+    const client = new AgentClient({
+      req,
+      res: {},
+      agent: { id: 'agent_own_x', endpoint: EModelEndpoint.openAI, model_parameters: {} },
+      contentParts: [],
+      collectedUsage: [],
+      artifactPromises: [],
+    });
+
+    expect(client.buildResponseMetadata().ownConnectors).toEqual({
+      agent_own_x: [{ server: 'crm', level: 'read' }],
+    });
+  });
 });

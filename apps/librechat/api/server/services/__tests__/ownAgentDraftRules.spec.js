@@ -212,6 +212,21 @@ it('shows a connector left off for want of an asking verb, and turns nothing on'
 });
 
 it.each([
+  ['Read my mail.', 'read'],
+  ['Read my mail but never send anything.', 'read'],
+  ['Leggi la posta. Non inviare mai niente.', 'prepare'],
+])('says a connector offered only to write is off, and why, for "%s"', (sentence, level) => {
+  const words = sentence.split(/ but |\./)[0];
+  const { sheet, asked } = sheetFrom({
+    sentence,
+    raw: JSON.stringify({ name: 'Mail', connectors: [{ id: 'mail', level, words }] }),
+    connectors: [{ id: 'mail', levels: ['write'] }],
+  });
+  expect(sheet.connectors).toEqual([]);
+  expect(asked.mail).toEqual({ level: null, words, needsWrite: true });
+});
+
+it.each([
   ['Read the mail but never send anything.', 'Read the mail but never send anything'],
   ['Leggi le mail ma non rispondere mai a nessuno.', 'Leggi le mail ma non rispondere'],
   ['Read the mail but never send anything.', 'Read the mail'],

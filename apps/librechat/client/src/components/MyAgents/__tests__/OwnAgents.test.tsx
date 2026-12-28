@@ -9,7 +9,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RecoilRoot } from 'recoil';
 import type { ConnectorOption, OwnAgent } from '~/data-provider';
-import AgentsView from '../AgentsView';
+import AgentsRoute from '../AgentsRoute';
 
 const mockGet = jest.fn();
 const mockPost = jest.fn();
@@ -171,7 +171,7 @@ function open(path = '/agents') {
       <QueryClientProvider client={client}>
         <MemoryRouter initialEntries={[path]}>
           <Routes>
-            <Route path="/agents/:voiceId?" element={<AgentsView />} />
+            <Route path="/agents/:voiceId?" element={<AgentsRoute />} />
             <Route path="/c/new" element={null} />
           </Routes>
           <Where />
@@ -294,7 +294,8 @@ it('lists forty services off, each level explained in its menu and why one is no
       levels: [],
       missing: { read: 'new_code', prepare: 'new_code', write: 'new_code' },
     }),
-    ...Array.from({ length: 37 }, (_, n) => connector(`s${n}`)),
+    connector('posta', { levels: ['read', 'write'], missing: { prepare: 'drafts_untold' } }),
+    ...Array.from({ length: 36 }, (_, n) => connector(`s${n}`)),
   ];
   open('/agents/new?sheet=1');
   await sheet();
@@ -331,6 +332,21 @@ it('lists forty services off, each level explained in its menu and why one is no
   expect(odd).toHaveAttribute('aria-disabled', 'true');
   expect(odd).toHaveTextContent('com_own_agents_unavailable');
   expect(screen.queryByText('new_code')).toBeNull();
+
+  fireEvent.click(levelOf('POSTA'));
+  expect(await screen.findByText('com_own_agents_why_drafts_untold')).toBeInTheDocument();
+});
+
+it('says an agent that is not theirs is not here, with the way to the list, and shows no other sheet', async () => {
+  server.agents = [record()];
+  open(`/agents/own-${'c'.repeat(24)}`);
+  const notHere = await screen.findByTestId('agent-not-here');
+  expect(notHere).toHaveTextContent('com_own_agents_not_here');
+  expect(screen.queryByTestId('vera-sheet')).toBeNull();
+  expect(screen.queryByTestId('own-agent-sheet')).toBeNull();
+  fireEvent.click(within(notHere).getByRole('link', { name: 'com_own_agents_see_list' }));
+  await screen.findByTestId('vera-sheet');
+  expect(where()).toBe('/agents');
 });
 
 it('saves what was chosen, says it can be talked to now and starts that chat', async () => {

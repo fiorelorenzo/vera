@@ -296,7 +296,7 @@ const {
 const { resolveConfigServers, getAccessibleMcpServerNames } = require('~/server/services/MCP');
 const { getMCPServerTools } = require('~/server/services/Config');
 const { questionsFor } = require('~/server/services/approvalQuestions');
-const { lostMetadata, noteUnasked } = require('~/server/services/ownAgentLevels');
+const { lostMetadata, ranMetadata, noteUnasked } = require('~/server/services/ownAgentLevels');
 const { textWriterFor } = require('~/server/services/textWriter');
 const { secondReadFor } = require('~/server/services/secondRead');
 const { withoutModelOverride } = require('~/server/services/tenantModel');
@@ -4118,6 +4118,11 @@ class AgentClient extends BaseClient {
     const lostConnectors = lostMetadata(this.options?.req, this.currentMessages);
     if (lostConnectors) {
       metadata.lostConnectors = lostConnectors;
+    }
+    /** TENANT-ONLY: what a person's own agent ran with, so the next turn can say what they changed (the same section). */
+    const ownConnectors = ranMetadata(this.options?.req);
+    if (ownConnectors) {
+      metadata.ownConnectors = ownConnectors;
     }
     /** TENANT-ONLY: which model wrote the text of which call (`[{ toolCallId, model }]`, docs/develop/head/approvals.md, "Text in your name"). */
     const writing = this.textWriter?.models();
