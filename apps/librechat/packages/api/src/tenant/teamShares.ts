@@ -1,0 +1,300 @@
+/**
+ * TENANT-ONLY. Never goes upstream: see docs/develop/identity.md ("Teams as a principal").
+ *
+ * The one writer of a grant to a team: a project (to read or to edit) or a shared chat (to read). Every door that gives something to a
+ * team, or takes it back, goes through here. Who may:
+ *
+ * - **give**: the thing's owner who holds `sharing`, into an open made team where one of their roles has `content.add`, or into the
+ *   installation's own team, which any account of the installation may;
+ * - **take back**: the thing's owner, or somebody whose role in that made team has `content.take`.
+ *
+ * Membership is read at the write, never taken from the page that offered the team. With `features.teams` off everything is refused.
+ * Both are audited as every other change of who reads something is (`acl.granted`, `acl.revoked`).
+ */
+import { Types } from 'mongoose';
+import { logger, installationWork, writingTeamGrant } from '@librechat/data-schemas';
+import {
+  ResourceType,
+  PrincipalType,
+  AccessRoleIds,
+  isOutsiderRole,
+} from 'librechat-data-provider';
+import type { IUser, AllMethods, TeamRecord, TeamMethods } from '@librechat/data-schemas';
+import type { RecordAuditEntry } from '~/admin/audit';
+import type { PermissionChange } from '~/acl/types';
+import type { ServerRequest } from '~/types/http';
+import { runAuditedPermissionUpdate } from '~/acl/audit';
+import { teamPermissions } from './teamRules';
+
+/** The roles each kind of thing may be given to a team with; a kind with none cannot be given to one. */
+const LEVELS: Partial<Record<ResourceType, readonly AccessRoleIds[]>> = {
+  [ResourceType.PROJECT]: [AccessRoleIds.PROJECT_VIEWER, AccessRoleIds.PROJECT_EDITOR],
+  [ResourceType.SHARED_LINK]: [AccessRoleIds.SHARED_LINK_VIEWER],
+};
+
+export class TeamShareError extends Error {
+  constructor(
+    readonly statusCode: number,
+    readonly code: string,
+  ) {
+    super(code);
+    this.name = 'TeamShareError';
+  }
+}
+
+export interface TeamSharesDeps
+  extends Pick<TeamMethods, 'findTeam' | 'findMembership'>,
+    Pick<
+      AllMethods,
+      | 'findRoleByIdentifier'
+      | 'findEntriesByPrincipalsAndResource'
+      | 'grantPermission'
+      | 'deleteAclEntries'
+      | 'getChatProject'
+      | 'findSharedLinkById'
+    > {
+  teamsOn: (user: IUser) => boolean;
+  /** Whether the account holds `sharing`. */
+  maySharing: (user: IUser) => boolean;
+  homeName: (user: IUser) => string;
+  /** A project that was ever shared passes on when its owner is erased, so a grant is noted. */
+  noteSharedProject: (projectId: string) => Promise<unknown>;
+  recordAuditEntry: RecordAuditEntry;
+}
+
+/** One change: `req.user` is who asks. */
+export interface TeamShare {
+  req: ServerRequest;
+  resourceType: ResourceType;
+  resourceId: string;
+  teamId: string;
+}
+
+export interface TeamGrantShare extends TeamShare {
+  accessRoleId: AccessRoleIds;
+}
+
+export interface TeamShares {
+  /** Throws where `grantToTeam` would refuse, writing nothing: for a request with several changes. */
+  checkGrant: (share: TeamGrantShare) => Promise<void>;
+  grantToTeam: (share: TeamGrantShare) => Promise<{ id: string; name: string }>;
+  /** Throws where `removeFromTeam` would refuse, writing nothing. */
+  checkRemoval: (share: TeamShare) => Promise<void>;
+  removeFromTeam: (share: TeamShare) => Promise<void>;
+}
+
+const refuse = (status: number, code: string): never => {
+  throw new TeamShareError(status, code);
+};
+const notFound = () => refuse(404, 'not_found');
+const isId = (value: unknown): value is string =>
+  typeof value === 'string' && /^[0-9a-f]{24}$/i.test(value);
+
+export function createTeamShares(deps: TeamSharesDeps): TeamShares {
+  const actorOf = (req: ServerRequest) => {
+    const user = req.user as IUser;
+    return { user, userId: String(user._id ?? user.id) };
+  };
+
+  /** What every change asks first: teams on, a kind a team takes, ids that are ids. */
+  function asked({ req, resourceType, resourceId, teamId }: TeamShare) {
+    const actor = actorOf(req);
+    if (!deps.teamsOn(actor.user)) {
+      return notFound();
+    }
+    const levels = LEVELS[resourceType];
+    if (levels == null) {
+      return refuse(400, 'team_not_for_this');
+    }
+    if (!isId(resourceId) || !isId(teamId)) {
+      return notFound();
+    }
+    return { ...actor, levels };
+  }
+
+  async function isOwner(userId: string, resourceType: ResourceType, resourceId: string) {
+    if (resourceType === ResourceType.PROJECT) {
+      const project = await deps.getChatProject(userId, resourceId);
+      /* `access` says a project is one shared with them. */
+      return project != null && project.access == null;
+    }
+    const link = await installationWork('grant-check', () => deps.findSharedLinkById(resourceId));
+    return link?.user != null && String(link.user) === userId;
+  }
+
+  /** Whether one of the roles `userId` holds in the made team allows it; null where they are not in it. */
+  async function allows(
+    team: TeamRecord,
+    userId: string,
+    permission: 'content.add' | 'content.take',
+  ) {
+    const membership = await deps.findMembership(String(team._id), userId);
+    return membership == null
+      ? null
+      : teamPermissions(team.roles, membership.roles).includes(permission);
+  }
+
+  /** The team the actor may give this thing to, with the permission bits' role. */
+  async function givable(share: TeamGrantShare) {
+    const { user, userId, levels } = asked(share);
+    if (!levels.includes(share.accessRoleId)) {
+      return refuse(400, 'team_level');
+    }
+    if (!(await isOwner(userId, share.resourceType, share.resourceId))) {
+      return notFound();
+    }
+    if (!deps.maySharing(user)) {
+      return refuse(403, 'sharing');
+    }
+    const team = await deps.findTeam(share.teamId);
+    if (team == null) {
+      return notFound();
+    }
+    if (team.kind === 'home') {
+      /* It has no memberships: the accounts of the installation are in it. */
+      if (isOutsiderRole(user.role)) {
+        return notFound();
+      }
+    } else {
+      const may = await allows(team, userId, 'content.add');
+      if (may == null) {
+        return notFound();
+      }
+      if (!may) {
+        return refuse(403, 'content.add');
+      }
+    }
+    return { user, userId, team };
+  }
+
+  /** Whether the actor may take this thing back from the team. */
+  async function takeable(share: TeamShare) {
+    const { user, userId } = asked(share);
+    if (await isOwner(userId, share.resourceType, share.resourceId)) {
+      return { user, userId };
+    }
+    /* Not theirs: a member who may take things out, of a team the thing was given to. Anybody else learns nothing. */
+    const team = await deps.findTeam(share.teamId);
+    if (team == null || team.kind !== 'made') {
+      return notFound();
+    }
+    const may = await allows(team, userId, 'content.take');
+    if (may == null || (await entryOf(share)) == null) {
+      return notFound();
+    }
+    if (!may) {
+      return refuse(403, 'content.take');
+    }
+    return { user, userId };
+  }
+
+  const principalOf = (teamId: string) => ({
+    principalType: PrincipalType.TEAM,
+    /* `principalId` takes any type, so nothing casts it. */
+    principalId: new Types.ObjectId(teamId),
+  });
+
+  async function entryOf({ resourceType, resourceId, teamId }: TeamShare) {
+    const [entry] = await deps.findEntriesByPrincipalsAndResource(
+      [principalOf(teamId)],
+      resourceType,
+      new Types.ObjectId(resourceId),
+    );
+    return entry ?? null;
+  }
+
+  /** The change, recorded before it is written, as every other change of an access list. */
+  async function audited(
+    share: TeamShare,
+    change: PermissionChange,
+    write: () => Promise<unknown>,
+  ) {
+    await runAuditedPermissionUpdate({
+      req: share.req,
+      resourceType: share.resourceType,
+      resourceId: share.resourceId,
+      deps: { recordAuditEntry: deps.recordAuditEntry, logger },
+      update: async (beforeWrite, afterWrite) => {
+        await beforeWrite({ aclChanges: [change], insightsChanges: [] });
+        await write();
+        await afterWrite();
+      },
+    });
+  }
+
+  const snapshot = (entry: { permBits?: number; roleId?: unknown } | null) =>
+    entry == null ? null : { permBits: entry.permBits ?? 0, roleId: String(entry.roleId ?? '') };
+
+  return {
+    async checkGrant(share) {
+      await givable(share);
+    },
+
+    async grantToTeam(share) {
+      const { user, userId, team } = await givable(share);
+      const { req, resourceType, resourceId, teamId, accessRoleId } = share;
+      const role = (await deps.findRoleByIdentifier(accessRoleId)) ?? notFound();
+      const previous = snapshot(await entryOf(share));
+      /* LOR-2071 asks here, before the write, where what is being given came from and whether it may go to this team: every door passes this point. */
+      await audited(
+        { req, resourceType, resourceId, teamId },
+        {
+          action: 'assigned',
+          principal: { type: PrincipalType.TEAM, id: teamId },
+          previous,
+          written: { permBits: role.permBits, roleId: String(role._id) },
+        },
+        () =>
+          writingTeamGrant({ teamId, resourceType, resourceId }, () =>
+            deps.grantPermission(
+              PrincipalType.TEAM,
+              teamId,
+              resourceType,
+              resourceId,
+              role.permBits,
+              userId,
+              undefined,
+              role._id,
+              undefined,
+              true,
+            ),
+          ),
+      );
+      if (resourceType === ResourceType.PROJECT) {
+        await deps.noteSharedProject(resourceId);
+      }
+      return {
+        id: teamId,
+        name: team.kind === 'home' ? deps.homeName(user) : (team.name ?? ''),
+      };
+    },
+
+    async checkRemoval(share) {
+      await takeable(share);
+    },
+
+    async removeFromTeam(share) {
+      await takeable(share);
+      const previous = snapshot(await entryOf(share));
+      if (previous == null) {
+        return;
+      }
+      const { resourceType, resourceId, teamId } = share;
+      await audited(
+        share,
+        {
+          action: 'removed',
+          principal: { type: PrincipalType.TEAM, id: teamId },
+          previous,
+          written: null,
+        },
+        () =>
+          deps.deleteAclEntries({
+            ...principalOf(teamId),
+            resourceType,
+            resourceId: new Types.ObjectId(resourceId),
+          }),
+      );
+    },
+  };
+}
