@@ -123,6 +123,8 @@ const {
 } = require('./protocol');
 const { promoteUnappliedSteers } = require('./promotion');
 const { notifyReplyEnded } = require('~/server/services/tenantReplyNotify'); // TENANT-ONLY
+/* TENANT-ONLY: the chat of an agent's trial is named by the draft, and nothing of it stays once that is gone. */
+const { bindTrial, sweepTrial, busy } = require('~/server/services/ownAgentTrial');
 
 function sendGenerationJson(res, status, body, generationProtocolVersion) {
   if (typeof res.set === 'function') {
@@ -950,6 +952,9 @@ const ResumableAgentController = async (req, res, next, initializeClient, addTit
       (typeof clientRequestId === 'string' && clientRequestId.length > 0
         ? uuidv5(`${userId}:${clientRequestId}`, NEW_CONVERSATION_IDEMPOTENCY_NAMESPACE)
         : crypto.randomUUID());
+  }
+  if (req.ownTrial && !(await bindTrial(req, conversationId))) {
+    return busy(req, res);
   }
   const conversationAnchorPromise = resolveConversationCreatedAt({
     userId,
@@ -3567,6 +3572,7 @@ const ResumableAgentController = async (req, res, next, initializeClient, addTit
       })
       .finally(async () => {
         await Promise.allSettled([immediateTitlePromise, trailingWritePromise].filter(Boolean));
+        await sweepTrial(req, conversationId); // TENANT-ONLY
         if (providerExecutionId) {
           await GenerationJobManager.markProviderExecutionDrained?.(
             streamId,

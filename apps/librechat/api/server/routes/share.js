@@ -69,6 +69,8 @@ const { createForkLimiters, createShareLimiters } = require('~/server/middleware
 const optionalShareFileAuth = require('~/server/middleware/optionalShareFileAuth');
 const optionalJwtAuth = require('~/server/middleware/optionalJwtAuth');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
+/* TENANT-ONLY: the chat of an agent's trial is shared with nobody. */
+const { noTrialChat } = require('~/server/services/ownAgentTrial');
 const { getHeldCapabilities } = require('~/server/middleware/roles/capabilities');
 const {
   tenantActive,
@@ -770,6 +772,7 @@ router.post(
   requireSharing,
   configMiddleware,
   checkSharedLinksAccess,
+  noTrialChat((req) => req.params.conversationId),
   async (req, res) => {
     try {
       const { targetMessageId, snapshotFiles: requestedSnapshotFiles } = req.body ?? {};

@@ -21,9 +21,11 @@ export interface PersonAgentMethods {
     fields: PersonAgentFields,
     draftOf?: string,
   ) => Promise<PersonAgentRecord>;
+  /** With `draftId`, only that draft: null where another is in its place. */
   updatePersonAgentDraft: (
     userId: string,
     changes: Partial<PersonAgentFields>,
+    draftId?: string,
   ) => Promise<PersonAgentRecord | null>;
   /** The draft as read becomes a live agent; null when it changed or went away since. */
   publishPersonAgentDraft: (
@@ -31,13 +33,25 @@ export interface PersonAgentMethods {
     draft: PersonAgentRecord,
     fields: PersonAgentFields,
   ) => Promise<PersonAgentRecord | null>;
+  /** With `updatedAt`, only while the agent is still as saved then. */
   updatePersonAgent: (
     userId: string,
     id: string,
     fields: PersonAgentFields,
+    updatedAt?: Date,
   ) => Promise<PersonAgentRecord | null>;
   /** Drops the draft; with `draft`, only while it is still as read. */
   deletePersonAgentDraft: (userId: string, draft?: PersonAgentRecord) => Promise<boolean>;
+  /**
+   * Puts `to` (none clears it) as the conversation of the draft's trial, only while it is still `from`: false where another
+   * turn got there first or the draft is gone. The draft is not counted as changed.
+   */
+  bindPersonAgentTrial: (
+    userId: string,
+    draftId: string,
+    from: string | undefined,
+    to: string | undefined,
+  ) => Promise<boolean>;
   /** Deletes a live agent and the draft editing it. */
   deletePersonAgent: (userId: string, id: string) => Promise<boolean>;
   /** Everything of theirs, the agent documents written from the records included, for the erasure of their account. */
@@ -46,6 +60,8 @@ export interface PersonAgentMethods {
 
 /** The category of the agent holding the base of people's own agents. The sync writes it (`render-prompt.mjs`, `BASE_AGENT_CATEGORY`). */
 export const OWN_BASE_CATEGORY = 'own-base';
+/** The category of the document of a draft on trial: in no list and nothing to schedule. */
+export const OWN_DRAFT_CATEGORY = 'own-draft';
 
 export interface PersonAgentDeps {
   /** Deletes an agent document with its grants. */
@@ -56,6 +72,7 @@ interface StoredPersonAgent extends Omit<PersonAgentFields, 'look' | 'answer'> {
   _id: Types.ObjectId;
   state: PersonAgentRecord['state'];
   draftOf?: Types.ObjectId;
+  trial?: PersonAgentRecord['trial'];
   look?: PersonAgentFields['look'];
   answer?: PersonAgentFields['answer'];
   createdAt: Date;
@@ -66,6 +83,7 @@ const toRecord = (stored: StoredPersonAgent): PersonAgentRecord => ({
   id: stored._id.toString(),
   state: stored.state,
   ...(stored.draftOf && { draftOf: stored.draftOf.toString() }),
+  ...(stored.trial && { trial: stored.trial }),
   name: stored.name,
   description: stored.description,
   look: stored.look ?? {},
@@ -77,8 +95,9 @@ const toRecord = (stored: StoredPersonAgent): PersonAgentRecord => ({
   updatedAt: stored.updatedAt,
 });
 
-/** Two names that read the same are the same. */
-export const personAgentNameKey = (name: string): string => name.normalize('NFKC').toLowerCase();
+/** Two names that read the same are the same, their case and spaces aside. */
+export const personAgentNameKey = (name: string): string =>
+  name.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
 
 export function createPersonAgentMethods(
   mongoose: typeof import('mongoose'),
@@ -104,11 +123,15 @@ export function createPersonAgentMethods(
     return stored ? toRecord(stored) : null;
   }
 
-  async function updateOne(filter: object, set: object): Promise<PersonAgentRecord | null> {
+  async function updateOne(
+    filter: object,
+    set: object,
+    unset?: object,
+  ): Promise<PersonAgentRecord | null> {
     await ensureIndexes();
     const stored = await mongoose.models.PersonAgent.findOneAndUpdate(
       filter,
-      { $set: set },
+      { $set: set, ...(unset && { $unset: unset }) },
       { new: true },
     ).lean<StoredPersonAgent>();
     return stored ? toRecord(stored) : null;
@@ -164,8 +187,18 @@ export function createPersonAgentMethods(
     }
   }
 
-  async function updatePersonAgentDraft(userId: string, changes: Partial<PersonAgentFields>) {
-    return updateOne({ ...ownedBy(userId), state: 'draft' }, changes);
+  async function updatePersonAgentDraft(
+    userId: string,
+    changes: Partial<PersonAgentFields>,
+    draftId?: string,
+  ) {
+    if (draftId !== undefined && !isId(draftId)) {
+      return null;
+    }
+    return updateOne(
+      { ...ownedBy(userId), state: 'draft', ...(draftId && { _id: draftId }) },
+      changes,
+    );
   }
 
   async function publishPersonAgentDraft(
@@ -176,13 +209,19 @@ export function createPersonAgentMethods(
     return updateOne(
       { _id: draft.id, ...ownedBy(userId), state: 'draft', updatedAt: draft.updatedAt },
       { ...fields, state: 'live', nameKey: personAgentNameKey(fields.name) },
+      { trial: 1 },
     );
   }
 
-  async function updatePersonAgent(userId: string, id: string, fields: PersonAgentFields) {
+  async function updatePersonAgent(
+    userId: string,
+    id: string,
+    fields: PersonAgentFields,
+    updatedAt?: Date,
+  ) {
     return isId(id)
       ? updateOne(
-          { _id: id, ...ownedBy(userId), state: 'live' },
+          { _id: id, ...ownedBy(userId), state: 'live', ...(updatedAt && { updatedAt }) },
           { ...fields, nameKey: personAgentNameKey(fields.name) },
         )
       : null;
@@ -195,6 +234,24 @@ export function createPersonAgentMethods(
       ...(draft && { _id: draft.id, updatedAt: draft.updatedAt }),
     });
     return result.deletedCount > 0;
+  }
+
+  async function bindPersonAgentTrial(
+    userId: string,
+    draftId: string,
+    from: string | undefined,
+    to: string | undefined,
+  ) {
+    if (!isId(draftId)) {
+      return false;
+    }
+    const result = await mongoose.models.PersonAgent.updateOne(
+      /* `null` matches a field that is not there. */
+      { _id: draftId, ...ownedBy(userId), state: 'draft', trial: from ?? null },
+      to ? { $set: { trial: to } } : { $unset: { trial: 1 } },
+      { timestamps: false },
+    );
+    return result.matchedCount > 0;
   }
 
   async function deletePersonAgent(userId: string, id: string) {
@@ -235,6 +292,7 @@ export function createPersonAgentMethods(
     publishPersonAgentDraft,
     updatePersonAgent,
     deletePersonAgentDraft,
+    bindPersonAgentTrial,
     deletePersonAgent,
     deleteUserPersonAgents,
   };

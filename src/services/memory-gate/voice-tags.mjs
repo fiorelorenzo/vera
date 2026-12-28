@@ -5,10 +5,10 @@
 //
 // Both files are read again when they change (a new voice or a changed client takes effect without restarting the gate), and a file that cannot be read keeps the last
 // good value: an agent the map does not know is then refused rather than guessed. An agent of a person's own is in no map and works for no client: what it writes
-// goes to the person's one archive with no client tag (`../../tenant/own-voice.mjs`).
+// goes to the person's one archive with no client tag (`../../tenant/own-voice.mjs`), and so does what the agent of somebody who is only in a team writes.
 import { readFileSync, statSync } from "node:fs";
 import { isClientVoiceOf, voiceTags } from "../../tenant/memory-bank.mjs";
-import { ownVoiceOfAgent } from "../../tenant/own-voice.mjs";
+import { OUTSIDER_AGENT_ID, ownVoiceOfAgent } from "../../tenant/own-voice.mjs";
 
 /** A reader of `read()` that parses again only when the file's modification time or size changed. */
 function watched(file, read) {
@@ -47,7 +47,7 @@ export function createVoiceTags({ tenantFile, agentsFile, load }) {
   return (agentId) => {
     const current = tenant();
     if (!current) return null;
-    if (ownVoiceOfAgent(agentId) !== undefined) return [];
+    if (agentId === OUTSIDER_AGENT_ID || ownVoiceOfAgent(agentId) !== undefined) return [];
     const voice = Object.entries(agents() ?? {}).find(([, id]) => id === agentId)?.[0];
     const own = voice === undefined ? null : voiceTags(current, voice);
     if (own !== null) return own;

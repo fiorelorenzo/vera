@@ -10,7 +10,7 @@
  * `access` is the head's `TENANT_ACCESS` (`access-export.mjs`): `{ owner, ownerUserId, memoryServer }`.
  */
 const { personOf } = require('~/server/services/tenantIdentity');
-const { isOutsider } = require('~/server/services/guestRole');
+const { isGuest, isOutsider } = require('~/server/services/guestRole');
 
 const BANK_PLACEHOLDER = '{{VERA_USER_BANK}}';
 const USER_KEY = /^[a-z0-9-]{1,64}$/;
@@ -41,7 +41,8 @@ function isOwner(access, user) {
 }
 
 /**
- * The bank `user` reads. Throws when there is no memory server or an id is not safe in a bank name.
+ * The bank `user` reads: somebody who is only in a team has one of their own, `<identity>-<user id>`, and a guest none. Throws when
+ * there is no memory server or an id is not safe in a bank name.
  * @param {object} access `TENANT_ACCESS`
  * @param {{ id?: string, _id?: unknown, email?: string } | null | undefined} user
  */
@@ -50,7 +51,7 @@ function bankFor(access, user) {
   if (!server?.identity) {
     throw new Error('memory bank: this tenant has no memory server');
   }
-  if (isOutsider(user)) {
+  if (isGuest(user)) {
     throw new Error('memory bank: a guest has none');
   }
   if (isOwner(access, user)) {

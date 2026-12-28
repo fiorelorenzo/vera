@@ -31,6 +31,9 @@ const OWN_KEY_AWAY = 'own_key_service_away';
 const OWN_KEY_NEEDED = 'own_key_needed';
 /** A new turn on an agent of the person's own that is gone (`ownAgentDoors.js`): a code of the tenant head. */
 const OWN_AGENT_GONE = 'own_agent_gone';
+/** The trial of an agent being made: one is already answering, or it was closed (`ownAgentTrial.js`). */
+const OWN_AGENT_TRIAL_BUSY = 'own_agent_trial_busy';
+const OWN_AGENT_TRIAL_OVER = 'own_agent_trial_over';
 
 /**
  * The `type` of the payload a scheduled run stores when it stopped because it could not wait for an approval
@@ -71,6 +74,8 @@ export const errorCopy: Record<string, TranslationKeys> = {
   [OWN_KEY_AWAY]: 'com_error_own_key_service_away',
   [OWN_KEY_NEEDED]: 'com_error_own_key_needed',
   [OWN_AGENT_GONE]: 'com_error_own_agent_gone',
+  [OWN_AGENT_TRIAL_BUSY]: 'com_error_own_agent_trial_busy',
+  [OWN_AGENT_TRIAL_OVER]: 'com_error_own_agent_trial_over',
   [SCHEDULED_RUN_CANNOT_PAUSE]: 'com_error_scheduled_run_cannot_pause',
   [AGENT_STATE_NOT_SAVED]: 'com_error_agent_state_not_saved',
   [ErrorTypes.MODEL_RATE_LIMIT]: 'com_error_model_rate_limit',

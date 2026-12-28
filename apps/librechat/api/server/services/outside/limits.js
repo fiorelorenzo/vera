@@ -72,6 +72,7 @@ const most = (rows, field) => rows.reduce((top, row) => (row[field] > top[field]
 /**
  * The limit a call of `tool` through the access `grantId` would pass now: its words, the access to tell the person about, and the
  * function of the tool when it was called before. Null when there is room. Nothing is connected to for this.
+ * `claim` is this call's own row: written and counted in one turn (`turn.js`), so every other row there is was ahead of it.
  */
 async function reached(userId, grantId, tool, claim) {
   const rows = await callModel().aggregate([
@@ -79,8 +80,7 @@ async function reached(userId, grantId, tool, claim) {
       $match: {
         userId,
         at: { $gte: new Date(Date.now() - WINDOW_MS) },
-        /* The rows claimed before this call's own: of calls arriving together, each counts those ahead of it. */
-        ...(claim ? { _id: { $lt: claim } } : {}),
+        ...(claim ? { _id: { $ne: claim } } : {}),
         outcome: { $in: ['ok', 'error', 'unknown'] },
       },
     },

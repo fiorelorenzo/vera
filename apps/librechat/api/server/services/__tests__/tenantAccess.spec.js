@@ -609,6 +609,17 @@ describe('tenantAccess against packages/core (the host rule)', () => {
     });
   });
 
+  it('lets somebody only in a team reach their own memory and no other server', () => {
+    const { export: exported } = coreAnswers();
+    setEnv({ ...exported, memoryServer: { name: 'my-archive', identity: 'acme' } });
+    const person = { id: '65f0c0ffee0123456789abd0', email: 'owner@example.com', role: 'PERSON' };
+    expect(access.bankOf(person)).toBe(`acme-${person.id}`);
+    expect(access.canReachConnector(person, 'my-archive')).toBe(true);
+    for (const server of SERVERS) {
+      expect([server, access.canReachConnector(person, server)]).toEqual([server, false]);
+    }
+  });
+
   it('gives a guest nothing, whatever the file says and whoever the address belongs to', () => {
     const { export: exported } = coreAnswers();
     const guestOf = (email) => ({ id: 'g1', email, role: 'GUEST' });

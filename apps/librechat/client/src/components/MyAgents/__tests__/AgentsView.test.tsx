@@ -27,6 +27,7 @@ jest.mock('librechat-data-provider', () => ({
 }));
 jest.mock('~/data-provider', () => ({
   ...jest.requireActual('~/data-provider/Vera'),
+  ...jest.requireActual('~/data-provider/OwnAgents'),
   useGetStartupConfig: () => ({
     data: {
       voicePicker: !mockPickerOff,
@@ -53,7 +54,10 @@ jest.mock('@librechat/client', () => ({
   useToastContext: () => ({ showToast: mockToast }),
   useMediaQuery: () => mockPhone,
 }));
-jest.mock('~/hooks', () => ({ useLocalize: () => (key: string) => key }));
+jest.mock('~/hooks', () => ({
+  useLocalize: () => (key: string) => key,
+  useAuthContext: () => ({ user: { id: 'u1' } }),
+}));
 jest.mock('~/components/Face', () => ({
   Face: ({ look }: { look: { character: string } }) => <i data-character={look.character} />,
   VoiceAvatar: ({ fallback }: { fallback: React.ReactNode }) => <>{fallback}</>,

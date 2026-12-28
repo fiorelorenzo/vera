@@ -1,6 +1,7 @@
 import { Constants, EModelEndpoint, LocalStorageKeys } from 'librechat-data-provider';
 import type { TModelSpec, TStartupConfig } from 'librechat-data-provider';
 import { agentToKeepOnNewChat, getDefaultModelSpec } from '../endpoints';
+import { ownFirst } from '../ownAgents';
 
 const createModelSpec = (name: string, overrides: Partial<TModelSpec> = {}): TModelSpec =>
   ({
@@ -78,6 +79,27 @@ const persistEphemeralSelection = (endpoint: string, model: string) => {
     JSON.stringify({ endpoint, model, spec: null }),
   );
 };
+
+describe('the order of agents and the start of a chat', () => {
+  const own = { name: `own-${'a'.repeat(24)}`, label: 'Ledger' } as TModelSpec;
+  const vera = { name: 'vera', label: 'Vera', softDefault: true } as TModelSpec;
+  const ops = { name: 'ops', label: 'Ops' } as TModelSpec;
+
+  it('puts the person’s own agents right after the first one', () => {
+    expect(ownFirst([ops, vera, own]).map((spec) => spec.name)).toEqual(['vera', own.name, 'ops']);
+    const without = [ops, vera];
+    expect(ownFirst(without)).toBe(without);
+  });
+
+  it('never keeps an agent of their own for a new chat', () => {
+    const config = { modelSpecs: { addedEndpoints: ['agents'], list: [] } } as never;
+    const chat = (agent_id: string) => ({ endpoint: EModelEndpoint.agents, agent_id });
+    expect(agentToKeepOnNewChat(config, chat(`agent_own_${'a'.repeat(24)}`))).toBeUndefined();
+    expect(agentToKeepOnNewChat(config, chat('agent_other'))).toMatchObject({
+      agent_id: 'agent_other',
+    });
+  });
+});
 
 describe('getDefaultModelSpec', () => {
   beforeEach(() => {
@@ -219,6 +241,16 @@ describe('agentToKeepOnNewChat', () => {
         endpoint: EModelEndpoint.agents,
         agent_id: String(Constants.EPHEMERAL_AGENT_ID),
       }),
+    ).toBeUndefined();
+  });
+
+  it('never starts a new chat from an agent of the person’s own, even as their last choice', () => {
+    const own = createModelSpec(`own-${'d'.repeat(24)}`);
+    const shared = createModelSpec('shared');
+    persistAppliedSpec(own);
+
+    expect(
+      getDefaultModelSpec(createStartupConfig([shared, own], { prioritize: false })),
     ).toBeUndefined();
   });
 

@@ -1736,6 +1736,12 @@ describe('connectors', () => {
   });
 });
 
+/** An id as another head could have made it: its second, then that process's random part, which says nothing of which row came first. */
+const otherHeadId = (n) => {
+  const soon = (Math.floor(Date.now() / 1000) + 60).toString(16);
+  return new mongoose.Types.ObjectId(`${soon}ffffffffff${n.toString(16).padStart(6, '0')}`);
+};
+
 describe('limits and notices (R2)', () => {
   const Calls = () => mongoose.models.TenantOutsideCall;
   const past = (who, count, more = {}) =>
@@ -1796,6 +1802,21 @@ describe('limits and notices (R2)', () => {
     await settled();
     expect(told()).toEqual(['unusual']);
     expect(await Calls().countDocuments({ outcome: 'limited' })).toBe(2);
+  });
+
+  it('counts another head’s rows however their ids sort', async () => {
+    const who = await ready();
+    await Calls().insertMany(
+      Array.from({ length: 100 }, (_, n) => ({
+        _id: otherHeadId(n),
+        userId: String(users.ada._id),
+        grantId: who.grantId,
+        clientId: CLIENT,
+        tool: 'recall',
+        outcome: 'ok',
+      })),
+    );
+    expect(await refusedFor(who, 'recall', { query: 'a' })).toContain('this tool');
   });
 
   it('counts one person’s calls and characters over all apps, and only of the last ten minutes', async () => {
@@ -2212,6 +2233,24 @@ describe('asking a voice', () => {
     const said = await answerOf(who, 'read_voice_answer', { ask: first.ask });
     expect(JSON.stringify(said)).not.toContain('Edited by hand');
     expect(said.status).toBe('failed');
+  });
+
+  it('counts another head’s questions however their ids sort', async () => {
+    const asks = require('~/server/services/outside/asks');
+    const who = await connect();
+    await open({ 'voice:nora': 'open' });
+    await asks.askModel().insertMany(
+      Array.from({ length: asks.LIMITS.hour }, (_, n) => ({
+        _id: otherHeadId(n),
+        askId: `elsewhere-${n}`,
+        userId: String(users.ada._id),
+        grantId: who.grantId,
+        voice: 'nora',
+        conversationId: `elsewhere-${n}`,
+      })),
+    );
+    expect((await call(who, 'ask_voice', question)).result.isError).toBe(true);
+    expect(mockDispatch).not.toHaveBeenCalled();
   });
 
   it('starts nothing past two unanswered questions', async () => {

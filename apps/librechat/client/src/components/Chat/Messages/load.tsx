@@ -1,10 +1,13 @@
 import { lazy, useState } from 'react';
 import { loadScreenMessages } from '@librechat/chat/components';
-import type { ChatScreenMessagesProps } from '@librechat/chat/components';
+import type { ChatScreenMessagesProps, ChatScreenMessagesSlots } from '@librechat/chat/components';
 import type { ComponentType, ReactElement } from 'react';
 import { importWithRecovery } from '~/lib/assets/lazy';
 
-type MessagesModule = { default: ComponentType<ChatScreenMessagesProps> };
+/** TENANT-ONLY `slots`: the trial beside an agent's sheet takes the rail away. */
+type ListProps = ChatScreenMessagesProps & { slots?: ChatScreenMessagesSlots };
+
+type MessagesModule = { default: ComponentType<ListProps> };
 
 let pending: Promise<MessagesModule> | null = null;
 let loaded: MessagesModule['default'] | null = null;
@@ -37,12 +40,12 @@ const Messages = lazy(preloadMessages);
  * Code that is already here is drawn at once: `lazy` suspends on its first render even then, and React holds its fallback
  * for a moment. Chosen once per mount, so the list is not remounted when the code arrives.
  */
-function List(props: ChatScreenMessagesProps) {
-  const [Drawn] = useState<ComponentType<ChatScreenMessagesProps>>(() => loaded ?? Messages);
+function List(props: ListProps) {
+  const [Drawn] = useState<ComponentType<ListProps>>(() => loaded ?? Messages);
   return <Drawn {...props} />;
 }
 
 /** The chat screen's message list, drawn once its code has loaded. */
-export function renderMessages(props: ChatScreenMessagesProps): ReactElement {
+export function renderMessages(props: ListProps): ReactElement {
   return <List {...props} />;
 }

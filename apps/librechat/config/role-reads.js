@@ -102,7 +102,7 @@ const ROLE_READS = {
   'api/server/services/tenantGuests.js': [['guest'], 3, 0],
   'api/server/services/tenantInvites.js': [['guest', 'by-name'], 2, 1],
   'api/server/services/tenantMcpCall.js': [['record'], 1, 0],
-  'api/server/services/tenantOwnAgents.js': [['principals'], 1, 0],
+  'api/server/services/tenantOwnAgents.js': [['principals'], 2, 0],
   'api/server/services/tenantPlanTurn.js': [['record'], 2, 0],
   'api/server/services/tenantReach.js': [['principals'], 1, 0],
   'api/server/services/tenantResume.js': [['record'], 2, 0],

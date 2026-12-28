@@ -5,6 +5,7 @@ import { getDefaultStore, useAtomValue } from 'jotai';
 import { act, render, screen } from '@testing-library/react';
 import { Constants, ContentTypes, ForkOptions } from 'librechat-data-provider';
 import {
+  MessagesHostProvider,
   getReasoningStateKey,
   pendingQuotesByConvoId,
   pendingManualSkillsByConvoId,
@@ -20,6 +21,7 @@ import {
 } from '~/Providers/MessagesViewContext';
 import { MessageContext } from '~/Providers/MessageContext';
 import AttachmentRecoveryActions from '../Error/recovery';
+import { testMessagesHost } from 'test/messagesHost';
 import translation from '~/locales/en/translation.json';
 import { ChatContext } from '~/Providers/ChatContext';
 import store from '~/store';
@@ -101,7 +103,9 @@ function renderRecovery({
   isSubmitting = false,
   ask = jest.fn(() => true),
   endpoint = 'agents',
+  agentGone = false,
 }: {
+  agentGone?: boolean;
   messages: TMessage[];
   messageId?: string;
   partIndex?: number;
@@ -134,7 +138,11 @@ function renderRecovery({
           <MessageContext.Provider
             value={{ messageId, partIndex, isExpanded: true, conversationId: 'convo' }}
           >
-            <AttachmentRecoveryActions text={text} />
+            <MessagesHostProvider
+              host={{ ...testMessagesHost, useIsReadOnlyChat: () => agentGone }}
+            >
+              <AttachmentRecoveryActions text={text} />
+            </MessagesHostProvider>
           </MessageContext.Provider>
         </MessagesViewContext.Provider>
       </MessagesSubmittingContext.Provider>
@@ -292,6 +300,7 @@ describe('AttachmentRecoveryActions', () => {
   it.each([
     ['outside a chat', { inChat: false }],
     ['in a read-only view', { readOnly: true }],
+    ['in a chat whose agent is gone', { agentGone: true }],
   ])('renders nothing %s', (_label, options) => {
     renderRecovery({ messages: retryFixture(), ...options });
 

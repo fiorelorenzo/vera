@@ -298,6 +298,21 @@ describe('recordCollectedUsage', () => {
     });
   });
 
+  describe('a trial of an agent being made', () => {
+    it('books every call as the trial, whatever it was for', async () => {
+      await recordCollectedUsage(deps, {
+        ...baseParams,
+        context: 'trial',
+        collectedUsage: [
+          { usage_type: 'message', input_tokens: 1, output_tokens: 1, model: 'gpt-4' },
+          { usage_type: 'summarization', input_tokens: 1, output_tokens: 1, model: 'gpt-4' },
+        ],
+      });
+
+      expect(mockSpendTokens.mock.calls.map(([row]) => row.context)).toEqual(['trial', 'trial']);
+    });
+  });
+
   describe('summarization usage segregation', () => {
     it('includes summarization output tokens in total while billing under separate context', async () => {
       const collectedUsage: UsageMetadata[] = [

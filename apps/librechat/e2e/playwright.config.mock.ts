@@ -159,6 +159,17 @@ const passkeyOrigin = (() => {
   return url.origin;
 })();
 
+/**
+ * TENANT-ONLY: `VERA_OWN_AGENTS` is on for `own-agents.spec.ts` alone, which starts a second head at this address beside the
+ * one every other spec uses: the rest of the suite holds the pages as they are with the switch off.
+ */
+const OWN_AGENTS_SPEC = /own-agents\.spec\.ts$/;
+const ownAgentsURL = (() => {
+  const url = new URL(baseURL);
+  url.port = process.env.E2E_OWN_AGENTS_PORT ?? String(Number(url.port || 80) + 100);
+  return url.origin;
+})();
+
 const vanillaOverrides = {
   /* TENANT-ONLY: strict, as an installation runs the head; a spec that writes the database itself stamps what it wrote (`db.ts`). */
   TENANT_ISOLATION_STRICT: 'true',
@@ -620,11 +631,26 @@ export default defineConfig({
   projects: [
     {
       name: chromiumChannel ?? 'chromium',
+      testIgnore: OWN_AGENTS_SPEC,
       use: {
         ...devices['Desktop Chrome'],
         ...(chromiumChannel ? { channel: chromiumChannel } : {}),
       },
     },
+    /* Not in a model recording, whose prompts reach a paid provider: a project's `testMatch` overrides the run's. */
+    ...(modelFixtureRecording
+      ? []
+      : [
+          {
+            name: 'own-agents',
+            testMatch: OWN_AGENTS_SPEC,
+            use: {
+              ...devices['Desktop Chrome'],
+              ...(chromiumChannel ? { channel: chromiumChannel } : {}),
+              baseURL: ownAgentsURL,
+            },
+          },
+        ]),
   ],
   webServer: [
     {

@@ -435,7 +435,7 @@ every `/v1` call, `POST /v1/sign-in/callback` excepted, which takes the bearer a
 | `GET /v1/face` | `{ style, looks }`: how the faces are drawn and what each voice wears, by voice id, for any signed-in person; `{}` where the file has none (`features.face` off) |
 | `GET /v1/tools` | per server, its tools and each one's cost in the eager budget (from the tenant's `tool-costs.json`), plus LibreChat's own two; read only |
 | `GET /v1/initiative` | `{ on, everyMinutes }`: whether Vera's own rounds are on and how often she looks, for any signed-in person |
-| `POST /v1/agents/tools` | `{ tools: { <server>: [{ name, readOnly }] } }` -> `{ servers: { <server>: { reads, prepares, judged, denied, writeOnly? } } }`: of the connector tools listed, what a person's own agent may use ([levels](../head/new-chat.md#agents-of-a-persons-own)); a server the caller does not reach is not answered |
+| `POST /v1/agents/tools` | `{ tools: { <server>: [{ name, readOnly }] } }` -> `{ servers: { <server>: { reads, prepares, judged, denied, writeOnly?, about? } } }`: of the connector tools listed, what a person's own agent may use (`about` is the catalog's one line on the connector) ([levels](../head/new-chat.md#agents-of-a-persons-own)); a server the caller does not reach is not answered |
 | `POST /v1/agents/call` | `{ server, tool, args, readOnly, level }` -> `{ allowed }`: whether an agent at that level may make this call |
 | `GET /v1/schema` | the tenant JSON Schema (`tenantJsonSchema()`) with `x-vera.{label,help,group,restart,services,editable,capability}` on every property |
 | `POST /v1/changes` | `{ ops, files, credentials, expectedRevision, note }`: ops are `{op: set\|unset\|append, path, value}`; a stale `expectedRevision` is a 409 |

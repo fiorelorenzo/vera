@@ -283,9 +283,16 @@ const EXPORTERS = {
   async chats(ctx, out) {
     const mine = { user: eitherId(ctx) };
     const messages = ctx.db.collection(ctx.models('Message'));
+    /* The chat of an agent's trial is no chat of theirs (`ownAgentTrial.js`). */
+    const trials = [];
+    for await (const draft of theirs(ctx, ctx.models('PersonAgent'), mine, ['trial'])) {
+      if (draft.trial) {
+        trials.push(draft.trial);
+      }
+    }
     const conversations = ctx.db
       .collection(ctx.models('Conversation'))
-      .find(mine)
+      .find(trials.length ? { ...mine, conversationId: { $nin: trials } } : mine)
       .sort({ createdAt: 1 });
     for await (const conversation of conversations) {
       const said = () =>

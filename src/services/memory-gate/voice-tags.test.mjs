@@ -48,6 +48,7 @@ test("an agent of a person's own writes with no client tag, and nothing that onl
   assert.deepEqual(voices(own), []);
   assert.deepEqual(voices(`${own}____1`), [], "added beside another conversation");
   for (const other of ["agent_own_", "agent_own_ghost", `${own}x`, `agent_${"a".repeat(24)}`]) assert.equal(voices(other), null, other);
+  assert.deepEqual(voices("agent_outsider"), [], "the agent of somebody only in a team works for no client");
 });
 
 test("a voice the agent map names but the tenant lacks is refused like an unknown agent", (t) => {
