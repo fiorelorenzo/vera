@@ -41,6 +41,10 @@ const seedDatabase = async () => {
   await methods.ensureDefaultCategories();
   /* TENANT-ONLY: the ADMIN role's grants are the platform's, whichever tenant the seed runs in (`config/tenant-stamp.js`). */
   await runAsSystem(methods.seedSystemGrants);
+  /* TENANT-ONLY: the installation's own team, one record (data-schemas `models/team.ts`). */
+  if (process.env.TENANT_ACCESS) {
+    await methods.ensureHomeTeam();
+  }
 };
 
 module.exports = {
