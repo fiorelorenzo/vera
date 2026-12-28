@@ -72,6 +72,8 @@ A person account is somebody's own account that is in no role of the installatio
 
 What an account held before it became a guest's or a person's stops with it: its machine keys (revoked at the conversion, and answered nothing while the account is either), its API keys (refused by the role, whatever the role's permission bits say), its schedules, the runs a trigger, an inbox note or a held turn would start, and the background rounds and quick prompts. The admin panel's member routes neither give nor take the role of such an account, and the role sync leaves it as it is: only a new invitation changes what it is. Company sign-in's account conversion skips it, and nothing is paid for its memory.
 
+`features.teams` is refused when the tenant file is loaded, and Settings says why: a person of a team has no Vera of their own yet (LOR-2099), and the release a rollback would go back to must know person accounts. A release says it does in its compose file (`x-vera-knows`), which an update keeps with the release it replaced (`src/install/update/teams.mjs`); an update or a rollback that would leave `features.teams` on with a release that does not is refused before anything is touched.
+
 ## Capabilities
 
 | Name | Holds |
