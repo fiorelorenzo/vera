@@ -1,6 +1,8 @@
 import { TEMPORARY_META } from "../../shared/temporary-chat.mjs";
 import { callTool } from "./mcp-probe.mjs";
 import { serverProbeHeaders } from "./probe-headers.mjs";
+import { defaultOutDir } from "./render.mjs";
+import { desktopImageProblem } from "../../install/desktop-image.mjs";
 
 /** An opening starts a container and waits for LibreOffice; the service bounds it itself, this waits a little longer. */
 const WAIT_MS = 150_000;
@@ -13,9 +15,18 @@ const BUSY = /another chat|of a normal chat|at most \d+ desktops? at once|of mem
  *
  * @param {object} tenant
  * @param {{ clientsDir: string, offline?: boolean, waitMs?: number }} options
- * @returns {Promise<{ name: string, status: "pass"|"fail"|"skipped", reason: string }>}
+ * @returns {Promise<{ name: string, status: "pass"|"fail"|"skipped", reason: string }>} `outDir` is where the last `up` kept what was wrong with the image
  */
-export async function checkDesktopRun(tenant, { clientsDir, offline = false, waitMs = WAIT_MS }) {
+export async function checkDesktopRun(tenant, { clientsDir, offline = false, waitMs = WAIT_MS, outDir = defaultOutDir(tenant.id) }) {
+  const problem = tenant.features.desktop && !offline ? desktopImageProblem(outDir) : null;
+  const known = problem && { name: "desktop-run", status: "skipped", reason: `${problem.why}. The next apply tries again` };
+  // No image to try: the last `up` said why. One the guard hides from Settings may well be here, so it is tried.
+  if (known && problem.reason !== "host") return known;
+  const checked = await runDesktop(tenant, { clientsDir, offline, waitMs });
+  return checked.status === "fail" && known ? known : checked;
+}
+
+async function runDesktop(tenant, { clientsDir, offline, waitMs }) {
   const name = "desktop-run";
   const server = tenant.features.desktop ? tenant.servers.find((s) => s.name === "desktop") : null;
   if (!server) return { name, status: "skipped", reason: "desktops are off" };

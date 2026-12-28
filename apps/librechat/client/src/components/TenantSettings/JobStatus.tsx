@@ -7,15 +7,10 @@ import type { Job } from './types';
 
 const RESTARTING = ['render', 'service', 'rebuild'];
 
-function jobText(status: string, { restart, desktopOn, reason }: Partial<Job>) {
+function jobText(status: string, { restart, desktopOn }: Partial<Job>) {
   if (status === 'done') return 'com_tenant_settings_job_done' as const;
   if (status === 'needs-rebuild') return 'com_tenant_settings_job_rebuild' as const;
-  if (status === 'failed') {
-    if (reason === 'desktop-image-room') return 'com_tenant_settings_job_desktop_room' as const;
-    return reason === 'desktop-image'
-      ? ('com_tenant_settings_job_desktop_failed' as const)
-      : ('com_tenant_settings_job_failed' as const);
-  }
+  if (status === 'failed') return 'com_tenant_settings_job_failed' as const;
   if (desktopOn) return 'com_tenant_settings_job_desktop_on' as const;
   return restart && RESTARTING.includes(restart)
     ? ('com_tenant_settings_job_restarting' as const)

@@ -15,6 +15,7 @@ import { layoutFor } from "./install.mjs";
 import { realExec } from "./cli.mjs";
 import { tenantsUnder } from "./backup/context.mjs";
 import { containerArgs } from "./update/container.mjs";
+import { releaseDesktopImage } from "./desktop-image.mjs";
 import { installSettings, installationInfo, isNewer, newestOf, registryOf } from "./update/info.mjs";
 import { REGISTRY_LOGIN, pullLogin, readRegistryLogin, withDockerLogin } from "./update/login.mjs";
 import { writeSecretFile } from "./secrets.mjs";
@@ -112,6 +113,7 @@ const realIo = (log) => ({
   load: () => ({ load1: loadavg()[0], cpus: cpus().length }),
   sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
   now: () => Date.now(),
+  releaseImage: releaseDesktopImage,
   procNet: async () => ["/proc/net/tcp", "/proc/net/tcp6"].map((f) => (existsSync(f) ? readFileSync(f, "utf8") : "")),
 });
 
@@ -210,7 +212,10 @@ export async function runStart(kind, opts, { env, log, io = realIo(log) }) {
         if ((await io.exec("docker", ["image", "inspect", ref])).code === 0) continue;
         say(`pulling ${name}: ${ref}`);
         const r = await io.exec("docker", ["pull", ref], { env: dockerEnv });
-        if (r.code !== 0) throw new UpdateError(`pulling ${ref} failed: ${(r.stderr || r.stdout).trim().split("\n").pop()}`);
+        if (r.code === 0) continue;
+        // An experimental image keeps no update back: the `up` of the new release tries it again, and says why desktops do not open.
+        if (name === "desktop") say(`warning: pulling ${ref} failed: ${(r.stderr || r.stdout).trim().split("\n").pop()}`);
+        else throw new UpdateError(`pulling ${ref} failed: ${(r.stderr || r.stdout).trim().split("\n").pop()}`);
       }
     });
   } catch (err) {

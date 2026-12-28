@@ -14,7 +14,6 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { DESKTOP_IMAGE_FAILED, DESKTOP_IMAGE_NO_ROOM } from "../../install/desktop-image.mjs";
 
 const KEEP = 60;
 /** The restart classes, the lighter first. */
@@ -165,8 +164,8 @@ export function createJobs({ dir, executor, now = () => new Date(), rebuild = "q
     const record = () => {
       save(job);
       for (const other of together.slice(1)) {
-        const { status, steps, startedAt, finishedAt, message, reason } = job;
-        Object.assign(other, { status, steps, startedAt, finishedAt, message, ...(reason ? { reason } : {}) });
+        const { status, steps, startedAt, finishedAt, message } = job;
+        Object.assign(other, { status, steps, startedAt, finishedAt, message });
         save(other);
       }
     };
@@ -189,8 +188,6 @@ export function createJobs({ dir, executor, now = () => new Date(), rebuild = "q
       step.output = result.output;
       if (!result.ok) {
         job.status = "failed";
-        const output = String(result.output);
-        if (output.includes(DESKTOP_IMAGE_FAILED)) job.reason = output.includes(DESKTOP_IMAGE_NO_ROOM) ? "desktop-image-room" : "desktop-image";
         job.message = `${step.label} failed${result.code === null ? "" : ` (exit ${result.code})`}; the change is saved. Fix the cause and apply it again, or undo the change.`;
         for (const rest of job.steps) if (rest.status === "pending") rest.status = "skipped";
         break;

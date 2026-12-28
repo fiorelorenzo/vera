@@ -1,8 +1,12 @@
-// The desktops switch in Settings: turning it on says their image is downloaded and why that failed, and turning it off restarts the workspace and removes nothing else.
+// The desktops switch in Settings: turning it on says their image is downloaded, the page is told why none opens and what is open or kept, and turning it off restarts the workspace and removes nothing else.
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { parse, stringify } from "yaml";
-import { DESKTOP_IMAGE_NO_ROOM } from "../../install/desktop-image.mjs";
+import { noteDesktopProblem } from "../../install/desktop-image.mjs";
+import { desktopStatus } from "./desktop-status.mjs";
 import { ADMIN, fakeExecutor, makeSettings } from "./test-support.mjs";
 
 const withWorkspace = (desktop) => (text) => {
@@ -16,18 +20,33 @@ const withWorkspace = (desktop) => (text) => {
 };
 const desktops = (value) => ({ ops: [{ op: "set", path: ["features", "desktop"], value }] });
 
-test("turning desktops on marks the job that downloads their image, and names a download that failed, on the retry too", async (t) => {
-  const executor = fakeExecutor({ fail: { "apply:render": `${DESKTOP_IMAGE_NO_ROOM} (no space left on device). Nothing was restarted` } });
+test("turning desktops on marks the job that downloads their image, on the retry too", async (t) => {
+  const executor = fakeExecutor({ fail: { "apply:render": "boom" } });
   const s = await makeSettings({ executor, tenantText: withWorkspace(false) });
   t.after(s.cleanup);
   const on = await s.settings.change(ADMIN, desktops(true));
   assert.equal(on.job.desktopOn, true);
   await s.jobs.idle();
-  const failed = await s.settings.job(ADMIN, on.job.id);
-  assert.deepEqual([failed.status, failed.reason], ["failed", "desktop-image-room"]);
   const again = await s.settings.retry(ADMIN, on.job.id);
   assert.equal(again.job.desktopOn, true);
   await s.jobs.idle();
+});
+
+test("what the page is told of desktops: why none opens, how many are open and the drafts still kept", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "desktop-status-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const now = Date.parse("2026-01-02T12:00:00Z");
+  const draft = (person, savedAt) => {
+    mkdirSync(join(dir, "drafts", person, "acme", "chat"), { recursive: true });
+    writeFileSync(join(dir, "drafts", person, "acme", "chat", "draft.json"), JSON.stringify({ savedAt }));
+  };
+  const status = () => desktopStatus({ outDir: dir, workspaceDir: dir, tenantId: "acme", now });
+  assert.deepEqual(status(), { problem: null, open: 0, drafts: 0 });
+  draft("u-a", "2026-01-02T11:00:00Z");
+  draft("u-b", "2026-01-01T11:00:00Z");
+  mkdirSync(join(dir, "desktops", "u-a", "chat", "1".repeat(32)), { recursive: true });
+  noteDesktopProblem(dir, { reason: "room", why: "full" });
+  assert.deepEqual(status(), { problem: "room", open: 1, drafts: 1 });
 });
 
 test("turning desktops off is accepted, renders and restarts the workspace, and downloads nothing", async (t) => {

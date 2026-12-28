@@ -40,7 +40,7 @@ git is what makes the two safe together.
 
 ### A switch that downloads
 
-Turning **Desktops** on makes the apply's render step pull the desktop image before anything is restarted ([desktop-container.md](desktop-container.md), "Turn it on"). The job carries `desktopOn`, so the page says the image is being downloaded, and a failed pull sets the job's `reason` (`desktop-image`, or `desktop-image-room` for a full disk), so the page says that rather than only that it could not be applied. The guard forwards the pull's registry login and has no login route, so the login is written for the pull alone and never checked first.
+Turning **Desktops** on makes the apply's render step pull the desktop image ([desktop-container.md](desktop-container.md), "Turn it on"). The job carries `desktopOn`, so the page says the image is being downloaded. A failed pull does not fail the job: the state answer carries `desktop` (why none opens, how many are open and how many drafts are kept), shown under the switch, which also warns before desktops are turned off. The guard forwards the pull's registry login and has no login route, so the login is written for the pull alone and never checked first.
 
 ### The history is git
 
