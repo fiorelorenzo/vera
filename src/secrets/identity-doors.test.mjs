@@ -13,7 +13,7 @@ import { IDENTITY_HEADER, SIGNERS, signIdentity } from "./identity.mjs";
 import { KEYRING_FILE_ENV, keyringFile, readKeyring } from "./identity-key.mjs";
 import { createAuthorizer, readServiceIdentityKey } from "./identity-service.mjs";
 import { sharedIdentity, testIdentity } from "./identity.fixture.mjs";
-import { erasurePerson } from "../erasure/route.mjs";
+import { erasurePerson, exportPerson } from "../erasure/route.mjs";
 import { createPersonJobs } from "../providers/person-jobs.mjs";
 import { loadAccess } from "../services/settings/access.mjs";
 import { REPOSITORY_CALLERS, SERVICE_CALLERS } from "../services/settings/http.mjs";
@@ -42,6 +42,9 @@ const authorized = (authorize) => (headers) => authorize(headers).ok;
 const viaServiceAccess = (aud) => authorized(serviceAccess({ aud }).authorize);
 const viaAuthorizer = (aud) => authorized(createAuthorizer({ tenant, tenantId: "tenant", aud }));
 const erasure = (headers) => erasurePerson(headers, { tenant, key: readServiceIdentityKey(TENANT), secret: keys.shared }).ok;
+const exporting = (headers) => exportPerson(headers, { tenant, key: readServiceIdentityKey(TENANT) }).ok;
+/** The doors that serve somebody outside the installation too. A door joins when its service knows what to answer them. */
+const OPEN_TO_OUTSIDERS = new Set([erasure, exporting]);
 
 const access = await loadAccess({ tenantFile: join(tenantDir, "tenant.yaml"), identityKey: () => readServiceIdentityKey(TENANT) });
 const settingsDoor = (aud, signers) => (headers) => access.identify(headers, aud, signers).ok;
@@ -87,7 +90,10 @@ const DOORS = [
   ["settings", "the Settings area", "settings", settingsDoor(undefined)],
   ...REPOSITORY_CALLERS.map((caller) => ["settings", `repositories for ${caller.aud}`, caller.aud, settingsDoor(caller.lists)]),
   ...SERVICE_CALLERS.map((caller) => ["settings", `the model of ${caller.aud}'s job`, caller.aud, settingsDoor(caller.accepts, caller.signer ? ["head", caller.signer] : ["head"]), caller.signer]),
-  ...["artifacts", "code", "code-reader", "escalation", "memory-gate", "pages", "planning", "projects", "settings", "skills", "watch", "websearch", "workspace"].map((service) => [service, "erasure", "erasure", erasure]),
+  ...["artifacts", "code", "code-reader", "escalation", "memory-gate", "pages", "planning", "projects", "settings", "skills", "watch", "websearch", "workspace"].flatMap((service) => [
+    [service, "erasure", "erasure", erasure],
+    [service, "export", "export", exporting],
+  ]),
 ];
 
 const compose = parseYaml(readFileSync(fileURLToPath(new URL("../../deploy/compose/compose.yml", import.meta.url)), "utf8"), { merge: true });
@@ -112,12 +118,21 @@ test("every door takes the head's identity and refuses every other", async (t) =
       };
       for (const signer of Object.keys(SIGNERS).filter((name) => name !== "head" && name !== own)) refused[`the ${signer} key, for a person`] = header(signIdentity(good, keys.signer(signer)));
       for (const [what, headers] of Object.entries(refused)) assert.equal(await check(headers), false, what);
+      assert.equal(await check(header(signIdentity({ uid: PERSON.uid, email: PERSON.email, aud, outside: true }, keys.head))), OPEN_TO_OUTSIDERS.has(check), "somebody outside the installation");
     });
   }
 });
 
+test("the owner's address erases nobody, whatever account is signed with it", () => {
+  const asked = (who) => erasurePerson(header(signIdentity({ aud: "erasure", uid: "c".repeat(24), ...who }, keys.head)), { tenant, key: readServiceIdentityKey(TENANT), secret: keys.shared });
+  for (const outside of [false, true]) {
+    assert.equal(asked({ email: tenant.access.owner, outside }).status, 403, outside ? "somebody outside" : "a member");
+    assert.equal(asked({ email: PERSON.email, outside }).ok, true);
+  }
+});
+
 test("the outside doors, which run in the head's own process, are taken as the head by the services they call", async () => {
-  for (const [service, , aud, check] of DOORS.filter(([name, door]) => ["projects", "skills", "memory-gate"].includes(name) && door !== "erasure")) {
+  for (const [service, , aud, check] of DOORS.filter(([name, door]) => ["projects", "skills", "memory-gate"].includes(name) && door !== "erasure" && door !== "export")) {
     assert.equal(await check(header(signIdentity({ ...claimsFor(aud), machine: "outside-app" }, keys.head))), true, service);
   }
 });

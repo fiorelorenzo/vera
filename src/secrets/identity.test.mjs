@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { sign } from "node:crypto";
+import { createPrivateKey, createPublicKey, sign } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CLOCK_SKEW_SEC, CODE_READ_TTL_SEC, IDENTITY_HEADER, MAX_TTL_SEC, signIdentity, verifyIdentity } from "./identity.mjs";
+import { CLOCK_SKEW_SEC, CODE_READ_TTL_SEC, IDENTITY_HEADER, MAX_TTL_SEC, keyIdOf, signIdentity, verifyIdentity } from "./identity.mjs";
 import { SHARED_ACCEPT_SEC, ensureIdentityKey, ensureIdentityKeys, identityKeyFile, keyringFile, readIdentityKey, readKeyring, signingKeyFile } from "./identity-key.mjs";
 import { sharedIdentity, testIdentity } from "./identity.fixture.mjs";
 
@@ -83,7 +83,7 @@ test("a missing, repeated, oversized or malformed header and a missing key refus
   assert.equal(verifyIdentity([value, value], VERIFIER, { now: NOW }).ok, false);
   assert.equal(verifyIdentity("x".repeat(5000), VERIFIER, { now: NOW }).reason, "identity too long");
   assert.equal(verifyIdentity("a.b", VERIFIER, { now: NOW }).reason, "malformed identity");
-  assert.equal(verifyIdentity("v3.e30.x", VERIFIER, { now: NOW }).reason, "malformed identity");
+  assert.equal(verifyIdentity("v4.e30.x", VERIFIER, { now: NOW }).reason, "malformed identity");
   assert.equal(verifyIdentity(value, null, { now: NOW }).reason, "no identity key");
   assert.equal(verifyIdentity(value, "k".repeat(64), { now: NOW }).reason, "no identity key");
 });
@@ -189,4 +189,44 @@ test("a file that holds no secret is never overwritten, and concurrent creators 
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// The head's spec (`tenantIdentity.spec.js`) holds the same bytes: a member's value never moves, for a service of a release before reads it as it is.
+test("a member's value is the same bytes as ever", () => {
+  const key = createPrivateKey({ key: Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), Buffer.alloc(32, 7)]), format: "der", type: "pkcs8" });
+  const signer = { kid: keyIdOf(createPublicKey(key)), key, tenant: "acme" };
+  const who = { ...WHO, aud: "workspace", voice: "chat", project: "b".repeat(24), machine: "laptop" };
+  const claims =
+    '{"kid":"324be2dea8bc4446","tid":"acme","uid":"65f0c0ffee0123456789abcd","email":"ada@example.com","iat":1792411200,"exp":1792411260,"aud":"workspace","voice":"chat","project":"bbbbbbbbbbbbbbbbbbbbbbbb","machine":"laptop"}';
+  const MEMBER_SIGNATURE = "uze71PiLYxJjHIZsxsh-UsykZOibcJAlJMdoi23hdVBlX9bZjcFEWZj70J0t6NZlfUXCVoEgEeGoPNMPU36FDQ";
+  assert.equal(signIdentity(who, signer, { now: NOW }), `v2.${Buffer.from(claims).toString("base64url")}.${MEMBER_SIGNATURE}`);
+});
+
+const OUTSIDE = { ...WHO, outside: true, aud: "erasure" };
+
+test("somebody outside the installation is a v3 value with an address and no email, taken only by a door that serves them", () => {
+  const value = signIdentity(OUTSIDE, KEYS.head, { now: NOW });
+  assert.equal(value.split(".")[0], "v3");
+  assert.equal(verifyIdentity(value, VERIFIER, { now: NOW, aud: "erasure" }).reason, "not open to people outside the installation");
+  const { identity } = verifyIdentity(value, VERIFIER, { now: NOW, aud: "erasure", outsiders: true });
+  assert.deepEqual({ userId: identity.userId, address: identity.address, outside: identity.outside, email: identity.email }, { userId: WHO.uid, address: "ada@example.com", outside: true, email: undefined });
+});
+
+test("an outsider's value cannot be turned into a member's, in another version or inside a value of before", () => {
+  const value = signIdentity(OUTSIDE, KEYS.head, { now: NOW });
+  const [, body, signature] = value.split(".");
+  assert.equal(verifyIdentity(`v2.${body}.${signature}`, VERIFIER, { now: NOW }).reason, "bad signature");
+  // A wrapper holding it, made by whoever has the old secret, is not followed: what is left has no email.
+  const secret = "s".repeat(48);
+  const wrapped = sharedIdentity({ uid: WHO.uid, address: "ada@example.com", v2: value }, secret, { now: NOW });
+  assert.equal(verifyIdentity(wrapped, ring(secret), { now: NOW, outsiders: true }).reason, "malformed identity");
+});
+
+test("an outsider's value names a service and no voice, project or machine, whoever made it", () => {
+  assert.throws(() => signIdentity({ ...OUTSIDE, aud: undefined }, KEYS.head, { now: NOW }), /names a service/);
+  for (const extra of [{ voice: "chat" }, { project: "b".repeat(24) }, { machine: "laptop" }]) assert.throws(() => signIdentity({ ...OUTSIDE, ...extra }, KEYS.head, { now: NOW }), /no voice, project or machine/);
+  const taken = (edit) => verifyIdentity(reclaimed(signIdentity(OUTSIDE, KEYS.head, { now: NOW }), edit, KEYS.head), VERIFIER, { now: NOW, outsiders: true }).ok;
+  assert.equal(taken((claims) => claims), true);
+  assert.equal(taken(({ aud, ...claims }) => claims), false);
+  for (const extra of [{ email: "ada@example.com" }, { voice: "chat" }, { project: "b".repeat(24) }, { machine: "laptop" }]) assert.equal(taken((claims) => ({ ...claims, ...extra })), false, Object.keys(extra)[0]);
 });
