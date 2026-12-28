@@ -2,6 +2,7 @@ const express = require('express');
 const { createProjectHandlers } = require('@librechat/api');
 const { configMiddleware, requireJwtAuth } = require('~/server/middleware');
 const { overrideRefusal } = require('~/server/services/tenantModel');
+const { ownProjectVoice } = require('~/server/services/ownAgentDoors');
 const { githubCall } = require('~/server/services/tenantGithubCalls');
 const { forgetProjectPages } = require('~/server/services/projectPages');
 const db = require('~/models');
@@ -39,14 +40,14 @@ const handlers = createProjectHandlers(
 );
 router.use(requireJwtAuth);
 router.get('/', handlers.listProjects);
-router.post('/', configMiddleware, handlers.createProject);
+router.post('/', configMiddleware, ownProjectVoice, handlers.createProject);
 router.put('/conversations/:conversationId', handlers.assignConversationToProject);
 router.get('/:projectId/files/available', handlers.listAvailableProjectFiles);
 router.get('/:projectId/files', handlers.listProjectFiles);
 router.post('/:projectId/files', configMiddleware, handlers.addProjectFile);
 router.delete('/:projectId/files/:fileId', handlers.removeProjectFile);
 router.get('/:projectId', handlers.getProject);
-router.patch('/:projectId', configMiddleware, handlers.updateProject);
+router.patch('/:projectId', configMiddleware, ownProjectVoice, handlers.updateProject);
 router.delete('/:projectId', dropWhatItKept, handlers.deleteProject);
 
 module.exports = router;

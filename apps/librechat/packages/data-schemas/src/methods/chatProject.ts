@@ -96,6 +96,8 @@ export interface ChatProjectMethods {
     limits?: Partial<ChatProjectLimits>,
   ): Promise<IChatProject | null>;
   deleteChatProject(user: string, projectId: string): Promise<DeleteChatProjectResult>;
+  /** TENANT-ONLY: every project of `user`'s bound to `voice` is bound to none. */
+  unbindChatProjectsVoice(user: string, voice: string): Promise<void>;
   deleteUserChatProjects(user: string): Promise<number>;
   addChatProjectFile(
     user: string,
@@ -848,6 +850,11 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     return project ?? getOwnedChatProject(user, projectId);
   }
 
+  async function unbindChatProjectsVoice(user: string, voice: string): Promise<void> {
+    const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument>;
+    await ChatProject.updateMany({ user, voice }, { $unset: { voice: 1 } });
+  }
+
   async function deleteChatProject(
     user: string,
     projectId: string,
@@ -968,6 +975,7 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
         ? oneMoveAtATime(user, () => updateChatProject(user, projectId, input, limits))
         : updateChatProject(user, projectId, input, limits),
     deleteChatProject,
+    unbindChatProjectsVoice,
     deleteUserChatProjects,
     addChatProjectFile,
     removeChatProjectFile,

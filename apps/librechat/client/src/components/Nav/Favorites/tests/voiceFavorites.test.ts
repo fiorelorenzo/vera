@@ -21,6 +21,17 @@ describe('favourites of other voices with the voice picker off', () => {
     expect(hidesFavorite(off, { agentId: 'agent_vera' })).toBe(false);
   });
 
+  it('keeps a favourite of an agent of the person’s own', () => {
+    const own = `own-${'a'.repeat(24)}`;
+    const off = config(false);
+    off.modelSpecs?.list.push({
+      name: own,
+      preset: { endpoint: 'agents', agent_id: `agent_own_${'a'.repeat(24)}` },
+    } as never);
+    expect(hidesFavorite(off, { spec: own })).toBe(false);
+    expect(hidesFavorite(off, { agentId: `agent_own_${'a'.repeat(24)}` })).toBe(false);
+  });
+
   it('leaves a favourite that is no voice alone', () => {
     expect(hidesFavorite(config(false), { agentId: 'agent_her_own' })).toBe(false);
     expect(hidesFavorite(config(false), {})).toBe(false);
