@@ -931,6 +931,38 @@ describe('initializeClient — processAgent ACL gate', () => {
     expect(agentClientArgs.agent.edges).toEqual([]);
   });
 
+  it("never hands off to a person's own agent, one they may view included", async () => {
+    const own = await createAgent({
+      id: 'agent_own_1',
+      name: 'Own Agent',
+      provider: 'openai',
+      model: 'gpt-4',
+      author: testUser._id,
+      tools: [],
+    });
+    await AclEntry.create({
+      principalType: PrincipalType.USER,
+      principalId: testUser._id,
+      principalModel: PrincipalModel.USER,
+      resourceType: ResourceType.AGENT,
+      resourceId: own._id,
+      permBits: PermissionBits.VIEW,
+      grantedBy: testUser._id,
+    });
+    const edges = [{ from: PRIMARY_ID, to: 'agent_own_1', edgeType: 'handoff' }];
+    mockInitializeAgent.mockResolvedValue(makePrimaryConfig(edges));
+
+    await initializeClient({
+      req: makeReq(),
+      res: {},
+      signal: new AbortController().signal,
+      endpointOption: makeEndpointOption(),
+    });
+
+    expect(mockInitializeAgent).toHaveBeenCalledTimes(1);
+    expect(agentClientArgs.agent.edges).toEqual([]);
+  });
+
   it('should initialize handoff agent and keep its edge when user has VIEW access', async () => {
     const authorizedAgent = await createAgent({
       id: AUTHORIZED_ID,
@@ -1910,6 +1942,25 @@ describe('initializeClient — subagent loading', () => {
         signal: new AbortController().signal,
       }),
     ).rejects.toBe(resourceRecoveryError);
+  });
+
+  it("never offers a person's own agent as a subagent", async () => {
+    await createViewableAgent('agent_own_1');
+    mockInitializeAgent.mockResolvedValue(
+      makePrimaryConfig({
+        subagents: { enabled: true, allowSelf: false, agent_ids: ['agent_own_1'] },
+      }),
+    );
+
+    await initializeClient({
+      req: makeSubagentReq(),
+      res: {},
+      signal: new AbortController().signal,
+      endpointOption: makeEndpointOption(),
+    });
+
+    expect(agentClientArgs.agent.lazySubagentConfigs ?? []).toEqual([]);
+    expect(agentClientArgs.agent.subagentAgentConfigs ?? []).toEqual([]);
   });
 
   it('advertises a configured subagent without initializing it, then initializes it on selection', async () => {

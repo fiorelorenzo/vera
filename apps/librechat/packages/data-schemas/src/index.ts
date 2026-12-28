@@ -128,6 +128,8 @@ export {
   digestMCPAuthorityValue,
   CHAT_SOURCE,
   personAgentNameKey,
+  OWN_AGENT_PREFIX,
+  OWN_BASE_CATEGORY,
 } from './methods';
 export { FAVORITE_ITEM_TYPES } from './types/favorite';
 export {

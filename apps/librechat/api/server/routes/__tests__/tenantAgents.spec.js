@@ -20,6 +20,8 @@ const mockConfigs = jest.fn();
 jest.mock('~/server/services/MCP', () => ({
   resolveAllMcpConfigs: (...args) => mockConfigs(...args),
 }));
+/* The permission service's imports reach the app's configuration, which these specs have none of. */
+jest.mock('~/server/services/Config/app', () => ({ getAppConfig: jest.fn() }));
 const mockGranted = new Set(['acme/granted']);
 jest.mock('~/server/services/tenantModel', () => ({
   resolveRef: (ref) => (ref.startsWith('acme/') ? { id: ref } : null),
@@ -70,6 +72,20 @@ let mongo;
 beforeAll(async () => {
   mongo = await MongoMemoryServer.create();
   await mongoose.connect(mongo.getUri(), { autoIndex: false });
+  const db = require('~/models');
+  await db.seedDefaultRoles();
+  /* What the sync leaves: the first voice's agent, and an administrator's base that names it. */
+  const admin = await mongoose.models.User.create({ email: 'sync@example.com', role: 'ADMIN' });
+  const agent = { author: admin._id, provider: 'anthropic', model: 'claude-test' };
+  await db.createAgent({ ...agent, id: 'agent_first', name: 'Vera' });
+  await db.createAgent({
+    ...agent,
+    id: 'agent_base',
+    name: 'Base of personal agents',
+    category: 'own-base',
+    instructions: 'BASE',
+    subagents: { enabled: false, allowSelf: false, agent_ids: ['agent_first'] },
+  });
 });
 
 afterAll(async () => {

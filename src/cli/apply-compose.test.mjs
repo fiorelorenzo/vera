@@ -77,6 +77,36 @@ test("a picture a render drew before leaving its sync to the next step is upload
   }
 });
 
+test("a sync that failed after writing the agent map leaves the head's environment owed, which the next apply pays", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "apply-failed-sync-"));
+  const stateDir = join(dir, "state");
+  const saved = process.env.VERA_TENANT_DIR;
+  try {
+    for (const [rel, text] of Object.entries(tenantFiles(buildTenant({ domain: "vera.example.test", adminEmail: "admin@vera.example.test" })))) {
+      mkdirSync(dirname(join(dir, "tenant", rel)), { recursive: true });
+      writeFileSync(join(dir, "tenant", rel), text);
+    }
+    mkdirSync(stateDir);
+    process.env.VERA_TENANT_DIR = join(dir, "tenant");
+    const calls = [];
+    const restart = { run: () => ({ status: 0 }), wait: async () => true };
+    const render = async ({ target }) => calls.push(`render ${target}`);
+    const up = async () => (calls.push("up"), { status: 0, recreated: true });
+    const apply = (sync) => runApply({ repoRoot: PRODUCT, tenant: "vera", class: "sync" }, () => {}, { stateDir, render, up, restart, sync });
+    // A new voice's agent is written down, and something after it fails the sync.
+    await assert.rejects(apply(() => (writeFileSync(join(stateDir, "agents.json"), '{"chat":"a1"}'), { exitCode: 1 })), /sync-agents\.mjs exited 1/);
+    calls.length = 0;
+    assert.equal((await apply(() => ({ exitCode: 0 }))).exitCode, 0);
+    assert.deepEqual(calls, ["render avatars", "render all", "up"]);
+    calls.length = 0;
+    assert.equal((await apply(() => ({ exitCode: 0 }))).exitCode, 0);
+    assert.deepEqual(calls, ["render avatars"], "once paid, nothing more is owed");
+  } finally {
+    saved === undefined ? delete process.env.VERA_TENANT_DIR : (process.env.VERA_TENANT_DIR = saved);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("apply --class pictures uploads a voice's picture only when it changed, and never restarts the head", async () => {
   const dir = mkdtempSync(join(tmpdir(), "apply-pictures-"));
   const stateDir = join(dir, "state");
