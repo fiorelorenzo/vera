@@ -18,6 +18,7 @@ import { parseArgs } from "node:util";
 import { HEAD, log, settingsClient, signIn, until } from "./head-client.mjs";
 import { layoutFor } from "../../src/install/install.mjs";
 import { HEAD_CALLS } from "./update-proof/from.mjs";
+import { census, seed } from "./update-proof/data.mjs";
 
 export const BASELINE_PROMPT = "[upd:baseline] say that the installation answers";
 export const BASELINE_REPLY = "The installation answers before the update.";
@@ -219,7 +220,7 @@ async function settings(L, tenantId, { call: what, to }) {
   result({ seen, final });
 }
 
-const STEPS = { baseline, conversation, loop, stream, settings, calls };
+const STEPS = { baseline, conversation, loop, stream, settings, calls, seed, census };
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: { root: { type: "string" }, tenant: { type: "string", default: "vera" }, to: { type: "string" }, id: { type: "string" } } });

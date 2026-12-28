@@ -1,13 +1,14 @@
 const crypto = require('node:crypto');
 const http = require('node:http');
 const https = require('node:https');
-const { logger } = require('@librechat/data-schemas');
+const { logger, installationWork } = require('@librechat/data-schemas');
 const { HookSettings, Machine, MachineCall, MachinePairing, User } = require('~/db/models');
 const { accessFromEnv, bankFor } = require('~/server/services/tenantBank');
 const { identityHeaders } = require('~/server/services/tenantIdentity');
 const { canSee } = require('~/server/services/tenantAccess');
 const { ownersOf } = require('~/server/services/tenantAvatars');
 const { isAccessEnded } = require('~/server/services/accessEnded');
+const { isOutsider } = require('~/server/services/guestRole');
 
 /**
  * TENANT-ONLY. Never goes upstream: see docs/develop/head/machines.md ("Machines: pairing and the relay").
@@ -27,6 +28,14 @@ const REQUEST_TTL_MS = 10 * 60 * 1000;
 const COLLECT_TTL_MS = 10 * 60 * 1000;
 /** A pairing row is removed long after every deadline above has passed. */
 const PAIRING_KEEP_MS = 2 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** A key nobody used for this long has ended (LOR-1846); every use starts the count again. */
+const KEY_IDLE_MS = 90 * DAY_MS;
+const KEY_NOTICE_MS = 7 * DAY_MS;
+const KEY_SWEEP_EVERY_MS = 60 * 60 * 1000;
+/** What is said wherever an ended key is refused. */
+const KEY_ENDED_SENTENCE =
+  "This machine's key ended after 90 days without use: pair the machine again, from Connections, Machines in Vera.";
 const MAX_OPEN_TICKETS = 3;
 const MAX_AGENTS = 8;
 const MAX_NAME_CHARS = 60;
@@ -239,6 +248,36 @@ function parseHookStates(value) {
   return states;
 }
 
+/**
+ * When the count of a key's idle time last started: its last use, its last rotation or `endCountsFrom`, the day it was paired or,
+ * for a key made before keys had an end, the day the head first counted it.
+ */
+const countedFrom = (machine) =>
+  Math.max(
+    ...[machine.endCountsFrom, machine.lastSeenAt, machine.rotatedAt].map((at) =>
+      at ? new Date(at).getTime() : 0,
+    ),
+  );
+
+/** When the key ends unless it is used before; null for one not yet counted or already disconnected. */
+const endsAtOf = (machine) =>
+  machine.endCountsFrom == null || machine.revokedAt != null
+    ? null
+    : new Date(countedFrom(machine) + KEY_IDLE_MS);
+
+/** The `$or` of the machines whose key has not ended: `countedFrom` within the idle time, said to the database. */
+const notEnded = (now) => {
+  const since = new Date(now - KEY_IDLE_MS);
+  return [
+    /** A disconnected one is refused as disconnected, never as ended. */
+    { revokedAt: { $ne: null } },
+    { endCountsFrom: null },
+    { endCountsFrom: { $gt: since } },
+    { lastSeenAt: { $gt: since } },
+    { rotatedAt: { $gt: since } },
+  ];
+};
+
 const machineView = (machine) => ({
   id: machine.id,
   name: machine.name,
@@ -246,6 +285,7 @@ const machineView = (machine) => ({
   hostname: machine.hostname ?? null,
   createdAt: machine.createdAt,
   lastSeenAt: machine.lastSeenAt ?? null,
+  endsAt: endsAtOf(machine),
   lastSyncAt: machine.lastSyncAt ?? null,
   revokedAt: machine.revokedAt ?? null,
   skills: machine.skills ? { ...machine.skills, team: machine.skills.team ?? 0 } : null,
@@ -280,9 +320,16 @@ async function listAllMachines() {
 
 /** The person's session as `{ id, email }`, from the database, for the gate's bank (the owner's is the bare identity). */
 async function userRecord(userId) {
-  const found = await User.findById(userId).select('email accessEndedAt guestExpiresAt').lean();
-  /** A person whose access was ended has no machine either: the key stops answering with the sessions. */
-  return found && !isAccessEnded(found) ? { id: String(found._id), email: found.email } : null;
+  const found = await User.findById(userId)
+    .select('email role accessEndedAt guestExpiresAt')
+    .lean();
+  /**
+   * A person whose access was ended has no machine either: the key stops answering with the sessions. Nor has a guest or a person
+   * account: the services behind a machine read by address, so they would be served as whoever the file lists there.
+   */
+  return found && !isAccessEnded(found) && !isOutsider(found)
+    ? { id: String(found._id), email: found.email }
+    : null;
 }
 
 // ----- the person's machines ---------------------------------------------------------------------------------------------------------
@@ -424,6 +471,10 @@ async function rotateKey(user, id) {
   if (!machine) {
     return null;
   }
+  /* A new key would bring an ended one back: it is paired again, with the person approving it. */
+  if (endsAtOf(machine)?.getTime() <= Date.now()) {
+    return { refused: 'MACHINE_KEY_ENDED', message: KEY_ENDED_SENTENCE };
+  }
   if (!machine.rotationHash) {
     return { refused: 'PAIR_AGAIN' };
   }
@@ -445,11 +496,14 @@ async function collectKey(token) {
     return null;
   }
   const key = `vm_${randomHex(32)}`;
-  const machine = await Machine.findOneAndUpdate(
-    { rotationHash: sha256(token), keyPending: true, revokedAt: null },
-    { $set: { keyHash: sha256(key), keyPrefix: key.slice(0, 11) } },
-    { new: true },
-  ).lean();
+  /* TENANT-ONLY: the rotation token is the credential: who is asking, before there is a person. */
+  const machine = await installationWork('sign-in', () =>
+    Machine.findOneAndUpdate(
+      { rotationHash: sha256(token), keyPending: true, revokedAt: null },
+      { $set: { keyHash: sha256(key), keyPrefix: key.slice(0, 11) } },
+      { new: true },
+    ).lean(),
+  );
   return machine && (await userRecord(machine.user)) ? key : null;
 }
 
@@ -629,7 +683,10 @@ function openTickets(userId, now = Date.now()) {
 async function requestPairing({ ticket, hostname, os, agents }) {
   const now = Date.now();
   const ticketHash = sha256(ticket);
-  const known = await MachinePairing.findOne({ ticketHash }).select('user').lean();
+  /* TENANT-ONLY: the ticket says whose it is; everything after names that person. */
+  const known = await installationWork('sign-in', () =>
+    MachinePairing.findOne({ ticketHash }).select('user').lean(),
+  );
   if (!known) {
     return null;
   }
@@ -649,7 +706,7 @@ async function requestPairing({ ticket, hostname, os, agents }) {
   }
   const pollToken = `vp_${randomHex(32)}`;
   const spent = await MachinePairing.findOneAndUpdate(
-    { ticketHash, state: 'open', ticketExpiresAt: { $gt: new Date(now) } },
+    { ticketHash, user: known.user, state: 'open', ticketExpiresAt: { $gt: new Date(now) } },
     {
       $set: {
         state: 'requested',
@@ -728,6 +785,7 @@ async function insertMachine(pairing, key, rotationToken) {
     keyPrefix: key.slice(0, 11),
     lastSeenAt: null,
     lastSyncAt: null,
+    endCountsFrom: new Date(),
   };
   for (let suffix = 0; suffix < 100; suffix += 1) {
     const id = slugOf(pairing.name, suffix === 0 ? 0 : suffix + 1);
@@ -751,7 +809,10 @@ async function insertMachine(pairing, key, rotationToken) {
  */
 async function pollPairing(pollToken, rotationToken) {
   const now = new Date();
-  const row = await MachinePairing.findOne({ pollTokenHash: sha256(pollToken) }).lean();
+  /* TENANT-ONLY: the poll token says whose request it is; everything after names that person. */
+  const row = await installationWork('sign-in', () =>
+    MachinePairing.findOne({ pollTokenHash: sha256(pollToken) }).lean(),
+  );
   if (!row) {
     return { status: 'expired' };
   }
@@ -763,7 +824,7 @@ async function pollPairing(pollToken, rotationToken) {
       return { status: 'pending' };
     }
     await MachinePairing.updateOne(
-      { _id: row._id, state: 'requested' },
+      { _id: row._id, user: row.user, state: 'requested' },
       { $set: { state: 'burned' } },
     );
     return { status: 'expired' };
@@ -772,13 +833,13 @@ async function pollPairing(pollToken, rotationToken) {
     return { status: 'expired' };
   }
   const claimed = await MachinePairing.findOneAndUpdate(
-    { _id: row._id, state: 'approved', collectBy: { $gt: now } },
+    { _id: row._id, user: row.user, state: 'approved', collectBy: { $gt: now } },
     { $set: { state: 'collected' } },
     { new: true },
   ).lean();
   if (!claimed) {
     await MachinePairing.updateOne(
-      { _id: row._id, state: 'approved' },
+      { _id: row._id, user: row.user, state: 'approved' },
       { $set: { state: 'burned' } },
     );
     return { status: 'expired' };
@@ -786,7 +847,10 @@ async function pollPairing(pollToken, rotationToken) {
   const key = `vm_${randomHex(32)}`;
   try {
     const machine = await insertMachine(claimed, key, rotationToken);
-    await MachinePairing.updateOne({ _id: claimed._id }, { $set: { machineId: machine.id } });
+    await MachinePairing.updateOne(
+      { _id: claimed._id, user: claimed.user },
+      { $set: { machineId: machine.id } },
+    );
     return {
       status: 'approved',
       key,
@@ -795,7 +859,10 @@ async function pollPairing(pollToken, rotationToken) {
     };
   } catch (error) {
     logger.error(`[machines] could not make the machine of an approved pairing: ${error.message}`);
-    await MachinePairing.updateOne({ _id: claimed._id }, { $set: { state: 'burned' } });
+    await MachinePairing.updateOne(
+      { _id: claimed._id, user: claimed.user },
+      { $set: { state: 'burned' } },
+    );
     throw error;
   }
 }
@@ -804,24 +871,94 @@ async function pollPairing(pollToken, rotationToken) {
 
 /**
  * The machine a key belongs to and the person it belongs to, or null for a key that is malformed, unknown or removed. The lookup is by
- * the key's hash and stamps `lastSeenAt` in the same write.
- * @returns {Promise<{ machine: object, user: { id: string, email: string } } | null>}
+ * the key's hash and stamps `lastSeenAt` in the same write, which is what renews the key. A key nobody used for the idle time is
+ * answered with `ended: true` and renews nothing.
+ * @returns {Promise<{ machine: object, user: { id: string, email: string }, ended?: true } | null>}
  */
 async function authenticateKey(key, { allowRevoked = false } = {}) {
   if (!KEY_SHAPE.test(key)) {
     return null;
   }
-  const machine = await Machine.findOneAndUpdate(
-    { keyHash: sha256(key), removedAt: null, ...(allowRevoked ? {} : { revokedAt: null }) },
-    /** The first use of a rotated key ends the rotation. */
-    { $set: { lastSeenAt: new Date(), keyPending: false } },
-    { new: true },
-  ).lean();
+  const theirs = {
+    keyHash: sha256(key),
+    removedAt: null,
+    ...(allowRevoked ? {} : { revokedAt: null }),
+  };
+  /* TENANT-ONLY: the key is who is asking. */
+  const used = await installationWork('sign-in', () =>
+    Machine.findOneAndUpdate(
+      { ...theirs, $or: notEnded(Date.now()) },
+      /** The first use of a rotated key ends the rotation. */
+      { $set: { lastSeenAt: new Date(), keyPending: false } },
+      { new: true },
+    ).lean(),
+  );
+  const machine = used ?? (await installationWork('sign-in', () => Machine.findOne(theirs).lean()));
   if (!machine) {
     return null;
   }
   const user = await userRecord(machine.user);
-  return user ? { machine, user } : null;
+  if (!user) {
+    return null;
+  }
+  return used ? { machine, user } : { machine, user, ended: true };
+}
+
+/**
+ * Starts the count of the keys made before keys had an end, and tells each person, once for each end, of a machine that was used
+ * and whose key ends within the notice.
+ */
+async function sweepKeys(now = Date.now()) {
+  /* Loaded here: the notices reach the head's models, which every reader of a machine need not load. */
+  const { tell } = require('~/server/services/outside/notices');
+  /* Their last use is never later than now, so now is the later of the two. */
+  await installationWork('timed-job', () =>
+    Machine.updateMany(
+      { endCountsFrom: null },
+      { $set: { endCountsFrom: new Date(now) } },
+      { timestamps: false },
+    ),
+  );
+  const soon = new Date(now - KEY_IDLE_MS + KEY_NOTICE_MS);
+  const ending = await installationWork('timed-job', () =>
+    Machine.find({
+      revokedAt: null,
+      removedAt: null,
+      lastSeenAt: { $ne: null, $lte: soon },
+      endCountsFrom: { $lte: soon },
+      rotatedAt: { $not: { $gt: soon } },
+      $or: notEnded(now),
+    }).lean(),
+  );
+  for (const machine of ending) {
+    /* A use since the last notice moved the end: the next one is told again. */
+    if (machine.endToldAt && machine.endToldAt.getTime() >= countedFrom(machine)) {
+      continue;
+    }
+    const claimed = await Machine.updateOne(
+      { _id: machine._id, user: machine.user, endToldAt: machine.endToldAt ?? null },
+      { $set: { endToldAt: new Date(now) } },
+      { timestamps: false },
+    );
+    if (claimed.modifiedCount === 1) {
+      await tell('machine', { userId: machine.user, grantId: machine.id, name: machine.name });
+    }
+  }
+}
+
+let keyTimer = null;
+/** At the head's start: the first pass, then one an hour. Never stops the head. */
+function startKeySweep() {
+  if (keyTimer) {
+    return Promise.resolve();
+  }
+  const run = () =>
+    sweepKeys().catch((error) =>
+      logger.error(`[machines] the key sweep failed: ${error?.message}`),
+    );
+  keyTimer = setInterval(run, KEY_SWEEP_EVERY_MS);
+  keyTimer.unref();
+  return run();
 }
 
 /**
@@ -848,6 +985,7 @@ async function machineExists(machine, { door, receives } = {}) {
   return (
     (await Machine.exists({
       _id: machine._id,
+      user: machine.user,
       revokedAt: null,
       rotatedAt: machine.rotatedAt ?? null,
       ...(door ? { [`doors.${door}`]: { $ne: false } } : {}),
@@ -930,7 +1068,7 @@ async function recordStatus(machine, body) {
     /** The row stays off every list, as `removeMachine` keeps one, so the id is not given out again. */
     const at = new Date();
     await Machine.updateOne(
-      { _id: machine._id },
+      { _id: machine._id, user: machine.user },
       { $set: { revokedAt: machine.revokedAt ?? at, removedAt: at } },
     );
     return true;
@@ -971,7 +1109,7 @@ async function recordStatus(machine, body) {
   if (synced !== undefined) {
     set.lastSyncAt = new Date(Math.min(synced, Date.now()));
   }
-  await Machine.updateOne({ _id: machine._id }, { $set: set });
+  await Machine.updateOne({ _id: machine._id, user: machine.user }, { $set: set });
   return true;
 }
 
@@ -1019,6 +1157,9 @@ module.exports = {
   decideRequest,
   pollPairing,
   authenticateKey,
+  sweepKeys,
+  startKeySweep,
+  KEY_ENDED_SENTENCE,
   revokeAllMachines,
   machineExists,
   recordStatus,

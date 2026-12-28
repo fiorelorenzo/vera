@@ -14,6 +14,7 @@ export { createModels } from './models';
 export { APPROVAL_LEDGER_STATES } from './types/approvalDecision';
 /* TENANT-ONLY */
 export { ChatProjectParentError, MAX_CHAT_PROJECT_DEPTH } from './methods/chatProjectParent';
+export { rolesHeld, EXTRA_ROLE_FIELDS, type RoleAccount } from './tenant/rolesHeld';
 export { projectMemoryTag, cleanMemoryTags } from './methods/chatProjectMemory';
 export {
   sharedChatProjects,
@@ -126,6 +127,9 @@ export {
   createMCPAuthorityDatabaseSourceRevision,
   digestMCPAuthorityValue,
   CHAT_SOURCE,
+  personAgentNameKey,
+  OWN_AGENT_PREFIX,
+  OWN_BASE_CATEGORY,
 } from './methods';
 export { FAVORITE_ITEM_TYPES } from './types/favorite';
 export {
@@ -184,9 +188,28 @@ export {
   isReservedTenantId,
 } from './config/tenantContext';
 export type { TenantContext } from './config/tenantContext';
+export {
+  SHARED_KINDS,
+  INSTALLATION_REASONS,
+  PassError,
+  passOf,
+  readThrough,
+  leaveOpen,
+  openGranted,
+  openListed,
+  runAsPerson,
+  bringToPass,
+  isOpened,
+  installationWork,
+  askingOwner,
+} from './tenant/door';
+export type { Pass, Opened, SharedKind, InstallationReason } from './tenant/door';
+/* TENANT-ONLY: the door to the agents of people's own. */
+export { writingOwnAgents, closeOwnAgents, OwnAgentDoorError } from './tenant/ownAgentDoor';
 /* TENANT-ONLY: the one tenant a head serves where no signed-in account says, and the rule for native queries. */
 export {
   installationTenantId,
+  digestTenant,
   runInTenant,
   runAsInstallation,
   tenantMatch,
@@ -244,3 +267,11 @@ export * from './postgres/import';
 export * from './postgres/mongo';
 
 export { migrateMCPReservationIndex } from './migrations/mcpReservations';
+export type {
+  TeamRecord,
+  MembershipRecord,
+  TeamHandOn,
+  TeamMethods,
+  HandOnRules,
+} from './methods/team'; // TENANT-ONLY
+export type { TeamRole } from './models/team'; // TENANT-ONLY

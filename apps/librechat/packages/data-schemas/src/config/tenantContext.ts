@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'async_hooks';
+import type { InstallationReason, Opened, Pass } from '~/tenant/door';
 
 export interface TenantContext {
   tenantId?: string;
@@ -6,6 +7,12 @@ export interface TenantContext {
   requestId?: string;
   requestMethod?: string;
   requestPath?: string;
+  /** TENANT-ONLY (`~/tenant/door`): the pass a read runs through, the records left open to the request, the installation's own work. */
+  reading?: Pass;
+  opened?: Opened[];
+  installation?: InstallationReason;
+  /** TENANT-ONLY (`~/tenant/ownAgentDoor`): people's own agents, closed to a program's request or open to be written. */
+  ownAgents?: 'closed' | 'write';
 }
 
 /** Sentinel value for deliberate cross-tenant system operations */
@@ -56,9 +63,10 @@ export function getRequestPath(): string | undefined {
  * The callback MUST be async — sync callbacks returning Mongoose thenables will lose context.
  */
 export function runAsSystem<T>(fn: () => Promise<T>): Promise<T> {
-  const { requestId, userId, requestMethod, requestPath } = tenantStorage.getStore() ?? {};
+  const { requestId, userId, requestMethod, requestPath, ownAgents } =
+    tenantStorage.getStore() ?? {};
   return tenantStorage.run(
-    { tenantId: SYSTEM_TENANT_ID, requestId, userId, requestMethod, requestPath },
+    { tenantId: SYSTEM_TENANT_ID, requestId, userId, requestMethod, requestPath, ownAgents },
     fn,
   );
 }

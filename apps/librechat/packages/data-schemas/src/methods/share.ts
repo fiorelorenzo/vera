@@ -17,7 +17,11 @@ import {
   stripMessageUIResourceMarkers,
 } from '~/utils/stripUIResourceMarkers';
 import { activeExpirationFilter, openSharedLinkFilter } from '~/utils/retention';
+import { createResourceLockModel } from '~/models/resourceLock';
+import { createResourceLockMethods } from './resourceLock';
+import { bringToPass, PassError } from '~/tenant/door';
 import { isValidObjectIdString } from '~/utils/objectId';
+import { runAsSystem } from '~/config/tenantContext';
 import { MEILI_SEARCH_LIMIT } from '~/common/search';
 import { CLIENT_MESSAGE_SELECT } from './message';
 import logger from '~/config/winston';
@@ -33,40 +37,8 @@ class ShareServiceError extends Error {
 
 const EXPECTED_SHARE_REJECTION_CODES = new Set(['TARGET_MESSAGE_NOT_FOUND', 'NO_MESSAGES']);
 
-type ShareOrder = Pick<t.ISharedLink, '_id' | 'createdAt'>;
-
-const isEarlierShare = (candidate: ShareOrder, subject: ShareOrder): boolean => {
-  const candidateTime = candidate.createdAt?.getTime() ?? 0;
-  const subjectTime = subject.createdAt?.getTime() ?? 0;
-  if (candidateTime !== subjectTime) {
-    return candidateTime < subjectTime;
-  }
-  return String(candidate._id) < String(subject._id);
-};
-
-/**
- * `createSharedLink` checks for an existing share and inserts in two round trips, so two
- * concurrent creates can both clear the check. Re-reading after the insert closes that:
- * every racer that sees an earlier rival retracts its own document, and since they all
- * evaluate the same total order (createdAt, then `_id`), exactly one survives.
- */
-async function findOlderActiveShare(
-  SharedLink: Model<t.ISharedLink>,
-  created: ShareOrder,
-  key: { conversationId: string; user: string; targetMessageId?: string },
-): Promise<boolean> {
-  const rivals = (await SharedLink.find({
-    conversationId: key.conversationId,
-    user: key.user,
-    _id: { $ne: created._id },
-    ...activeExpirationFilter<t.ISharedLink>(),
-    ...(key.targetMessageId && { targetMessageId: key.targetMessageId }),
-  })
-    .select('_id createdAt')
-    .lean()) as ShareOrder[];
-
-  return rivals.some((rival) => isEarlierShare(rival, created));
-}
+/** How long a create may hold its place; one that dies while holding it frees it after this. */
+const SHARE_CREATE_LEASE_MS = 30_000;
 
 export interface SharedLinkContentSnapshot {
   readonly title: string;
@@ -270,6 +242,8 @@ async function readFileSnapshots(
   }
 
   const File = mongoose.models.File as Model<t.IMongoFile>;
+  /* TENANT-ONLY: these ids are off the shared chat itself, so a pass for its link brings them. */
+  bringToPass('files', 'file_id', fileIds);
   const files = await File.find({ file_id: { $in: Array.from(fileIds) }, user: ownerId })
     .select(
       'file_id source storageKey filepath type filename bytes width height model llmDeliveryPath previewRevision metadata.sourceDispatchedAt tenantId',
@@ -932,6 +906,22 @@ function getMessagesUpToTarget(messages: t.IMessage[], targetMessageId: string):
   return Array.from(results);
 }
 
+/** A link as its reader's "Shared with you" list reads it: never the messages, the files or anybody else's opening. */
+export interface ListedSharedLink {
+  _id: string;
+  shareId?: string;
+  title?: string;
+  user?: string;
+  updatedAt?: Date;
+  /** Present on a link made before grants, which opening it moves to them. */
+  isPublic?: boolean;
+  /** When the asking person last opened it. */
+  seenAt?: Date;
+}
+
+/** How many openings a link remembers; the oldest goes first, and only brings that person's dot back. */
+const SEEN_BY_MAX = 500;
+
 export interface SharedLinkAccessRecord {
   _id: string;
   conversationId: string;
@@ -955,6 +945,12 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
   ) => Promise<{ isTemporary?: boolean; expiredAt?: Date } | null>;
   findActiveSharedLink: (shareId: string) => Promise<SharedLinkAccessRecord | null>;
   findSharedLinkById: (resourceId: string) => Promise<SharedLinkAccessRecord | null>;
+  findOpenSharedLinksAmong: (
+    resourceIds: Types.ObjectId[],
+    viewerId: string,
+  ) => Promise<ListedSharedLink[]>;
+  markSharedLinkSeen: (resourceId: string, userId: string) => Promise<void>;
+  forgetSharedLinkViewer: (userId: string) => Promise<number>;
   findOwnedSharedLink: (user: string, shareId: string) => Promise<SharedLinkAccessRecord | null>;
   clearSharedLinkLegacyVisibility: (resourceId: string) => Promise<void>;
   deleteSharedLinkById: (resourceId: string) => Promise<void>;
@@ -1010,6 +1006,9 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
     conversationId: string,
   ) => Promise<t.DeleteAllSharesResult & { deletedIds: string[] }>;
 } {
+  createResourceLockModel(mongoose);
+  const locks = createResourceLockMethods(mongoose);
+
   function accessRecord(share: t.ISharedLink | null): SharedLinkAccessRecord | null {
     if (!share?._id) {
       return null;
@@ -1068,6 +1067,72 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
     );
   }
 
+  /** Which of these links are served now and are somebody else's than the viewer's. Read by `_id`, so their grants bound the read. */
+  async function findOpenSharedLinksAmong(
+    resourceIds: Types.ObjectId[],
+    viewerId: string,
+  ): Promise<ListedSharedLink[]> {
+    const SharedLink = mongoose.models.SharedLink as Model<t.ISharedLink>;
+    const links = await SharedLink.find({
+      _id: { $in: resourceIds },
+      user: { $ne: viewerId },
+      ...openSharedLinkFilter<t.ISharedLink>(),
+    })
+      .select({
+        shareId: 1,
+        title: 1,
+        user: 1,
+        updatedAt: 1,
+        isPublic: 1,
+        seenBy: { $elemMatch: { user: viewerId } },
+      })
+      .lean<(t.ISharedLink & { _id: Types.ObjectId; isPublic?: boolean })[]>();
+    return links.map(({ _id, shareId, title, user, updatedAt, seenBy, isPublic }) => ({
+      _id: _id.toString(),
+      shareId,
+      title,
+      user,
+      updatedAt,
+      ...(isPublic === undefined ? {} : { isPublic }),
+      seenAt: seenBy?.[0]?.at,
+    }));
+  }
+
+  /** Records that this person opened the copy now. Not an update of the copy: `updatedAt` stays. */
+  async function markSharedLinkSeen(resourceId: string, userId: string): Promise<void> {
+    const SharedLink = mongoose.models.SharedLink as Model<t.ISharedLink>;
+    const at = new Date();
+    const again = await SharedLink.updateOne(
+      { _id: resourceId, 'seenBy.user': userId },
+      { $set: { 'seenBy.$.at': at } },
+      { timestamps: false },
+    );
+    if (again.matchedCount > 0) {
+      return;
+    }
+    await SharedLink.updateOne(
+      { _id: resourceId, 'seenBy.user': { $ne: userId } },
+      { $push: { seenBy: { $each: [{ user: userId, at }], $slice: -SEEN_BY_MAX } } },
+      { timestamps: false },
+    );
+  }
+
+  /**
+   * Takes a person's openings off every link, which stays its owner's and unchanged for its readers. In no tenant's scope: an id is
+   * one account's. Answers how many links held one.
+   */
+  async function forgetSharedLinkViewer(userId: string): Promise<number> {
+    const SharedLink = mongoose.models.SharedLink as Model<t.ISharedLink>;
+    return runAsSystem(async () => {
+      const result = await SharedLink.updateMany(
+        { 'seenBy.user': userId },
+        { $pull: { seenBy: { user: userId } } },
+        { timestamps: false },
+      );
+      return result.modifiedCount;
+    });
+  }
+
   async function clearSharedLinkLegacyVisibility(resourceId: string): Promise<void> {
     await mongoose.connection
       .db!.collection('sharedlinks')
@@ -1093,17 +1158,20 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
         ? SharedLink.findOne({ _id: shareObjectId, ...openSharedLinkFilter<t.ISharedLink>() })
         : SharedLink.findOne({ shareId, ...openSharedLinkFilter<t.ISharedLink>() });
 
-      const share = (await query
-        .populate({
-          path: 'messages',
-          select: `${CLIENT_MESSAGE_SELECT.replace(' -privateTextTokens', '')} +privateTextTokens`,
-        })
-        .select('-__v')
-        .lean()) as (t.ISharedLink & { messages: t.IMessage[] }) | null;
+      const share = (await query.select('-__v').lean()) as
+        | (t.ISharedLink & { messages: t.IMessage[] })
+        | null;
 
       if (!share?.conversationId) {
         return null;
       }
+      /* TENANT-ONLY: asked by its chat too, so that the query says what a pass for this link may read. */
+      await SharedLink.populate(share, {
+        path: 'messages',
+        match: { conversationId: share.conversationId },
+        select: `${CLIENT_MESSAGE_SELECT.replace(' -privateTextTokens', '')} +privateTextTokens`,
+        options: { lean: true },
+      });
 
       /** Filtered messages based on targetMessageId if present (branch-specific sharing) */
       let messagesToShare: t.IMessage[] = share.messages;
@@ -1214,7 +1282,8 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
 
       return result;
     } catch (error) {
-      if (preflightFailed) {
+      /* TENANT-ONLY: a read its pass refused is a fault to see, not a link that cannot be read. */
+      if (preflightFailed || error instanceof PassError) {
         throw error;
       }
       logger.error('[getSharedMessages] Error getting share link', {
@@ -1483,35 +1552,47 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
         : [];
 
       const shareId = nanoid();
-      const created = await SharedLink.create({
-        shareId,
-        conversationId,
-        messages: conversationMessages,
-        title,
-        user,
-        snapshotFiles,
-        ...(targetMessageId && { targetMessageId }),
-        ...(expiredAt && { expiredAt }),
-        ...(closesAt && { closesAt }),
-        ...(snapshotFiles && { fileSnapshots }),
-      });
-
-      const supersededBy = await findOlderActiveShare(SharedLink, created, {
-        conversationId,
-        user,
-        targetMessageId,
-      });
-      if (supersededBy) {
-        await SharedLink.deleteOne({ _id: created._id });
-        logger.warn('[createSharedLink] Concurrent create lost to an earlier share', {
-          user,
-          conversationId,
-          targetMessageId,
-        });
+      /**
+       * The check above and the insert are two round trips, so two concurrent creates can both
+       * clear it. They take turns here: one holds the lease while it checks again and inserts,
+       * the others find the lease taken or the link already there. Comparing the two inserted
+       * documents instead cannot work: `createdAt` is stamped before the insert lands, so a
+       * racer can finish its check before an earlier-stamped rival is visible, and both stay.
+       */
+      const lease = {
+        key: `share-create:${user}:${conversationId}:${targetMessageId ?? ''}`,
+        ownerId: shareId,
+      };
+      if (!(await locks.acquireResourceLock({ ...lease, ttlMs: SHARE_CREATE_LEASE_MS }))) {
         throw new ShareServiceError('Share already exists', 'SHARE_EXISTS');
       }
+      try {
+        const rival = await SharedLink.exists({
+          conversationId,
+          user,
+          ...activeExpirationFilter<t.ISharedLink>(),
+          ...(targetMessageId && { targetMessageId }),
+        });
+        if (rival) {
+          throw new ShareServiceError('Share already exists', 'SHARE_EXISTS');
+        }
+        const created = await SharedLink.create({
+          shareId,
+          conversationId,
+          messages: conversationMessages,
+          title,
+          user,
+          snapshotFiles,
+          ...(targetMessageId && { targetMessageId }),
+          ...(expiredAt && { expiredAt }),
+          ...(closesAt && { closesAt }),
+          ...(snapshotFiles && { fileSnapshots }),
+        });
 
-      return { _id: created._id.toString(), shareId, conversationId, targetMessageId };
+        return { _id: created._id.toString(), shareId, conversationId, targetMessageId };
+      } finally {
+        await locks.releaseResourceLock(lease);
+      }
     } catch (error) {
       if (preflightFailed) {
         throw error;
@@ -1720,6 +1801,8 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
       closesAt == null
         ? { $unset: { closesAt: 1, expiredAt: 1 } }
         : { $set: { closesAt }, $unset: { expiredAt: 1 } },
+      /* `updatedAt` is when the copy changed, which is what its readers are told about. */
+      { timestamps: false },
     );
     return result.matchedCount > 0;
   }
@@ -1803,13 +1886,17 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
       const share = (await SharedLink.findOne({
         shareId,
         ...openSharedLinkFilter<t.ISharedLink>(),
-      })
-        .populate({ path: 'messages', select: '-_id -__v -user' })
-        .lean()) as (t.ISharedLink & { messages: t.IMessage[] }) | null;
+      }).lean()) as (t.ISharedLink & { messages: t.IMessage[] }) | null;
 
       if (!share) {
         return null;
       }
+      await SharedLink.populate(share, {
+        path: 'messages',
+        match: { conversationId: share.conversationId },
+        select: '-_id -__v -user',
+        options: { lean: true },
+      });
 
       let messages: t.IMessage[] = share.messages ?? [];
       if (share.targetMessageId) {
@@ -1827,6 +1914,10 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
       }
       return fileSnapshots;
     } catch (error) {
+      /* TENANT-ONLY: a read its pass refused is a fault to see, never a file that is not in the link. */
+      if (error instanceof PassError) {
+        throw error;
+      }
       logger.error('[backfillSharedLinkFiles] Error backfilling file snapshots', {
         error: error instanceof Error ? error.message : 'Unknown error',
         shareId,
@@ -1840,6 +1931,9 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
     findShareConversationRetention,
     findActiveSharedLink,
     findSharedLinkById,
+    findOpenSharedLinksAmong,
+    markSharedLinkSeen,
+    forgetSharedLinkViewer,
     findOwnedSharedLink,
     clearSharedLinkLegacyVisibility,
     deleteSharedLinkById,

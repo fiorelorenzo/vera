@@ -72,7 +72,9 @@ The host half is `docs/administer/multi-user.md`; this is what the head does, an
   `api/server/services/tenantVoices.js`: `/api/config` lists only the voices the role allows, and `tenantVoiceGate`, in the agents
   chat chain right after the agent access checks, answers 403 (`tenant_voice_forbidden`, it/en by the person's language, `docs/develop/head/language.md`) to a
   request naming a forbidden voice by `spec`, `agent_id` or `addedConvo.agent_id` (a scheduled run posts the agent with no
-  spec). Not a voice: a voice's subagent, a person's own agent. Not covered: the API-key routes `/v1` and `/v1/responses`.
+  spec). Not a voice: a voice's subagent, an agent of the old builder. Not covered: the API-key routes `/v1` and `/v1/responses`.
+  An agent a person made for themselves is a voice of theirs alone (`own-<record id>`), which no role list, picker switch,
+  administrator or program key opens to anybody else ([who reaches one](new-chat.md#agents-of-a-persons-own)).
   **The voice picker switch.** A role's `voicePicker` (off by default, `canPickVoice` in `tenantAccess.js`) is answered by
   `/api/config` as `voicePicker`; with it off, `filterModelSpecs` marks the person's start voice (`startVoice`: the `softDefault` spec the
   role holds, else the first it holds) `default: true`, which `getDefaultModelSpec` returns ahead of the last conversation's spec, and the
@@ -105,8 +107,11 @@ The host half is `docs/administer/multi-user.md`; this is what the head does, an
   `utils/index.ts` (export), `mcp/utils.ts` (pattern in `hasRuntimeContextPlaceholder`), `mcp/connection.ts` (`tenantHeaders`
   param, field, `getRequestHeaders`), `mcp/MCPConnectionFactory.ts` (field, constructor, three constructions),
   `agents/hitl/hooks.ts`, `agents/run.ts` and `api/server/controllers/agents/client.js` (`userEmail`),
-  `api/server/index.js` (one registration line), `routes/agents/chat.js` (the gate), `routes/config.js` (`modelSpecs`,
-  `settingsAccess`, `voicePicker`), `controllers/mcp.js` (two `reachableServers`), `services/ToolService.js` and `services/mcpToolHold.js`
+  `api/server/index.js` (one registration line), `routes/agents/chat.js` (the gate and `ownAgentGate`), `routes/config.js` (`modelSpecs`,
+  `settingsAccess`, `voicePicker`, `withOwnAgents`), `middleware/config/app.js` (`withOwnAgents`), `routes/agents/v1.js`, `channels.js`
+  and `management.js` (`ownAgentReadOnly`), `routes/accessPermissions.js` (`ownAgentPermissions`), `routes/projects.js`
+  (`ownProjectVoice`), `controllers/FavoritesController.js` (`ownFavorites`), `routes/files/files.js` and
+  `packages/api/src/files/agents/auth.ts` (no files on an own agent), `packages/data-schemas/src/models/agent.ts` (`applyOwnAgentDoor`), `controllers/mcp.js` (two `reachableServers`), `services/ToolService.js` and `services/mcpToolHold.js`
   (connector filter and hold), `services/Endpoints/agents/initialize.js` (one `addReachNote` call: with several users the run's
   instructions say which services this person reaches, `services/tenantReach.js`; one `resolveTurnModel` call and one `addModelNote`
   call: the model a conversation or a project picked, checked at execution against what the Settings service says that person was granted (`GET /v1/accounts/choices`, asked once per turn by `services/tenantChoices.js`, no cache, an unreachable service grants nothing; a reference `p/m#account` needs that exact account, an old `p/m` any account holding the model; the picked account goes to `subscriptionFetch` as `req.user.subscriptionAccount` for the turn), `services/tenantModel.js`; the override sets `model_parameters.web_search` from the target provider's kind, so a model that searches the web itself keeps doing so across providers; one `delegatedAgent` wrapper around the two reads of a subagent's record, `services/tenantDelegatedModel.js`: a delegated voice, found through its `modelSpecs` entry, runs on what the Settings service answers for the person (their own choice first, `docs/develop/servers/settings.md`); with no service or no answer, on its entry of `TENANT_DELEGATED_MODELS` (the voice's own model, or the faster one where the file names none), on a plan only where the service's route has an account for it, the picked one included, else the voice's own; `controllers/agents/client.js` asks the same for a title, `titleModelFor`, and `services/tenantJobModel.js` for the cards, the quick prompts and the summaries),

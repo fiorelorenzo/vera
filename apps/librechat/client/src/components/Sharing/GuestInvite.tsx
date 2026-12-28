@@ -41,7 +41,7 @@ type Props = {
   /** The ids already named in the dialog, which the list does not offer again. */
   chosenIds: string[];
   disabled: boolean;
-  /** Names a guest in the dialog: a chat's list is saved with the dialog's Share, an artifact's at once. */
+  /** Names a guest in the panel's list, which is saved with its Share or Save. */
   onPick: (guest: Guest) => void;
 };
 

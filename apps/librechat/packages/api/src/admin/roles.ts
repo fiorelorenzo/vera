@@ -1,4 +1,9 @@
-import { PrincipalType, SystemRoles, partialWithoutDefaults } from 'librechat-data-provider';
+import {
+  PrincipalType,
+  SystemRoles,
+  isOutsiderRole,
+  partialWithoutDefaults,
+} from 'librechat-data-provider';
 import {
   logger,
   RoleConflictError,
@@ -28,6 +33,7 @@ import { createAdminAuditEmitter, diffRolePermissions, configTarget } from './au
 import { cascadeStep, runCascade, invalidatingConfigStore } from './cascade';
 import { getSafeErrorMetadata } from '~/utils/errors';
 import { getActivePartition } from './partition';
+import { takeExtraRole } from '~/tenant/extraRoles'; // TENANT-ONLY
 import { parsePagination } from './pagination';
 
 const systemRoleValues = new Set<string>(Object.values(SystemRoles));
@@ -193,6 +199,8 @@ export interface AdminRolesDeps {
   }) => Promise<void>;
   /** Drops cached prompt group access IDs; role deletion can remove PROMPTGROUP grants. */
   invalidatePromptGroupAccessContext?: () => Promise<void>;
+  /** TENANT-ONLY: writes a person's other head roles (tenant/extraRoles.ts). */
+  setExtraRoles?: (userId: string, roleNames: string[], beside: string) => Promise<void>;
   /** Removes the system capability grants this principal holds in one scope (exactly
    * `tenantId`, or platform-level ones without it) and returns the removed grants so each can be
    * audited. */
@@ -371,6 +379,7 @@ export function createAdminRolesHandlers(deps: AdminRolesDeps): {
     recordAuditEntry,
     auditFailClosed,
     invalidatePromptGroupAccessContext,
+    setExtraRoles,
   } = deps;
 
   const emitAudit = createAdminAuditEmitter({
@@ -1143,6 +1152,8 @@ export function createAdminRolesHandlers(deps: AdminRolesDeps): {
         name: u.name ?? u._id?.toString() ?? '',
         email: u.email ?? '',
         avatarUrl: u.avatar,
+        /* TENANT-ONLY */
+        ...(u.role !== undefined && u.role !== name && { extra: true }),
       }));
       return res.status(200).json({ members, total, limit, offset });
     } catch (error) {
@@ -1183,6 +1194,13 @@ export function createAdminRolesHandlers(deps: AdminRolesDeps): {
 
       if (user.role === name) {
         return res.status(200).json({ success: true });
+      }
+
+      /* TENANT-ONLY: a guest and a person account become something else by a new invitation alone. */
+      if (isOutsiderRole(user.role)) {
+        return res.status(403).json({
+          error: 'This account is in no role of the installation; only an invitation changes that',
+        });
       }
 
       if (user.role === SystemRoles.ADMIN && name !== SystemRoles.ADMIN) {
@@ -1269,6 +1287,17 @@ export function createAdminRolesHandlers(deps: AdminRolesDeps): {
       }
 
       if (user.role !== name) {
+        /* TENANT-ONLY: held beside their own role, it is taken from there (tenant/extraRoles.ts). */
+        if (
+          setExtraRoles &&
+          (await takeExtraRole(req, res, user, name, {
+            setExtraRoles,
+            recordAuditEntry,
+            auditFailClosed,
+          }))
+        ) {
+          return res;
+        }
         return res.status(400).json({ error: 'User is not a member of this role' });
       }
 

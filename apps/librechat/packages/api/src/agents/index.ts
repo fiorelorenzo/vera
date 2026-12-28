@@ -11,6 +11,8 @@ export * from './compatibility';
 export * from './compaction';
 export * from './contact';
 export * from './context';
+/** TENANT-ONLY: the deferral pass, which the spec of a person's own agent runs on the options it compiles. */
+export * from './deferral';
 export * from './control';
 export * from './conversation';
 export * from './creates';

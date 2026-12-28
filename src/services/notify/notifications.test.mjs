@@ -8,8 +8,8 @@ const NOW = Date.parse("2026-12-24T10:00:00Z");
 
 /** One call of every builder, with `long` wherever a person, a model or a page writes the words. */
 const everyKind = (say, long) => [
-  say.urgent({ title: long, deadline: new Date(0), timeZone: "Europe/Rome" }),
-  say.urgent({ title: null }),
+  say.urgent({ title: long, detail: long, deadline: new Date(0), timeZone: "Europe/Rome" }),
+  say.urgent({ title: null, label: long, source: "calendar", deadline: new Date(0), timeZone: "Europe/Rome" }),
   say.reply({ title: long, line: long }),
   say.reply({ title: long, failed: true }),
   say.reply({ title: long, line: long, temporary: true }),
@@ -46,6 +46,7 @@ const everyKind = (say, long) => [
   say.outside({ kind: "trying", app: long }),
   say.outside({ kind: "unusual", app: long }),
   say.outside({ kind: "ending", app: long }),
+  say.outside({ kind: "machine", app: long }),
   say.health({ parts: [say.part.connector(long)] }),
   say.health({ parts: [say.part.service(long)] }),
   say.health({ parts: Array.from({ length: 12 }, () => say.part.runner(long)) }),

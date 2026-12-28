@@ -13,7 +13,7 @@ const {
   remoteAgentsPermissionsSchema,
   skillPermissionsSchema,
 } = require('librechat-data-provider');
-const { createRolePermissionsUpdateHandler } = require('@librechat/api');
+const { createRolePermissionsUpdateHandler, roleDocumentOf } = require('@librechat/api');
 const { hasCapability, requireCapability } = require('~/server/middleware/roles/capabilities');
 const { updateRoleByName, getRoleByName, recordAuditEntry } = require('~/models');
 const { requireJwtAuth } = require('~/server/middleware');
@@ -117,7 +117,11 @@ router.get('/:roleName', async (req, res) => {
       }
     }
 
-    const role = await getRoleByName(roleName, '-_id -__v');
+    /* TENANT-ONLY: one's own role is the sum of every role one holds (packages/api `tenant/roleSum.ts`). */
+    const readRole = (name) => getRoleByName(name, '-_id -__v');
+    const role = isOwnRole
+      ? await roleDocumentOf(req.user, readRole, req)
+      : await readRole(roleName);
     if (!role) {
       return res.status(404).send({ message: 'Role not found' });
     }

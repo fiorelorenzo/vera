@@ -15,6 +15,7 @@
  * A project is shared by the same rules, to read or edit ("Shared projects" there): the grant is checked here, who may make it in
  * `routes/accessPermissions.js`. Never public, never a guest.
  */
+const { installationWork } = require('@librechat/data-schemas');
 const { AccessRoleIds, PrincipalType, ResourceType } = require('librechat-data-provider');
 const {
   tenantActive,
@@ -26,6 +27,7 @@ const {
   isListedAddress,
 } = require('./tenantAccess');
 const { isAccessEnded } = require('./accessEnded');
+const { isPerson } = require('./guestRole');
 
 const OBJECT_ID = /^[0-9a-f]{24}$/i;
 
@@ -44,6 +46,7 @@ function isSharablePerson(account) {
     email !== '' &&
     email.split('@')[0] !== SYNC_ACCOUNT &&
     !isAccessEnded(account) &&
+    !isPerson(account) &&
     isListedAddress(email)
   );
 }
@@ -111,7 +114,9 @@ function rosterSearch(search, { findUsers }) {
     const accounts =
       ids.length === 0
         ? []
-        : await findUsers({ _id: { $in: ids } }, 'email accessEndedAt guestExpiresAt');
+        : await installationWork('directory', () =>
+            findUsers({ _id: { $in: ids } }, 'email role accessEndedAt guestExpiresAt'),
+          );
     const sharable = new Set(accounts.filter(isSharablePerson).map((user) => String(user._id)));
     const people = found
       .filter((p) => sharable.has(String(p.id)))
@@ -206,9 +211,8 @@ function createGuardSharedLinkAccess({ findUsers, findLink, claimGuests = async 
     const ids = [...new Set(updated.filter((p) => p.type === PrincipalType.USER).map((p) => p.id))];
     if (ids.length > 0) {
       try {
-        const accounts = await findUsers(
-          { _id: { $in: ids } },
-          'email accessEndedAt guestExpiresAt',
+        const accounts = await installationWork('directory', () =>
+          findUsers({ _id: { $in: ids } }, 'email role accessEndedAt guestExpiresAt'),
         );
         const sharable = new Set(accounts.filter(isSharablePerson).map((user) => String(user._id)));
         const others = ids.filter((id) => !sharable.has(String(id)));

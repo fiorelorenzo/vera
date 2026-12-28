@@ -1,6 +1,6 @@
 // A desktop's one document: the names it may have, how the one that arrives is stored, how it is read back and what LibreOffice is started
 // with for it or for an empty one. The workspace service holds a name to the same rule (`documentName`).
-import { closeSync, constants, fstatSync, openSync, readSync, writeFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export const KINDS = Object.freeze(["writer", "calc", "impress"]);
@@ -12,6 +12,26 @@ export const documentName = (name) => typeof name === "string" && Buffer.byteLen
 
 /** Writes the document that arrived, never over a file or a link that is there. */
 export const storeDocument = (directory, name, bytes) => writeFileSync(join(directory, name), bytes, { flag: "wx" });
+
+/** The most files of the document directory the front says it has: what a person saves in one desktop is a handful. */
+export const MAX_LISTED = 100;
+
+/** The plain files of one name in the document directory, `{ name, size, modified }`, at most `MAX_LISTED`: what was saved in the desktop, by any name. */
+export function listDocuments(directory) {
+  const files = [];
+  for (const name of readdirSync(directory)) {
+    if (files.length >= MAX_LISTED) break;
+    if (!documentName(name)) continue;
+    let st;
+    try {
+      st = lstatSync(join(directory, name));
+    } catch {
+      continue; // gone since it was listed
+    }
+    if (st.isFile() && st.nlink === 1) files.push({ name, size: st.size, modified: st.mtimeMs });
+  }
+  return files;
+}
 
 /** The bytes of a plain file of one name in the document directory, at most `MAX_DOCUMENT_BYTES`, following no link; else null. */
 export function readDocument(directory, name) {

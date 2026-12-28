@@ -124,12 +124,18 @@ const STRINGS = {
       },
       signIn: { title: (service) => `${service} to reconnect`, text: "It stops answering within a few hours." },
       signedOut: { title: (name) => `${name} disconnected`, text: "It needs a new sign-in." },
-      urgent: { hidden: "A deadline is near", something: "Something is due within a day.", due: (day, time) => `Due ${day} at ${time}.` },
+      urgent: {
+        hidden: "A deadline is near",
+        of: (voice) => `${voice}: a deadline is near`,
+        due: (day, time, from) => `Due ${day} at ${time}${from ? `, ${from}` : ""}.`,
+        from: { mail: "from a mail", calendar: "from your calendar", tracker: "from a task", whatsapp: "from WhatsApp", telegram: "from Telegram", slack: "from Slack", file: "from a file", web: "from a web page" },
+      },
       outside: {
         connected: { title: (name) => `${name} can now get in`, text: "If it was not you, close it in Who can get in." },
         trying: { title: (name) => `${name} still tries`, text: "You closed it, and it keeps asking to get in." },
         unusual: { title: (name) => `${name}: unusual use`, text: "It asks for much more than usual. See Who can get in." },
         ending: { title: (name) => `${name} ends soon`, text: "This key stops working within a week. Make a new one in API keys." },
+        machine: { title: (name) => `${name}: key ends soon`, text: "Unused, its key stops working within a week. Use the machine to keep it." },
       },
       health: {
         down: (name) => `${name} is not working`,
@@ -697,12 +703,18 @@ const STRINGS = {
       },
       signIn: { title: (service) => `${service} da ricollegare`, text: "Tra qualche ora smette di rispondere." },
       signedOut: { title: (name) => `${name} scollegato`, text: "Serve un nuovo accesso." },
-      urgent: { hidden: "Scadenza vicina", something: "Qualcosa scade entro un giorno.", due: (day, time) => `Scade il ${day} alle ${time}.` },
+      urgent: {
+        hidden: "Scadenza vicina",
+        of: (voice) => `${voice}: scadenza vicina`,
+        due: (day, time, from) => `Scade il ${day} alle ${time}${from ? `, ${from}` : ""}.`,
+        from: { mail: "da una mail", calendar: "dal calendario", tracker: "da un'attività", whatsapp: "da WhatsApp", telegram: "da Telegram", slack: "da Slack", file: "da un file", web: "da una pagina web" },
+      },
       outside: {
         connected: { title: (name) => `${name} ora può entrare`, text: "Se non sei stato tu, chiudilo in Chi può entrare." },
         trying: { title: (name) => `${name} ci riprova`, text: "L'hai chiuso, e continua a chiedere di entrare." },
         unusual: { title: (name) => `${name}: uso insolito`, text: "Chiede molto più del solito. Guarda Chi può entrare." },
         ending: { title: (name) => `${name} sta per scadere`, text: "Entro una settimana non funziona più. Creane una nuova in Chiavi API." },
+        machine: { title: (name) => `${name}: chiave in scadenza`, text: "Se non la usi, entro una settimana la sua chiave non funziona più." },
       },
       health: {
         down: (name) => `${name}: non funziona`,

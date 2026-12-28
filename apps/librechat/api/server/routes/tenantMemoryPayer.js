@@ -2,13 +2,13 @@
  * TENANT-ONLY: whose a memory archive is, as an address, for the memory gate, which names the person a call on their archive is paid by
  * (`src/services/memory-gate/payer.mjs`, docs/develop/servers/hindsight.md, "Who pays for memory work"). No session: the gate presents the key the head
  * already holds for it (`MEMORY_GATE_KEY`). Answers `{ person: { userId, email } }`, one person and nothing else of theirs, never a list;
- * `{ person: null }` for an account that is gone or a guest's (for whom nothing is spent). Never a 404, so that a gate asking a head that has no
+ * `{ person: null }` for an account that is gone, a guest's or a person account (for whom nothing is spent). Never a 404, so that a gate asking a head that has no
  * such route yet (an update in progress) does not read its answer as "gone". Must never reach a pr/* branch.
  */
 const { createHash, timingSafeEqual } = require('node:crypto');
 const express = require('express');
-const { logger } = require('@librechat/data-schemas');
-const { SystemRoles } = require('librechat-data-provider');
+const { logger, installationWork } = require('@librechat/data-schemas');
+const { isOutsiderRole } = require('librechat-data-provider');
 const db = require('~/models');
 
 const router = express.Router();
@@ -34,11 +34,11 @@ router.get('/person', async (req, res) => {
     return res.status(400).json({ message: 'Name one person, by `id` or by `email`' });
   }
   try {
-    const user = await db.findUser(
-      byId ? { _id: id } : { email: email.toLowerCase() },
-      'email role',
+    /* TENANT-ONLY: the memory service asks who pays for a person's bank. */
+    const user = await installationWork('installation-record', () =>
+      db.findUser(byId ? { _id: id } : { email: email.toLowerCase() }, 'email role'),
     );
-    if (!user?.email || user.role === SystemRoles.GUEST) {
+    if (!user?.email || isOutsiderRole(user.role)) {
       return res.json({ person: null });
     }
     return res.json({ person: { userId: String(user._id), email: user.email } });

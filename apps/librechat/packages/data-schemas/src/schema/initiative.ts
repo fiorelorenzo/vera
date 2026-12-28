@@ -48,11 +48,19 @@ export const initiativeCheckSchema: Schema<IInitiativeCheckDocument> =
             retried: { type: Boolean },
             items: [
               new Schema(
-                { kind: String, id: String, key: String, again: Boolean, quiet: Boolean },
+                {
+                  kind: String,
+                  id: String,
+                  key: String,
+                  /** The source it came from, so a waiting round drops what its voice no longer reads. */
+                  from: String,
+                  again: Boolean,
+                  quiet: Boolean,
+                },
                 { _id: false },
               ),
             ],
-            others: [new Schema({ kind: String, id: String }, { _id: false })],
+            others: [new Schema({ kind: String, id: String, from: String }, { _id: false })],
             /** The daily visits whose page changed, by their key. */
             pages: { type: [String], default: undefined },
           },
@@ -94,7 +102,10 @@ export const initiativeCheckSchema: Schema<IInitiativeCheckDocument> =
             default: null,
           },
           urgent: [
-            new Schema({ key: String, private: Boolean, at: Date, day: String }, { _id: false }),
+            new Schema(
+              { key: String, private: Boolean, held: Boolean, at: Date, day: String },
+              { _id: false },
+            ),
           ],
         },
         { _id: false },

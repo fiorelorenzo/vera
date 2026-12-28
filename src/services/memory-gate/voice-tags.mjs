@@ -4,9 +4,11 @@
 // the one the agent sync recorded for it (`agents.json`, voice id -> agent id), and the voice's tags are the tenant file's. Nothing here reads a value the model controls.
 //
 // Both files are read again when they change (a new voice or a changed client takes effect without restarting the gate), and a file that cannot be read keeps the last
-// good value: an agent the map does not know is then refused rather than guessed.
+// good value: an agent the map does not know is then refused rather than guessed. An agent of a person's own is in no map and works for no client: what it writes
+// goes to the person's one archive with no client tag (`../../tenant/own-voice.mjs`).
 import { readFileSync, statSync } from "node:fs";
 import { isClientVoiceOf, voiceTags } from "../../tenant/memory-bank.mjs";
+import { ownVoiceOfAgent } from "../../tenant/own-voice.mjs";
 
 /** A reader of `read()` that parses again only when the file's modification time or size changed. */
 function watched(file, read) {
@@ -33,9 +35,9 @@ function watched(file, read) {
 }
 
 /**
- * The gate's `voices` option: `(agentId) => string[] | null`. The tags of the voice that agent is (`client:<slug>` for a client's voice, none for any other), or null for an
- * agent that is no voice the tenant has while the tenant has voices that work for clients (a write by it could not be tagged, so the gate refuses it); with no client voice
- * at all there is nothing to tag, and an unknown agent is untagged.
+ * The gate's `voices` option: `(agentId) => string[] | null`. The tags of the voice that agent is (`client:<slug>` for a client's voice, none for any other or for an agent
+ * of the person's own), or null for any other agent that is no voice the tenant has while the tenant has voices that work for clients (a write by it could not be tagged,
+ * so the gate refuses it); with no client voice at all there is nothing to tag, and an unknown agent is untagged.
  *
  * @param {{ tenantFile: string, agentsFile: string, load: () => object }} options `load` parses the tenant file (`tenantFile` is what it reads: its change is what triggers a new `load`)
  */
@@ -45,6 +47,7 @@ export function createVoiceTags({ tenantFile, agentsFile, load }) {
   return (agentId) => {
     const current = tenant();
     if (!current) return null;
+    if (ownVoiceOfAgent(agentId) !== undefined) return [];
     const voice = Object.entries(agents() ?? {}).find(([, id]) => id === agentId)?.[0];
     const own = voice === undefined ? null : voiceTags(current, voice);
     if (own !== null) return own;

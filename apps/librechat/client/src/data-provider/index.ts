@@ -13,6 +13,9 @@ export * from './Misc';
 export * from './ModelChoice';
 export * from './QuickPrompts';
 export * from './Initiative';
+export * from './Vera';
+export * from './FirstMinutes';
+export * from './Teams';
 export * from './Projects';
 /* Scheduled chats */
 export * from './Schedules';

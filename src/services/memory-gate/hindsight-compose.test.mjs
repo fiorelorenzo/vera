@@ -56,6 +56,7 @@ test("hindsight.env: its own key and the provider's, no control plane, and a sta
   assert.equal(env.HINDSIGHT_API_SKIP_LLM_VERIFICATION, "true");
   assert.equal(env.HINDSIGHT_ENABLE_CP, "false");
   assert.equal(env.HINDSIGHT_API_WORKER_ID, "hindsight");
+  assert.equal(env.PYTHONHASHSEED, "0", "unpinned, every restart changes the order of equal scores and a recall answers differently over the same memories");
   assert.equal(env.HINDSIGHT_API_LLM_MAX_CONCURRENT, "2");
   assert.equal(env.HINDSIGHT_API_CONSOLIDATION_DEDUP_THRESHOLD, "0.95", "e5 scores every pair higher than bge-small: 0.9 would put 31% of observations to the model where it was 1%, 0.95 puts 0.9%");
   assert.match(env.HINDSIGHT_API_OBSERVATIONS_MISSION, /^'Keep one observation per subject: .*another language.*a lesson\.'$/, "the mission reaches Hindsight whole, quoted");
@@ -78,6 +79,15 @@ test("hindsight.env: the embeddings are a small multilingual ONNX model pinned b
   assert.deepEqual(Object.keys(env).filter((k) => /EMBEDDINGS|RERANKER|^HF_/.test(k)).sort(), ["HF_HOME", "HINDSIGHT_API_EMBEDDINGS_ONNX_DIMENSIONS", "HINDSIGHT_API_EMBEDDINGS_ONNX_FILE", "HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_ID", "HINDSIGHT_API_EMBEDDINGS_PROVIDER", "HINDSIGHT_API_RERANKER_PROVIDER"]);
   assert.equal(EMBEDDINGS.dimension, 384);
   for (const key of ["HINDSIGHT_API_EMBEDDINGS_PROVIDER", "HINDSIGHT_API_EMBEDDINGS_ONNX_MODEL_ID", "HINDSIGHT_API_EMBEDDINGS_ONNX_FILE", "HF_HOME"]) assert.ok(EMBEDDING_KEYS.includes(key), `${key} is one the re-embed hands its container`);
+});
+
+test("hindsight.env: an outside database adds its URL and a pool cap after everything else, and without the setting not one line differs", () => {
+  const without = hindsightEnv(tenant(), { read });
+  const url = "postgresql://app@db.example.test/memory";
+  const withOne = hindsightEnv(tenant({}, { memory: { database: { url: "MEMORY_DB" } } }), { read: (ref) => (ref === "MEMORY_DB" ? url : read(ref)) });
+  assert.equal(withOne, `${without}HINDSIGHT_API_DATABASE_URL=${url}\nHINDSIGHT_API_DB_POOL_MAX_SIZE=20\n`);
+  assert.ok(!/DATABASE|DB_POOL/.test(without), "the bundled database: Hindsight is told nothing about one");
+  assert.equal(hindsightEnv(tenant({}, { memory: { loopbackPorts: undefined } }), { read }), without, "a memory block that names no database reads as none");
 });
 
 test("which embedding model a hindsight.env makes Hindsight write vectors with: the old render's default, the new one, and a file that is none", () => {

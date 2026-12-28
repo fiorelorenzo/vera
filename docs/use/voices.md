@@ -9,6 +9,16 @@ A voice is one assistant you pick in the chat, with its own name, instructions a
 
 To talk to another voice, start a new chat.
 
+## Make Vera yours
+
+Open **Agents** in the sidebar and choose the first one on the list, the assistant your chats start with. What you change here is yours alone, and it applies from your next message.
+
+- **Look**: pick a face, or **More faces** for all of them, then colour and details.
+- **How she answers**: how much she writes, the tone and, where your language has both, how she addresses you. Asking for something else in a chat wins.
+- **What she uses**: switch a service off and she no longer uses it for you, in your chats, your scheduled chats, your plans and what she prepares on her own. The helpers she works with are held to the same. Another agent is separate and keeps its own tools, also when she hands it work: she does not offer it for a service you turned off, but if she does hand work to an agent that has that service, what that agent finds can still come back into your chat with her. A card already shown in a chat can still use its service.
+
+The same page lists the other agents you have. Each one, the first included, has a button that starts a chat with it.
+
 ## Why there is more than one
 
 Each voice reaches only its own tools and connectors. A voice for one job or one client cannot use another one's accounts.

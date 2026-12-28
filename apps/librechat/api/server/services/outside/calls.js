@@ -62,11 +62,11 @@ async function openCall(row) {
   return {
     id: _id,
     changing: async (change) => {
-      await callModel().updateOne({ _id }, change);
+      await callModel().updateOne({ _id, userId: row.userId }, change);
     },
     close: async (end) => {
       try {
-        await callModel().updateOne({ _id }, end);
+        await callModel().updateOne({ _id, userId: row.userId }, end);
       } catch (error) {
         logger.error(`[outside] a call could not be recorded: ${error?.name}`);
       }

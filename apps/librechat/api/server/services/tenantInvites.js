@@ -28,17 +28,18 @@ const crypto = require('node:crypto');
 const bcrypt = require('bcryptjs');
 const mongoose = require('mongoose');
 const { tenantSchema } = require('./tenantScope');
-const { logger, runInTenant } = require('@librechat/data-schemas');
+const { logger, runInTenant, installationWork } = require('@librechat/data-schemas');
 const { SystemRoles } = require('librechat-data-provider');
 const { isEnabled } = require('@librechat/api');
 const { liftAddress } = require('./endedAddresses');
 const { isAccessEnded } = require('./accessEnded');
-const { GUEST_ROLE } = require('./guestRole');
+const { GUEST_ROLE, isPerson } = require('./guestRole');
 const {
   tenantActive,
   tenantAccess,
   can,
   rosterRoleOf,
+  rosteredEmails,
   mayManagePerson,
   joinsByRoster,
 } = require('./tenantAccess');
@@ -55,7 +56,9 @@ const MADE_BY_HAND = Object.freeze(['invite', 'reset']);
 /** `Token.type` of a guest's link: not in `TYPES`, so the People page's list of pending links never shows it. */
 const GUEST_TYPE = 'tenant_guest';
 /** Every type of link this file claims. */
-const CLAIMABLE_TYPES = Object.freeze([...Object.values(TYPES), GUEST_TYPE]);
+/** `TEAM_INVITE_TYPE` of packages/api: an invitation into a team, whose link this door opens too. */
+const TEAM_TYPE = 'tenant_team';
+const CLAIMABLE_TYPES = Object.freeze([...Object.values(TYPES), GUEST_TYPE, TEAM_TYPE]);
 /** How long a link lives, in seconds: an invite may wait days, a reset is wanted at once. */
 const LIFETIME_SECONDS = Object.freeze({
   invite: 7 * 24 * 60 * 60,
@@ -73,6 +76,23 @@ const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}$/;
 const hashOf = (token) => crypto.createHash('sha256').update(token).digest('hex');
 const mintToken = () => crypto.randomBytes(32).toString('base64url');
 const failure = (status, code) => ({ ok: false, status, code });
+
+/** A username that is free: the address's local part, with a short suffix when it is taken. */
+async function freeUsername(User, email) {
+  const base =
+    email
+      .split('@')[0]
+      .toLowerCase()
+      .replace(/[^a-z0-9._-]/g, '')
+      .slice(0, 40) || 'user';
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    const candidate = attempt === 0 ? base : `${base}-${crypto.randomBytes(2).toString('hex')}`;
+    if (!(await installationWork('sign-in', () => User.exists({ username: candidate })))) {
+      return candidate;
+    }
+  }
+  return `${base}-${crypto.randomBytes(6).toString('hex')}`;
+}
 
 /** The addresses an administrator invited under `oidc` (company sign-in), kept after the link is gone (see `isInvitedAddress`). */
 function invitedModel() {
@@ -92,6 +112,14 @@ function invitedModel() {
 
 /** Whether people sign in with a password here (`email-only`): the install's own switch, rendered into the head's environment. */
 const passwordsOn = () => isEnabled(process.env.ALLOW_EMAIL_LOGIN);
+const passwordOk = (password) =>
+  typeof password === 'string' &&
+  password.length >= PASSWORD_MIN &&
+  password.length <= PASSWORD_MAX &&
+  password.trim() !== '';
+
+/** Required when asked: it asks this file in turn. */
+const teamInvites = () => require('./tenantTeamInvites').defaultTeamInvites();
 
 /**
  * @param {{
@@ -135,16 +163,18 @@ function createInvites(deps) {
   async function write({ type, email, userId, seconds, metadata, replaces = {} }) {
     const token = mintToken();
     const expiresAt = new Date(now() + seconds * 1000);
-    await Token.deleteMany({ email, type, ...replaces });
-    await Token.create({
-      userId,
-      email,
-      type,
-      token: hashOf(token),
-      createdAt: new Date(now()),
-      expiresAt,
-      metadata,
-    });
+    await installationWork('invitation-list', () => Token.deleteMany({ email, type, ...replaces }));
+    await installationWork('invitation-list', () =>
+      Token.create({
+        userId,
+        email,
+        type,
+        token: hashOf(token),
+        createdAt: new Date(now()),
+        expiresAt,
+        metadata,
+      }),
+    );
     return { token, expiresAt };
   }
 
@@ -159,10 +189,9 @@ function createInvites(deps) {
     if (!tenantActive() || !EMAIL.test(email) || (kind === 'reset' && !passwordsOn())) {
       return null;
     }
-    const account = await User.findOne(
-      { email },
-      '_id provider accessEndedAt guestExpiresAt',
-    ).lean();
+    const account = await installationWork('sign-in', () =>
+      User.findOne({ email }, '_id provider accessEndedAt guestExpiresAt').lean(),
+    );
     if (
       !account ||
       isAccessEnded(account, now()) ||
@@ -237,7 +266,9 @@ function createInvites(deps) {
     if (await require('./tenantErasure').isErasingAddress(email)) {
       return failure(409, 'erasing');
     }
-    const account = await User.findOne({ email }, '_id provider accessEndedAt').lean();
+    const account = await installationWork('invitation-list', () =>
+      User.findOne({ email }, '_id provider role accessEndedAt').lean(),
+    );
     /** An account being erased is never given back, whatever address it is asked by. */
     if (account && (await require('./tenantErasureRecords').isErased(account._id))) {
       return failure(409, 'erasing');
@@ -248,7 +279,8 @@ function createInvites(deps) {
       if (!role) {
         return failure(409, 'no_role');
       }
-      if (account && !ended) {
+      /* A person's own account of a listed address is taken into the installation by this invitation. */
+      if (account && !ended && !isPerson(account)) {
         return failure(409, 'has_account');
       }
     } else {
@@ -271,14 +303,16 @@ function createInvites(deps) {
       metadata: { role: role?.name ?? null, by: String(actor?.id ?? actor?._id ?? '') },
     });
     if (kind === 'invite' && !passwordsOn()) {
-      await Invited().findOneAndUpdate(
-        { email },
-        { email, expiresAt, invitedBy: String(actor?.id ?? actor?._id ?? '') },
-        { upsert: true, new: true },
+      await installationWork('invitation-list', () =>
+        Invited().findOneAndUpdate(
+          { email },
+          { email, expiresAt, invitedBy: String(actor?.id ?? actor?._id ?? '') },
+          { upsert: true, new: true },
+        ),
       );
       // Company sign-in has no password to set at the link: the invite is the moment the person is added again.
       if (ended) {
-        await updateAccount(account._id, LIFT);
+        await installationWork('invitation-list', () => updateAccount(account._id, LIFT));
       }
       await liftAddress(email);
     }
@@ -291,15 +325,19 @@ function createInvites(deps) {
   /** What the page behind a link needs to say, or null for any link that does not work (unknown, used, expired). */
   async function inspect(token) {
     const query = claimable(token);
-    const record = query ? await Token.findOne(query).lean() : null;
+    const record = query
+      ? await installationWork('sign-in', () => Token.findOne(query).lean())
+      : null;
     if (!record) {
       return failure(404, 'invalid_link');
     }
+    if (record.type === TEAM_TYPE) {
+      return teamInvites().inspect(token);
+    }
     const kind = kindOf(record);
-    const account = await User.findOne(
-      { email: record.email },
-      '_id role accessEndedAt guestExpiresAt',
-    ).lean();
+    const account = await installationWork('sign-in', () =>
+      User.findOne({ email: record.email }, '_id role accessEndedAt guestExpiresAt').lean(),
+    );
     if (kind === 'guest') {
       return liveGuest(account)
         ? {
@@ -314,7 +352,7 @@ function createInvites(deps) {
         : failure(404, 'invalid_link');
     }
     const live = account && account.accessEndedAt == null;
-    if (kind === 'invite' ? live : !live) {
+    if (kind === 'invite' ? live && !isPerson(account) : !live) {
       return failure(404, 'invalid_link');
     }
     const role = kind === 'invite' ? rosterRoleOf(record.email) : null;
@@ -337,39 +375,30 @@ function createInvites(deps) {
    */
   async function pendingType(token) {
     const query = claimable(token);
-    return query ? ((await Token.findOne(query, 'type').lean())?.type ?? null) : null;
+    if (!query) {
+      return null;
+    }
+    const record = await installationWork('sign-in', () => Token.findOne(query, 'type').lean());
+    return record?.type ?? null;
   }
 
   /** Uses a confirmation link: mail reaches the person at this address. It signs nobody in and changes no password. */
   async function confirmAddress(token) {
-    const claimed = await Token.findOneAndDelete(claimable(token)).lean();
+    const claimed = await installationWork('sign-in', () =>
+      Token.findOneAndDelete(claimable(token)).lean(),
+    );
     if (!claimed) {
       return failure(404, 'invalid_link');
     }
-    const account = await User.findOne({ email: claimed.email }, '_id accessEndedAt').lean();
+    const account = await installationWork('sign-in', () =>
+      User.findOne({ email: claimed.email }, '_id accessEndedAt').lean(),
+    );
     if (!account || account.accessEndedAt != null) {
       return failure(404, 'invalid_link');
     }
     await updateAccount(account._id, { emailVerified: true });
     logger.info(`[tenant/invites] address confirmed for ${claimed.email}`);
     return { ok: true, kind: 'verify', userId: account._id, email: claimed.email };
-  }
-
-  /** A username that is free: the address's local part, with a short suffix when it is taken. */
-  async function freeUsername(email) {
-    const base =
-      email
-        .split('@')[0]
-        .toLowerCase()
-        .replace(/[^a-z0-9._-]/g, '')
-        .slice(0, 40) || 'user';
-    for (let attempt = 0; attempt < 6; attempt += 1) {
-      const candidate = attempt === 0 ? base : `${base}-${crypto.randomBytes(2).toString('hex')}`;
-      if (!(await User.exists({ username: candidate }))) {
-        return candidate;
-      }
-    }
-    return `${base}-${crypto.randomBytes(6).toString('hex')}`;
   }
 
   /**
@@ -382,20 +411,20 @@ function createInvites(deps) {
     if (pending === TYPES.verify) {
       return confirmAddress(token);
     }
+    if (pending === TEAM_TYPE) {
+      return teamInvites().redeem({ token, password, name });
+    }
     /* A guest's link needs no company password door: the guest's own is the one it signs in by. */
     if (!passwordsOn() && pending !== GUEST_TYPE) {
       return failure(400, 'passwords_off');
     }
-    if (
-      typeof password !== 'string' ||
-      password.length < PASSWORD_MIN ||
-      password.length > PASSWORD_MAX ||
-      password.trim() === ''
-    ) {
+    if (!passwordOk(password)) {
       return failure(400, 'weak_password');
     }
     const query = claimable(token);
-    const claimed = query ? await Token.findOneAndDelete(query).lean() : null;
+    const claimed = query
+      ? await installationWork('sign-in', () => Token.findOneAndDelete(query).lean())
+      : null;
     if (!claimed) {
       return failure(404, 'invalid_link');
     }
@@ -403,7 +432,7 @@ function createInvites(deps) {
     const email = claimed.email;
     const restore = async () => {
       try {
-        await Token.create(claimed);
+        await installationWork('sign-in', () => Token.create(claimed));
       } catch (error) {
         logger.error(`[tenant/invites] a link could not be put back: ${error?.message ?? error}`);
       }
@@ -415,10 +444,9 @@ function createInvites(deps) {
     try {
       const hash = bcrypt.hashSync(password, bcrypt.genSaltSync(10));
       if (kind === 'guest') {
-        const account = await User.findOne(
-          { email },
-          '_id role accessEndedAt guestExpiresAt',
-        ).lean();
+        const account = await installationWork('sign-in', () =>
+          User.findOne({ email }, '_id role accessEndedAt guestExpiresAt').lean(),
+        );
         if (!liveGuest(account)) {
           return failure(404, 'invalid_link');
         }
@@ -432,7 +460,9 @@ function createInvites(deps) {
         return { ok: true, kind, userId: account._id, email };
       }
       if (kind === 'reset') {
-        const account = await User.findOne({ email }, '_id provider accessEndedAt').lean();
+        const account = await installationWork('sign-in', () =>
+          User.findOne({ email }, '_id provider accessEndedAt').lean(),
+        );
         if (
           !account ||
           account.accessEndedAt != null ||
@@ -450,13 +480,15 @@ function createInvites(deps) {
         });
         await deleteAllUserSessions({ userId: account._id });
         /* Another reset link of theirs, mailed or handed over, is done with too. */
-        await Token.deleteMany({ email, type: TYPES.reset });
+        await installationWork('sign-in', () => Token.deleteMany({ email, type: TYPES.reset }));
         logger.info(`[tenant/invites] reset link used for ${email}`);
         return { ok: true, kind, userId: account._id, email };
       }
       const role = rosterRoleOf(email);
-      const earlier = await User.findOne({ email }, '_id accessEndedAt').lean();
-      if (!role || (earlier && earlier.accessEndedAt == null)) {
+      const earlier = await installationWork('sign-in', () =>
+        User.findOne({ email }, '_id role accessEndedAt').lean(),
+      );
+      if (!role || (earlier && earlier.accessEndedAt == null && !isPerson(earlier))) {
         return failure(404, 'invalid_link');
       }
       if (earlier && (await require('./tenantErasureRecords').isErased(earlier._id))) {
@@ -487,7 +519,7 @@ function createInvites(deps) {
       const created = await createUser({
         provider: 'local',
         email,
-        username: await freeUsername(email),
+        username: await freeUsername(User, email),
         name: display,
         avatar: null,
         role: await headRoleOf(role),
@@ -512,12 +544,14 @@ function createInvites(deps) {
     if (!tenantActive() || !can(actor, 'users.manage')) {
       return failure(403, 'forbidden');
     }
-    const records = await Token.find({
-      type: { $in: Object.values(TYPES) },
-      expiresAt: { $gt: new Date(now()) },
-    })
-      .sort({ createdAt: -1 })
-      .lean();
+    const records = await installationWork('invitation-list', () =>
+      Token.find({
+        type: { $in: Object.values(TYPES) },
+        expiresAt: { $gt: new Date(now()) },
+      })
+        .sort({ createdAt: -1 })
+        .lean(),
+    );
     const pending = records
       .filter((record) => mayManagePerson(actor, record.email).ok)
       .map((record) => ({
@@ -526,13 +560,12 @@ function createInvites(deps) {
         role: record.metadata?.get?.('role') ?? record.metadata?.role ?? null,
         expiresAt: record.expiresAt,
       }));
-    const listed = (Array.isArray(tenantAccess()?.roles) ? tenantAccess().roles : [])
-      .flatMap((role) => (Array.isArray(role.members) ? role.members : []))
-      .map(normalizeEmail)
-      .filter((email) => email !== '');
+    const listed = rosteredEmails();
     const accounts =
       listed.length > 0
-        ? await User.find({ email: { $in: listed }, accessEndedAt: null }, 'email').lean()
+        ? await installationWork('invitation-list', () =>
+            User.find({ email: { $in: listed }, accessEndedAt: null }, 'email').lean(),
+          )
         : [];
     return {
       ok: true,
@@ -564,9 +597,13 @@ function createInvites(deps) {
     if (!allowed.ok) {
       return failure(403, allowed.reason);
     }
-    await Token.deleteMany({ email, type: TYPES[kind] });
-    if (kind === 'invite' && !passwordsOn() && !(await User.exists({ email }))) {
-      await Invited().deleteOne({ email });
+    await installationWork('invitation-list', () => Token.deleteMany({ email, type: TYPES[kind] }));
+    if (
+      kind === 'invite' &&
+      !passwordsOn() &&
+      !(await installationWork('invitation-list', () => User.exists({ email })))
+    ) {
+      await installationWork('invitation-list', () => Invited().deleteOne({ email }));
     }
     return { ok: true };
   }
@@ -581,18 +618,25 @@ function createInvites(deps) {
     if (!tenantActive() || address === '' || rosterRoleOf(address) === null) {
       return false;
     }
-    const record = await Invited().findOne({ email: address }).lean();
+    const record = await installationWork('sign-in', () =>
+      Invited().findOne({ email: address }).lean(),
+    );
     if (!record) {
       return false;
     }
-    return record.expiresAt.getTime() > now() || Boolean(await User.exists({ email: address }));
+    return (
+      record.expiresAt.getTime() > now() ||
+      Boolean(await installationWork('sign-in', () => User.exists({ email: address })))
+    );
   }
 
   /** Drops what lets an address in by an invitation: its pending links and, under company sign-in, its authorisation. Run when access is ended. */
   async function forget(rawEmail) {
     const email = normalizeEmail(rawEmail);
-    await Token.deleteMany({ email, type: { $in: CLAIMABLE_TYPES } });
-    await Invited().deleteOne({ email });
+    await installationWork('invitation-list', () =>
+      Token.deleteMany({ email, type: { $in: CLAIMABLE_TYPES } }),
+    );
+    await installationWork('invitation-list', () => Invited().deleteOne({ email }));
   }
 
   /**
@@ -605,16 +649,20 @@ function createInvites(deps) {
       return;
     }
     const pending = [
-      ...(await Token.find({ type: TYPES.invite }, 'email').lean()),
-      ...(await Invited().find({}, 'email').lean()),
+      ...(await installationWork('invitation-list', () =>
+        Token.find({ type: TYPES.invite }, 'email').lean(),
+      )),
+      ...(await installationWork('invitation-list', () => Invited().find({}, 'email').lean())),
     ];
     for (const email of new Set(pending.map((record) => record.email))) {
       if (rosterRoleOf(email) !== null) {
         continue;
       }
-      await Token.deleteMany({ email, type: TYPES.invite });
-      if (!(await User.exists({ email }))) {
-        await Invited().deleteOne({ email });
+      await installationWork('invitation-list', () =>
+        Token.deleteMany({ email, type: TYPES.invite }),
+      );
+      if (!(await installationWork('invitation-list', () => User.exists({ email })))) {
+        await installationWork('invitation-list', () => Invited().deleteOne({ email }));
       }
     }
   }
@@ -688,6 +736,9 @@ module.exports = {
   KINDS,
   LIFETIME_SECONDS,
   PASSWORD_MIN,
+  passwordsOn,
+  passwordOk,
+  freeUsername,
   createInvites,
   defaultInvites,
   isInvitedAddress,

@@ -8,11 +8,13 @@
 //     call's `_meta`, so the voice is the one the head mapped from the agent whose tool ran. A call with no voice, another audience or a bad signature is refused.
 //   - what the tenant file says. The voice must be one the person may use, must mount the `workspace` server and must mount the browser mount named by `mount` (the guard's own
 //     environment, never a tool argument), and that browser mount must be one the person reaches: a mount owned by another person is never theirs, whoever holds the voice.
+//     An agent of the person's own (`../../tenant/own-voice.mjs`) mounts the workspace where the lending voice does; which browser it holds is in no file here, so the
+//     person's own reach to the mount is what holds it.
 //
 // The name is sanitised here too, whatever the guard did: a segment never starts with a dot, holds no separator or control character and stays under 200 bytes, so no name can reach the
 // service's own temporary files or leave the folder. A name that is taken is refused unless `overwrite` is set. The body is capped (`maxSaveBytes`, 25 MiB) and counted while it arrives.
 import { createHash } from "node:crypto";
-import { canUseVoice } from "../../tenant/capabilities.mjs";
+import { callingVoice } from "../../tenant/own-voice.mjs";
 import { canReachServer } from "../../tenant/scope.mjs";
 import { isBrowserMount } from "../../../guard/gated-tools.mjs";
 
@@ -124,11 +126,10 @@ export function createSaveHandler({ workspace, authorize, tenant, maxBytes = MAX
     const mount = url.searchParams.get("mount") ?? "";
     if (!MOUNT.test(mount) || !isBrowserMount(mount)) return refuse(400, "mount names a browser mount");
     const current = tenant();
-    const voice = current?.voices?.find((entry) => entry.id === caller.voice);
-    if (!voice) return refuse(403, "this voice is not one of the installation's");
-    if (!canUseVoice(current, caller.email, voice.id)) return refuse(403, "this person does not use this voice");
+    const { voice, own, refused } = callingVoice(current, caller);
+    if (refused) return refuse(403, refused);
     if (!voice.servers.includes("workspace")) return refuse(403, "this voice does not mount the workspace");
-    if (!voice.servers.includes(mount)) return refuse(403, "this voice does not mount that browser");
+    if (!own && !voice.servers.includes(mount)) return refuse(403, "this voice does not mount that browser");
     const server = current.servers.find((entry) => entry.name === mount);
     if (!server || !canReachServer(current, caller, mount)) return refuse(403, "that browser profile is not this person's to use");
     const named = sanitizePath(url.searchParams.get("path"));

@@ -1,4 +1,4 @@
-const { logger } = require('@librechat/data-schemas');
+const { logger, installationWork } = require('@librechat/data-schemas');
 const { mcpToolPattern, normalizeAgentToolKeys } = require('@librechat/api');
 const {
   Constants,
@@ -95,12 +95,16 @@ async function keepHeldMcpTools({
   const persisted = agent?.updatedAt != null && !isEphemeralAgentId(agent.id);
   let servers;
   let storedTools;
+  let stillOwn = false;
   try {
     let moved = false;
     let stored = null;
     if (persisted) {
       /** An added conversation runs the persisted agent under `<id>____<n>`; the document keeps the base id. */
-      stored = await getAgent({ id: stripAgentIdSuffix(agent.id) }, { tools: 1, updatedAt: 1 });
+      /* TENANT-ONLY: the running agent's own record, which the chat was let in to. */
+      stored = await installationWork('grant-check', () =>
+        getAgent({ id: stripAgentIdSuffix(agent.id) }, { tools: 1, updatedAt: 1 }),
+      );
       moved =
         stored == null ||
         new Date(stored.updatedAt).getTime() !== new Date(agent.updatedAt).getTime();
@@ -113,6 +117,7 @@ async function keepHeldMcpTools({
       servers = await getServers();
     }
     if (moved) {
+      stillOwn = stored != null && require('./ownAgents').isOwnAgentId(agent.id);
       /** The document keeps raw server spellings; the turn's tools were healed to normalized ones. */
       storedTools =
         normalizeAgentToolKeys({ tools: stored?.tools ?? [], rawServerNames: servers.healNames })
@@ -138,7 +143,14 @@ async function keepHeldMcpTools({
     if (!mounted && toolRegistry?.has(name) !== true) {
       return false;
     }
-    return storedTools === undefined || !mounted || lists(storedTools, name, servers);
+    if (storedTools === undefined || !mounted || lists(storedTools, name, servers)) {
+      return true;
+    }
+    /*
+     * TENANT-ONLY: the document of a person's own agent lists its connectors alone: the installation's services its run holds
+     * come from the first agent (`ownAgents.js`), so a rewrite of the document takes none of them back. A deleted one does.
+     */
+    return stillOwn && require('./tenantAccess').isServiceServer(serverOf(name, servers));
   };
   const refused = toolNames.filter((name) => !held(name));
   if (refused.length > 0) {

@@ -15,11 +15,13 @@
 //   POST   /v1/projects/<id>/undo             { commit }
 //   GET    /v1/projects/<id>/proposals        what voices proposed and waits for the person
 //   POST   /v1/projects/<id>/proposals/<pid>  { accept }
+//   POST   /v1/projects/<id>/first-brief      the owner puts the first question aside
+//   POST   /v1/projects/<id>/first-brief/arm  { words } the owner sends an answer on the question's screen
 import { textOf } from "./projects.mjs";
 import { ProjectError } from "./store.mjs";
 
 const STATUS = { not_found: 404, forbidden: 403, conflict: 409, invalid: 400, too_large: 413 };
-const PROJECT = /^\/v1\/projects\/([A-Za-z0-9_-]{1,80})\/(pages|page|file|history|undo|brief|context|gone|proposals|proposals\/[0-9a-f]{16})$/;
+const PROJECT = /^\/v1\/projects\/([A-Za-z0-9_-]{1,80})\/(pages|page|file|history|undo|brief|context|gone|first-brief|first-brief\/arm|proposals|proposals\/[0-9a-f]{16})$/;
 /** A JSON body carries one page of at most 1 MiB, escaped. */
 const MAX_JSON_BYTES = 4 * 1024 * 1024;
 
@@ -86,8 +88,17 @@ export function createHttp({ projects, authorize, fileBytes, log = () => {} }) {
     }
     switch (`${req.method} ${what}`) {
       case "GET pages": {
-        const { project, pages } = await projects.pages(caller, id);
-        return send(res, 200, { project: listed(project), pages });
+        const { project, pages, firstBrief } = await projects.pages(caller, id);
+        return send(res, 200, { project: listed(project), pages, firstBrief });
+      }
+      case "POST first-brief":
+        if (caller.voice || caller.machine) return send(res, 403, { error: "only the person puts the question aside" });
+        await projects.putFirstBriefAside(caller, id);
+        return send(res, 200, {});
+      case "POST first-brief/arm": {
+        if (caller.voice || caller.machine) return send(res, 403, { error: "only the person answers the first question" });
+        await projects.armFirstBrief(caller, id, (await jsonBody(req)).words);
+        return send(res, 200, {});
       }
       case "GET context":
         return send(res, 200, { block: await projects.context(caller, id, { tools: url.searchParams.get("tools") === "1" }) });

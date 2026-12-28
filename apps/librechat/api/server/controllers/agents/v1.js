@@ -2,7 +2,7 @@ const { z } = require('zod');
 const { load } = require('js-yaml');
 const fs = require('fs').promises;
 const { nanoid } = require('nanoid');
-const { logger } = require('@librechat/data-schemas');
+const { logger, installationWork, OWN_BASE_CATEGORY } = require('@librechat/data-schemas');
 const {
   refreshS3Url,
   splitMCPToolKey,
@@ -217,13 +217,15 @@ const blockFilteredAgentContent = async (req, res, agentData) => {
          * canonical rows for content inspection.
          */
         getFiles: ({ file_id, tenantId }, sort, select) =>
-          db.getFiles(
-            {
-              file_id,
-              ...(tenantId != null && { tenantId }),
-            },
-            sort,
-            select,
+          installationWork('grant-check', () =>
+            db.getFiles(
+              {
+                file_id,
+                ...(tenantId != null && { tenantId }),
+              },
+              sort,
+              select,
+            ),
           ),
       });
       opaqueAgentData = fileInspection.sanitizedInput;
@@ -347,7 +349,8 @@ const classifyAgentReferences = async (agentIds, userId, userRole) => {
   const ids = [...new Set(agentIds)];
   if (ids.length === 0) return { missing: [], unauthorized: [] };
 
-  const agents = await db.getAgents({ id: { $in: ids } });
+  /* TENANT-ONLY: the records are looked up to ask for their grants. */
+  const agents = await installationWork('grant-check', () => db.getAgents({ id: { $in: ids } }));
   const foundIds = new Set(agents.map((a) => a.id));
   const missing = ids.filter((id) => !foundIds.has(id));
 
@@ -739,10 +742,10 @@ const pruneToolResourceFileIdsForAgent = async ({
   const existingFileIds = new Set(collectToolResourceFileIds(existingToolResources ?? {}));
 
   try {
-    const files = await db.getFiles({ file_id: { $in: referencedFileIds } }, null, {
-      file_id: 1,
-      user: 1,
-    });
+    /* TENANT-ONLY: whose each file is decides whether it may stay. */
+    const files = await installationWork('grant-check', () =>
+      db.getFiles({ file_id: { $in: referencedFileIds } }, null, { file_id: 1, user: 1 }),
+    );
     const allowedIds = new Set(
       (files ?? [])
         .filter((file) => {
@@ -1708,7 +1711,7 @@ const duplicateAgentHandler = async (req, res) => {
       const fullActionId = `${domain}${actionDelimiter}${newActionId}`;
 
       const newAction = await db.updateAction(
-        { actionId: newActionId, agentId: newAgentId },
+        { actionId: newActionId, agentId: newAgentId, user: userId },
         {
           metadata: action.metadata,
           agent_id: newAgentId,
@@ -1848,6 +1851,9 @@ const getListAgentsHandler = async (req, res) => {
     // Handle category filter - only apply if category is defined
     if (category !== undefined && category.trim() !== '') {
       filter.category = category;
+    } else {
+      /** TENANT-ONLY: the base of people's own agents is in no list; the sync asks for its category by name. */
+      filter.category = { $ne: OWN_BASE_CATEGORY };
     }
 
     // Handle promoted filter - only from query param

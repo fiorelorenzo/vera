@@ -21,6 +21,7 @@ import type { ScheduleMCPConsentStorage } from './scheduleConsent';
 import type { ClearFileCodeEnvRefsParams } from '~/types/file';
 import type { FileStorageMethods } from './fileStorage';
 import { createToolApprovalGrantMethods } from './toolApprovalGrant';
+import { createTeamMethods, type TeamMethods } from './team'; // TENANT-ONLY
 import { createScheduleMCPConsentStorage } from './scheduleConsent';
 export { createScheduleMCPConsentStorage } from './scheduleConsent';
 export type { ScheduleMCPConsentStorage, ScheduleConsentSnapshot } from './scheduleConsent';
@@ -55,6 +56,7 @@ import {
 } from './refreshTokenBridge';
 import { createSessionMethods, DEFAULT_REFRESH_TOKEN_EXPIRY, type SessionMethods } from './session';
 import { createPasskeyMethods, type PasskeyMethods } from './passkey';
+import { createPersonAgentMethods, type PersonAgentMethods } from './personAgent';
 import { createUserMethods, DEFAULT_SESSION_EXPIRY, type UserMethods } from './user';
 import { createTokenMethods, type TokenMethods } from './token';
 import { createTokenListMethods, type TokenListMethods } from './tokenList';
@@ -335,6 +337,7 @@ export { createMCPLastToolListMethods, type MCPLastToolListHolder, type MCPLastT
 export type AllMethods = PermissionPrincipalStorage &
   SubagentContentMethods &
   ToolApprovalGrantStorage &
+  TeamMethods & // TENANT-ONLY
   UserMethods &
   SessionMethods &
   TokenMethods &
@@ -343,6 +346,7 @@ export type AllMethods = PermissionPrincipalStorage &
   OpenIDRefreshFlightMethods &
   ResourceLockMethods &
   PasskeyMethods &
+  PersonAgentMethods &
   RoleMethods &
   KeyMethods &
   FileMethods &
@@ -591,6 +595,7 @@ export function createMethods(
       getChannelStorageConfig: deps.getChannelStorageConfig,
     }),
     ...createToolApprovalGrantMethods(mongoose),
+    ...createTeamMethods(mongoose), // TENANT-ONLY
     ...createSessionMethods(mongoose),
     ...createTokenMethods(mongoose),
     ...createTokenListMethods(mongoose),
@@ -599,6 +604,7 @@ export function createMethods(
     ...createResourceLockMethods(mongoose),
     ...createSubagentContentMethods(mongoose),
     ...createPasskeyMethods(mongoose),
+    ...createPersonAgentMethods(mongoose, { deleteAgent: agentMethods.deleteAgent }),
     ...roleMethods,
     ...createKeyMethods(mongoose),
     ...createFileMethods(mongoose),
@@ -672,6 +678,7 @@ export {
 export type {
   UserMethods,
   PasskeyMethods,
+  PersonAgentMethods,
   SessionMethods,
   TokenMethods,
   RefreshTokenBridgeMethods,
@@ -775,3 +782,4 @@ export type {
 export { recordAgentEventActorReceiptMetric, setAgentEventActorReceiptMetricObserver };
 
 export { createToolFavoriteMethods } from './favorite';
+export { personAgentNameKey, OWN_AGENT_PREFIX, OWN_BASE_CATEGORY } from './personAgent';

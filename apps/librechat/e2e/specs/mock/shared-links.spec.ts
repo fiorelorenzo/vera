@@ -182,6 +182,11 @@ async function openShareDialog(page: Page) {
   return dialog;
 }
 
+/** The preview, the files switch, the expiry and the copy's own actions are in the panel's one fold. */
+async function openMore(dialog: Locator) {
+  await dialog.getByTestId('audience-more').locator('summary').click();
+}
+
 async function addPerson(dialog: Locator, user: User) {
   await dialog.getByPlaceholder('Find a person or a role').fill(user.name);
   await dialog
@@ -212,19 +217,15 @@ test.describe('shared chats', () => {
     try {
       const conversationId = await startChat(page, message);
       const dialog = await openShareDialog(page);
-      await expect(dialog.getByTestId('chat-share-summary')).toHaveText(
-        'Only you can see this chat.',
-      );
+      const state = page.getByTestId('audience-button');
+      await expect(state).toHaveText('Only you');
       await expect(dialog.getByTestId('chat-share-save')).toBeDisabled();
-      await expect(dialog.getByTestId('chat-share-access-help')).toContainText(
-        'Nobody else can, even with the link.',
-      );
-      await expect(dialog.getByTestId('chat-share-expiry')).toContainText('after 30 days');
 
       /** What the people will see, before anything is shared. */
-      const preview = dialog.getByTestId('chat-share-preview');
-      await expect(preview).toContainText('2 messages, read only');
-      await expect(preview.getByTestId('chat-share-preview-lines')).toContainText(message);
+      await expect(dialog.getByTestId('chat-share-sees')).toContainText('2 messages, read only');
+      await openMore(dialog);
+      await expect(dialog.getByTestId('chat-share-expiry')).toContainText('after 30 days');
+      await expect(dialog.getByTestId('chat-share-preview-lines')).toContainText(message);
 
       await addPerson(dialog, colleague);
       const [created, granted] = await Promise.all([
@@ -255,9 +256,7 @@ test.describe('shared chats', () => {
       expect(body.updated.map((p) => [p.type, p.accessRoleId])).toEqual([
         ['user', 'sharedLink_viewer'],
       ]);
-      await expect(dialog.getByTestId('chat-share-summary')).toHaveText(
-        'Shared with 1 person or role.',
-      );
+      await expect(page.getByTestId('audience-button')).toHaveText(colleague.name);
       const { shareId } = (await created.json()) as { shareId: string };
 
       /** The link stops working after the installation's days: 30 unless it says otherwise. Its end closes it and keeps the
@@ -338,14 +337,73 @@ test.describe('shared chats', () => {
         dialog.getByTestId('chat-share-stop').click(),
       ]);
       expect(deleted.ok()).toBeTruthy();
-      await expect(dialog.getByTestId('chat-share-summary')).toHaveText(
-        'Only you can see this chat.',
-      );
+      await expect(state).toHaveText('Only you');
       expect((await openShared(colleaguePage, shareId)).status()).toBe(404);
       await expect(colleaguePage.getByText('Shared link not found')).toBeVisible();
     } finally {
       await colleaguePage.context().close();
       await strangerPage.context().close();
+    }
+  });
+
+  test('lists a chat shared with a colleague beside their own, dotted until opened, and drops it when the sharing stops', async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    test.setTimeout(150000);
+    if (typeof baseURL !== 'string') {
+      throw new Error('baseURL must be configured for shared-link mock e2e tests');
+    }
+
+    const colleague = getSecondaryE2EUser();
+    const suffix = randomSuffix();
+    const message = `Listed for a colleague ${suffix}`;
+    const colleaguePage = await memberPage(browser, baseURL, colleague);
+
+    try {
+      await startChat(page, message);
+      const dialog = await openShareDialog(page);
+      await addPerson(dialog, colleague);
+      const [created] = await Promise.all([
+        page.waitForResponse(
+          (res) =>
+            res.request().method() === 'POST' &&
+            new URL(res.url()).pathname.startsWith('/api/share/') &&
+            res.status() === 200,
+          { timeout: 30000 },
+        ),
+        dialog.getByTestId('chat-share-save').click(),
+      ]);
+      const state = page.getByTestId('audience-button');
+      await expect(state).toHaveText(colleague.name);
+      const { shareId } = (await created.json()) as { shareId: string };
+
+      const row = colleaguePage
+        .getByTestId('shared-with-me')
+        .locator(`a[href$="/share/${shareId}"]`);
+      await colleaguePage.goto(NEW_CHAT_PATH, { timeout: 10000 });
+      await expect(row).toHaveAccessibleName(/shared by Test User/);
+      await expect(row.getByTestId('shared-chat-unread-dot')).toBeVisible();
+
+      await row.click();
+      await expect(
+        colleaguePage.getByTestId('messages-view').getByText(message, { exact: true }),
+      ).toBeVisible();
+
+      /** The head remembers it: the dot is gone on a fresh load, not only in the page that opened it. */
+      await colleaguePage.goto(NEW_CHAT_PATH, { timeout: 10000 });
+      await expect(row).toBeVisible();
+      await expect(row.getByTestId('shared-chat-unread-dot')).toHaveCount(0);
+
+      await openMore(dialog);
+      await dialog.getByTestId('chat-share-stop').click();
+      await expect(state).toHaveText('Only you');
+      await colleaguePage.reload({ timeout: 10000 });
+      await expect(colleaguePage.getByRole('textbox', { name: 'Message input' })).toBeVisible();
+      await expect(row).toHaveCount(0);
+    } finally {
+      await colleaguePage.context().close();
     }
   });
 
@@ -382,9 +440,9 @@ test.describe('shared chats', () => {
       const conversationId = conversationUrl.pathname.split('/').pop();
 
       const dialog = await openShareDialog(page);
-      const files = dialog.getByTestId('chat-share-files');
-      await expect(files).not.toBeChecked();
-      await expect(dialog.getByTestId('chat-share-preview-files')).toContainText('left out');
+      await expect(dialog.getByTestId('chat-share-sees')).toContainText('left out');
+      await openMore(dialog);
+      await expect(dialog.getByTestId('chat-share-files')).not.toBeChecked();
       await addPerson(dialog, colleague);
       const [created] = await Promise.all([
         page.waitForResponse(
@@ -400,9 +458,7 @@ test.describe('shared chats', () => {
         false,
       );
       const { shareId } = (await created.json()) as { shareId: string };
-      await expect(dialog.getByTestId('chat-share-summary')).toHaveText(
-        'Shared with 1 person or role.',
-      );
+      await expect(page.getByTestId('audience-button')).toHaveText(colleague.name);
       await expect(page.getByTestId('header-shared-link-indicator')).toBeVisible();
 
       const left = await openShared(colleaguePage, shareId);
@@ -430,6 +486,7 @@ test.describe('shared chats', () => {
       ).toHaveCount(0);
 
       const reopened = await openShareDialog(page);
+      await openMore(reopened);
       await expect(reopened.getByTestId('chat-share-files')).not.toBeChecked();
       await reopened.getByTestId('chat-share-files').click();
       await expect(reopened.getByTestId('chat-share-files')).toBeChecked();
@@ -441,7 +498,8 @@ test.describe('shared chats', () => {
             res.status() === 200,
           { timeout: 30000 },
         ),
-        reopened.getByTestId('chat-share-refresh').click(),
+        /* A choice is saved by Save; "Update the copy" keeps the files choice the link already has. */
+        reopened.getByTestId('chat-share-save').click(),
       ]);
       expect(
         (refreshed.request().postDataJSON() as { snapshotFiles?: boolean }).snapshotFiles,
@@ -514,10 +572,9 @@ test.describe('shared chats', () => {
       /** Stopping the sharing from the list of one's own links ends it too. */
       await page.goto(conversationUrl.pathname, { timeout: 10000 });
       const last = await openShareDialog(page);
+      await openMore(last);
       await last.getByTestId('chat-share-stop').click();
-      await expect(last.getByTestId('chat-share-summary')).toHaveText(
-        'Only you can see this chat.',
-      );
+      await expect(page.getByTestId('audience-button')).toHaveText('Only you');
       await expect(page.getByTestId('header-shared-link-indicator')).toHaveCount(0);
       expect((await openShared(colleaguePage, shareId)).status()).toBe(404);
     } finally {

@@ -1,9 +1,13 @@
 // What a service answers `POST /export` with (`route.mjs`): for each file a line of JSON `{"f": <path>, "n": <bytes>}` followed by exactly those bytes, a line
 // `{"s": <path>, "n": <bytes>}` for one the head has no room left for, and last `{"end": <results per store>}`. A stream without that last line is not an
-// answer. The head checks every path before it writes anything under it (`apps/librechat/api/server/services/tenantExportBundle.js`).
+// answer. A part that takes long sends its files in pieces (`{"a": <path>, "n": <bytes>}` adds them to a file already given) and says where it stands
+// (`{"at": ...}`): a head that lost the answer keeps what it had up to there and asks to go on from it (`route.mjs`). The head checks every path before it writes anything under it (`apps/librechat/api/server/services/tenantExportBundle.js`).
 import { constants } from "node:fs";
 import { lstat, open, readdir, realpath } from "node:fs/promises";
 import { basename, dirname, join, sep } from "node:path";
+
+/** A file a service makes in memory is at most this: past it the part is refused, saying why, and the service goes on. A file on disk has no such bound. */
+export const MAX_HELD_BYTES = 32 * 1024 * 1024;
 
 export const BUNDLE_TYPE = "application/x-vera-export";
 
@@ -36,12 +40,24 @@ export function createBundle(res, { budget = Infinity } = {}) {
     return false;
   }
 
-  /** The writer of one store's part, counting what it wrote. */
-  function part() {
+  /** The writer of one store's part, counting what it wrote. `from` is where an earlier answer stood in it, `mark` says where this one does. */
+  function part({ from, count = 0, mark = async () => {} } = {}) {
     const out = {
-      count: 0,
+      count,
+      from,
+      checkpoint: (cursor) => mark(cursor, out.count),
+      /** Names something as left out. */
+      skip: (path, size = 0) => line({ s: path, n: size }),
+      /** Adds to a file already given in this export; nothing where that one did not fit. */
+      async append(path, content) {
+        const bytes = Buffer.from(String(content));
+        if (bytes.length === 0 || !(await fits(path, bytes.length))) return;
+        await line({ a: path, n: bytes.length });
+        await write(bytes);
+      },
       async file(path, content) {
         const bytes = Buffer.isBuffer(content) ? content : Buffer.from(String(content));
+        if (bytes.length > MAX_HELD_BYTES) throw new Error(`${path} is too large to hold`);
         if (!(await fits(path, bytes.length))) return;
         await line({ f: path, n: bytes.length });
         if (bytes.length > 0) await write(bytes);
@@ -112,5 +128,5 @@ export function createBundle(res, { budget = Infinity } = {}) {
     return out;
   }
 
-  return { part, end: (results) => line({ end: results }), broken: () => broken };
+  return { part, say: (store) => line({ part: store }), at: (value) => line({ at: value }), end: (results) => line({ end: results }), broken: () => broken };
 }

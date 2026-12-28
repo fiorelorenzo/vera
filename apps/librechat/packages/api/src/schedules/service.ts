@@ -1,5 +1,16 @@
-import { isBalanceRefillDue, Permissions, PermissionTypes } from 'librechat-data-provider';
-import { logger, runAsSystem, tenantStorage, isRuntimeDisabled } from '@librechat/data-schemas';
+import {
+  isOutsiderRole,
+  isBalanceRefillDue,
+  Permissions,
+  PermissionTypes,
+} from 'librechat-data-provider';
+import {
+  logger,
+  runAsSystem,
+  runAsPerson,
+  tenantStorage,
+  isRuntimeDisabled,
+} from '@librechat/data-schemas';
 import {
   DEFAULT_SCHEDULE_MCP_CONSENT_LIFETIME_HOURS,
   isScheduleMCPAuthorizationFailure,
@@ -62,6 +73,7 @@ import { startScheduleEngine } from './engine';
 import { withCapacitySlot } from './capacity';
 import { isEnabled } from '../utils/common';
 import { ownKeyHoldings } from '../utils/ownKey'; // TENANT-ONLY
+import { roleDocumentOf } from '~/tenant/roleSum'; // TENANT-ONLY
 
 /** Recordable terminal/paused run outcome, as accepted by `recordRunOutcome`. */
 type ScheduleRunOutcomeStatus = Parameters<ScheduleMethods['recordRunOutcome']>[0]['status'];
@@ -711,7 +723,11 @@ export function createSchedulesService(
       };
     },
     hasScheduleAccess: async (user) => {
-      const role = await methods.getRoleByName(user.role);
+      /* TENANT-ONLY: a guest's and a person account's schedules stop, whatever the role's permission bits say. */
+      if (isOutsiderRole(user.role)) {
+        return false;
+      }
+      const role = await roleDocumentOf(user, methods.getRoleByName); // TENANT-ONLY
       return role?.permissions?.[PermissionTypes.SCHEDULES]?.[Permissions.USE] === true;
     },
     isOutOfBalance: async (user) => {
@@ -2338,7 +2354,12 @@ export function createSchedulesService(
    * The suspension is reversible so a cancelled deletion can restore it (see
    * restoreUserSchedulesFromDeletion) rather than stranding a live user with erased rows.
    */
-  async function quiesceUserSchedules(userId: string, token: string): Promise<boolean> {
+  /* TENANT-ONLY: an administrator's request may ask for it; the work is on the person's own schedules, so it runs as them. */
+  function quiesceUserSchedules(userId: string, token: string): Promise<boolean> {
+    return runAsPerson(userId, () => quiesceAsPerson(userId, token));
+  }
+
+  async function quiesceAsPerson(userId: string, token: string): Promise<boolean> {
     await methods.suspendUserSchedulesForDeletion(userId, token);
     const active = await methods.getActiveRunsForUser(userId);
     const unconfirmed: string[] = [];

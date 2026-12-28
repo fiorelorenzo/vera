@@ -1,6 +1,6 @@
 name: Nightly
 
-# Everything a pull request does not wait for (`ci.yml`) runs here, once a night on the default branch and on a manual run. Each lane is switched on or off in the list below, and
+# Everything a pull request does not wait for (`ci.yml`) runs here, once a night on the default branch, on a manual run and, the `update` lane alone, on a release tag. Each lane is switched on or off in the list below, and
 # nowhere else: a lane that is `off` is skipped, and the report below does not count it.
 #
 #   fork-lint     ESLint over the whole fork (a pull request lints the files it changed)
@@ -8,15 +8,20 @@ name: Nightly
 #   e2e           every spec of the fork's mock Playwright suite, upstream's included, in eight shards
 #   image         the fork's base image built from this commit, then `boot` (the overlay that ships, booted with every surface requested), `det` (the deterministic scenarios) and `oidc` (company sign-in against a fake provider)
 #   install       the install proof from the registry (`deploy/install/registry-proof.sh`): the published release, installed from nothing
+#   update        the update proof from the newest published release to this commit (`deploy/install/update-proof.sh --from`): data made before, a broken release, the way back,
+#                 the update again, the same records, owners and sealed values after each. On a branch a manual run leaves it out unless `lanes` names it (`-f lanes=update`)
 #   erase         the erasure proof on an installation built from this commit (`deploy/install/erase-proof.sh`), which also finds a broken install before a release does
 #   browser-arm   the browser image built natively on arm64 and run (`deploy/browser-container/image-proof.mjs`): a page read headless, then with the window a handoff opens
 #   runner        the contract lane of the pinned omp (`runner/contract.test.mjs`): a pull request runs it only when the runner or the pin changed
+#   memory-db     the memory on a PostgreSQL of its own (`deploy/install/memory-database-proof.mjs`): written there, backed up, restored, moved back and out again, on the pinned Hindsight
 #   desktop       the desktop image (`deploy/desktop-container`, experimental) built from this commit and run under its confinement with its own test
 #
 # A night that fails opens an issue naming the test (`deploy/ci/nightly-report.mjs`), or adds to the one that is open. A test that passed only on a retry does not fail the night it
 # happens on: the mock suite retries a failing test twice, and a test that needed a retry on three of the last fourteen nights fails the night. Jest has no retries here.
 
 on:
+  push:
+    tags: ['v*']
   schedule:
     - cron: '17 1 * * *'
   workflow_dispatch:
@@ -44,9 +49,11 @@ env:
     image       on
     install     on
     erase       on
+    update      on
     browser-arm on
     runner      on
     desktop     on
+    memory-db   on
 
 concurrency:
   # A night never cancels another run and never waits for one.
@@ -68,6 +75,7 @@ jobs:
       - id: list
         env:
           LANES_INPUT: ${{ inputs.lanes }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           ARCH_INPUT: ${{ inputs.arch }}
         run: |
           set -euo pipefail
@@ -75,6 +83,9 @@ jobs:
           bad=$(awk 'NF != 2 || ($2 != "on" && $2 != "off")' <<<"$rows")
           [ -z "$bad" ] || { echo "LANES lines must read '<lane> on|off':"; echo "$bad"; exit 1; }
           on=$(awk '$2 == "on" { print $1 }' <<<"$rows" | jq -R . | jq -sc .)
+          # A release tag runs the update proof alone: the other lanes ran on its commit's nights. A manual run on a branch leaves that proof out, which takes an hour.
+          if [ "$GITHUB_EVENT_NAME" = push ]; then on='["update"]'
+          elif [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" ]; then on=$(jq -c '. - ["update"]' <<<"$on"); fi
           # A manual run may name the lanes itself, which overrides the list.
           if [ -n "$LANES_INPUT" ]; then on=$(tr ',' '\n' <<<"$LANES_INPUT" | sed 's/[[:space:]]//g' | awk 'NF' | jq -R . | jq -sc .); fi
           case "${ARCH_INPUT:-amd64}" in
@@ -146,8 +157,19 @@ jobs:
 
       - run: npm ci --no-audit --no-fund
 
+      # The pinned suite one spec of `api` runs against the head's outside server (`outsideServe.spec.js`, "the MCP conformance suite").
+      - name: Install the MCP conformance suite
+        if: matrix.workspaces == 'api'
+        run: npm ci --prefix ../../deploy/ci/mcp-conformance --ignore-scripts --no-audit --no-fund
+
       # The specs load the built packages.
       - run: npm run build:packages
+
+      # A head spec that asks the host's Settings service runs it from `src` (`outsideServe.spec.js`), so the host's dependencies too.
+      - uses: pnpm/action-setup@v6
+
+      - run: pnpm install --frozen-lockfile
+        working-directory: .
 
       # `--json --outputFile` is what `nightly-report.mjs` reads to name a failing test. The api workspace's setup file calls `jest.setTimeout`, which wins over `--testTimeout`, so it reads
       # `JEST_TEST_TIMEOUT_MS`. Never `--runInBand`: a suite that leaves a timer open would keep jest's own process alive after every spec passed.
@@ -156,6 +178,8 @@ jobs:
           JEST_TEST_TIMEOUT_MS: '120000'
           WORKSPACES: ${{ matrix.workspaces }}
           SHARD: ${{ matrix.shard }}
+          # Without it the conformance case is skipped, as on a pull request.
+          MCP_CONFORMANCE_DIR: ${{ matrix.workspaces == 'api' && format('{0}/deploy/ci/mcp-conformance', github.workspace) || '' }}
         run: |
           mkdir -p "$RUNNER_TEMP/jest"
           failed=""
@@ -420,6 +444,68 @@ jobs:
         run: node deploy/browser-container/image-proof.mjs vera-browser:nightly
 
   # The pinned omp against the recorded RPC transcripts, with a model stub on loopback: no account, no model, no credential.
+  update:
+    name: update proof from the newest published release
+    needs: lanes
+    if: contains(fromJSON(needs.lanes.outputs.on), 'update')
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+
+      # The newest release there is to update from. On a release tag its own release is not published yet: the owner has not approved it.
+      - id: from
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=$(gh release list -R "$GITHUB_REPOSITORY" --exclude-drafts --limit 50 --json tagName,publishedAt --jq 'sort_by(.publishedAt) | reverse | .[].tagName' | awk -v self="$GITHUB_REF_NAME" '$0 != self' | sed -n 1p)
+          [ -n "$tag" ] || { echo "no published release to update from"; exit 1; }
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.from.outputs.tag }}
+          path: from-checkout
+
+      - name: Move the release people run out of this checkout
+        run: mv from-checkout "$RUNNER_TEMP/from"
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift
+          docker image prune --all --force
+          df -h /
+
+      - name: Build the head's base image of both checkouts
+        run: |
+          node deploy/fork/base-image.mjs --no-release-tag
+          (cd "$RUNNER_TEMP/from" && node deploy/fork/base-image.mjs --no-release-tag)
+          df -h /
+
+      - name: Update from the newest published release, roll back, update again, with data
+        env:
+          FROM_TAG: ${{ steps.from.outputs.tag }}
+        run: deploy/install/update-proof.sh --from "$RUNNER_TEMP/from" --from-version "${FROM_TAG#v}" --only version,update,broken,rollback,again --log "$RUNNER_TEMP/update-proof.log"
+
+      - name: Keep the proof's log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: update-proof-log
+          path: ${{ runner.temp }}/update-proof.log
+          retention-days: 14
+          if-no-files-found: ignore
+
   runner:
     name: runner contract
     needs: lanes
@@ -484,11 +570,31 @@ jobs:
 
   # What the night found, in one place: the failing tests are read from the lanes' result files, and a night that failed opens an issue (or adds to the open one) and fails this job.
   # A lane that is off is skipped, which counts as nothing.
+  memory-db:
+    name: memory on a database of its own
+    needs: lanes
+    if: contains(fromJSON(needs.lanes.outputs.on), 'memory-db')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: node deploy/install/memory-database-proof.mjs
+
   report:
     name: report
     # A night someone cancelled is not a failed night, and a manual run of another branch is not a night: it opens no issue.
     if: ${{ !cancelled() && github.ref_name == github.event.repository.default_branch }}
-    needs: [lanes, fork-lint, fork-jest, e2e, image, install, erase, browser-arm, runner, desktop]
+    needs: [lanes, fork-lint, fork-jest, e2e, image, install, erase, update, browser-arm, runner, desktop, memory-db]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

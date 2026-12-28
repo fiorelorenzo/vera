@@ -10,6 +10,8 @@ Open **Settings**, then **Data and privacy**.
 
 It holds your chats, attached files, workspace files, memory, pages with their history, artifacts, skills, settings, scheduled chats and what you spent, as text, JSON and your own files. It never holds passwords, keys or cookies. Of a project page others wrote too, you get only the lines you added.
 
+If it cannot be prepared, the row says which part stopped it and why: press **Try again**.
+
 The copy waits three days, then it is removed, and only then can you ask for a new one. It is large when your files are: up to 4 GB, and it says what did not fit.
 
 ## Take things out or bring them in

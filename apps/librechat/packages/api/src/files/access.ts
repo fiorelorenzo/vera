@@ -17,6 +17,8 @@ export interface AgentFileAccessDeps {
     resourceType: ResourceType;
     resourceIds: Stringable[];
   }) => Promise<Map<string, number>>;
+  /** Whether an agent may lend a file of `ownerId`: its author's, or that of somebody who may change it. */
+  lends: (agent: FileAccessAgent, ownerId: string) => Promise<boolean>;
 }
 
 export interface AgentFileAccessParams {
@@ -27,8 +29,8 @@ export interface AgentFileAccessParams {
 }
 
 /**
- * Whether a user reaches a file through an agent it is attached to: as the agent's author, or
- * with VIEW on the agent. Every attached agent's permissions come from one batched ACL read
+ * Whether a user reaches a file through an agent it is attached to and that may lend it: as the
+ * agent's author, or with VIEW on the agent. Every attached agent's permissions come from one batched ACL read
  * rather than a principal lookup and ACL read per agent. Fails closed.
  */
 export async function hasAgentBasedFileAccess(
@@ -36,7 +38,8 @@ export async function hasAgentBasedFileAccess(
   deps: AgentFileAccessDeps,
 ): Promise<boolean> {
   try {
-    if (!fileOwner?.toString()) {
+    const ownerId = fileOwner?.toString();
+    if (!ownerId) {
       return false;
     }
 
@@ -52,10 +55,11 @@ export async function hasAgentBasedFileAccess(
     if (!agentsWithFile || agentsWithFile.length === 0) {
       return false;
     }
+    const lending = await Promise.all(agentsWithFile.map((agent) => deps.lends(agent, ownerId)));
 
     const userIdStr = userId.toString();
     const sharedAgents: Array<{ agent: FileAccessAgent; resourceId: Stringable }> = [];
-    for (const agent of agentsWithFile) {
+    for (const agent of agentsWithFile.filter((_, index) => lending[index])) {
       const agentAuthorId = agent.author?.toString();
       if (!agentAuthorId) {
         continue;

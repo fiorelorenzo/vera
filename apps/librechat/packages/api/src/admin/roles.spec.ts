@@ -1982,6 +1982,28 @@ describe('createAdminRolesHandlers', () => {
       expect(json).toHaveBeenCalledWith({ success: true });
     });
 
+    it.each([SystemRoles.GUEST, SystemRoles.PERSON])(
+      'neither moves a %s account into a role nor gives anybody that role',
+      async (outsider) => {
+        const deps = createDeps({
+          getRoleByName: jest.fn().mockResolvedValue(mockRole()),
+          findUser: jest.fn().mockResolvedValue(mockUser({ role: outsider })),
+        });
+        const handlers = createAdminRolesHandlers(deps);
+        const taken = createReqRes({ params: { name: 'editor' }, body: { userId: validUserId } });
+        await handlers.addRoleMember(taken.req, taken.res);
+        const given = createReqRes({ params: { name: outsider }, body: { userId: validUserId } });
+        await handlers.addRoleMember(given.req, given.res);
+        const removed = createReqRes({ params: { name: outsider, userId: validUserId } });
+        await handlers.removeRoleMember(removed.req, removed.res);
+
+        for (const { status } of [taken, given, removed]) {
+          expect(status).toHaveBeenCalledWith(403);
+        }
+        expect(deps.updateUser).not.toHaveBeenCalled();
+      },
+    );
+
     it('records no membership entry when an overlapping request already moved the user', async () => {
       const recordAuditEntry = jest.fn().mockResolvedValue(undefined);
       const deps = createDeps({

@@ -1,5 +1,11 @@
 import { Types } from 'mongoose';
-import { logger, encryptV2, decryptV2, createMethods } from '@librechat/data-schemas';
+import {
+  logger,
+  encryptV2,
+  decryptV2,
+  createMethods,
+  installationWork,
+} from '@librechat/data-schemas';
 import {
   ResourceType,
   AccessRoleIds,
@@ -482,7 +488,10 @@ export class ServerConfigsDB implements IServerConfigsRepositoryInterface {
    * @returns record of parsed configs
    */
   public async getAll(userId?: string, role?: string): Promise<Record<string, ParsedServerConfig>> {
-    const candidatesPromise = this._dbMethods.getAgentsWithMCPServerNames();
+    /* TENANT-ONLY: these records are read to work out what the person's grants reach; the list is cut to that. */
+    const candidatesPromise = installationWork('grant-check', () =>
+      this._dbMethods.getAgentsWithMCPServerNames(),
+    );
     const principalsPromise: Promise<ResolvedPrincipal[]> | undefined = userId
       ? this._aclService.getUserPrincipals({ userId, role })
       : undefined;
@@ -504,7 +513,9 @@ export class ServerConfigsDB implements IServerConfigsRepositoryInterface {
             resourceType: ResourceType.MCPSERVER,
             requiredPermissions: PermissionBits.VIEW,
           })
-    ).then((ids) => this._dbMethods.getListMCPServersByIds({ ids }));
+    ).then((ids) =>
+      installationWork('grant-check', () => this._dbMethods.getListMCPServersByIds({ ids })),
+    );
 
     /** The agent-side ACL needs only candidates and principals; chaining it
      *  from those keeps the independent direct-server path off its critical
@@ -544,9 +555,9 @@ export class ServerConfigsDB implements IServerConfigsRepositoryInterface {
     const agentOnlyServerNames = agentMCPServerNames.filter((name) => !directServerNames.has(name));
 
     if (agentOnlyServerNames.length > 0) {
-      const agentServers = await this._dbMethods.getListMCPServersByNames({
-        names: agentOnlyServerNames,
-      });
+      const agentServers = await installationWork('grant-check', () =>
+        this._dbMethods.getListMCPServersByNames({ names: agentOnlyServerNames }),
+      );
 
       const agentData = agentServers.data || [];
       const agentParsed = await Promise.all(

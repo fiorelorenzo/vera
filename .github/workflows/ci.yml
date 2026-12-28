@@ -184,9 +184,10 @@ jobs:
             echo "changed=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if git diff --quiet "$BASE_SHA" HEAD -- apps/librechat; then
+          # `src/tenant` counts too: the head answers the same questions, and its specs hold the two equal.
+          if git diff --quiet "$BASE_SHA" HEAD -- apps/librechat src/tenant; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
-            echo "nothing under apps/librechat changed"
+            echo "nothing under apps/librechat or src/tenant changed"
             exit 0
           fi
           echo "changed=true" >> "$GITHUB_OUTPUT"
@@ -220,11 +221,23 @@ jobs:
           if [ ! -s "$RUNNER_TEMP/lint-files" ]; then echo "no lintable file changed"; exit 0; fi
           xargs -a "$RUNNER_TEMP/lint-files" npx eslint --pass-on-unpruned-suppressions
 
-      # This spec reads the client's sources as text, so no import ties it to the file that breaks it and `--changedSince` below never picks it. It takes seconds and builds nothing.
-      - name: Dates and numbers are written in one place
+      # These specs read the client's sources as text, so no import ties them to the file that breaks them and `--changedSince` below never picks them. They take seconds and build nothing.
+      - name: The specs that read the sources as text
         if: steps.fork.outputs.changed == 'true'
-        working-directory: apps/librechat/client
-        run: npm run test:ci -- --coverage=false src/utils/format.guard.spec.ts
+        working-directory: apps/librechat
+        run: |
+          (cd client && npm run test:ci -- --coverage=false src/utils/format.guard.spec.ts src/components/RemoteImage/__tests__/surfaces.spec.ts Composer/__tests__/semanticTokens panelRadius)
+          (cd api && npm run test:ci -- --coverage=false toolCapabilityGates)
+          (cd packages/client && npm run test:ci -- --coverage=false src/theme/semanticTokens src/theme/disclosure)
+          (cd packages/data-schemas && npm run test:ci -- --coverage=false src/methods/documentdb.spec.ts)
+
+      # These read files outside jest's roots (`src/tenant`, the fork's `config/`), so `--changedSince` never picks them either: twice in a day a change turned them red on `main`.
+      - name: The head and the services say the same of people and owners
+        if: steps.fork.outputs.changed == 'true'
+        working-directory: apps/librechat/api
+        env:
+          JEST_TEST_TIMEOUT_MS: '120000'
+        run: npm run test:ci -- --coverage=false tenantAccess tenantBank tenantMcp tenantIsolation roleReads
 
       # The type-check is `bun check` (TypeScript 7's checker, in Bun) when Bun provides it (`scripts/typecheck.mts`), and the repository's `tsc` otherwise; the fork is held to the
       # first, at the version its script names.
@@ -240,6 +253,13 @@ jobs:
         env:
           NODE_OPTIONS: --max-old-space-size=6144
         run: npm run typecheck
+
+      # A head spec that asks the host's Settings service runs it from `src` (`outsideServe.spec.js`), so the host's dependencies too. After the type-check, which must not see them.
+      - uses: pnpm/action-setup@v6
+        if: steps.fork.outputs.changed == 'true'
+
+      - run: pnpm install --frozen-lockfile
+        if: steps.fork.outputs.changed == 'true'
 
       # In each workspace, the specs jest relates to what changed since the base. The 30 s a spec gets by default is for a quiet machine, and a spec that loads the built package cold
       # takes longer: `--testTimeout` raises it for most workspaces, and the api workspace's setup file calls `jest.setTimeout`, which wins over the flag, so it reads

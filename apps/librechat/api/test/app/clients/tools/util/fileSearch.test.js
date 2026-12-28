@@ -14,6 +14,7 @@ jest.mock('@librechat/api', () => {
 });
 
 jest.mock('@librechat/data-schemas', () => ({
+  installationWork: (_reason, work) => work(),
   logger: {
     warn: jest.fn(),
     error: jest.fn(),
@@ -53,6 +54,29 @@ describe('fileSearch.js - agent file authorization', () => {
       agentId: 'agent-123',
       resourceType: ResourceType.REMOTE_AGENT,
     });
+  });
+});
+
+describe('fileSearch.js - whose files are read with no access filter', () => {
+  const tool_resources = { file_search: { file_ids: ['some-file'] } };
+
+  it("asks only for the person's own", async () => {
+    const { getFiles } = require('~/models');
+    getFiles.mockClear();
+
+    await primeFiles({ req: { user: { id: 'me', role: 'USER' } }, tool_resources });
+
+    expect(getFiles.mock.calls[0][0]).toEqual({ file_id: { $in: ['some-file'] }, user: 'me' });
+  });
+
+  it('reads no file when nobody is signed in', async () => {
+    const { getFiles } = require('~/models');
+    getFiles.mockClear();
+
+    const { files } = await primeFiles({ tool_resources });
+
+    expect(files).toEqual([]);
+    expect(getFiles).not.toHaveBeenCalled();
   });
 });
 

@@ -16,6 +16,7 @@ Come si usa Vera, una pagina per cosa da fare. In inglese: [../README.md](../REA
 - [Le tue macchine](machines.md)
 - [Vera Code](vera-code.md)
 - [Condividere](sharing.md)
+- [Team](teams.md): dove l'installazione li ha attivi.
 - [Le tue chat](chats.md): cercare, rinominare, archiviare, eliminare, esportare.
 - [Lingua, tema e accesso](your-settings.md): anche passkey, due fattori e dettatura.
 - [Modelli e consumi](models-and-usage.md)

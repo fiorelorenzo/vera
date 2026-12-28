@@ -24,7 +24,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { MACHINE_ID, MAX_JOB_SECRETS, MAX_JOB_TTL, RUN_ID, SECRET_NAME, asksFirst, granted, grantMode, machineSurface, typedSecrets, visible } from "../../secrets/secret-schema.mjs";
 import { STS_MIN_SECONDS, parseAwsSecret } from "../../secrets/aws-secret.mjs";
-import { normalizeEmail, roleOf } from "../../tenant/capabilities.mjs";
+import { normalizeEmail, rolesOf } from "../../tenant/capabilities.mjs";
 import { BrokerError } from "../../secrets/broker-client.mjs";
 import { withheldReason } from "../settings/secret-withheld.mjs";
 import { fieldReplacer } from "../../erasure/forget.mjs";
@@ -158,7 +158,7 @@ export function createBroker({ current, read, audit, ledger, now = Date.now, min
   }
 
   /** The grant context of a caller: who, in which roles, from where. */
-  const contextOf = (tenant, caller) => ({ person: caller.person, roles: [roleOf(tenant, caller.person).name], surface: SURFACE[caller.kind](caller)});
+  const contextOf = (tenant, caller) => ({ person: caller.person, roles: rolesOf(tenant, caller.person).names, surface: SURFACE[caller.kind](caller)});
 
   /**
    * The entry a caller may lease, or a refusal: a name that does not exist, one the caller is not granted and one a job did not list all say the same thing, so a caller learns of no key it
@@ -475,9 +475,9 @@ export function createBroker({ current, read, audit, ledger, now = Date.now, min
         principal = principalOf(caller);
       }
       const { tenant, config } = await load("approval.grant", { email: who });
-      const role = roleOf(tenant, who);
+      const roles = rolesOf(tenant, who);
       const entry = typedSecrets(tenant.secrets).get(name);
-      if (entry === undefined || !visible(entry, { email: who, roles: [role.name], admin: role.kind === "admin" })) {
+      if (entry === undefined || !visible(entry, { email: who, roles: roles.names, admin: roles.kind === "admin" })) {
         record({ actor: { email: who }, action: "approval.grant", target: name, outcome: "denied", detail: { kind, reason: "no such secret, or not this person's" } });
         throw fail(404, "not_found", "there is no such key for this person");
       }

@@ -16,7 +16,11 @@
 //
 // The re-embed is upstream's own (`hindsight-admin reembed`, `hindsight_api/admin/reembed.py`): a nullable `embedding_next` column, filled in batches from the text the write
 // paths embed, vector indexes built on it, and a short lock that swaps it in for `embedding`; every step resumable.
-import { EMBEDDING_KEYS, embeddingOf, embeddingSettings } from "../../services/memory-gate/hindsight-compose.mjs";
+//
+// With an outside database (`memory.database.url`) the vectors are not in the volume, which then holds only the model's cache: the container is given the database's URL, or it
+// would re-embed the bundled Postgres it finds the remains of in the volume, or an empty one of its own, and the stamp would say the outside vectors had moved.
+import { EMBEDDING_KEYS, HINDSIGHT_NETWORK, embeddingOf, embeddingSettings } from "../../services/memory-gate/hindsight-compose.mjs";
+import { DATABASE_ENV, databaseUrlOf } from "../../services/memory-gate/hindsight-database.mjs";
 import { readJson, updatePaths, writeJson } from "./state.mjs";
 
 /** The name of the throwaway container, fixed so a second one refuses to start beside a first that is still working on the same volume. */
@@ -97,17 +101,19 @@ export const REEMBED_ONNX_BATCH = 8;
  * `memory.peak` of 2.4 to 2.7 GB with the page cache of the volume counted, which the kernel gives back before it kills anything: 3 GB is twice the anonymous peak.
  */
 export const REEMBED_MEMORY = "3g";
+const REEMBED_COMMAND = `hindsight-admin reembed --all-schemas --batch-size ${REEMBED_BATCH} --concurrency ${REEMBED_CONCURRENCY}`;
 export const REEMBED_SCRIPT = [
   "set -eu",
   `stop_pg() { for ctl in ${PG0}/installation/*/bin/pg_ctl; do "$ctl" -D ${PG0}/instances/hindsight/data stop -m fast -w >/dev/null 2>&1 || true; done; }`,
   "trap stop_pg EXIT",
-  `hindsight-admin reembed --all-schemas --batch-size ${REEMBED_BATCH} --concurrency ${REEMBED_CONCURRENCY}`,
+  REEMBED_COMMAND,
 ].join("\n");
 
 /**
  * `docker run` arguments for the re-embed: the image of the Hindsight being started, its volume mounted where the service mounts it, the embedding settings of the next render and
  * nothing else of its environment (no key: this container calls no model). Same user, capabilities, shared memory and memory ceiling as the service; it reaches the internet only for
- * the first download of the embedding model, into the volume (`HF_HOME`), which the service then finds in place.
+ * the first download of the embedding model, into the volume (`HF_HOME`), which the service then finds in place. For an outside database the container is also given its URL, by name
+ * (the caller puts the value in the docker client's environment: it holds a password), and sits on Hindsight's bridge.
  * @param {{ image: string, volume: string, nextEnv: string }} args - `nextEnv`: the text of the `hindsight.env` the release rendered
  */
 export function reembedArgs({ image, volume, nextEnv }) {
@@ -117,10 +123,13 @@ export function reembedArgs({ image, volume, nextEnv }) {
   /* `HF_HUB_OFFLINE` goes with them on a host whose model came from local files (`embedding-model.mjs`). */
   const env = [...EMBEDDING_KEYS, "HF_HUB_OFFLINE"].filter((key) => given[key] !== undefined).flatMap((key) => ["-e", `${key}=${given[key]}`]);
   env.push("-e", `HINDSIGHT_API_EMBEDDINGS_ONNX_BATCH_SIZE=${REEMBED_ONNX_BATCH}`);
+  const outside = databaseUrlOf(nextEnv) !== null;
+  // Where the drivers find the certificate authorities, which a `verify-full` URL needs (`hindsightEnv`).
+  if (outside) env.push("--network", HINDSIGHT_NETWORK.name, "-e", DATABASE_ENV, ...(given.PGSSLROOTCERT === undefined ? [] : ["-e", `PGSSLROOTCERT=${given.PGSSLROOTCERT}`]));
   return [
     "run", "--rm", "--init", "--name", REEMBED_CONTAINER, "--user", "1000:1000", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
     "--memory", REEMBED_MEMORY, "--memory-swap", REEMBED_MEMORY, "--shm-size", "1g", "--pids-limit", "1024",
-    "-v", `${volume}:${PG0}`, ...env, "--entrypoint", "sh", image, "-c", REEMBED_SCRIPT,
+    "-v", `${volume}:${PG0}`, ...env, "--entrypoint", "sh", image, "-c", outside ? `set -eu\n${REEMBED_COMMAND}` : REEMBED_SCRIPT,
   ];
 }
 

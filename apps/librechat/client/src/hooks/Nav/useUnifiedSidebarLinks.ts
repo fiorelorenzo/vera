@@ -10,6 +10,7 @@ import {
   MessagesSquare,
   Settings,
   Shapes,
+  UserRound,
 } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useUserKeyQuery } from 'librechat-data-provider/react-query';
@@ -57,6 +58,8 @@ export default function useUnifiedSidebarLinks() {
   /** Product patch: the Files page, only where the tenant runs the workspace and this role lists the `files` section. */
   const filesEnabled = startupConfig?.workspaceFilesEnabled === true && sees('files');
   const approvalsEnabled = sees('approvals');
+  /** TENANT-ONLY: the agents page, where the installation has agents to talk to (the rail is never a guest's). */
+  const agentsEnabled = (startupConfig?.modelSpecs?.list?.length ?? 0) > 0;
   /** Product patch: Vera Code's queue, only with `features.code` on and for who has cards there or may see them. */
   const codeQueueShown = useQueueEntry() || location.pathname === '/code';
   const codeEnabled = startupConfig?.codeEnabled === true;
@@ -125,6 +128,22 @@ export default function useUnifiedSidebarLinks() {
             onClick: () => {
               if (location.pathname !== '/artifacts') {
                 navigate('/artifacts');
+              }
+            },
+          },
+        ]
+      : [];
+
+    const agentsLink: NavLink[] = agentsEnabled
+      ? [
+          {
+            title: 'com_ui_agents',
+            label: '',
+            icon: UserRound,
+            id: 'my-agents',
+            onClick: () => {
+              if (!location.pathname.startsWith('/agents')) {
+                navigate('/agents');
               }
             },
           },
@@ -267,12 +286,14 @@ export default function useUnifiedSidebarLinks() {
     return [
       conversationLink,
       ...sideNavLinks,
+      ...agentsLink,
       ...filesLink,
       ...artifactsLink,
       ...pageLinks,
       ...adminLinks,
     ];
   }, [
+    agentsEnabled,
     artifactsEnabled,
     filesEnabled,
     memoryBrowserEnabled,

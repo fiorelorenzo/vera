@@ -6,7 +6,8 @@
  *
  *   PERSON        one person's: `field` names them, `holds` says how.
  *   SHARED        one person's, read by others through what `grant` says.
- *   TEAM          what a group of the installation's people owns, with no owner field yet.
+ *   TEAM          what a group of the installation's people owns. A team's records name it by `field` (and `member` the person a
+ *                 row is about, who may ask for their own); a group or a role, which has no owner field, says why instead.
  *   INSTALLATION  the installation's own, nobody's.
  *
  * `holds`: `objectId` or `string` (the account id, stored that way), `email`, `ownerHash` (a hash of the account id and the
@@ -91,6 +92,7 @@ const PERSON = {
     holds: 'string',
     why: 'the state of the check for something new',
   },
+  personagents: { field: 'user', holds: 'objectId', why: 'the agents they made for themselves' },
   quickprompts: { field: 'user', holds: 'string', why: 'one document of suggestions per person' },
   hooksettings: { field: 'user', holds: 'string', why: 'one row per person' },
   machines: { field: 'user', holds: 'string', why: 'a machine they paired, with its key' },
@@ -327,11 +329,22 @@ const SHARED = {
     field: 'user',
     holds: 'string',
     grant: 'ACL `sharedLink`, a public one included',
-    why: 'a link of before may have no `user`',
+    why: 'a link of before may have no `user`; `seenBy` names the readers who opened it and when, erased with them',
   },
 };
 
 const TEAM = {
+  verateams: {
+    field: '_id',
+    holds: 'teamId',
+    why: 'a team: its name and roles; `createdBy` names who made it, pseudonymised when they are erased',
+  },
+  veramemberships: {
+    field: 'teamId',
+    member: 'userId',
+    holds: 'teamId',
+    why: 'who is in a team, read by the team; a person reads their own rows, and `invitedBy` names who asked them',
+  },
   roles: "a role's permissions, for everyone who has it",
   groups: 'a set of people, local or from the directory',
   configs:

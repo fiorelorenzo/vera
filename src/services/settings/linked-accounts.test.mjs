@@ -199,7 +199,7 @@ async function rig(t, { adminKey = false, keys = false, ttlMs, container = "true
     const server = (await tenantNow()).servers.find((x) => x.name === name);
     const ref = server.auth.ref;
     const path = join(clients, (await tenantNow()).credentials[ref]);
-    return { ref, path, value: () => readCredential(path, { aad: credentialAad("homebase", ref), env: s.env }) };
+    return { ref, path, value: () => readCredential(path, { aad: credentialAad("homebase", ref), tenant: s.tenant(), env: s.env }) };
   };
   /** Signs a person in on Telegram the way the scripted child does: the session exists and their bearer answers `get_me` as them. */
   const signIn = async (name, profile) => {

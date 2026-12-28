@@ -5,6 +5,8 @@ import { apiBaseUrl, request } from 'librechat-data-provider';
 import { Alert, Button, Input, SecretInput } from '@librechat/client';
 import type { TLoginLayoutContext } from '~/common';
 import { useLocalize } from '~/hooks';
+import TeamInvite, { baseHref, InviteEnded } from './TeamInvite';
+import type { TeamLink } from './TeamInvite';
 import useLang from '~/hooks/useLang';
 import { formatDay } from '~/utils/format';
 
@@ -15,7 +17,7 @@ import { formatDay } from '~/utils/format';
  * (and signs the person in, landing them in the app), a reset changes the password and sends them to sign in. Under Google
  * sign-in there is no password: the page says who to sign in as and goes to Google. A guest's link (`docs/administer/multi-user.md`, "Guests") is the third kind: the person is from
  * outside the installation, so there is no company sign-in for them whatever the installation uses: the page sets the password of the account the invitation made, says when
- * it ends, and lands them on the guest page.
+ * it ends, and lands them on the guest page. A team's invitation is the fourth, and has a page of its own (`TeamInvite`).
  */
 
 type Seen = {
@@ -29,6 +31,9 @@ type Seen = {
 type Phase =
   | { name: 'checking' }
   | { name: 'invalid' }
+  /** A team's invitation that ran out, was cancelled, or whose team closed. */
+  | { name: 'ended' }
+  | { name: 'team'; link: TeamLink }
   | { name: 'ready'; link: Seen }
   | { name: 'reset-done' }
   | { name: 'confirmed' };
@@ -79,10 +84,15 @@ export default function AcceptInvite() {
     }
     request
       .post(url('/inspect'), { token })
-      .then((link: Seen) => live && setPhase({ name: 'ready', link }))
+      .then((link: Seen | TeamLink) => {
+        if (!live) return;
+        setPhase(link.kind === 'team' ? { name: 'team', link } : { name: 'ready', link });
+      })
       .catch((error: unknown) => {
         if (!live) return;
-        if (statusOf(error) === 404) {
+        if (statusOf(error) === 410) {
+          setPhase({ name: 'ended' });
+        } else if (statusOf(error) === 404) {
           setPhase({ name: 'invalid' });
         } else {
           setPhase({ name: 'invalid' });
@@ -97,6 +107,8 @@ export default function AcceptInvite() {
   useEffect(() => {
     if (phase.name === 'invalid') {
       setHeaderText('com_tenant_invite_header_invalid');
+    } else if (phase.name === 'team' || phase.name === 'ended') {
+      setHeaderText('com_teams_link_header');
     } else if (phase.name === 'ready') {
       const { kind, passwords } = phase.link;
       if (kind === 'verify') {
@@ -151,8 +163,7 @@ export default function AcceptInvite() {
         if (result.kind === 'reset') {
           setPhase({ name: 'reset-done' });
         } else if (result.signedIn) {
-          const base = document.querySelector('base')?.getAttribute('href') || '/';
-          navigation.go(`${base}${result.kind === 'guest' ? 'guest' : 'c/new'}`);
+          navigation.go(`${baseHref()}${result.kind === 'guest' ? 'guest' : 'c/new'}`);
         } else {
           navigate(result.kind === 'guest' ? '/login/guest' : '/login');
         }
@@ -183,6 +194,23 @@ export default function AcceptInvite() {
       <Alert variant="error" icon={false} className="mt-6 px-6 py-4 shadow-sm">
         <p role="alert">{localize('com_tenant_invite_invalid')}</p>
       </Alert>
+    );
+  }
+
+  if (phase.name === 'ended') {
+    return <InviteEnded onGo={() => navigation.go(baseHref())} />;
+  }
+
+  if (phase.name === 'team') {
+    return (
+      <TeamInvite
+        link={phase.link}
+        token={token}
+        minPasswordLength={minLength}
+        go={(to) => navigation.go(to)}
+        onEnded={() => setPhase({ name: 'ended' })}
+        onInvalid={() => setPhase({ name: 'invalid' })}
+      />
     );
   }
 

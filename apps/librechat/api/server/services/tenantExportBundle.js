@@ -19,14 +19,18 @@ const IDLE_MS = 10 * 60_000;
 const STORED =
   /\.(zip|gz|tgz|bz2|xz|7z|rar|jpe?g|png|gif|webp|heic|mp3|m4a|ogg|mp4|mov|webm|docx|xlsx|pptx|odt)$/i;
 
-/** One segment of a name, as every file system takes it. */
-const segment = (text) =>
-  text
-    // eslint-disable-next-line no-control-regex
-    .replace(/[\u0000-\u001f\u007f<>:"|?*]+/g, ' ')
-    .slice(0, 120)
+const MOST_CHARACTERS = 120;
+
+/** One segment of a name, as every file system takes it: one too long is cut before its extension, which says what opens it. */
+const segment = (text) => {
+  // eslint-disable-next-line no-control-regex
+  const safe = text.replace(/[\u0000-\u001f\u007f<>:"|?*]+/g, ' ');
+  const extension =
+    safe.length > MOST_CHARACTERS ? (/\.[a-z0-9]{1,10}$/i.exec(safe)?.[0] ?? '') : '';
+  return (safe.slice(0, MOST_CHARACTERS - extension.length) + extension)
     .replace(/[. ]+$/, '')
     .trim();
+};
 
 /** How many files an export holds, and how many left out are named: a workspace can hold a whole dependency tree. */
 const MOST_FILES = 50_000;
@@ -36,15 +40,17 @@ const MOST_NAMED = 10_000;
  * @param {string} dir an empty folder
  * @param {{ limit: number, most?: number }} options `limit`: the bytes the export's files may take together; `most`: how many of them
  */
-function createStaging(dir, { limit, most = MOST_FILES }) {
-  const files = [];
-  const skipped = [];
-  const taken = new Set();
-  const folders = new Set();
+function createStaging(dir, { limit, most = MOST_FILES, from = null }) {
+  const files = from?.files.map((file) => ({ ...file, source: path.join(dir, file.source) })) ?? [];
+  const skipped = from?.skipped ?? [];
+  const taken = new Set(files.map((file) => file.name.toLowerCase()));
+  const folders = new Set(from?.folders);
+  /** The file each asked name went to, for what is added to it later. */
+  const byName = new Map(files.map((file) => [file.asked, file]));
   const next = new Map();
-  let unnamed = 0;
-  let bytes = 0;
-  let made = 0;
+  let unnamed = from?.unnamed ?? 0;
+  let bytes = from?.bytes ?? 0;
+  let made = from?.made ?? 0;
 
   /** The name `wanted` gets in the archive: its segments made safe, and a number added where another file or folder has it. */
   function place(wanted) {
@@ -77,7 +83,9 @@ function createStaging(dir, { limit, most = MOST_FILES }) {
 
   const real = () => path.join(dir, String((made += 1)));
   const add = (name, source, size) => {
-    files.push({ name: place(name), source, size });
+    const file = { name: place(name), asked: name, source, size };
+    files.push(file);
+    byName.set(name, file);
     bytes += size;
   };
   const skip = (name, size) => {
@@ -99,10 +107,9 @@ function createStaging(dir, { limit, most = MOST_FILES }) {
     add(name, source, data.length);
   }
 
-  /** A file from a stream or an async iterable, read to its end whatever becomes of it. */
-  async function stream(name, readable) {
-    const source = real();
-    const out = fs.createWriteStream(source, { mode: 0o600 });
+  /** Writes `readable` to `source`, read to its end whatever becomes of it: its size, and whether it passed the limit. */
+  async function drain(source, readable, flags, fits = full) {
+    const out = fs.createWriteStream(source, { mode: 0o600, flags });
     /** Listened to from the start: a write that fails (a full disk, the folder removed) is this file's failure, never the process's. */
     const written = finished(out);
     written.catch(() => undefined);
@@ -114,7 +121,7 @@ function createStaging(dir, { limit, most = MOST_FILES }) {
       for await (const chunk of readable) {
         idle.refresh();
         size += chunk.length;
-        over = over || full(size);
+        over = over || fits(size);
         if (!over && !out.write(chunk)) {
           await once(out, 'drain');
         }
@@ -124,11 +131,62 @@ function createStaging(dir, { limit, most = MOST_FILES }) {
       out.end();
       await written;
     }
+    return { size, over };
+  }
+
+  /** A file from a stream or an async iterable. */
+  async function stream(name, readable) {
+    const source = real();
+    const { size, over } = await drain(source, readable, 'w');
     if (over) {
       await fs.promises.rm(source, { force: true });
       return skip(name, size);
     }
     add(name, source, size);
+  }
+
+  /** More of a file already here; of one that did not fit, nothing. */
+  async function append(name, readable) {
+    const file = byName.get(name);
+    /** More of a file is no new file: the bytes alone bound it. */
+    const { size, over } = await drain(
+      file?.source ?? '/dev/null',
+      readable,
+      'a',
+      (more) => bytes + more > limit,
+    );
+    if (file && !over) {
+      file.size += size;
+      bytes += size;
+    } else if (file) {
+      await fs.promises.truncate(file.source, file.size);
+      skip(name, size);
+    }
+  }
+
+  /** What is here now, to start from again after a cut (`from`, then `trim`). */
+  const snapshot = () => ({
+    files: files.map((file) => ({ ...file, source: path.basename(file.source) })),
+    folders: [...folders],
+    skipped,
+    unnamed,
+    bytes,
+    made,
+  });
+
+  /** Drops what was written after the snapshot this staging started from. */
+  async function trim() {
+    const kept = new Map(files.map((file) => [path.basename(file.source), file.size]));
+    for (const entry of await fs.promises.readdir(dir)) {
+      if (!/^\d+$/.test(entry)) {
+        continue;
+      }
+      if (kept.has(entry)) {
+        await fs.promises.truncate(path.join(dir, entry), kept.get(entry));
+      } else {
+        await fs.promises.rm(path.join(dir, entry));
+      }
+    }
   }
 
   /** The page about the rest: written whatever the limit, and first in the archive. */
@@ -144,6 +202,9 @@ function createStaging(dir, { limit, most = MOST_FILES }) {
     skippedCount: () => skipped.length + unnamed,
     skip,
     file,
+    append,
+    snapshot,
+    trim,
     front,
     json: (name, value) => file(name, `${JSON.stringify(value, null, 2)}\n`),
     stream,
@@ -152,7 +213,7 @@ function createStaging(dir, { limit, most = MOST_FILES }) {
 }
 
 /** Writes a service's answer into `staging`; answers its results per store. An answer cut anywhere before its last line throws. */
-async function readBundle(response, staging) {
+async function readBundle(response, staging, { part, checkpoint } = {}) {
   const chunks = response[Symbol.asyncIterator]();
   let buffer = Buffer.alloc(0);
   async function more() {
@@ -193,7 +254,13 @@ async function readBundle(response, staging) {
     if (entry.end) {
       return entry.end;
     }
-    if (entry.s !== undefined) {
+    if (typeof entry.part === 'string') {
+      part?.(entry.part);
+    } else if (entry.at) {
+      await checkpoint?.(entry.at);
+    } else if (typeof entry.a === 'string' && Number.isSafeInteger(entry.n) && entry.n >= 0) {
+      await staging.append(entry.a, take(entry.n));
+    } else if (entry.s !== undefined) {
       staging.skip(entry.s, entry.n);
     } else if (typeof entry.f === 'string' && Number.isSafeInteger(entry.n) && entry.n >= 0) {
       await staging.stream(entry.f, take(entry.n));

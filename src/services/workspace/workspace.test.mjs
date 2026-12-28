@@ -396,3 +396,18 @@ test("an offline run's directory: a shut folder counts as over the cap while it 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("a delete that cannot record where the file came from leaves the file where it was", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "trash-order-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  let calls = Infinity;
+  const workspace = createWorkspace({ dir, now: () => (calls-- > 0 ? Date.now() : Number.NaN) });
+  const caller = { userId: "a".repeat(24), voice: "chat" };
+  await workspace.write(caller, { path: "note.txt", content: "keep me" });
+  // The clock answers once, for the slot's name, and then fails as the record is written.
+  calls = 1;
+  assert.equal((await workspace.delete(caller, { path: "note.txt" })).ok, false);
+  calls = Infinity;
+  assert.equal((await workspace.read(caller, { path: "note.txt" })).content, "keep me");
+  assert.deepEqual((await workspace.trash(caller)).items, []);
+});

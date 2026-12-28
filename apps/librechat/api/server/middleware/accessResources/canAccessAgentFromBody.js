@@ -1,4 +1,4 @@
-const { logger } = require('@librechat/data-schemas');
+const { logger, openGranted, installationWork } = require('@librechat/data-schemas');
 const {
   Constants,
   Permissions,
@@ -8,7 +8,7 @@ const {
   isAgentsEndpoint,
   isEphemeralAgentId,
 } = require('librechat-data-provider');
-const { resolveModelSpecForEndpoint } = require('@librechat/api');
+const { resolveModelSpecForEndpoint, roleDocumentOf } = require('@librechat/api');
 const { checkPermission } = require('~/server/services/PermissionService');
 const { canAccessResource } = require('./canAccessResource');
 const db = require('~/models');
@@ -93,7 +93,7 @@ const checkAddedConvoAccess = (requiredPermission) => async (req, res, next) => 
     }
 
     if (req.user.role !== SystemRoles.ADMIN) {
-      const role = await getRoleByName(req.user.role);
+      const role = await roleDocumentOf(req.user, getRoleByName, req); // TENANT-ONLY
       const hasMultiConvo = role?.permissions?.[PermissionTypes.MULTI_CONVO]?.[Permissions.USE];
       if (!hasMultiConvo) {
         return res.status(403).json({
@@ -109,10 +109,11 @@ const checkAddedConvoAccess = (requiredPermission) => async (req, res, next) => 
     }
 
     if (req.user.role === SystemRoles.ADMIN) {
+      openGranted(ResourceType.AGENT, { id: addedAgentId }, requiredPermission);
       return next();
     }
 
-    const agent = await resolveAgentIdFromBody(addedAgentId);
+    const agent = await installationWork('grant-check', () => resolveAgentIdFromBody(addedAgentId));
     if (!agent) {
       return res.status(404).json({
         error: 'Not Found',
@@ -135,6 +136,7 @@ const checkAddedConvoAccess = (requiredPermission) => async (req, res, next) => 
       });
     }
 
+    openGranted(ResourceType.AGENT, agent, requiredPermission);
     req.resolvedAddedAgent = agent;
     return next();
   } catch (error) {

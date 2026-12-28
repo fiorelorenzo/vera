@@ -9,6 +9,8 @@
 //   data-copies.json the volumes an update copied aside while it runs (OpenWA's data, Hindsight's database), removed when it ends
 //   hindsight-embedding-local.json  there when the embedding model was loaded from local files (`services/memory-gate/embedding-model.mjs`)
 //   hindsight-embedding.json  the embedding model the vectors in Hindsight's volume belong to (`{ model }`, `reembed.mjs`): written when Hindsight is first rendered and when an update has re-embedded them, never by a render that changes the model
+//   hindsight-database.json  the outside database the memory is in (`{ database: "host:port/name" }`, `database-stamp.mjs`): there only when it is not the bundled one
+//   hindsight-dump/  the dump an update takes of an outside database before it moves Hindsight's image or embedding model, removed when it ends
 //   volume-labels.json the volumes an update made again to give them the compose project's labels, and how far each got (`volume-labels.mjs`), removed when an update that made them stays
 //
 // Every file is written whole (a temporary file and a rename), so a reader never sees half of one. This module reads and writes them and knows no Docker.
@@ -40,6 +42,8 @@ export function updatePaths(stateDir) {
     volumeLabels: join(dir, "volume-labels.json"),
     /** The embedding model the vectors in Hindsight's volume belong to (`reembed.mjs`). */
     embeddingStamp: join(dir, "hindsight-embedding.json"),
+    /** The outside database the memory is in (`database-stamp.mjs`); none for the bundled one. */
+    databaseStamp: join(dir, "hindsight-database.json"),
     /** There when the embedding model was loaded from local files: every render then keeps Hindsight off the network for it (`embedding-model.mjs`). */
     embeddingLocal: join(dir, "hindsight-embedding-local.json"),
   };
@@ -110,16 +114,62 @@ export function backupRunning(stateDir, now = Date.now()) {
   return lock !== null && now - Date.parse(lock.heartbeat ?? 0) < 120_000;
 }
 
-/** Says a backup is working, with a heartbeat every 20 s, until the returned function is called. */
-export function holdBackupLock(stateDir, { now = () => Date.now(), every = 20_000 } = {}) {
-  const beat = () => writeJson(backupLockFile(stateDir), { pid: process.pid, heartbeat: new Date(now()).toISOString() });
+/** The file `veractl vault` keeps fresh while it changes keys, so that a backup does not start: it copies what is sealed first and the keys after, and a key dropped in between would leave that copy unreadable. */
+export const rekeyLockFile = (stateDir) => join(stateDir, "vault-rekey.json");
+
+/** Whether keys are being changed now, on the same terms as `backupRunning`. */
+export function rekeyRunning(stateDir, now = Date.now()) {
+  const lock = readJson(rekeyLockFile(stateDir));
+  return lock !== null && now - Date.parse(lock.heartbeat ?? 0) < 120_000;
+}
+
+/** Keeps `file` fresh, with a heartbeat every `every`, until the returned function is called. */
+function holdLock(file, { now = () => Date.now(), every = 20_000 } = {}) {
+  const beat = () => writeJson(file, { pid: process.pid, heartbeat: new Date(now()).toISOString() });
   beat();
   const timer = setInterval(() => { try { beat(); } catch { /* the next one */ } }, every);
   timer.unref?.();
   return () => {
     clearInterval(timer);
-    rmSync(backupLockFile(stateDir), { force: true });
+    rmSync(file, { force: true });
   };
+}
+
+/** Says a backup is working, until the returned function is called. */
+export const holdBackupLock = (stateDir, options) => holdLock(backupLockFile(stateDir), options);
+
+/** Says keys are being changed, until the returned function is called. */
+export const holdRekeyLock = (stateDir, options) => holdLock(rekeyLockFile(stateDir), options);
+
+/** The file a move or a restore of the memory keeps fresh while it runs: nothing else renders, starts, updates or copies the installation then. */
+export const memoryLockFile = (stateDir) => join(stateDir, "memory-moving.json");
+const memoryLocksHeld = new Set();
+
+/** Says this process is moving or restoring the memory, until the returned function is called. */
+export function holdMemoryLock(stateDir, options) {
+  const file = memoryLockFile(stateDir);
+  const release = holdLock(file, options);
+  memoryLocksHeld.add(file);
+  return () => {
+    memoryLocksHeld.delete(file);
+    release();
+  };
+}
+export const holdsMemoryLock = (stateDir) => memoryLocksHeld.has(memoryLockFile(stateDir));
+
+/** Whether another process is moving or restoring the memory, on the same terms as `backupRunning`. */
+export function memoryBusy(stateDir, now = Date.now()) {
+  if (holdsMemoryLock(stateDir)) return false;
+  const lock = readJson(memoryLockFile(stateDir));
+  return lock !== null && now - Date.parse(lock.heartbeat ?? 0) < 120_000;
+}
+
+/** What a move keeps while it runs: the files that named the source (`source.env`), and the dump. */
+export const moveDir = (stateDir) => join(updatePaths(stateDir).dir, "memory-move");
+
+/** The dump of a move that did not remove it (a killed one) holds the whole memory in the clear: every command that reads the state removes it, unless the move is at work. */
+export function removeMoveDump(stateDir) {
+  if (!memoryBusy(stateDir) && !holdsMemoryLock(stateDir)) rmSync(join(moveDir(stateDir), "memory.dump"), { force: true });
 }
 
 /** The release `rollback` returns to, or null. */

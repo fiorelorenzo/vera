@@ -1,4 +1,4 @@
-import { logger } from '@librechat/data-schemas';
+import { logger, openGranted, installationWork, OWN_AGENT_PREFIX } from '@librechat/data-schemas';
 import {
   SystemRoles,
   ResourceType,
@@ -13,7 +13,7 @@ import type { ServerRequest } from '~/types';
 
 export type AgentUploadAuthResult =
   | { allowed: true }
-  | { allowed: false; status: number; error: string; message: string };
+  | { allowed: false; status: number; error: string; message: string; final?: boolean };
 
 export interface AgentUploadAuthParams {
   userId: string;
@@ -61,17 +61,34 @@ export async function checkAgentUploadAuth(
   const requiredPermission = isMessageAttachment ? PermissionBits.VIEW : PermissionBits.EDIT;
 
   /* Privilege can waive an ACL check, but it cannot make a missing agent valid. */
-  const agent = await getAgent({ id: agentId });
+  /* TENANT-ONLY: the record is looked up to ask for its grant. */
+  const agent = await installationWork('grant-check', () => getAgent({ id: agentId }));
   if (!agent) {
     return { allowed: false, status: 404, error: 'Not Found', message: 'Agent not found' };
   }
 
+  /* TENANT-ONLY: nothing is uploaded onto a person's own agent, by them neither; an attachment to a message is the chat's. */
+  if (!isMessageAttachment && agentId.startsWith(OWN_AGENT_PREFIX)) {
+    return {
+      allowed: false,
+      status: 403,
+      error: 'Forbidden',
+      message: 'An agent of your own takes no files of its own',
+      final: true,
+    };
+  }
+
+  const allowed = () => {
+    openGranted(ResourceType.AGENT, { _id: agent._id, id: agentId }, requiredPermission, userId);
+    return { allowed: true as const };
+  };
+
   if (userRole === SystemRoles.ADMIN) {
-    return { allowed: true };
+    return allowed();
   }
 
   if (agent.author?.toString() === userId) {
-    return { allowed: true };
+    return allowed();
   }
 
   const hasPermission = await checkPermission({
@@ -83,7 +100,7 @@ export async function checkAgentUploadAuth(
   });
 
   if (hasPermission) {
-    return { allowed: true };
+    return allowed();
   }
 
   logger.warn(
@@ -129,7 +146,7 @@ export async function verifyAgentUploadPermission({
 
   if (!result.allowed) {
     /* The capability waives the per-agent grant, not the agent's existence. */
-    if (result.status !== 404 && hasUploadBypass) {
+    if (result.status !== 404 && !result.final && hasUploadBypass) {
       try {
         if (await hasUploadBypass()) {
           return false;

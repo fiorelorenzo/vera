@@ -5,6 +5,7 @@ const mockFindUser = jest.fn();
 jest.mock('~/models', () => ({ findUser: (...args) => mockFindUser(...args) }));
 jest.mock('@librechat/data-schemas', () => ({
   logger: { warn: jest.fn(), error: jest.fn(), info: jest.fn(), debug: jest.fn() },
+  installationWork: (_reason, work) => work(),
 }));
 
 const router = require('../tenantMemoryPayer');
@@ -44,8 +45,10 @@ describe('GET /api/tenant/memory-payer/person', () => {
     expect(mockFindUser).toHaveBeenLastCalledWith({ email: 'alex@example.com' }, 'email role');
   });
 
-  it('names nobody for a guest and for an account that is gone', async () => {
+  it('names nobody for a guest, a person account or an account that is gone', async () => {
     mockFindUser.mockResolvedValueOnce({ _id: PERSON, email: 'gwen@outside.test', role: 'GUEST' });
+    expect((await ask({ id: PERSON })).body).toEqual({ person: null });
+    mockFindUser.mockResolvedValueOnce({ _id: PERSON, email: 'pat@outside.test', role: 'PERSON' });
     expect((await ask({ id: PERSON })).body).toEqual({ person: null });
     mockFindUser.mockResolvedValueOnce(null);
     expect((await ask({ id: PERSON })).body).toEqual({ person: null });

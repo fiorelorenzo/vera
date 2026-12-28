@@ -35,6 +35,8 @@ export interface IInitiativeItem {
   id: string;
   /** The card it is about, where the id is a notification's. */
   key?: string;
+  /** The source it came from (`<kind>|<account or server>`), absent for the person's own chats. */
+  from?: string;
   /** It was already given back once. */
   again?: boolean;
   /** Counted and not named to the round: no other voice reads where it came from. */
@@ -83,8 +85,8 @@ export interface IInitiativeBrief {
   order: string[];
   groups: Array<{ keys: string[]; note: string }>;
   line: { text: string; keys: string[] } | null;
-  /** What it marked as unable to wait; `private` words stay off a locked screen. */
-  urgent?: Array<{ key: string; private: boolean; at?: Date; day?: string }>;
+  /** What it marked as unable to wait; `private` words stay off a locked screen; `held`: marked by an earlier pass, not this one. */
+  urgent?: Array<{ key: string; private: boolean; held?: boolean; at?: Date; day?: string }>;
 }
 
 /** Where Vera's check stands for one person. */

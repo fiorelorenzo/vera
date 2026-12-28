@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback, startTransition } from 'react';
 import { useRecoilValue } from 'recoil';
-import { Outlet } from 'react-router-dom';
+import { Navigate, Outlet } from 'react-router-dom';
 import { useMediaQuery } from '@librechat/client';
 import {
   useFileMap,
@@ -66,6 +66,8 @@ import useKeyboardInset from '~/hooks/useKeyboardInset';
 import useDeepLinkRedirect from '~/components/RightPanel/useDeepLinkRedirect';
 /** TENANT-ONLY (hooks/useNotificationOpen.ts): a tap on a push opens its target in the window that is already open. */
 import useNotificationOpen from '~/hooks/useNotificationOpen';
+/** TENANT-ONLY (components/FirstMinutes): a new account opens on its first screens in place of the new chat. */
+import { useFirstMinutesDue } from '~/components/FirstMinutes/account';
 
 /** Isolates the unseen-reply subscription so its updates re-render only this node, not `Root`. */
 function ReplyNotifications() {
@@ -175,6 +177,7 @@ function RootLayout() {
   const { data: termsData } = useUserTermsQuery({
     enabled: isAuthenticated && config?.interface?.termsOfService?.modalAcceptance === true,
   });
+  const firstMinutesDue = useFirstMinutesDue(config, termsData?.termsAccepted);
   const highlightThrottleMs = normalizeCodeHighlightThrottleMs(
     config?.interface?.codeHighlightThrottleMs,
   );
@@ -209,6 +212,10 @@ function RootLayout() {
 
   if (!isAuthenticated) {
     return <BootWaiting />;
+  }
+
+  if (firstMinutesDue) {
+    return <Navigate to="/welcome" replace={true} />;
   }
 
   return (

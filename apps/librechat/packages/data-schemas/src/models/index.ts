@@ -14,6 +14,7 @@ import { createAgentTriggerUserPurgeModel } from './triggerUserPurge';
 import { createRefreshTokenBridgeModel } from './refreshTokenBridge';
 import { createAgentTriggerDeliveryModel } from './triggerDelivery';
 import { createToolApprovalGrantModel } from './toolApprovalGrant';
+import { createTeamModel, createTeamMembershipModel } from './team'; // TENANT-ONLY
 import { createSkillUploadIntentModel } from './skillUploadIntent';
 import { createSubagentContentModel } from './subagentContent';
 import { createChannelIdentityModel } from './channelIdentity';
@@ -51,6 +52,7 @@ import { createApprovalDecisionModel } from './approvalDecision';
 import { createMCPNameModel } from './mcpName';
 import { createSessionModel } from './session';
 import { createPasskeyModel } from './passkey';
+import { createPersonAgentModel } from './personAgent';
 import { createBalanceModel } from './balance';
 import { createMessageModel } from './message';
 import { createActionModel } from './action';
@@ -77,9 +79,13 @@ export function createModels(mongoose: typeof import('mongoose')): {
   StoredResponse: ReturnType<typeof createStoredResponseModel>;
   ResponseScope: ReturnType<typeof createResponseScopeModel>;
   ToolApprovalGrant: ReturnType<typeof createToolApprovalGrantModel>;
+  /* TENANT-ONLY */
+  VeraTeam: ReturnType<typeof createTeamModel>;
+  VeraMembership: ReturnType<typeof createTeamMembershipModel>;
   Token: ReturnType<typeof createTokenModel>;
   Session: ReturnType<typeof createSessionModel>;
   Passkey: ReturnType<typeof createPasskeyModel>;
+  PersonAgent: ReturnType<typeof createPersonAgentModel>;
   Balance: ReturnType<typeof createBalanceModel>;
   Conversation: ReturnType<typeof createConversationModel>;
   ChatProject: ReturnType<typeof createChatProjectModel>;
@@ -150,9 +156,13 @@ export function createModels(mongoose: typeof import('mongoose')): {
     StoredResponse: createStoredResponseModel(mongoose),
     ResponseScope: createResponseScopeModel(mongoose),
     ToolApprovalGrant: createToolApprovalGrantModel(mongoose),
+    /* TENANT-ONLY */
+    VeraTeam: createTeamModel(mongoose),
+    VeraMembership: createTeamMembershipModel(mongoose),
     Token: createTokenModel(mongoose),
     Session: createSessionModel(mongoose),
     Passkey: createPasskeyModel(mongoose),
+    PersonAgent: createPersonAgentModel(mongoose),
     Balance: createBalanceModel(mongoose),
     Conversation: createConversationModel(mongoose),
     ChatProject: createChatProjectModel(mongoose),

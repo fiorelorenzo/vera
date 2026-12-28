@@ -507,6 +507,10 @@ export function getSharedStartupConfig(shareId: string): Promise<config.TSharedL
   return request.get(endpoints.sharedStartupConfig(shareId));
 }
 
+export function getSharedWithMeChats(): Promise<q.SharedWithMeChatsResponse> {
+  return request.get(endpoints.sharedWithMeChats());
+}
+
 export const listSharedLinks = async (
   params: q.SharedLinksListParams,
 ): Promise<q.SharedLinksResponse> => {

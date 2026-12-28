@@ -18,6 +18,7 @@ import { isBrowserMount } from "../../../guard/gated-tools.mjs";
 import { CAPABILITY, CLASS_ORDER, changedPaths, classify, fieldFor, policyFor } from "./fields.mjs";
 import { CODE_REF_PREFIX, MAIL_PASSWORD_REF } from "../../tenant/tenant.mjs";
 import { agentProblems, codeChange, codeRefsOf } from "./code.mjs";
+import { teamsRefusalOf } from "../../install/update/teams.mjs";
 import { OpsError, applyOps, getAt, pathToString } from "./ops.mjs";
 import { MAX_IMAGE_SIDE, MIN_IMAGE_SIDE, imageSize } from "./image-size.mjs";
 import { modelProblems } from "./models.mjs";
@@ -492,6 +493,9 @@ export async function prepareChange({ text, ops = [], afterText: given, files = 
     const issues = err.issues?.map((i) => ({ path: pathToString(i.path), message: i.message })) ?? [{ message: err.message }];
     throw new ChangeError(`the result is not a valid configuration: ${issues[0].message}`, { code: "invalid", status: 422, problems: issues });
   }
+  // Saved, such a file would not load (`loadTenant` refuses it too).
+  const teams = teamsRefusalOf(tenant);
+  if (teams) throw new ChangeError(teams, { code: "invalid", status: 422, problems: [{ path: "features.teams", message: teams }] });
 
   const agent = agentProblems(before, after);
   if (agent.length > 0) throw new ChangeError(agent[0].message, { code: "invalid", status: 422, problems: agent });

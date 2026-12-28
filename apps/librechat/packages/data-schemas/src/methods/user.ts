@@ -24,6 +24,7 @@ import {
 import { closeResponseScopes, eraseResponseRecords } from './responseScope';
 import { scoreSearchMatch, buildUserSearchFilter } from '~/utils/search';
 import { evictAuthUserDocsForUsers } from '~/utils/eviction';
+import { EXTRA_ROLES_WRITER, EXTRA_ROLE_FIELDS } from '~/tenant/rolesHeld';
 import { signPayload } from '~/crypto';
 import logger from '~/config/winston';
 
@@ -59,6 +60,9 @@ export function createUserMethods(
   mongoose: typeof import('mongoose'),
   deps: UserMethodDeps = {},
 ): {
+  /* TENANT-ONLY */
+  findExtraRoleHolders: () => Promise<IUser[]>;
+  setExtraRoles: (userId: string, roleNames: string[], beside: string) => Promise<void>;
   findScheduleOwner: (
     userId: string,
   ) => Promise<{ _id: string; tenantId?: string; role?: string; termsAccepted?: boolean } | null>;
@@ -223,6 +227,14 @@ export function createUserMethods(
   ) => Promise<IUser | null>;
   addUserPictureSite: (userId: string, site: string) => Promise<IUser | null>;
   removeUserPictureSite: (userId: string, site: string) => Promise<IUser | null>;
+  setUserVera: (
+    userId: string,
+    path: string,
+    value: string | boolean | null,
+  ) => Promise<IUser | null>;
+  setUserVeraServer: (userId: string, server: string, on: boolean) => Promise<IUser | null>;
+  /** TENANT-ONLY: the screen of the first minutes, or null to end them; only an account still in them. */
+  setUserFirstMinutes: (userId: string, step: string | null) => Promise<IUser | null>;
 } {
   /**
    * Normalizes email fields in search criteria to lowercase and trimmed.
@@ -357,6 +369,25 @@ export function createUserMethods(
   }
 
   /**
+   * TENANT-ONLY: what an account made from now on starts with (`docs/develop/head/new-chat.md`, "The first minutes"): the
+   * first screen of the four, and Vera's rounds off until the person turns them on. A guest, and every account where the tenant
+   * layer is off or `TENANT_FIRST_MINUTES` is `false`, is made as before.
+   */
+  function asNewAccount<T extends Partial<IUser>>(data: T): T {
+    if (
+      !process.env.TENANT_ACCESS ||
+      process.env.TENANT_FIRST_MINUTES === 'false' ||
+      data.guestExpiresAt
+    ) {
+      return data;
+    }
+    return {
+      ...data,
+      personalization: { ...data.personalization, firstMinutes: 'look', initiative: false },
+    };
+  }
+
+  /**
    * Creates a new user, optionally with a TTL of 1 week.
    */
   async function createUser(
@@ -368,7 +399,7 @@ export function createUserMethods(
     const User = mongoose.models.User;
 
     const userData: Partial<IUser> = {
-      ...data,
+      ...asNewAccount(data),
       expiresAt: disableTTL ? undefined : new Date(Date.now() + 604800 * 1000), // 1 week in milliseconds
     };
 
@@ -399,7 +430,7 @@ export function createUserMethods(
     balanceConfig?: BalanceConfig,
   ): Promise<CreateUserIfAbsentResult> {
     const User = mongoose.models.User as mongoose.Model<IUser>;
-    const userData: Partial<IUser> = { ...data };
+    const userData: Partial<IUser> = { ...asNewAccount(data) };
     delete userData.expiresAt;
 
     const user = new User(userData);
@@ -1018,8 +1049,8 @@ export function createUserMethods(
     return updated;
   }
 
-  /** TENANT-ONLY: the sites a person keeps always shown in cards. */
-  async function changePictureSites(
+  /** TENANT-ONLY: one write of the person's own preferences under `personalization`. */
+  async function changePersonalization(
     userId: string,
     change: Record<string, unknown>,
   ): Promise<IUser | null> {
@@ -1035,10 +1066,50 @@ export function createUserMethods(
   }
 
   const addUserPictureSite = (userId: string, site: string): Promise<IUser | null> =>
-    changePictureSites(userId, { $addToSet: { 'personalization.pictureSites': site } });
+    changePersonalization(userId, { $addToSet: { 'personalization.pictureSites': site } });
 
   const removeUserPictureSite = (userId: string, site: string): Promise<IUser | null> =>
-    changePictureSites(userId, { $pull: { 'personalization.pictureSites': site } });
+    changePersonalization(userId, { $pull: { 'personalization.pictureSites': site } });
+
+  /**
+   * TENANT-ONLY: sets one value of the person's Vera (`look`, `answer` or one field of them), or, with `null`, removes it,
+   * which puts it back to the installation's.
+   */
+  const setUserVera = (
+    userId: string,
+    path: string,
+    value: string | boolean | null,
+  ): Promise<IUser | null> => {
+    const field = `personalization.vera.${path}`;
+    return changePersonalization(
+      userId,
+      value === null ? { $unset: { [field]: '' } } : { $set: { [field]: value } },
+    );
+  };
+
+  /** TENANT-ONLY: takes the server `server` away from the person's Vera, or gives it back. */
+  const setUserVeraServer = (userId: string, server: string, on: boolean): Promise<IUser | null> =>
+    changePersonalization(userId, {
+      [on ? '$pull' : '$addToSet']: { 'personalization.vera.off': server },
+    });
+
+  /**
+   * TENANT-ONLY: the screen of the first minutes the person is at, or `null` once they finished or left. Only an account
+   * still in them is touched, so nothing opens them again; null when there is none.
+   */
+  async function setUserFirstMinutes(userId: string, step: string | null): Promise<IUser | null> {
+    const User = mongoose.models.User;
+    const field = 'personalization.firstMinutes';
+    const updated = await User.findOneAndUpdate(
+      { _id: userId, [field]: { $exists: true } },
+      step === null ? { $unset: { [field]: '' } } : { $set: { [field]: step } },
+      { new: true, runValidators: true },
+    ).lean<IUser>();
+    if (updated) {
+      await invalidateAuthUserDocCache(userId);
+    }
+    return updated;
+  }
 
   /**
    * Search for users by word prefix of name, email, or username (see `buildUserSearchFilter`)
@@ -1203,7 +1274,31 @@ export function createUserMethods(
       : null;
   }
 
+  /** TENANT-ONLY: the accounts that hold a head role beside `role` (tenant/rolesHeld.ts). */
+  async function findExtraRoleHolders(): Promise<IUser[]> {
+    const User = mongoose.models.User;
+    return await User.find({ 'extraRoles.0': { $exists: true } })
+      .select(`_id email ${EXTRA_ROLE_FIELDS}`)
+      .lean<IUser[]>();
+  }
+
+  /**
+   * TENANT-ONLY: the one write of a person's other head roles (tenant/rolesHeld.ts), held beside the role `beside`, the one the
+   * caller read the account to hold: had it changed since, they count for nothing.
+   */
+  async function setExtraRoles(userId: string, roleNames: string[], beside: string): Promise<void> {
+    const User = mongoose.models.User;
+    await User.updateOne(
+      { _id: userId },
+      roleNames.length > 0
+        ? { $set: { extraRoles: roleNames, extraRolesFor: beside } }
+        : { $unset: { extraRoles: '', extraRolesFor: '' } },
+    ).setOptions({ [EXTRA_ROLES_WRITER]: true });
+  }
+
   return {
+    findExtraRoleHolders,
+    setExtraRoles,
     findScheduleOwner,
     findUser,
     findUsers,
@@ -1237,6 +1332,9 @@ export function createUserMethods(
     updateUserStatefulCodeEnvironment,
     addUserPictureSite,
     removeUserPictureSite,
+    setUserFirstMinutes,
+    setUserVera,
+    setUserVeraServer,
   };
 }
 

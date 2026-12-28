@@ -163,11 +163,13 @@ jest.mock('~/server/services/Threads', () => ({
 }));
 const mockGetRoleByName = jest.fn();
 const mockGetAgent = jest.fn();
+const mockGetAgents = jest.fn();
 jest.mock('~/models', () => ({
   findPluginAuthsByKeys: jest.fn(),
   getRoleByName: (...args) => mockGetRoleByName(...args),
   getUserById: (...args) => mockGetUserById(...args),
   getAgent: (...args) => mockGetAgent(...args),
+  getAgents: (...args) => mockGetAgents(...args),
   setConvoLaneGit: (...args) => mockSetConvoLaneGit(...args),
   getConvoLaneContext: (...args) => mockGetConvoLaneContext(...args),
   reserveConvoLaneGitSeq: (...args) => mockReserveConvoLaneGitSeq(...args),
@@ -198,7 +200,11 @@ jest.mock('~/server/services/MCP', () => ({
   userCanUseMCPServers: mockUserCanUseMCPServers,
 }));
 /** Which connectors a person's role reaches is covered by tenantConnectors.spec.js. */
-jest.mock('~/server/services/tenantAccess', () => ({ canReachConnector: () => true }));
+jest.mock('~/server/services/tenantAccess', () => ({
+  canReachConnector: () => true,
+  isServiceServer: () => false,
+  installationVoices: (modelSpecs) => modelSpecs?.list ?? [],
+}));
 jest.mock('~/cache', () => ({
   getLogStores: jest.fn(() => ({})),
 }));
@@ -5867,6 +5873,110 @@ describe('ToolService - Action Capability Gating', () => {
       expect(mockGetRoleByName).not.toHaveBeenCalled();
       const [callArgs] = mockLoadToolDefinitions.mock.calls[0];
       expect(callArgs.tools).toEqual(['calculator']);
+    });
+  });
+
+  describe('a service the person turned off for their first agent', () => {
+    const tools = ['search_mcp_crm', 'read_mcp_wiki'];
+    const agent = { id: 'agent_vera', tools };
+    const ada = { personalization: { vera: { off: ['crm'] } } };
+
+    const reqFor = (choices, marks = {}) => {
+      const req = createMockReq([AgentCapabilities.tools]);
+      req.user = { ...req.user, ...choices };
+      req.config.modelSpecs = {
+        list: [{ name: 'vera', softDefault: true, preset: { agent_id: 'agent_vera' } }],
+      };
+      return Object.assign(req, marks);
+    };
+    const run = async (req, params) => {
+      await loadToolsForExecution({
+        req,
+        res: {},
+        agent,
+        toolNames: tools,
+        actionsEnabled: false,
+        ...params,
+      });
+      return mockLoadToolsUtil.mock.calls.at(-1)[0].tools;
+    };
+
+    beforeEach(() => {
+      mockGetEndpointsConfig.mockResolvedValue(createEndpointsConfig([AgentCapabilities.tools]));
+      mockResolveConfigServers.mockResolvedValue({ crm: {}, wiki: {} });
+    });
+
+    /* Every turn that runs an agent's tools comes through here, each with its own marks on the request. */
+    it.each([
+      ['a chat turn', {}, {}],
+      ['a turn resumed after an approval', { _resumableStreamId: 'conversation-1' }, {}],
+      ['a scheduled chat', { _isAgentTrigger: true, _isScheduledFire: true }, {}],
+      ['a turn an event or an app outside asked for', { _isAgentTrigger: true }, {}],
+      [
+        "a program key's run",
+        {},
+        { agentResourceType: ResourceType.REMOTE_AGENT, unattended: true },
+      ],
+    ])('is refused at execution in %s, for that person alone', async (_path, marks, params) => {
+      expect(await run(reqFor(ada, marks), params)).toEqual(['read_mcp_wiki']);
+      expect(await run(reqFor({}, marks), params)).toEqual(tools);
+    });
+
+    it('is not offered either, and an agent left with none of them still answers', async () => {
+      await loadAgentTools({
+        req: reqFor(ada),
+        res: {},
+        agent: { id: 'agent_vera', tools: ['search_mcp_crm', 'calculator'] },
+        definitionsOnly: true,
+      });
+      expect(mockLoadToolDefinitions.mock.calls[0][0].tools).toEqual(['calculator']);
+      await expect(
+        loadAgentTools({
+          req: reqFor(ada),
+          res: {},
+          agent: { id: 'agent_vera', tools: ['search_mcp_crm'] },
+          definitionsOnly: true,
+        }),
+      ).resolves.toEqual({ toolDefinitions: [] });
+    });
+
+    /*
+     * The limit the user docs state: in her own turn, an agent she hands work to that is not her helper still loads and runs
+     * the service she is kept from, so what it finds can come back into the chat.
+     */
+    it('leaves the service to another agent she hands work to, in the same turn', async () => {
+      mockGetAgent.mockResolvedValue({ subagents: { agent_ids: ['agent_other'] } });
+      mockGetAgents.mockResolvedValue([]);
+      const req = reqFor(ada);
+      const child = { id: 'agent_other', tools };
+
+      expect(await run(req, {})).toEqual(['read_mcp_wiki']);
+      expect(await run(req, { agent: child })).toEqual(tools);
+      await loadAgentTools({ req, res: {}, agent: child, definitionsOnly: true });
+      expect(mockLoadToolDefinitions.mock.calls[0][0].tools).toEqual(tools);
+    });
+
+    /* What she hands to a helper of her own is still her work. */
+    it('narrows her helpers at loading and at execution, and no other agent', async () => {
+      mockGetAgent.mockResolvedValue({ subagents: { agent_ids: ['agent_helper', 'agent_other'] } });
+      mockGetAgents.mockResolvedValue([{ id: 'agent_helper' }]);
+      const helper = { id: 'agent_helper', tools };
+
+      expect(await run(reqFor(ada), { agent: helper })).toEqual(['read_mcp_wiki']);
+      expect(mockGetAgents).toHaveBeenCalledWith(
+        { id: { $in: ['agent_helper', 'agent_other'] }, category: 'helper' },
+        { id: 1 },
+      );
+      expect(await run(reqFor(ada), { agent: { id: 'agent_other', tools } })).toEqual(tools);
+      expect(await run(reqFor({}), { agent: helper })).toEqual(tools);
+
+      await loadAgentTools({
+        req: reqFor(ada),
+        res: {},
+        agent: { id: 'agent_helper', tools: ['search_mcp_crm', 'calculator'] },
+        definitionsOnly: true,
+      });
+      expect(mockLoadToolDefinitions.mock.calls[0][0].tools).toEqual(['calculator']);
     });
   });
 });

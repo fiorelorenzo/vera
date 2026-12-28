@@ -10,12 +10,12 @@
 import { join } from "node:path";
 import { listHeadAccounts } from "../../install/oidc-accounts.mjs";
 import { holdingsOf } from "../../tenant/address-slots.mjs";
-import { normalizeEmail, ownerEmail } from "../../tenant/capabilities.mjs";
+import { normalizeEmail, ownerEmail, rosteredEmails } from "../../tenant/capabilities.mjs";
 import { clientsDir as installClientsDir } from "../../tenant/install.mjs";
 
 const NAME = "people-addresses";
 
-const listedBy = (tenant) => new Set([ownerEmail(tenant), ...(tenant.roles ?? []).flatMap((role) => role.members ?? []).map(normalizeEmail)].filter(Boolean));
+export const listedBy = (tenant) => new Set([ownerEmail(tenant), ...rosteredEmails(tenant)].filter(Boolean));
 
 /**
  * The accounts of `accounts` (`[{ id, email }]`) that a rename left behind: not listed by any roster, with the file keying an inbox sender (or the owner) of their id to another
@@ -27,7 +27,7 @@ export function strandedAccounts(tenant, accounts) {
   const stranded = [];
   for (const account of accounts) {
     const email = normalizeEmail(account.email);
-    if (email === "" || account.id === "" || listed.has(email)) continue;
+    if (email === "" || account.id === "" || listed.has(email) || account.role === "PERSON") continue;
     const senders = (tenant.inbox?.senders ?? []).filter((sender) => String(sender.userId) === account.id);
     const was = new Set(senders.map((sender) => normalizeEmail(sender.email)).filter((address) => address !== "" && address !== email));
     const isOwnerAccount = owner !== null && String(tenant.access?.ownerUserId ?? "") === account.id;

@@ -167,6 +167,13 @@ jest.mock('@librechat/client', () => ({
   ),
 }));
 
+jest.mock('~/components/Sharing/GrantAudience', () => ({
+  __esModule: true,
+  default: ({ resourceDbId, resourceType }: { resourceDbId?: string; resourceType: string }) => (
+    <div data-testid={`grant-audience-${resourceType}`} data-resource-db-id={resourceDbId} />
+  ),
+}));
+
 jest.mock('~/components/Sharing', () => ({
   GenericGrantAccessDialog: ({
     resourceDbId,
@@ -278,7 +285,7 @@ describe('AgentFooter', () => {
       expect(screen.getByTestId('version-button')).toBeInTheDocument();
       expect(screen.getByTestId('delete-button')).toBeInTheDocument();
       expect(screen.queryByTestId('admin-settings')).not.toBeInTheDocument();
-      expect(screen.getByTestId('grant-access-dialog-agent')).toBeInTheDocument();
+      expect(screen.getByTestId('grant-audience-agent')).toBeInTheDocument();
       expect(screen.getByTestId('duplicate-button')).toBeInTheDocument();
       // The icon-swap always renders both label and spinner; the visible state
       // is driven by data-state ('a' = idle/label, 'b' = saving/spinner).
@@ -347,7 +354,7 @@ describe('AgentFooter', () => {
       expect(screen.getByText('Create')).toBeInTheDocument();
       expect(screen.queryByTestId('version-button')).not.toBeInTheDocument();
       expect(screen.queryByTestId('delete-button')).not.toBeInTheDocument();
-      expect(screen.queryByTestId('grant-access-dialog-agent')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('grant-audience-agent')).not.toBeInTheDocument();
       expect(screen.queryByTestId('duplicate-agent')).not.toBeInTheDocument();
     });
 
@@ -356,7 +363,7 @@ describe('AgentFooter', () => {
       mockUseHasAccess.mockReturnValue(false);
       const { unmount } = render(<AgentFooter {...defaultProps} />);
       expect(screen.getByTestId('admin-settings')).toBeInTheDocument();
-      expect(screen.getByTestId('grant-access-dialog-agent')).toBeInTheDocument();
+      expect(screen.getByTestId('grant-audience-agent')).toBeInTheDocument();
 
       // Clean up the first render
       unmount();
@@ -379,7 +386,7 @@ describe('AgentFooter', () => {
         permissionBits: 0,
       });
       render(<AgentFooter {...defaultProps} />);
-      expect(screen.queryByTestId('grant-access-dialog-agent')).not.toBeInTheDocument(); // No share permission
+      expect(screen.queryByTestId('grant-audience-agent')).not.toBeInTheDocument(); // No share permission
       expect(screen.queryByTestId('duplicate-button')).not.toBeInTheDocument(); // No edit permission
     });
 
@@ -406,7 +413,7 @@ describe('AgentFooter', () => {
         permissionBits: 0,
       });
       render(<AgentFooter {...defaultProps} />);
-      expect(screen.queryByTestId('grant-access-dialog-agent')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('grant-audience-agent')).not.toBeInTheDocument();
     });
 
     test('hides action buttons when permissions are loading', () => {
@@ -431,7 +438,7 @@ describe('AgentFooter', () => {
       });
       render(<AgentFooter {...defaultProps} />);
       expect(screen.queryByTestId('delete-button')).not.toBeInTheDocument();
-      expect(screen.queryByTestId('grant-access-dialog-agent')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('grant-audience-agent')).not.toBeInTheDocument();
       expect(screen.queryByTestId('duplicate-button')).not.toBeInTheDocument();
     });
 

@@ -1,5 +1,5 @@
 const path = require('path');
-const { logger } = require('@librechat/data-schemas');
+const { logger, installationWork } = require('@librechat/data-schemas');
 const { getCodeBaseURL } = require('@librechat/agents');
 const {
   withTimeout,
@@ -56,6 +56,7 @@ const {
   mergeFileConfig,
   mergeCodeEnvRef,
   getEndpointFileConfig,
+  isEphemeralAgentId,
 } = require('librechat-data-provider');
 const { filterFilesByAgentAccess } = require('~/server/services/Files/permissions');
 const { getFiles, updateFile, claimCodeFile, commitCodeFile } = require('~/models');
@@ -730,8 +731,19 @@ const primeFiles = async (options) => {
   );
 
   // Get all files first
-  const allFiles =
-    (await getFiles({ file_id: { $in: Array.from(candidateFileIds) } }, null, { text: 0 })) ?? [];
+  /* TENANT-ONLY: where the access filter below runs, the files are read before it cuts them to what this person reaches. */
+  const filtered = Boolean(req?.user?.id && agentId) && !isEphemeralAgentId(agentId);
+  /* With no filter after it, the read is of the person's own files, and with no person it is of none. */
+  const userId = req?.user?.id;
+  const own = filtered ? {} : { user: userId };
+  const load = () =>
+    getFiles({ file_id: { $in: Array.from(candidateFileIds) }, ...own }, null, { text: 0 });
+  let allFiles = [];
+  if (filtered) {
+    allFiles = (await installationWork('grant-check', load)) ?? [];
+  } else if (userId) {
+    allFiles = (await load()) ?? [];
+  }
 
   // Filter by access if user and agent are provided
   let dbFiles;

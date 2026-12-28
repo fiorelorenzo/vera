@@ -21,11 +21,12 @@ veractl config <export|import|history|undo> --tenant <id> [--file <path>] [--com
 veractl browser <reset|token> --tenant <id> [--voice <name>]
 veractl self-monitor --tenant <id> [--compose <path>] [--json]
 veractl vault status --tenant <id> [--json]
-veractl vault rekey --tenant <id> [--drop-old] [--json]
+veractl vault rekey --tenant <id> [--drop-old | --wrapping] [--json]
 veractl vault drop-old-keys --tenant <id>
 veractl auth sync-account|link-accounts|bind-owner --tenant <id> [--dry-run]   (company sign-in: sign-in.md)
 veractl install [options]      (veractl install --help)
 veractl backup|restore ...     (veractl backup --help)
+veractl memory move [--tenant <id>] [--root <dir>] [--replace] [--dry-run]
 veractl version|update|rollback ...   (veractl update --help)
 veractl coding-data [list | remove [--export <file.tar.gz> | --no-export] [--yes]] [--tenant <id>] [--root <dir>]
 ```
@@ -153,9 +154,9 @@ One pass of the installation's own check: the same checks as `doctor` on the com
 
 `veractl auth` is the accounts side of company sign-in (`auth.kind: oidc`): `sync-account` makes the local account the installation's syncs sign in with, `link-accounts` (with `--dry-run` to list) turns the password accounts of an installation that changes kind into the provider's, and `bind-owner` makes the owner, once they have signed in, an administrator of the head and records their id in the tenant file; `veractl up` runs it for a tenant whose `access.ownerUserId` is not set. See [sign-in.md](../administer/sign-in.md).
 
-`veractl vault status` lists every secret the installation holds (the index described in [servers/settings.md](../develop/servers/settings.md)) with its type, its class and how it is sealed: the key its envelope names, `plain` for a bare value, `container` for what a hosted container keeps. It changes nothing.
+`veractl vault status` lists every secret the installation holds (the index described in [servers/settings.md](../develop/servers/settings.md)) with its type, its class and how it is sealed: the key its envelope names, `plain` for a bare value, `container` for what a hosted container keeps; and whose each key is, a person's or the installation's, with the earlier ones. It changes nothing.
 
-`vault rekey` makes a new vault key and moves every sealed value and the index to it, keeping the old key in `vault-keys/`. Run again after an interruption, it finishes the same rekey. `--drop-old` removes the retired keys once every value moved; `vault drop-old-keys` does the same later, and refuses, naming what still needs one, when a value does. Exit 1 when a value could not be moved or is sealed under a key the installation does not hold.
+`vault rekey` gives everybody a new key and moves every sealed value, the index and the GitHub sign-ins to their owner's, keeping the earlier keys. Run again after an interruption, it finishes the same rekey. `--drop-old` removes the earlier keys once every value moved; `vault drop-old-keys` does the same later, and refuses, naming what still needs one, when a value does. `vault rekey --wrapping` changes the wrapping key instead: every key is wrapped again and no value changes. Exit 1 when a value could not be moved or is sealed under a key the installation does not hold. No service has to stop for any of them; `rekey` and `drop-old-keys` also read the head's database for the GitHub sign-ins, so it has to be running, and `rekey` and `drop-old-keys` are refused while a backup runs, and a backup while they do. `vault rename --from <address> --to <address> [--join]` is for a person's address changed by hand in the tenant file (Settings does it itself): their key goes by the new one, so their secrets stay theirs (`--join` where a secret was typed again under the new address first).
 
 ## `backup` and `restore`
 
@@ -165,6 +166,14 @@ veractl restore <archive> [--tenant <id>] [--root <dir>] [--passphrase-file <f> 
 ```
 
 These name an installation by its root (`--root`, `$VERA_ROOT`, default `/srv/vera`), not through the tenants root. The tenant is optional when the root holds exactly one. The passphrase can also come from `VERA_BACKUP_PASSPHRASE` or a prompt; it is never an argument. On a machine with only Docker, run them as `install.sh backup ...` and `install.sh restore ...`. What a copy holds and what restore refuses is in [install.md](running.md#backup-and-restore).
+
+## `memory`
+
+```
+veractl memory move [--tenant <id>] [--root <dir>] [--replace] [--dry-run]
+```
+
+Copies the memory from where it is to where `tenant.yaml`'s `memory.database` now puts it, or back to the bundled database when the setting is gone, with the installation stopped, and switches only when ids, texts and vectors are the same ([running.md](running.md#a-database-of-your-own-for-the-memory)). `--replace` loads over a database that already holds memories of this installation; `--dry-run` checks and changes nothing. Exit codes: 0 moved, 1 refused or failed (the memory is where it was).
 
 ## `coding-data`
 

@@ -160,6 +160,15 @@ jest.mock('~/components/Conversations/ProjectsSection', () => ({
   default: () => <div data-testid="projects-stub" />,
 }));
 
+/** Whether the chats shared with the person have answered, which the column waits for like its other lists. */
+const mockSharedWithMe = { chats: [] as unknown[], isIn: true };
+
+jest.mock('~/components/Conversations/SharedWithMeSection', () => ({
+  __esModule: true,
+  default: () => null,
+  useSharedWithMe: () => mockSharedWithMe,
+}));
+
 jest.mock('~/components/Conversations/PinnedSection', () => {
   const { memo } = jest.requireActual('react');
   /** Mirrors the real merged section closely enough for the streaming test:
@@ -259,6 +268,19 @@ describe('ConversationsSection section order', () => {
       projects.compareDocumentPosition(pinned) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(pinned.compareDocumentPosition(chats) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('holds the lists unseen until the chats shared with the person have answered', async () => {
+    mockSharedWithMe.isIn = false;
+    const { getByTestId, unmount } = renderSection();
+    await settleRenders();
+    expect(getByTestId('projects-stub').parentElement).toHaveClass('invisible');
+    unmount();
+
+    mockSharedWithMe.isIn = true;
+    const answered = renderSection();
+    await settleRenders();
+    expect(answered.getByTestId('projects-stub').parentElement).not.toHaveClass('invisible');
   });
 });
 

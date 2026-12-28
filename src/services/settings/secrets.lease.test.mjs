@@ -29,7 +29,7 @@ secrets:
 
 async function setup(t) {
   const s = await makeSettings({ tenantText: withSecrets });
-  const seal = (name, value) => writeVaultCredential(join(s.clients, "homebase", "secrets", `${name}.secret`), value, { aad: `homebase/secrets/${name}`, env: s.env });
+  const seal = (name, value) => writeVaultCredential(join(s.clients, "homebase", "secrets", `${name}.secret`), value, { aad: `homebase/secrets/${name}`, tenant: s.tenant(), env: s.env });
   seal("keeper-own", `${VALUE}-keeper`);
   seal("admin-own", `${VALUE}-admin`);
   const server = createServer({ settings: s.settings, bearer: () => KEY, identify: (headers) => (IDENTITIES[headers["x-vera-identity"]] ? { ok: true, caller: IDENTITIES[headers["x-vera-identity"]] } : { ok: false, status: 401, reason: "nobody" }) });
@@ -119,7 +119,7 @@ test("through the real broker door: Settings asks the broker over HTTP with the 
     door.close();
     s.cleanup();
   });
-  writeVaultCredential(join(s.clients, "homebase", "secrets", "admin-own.secret"), `${VALUE}-admin`, { aad: "homebase/secrets/admin-own", env: s.env });
+  writeVaultCredential(join(s.clients, "homebase", "secrets", "admin-own.secret"), `${VALUE}-admin`, { aad: "homebase/secrets/admin-own", tenant: s.tenant(), env: s.env });
   const answer = await s.settings.secrets.lease(ADMIN, "admin-own", { machineId: "desktop-2", owner: ADMIN.email });
   assert.equal(answer.value, `${VALUE}-admin`);
   assert.deepEqual((await s.settings.secrets.listFor(ADMIN, "desktop-2")).secrets.map((r) => r.name), ["admin-own"]);

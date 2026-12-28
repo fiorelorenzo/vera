@@ -1319,6 +1319,13 @@ export const AUDIT_ACTIONS = [
   'outside_access.ended',
   /** TENANT-ONLY: the levels of what a person opened to apps changed; target `{ type: 'outside_function', id: <userId> }`. */
   'outside_function.changed',
+  /** TENANT-ONLY: a team, its roles and who is in it; target `{ type: 'group', id, name }`. */
+  'team.created',
+  'team.updated',
+  'team.closed',
+  'team.role_changed',
+  'team.member_changed',
+  'team.member_removed',
   /** Reads of the audit log itself and retention purges. */
   'audit.read',
   'audit.exported',
@@ -1339,6 +1346,12 @@ export const AUDIT_ACTION_CATEGORY: Record<AuditAction, AuditCategory> = {
   'role.member_added': 'role',
   'role.member_removed': 'role',
   'role.synced': 'role',
+  'team.created': 'group',
+  'team.updated': 'group',
+  'team.closed': 'group',
+  'team.role_changed': 'group',
+  'team.member_changed': 'group',
+  'team.member_removed': 'group',
   'group.created': 'group',
   'group.updated': 'group',
   'group.deleted': 'group',
@@ -1488,6 +1501,8 @@ export type AdminMember = {
   email: string;
   avatarUrl?: string;
   joinedAt?: string;
+  /** TENANT-ONLY: holds the role beside their own (`tenant/rolesHeld.ts`). */
+  extra?: boolean;
 };
 
 /** Full user info returned by the admin user list endpoint. */

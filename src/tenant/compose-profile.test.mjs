@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse, stringify } from "yaml";
 import { loadTenant } from "./tenant.mjs";
+import { composeTenant } from "../install/fixture.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FIXTURE = join(HERE, "tenant.acme.fixture.yaml");
@@ -27,6 +28,14 @@ const composeOn = (doc) => { doc.deploy = {}; };
 test("a tenant with no ingress set loads, and the renderers read it as acme", () => {
   const tenant = load(composeOn);
   assert.equal(tenant.deploy.ingress, undefined);
+});
+
+test("memory.database needs the memory on and names a credential the tenant declares", () => {
+  const named = (t) => { t.memory = { database: { url: "MEMORY_DB_URL" } }; };
+  const declared = (t) => { named(t); t.credentials.MEMORY_DB_URL = "memory-db.secret"; };
+  assert.equal(composeTenant({ features: "standard" }, declared).memory.database.url, "MEMORY_DB_URL");
+  assert.throws(() => composeTenant({ features: "standard" }, named), /memory\.database\.url names "MEMORY_DB_URL", which is not in credentials/);
+  assert.throws(() => composeTenant({ features: "minimal" }, declared), /memory\.database is where the install's own Hindsight keeps the memory/);
 });
 
 test("deploy.ingress is read as set; an unknown kind is refused", () => {

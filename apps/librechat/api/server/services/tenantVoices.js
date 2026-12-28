@@ -11,11 +11,20 @@
  *    agent with no spec), is refused before anything runs, whatever the picker showed; with the picker off, so is a request
  *    that starts a NEW conversation on a voice other than the start voice.
  *
- * An agent that is no voice (a voice's subagent, a person's own agent) is not a voice and is judged as it always was.
+ * An agent a person made for themselves is a voice of theirs alone, listed for their request only (`ownAgentDoors.js`): it is
+ * started and scheduled whatever the picker switch says, is never where a new chat starts, and nothing of its words is cut.
+ * An agent that is no voice (a voice's subagent, one of the old builder's) is not a voice and is judged as it always was.
  */
+const { installationWork } = require('@librechat/data-schemas');
 const { personLanguage } = require('@librechat/api');
 const { SystemRoles } = require('librechat-data-provider');
-const { canUseVoice, canPickVoice, canSee } = require('./tenantAccess');
+const {
+  canUseVoice,
+  canPickVoice,
+  canSee,
+  isOwnVoice,
+  installationVoices,
+} = require('./tenantAccess');
 
 /** @param {{ list?: unknown } | null | undefined} modelSpecs */
 const specsOf = (modelSpecs) => (Array.isArray(modelSpecs?.list) ? modelSpecs.list : []);
@@ -113,7 +122,7 @@ function withoutHiddenVoices(text, everyLabel, visibleLabels) {
 /** The label of every voice, whatever the language: the rendered spec's and each translated one. */
 function everyVoiceLabel(modelSpecs, tenantTexts) {
   const labels = new Set();
-  for (const spec of specsOf(modelSpecs)) {
+  for (const spec of installationVoices(modelSpecs)) {
     if (typeof spec?.label === 'string') {
       labels.add(spec.label);
     }
@@ -142,25 +151,26 @@ function filterModelSpecs(user, modelSpecs, tenantTexts = null) {
     return modelSpecs;
   }
   const every = everyVoiceLabel(modelSpecs, tenantTexts);
-  const visible = new Set(
-    modelSpecs.list
-      .filter((spec) => canUseVoice(user, spec?.name))
-      .flatMap((spec) => voiceLabels(spec, tenantTexts)),
-  );
+  const held = installationVoices(modelSpecs).filter((spec) => canUseVoice(user, spec?.name));
+  const visible = new Set(held.flatMap((spec) => voiceLabels(spec, tenantTexts)));
   // A person with the picker off starts every new chat on their start voice, whatever they used last: that spec is the
   // hard default the head's `getDefaultModelSpec` returns ahead of the soft default and of the last conversation's spec.
   const start = canPickVoice(user) ? null : startVoice(user, modelSpecs);
+  const own = modelSpecs.list.filter(
+    (spec) => isOwnVoice(spec?.name) && canUseVoice(user, spec.name),
+  );
   return {
     ...modelSpecs,
-    list: modelSpecs.list
-      .filter((spec) => canUseVoice(user, spec?.name))
-      .map((spec) => {
+    list: [
+      ...held.map((spec) => {
         const kept =
           typeof spec.description === 'string'
             ? { ...spec, description: withoutHiddenVoices(spec.description, every, visible) }
             : spec;
         return start !== null && spec.name === start ? { ...kept, default: true } : kept;
       }),
+      ...own,
+    ],
   };
 }
 
@@ -184,19 +194,12 @@ function filterTenantTexts(user, tenantTexts, modelSpecs) {
   }
   const every = everyVoiceLabel(modelSpecs, tenantTexts);
   const allowed = Object.keys(tenantTexts.voices).filter((id) => canUseVoice(user, id));
+  const listed = installationVoices(modelSpecs);
   const visible = new Set(
-    [
-      ...new Set([
-        ...specsOf(modelSpecs).map((spec) => spec?.name),
-        ...Object.keys(tenantTexts.voices),
-      ]),
-    ]
+    [...new Set([...listed.map((spec) => spec?.name), ...Object.keys(tenantTexts.voices)])]
       .filter((id) => typeof id === 'string' && canUseVoice(user, id))
       .flatMap((id) =>
-        voiceLabels(
-          specsOf(modelSpecs).find((spec) => spec?.name === id) ?? { name: id },
-          tenantTexts,
-        ),
+        voiceLabels(listed.find((spec) => spec?.name === id) ?? { name: id }, tenantTexts),
       ),
   );
   const voices = {};
@@ -253,7 +256,7 @@ function voicesNamed(modelSpecs, { spec, agentIds = [] }) {
  * @returns {string | null}
  */
 function startVoice(user, modelSpecs) {
-  const held = specsOf(modelSpecs).filter(
+  const held = installationVoices(modelSpecs).filter(
     (spec) => typeof spec?.name === 'string' && canUseVoice(user, spec.name),
   );
   return (held.find((spec) => spec.softDefault === true) ?? held[0])?.name ?? null;
@@ -319,7 +322,7 @@ function createVoiceGate(getConvo) {
       return next();
     }
     const start = startVoice(req.user, modelSpecs);
-    const elsewhere = named.filter((voice) => voice !== start);
+    const elsewhere = named.filter((voice) => voice !== start && !isOwnVoice(voice));
     if (
       elsewhere.length === 0 ||
       (await continuesConversation(req, elsewhere, modelSpecs, getConvo))
@@ -354,7 +357,7 @@ function createScheduleVoiceGate(getSchedule) {
     }
     const named = voicesNamed(modelSpecs, { agentIds: [agentId] });
     const start = startVoice(req.user, modelSpecs);
-    if (named.length === 0 || named.every((voice) => voice === start)) {
+    if (named.every((voice) => voice === start || isOwnVoice(voice))) {
       return next();
     }
     const userId = req.user?.id ?? req.user?._id;
@@ -436,7 +439,8 @@ function tenantVoiceReadOnly(param, getAgent = (filter) => require('~/models').g
     }
     let agent = null;
     try {
-      agent = await getAgent({ id });
+      /* TENANT-ONLY: whether the id is one of the installation's voices, which nobody else writes. */
+      agent = await installationWork('installation-record', () => getAgent({ id }));
     } catch {
       agent = null;
     }

@@ -9,9 +9,12 @@ const PEOPLE = [
   ' Owner@Example.COM ',
   'boss@example.com',
   'sam@example.com',
-  'dup@example.com',
   'olga@example.com',
   'rando@example.com',
+  /* In two roles, in a role and `member.members`, and in `member.members` alone. */
+  'dot@example.com',
+  'mia@example.com',
+  'mel@example.com',
   '',
 ];
 const VOICES = ['support', 'sales-bot', 'other', 'sam-private'];
@@ -47,6 +50,8 @@ const tenantFixture = () => ({
       connectors: ['wiki', 'dispatch'],
       sections: ['skills', 'files', 'artifacts'],
       models: ['claude/haiku'],
+      cannotConnect: ['google', 'whatsapp'],
+      members: ['Mia@example.com', 'mel@example.com'],
     },
   },
   roles: [
@@ -62,8 +67,9 @@ const tenantFixture = () => ({
     {
       name: 'sales',
       admin: false,
-      members: ['Sam@Example.com', 'dup@example.com'],
+      members: ['Sam@Example.com', 'Dot@example.com'],
       grants: ['browser.use'],
+      cannotConnect: ['google'],
       voices: ['support'],
       connectors: ['crm', 'dispatch'],
       sections: ['agents', 'schedules', 'connections'],
@@ -73,7 +79,7 @@ const tenantFixture = () => ({
     {
       name: 'ops',
       admin: false,
-      members: ['dup@example.com', 'olga@example.com'],
+      members: ['olga@example.com', 'dot@example.com', 'mia@example.com'],
       grants: ['browser.use', 'settings.read'],
       voices: [],
       connectors: ['crm', 'browser-sam', 'browser-olga'],
@@ -110,31 +116,20 @@ const tenantFixture = () => ({
   inbox: { senders: [] },
 });
 
-/** What `capabilities.mjs`/`scope.mjs` say about every person, voice and server, plus what the head is told. */
+/**
+ * What the host answers about every person, voice and server (`access-answers.mjs`, the module the committed answer sheets are made
+ * from), plus what the head is told.
+ */
 function coreAnswers() {
   const script = `
+    const sheet = await import(${JSON.stringify(path.join(SRC, 'tenant/access-answers.mjs'))});
     const cap = await import(${JSON.stringify(path.join(SRC, 'tenant/capabilities.mjs'))});
-    const scope = await import(${JSON.stringify(path.join(SRC, 'tenant/scope.mjs'))});
     const exp = await import(${JSON.stringify(path.join(SRC, 'tenant/access-export.mjs'))});
     const tenant = ${JSON.stringify(tenantFixture())};
     const { people, voices, servers, owners, stamps } = JSON.parse(process.argv[1]);
-    const answers = {};
-    const owning = owners.map((who) => ({ who, owns: stamps.map((stamp) => {
-      const caller = who.id === '' ? { userId: '', email: cap.normalizeEmail(who.email), isOwner: cap.normalizeEmail(who.email) === cap.ownerEmail(tenant) } : scope.callerOf(tenant, { userId: who.id, email: who.email });
-      return scope.ownsRecord(tenant, caller, stamp === null ? undefined : stamp);
-    }) }));
-    for (const who of people) {
-      answers[who] = {
-        kind: cap.roleOf(tenant, who).kind,
-        grants: Object.fromEntries(cap.CAPABILITIES.map((c) => [c, cap.can(tenant, who, c)])),
-        voices: Object.fromEntries(voices.map((v) => [v, cap.canUseVoice(tenant, who, v)])),
-        servers: Object.fromEntries(servers.map((s) => [s, scope.canReachServer(tenant, { email: cap.normalizeEmail(who) }, s)])),
-        sections: [...cap.sectionsOf(tenant, who)],
-        models: cap.modelsOf(tenant, who),
-        voicePicker: cap.canPickVoice(tenant, who),
-      };
-    }
-    process.stdout.write(JSON.stringify({ export: exp.accessForHead(tenant), answers, owning }));
+    const answers = Object.fromEntries(people.map((who) => [who, sheet.answersOf(tenant, who, { voices, servers })]));
+    const owning = owners.map((who) => ({ who, owns: sheet.ownershipOf(tenant, who, stamps) }));
+    process.stdout.write(JSON.stringify({ export: exp.accessForHead(tenant), capabilities: cap.CAPABILITIES, answers, owning }));
   `;
   const out = execFileSync(
     process.execPath,
@@ -169,22 +164,105 @@ afterEach(() => {
 
 describe('tenantAccess against packages/core (the host rule)', () => {
   it('answers like capabilities.mjs and scope.mjs for every person, voice and connector', () => {
-    const { export: exported, answers } = coreAnswers();
+    const { export: exported, capabilities, answers } = coreAnswers();
     setEnv(exported);
     for (const who of PEOPLE) {
       const user = { id: 'x', email: who };
       const expected = answers[who];
       expect(access.accessOf(user).kind).toBe(expected.kind);
-      for (const [capability, held] of Object.entries(expected.grants)) {
-        expect([who, capability, access.can(user, capability)]).toEqual([who, capability, held]);
+      expect([who, access.accessOf(user).models]).toEqual([who, expected.models]);
+      expect([who, access.cannotConnect(user)]).toEqual([who, expected.cannotConnect]);
+      for (const capability of capabilities) {
+        expect([who, capability, access.can(user, capability)]).toEqual([
+          who,
+          capability,
+          expected.grants.includes(capability),
+        ]);
       }
-      for (const [voice, held] of Object.entries(expected.voices)) {
-        expect([who, voice, access.canUseVoice(user, voice)]).toEqual([who, voice, held]);
+      for (const voice of VOICES) {
+        expect([who, voice, access.canUseVoice(user, voice)]).toEqual([
+          who,
+          voice,
+          expected.voices.includes(voice),
+        ]);
       }
-      for (const [server, held] of Object.entries(expected.servers)) {
-        expect([who, server, access.canReachConnector(user, server)]).toEqual([who, server, held]);
+      for (const server of SERVERS) {
+        expect([who, server, access.canReachConnector(user, server)]).toEqual([
+          who,
+          server,
+          expected.reaches.includes(server),
+        ]);
       }
     }
+  });
+
+  it("answers the head's own questions as the host's roles and grants say", () => {
+    const { export: exported, answers } = coreAnswers();
+    setEnv(exported);
+    for (const who of PEOPLE) {
+      const user = { id: 'x', email: who };
+      const { kind, roles } = answers[who];
+      const email = who.trim().toLowerCase();
+      // A key granted to a role is spent by whoever holds the role, and by an administrator.
+      for (const role of ['root', 'sales', 'ops', 'member']) {
+        expect([who, role, access.holdsGrant(user, [`role:${role}`])]).toEqual([
+          who,
+          role,
+          kind === 'admin' || (email !== '' && roles.includes(role)),
+        ]);
+      }
+      // The role an invitation gives is the person's one role on the head; the owner and a person in no role have none.
+      const listed =
+        email === 'owner@example.com' || roles[0] === 'member'
+          ? null
+          : { name: roles[0], admin: kind === 'admin' };
+      expect([who, access.rosterRoleOf(who)]).toEqual([who, email === '' ? null : listed]);
+      // Who the roster names: whom a chat may be shared with, and who may sign in under the roster policy.
+      expect([who, access.isListedAddress(who)]).toEqual([
+        who,
+        email === 'owner@example.com' ||
+          email === 'mel@example.com' ||
+          (email !== '' && roles[0] !== 'member'),
+      ]);
+    }
+    expect(access.rosteredEmails()).toContain('mel@example.com');
+    // The roles a chat or a project is shared with: the two built-in ones and every declared role but the administrators'.
+    expect([...access.sharableRoleNames()]).toEqual(['USER', 'ADMIN', 'sales', 'ops']);
+    // Who may make a link for whom: an administrator for anyone but the owner, anyone else only with `users.manage`, for a person who
+    // is no administrator and holds nothing they do not.
+    const manager = { name: 'leads', members: ['lead@example.com'], grants: ['users.manage'] };
+    setEnv({ ...exported, roles: [...exported.roles, manager] });
+    const actors = ['owner@example.com', 'boss@example.com', 'lead@example.com', 'sam@example.com'];
+    for (const actor of actors) {
+      const mine = access.accessOf({ email: actor });
+      for (const target of [...actors, 'rando@example.com']) {
+        const theirs = access.accessOf({ email: target });
+        const may =
+          access.can({ email: actor }, 'users.manage') &&
+          target !== 'owner@example.com' &&
+          (mine.kind === 'admin' ||
+            (theirs.kind !== 'admin' && [...theirs.grants].every((each) => mine.grants.has(each))));
+        expect([actor, target, access.mayManagePerson({ email: actor }, target).ok]).toEqual([
+          actor,
+          target,
+          may,
+        ]);
+      }
+    }
+  });
+
+  it('takes a person listed as an administrator and in another role for an administrator, whatever the order of the file', () => {
+    setEnv({
+      owner: 'owner@example.com',
+      roles: [
+        { name: 'sales', members: ['ana@example.com'], grants: [] },
+        { name: 'root', admin: true, members: ['ana@example.com'] },
+      ],
+      member: { grants: [] },
+    });
+    expect(access.accessOf({ email: 'ana@example.com' }).kind).toBe('admin');
+    expect(access.rosterRoleOf('ana@example.com')).toEqual({ name: 'root', admin: true });
+    expect(access.holdsGrant({ email: 'ana@example.com' }, ['role:sales'])).toBe(true);
   });
 
   it('keeps a voice with an owner to that person: the installation owner and another administrator do not hold it', () => {
@@ -238,9 +316,8 @@ describe('tenantAccess against packages/core (the host rule)', () => {
       ]);
     }
     const user = (email) => ({ id: 'x', email });
-    // the first role that lists the email decides, an administrator role's switch included; the member role covers the rest
+    // the person's role decides, an administrator role's switch included; the member role covers the rest
     expect(access.canPickVoice(user('sam@example.com'))).toBe(true);
-    expect(access.canPickVoice(user('dup@example.com'))).toBe(true);
     expect(access.canPickVoice(user('boss@example.com'))).toBe(true);
     expect(access.canPickVoice(user('olga@example.com'))).toBe(false);
     expect(access.canPickVoice(user('rando@example.com'))).toBe(false);
@@ -324,11 +401,11 @@ describe('tenantAccess against packages/core (the host rule)', () => {
     }
   });
 
-  it("pins a few ownership vectors by hand: no stamp is the owner's, a stamp is its user's alone, an unreadable access fails closed", () => {
+  it("pins a few ownership vectors by hand: no stamp is nobody's, a stamp is its user's alone, an unreadable access fails closed", () => {
     const { export: exported } = coreAnswers();
     setEnv(exported);
-    expect(access.ownsRecord({ id: 'u0', email: 'rando@example.com' }, undefined)).toBe(true);
-    expect(access.ownsRecord({ id: 'x', email: 'OWNER@example.com' }, '')).toBe(true);
+    expect(access.ownsRecord({ id: 'u0', email: 'rando@example.com' }, undefined)).toBe(false);
+    expect(access.ownsRecord({ id: 'x', email: 'OWNER@example.com' }, '')).toBe(false);
     expect(access.ownsRecord({ id: 'x', email: 'sam@example.com' }, undefined)).toBe(false);
     expect(access.ownsRecord({ id: 'x', email: 'sam@example.com' }, 'x')).toBe(true);
     expect(access.ownsRecord({ id: 'x', email: 'owner@example.com' }, 'someone-else')).toBe(false);
@@ -370,9 +447,8 @@ describe('tenantAccess against packages/core (the host rule)', () => {
     expect(access.canReachConnector(user('olga@example.com'), 'skills')).toBe(false);
     expect(access.canReachConnector(user('rando@example.com'), 'skills')).toBe(true);
     expect(access.canReachConnector(user('sam@example.com'), 'artifacts')).toBe(false);
-    // the first declared role that lists the email wins
     // The fixture is a file from before: it keeps machines, plans and GitHub everybody's.
-    expect(access.accessOf(user('dup@example.com')).grants).toEqual(
+    expect(access.accessOf(user('sam@example.com')).grants).toEqual(
       new Set([
         'browser.use',
         'browsers.add',
@@ -381,7 +457,7 @@ describe('tenantAccess against packages/core (the host rule)', () => {
         'accounts.github',
       ]),
     );
-    expect(access.canUseVoice(user('dup@example.com'), 'other')).toBe(false);
+    expect(access.canUseVoice(user('sam@example.com'), 'other')).toBe(false);
     // a declared role with an empty voices list holds every voice
     expect(access.canUseVoice(user('olga@example.com'), 'sales-bot')).toBe(true);
     // everyone else is the member role, and an unnamed caller is a member too

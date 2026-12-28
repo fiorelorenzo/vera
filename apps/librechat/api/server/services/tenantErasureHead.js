@@ -52,7 +52,9 @@ const SWEEP = {
     SubagentContent: ['user'],
     StoredResponse: ['userId', 'ownerId'],
   },
-  grants: { AclEntry: ['principalId'], SystemGrant: ['principalId'] },
+  /** The agents they made for themselves: theirs alone, so swept rather than passed on. */
+  creations: { PersonAgent: ['user'] },
+  grants: { AclEntry: ['principalId'], SystemGrant: ['principalId'], VeraMembership: ['userId'] },
   usage: { Transaction: ['user'], Balance: ['user'] },
   machines: { Machine: ['user'], MachinePairing: ['user'], MachineCall: ['user'] },
   channels: {
@@ -135,6 +137,8 @@ function names(value, wanted) {
  *   files: { erase: Function, count: Function },
  *   exports: { erase: (userId: string) => Promise<number>, count: (userId: string) => Promise<number> },
  *   decrypt: (value: string) => string,
+ *   forgetSharedLinkViewer: (userId: string) => Promise<number>,
+ *   handOnTeams: (userId: string) => Promise<unknown>,
  * }} deps `eraseAccount` runs the upstream cascade and answers whether there was an account; `revokeConnectorTokens` answers how many
  *   providers would not take a revocation and how many grants were left because another person uses them
  */
@@ -353,7 +357,7 @@ function createHeadEraser(deps) {
       }
     };
     const made = async () => {
-      let count = 0;
+      let count = await countStore('creations');
       for (const [name, field] of Object.entries(CREATIONS)) {
         count += await modelOf(name).collection.countDocuments(either([field]));
       }
@@ -386,6 +390,8 @@ function createHeadEraser(deps) {
     const kept = await keptAvatars(either);
 
     await deps.eraseAccount(userId);
+    /* A team they alone owned passes on while their memberships still say which. */
+    await deps.handOnTeams(userId);
     for (const store of Object.keys(SWEEP)) {
       await sweepStore(store);
     }
@@ -436,14 +442,31 @@ function createHeadEraser(deps) {
     await modelOf('AclEntry').collection.updateMany(either(['grantedBy']), {
       $unset: { grantedBy: '' },
     });
+    /** When they opened what a colleague shared with them, kept on the colleague's link, which stays. */
+    await removed('openings', await deps.forgetSharedLinkViewer(userId));
+    const Links = modelOf('SharedLink').collection;
     const Guests = raw('tenantguests');
+    /* Invitations they sent into a team stop with them. */
+    await removed(
+      'grants',
+      await gone(modelOf('Token').collection, { type: 'tenant_team', 'metadata.by': userId }),
+    );
     await removed('guests', await gone(Guests, { userId }));
     const theirGuests = await Guests.updateMany(
       { inviterId: userId },
       { $set: { inviterId: opaque, inviterEmail: '' } },
     );
     await removed('guests', theirGuests.modifiedCount ?? 0);
-    results.grants = done(tally.grants + (tally.groups ?? 0) + (tally.guests ?? 0));
+    /* A team they made stays, without their name on it; who else they asked in stays in it. */
+    const Teams = modelOf('VeraTeam').collection;
+    await Teams.updateMany({ createdBy: userId }, { $set: { createdBy: opaque } });
+    await modelOf('VeraMembership').collection.updateMany(
+      { invitedBy: userId },
+      { $set: { invitedBy: opaque } },
+    );
+    results.grants = done(
+      tally.grants + (tally.groups ?? 0) + (tally.guests ?? 0) + (tally.openings ?? 0),
+    );
 
     results.usage = done(tally.usage);
     results.machines = done(tally.machines);
@@ -468,20 +491,28 @@ function createHeadEraser(deps) {
         (await deps.files.count(userId, { tenantId, kept })) +
         (await deps.search.count(userId)),
       /** What others co-own stays, without their name. */
-      creations: await modelOf('Agent').collection.countDocuments({
-        /** `either` answers an `$or` of its own, so the two conditions are joined, not merged. */
-        $and: [
-          either(['author']),
-          {
-            $or: [{ authorName: { $ne: opaque } }, { 'support_contact.email': { $in: addresses } }],
-          },
-        ],
-      }),
+      creations:
+        (await countStore('creations')) +
+        (await modelOf('Agent').collection.countDocuments({
+          /** `either` answers an `$or` of its own, so the two conditions are joined, not merged. */
+          $and: [
+            either(['author']),
+            {
+              $or: [
+                { authorName: { $ne: opaque } },
+                { 'support_contact.email': { $in: addresses } },
+              ],
+            },
+          ],
+        })),
       grants:
         (await countStore('grants')) +
         (await Group.countDocuments({ memberIds: userId })) +
+        (await Links.countDocuments({ 'seenBy.user': userId })) +
         (await modelOf('AclEntry').collection.countDocuments(either(['grantedBy']))) +
-        (await Guests.countDocuments({ $or: [{ userId }, { inviterId: userId }] })),
+        (await Guests.countDocuments({ $or: [{ userId }, { inviterId: userId }] })) +
+        (await modelOf('VeraTeam').collection.countDocuments({ createdBy: userId })) +
+        (await modelOf('VeraMembership').collection.countDocuments({ invitedBy: userId })),
       usage: await countStore('usage'),
       machines: await countStore('machines'),
       channels: await countStore('channels'),

@@ -23,7 +23,7 @@
 const crypto = require('node:crypto');
 const mongoose = require('mongoose');
 const { tenantSchema } = require('./tenantScope');
-const { logger } = require('@librechat/data-schemas');
+const { logger, runAsPerson, installationWork } = require('@librechat/data-schemas');
 const { GUEST_ROLE } = require('./guestRole');
 const { BARE_ADDRESS } = require('./tenantMail');
 const { tenantActive, can, isListedAddress } = require('./tenantAccess');
@@ -120,11 +120,17 @@ function createGuests(deps) {
     ...extra,
   });
 
+  /**
+   * A guest's row and account are the guest's own, read and kept by whoever answers for them: the installation's work, named
+   * query by query so that nothing else done on the way is excused.
+   */
+  const register = (work) => installationWork('guest-list', work);
+
   /** A username that is free: `guest-` and a random suffix (a guest's address is not a name worth keeping). */
   async function freeUsername() {
     for (let attempt = 0; attempt < 6; attempt += 1) {
       const candidate = `guest-${crypto.randomBytes(3).toString('hex')}`;
-      if (!(await User.exists({ username: candidate }))) {
+      if (!(await register(() => User.exists({ username: candidate })))) {
         return candidate;
       }
     }
@@ -171,8 +177,8 @@ function createGuests(deps) {
       return failure(409, 'company_address');
     }
     const inviterId = idOf(actor);
-    const account = await User.findOne({ email }, '_id role').lean();
-    const record = await Guest.findOne({ email }).lean();
+    const account = await register(() => User.findOne({ email }, '_id role').lean());
+    const record = await register(() => Guest.findOne({ email }).lean());
     const mine = record != null && record.inviterId === inviterId;
     const live = record != null && record.endedAt == null && record.expiresAt.getTime() > now();
     if (account && (account.role !== GUEST_ROLE || record == null)) {
@@ -183,7 +189,7 @@ function createGuests(deps) {
     }
     if (account && live && mine) {
       const widened = [...new Set([...record.scope, ...kinds])];
-      await Guest.updateOne({ _id: record._id }, { $set: { scope: widened } });
+      await register(() => Guest.updateOne({ _id: record._id }, { $set: { scope: widened } }));
       return {
         ok: true,
         existing: true,
@@ -192,7 +198,7 @@ function createGuests(deps) {
         guest: viewOf({ ...record, scope: widened }),
       };
     }
-    const active = await Guest.countDocuments(activeQuery({ inviterId }));
+    const active = await register(() => Guest.countDocuments(activeQuery({ inviterId })));
     if (active >= perPerson) {
       return failure(409, 'limit', { limit: perPerson });
     }
@@ -206,16 +212,19 @@ function createGuests(deps) {
       }
     }
     const expiresAt = new Date(now() + lifetime * DAY_MS);
-    const created = await createUser({
-      provider: 'local',
-      email,
-      username: await freeUsername(),
-      name: email.split('@')[0] || email,
-      avatar: null,
-      role: GUEST_ROLE,
-      emailVerified: true,
-      guestExpiresAt: expiresAt,
-    });
+    const username = await freeUsername();
+    const created = await register(() =>
+      createUser({
+        provider: 'local',
+        email,
+        username,
+        name: email.split('@')[0] || email,
+        avatar: null,
+        role: GUEST_ROLE,
+        emailVerified: true,
+        guestExpiresAt: expiresAt,
+      }),
+    );
     const userId = String(created._id);
     const fresh = {
       userId,
@@ -230,7 +239,9 @@ function createGuests(deps) {
       endedBy: null,
       swept: false,
     };
-    await Guest.findOneAndUpdate({ email }, { $set: fresh }, { upsert: true, new: true });
+    await register(() =>
+      Guest.findOneAndUpdate({ email }, { $set: fresh }, { upsert: true, new: true }),
+    );
     const link = await mintLink({ userId, email, guestExpiresAt: expiresAt, by: inviterId });
     logger.info(
       `[tenant/guests] ${email} invited as a guest by ${inviterId} for ${lifetime} day(s)`,
@@ -256,9 +267,11 @@ function createGuests(deps) {
   /** `actor`'s own active guests, soonest to end first, and the limits the dialog states. */
   async function list(actor) {
     const { days, maxDays, perPerson } = limits();
-    const records = await Guest.find(activeQuery({ inviterId: idOf(actor) }))
-      .sort({ expiresAt: 1 })
-      .lean();
+    const records = await register(() =>
+      Guest.find(activeQuery({ inviterId: idOf(actor) }))
+        .sort({ expiresAt: 1 })
+        .lean(),
+    );
     return { ok: true, guests: records.map(viewOf), limits: { days, maxDays, perPerson } };
   }
 
@@ -275,17 +288,21 @@ function createGuests(deps) {
     if (!can(inviter, 'sharing.guests')) {
       return false;
     }
-    const records = await Guest.find(
-      activeQuery({ userId: { $in: wanted }, inviterId: idOf(inviter) }),
-      '_id userId',
-    ).lean();
+    const records = await register(() =>
+      Guest.find(
+        activeQuery({ userId: { $in: wanted }, inviterId: idOf(inviter) }),
+        '_id userId',
+      ).lean(),
+    );
     if (records.length !== wanted.length) {
       return false;
     }
     if (SCOPES.includes(kind)) {
-      await Guest.updateMany(
-        { _id: { $in: records.map((r) => r._id) } },
-        { $addToSet: { scope: kind } },
+      await register(() =>
+        Guest.updateMany(
+          { _id: { $in: records.map((r) => r._id) } },
+          { $addToSet: { scope: kind } },
+        ),
       );
     }
     return true;
@@ -302,29 +319,35 @@ function createGuests(deps) {
     const userId = String(record.userId);
     /* The record outlives the account it was made for. When that account is gone, or is no longer a guest (a member since: a former guest taken on by an
        invite), there is nothing to end, and nothing of a member's may be touched: the record is only closed. */
-    const account = await User.findById(userId, 'role tenantId').lean();
+    const account = await register(() => User.findById(userId, 'role tenantId').lean());
     if (account == null || account.role !== GUEST_ROLE) {
-      await Guest.updateOne(
-        { _id: record._id },
-        {
-          $set: {
-            swept: true,
-            endedAt: record.endedAt ?? stampedAt,
-            endedBy: record.endedBy ?? by,
+      await register(() =>
+        Guest.updateOne(
+          { _id: record._id },
+          {
+            $set: {
+              swept: true,
+              endedAt: record.endedAt ?? stampedAt,
+              endedBy: record.endedBy ?? by,
+            },
           },
-        },
+        ),
       );
       return null;
     }
-    await updateUser(userId, {
-      accessEndedAt: stampedAt,
-      accessEndedBy: by,
-      credentialsChangedAt: stampedAt,
-    });
+    await register(() =>
+      updateUser(userId, {
+        accessEndedAt: stampedAt,
+        accessEndedBy: by,
+        credentialsChangedAt: stampedAt,
+      }),
+    );
     if (record.endedAt == null) {
-      const marked = await Guest.updateOne(
-        { _id: record._id, endedAt: null },
-        { $set: { endedAt: stampedAt, endedBy: by } },
+      const marked = await register(() =>
+        Guest.updateOne(
+          { _id: record._id, endedAt: null },
+          { $set: { endedAt: stampedAt, endedBy: by } },
+        ),
       );
       if (marked.modifiedCount === 1) {
         onEnded?.();
@@ -333,7 +356,8 @@ function createGuests(deps) {
     const failures = [];
     const step = async (name, run) => {
       try {
-        await run();
+        /* What the guest made is taken away as the guest's own: anything else it reaches is judged. */
+        await runAsPerson(userId, run);
       } catch (error) {
         failures.push(name);
         logger.error(`[tenant/guests] ${name} failed for a guest: ${error?.message ?? error}`);
@@ -349,7 +373,7 @@ function createGuests(deps) {
       await step('account', () => deleteAccount(userId));
     }
     if (failures.length === 0) {
-      await Guest.updateOne({ _id: record._id }, { $set: { swept: true } });
+      await register(() => Guest.updateOne({ _id: record._id }, { $set: { swept: true } }));
     }
     return failures;
   }
@@ -362,7 +386,7 @@ function createGuests(deps) {
     if (!tenantActive()) {
       return failure(404, 'not_found');
     }
-    const record = await Guest.findOne({ userId: String(userId) }).lean();
+    const record = await register(() => Guest.findOne({ userId: String(userId) }).lean());
     const allowed =
       record != null && (record.inviterId === idOf(actor) || can(actor, 'users.manage'));
     if (!allowed) {
@@ -437,16 +461,18 @@ function createGuests(deps) {
       return failure(403, 'forbidden');
     }
     const since = new Date(now() - RECENT_DAYS * DAY_MS);
-    const records = await Guest.find({
-      $or: [
-        { endedAt: null, expiresAt: { $gt: new Date(now()) } },
-        { endedAt: { $gte: since } },
-        { expiresAt: { $gte: since } },
-      ],
-    })
-      .sort({ expiresAt: -1 })
-      .limit(LIST_LIMIT)
-      .lean();
+    const records = await register(() =>
+      Guest.find({
+        $or: [
+          { endedAt: null, expiresAt: { $gt: new Date(now()) } },
+          { endedAt: { $gte: since } },
+          { expiresAt: { $gte: since } },
+        ],
+      })
+        .sort({ expiresAt: -1 })
+        .limit(LIST_LIMIT)
+        .lean(),
+    );
     const { days, maxDays, perPerson } = limits();
     return { ok: true, guests: records.map(adminViewOf), limits: { days, maxDays, perPerson } };
   }
@@ -466,11 +492,11 @@ function createGuests(deps) {
     if (!Number.isInteger(days) || days < 1) {
       return failure(400, 'bad_days', { maxDays: limits().maxDays });
     }
-    const record = await Guest.findOne({ userId: String(userId) }).lean();
+    const record = await register(() => Guest.findOne({ userId: String(userId) }).lean());
     if (record == null || record.endedAt != null || record.expiresAt.getTime() <= now()) {
       return failure(404, 'not_found');
     }
-    const account = await User.findById(String(userId), 'role').lean();
+    const account = await register(() => User.findById(String(userId), 'role').lean());
     if (account == null || account.role !== GUEST_ROLE) {
       return failure(404, 'not_found');
     }
@@ -480,20 +506,24 @@ function createGuests(deps) {
     }
     const expiresAt = new Date(record.expiresAt.getTime() + days * DAY_MS);
     /* The record first, and only if it is still as it was read: two administrators extending at once cannot both add to the same date, nor extend a guest that was ended in between. */
-    const claimed = await Guest.findOneAndUpdate(
-      { _id: record._id, endedAt: null, expiresAt: record.expiresAt },
-      { $set: { expiresAt }, $inc: { days } },
-    ).lean();
+    const claimed = await register(() =>
+      Guest.findOneAndUpdate(
+        { _id: record._id, endedAt: null, expiresAt: record.expiresAt },
+        { $set: { expiresAt }, $inc: { days } },
+      ).lean(),
+    );
     if (claimed == null) {
       return failure(409, 'changed');
     }
     try {
-      await updateUser(String(userId), { guestExpiresAt: expiresAt });
+      await register(() => updateUser(String(userId), { guestExpiresAt: expiresAt }));
     } catch (error) {
       /* The account keeps the date it had: the record goes back to it, so the two never disagree about when the guest ends. */
-      await Guest.updateOne(
-        { _id: record._id, expiresAt },
-        { $set: { expiresAt: record.expiresAt }, $inc: { days: -days } },
+      await register(() =>
+        Guest.updateOne(
+          { _id: record._id, expiresAt },
+          { $set: { expiresAt: record.expiresAt }, $inc: { days: -days } },
+        ),
       );
       throw error;
     }
@@ -507,7 +537,9 @@ function createGuests(deps) {
    * @returns {Promise<{ ended: string[], failed: string[] }>}
    */
   async function endAllBy({ inviterId, by }) {
-    const records = await Guest.find({ inviterId: String(inviterId), swept: false }).lean();
+    const records = await register(() =>
+      Guest.find({ inviterId: String(inviterId), swept: false }).lean(),
+    );
     const ended = [];
     const failed = [];
     for (const record of records) {
@@ -525,12 +557,14 @@ function createGuests(deps) {
    * @returns {Promise<{ ended: number, failed: number }>}
    */
   async function sweep() {
-    const due = await Guest.find({
-      swept: false,
-      $or: [{ endedAt: { $ne: null } }, { expiresAt: { $lte: new Date(now()) } }],
-    })
-      .limit(SWEEP_BATCH)
-      .lean();
+    const due = await installationWork('timed-job', () =>
+      Guest.find({
+        swept: false,
+        $or: [{ endedAt: { $ne: null } }, { expiresAt: { $lte: new Date(now()) } }],
+      })
+        .limit(SWEEP_BATCH)
+        .lean(),
+    );
     let ended = 0;
     let failed = 0;
     for (const record of due) {
@@ -593,6 +627,8 @@ function defaultGuests() {
           principalId: new mongoose.Types.ObjectId(userId),
         }),
       deleteAccount: async (userId) => {
+        /* Before the account: a run that fails here is taken up again, and finds the guest still there. */
+        await models.forgetSharedLinkViewer(userId);
         await mongoose.models.User.deleteOne({ _id: userId, role: GUEST_ROLE });
         await mongoose.models.Balance?.deleteMany({ user: userId });
       },

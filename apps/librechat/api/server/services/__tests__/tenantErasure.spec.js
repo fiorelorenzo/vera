@@ -592,6 +592,8 @@ describe('the head’s own records', () => {
       exports: { erase: async () => 0, count: async () => 0 },
       decrypt: (value) => value,
       ownerAccountId: async () => OWNER,
+      forgetSharedLinkViewer: (userId) => createMethods(mongoose).forgetSharedLinkViewer(userId),
+      handOnTeams: (userId) => createMethods(mongoose).handOnTeamsOf(userId),
       /** Stands for upstream's cascade, which its own specs cover: the account and the chat projects still under its name. */
       eraseAccount: async (userId) => {
         await mongoose.models.ChatProject.collection.deleteMany({ user: userId });
@@ -707,22 +709,48 @@ describe('the head’s own records', () => {
     const GRACE = 'b'.repeat(24);
     const { shared } = await seed(ADA, 'ada@example.com');
     await seed(GRACE, 'nada@example.com');
+    const teamId = new mongoose.Types.ObjectId();
+    await models.VeraTeam.collection.insertOne({ _id: teamId, kind: 'made', createdBy: ADA });
+    await models.VeraMembership.collection.insertMany([
+      { teamId, userId: new mongoose.Types.ObjectId(ADA), roles: ['owner'] },
+      { teamId, userId: new mongoose.Types.ObjectId(GRACE), roles: ['member'] },
+    ]);
+    /* Named here: the seed follows `SWEEP`, so a row gone from it would not be missed. */
+    const { PersonAgent } = mongoose.models;
+    for (const user of [ADA, GRACE]) {
+      await PersonAgent.create({ user, state: 'live', name: 'Scout', nameKey: 'scout' });
+    }
+    const agentsOf = (user) => PersonAgent.countDocuments({ user, name: 'Scout' });
     const theirs = async (userId) =>
       Object.entries(await everything()).flatMap(([name, docs]) =>
         docs.filter((doc) => doc.includes(userId)).map((doc) => `${name} ${doc}`),
       );
     const before = await theirs(GRACE);
+    const asked = { userId: new mongoose.Types.ObjectId(GRACE) };
+    await models.VeraMembership.collection.updateOne(asked, { $set: { invitedBy: ADA } });
 
     const results = await eraser()(person());
 
     expect(await theirs(ADA)).toEqual([]);
-    expect(await theirs(GRACE)).toEqual(before);
+    expect([await agentsOf(ADA), await agentsOf(GRACE)]).toEqual([0, 1]);
     const mailed = await mongoose.connection.collection('tenantmailsends').find().toArray();
     expect(mailed.map((send) => send.to)).toEqual(['nada@example.com']);
     for (const dir of ['images', 'uploads']) {
       expect(fs.existsSync(path.join(root, dir, ADA))).toBe(false);
       expect(fs.existsSync(path.join(root, dir, GRACE, 'picture.png'))).toBe(true);
     }
+    const left = await models.VeraMembership.collection.find({ teamId }).toArray();
+    expect(left.map((row) => String(row.userId))).toEqual([GRACE]);
+    /* The team they alone owned passed on before their membership went. */
+    expect(left[0].roles).toEqual(['owner', 'member']);
+    /* The team stays, and neither it nor who they asked in names them any more. */
+    const team = await models.VeraTeam.collection.findOne({ _id: teamId });
+    expect([team.createdBy, left[0].invitedBy]).toEqual([person().opaque, person().opaque]);
+    await models.VeraMembership.collection.updateOne(asked, {
+      $set: { roles: ['member'] },
+      $unset: { invitedBy: '' },
+    });
+    expect(await theirs(GRACE)).toEqual(before);
     const passed = await mongoose.models.ChatProject.collection.findOne({ _id: shared });
     expect(passed.user).toBe(OWNER);
     expect(passed.trackerLinks).toBeUndefined();
@@ -736,6 +764,39 @@ describe('the head’s own records', () => {
       opaque: 'erased-ada',
     });
     expect(push).toHaveBeenLastCalledWith(ADA);
+  });
+
+  it('takes when they opened a colleague’s shared chat off that link, which stays with the others’', async () => {
+    await seed(ADA, 'ada@example.com');
+    const GRACE = 'b'.repeat(24);
+    const links = mongoose.models.SharedLink.collection;
+    await links.insertOne({
+      user: GRACE,
+      shareId: 'theirs',
+      seenBy: [
+        { user: ADA, at: new Date() },
+        { user: 'c'.repeat(24), at: new Date() },
+      ],
+    });
+
+    const results = await eraser()(person());
+
+    const link = await links.findOne({ shareId: 'theirs' });
+    expect(link.seenBy.map((entry) => entry.user)).toEqual(['c'.repeat(24)]);
+    expect(results.grants.state).toBe('done');
+  });
+
+  it('does not say the grants are done while an opening of theirs is still on a link', async () => {
+    await seed(ADA, 'ada@example.com');
+    await mongoose.models.SharedLink.collection.insertOne({
+      user: 'b'.repeat(24),
+      shareId: 'theirs',
+      seenBy: [{ user: ADA, at: new Date() }],
+    });
+
+    const results = await eraser({ forgetSharedLinkViewer: async () => 0 })(person());
+
+    expect(results.grants).toMatchObject({ state: 'failed', detail: 'remaining' });
   });
 
   it('passes a project that was ever shared to the owner, though nobody can read it now', async () => {

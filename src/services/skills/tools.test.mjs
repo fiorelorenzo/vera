@@ -18,6 +18,7 @@ const VOICES = ["chat", "acme"];
 const CONV_A = "0f8b2c1e-4b7a-4d61-9c3e-1a2b3c4d5e6f";
 const CONV_A_ACME = "1f8b2c1e-4b7a-4d61-9c3e-1a2b3c4d5e6f";
 const CONV_B = "2f8b2c1e-4b7a-4d61-9c3e-1a2b3c4d5e6f";
+const CONV_A_OWN = "4f8b2c1e-4b7a-4d61-9c3e-1a2b3c4d5e6f";
 const A = "65f0c1a2b3c4d5e6f7a8b9c0";
 const B = "65f0c1a2b3c4d5e6f7a8b9c1";
 /** Who is who in the test: the signed identity header carries `<user id>:<email>`; A holds skills.create, B only reads. */
@@ -36,6 +37,7 @@ const CONVERSATIONS = {
   [CONV_A]: { agentId: "agent-chat", userId: A },
   [CONV_A_ACME]: { agentId: "agent-acme", userId: A },
   [CONV_B]: { agentId: "agent-chat", userId: B },
+  [CONV_A_OWN]: { agentId: `agent_own_${"a".repeat(24)}`, userId: A },
 };
 const body = { description: "Use when a change is about to be merged and the CI status has not been read this turn.", body: "Read the `ci` check on the PR before saying it is green." };
 const other = { description: "Use when a client invoice arrives and has to be filed correctly today.", body: "Send it to the accountant." };
@@ -127,7 +129,8 @@ test("a call with no valid identity is refused in one sentence, and an account t
 test("a new skill needs a voice to give it to: the conversation must be this person's, with one of the tenant's voices; an existing skill keeps its audience", async () => {
   const r = await rig();
   try {
-    for (const conversationId of [null, CONV_B, "3f8b2c1e-4b7a-4d61-9c3e-1a2b3c4d5e6f"]) {
+    // An agent of the person's own is no voice of the installation: nothing is written for a voice that did not have it.
+    for (const conversationId of [null, CONV_B, CONV_A_OWN, "3f8b2c1e-4b7a-4d61-9c3e-1a2b3c4d5e6f"]) {
       const out = await r.tools.call("write_skill", { name: "checking-ci-before-merge", ...body }, ctx(A, conversationId));
       assert.equal(out.isError, true, String(conversationId));
       assert.match(out.text, /cannot tell which voice this conversation is with/);

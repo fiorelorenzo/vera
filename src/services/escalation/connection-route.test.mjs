@@ -40,6 +40,8 @@ test("a notice about an app outside Vera opens who can get in, in the person's l
   const ada = { userId: "u-ada" };
   assert.equal((await route.outside({ kind: "trying", name: "Claude Code", id: "grant_1", language: "en" }, ada)).ok, true);
   assert.deepEqual(pushes, [[{ from: "Claude Code still tries", text: "You closed it, and it keeps asking to get in.", path: "/settings?area=who-is-in", tag: "outside-trying-grant_1" }, "u-ada"]]);
+  assert.equal((await route.outside({ kind: "machine", name: "Work laptop", id: "work-laptop", language: "en" }, ada)).ok, true);
+  assert.equal(pushes[1][0].path, "/settings?area=my-connections&tab=machines");
   for (const payload of [{ kind: "other", name: "A", id: "1" }, { kind: "trying", name: " ", id: "1" }, { kind: "trying", name: "A" }]) assert.equal((await route.outside(payload, ada)).ok, false);
   assert.equal((await route.outside({ kind: "trying", name: "A", id: "1" }, {})).ok, false);
 });

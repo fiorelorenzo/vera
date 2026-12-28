@@ -1,4 +1,4 @@
-const { isOboConfigStillTrusted } = require('@librechat/api');
+const { isOboConfigStillTrusted, roleDocumentOf } = require('@librechat/api');
 const db = require('~/models');
 
 /**
@@ -33,7 +33,8 @@ function createOboTrustChecker() {
         return user?.role;
       },
       getRolePermissions: async (roleName) => {
-        const role = await db.getRoleByName(roleName);
+        /* TENANT-ONLY: the sum of every role the author holds. */
+        const role = await roleDocumentOf({ id: String(author), role: roleName }, db.getRoleByName);
         return role?.permissions;
       },
     });

@@ -10,18 +10,19 @@ import { appendFileSync, existsSync, readFileSync } from 'fs';
 import { SourceMap } from 'module';
 import { dirname, isAbsolute, resolve } from 'path';
 import mongoose from 'mongoose';
-import { documentOwners, filterOwners, ownerGap, ownerOf, OWNER_EXCEPTIONS } from './owner';
+import { documentOwners, filterOwners, gapOf, ownerOf, OWNER_EXCEPTIONS } from './owner';
 import type { OwnerGap } from './owner';
 import { SYSTEM_TENANT_ID, tenantStorage } from '~/config/tenantContext';
 import { CONTEXT_FREE_EVENT } from '~/config/requestLogContext';
+import { isOpened } from '~/tenant/door';
 import logger from '~/config/winston';
 
 export interface OwnerReport {
   collection: string;
   operation: string;
   why: OwnerGap;
-  /** Who asked: a signed-in person, nobody, or the system (`runAsSystem`). */
-  who: 'person' | 'nobody' | 'system';
+  /** Who asked: a signed-in person, or nobody. */
+  who: 'person' | 'nobody';
   place: string;
   via?: string;
 }
@@ -169,13 +170,6 @@ function say(
   );
 }
 
-function whoAsks(system: boolean, person: string | undefined): OwnerReport['who'] {
-  if (system) {
-    return 'system';
-  }
-  return person ? 'person' : 'nobody';
-}
-
 /** The name of a model's collection, read and never queried. */
 export function collectionOf({ collection }: { collection: { collectionName: string } }): string {
   return collection.collectionName;
@@ -186,6 +180,7 @@ function judge(
   operation: string,
   named: (field: string) => unknown[] | undefined,
   site?: Error,
+  filter?: unknown,
 ): void {
   const owner = ownerOf(collection);
   if (!owner) {
@@ -194,14 +189,25 @@ function judge(
   /* A report is beside the query: whatever goes wrong in making one must not reach it. */
   try {
     const context = tenantStorage.getStore();
-    const system = context?.tenantId === SYSTEM_TENANT_ID;
-    const person = system ? undefined : context?.userId;
-    const why = ownerGap(owner, named(owner.field), person);
+    /* The installation's own work has said why: `installationWork`, or `runAsSystem` (listed in `config/system-calls.js`). */
+    if (context?.installation || context?.tenantId === SYSTEM_TENANT_ID) {
+      return;
+    }
+    const person = context?.userId;
+    const why = gapOf(owner, named, person);
     const excepted = why && OWNER_EXCEPTIONS.some((one) => one.of === collection && !one.from);
     if (!why || excepted) {
       return;
     }
-    say(collection, operation, why, whoAsks(system, person), site ?? capture());
+    /* A record its grant opened to this request (`~/tenant/door`). */
+    const own = person ? { field: owner.field, value: person } : undefined;
+    const made = operation.startsWith('bulkWrite ')
+      ? operation.slice('bulkWrite '.length)
+      : operation;
+    if (filter !== undefined && isOpened(collection, made, filter, own)) {
+      return;
+    }
+    say(collection, operation, why, person ? 'person' : 'nobody', site ?? capture());
   } catch (error) {
     logger.debug(`[owner] could not report a query: ${(error as Error).message}`, LINE);
   }
@@ -215,7 +221,7 @@ export function reportFilter(
   site?: Error,
 ): void {
   if (isOwnerReportOn()) {
-    judge(collection, operation, (field) => filterOwners(filter, field), site);
+    judge(collection, operation, (field) => filterOwners(filter, field), site, filter);
   }
 }
 

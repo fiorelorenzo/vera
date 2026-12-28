@@ -3,6 +3,9 @@ import { checkAgentUploadAuth, verifyAgentUploadPermission } from './auth';
 
 jest.mock('@librechat/data-schemas', () => ({
   logger: { warn: jest.fn(), error: jest.fn() },
+  openGranted: jest.fn(),
+  installationWork: (_reason: string, work: () => unknown) => work(),
+  OWN_AGENT_PREFIX: 'agent_own_',
 }));
 
 describe('checkAgentUploadAuth', () => {
@@ -46,6 +49,17 @@ describe('checkAgentUploadAuth', () => {
     );
 
     expect(result).toMatchObject({ allowed: false, status: 404 });
+  });
+
+  it("refuses an upload onto a person's own agent for good, its author's included", async () => {
+    const ask = (messageFile: boolean) =>
+      checkAgentUploadAuth(
+        { userId: 'owner-id', userRole: SystemRoles.ADMIN, agentId: 'agent_own_1', messageFile },
+        { getAgent, checkPermission },
+      );
+
+    expect(await ask(false)).toMatchObject({ allowed: false, status: 403, final: true });
+    expect(await ask(true)).toMatchObject({ allowed: true });
   });
 
   it('allows the agent author without consulting permissions', async () => {

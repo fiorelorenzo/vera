@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ALL, CAPABILITIES, SECTIONS, accessOf, agentMode, can, canPickVoice, canSee, canUseConnector, canUseVoice, grantsOf, normalizeEmail, ownerEmail, roleOf, sectionsOf } from "./capabilities.mjs";
+import { ALL, CAPABILITIES, SECTIONS, accessOf, agentMode, can, canPickVoice, canSee, canUseConnector, canUseVoice, grantsOf, normalizeEmail, ownerEmail, rolesOf, sectionsOf } from "./capabilities.mjs";
 
 // A tenant-shaped object: the module reads `access`, `roles` and nothing else, so it needs no schema.
 const team = (overrides = {}) => ({
@@ -13,7 +13,7 @@ const team = (overrides = {}) => ({
 });
 
 test("the vocabulary is closed and an unknown capability is a bug, not a no", () => {
-  assert.deepEqual([...CAPABILITIES], ["settings.read", "settings.write", "credentials.write", "users.manage", "browser.use", "skills.create", "connectors.add_supported", "connectors.add_custom", "browsers.add", "secrets.write", "sharing", "sharing.guests", "sharing.public", "outside.connect", "accounts.google", "accounts.services", "accounts.whatsapp", "accounts.telegram", "accounts.machine", "accounts.plan", "accounts.github", "accounts.key"]);
+  assert.deepEqual([...CAPABILITIES], ["settings.read", "settings.write", "credentials.write", "users.manage", "browser.use", "skills.create", "connectors.add_supported", "connectors.add_custom", "browsers.add", "secrets.write", "sharing", "sharing.guests", "sharing.public", "outside.connect", "accounts.google", "accounts.services", "accounts.whatsapp", "accounts.telegram", "accounts.machine", "accounts.plan", "accounts.github", "accounts.key", "teams.create", "teams.invite", "teams.invite.new"]);
   // a role that shares does not invite guests: the second is its own grant, and only administrators hold it until a role is given it
   const sharer = { ...team(), roles: [{ name: "sharers", members: ["pat@example.com"], grants: ["sharing"] }] };
   assert.equal(can(sharer, "pat@example.com", "sharing"), true);
@@ -24,12 +24,12 @@ test("the vocabulary is closed and an unknown capability is a bug, not a no", ()
 
 test("the owner and the members of the admin role hold everything; a declared role holds its grants; the rest are members with none", () => {
   const tenant = team();
-  assert.equal(roleOf(tenant, "owner@example.com").kind, "admin");
-  assert.equal(roleOf(tenant, " OWNER@example.com ").kind, "admin", "emails compare case-insensitively");
-  assert.equal(roleOf(tenant, "boss@example.com").kind, "admin");
+  assert.equal(rolesOf(tenant, "owner@example.com").kind, "admin");
+  assert.equal(rolesOf(tenant, " OWNER@example.com ").kind, "admin", "emails compare case-insensitively");
+  assert.equal(rolesOf(tenant, "boss@example.com").kind, "admin");
   assert.deepEqual(grantsOf(tenant, "boss@example.com"), [...CAPABILITIES]);
   assert.deepEqual(grantsOf(tenant, "sam@example.com"), ["browser.use", "browsers.add"]);
-  assert.equal(roleOf(tenant, "sam@example.com").name, "sales");
+  assert.deepEqual(rolesOf(tenant, "sam@example.com").names, ["sales"]);
   assert.deepEqual(grantsOf(tenant, "nobody@example.com"), []);
   assert.deepEqual(grantsOf(tenant, undefined), []);
 });

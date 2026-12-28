@@ -16,6 +16,8 @@ const { MORNING_HOUR, localTime } = require('./timezone');
 const NIGHT_HOUR = 22;
 const DUE_MS = 24 * 60 * 60 * 1000;
 const MAX_A_DAY = 2;
+/** The most of what was found that is handed over with a title: a notification has room for one short sentence. */
+const MAX_DETAIL_CHARS = 120;
 /** How many pushes are remembered: enough for every matter still open. */
 const KEPT = 100;
 /** The day each person was last warned of a push that did not leave: with no device it would be said at every check. */
@@ -32,6 +34,7 @@ const warned = new Map();
  * @param {(person: object) => Promise<string>} deps.zoneOf
  * @param {(person: object) => Promise<boolean>} deps.wants the person's own switch
  * @param {(person: object) => Promise<string>} deps.rootVoice the voice whose matters are the person's own
+ * @param {(voice: string) => Promise<string | undefined>} deps.labelOf what the person reads as the voice's name
  * @param {(person: object) => Promise<string>} deps.languageOf
  * @param {(person: object, matter: object) => Promise<{ status: number, body: { ok?: boolean, waiting?: boolean } | null }>} deps.report to the service that pushes
  * @param {number} [args.now]
@@ -106,17 +109,33 @@ async function pushUrgent({ person, voices, now = Date.now() }, deps) {
     }
     /**
      * A voice that works for someone else, words not for a locked screen, or a title with what a hostile mail would want the
-     * person to use: that there is something, never what.
+     * person to use: when it is due, of which voice and from what kind of source, never what it is.
      */
     const hidden =
       row.voice !== root ||
       marks.get(row.key).private !== false ||
       sentence(row.title, row.title.length) === null;
     try {
+      const brief = (row.prepared ?? []).find((entry) => entry.kind === 'brief')?.text ?? '';
+      /**
+       * Its first paragraph is what was found; what follows is for who prepares the work. Marks of emphasis go before it is
+       * looked at, or they would hide a number. Not sent for a mark this pass did not give: it was given for other words.
+       */
+      const detail =
+        hidden || marks.get(row.key).held
+          ? null
+          : sentence(brief.split('\n\n')[0].replace(/[*_`~]/g, ''), MAX_DETAIL_CHARS);
+      const label = hidden && row.voice !== root ? await deps.labelOf(row.voice) : undefined;
       const answer = await deps.report(person, {
         key: row.key,
         voice: row.voice,
-        ...(hidden ? { hidden } : { title: row.title }),
+        ...(hidden
+          ? {
+              hidden,
+              source: row.sources.find(({ kind }) => kind !== 'topic').kind,
+              ...(label ? { label } : {}),
+            }
+          : { title: row.title, ...(detail ? { detail } : {}) }),
         deadline: new Date(row.deadline).toISOString(),
         timeZone: zone,
         language,

@@ -5,7 +5,7 @@
  * Whether it does anything is asked at every tick, so switching the rounds on needs no restart.
  */
 const mongoose = require('mongoose');
-const { logger, tenantCollection } = require('@librechat/data-schemas');
+const { logger, tenantCollection, installationWork } = require('@librechat/data-schemas');
 const { personLanguage } = require('@librechat/api');
 const db = require('~/models');
 const matters = require('~/server/services/matters');
@@ -18,6 +18,7 @@ const { initiativeFor } = require('.');
 const { triage } = require('./triage');
 const { ofRounds } = require('./feed');
 const { createInitiativeCheck } = require('./check');
+const { withoutOffSources } = require('~/server/services/tenantVera');
 const { askedRefs } = require('./asked');
 const { pushUrgent } = require('./urgent');
 const { createReader } = require('./sources');
@@ -30,13 +31,15 @@ const MAX_CANDIDATES = 200;
 
 /** The people with a conversation in the last 30 days: an account nobody uses is not checked. */
 async function candidates() {
-  const rows = await tenantCollection(mongoose.connection.collection('conversations'))
-    .aggregate([
-      { $match: { updatedAt: { $gte: new Date(Date.now() - ACTIVE_WINDOW_MS) } } },
-      { $group: { _id: '$user' } },
-      { $limit: MAX_CANDIDATES },
-    ])
-    .toArray();
+  const rows = await installationWork('timed-job', () =>
+    tenantCollection(mongoose.connection.collection('conversations'))
+      .aggregate([
+        { $match: { updatedAt: { $gte: new Date(Date.now() - ACTIVE_WINDOW_MS) } } },
+        { $group: { _id: '$user' } },
+        { $limit: MAX_CANDIDATES },
+      ])
+      .toArray(),
+  );
   return rows.map((row) => row._id).filter((id) => typeof id === 'string' && id !== '');
 }
 
@@ -98,6 +101,13 @@ async function rootVoice(person) {
   return startVoice(person, (await getAppConfig({ baseOnly: true })).modelSpecs);
 }
 
+/** What the person reads as a voice's name. */
+async function labelOf(voice) {
+  const { getAppConfig } = require('~/server/services/Config/app');
+  const { modelSpecs } = await getAppConfig({ baseOnly: true });
+  return (modelSpecs?.list ?? []).find((spec) => spec.name === voice)?.label;
+}
+
 /** The person's switch for the push alone; on unless they turned it off. */
 async function wantsPush(person) {
   const found = await db.getUserById(person.id, 'personalization.initiativePush');
@@ -111,6 +121,7 @@ const urgentDeps = (zone) => ({
   zoneOf: zone,
   wants: wantsPush,
   rootVoice,
+  labelOf,
   languageOf,
   report: (person, matter) =>
     require('~/server/services/TenantEscalationClient').reportUrgent(person, matter),
@@ -136,7 +147,9 @@ function startInitiativeCheck() {
       loadPerson,
       gone: require('~/server/services/tenantErasureRecords').isErased,
       fetchInitiative,
-      fetchSources: fetchInitiativeSources,
+      /** The first voice reads for its rounds no service its person turned off for it. */
+      fetchSources: async (person) =>
+        withoutOffSources(person, await fetchInitiativeSources(person)),
       initiativeFor,
       zoneOf,
       readerFor,

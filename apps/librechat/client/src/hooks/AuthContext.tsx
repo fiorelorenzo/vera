@@ -47,6 +47,7 @@ import {
   useLogoutUserMutation,
   useRefreshTokenMutation,
 } from '~/data-provider';
+import { forgetVeraChoices, setVeraOwner } from '~/data-provider/Vera';
 import { resetChatFilterSessionAtom } from '~/components/Conversations/chatFilters';
 import { TAuthConfig, TUserContext, TAuthContext, TResError } from '~/common';
 import { resetFacetsAtom } from '~/components/Conversations/facets';
@@ -72,6 +73,7 @@ const endSessionClientState = (): void => {
   clearRetainedFileDeletions();
   clearComposerDraftStorage();
   endPullRequestSession();
+  forgetVeraChoices();
   clearTitleGenerationState();
   void clearTTSCache();
   clearBootCopy();
@@ -159,6 +161,7 @@ const AuthContextProvider = ({
           /** A different account signing in without a logout must not inherit cached audio. */
           setTTSCacheOwner(owner);
           setPullRequestSessionOwner(owner);
+          setVeraOwner(owner);
           /**
            * Any accepted full-auth response supersedes a staged enrollment, whichever path minted
            * it. The setup endpoints trust the stored bearer independently of the session, so a
@@ -547,4 +550,5 @@ const useAuthContext = () => {
   return context;
 };
 
-export { AuthContextProvider, useAuthContext, AuthContext };
+/** `endSessionClientState`: for a page outside this provider that signs somebody out, so it leaves as little as the app does. */
+export { AuthContextProvider, useAuthContext, AuthContext, endSessionClientState };

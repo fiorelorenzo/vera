@@ -58,6 +58,20 @@ const loadWorkspaceFilesView = () =>
     Component: m.default,
   }));
 
+const loadAgentsView = () =>
+  importWithRecovery(() => import('~/components/MyAgents')).then((m) => ({
+    Component: m.default,
+  }));
+
+const loadFirstMinutes = () =>
+  importWithRecovery(() => import('~/components/FirstMinutes')).then((m) => ({
+    Component: () => (
+      <GuestGuard>
+        <m.default />
+      </GuestGuard>
+    ),
+  }));
+
 const loadApprovalLedgerView = () =>
   import('~/components/ApprovalLedger').then((m) => ({
     Component: m.default,
@@ -96,6 +110,11 @@ const loadProjectsView = () =>
 const loadProjectWorkspace = () =>
   importWithRecovery(() => import('~/components/Projects')).then((m) => ({
     Component: m.ProjectWorkspace,
+  }));
+
+const loadTeamPage = () =>
+  importWithRecovery(() => import('~/components/Teams/TeamPage')).then((m) => ({
+    Component: m.default,
   }));
 
 /** These render messages (search results and reviewed conversations) or the agent marketplace,
@@ -216,6 +235,12 @@ export const router = createBrowserRouter(
             dashboardRoutes,
             codeSetupRoute,
             {
+              /** TENANT-ONLY: the screens a new account walks before its first chat, with no rail. */
+              path: 'welcome/:step?',
+              lazy: loadFirstMinutes,
+              hydrateFallbackElement: <BootScreen />,
+            },
+            {
               /** TENANT-ONLY: a guest's own pages (`docs/administer/multi-user.md`, "Guests"): what was shared with it, outside the app's layout. */
               path: 'guest',
               element: <GuestShell />,
@@ -276,6 +301,12 @@ export const router = createBrowserRouter(
                   lazy: loadSchedulesView,
                 },
                 {
+                  /** TENANT-ONLY: the person's agents, and their own version of the first. */
+                  /* One route for the list and each agent, so the page stays and focus can follow. */
+                  path: 'agents/:voiceId?',
+                  lazy: loadAgentsView,
+                },
+                {
                   path: 'files/*',
                   lazy: loadWorkspaceFilesView,
                 },
@@ -329,6 +360,11 @@ export const router = createBrowserRouter(
                 {
                   path: 'skills/:skillId/edit',
                   lazy: loadSkillsView,
+                },
+                {
+                  /** TENANT-ONLY: a team's page. */
+                  path: 'teams/:teamId',
+                  lazy: loadTeamPage,
                 },
                 {
                   path: 'projects',

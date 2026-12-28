@@ -6,6 +6,7 @@ import { MongoMemoryServer } from 'mongodb-memory-server';
 import { filterOwners, ownerGap, ownerOf } from './owner';
 import { resetOwnerReport } from './ownerReport';
 import type { OwnerReport } from './ownerReport';
+import { installationWork, leaveOpen, openParent, passOf, runAsPerson } from './door';
 import { applyTenantIsolation } from '~/models/plugins/tenantIsolation';
 import { runAsSystem, tenantStorage } from '~/config/tenantContext';
 import { tenantCollection } from '~/config/installationTenant';
@@ -141,18 +142,63 @@ describe('the report', () => {
     expect(reports().map(({ collection }) => collection)).toEqual(['tokens']);
   });
 
-  it('says a record inserted with no owner, a native query and the system apart', async () => {
-    await asPerson('ada', () => Message.create({ text: 'no owner' }));
-    await runAsSystem(async () => {
-      await Message.countDocuments({});
+  it('says nothing of the installation naming itself, nor of a record its grant opened', async () => {
+    const link = new mongoose.Types.ObjectId();
+    await asPerson('bob', async () => {
+      await installationWork('erasure', () => Message.countDocuments({ text: 'x' }));
+      await runAsSystem(async () => {
+        await Message.countDocuments({});
+      });
+      leaveOpen(passOf('chat', { _id: link, conversationId: 'shared', user: 'ada' }));
+      await Message.find({ conversationId: 'shared' });
+      await Message.find({ conversationId: 'another of ada' });
+      /* It was opened to be read. */
+      await Message.deleteMany({ conversationId: 'shared' });
+      /* What the installation does for one person is judged as theirs. */
+      await installationWork('export', () =>
+        runAsPerson('ada', () => Message.findOne({ user: 'somebody else' })),
+      );
     });
+
+    expect(reports().map(({ operation, why }) => [operation, why])).toEqual([
+      ['find', 'unnamed'],
+      ['deleteMany', 'unnamed'],
+      ['findOne', 'another'],
+    ]);
+  });
+
+  it('opens the group a prompt read by its id belongs to, and no other', async () => {
+    const groups = tenantCollection(mongoose.connection.collection('promptgroups'));
+    await asPerson('ada', async () => {
+      leaveOpen(passOf('promptGroup', { _id: 'p1', prompt: { _id: 'p1' } }));
+      openParent('prompts', 'p1', 'g1');
+      await groups.findOne({ _id: 'g1' as unknown as mongoose.mongo.ObjectId });
+      await groups.findOne({ _id: 'g2' as unknown as mongoose.mongo.ObjectId });
+    });
+
+    expect(reports()).toHaveLength(1);
+  });
+
+  it("says a team's record read with neither its team nor the person it is about", async () => {
+    const teams = tenantCollection(mongoose.connection.collection('veramemberships'));
+    await asPerson('ada', async () => {
+      await teams.findOne({ teamId: 't1' });
+      await teams.findOne({ userId: 'ada' });
+      await teams.findOne({ roles: 'owner' });
+      await teams.findOne({ userId: 'bob' });
+    });
+
+    expect(reports().map(({ why }) => why)).toEqual(['unnamed', 'another']);
+  });
+
+  it('says a record inserted with no owner and a native query apart', async () => {
+    await asPerson('ada', () => Message.create({ text: 'no owner' }));
     await asPerson('ada', async () => {
       await tenantCollection(mongoose.connection.collection('messages')).findOne({ text: 'x' });
     });
 
     expect(reports().map(({ operation, who }) => [operation, who])).toEqual([
       ['insert', 'person'],
-      ['countDocuments', 'system'],
       ['findOne', 'person'],
     ]);
   });

@@ -64,9 +64,12 @@ export function accessForHead(tenant) {
     // Where agents are made, and the sections each role sees. A list left out is every section: JSON drops
     // an `undefined`, and the head reads an absent `sections` as "all", the rule `capabilities.mjs` applies.
     agents: tenant.access.agents,
+    // Present only where the installation has teams; its own team's name, where the file gives one.
+    ...(tenant.features?.teams === true ? { teams: { ...(tenant.access.team ? { name: tenant.access.team.name } : {}) } } : {}),
     // The models a person may pick besides their voice's own (`models`: a list of `<provider id>/<model id>`, empty = the voice's own only).
     // Whether a person sees the voice picker (`voicePicker`, off unless the role says so; the administrator role carries it too).
-    member: { grants: [...sourceGrants(tenant, tenant.access.member)], cannotConnect: sourceCannotConnect(tenant, tenant.access.member), voices: tenant.access.member.voices, connectors: tenant.access.member.connectors, models: tenant.access.member.models, voicePicker: tenant.access.member.voicePicker === true, ...sectionsKey(tenant.access.member) },
+    // `members`, those who hold the member role beside their declared ones, only where the file names any.
+    member: { grants: [...sourceGrants(tenant, tenant.access.member)], cannotConnect: sourceCannotConnect(tenant, tenant.access.member), voices: tenant.access.member.voices, connectors: tenant.access.member.connectors, models: tenant.access.member.models, voicePicker: tenant.access.member.voicePicker === true, ...sectionsKey(tenant.access.member), ...(tenant.access.member.members?.length ? { members: tenant.access.member.members.map(normalizeEmail) } : {}) },
     roles: tenant.roles.map((role) => ({
       name: role.name,
       admin: role.admin === true,

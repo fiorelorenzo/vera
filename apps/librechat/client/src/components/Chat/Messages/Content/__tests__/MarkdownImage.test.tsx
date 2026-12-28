@@ -60,9 +60,8 @@ describe('markdown img', () => {
     expect(renderImage('missing.png', [chart])).toHaveAttribute('src', 'missing.png');
   });
 
-  it('leaves an absolute URL alone', () => {
-    const src = 'https://example.com/5_dti.png';
-    expect(renderImage(src, [chart])).toHaveAttribute('src', src);
+  it('requests nothing for a picture of another site, whatever this turn attached', () => {
+    expect(renderImage('https://example.com/5_dti.png', [chart])).toBeNull();
   });
 
   it('still prefixes the API base onto a bare /images/ path', () => {

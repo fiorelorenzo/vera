@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
 import type { ProjectPageEntry } from '~/data-provider';
+import { isOwnVoice } from '~/components/Nav/Favorites/voiceFavorites';
 import { useGetStartupConfig } from '~/data-provider';
 import { useAuthContext, useLocalize } from '~/hooks';
 import useLang from '~/hooks/useLang';
@@ -17,9 +18,10 @@ export default function useWho() {
       const spec = startupConfig?.modelSpecs?.list.find(
         (candidate) => startupConfig.projectVoices?.[candidate.preset?.agent_id ?? ''] === voice,
       );
-      return spec?.label ?? voice;
+      /* An agent of a person's own that is not the reader's, or is gone, is named to nobody: its id says nothing. */
+      return spec?.label ?? (isOwnVoice(voice) ? localize('com_ui_personal_agent') : voice);
     },
-    [startupConfig],
+    [localize, startupConfig],
   );
 
   const who = useCallback(

@@ -155,7 +155,16 @@ jest.mock('nanoid', () => ({
   nanoid: jest.fn(() => 'mock-nanoid-123'),
 }));
 
+/* The real module, its two steps of a run watched. */
+jest.mock('~/server/services/ownAgents', () => {
+  const actual = jest.requireActual('~/server/services/ownAgents');
+  return { ...actual, asRun: jest.fn(actual.asRun), onChosenModel: jest.fn(actual.onChosenModel) };
+});
+
 jest.mock('@librechat/data-schemas', () => ({
+  OWN_AGENT_PREFIX: 'agent_own_',
+  OWN_BASE_CATEGORY: 'own-base',
+  installationWork: (_reason, work) => work(),
   logger: {
     debug: jest.fn(),
     info: jest.fn(),
@@ -463,6 +472,7 @@ const mockUpdateBalance = jest.fn().mockResolvedValue({});
 const mockBulkInsertTransactions = jest.fn().mockResolvedValue(undefined);
 
 jest.mock('~/models', () => ({
+  getAgentModelSummaries: jest.fn(),
   getAgent: jest.fn().mockResolvedValue({ id: 'agent-123', name: 'Test Agent' }),
   getProjectFiles: jest.fn(),
   getFiles: jest.fn(),
@@ -2347,6 +2357,70 @@ describe('OpenAIChatCompletionController', () => {
 
       await expect(passedResolver()()).resolves.toBe(false);
       expect(resolveToolRoleGrants).toHaveBeenCalledWith(expect.objectContaining({ req }));
+    });
+  });
+
+  describe("a person's own agents", () => {
+    const own = () => require('~/server/services/ownAgents');
+    const stored = { id: 'agent-123', name: 'Test Agent' };
+
+    it('runs the agent as compiled for the turn, on its chosen model and account', async () => {
+      const api = require('@librechat/api');
+      const compiled = { ...stored, instructions: 'BASE' };
+      const moved = { ...compiled, provider: 'openAI', model: 'chosen' };
+      own().asRun.mockResolvedValueOnce(compiled);
+      own().onChosenModel.mockResolvedValueOnce({ agent: moved, account: 'theirs.json' });
+
+      await OpenAIChatCompletionController(req, res);
+
+      expect(own().asRun).toHaveBeenCalledWith(req, stored);
+      expect(own().onChosenModel).toHaveBeenCalledWith(req, compiled);
+      expect(api.initializeAgent).toHaveBeenCalledWith(
+        expect.objectContaining({ agent: moved }),
+        expect.anything(),
+      );
+      expect(req.user.subscriptionAccount).toBe('theirs.json');
+    });
+
+    it("never loads a person's own agent or the base behind a handoff or a subagent", async () => {
+      const api = require('@librechat/api');
+      const db = require('~/models');
+      req.config.endpoints.agents.capabilities = ['subagents'];
+      /* Discovery runs for an agent with subagent graphs, and hands its loader to the walk. */
+      api.initializeAgent.mockResolvedValueOnce({
+        id: 'agent-123',
+        model: 'gpt-4',
+        model_parameters: {},
+        toolRegistry: {},
+        edges: [],
+        subagents: {
+          enabled: true,
+          graphs: [{ type: 'team', agent_ids: ['agent-123'], edges: [] }],
+        },
+      });
+
+      await OpenAIChatCompletionController(req, res);
+
+      const [, { getAgent }] = api.resolveSubagentGraphs.mock.calls.at(-1);
+      db.getAgent.mockResolvedValueOnce({ id: 'agent_own_1' });
+      await expect(getAgent({ id: 'agent_own_1' })).resolves.toBeNull();
+      db.getAgent.mockResolvedValueOnce({ id: 'agent_base', category: 'own-base' });
+      await expect(getAgent({ id: 'agent_base' })).resolves.toBeNull();
+      db.getAgent.mockResolvedValueOnce(stored);
+      await expect(getAgent({ id: stored.id })).resolves.toBe(stored);
+    });
+
+    it('lists no base among the models', async () => {
+      const { findAccessibleResources } = require('~/server/services/PermissionService');
+      findAccessibleResources.mockResolvedValueOnce(['a', 'b']);
+      require('~/models').getAgentModelSummaries.mockResolvedValueOnce([
+        { id: 'agent_base', category: 'own-base', createdAt: new Date() },
+        { id: 'agent_voice', category: 'general', createdAt: new Date() },
+      ]);
+
+      await require('../openai').ListModelsController(req, res);
+
+      expect(res.json.mock.calls[0][0].data.map((model) => model.id)).toEqual(['agent_voice']);
     });
   });
 });

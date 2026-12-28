@@ -10,15 +10,28 @@ const stamp = (version) => `${version.at.replace(/[:.]/g, "-")}-${version.commit
 /** A line with a letter or a figure in it, however short (a name, a number); a bare bullet or rule is anybody's. */
 const wording = (line) => (/[\p{L}\p{N}]/u.test(line) ? line.trim() : null);
 
+/** What separating a project's lines may hold at once: past it that project is named as left out, and the service goes on. */
+const MAX_HELD_CHARS = 32 * 1024 * 1024;
+
 async function giveProject({ store }, id, folder, theirs, out) {
+  let holding = 0;
+  const holds = (lines) => (holding += lines.reduce((sum, line) => sum + line.length + 32, 0)) <= MAX_HELD_CHARS;
   const versions = await store.versions(id);
   const mine = versions.filter((version) => madeBy(version, theirs));
   if (mine.length === 0) return;
   const others = versions.filter((version) => !madeBy(version, theirs));
   const shared = new Set(others.flatMap((version) => version.paths));
   const elses = new Set();
-  for (const version of others) for (const path of version.paths) for (const line of await store.addedLines(id, version.commit, path)) elses.add(wording(line));
-  elses.delete(null);
+  for (const version of others) {
+    for (const path of version.paths) {
+      for (const line of await store.addedLines(id, version.commit, path)) {
+        const word = wording(line);
+        if (word === null || elses.has(word)) continue;
+        if (!holds([word])) return out.skip(`${folder} (too large to separate your lines)`);
+        elses.add(word);
+      }
+    }
+  }
   /** What each of their versions added that nobody else wrote, by page; a page where any line of theirs is somebody else's is not whole theirs either. */
   const wrote = [];
   for (const version of [...mine].reverse()) {
@@ -26,6 +39,7 @@ async function giveProject({ store }, id, folder, theirs, out) {
       const lines = await store.addedLines(id, version.commit, path);
       const own = lines.filter((line) => !elses.has(wording(line)));
       if (own.length < lines.length) shared.add(path);
+      if (!holds(own)) return out.skip(`${folder} (too large to separate your lines)`);
       wrote.push({ version, path, own });
     }
   }

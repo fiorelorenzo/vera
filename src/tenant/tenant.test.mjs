@@ -205,6 +205,12 @@ test("inbox.senders rejects an empty list rather than silently disabling the rou
   }
 });
 
+test("a voice of the file never takes the shape that names a person's own agent", () => {
+  loadFails((doc) => {
+    doc.voices.push({ ...doc.voices[0], id: `own-${"a".repeat(24)}`, softDefault: false });
+  }, /names a person's own agent/);
+});
+
 test("a voice mounting an undefined server fails", () => {
   const tenant = parseYaml(readFileSync(join(HERE, "tenant.example.yaml"), "utf8"));
   tenant.voices[0].servers.push("does-not-exist");
@@ -1158,16 +1164,6 @@ test("a role named after a system role or a reserved path segment fails to load"
   assert.throws(() => loadWithRoles([{ name: "ADMIN", capabilities: {} }]), /collides with the system role "ADMIN"/);
   assert.throws(() => loadWithRoles([{ name: "Guest", capabilities: {} }]), /collides with the system role "GUEST"/);
   assert.throws(() => loadWithRoles([{ name: "members", capabilities: {} }]), /reserved by the admin API's sub-paths/);
-});
-
-test("an email in two rosters fails to load: user.role holds one string", () => {
-  assert.throws(
-    () => loadWithRoles([
-      { name: "sales", capabilities: {}, members: ["ana@acme.example.com"] },
-      { name: "ops", capabilities: {}, members: ["ana@acme.example.com"] },
-    ]),
-    /ana@acme.example.com is a member of both "sales" and "ops"/,
-  );
 });
 
 test("a member that is not an email fails to load", () => {

@@ -10,6 +10,8 @@ Apri **Impostazioni**, poi **Dati e privacy**.
 
 Contiene chat, file allegati, file dell'area di lavoro, memoria, pagine con la loro cronologia, artefatti, skill, impostazioni, chat programmate e quanto hai speso, come testo, JSON e i tuoi file. Non contiene mai password, chiavi o cookie. Di una pagina di progetto scritta anche da altri hai solo le righe che hai aggiunto tu.
 
+Se non si riesce a prepararla, la riga dice quale parte l’ha fermata e perché: premi **Riprova**.
+
 La copia resta tre giorni, poi viene rimossa, e solo allora puoi chiederne un'altra. È grande quanto i tuoi file: fino a 4 GB, e dice cosa non ci è stato.
 
 ## Esportare e importare

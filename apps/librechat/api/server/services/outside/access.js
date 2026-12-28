@@ -15,13 +15,13 @@
  */
 const mongoose = require('mongoose');
 const { tenantSchema } = require('../tenantScope');
-const { logger, getTenantId } = require('@librechat/data-schemas');
+const { logger, getTenantId, installationWork } = require('@librechat/data-schemas');
 const { isEnabled } = require('@librechat/api');
 const { ViolationTypes } = require('librechat-data-provider');
 const { getUserById, recordAuditEntry } = require('~/models');
 const getLogStores = require('~/cache/getLogStores');
 const { isAccessEnded } = require('~/server/services/accessEnded');
-const { isGuest } = require('~/server/services/guestRole');
+const { isOutsider } = require('~/server/services/guestRole');
 const tenantAccess = require('~/server/services/tenantAccess');
 const { outsideConfig } = require('./config');
 const { choiceModel, lowerChoices } = require('./apps');
@@ -77,7 +77,7 @@ function accessModel() {
 function mayConnect(user) {
   return (
     user != null &&
-    !isGuest(user) &&
+    !isOutsider(user) &&
     !isAccessEnded(user) &&
     tenantAccess.can(user, 'outside.connect')
   );
@@ -186,13 +186,16 @@ async function issued(grantId) {
  */
 async function end(grantId, reason) {
   const dead = WATCHED_ENDS.has(reason) ? { deadKeys: await tokenKeys(grantId) } : {};
-  const record = await accessModel()
-    .findOneAndUpdate(
-      { grantId, endedAt: null },
-      { $set: { endedAt: new Date(), endedReason: reason, ...dead } },
-      { new: true },
-    )
-    .lean();
+  /* TENANT-ONLY: an access is ended by its person, an administrator or a job; the caller has said which one. */
+  const record = await installationWork('grant-change', () =>
+    accessModel()
+      .findOneAndUpdate(
+        { grantId, endedAt: null },
+        { $set: { endedAt: new Date(), endedReason: reason, ...dead } },
+        { new: true },
+      )
+      .lean(),
+  );
   await destroyGrant(grantId);
   /* One never announced, its app's code never made, ends without a word as it began. */
   if (record && record.issued !== false) {
@@ -377,21 +380,25 @@ async function sweep() {
 /** The feature is off: nothing issued stays, and every open access ends. What was issued goes first, whatever fails after. */
 async function endAll() {
   await forgetIssued({});
-  const open = await accessModel().find({ endedAt: null }, 'grantId').lean();
+  const open = await installationWork('maintenance', () =>
+    accessModel().find({ endedAt: null }, 'grantId').lean(),
+  );
   for (const { grantId } of open) {
     await end(grantId, 'feature_off');
   }
 }
 
 /** Removes everything kept about one person: their accesses, their own switches, all that was issued to them and their calls. */
-async function eraseUser(userId) {
+function eraseUser(userId) {
   const id = String(userId);
-  await forgetIssued({ accountId: id });
-  await accessModel().deleteMany({ userId: id });
-  await choiceModel().deleteMany({ userId: id });
-  await callModel().deleteMany({ userId: id });
-  await asks.eraseUser(id);
-  await programKeys.erase(id);
+  return installationWork('erasure', async () => {
+    await forgetIssued({ accountId: id });
+    await accessModel().deleteMany({ userId: id });
+    await choiceModel().deleteMany({ userId: id });
+    await callModel().deleteMany({ userId: id });
+    await asks.eraseUser(id);
+    await programKeys.erase(id);
+  });
 }
 
 let timer = null;
@@ -412,7 +419,7 @@ function startOutsideSweep() {
   if (timer || !outsideConfig()) {
     return Promise.resolve();
   }
-  const run = () => sweep().catch(failed);
+  const run = () => installationWork('timed-job', sweep).catch(failed);
   timer = setInterval(run, SWEEP_EVERY_MS);
   timer.unref();
   return run();
@@ -424,24 +431,33 @@ async function nameOf(grantId) {
   return record?.name ?? 'an app';
 }
 
+/**
+ * What is asked by the id of a grant, before there is a person or beside them: the sign-in of an app presents it, or a token
+ * of it, and that is the check.
+ */
+const byGrant =
+  (work) =>
+  (...args) =>
+    installationWork('grant-check', () => work(...args));
+
 module.exports = {
-  issued,
-  addMade,
-  madeBy,
-  nameOf,
+  issued: byGrant(issued),
+  addMade: byGrant(addMade),
+  madeBy: byGrant(madeBy),
+  nameOf: byGrant(nameOf),
   mayConnect,
   mayLetIn,
   personFor,
   give,
   end,
   endForUser,
-  notify,
-  toldSince,
-  retried,
-  activeAccess,
+  notify: byGrant(notify),
+  toldSince: byGrant(toldSince),
+  retried: byGrant(retried),
+  activeAccess: byGrant(activeAccess),
   lastEnded,
   recordsOf,
-  sweep,
+  sweep: () => installationWork('timed-job', sweep),
   eraseUser,
   startOutsideSweep,
 };

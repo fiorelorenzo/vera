@@ -2,6 +2,7 @@ import type { FilterQuery, Model } from 'mongoose';
 import type * as t from '~/types';
 import logger from '~/config/winston';
 import { APPROVAL_LEDGER_STATES } from '~/types/approvalDecision';
+import { installationWork } from '~/tenant/door';
 
 const DUPLICATE_KEY_ERROR = 11000;
 
@@ -169,7 +170,7 @@ export function createApprovalDecisionMethods(
     }
     /** Settled once: a later replay or refusal of the same call must not rewrite what ran. */
     await ApprovalDecision.updateOne(
-      { _id: row._id, outcome: { $exists: false }, withheld: { $exists: false } },
+      { _id: row._id, user, outcome: { $exists: false }, withheld: { $exists: false } },
       { $set: set },
     );
     return true;
@@ -223,7 +224,10 @@ export function createApprovalDecisionMethods(
         .sort({ decidedAt: -1, _id: -1 })
         .limit(size + 1)
         .lean(),
-      ApprovalDecision.findOne({}).sort({ decidedAt: 1 }).select('decidedAt').lean(),
+      /* TENANT-ONLY: the day the ledger starts, a date and nothing else of anybody's row. */
+      installationWork('metrics', () =>
+        ApprovalDecision.findOne({}).sort({ decidedAt: 1 }).select('decidedAt').lean(),
+      ),
       ...APPROVAL_LEDGER_STATES.map((name) =>
         ApprovalDecision.countDocuments(where(filters[name])),
       ),

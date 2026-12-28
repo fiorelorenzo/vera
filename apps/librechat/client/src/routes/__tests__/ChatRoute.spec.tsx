@@ -17,6 +17,7 @@ const mockConfig = {};
 const mockRefetchStartup = jest.fn();
 const mockRefetchEndpoints = jest.fn();
 let mockDefaultSpec: { name: string; preset: object } | undefined;
+let mockQuerySettings: (params: Record<string, string>) => object = () => ({});
 let mockStartupQuery: {
   data: object | undefined;
   dataUpdatedAt?: number;
@@ -100,7 +101,8 @@ jest.mock('@librechat/client', () => ({
 jest.mock('~/utils', () => ({
   cn: (...classes: unknown[]) => classes.filter(Boolean).join(' '),
   defaultSpecAwaitsAgents: () => false,
-  processValidSettings: () => ({}),
+  processValidSettings: (params: Record<string, string>) => mockQuerySettings(params),
+  mergeQuerySettingsWithSpec: (preset: object, query: object) => ({ ...preset, ...query }),
   getDefaultModelSpec: () => ({ default: mockDefaultSpec }),
   getModelSpecPreset: (spec: { name: string; preset: object }) => ({
     ...spec.preset,
@@ -154,6 +156,7 @@ beforeEach(() => {
     refetch: mockRefetchStartup,
   };
   mockDefaultSpec = undefined;
+  mockQuerySettings = () => ({});
   mockNewConversation.mockClear();
   mockEndpointsQuery = {
     data: mockConfig,
@@ -447,4 +450,25 @@ it.each([
   getDefaultStore().set(submissionByIndex(0), null);
 
   expect(mockNewConversation).toHaveBeenCalledTimes(setups);
+});
+
+/* TENANT-ONLY: the picker switch governs the installation's voices; a person's own agents start from their page. */
+it.each([
+  ['an agent of the person’s own', `own-${'a'.repeat(24)}`, `own-${'a'.repeat(24)}`],
+  ['another voice', 'work', 'vera'],
+])('with the voice picker off, a link to %s opens %s', async (_what, asked, opened) => {
+  const spec = (name: string) => ({ name, preset: { endpoint: 'agents' } });
+  mockQuerySettings = (params) => params;
+  mockDefaultSpec = spec('vera');
+  mockConversation = null;
+  mockHasSetConversation.current = false;
+  mockStartupQuery = {
+    ...mockStartupQuery,
+    data: { voicePicker: false, modelSpecs: { list: [spec('vera'), spec(asked)] } },
+  };
+
+  setup([`/c/new?spec=${asked}`]);
+
+  await waitFor(() => expect(mockNewConversation).toHaveBeenCalled());
+  expect(mockNewConversation.mock.calls[0][0].preset).toMatchObject({ spec: opened });
 });

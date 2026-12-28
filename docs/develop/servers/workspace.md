@@ -36,7 +36,8 @@ code on it. It runs files and scripts, never repository changes: those are done 
 - The files are the data directory's `workspace/` folder (`VERA_DATA`), mounted into the container, carried by
   `veractl backup` as the `workspace` tree and put back by `restore`.
 - Every call from the head carries the signed identity (`x-vera-identity`, audience `workspace`) with the `voice` claim: the
-  head maps the agent whose tool makes the call to its voice (`TENANT_VOICE_AGENTS`) and signs it, so no tool
+  head maps the agent whose tool makes the call to its voice (`TENANT_VOICE_AGENTS`, or `own-<record id>` for an agent
+  of the person's own, `docs/develop/head/new-chat.md`, "Agents of a person's own") and signs it, so no tool
   argument can name a voice. `doctor` makes a real `workspace_list` call as the first voice that mounts the server, and its `sandbox-run` row makes a real `workspace_run` of a one-line Python script that imports the baked libraries, also as that voice, and when it fails names the part: `guard` (the docker guard is stopped or refuses the run), `image` (missing, or without its libraries), `egress` (the run went without its network) or `quota` (the person's files are at their quota). It is skipped when `features.workspace` is off and offline.
 
 ## Running code
@@ -175,7 +176,7 @@ Its only way out is a socket the egress service makes for that run (`<VERA_SANDB
 
 ## Desktops
 
-EXPERIMENTAL, off unless `features.desktop` is on: the service may also open a throwaway LibreOffice desktop for one person and one voice, a container with no network that is thrown away when it closes. Nothing in Vera opens one yet (no route and no tool). What it is, whose it is, its limits, its ends and what the guard allows are in [desktop-container.md](desktop-container.md). Their directories are `desktops/` of the workspace directory, apart from every person's folders: no file tool, the Files page, a run or a backup reaches them.
+EXPERIMENTAL, off unless `features.desktop` is on: the service may also open a throwaway LibreOffice desktop for one person and one voice, a container with no network that is thrown away when it closes. Nothing in Vera opens one yet (no route and no tool). It opens a file of the voice's folder, and what is saved in it comes back only as a copy: a new file beside the original, unless the person asked to change that file. What was saved and not copied back is kept 24 hours as a draft under `drafts/`, which no file tool, Files page, run or backup reaches. What it is, whose it is, its limits, its ends and what the guard allows are in [desktop-container.md](desktop-container.md). Their directories are `desktops/` of the workspace directory, apart from every person's folders: no file tool, the Files page, a run or a backup reaches them.
 
 ## Files from a browser
 

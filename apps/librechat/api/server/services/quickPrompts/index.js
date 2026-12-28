@@ -14,19 +14,25 @@ const { getSet, clearSet, deleteSet, quickPromptsCollection } = require('./store
 const { promptsFor } = require('./read');
 const { closedKeys, clearMatters } = require('~/server/services/matters');
 const { isAccessEnded } = require('~/server/services/accessEnded');
+const { isOutsider } = require('~/server/services/guestRole');
 
 /**
  * The person as the host services and the bank scope know them: a plain object with a string id. Null for one who is gone or
  * whose account is being deleted (the fence every deletion sets before it erases anything), and for one whose access was ended
- * or whose guest days ran out: nothing may read for them.
+ * or whose guest days ran out, and for a guest or a person account: nothing may read for them.
  */
 async function loadPerson(userId) {
   const { getUserById } = require('~/models');
   const found = await getUserById(
     userId,
-    'email role name accessEndedAt guestExpiresAt +agentTriggerDeletionStartedAt',
+    'email role name tenantId accessEndedAt guestExpiresAt +agentTriggerDeletionStartedAt',
   );
-  if (found == null || found.agentTriggerDeletionStartedAt != null || isAccessEnded(found)) {
+  if (
+    found == null ||
+    found.agentTriggerDeletionStartedAt != null ||
+    isAccessEnded(found) ||
+    isOutsider(found)
+  ) {
     return null;
   }
   return {
@@ -34,6 +40,7 @@ async function loadPerson(userId) {
     id: String(found._id ?? userId),
     email: found.email,
     role: found.role,
+    tenantId: found.tenantId,
   };
 }
 

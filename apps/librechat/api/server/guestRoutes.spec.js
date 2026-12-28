@@ -62,7 +62,8 @@ jest.mock('@librechat/api/telemetry', () => ({
   telemetryErrorMiddleware: jest.fn((err, _req, _res, next) => next(err)),
 }));
 
-const { isGuestAllowed } = require('~/server/middleware/guestSession');
+const { isGuestAllowed, isPersonAllowed } = require('~/server/middleware/guestSession');
+const { PERSON_ROUTES } = require('~/server/middleware/personRoutes');
 
 const BOOT_TIMEOUT_MS = 120_000;
 /**
@@ -171,6 +172,66 @@ const OUTSIDE_AHEAD = [
   'delete /mcp',
 ];
 
+const EXPECTED_THROUGH_PERSON = [
+  'DELETE /api/auth/passkey/x',
+  'DELETE /api/tenant/first-minutes',
+  'DELETE /api/tenant/teams/x/invitations/x',
+  'DELETE /api/tenant/teams/x/members/x',
+  'DELETE /api/tenant/teams/x/roles/x',
+  'DELETE /api/user/delete',
+  'GET /api/auth/passkey',
+  'GET /api/config',
+  'GET /api/roles/PERSON',
+  'GET /api/tenant/first-minutes',
+  'GET /api/tenant/teams',
+  'GET /api/tenant/teams/invitations',
+  'GET /api/tenant/teams/x',
+  'GET /api/user',
+  'GET /api/user/delete',
+  'GET /api/user/export',
+  'GET /api/user/export/file',
+  'GET /api/user/terms',
+  'PATCH /api/auth/passkey/x',
+  'PATCH /api/tenant/teams/x',
+  'PATCH /api/tenant/teams/x/roles/x',
+  'POST /api/auth/2fa/backup/regenerate',
+  'POST /api/auth/2fa/confirm',
+  'POST /api/auth/2fa/disable',
+  'POST /api/auth/2fa/enable',
+  'POST /api/auth/2fa/setup',
+  'POST /api/auth/2fa/setup/acknowledge',
+  'POST /api/auth/2fa/setup/cancel',
+  'POST /api/auth/2fa/setup/confirm',
+  'POST /api/auth/2fa/setup/finalize',
+  'POST /api/auth/2fa/verify',
+  'POST /api/auth/2fa/verify-temp',
+  'POST /api/auth/login',
+  'POST /api/auth/logout',
+  'POST /api/auth/passkey/login/options',
+  'POST /api/auth/passkey/login/verify',
+  'POST /api/auth/passkey/register/options',
+  'POST /api/auth/passkey/register/verify',
+  'POST /api/auth/refresh',
+  'POST /api/auth/requestPasswordReset',
+  'POST /api/auth/resetPassword',
+  'POST /api/tenant/invites/inspect',
+  'POST /api/tenant/invites/redeem',
+  'POST /api/tenant/teams',
+  'POST /api/tenant/teams/invitations/x/accept',
+  'POST /api/tenant/teams/invitations/x/decline',
+  'POST /api/tenant/teams/x/close',
+  'POST /api/tenant/teams/x/invitations',
+  'POST /api/tenant/teams/x/roles',
+  'POST /api/user/email/change',
+  'POST /api/user/email/verify',
+  'POST /api/user/export',
+  'POST /api/user/export/ticket',
+  'POST /api/user/terms/accept',
+  'POST /api/user/verify',
+  'POST /api/user/verify/resend',
+  'PUT /api/tenant/first-minutes',
+  'PUT /api/tenant/teams/x/members/x',
+];
 const EXPECTED_THROUGH = [
   'DELETE /api/auth/passkey/x',
   'DELETE /api/user/delete',
@@ -201,6 +262,8 @@ const EXPECTED_THROUGH = [
   'POST /api/auth/refresh',
   'POST /api/auth/requestPasswordReset',
   'POST /api/auth/resetPassword',
+  'POST /api/tenant/invites/inspect',
+  'POST /api/tenant/invites/redeem',
   'POST /api/user/terms/accept',
 ];
 const ALL_METHODS = ['get', 'post', 'put', 'patch', 'delete'];
@@ -346,6 +409,7 @@ describe('a guest session across every route of the head', () => {
   let handlersAhead;
   let guestToken;
   let memberToken;
+  let personToken;
 
   beforeAll(async () => {
     fs.readFileSync = function (filepath, options) {
@@ -406,6 +470,7 @@ describe('a guest session across every route of the head', () => {
     };
     guestToken = await make('guest-one', 'GUEST');
     memberToken = await make('member-one', 'USER');
+    personToken = await make('person-one', 'PERSON');
   }, BOOT_TIMEOUT_MS);
 
   afterAll(async () => {
@@ -494,6 +559,134 @@ describe('a guest session across every route of the head', () => {
     }
     expect(bad).toEqual([]);
   });
+
+  it('lets a person account through to its own account and first minutes, and to nothing else of the head', () => {
+    const through = uniqueSorted(
+      routes
+        .filter((r) => r.gated)
+        .flatMap((r) =>
+          [r.path, r.path.replace(/^\/api\/roles\/x$/, '/api/roles/PERSON')].map((path) => [
+            r.method.toUpperCase(),
+            path,
+          ]),
+        )
+        .filter(([method, path]) => isPersonAllowed(method, path))
+        .map(([method, path]) => `${method} ${path}`),
+    );
+    expect(through).toEqual(EXPECTED_THROUGH_PERSON);
+  });
+
+  it('lists for a person account no address the head does not have', () => {
+    const served = (method, row) =>
+      routes.some(
+        (r) =>
+          (method === '*' || r.method.toUpperCase() === method) &&
+          (new RegExp(`^${row.replace(/:\w+/g, '[^/]+')}$`).test(r.path) ||
+            (r.path === '/api/roles/x' && row === '/api/roles/PERSON')),
+      );
+    expect(PERSON_ROUTES.filter(([method, row]) => !served(method, row))).toEqual([]);
+  });
+
+  it('refuses the run a schedule, a trigger or a held turn sends for an account that is a guest’s or a person’s', async () => {
+    const { generateAgentTriggerToken } = require('@librechat/api');
+    for (const [name, code] of [
+      ['guest-one', 'GUEST_FORBIDDEN'],
+      ['person-one', 'PERSON_FORBIDDEN'],
+    ]) {
+      const doc = await mongoose.models.User.findOne({ email: `${name}@example.test` }).lean();
+      const res = await request(app)
+        .post('/api/agents/chat/agents')
+        .set('Authorization', `Bearer ${await generateAgentTriggerToken(String(doc._id), '5m')}`)
+        .set('x-lc-agent-trigger', '1');
+      expect([res.status, res.body?.code]).toEqual([403, code]);
+    }
+  });
+
+  it('answers a person account 403 on every route outside its allowlist', async () => {
+    const outside = routes.filter(
+      (r) => r.gated && !isPersonAllowed(r.method.toUpperCase(), r.path),
+    );
+    const bad = [];
+    for (let i = 0; i < outside.length; i += 20) {
+      await Promise.all(
+        outside.slice(i, i + 20).map(async ({ method, path: routePath }) => {
+          const res = await request(app)
+            [method](routePath)
+            .set('Authorization', `Bearer ${personToken}`)
+            .timeout(8000)
+            .catch((error) => ({ status: error.message, body: {} }));
+          if (res.status !== 403 || res.body?.code !== 'PERSON_FORBIDDEN') {
+            bad.push(`${method.toUpperCase()} ${routePath} answered ${res.status}`);
+          }
+        }),
+      );
+    }
+    expect(bad).toEqual([]);
+  });
+
+  it.each([
+    ['guest', 'GUEST_FORBIDDEN', isGuestAllowed],
+    ['person', 'PERSON_FORBIDDEN', isPersonAllowed],
+  ])(
+    'holds a %s to its list by the company sign-in’s token, by its own beside that cookie, and serves an unread one nothing',
+    async (name, code, isAllowed) => {
+      const passport = require('passport');
+      const Strategy = require('passport-strategy');
+      const doc = await mongoose.models.User.findOne({ email: `${name}-one@example.test` }).lean();
+      const companySignIn = new Strategy();
+      companySignIn.authenticate = function authenticate(req) {
+        return req.headers.authorization === 'Bearer company-token'
+          ? this.success({ ...doc, id: String(doc._id) })
+          : this.fail();
+      };
+      passport.use('openidJwt', companySignIn);
+      process.env.OPENID_REUSE_TOKENS = 'true';
+      const claims = { id: String(doc._id), username: doc.username, email: doc.email };
+      const local = jwt.sign(claims, process.env.JWT_SECRET, { expiresIn: '10m' });
+      const expired = jwt.sign(claims, process.env.JWT_SECRET, { expiresIn: -60 });
+      const send = (method, routePath, token, cookie = 'token_provider=openid') =>
+        request(app)
+          [method](routePath)
+          .set('Authorization', `Bearer ${token}`)
+          .set('Cookie', cookie)
+          .timeout(8000)
+          .catch((error) => ({ status: error.message, body: {} }));
+      try {
+        const outside = routes.filter((r) => r.gated && !isAllowed(r.method.toUpperCase(), r.path));
+        const bad = [];
+        for (let i = 0; i < outside.length; i += 20) {
+          await Promise.all(
+            outside.slice(i, i + 20).map(async ({ method, path: routePath }) => {
+              for (const token of ['company-token', local]) {
+                const res = await send(method, routePath, token);
+                if (res.status !== 403 || res.body?.code !== code) {
+                  bad.push(`${method.toUpperCase()} ${routePath} answered ${res.status}`);
+                }
+              }
+              const stale = await send(method, routePath, expired);
+              /* A path the guest's list names and this one does not is left to the route's own check. */
+              if (stale.status !== 401 && !isGuestAllowed(method.toUpperCase(), routePath)) {
+                bad.push(`expired ${method.toUpperCase()} ${routePath} answered ${stale.status}`);
+              }
+            }),
+          );
+        }
+        expect(bad).toEqual([]);
+        /* A company token beside the head's own cookie is no session to any route. */
+        const crossed = await send(
+          'get',
+          '/api/convos',
+          'company-token',
+          'token_provider=librechat',
+        );
+        expect(crossed.status).toBe(401);
+      } finally {
+        delete process.env.OPENID_REUSE_TOKENS;
+        passport.unuse('openidJwt');
+      }
+    },
+    60_000,
+  );
 
   it('refuses a request the walk did not think of, and serves the routes it lists', async () => {
     expect((await asGuest('get', '/api/this-route-does-not-exist')).status).toBe(403);

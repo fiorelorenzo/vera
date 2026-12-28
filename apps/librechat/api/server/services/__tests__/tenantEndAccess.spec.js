@@ -106,6 +106,10 @@ describe('ending a person’s access', () => {
 
   it('marks the account, re-dates the credential cutoff, ends sessions and passkeys and the machines', async () => {
     const sue = await person('sue@example.com');
+    await models.User.collection.updateOne(
+      { _id: sue._id },
+      { $set: { extraRoles: ['sales'], extraRolesFor: 'USER' } },
+    );
     const session = (user, hash) =>
       models.Session.create({
         user: user._id,
@@ -133,6 +137,7 @@ describe('ending a person’s access', () => {
       machines: 2,
     });
     expect(revokeMachines).toHaveBeenCalledWith(sue._id);
+    expect((await models.User.findById(sue._id).lean()).extraRoles).toBeUndefined();
     const after = await models.User.findById(sue._id).lean();
     expect(after.accessEndedAt).toBeInstanceOf(Date);
     expect(after.accessEndedBy).toBe('id-pat@example.com');

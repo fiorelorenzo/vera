@@ -110,7 +110,7 @@ const { processAddedConvo } = require('./addedConvo');
 const { getSkillDbMethods, getSkillToolDeps } = require('./skillDeps');
 const { loadAgentTools } = require('~/server/services/ToolService');
 const { getEndpointModelsConfig } = require('~/server/controllers/ModelController');
-const { logger } = require('@librechat/data-schemas');
+const { logger, runAsPerson, writingOwnAgents } = require('@librechat/data-schemas');
 const { User, AclEntry } = require('~/db/models');
 const { createAgent, createSkill, updateAgent } = require('~/models');
 const db = require('~/models');
@@ -926,6 +926,42 @@ describe('initializeClient — processAgent ACL gate', () => {
       signal: new AbortController().signal,
       endpointOption: makeEndpointOption(),
     });
+
+    expect(mockInitializeAgent).toHaveBeenCalledTimes(1);
+    expect(agentClientArgs.agent.edges).toEqual([]);
+  });
+
+  it("never hands off to a person's own agent, their own included", async () => {
+    const own = await writingOwnAgents(testUser._id.toString(), () =>
+      createAgent({
+        id: 'agent_own_1',
+        name: 'Own Agent',
+        provider: 'openai',
+        model: 'gpt-4',
+        author: testUser._id,
+        tools: [],
+      }),
+    );
+    await AclEntry.create({
+      principalType: PrincipalType.USER,
+      principalId: testUser._id,
+      principalModel: PrincipalModel.USER,
+      resourceType: ResourceType.AGENT,
+      resourceId: own._id,
+      permBits: PermissionBits.VIEW,
+      grantedBy: testUser._id,
+    });
+    const edges = [{ from: PRIMARY_ID, to: 'agent_own_1', edgeType: 'handoff' }];
+    mockInitializeAgent.mockResolvedValue(makePrimaryConfig(edges));
+
+    await runAsPerson(testUser._id.toString(), () =>
+      initializeClient({
+        req: makeReq(),
+        res: {},
+        signal: new AbortController().signal,
+        endpointOption: makeEndpointOption(),
+      }),
+    );
 
     expect(mockInitializeAgent).toHaveBeenCalledTimes(1);
     expect(agentClientArgs.agent.edges).toEqual([]);
@@ -1910,6 +1946,38 @@ describe('initializeClient — subagent loading', () => {
         signal: new AbortController().signal,
       }),
     ).rejects.toBe(resourceRecoveryError);
+  });
+
+  it("never offers a person's own agent as a subagent", async () => {
+    await writingOwnAgents(testUser._id.toString(), async () =>
+      grantView(
+        await createAgent({
+          id: 'agent_own_1',
+          name: 'Own Agent',
+          provider: 'openai',
+          model: 'gpt-4',
+          author: testUser._id,
+          tools: [],
+        }),
+      ),
+    );
+    mockInitializeAgent.mockResolvedValue(
+      makePrimaryConfig({
+        subagents: { enabled: true, allowSelf: false, agent_ids: ['agent_own_1'] },
+      }),
+    );
+
+    await runAsPerson(testUser._id.toString(), () =>
+      initializeClient({
+        req: makeSubagentReq(),
+        res: {},
+        signal: new AbortController().signal,
+        endpointOption: makeEndpointOption(),
+      }),
+    );
+
+    expect(agentClientArgs.agent.lazySubagentConfigs ?? []).toEqual([]);
+    expect(agentClientArgs.agent.subagentAgentConfigs ?? []).toEqual([]);
   });
 
   it('advertises a configured subagent without initializing it, then initializes it on selection', async () => {

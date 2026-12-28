@@ -52,17 +52,19 @@ const path = require('path');
 const { createHash, timingSafeEqual } = require('node:crypto');
 const express = require('express');
 const mongoose = require('mongoose');
-const { logger, USAGE_GROUP_BY } = require('@librechat/data-schemas');
+const { logger, USAGE_GROUP_BY, installationWork } = require('@librechat/data-schemas');
 const {
   getBalanceConfig,
   modelProviderIndex,
   legacyChatProvider,
   getTransactionsConfig,
   customEndpointBilling,
+  personLanguage,
 } = require('@librechat/api');
 const { requireJwtAuth } = require('~/server/middleware');
 const { getAppConfig } = require('~/server/services/Config/app');
 const { accessOf } = require('~/server/services/tenantAccess');
+const { agentLabel, storedAgentId } = require('~/server/services/ownVoiceIds');
 const db = require('~/models');
 
 const router = express.Router();
@@ -143,23 +145,37 @@ function seesEveryone(user) {
   return accessOf(user).kind === 'admin';
 }
 
-/** `{ key -> label }` for the dimensions whose names are the installation's own: people and voices. */
-async function labelsOf(groupBy, keys) {
+/**
+ * `{ key -> label }` for the dimensions whose names are the installation's own: people and voices. An agent of a person's own
+ * is named only to its person, whose documents alone are found (`agentLabel`).
+ */
+async function labelsOf(groupBy, keys, language) {
   const present = keys.filter((key) => key != null);
   if (present.length === 0) {
     return new Map();
   }
   try {
     if (groupBy === 'voice') {
-      const agents = await mongoose.models.Agent?.find({ id: { $in: present } })
-        .select('id name')
-        .lean();
-      return new Map((agents ?? []).map((agent) => [agent.id, agent.name]));
+      /* The names of what the report's rows are of, read after the report's own scope. */
+      const agents = await installationWork('admin-usage', () =>
+        mongoose.models.Agent?.find({ id: { $in: present.map(storedAgentId) } })
+          .select('id name')
+          .lean(),
+      );
+      const names = new Map((agents ?? []).map((agent) => [agent.id, agent.name]));
+      return new Map(
+        present.flatMap((key) => {
+          const label = agentLabel(names, key, language);
+          return label == null ? [] : [[key, label]];
+        }),
+      );
     }
     if (groupBy === 'person') {
-      const users = await mongoose.models.User?.find({ _id: { $in: present } })
-        .select('name username email')
-        .lean();
+      const users = await installationWork('admin-usage', () =>
+        mongoose.models.User?.find({ _id: { $in: present } })
+          .select('name username email')
+          .lean(),
+      );
       return new Map(
         (users ?? []).map((u) => [String(u._id), u.name || u.username || u.email || null]),
       );
@@ -295,7 +311,7 @@ router.get('/', requireJwtAuth, async (req, res) => {
   /** The person's rows, whatever `scope` says, unless the person may see everyone's. */
   const everyone = seesEveryone(req.user) && requested === 'all';
 
-  try {
+  const read = async () => {
     const report = await db.aggregateUsage({
       from,
       to,
@@ -306,7 +322,15 @@ router.get('/', requireJwtAuth, async (req, res) => {
     const labels = await labelsOf(
       groupBy,
       report.groups.map((group) => group.key),
+      personLanguage(req.headers),
     );
+    return { report, labels };
+  };
+
+  try {
+    const { report, labels } = everyone
+      ? await installationWork('admin-usage', read)
+      : await read();
     res.set('Cache-Control', 'no-store');
     return res.json({
       from: from.toISOString(),

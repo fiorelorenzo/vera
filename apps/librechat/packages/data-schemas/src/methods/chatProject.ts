@@ -18,10 +18,11 @@ export type ChatProjectSortDirection = 'asc' | 'desc';
 import { assertChatProjectParent, oneMoveAtATime } from './chatProjectParent';
 import { cleanMemoryTags, projectMemoryTag } from './chatProjectMemory';
 import {
-  sharedChatProjects,
+  openChatProjects,
   unshareChatProjects,
   leaveUnreachableProjects,
 } from './chatProjectSharing';
+import { passOf, readThrough, leaveOpen, installationWork } from '~/tenant/door';
 
 export type CreateChatProjectInput = {
   name: string;
@@ -31,6 +32,8 @@ export type CreateChatProjectInput = {
   parentProjectId?: string | null;
   /** TENANT-ONLY: the voice the project is bound to; `null` leaves it to the chat voice alone. */
   voice?: string | null;
+  /** TENANT-ONLY: the person is making it and will be asked what it is about. Read at creation alone. */
+  firstBrief?: boolean;
   /** TENANT-ONLY: older memory tags that belong to the project. */
   memoryTags?: string[];
   /** TENANT-ONLY: set only by the route that checked them against the tracker (`tenantProjectWork.js`). */
@@ -45,6 +48,9 @@ export type UpdateChatProjectInput = Partial<CreateChatProjectInput> & {
 
 /** A reference is `<provider id>/<model id>`; this bounds what the project row stores, the allowed-list check is the caller's. */
 export const MAX_MODEL_OVERRIDE_LENGTH = 200;
+
+/** How long after a project is made its first brief may still be written with no proposal. */
+export const FIRST_BRIEF_MS: number = 24 * 60 * 60 * 1000;
 
 export const CHAT_PROJECT_CONFLICT = 'Project revision conflict';
 
@@ -90,6 +96,8 @@ export interface ChatProjectMethods {
     limits?: Partial<ChatProjectLimits>,
   ): Promise<IChatProject | null>;
   deleteChatProject(user: string, projectId: string): Promise<DeleteChatProjectResult>;
+  /** TENANT-ONLY: every project of `user`'s bound to `voice` is bound to none. */
+  unbindChatProjectsVoice(user: string, voice: string): Promise<void>;
   deleteUserChatProjects(user: string): Promise<number>;
   addChatProjectFile(
     user: string,
@@ -420,6 +428,7 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
 
     const project = await ChatProject.create({
       ...sanitized,
+      ...(input.firstBrief === true && { firstBriefUntil: new Date(Date.now() + FIRST_BRIEF_MS) }),
       user,
       conversationCount: 0,
       lastConversationAt: null,
@@ -434,17 +443,23 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     if (own) {
       return own;
     }
-    const access = (await sharedChatProjects(mongoose, user)).get(projectId);
-    if (!access) {
+    const grant = (await openChatProjects(mongoose, user)).get(projectId);
+    if (!grant) {
       return null;
     }
+    const { access, owner } = grant;
     const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument>;
-    const project = await ChatProject.findById(projectId).lean<IChatProject>();
+    const pass = passOf('project', { _id: projectId, user: owner });
+    const project = await readThrough(pass, () =>
+      ChatProject.findById(projectId).lean<IChatProject>(),
+    );
     if (!project) {
       return null;
     }
-    /** The owner's activity, older tags and tracker links are theirs: a member gets their own activity and no link. */
-    const { trackerLinks: _links, ...record } = project;
+    /* A chat turn of a member reads the record again (its plan, its context). */
+    leaveOpen(pass);
+    /** The owner's activity, older tags, tracker links and first question are theirs: a member gets their own activity alone. */
+    const { trackerLinks: _links, firstBriefUntil: _until, ...record } = project;
     return { ...record, ...(await ownActivity(user, project)), access } as IChatProject;
   }
 
@@ -492,7 +507,11 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     const sortBy = normalizeSortBy(options.sortBy);
     const sortDirection = normalizeSortDirection(options.sortDirection);
     const sortOrder: SortOrder = sortDirection === 'asc' ? 1 : -1;
-    const shared = await sharedChatProjects(mongoose, user);
+    const grants = await openChatProjects(mongoose, user);
+    const shared = new Map([...grants].map(([id, grant]) => [id, grant.access]));
+    for (const [id, { owner }] of grants) {
+      leaveOpen(passOf('project', { _id: id, user: owner }));
+    }
     const filters: FilterQuery<IChatProjectDocument>[] = [
       shared.size === 0
         ? { user }
@@ -776,7 +795,7 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     /** A file deleted between the release and the attach has already run its project
      *  cleanup, so the reference added after it would dangle; take it back out. */
     const dropIfFileDeleted = async (attached: IChatProject): Promise<IChatProject> => {
-      if (await File.exists({ _id: file._id })) {
+      if (await File.exists({ _id: file._id, user })) {
         return attached;
       }
       await ChatProject.updateOne(
@@ -831,6 +850,11 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     return project ?? getOwnedChatProject(user, projectId);
   }
 
+  async function unbindChatProjectsVoice(user: string, voice: string): Promise<void> {
+    const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument>;
+    await ChatProject.updateMany({ user, voice }, { $unset: { voice: 1 } });
+  }
+
   async function deleteChatProject(
     user: string,
     projectId: string,
@@ -859,9 +883,8 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
 
     await unshareChatProjects(mongoose, [projectId]);
     /** The chats of whoever it was shared with leave it too. */
-    const conversationResult = await Conversation.updateMany(
-      { chatProjectId: projectId },
-      { $unset: { chatProjectId: '' } },
+    const conversationResult = await installationWork('grant-change', () =>
+      Conversation.updateMany({ chatProjectId: projectId }, { $unset: { chatProjectId: '' } }),
     );
     const deleteResult = await ChatProject.deleteOne(projectFilter);
 
@@ -952,6 +975,7 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
         ? oneMoveAtATime(user, () => updateChatProject(user, projectId, input, limits))
         : updateChatProject(user, projectId, input, limits),
     deleteChatProject,
+    unbindChatProjectsVoice,
     deleteUserChatProjects,
     addChatProjectFile,
     removeChatProjectFile,

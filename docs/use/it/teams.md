@@ -1,0 +1,41 @@
+# Team
+
+Un team è un gruppo di persone che lavorano insieme. Ci sono dove l'installazione ha i team attivi: senza, nell'app non se ne parla. Quello che un team condivide (progetti, artefatti, agenti) non è ancora compreso.
+
+## Creare un team
+
+Premi **Crea un team** sotto i tuoi progetti nella colonna delle chat, oppure sotto le tue cose nelle pagine **Progetti**, **Agenti** e **Artefatti**. Lo propone anche il pannello di condivisione quando una cosa tua è condivisa con due o più persone. Dai un nome al team: ne sei **Proprietario** e si apre la sua pagina.
+
+La riga compare solo dove puoi creare un team. Quando sei in un team, lì vedi i tuoi team per nome, e il nome apre la pagina del team.
+
+## Invitare persone
+
+Nella pagina del team, in **Persone**, scrivi uno o più indirizzi, scegli il ruolo e premi **Invita**. Ogni indirizzo risponde per sé: inviato, già nel team, non consentito, oppure niente posta. L'invito arriva per mail, vale 7 giorni e si apre solo per il suo indirizzo. **Invia di nuovo** ne manda uno nuovo, **Annulla invito** lo chiude.
+
+Dove puoi invitare solo chi ha già un account, la pagina dice che riceve l'invito se ne ha uno. Non dice mai se ce l'ha.
+
+Gli inviti tutti insieme sono limitati. Dopo un'attesa breve la pagina continua da sola; dopo una lunga si ferma, lascia nel campo gli indirizzi non inviati e dice quando riprovare.
+
+## Rispondere a un invito
+
+- **Non hai un account:** il link nella mail ti chiede nome e password, poi conosci la tua Vera. Sopra il pulsante dice cosa vedrà il team di te e cosa resta solo tuo.
+- **Hai un account:** accedi, poi premi **Guarda** nella nuova chat. Dice cosa vedrà il team di te (nome e indirizzo) e cosa resta solo tuo (chat, memoria, file e account). Premi **Accetta** o **No, grazie**. La password non ti viene chiesta di nuovo.
+- **L'installazione accede con l'account aziendale:** accedi con quello e rispondi allo stesso modo.
+- **Eri un ospite qui:** la pagina del link dice, prima di continuare, che ciò che è stato condiviso con te come ospite non sarà più raggiungibile.
+- **Il tuo indirizzo è nell'elenco dell'installazione:** il link non crea un account; chiedi a chi gestisce questa Vera di invitarti.
+
+Un invito annullato dice che è finito. Un link usato o scaduto non funziona.
+
+## Persone e ruoli
+
+Ogni persona ha uno o più ruoli: **Proprietario**, **Admin**, **Membro**, oppure uno creato dal team. Ne aggiungi uno con il più e ne togli dove la pagina lo offre. Non puoi dare, cambiare o togliere un ruolo con un permesso che non hai.
+
+**Togli** chiude subito l'accesso di qualcuno; le cose del team restano al team, e le sue chat, la memoria, i file e gli account restano suoi. **Esci dal team** fa lo stesso con te. L'ultimo proprietario non può uscire: prima cede o chiude il team.
+
+## Impostazioni
+
+Il nome del team e una tabella di cosa può fare ogni ruolo. Premi una casella per cambiarla. **Nuovo ruolo** ne crea uno; un ruolo che qualcuno ha non si elimina finché non glielo togli.
+
+**Cedi il team a un altro** lo fa proprietario e poi toglie a te quel ruolo, così il team ne ha sempre uno. **Chiudi il team** toglie subito l'accesso a tutti. Le cose del team diventano tue e private, gli account collegati si scollegano e la memoria comune si cancella. Per confermare scrivi il nome del team.
+
+Il team dell'installazione mostra solo le persone: i loro ruoli si gestiscono nelle **Impostazioni**.

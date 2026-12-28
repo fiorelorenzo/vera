@@ -2,6 +2,7 @@ import { Schema } from 'mongoose';
 import { SystemRoles, STATEFUL_CODE_ENVIRONMENTS } from 'librechat-data-provider';
 import { applySearchTokens } from '~/models/plugins/searchTokens';
 import { isReservedTenantId } from '~/config/tenantContext';
+import { guardExtraRoles } from '~/tenant/rolesHeld';
 import { USER_SEARCH_TOKEN_FIELDS } from '~/utils/search';
 import { IUser } from '~/types';
 
@@ -12,6 +13,30 @@ const SessionSchema = new Schema(
       type: String,
       default: '',
     },
+  },
+  { _id: false },
+);
+
+/**
+ * TENANT-ONLY: a person's own version of the first agent (`docs/develop/head/new-chat.md`, "Each person's Vera"). Every part is
+ * optional and absent means the installation's; the head checks the values against the ids it knows before it writes them
+ * (`api/server/services/tenantVera.js`).
+ */
+const VeraSchema = new Schema(
+  {
+    look: {
+      type: new Schema(
+        { character: String, color: String, accessory: String, glasses: Boolean },
+        { _id: false },
+      ),
+      default: undefined,
+    },
+    answer: {
+      type: new Schema({ length: String, tone: String, address: String }, { _id: false }),
+      default: undefined,
+    },
+    /** Names of servers the person does not want her to use. */
+    off: { type: [String], default: undefined },
   },
   { _id: false },
 );
@@ -73,6 +98,9 @@ const userSchema: Schema<IUser> = new Schema<IUser>(
       type: String,
       default: SystemRoles.USER,
     },
+    /* TENANT-ONLY: the person's other head roles, and the `role` they were written beside (tenant/rolesHeld.ts). */
+    extraRoles: { type: [String], default: undefined },
+    extraRolesFor: { type: String },
     googleId: {
       type: String,
     },
@@ -249,6 +277,20 @@ const userSchema: Schema<IUser> = new Schema<IUser>(
         initiativePush: {
           type: Boolean,
         },
+        /** TENANT-ONLY: how this person's first agent looks, how it answers them and what it may not use for them. */
+        vera: {
+          type: VeraSchema,
+          default: undefined,
+        },
+        /**
+         * TENANT-ONLY: the first minutes (`docs/develop/head/new-chat.md`): the screen a new account is at, until it finishes or
+         * leaves them. Written only as an account is made and absent otherwise, so no default: a default would reach the
+         * accounts of before.
+         */
+        firstMinutes: {
+          type: String,
+          maxlength: 16,
+        },
       },
       default: {},
     },
@@ -298,6 +340,9 @@ const userSchema: Schema<IUser> = new Schema<IUser>(
   },
   { timestamps: true },
 );
+
+/* TENANT-ONLY */
+guardExtraRoles(userSchema);
 
 userSchema.index({ email: 1, tenantId: 1 }, { unique: true });
 userSchema.index({ role: 1, tenantId: 1 });

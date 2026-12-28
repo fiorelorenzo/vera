@@ -45,7 +45,7 @@ The keys are not in backups. A restore makes new ones at its render, and the onl
 | the runner and the `connect` kit, on a person's machine | nothing | nothing | the machine's own key, never an identity |
 | the outside doors (LOR-1843, being built) | they run in the head's process: signed as the head, naming the machine `outside-app` | nothing | what the head has |
 
-No other container has the old secret: `meilisearch` and `gws` load the head's `secrets.env` with `VERA_IDENTITY_KEY` blanked.
+No other container has the old secret: `meilisearch` and `gws`, third parties' containers, are each given a file with only the variables they read.
 
 `src/secrets/identity-doors.test.mjs` holds every door in this table to the same list of refusals, and tries everything the code reader and the browsers' broker are given as a signing key.
 
@@ -102,9 +102,34 @@ Beside the tenant lists, `apps/librechat/config/record-owners.js` puts every one
 
 A spec fails when a collection is in no kind or in two, or names a field its model does not have. The fields no schema can prove, of a collection with no model or inside a free-form value, are written out in the spec. Nothing filters by these kinds yet: they change no query and no record.
 
+## One door to another person's record
+
+What somebody else owns is read one way (`data-schemas/src/tenant/door.ts`): the grant is checked first, then a **pass** is made for that record alone, with what the record brings with it, named in `SHARED_KINDS`:
+
+| Shared | It brings |
+| --- | --- |
+| a chat (its shared link) | the chat, its messages and the files they hold |
+| a project | nothing: a member's chats and files in it are their own |
+| an agent | its actions and attached files (its avatar is a field of the record) |
+| a skill | its files |
+| a prompt group | its prompts |
+| a file, a connector, a code environment | nothing |
+
+A narrow read runs through the pass (`readThrough`): a query of a model for anything else, another record of the same owner included, is refused there, and so is any write but an update of the record's own bookkeeping (who opened a shared chat, the files its link lists), never one that would insert. A refused read is a fault, never an answer that the thing is not there. The guard sits where the tenant rule does, so a model's own `bulkWrite` and the database driver are outside it. A route or a run that also reads the person's own records keeps the record open for the request instead (`leaveOpen`), and the rule that filters by owner asks `isOpened` about each query: a record is open to the person the grant was checked for and nobody else, and only a check that asked to edit or delete excuses a change to it: removing the record takes one that asked to delete, and of what the record brings only an agent's or an assistant's actions, a skill's files and a group's prompts are ever changed through it. Nothing filters by owner yet, so outside `readThrough` no query is refused. A check that first reads the record by its own id names that read (`grant-check`) and opens what it said yes to. An assistant is shared by the endpoint's configuration rather than a grant: where the endpoint keeps them private nothing opens another's, and elsewhere the request that asks for one opens it. An artifact's door is its service's own (`src/services/artifacts/store.mjs`), which answers "not found" for every artifact the person has no grant on.
+
+The installation's own work over people's records names why, from the closed list `INSTALLATION_REASONS`: `installationWork` within the tenant, `runAsSystem` across tenants. It is named around the query that needs it, not around what runs next: a sign-in names its lookups by address, token or credential and the one write that uses up what it found, the guest register and the invitations each of theirs. Work done for one person runs as that person (`runAsPerson`: building their export, taking away what an ended guest made), so whatever else it reaches is judged as their query would be. Erasure is still named as a whole, a list of names and addresses that a people picker or a member list reads is `directory`, and an administrator's work on accounts, behind its capability check, is `administration`. A query by a record's own key names its owner too: by the owner the caller has in hand, or `...askingOwner()` where the method has none, which adds the signed-in person and is empty in the installation's own work and where nobody is signed in. Every file that uses `runAsSystem` or the database driver past the models is listed with its reason in `apps/librechat/config/system-calls.js`, and a spec fails on a new use.
+
+## Several roles on the head
+
+A person's account has one head role in `role` and their others in `extraRoles` ([Several roles](../administer/multi-user.md#several-roles)). An ACL entry, a capability or a configuration override reaches them through `getUserPrincipals`, which reads `extraRoles` from the account and adds a principal for each. A permission of a role is asked through `packages/api/src/tenant/roleSum.ts`, which adds up the documents of every role they hold. `extraRoles` counts only while the account holds the `role` it was written beside (`extraRolesFor`), never for a guest, is written by the admin routes alone (`/api/admin/extra-roles`, which the role sync calls, and the role members' removal), and is dropped by any other write through the model that changes `role`. Where configuration layers of two of their roles disagree, the layer of `role` wins. Every other read of `role`, and every read of a role document, is listed with why one role is enough there in `apps/librechat/config/role-reads.js`, and a spec fails on a new one.
+
+## Teams
+
+`verateams` holds a team and `veramemberships` who is in it (`packages/data-schemas/src/models/team.ts`). The installation's own team is one record, made at the head's start, and nothing more: its name, roles and people are the tenant file's and the accounts, so it has no memberships and a release before loses nothing. Erasing a person removes their memberships and takes their name off what they made and whom they asked in; their export lists their teams.
+
 ## Queries that name no owner
 
-Before anything is refused, the head can say what would be. It is off unless `VERA_OWNER_REPORT` is set: `true` logs one warning a place (`[owner] would refuse ...`), an absolute path appends one JSON line a place to that file. A report holds the collection, the operation, the calling file and the one it was called from, why (no person named, or another one) and who asked (a signed-in person, nobody, the system). It never holds a filter or a record, and the query runs exactly as before.
+Before anything is refused, the head can say what would be. It is off unless `VERA_OWNER_REPORT` is set: `true` logs one warning a place (`[owner] would refuse ...`), an absolute path appends one JSON line a place to that file. A report holds the collection, the operation, the calling file and the one it was called from, why (no person named, or another one) and who asked (a signed-in person or nobody). It never holds a filter or a record, and the query runs exactly as before.
 
 An installation turns it on with `VERA_OWNER_REPORT=true` in `install.env` ([running](../operate/running.md#finding-queries-that-name-no-owner)); the head is then given the file's path. A hand edit of the head's env file does not last over a render. Prefer a path to `true`: the log is rotated away. Neither a line nor its fallback to the log carries a person's id, a request id or a request path.
 
@@ -113,8 +138,20 @@ It covers the person and shared collections kept by a model or by `tenantCollect
 - **Only the head is covered.** The services that read the database with their own drivers (skills, planning, projects, routine notify, Settings, the spend ledger) report nothing.
 - **Silence means nothing ran.** A path nobody used while it was on is never listed.
 - **Another person** is only told apart where the owner is an account id and somebody is signed in. Another person's email or owner hash goes unsaid, and so do the encrypted collections.
-- **Exceptions are wide.** `OWNER_EXCEPTIONS` (`packages/data-schemas/src/tenant/owner.ts`) skips all of `aclentries`, and a file exception hides any query of that collection with the file anywhere among its callers.
-- A native query written without the wrapper, a model's own `bulkWrite`, a `$lookup` or `$unionWith` into another collection, an owner an update or a replacement removes, an upsert written as a pipeline and a team's records (no owner field yet) are not judged. The query a `populate` makes may name no file.
+- **Named work and open records are not said.** The installation's own work (`installationWork`, `runAsSystem`) and a query that asks only for records a grant opened to the person asking (see below) are left out; a change to an open record only where the grant was to change it. A `save()` is never left out for that.
+- **Exceptions are wide.** `OWNER_EXCEPTIONS` (`packages/data-schemas/src/tenant/owner.ts`) skips all of `aclentries`.
+- A native query written without the wrapper, a model's own `bulkWrite`, a `$lookup` or `$unionWith` into another collection, an owner an update or a replacement removes, and an upsert written as a pipeline are not judged. A team's records (`verateams`, `veramemberships`) name their team, or the person a membership is about; which teams the asking person is in is not known where the query runs, so another team's id is not told apart. The query a `populate` makes may name no file.
+
+### Refusing them (designed, not built)
+
+The next step refuses what the report lists. It is off until a line of its own in `install.env` turns it on, and turning it on turns the report on too, so every refusal is also a line there with its place.
+
+- **What is refused** is exactly what the report says today: the same judge, the same exceptions, work named as the installation's and records a grant opened still pass. A refused query never runs, so nothing is half written by it; what the same request wrote before it stays.
+- **What a person sees** is an error, never an empty list or "not found", which would read as their data being gone. The request answers `500` with the code `OWNER_UNNAMED`, and the screen says: "Vera stopped this to keep each person's data apart. Nothing of yours was lost. Tell whoever runs Vera." An answer being streamed ends with the same words. A schedule or another job with nobody at hand records its run as failed with them, and is tried again as any failed run is.
+- **What the administrator sees** is the line in `owner-report.jsonl`, the same sentence in the head's log with the collection and the calling file, never a filter or a record, and `veractl doctor` saying that refusals happened since the last start.
+- **How it is turned back**: remove the line, or set it to `false`, and run `veractl up`. Nothing stored differs between refusing and not, so there is nothing to repair, and `veractl rollback` to a release from before works as for any other.
+
+It becomes the default only after the report has stayed empty, apart from the places with a written reason, in the full suites and for some days on a real installation.
 
 ## Updating from the shared secret
 

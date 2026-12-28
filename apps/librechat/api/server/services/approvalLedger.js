@@ -1,5 +1,6 @@
-const { logger } = require('@librechat/data-schemas');
+const { logger, installationWork } = require('@librechat/data-schemas');
 const { Constants, APPROVED_IN_CHAT_MARK } = require('librechat-data-provider');
+const { agentLabel, storedAgentId } = require('./ownVoiceIds');
 const db = require('~/models');
 
 /**
@@ -480,21 +481,36 @@ async function recordAnsweredQuestion({ userId, gateId, asked }) {
  * @param {number} [params.limit]
  * @param {object} [params.servers] the installation's MCP servers, which say which tools are messages
  */
-async function listApprovalLedger({ viewerId, canReadAll, state, q, cursor, limit, servers }) {
+async function listApprovalLedger({
+  viewerId,
+  canReadAll,
+  state,
+  q,
+  cursor,
+  limit,
+  servers,
+  language = 'en',
+}) {
   /** Required here, not at the top: the write paths above load with every MCP call, and a suite
    * that mocks `@librechat/data-schemas` must not have to build the models to import them. */
   const { User, Agent, Conversation } = require('~/db/models');
-  const page = await db.listApprovalLedger({
-    ...(canReadAll ? {} : { user: viewerId }),
-    state,
-    q,
-    cursor,
-    limit,
-  });
+  const list = () =>
+    db.listApprovalLedger({
+      ...(canReadAll ? {} : { user: viewerId }),
+      state,
+      q,
+      cursor,
+      limit,
+    });
+  /* TENANT-ONLY: everybody's rows are an administrator's to read, after the capability check (`canReadAll`). */
+  const page = await (canReadAll ? installationWork('administration', list) : list());
 
   const viewer = String(viewerId);
   const userIds = [...new Set(page.rows.map((row) => String(row.user)))];
-  const agentIds = [...new Set(page.rows.map((row) => row.agentId).filter(Boolean))];
+  /* An agent of a person's own is named only to its person: to anyone else its rows say "A personal agent". */
+  const agentIds = [...new Set(page.rows.map((row) => row.agentId).filter(Boolean))].map(
+    storedAgentId,
+  );
   const ownConversationIds = [
     ...new Set(
       page.rows
@@ -504,14 +520,18 @@ async function listApprovalLedger({ viewerId, canReadAll, state, q, cursor, limi
   ];
   const [users, agents, conversations] = await Promise.all([
     userIds.length > 0
-      ? User.find({ _id: { $in: userIds } })
-          .select('name username email')
-          .lean()
+      ? installationWork('directory', () =>
+          User.find({ _id: { $in: userIds } })
+            .select('name username email')
+            .lean(),
+        )
       : [],
     agentIds.length > 0
-      ? Agent.find({ id: { $in: agentIds } })
-          .select('id name')
-          .lean()
+      ? installationWork('directory', () =>
+          Agent.find({ id: { $in: agentIds } })
+            .select('id name')
+            .lean(),
+        )
       : [],
     ownConversationIds.length > 0
       ? Conversation.find({ user: viewer, conversationId: { $in: ownConversationIds } })
@@ -553,7 +573,7 @@ async function listApprovalLedger({ viewerId, canReadAll, state, q, cursor, limi
       ...(messageOfRow(row) && { message: messageOfRow(row) }),
       ...(row.question && { question: row.question }),
       who: { name: userName.get(String(row.user)) ?? null, own },
-      voice: (row.agentId && voiceName.get(row.agentId)) || null,
+      voice: (row.agentId && agentLabel(voiceName, row.agentId, language)) || null,
       conversation:
         own && row.question == null
           ? { id: row.conversationId, exists: openable.has(row.conversationId) }

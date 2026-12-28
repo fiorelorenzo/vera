@@ -17,6 +17,7 @@ import type {
 } from '~/types/schedule';
 import { tenantSafeBulkWrite } from '~/utils/tenantBulkWrite';
 import { createIndexesWithRetry } from '~/utils/retry';
+import { askingOwner } from '~/tenant/door';
 
 const DUPLICATE_KEY = 11000;
 
@@ -580,7 +581,7 @@ export function createScheduleMethods(mongoose: typeof import('mongoose')): Sche
     id: string,
     userId?: string | Types.ObjectId,
   ): Promise<ISchedule | null> {
-    const filter: Record<string, unknown> = { id, deleting: { $ne: true } };
+    const filter: Record<string, unknown> = { id, deleting: { $ne: true }, ...askingOwner() };
     if (userId != null) {
       filter.user = userId;
     }
@@ -764,7 +765,7 @@ export function createScheduleMethods(mongoose: typeof import('mongoose')): Sche
    * a different claimer now holds.
    */
   async function releaseLease(id: string, expectedClaimToken?: string): Promise<boolean> {
-    const filter: Record<string, unknown> = { id };
+    const filter: Record<string, unknown> = { id, ...askingOwner() };
     if (expectedClaimToken !== undefined) {
       filter.claimToken = expectedClaimToken;
     }
@@ -781,7 +782,10 @@ export function createScheduleMethods(mongoose: typeof import('mongoose')): Sche
    * changed `leaseBy`, so this correctly no-ops and never strips the new holder's lease.
    */
   async function releaseLeaseByHolder(id: string, leaseBy: string): Promise<void> {
-    await Schedule().updateOne({ id, leaseBy }, { $unset: { leaseUntil: 1, leaseBy: 1 } });
+    await Schedule().updateOne(
+      { id, leaseBy, ...askingOwner() },
+      { $unset: { leaseUntil: 1, leaseBy: 1 } },
+    );
   }
 
   /**
@@ -805,6 +809,7 @@ export function createScheduleMethods(mongoose: typeof import('mongoose')): Sche
         id,
         claimToken,
         deleting: { $ne: true },
+        ...askingOwner(),
         ...(requireEnabled ? { enabled: true } : {}),
         leaseUntil: { $gt: new Date() },
       })
@@ -827,7 +832,7 @@ export function createScheduleMethods(mongoose: typeof import('mongoose')): Sche
     expectedNextRunAt?: Date | null,
     expectedClaimToken?: string,
   ): Promise<boolean> {
-    const filter: Record<string, unknown> = { id };
+    const filter: Record<string, unknown> = { id, ...askingOwner() };
     if (expectedNextRunAt !== undefined) {
       filter.nextRunAt = expectedNextRunAt;
     }
@@ -896,7 +901,7 @@ export function createScheduleMethods(mongoose: typeof import('mongoose')): Sche
     scheduledFor: string | Date,
   ): Promise<{ recorded: boolean; chatProjectId?: string } | null> {
     const run = await ScheduleRun()
-      .findOne({ scheduleId, scheduledFor: new Date(scheduledFor) })
+      .findOne({ scheduleId, scheduledFor: new Date(scheduledFor), ...askingOwner() })
       .select('chatProjectId')
       .lean<{ chatProjectId?: string | null } | null>();
     if (run == null) {
@@ -1052,7 +1057,12 @@ export function createScheduleMethods(mongoose: typeof import('mongoose')): Sche
         return true;
       }
       const holder = await ScheduleRun()
-        .findOne({ scheduleId, scheduledFor, status: { $in: ACTIVE_RUN_STATUSES } })
+        .findOne({
+          scheduleId,
+          scheduledFor,
+          status: { $in: ACTIVE_RUN_STATUSES },
+          ...askingOwner(),
+        })
         .select('_id')
         .lean();
       return holder != null ? 'in_progress' : false;
@@ -1063,6 +1073,7 @@ export function createScheduleMethods(mongoose: typeof import('mongoose')): Sche
         scheduledFor,
         status: { $in: ACTIVE_RUN_STATUSES },
         $or: [{ abortSource: { $ne: 'stop' } }, { abortPersistedAt: { $exists: true } }],
+        ...askingOwner(),
       },
       { $set: { abortRequestedAt: now, ...(source ? { abortSource: source } : {}) } },
     );
@@ -1071,7 +1082,7 @@ export function createScheduleMethods(mongoose: typeof import('mongoose')): Sche
     }
     // An unresolved stop attempt holds the source; renew freshness only.
     const renewed = await ScheduleRun().updateOne(
-      { scheduleId, scheduledFor, status: { $in: ACTIVE_RUN_STATUSES } },
+      { scheduleId, scheduledFor, status: { $in: ACTIVE_RUN_STATUSES }, ...askingOwner() },
       { $set: { abortRequestedAt: now } },
     );
     return (renewed.matchedCount ?? 0) > 0;
@@ -1107,7 +1118,7 @@ export function createScheduleMethods(mongoose: typeof import('mongoose')): Sche
     'status' | 'abortRequestedAt' | 'abortSource' | 'abortPersistedAt' | 'mcp'
   > | null> {
     return ScheduleRun()
-      .findOne({ scheduleId, scheduledFor })
+      .findOne({ scheduleId, scheduledFor, ...askingOwner() })
       .select('status abortRequestedAt abortSource abortPersistedAt mcp')
       .lean<Pick<
         IScheduleRun,
@@ -1269,6 +1280,7 @@ export function createScheduleMethods(mongoose: typeof import('mongoose')): Sche
         ],
         ...notAlreadySettled,
         ...revisionFilter,
+        ...askingOwner(),
       },
       { $set: { lastRun: { ...lastRun, scheduledFor } } },
       // Run-state bookkeeping, not a config edit: re-affirmed pauses would
@@ -1334,6 +1346,7 @@ export function createScheduleMethods(mongoose: typeof import('mongoose')): Sche
         countedFor: { $ne: params.scheduledFor },
         ...revisionFilter,
         ...counterOrderFilter,
+        ...askingOwner(),
       },
       {
         $set: {
@@ -1359,7 +1372,7 @@ export function createScheduleMethods(mongoose: typeof import('mongoose')): Sche
     // update above (which must run regardless of enabled state).
     if (isSuccess) {
       await Schedule().updateOne(
-        { id: params.scheduleId, enabled: true },
+        { id: params.scheduleId, enabled: true, ...askingOwner() },
         { $unset: { disabledReason: 1 } },
       );
     }
@@ -1591,6 +1604,7 @@ export function createScheduleMethods(mongoose: typeof import('mongoose')): Sche
     // set false at the flip and true only after bookkeeping lands, so a crash between is
     // re-applied by the reconciler (getUnbookkeptRuns) while countedFor keeps counters idempotent.
     const runFilter = {
+      ...askingOwner(),
       scheduleId: params.scheduleId,
       scheduledFor: params.scheduledFor,
       status: { $in: ['started', 'requires_action'] },
@@ -1706,7 +1720,7 @@ export function createScheduleMethods(mongoose: typeof import('mongoose')): Sche
       });
     }
     await ScheduleRun().updateOne(
-      { scheduleId: params.scheduleId, scheduledFor: params.scheduledFor },
+      { scheduleId: params.scheduleId, scheduledFor: params.scheduledFor, ...askingOwner() },
       { $set: { bookkept: true } },
     );
   }
@@ -1772,7 +1786,7 @@ export function createScheduleMethods(mongoose: typeof import('mongoose')): Sche
       });
     }
     await ScheduleRun().updateOne(
-      { scheduleId: data.scheduleId, scheduledFor: data.scheduledFor },
+      { scheduleId: data.scheduleId, scheduledFor: data.scheduledFor, ...askingOwner() },
       { $set: { bookkept: true } },
     );
   }
@@ -1783,7 +1797,7 @@ export function createScheduleMethods(mongoose: typeof import('mongoose')): Sche
     details: { conversationId: string; droppedFileIds?: string[]; mcp?: IScheduleRun['mcp'] },
   ): Promise<void> {
     await ScheduleRun().updateOne(
-      { scheduleId, scheduledFor, conversationId: details.conversationId },
+      { scheduleId, scheduledFor, conversationId: details.conversationId, ...askingOwner() },
       {
         $set: {
           conversationId: details.conversationId,
@@ -1896,7 +1910,7 @@ export function createScheduleMethods(mongoose: typeof import('mongoose')): Sche
       });
     }
     await ScheduleRun().updateOne(
-      { scheduleId: params.scheduleId, scheduledFor: params.scheduledFor },
+      { scheduleId: params.scheduleId, scheduledFor: params.scheduledFor, ...askingOwner() },
       { $set: { bookkept: true } },
     );
   }
@@ -1961,7 +1975,7 @@ export function createScheduleMethods(mongoose: typeof import('mongoose')): Sche
   /** In-flight (non-terminal) runs of a schedule — the jobs a delete must abort. */
   async function getActiveRunsForSchedule(scheduleId: string): Promise<IScheduleRun[]> {
     return ScheduleRun()
-      .find({ scheduleId, status: { $in: ACTIVE_RUN_STATUSES } })
+      .find({ scheduleId, status: { $in: ACTIVE_RUN_STATUSES }, ...askingOwner() })
       .select('+checkpointNamespace')
       .lean<IScheduleRun[]>();
   }
@@ -2232,6 +2246,7 @@ export function createScheduleMethods(mongoose: typeof import('mongoose')): Sche
         deleting: { $ne: true },
         nextRunAt: { $exists: false },
         ...(expectedConfigRevision != null ? { configRevision: expectedConfigRevision } : {}),
+        ...askingOwner(),
       },
       { $set: { nextRunAt } },
     );
@@ -2328,7 +2343,7 @@ export function createScheduleMethods(mongoose: typeof import('mongoose')): Sche
     // MARGIN past its expiry, so a clock-ahead erasure worker cannot destroy a row a
     // skew-behind holder still legitimately claims.
     const deleting = await Schedule()
-      .findOne({ id })
+      .findOne({ id, ...askingOwner() })
       .select('_id leaseUntil deleting')
       .lean<Pick<ISchedule, 'leaseUntil' | 'deleting'>>();
     // A peer already erased this row. Do not touch orphan or unrelated run history.
@@ -2345,13 +2360,13 @@ export function createScheduleMethods(mongoose: typeof import('mongoose')): Sche
       return false;
     }
     const active = await ScheduleRun()
-      .findOne({ scheduleId: id, status: { $in: ACTIVE_RUN_STATUSES } })
+      .findOne({ scheduleId: id, status: { $in: ACTIVE_RUN_STATUSES }, ...askingOwner() })
       .select('_id')
       .lean();
     if (active != null) {
       return false;
     }
-    await ScheduleRun().deleteMany({ scheduleId: id });
+    await ScheduleRun().deleteMany({ scheduleId: id, ...askingOwner() });
     // Rows carrying a create-idempotency key leave a content-free TOMBSTONE instead
     // of vanishing: a create whose response was lost retries with the same key, and
     // if the owner deleted the schedule before that retry arrived, a hard delete
@@ -2366,7 +2381,7 @@ export function createScheduleMethods(mongoose: typeof import('mongoose')): Sche
       ...new Set(Object.keys(Schedule().schema.paths).map((path) => path.split('.')[0])),
     ].filter((field) => !TOMBSTONE_IDENTITY_FIELDS.has(field));
     const tombstoned = await Schedule().updateOne(
-      { id, deleting: true, clientRequestId: { $exists: true } },
+      { id, deleting: true, clientRequestId: { $exists: true }, ...askingOwner() },
       {
         $set: { erased: true, erasedAt: new Date(), enabled: false },
         $unset: Object.fromEntries(contentFields.map((field) => [field, 1])),

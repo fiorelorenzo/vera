@@ -3,12 +3,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse } from "yaml";
-import { credentialAad, readCredential } from "../../secrets/vault.mjs";
+import { readHolders } from "../../secrets/holder-keys.mjs";
+import { credentialAad, envelopeInfo, loadVaultKey, openSealed, readCredential, seal } from "../../secrets/vault.mjs";
 import { fakeGitHub } from "../code/github.fixture.mjs";
-import { createGitHubAccounts } from "./github-accounts.mjs";
+import { ACCOUNTS, createGitHubAccounts, resealSignIns } from "./github-accounts.mjs";
 import { memoryMongo } from "./mongo.fixture.mjs";
 import { ADMIN, EDITOR, can, makeSettings } from "./test-support.mjs";
 
@@ -32,7 +34,7 @@ async function world(t) {
     env: s.env,
     fetch: github.fetch,
   });
-  const value = (ref) => readCredential(join(s.clients, "homebase", file().credentials[ref]), { aad: credentialAad("homebase", ref), env: s.env });
+  const value = (ref) => readCredential(join(s.clients, "homebase", file().credentials[ref]), { aad: credentialAad("homebase", ref), tenant: file(), env: s.env });
   return { s, github, accounts, file, value };
 }
 
@@ -68,4 +70,48 @@ test("an App set up by hand takes its sign-in values with Vera Code off, and kee
   await own.settings.codeSetup.githubApp(ADMIN, { appId: "8", privateKey: PEM });
   assert.deepEqual(tenant().code.githubApp, { appId: 8, privateKey: "VERA_CODE_GITHUB_APP_KEY", slug: "vera" }, "another App keeps nothing of the first");
   assert.equal(tenant().credentials.VERA_CODE_GITHUB_CLIENT_SECRET, undefined);
+});
+
+test("stored sign-ins move to each person's key, one that does not open is named and left, and a second run moves nothing", async () => {
+  const env = { VERA_VAULT_KEY_FILE: join(mkdtempSync(join(tmpdir(), "sign-ins-")), "vault.key") };
+  const key = loadVaultKey({ env, create: true });
+  const aad = "homebase/github-user/u1";
+  const mongo = memoryMongo({
+    [ACCOUNTS]: [
+      { _id: "u1", sealed: seal('{"access":"a"}', { key, aad }) },
+      { _id: "u2", sealed: seal("x", { key: Buffer.alloc(32, 3), aad: "homebase/github-user/u2" }) },
+      { _id: "u3", unrevoked: true },
+    ],
+  });
+  const db = await mongo.db();
+  const first = await resealSignIns({ db, tenantId: "homebase", env });
+  assert.deepEqual([first.moved, first.failed.map((each) => each.id)], [1, ["github-sign-in/u2"]]);
+  const [moved, broken] = mongo.data[ACCOUNTS];
+  const holder = Object.values(readHolders("homebase", { env }).holders).find((each) => each.names?.userIds.includes("u1"));
+  assert.equal(envelopeInfo(moved.sealed).kid, holder.current);
+  assert.equal(openSealed(moved.sealed, { aad, env }), '{"access":"a"}');
+  assert.match(broken.sealed, /^vera-vault:v2:/);
+  assert.equal((await resealSignIns({ db, tenantId: "homebase", env })).moved, 0);
+});
+
+test("a renewal that ends after the sign-in was sealed again is still kept, since the refresh token it used is spent", async () => {
+  const env = { VERA_VAULT_KEY_FILE: join(mkdtempSync(join(tmpdir(), "renew-")), "vault.key") };
+  const key = loadVaultKey({ env, create: true });
+  const aad = "homebase/github-user/u1";
+  const old = { access: "a1", accessExpiresAt: 0, refresh: "r1", refreshExpiresAt: null };
+  const mongo = memoryMongo({ [ACCOUNTS]: [{ _id: "u1", githubId: 1, login: "someone", sealed: seal(JSON.stringify(old), { key, aad }) }] });
+  const accounts = createGitHubAccounts({
+    tenantNow: async () => ({ id: "homebase", code: { githubApp: { appId: 1, clientId: "Iv1.0123456789", clientSecret: "SECRET_REF" } } }),
+    credential: () => SECRET,
+    mongo,
+    env,
+    // While GitHub is asked, the move to their key seals the document again.
+    fetch: async () => {
+      await resealSignIns({ db: await mongo.db(), tenantId: "homebase", env });
+      return new Response(JSON.stringify({ access_token: "a2", refresh_token: "r2", expires_in: 28_800 }), { status: 200 });
+    },
+  });
+  assert.equal((await accounts.tokenFor("u1")).token, "a2");
+  const stored = JSON.parse(openSealed(mongo.data[ACCOUNTS][0].sealed, { aad, env }));
+  assert.deepEqual([stored.access, stored.refresh], ["a2", "r2"]);
 });

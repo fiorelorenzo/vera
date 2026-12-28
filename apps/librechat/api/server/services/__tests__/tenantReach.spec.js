@@ -74,6 +74,19 @@ describe('the note about what a person reaches through a voice', () => {
     expect(note('owner@example.com')).toBeNull();
   });
 
+  it('names what the person turned off, to someone who loses nothing else', () => {
+    const text = reachNote({
+      user: { email: 'sam@example.com' },
+      tools,
+      servers,
+      titleOf,
+      off: new Set(['crm']),
+    });
+    expect(text).toContain('turned these off for you on the Agents page');
+    expect(text).toMatch(/turn them back on: crm\./);
+    expect(text).toContain('only these services: Team wiki, dispatch.');
+  });
+
   it('is absent when the voice mounts no service', () => {
     expect(
       reachNote({ user: { email: 'olga@example.com' }, tools: ['execute_code'], servers }),

@@ -50,9 +50,13 @@
 //     this schema's vocabulary: reported, never touched. The ADMIN principal's grants are
 //     never touched at all - the startup seed gives it everything (`seedSystemGrants`,
 //     `packages/data-schemas/src/methods/systemGrant.ts:516-546`).
-//   - members: LibreChat's `user.role` is a single string, so a person holds exactly one
-//     role. Adding to a role moves them out of the previous one upstream (POST /members
-//     sets `role: name`, `packages/api/src/admin/roles.ts:553`). An email dropped from
+//   - members: LibreChat's `user.role` is a single string, so an account takes exactly one
+//     role there: of a person listed in several, the administrators' first, else the first of the
+//     file (`rostersOf`). Their other roles, `USER` among them where `access.member.members` names
+//     them, are kept in `user.extraRoles` through `/api/admin/extra-roles` (the fork's
+//     `tenant/extraRoles.ts`), and taken from whoever holds one the file no longer gives. Adding
+//     to a role moves them out of the previous one upstream (POST
+//     /members sets `role: name`, `packages/api/src/admin/roles.ts:553`). An email dropped from
 //     EVERY role's roster is demoted to USER - the offboarding direction this file exists to
 //     make expressible - while an email that moved between two declared roles is simply
 //     assigned to its new one (never demoted first; that would race the move). The syncing
@@ -72,7 +76,7 @@ import { fileURLToPath } from "node:url";
 import { loadTenant, PERMISSION_CAPABILITIES, SYSTEM_CAPABILITIES } from "../tenant/tenant.mjs";
 import { librechatLoginFile, tenantDir } from "../tenant/tenant-dir.mjs";
 import { headSession, headSessionFile } from "../tenant/head-session.mjs";
-import { agentMode, ownerEmail } from "../tenant/capabilities.mjs";
+import { agentMode, normalizeEmail, ownerEmail, rosteredEmails, rostersOf } from "../tenant/capabilities.mjs";
 import { sectionPermissions, adminPermissions } from "../tenant/sections.mjs";
 
 const BASE = process.env.LIBRECHAT_URL ?? "http://127.0.0.1:3080";
@@ -208,10 +212,11 @@ export async function readMembers(base, token, name) {
   for (let offset = 0; ; offset += 200) {
     const page = await api(base, token, `/api/admin/roles/${encodeURIComponent(name)}/members?limit=200&offset=${offset}`);
     const members = page?.members ?? [];
-    out.push(...members.map((m) => ({ userId: m.userId, email: (m.email ?? "").toLowerCase() })));
+    out.push(...members.map((m) => ({ userId: m.userId, email: (m.email ?? "").toLowerCase(), extra: m.extra === true })));
     if (members.length === 0 || out.length >= (page?.total ?? 0)) break;
   }
-  return out;
+  // Whose one role this is: who holds it beside another is kept by the extra roles' own steps.
+  return out.filter((member) => !member.extra).map(({ userId, email }) => ({ userId, email }));
 }
 
 /** `GET /api/admin/users/search` is a prefix-anchored regex on name/email/username
@@ -224,6 +229,86 @@ export async function findUserByEmail(base, token, email) {
   return hits[0];
 }
 
+/**
+ * The accounts of the head that are in no role of the installation, `address -> what it is`: a person's own (`PERSON`) and a guest's (`GUEST`). Read once and only
+ * when something is about to be given to an address: the file gives such an account nothing (the head refuses to), and only a new invitation changes what it is.
+ * Empty on a head without those roles.
+ */
+function outsiderAccounts(base, token) {
+  let read = null;
+  const of = (role, what) => readMembers(base, token, role).then(
+    (members) => members.map((member) => [member.email, what]),
+    (err) => {
+      if (!String(err.message).includes("-> 404")) throw err;
+      return [];
+    },
+  );
+  return () => (read ??= Promise.all([of("PERSON", "a person account"), of("GUEST", "a guest account")]).then((found) => new Map(found.flat())));
+}
+
+const outsiderWarning = (email, what) => `${email} has ${what}, which is in no role of the installation; the file gives it none`;
+
+/**
+ * The head roles `email` holds beside the one their account takes: every other declared role that lists them, and `USER` where
+ * `access.member.members` names them too. None for a person in no declared role, whose one role is `USER`.
+ */
+export function extraHeadRoles(tenant, email) {
+  const listed = rostersOf(tenant, email);
+  if (listed.length === 0) return [];
+  const names = listed.slice(1).map((role) => (role.admin ? "ADMIN" : role.name));
+  if ((tenant.access?.member?.members ?? []).some((each) => normalizeEmail(each) === email)) names.push("USER");
+  return names;
+}
+
+/** The accounts holding an extra role, `[{ userId, email, extraRoles }]`, or null on a head that keeps none (it answers 404). */
+async function readExtraRoles(base, token) {
+  try {
+    return (await api(base, token, "/api/admin/extra-roles"))?.users ?? [];
+  } catch (err) {
+    if (!String(err.message).includes("-> 404")) throw err;
+    return null;
+  }
+}
+
+/**
+ * The steps that give each account the extra roles the file gives it, after the steps that move members: the head drops an
+ * account's extra roles when its one role changes, so a moved account is given them again. The head lets nobody change their
+ * own, the syncing account included.
+ */
+async function planExtraRoles(tenant, base, token, moves, warnings, selfEmail, outsiders) {
+  const wanted = new Map();
+  for (const email of new Set(rosteredEmails(tenant))) {
+    const names = extraHeadRoles(tenant, email);
+    if (names.length > 0) wanted.set(email, names);
+  }
+  const holders = await readExtraRoles(base, token);
+  if (holders === null) {
+    if (wanted.size > 0) throw new Error(`this head keeps one role for each account, and the file gives ${[...wanted.keys()].join(", ")} more than one: update the head first`);
+    return [];
+  }
+  const moved = new Set(moves.filter((step) => step.action.endsWith("-member")).map((step) => step.email));
+  const held = new Map(holders.map((holder) => [normalizeEmail(holder.email), holder]));
+  const steps = [];
+  for (const email of new Set([...wanted.keys(), ...held.keys()])) {
+    const names = wanted.get(email) ?? [];
+    const holder = held.get(email);
+    const now = holder?.extraRoles ?? [];
+    if (!moved.has(email) && !holder?.stale && now.length === names.length && names.every((name) => now.includes(name))) continue;
+    if (selfEmail !== null && email === normalizeEmail(selfEmail)) {
+      warnings.push(`leaving ${email}'s other roles as they are: it is the syncing account, and nobody changes their own`);
+      continue;
+    }
+    if (holder === undefined && (await outsiders()).has(email)) continue;
+    const userId = holder?.userId ?? (await findUserByEmail(base, token, email))?.id;
+    if (userId === undefined) {
+      warnings.push(`${email} has no account yet; their other roles are given once they sign in`);
+      continue;
+    }
+    steps.push({ action: "set-extra-roles", email, userId, roles: names });
+  }
+  return steps;
+}
+
 // --- plan --------------------------------------------------------------------------------
 
 /**
@@ -234,6 +319,8 @@ export async function buildPlan(tenant, base, token, selfEmail = null) {
   const steps = [];
   const warnings = [];
   const declaredAnywhere = new Set(tenant.roles.flatMap((r) => r.members.map((e) => e.toLowerCase())));
+
+  const outsiders = outsiderAccounts(base, token);
 
   for (const role of tenant.roles) {
     // An `admin: true` role is the ADMIN system document: its grants are seeded with
@@ -251,10 +338,16 @@ export async function buildPlan(tenant, base, token, selfEmail = null) {
       }
     }
 
-    const declared = [...new Set(role.members.map((e) => e.toLowerCase()))].sort();
+    // Only the people whose one head role this is: listed here and in a role that comes first, they are moved there, never back and forth.
+    const declared = [...new Set(role.members.map((e) => e.toLowerCase()))].filter((email) => rostersOf(tenant, email)[0] === role).sort();
     const current = exists ? await readMembers(base, token, target) : [];
     for (const email of declared) {
       if (current.some((m) => m.email === email)) continue;
+      const outsider = (await outsiders()).get(email);
+      if (outsider !== undefined) {
+        warnings.push(outsiderWarning(email, outsider));
+        continue;
+      }
       const user = await findUserByEmail(base, token, email);
       if (!user) {
         warnings.push(`role "${role.name}": member ${email} has no account yet; nothing to assign until they sign in`);
@@ -283,6 +376,7 @@ export async function buildPlan(tenant, base, token, selfEmail = null) {
   }
   steps.push(...planMember(tenant, await readRole(base, token, "USER")));
   steps.push(...planAdmin(await readRole(base, token, "ADMIN"), tenant));
+  steps.push(...(await planExtraRoles(tenant, base, token, steps, warnings, selfEmail, outsiders)));
   return { steps, warnings };
 }
 
@@ -294,6 +388,7 @@ export function describeStep(step) {
     case "revoke": return `revoke ${step.capability} from role ${step.role}`;
     case "assign-member": return `assign ${step.email} to ${step.role}`;
     case "remove-member": return `remove ${step.email} from ${step.role} (back to USER)`;
+    case "set-extra-roles": return step.roles.length > 0 ? `give ${step.email} ${step.roles.join(", ")} beside their role` : `take ${step.email}'s other roles`;
     default: return step.action;
   }
 }
@@ -317,6 +412,9 @@ async function applyStep(base, token, step) {
       return;
     case "remove-member":
       await api(base, token, `/api/admin/roles/${encodeURIComponent(step.role)}/members/${step.userId}`, "DELETE");
+      return;
+    case "set-extra-roles":
+      await api(base, token, `/api/admin/extra-roles/${step.userId}`, "PUT", { roles: step.roles });
       return;
     default:
       throw new Error(`unknown step ${step.action}`);
@@ -343,10 +441,9 @@ export async function main({ dir = tenantDir(), base = BASE, credsPath, write = 
   // and the count would hit zero - `packages/api/src/admin/roles.ts:544-550`), and a
   // mid-run 403 would leave the plan half-applied. If the syncing account itself appears in
   // a non-admin roster, this run would be moving the operator; refuse to plan at all.
-  for (const role of tenant.roles) {
-    if (!role.admin && role.members.some((e) => e.toLowerCase() === selfEmail.toLowerCase())) {
-      throw new Error(`the syncing account ${selfEmail} is a member of non-admin role "${role.name}"; this run would move it out of ADMIN and break its own remaining calls, remove it from that roster first`);
-    }
+  const own = rostersOf(tenant, selfEmail)[0];
+  if (own !== undefined && !own.admin) {
+    throw new Error(`the syncing account ${selfEmail} is a member of non-admin role "${own.name}"; this run would move it out of ADMIN and break its own remaining calls, remove it from that roster first`);
   }
 
   const { token } = await headSession({ base, email: selfEmail, password, file: headSessionFile(credsPath), log });

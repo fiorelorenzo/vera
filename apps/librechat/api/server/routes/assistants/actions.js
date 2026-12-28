@@ -5,6 +5,7 @@ const {
   isActionDomainAllowed,
   blockFilteredActionProjection,
   validateActionOAuthMetadata,
+  openAssistant,
 } = require('@librechat/api');
 const { actionDelimiter, EModelEndpoint, removeNullishValues } = require('librechat-data-provider');
 const {
@@ -14,6 +15,7 @@ const {
   domainParser,
 } = require('~/server/services/ActionService');
 const { getOpenAIClient } = require('~/server/controllers/assistants/helpers');
+const validateAuthor = require('~/server/middleware/assistants/validateAuthor');
 const db = require('~/models');
 
 const router = express.Router();
@@ -69,6 +71,9 @@ router.post('/:assistant_id', async (req, res) => {
     const initialPromises = [];
 
     const { openai } = await getOpenAIClient({ req, res });
+    /* A private assistant is changed by its author or by who manages assistants, as its other routes ask. */
+    await validateAuthor({ req, openai });
+    openAssistant(assistant_id);
 
     initialPromises.push(db.getAssistant({ assistantId: assistant_id }));
     initialPromises.push(openai.beta.assistants.retrieve(assistant_id));
@@ -146,10 +151,7 @@ router.post('/:assistant_id', async (req, res) => {
     const promises = [];
 
     // Only update user field for new assistant documents
-    const assistantUpdateData = { actions };
-    if (!assistant_data) {
-      assistantUpdateData.user = req.user.id;
-    }
+    const assistantUpdateData = { actions, $setOnInsert: { user: req.user.id } };
     promises.push(db.updateAssistantDoc({ assistantId: assistant_id }, assistantUpdateData));
 
     // Only update user field for new actions
@@ -200,6 +202,8 @@ router.delete('/:assistant_id/:action_id/:model', async (req, res) => {
     req.body = req.body || {}; // Express 5: ensure req.body exists
     req.body.model = model;
     const { openai } = await getOpenAIClient({ req, res });
+    await validateAuthor({ req, openai });
+    openAssistant(assistant_id);
 
     const initialPromises = [];
     initialPromises.push(db.getAssistant({ assistantId: assistant_id }));
@@ -236,10 +240,7 @@ router.delete('/:assistant_id/:action_id/:model', async (req, res) => {
 
     const promises = [];
     // Only update user field if assistant document doesn't exist
-    const assistantUpdateData = { actions: updatedActions };
-    if (!assistant_data) {
-      assistantUpdateData.user = req.user.id;
-    }
+    const assistantUpdateData = { actions: updatedActions, $setOnInsert: { user: req.user.id } };
     promises.push(db.updateAssistantDoc({ assistantId: assistant_id }, assistantUpdateData));
     promises.push(db.deleteAction({ actionId: action_id, assistantId: assistant_id }));
 

@@ -1,6 +1,7 @@
-const { logger } = require('@librechat/data-schemas');
+const { logger, passOf, leaveOpen, installationWork } = require('@librechat/data-schemas');
 const { hasAgentBasedFileAccess } = require('@librechat/api');
 const { getResourcePermissionsMap } = require('~/server/services/PermissionService');
+const { lendersOf } = require('~/server/services/Files/permissions');
 const { getAgents, getFiles } = require('~/models');
 
 const getTenantId = (value) => value?.toString?.() ?? null;
@@ -34,7 +35,8 @@ const fileAccess = async (req, res, next) => {
       });
     }
 
-    const [file] = await getFiles({ file_id: fileId });
+    /* TENANT-ONLY: the record is looked up to ask for its grant. */
+    const [file] = await installationWork('grant-check', () => getFiles({ file_id: fileId }));
     if (!file) {
       return res.status(404).json({
         error: 'Not Found',
@@ -59,11 +61,18 @@ const fileAccess = async (req, res, next) => {
     }
 
     /** Agent-based access (file inherits agent permissions) */
-    const hasAgentAccess = await hasAgentBasedFileAccess(
-      { userId, role: userRole, fileId, fileOwner: file.user },
-      { getAgents, getResourcePermissionsMap },
+    const hasAgentAccess = await installationWork('grant-check', () =>
+      hasAgentBasedFileAccess(
+        { userId, role: userRole, fileId, fileOwner: file.user },
+        {
+          getAgents,
+          getResourcePermissionsMap,
+          lends: async (agent, ownerId) => (await lendersOf(agent, [ownerId])).has(ownerId),
+        },
+      ),
     );
     if (hasAgentAccess) {
+      leaveOpen(passOf('file', file));
       req.fileAccess = { file };
       return next();
     }

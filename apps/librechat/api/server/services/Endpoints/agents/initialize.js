@@ -113,7 +113,9 @@ const { checkPermission, findAccessibleResources } = require('~/server/services/
 const AgentClient = require('~/server/controllers/agents/client');
 const { processAddedConvo } = require('./addedConvo');
 const { addReachNote } = require('~/server/services/tenantReach');
+const { addAnswerNote, offServers } = require('~/server/services/tenantVera');
 const programKeys = require('~/server/services/outside/programKeys');
+const { neverATarget } = require('~/server/services/ownAgents');
 const { resolveTurnModel, addModelNote } = require('~/server/services/tenantModel');
 const { scheduledAgent } = require('~/server/services/tenantScheduleModel');
 const { addOtherVoicesNote } = require('~/server/services/tenantOtherVoices');
@@ -259,7 +261,9 @@ const initializeClientWithProvider = async ({
   }
   const appConfig = req.config;
   /* TENANT: the run of an event a program key sent finds no voice behind a handoff or a subagent that the key does not reach. */
-  const reached = programKeys.narrowing(req);
+  /** TENANT-ONLY: a person's own agent and the base of those are never delegated or handed off to (`ownAgents.js`). */
+  const narrowed = programKeys.narrowing(req);
+  const reached = (load) => neverATarget(narrowed(load));
   /* A run a program key narrows starts no turn by itself: that turn would carry no key to be judged by. */
   const completionWakeupsEnabled =
     backgroundCompletionWakeupsEnabled(appConfig?.endpoints?.[EModelEndpoint.agents]) &&
@@ -893,6 +897,8 @@ const initializeClientWithProvider = async ({
 
   /** TENANT-ONLY: with several people, a person who reaches fewer services than the voice describes is told which. */
   await addReachNote({ req, agent: primaryAgent, config: primaryConfig });
+  /** TENANT-ONLY: how this person asked their first agent to answer them, when it is the one answering. */
+  addAnswerNote({ req, config: primaryConfig });
   /** TENANT-ONLY: a choice the person's role refuses is skipped; the reply says so once. */
   addModelNote(primaryConfig, modelChoice.note);
   /** The model Vera picked because the person has no account for the voice's, unless the scheduled run's model took the turn. */
@@ -1066,6 +1072,8 @@ const initializeClientWithProvider = async ({
   }
   userMCPAuthMap ??= {};
   for (const [agentId, config] of agentConfigs) {
+    /** TENANT-ONLY: the first agent answers as the person asked when it is handed the chat, or added beside another. */
+    addAnswerNote({ req, config });
     if (agentToolContexts.has(agentId)) {
       continue;
     }
@@ -1757,7 +1765,12 @@ const initializeClientWithProvider = async ({
   await resolveSubagentTrees(rootSubagentConfigs);
   /** TENANT-ONLY: what the voices this turn may hand work to reach, for this person (`tenantOtherVoices.js`). */
   for (const config of rootSubagentConfigs.filter((each) => each?.id)) {
-    await addOtherVoicesNote(req.user, config, loadViewableSubagent);
+    await addOtherVoicesNote(
+      req.user,
+      config,
+      loadViewableSubagent,
+      offServers(req.user, req.config?.modelSpecs, config.id),
+    );
   }
 
   const graphMemberConfigsById = new Map(

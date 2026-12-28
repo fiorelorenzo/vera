@@ -23,6 +23,8 @@
 //   - `voices[].softDefault` <- `softDefault` on the same `VOICES` entries
 //   - `models.defaults`      <- `MAX_CONTEXT`/`MAX_OUTPUT`, hardcoded before, homed here
 import { isCodeReaderService, isCodeService, isPlanningService } from "./service-servers.mjs";
+import { isOwnVoice } from "./own-voice.mjs";
+import { teamsRefusalOf } from "../install/update/teams.mjs";
 import { parseTarget } from "../services/websearch/url-guard.mjs";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -568,9 +570,8 @@ const ServerAuthSchema = z.discriminatedUnion("kind", [
       // names must not collide with the head's, either: the fork reads bare
       // `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` for its own Google social-login strategy
       // (`api/server/socialLogins.js:91`, `product` read 2026-09-22), every credential ref
-      // lands in the one `secrets.env` the api container also reads, and the gws container
-      // reads the same file - a shared name would hand one service the other's client with
-      // neither side failing. Hence the `GOOGLE_MCP_*` prefix; `render-env.mjs`'s
+      // lands in the head's `secrets.env` - a shared name would hand one service the other's
+      // client with neither side failing. Hence the `GOOGLE_MCP_*` prefix; `render-env.mjs`'s
       // `CREDENTIAL_ENV_ALIASES` bridges to the names the server reads
       // (`GOOGLE_OAUTH_CLIENT_ID`/`_SECRET`). An undefined ref fails the load at the
       // servers/credentials cross-check below, naming the server.
@@ -1302,6 +1303,9 @@ const FeaturesSchema = z
     // Apps and programs outside Vera may be let in (docs/develop/outside-doors.md). Default false; paired machines are not touched by it. What may be
     // opened is the `outside:` block, `servers[].outside` and `voices[].outside`.
     outside: z.boolean().default(false),
+    // People make teams and invite to them (docs/develop/decisions.md, "Roles add"). Not built: the key is read so that the release that writes it can be rolled
+    // back to this one. No default, so a file that does not say it loads as it did.
+    teams: z.boolean().optional(),
   })
   .strict();
 
@@ -1916,6 +1920,8 @@ const MemberAccessSchema = z
     voicePicker: z.boolean().default(false),
     // As `roles[].models`.
     models: z.array(nonEmpty()).default([]),
+    // Who holds the member role beside their declared roles. Somebody in no declared role holds it without being named.
+    members: z.array(z.string().email("member must be an email address")).optional(),
   })
   .strict();
 
@@ -1943,7 +1949,9 @@ const AccessSchema = z
     // Set, each kind of one's own account is connected only under its permission (`capabilities.mjs`, `UNGATED_BEFORE`); unset, an installation from before
     // keeps machines, plan accounts and GitHub everybody's.
     ownAccounts: z.literal("by-permission").optional(),
-    // The built-in member role: everyone signed in who is in no declared role.
+    // The installation's own team, by the name its people read. Nothing shows it yet.
+    team: z.object({ name: nonEmpty() }).strict().optional(),
+    // The built-in member role: everyone signed in who is in no declared role, and whoever it names beside their roles.
     member: MemberAccessSchema.prefault({}),
   })
   .strict();
@@ -1952,19 +1960,18 @@ const AccessSchema = z
 //  - every capability name must exist in the fork's own tables (see the two constants above:
 //    an unknown permission TYPE or an unknown bit is silently dropped by the upstream write
 //    path, so it must fail here instead);
-//  - role names must not collide with the three system roles (`GUEST` is the head's built-in role for a guest, docs/administer/multi-user.md) or the two reserved path segments
+//  - role names must not collide with the four system roles (`GUEST` and `PERSON` are the head's built-in roles for a guest and for a person account, docs/administer/multi-user.md) or the two reserved path segments
 //    (`isSystemRoleName`/`RESERVED_ROLE_NAMES`, `packages/api/src/admin/roles.ts:13-34`; a
 //    collision is a 409 at create time upstream, and here the whole tenant should not load);
 //  - at most one role may carry `admin: true`, and that role must carry no grants at all: its
-//    members resolve against the ADMIN principal, which already holds everything;
-//  - an email may appear in at most one roster (user.role is a single string).
+//    members resolve against the ADMIN principal, which already holds everything.
+// An address may be in several rosters: the person holds the sum (`capabilities.mjs`).
 function checkRoles(tenant, ctx) {
   const seen = new Set();
   let adminRoles = 0;
-  const memberRoles = new Map();
   for (const [index, role] of tenant.roles.entries()) {
     const lower = role.name.toLowerCase();
-    if (lower === "user" || lower === "admin" || lower === "guest") {
+    if (lower === "user" || lower === "admin" || lower === "guest" || lower === "person") {
       ctx.addIssue({
         code: "custom",
         path: ["roles", index, "name"],
@@ -1984,6 +1991,12 @@ function checkRoles(tenant, ctx) {
       });
     }
     seen.add(lower);
+
+    const listed = new Set();
+    for (const email of role.members) {
+      if (listed.has(email.toLowerCase())) ctx.addIssue({ code: "custom", path: ["roles", index, "members"], message: `${email} is listed twice in "${role.name}"` });
+      listed.add(email.toLowerCase());
+    }
 
     // `RUN_CODE` is LibreChat's code interpreter. With no `LIBRECHAT_CODE_BASEURL` its Code API is LibreChat's hosted one
     // (`getCodeBaseURL`, `@librechat/agents` `dist/esm/tools/CodeExecutor.mjs`: `https://api.librechat.ai/v1`), and this product renders no such
@@ -2007,23 +2020,6 @@ function checkRoles(tenant, ctx) {
             message: `role "${role.name}" grants unknown capability "${cap}" for ${type} (valid: ${allowed.join(", ")})`,
           });
         }
-      }
-    }
-
-    // `user.role` is one string (addRoleMemberHandler sets it,
-    // `packages/api/src/admin/roles.ts:553`), so one email in two declared rosters has no
-    // satisfying instance: sync-roles applies file order and the last wins, silently
-    // depending on how the two blocks happen to sort in the file. Refused at load.
-    for (const email of role.members) {
-      const key = email.toLowerCase();
-      if (memberRoles.has(key)) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["roles", index, "members"],
-          message: `${email} is a member of both "${memberRoles.get(key)}" and "${role.name}"; a user holds exactly one role`,
-        });
-      } else {
-        memberRoles.set(key, role.name);
       }
     }
 
@@ -2570,6 +2566,7 @@ export const TenantSchema = z
 
     tenant.voices.forEach((voice, index) => {
       if (voice.outside !== undefined && voice.owner !== undefined) ctx.addIssue({ code: "custom", path: ["voices", index, "outside"], message: `voice "${voice.id}" is one person's own, so it takes no \`outside\` level` });
+      if (isOwnVoice(voice.id)) ctx.addIssue({ code: "custom", path: ["voices", index, "id"], message: `voice "${voice.id}": \`own-\` and 24 hex characters names a person's own agent, never a voice of the file` });
     });
 
     // The installation's level is for its own connectors: a service is not one, and what a person added is theirs (`outside.personalConnectors`).
@@ -3207,7 +3204,10 @@ export function loadTenant(dir) {
   } catch (err) {
     throw new Error(`tenant.yaml: ${filePath} could not be read (${err.code ?? err.message})`);
   }
-  return parseTenantText(raw, filePath);
+  const tenant = parseTenantText(raw, filePath);
+  const refusal = teamsRefusalOf(tenant);
+  if (refusal) throw new Error(`tenant.yaml: ${filePath}: ${refusal}`);
+  return tenant;
 }
 
 /**

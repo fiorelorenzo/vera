@@ -9,6 +9,8 @@ import type { FilterQuery, Model } from 'mongoose';
 import type { CacheStore, IRole, IUser } from '~/types';
 import { scopedCacheKey, getTenantId, runAsSystem, SYSTEM_TENANT_ID } from '~/config/tenantContext';
 import { tenantPartitionFilter } from '~/models/plugins/tenantIsolation';
+import { EXTRA_ROLE_FIELDS } from '~/tenant/rolesHeld';
+import { installationWork } from '~/tenant/door';
 import { evictAuthUserDocsForUsers } from '~/utils/eviction';
 import { escapeRegExp } from '~/utils/string';
 import logger from '~/config/winston';
@@ -134,6 +136,15 @@ export function createRoleMethods(
     return { role: roleName, ...tenantPartitionFilter(operation) };
   }
 
+  /** TENANT-ONLY: the members of `roleName` and whoever holds it beside their own (tenant/rolesHeld.ts). */
+  function roleHoldersFilter(roleName: string, operation: string): FilterQuery<IUser> {
+    /* Under `$and`, since the platform partition is an `$or` of its own. */
+    return {
+      ...tenantPartitionFilter(operation),
+      $and: [{ $or: [{ role: roleName }, { extraRoles: roleName }] }],
+    };
+  }
+
   /**
    * The role named `roleName` in the caller's tenant partition, or with `id` exactly that role
    * document (which a caller read in its own partition) as long as it still has the name.
@@ -150,14 +161,19 @@ export function createRoleMethods(
 
   /**
    * Initialize platform default roles, never tenant copies, regardless of caller context.
-   * Creates the default roles (ADMIN, USER, and the tenant-only GUEST) if they don't exist in the database.
+   * Creates the default roles (ADMIN, USER, and the tenant-only GUEST and PERSON) if they don't exist in the database.
    * Updates existing roles with new permission types if they're missing.
    */
   async function initializeRoles(): Promise<void> {
     return runAsSystem(async () => {
       const Role = mongoose.models.Role;
 
-      for (const roleName of [SystemRoles.ADMIN, SystemRoles.USER, SystemRoles.GUEST]) {
+      for (const roleName of [
+        SystemRoles.ADMIN,
+        SystemRoles.USER,
+        SystemRoles.GUEST,
+        SystemRoles.PERSON,
+      ]) {
         // Strict mode hides off-schema SHARED_GLOBAL and won't $unset it on save; migrate it via the raw driver.
         const filter = roleDocumentFilter(roleName, 'initializeRoles');
         // eslint-disable-next-line no-restricted-syntax -- Platform-only filter; raw read exposes the off-schema field.
@@ -770,7 +786,9 @@ export function createRoleMethods(
       }
       const role = { ...partitioned, _id: target._id };
       const isStillTargeted = async () => (await Role.exists(role)) != null;
-      const reassignedUserIds = await reassignMembersToUser(roleName, isStillTargeted);
+      const reassignedUserIds = await installationWork('administration', () =>
+        reassignMembersToUser(roleName, isStillTargeted),
+      );
       let deleted: IRole | null;
       try {
         deleted = await Role.findOneAndDelete(role).lean<IRole>();
@@ -778,6 +796,7 @@ export function createRoleMethods(
         throw new RoleDeletionError('delete_failed', reassignedUserIds, error);
       }
       if (deleted) {
+        await dropExtraRole(roleName, 'deleteRoleByName');
         return { role: deleted, reassignedUserIds };
       }
       if (reassignedUserIds.length > 0) {
@@ -804,18 +823,35 @@ export function createRoleMethods(
   async function updateUsersByRole(oldRole: string, newRole: string): Promise<void> {
     const User = mongoose.models.User as Model<IUser>;
     const affectedUserIds = await findUserIdsByRole(oldRole);
-    await User.updateMany(roleMembersFilter(oldRole, 'updateUsersByRole'), {
-      $set: { role: newRole },
-    });
+    await installationWork('administration', () =>
+      User.updateMany(roleMembersFilter(oldRole, 'updateUsersByRole'), {
+        $set: { role: newRole },
+      }),
+    );
+    await dropExtraRole(oldRole, 'updateUsersByRole');
     await invalidateAuthUserDocCache(affectedUserIds);
+  }
+
+  /**
+   * TENANT-ONLY: takes `roleName` from the accounts that hold it beside another (tenant/rolesHeld.ts), so a role made later
+   * under this name is not theirs. A rename's new name reaches them with the next role sync.
+   */
+  async function dropExtraRole(roleName: string, operation: string): Promise<void> {
+    const User = mongoose.models.User as Model<IUser>;
+    await installationWork('administration', () =>
+      User.updateMany(
+        { extraRoles: roleName, ...tenantPartitionFilter(operation) },
+        { $pull: { extraRoles: roleName } },
+      ),
+    );
   }
 
   /** The ids of the users holding `roleName` in the caller's tenant partition. */
   async function findUserIdsByRole(roleName: string): Promise<string[]> {
     const User = mongoose.models.User as Model<IUser>;
-    const users = await User.find(roleMembersFilter(roleName, 'findUserIdsByRole'))
-      .select('_id')
-      .lean();
+    const users = await installationWork('administration', () =>
+      User.find(roleMembersFilter(roleName, 'findUserIdsByRole')).select('_id').lean(),
+    );
     return users.map((u) => u._id.toString());
   }
 
@@ -854,8 +890,9 @@ export function createRoleMethods(
     const User = mongoose.models.User as Model<IUser>;
     const limit = options?.limit ?? 50;
     const offset = options?.offset ?? 0;
-    return await User.find(roleMembersFilter(roleName, 'listUsersByRole'))
-      .select('_id name email avatar')
+    /* TENANT-ONLY: with whoever holds it beside their own role, whose `role` says so (tenant/rolesHeld.ts). */
+    return await User.find(roleHoldersFilter(roleName, 'listUsersByRole'))
+      .select(`_id name email avatar ${EXTRA_ROLE_FIELDS}`)
       .sort({ _id: 1 })
       .skip(offset)
       .limit(limit)
@@ -865,7 +902,7 @@ export function createRoleMethods(
   /** Counts the users {@link listUsersByRole} lists. */
   async function countUsersByRole(roleName: string): Promise<number> {
     const User = mongoose.models.User as Model<IUser>;
-    return await User.countDocuments(roleMembersFilter(roleName, 'countUsersByRole'));
+    return await User.countDocuments(roleHoldersFilter(roleName, 'countUsersByRole'));
   }
 
   return {

@@ -11,7 +11,7 @@
  */
 const mongoose = require('mongoose');
 const { tenantSchema } = require('../tenantScope');
-const { logger } = require('@librechat/data-schemas');
+const { logger, installationWork } = require('@librechat/data-schemas');
 const { outsideConfig } = require('./config');
 const { reachOf } = require('./apps');
 const { tell } = require('./notices');
@@ -120,21 +120,30 @@ async function isClosed(keyId) {
   if (!outsideConfig()) {
     return false;
   }
-  const key = await mongoose.models.AgentApiKey.findById(keyId, 'keyPrefix expiresAt').lean();
+  /* TENANT-ONLY: asked while the key is being checked, before its person is the request's. */
+  const key = await installationWork('sign-in', () =>
+    mongoose.models.AgentApiKey.findById(keyId, 'keyPrefix expiresAt').lean(),
+  );
   if (!key) {
     return true;
   }
   if (key.keyPrefix.startsWith(BOUND)) {
     return false;
   }
-  return closedBy(key, (await keyModel().exists({ keyId: String(keyId) })) != null) !== null;
+  const underRules = await installationWork('sign-in', () =>
+    keyModel().exists({ keyId: String(keyId) }),
+  );
+  return closedBy(key, underRules != null) !== null;
 }
 
 /** How many personal keys, of how many people, stop when the rules start to apply. */
 async function closing() {
-  const keys = await personal().select('_id userId').lean();
+  /* TENANT-ONLY: a count of everybody's keys, for an administrator, with no key in it. */
+  const keys = await installationWork('metrics', () => personal().select('_id userId').lean());
   const underRules = new Set(
-    await keyModel().distinct('keyId', { keyId: { $in: keys.map((key) => String(key._id)) } }),
+    await installationWork('metrics', () =>
+      keyModel().distinct('keyId', { keyId: { $in: keys.map((key) => String(key._id)) } }),
+    ),
   );
   const old = keys.filter((key) => !underRules.has(String(key._id)));
   return { keys: old.length, people: new Set(old.map((key) => String(key.userId))).size };
@@ -290,7 +299,11 @@ function narrowing(req) {
   return (load) =>
     async (...args) => {
       shut ??= shutVoices();
-      const [agent, closed] = await Promise.all([load(...args), shut]);
+      /* TENANT-ONLY: the agent a key names is read to be judged, here and by the check that asked for it. */
+      const [agent, closed] = await Promise.all([
+        installationWork('grant-check', () => load(...args)),
+        shut,
+      ]);
       return agent && closed?.has(agent.id) ? null : agent;
     };
 }
@@ -416,7 +429,10 @@ async function stillReaches({ keyId, agentId, user, modelSpecs, conversationId, 
   if (!config) {
     return true;
   }
-  const key = await mongoose.models.AgentApiKey.findById(keyId, 'keyPrefix').lean();
+  const key = await mongoose.models.AgentApiKey.findOne(
+    { _id: keyId, userId: user.id },
+    'keyPrefix',
+  ).lean();
   if (key?.keyPrefix.startsWith(BOUND)) {
     return true;
   }
@@ -473,7 +489,7 @@ async function authorizeDelivery(envelope) {
   }
 }
 
-/** Tells each person, once, of a key that ends within the notice. */
+/** Tells each person, once, of a key that ends within the notice. Run by the outside doors' timed job (`access.js`). */
 async function sweep() {
   const records = await keyModel().find({ toldAt: null }, 'keyId userId').lean();
   const ending = await mongoose.models.AgentApiKey.find(
@@ -509,6 +525,7 @@ module.exports = {
   listing,
   isClosed,
   byKey,
+  keyOf,
   agentsOf,
   narrowed,
   narrowing,

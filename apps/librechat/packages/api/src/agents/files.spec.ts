@@ -18,6 +18,8 @@ import {
 
 jest.mock('@librechat/data-schemas', () => {
   return {
+    openGranted: jest.fn(),
+    installationWork: (_reason: string, work: () => unknown) => work(),
     ResourceCapabilityMap: { agent: 'MANAGE_AGENTS' },
     SystemCapabilities: { MANAGE_AGENTS: 'MANAGE_AGENTS' },
     logger: { warn: jest.fn(), error: jest.fn() },

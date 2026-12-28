@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { logger, ResourceCapabilityMap, validateRelativePath } from '@librechat/data-schemas';
+import {
+  logger,
+  installationWork,
+  ResourceCapabilityMap,
+  validateRelativePath,
+} from '@librechat/data-schemas';
 import {
   PermissionBits,
   Permissions,
@@ -293,8 +298,9 @@ export function createSkillManagementHandlers(
         if (permission !== undefined) {
           if (options.canonicalizeId) req.params.id = req.params.id.toLowerCase();
           if (!idSchema.safeParse(req.params.id).success) return sendError(res, 'not_found');
+          /* TENANT-ONLY: the record is looked up to ask for its grant. */
           const [skill, canManage] = await Promise.all([
-            deps.getSkillById(req.params.id),
+            installationWork('grant-check', () => deps.getSkillById(req.params.id)),
             canManageSkills(req),
           ]);
           const deployment = getDeploymentSkillById(req.params.id);

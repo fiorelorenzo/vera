@@ -9,6 +9,8 @@ import { PermissionBits, PrincipalType, ResourceType } from 'librechat-data-prov
 import type { Model, Types } from 'mongoose';
 import type { IAclEntry, IChatProjectDocument, IConversation, IUser } from '~/types';
 import { isValidObjectIdString } from '~/utils/objectId';
+import { installationWork } from '~/tenant/door';
+import { rolesHeld, EXTRA_ROLE_FIELDS, type RoleAccount } from '~/tenant/rolesHeld';
 
 /** What someone who is not the owner may do with a project. */
 export type ChatProjectShare = 'editor' | 'viewer';
@@ -20,7 +22,19 @@ export async function sharedChatProjects(
   mongoose: typeof import('mongoose'),
   user: string,
 ): Promise<Map<string, ChatProjectShare>> {
-  return withoutEndedOwners(mongoose, await grantedChatProjects(mongoose, user));
+  const shared = await grantedChatProjects(mongoose, user);
+  await withoutEndedOwners(mongoose, shared);
+  return shared;
+}
+
+/** The same, each with its owner: what a pass for the project is made of. */
+export async function openChatProjects(
+  mongoose: Parameters<typeof sharedChatProjects>[0],
+  user: string,
+): Promise<Map<string, { access: ChatProjectShare; owner?: string }>> {
+  const shared = await grantedChatProjects(mongoose, user);
+  const owners = await withoutEndedOwners(mongoose, shared);
+  return new Map([...shared].map(([id, access]) => [id, { access, owner: owners.get(id) }]));
 }
 
 /**
@@ -49,10 +63,13 @@ async function grantedChatProjects(
   const User = mongoose.models.User as Model<IUser>;
   const AclEntry = mongoose.models.AclEntry as Model<IAclEntry>;
   const userId = new mongoose.Types.ObjectId(user);
-  const account = await User.findById(userId).select('role').lean<{ role?: string }>();
+  const account = await User.findById(userId).select(EXTRA_ROLE_FIELDS).lean<RoleAccount>();
   const principals = [
     { principalType: PrincipalType.USER, principalId: userId },
-    ...(account?.role ? [{ principalType: PrincipalType.ROLE, principalId: account.role }] : []),
+    ...rolesHeld(account?.role, account).map((name) => ({
+      principalType: PrincipalType.ROLE,
+      principalId: name,
+    })),
   ];
   const entries = await AclEntry.find({ resourceType: ResourceType.PROJECT, $or: principals })
     .select('resourceId permBits')
@@ -74,31 +91,37 @@ async function grantedChatProjects(
 
 /**
  * A grant of someone whose access ended opens nothing. The grant itself stays: it says what was shared, which decides what an
- * erasure passes on.
+ * erasure passes on. Takes those out of `shared`, with the ids of projects that are gone, and answers whose each of the rest is.
  */
 async function withoutEndedOwners(
   mongoose: Parameters<typeof sharedChatProjects>[0],
   shared: Map<string, ChatProjectShare>,
-): Promise<Map<string, ChatProjectShare>> {
+): Promise<Map<string, string>> {
   if (shared.size === 0) {
-    return shared;
+    return new Map();
   }
   const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument>;
   const User = mongoose.models.User as Model<IUser>;
-  const owned = await ChatProject.find({ _id: { $in: [...shared.keys()] } })
-    .select('user')
-    .lean<Array<{ _id: Types.ObjectId; user: string }>>();
-  const owners = owned.map((project) => String(project.user)).filter(isValidObjectIdString);
-  const ended = await User.find({ _id: { $in: owners }, accessEndedAt: { $ne: null } })
-    .select('_id')
-    .lean<Array<{ _id: Types.ObjectId }>>();
-  const gone = new Set(ended.map((user) => String(user._id)));
+  const [owned, ended] = await installationWork('grant-check', async () => {
+    const projects = await ChatProject.find({ _id: { $in: [...shared.keys()] } })
+      .select('user')
+      .lean<Array<{ _id: Types.ObjectId; user: string }>>();
+    const owners = projects.map((project) => String(project.user)).filter(isValidObjectIdString);
+    const gone = await User.find({ _id: { $in: owners }, accessEndedAt: { $ne: null } })
+      .select('_id')
+      .lean<Array<{ _id: Types.ObjectId }>>();
+    return [projects, new Set(gone.map((user) => String(user._id)))] as const;
+  });
+  const owners = new Map<string, string>();
   for (const project of owned) {
-    if (gone.has(String(project.user))) {
+    const owner = String(project.user);
+    if (ended.has(owner)) {
       shared.delete(String(project._id));
+    } else {
+      owners.set(String(project._id), owner);
     }
   }
-  return shared;
+  return owners;
 }
 
 /** Whether anyone besides its owner reads this project. */
@@ -143,17 +166,19 @@ export async function detachUnsharedChats(
   }
   const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument>;
   const Conversation = mongoose.models.Conversation as Model<IConversation>;
-  const project = await ChatProject.findById(projectId).select('user').lean<{ user: string }>();
-  const filed = await Conversation.distinct('user', { chatProjectId: projectId });
-  for (const user of filed.map(String)) {
-    if (user === project?.user || (await sharedChatProjects(mongoose, user)).has(projectId)) {
-      continue;
+  await installationWork('grant-change', async () => {
+    const project = await ChatProject.findById(projectId).select('user').lean<{ user: string }>();
+    const filed = await Conversation.distinct('user', { chatProjectId: projectId });
+    for (const user of filed.map(String)) {
+      if (user === project?.user || (await sharedChatProjects(mongoose, user)).has(projectId)) {
+        continue;
+      }
+      await Conversation.updateMany(
+        { user, chatProjectId: projectId },
+        { $unset: { chatProjectId: '' } },
+      );
     }
-    await Conversation.updateMany(
-      { user, chatProjectId: projectId },
-      { $unset: { chatProjectId: '' } },
-    );
-  }
+  });
 }
 
 /**

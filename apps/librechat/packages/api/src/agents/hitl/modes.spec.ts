@@ -1,5 +1,6 @@
 import { HookRegistry, createToolPolicyHook, executeHooks } from '@librechat/agents';
 import type { ToolApprovalGrantStorage, Agents } from 'librechat-data-provider';
+import { installationTenantId } from '@librechat/data-schemas';
 import type { AgentApprovalSource } from './modes';
 import {
   createAgentToolApprovalSession,
@@ -13,6 +14,10 @@ import { buildEffectiveToolApprovalPolicy } from './allow';
 import { bindToolReviewAuthority } from '~/tools/approval';
 import { toClientPendingAction } from './policy';
 import { buildHITLRunWiring } from './runtime';
+
+/* TENANT-ONLY: an installation with its own tenant, read once when a binding first needs it. */
+process.env.TENANT_ISOLATION_STRICT = 'true';
+process.env.VERA_TENANT_ID = 'home';
 
 const scope = { userId: 'user-a', tenantId: 'tenant-a', conversationId: 'chat-a' };
 const name = 'query_mcp_db';
@@ -1558,4 +1563,36 @@ test('verified one-time transport consent survives a bounded grant lookup timeou
   } finally {
     jest.useRealTimers();
   }
+});
+
+test('a call paused while its binding held the installation tenant still runs', async () => {
+  const source = agent('chat');
+  const own = { ...scope, tenantId: installationTenantId() };
+  const storage = store();
+  const first = createAgentToolApprovalSession({ agents: [source], scope: own, storage });
+  await first.hook(input(), new AbortController().signal);
+  const bindings = first.bindingsFor(
+    buildToolApprovalPayload([{ name, tool_call_id: 'call-a', arguments: {} }]),
+  );
+  const { formerBinding } = bindings['call-a'];
+  expect(formerBinding).toEqual(expect.any(String));
+  const resumed = createAgentToolApprovalSession({
+    agents: [source],
+    scope: own,
+    storage,
+    reviewed: {
+      bindings: { 'call-a': { ...bindings['call-a'], binding: formerBinding! } },
+      decisions: [{ tool_call_id: 'call-a', decision: 'approve' }],
+    },
+  });
+
+  await expect(resumed.hook(input(), new AbortController().signal)).resolves.not.toMatchObject({
+    decision: 'deny',
+  });
+  await expect(
+    resumed.validateExecution(source.toolDefinitions![0], {
+      agentId: source.id,
+      toolCallId: 'call-a',
+    }),
+  ).resolves.not.toThrow();
 });

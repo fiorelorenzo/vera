@@ -67,6 +67,54 @@ test("hindsight.env is written for a tenant with memory, 0600, with Hindsight's 
   }
 });
 
+test("an outside memory database is rendered with its URL and written down, and a render that would move a live memory to one writes nothing", () => {
+  const dir = mkdtempSync(join(tmpdir(), "render-database-"));
+  try {
+    const bundled = composeTenant({ features: "standard", ingress: { kind: "none" } });
+    const outside = composeTenant({ features: "standard", ingress: { kind: "none" } }, (t) => {
+      t.memory = { database: { url: "MEMORY_DB_URL" } };
+      t.credentials.MEMORY_DB_URL = "memory-db.secret";
+    });
+    const creds = join(dir, "creds", bundled.id);
+    mkdirSync(creds, { recursive: true });
+    writeFileSync(join(creds, "hindsight.token"), "hs-token-value\n");
+    writeFileSync(join(creds, "anthropic-api-key.secret"), "sk-ant-value\n");
+    writeFileSync(join(creds, "memory-db.secret"), "postgresql://app@db.example.test/memory?sslmode=require\n");
+    const where = (name) => ({ outDir: join(dir, name), home: join(dir, "home"), data: join(dir, "data"), pushState: join(dir, "push"), clientsDir: join(dir, "creds") });
+
+    const fresh = where("fresh");
+    renderComposeProfile(outside, fresh);
+    assert.match(readFileSync(join(fresh.outDir, "hindsight.env"), "utf8"), /^HINDSIGHT_API_DATABASE_URL=postgresql:\/\/app@db\.example\.test\/memory\?sslmode=require$/m);
+    assert.match(readFileSync(join(fresh.outDir, "update", "hindsight-database.json"), "utf8"), /db\.example\.test:5432\/memory/);
+    const map = join(fresh.outDir, "memory-map.env");
+    assert.equal(readFileSync(map, "utf8"), "HINDSIGHT_API_DATABASE_URL=postgresql://app@db.example.test/memory?sslmode=require\n", "the map is given the URL and nothing else of Hindsight's");
+    assert.equal(statSync(map).mode & 0o777, 0o600);
+
+    // Half put back by an update: only the updater, which is loading it, renders.
+    writeFileSync(join(fresh.outDir, "update", "data-copies.json"), JSON.stringify({ copies: [{ copy: "/x/dump", dump: true, phase: "restoring" }] }));
+    assert.throws(() => renderComposeProfile(outside, fresh), /half put back from \/x\/dump.*`veractl update` finishes that/);
+    renderComposeProfile(outside, { ...fresh, env: { VERA_UPDATER_RENDER: "1" } });
+
+    // Not while another command moves or restores the memory, nor over one that did not finish.
+    rmSync(join(fresh.outDir, "update", "data-copies.json"));
+    writeFileSync(join(fresh.outDir, "memory-moving.json"), JSON.stringify({ pid: 1, heartbeat: new Date().toISOString() }));
+    assert.throws(() => renderComposeProfile(outside, fresh), /a move or a restore of the memory is running/);
+    rmSync(join(fresh.outDir, "memory-moving.json"));
+    const stamp = join(fresh.outDir, "update", "hindsight-database.json");
+    writeFileSync(stamp, JSON.stringify({ ...JSON.parse(readFileSync(stamp, "utf8")), state: "loading", by: "restore" }));
+    assert.throws(() => renderComposeProfile(outside, fresh), /a restore did not finish loading the memory/);
+
+    const live = where("live");
+    renderComposeProfile(bundled, live);
+    assert.ok(!existsSync(join(live.outDir, "update", "hindsight-database.json")) && !existsSync(join(live.outDir, "memory-map.env")), "the bundled database leaves nothing new in the state");
+    const before = readFileSync(join(live.outDir, "hindsight.env"), "utf8");
+    assert.throws(() => renderComposeProfile(outside, live), /does not move a memory/);
+    assert.equal(readFileSync(join(live.outDir, "hindsight.env"), "utf8"), before);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a render refuses a model other than the one Hindsight's vectors belong to, unless it is the update's own, and a render that is refused writes nothing", () => {
   const dir = mkdtempSync(join(tmpdir(), "render-stamp-"));
   const saved = process.env.VERA_ALLOW_EMBEDDING_MOVE;
@@ -311,7 +359,7 @@ test("a credential an admin typed in the head (a vault envelope) is opened on th
     const clients = join(dir, "creds");
     mkdirSync(join(clients, tenant.id), { recursive: true });
     const env = { VERA_VAULT_KEY_FILE: join(dir, "vault.key"), VERA_CONFIG_HOME: dir };
-    writeVaultCredential(join(clients, tenant.id, "pages.token"), "typed-in-the-head", { aad: credentialAad(tenant.id, "PAGES_API_KEY"), env });
+    writeVaultCredential(join(clients, tenant.id, "pages.token"), "typed-in-the-head", { aad: credentialAad(tenant.id, "PAGES_API_KEY"), tenant, env });
     const saved = process.env.VERA_VAULT_KEY_FILE;
     process.env.VERA_VAULT_KEY_FILE = env.VERA_VAULT_KEY_FILE;
     try {

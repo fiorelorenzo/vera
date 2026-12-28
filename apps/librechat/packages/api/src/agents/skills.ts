@@ -426,8 +426,13 @@ function withPersonalSkills(
 }
 
 export interface ResolveAgentScopedSkillIdsParams {
-  /** Agent being initialized. Reads its persisted skill capability and catalog scope. */
-  agent: Pick<Agent, 'id' | 'skills' | 'skills_enabled' | 'skills_scope'>;
+  /**
+   * Agent being initialized. Reads its persisted skill capability and catalog scope. TENANT-ONLY: `voiceAgentId` is the agent
+   * of the voice whose library skills it takes, where it is no voice of its own (an agent of a person's own).
+   */
+  agent: Pick<Agent, 'id' | 'skills' | 'skills_enabled' | 'skills_scope'> & {
+    voiceAgentId?: string;
+  };
   /** Full set of skill IDs the user can VIEW (pre-scoped by ACL). */
   accessibleSkillIds: Types.ObjectId[];
   /** Admin capability: `AgentCapabilities.skills` on the agents endpoint. */
@@ -462,7 +467,7 @@ export function resolveAgentScopedSkillIds(
     return [];
   }
   const fullAccessible = params.accessibleSkillIds;
-  const accessibleSkillIds = forVoice(fullAccessible, voiceOfAgent(agent.id));
+  const accessibleSkillIds = forVoice(fullAccessible, voiceOfAgent(agent.voiceAgentId ?? agent.id));
   if (isEphemeralAgentId(agent.id)) {
     if (agent.skills_enabled === false) {
       return [];

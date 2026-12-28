@@ -4,7 +4,7 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { safeName } from "../../erasure/bundle.mjs";
 import { erasureTargets } from "../../erasure/registry.mjs";
-import { normalizeEmail } from "../../tenant/capabilities.mjs";
+import { ROLE_MEMBER, normalizeEmail } from "../../tenant/capabilities.mjs";
 import { hostedOf } from "../../tenant/hosted-servers.mjs";
 
 /** The Google accounts whose token files are under `dir`, by the address each is named with; nothing is read of them. */
@@ -84,7 +84,7 @@ export function settingsExporters({ accounts, browsers, repositories = null, pla
       const tenant = await loaded();
       const mine = (value) => person.addresses.includes(normalizeEmail(value));
       const entries = {
-        roles: (tenant.roles ?? []).filter((role) => (role.members ?? []).some(mine)).map((role) => role.name),
+        roles: [...(tenant.roles ?? []).filter((role) => (role.members ?? []).some(mine)).map((role) => role.name), ...((tenant.access?.member?.members ?? []).some(mine) ? [ROLE_MEMBER] : [])],
         modelGrants: (tenant.models?.providers ?? []).filter((provider) => (provider.grants ?? []).some((grant) => mine(grant.who))).map((provider) => provider.label ?? provider.id),
         notificationRoute: (tenant.inbox?.senders ?? []).some((sender) => mine(sender.email)),
         keyGrants: Object.entries(tenant.secrets ?? {}).filter(([, secret]) => (secret?.grants ?? []).some((grant) => mine(grant.person))).map(([name]) => name),

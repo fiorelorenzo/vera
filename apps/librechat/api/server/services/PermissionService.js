@@ -4,6 +4,8 @@ const {
   tenantStorage,
   getTenantId,
   logger,
+  openListed,
+  openGranted,
   runAfterTransaction,
 } = require('@librechat/data-schemas');
 const { RetryHandlerOptions } = require('@microsoft/microsoft-graph-client');
@@ -105,6 +107,10 @@ const grantPermission = async ({
       session,
       role._id,
     );
+    /* TENANT-ONLY: whoever is given a record in this request (they made it) has it open for the rest of it. */
+    if (principalType === PrincipalType.USER) {
+      openGranted(resourceType, { _id: resourceId }, role.permBits, principalId);
+    }
     if (resourceType === ResourceType.PROMPTGROUP) {
       /** A caller-owned session may not have committed yet; invalidating early
        * would let a concurrent read re-cache pre-commit IDs under the new generation. */
@@ -141,7 +147,16 @@ const checkPermission = async ({ userId, role, resourceType, resourceId, require
       return false;
     }
 
-    return await db.hasPermission(principals, resourceType, resourceId, requiredPermission);
+    const granted = await db.hasPermission(
+      principals,
+      resourceType,
+      resourceId,
+      requiredPermission,
+    );
+    if (granted) {
+      openGranted(resourceType, { _id: resourceId }, requiredPermission, userId);
+    }
+    return granted;
   } catch (error) {
     logger.error(`[PermissionService.checkPermission] Error: ${error.message}`);
     if (error.message.includes('requiredPermission must be')) {
@@ -251,7 +266,9 @@ const findAccessibleResources = async ({
     if (principalsList.length === 0) {
       return [];
     }
-    return await db.findAccessibleResources(principalsList, resourceType, requiredPermissions);
+    const ids = await db.findAccessibleResources(principalsList, resourceType, requiredPermissions);
+    openListed(resourceType, userId, ids, requiredPermissions);
+    return ids;
   } catch (error) {
     logger.error(`[PermissionService.findAccessibleResources] Error: ${error.message}`);
     // Re-throw validation errors

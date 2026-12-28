@@ -54,6 +54,7 @@ const SCOPED = [
   'memoryentries',
   'messages',
   'passkeys',
+  'personagents',
   'pluginauths',
   'presets',
   'promptgroups',
@@ -81,6 +82,8 @@ const SCOPED = [
   'transactions',
   'users',
   // Vera's own models
+  'veramemberships',
+  'verateams',
   'tenantaccessendeds',
   'tenantaddresschanges',
   'tenanterasures',
@@ -170,6 +173,8 @@ const REMADE = {
 
 const KEPT = {
   accessroles: 'sharing entries point at the record by its id',
+  veramemberships: 'who is in a team, which a person joined',
+  verateams: 'a team, which its memberships point at by its id',
   agentqueuedturns: 'messages a person queued',
   agents: 'an agent a person made',
   approvaldecisions: 'what a person answered to a card, and the record of it',
@@ -245,6 +250,50 @@ async function unstampedCounts(db, tenantId) {
 }
 
 /**
+ * The tenant written inside a record, beside the record's own: a plain field that is compared as it is, so it is filled
+ * where it is missing. `[collection, path, arrayFilter]`; `$[each]` walks an array.
+ */
+const NESTED = [
+  ['schedules', 'mcpConsent.consents.$[each].identity.tenantId', 'identity'],
+  ['agenttriggerdeliveries', 'envelope.principal.tenantId'],
+];
+
+async function stampNested(db, tenantId, stamped) {
+  for (const [name, path, within] of NESTED) {
+    const collection = db.collection(name);
+    const set = { $set: { [path]: tenantId } };
+    const holds = within
+      ? {
+          [path.slice(0, path.indexOf('.$[each]'))]: {
+            $elemMatch: {
+              [within]: { $type: 'object' },
+              [`${within}.tenantId`]: { $in: [null, ''] },
+            },
+          },
+        }
+      : {
+          [path]: { $in: [null, ''] },
+          [path.slice(0, path.lastIndexOf('.'))]: { $type: 'object' },
+        };
+    const options = within
+      ? {
+          arrayFilters: [
+            {
+              [`each.${within}`]: { $type: 'object' },
+              [`each.${within}.tenantId`]: { $in: [null, ''] },
+            },
+          ],
+        }
+      : undefined;
+    /* Only a record of this tenant: another's is filled by its own stamp. */
+    const { modifiedCount } = await collection.updateMany({ ...holds, tenantId }, set, options);
+    if (modifiedCount > 0) {
+      stamped[path.replace('.$[each]', '')] = modifiedCount;
+    }
+  }
+}
+
+/**
  * @param {import('mongodb').Db} db
  * @param {string} tenantId
  * @returns {Promise<{ stamped: Record<string, number>, refused: Record<string, number>, removed: Record<string, number> }>} per
@@ -290,6 +339,7 @@ async function stampTenant(db, tenantId) {
       }
     }
   }
+  await stampNested(db, tenantId, stamped);
   return { stamped, refused, removed };
 }
 

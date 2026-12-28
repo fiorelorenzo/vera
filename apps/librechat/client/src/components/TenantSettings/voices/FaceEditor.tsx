@@ -6,7 +6,7 @@
  * an answer will. Only the preview moves: every face of the grid is a still picture. A choice is staged like any other setting and
  * saved by the page's one Save.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { Face } from '~/components/Face';
 import type { FaceRef } from '~/components/Face';
@@ -26,7 +26,7 @@ import type {
   FaceStyle,
 } from '~/components/Face/ids';
 import { FACE_HUES } from '~/components/Face/hues';
-import { loadRig, loadedRig } from '~/components/Face/loadRig';
+import { useOwnGlasses } from '~/components/Face/useOwnGlasses';
 import type { FaceLook } from '~/components/Face/look';
 import { useLocalize } from '~/hooks';
 import type { TranslationKeys } from '~/hooks';
@@ -85,17 +85,6 @@ const STATES: ReadonlyArray<[FaceExpression, TranslationKeys]> = [
 
 /** A radio group's value for "the character's own", which the file says by saying nothing. */
 const OWN = 'own';
-
-/** Whether the drawing gives the character glasses of its own, once the drawing is here. */
-function useOwnGlasses(character: CharacterId | undefined): boolean {
-  const [rig, setRig] = useState(loadedRig);
-  useEffect(() => {
-    if (!rig) {
-      loadRig().then(setRig, () => undefined);
-    }
-  }, [rig]);
-  return character !== undefined && rig?.wearsGlasses(character) === true;
-}
 
 export function FaceEditor({
   index,

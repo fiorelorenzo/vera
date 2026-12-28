@@ -587,6 +587,11 @@ test("planFeatureChecks: every feature false reports a skipped line for each, pu
   assert.deepEqual(result.map((r) => r.name).sort(), [...FEATURE_KEYS].sort());
 });
 
+test("planFeatureChecks: a feature the file never set has no line", () => {
+  const { teams: _never, ...set } = allFeaturesOff();
+  assert.equal(planFeatureChecks({ features: set }).some((r) => r.name === "teams"), false);
+});
+
 test("planFeatureChecks: an enabled feature produces no line", () => {
   const result = planFeatureChecks({ features: { ...allFeaturesOff(), escalation: true } });
   assert.deepEqual(result.map((r) => r.name).sort(), FEATURE_KEYS.filter((flag) => flag !== "escalation").sort());

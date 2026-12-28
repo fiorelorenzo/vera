@@ -77,6 +77,8 @@ describe('GET /api/approvals/ledger', () => {
       q: 'gmail',
       cursor: undefined,
       limit: 20,
+      /* What a personal agent of somebody else is called in the rows. */
+      language: 'en',
     });
   });
 

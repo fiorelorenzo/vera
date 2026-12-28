@@ -13,6 +13,7 @@ import {
   isSpeechProviderConfigured,
   getCustomEndpointProvider,
 } from 'librechat-data-provider';
+import { installationWork } from '@librechat/data-schemas';
 import type { ServerRequest } from '~/types';
 import { UnsupportedProviderAudioError } from './errors';
 import { getAudioFormat } from '~/files/encode/utils';
@@ -66,7 +67,8 @@ export function resolveUploadAgent(
   if (cached) {
     return cached;
   }
-  const pending = getAgent({ id: agentId });
+  /* TENANT-ONLY: the agent's provider says how the file is read; the upload route asks whether the person may use it. */
+  const pending = installationWork('grant-check', () => getAgent({ id: agentId }));
   carrier._uploadAgentCache.set(agentId, pending);
   return pending;
 }

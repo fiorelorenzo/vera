@@ -8,8 +8,10 @@
 //   - the installation's owner (`access.owner`) and the members of the role marked `admin: true` are
 //     administrators: every capability, every voice, every connector, except those that belong to one person
 //     (`voices[].owner`, `servers[].owner`), which are that person's alone, administrators included;
-//   - a member of a declared role (`roles[].members`) holds that role's `grants`, `voices`, `connectors`;
-//   - everyone else holds the built-in member role (`access.member`), whose default grants are none.
+//   - a person listed in declared roles (`roles[].members`) holds what all of them give: the grants, voices, connectors, models and sections add up, and no
+//     role takes anything away from another;
+//   - everyone else holds the built-in member role (`access.member`), whose default grants are none. It is a role and not a floor: somebody listed in a role
+//     holds it too only where `access.member.members` names them.
 //
 // The capabilities are a different axis from the head's own feature permissions (`PERMISSION_CAPABILITIES`,
 // `roles[].capabilities`) and admin-area capabilities (`SYSTEM_CAPABILITIES`, `roles[].system`): those are
@@ -30,6 +32,8 @@
 //                      opening what was shared with one needs no grant, and it never makes a link anyone can open
 //   sharing.public     open a chat one shares to anyone who has the link, without signing in; held by administrators until a role is given it, does nothing without
 //                      `sharing`, and nothing at all while `sharing.publicLinks` is off
+//   teams.create       make a team (with `features.teams`);
+//   teams.invite       invite to one's team somebody who has an account; `teams.invite.new` anybody, since a new address makes an account;
 //   sharing.guests     invite a guest from outside the installation, from a share dialog, to read what one shares with them (a chat or an artifact, read only);
 //                      held by administrators until a role is given it, and not implied by `sharing`: a guest is someone the installation does not otherwise know
 //   outside.connect    let an app into Vera as oneself and make a key for a program, with `features.outside` (`outside.mjs`); never a guest
@@ -56,12 +60,13 @@
 
 import { serviceGate } from "./service-servers.mjs";
 
-export const CAPABILITIES = Object.freeze(["settings.read", "settings.write", "credentials.write", "users.manage", "browser.use", "skills.create", "connectors.add_supported", "connectors.add_custom", "browsers.add", "secrets.write", "sharing", "sharing.guests", "sharing.public", "outside.connect", "accounts.google", "accounts.services", "accounts.whatsapp", "accounts.telegram", "accounts.machine", "accounts.plan", "accounts.github", "accounts.key"]);
+export const CAPABILITIES = Object.freeze(["settings.read", "settings.write", "credentials.write", "users.manage", "browser.use", "skills.create", "connectors.add_supported", "connectors.add_custom", "browsers.add", "secrets.write", "sharing", "sharing.guests", "sharing.public", "outside.connect", "accounts.google", "accounts.services", "accounts.whatsapp", "accounts.telegram", "accounts.machine", "accounts.plan", "accounts.github", "accounts.key", "teams.create", "teams.invite", "teams.invite.new"]);
 
 /** What a grant holds besides itself: the additions that `settings.write` and `browser.use` already allowed before they were capabilities of their own. */
 export const IMPLIED = Object.freeze({
   "settings.write": Object.freeze(["connectors.add_supported", "connectors.add_custom", "browsers.add"]),
   "browser.use": Object.freeze(["browsers.add"]),
+  "teams.invite.new": Object.freeze(["teams.invite"]),
 });
 
 /** `grants` and what they imply (`IMPLIED`), as a set. */
@@ -140,48 +145,79 @@ export const ownerEmail = (tenant) => normalizeEmail(tenant?.access?.owner) || n
 
 const emailOf = (who) => normalizeEmail(typeof who === "string" ? who : who?.email);
 
+const lists = (members, email) => email !== "" && (members ?? []).some((each) => normalizeEmail(each) === email);
+
+/** Every address a roster of the file lists, a declared role's or `access.member.members`, normalized. The owner only if a roster names them. */
+export const rosteredEmails = (tenant) => [...(tenant?.roles ?? []).flatMap((role) => role.members ?? []), ...(tenant?.access?.member?.members ?? [])].map(normalizeEmail).filter(Boolean);
+
 /**
- * The role a person holds: `{ name, kind: "admin" | "member" | "custom", role }` (`role` is the declared role
- * for `custom`). An unknown or empty email is a member.
+ * The declared roles that list `who`, the administrators' first and then in the file's order. The first of them is the one role the head's account takes,
+ * which holds one (`sync-roles.mjs`).
  */
-export function roleOf(tenant, who) {
+export function rostersOf(tenant, who) {
   const email = emailOf(who);
-  if (email && email === ownerEmail(tenant)) return { name: ROLE_ADMIN, kind: "admin" };
-  for (const role of tenant?.roles ?? []) {
-    if (!email || !(role.members ?? []).some((m) => normalizeEmail(m) === email)) continue;
-    return role.admin ? { name: role.name, kind: "admin", role } : { name: role.name, kind: "custom", role };
-  }
-  return { name: ROLE_MEMBER, kind: "member" };
+  const listed = (tenant?.roles ?? []).filter((role) => lists(role.members, email));
+  return [...listed.filter((role) => role.admin), ...listed.filter((role) => !role.admin)];
+}
+
+/** The blocks `who` draws from: their declared roles, and `access.member` when they are in none or it names them. */
+function blocksOf(tenant, who) {
+  const declared = rostersOf(tenant, who);
+  const member = declared.length === 0 || lists(tenant?.access?.member?.members, emailOf(who));
+  return { declared, member: member ? (tenant?.access?.member ?? {}) : null };
+}
+
+/**
+ * The roles a person holds: `{ kind: "admin" | "custom" | "member", names, blocks }`. `names` is what a grant to a role is matched against (`member` for the
+ * built-in one), `blocks` the role objects whose lists add up (none for an administrator, who holds everything). The owner is `admin` whatever any roster
+ * says, and only that. An unknown or empty email is a member.
+ */
+export function rolesOf(tenant, who) {
+  const email = emailOf(who);
+  if (email && email === ownerEmail(tenant)) return { kind: "admin", names: [ROLE_ADMIN], blocks: [] };
+  const { declared, member } = blocksOf(tenant, who);
+  const kind = declared[0]?.admin ? "admin" : declared.length > 0 ? "custom" : "member";
+  return { kind, names: [...declared.map((role) => role.name), ...(member ? [ROLE_MEMBER] : [])], blocks: kind === "admin" ? [] : [...declared, ...(member ? [member] : [])] };
 }
 
 const listOf = (value) => (Array.isArray(value) && value.length > 0 ? value : [ALL]);
 
+/** What `read` answers for every block, each thing once, in the order met. */
+const sumOf = (blocks, read) => [...new Set(blocks.flatMap((block) => [...read(block)]))];
+
 /**
- * Whether `who` sees the voice picker: the `voicePicker` switch of the declared role that lists their email (an
- * administrator's included: the owner, who is an administrator whatever any role says, still follows the role that lists them,
- * which is how the owner keeps the picker for themself with the others' off), else the built-in member role's. Off (the
- * default) is no picker and a new chat on the default voice.
+ * Whether `who` sees the voice picker: the `voicePicker` switch of any role that lists them (an administrator's included: the
+ * owner, who is an administrator whatever any role says, still follows the roles that list them, which is how the owner keeps
+ * the picker for themself with the others' off), else the built-in member role's. Off (the default) is no picker and a new
+ * chat on the default voice.
  */
 function pickerOf(tenant, who) {
-  const email = emailOf(who);
-  const listed = email ? (tenant?.roles ?? []).find((role) => (role.members ?? []).some((m) => normalizeEmail(m) === email)) : undefined;
-  return (listed ?? tenant?.access?.member)?.voicePicker === true;
+  const { declared, member } = blocksOf(tenant, who);
+  return [...declared, member].some((block) => block?.voicePicker === true);
 }
 
 /**
- * What a person holds: `{ email, role, kind, grants: Set<string>, voices: string[], connectors: string[], models: string[], voicePicker: boolean }`.
- * `voices` and `connectors` are `["*"]` for everything, else the ids and server names allowed. `models` is the model
+ * What a person holds, over all their roles: `{ email, roles, kind, grants: Set<string>, voices: string[], connectors: string[], models: string[], voicePicker: boolean }`.
+ * `voices` and `connectors` hold `"*"` for everything (a role that lists none holds every one), else the ids and server names allowed. `models` is the model
  * references (`<provider id>/<model id>`) the person may pick besides their voice's own: `["*"]` for an administrator, else
- * the role's list, which is empty (the voice's own model only) when it names none. `voicePicker` is whether they see the
- * voice picker: a switch of their role, off by default, for an administrator too.
+ * what their roles list, empty (the voice's own model only) when none names any. `voicePicker` is whether they see the
+ * voice picker: a switch of a role of theirs, off by default, for an administrator too.
  */
 export function accessOf(tenant, who) {
-  const found = roleOf(tenant, who);
+  const { kind, names: roles, blocks } = rolesOf(tenant, who);
   const email = emailOf(who);
   const voicePicker = pickerOf(tenant, who);
-  if (found.kind === "admin") return { email, role: found.name, kind: found.kind, grants: new Set(CAPABILITIES), voices: [ALL], connectors: [ALL], models: [ALL], voicePicker };
-  const source = found.kind === "custom" ? found.role : tenant?.access?.member ?? {};
-  return { email, role: found.name, kind: found.kind, grants: sourceGrants(tenant, source), voices: listOf(source.voices), connectors: listOf(source.connectors), models: [...(source.models ?? [])], voicePicker };
+  if (kind === "admin") return { email, roles, kind, grants: new Set(CAPABILITIES), voices: [ALL], connectors: [ALL], models: [ALL], voicePicker };
+  return {
+    email,
+    roles,
+    kind,
+    grants: new Set(sumOf(blocks, (block) => sourceGrants(tenant, block))),
+    voices: sumOf(blocks, (block) => listOf(block.voices)),
+    connectors: sumOf(blocks, (block) => listOf(block.connectors)),
+    models: sumOf(blocks, (block) => block.models ?? []),
+    voicePicker,
+  };
 }
 
 /** Whether `who` sees the voice picker (`accessOf().voicePicker`). */
@@ -266,14 +302,13 @@ export const agentMode = (tenant) => (tenant?.access?.agents === "personal" ? "p
 const sectionList = (source) => (Array.isArray(source?.sections) ? source.sections : SECTIONS);
 
 /**
- * The sections `who` sees, in `SECTIONS` order: every one for an administrator, else their role's list (the member role's for
- * everyone in no declared role), and never `agents` unless the installation lets people build agents (`access.agents: personal`).
+ * The sections `who` sees, in `SECTIONS` order: every one for an administrator, else what their roles list together, and never
+ * `agents` unless the installation lets people build agents (`access.agents: personal`).
  * @returns {Set<string>}
  */
 export function sectionsOf(tenant, who) {
-  const found = roleOf(tenant, who);
-  const source = found.kind === "admin" ? { sections: SECTIONS } : found.kind === "custom" ? found.role : tenant?.access?.member;
-  const listed = new Set(sectionList(source));
+  const { kind, blocks } = rolesOf(tenant, who);
+  const listed = new Set(kind === "admin" ? SECTIONS : sumOf(blocks, sectionList));
   const personal = agentMode(tenant) === "personal";
   return new Set(SECTIONS.filter((section) => listed.has(section) && (personal || section !== "agents")));
 }

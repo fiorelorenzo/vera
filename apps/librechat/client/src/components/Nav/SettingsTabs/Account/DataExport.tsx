@@ -28,6 +28,8 @@ export type DataExportStatus =
       expiresAt?: string;
       bytes?: number;
       skipped?: number;
+      /** Of one that failed: the part that stopped it, and how. */
+      failure?: { part: string; code: 'cut' | 'silent' | 'space' | 'large' | 'error' };
       /** While another may not be asked for yet, when it may. */
       next?: string;
       proof: 'password' | 'recent';
@@ -183,7 +185,13 @@ export default function DataExport() {
       help = `${help} ${localize('com_export_skipped', { number: status.skipped })}`;
     }
   } else if (state === 'failed') {
-    help = localize('com_export_failed');
+    const { failure } = status;
+    help = failure
+      ? localize('com_export_failed_part', {
+          part: localize(`com_erase_store_${failure.part}` as TranslationKeys),
+          reason: localize(`com_export_reason_${failure.code}`),
+        })
+      : localize('com_export_failed');
   } else if (state === 'expired') {
     help = localize('com_export_expired');
   }
@@ -202,7 +210,7 @@ export default function DataExport() {
       disabled={Boolean(next)}
       onClick={() => ask()}
     >
-      {localize('com_export_prepare')}
+      {localize(state === 'failed' ? 'com_export_retry' : 'com_export_prepare')}
     </Button>
   );
   if (preparing) {

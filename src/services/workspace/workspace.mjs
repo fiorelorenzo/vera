@@ -8,11 +8,11 @@
 // voice folder, and a path starts with the voice's name. No path argument can name another person or, for a voice, another
 // voice. A path that leaves the folder (`..`, an absolute path) or crosses a symlink is refused, and so is a write that
 // would take the person's files past the quota. Every answer is `{ ok: true, ... }` or `{ ok: false, error }`.
-import { DESKTOP_DIR } from "./desktop-shape.mjs";
+import { DESKTOP_DIR, DRAFT_DIR } from "./desktop-shape.mjs";
 import { SANDBOX_CHECK_MARK, SANDBOX_SCRATCH } from "./sandbox-shape.mjs";
 import { lstatSync, mkdirSync, realpathSync } from "node:fs";
 import { chmod, link, lstat, mkdir, open, readdir, readFile, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { constants as fsc } from "node:fs";
 import { dirname, join } from "node:path";
 import { readNoFollow, settleSnapshot, takeSnapshot } from "./run-snapshot.mjs";
@@ -43,7 +43,8 @@ const MAX_PATH = 1024;
 const MAX_DEPTH = 32;
 
 const fail = (error) => ({ ok: false, error });
-const FS_ERRORS = { ENOENT: "not found", ENOTDIR: "a parent of that path is not a folder", EISDIR: "that is a folder", EEXIST: "something is already there", ENOTEMPTY: "the target folder is not empty", EINVAL: "that move is not possible", ELOOP: "that path crosses a symlink", EXDEV: "that move crosses a filesystem" };
+const CHANGED = Object.freeze({ ok: false, changed: true, error: "that file changed, moved or went away since it was read" });
+const FS_ERRORS = { ENOENT: "not found", ENOTDIR: "a parent of that path is not a folder", EISDIR: "that is a folder", EEXIST: "something is already there", ENOTEMPTY: "the target folder is not empty", EINVAL: "that move is not possible", ELOOP: "that path crosses a symlink", EXDEV: "that move crosses a filesystem", ENOSPC: "the disk is full" };
 const fsFail = (error) => fail(FS_ERRORS[error?.code] ?? `the filesystem refused it (${error?.code ?? "error"})`);
 
 /** What the caller sees of a stat. */
@@ -80,8 +81,8 @@ const CHECK_ENTRIES = 2_000_000;
 export const SCRATCH = Object.freeze({ entries: 5000, files: 50, inputs: 10, depth: 2, fileBytes: 25 * 1024 ** 2, totalBytes: 50 * 1024 ** 2, runBytes: 500 * 1024 ** 2 });
 /** What an offline run's files may be called to be copied back: documents, sheets, pages and pictures. */
 const SCRATCH_TYPES = /\.(?:md|txt|csv|tsv|json|css|xml|ya?ml|docx|xlsx|pptx|odt|ods|odp|pdf|png|jpe?g|gif|webp|ics|eml)$/i;
-/** Control characters and the ones that change how a name reads (bidirectional marks among them). */
-const UNREADABLE_NAME = /[\p{Cc}\p{Cf}]/u;
+/** Control characters and the ones that change how a name reads (bidirectional marks among them). Not the joiners (U+200C, U+200D), which spell an emoji or a word of some scripts. */
+export const UNREADABLE_NAME = /(?![\u200C\u200D])[\p{Cc}\p{Cf}]/u;
 
 /**
  * Walks what an offline run left. `bytes` is Infinity when something cannot be read or there are too many entries to count, so a
@@ -222,8 +223,14 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
     const id = `${new Date(now()).toISOString().replace(/[:.]/g, "-")}-${randomBytes(3).toString("hex")}`;
     const slot = join(person, "trash", voice, id);
     await mkdir(slot, { recursive: true });
-    await rename(abs, join(slot, "item"));
-    await writeFile(join(slot, "meta.json"), JSON.stringify({ path: segs.join("/"), deletedAt: new Date(now()).toISOString() }));
+    try {
+      // Where it came from is written before it is moved: a full disk leaves the file where it was, never in a slot that does not say what it is.
+      await writeFile(join(slot, "meta.json"), JSON.stringify({ path: segs.join("/"), deletedAt: new Date(now()).toISOString() }));
+      await rename(abs, join(slot, "item"));
+    } catch (error) {
+      await rm(slot, { recursive: true, force: true });
+      throw error;
+    }
     return id;
   }
 
@@ -253,21 +260,29 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
    * Writes `buffer` at the resolved file path, the old file going to the trash; refuses past the quota.
    * `exclusive`: the name must be free at the moment the file lands (a hard link of the finished temporary file, which fails when anything is there), so two writers of one name cannot replace each other unseen.
    */
-  async function put(caller, target, buffer, { exclusive = false } = {}) {
+  async function put(caller, target, buffer, { exclusive = false, expect } = {}) {
     const { voice, segs, abs, person, st } = target;
     if (!voice || segs.length === 0) return fail("a file goes inside a voice's folder");
     if (st && !st.isFile()) return fail("that is a folder");
     const used = await usedBytes(join(person, "files"));
     if (used - (st?.size ?? 0) + buffer.length > quotaBytes) return fail(`that would take your files past the ${quotaBytes} byte quota (${used} used)`);
-    await ensureParent(abs);
     const temp = join(dirname(abs), `.ws-${randomBytes(6).toString("hex")}.tmp`);
     try {
+      await ensureParent(abs);
       await writeFile(temp, buffer, { flag: "wx", mode: 0o600 });
       let trashed = null;
       if (exclusive) {
         await link(temp, abs);
         await rm(temp, { force: true });
       } else {
+        // Looked at last of all, just before the old file goes: the one replaced is the one the caller read.
+        if (expect !== undefined) {
+          const held = st ? await plainBytes(abs, maxSaveBytes) : null;
+          if (!held || createHash("sha256").update(held).digest("hex") !== expect) {
+            await rm(temp, { force: true });
+            return CHANGED;
+          }
+        }
         if (st) trashed = await toTrash(person, voice, segs, abs);
         await rename(temp, abs);
       }
@@ -305,7 +320,7 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
   }
 
   const scratchRoot = join(root, SANDBOX_SCRATCH);
-  const personDirs = (userId) => [join(root, "people", `u-${userId}`), join(root, DESKTOP_DIR, `u-${userId}`)];
+  const personDirs = (userId) => [join(root, "people", `u-${userId}`), join(root, DESKTOP_DIR, `u-${userId}`), join(root, DRAFT_DIR, `u-${userId}`)];
 
   const decode = (content, encoding) => {
     if (typeof content !== "string") return fail("content must be a string");
@@ -320,7 +335,7 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
   };
 
   return {
-    /** Removes everything a person has here (their folders, trash, sandbox home, snapshots and what a desktop of theirs left), by account id; true when there was anything. */
+    /** Removes everything a person has here (their folders, trash, sandbox home, snapshots, desktop drafts and what a desktop of theirs left), by account id; true when there was anything. */
     async erasePerson(userId) {
       if (typeof userId !== "string" || !/^[A-Za-z0-9._:-]{1,64}$/.test(userId) || userId === "." || userId === "..") throw new Error("erasing needs an account id");
       let found = false;
@@ -448,19 +463,21 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
 
     /**
      * Saves bytes that came from a browser mount (`save.mjs`) as a new file of the caller's folder, up to `maxSaveBytes`. A name already taken is refused (409) unless
-     * `overwrite` says to replace it, and then the old file goes to the trash like any overwrite.
+     * `overwrite` says to replace it, and then the old file goes to the trash like any overwrite. With `expect` (the SHA-256 of the file as the caller read it) it replaces that file and
+     * nothing else: one that changed, moved or went away is left alone and the answer says `changed`. A name that is taken says `taken`.
      */
-    async save(caller, { path, buffer, overwrite = false } = {}) {
+    async save(caller, { path, buffer, overwrite = false, expect } = {}) {
       if (!caller?.voice) return fail("a file is saved into a voice's folder");
       if (!Buffer.isBuffer(buffer)) return fail("no content");
       if (buffer.length > maxSaveBytes) return { ok: false, status: 413, error: `a saved file is capped at ${maxSaveBytes} bytes` };
       const waited = await ownRunEnded(caller);
       if (waited) return waited;
       const target = await resolve(caller, path, { allowEmpty: false });
-      if (!target.ok) return target;
-      if (target.st && !overwrite) return { ok: false, status: 409, error: `${shownPath(caller, target.voice, target.segs)} already exists: save under another name, or say overwrite to replace it (the old file goes to the trash)` };
-      const saved = await put(caller, target, buffer, { exclusive: !overwrite });
-      return !saved.ok && !overwrite && /already there/.test(saved.error) ? { ...saved, status: 409, error: `${shownPath(caller, target.voice, target.segs)} already exists: save under another name, or say overwrite to replace it` } : saved;
+      if (!target.ok) return expect !== undefined && target.status !== 409 ? CHANGED : target;
+      if (target.st && !overwrite) return { ok: false, status: 409, taken: true, error: `${shownPath(caller, target.voice, target.segs)} already exists: save under another name, or say overwrite to replace it (the old file goes to the trash)` };
+      if (expect !== undefined && !target.st?.isFile()) return CHANGED;
+      const saved = await put(caller, target, buffer, { exclusive: !overwrite, expect });
+      return !saved.ok && !overwrite && /already there/.test(saved.error) ? { ...saved, status: 409, taken: true, error: `${shownPath(caller, target.voice, target.segs)} already exists: save under another name, or say overwrite to replace it` } : saved;
     },
 
     async edit(caller, { path, find, replace } = {}) {

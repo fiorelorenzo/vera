@@ -42,6 +42,7 @@ const { getLdapConfig } = require('~/server/services/Config/ldap');
 const { getRumConfig } = require('~/server/services/Config/rum');
 const { getAppConfig } = require('~/server/services/Config/app');
 const { filterModelSpecs, filterTenantTexts } = require('~/server/services/tenantVoices');
+const { withOwnAgents, withOwnLooks } = require('~/server/services/ownAgentDoors');
 const {
   settingsAccess,
   sectionsOf,
@@ -55,6 +56,7 @@ const {
   isInternalAddress,
   adminRoleName,
   shareExpiryDays,
+  isOwnVoice,
 } = require('~/server/services/tenantAccess');
 const { limitsFromEnv } = require('~/server/services/tenantGuests');
 const { outsideConfig } = require('~/server/services/outside/config');
@@ -65,7 +67,8 @@ const { isArtifactsConfigured } = require('~/server/services/publishedArtifacts'
 const { isWorkspaceFilesConfigured } = require('~/server/services/workspaceFiles');
 const { isQuickPromptsEnabled } = require('~/server/services/quickPrompts/config');
 const { liveTenantFace, liveIcons } = require('~/server/services/tenantFace');
-const { isGuest } = require('~/server/services/guestRole');
+const { withPersonalLook } = require('~/server/services/tenantVera');
+const { isOutsider } = require('~/server/services/guestRole');
 const { mailResetOn } = require('~/server/middleware/tenantMailReset');
 
 const router = express.Router();
@@ -95,7 +98,8 @@ function ownKeysEnabled() {
 
 /**
  * Product patch: the voice each of `specs`'s agents is (`TENANT_VOICE_AGENTS`), or nothing when it cannot be read. `specs` is the
- * person's own filtered list, so nobody is told of a voice they may not use.
+ * person's own filtered list, so nobody is told of a voice they may not use. A saved agent of the person's own is the voice
+ * its spec is named after; a draft takes no project, so it is none.
  */
 function projectVoices(specs) {
   let voiceOf;
@@ -106,7 +110,12 @@ function projectVoices(specs) {
   }
   return Object.fromEntries(
     (specs ?? [])
-      .map((spec) => [spec.preset?.agent_id, voiceOf[spec.preset?.agent_id]])
+      .map((spec) => [
+        spec.preset?.agent_id,
+        isOwnVoice(spec.name) && spec.showInMenu !== false
+          ? spec.name
+          : voiceOf[spec.preset?.agent_id],
+      ])
       .filter(([agentId, voice]) => agentId && voice),
   );
 }
@@ -350,44 +359,80 @@ function buildCloudFrontStartupConfig() {
   };
 }
 
+/** The startup configuration of a caller with no session. */
+async function buildAnonymousPayload(preLoginPayload) {
+  const baseConfig = await resolvePreLoginAppConfig(getAppConfig);
+
+  /** @type {Partial<TStartupConfig>} */
+  const payload = {
+    ...preLoginPayload,
+    socialLogins: baseConfig?.registration?.socialLogins ?? defaultSocialLogins,
+    turnstile: baseConfig?.turnstileConfig,
+    rum: getRumConfig(baseConfig?.config?.telemetry),
+    clientLimits: getClientLimits(baseConfig?.config?.clientLimits),
+  };
+
+  const interfaceConfig = baseConfig?.interfaceConfig;
+  const preLoginInterface = buildPreLoginInterface(interfaceConfig);
+  if (preLoginInterface) {
+    payload.interface = preLoginInterface;
+  }
+
+  const buildInfo = buildBuildInfoPayload(interfaceConfig);
+  if (buildInfo) {
+    payload.buildInfo = buildInfo;
+  }
+  return payload;
+}
+
+/** TENANT-ONLY: the anonymous configuration and the fields the account's own pages draw from, and no other. */
+async function buildOutsiderPayload(user, preLoginPayload) {
+  const anonymous = await buildAnonymousPayload(preLoginPayload);
+  const account = buildPostLoginPayload(await resolvePreLoginAppConfig(getAppConfig));
+  return {
+    ...anonymous,
+    ...buildPublicSharePayload(),
+    helpAndFaqURL: account.helpAndFaqURL,
+    allowAccountDeletion: account.allowAccountDeletion,
+    allowEmailChange: account.allowEmailChange,
+    maxPasskeysPerUser: account.maxPasskeysPerUser,
+    openidReuseTokens: account.openidReuseTokens,
+    sharedLinksEnabled: account.sharedLinksEnabled,
+    artifactsEnabled: account.artifactsEnabled,
+    settingsAccess: settingsAccess(user),
+    /* said empty: a page that reads no list of sections shows every one */
+    sections: sectionsOf(user),
+    cannotConnect: [],
+    canShareChats: false,
+  };
+}
+
 router.get('/', async function (req, res) {
   try {
     const preLoginPayload = buildPreLoginPayload();
     const publicSharePayload = buildPublicSharePayload();
 
     if (!req.user) {
-      const baseConfig = await resolvePreLoginAppConfig(getAppConfig);
-
-      /** @type {Partial<TStartupConfig>} */
-      const payload = {
-        ...preLoginPayload,
-        socialLogins: baseConfig?.registration?.socialLogins ?? defaultSocialLogins,
-        turnstile: baseConfig?.turnstileConfig,
-        rum: getRumConfig(baseConfig?.config?.telemetry),
-        clientLimits: getClientLimits(baseConfig?.config?.clientLimits),
-      };
-
-      const interfaceConfig = baseConfig?.interfaceConfig;
-      const preLoginInterface = buildPreLoginInterface(interfaceConfig);
-      if (preLoginInterface) {
-        payload.interface = preLoginInterface;
-      }
-
-      const unauthBuildInfo = buildBuildInfoPayload(interfaceConfig);
-      if (unauthBuildInfo) {
-        payload.buildInfo = unauthBuildInfo;
-      }
-
-      return res.status(200).send(payload);
+      return res.status(200).send(await buildAnonymousPayload(preLoginPayload));
     }
 
-    const [appConfig, conversationListLimits] = await Promise.all([
+    /**
+     * TENANT-ONLY: a guest and a person account are told what a signed-out caller is, and what their own pages need: nothing of the
+     * installation's voices, models, role names or faces reaches them.
+     */
+    if (isOutsider(req.user)) {
+      return res.status(200).send(await buildOutsiderPayload(req.user, preLoginPayload));
+    }
+
+    const [loadedConfig, conversationListLimits] = await Promise.all([
       getAppConfig({
         ...getAppConfigOptionsFromUser(req.user),
         failClosed: true,
       }),
       loadConversationListLimits(getAppConfig),
     ]);
+    /* TENANT: with the person's own agents, on a copy. */
+    const appConfig = await withOwnAgents(req, loadedConfig);
     const codeEnvironmentDecisionVersion = resolveCodeEnvironmentDecisionVersion(
       process.env.CODE_ENVIRONMENT_DECISION_VERSION,
     );
@@ -572,13 +617,19 @@ router.get('/', async function (req, res) {
         : {}),
     };
 
-    /** TENANT-ONLY: which voice each of this person's agents is, so a project can be bound to one. A guest binds none. */
-    if (payload.projectPagesEnabled && !isGuest(req.user)) {
+    /** TENANT-ONLY: which voice each of this person's agents is, so a project can be bound to one. */
+    if (payload.projectPagesEnabled) {
       payload.projectVoices = projectVoices(payload.modelSpecs?.list);
     }
 
-    /** TENANT-ONLY: the faces (the root voice's palette entry and lines, the looks of this person's voices), when the tenant has them on. */
-    const face = await liveTenantFace(req.user, appConfig?.modelSpecs);
+    /**
+     * TENANT-ONLY: the faces (the root voice's palette entry and lines, the looks of this person's voices, the first one
+     * wearing what this person chose, their own agents' as their records say), when the tenant has them on.
+     */
+    const face = await withOwnLooks(
+      req,
+      withPersonalLook(req.user, await liveTenantFace(req.user), appConfig?.modelSpecs),
+    );
     if (face) {
       payload.face = face;
     }

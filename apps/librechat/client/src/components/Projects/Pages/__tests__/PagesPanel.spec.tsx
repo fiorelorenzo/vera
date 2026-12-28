@@ -1,8 +1,9 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { ProjectPageEntry } from '~/data-provider';
 import { groupPages, pageTitle } from '../tree';
 import PagesPanel from '../PagesPanel';
+import useWho from '../useWho';
 
 const mockSave = jest.fn();
 const mockUndo = jest.fn();
@@ -54,6 +55,15 @@ jest.mock('~/data-provider', () => ({
   useUndoProjectChange: () => ({ mutate: mockUndo, isLoading: false }),
   downloadProjectDocument: jest.fn(),
 }));
+
+describe('who wrote a page', () => {
+  it('names an agent of a person’s own that is not the reader’s without showing its id', () => {
+    const { result } = renderHook(() => useWho());
+    const own = `own-${'a'.repeat(24)}`;
+    expect(result.current.voiceName(own)).toBe('com_ui_personal_agent');
+    expect(result.current.voiceName('acme')).toBe('acme');
+  });
+});
 
 describe('a project’s pages', () => {
   it('lists the frame’s pages first, notes newest first, then drafts and documents', () => {

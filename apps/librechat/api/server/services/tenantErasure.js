@@ -18,7 +18,7 @@ const http = require('node:http');
 const https = require('node:https');
 const { randomUUID } = require('node:crypto');
 const mongoose = require('mongoose');
-const { logger, runAsSystem } = require('@librechat/data-schemas');
+const { logger, runAsSystem, installationWork } = require('@librechat/data-schemas');
 const { erasureHeaders, erasedIdOf } = require('./tenantIdentity');
 const { tenantSchema, stampInstallationRecords } = require('./tenantScope');
 const { tenantAccess } = require('./tenantAccess');
@@ -551,7 +551,9 @@ function createErasures(deps) {
   }
 
   /** Runs the job `ref` as far as it goes now, unless another erasure is running: then the runner takes it up later. */
-  async function run(ref) {
+  const run = (ref) => installationWork('erasure', () => perform(ref));
+
+  async function perform(ref) {
     await alone(
       async (fence) => {
         const job = await Jobs.findOneAndUpdate(
@@ -716,16 +718,17 @@ function createErasures(deps) {
 
   /** An administrator asks again now, without waiting for the next turn. */
   async function retry(ref) {
-    const job = await Jobs.findOne({ ref, state: { $in: OPEN } }, 'ref').lean();
+    const job = await installationWork('erasure', () =>
+      Jobs.findOne({ ref, state: { $in: OPEN } }, 'ref').lean(),
+    );
     return job ? run(ref) : get(ref);
   }
 
   /** The jobs whose turn has come, one after the other. */
   async function tick() {
-    const due = await Jobs.find(
-      { state: { $in: OPEN }, nextAttemptAt: { $lte: new Date(now()) } },
-      'ref',
-    ).lean();
+    const due = await installationWork('erasure', () =>
+      Jobs.find({ state: { $in: OPEN }, nextAttemptAt: { $lte: new Date(now()) } }, 'ref').lean(),
+    );
     for (const { ref } of due) {
       await run(ref).catch((error) =>
         logger.error(`[tenant/erasure] ${ref}: ${error?.message ?? error}`),
@@ -733,14 +736,30 @@ function createErasures(deps) {
     }
   }
 
-  return { request, run, cancel, release: releaseHeldAddress, get, list, retry, tick };
+  /* An erasure's jobs name nobody once over: what an administrator does with them is the erasure's own work. */
+  const asErasure =
+    (work) =>
+    (...args) =>
+      installationWork('erasure', () => work(...args));
+  return {
+    request,
+    run,
+    cancel: asErasure(cancel),
+    release: asErasure(releaseHeldAddress),
+    get: asErasure(get),
+    list: asErasure(list),
+    retry,
+    tick,
+  };
 }
 
 /** The addresses of the erasures not over yet, which nobody may be invited or added by. */
 async function erasingAddresses() {
-  const jobs = await erasureModel()
-    .find({ state: { $in: OPEN }, released: { $ne: true } }, 'userId email')
-    .lean();
+  const jobs = await installationWork('erasure', () =>
+    erasureModel()
+      .find({ state: { $in: OPEN }, released: { $ne: true } }, 'userId email')
+      .lean(),
+  );
   /** Every address the erasure matches, not only the one they have now: a new person at an old one would be erased with them. */
   const records = require('./tenantErasureRecords');
   const held = new Set();
@@ -933,6 +952,8 @@ function defaultErasures() {
         revokeConnectorTokens,
         forgetPushState: (userId) => require('../routes/tenant').forgetUserPushState(userId),
         redactAudit: (person) => require('~/models').redactAuditPerson(person),
+        forgetSharedLinkViewer: (userId) => require('~/models').forgetSharedLinkViewer(userId),
+        handOnTeams: (userId) => require('./tenantTeamSuccession').handOnTeams(userId),
         search: createSearchEraser(),
         files: createFileEraser({ folders: { images: paths.imageOutput, uploads: paths.uploads } }),
         exports: require('./tenantExport').defaultExports(),

@@ -14,6 +14,10 @@ You need the permission to manage users. The record shows what was done; what fa
 
 Open **Settings**, **Data and privacy**, and press **Delete account**, where the installation allows it.
 
+## Their encryption key
+
+The passwords and keys a person saved here are locked with a key of their own. Erasing destroys it, last: the report lists it as **Their encryption key**. A backup made before can still open them, so it matters that old backups expire or are deleted.
+
 ## What passes to others
 
 - Projects ever shared with colleagues pass to the owner, with everything written in them.
@@ -23,7 +27,8 @@ Open **Settings**, **Data and privacy**, and press **Delete account**, where the
 ## What stays
 
 - Audit records, where an anonymous id stands for them, for as long as the records are kept.
-- Backups, until they expire or are deleted.
+- Backups, until they expire or are deleted. With the memory on a database of your own, that includes its provider's backups and point-in-time history, which keep what was erased for as long as they reach back.
+- A copy of the memory that a move or a restore left behind (the old database, or the volume on the machine after a move away from it), until you remove it.
 - Server logs, which are not rewritten.
 - Earlier versions of the configuration, kept for undo, which still name them. An undo never gives their access back.
 - What was added to the shared memory, as written, which may mention them.

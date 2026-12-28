@@ -52,7 +52,7 @@ secrets:
 async function setup(t) {
   const s = await makeSettings({ tenantText: withSecrets });
   t.after(() => s.cleanup());
-  const seal = (name, value) => writeVaultCredential(join(s.clients, "homebase", "secrets", `${name}.secret`), value, { aad: `homebase/secrets/${name}`, env: s.env });
+  const seal = (name, value) => writeVaultCredential(join(s.clients, "homebase", "secrets", `${name}.secret`), value, { aad: `homebase/secrets/${name}`, tenant: s.tenant(), env: s.env });
   seal("pitchbox-env", ENV_TEXT);
   // A hand-made credential file, as the connector's key is today.
   return { s, seal, api: s.settings.secrets, read: (who, name, body) => s.settings.secrets.read(who, name, body) };
@@ -123,7 +123,7 @@ test("a key with no value answers 409, and a credential the head may not write i
 test("a stored value that does not open is a failed read in the audit, not a missing value", async (t) => {
   const { s, read } = await setup(t);
   // Sealed for another name: the vault refuses it for this one.
-  writeVaultCredential(join(s.clients, "homebase", "secrets", "nobody-yet.secret"), VALUE, { aad: "homebase/secrets/another-name", env: s.env });
+  writeVaultCredential(join(s.clients, "homebase", "secrets", "nobody-yet.secret"), VALUE, { aad: "homebase/secrets/another-name", tenant: s.tenant(), env: s.env });
   const head = await s.store.head();
   await s.settings.change(ADMIN, { ops: [{ op: "set", path: ["secrets", "nobody-yet", "grants"], value: [{ surface: "machine:desktop-2" }] }], expectedRevision: head });
   await assert.rejects(read(ADMIN, "nobody-yet", { machineId: "desktop-2", owner: ADMIN.email }), (err) => err.status === 500 && err.code === "unreadable");
@@ -142,7 +142,7 @@ test("a malformed read is refused with 400 and is in the audit, whatever the bod
 
 test("a key that is one of the credentials reads the credential's value, so the two stay one", async (t) => {
   const { s, read } = await setup(t);
-  writeVaultCredential(join(s.clients, "homebase", "linear-homebase.pat"), VALUE, { aad: "homebase/LINEAR_HOMEBASE_API_KEY", env: s.env });
+  writeVaultCredential(join(s.clients, "homebase", "linear-homebase.pat"), VALUE, { aad: "homebase/LINEAR_HOMEBASE_API_KEY", tenant: s.tenant(), env: s.env });
   const answer = await read(ADMIN, "linear-vortex", { machineId: "desktop-2", owner: ADMIN.email });
   assert.equal(answer.value, VALUE);
   assert.equal(answer.type, "token");
@@ -255,7 +255,7 @@ test("granting a machine is an ordinary change on secrets.*, held by secrets.wri
   const head = await s.store.head();
   await s.settings.change(ADMIN, { ops: [{ op: "set", path: ["secrets", "nobody-yet", "grants"], value: [{ surface: "machine:laptop" }] }], expectedRevision: head });
   const sealedFile = join(s.clients, "homebase", "secrets", "nobody-yet.secret");
-  writeVaultCredential(sealedFile, "granted-value", { aad: "homebase/secrets/nobody-yet", env: s.env });
+  writeVaultCredential(sealedFile, "granted-value", { aad: "homebase/secrets/nobody-yet", tenant: s.tenant(), env: s.env });
   assert.equal((await read(ADMIN, "nobody-yet", { machineId: "laptop", owner: ADMIN.email })).value, "granted-value");
   /** The policy's own refusal: a 403 that names the path, never the schema's 422. */
   const refuse = (ops, path) => assert.rejects(s.settings.change(ADMIN, { ops }), (err) => err.status === 403 && err.problems.some((p) => p.path === path), JSON.stringify(ops));

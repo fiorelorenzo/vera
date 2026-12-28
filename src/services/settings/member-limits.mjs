@@ -1,6 +1,6 @@
 // What one member may take of what everybody shares: restarts of the head (a change of a connector of their own applies with one), and the few slots the
 // installation has for messengers, Google accounts and browsers. Administrators are not held to the hourly count or to the slots of one person.
-import { normalizeEmail, ownerEmail, roleOf } from "../../tenant/capabilities.mjs";
+import { normalizeEmail, ownerEmail, rolesOf } from "../../tenant/capabilities.mjs";
 import { BROWSERS_PER_MEMBER, GOOGLE_ACCOUNTS, GOOGLE_PER_MEMBER, WHATSAPP_ACCOUNTS, hostedOf } from "../../tenant/hosted-servers.mjs";
 import { ChangeError } from "./changes.mjs";
 
@@ -8,7 +8,7 @@ import { ChangeError } from "./changes.mjs";
 export const OWN_CHANGES_PER_HOUR = 6;
 const HOUR_MS = 3_600_000;
 
-export const isAdministrator = (tenant, email) => roleOf(tenant, email).kind === "admin";
+export const isAdministrator = (tenant, email) => rolesOf(tenant, email).kind === "admin";
 
 /** A refusal of a limit: `code` is what the head words in the person's language, `reason` the administrator to ask, when the person is not one. */
 function refusal(message, code, status, extra = {}) {

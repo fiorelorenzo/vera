@@ -154,6 +154,12 @@ test("a learner's new skill is scoped to its voice alone, learned, and not for c
   });
 });
 
+test("a skill's audience names voices of the installation only: never an agent of a person's own", async () => {
+  await withStore({}, async (store) => {
+    await refused(store.library(A).write({ ...skill(), audience: { voices: [`own-${"a".repeat(24)}`], agents: false } }, personActor(A)), /unknown voice/);
+  });
+});
+
 test("a learner cannot pass another audience, on write or by editing the frontmatter", async () => {
   await withStore({}, async (store) => {
     const lib = store.library(A);

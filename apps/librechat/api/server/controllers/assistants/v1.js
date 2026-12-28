@@ -1,5 +1,5 @@
 const fs = require('fs').promises;
-const { logger } = require('@librechat/data-schemas');
+const { logger, installationWork } = require('@librechat/data-schemas');
 const {
   inspectContent,
   extractFileContent,
@@ -12,8 +12,9 @@ const {
   resolveAssistantAvatarIdentity,
   commitAssistantAvatar,
   createAssistantRetriever,
+  openAssistant,
 } = require('@librechat/api');
-const { FileContext } = require('librechat-data-provider');
+const { FileContext, isAssistantsEndpoint } = require('librechat-data-provider');
 const {
   deleteFileByFilter,
   updateAssistantDoc,
@@ -136,6 +137,7 @@ const createAssistant = async (req, res) => {
       createData.append_current_datetime = append_current_datetime;
     }
 
+    openAssistant(assistant.id);
     const document = await updateAssistantDoc({ assistantId: assistant.id }, createData);
 
     if (azureModelIdentifier) {
@@ -355,17 +357,25 @@ const getAssistantDocuments = async (req, res) => {
     const appConfig = req.config;
     const endpoint = req.query?.endpoint;
     const assistantsConfig = appConfig.endpoints?.[endpoint];
-    const documents = await getAssistants(
-      {},
-      {
-        user: 1,
-        assistant_id: 1,
-        conversation_starters: 1,
-        createdAt: 1,
-        updatedAt: 1,
-        append_current_datetime: 1,
-      },
-    );
+    const fields = {
+      user: 1,
+      assistant_id: 1,
+      conversation_starters: 1,
+      createdAt: 1,
+      updatedAt: 1,
+      append_current_datetime: 1,
+    };
+    /* TENANT-ONLY: private ones are asked for as the person's own; an assistants endpoint that keeps none private makes
+       every one everyone's. */
+    const everyones = () => getAssistants({}, fields);
+    let documents;
+    if (assistantsConfig?.privateAssistants) {
+      documents = await getAssistants({ user: req.user.id }, fields);
+    } else if (isAssistantsEndpoint(req.query.endpoint)) {
+      documents = await installationWork('installation-record', everyones);
+    } else {
+      documents = await everyones();
+    }
 
     const docs = filterAssistantDocs({
       documents,

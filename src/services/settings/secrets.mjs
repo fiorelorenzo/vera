@@ -30,7 +30,7 @@ import { BrokerError } from "../../secrets/broker-client.mjs";
 import { summarize } from "../../secrets/secret-access.mjs";
 import { MACHINE_ID, MULTILINE_TYPES, SECRET_NAME, SECRET_TYPES, asksFirst, granted, machineSurface, typedSecrets, visible } from "../../secrets/secret-schema.mjs";
 import { awsSecretProblem } from "../../secrets/aws-secret.mjs";
-import { normalizeEmail, roleOf } from "../../tenant/capabilities.mjs";
+import { normalizeEmail, rolesOf } from "../../tenant/capabilities.mjs";
 import { ChangeError } from "./changes.mjs";
 import { CAPABILITY } from "./fields.mjs";
 import { secretFileOf } from "./secret-rules.mjs";
@@ -54,6 +54,8 @@ export function createSecrets({ current, can, audit, credentials, change, stateF
   /** A sealed file's path, or null when it would leave the tenant's credentials folder. Used to seal and to say whether a value is set: never to read one. */
   const fileOf = (tenant, secret) => secretFilePath(tenant, secret, dirOf());
   const aadOf = (tenant, name) => secretAad(tenant.id, name);
+  /** The caller's account beside their address, when the key being written is their own: their secrets' key then goes by both. */
+  const ownIdentity = (entry, caller) => (entry?.class === "personal" && normalizeEmail(entry.owner ?? "") === normalizeEmail(caller.email) ? { userId: caller.userId, email: normalizeEmail(caller.email) } : undefined);
 
   function reads() {
     try {
@@ -73,8 +75,8 @@ export function createSecrets({ current, can, audit, credentials, change, stateF
 
   /** The roles a person holds in this tenant, as a grant names them, and whether they administer it. */
   const holdsOf = (tenant, email) => {
-    const role = roleOf(tenant, email);
-    return { email, roles: [role.name], admin: role.kind === "admin" };
+    const { names, kind } = rolesOf(tenant, email);
+    return { email, roles: names, admin: kind === "admin" };
   };
   const entriesOf = (tenant) => [...typedSecrets(tenant.secrets)].sort(([a], [b]) => a.localeCompare(b));
   const machinesOf = (entry) => [...new Set(entry.grants.filter((grant) => grant.surface?.startsWith(MACHINE_PREFIX)).map((grant) => grant.surface.slice(MACHINE_PREFIX.length)))];
@@ -411,7 +413,7 @@ export function createSecrets({ current, can, audit, credentials, change, stateF
       } else {
         const file = fileOf(tenant, existing);
         if (file === null) throw fail("this secret's file is outside the credentials folder", "invalid", 422);
-        writeVaultCredential(file, value, { aad: aadOf(tenant, name), env });
+        writeVaultCredential(file, value, { aad: aadOf(tenant, name), tenant, env, also: ownIdentity(existing, caller) });
       }
       audit.record({ actor: caller, action, target: name, outcome: "ok", detail: { machine: machineId ?? null, person: caller.email, created: false } });
       return { name, created: false, set: true, ...(result.job ? { job: result.job } : {}) };
@@ -442,7 +444,8 @@ export function createSecrets({ current, can, audit, credentials, change, stateF
     const result = await change(caller, { ops: [{ op: "set", path: ["secrets", name], value: entry }] }, { internal: { action: "secret.create", guard } });
     const file = fileOf(tenant, entry);
     if (file === null) throw fail("this secret's file is outside the credentials folder", "invalid", 422);
-    writeVaultCredential(file, value, { aad: aadOf(tenant, name), env });
+    // Sealed for the owner the new entry names, which the file the change started from does not have yet.
+    writeVaultCredential(file, value, { aad: aadOf(tenant, name), tenant: { ...tenant, secrets: { ...tenant.secrets, [name]: entry } }, env, also: ownIdentity(entry, caller) });
     // A failure to refresh the index is not a failure to make the key: the next start, or `veractl vault status`, makes it right.
     await reindex().catch(() => {});
     audit.record({ actor: caller, action, target: name, outcome: "ok", detail: { machine: machineId ?? null, person: caller.email, created: true } });

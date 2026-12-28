@@ -33,7 +33,7 @@ import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { modelSpecCount, toolApprovalEnabled } from "./librechat-config-check.mjs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { voiceTools } from "../shared/voice-tools.mjs";
+import { delegatedExtras, voiceTools } from "../shared/voice-tools.mjs";
 import { isCodeReaderService } from "../tenant/service-servers.mjs";
 import { withGateTools } from "../tenant/memory-gate-tools.mjs";
 import { buildToolOptions } from "./tool-options.mjs";
@@ -43,15 +43,17 @@ import { voiceOwner } from "../tenant/capabilities.mjs";
 import { findUserByEmail } from "./sync-roles.mjs";
 import { helperTools, withHelpers, withoutHelpers } from "../tenant/helpers.mjs";
 import { loadTenant } from "../tenant/tenant.mjs";
+import { lendingVoice } from "../tenant/own-voice.mjs";
 import { librechatConfigFile, librechatLoginFile, tenantDir } from "../tenant/tenant-dir.mjs";
 import { textIn } from "./tenant-text.mjs";
 import { agentModelFields, agentToolKeys, offeredToolKeys } from "../providers/model-providers.mjs";
-import { renderPrompt } from "./render-prompt.mjs";
+import { BASE_AGENT_CATEGORY, renderBasePrompt, renderPrompt } from "./render-prompt.mjs";
 import { skillsDirFor, skillsHomeFor } from "../tenant/skills-dir.mjs";
 import { readTeamSkillScopes, skillIdsByVoice } from "../tenant/skills-scope.mjs";
 import { headSkillScopes } from "../tenant/skill-trees.mjs";
 import { ALL_TOOLS_PIN, isOpenEnded, isOthersConnector, isPinnedPersonal } from "../shared/open-ended-server.mjs";
 import { BROWSER_UA, headSession, headSessionFile } from "../tenant/head-session.mjs";
+import { headAgents } from "../shared/head-agents.mjs";
 import { toolReader } from "../tenant/head-tools.mjs";
 import { liveServers } from "../tenant/assignment-tools.mjs";
 import { reportToolContracts } from "../tenant/tool-contracts.mjs";
@@ -364,8 +366,8 @@ tenant = withoutHelpers(
   new Set(tenant.voices.filter((voice) => voice.helperOf && helperTools(tenant, voice, offeredToolKeys(tenant, voice, LIFE.get(voice.id) ?? [])).length === 0).map((voice) => voice.id)),
 );
 
-const existing = await (await fetch(`${BASE}/api/agents?limit=100`, { headers: H })).json();
-const agents = existing.data ?? existing.agents ?? [];
+// The sync account sees every agent, the ones people made for themselves (`agent_own_`) included: none of those is ever a voice.
+const agents = (await headAgents({ base: BASE, headers: H })).filter((a) => !a.id.startsWith("agent_own_"));
 const byName = new Map(agents.map((a) => [a.name, a]));
 const byId = new Map(agents.map((a) => [a.id, a]));
 
@@ -445,6 +447,9 @@ for (const voice of inSyncOrder()) {
   // Before the PATCH, deliberately: an agent that is over the ceiling would already be the
   // live one by the time a check after the write noticed.
   enforceCeiling(voice.id, eager, COSTS, asking.ownTools, voice.ceiling);
+  // The head loads these per delegated run (`loadedWhenDelegated`), so the eager set above and its ceiling do not hold them: said, with their price.
+  const extra = delegatedExtras(tenant, voice, { mounted, eager, costs: COSTS, known: TOOL_COSTS });
+  if (extra) console.log(`${voice.id}: delegated, it also holds ${extra.keys.join(", ")} from its first step, outside its ceiling: ${extra.total.toLocaleString("en-US")} more budget tokens${extra.unmeasured.length ? ` (${extra.unmeasured.join(", ")} not priced)` : ""}`);
   const agentTools = agentToolKeys(asking, mounted);
   // After the fit, so the prompt never names a tool this agent was left without.
   const instructions = renderPrompt(tenant, voice.id, { tenantDir: TENANT_DIR, asks: asking.asks });
@@ -503,7 +508,7 @@ for (const voice of inSyncOrder()) {
     if (voice.subagents) {
       console.log(`  subagents -> ${voice.subagents.childVoices.map((childId) => synced.find((s) => s.id === childId)?.agentId ?? "(pending, run --write first)").join(", ")} (allowSelf: ${voice.subagents.allowSelf})`);
     }
-    synced.push({ ...voice, agentId: found?.id ?? null, avatar: null, promptBytes: instructions.length, toolCount: mounted.length });
+    synced.push({ ...voice, asks: asking.asks, agentId: found?.id ?? null, avatar: null, promptBytes: instructions.length, toolCount: mounted.length });
     continue;
   }
   const res = found
@@ -516,7 +521,7 @@ for (const voice of inSyncOrder()) {
   // `--avatars` after editing the SVG to replace it.
   const avatar = await ensureAvatar(agent, voice, H, process.argv.includes("--avatars"));
   await shareWithMembers(agent, voice, H);
-  synced.push({ ...voice, agentId: agent.id, avatar, promptBytes: instructions.length, toolCount: (agent.tools ?? []).length });
+  synced.push({ ...voice, asks: asking.asks, agentId: agent.id, avatar, promptBytes: instructions.length, toolCount: (agent.tools ?? []).length });
   rememberedAgents[voice.id] = agent.id;
   // At once, so a sync that fails further on still knows the helper it made and does not make a second one.
   if (voice.helperOf && helperAgents[voice.id] !== agent.id) {
@@ -543,6 +548,51 @@ for (const [id, agentId] of Object.entries(helperAgents)) {
   delete helperAgents[id];
   delete rememberedAgents[id];
   console.log(`deleted the helper ${id} (${agentId})`);
+}
+
+// The voices as the block lists them. Display order is the picker's, not the sync loop's: children have to sync before their
+// parent, but a person reads top-to-bottom and expects their own everyday voice first, not last. `softDefault` alone already
+// decides which voice a new chat opens on; this sort only fixes what is SEEN in the picker.
+const listed = synced.filter((s) => !s.helperOf).sort((a, b) => (b.softDefault ? 1 : 0) - (a.softDefault ? 1 : 0));
+
+// The base of the agents people make for themselves (`renderBasePrompt`): one hidden agent, shared with nobody, that the head
+// reads and never runs. Written whether or not the head's `VERA_OWN_AGENTS` is on, which the sync cannot see: a base nobody
+// reads costs nothing, and turning the switch on needs no second sync. Its lists leave its category out unless asked for it.
+// One voice lends own agents its tools, skills and model (`lendingVoice`): the default, else the first of the tenant file
+// that no other voice delegates to. The base names its agent among its subagents, switched off, and the head reads it there
+// (`ownAgents.js`); switched off, it is nothing to a release that runs the base as an ordinary agent.
+const lender = lendingVoice(declared);
+const first = synced.find((s) => s.id === lender.id);
+const baseInstructions = renderBasePrompt(tenant, first, { tenantDir: TENANT_DIR, asks: first.asks });
+promptTexts.push({ where: "prompt of the base of people's own agents", text: baseInstructions });
+
+/** Creates or updates the base, the one of this account; without `--write` it only says which. */
+async function syncBase() {
+  const me = await (await fetch(`${BASE}/api/user`, { headers: H })).json();
+  const bases = await headAgents({ base: BASE, headers: H, query: `&category=${BASE_AGENT_CATEGORY}` });
+  const found = bases.find((a) => a.author === (me.id ?? me._id));
+  if (!WRITE) {
+    console.log(`would ${found ? "update" : "create"} the base of people's own agents ${found?.id ?? "(new)"}, prompt ${Math.round(baseInstructions.length / 4)} tokens`);
+    return;
+  }
+  const body = {
+    name: "Base of personal agents",
+    description: "The rules every agent a person made for themselves runs on. Not an agent to chat with.",
+    category: BASE_AGENT_CATEGORY,
+    ...agentModelFields(tenant, first, { maxContextTokens: MAX_CONTEXT, maxOutputTokens: MAX_OUTPUT }),
+    instructions: baseInstructions,
+    tools: [],
+    tool_options: {},
+    subagents: { enabled: false, allowSelf: false, agent_ids: [first.agentId] },
+    skills_enabled: false,
+    skills_scope: "selected",
+    skills: [],
+  };
+  const res = found
+    ? await fetch(`${BASE}/api/agents/${found.id}`, { method: "PATCH", headers: H, body: JSON.stringify(body) })
+    : await fetch(`${BASE}/api/agents`, { method: "POST", headers: H, body: JSON.stringify(body) });
+  if (!res.ok) throw new Error(`the base of people's own agents: ${res.status} ${(await res.text()).slice(0, 200)}`);
+  console.log(`${found ? "updated" : "created"} the base of people's own agents ${(await res.json()).id}`);
 }
 
 // Rules that stopped matching and tools nobody sorted: named here, written for the head (which asks for them) only by a sync that writes.
@@ -572,6 +622,7 @@ if (RECORD) {
 }
 
 if (!WRITE) {
+  await syncBase();
   console.log("\ndry run: nothing was written. No agent was PATCHed and librechat.yaml is untouched.");
   console.log("Pass --write to apply the agents and rewrite the modelSpecs block.");
   process.exit(0);
@@ -597,11 +648,7 @@ const block = [
   // single-quoted YAML scalar closes at the first apostrophe inside it, which serves a broken
   // config with no crash and no visible error in the UI (`enforce: true` goes with it, so the
   // picker offers a bare model with none of the prohibitions).
-  // Display order is the picker's, not the sync loop's: children have to sync before their
-  // parent, but a person reads top-to-bottom and expects their own everyday voice first, not
-  // last. `softDefault` alone already decides which voice a new chat opens on; this sort only
-  // fixes what is SEEN in the picker.
-  ...synced.filter((s) => !s.helperOf).sort((a, b) => (b.softDefault ? 1 : 0) - (a.softDefault ? 1 : 0)).flatMap((s) => [
+  ...listed.flatMap((s) => [
     `    - name: ${JSON.stringify(s.id)}`,
     `      label: ${JSON.stringify(s.label)}`,
     `      description: ${JSON.stringify(s.description)}`,
@@ -635,3 +682,5 @@ writeFileSync(AGENTS_STATE, `${JSON.stringify(rememberedAgents, null, 2)}\n`);
 writeFileSync(HELPERS_STATE, `${JSON.stringify(helperAgents, null, 2)}\n`);
 console.log(`wrote the modelSpecs block into ${CONFIG} and the voice -> agent map into ${AGENTS_STATE}`);
 console.log(`restart the api for it to be read: docker ${COMPOSE_ARGS.join(" ")} restart api`);
+// Last, once the voices are written down: a base that cannot be written stops nothing else, and still fails the sync.
+await syncBase();

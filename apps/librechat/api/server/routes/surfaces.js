@@ -61,7 +61,9 @@ async function googleServerOf(req, server) {
   if (config == null) {
     return null;
   }
-  const appConfig = req.config ?? (await getAppConfig({ role: req.user.role }));
+  /* TENANT-ONLY: the user id, so every role they hold has its say (tenant/rolesHeld.ts). */
+  const appConfig =
+    req.config ?? (await getAppConfig({ role: req.user.role, userId: req.user.id }));
   return {
     decide: approvalOf(appConfig?.endpoints?.agents?.toolApproval, server),
     call: async (tool, args) => {

@@ -404,6 +404,29 @@ describe('a round of reading', () => {
     expect((await states()).Card).toBe('open');
   });
 
+  it('brings back nothing the person answered, for a changed or one more source, unless it is another thing', async () => {
+    const issues = (updatedAt) => text(JSON.stringify({ issues: [{ id: 'ISSUE-88', updatedAt }] }));
+    const card = { kind: 'tracker', ref: 'ISSUE-88' };
+    const report = (title, sources, extra = {}) =>
+      say('hand_over', { matters: [{ ...matter('x', 'open', title), sources, ...extra }] });
+    mockInvoke.mockResolvedValue(issues('1'));
+    await run([read(), report('Review the card', [card])]);
+    const { key } = (await db.getVoiceMatters('alice', 'acme')).find(
+      (row) => row.title === 'Review the card',
+    );
+    await matters.answerMatter('alice', key, 'used', {});
+    mockInvoke.mockResolvedValue(issues('2'));
+    await run([read(), report('Review the card', [card])]);
+    await run([read(), report('Review it, again', [card, { kind: 'mail', ref: 'm-88' }])]);
+    expect((await states())['Review the card']).toBe('used');
+    expect(await states()).not.toHaveProperty('Review it, again');
+    await run([
+      read(),
+      report('Answer the new question', [card], { unlikeClosed: 'Asked after the review.' }),
+    ]);
+    expect((await states())['Answer the new question']).toBe('open');
+  });
+
   it('refuses a web source the search did not list, and keeps plain text', async () => {
     const page = (ref) => ({
       ...matter('p1', 'open', 'Shop\n<b>hours</b> [here](http://evil.example)'),
@@ -1044,14 +1067,14 @@ describe('a round of reading', () => {
     expect(calls[2]).toContain('you have not looked at the one new item');
   });
 
-  it('opens a used matter of a chat again for a new message, and not for the same one', async () => {
+  it('opens a used matter of a chat again for a new message that asks something else, and for no other', async () => {
     const of = {
       title: 'Answer Sam',
       why: 'Sam asked.',
       status: 'open',
       sources: [{ kind: 'whatsapp', ref: 'sam@c.us' }],
     };
-    const round = (version) =>
+    const round = (version, extra = {}) =>
       readRound(
         {
           person,
@@ -1063,7 +1086,7 @@ describe('a round of reading', () => {
         {
           toolboxFor: () => toolbox(),
           modelFor: async () => async () => ({
-            message: say('hand_over', { matters: [of] }),
+            message: say('hand_over', { matters: [{ ...of, ...extra }] }),
             used: 1,
           }),
           knownMatters: async () => [],
@@ -1077,9 +1100,12 @@ describe('a round of reading', () => {
       (await matters.voiceMatters(person.id, 'acme')).find((row) => row.title === 'Answer Sam');
     await round('h1');
     await matters.setMatterState(person.id, (await state()).key, 'used');
-    await round('h1');
+    const other = { unlikeClosed: 'Sam asks for the address now.' };
+    await round('h1', other);
     expect((await state()).state).toBe('used');
     await round('h2');
+    expect((await state()).state).toBe('used');
+    await round('h2', other);
     expect((await state()).state).toBe('open');
   });
 

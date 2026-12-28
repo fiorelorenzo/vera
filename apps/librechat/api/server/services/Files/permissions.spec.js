@@ -1,5 +1,10 @@
 jest.mock('@librechat/data-schemas', () => ({
   logger: { error: jest.fn() },
+  ResourceCapabilityMap: { agent: 'manage:agents' },
+}));
+
+jest.mock('~/server/middleware/roles/capabilities', () => ({
+  hasCapability: jest.fn(),
 }));
 
 jest.mock('~/server/services/PermissionService', () => ({
@@ -10,12 +15,14 @@ jest.mock('~/server/services/PermissionService', () => ({
 jest.mock('~/models', () => ({
   getAgent: jest.fn(),
   getFiles: jest.fn(),
+  getUserById: jest.fn(),
 }));
 
 const { logger } = require('@librechat/data-schemas');
 const { Constants, PermissionBits, ResourceType } = require('librechat-data-provider');
 const { checkPermission, getEffectivePermissions } = require('~/server/services/PermissionService');
-const { getAgent, getFiles } = require('~/models');
+const { getAgent, getFiles, getUserById } = require('~/models');
+const { hasCapability } = require('~/server/middleware/roles/capabilities');
 const { filterFilesByAgentAccess, hasAccessToFilesViaAgent } = require('./permissions');
 
 const AUTHOR_ID = 'author-user-id';
@@ -374,9 +381,10 @@ describe('hasAccessToFilesViaAgent', () => {
       expect(checkPermission).not.toHaveBeenCalled();
     });
 
-    it('should grant attached files not owned by the agent author', async () => {
+    it('should grant attached files of somebody who may edit the agent', async () => {
       getAgent.mockResolvedValue(makeAgent({ author: USER_ID }));
       getFiles.mockResolvedValue([makeFile('attached-1', AUTHOR_ID)]);
+      checkPermission.mockResolvedValue(true);
 
       const result = await hasAccessToFilesViaAgent({
         userId: USER_ID,
@@ -385,6 +393,39 @@ describe('hasAccessToFilesViaAgent', () => {
       });
 
       expect(result.get('attached-1')).toBe(true);
+    });
+  });
+
+  describe('a file of somebody who may not edit the agent', () => {
+    /** The viewer may view the agent; nobody but its author may edit it. */
+    beforeEach(() => {
+      getAgent.mockResolvedValue(makeAgent());
+      getUserById.mockResolvedValue({ role: 'USER' });
+      hasCapability.mockResolvedValue(false);
+      checkPermission.mockImplementation(
+        async ({ requiredPermission }) => requiredPermission === PermissionBits.VIEW,
+      );
+    });
+
+    const lent = async (userId) =>
+      (
+        await hasAccessToFilesViaAgent({
+          userId,
+          role: 'USER',
+          fileIds: ['attached-1'],
+          agentId: AGENT_ID,
+          files: [makeFile('attached-1', 'stranger-user-id')],
+        })
+      ).get('attached-1');
+
+    it('is not read through it, by a viewer or by its author', async () => {
+      expect(await lent(USER_ID)).toBe(false);
+      expect(await lent(AUTHOR_ID)).toBe(false);
+    });
+
+    it('is read through it when that somebody manages agents', async () => {
+      hasCapability.mockResolvedValue(true);
+      expect(await lent(USER_ID)).toBe(true);
     });
   });
 

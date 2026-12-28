@@ -18,7 +18,7 @@ Un browser è solo tuo: lo usano le tue chat, e possono usarlo le tue macchine c
 
 ## Cosa guarda una volta al giorno
 
-Dove i giri di Vera sono attivi e un browser ha fatto l'accesso a Buffer, Meta Business o Outlook per cui non hai un connettore, una volta al giorno guarda quella sola pagina, senza aprire né cambiare nulla, e prepara quello che c'è di nuovo. Del testo della pagina non conserva nulla. Di una pagina lunga legge solo la prima parte. Quando il sito ti chiede di nuovo l'accesso, ricevi un solo avviso che ti chiede di prendere il controllo, e lei lascia stare la pagina finché non l'hai fatto. **Impostazioni**, **Connettori** elenca queste pagine e quando è stata guardata ognuna.
+Dove i giri di Vera sono attivi e un browser ha fatto l'accesso a Buffer, Meta Business o Outlook per cui non hai un connettore, una volta al giorno, dalle sei del mattino, guarda quella sola pagina, senza aprire né cambiare nulla, e prepara quello che c'è di nuovo. Del testo della pagina non conserva nulla. Di una pagina lunga legge solo la prima parte. Quando il sito ti chiede di nuovo l'accesso, diventa una cosa da fare nella nuova chat, che ti chiede di prendere il controllo, e lei lascia stare la pagina finché non l'hai fatto. La tua pagina **Connessioni**, scheda **Browser**, elenca queste pagine e quando è stata guardata ognuna.
 
 ## Password
 

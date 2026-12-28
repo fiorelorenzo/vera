@@ -16,6 +16,7 @@ import { evictAuthUserDocsForUsers, isAuthUserDocCacheEnabled } from '~/utils/ev
 import { withCodeEnvironmentReferences } from './codeEnvironment';
 import { OWNER_ACL_PERMISSION_BIT_SUPERSETS } from './aclEntry';
 import { tenantSafeBulkWrite } from '~/utils/tenantBulkWrite';
+import { installationWork } from '~/tenant/door';
 import { filterExistingSkillIds } from './skill';
 import logger from '~/config/winston';
 
@@ -625,11 +626,13 @@ async function removeAgentIdsFromEdges(
   let sweeps = 0;
   let after: Types.ObjectId | undefined;
   for (;;) {
-    const graphs = await Agent.find(after == null ? filter : { ...filter, _id: { $gt: after } })
-      .sort({ _id: 1 })
-      .limit(EDGE_CLEANUP_BATCH)
-      .select('_id edges')
-      .lean<GraphEdges[]>();
+    const graphs = await installationWork('grant-change', () =>
+      Agent.find(after == null ? filter : { ...filter, _id: { $gt: after } })
+        .sort({ _id: 1 })
+        .limit(EDGE_CLEANUP_BATCH)
+        .select('_id edges')
+        .lean<GraphEdges[]>(),
+    );
     if (graphs.length === 0) {
       if (after == null) {
         return;
@@ -643,15 +646,17 @@ async function removeAgentIdsFromEdges(
       after = undefined;
       continue;
     }
-    const result = await tenantSafeBulkWrite(
-      Agent,
-      graphs.map((graph) => ({
-        updateOne: {
-          filter: { _id: graph._id, edges: graph.edges },
-          update: { $set: { edges: pruneEdges(graph.edges, removed) } },
-        },
-      })),
-      { ordered: false },
+    const result = await installationWork('grant-change', () =>
+      tenantSafeBulkWrite(
+        Agent,
+        graphs.map((graph) => ({
+          updateOne: {
+            filter: { _id: graph._id, edges: graph.edges },
+            update: { $set: { edges: pruneEdges(graph.edges, removed) } },
+          },
+        })),
+        { ordered: false },
+      ),
     );
     stalledPasses = result.matchedCount === 0 ? stalledPasses + 1 : 0;
     if (stalledPasses >= EDGE_CLEANUP_STALLED_PASSES) {
@@ -696,7 +701,7 @@ export interface AgentDeps {
 /** The agent fields a models list reads. */
 export type AgentModelSummary = Pick<
   IAgent,
-  '_id' | 'id' | 'name' | 'description' | 'provider' | 'author'
+  '_id' | 'id' | 'name' | 'description' | 'provider' | 'author' | 'category'
 > & { createdAt?: Date };
 
 export interface AgentGraphNode {
@@ -1332,9 +1337,9 @@ export function createAgentMethods(
     tenantId?: string,
     viewer?: { userId: string },
   ): Promise<string | undefined> {
-    const agent = await getAgent(
-      { id, tenantId: tenantId ?? null },
-      { name: 1, tenantId: 1, _id: 1 },
+    /* TENANT-ONLY: the name alone, for a viewer the caller then checks. */
+    const agent = await installationWork('grant-check', () =>
+      getAgent({ id, tenantId: tenantId ?? null }, { name: 1, tenantId: 1, _id: 1 }),
     );
     if (!agent || (agent.tenantId ?? undefined) !== tenantId) return undefined;
     if (viewer) {
@@ -1413,35 +1418,38 @@ export function createAgentMethods(
       return [];
     }
     const Agent = mongoose.models.Agent as Model<IAgent>;
-    const agents = await Agent.find(
-      { id: { $in: ids } },
-      {
-        _id: 1,
-        id: 1,
-        provider: 1,
-        model: 1,
-        tools: 1,
-        mcpServerNames: 1,
-        agent_ids: 1,
-        edges: 1,
-        subagents: 1,
-      },
-    ).lean<
-      Array<
-        Pick<
-          IAgent,
-          | '_id'
-          | 'id'
-          | 'provider'
-          | 'model'
-          | 'tools'
-          | 'mcpServerNames'
-          | 'agent_ids'
-          | 'edges'
-          | 'subagents'
+    const load = () =>
+      Agent.find(
+        { id: { $in: ids } },
+        {
+          _id: 1,
+          id: 1,
+          provider: 1,
+          model: 1,
+          tools: 1,
+          mcpServerNames: 1,
+          agent_ids: 1,
+          edges: 1,
+          subagents: 1,
+        },
+      ).lean<
+        Array<
+          Pick<
+            IAgent,
+            | '_id'
+            | 'id'
+            | 'provider'
+            | 'model'
+            | 'tools'
+            | 'mcpServerNames'
+            | 'agent_ids'
+            | 'edges'
+            | 'subagents'
+          >
         >
-      >
-    >();
+      >();
+    /* TENANT-ONLY: with an access context the records are read to ask for their grants; the list is cut to those below. */
+    const agents = access != null ? await installationWork('grant-check', load) : await load();
     let visible = agents;
     if (access != null) {
       const principals = access as unknown as Array<{
@@ -1488,7 +1496,7 @@ export function createAgentMethods(
     const Agent = mongoose.models.Agent as Model<IAgent>;
     return await Agent.find(
       { _id: { $in: agentIds } },
-      { id: 1, name: 1, description: 1, provider: 1, author: 1, createdAt: 1 },
+      { id: 1, name: 1, description: 1, provider: 1, author: 1, createdAt: 1, category: 1 },
     ).lean<AgentModelSummary[]>();
   }
 
@@ -1601,7 +1609,10 @@ export function createAgentMethods(
 
         if (actionIds.length > 0) {
           try {
-            const actions = await getActions({ actionId: actionIds }, true);
+            /* TENANT-ONLY: the actions of the agent being changed, whoever made them. */
+            const actions = await installationWork('grant-check', () =>
+              getActions({ actionId: actionIds }, true),
+            );
 
             actionsHash = await generateActionMetadataHash(
               currentAgent.actions,
@@ -1910,7 +1921,12 @@ export function createAgentMethods(
     }
 
     const File = mongoose.models.File as Model<IMongoFile>;
-    const held = new Set(await File.distinct('file_id', { file_id: { $in: file_ids } }));
+    /* TENANT-ONLY: a file is gone only when nobody at all holds it. */
+    const held = new Set(
+      await installationWork('grant-change', () =>
+        File.distinct('file_id', { file_id: { $in: file_ids } }),
+      ),
+    );
     const orphaned = file_ids.filter((fileId) => !held.has(fileId));
     if (orphaned.length === 0) {
       return { matchedCount: 0, modifiedCount: 0 };
@@ -1927,7 +1943,9 @@ export function createAgentMethods(
       return acc;
     }, {});
 
-    const result = await Agent.updateMany({ $or: orQuery }, { $pullAll: pullAllOps });
+    const result = await installationWork('grant-change', () =>
+      Agent.updateMany({ $or: orQuery }, { $pullAll: pullAllOps }),
+    );
     return {
       matchedCount: result.matchedCount ?? 0,
       modifiedCount: result.modifiedCount ?? 0,
@@ -2001,7 +2019,9 @@ export function createAgentMethods(
     if (!isAuthUserDocCacheEnabled()) {
       return [];
     }
-    const ids = await (mongoose.models.User as Model<unknown>).distinct('_id', filter);
+    const ids = await installationWork('grant-change', () =>
+      (mongoose.models.User as Model<unknown>).distinct('_id', filter),
+    );
     return ids.map(String);
   }
 
@@ -2035,9 +2055,11 @@ export function createAgentMethods(
           'favorites.agentId': deletedAgent.id,
         };
         const holders = await findFavoriteHolders(favoritesFilter);
-        await User.updateMany(favoritesFilter, {
-          $pull: { favorites: { agentId: deletedAgent.id } },
-        });
+        await installationWork('grant-change', () =>
+          User.updateMany(favoritesFilter, {
+            $pull: { favorites: { agentId: deletedAgent.id } },
+          }),
+        );
         await evictAuthUserDocsForUsers(deps.getCache, holders);
       } catch (error) {
         logger.error('[deleteAgent] Error removing agent from user favorites', error);
@@ -2887,7 +2909,7 @@ export function createAgentMethods(
    */
   async function countPromotedAgents(): Promise<number> {
     const Agent = mongoose.models.Agent as Model<IAgent>;
-    return await Agent.countDocuments({ is_promoted: true });
+    return await installationWork('metrics', () => Agent.countDocuments({ is_promoted: true }));
   }
 
   /** Removes an agent from the favorites of specified users. */
@@ -2940,8 +2962,18 @@ export function createAgentMethods(
     revertAgentVersion,
     countPromotedAgents,
     addAgentResourceFile,
-    getListAgentsByAccess,
-    getAgentManagementListByAccess,
+    /* TENANT-ONLY: the ids these lists are given are what the grants answered. */
+    /* With no ids at all it is a manager listing everybody's agents. */
+    getListAgentsByAccess: (params: Parameters<typeof getListAgentsByAccess>[0]) =>
+      installationWork(params.accessibleIds === null ? 'administration' : 'grant-check', () =>
+        getListAgentsByAccess(params),
+      ),
+    getAgentManagementListByAccess: (
+      params: Parameters<typeof getAgentManagementListByAccess>[0],
+    ) =>
+      installationWork(params.accessibleIds === null ? 'administration' : 'grant-check', () =>
+        getAgentManagementListByAccess(params),
+      ),
     removeAgentResourceFiles,
     generateActionMetadataHash,
     removeAgentFromUserFavorites,

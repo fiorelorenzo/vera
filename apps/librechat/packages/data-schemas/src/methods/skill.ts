@@ -24,6 +24,7 @@ import { tenantSafeBulkWrite } from '~/utils/tenantBulkWrite';
 import { isValidObjectIdString } from '~/utils/objectId';
 import { stripYamlTrailingComment } from '~/utils/yaml';
 import { escapeRegExp } from '~/utils/string';
+import { installationWork } from '~/tenant/door';
 import logger from '~/config/winston';
 
 /** ---------- Validation helpers (pure) ---------- */
@@ -1004,13 +1005,16 @@ export async function filterExistingSkillIds(
     return [];
   }
   const Skill = mongoose.models.Skill as Model<ISkillDocument>;
-  const docs = await Skill.find(
-    {
-      _id: { $in: candidates.map((id) => new mongoose.Types.ObjectId(id)) },
-      deletingAt: { $exists: false },
-    },
-    { _id: 1 },
-  ).lean<Array<{ _id: Types.ObjectId }>>();
+  /* TENANT-ONLY: only whether the ids still name a skill, to prune an agent's list. */
+  const docs = await installationWork('grant-check', () =>
+    Skill.find(
+      {
+        _id: { $in: candidates.map((id) => new mongoose.Types.ObjectId(id)) },
+        deletingAt: { $exists: false },
+      },
+      { _id: 1 },
+    ).lean<Array<{ _id: Types.ObjectId }>>(),
+  );
   const existing = new Set(docs.map((doc) => doc._id.toString()));
   return candidates.filter((id) => existing.has(id) || isExternalSkillId?.(id) === true);
 }
@@ -1702,24 +1706,28 @@ export function createSkillMethods(
     const ids = skillIds.map((id) => id.toLowerCase());
     const Agent = mongoose.models.Agent as Model<IAgent>;
     try {
-      await Agent.updateMany(
-        {
-          skills: { $in: ids, $not: { $elemMatch: { $nin: ids } } },
-          /** Only `all` and `selected` opt out: each already defines what an
-           *  empty allowlist means. A missing field (matched here because
-           *  `$nin` also matches absent) is the legacy shape, and an explicit
-           *  `none` with the master flag still true is a contradictory shape
-           *  the API accepts, which `skillDeps` would otherwise keep reading
-           *  as permission to expose the skill-authoring tools. */
-          skills_scope: { $nin: [SkillsScope.all, SkillsScope.selected] },
-        },
-        { $set: { skills: [], skills_enabled: false } },
-        { timestamps: false },
+      await installationWork('grant-change', () =>
+        Agent.updateMany(
+          {
+            skills: { $in: ids, $not: { $elemMatch: { $nin: ids } } },
+            /** Only `all` and `selected` opt out: each already defines what an
+             *  empty allowlist means. A missing field (matched here because
+             *  `$nin` also matches absent) is the legacy shape, and an explicit
+             *  `none` with the master flag still true is a contradictory shape
+             *  the API accepts, which `skillDeps` would otherwise keep reading
+             *  as permission to expose the skill-authoring tools. */
+            skills_scope: { $nin: [SkillsScope.all, SkillsScope.selected] },
+          },
+          { $set: { skills: [], skills_enabled: false } },
+          { timestamps: false },
+        ),
       );
-      await Agent.updateMany(
-        { skills: { $in: ids } },
-        { $pull: { skills: { $in: ids } } },
-        { timestamps: false },
+      await installationWork('grant-change', () =>
+        Agent.updateMany(
+          { skills: { $in: ids } },
+          { $pull: { skills: { $in: ids } } },
+          { timestamps: false },
+        ),
       );
       return true;
     } catch (error) {
@@ -1996,12 +2004,16 @@ export function createSkillMethods(
           $unset: { cleanedAt: '', nextCheckAt: '' },
         };
         try {
-          await SkillUploadIntent.updateOne(intentFilter, intentUpdate, { upsert: true });
+          await installationWork('installation-record', () =>
+            SkillUploadIntent.updateOne(intentFilter, intentUpdate, { upsert: true }),
+          );
         } catch (error) {
           // Concurrent replacements can both attempt the legacy upsert.
           // The winner has already published the same cleanup reference.
           if (!(error instanceof Error && 'code' in error && error.code === 11000)) throw error;
-          const result = await SkillUploadIntent.updateOne(intentFilter, intentUpdate);
+          const result = await installationWork('installation-record', () =>
+            SkillUploadIntent.updateOne(intentFilter, intentUpdate),
+          );
           if (row.cleanupHoldOwner && result.matchedCount !== 1) {
             throw Object.assign(new Error('Skill blob cleanup is already claimed'), {
               code: 'SKILL_FILE_CONFLICT',
@@ -2118,9 +2130,12 @@ export function createSkillMethods(
     expectedFileId?: string,
   ): Promise<void> {
     const SkillFile = mongoose.models.SkillFile as Model<ISkillFileDocument>;
-    await SkillFile.updateOne(
-      { skillId, relativePath, ...(expectedFileId != null ? { file_id: expectedFileId } : {}) },
-      { $set: update },
+    /* TENANT-ONLY: the text of a file kept beside it, filled by whoever may read the skill. */
+    await installationWork('installation-record', () =>
+      SkillFile.updateOne(
+        { skillId, relativePath, ...(expectedFileId != null ? { file_id: expectedFileId } : {}) },
+        { $set: update },
+      ),
     );
   }
 
@@ -2155,7 +2170,10 @@ export function createSkillMethods(
      * tenant injection ends up dropping rows, the warn log makes it
      * visible instead of failing closed.
      */
-    const result = await tenantSafeBulkWrite(SkillFile, ops);
+    /* TENANT-ONLY: where a run left the files of a skill it may use, its owner's or not. */
+    const result = await installationWork('installation-record', () =>
+      tenantSafeBulkWrite(SkillFile, ops),
+    );
     if (result.modifiedCount < updates.length) {
       logger.warn(
         `[updateSkillFileCodeEnvIds] Persisted ${result.modifiedCount}/${updates.length} codeEnvRefs (matched ${result.matchedCount}). Subsequent primes for unmatched files will re-upload.`,
@@ -2169,7 +2187,9 @@ export function createSkillMethods(
     getSkillById,
     getSkillByName,
     getAuthorSkillByName,
-    listSkillsByAccess,
+    /* TENANT-ONLY: the ids it is given are what the grants answered. */
+    listSkillsByAccess: (params: ListSkillsByAccessParams) =>
+      installationWork('grant-check', () => listSkillsByAccess(params)),
     listAlwaysApplySkills,
     updateSkill,
     deleteSkill,

@@ -33,7 +33,8 @@ export function createTransport({ url, key, fetch: send = fetch }) {
       answer = await send(`${url}/api/tenant/plan-tracker`, {
         method: "POST",
         headers: { authorization: `Bearer ${key()}`, "content-type": "application/json" },
-        body: JSON.stringify({ userId: identity.userId, email: identity.email, ...body }),
+        // The voice the plan is made in, where there is one: the head holds it to what its person turned off for that voice.
+        body: JSON.stringify({ userId: identity.userId, email: identity.email, ...(identity.voice ? { voice: identity.voice } : {}), ...body }),
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
       data = await answer.json();

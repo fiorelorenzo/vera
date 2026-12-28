@@ -17,8 +17,10 @@ const {
   runAsSystem,
   tenantCollection,
   installationTenantId,
+  digestTenant,
   createSlackDispatchStorage,
   createSlackWorkspaceStorage,
+  INSTALLATION_REASONS,
 } = require('@librechat/data-schemas');
 const {
   SCOPED,
@@ -29,6 +31,7 @@ const {
   unstampedCounts,
 } = require('../../../../config/tenant-stamp');
 const { PERSON, SHARED, TEAM, INSTALLATION } = require('../../../../config/record-owners');
+const { SYSTEM, NATIVE, DEFINES } = require('../../../../config/system-calls');
 
 const FORK = resolve(__dirname, '../../../..');
 const MARK = Symbol.for('librechat:tenantIsolation');
@@ -184,7 +187,12 @@ describe('every collection has one kind of owner', () => {
     );
     const unproved = {};
     const absent = [];
-    for (const [collection, { field }] of Object.entries({ ...PERSON, ...SHARED })) {
+    const teams = Object.entries(TEAM).filter(([, entry]) => typeof entry !== 'string');
+    for (const [collection, { field }] of Object.entries({
+      ...PERSON,
+      ...SHARED,
+      ...Object.fromEntries(teams),
+    })) {
       const schema = schemas.get(collection);
       if (!schema || schema.path(field.split('.')[0])?.instance === 'Mixed') {
         unproved[collection] = field;
@@ -195,6 +203,41 @@ describe('every collection has one kind of owner', () => {
     expect(absent).toEqual([]);
     expect(unproved).toEqual(UNPROVED);
   }, 120_000);
+});
+
+describe('every read past the models and the tenant is judged', () => {
+  const PAST = {
+    'runAsSystem (SYSTEM)': [SYSTEM, /\brunAsSystem\b/g],
+    'the driver (NATIVE)': [
+      NATIVE,
+      /(?<!tenantCollection\([^\n]*)(?:\bdb[?!]?\.collection\(|\bconnection[?!]?\.collection\(|connection[?!]?\.db\b|\.collection\.(?:find|findOne|findOneAndUpdate|aggregate|distinct|countDocuments|updateOne|updateMany|replaceOne|insertOne|insertMany|deleteOne|deleteMany|bulkWrite)\b)/g,
+    ],
+  };
+  /** A name in a comment is no call. */
+  const code = (file) =>
+    readFileSync(file, 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/(?<![:'"`\\])\/\/.*$/gm, '');
+
+  it.each(Object.keys(PAST))('names why for each use of %s, and counts them', (name) => {
+    const [judged, pattern] = PAST[name];
+    const found = {};
+    for (const file of [...HEAD, join(FORK, 'config')].flatMap(sources)) {
+      const path = file.slice(FORK.length + 1);
+      const uses = DEFINES.includes(path) ? 0 : (code(file).match(pattern)?.length ?? 0);
+      if (uses > 0) {
+        found[path] = uses;
+      }
+    }
+    const listed = Object.fromEntries(
+      Object.entries(judged).map(([path, [, count]]) => [path, count]),
+    );
+    /* A file or a count that differs: judge the new call, then say why in `config/system-calls.js`. */
+    expect(found).toEqual(listed);
+    for (const [reason] of Object.values(judged)) {
+      expect(INSTALLATION_REASONS).toContain(reason);
+    }
+  });
 });
 
 describe('two tenants in one database', () => {
@@ -362,5 +405,39 @@ describe('the same record written both ways', () => {
     const { removed, refused } = await stampTenant(mongoose.connection.db, 'alpha');
     expect([removed, refused]).toEqual([{ agentcategories: 1 }, { agentcategories: 1 }]);
     expect(await categories.countDocuments({ value: 'mine' })).toBe(2);
+  });
+});
+
+/** What was written with a tenant inside it before the stamp, or bound to one. */
+describe('a tenant held inside a record', () => {
+  it("is filled for the installation's own records and left in another tenant's", async () => {
+    const db = mongoose.connection.db;
+    const consent = () => ({
+      consents: [{ identity: { scheduleId: 's', tenantId: null } }, { server: 'bare' }],
+    });
+    await db.collection('schedules').insertMany([
+      { id: 'mine', mcpConsent: consent() },
+      { id: 'theirs', tenantId: 'beta', mcpConsent: consent() },
+    ]);
+    await db
+      .collection('agenttriggerdeliveries')
+      .insertOne({ envelope: { principal: { userId: 'u' } } });
+    await stampTenant(db, 'alpha');
+    const held = async (id) =>
+      (await db.collection('schedules').findOne({ id })).mcpConsent.consents[0].identity.tenantId;
+    expect([await held('mine'), await held('theirs')]).toEqual(['alpha', null]);
+    const [, bare] = (await db.collection('schedules').findOne({ id: 'mine' })).mcpConsent.consents;
+    expect(bare).toEqual({ server: 'bare' });
+    const delivery = await db.collection('agenttriggerdeliveries').findOne({});
+    expect(delivery.envelope.principal.tenantId).toBe('alpha');
+    expect((await stampTenant(db, 'alpha')).stamped).toEqual({});
+  });
+
+  it("is no part of a digest for the installation's tenant, and is for another's", () => {
+    expect([digestTenant('alpha'), digestTenant('beta'), digestTenant(undefined)]).toEqual([
+      undefined,
+      'beta',
+      undefined,
+    ]);
   });
 });

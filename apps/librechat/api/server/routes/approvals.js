@@ -1,4 +1,5 @@
 const express = require('express');
+const { personLanguage } = require('@librechat/api');
 const { logger, SystemCapabilities, APPROVAL_LEDGER_STATES } = require('@librechat/data-schemas');
 const { hasCapability } = require('~/server/middleware/roles/capabilities');
 const { listApprovalLedger, listWaitingChats } = require('~/server/services/approvalLedger');
@@ -104,6 +105,7 @@ router.get('/ledger', requireJwtAuth, requireSection('approvals'), async (req, r
         cursor,
         limit,
         servers: req.config?.mcpConfig,
+        language: personLanguage(req.headers),
       }),
     );
   } catch (error) {

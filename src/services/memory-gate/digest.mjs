@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { cleanupSettings, isDue } from "./cleanup-schedule.mjs";
 import { listOpenConflicts } from "./conflicts.mjs";
 import { bankFor, groupBank } from "../../tenant/memory-bank.mjs";
-import { normalizeEmail, ownerEmail, roleOf } from "../../tenant/capabilities.mjs";
+import { normalizeEmail, ownerEmail, rolesOf } from "../../tenant/capabilities.mjs";
 import { ownerUserIdOf } from "../../tenant/scope.mjs";
 import { peopleOf } from "../../providers/usage-windows.mjs";
 import { notificationsIn } from "../notify/notifications.mjs";
@@ -51,7 +51,7 @@ export function peopleToTell(tenant, devices = []) {
   const ownerId = ownerUserIdOf(tenant);
   return peopleOf(tenant, devices).map((p) => {
     const isOwner = (p.email !== null && p.email === owner) || (ownerId !== null && p.userId === ownerId);
-    return { userId: p.userId, isOwner, admin: isOwner || roleOf(tenant, normalizeEmail(p.email)).kind === "admin" };
+    return { userId: p.userId, isOwner, admin: isOwner || rolesOf(tenant, normalizeEmail(p.email)).kind === "admin" };
   });
 }
 

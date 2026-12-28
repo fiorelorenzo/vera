@@ -6,12 +6,16 @@
  * (`keepReachableMcpTools`, `tenantAccess.js`): asked "which tools can you use", the voice would otherwise describe
  * services the person cannot use. So, only when the person's reach removed a service this voice
  * mounts, the run gets a short system note naming the services the person does reach through it and saying the others
- * described in the instructions are not theirs. The voice's stored instructions are never touched, and a service that was
- * removed is never named: the note lists only what is reached, by the title the voice's own tools carry.
+ * described in the instructions are not theirs. The voice's stored instructions are never touched, and a service their role
+ * leaves out is never named: the note lists what is reached, by the title the voice's own tools carry.
  *
- * Nothing here runs for the owner, or for a person who loses nothing.
+ * A service the person turned off for their first agent (`tenantVera.js`) is not reached either, and the note names it: the
+ * choice is theirs. What their role left out is never named.
+ *
+ * Nothing here runs for the owner, or for a person who loses nothing and turned nothing off.
  */
 const { canReachConnector } = require('./tenantAccess');
+const { offServers, requestServerLists } = require('./tenantVera');
 const { mountedServers } = require('./mcpToolHold');
 
 /**
@@ -21,11 +25,13 @@ const { mountedServers } = require('./mcpToolHold');
  * @param {ReadonlyArray<unknown> | undefined} params.tools the voice's mounted tool keys
  * @param {{ names: string[], aliases: Map<string, string> }} params.servers what the keys are split against
  * @param {(serverName: string) => string} [params.titleOf] the name the voice's tools carry for a server
+ * @param {Set<string>} [params.off] the services the person turned off for this agent (`offServers`)
  * @returns {string | null}
  */
-function reachNote({ user, tools, servers, titleOf = (serverName) => serverName }) {
+function reachNote({ user, tools, servers, titleOf = (serverName) => serverName, off }) {
   const mounted = mountedServers({ tools, servers });
-  const reached = mounted.filter((serverName) => canReachConnector(user, serverName));
+  const held = mounted.filter((serverName) => canReachConnector(user, serverName));
+  const reached = off ? held.filter((serverName) => !off.has(serverName)) : held;
   if (reached.length === mounted.length) {
     return null;
   }
@@ -38,6 +44,13 @@ function reachNote({ user, tools, servers, titleOf = (serverName) => serverName 
     `Reach of this person: ${scope}`,
     'Every other service described in your instructions is not available to this person: do not offer it, describe it as theirs, or promise anything that needs it.',
     'If they ask what you can do or which tools you have, answer from this note, not from the instructions.',
+    ...(reached.length < held.length
+      ? [
+          `They turned these off for you on the Agents page, where they can turn them back on: ${[
+            ...new Set(held.filter((serverName) => off.has(serverName)).map(titleOf)),
+          ].join(', ')}.`,
+        ]
+      : []),
   ].join(' ');
 }
 
@@ -53,26 +66,16 @@ async function addReachNote({ req, agent, config }) {
   if (!Array.isArray(agent?.tools) || agent.tools.length === 0) {
     return;
   }
-  const { buildMcpKeyServers } = require('./mcpKeyServers');
-  const {
-    resolveMcpServerContext,
-    resolveCollisionAuditNames,
-    resolveAllMcpConfigs,
-  } = require('./MCP');
-  const { serverNames, rawServerNames } = await resolveMcpServerContext(req);
-  const audit = await resolveCollisionAuditNames({
-    rawServerNames,
-    accessibleServerNames: config.accessibleMcpServerNames,
-    userId: req.user?.id,
-    role: req.user?.role,
-  });
+  const { resolveAllMcpConfigs } = require('./MCP');
+  const servers = await requestServerLists(req, config.accessibleMcpServerNames);
   const configs =
     (await resolveAllMcpConfigs(req.user?.id, { id: req.user?.id, role: req.user?.role })) ?? {};
   const note = reachNote({
     user: req.user,
     tools: agent.tools,
-    servers: buildMcpKeyServers({ serverNames, auditNames: audit.names }),
+    servers,
     titleOf: (serverName) => configs[serverName]?.title || serverName,
+    off: offServers(req.user, req.config?.modelSpecs, agent.id),
   });
   if (note != null) {
     config.additional_instructions = [config.additional_instructions ?? '', note]

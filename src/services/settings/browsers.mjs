@@ -25,7 +25,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { canUseVoice, normalizeEmail, ownerEmail, voiceOwner } from "../../tenant/capabilities.mjs";
+import { canUseVoice, normalizeEmail, ownerEmail, rosteredEmails, voiceOwner } from "../../tenant/capabilities.mjs";
 import { isBrowserMount } from "../../../guard/gated-tools.mjs";
 import { planProfile } from "./browser-mounts.mjs";
 import { profileLabel } from "../browser-live/live-history.mjs";
@@ -57,9 +57,9 @@ const headedList = (tenant) => tenant?.containerBrowser?.headed ?? [];
 /** The ids of the voices whose `servers` list names `server`, among the ones `email` may use (a voice of another person is not theirs to see). */
 const voicesOf = (tenant, server, email) => (tenant?.voices ?? []).filter((voice) => (voice.servers ?? []).includes(server) && canUseVoice(tenant, email, voice.id)).map((voice) => String(voice.id));
 
-/** The people of an installation, lowercase: its owner, the members of its roles and the owners of its servers. A profile belongs to one of them. */
+/** The people of an installation, lowercase: its owner, everyone a roster lists and the owners of its servers. A profile belongs to one of them. */
 export function peopleOf(tenant) {
-  const everyone = new Set([ownerEmail(tenant), ...(tenant?.roles ?? []).flatMap((role) => role.members ?? []), ...(tenant?.servers ?? []).map((server) => server.owner)].map(normalizeEmail));
+  const everyone = new Set([ownerEmail(tenant), ...rosteredEmails(tenant), ...(tenant?.servers ?? []).map((server) => server.owner)].map(normalizeEmail));
   everyone.delete("");
   return [...everyone].sort();
 }

@@ -1,3 +1,4 @@
+import { installationTenantId } from '@librechat/data-schemas';
 import { Types } from 'mongoose';
 import { ReasoningEffort } from 'librechat-data-provider';
 import type {
@@ -17,6 +18,10 @@ import {
 } from './queuedTurns';
 import { getAgentTriggerIdempotencyKey } from './triggers/envelope';
 import { AgentTriggerExecutionError } from './triggers/host';
+
+/* TENANT-ONLY: an installation with its own tenant, read once when a binding first needs it. */
+process.env.TENANT_ISOLATION_STRICT = 'true';
+process.env.VERA_TENANT_ID = 'home';
 
 const NOW = Date.parse('2026-08-30T12:00:00Z');
 const USER_ID = '507f191e810c19729de860ea';
@@ -1073,6 +1078,51 @@ describe('Agent queued-turn delivery scheduling', () => {
       status: 'queued',
     };
   }
+
+  it('publishes a turn reserved before its records had a tenant under the key it holds', async () => {
+    const input = queuedTurn('seed', 1);
+    const { queuedTurnId, deliveryKey } = createQueuedTurnDeliveryReservation({
+      ...input,
+      tenantId: undefined,
+    });
+    /* The stamp has given the row the installation's tenant since. */
+    const row = {
+      ...input,
+      queuedTurnId,
+      deliveryKey,
+      tenantId: installationTenantId(),
+      deliveryState: 'publishing' as const,
+    };
+    const reserve = jest.fn().mockResolvedValue({ outcome: 'already_reserved', turn: row });
+    const enqueue = jest.fn(async (value: unknown) => ({
+      deliveryKey: getAgentTriggerIdempotencyKey(value as AgentContinueTriggerEnvelope),
+    }));
+    const scheduler = createAgentQueuedTurnScheduler({
+      methods: {
+        reserveAgentQueuedTurnDelivery: reserve,
+        markQueuedTurnScheduled: jest.fn(async () => ({ outcome: 'scheduled', turn: row })),
+      } as unknown as AgentQueuedTurnMethods,
+      enqueue,
+      getGenerationAdmissionEvidence: async () => null,
+    });
+
+    await scheduler.schedule(row);
+
+    expect(reserve).toHaveBeenLastCalledWith(expect.objectContaining({ deliveryKey }));
+    await expect(enqueue.mock.results[0]?.value).resolves.toEqual({ deliveryKey });
+  });
+
+  it('counts the attempts of a delivery that does not own the admission fence', async () => {
+    const { methods, spies } = resolverMethods();
+    spies.beginAgentQueuedTurnAdmission.mockResolvedValue({ outcome: 'conflict' } as never);
+    const resolve = createAgentQueuedTurnResolver({ methods, getGenerationJob: async () => null });
+
+    await expect(resolve(envelope(), { idempotencyKey: 'trigger-1' })).rejects.toMatchObject({
+      code: 'QUEUED_TURN_ADMISSION_FENCE_LOST',
+      retryable: true,
+      deferWithoutAttempt: false,
+    });
+  });
 
   it('publishes approval snapshots only with their precommitted v2 identity', async () => {
     const input = { ...queuedTurn('seed', 1), codeApprovalMode: 'fullAccess' as const };
