@@ -550,4 +550,5 @@ const useAuthContext = () => {
   return context;
 };
 
-export { AuthContextProvider, useAuthContext, AuthContext };
+/** `endSessionClientState`: for a page outside this provider that signs somebody out, so it leaves as little as the app does. */
+export { AuthContextProvider, useAuthContext, AuthContext, endSessionClientState };

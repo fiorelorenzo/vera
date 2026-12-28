@@ -8,12 +8,18 @@ import {
 import type { TConversation, TEndpointsConfig } from 'librechat-data-provider';
 import type { Query, QueryClient } from '@tanstack/react-query';
 import { QUICK_PROMPTS_KEY } from '~/data-provider/QuickPrompts';
+import { TEAMS_KEY } from '~/data-provider/Teams';
 
 const VOICES_KEY = [QueryKeys.agents, { requiredPermission: PermissionBits.VIEW }];
 
-/** A read that has nothing to show yet: a screen drawn now would change when it answers. */
+/**
+ * A read that has nothing to show yet: a screen drawn now would change when it answers. The reads of teams are left out: they
+ * add a line at the end of a list, and the first screen never waits for them.
+ */
 export const isFirstRead = (query: Query): boolean =>
-  query.state.data === undefined && query.state.fetchStatus === 'fetching';
+  query.state.data === undefined &&
+  query.state.fetchStatus === 'fetching' &&
+  query.queryKey[0] !== TEAMS_KEY[0];
 
 /** What the query cache says about the first read, as one string so it only re-renders on a change. */
 function read(queryClient: QueryClient, routeId: string | null, agentId: string): string {

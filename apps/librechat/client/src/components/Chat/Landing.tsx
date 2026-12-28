@@ -7,6 +7,7 @@ import { BirthdayIcon, TooltipAnchor } from '@librechat/client';
 import { useChatContext, useAgentsMapContext, useAssistantsMapContext } from '~/Providers';
 import Description from '~/components/ui/Description';
 import StillMissing from '~/components/Chat/StillMissing';
+import TeamInvitations from '~/components/Teams/TeamInvitations';
 import { useFirstChatGreeting } from '~/components/FirstMinutes/account';
 import ConversationStarters from '~/components/Chat/Input/ConversationStarters';
 import Initiative from '~/components/Chat/Initiative/Initiative';
@@ -280,6 +281,7 @@ export default function Landing({ centerFormOnLanding }: { centerFormOnLanding: 
             className="animate-fadeIn text-text-secondary mt-4 max-w-md text-center text-sm font-normal"
           />
         )}
+        {isTemporary ? null : <TeamInvitations className="mt-6 max-w-md" />}
         <StillMissing />
         {matters?.held ? <HeldMatters count={matters.held} /> : null}
         <Initiative fallback={<ConversationStarters />} />

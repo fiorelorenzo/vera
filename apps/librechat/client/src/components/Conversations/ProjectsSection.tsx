@@ -40,6 +40,7 @@ import {
 import ProjectCreateDialog from '~/components/Projects/ProjectCreateDialog';
 import ProjectDeleteDialog from '~/components/Projects/ProjectDeleteDialog';
 import ProjectEditDialog from '~/components/Projects/ProjectEditDialog';
+import TeamsNearby from '~/components/Teams/TeamsNearby';
 import { useLocalize, useLocalStorage, useNewConvo } from '~/hooks';
 import { clearMessagesCache, cn, rowActionClasses } from '~/utils';
 import { Collapse } from '~/components/ui';
@@ -520,7 +521,10 @@ const ProjectsSection = ({ toggleNav, isAuthenticated }: ProjectsSectionProps) =
 
       <Collapse open={isExpanded}>
         {/* No scroll pane of its own: the sidebar scrolls as one surface. */}
-        <div className="pt-0.5">{renderProjectsBody()}</div>
+        <div className="pt-0.5">
+          {renderProjectsBody()}
+          <TeamsNearby onNavigate={toggleNav} className="mt-1" />
+        </div>
       </Collapse>
 
       <ProjectCreateDialog

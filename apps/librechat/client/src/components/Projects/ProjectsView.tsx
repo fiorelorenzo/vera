@@ -12,6 +12,7 @@ import ProjectDeleteDialog from './ProjectDeleteDialog';
 import ProjectEditDialog from './ProjectEditDialog';
 import ProjectsSortMenu from './ProjectsSortMenu';
 import { InlineMark, Loading } from '~/components/Loading';
+import TeamsNearby from '~/components/Teams/TeamsNearby';
 import { PageShell } from '~/components/PageShell';
 import { useLocalize } from '~/hooks';
 import useLang from '~/hooks/useLang';
@@ -323,6 +324,7 @@ export default function ProjectsView() {
             {isFetchingNextPage ? <InlineMark /> : null}
           </div>
         )}
+        <TeamsNearby className="border-border-light mt-6 max-w-sm border-t pt-3" />
       </div>
     </PageShell>
   );

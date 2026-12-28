@@ -30,6 +30,8 @@ jest.mock('~/hooks', () => ({
   useLocalStorage: (_key: string, initial: unknown) => [initial, jest.fn()],
   useNewConvo: () => ({ newConversation: jest.fn() }),
 }));
+jest.mock('~/components/Teams/TeamsNearby', () => () => null);
+
 jest.mock('~/components/Projects/ProjectCreateDialog', () => ({
   __esModule: true,
   default: () => null,
