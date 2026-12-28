@@ -2389,7 +2389,7 @@ export function createConversationMethods(
        * the released tags are cleared with it so a later delete cannot release them again.
        */
       const converted = await Conversation.updateOne(
-        { _id: stored._id, isTemporary: { $ne: true } },
+        { _id: stored._id, user: userId, isTemporary: { $ne: true } },
         { $set: { isTemporary: true, expiredAt, tags: [] } },
         { timestamps: false },
       );
@@ -2399,7 +2399,7 @@ export function createConversationMethods(
       }
     } else if (stored.expiredAt == null) {
       const stamped = await Conversation.updateOne(
-        { _id: stored._id, expiredAt: null },
+        { _id: stored._id, user: userId, expiredAt: null },
         { $set: { expiredAt } },
         { timestamps: false },
       );
@@ -2411,7 +2411,7 @@ export function createConversationMethods(
     }
     if (!stampedDeadline) {
       /** A concurrent stamp set the conversation's deadline first; its messages share that one. */
-      const current = await Conversation.findOne({ _id: stored._id })
+      const current = await Conversation.findOne({ _id: stored._id, user: userId })
         .select({ expiredAt: 1 })
         .lean<{ expiredAt?: Date | null } | null>();
       expiredAt = current?.expiredAt ?? expiredAt;
@@ -2813,6 +2813,7 @@ export function createConversationMethods(
         const seeded = await Conversation.updateOne(
           {
             _id: conversation._id,
+            user: userId,
             codeEnvironmentMode: { $in: [null] },
             $or: [{ codeWorkspaces: { $in: [null] } }, { codeWorkspaces: { $size: 0 } }],
           },
@@ -2843,6 +2844,7 @@ export function createConversationMethods(
         const result = await Conversation.updateOne(
           {
             _id: conversation._id,
+            user: userId,
             expiredAt: null,
             isTemporary: conversation.isTemporary === true ? true : { $ne: true },
           },
@@ -2863,7 +2865,7 @@ export function createConversationMethods(
           try {
             const stamped = await stampReplyWithCas(
               Conversation,
-              { _id: conversation._id },
+              { _id: conversation._id, user: userId },
               responseMessageId,
               {
                 lastResponseAt: 1,
@@ -2907,7 +2909,7 @@ export function createConversationMethods(
            reads the two disagreeing as a metadata-only promotion, withholding the reply's
            chime and desktop notification. */
         await Conversation.updateOne(
-          { _id: conversation._id, isTemporary: { $ne: false } },
+          { _id: conversation._id, user: userId, isTemporary: { $ne: false } },
           { $set: { isTemporary: false } },
           {
             ...(preserveUpdatedAt || replyStampApplied ? { timestamps: false } : {}),

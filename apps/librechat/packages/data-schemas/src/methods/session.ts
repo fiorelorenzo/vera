@@ -1,6 +1,7 @@
 import type * as t from '~/types/session';
 import { createIndexesWithRetry } from '~/utils/retry';
 import { signPayload, hashToken } from '~/crypto';
+import { askingOwner } from '~/tenant/door';
 import logger from '~/config/winston';
 
 export class SessionError extends Error {
@@ -184,7 +185,7 @@ export function createSessionMethods(mongoose: typeof import('mongoose')): {
         );
       }
 
-      const query: Record<string, unknown> = {};
+      const query: Record<string, unknown> = { ...askingOwner() };
 
       if (params.refreshToken) {
         query.refreshTokenHash = await hashToken(params.refreshToken);

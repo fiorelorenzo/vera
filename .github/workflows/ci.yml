@@ -233,7 +233,7 @@ jobs:
         working-directory: apps/librechat/api
         env:
           JEST_TEST_TIMEOUT_MS: '120000'
-        run: npm run test:ci -- --coverage=false tenantAccess tenantBank tenantMcp tenantIsolation
+        run: npm run test:ci -- --coverage=false tenantAccess tenantBank tenantMcp tenantIsolation roleReads
 
       # The type-check is `bun check` (TypeScript 7's checker, in Bun) when Bun provides it (`scripts/typecheck.mts`), and the repository's `tsc` otherwise; the fork is held to the
       # first, at the version its script names.

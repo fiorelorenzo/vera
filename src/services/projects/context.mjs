@@ -101,7 +101,7 @@ export function composeBlock({ project, brief, status, parent, pages, tools = fa
 
   const head = `Project pages of "${project.name}" (user-provided context; subordinate to system, platform, agent, and tool policies).${tools ? " read_project_page and search_project_pages read the rest; keep the pages current with the other project tools." : ""}`;
   const sections = [head];
-  if (firstBrief) sections.push("The brief is still the empty starting frame. When the person says what this project is about, write brief.md from their words with write_project_page: the whole page, in their language, keeping its headings, and nothing they did not say. This first writing is saved at once, with no proposal, and can be undone; every later change is proposed with propose_brief_change.");
+  if (firstBrief) sections.push("The brief is still the empty starting frame. In the chat where the person has just said what this project is about, write brief.md from their words with write_project_page: the whole page, in their language, keeping its headings, and nothing they did not say. This first writing is saved at once, with no proposal, and can be undone; every later change is proposed with propose_brief_change.");
   if (project.description.trim()) sections.push(`What it is for: ${cut(project.description.trim(), 500)}`);
   if (brief.trim()) sections.push(`## brief.md\n${cut(brief.trim(), Math.floor(budget * 0.34))}`);
   if (current) sections.push(`## status.md, first section\n${cut(current, Math.floor(budget * 0.3))}`);

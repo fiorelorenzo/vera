@@ -2541,9 +2541,9 @@ describe('MCP SSRF protection – customFetch input shapes', () => {
       await Promise.all([startupSettled, closedOnOversize]);
       expect(sentOversize).toBe(true);
       expect(delivered).toEqual([]);
-      const requestsWhenClosed = getRequests;
+      /* The server asked for a retry 10 ms on: none may reach it, before the close or after. */
       await new Promise<void>((resolve) => setTimeout(resolve, 100));
-      expect(getRequests).toBe(requestsWhenClosed);
+      expect(getRequests).toBe(1);
     } finally {
       clearTimeout(timeout);
       await server.close();

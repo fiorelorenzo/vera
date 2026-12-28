@@ -50,7 +50,9 @@ test("an adapter has the verbs of what it says it can do, no more and no fewer",
 
 // -- card runs: the engine's CLI on the runner's machine ------------------------------------------------------------------------------------
 
-const RUNNER_PROGRAMS = { exit: "echo out; exit 3", sleep: "sleep 600", echo: 'read line; echo "got $line"; exit 3' };
+// `exec`: the shell a container starts is its program, so removing it ends the program. Debian's dash forks for the last command of `-c`, and a
+// kill of the shell alone leaves a `sleep` holding the pipes of this test file for its ten minutes.
+const RUNNER_PROGRAMS = { exit: "echo out; exit 3", sleep: "exec sleep 600", echo: 'read line; echo "got $line"; exit 3' };
 
 const cardSpec = (tenant, image) => (program) => ({
   owner: { tenant, person: null, use: "card-run" },

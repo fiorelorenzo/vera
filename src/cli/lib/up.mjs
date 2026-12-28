@@ -314,7 +314,7 @@ async function converge({ repoRoot, tenantId, tenant, tenantDir, compose, outDir
     if (avatars) log("a voice's picture changed: the sync uploads the pictures again");
     return (deps.sync ?? runSync)({ repoRoot, tenant: tenantId, write: true, record: false, avatars }, log);
   });
-  if (syncResult.exitCode !== 0) throw new CliError(`sync-agents.mjs exited ${syncResult.exitCode}`, { exitCode: 1 });
+  refuseFailedSync(syncResult, outDir, agentsBefore);
 
   // A head made again for the new agents has read what the sync wrote: it is not restarted a second time.
   const recreated = await (deps.recreate ?? recreateForNewAgents)({ repoRoot, tenantId, compose, outDir, before: agentsBefore }, log, { up: (args, say) => upServices({ ...args, except }, say) });
@@ -337,6 +337,16 @@ export const AGENTS_FILE = "agents.json";
 
 /** Left in the state directory while the head's environment still has to catch up with the agent map: a render that failed is made again by the next apply. */
 const AGENTS_PENDING = "agents-env.pending";
+
+/**
+ * Throws for a sync that failed. One that had already written the agent map leaves the marker, so the next apply brings the
+ * head's environment up to it, though its own sync then changes nothing. `before` is the map as it was before the sync.
+ */
+export function refuseFailedSync({ exitCode }, outDir, before) {
+  if (exitCode === 0) return;
+  if (readOrNull(join(outDir, AGENTS_FILE)) !== before) writeFileSync(join(outDir, AGENTS_PENDING), "");
+  throw new CliError(`sync-agents.mjs exited ${exitCode}`, { exitCode: 1 });
+}
 
 /**
  * The head's environment names every agent the sync knows (`TENANT_VOICE_AGENTS`, `TENANT_HELPER_JOBS`), so after a sync that made or removed one

@@ -739,7 +739,7 @@ describe('Agent Methods', () => {
         provider: 'test',
       });
       expect(Object.keys(summaries[0]).sort()).toEqual(
-        ['_id', 'author', 'createdAt', 'description', 'id', 'name', 'provider'].sort(),
+        ['_id', 'author', 'category', 'createdAt', 'description', 'id', 'name', 'provider'].sort(),
       );
     });
 

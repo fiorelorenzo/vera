@@ -4,6 +4,7 @@
 // release's updater ran. It also waits for people of a team to have a Vera of their own (LOR-2099): until then `OWN_VERA` refuses it everywhere.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { defaultStateDir } from "../../secrets/browser-gate-key.mjs";
 import { updatePaths } from "./state.mjs";
 
 /** Whether a person of a team has a Vera of their own. LOR-2099 makes this true. */
@@ -30,3 +31,6 @@ export function teamsRefusal(state, { ownVera = OWN_VERA } = {}) {
   const rollbackKnows = !existsSync(previousRelease) || knowsPersonAccounts(join(previousDir, "product"));
   return ownVera && rollbackKnows ? null : TEAMS_REFUSAL;
 }
+
+/** The sentence that refuses the parsed tenant file `tenant` on this installation, or null: what the loader and Settings ask. */
+export const teamsRefusalOf = (tenant) => (tenant.features.teams ? teamsRefusal(process.env.VERA_STATE || defaultStateDir(tenant.id)) : null);
