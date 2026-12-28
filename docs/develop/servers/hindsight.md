@@ -131,6 +131,8 @@ A person's archive is that person's, and so is the model work on it: extraction,
 
 A person account (in a team, not in the installation) pays for its archive with a key of its own of one of the product's vendors, on that vendor's smallest model, or its work waits for one: the head names it to the gate beside `person: null`, and the gate reads the key alone from Settings. No model, grant, plan or key of the installation is asked for it, and its wait holds up nobody else's archive.
 
+The owner's bank is looked up by the owner's address. Where the account that holds it is in a team only, the work waits (`no_person`): that account's key never processes the owner's memories.
+
 Hindsight runs one model for the whole installation, so the choice is made per call by its own request extension (`LLMRequestExtension`, Hindsight 1.2.1). The install mounts `src/services/memory-gate/vera_memory_payer.py` into Hindsight's container (`<state>/hindsight-payer`, read only) and names it in `HINDSIGHT_API_LLM_REQUEST_EXTENSION`. Before each model call it asks the relay, `POST /v1/payer` with the bank, and does what the answer says:
 
 | Answer | What Hindsight does |
@@ -144,6 +146,8 @@ Work in Hindsight's queue (a retain that did not wait, consolidation, a mental m
 The cleanup asks for the same session once per run. A run held for the window does its mechanical steps, and the gate runs the bank again after the reset, whatever the schedule. Settings, Models and accounts, names on the memory row the people whose memory waits because nothing of theirs can do it, among those the tenant file names (the owner and each role's members): the Settings service does not read the head's users, so a member only by default is not listed.
 
 A request someone waits on is not queued: a person with nothing to pay with gets `correct_memory`, `answer_memory_conflict` (where it stores a sentence), `sync_retain` and `reflect` refused with the reason in plain words and nothing changed. The extension puts the reason in Hindsight's error (`vera-memory-waits{...}`) and the gate reads it out (`waitingWords`).
+
+A person's own key that the provider refuses (401, 402, 403, or words that say there is no credit) never reaches Hindsight as that answer: the pinned image marks an operation failed at once on a 401 or 403 and after three tries on a 402, and a failed retain is never run again. The relay answers 503, which Hindsight tries again, and from then on the payer answers `wait` for that person and provider, asking the provider with one small call every ten minutes or more (credit may have been added to the same key) until it answers or the key is replaced. They are told once by a push (`key-notice.mjs`). The refusal is held in memory: a restart of the gate tries the key once more.
 
 `veractl doctor` runs `vera_memory_payer.check()` inside Hindsight's container, and Hindsight runs it at start: an image without the extension hook, without the queued-task mark it reads or without the deferral it raises fails both, and an update that brought such an image is rolled back. `node tools/proofs/memory-payer-proof.mjs` proves the whole path on a throwaway Hindsight of the pinned image (two people on two providers, a held window, a person with nothing, a relay away), and the nightly's image lane runs it.
 
