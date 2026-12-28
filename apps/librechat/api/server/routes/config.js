@@ -42,6 +42,7 @@ const { getLdapConfig } = require('~/server/services/Config/ldap');
 const { getRumConfig } = require('~/server/services/Config/rum');
 const { getAppConfig } = require('~/server/services/Config/app');
 const { filterModelSpecs, filterTenantTexts } = require('~/server/services/tenantVoices');
+const { withOwnAgents } = require('~/server/services/ownAgentDoors');
 const {
   settingsAccess,
   sectionsOf,
@@ -382,13 +383,15 @@ router.get('/', async function (req, res) {
       return res.status(200).send(payload);
     }
 
-    const [appConfig, conversationListLimits] = await Promise.all([
+    const [loadedConfig, conversationListLimits] = await Promise.all([
       getAppConfig({
         ...getAppConfigOptionsFromUser(req.user),
         failClosed: true,
       }),
       loadConversationListLimits(getAppConfig),
     ]);
+    /* TENANT: with the person's own agents, on a copy. */
+    const appConfig = await withOwnAgents(req, loadedConfig);
     const codeEnvironmentDecisionVersion = resolveCodeEnvironmentDecisionVersion(
       process.env.CODE_ENVIRONMENT_DECISION_VERSION,
     );

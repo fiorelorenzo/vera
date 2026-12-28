@@ -331,13 +331,38 @@ function can(user, capability) {
   return accessOf(user).grants.has(capability);
 }
 
+/** The voice id of an agent of a person's own: `own-<record id>`. No tenant voice has that shape. */
+const OWN_VOICE = /^own-[0-9a-f]{24}$/;
+/** On the request's person: the own voices loaded for them (`ownAgentDoors.js`). */
+const OWN_VOICES = Symbol('ownVoices');
+
+const isOwnVoice = (voiceId) => OWN_VOICE.test(String(voiceId));
+
+/** Holds `user`, the person of one request, to `voiceIds` as their own voices. */
+function holdOwnVoices(user, voiceIds) {
+  user[OWN_VOICES] = new Set(voiceIds);
+}
+
+/** Whether `voiceId` is one of the own voices loaded for `user`: nothing loaded holds none. */
+const holdsOwnVoice = (user, voiceId) => user?.[OWN_VOICES]?.has(voiceId) === true;
+
+/** The voices of the installation in `modelSpecs`: what is read as "every voice" never counts a person's own. */
+const installationVoices = (modelSpecs) =>
+  (Array.isArray(modelSpecs?.list) ? modelSpecs.list : []).filter(
+    (spec) => !isOwnVoice(spec?.name),
+  );
+
 /**
- * Whether `user` may talk to the voice `voiceId`: a voice with an owner (`voiceOwners`) is that person's alone, the
- * installation's owner and every administrator included; any other voice is held by the roles whose `voices` list it.
+ * Whether `user` may talk to the voice `voiceId`: a person's own agent is theirs alone, whatever their role or anyone's
+ * lists; a voice with an owner (`voiceOwners`) is that person's alone, the installation's owner and every administrator
+ * included; any other voice is held by the roles whose `voices` list it.
  */
 function canUseVoice(user, voiceId) {
   if (isGuest(user)) {
     return false;
+  }
+  if (isOwnVoice(voiceId)) {
+    return holdsOwnVoice(user, String(voiceId));
   }
   if (tenantActive()) {
     const owners = tenantAccess(user?.tenantId)?.voiceOwners ?? {};
@@ -779,6 +804,10 @@ module.exports = {
   can,
   grantsOf,
   canUseVoice,
+  isOwnVoice,
+  holdOwnVoices,
+  holdsOwnVoice,
+  installationVoices,
   canPickVoice,
   canReachConnector,
   isServiceServer,

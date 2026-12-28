@@ -203,6 +203,8 @@ export {
   installationWork,
 } from './tenant/door';
 export type { Pass, Opened, SharedKind, InstallationReason } from './tenant/door';
+/* TENANT-ONLY: the door to the agents of people's own. */
+export { writingOwnAgents, closeOwnAgents, OwnAgentDoorError } from './tenant/ownAgentDoor';
 /* TENANT-ONLY: the one tenant a head serves where no signed-in account says, and the rule for native queries. */
 export {
   installationTenantId,

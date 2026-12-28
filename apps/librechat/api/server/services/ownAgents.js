@@ -8,7 +8,11 @@
  * and writes nothing back.
  */
 const { isDeepStrictEqual } = require('node:util');
-const { OWN_AGENT_PREFIX, OWN_BASE_CATEGORY } = require('@librechat/data-schemas');
+const {
+  OWN_AGENT_PREFIX,
+  OWN_BASE_CATEGORY,
+  writingOwnAgents,
+} = require('@librechat/data-schemas');
 const {
   Constants,
   SystemRoles,
@@ -291,26 +295,33 @@ async function shareWithAuthor(user, document) {
   });
 }
 
+/*
+ * The three below are all that writes or removes a document: the model refuses any other writer (`writingOwnAgents`).
+ */
+
 /** Writes or brings up to date the document of the live record `record`. Safe to repeat: nothing is written that already holds. */
-async function writeDocument(user, record, first) {
-  const id = ownAgentId(record.id);
-  const fields = documentFields(record, first);
-  let document = await db().getAgent({ id });
-  if (!document) {
-    document = await db().createAgent({ ...fields, id, author: user.id });
-  } else if (!isDeepStrictEqual(pick(document, Object.keys(fields)), fields)) {
-    await db().updateAgent({ id }, fields, { skipVersioning: true });
-  }
-  await shareWithAuthor(user, document);
-}
+const writeDocument = (user, record, first) =>
+  writingOwnAgents(user.id, async () => {
+    const id = ownAgentId(record.id);
+    const fields = documentFields(record, first);
+    let document = await db().getAgent({ id });
+    if (!document) {
+      document = await db().createAgent({ ...fields, id, author: user.id });
+    } else if (!isDeepStrictEqual(pick(document, Object.keys(fields)), fields)) {
+      await db().updateAgent({ id }, fields, { skipVersioning: true });
+    }
+    await shareWithAuthor(user, document);
+  });
 
 /** Deletes the document of a record, with its grants. */
 const removeDocument = (user, recordId) =>
-  db().deleteAgent({ id: ownAgentId(recordId), author: user.id });
+  writingOwnAgents(user.id, () => db().deleteAgent({ id: ownAgentId(recordId), author: user.id }));
 
 /** The documents of the person's own agents. */
 const listDocuments = (user) =>
-  db().getAgents({ author: user.id, id: { $regex: `^${OWN_AGENT_PREFIX}` } }, { id: 1 });
+  writingOwnAgents(user.id, () =>
+    db().getAgents({ author: user.id, id: { $regex: `^${OWN_AGENT_PREFIX}` } }, { id: 1 }),
+  );
 
 /**
  * Mends what a write that failed half way left: deletes the documents no record stands behind and writes those of the live
@@ -324,7 +335,7 @@ async function repairDocuments(user, documents, { agents, draft }) {
   const kept = new Set([...agents, draft].filter(Boolean).map((record) => ownAgentId(record.id)));
   for (const { id } of documents) {
     if (!kept.has(id)) {
-      await db().deleteAgent({ id, author: user.id });
+      await writingOwnAgents(user.id, () => db().deleteAgent({ id, author: user.id }));
     }
   }
   const first = agents.length > 0 ? await installationFirstAgent() : null;

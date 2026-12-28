@@ -31,6 +31,7 @@ const {
 } = require('~/server/middleware');
 const { checkPeoplePickerAccess } = require('~/server/middleware/checkPeoplePickerAccess');
 const { tenantActive, requireSharing } = require('~/server/services/tenantAccess');
+const { ownAgentPermissions } = require('~/server/services/ownAgentDoors');
 const { guardSharedLinkAccess, isProjectRevocation } = require('~/server/services/tenantChatShare');
 const db = require('~/models');
 const { findMCPServerByObjectId, getSkillById } = db;
@@ -237,6 +238,7 @@ const rejectSharedLinkOwnerPermissionChanges = async (req, res, next) => {
  */
 router.get(
   '/:resourceType/:resourceId',
+  ownAgentPermissions,
   checkResourcePermissionAccess(PermissionBits.SHARE),
   getResourcePermissions,
 );
@@ -250,6 +252,7 @@ router.get(
 router.put(
   '/:resourceType/:resourceId',
   refusePersonalSkillSharing,
+  ownAgentPermissions,
   checkResourcePermissionAccess(PermissionBits.SHARE),
   checkShareAccessUnlessAgentAdmin,
   checkSharePublicAccess,

@@ -3,6 +3,7 @@ const { generateCheckAccess } = require('@librechat/api');
 const { PermissionTypes, Permissions, PermissionBits } = require('librechat-data-provider');
 const { configMiddleware, canAccessAgentResource } = require('~/server/middleware');
 const { tenantAgentBuilder, tenantVoiceReadOnly } = require('~/server/services/tenantVoices');
+const { ownAgentReadOnly } = require('~/server/services/ownAgentDoors');
 const v1 = require('~/server/controllers/agents/v1');
 const { getRoleByName } = require('~/models');
 const actions = require('./actions');
@@ -26,10 +27,12 @@ const checkAgentCreate = generateCheckAccess({
 /**
  * TENANT-ONLY: the routes that make, open for editing or change an agent. The person needs the `agents` section
  * (never with `access.agents: central`; an administrator, the sync account's role, keeps the API), and a voice is edited only
- * by its author, the sync, so an edit made in the builder is never overwritten by the next sync.
+ * by its author, the sync, so an edit made in the builder is never overwritten by the next sync. A person's own agent is
+ * changed by none of them.
  */
 const tenantAgentEdit = (idParam) => [
   tenantAgentBuilder,
+  ownAgentReadOnly(idParam),
   configMiddleware,
   tenantVoiceReadOnly(idParam),
 ];

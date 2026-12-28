@@ -509,6 +509,7 @@ module.exports = {
   listing,
   isClosed,
   byKey,
+  keyOf,
   agentsOf,
   narrowed,
   narrowing,
