@@ -52,6 +52,7 @@ import { catalog as shippedCatalog } from "./connector-catalog/index.mjs";
 import { isDatabaseServer } from "./connector-catalog/database.mjs";
 import { MAX_TOOLS, classifyTools, createDiscover } from "./connector-discover.mjs";
 import { checkProblem, openConnectorChecks, openConnectorPending } from "./connector-checks.mjs";
+import { outagesOf } from "../../cli/lib/outside-servers.mjs";
 import { acceptDigests, changesOf, digestsUnreadable, markSeen, readWatch, recordListed } from "../../shared/tool-watch.mjs";
 import { createLogos } from "../../render/logos.mjs";
 import { svgProblem } from "../../render/brand/svg-safety.mjs";
@@ -225,10 +226,10 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
     return agentConnectorTools(tenant, caller, body, readWatch(stateDir));
   }
 
-  /** Whether an agent that reads and prepares may make one call (`agent-connectors.mjs`); not while the file does not load. */
+  /** Whether an agent below "everything" may make one call (`agent-connectors.mjs`); not while the file does not load. */
   async function agentCall(caller, body) {
     const { tenant } = await current();
-    if (tenant === null) return { prepares: false };
+    if (tenant === null) return { allowed: false };
     return agentConnectorCall(tenant, caller, body, readWatch(stateDir));
   }
 
@@ -276,6 +277,8 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
         capabilities: Object.values(CAPABILITY).filter((c) => can(cur.tenant, caller.email, c)),
         // The last check of each connector: when, whether it passed, how many tools it listed and how many of them ask first.
         connectorChecks: connectorChecks.read(connectors),
+        // The outside servers that did not answer the last sync, and since when (`outside-servers.mjs`).
+        outages: outagesOf(stateDir, connectors),
         // What each connector changed since somebody last looked: the rules that match nothing and the tools nobody sorted (`shared/tool-watch.mjs`).
         toolWatch: changesOf(stateDir, (cur.tenant.servers ?? []).filter((server) => !isPersonal(server)).map((server) => server.name)),
         ...(digestsUnreadable(stateDir) ? { toolDigestsUnreadable: true } : {}),
@@ -836,7 +839,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
   const logos = createLogos({ ...(resolveHost ? { resolveHost } : {}), ...(connectorTransport ? { transport: connectorTransport } : {}) });
   const browsers = createBrowsers({ ownChanges, file: join(scratchDir, "browser-profiles.json"), audit, tenantNow: async () => (await current()).tenant, can, adapterFor: browserProfilesFor, current, change, challengeCounts, logos, log: (line) => process.stdout.write(`${JSON.stringify({ at: new Date().toISOString(), ...line })}\n`) });
   // What a person sees of the connectors and browsers that are theirs, and the one change they make to them (`connections.mjs`).
-  const connections = createConnections({ current, can, change, undo, head: () => store.head(), toolWatch: (names) => changesOf(stateDir, names), toolDigestsUnreadable: () => digestsUnreadable(stateDir), toolUse: (tenant, names) => (tenant.features.initiative === true ? toolUse(tenant, (tenant.servers ?? []).filter((server) => names.includes(server.name)), readWatch(stateDir)) : {}), credentials, connectorChecks, jobs, browsers, record: recordConnectorCheck, audit, history: () => store.history({ limit: 500 }) });
+  const connections = createConnections({ current, can, change, undo, head: () => store.head(), toolWatch: (names) => changesOf(stateDir, names), outages: (names) => outagesOf(stateDir, names), toolDigestsUnreadable: () => digestsUnreadable(stateDir), toolUse: (tenant, names) => (tenant.features.initiative === true ? toolUse(tenant, (tenant.servers ?? []).filter((server) => names.includes(server.name)), readWatch(stateDir)) : {}), credentials, connectorChecks, jobs, browsers, record: recordConnectorCheck, audit, history: () => store.history({ limit: 500 }) });
   // The connectors a connected machine of a person receives, asked by the head's relay (`machine-connectors.mjs`).
   const machineConnectors = createMachineConnectors({ current, stateDir });
   const storage = createStorage({ current, need, credentials, audit, ...(storageFetch ? { fetch: storageFetch } : {}) });
@@ -992,7 +995,6 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
       host: entry.url ? new URL(entry.url).host : null,
       auth: entry.auth,
       readTools: entry.readTools,
-      voices: entry.voices,
       check: { tool: entry.check.tool, arguments: entry.check.arguments ?? {}, ...(entry.check.otherwise ? { otherwise: entry.check.otherwise } : {}), noun: entry.check.noun },
       // A messaging entry is added once per person: it reads "Added" for the caller when they have an account of that kind, whatever name it has.
       added: servers.filter((server) => (entry.auth.kind === "messaging" ? server.hosted?.kind === entry.auth.hosted && ownerOf(server) === normalizeEmail(caller?.email) : connectorCatalog.match(server) === entry.id && !(isPersonal(server) && ownerOf(server) !== normalizeEmail(caller?.email)))).map((server) => server.name),
@@ -1231,7 +1233,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
         const held = holdingsOf(now.config, from);
         const owns = held.voices.length + held.servers.length + held.secrets.length > 0;
         if (owns && !(can(now.tenant, caller.email, CAPABILITY.write) && can(now.tenant, caller.email, CAPABILITY.secrets))) {
-          throw refuseWith("this person owns voices, connectors or keys, and moving them to an address no account of theirs holds takes settings.write and secrets.write, or an administrator", "forbidden", 403);
+          throw refuseWith("this person owns agents, connectors or keys, and moving them to an address no account of theirs holds takes settings.write and secrets.write, or an administrator", "forbidden", 403);
         }
       }
       userIds = idsOf(now.config, from);

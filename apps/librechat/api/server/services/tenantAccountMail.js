@@ -11,10 +11,11 @@ const crypto = require('node:crypto');
 const uap = require('ua-parser-js');
 const mongoose = require('mongoose');
 const { tenantSchema } = require('./tenantScope');
-const { logger } = require('@librechat/data-schemas');
+const { logger, installationWork } = require('@librechat/data-schemas');
 const { isEnabled, personLanguage, shouldUseSecureCookie } = require('@librechat/api');
 const { defaultMailer, mailOn } = require('./tenantMail');
 const { describeDevice, formatWhen, LANGUAGES } = require('./tenantMailTexts');
+const { homeTeamName } = require('./tenantAccess');
 
 const DEVICE_COOKIE = 'vera_device';
 const DEVICE_TOKEN = /^[\w-]{32}$/;
@@ -52,9 +53,10 @@ function createAccountMail(deps = {}) {
 
   /** What is known of who reads at `email`: their language and their time zone. */
   async function readerAt(email, headers) {
-    const account = await User()
-      .findOne({ email }, 'personalization.language personalization.timezone')
-      .lean();
+    /* TENANT-ONLY: whoever reads at an address, for the language and the hour of a mail to it. */
+    const account = await installationWork('directory', () =>
+      User().findOne({ email }, 'personalization.language personalization.timezone').lean(),
+    );
     const saved = account?.personalization?.language;
     return {
       language: LANGUAGES.includes(saved) ? saved : personLanguage(headers),
@@ -72,19 +74,27 @@ function createAccountMail(deps = {}) {
   };
 
   /**
-   * Mails a link an administrator or an inviter just made. Under company sign-in an invitation says to use the company account.
-   * @param {{ kind: 'invite' | 'reset' | 'guest', email: string, token: string, expiresAt: Date, guestUntil?: Date, headers?: object, by?: string }} args
+   * Mails a link an administrator or an inviter just made. Under company sign-in an invitation says to use the company account,
+   * and one for a person account (`mailOnly`) says to join, since it sets no password.
+   * @param {{ kind: 'invite' | 'reset' | 'guest', email: string, token: string, expiresAt: Date, guestUntil?: Date, mailOnly?: boolean, headers?: object, by?: string }} args
    *   `by` is who invited a guest, whose mails are limited
    */
-  const link = ({ kind, email, token, expiresAt, guestUntil, headers, by }) =>
+  const link = ({ kind, email, token, expiresAt, guestUntil, mailOnly, headers, by }) =>
     guarded(kind, async () => {
       const { language, timeZone } = await readerAt(email, headers);
+      let sent = kind;
+      if (kind === 'invite' && !passwordsOn()) {
+        sent = 'invite_company';
+      } else if (kind === 'invite' && mailOnly) {
+        sent = 'invite_join';
+      }
       return mailer().send({
         to: email,
-        kind: kind === 'invite' && !passwordsOn() ? 'invite_company' : kind,
+        kind: sent,
         language,
         by,
         prepare: async (url) => ({
+          ...(mailOnly ? { team: homeTeamName() } : {}),
           link: `${url}/invite#${token}`,
           until: formatWhen(new Date(expiresAt), language, timeZone),
           ...(guestUntil
@@ -126,7 +136,9 @@ function createAccountMail(deps = {}) {
       if (!mailOn() || !passwordsOn() || !email) {
         return { state: 'off' };
       }
-      const account = await User().findOne({ email }, '_id provider').lean();
+      const account = await installationWork('sign-in', () =>
+        User().findOne({ email }, '_id provider').lean(),
+      );
       if (!account || (account.provider ?? 'local') !== 'local') {
         return { state: 'skipped' };
       }

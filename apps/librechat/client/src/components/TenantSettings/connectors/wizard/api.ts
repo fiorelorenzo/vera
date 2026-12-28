@@ -74,7 +74,6 @@ export type CatalogEntry = {
   auth: CatalogAuth;
   /** Names or globs of the tools that only read; every other tool asks first. */
   readTools: string[];
-  voices: string;
   check: {
     tool: string;
     arguments?: Record<string, unknown>;

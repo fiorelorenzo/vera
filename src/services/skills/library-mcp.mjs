@@ -22,7 +22,7 @@ const TOOLS = [
   {
     name: "list_skills",
     needs: "skills",
-    description: "List the skills of the person's library: name, description, who gets each (coding agents, which machines, which voices) and where it came from. Optionally filter by a word.",
+    description: "List the skills of the person's library: name, description, who gets each (coding agents, which machines, which agents) and where it came from. Optionally filter by a word.",
     inputSchema: { type: "object", properties: { query: { type: "string", description: "Case-insensitive word to look for in name or description" } }, additionalProperties: false },
   },
   {
@@ -35,7 +35,7 @@ const TOOLS = [
     name: "write_skill",
     needs: "skills",
     description:
-      "Create a skill or replace one in the person's library. Check list_skills first and prefer edit_skill on an existing skill: a new skill that repeats skills you already get (the library's, the product's, the team's) is refused, naming them. It passes the same lint as every skill and may be refused with reasons: read them and write it again. It reaches this machine's skills folder at the next sync (a few minutes, or at the next session start). A skill you write goes to the person's coding agents, on every machine unless you name machines; only the person chooses which voices of Vera get it.",
+      "Create a skill or replace one in the person's library. Check list_skills first and prefer edit_skill on an existing skill: a new skill that repeats skills you already get (the library's, the product's, the team's) is refused, naming them. It passes the same lint as every skill and may be refused with reasons: read them and write it again. It reaches this machine's skills folder at the next sync (a few minutes, or at the next session start). A skill you write goes to the person's coding agents, on every machine unless you name machines; only the person chooses which agents of Vera get it.",
     inputSchema: {
       type: "object",
       properties: {
@@ -96,7 +96,7 @@ const TOOLS = [
 
 const ok = (text) => ({ text });
 const fail = (text) => ({ isError: true, text });
-const describeAudience = (a) => `${a.agents ? `coding agents (${a.machines === null ? "every machine" : a.machines.join(", ")})` : "no coding agents"}${a.voices.length ? `; voices: ${a.voices.join(", ")}` : ""}`;
+const describeAudience = (a) => `${a.agents ? `coding agents (${a.machines === null ? "every machine" : a.machines.join(", ")})` : "no coding agents"}${a.voices.length ? `; agents: ${a.voices.join(", ")}` : ""}`;
 
 /** The receives a request carries, from `x-vera-receives` (`memory,skills,rules`); a request without it is refused. */
 function receivesOf(headers) {

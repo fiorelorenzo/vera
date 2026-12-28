@@ -54,18 +54,12 @@ async function openNewChat(page: Page, theme: ThemeChoice) {
 const cornerOf = (locator: Locator) =>
   locator.evaluate((node) => getComputedStyle(node).borderTopLeftRadius);
 
-/** Open the account menu, then its help submenu, and read both panels' corners. */
+/** Open the account menu and read its panel's corners. */
 async function accountPanelCorners(page: Page) {
   await page.getByTestId('nav-user').click();
   const accountMenu = page.getByRole('menu').filter({ has: page.getByTestId('nav-settings') });
   await expect(accountMenu).toBeVisible();
-  const account = await cornerOf(accountMenu);
-
-  await page.getByRole('menuitem', { name: 'Help' }).click();
-  const helpMenu = page.getByRole('menu').filter({ hasNot: page.getByTestId('nav-settings') });
-  await expect(helpMenu).toBeVisible();
-  const help = await cornerOf(helpMenu);
-  return { account, help };
+  return { account: await cornerOf(accountMenu) };
 }
 
 test.describe('account menu panel shape', () => {
@@ -77,10 +71,10 @@ test.describe('account menu panel shape', () => {
     const corners = await accountPanelCorners(page);
 
     expect(menuCorner).toBe('11.2px');
-    expect(corners).toEqual({ account: menuCorner, help: menuCorner });
+    expect(corners).toEqual({ account: menuCorner });
   });
 
-  test('ClickHouse brings the account menus onto its menu corner @scenario:clickhouse-account-panels-follow-menu-corner', async ({
+  test('ClickHouse brings the account menu onto its menu corner @scenario:clickhouse-account-panels-follow-menu-corner', async ({
     page,
   }) => {
     await openNewChat(page, 'clickhouse');
@@ -88,15 +82,15 @@ test.describe('account menu panel shape', () => {
     const corners = await accountPanelCorners(page);
 
     expect(menuCorner).toBe('4px');
-    expect(corners).toEqual({ account: menuCorner, help: menuCorner });
+    expect(corners).toEqual({ account: menuCorner });
   });
 
-  test('a theme naming only the menu radius role reshapes the account menus @scenario:reference-theme-reshapes-account-panels', async ({
+  test('a theme naming only the menu radius role reshapes the account menu @scenario:reference-theme-reshapes-account-panels', async ({
     page,
   }) => {
     await openNewChat(page, 'reference');
     const corners = await accountPanelCorners(page);
 
-    expect(corners).toEqual({ account: REFERENCE_RADIUS, help: REFERENCE_RADIUS });
+    expect(corners).toEqual({ account: REFERENCE_RADIUS });
   });
 });

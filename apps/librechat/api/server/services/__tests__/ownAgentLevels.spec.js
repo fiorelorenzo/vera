@@ -14,6 +14,7 @@ const mockTools = {};
 let mockConfigs = {};
 /** What the Settings service says of each server. */
 let mockSettings = {};
+let mockAsked = [];
 /** The servers whose sign-in has expired. */
 const mockExpired = new Set();
 const mockRan = [];
@@ -69,11 +70,19 @@ jest.mock('~/server/services/tenantChoices', () => {
           .filter(([server]) => mockSettings[server])
           .map(([server, tools]) => [server, said(mockSettings[server], tools)]),
       ),
-    /* A call that empties something is no preparing; `agent-connectors.test.mjs` holds which calls are. */
-    fetchAgentCall: async (_user, { server, tool, args, readOnly }) =>
-      !!mockSettings[server] &&
-      said(mockSettings[server], [{ name: tool, readOnly }]).prepares.includes(tool) &&
-      !args.empty,
+    /*
+     * A call that empties something is no preparing, one that opens something (`full`) no read either, and an argument no
+     * list of the catalog names is refused; `agent-connectors.test.mjs` holds which calls are.
+     */
+    fetchAgentCall: async (user, { server, tool, args, readOnly, level }) => {
+      mockAsked.push({ user, tool, level });
+      if (!mockSettings[server]) {
+        return null;
+      }
+      const lists = said(mockSettings[server], [{ name: tool, readOnly }]);
+      const open = level === 'read' ? lists.reads : lists.prepares;
+      return open.includes(tool) && !args.empty && !args.full && !('intent' in args);
+    },
   };
 });
 jest.mock('@librechat/api', () => ({
@@ -127,7 +136,7 @@ const { buildHITLRunWiring, createMCPAppBindingCodec, recordToolHints } = requir
 const { installationWork, runAsPerson } = require('@librechat/data-schemas');
 const { asRun } = require('../ownAgents');
 const { loadAgentTools, loadToolsForExecution } = require('../ToolService');
-const { registerOwnAgentRefusal, lostMetadata } = require('../ownAgentLevels');
+const { registerOwnAgentRefusal, lostMetadata, noteUnasked } = require('../ownAgentLevels');
 const agents = require('../tenantOwnAgents');
 const db = require('~/models');
 
@@ -451,26 +460,29 @@ describe('a call its level does not let through', () => {
     askCalls: [{ tool: key('add_note', 'crm'), when: [{ argument: 'public', oneOf: ['true'] }] }],
     readCalls: [{ tool: key('call', 'wiki'), when: [{ argument: 'method', oneOf: ['GET'] }] }],
   };
-  const decide = async (record, toolName, toolInput = {}, agentId = `agent_own_${record.id}`) => {
+  /** The hooks of one run: what they answer of a call, with the reason. */
+  const runOf = (record, context = {}) => {
     const wiring = buildHITLRunWiring(askPolicy, {
       userId: ada.id,
       userEmail: ada.email,
-      appConfig: { mcpConfig: {}, endpoints: { agents: { toolApproval: askPolicy } } },
+      appConfig: { mcpConfig: mockConfigs, endpoints: { agents: { toolApproval: askPolicy } } },
+      ...context,
     });
-    const { decision } = await executeHooks({
-      registry: wiring.hooks,
-      matchQuery: toolName,
-      input: {
-        hook_event_name: 'PreToolUse',
-        runId: 'run',
-        executingAgentId: agentId,
-        toolName,
-        toolInput,
-        toolUseId: 'call',
-      },
-    });
-    return decision;
+    return (toolName, toolInput = {}, agentId = `agent_own_${record.id}`) =>
+      executeHooks({
+        registry: wiring.hooks,
+        matchQuery: toolName,
+        input: {
+          hook_event_name: 'PreToolUse',
+          runId: 'run',
+          executingAgentId: agentId,
+          toolName,
+          toolInput,
+          toolUseId: 'call',
+        },
+      });
   };
+  const decide = async (record, ...call) => (await runOf(record)(...call)).decision;
 
   it('is refused below write, card or no card, by name and by its arguments', async () => {
     await synced();
@@ -494,7 +506,59 @@ describe('a call its level does not let through', () => {
     mockSettings = {};
     expect(await decide(record, 'call_mcp_wiki', { method: 'GET' })).toBe('allow');
     expect(await decide(record, 'call_mcp_wiki', { method: 'DELETE' })).toBe('deny');
-    expect(await decide(record, 'tidy_mcp_wiki')).toBe('deny');
+    expect(await decide(record, 'mystery_mcp_crm')).toBe('deny');
+  });
+
+  it('does not ask Settings again of a call its arguments decide nothing about', async () => {
+    await synced();
+    const record = await saved(both('prepare'));
+    await definitions(await compiled(record));
+    mockAsked = [];
+    expect(await decide(record, 'get_record_mcp_crm')).toBe('allow');
+    expect(await decide(record, 'tidy_mcp_wiki')).toBe('allow');
+    expect(mockAsked).toEqual([]);
+    await decide(record, 'add_note_mcp_crm', { public: 'false' });
+    expect(mockAsked.map(({ tool, level }) => [tool, level])).toEqual([['add_note', 'prepare']]);
+  });
+
+  it('judges the arguments of a read too, at read', async () => {
+    mockSettings.crm.judged = ['add_note', 'get_record'];
+    await synced();
+    const record = await saved(both('read'));
+    await definitions(await compiled(record));
+    expect(await decide(record, 'get_record_mcp_crm')).toBe('allow');
+    expect(await decide(record, 'get_record_mcp_crm', { full: true })).toBe('deny');
+  });
+
+  it('says so when nobody could be asked, to the model and the person, and waits for it once', async () => {
+    await synced();
+    const record = await saved(both('prepare'));
+    await definitions(await compiled(record));
+    mockSettings = {};
+    mockAsked = [];
+    const req = turn();
+    const call = runOf(record, {
+      noteUnasked: (...about) => noteUnasked(req, ...about),
+    });
+    const refused = await call('add_note_mcp_crm', { public: 'false' });
+    expect(refused.decision).toBe('deny');
+    expect(refused.reason).toContain('could not be checked');
+    expect((await call('add_note_mcp_crm', { public: 'false' })).decision).toBe('deny');
+    expect(mockAsked).toHaveLength(1);
+    expect(lostMetadata(req, [])).toEqual({
+      servers: [],
+      notices: ['Sales CRM could not be checked just now, so Scout did not make one of its calls.'],
+    });
+  });
+
+  describe('under `describeIntent`', () => {
+    it('is judged without the label the model wrote for the call', async () => {
+      await synced();
+      const record = await saved(both('prepare'));
+      const labelled = { public: 'false', intent: 'Adding a note to the record' };
+      expect(await decide(record, 'add_note_mcp_crm', labelled)).toBe('allow');
+      expect(await decide(record, 'add_note_mcp_crm', { ...labelled, empty: true })).toBe('deny');
+    });
   });
 
   it('is judged on the connector with the longest name that ends it', async () => {
@@ -561,6 +625,15 @@ describe('a view of an MCP App the agent made', () => {
     expect(await allowedOf(agentId)).toEqual([]);
   });
 
+  it('judges the arguments of a read at read', async () => {
+    mockSettings.crm.judged = ['get_record'];
+    await synced();
+    const record = await saved(both('read'));
+    const agentId = `agent_own_${record.id}`;
+    expect(await may(agentId, 'get_record')).toBe(true);
+    expect(await may(agentId, 'get_record', { full: true })).toBe(false);
+  });
+
   it('runs nothing once the agent is gone, and leaves any other view as it was', async () => {
     await synced();
     const record = await saved(both('write'));
@@ -592,12 +665,15 @@ describe('what the options say of a level', () => {
 });
 
 describe('a lost connector', () => {
+  const gone = 'non è più disponibile. Scout va avanti senza.';
+  const again = 'va ricollegato. Scout intanto va avanti senza.';
   const losses = [
-    ['the role no longer includes', () => (process.env.TENANT_ACCESS = access(['wiki']))],
-    ['the installation removed', () => delete mockConfigs.crm],
+    ['the role no longer includes', () => (process.env.TENANT_ACCESS = access(['wiki'])), gone],
+    ['the installation removed', () => delete mockConfigs.crm, gone],
     [
       'whose account was disconnected',
       () => (mockConfigs.crm.customUserVars = { TOKEN: { title: 'Token' } }),
+      again,
     ],
     [
       'whose sign-in expired',
@@ -605,12 +681,13 @@ describe('a lost connector', () => {
         mockConfigs.crm.requiresOAuth = true;
         mockExpired.add('crm');
       },
+      again,
     ],
   ];
 
   it.each(losses)(
     'one %s is skipped, refused mid-turn, told once to the model, and back when it is',
-    async (_what, lose) => {
+    async (_what, lose, line) => {
       await synced();
       const record = await saved(both('write'));
       const before = await compiled(record);
@@ -623,19 +700,20 @@ describe('a lost connector', () => {
       const req = turn({ headers: { 'accept-language': 'it' } });
       const agent = await compiled(record, req);
       expect(connectorNames((await definitions(agent)).names)).toEqual(WIKI);
-      expect(agent.additional_instructions.match(/not available now/g)).toHaveLength(1);
+      const told = line === gone ? /are no longer available/g : /have to be connected again/g;
+      expect(agent.additional_instructions.match(told)).toHaveLength(1);
       const label = mockConfigs.crm ? 'Sales CRM' : 'crm';
       expect(lostMetadata(req, [])).toEqual({
         servers: ['crm'],
-        notices: [`${label} non è più disponibile. Scout va avanti senza.`],
+        notices: [`${label} ${line}`],
       });
 
       process.env.TENANT_ACCESS = whole.access;
       mockConfigs.crm = whole.crm;
       mockExpired.clear();
-      const again = await compiled(record);
-      expect(again.additional_instructions).toBeUndefined();
-      expect(connectorNames((await definitions(again)).names)).toEqual(LEVEL_TOOLS.write);
+      const back = await compiled(record);
+      expect(back.additional_instructions).toBeUndefined();
+      expect(connectorNames((await definitions(back)).names)).toEqual(LEVEL_TOOLS.write);
     },
   );
 

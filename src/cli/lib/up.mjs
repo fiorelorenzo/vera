@@ -311,7 +311,7 @@ async function converge({ repoRoot, tenantId, tenant, tenantDir, compose, outDir
 
   const agentsBefore = readOrNull(join(outDir, AGENTS_FILE));
   const syncResult = uploadingPictures(outDir, changed, (avatars) => {
-    if (avatars) log("a voice's picture changed: the sync uploads the pictures again");
+    if (avatars) log("an agent's picture changed: the sync uploads the pictures again");
     return (deps.sync ?? runSync)({ repoRoot, tenant: tenantId, write: true, record: false, avatars }, log);
   });
   refuseFailedSync(syncResult, outDir, agentsBefore);

@@ -3,6 +3,7 @@
  * what happens and to what, one line of what matters, the details closed with the readable facts first and the call last, and two
  * buttons, the first named after the action. Presentational: the dock above the composer wires it to the paused call.
  */
+import GuideHelp from '~/components/Guide/GuideHelp';
 import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import { TriangleAlert } from 'lucide-react';
@@ -77,7 +78,8 @@ export default function YesCard({
     >
       {/* What can grow scrolls here; the two buttons below stay in sight whatever it holds, above the keyboard included. */}
       <div className="max-h-[min(40dvh,26rem)] overflow-y-auto overscroll-contain">
-        <div className="px-4 pt-4">
+        <div className="relative px-4 pe-13 pt-4">
+          <GuideHelp place="approvals" className="absolute top-1 right-1" />
           {position != null && (
             <p className="text-text-secondary mb-1 text-xs" data-testid="yes-card-position">
               {position}

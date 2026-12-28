@@ -31,21 +31,26 @@ const specsOf = (modelSpecs) => (Array.isArray(modelSpecs?.list) ? modelSpecs.li
 
 /** The strings a refusal is shown as, in the person's language (`personLanguage`). */
 const REFUSAL = {
-  en: 'This voice is not available to you.',
-  it: 'Questa voce non è disponibile per te.',
+  en: 'This agent is not available to you.',
+  it: 'Questo agente non è disponibile per te.',
 };
 
-/** What a new chat on another voice is refused with when the person's role has the voice picker off. */
+/** What a new chat on another voice is refused with when the person's role has the voice picker off; `name` is their start voice's. */
 const PICKER_OFF = {
-  en: 'New chats start with your assistant. Reload the page and try again.',
-  it: 'Le nuove chat partono con il tuo assistente. Ricarica la pagina e riprova.',
+  en: (name) => `New chats start with ${name}. Reload the page and try again.`,
+  it: (name) => `Le nuove chat partono con ${name}. Ricarica la pagina e riprova.`,
 };
 
 /** What saving a schedule on another voice is refused with under the same role setting: the form offers the start voice only, so a reload is not the fix. */
 const SCHEDULE_PICKER_OFF = {
-  en: 'A schedule runs with your assistant. Choose it as the voice and save again.',
-  it: 'Una pianificazione parte con il tuo assistente. Scegli lui come voce e salva di nuovo.',
+  en: (name) => `A schedule runs with ${name}. Choose ${name} as the agent and save again.`,
+  it: (name) =>
+    `Una pianificazione parte con ${name}. Scegli ${name} come agente e salva di nuovo.`,
 };
+
+/** The name the installation gave the voice `voice` (its spec's label, as `services/tenantVera.js` names the first one), or "Vera". */
+const startName = (modelSpecs, voice) =>
+  specsOf(modelSpecs).find((spec) => spec.name === voice)?.label ?? 'Vera';
 
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -329,9 +334,10 @@ function createVoiceGate(getConvo) {
     ) {
       return next();
     }
-    return res
-      .status(403)
-      .json({ error: 'tenant_voice_picker_off', message: PICKER_OFF[personLanguage(req.headers)] });
+    return res.status(403).json({
+      error: 'tenant_voice_picker_off',
+      message: PICKER_OFF[personLanguage(req.headers)](startName(modelSpecs, start)),
+    });
   };
 }
 
@@ -373,7 +379,7 @@ function createScheduleVoiceGate(getSchedule) {
     }
     return res.status(403).json({
       error: 'tenant_voice_picker_off',
-      message: SCHEDULE_PICKER_OFF[personLanguage(req.headers)],
+      message: SCHEDULE_PICKER_OFF[personLanguage(req.headers)](startName(modelSpecs, start)),
     });
   };
 }
@@ -385,8 +391,8 @@ const tenantScheduleVoiceGate = createScheduleVoiceGate((scheduleId, userId) =>
 
 /** The strings a refusal to edit a voice is shown as, in the person's language. */
 const READ_ONLY = {
-  en: 'A voice is edited in Settings, not here.',
-  it: 'Una voce si modifica nelle Impostazioni, non qui.',
+  en: 'An agent is edited in Settings, not here.',
+  it: 'Un agente si modifica nelle Impostazioni, non qui.',
 };
 
 /**

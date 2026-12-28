@@ -48,6 +48,8 @@ function erasureModel() {
       /** The account and its address, until the job is done or cancelled: then both are removed. */
       userId: { type: String },
       email: { type: String },
+      /** A person account: the services are asked about somebody outside the installation. */
+      outside: { type: Boolean },
       /** The language of the mail that says it is over, kept while the address is. */
       language: { type: String },
       opaque: { type: String, required: true },
@@ -275,7 +277,7 @@ function createErasures(deps) {
    * before anything is locked where it could not finish: without a Settings service nothing removes what it manages.
    * @returns {Promise<{ ok: true, ref: string } | { ok: false, status: number, code: string }>}
    */
-  async function request({ userId, email, by, requestedBy }) {
+  async function request({ userId, email, by, requestedBy, outside }) {
     const targets = deps.targets();
     const opaque = opaqueOf(userId);
     if (!targets || !opaque) {
@@ -302,6 +304,7 @@ function createErasures(deps) {
         ...(language ? { language } : {}),
         opaque,
         by,
+        ...(outside ? { outside } : {}),
         ...(by === 'member' ? { requestedBy } : {}),
         stores: Object.entries(targets.stores).flatMap(([name, ids]) =>
           ids.map((id) => ({ id, by: name, state: 'pending' })),
@@ -515,14 +518,17 @@ function createErasures(deps) {
    * the address is one nobody has.
    */
   async function personOf(job) {
-    const tenant = job.tenantId ? { tenantId: job.tenantId } : {};
+    const known = {
+      userId: job.userId,
+      ...(job.tenantId ? { tenantId: job.tenantId } : {}),
+      ...(job.outside ? { outside: true } : {}),
+    };
     return job.released
-      ? { userId: job.userId, email: `${job.opaque}@erased.invalid`, addresses: [], ...tenant }
+      ? { ...known, email: `${job.opaque}@erased.invalid`, addresses: [] }
       : {
-          userId: job.userId,
+          ...known,
           email: job.email,
           addresses: await records.exclusiveAddresses(job.userId, job.email),
-          ...tenant,
         };
   }
 
@@ -736,7 +742,21 @@ function createErasures(deps) {
     }
   }
 
-  return { request, run, cancel, release: releaseHeldAddress, get, list, retry, tick };
+  /* An erasure's jobs name nobody once over: what an administrator does with them is the erasure's own work. */
+  const asErasure =
+    (work) =>
+    (...args) =>
+      installationWork('erasure', () => work(...args));
+  return {
+    request,
+    run,
+    cancel: asErasure(cancel),
+    release: asErasure(releaseHeldAddress),
+    get: asErasure(get),
+    list: asErasure(list),
+    retry,
+    tick,
+  };
 }
 
 /** The addresses of the erasures not over yet, which nobody may be invited or added by. */
@@ -885,7 +905,7 @@ async function eraseAccountOf(userId) {
 /** Locks the person out for good: ending their access, and that of the guests they invited. */
 async function lockOutPerson(job) {
   const { User } = require('~/db/models');
-  const account = await User.findOne({ _id: job.userId }, '_id accessEndedAt tenantId').lean();
+  const account = await User.findOne({ _id: job.userId }, '_id role accessEndedAt tenantId').lean();
   if (!account) {
     return { devices: 0 };
   }

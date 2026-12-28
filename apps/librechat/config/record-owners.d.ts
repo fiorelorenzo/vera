@@ -4,9 +4,11 @@ export interface OwnedCollection {
   readonly holds: string;
   readonly why: string;
   readonly grant?: string;
+  /** Of a team's record, the field that names the person the row is about. */
+  readonly member?: string;
 }
 
 export const PERSON: Readonly<Record<string, OwnedCollection>>;
 export const SHARED: Readonly<Record<string, OwnedCollection>>;
-export const TEAM: Readonly<Record<string, string>>;
+export const TEAM: Readonly<Record<string, OwnedCollection | string>>;
 export const INSTALLATION: Readonly<Record<string, string>>;

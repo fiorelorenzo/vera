@@ -7,7 +7,7 @@
 //
 // A tier that is not a prerequisite but a choice (a real omp, a real paid service) is `optIn`: it runs when the person names it and
 // is skipped, with its reason, otherwise, in CI too.
-import { accessSync, constants } from "node:fs";
+import { accessSync, constants, existsSync } from "node:fs";
 import path from "node:path";
 
 export const inCi = (env = process.env) => Boolean(env.CI) && !/^(?:0|false)$/i.test(env.CI);
@@ -34,6 +34,8 @@ export function needs(what, present, env = process.env) {
 }
 
 export const needsBinary = (name, env = process.env) => needs(`${name} on PATH`, () => hasBinary(name, env), env);
+/** The workspace's walk and removal of folders (`src/shared/tree.mjs`) goes through `/proc/self/fd`, which only Linux has. */
+export const needsProc = (env = process.env) => needs("Linux with /proc mounted (/proc/self/fd), which the walk over a folder goes through", () => existsSync("/proc/self/fdinfo"), env);
 
 /** `false` when `variable` is set; otherwise the reason this tier is off. Never fails: the tier is chosen, not required. */
 export const optIn = (variable, what, env = process.env) => (env[variable] ? false : `opt-in tier, off: set ${variable} to ${what}`);

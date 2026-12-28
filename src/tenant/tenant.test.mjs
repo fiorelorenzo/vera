@@ -228,7 +228,7 @@ test("a voice mounting a feature-gated server whose feature is off fails, naming
   tenant.features.memory = false;
   const dir = tenantDirWith(stringifyYaml(tenant));
   try {
-    assert.throws(() => loadTenant(dir), /voice "chat" mounts server "memory" whose feature "memory" is off/);
+    assert.throws(() => loadTenant(dir), /agent "chat" mounts server "memory" whose feature "memory" is off/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -350,12 +350,12 @@ test("a memory server is gated by features.memory", () => {
   loadFails((t) => {
     t.features.memory = false;
     for (const voice of t.voices) voice.servers = voice.servers.filter((n) => n !== "memory");
-  }, /voice "chat" mounts server "team-memory" whose feature "memory" is off/);
+  }, /agent "chat" mounts server "team-memory" whose feature "memory" is off/);
   loadFails((t) => {
     renameMemory(t, "my-archive");
     t.features.memory = false;
     t.voices[0].servers = t.voices[0].servers.filter((n) => n !== "team-memory");
-  }, /voice "chat" mounts server "my-archive" whose feature "memory" is off/);
+  }, /agent "chat" mounts server "my-archive" whose feature "memory" is off/);
 });
 
 test("a voice avatar referencing an undefined palette hue fails, naming the voice", () => {
@@ -363,7 +363,7 @@ test("a voice avatar referencing an undefined palette hue fails, naming the voic
   tenant.voices[1].avatar = { kind: "initial", hue: "does-not-exist" };
   const dir = tenantDirWith(stringifyYaml(tenant));
   try {
-    assert.throws(() => loadTenant(dir), /voice "support" avatar references undefined palette hue "does-not-exist"/);
+    assert.throws(() => loadTenant(dir), /agent "support" avatar references undefined palette hue "does-not-exist"/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -1295,7 +1295,7 @@ test("skillTrees defaults to both on with every voice, and names only voices the
     rmSync(narrowed, { recursive: true, force: true });
   }
   for (const [mutate, pattern] of [
-    [(t) => { t.skillTrees = { voices: ["ghost"] }; }, /skillTrees\.voices names undefined voice "ghost"/],
+    [(t) => { t.skillTrees = { voices: ["ghost"] }; }, /skillTrees\.voices names undefined agent "ghost"/],
     [(t) => { t.skillTrees = { typo: true }; }, /typo/],
   ]) {
     const bad = exampleWith(mutate);

@@ -35,10 +35,10 @@ test("a level names only tools the vendor listed, so a misspelt one does not sit
   assert.deepEqual(stray, []);
 });
 
-test("what removes is one of the writes, so it is taken from what reads and prepares runs", () => {
+test("what reads and prepares is held back from is one of the writes", () => {
   for (const [id, levels] of Object.entries(CATALOG_LEVELS)) {
     const writes = [...(levels.write ?? []), ...Object.keys(levels.calls ?? {})];
-    assert.deepEqual([...(levels.removes ?? []), ...Object.keys(levels.removing ?? {})].filter((tool) => !writes.includes(tool)), [], id);
+    assert.deepEqual([...(levels.unprepared ?? []), ...Object.keys(levels.beyond ?? {})].filter((tool) => !writes.includes(tool)), [], id);
   }
 });
 

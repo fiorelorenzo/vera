@@ -9,6 +9,22 @@ claims: { kid, tid, uid, email, iat, exp, aud, voice?, project?, machine? }
 
 `src/secrets/identity.mjs` signs and verifies it (the head's copy is `apps/librechat/api/server/services/tenantIdentity.js`, cross-checked by a spec). `verifyIdentity` never throws. A value that is missing, malformed, signed with a key the service does not know or does not take, expired, from the future (30 seconds of skew are tolerated), for another audience, for another tenant or without one is refused. A value lives 60 seconds by default and at most 300; the code reader's (`code-read`) lives up to 600, because its research uses the identity of its call to its end and cannot sign another. A value can be replayed inside its life by whoever holds it; that is what the audience and the short life bound.
 
+## Somebody outside the installation
+
+An account that is only in a team is in no role of the installation (the head's `PERSON` role). A value signed `v2` for it would be read as a member's, since a service resolves an address the tenant file does not list as a member. So it has a version of its own:
+
+```
+x-vera-identity: v3.<base64url claims>.<base64url Ed25519 signature of "v3." + the claims part>
+claims: { kid, tid, uid, address, iat, exp, aud }
+```
+
+- A member's value is `v2`, the bytes it always was: a fixed vector holds it in `identity.test.mjs` and in the head's spec.
+- A verifier that does not know `v3` refuses it as malformed, so a service of a release before refuses it too. A claim inside `v2` would have been ignored.
+- A verifier refuses `v3` unless its door passes `outsiders: true` (`verifyIdentity`, `callerFromHeaders`). The doors that do are the erasure and the export of a person.
+- The head signs `v3` only for the audiences of `OUTSIDE_AUDIENCES` (`tenantIdentity.js`), which is empty, and for an erasure and an export. A service that signs for work with nobody at hand passes `outside: true` to `signIdentity`. A guest is signed nothing.
+- It names no voice, project or machine, and it never travels inside a value of before.
+- The identity carries `address`, never `email`, and `callerOf` answers `{ userId, address, outside: true }`: no roster, `owner:` or grant is matched against it. An empty address holds no role (`capabilities.mjs`), so it holds no capability either. Code asks `outside === true` and infers nothing from `address`.
+
 ## Keys
 
 `veractl render` makes them once under `<config home>/identity/` (0600 in a 0700 directory) and never replaces one.
@@ -140,7 +156,7 @@ It covers the person and shared collections kept by a model or by `tenantCollect
 - **Another person** is only told apart where the owner is an account id and somebody is signed in. Another person's email or owner hash goes unsaid, and so do the encrypted collections.
 - **Named work and open records are not said.** The installation's own work (`installationWork`, `runAsSystem`) and a query that asks only for records a grant opened to the person asking (see below) are left out; a change to an open record only where the grant was to change it. A `save()` is never left out for that.
 - **Exceptions are wide.** `OWNER_EXCEPTIONS` (`packages/data-schemas/src/tenant/owner.ts`) skips all of `aclentries`.
-- A native query written without the wrapper, a model's own `bulkWrite`, a `$lookup` or `$unionWith` into another collection, an owner an update or a replacement removes, an upsert written as a pipeline and a team's records (no owner field yet) are not judged. The query a `populate` makes may name no file.
+- A native query written without the wrapper, a model's own `bulkWrite`, a `$lookup` or `$unionWith` into another collection, an owner an update or a replacement removes, and an upsert written as a pipeline are not judged. A team's records (`verateams`, `veramemberships`) name their team, or the person a membership is about; which teams the asking person is in is not known where the query runs, so another team's id is not told apart. The query a `populate` makes may name no file.
 
 ### Refusing them (designed, not built)
 

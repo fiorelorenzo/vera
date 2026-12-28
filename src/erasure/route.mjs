@@ -1,6 +1,7 @@
 // The one door every service erases a person through, on the service's own loopback address. It takes no body and no bearer. Who is erased is the person
 // named by the signed identity (`x-vera-identity`, audience `erasure`), which only the head signs, with a function no MCP header placeholder, tool or
-// model can reach (`apps/librechat/api/server/services/tenantIdentity.js`).
+// model can reach (`apps/librechat/api/server/services/tenantIdentity.js`). Somebody outside the installation is erased and exported like anybody: these are
+// doors that take their identity, whose address is matched against no roster.
 //
 //   POST /erase        erases them: `{ results: { <store>: { state: "done" | "nothing" | "failed" | "kept", count?, passedOn?, detail? } } }`, one entry per
 //                      store of the registry (`registry.mjs`) this service erases. A store says done only after the service asked it again what it
@@ -48,14 +49,14 @@ export const kept = (detail, count = 0) => ({ state: "kept", detail, ...(count >
  *   `secret` derives `opaque`; a service without it keeps no record of anybody, and names nobody in its log either.
  */
 export function erasurePerson(headers, { tenant, key, secret, now }) {
-  const checked = verifyIdentity(headers?.[IDENTITY_HEADER], key, { aud: ERASURE_AUDIENCE, ...(now ? { now } : {}) });
+  const checked = verifyIdentity(headers?.[IDENTITY_HEADER], key, { aud: ERASURE_AUDIENCE, outsiders: true, ...(now ? { now } : {}) });
   if (!checked.ok) return { ok: false, status: 401, reason: checked.reason };
-  const { userId, email, addresses = [email] } = checked.identity;
+  const { userId, outside, email = checked.identity.address, addresses = [email] } = checked.identity;
   if (!ACCOUNT_ID.test(userId)) return { ok: false, status: 400, reason: "not an account id" };
   // Without the tenant file nobody knows who the owner is, and the owner is never erased.
   if (!tenant) return { ok: false, status: 503, reason: "the configuration does not load" };
   if (userId === tenant.access?.ownerUserId || email === normalizeEmail(ownerEmail(tenant))) return { ok: false, status: 403, reason: "the installation's owner is not erased" };
-  return { ok: true, person: { userId, email, addresses, opaque: secret ? opaqueIdOf(userId, secret) : "erased-unnamed" } };
+  return { ok: true, person: { userId, email, addresses, ...(outside ? { outside } : {}), opaque: secret ? opaqueIdOf(userId, secret) : "erased-unnamed" } };
 }
 
 /**
@@ -63,13 +64,13 @@ export function erasurePerson(headers, { tenant, key, secret, now }) {
  * @returns {{ ok: true, person: { userId: string, email: string, addresses: string[] } } | { ok: false, status: number, reason: string }}
  */
 export function exportPerson(headers, { tenant, key, now }) {
-  const checked = verifyIdentity(headers?.[IDENTITY_HEADER], key, { aud: EXPORT_AUDIENCE, ...(now ? { now } : {}) });
+  const checked = verifyIdentity(headers?.[IDENTITY_HEADER], key, { aud: EXPORT_AUDIENCE, outsiders: true, ...(now ? { now } : {}) });
   if (!checked.ok) return { ok: false, status: 401, reason: checked.reason };
-  const { userId, email, addresses = [email] } = checked.identity;
+  const { userId, outside, email = checked.identity.address, addresses = [email] } = checked.identity;
   if (!ACCOUNT_ID.test(userId)) return { ok: false, status: 400, reason: "not an account id" };
   // Without the tenant file the services cannot tell whose a record is.
   if (!tenant) return { ok: false, status: 503, reason: "the configuration does not load" };
-  return { ok: true, person: { userId, email, addresses } };
+  return { ok: true, person: { userId, email, addresses, ...(outside ? { outside } : {}) } };
 }
 
 const resumeFrom = (header) => {

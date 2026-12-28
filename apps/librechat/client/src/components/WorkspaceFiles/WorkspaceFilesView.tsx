@@ -1,9 +1,11 @@
+import GuideHelp from '~/components/Guide/GuideHelp';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ArrowLeft, Folder, FolderOpen, Trash2 } from 'lucide-react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Button } from '@librechat/client';
 import { PageShell } from '~/components/PageShell';
+import useAgentNames from '~/hooks/Config/useAgentNames';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 import FilePreview, { FileGone, FileUnlisted } from './FilePreview';
@@ -11,7 +13,7 @@ import FolderTree, { FolderError, prefixesOf } from './FolderTree';
 import MoveDialog from './MoveDialog';
 import TrashView from './TrashView';
 import UploadButton from './UploadButton';
-import { isInside, joinPath, nameOf, parentOf } from './paths';
+import { isInside, joinPath, nameOf, parentOf, shownPath } from './paths';
 import {
   downloadFile,
   errorCode,
@@ -167,6 +169,7 @@ export default function WorkspaceFilesView() {
         .map((entry) => entry.name) ?? [],
     [topListing.data],
   );
+  const agentName = useAgentNames(voices);
 
   const entries = listing.data?.entries;
   const selected =
@@ -311,7 +314,7 @@ export default function WorkspaceFilesView() {
   const currentFolder =
     folder === '' ? null : (
       <p className="text-text-secondary mt-3 text-xs [overflow-wrap:anywhere]">
-        {localize('com_workspace_current_folder', { name: folder })}
+        {localize('com_workspace_current_folder', { name: shownPath(folder, agentName) })}
       </p>
     );
 
@@ -416,7 +419,9 @@ export default function WorkspaceFilesView() {
   const content = trashView ? (
     <TrashView
       onRestored={(_item, path) =>
-        setNotice({ text: localize('com_workspace_restored', { path }) })
+        setNotice({
+          text: localize('com_workspace_restored', { path: shownPath(path, agentName) }),
+        })
       }
     />
   ) : (
@@ -458,7 +463,12 @@ export default function WorkspaceFilesView() {
       width="wide"
       fullWidth
       bleed={!trashView && !notConfigured}
-      actions={notConfigured ? undefined : actions}
+      actions={
+        <>
+          {notConfigured ? null : actions}
+          <GuideHelp place="files" />
+        </>
+      }
     >
       {notConfigured ? unavailable : content}
       {moving ? (
@@ -477,7 +487,10 @@ export default function WorkspaceFilesView() {
                   setMoving(null);
                   leave(moving.path);
                   setNotice({
-                    text: localize('com_workspace_moved', { name: moving.entry.name, path: to }),
+                    text: localize('com_workspace_moved', {
+                      name: moving.entry.name,
+                      path: shownPath(to, agentName),
+                    }),
                   });
                 },
               },

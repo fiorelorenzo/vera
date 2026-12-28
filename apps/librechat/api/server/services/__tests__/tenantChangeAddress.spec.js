@@ -108,6 +108,26 @@ describe('changing a person’s address', () => {
     expect(await emailOf(sue)).toBe('sue@example.com');
   });
 
+  it('moves no address of a person account and hands it no role', async () => {
+    const sue = await person('sue@example.com', { role: 'PERSON' });
+    const other = await person('susan@example.org', { role: 'PERSON' });
+    for (const [email, newEmail, confirmAccount] of [
+      ['sue@example.com', 'sue@example.net'],
+      ['sid@example.com', 'susan@example.org', String(other._id)],
+    ]) {
+      expect(
+        await changeAddress.change({
+          actor: actor('boss@example.com'),
+          email,
+          newEmail,
+          confirmAccount,
+        }),
+      ).toMatchObject({ ok: false, status: 403, code: 'person_account' });
+    }
+    expect(await emailOf(sue)).toBe('sue@example.com');
+    expect(updates).toEqual([]);
+  });
+
   it('renames the account before the file moves, so the roles the apply syncs find it by its new address', async () => {
     const sue = await person('sue@example.com');
     let accountAtTheChange;

@@ -31,17 +31,18 @@ function verifiedClaims(value) {
 }
 
 /** What a service's verifier (`src/secrets/identity.mjs`) makes of a value this head signed, run by the services' own code. */
-function coreVerify(value, { aud, now = Date.now() } = {}) {
+function coreVerify(value, { aud, now = Date.now(), outsiders = false } = {}) {
   const core = join(__dirname, '../../../../src/secrets/identity.mjs');
   const script = `
     const { createPublicKey } = await import('node:crypto');
     const m = await import(${JSON.stringify(core)});
-    const [value, aud, now, pem] = process.argv.slice(1);
+    const [value, aud, now, pem, outsiders] = process.argv.slice(1);
     const key = createPublicKey(pem);
     const keys = new Map([[m.keyIdOf(key), { signer: 'head', publicKey: key }]]);
     const verifier = { tenant: ${JSON.stringify(IDENTITY_ENV.VERA_TENANT_ID)}, keys, shared: null };
-    process.stdout.write(JSON.stringify(m.verifyIdentity(value, verifier, { now: Number(now), aud: aud || undefined })));`;
-  const args = [value, aud ?? '', String(now), publicKey.export({ type: 'spki', format: 'pem' })];
+    process.stdout.write(JSON.stringify(m.verifyIdentity(value, verifier, { now: Number(now), aud: aud || undefined, outsiders: outsiders === 'true' })));`;
+  const pem = publicKey.export({ type: 'spki', format: 'pem' });
+  const args = [value, aud ?? '', String(now), pem, String(outsiders)];
   return JSON.parse(
     execFileSync(process.execPath, ['--input-type=module', '-e', script, ...args], {
       encoding: 'utf8',

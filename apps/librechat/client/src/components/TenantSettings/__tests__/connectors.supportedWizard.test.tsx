@@ -65,7 +65,6 @@ const entry = (over: Record<string, unknown>) => ({
   host: 'mcp.linear.example',
   auth: { kind: 'oauth' },
   readTools: ['get_*', 'list_*'],
-  voices: 'chat',
   check: { tool: 'list_projects', arguments: {}, noun: { en: 'projects', it: 'progetti' } },
   added: [],
   ...over,

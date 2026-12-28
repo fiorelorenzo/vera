@@ -247,7 +247,7 @@ describe('the always-on rules in the Skills page', () => {
     await edit('Who you are');
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.getByRole('button', { name: 'Edit' })).toHaveFocus();
-    expect(screen.getByText(/Saving changes the next answer of every voice/)).toBeInTheDocument();
+    expect(screen.getByText(/Saving changes the next answer of every agent/)).toBeInTheDocument();
   });
 
   it('keeps the text and says why when a save is refused', async () => {

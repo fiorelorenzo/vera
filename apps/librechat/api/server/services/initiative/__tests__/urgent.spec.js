@@ -33,6 +33,7 @@ function setup(rows, marked = rows, overrides = {}) {
     zoneOf: async () => 'Europe/Rome',
     wants: async () => true,
     rootVoice: async () => 'chat',
+    labelOf: async (voice) => ({ acme: 'Acme' })[voice],
     languageOf: async () => 'it',
     report: async (_person, matter) => {
       sent.push(matter);
@@ -91,16 +92,57 @@ describe('what cannot wait', () => {
     expect(sent[2].title).toBe('Matter a');
   });
 
-  it('says only that there is something of another voice and of what was marked private', async () => {
+  const found = (text) => ({ prepared: [{ kind: 'brief', text }] });
+
+  it('says where it comes from and no word of another voice’s or of what was marked private', async () => {
     const { at, sent } = setup([
-      row('a', CONVERSION, { voice: 'acme' }),
-      row('b', CONVERSION, { mark: { private: true } }),
+      row('a', CONVERSION, { voice: 'acme', ...found('The contract ends.') }),
+      row('b', CONVERSION, {
+        mark: { private: true },
+        sources: [
+          { kind: 'topic', ref: 'convo-1' },
+          { kind: 'calendar', ref: 'b' },
+        ],
+        ...found('The visit is booked.'),
+      }),
     ]);
     expect(await at(EVENING)).toBe(2);
+    expect(sent).toMatchObject([
+      { hidden: true, label: 'Acme', source: 'mail' },
+      { hidden: true, source: 'calendar' },
+    ]);
+    expect(sent[1]).not.toHaveProperty('label');
     for (const matter of sent) {
-      expect(matter.hidden).toBe(true);
       expect(matter).not.toHaveProperty('title');
+      expect(matter).not.toHaveProperty('detail');
     }
+  });
+
+  it('sends the start of what was found with a title that may show, and nothing of one with a number or a link', async () => {
+    const { at, sent } = setup([
+      row('a', CONVERSION, found('The rate holds until midnight.\n\nPrepare the order.')),
+    ]);
+    expect(await at(EVENING)).toBe(1);
+    expect(sent[0].detail).toBe('The rate holds until midnight.');
+    for (const text of [
+      'Call +39 333 123 4567.',
+      'Call 333**123**4567.',
+      'See evil**.**com now.',
+    ]) {
+      const other = setup([row('b', CONVERSION, found(text))]);
+      expect(await other.at(EVENING)).toBe(1);
+      expect(other.sent[0]).toMatchObject({ title: 'Matter b' });
+      expect(other.sent[0]).not.toHaveProperty('detail');
+    }
+  });
+
+  it('sends no word of what was found for a mark an earlier pass gave', async () => {
+    const { at, sent } = setup([
+      row('a', CONVERSION, { mark: { held: true }, ...found('The rate holds until midnight.') }),
+    ]);
+    expect(await at(EVENING)).toBe(1);
+    expect(sent[0]).toMatchObject({ title: 'Matter a' });
+    expect(sent[0]).not.toHaveProperty('detail');
   });
 
   it('sends nothing to who switched it off, nor what was not marked, and tries a refused one again', async () => {

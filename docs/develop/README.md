@@ -35,6 +35,7 @@ What the fork draws and decides.
 - [The browser card and panel](head/browser.md)
 - [Vera Code's queue in the head](head/code-queue.md)
 - [The Files page](head/files.md)
+- [The guide inside the head](head/guide-in-head.md)
 - [Language in the head](head/language.md)
 - [Machines](head/machines.md)
 - [MCP calls from the head](head/mcp-calls.md)

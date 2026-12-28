@@ -18,7 +18,7 @@ server is mounted **read-only, not per-user**. (Per-user servers: `docs/administ
   over-broad deny can only ever cost a read call, while an under-broad one silently unmounts the
   read-only promise. Tools that send something to the vendor itself (a feedback tool) are denied
   too.
-- the voice's `deny: <server>: [...]`: the exact non-read tools of the current list, so
+- the agent's `deny: <server>: [...]`: the exact non-read tools of the current list, so
   `sync-agents.mjs` never puts them in front of the model at all. The globs and the exact list are
   deliberately both present: the globs survive a rename the vendor ships tomorrow, the exact list
   keeps the sync's tool-count measurement honest.
@@ -47,7 +47,7 @@ before they reach for the server.
 ## A billing vendor, read-only
 
 A billing connector (`billing-production`, `payments-production`) is the same decision for a
-different reason: the voice sees the client's real billing records, and nothing it does should change one.
+different reason: the agent sees the client's real billing records, and nothing it does should change one.
 
 - The key is a restricted key named for the read-only role, created in the vendor's console in live
   mode through the client's browser profile (`docs/develop/servers/browser-profile.md`): every resource on
@@ -56,7 +56,7 @@ different reason: the voice sees the client's real billing records, and nothing 
 - A tool that writes (`*_api_write`) is denied structurally even though the key could not write
   anyway: a widened key later still cannot move money from a chat. A tool that posts feedback to
   the vendor is denied too.
-- Every tool is deferred behind `tool_search`, so the voice's eager ceiling is untouched.
+- Every tool is deferred behind `tool_search`, so the agent's eager ceiling is untouched.
 - An OAuth-style passthrough for a server that wants a key answers 401 `missing_api_key`: the
   server wants a key, not a grant.
 - The healthcheck is the account-info (or the cheapest list) call.

@@ -17,7 +17,7 @@ La riga dice poi **Collegato**. Se dice **Scaduto**, premi **Accedi di nuovo**.
 
 ## Aggiungerne uno tuo
 
-Con il permesso, premi **Aggiungi un connettore** e segui i passi. È solo tuo. Scegli quali delle tue voci lo usano.
+Con il permesso, premi **Aggiungi un connettore** e segui i passi. È solo tuo. Scegli quali dei tuoi agenti lo usano.
 
 ## Il tuo piano Claude o ChatGPT
 

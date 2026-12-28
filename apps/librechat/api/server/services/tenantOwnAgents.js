@@ -488,14 +488,7 @@ async function listAgents(user, language = 'en') {
     user,
     [...agents, draft].filter(Boolean).flatMap((record) => record.connectors),
   );
-  /* One they still reach is lost for want of their account or sign-in on it, which they can give again. */
-  const reachable = lost.length > 0 ? await reachableConnectors(user) : {};
-  const gone = new Map(
-    lost.map((each) => [
-      each.server,
-      { ...each, ...(Object.hasOwn(reachable, each.server) && { signIn: true }) },
-    ]),
-  );
+  const gone = new Map(lost.map((each) => [each.server, each]));
   const shown = (record) => {
     const without = record.connectors.filter(({ server }) => gone.has(server));
     if (without.length === 0) {

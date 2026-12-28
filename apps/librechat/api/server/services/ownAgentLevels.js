@@ -13,8 +13,9 @@
  *   read     of those, the ones known to only read
  *
  * What a tool and a call do is the Settings service's to say (`agent-connectors.mjs`). No level brings back a tool every
- * voice of the installation denies. With no answer from the service nothing of a connector is offered or run, and the model
- * and the person are told it could not be checked. The installation's own services (memory, workspace, escalation...) are no
+ * voice of the installation denies. A call whose arguments decide is asked about as it runs, at `read` and at `prepare`; any
+ * other is judged with its tool. With no answer from the service nothing of a connector is offered or run, such a call
+ * included, and the model and the person are told it could not be checked. The installation's own services (memory, workspace, escalation...) are no
  * connectors: an agent holds them as the first voice does, and no level touches them.
  *
  * A view of an MCP App an own agent made calls its server at the same level: its binding names the agent (`mayAppCall`).
@@ -23,7 +24,8 @@
  *
  * A connector is lost when the person no longer reaches it, the installation no longer has it, or their account or sign-in
  * on it waits for them. It is left out of the turn, refused where a call runs, told to the model once and to the person in
- * one line. Nothing is written: when it comes back it works again.
+ * one line, which says which of the two it is: gone, or to be connected again. Nothing is written: when it comes back it
+ * works again.
  */
 const { logger } = require('@librechat/data-schemas');
 const { Constants, normalizeServerName, splitMCPToolKey } = require('librechat-data-provider');
@@ -45,6 +47,13 @@ const db = () => require('~/models');
 
 const LEVELS = Object.freeze(['read', 'prepare', 'write']);
 
+/**
+ * Of each tool some call of which "reads and prepares" may make, by the head's key, as Settings last said: the name its
+ * server lists it by, and whether its arguments decide. A call of one they do not decide is not asked about again. The same
+ * for every person: it is the tool, not who reaches it.
+ */
+const JUDGED = new Map();
+
 /** On a request: what Settings answered of each server's tools, and what the agents its turn compiled go on without. */
 const ANSWERS = Symbol('ownAgentAnswers');
 const LOST = Symbol('ownAgentLost');
@@ -53,10 +62,22 @@ const NOTICE = {
   en: (service, agent) => `${service} is no longer available. ${agent} goes on without it.`,
   it: (service, agent) => `${service} non è più disponibile. ${agent} va avanti senza.`,
 };
+/** The line where the person still reaches the connector and only their account or sign-in on it waits for them. */
+const RECONNECT = {
+  en: (service, agent) => `${service} needs signing in again. ${agent} goes on without it.`,
+  it: (service, agent) => `${service} va ricollegato. ${agent} intanto va avanti senza.`,
+};
 /** The line where nobody could say what the connector may be used for. */
 const UNCHECKED = {
   en: (service, agent) => `${service} could not be checked just now. ${agent} goes on without it.`,
   it: (service, agent) => `Non è stato possibile controllare ${service}. ${agent} va avanti senza.`,
+};
+/** The line where one call could not be checked, and so was not made. */
+const UNASKED = {
+  en: (service, agent) =>
+    `${service} could not be checked just now, so ${agent} did not make one of its calls.`,
+  it: (service, agent) =>
+    `Non è stato possibile controllare ${service}, quindi ${agent} non ha eseguito una sua chiamata.`,
 };
 
 /** What the model reads where a call would have asked and the level asks for none. */
@@ -64,7 +85,10 @@ const REFUSED =
   'This call needs an approval, and this agent was given this connector at a level that never asks for one, so it did not run. Do not try it again in another way; say what you would have done.';
 /** What the model reads where a call does more than the level lets through. */
 const REFUSED_CHANGE =
-  'This agent was given this connector to read and prepare, and this call does more than that (it deletes, archives, restores, sends, publishes, shares or pays, or nobody can say it does not), so it did not run. Do not try it again in another way; say what you would have done.';
+  'This agent was given this connector to read, or to read and prepare, and this call does more than that (it changes, deletes, archives, restores, sends, publishes, shares or pays, or nobody can say it does not), so it did not run. Do not try it again in another way; say what you would have done.';
+/** What the model reads where nobody could be asked what a call does. */
+const REFUSED_UNASKED =
+  'This call did not run: what it does could not be checked just now. Nothing was looked at or changed by it: never say that it ran or that there is nothing there. Say that it could not be checked.';
 
 /** The record id of the agent `agentId` of a person's own, or undefined for any other agent. */
 const recordIdOf = (agentId) => ownVoiceOfAgent(agentId)?.slice('own-'.length);
@@ -107,10 +131,11 @@ async function signedOut(user, server, config, setups) {
 }
 
 /**
- * The connectors of `connectors` that `user` cannot use now, each with the name the person knows it by.
+ * The connectors of `connectors` that `user` cannot use now, each with the name the person knows it by; `signIn` on one
+ * they still reach, which connecting again brings back.
  * @param {{ id: string, role?: string, email?: string, tenantId?: string }} user
  * @param {{ server: string }[]} connectors
- * @returns {Promise<{ server: string, label: string }[]>}
+ * @returns {Promise<{ server: string, label: string, signIn?: true }[]>}
  */
 async function lostConnectors(user, connectors) {
   if (connectors.length === 0) {
@@ -122,11 +147,13 @@ async function lostConnectors(user, connectors) {
   const gone = await Promise.all(
     servers.map(async (server) => {
       const config = Object.hasOwn(configs, server) ? configs[server] : undefined;
-      const lost =
-        !config ||
-        !canReachConnector(user, server) ||
-        (await signedOut(user, server, config, setups));
-      return lost ? { server, label: config?.title || server } : null;
+      const label = config?.title || server;
+      if (!config || !canReachConnector(user, server)) {
+        return { server, label };
+      }
+      return (await signedOut(user, server, config, setups))
+        ? { server, label, signIn: true }
+        : null;
     }),
   );
   return gone.filter(Boolean);
@@ -153,7 +180,10 @@ async function lostForSchedule(user, agentId) {
 
 /** The one line of each connector in `lost`, for the person, about their agent `agent`. */
 const lostLines = (lost, agent, language) =>
-  lost.map(({ label }) => (NOTICE[language] ?? NOTICE.en)(label, agent));
+  lost.map(({ label, signIn }) => {
+    const line = signIn ? RECONNECT : NOTICE;
+    return (line[language] ?? line.en)(label, agent);
+  });
 
 /**
  * What a turn of the agent `agentId` goes on without: the note for its model, and the lines kept for the answer.
@@ -164,9 +194,20 @@ function noteLost(req, agentId, agent, lost) {
     return undefined;
   }
   req[LOST] ??= new Map();
-  req[LOST].set(agentId, { agent, lost });
-  const names = lost.map(({ label }) => label).join(', ');
-  return `These services this agent was given are not available now: ${names}. Go on without them: do not offer them or claim to have used them, and say that one is missing only if what you are asked needs it.`;
+  req[LOST].set(agentId, { ...req[LOST].get(agentId), agent, lost });
+  const named = (signIn) =>
+    lost.filter((each) => Boolean(each.signIn) === signIn).map(({ label }) => label);
+  const gone = named(false);
+  const expired = named(true);
+  return [
+    gone.length > 0 &&
+      `These services this agent was given are no longer available: ${gone.join(', ')}.`,
+    expired.length > 0 &&
+      `These services this agent was given have to be connected again by the person before you can use them: ${expired.join(', ')}.`,
+    'Go on without them: do not offer them or claim to have used them, and say that one is missing, or has to be connected again, only if what you are asked needs it.',
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
 
 /**
@@ -185,6 +226,13 @@ function noteUnchecked(req, agentId, agent, unchecked) {
   return `These services this agent was given could not be checked just now, so you have none of their tools: ${names}. You have not looked at them: never say that there is nothing there, and if what you are asked needs one, say that it could not be checked.`;
 }
 
+/** A call on `connector` that the turn of the agent `agent` did not make, nobody having said what it does: a line for the answer. */
+function noteUnasked(req, agentId, agent, { server, label }) {
+  req[LOST] ??= new Map();
+  const kept = req[LOST].get(agentId) ?? { agent, lost: [] };
+  req[LOST].set(agentId, { ...kept, unasked: new Map(kept.unasked).set(server, label) });
+}
+
 /**
  * What the answer of this turn carries of the connectors it went without (`metadata.lostConnectors`): their servers, and a
  * line for each one the previous answer of the thread did not already go without.
@@ -201,12 +249,16 @@ function lostMetadata(req, history) {
   const servers = [];
   const notices = [];
   const language = personLanguage(req.headers);
-  for (const { agent, lost, unchecked = [] } of req[LOST].values()) {
+  for (const { agent, lost, unchecked = [], unasked = new Map() } of req[LOST].values()) {
     servers.push(...[...lost, ...unchecked].map(({ server }) => server));
     const news = (connectors) => connectors.filter(({ server }) => !said.has(server));
     notices.push(...lostLines(news(lost), agent, language));
     notices.push(
       ...news(unchecked).map(({ label }) => (UNCHECKED[language] ?? UNCHECKED.en)(label, agent)),
+    );
+    /* A call not made is news every time it happens. */
+    notices.push(
+      ...[...unasked.values()].map((label) => (UNASKED[language] ?? UNASKED.en)(label, agent)),
     );
   }
   return { servers, ...(notices.length > 0 && { notices }) };
@@ -286,7 +338,11 @@ async function lets(req, level, entry, { key, upstream }) {
   }
   const policy = req.config?.endpoints?.agents?.toolApproval;
   if (level === 'read') {
-    return entry.reads.has(upstream) && canRunWithoutCard(policy, key, req.config?.mcpConfig);
+    /* A read one argument of which makes it more than a read needs the hooks that judge it. */
+    if (!entry.reads.has(upstream) || (entry.judged.has(upstream) && !isHITLEnabled(policy))) {
+      return false;
+    }
+    return canRunWithoutCard(policy, key, req.config?.mcpConfig);
   }
   const whole = entry.prepares.has(upstream);
   if (!whole && !readsByArguments(policy, key)) {
@@ -322,6 +378,17 @@ async function allowed(req, levels, calls) {
     }
   }
   const answers = await classify(req, listed);
+  for (const { key, server, upstream } of calls) {
+    const entry = answers.get(server);
+    if (!entry?.asked.has(upstream)) {
+      continue;
+    }
+    if (entry.prepares.has(upstream)) {
+      JUDGED.set(key, { upstream, judged: entry.judged.has(upstream) });
+    } else {
+      JUDGED.delete(key);
+    }
+  }
   const judged = await Promise.all(
     calls.map(async (call) =>
       (await lets(req, levels.get(call.server), answers.get(call.server), call)) ? call.key : null,
@@ -588,11 +655,51 @@ function connectorOf(record, toolName) {
 
 /**
  * The refusals of a run of `userId`'s (`registerToolRefusal`), for the calls of an own agent on a connector whose level is
- * not `write`: one that would ask is refused instead, and at "reads and prepares" one whose arguments do more than read or
- * prepare. What a call's arguments decide is only known here.
- * @param {{ userId?: string, userEmail?: string, tenantId?: string, appConfig?: object }} context
+ * not `write`: one that would ask is refused instead, and one whose arguments do more than the level lets through. What a
+ * call's arguments decide is only known here.
+ * @param {{ userId?: string, userEmail?: string, tenantId?: string, appConfig?: object,
+ *   noteUnasked?: (agentId: string, agent: string, connector: { server: string, label: string }) => void }} context
  */
-function refuseCalls({ userId, userEmail, tenantId, appConfig }) {
+function refuseCalls({ userId, userEmail, tenantId, appConfig, noteUnasked }) {
+  /* One person object a run, and no second wait for a service that did not answer. */
+  const user = { id: userId, email: userEmail, tenantId };
+  let silent = false;
+
+  /** Why the call of a connector below `write` may not run, or undefined where its arguments let it. */
+  async function judge(connector, toolName, toolInput) {
+    const known = JUDGED.get(toolName);
+    if (known && !known.judged) {
+      return undefined;
+    }
+    /* The model's label for the call (`describeIntent`), which the tool never receives. */
+    const { intent: _intent, ...args } = toolInput ?? {};
+    const policy = appConfig?.endpoints?.agents?.toolApproval;
+    if (!known && connector.level === 'prepare') {
+      const rules = readCallRules(policy, toolName);
+      if (isChatRead(policy, toolName, args) || (rules.length > 0 && isReadCall(rules, args))) {
+        return undefined;
+      }
+    }
+    const { server } = connector;
+    const tool = known?.upstream ?? toolName.slice(0, -connector.suffix.length);
+    const url = appConfig?.mcpConfig?.[server]?.url;
+    const { fetchAgentCall } = require('./tenantChoices');
+    const allowedCall = silent
+      ? null
+      : await fetchAgentCall(user, {
+          server,
+          tool,
+          args,
+          readOnly: declaresReadOnly(server, url, tool),
+          level: connector.level,
+        });
+    if (allowedCall !== null) {
+      return allowedCall ? undefined : REFUSED_CHANGE;
+    }
+    silent = true;
+    return REFUSED_UNASKED;
+  }
+
   return async ({ toolName, toolInput, executingAgentId }, asking) => {
     const recordId = recordIdOf(executingAgentId);
     const at = toolName.lastIndexOf(Constants.mcp_delimiter);
@@ -618,33 +725,13 @@ function refuseCalls({ userId, userEmail, tenantId, appConfig }) {
       if (asking) {
         return REFUSED;
       }
-      if (connector.level !== 'prepare') {
-        return undefined;
+      const reason = await judge(connector, toolName, toolInput);
+      if (reason === REFUSED_UNASKED) {
+        const { server } = connector;
+        const label = appConfig?.mcpConfig?.[server]?.title || server;
+        noteUnasked?.(executingAgentId, record.name, { server, label });
       }
-      const policy = appConfig?.endpoints?.agents?.toolApproval;
-      const rules = readCallRules(policy, toolName);
-      if (
-        isChatRead(policy, toolName, toolInput) ||
-        (rules.length > 0 && isReadCall(rules, toolInput))
-      ) {
-        return undefined;
-      }
-      const tool = toolName.slice(0, -connector.suffix.length);
-      const { fetchAgentCall } = require('./tenantChoices');
-      const prepares = await fetchAgentCall(
-        { id: userId, email: userEmail, tenantId },
-        {
-          server: connector.server,
-          tool,
-          args: toolInput ?? {},
-          readOnly: declaresReadOnly(
-            connector.server,
-            appConfig?.mcpConfig?.[connector.server]?.url,
-            tool,
-          ),
-        },
-      );
-      return prepares ? undefined : REFUSED_CHANGE;
+      return reason;
     } catch (error) {
       logger.error(
         `[own agents] the level of a call could not be read: ${error?.message ?? error}`,
@@ -687,14 +774,16 @@ async function mayAppCall(req, agentId, serverName, tool, args) {
   if (level === 'write') {
     return true;
   }
-  if (entry.writeOnly) {
+  const open = level === 'read' ? entry.reads : entry.prepares;
+  if (entry.writeOnly || !open.has(tool)) {
     return false;
   }
-  if (level === 'read') {
-    return entry.reads.has(tool);
+  if (!entry.judged.has(tool)) {
+    return true;
   }
   const { fetchAgentCall } = require('./tenantChoices');
-  return fetchAgentCall(req.user, { server: serverName, tool, args: args ?? {}, readOnly });
+  const call = { server: serverName, tool, args: args ?? {}, readOnly, level };
+  return (await fetchAgentCall(req.user, call)) === true;
 }
 
 let registered = false;
@@ -713,6 +802,7 @@ module.exports = {
   lostForSchedule,
   lostLines,
   noteLost,
+  noteUnasked,
   lostMetadata,
   connectorGate,
   refuseCalls,

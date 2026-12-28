@@ -4319,6 +4319,9 @@ export type TStartupConfig = {
   projectPagesEnabled?: boolean;
   /** Product patch: `{ <agent id>: <voice id> }`, for binding a project to a voice. */
   projectVoices?: Record<string, string>;
+  /** The first agent's name and the name of the one that reaches every project, each only for a person who holds it. */
+  firstAgentName?: string;
+  projectsAgentName?: string;
   /** Product patch: this deployment's text in the languages it speaks, when it speaks more than one. */
   tenantTexts?: TTenantTexts;
   /** Product patch: the root voice's face, when the tenant has it on; absent, the head draws the mark. */

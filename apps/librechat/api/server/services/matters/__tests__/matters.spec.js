@@ -6,6 +6,7 @@ const {
   RETENTION_MS,
   matterKey,
   openFindings,
+  unansweredFindings,
   closedKeys,
   noteMatter,
   setMatterState,
@@ -60,6 +61,53 @@ describe('what the person says of a matter', () => {
     );
     expect((await closedKeys(ALICE, [key], NOW + 2 * DAY)).has(key)).toBe(true);
     expect(await answerMatter(BOB, key, 'used', {}, NOW)).toBe(false);
+  });
+});
+
+describe('what the person answered, found again with other sources', () => {
+  const mail = (...refs) => ({
+    voice: 'acme',
+    sources: refs.map((ref) => ({ kind: 'mail', ref })),
+    title: 'The invoice',
+  });
+  const left = async (found, at = NOW + 1000, user = ALICE) =>
+    (await unansweredFindings(user, 'acme', [found], at)).length === 1;
+
+  it.each(['used', 'refused'])(
+    'is not news once %s, unless it says what sets it apart',
+    async (state) => {
+      const key = await noteMatter(ALICE, mail('m-1'), NOW);
+      expect(await left(mail('m-1', 'm-2'))).toBe(true);
+      await setMatterState(ALICE, key, state, {}, NOW);
+      expect(await left(mail('m-1', 'm-2'))).toBe(false);
+      expect(await left({ ...mail('m-1', 'm-2'), unlikeClosed: '' })).toBe(false);
+      expect(await left(mail('m-2'))).toBe(true);
+      expect(await left({ ...mail('m-1', 'm-2'), unlikeClosed: 'a second invoice' })).toBe(true);
+      expect(await left(mail('m-1', 'm-2'), NOW + 1000, BOB)).toBe(true);
+    },
+  );
+
+  it('stays away until its return when put off, and then may be found again', async () => {
+    const key = await noteMatter(ALICE, mail('m-1'), NOW);
+    await setMatterState(ALICE, key, 'put_off', { returnAt: new Date(NOW + DAY) }, NOW);
+    expect(await left(mail('m-1', 'm-2'))).toBe(false);
+    expect(await left(mail('m-1', 'm-2'), NOW + 2 * DAY)).toBe(true);
+  });
+
+  it('lets a matter already open be brought up to date without saying again what sets it apart', async () => {
+    const key = await noteMatter(ALICE, mail('m-1'), NOW);
+    await setMatterState(ALICE, key, 'refused', {}, NOW);
+    await noteMatter(ALICE, mail('m-1', 'm-2'), NOW);
+    expect(await left(mail('m-1', 'm-2'))).toBe(true);
+  });
+
+  it('is remembered for as long as it keeps being found', async () => {
+    const key = await noteMatter(ALICE, mail('m-1'), NOW);
+    await setMatterState(ALICE, key, 'refused', {}, NOW);
+    await left(mail('m-1', 'm-2'), NOW + 80 * DAY);
+    expect((await matters.findOne({ key })).expiresAt.getTime()).toBe(
+      NOW + 80 * DAY + RETENTION_MS,
+    );
   });
 });
 
@@ -153,7 +201,7 @@ describe('the matters of a person', () => {
     await noteMatter(ALICE, matter('a', 'acme'), NOW);
     expect(matterKey('vera', finding().sources)).not.toBe(matterKey('acme', finding().sources));
     expect((await db.getVoiceMatters(ALICE, 'acme')).map((m) => m.voice)).toEqual(['acme']);
-    await expect(db.getVoiceMatters(ALICE)).rejects.toThrow('voice');
+    await expect(db.getVoiceMatters(ALICE)).rejects.toThrow('agent');
   });
 
   it('dates the record for removal after it was last found, or after it returns', async () => {
