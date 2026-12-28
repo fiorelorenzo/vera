@@ -8,7 +8,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { featureOf, loadTenant } from "../tenant/tenant.mjs";
-import { renderPrompt, surfacesFor, VERA_RULES_MARKERS, VERA_PROFILE_MARKERS } from "./render-prompt.mjs";
+import { BASE_AGENT_CATEGORY, renderBasePrompt, renderPrompt, surfacesFor, VERA_RULES_MARKERS, VERA_PROFILE_MARKERS } from "./render-prompt.mjs";
 import { dewrap } from "./prompt-dewrap.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -342,5 +342,25 @@ test("only a send that raises its own card is called without showing it first", 
       if (described) assert.match(said, rule, voice.id);
       else assert.doesNotMatch(said, rule, voice.id);
     }
+  });
+});
+
+test("the base of people's own agents holds the rules, the memory and the services' surfaces, and no voice's text", () => {
+  withTenant("tenant.homebase.fixture.yaml", {}, (tenant, tenantDir) => {
+    for (const voice of tenant.voices) writeFileSync(join(tenantDir, voice.prompt), `The file of the voice ${voice.id}.\n`, "utf8");
+    const surfaces = ["For every voice.\n\n", "## Named voices\n\n<!-- voices: chat -->\n\nOnly the first voice.\n\n", "## `memory`\n\nThe archive.\n\n", "## `linear-homebase`\n\nA connector's section.\n"];
+    writeFileSync(join(tenantDir, "prompts", "surfaces.md"), surfaces.join(""), "utf8");
+    const first = tenant.voices.find((voice) => voice.softDefault);
+    const base = renderBasePrompt(tenant, first, { tenantDir });
+    const said = withoutMarkers(base);
+
+    assert.ok(said.includes(dewrap(NEUTRAL_RULES)), "the rules");
+    assert.ok(base.includes(VERA_RULES_MARKERS.open) && base.includes(VERA_PROFILE_MARKERS.open), "the head can put the person's own rules and profile in");
+    assert.match(said, /## This installation/, "the memory rules");
+    assert.match(said, /For every voice\./);
+    assert.match(said, /The archive\./);
+    assert.doesNotMatch(said, /Only the first voice|A connector's section|The file of the voice|BLOCK 5/);
+    assert.doesNotMatch(said, /the answer is "Aria"/, "the agent is not the persona");
+    assert.ok(!tenant.voices.some((voice) => voice.id === BASE_AGENT_CATEGORY), "the base is no voice of the tenant");
   });
 });

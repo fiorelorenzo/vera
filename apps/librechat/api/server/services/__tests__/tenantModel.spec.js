@@ -884,3 +884,45 @@ describe('what a person is offered and may store', () => {
     expect(config.additional_instructions).toBe('Reach of this person: ...\n\nModel choice: ...');
   });
 });
+
+describe("a person's own agent", () => {
+  const config = { modelSpecs: { list: [{ name: 'chat', preset: { agent_id: 'agent_vera' } }] } };
+  const compiled = (ownModel) => ({ ...voice(), id: 'agent_own_1', ...(ownModel && { ownModel }) });
+  const run = async (agent, user = SAM) =>
+    resolveTurnModel({
+      req: { ...req('en'), user: { ...user }, config },
+      endpointOption: { model_parameters: { model: agent.model } },
+      requestConversation: null,
+      storedAgent: agent,
+      getChatProject: jest.fn(async () => null),
+    });
+
+  beforeEach(() => {
+    settingsConfigured.mockReturnValue(true);
+    fetchTurnModels.mockReset();
+    fetchTurnModels.mockImplementation(async (_user, jobs) =>
+      jobs.map((entry) =>
+        entry.job === 'voice:chat' ? { job: entry.job, ref: 'openai/gpt-5-mini' } : null,
+      ),
+    );
+  });
+
+  it('answers on the model it names, when the person may pick it', async () => {
+    const result = await run(compiled('openai/gpt-5-mini'));
+    expect(result.agent).toMatchObject({ provider: 'openAI', model: 'gpt-5-mini' });
+    expect(result.note).toBeNull();
+  });
+
+  it('answers as the first voice does when it names none, or one they may not pick', async () => {
+    const unnamed = await run(compiled());
+    expect(unnamed.agent).toMatchObject({ provider: 'openAI', model: 'gpt-5-mini' });
+    const refused = await run(compiled('openai/gpt-5'));
+    expect(refused.agent).toMatchObject({ provider: 'openAI', model: 'gpt-5-mini' });
+    expect(refused.note).toContain('this agent');
+  });
+
+  it("keeps a named model that is the first voice's own, whatever the voice is answered on", async () => {
+    const result = await run(compiled('claude/claude-sonnet-5-5'));
+    expect(result.agent).toMatchObject({ provider: 'anthropic', model: 'claude-sonnet-5-5' });
+  });
+});

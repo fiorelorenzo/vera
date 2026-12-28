@@ -34,8 +34,21 @@ export interface PersonAgentMethods {
   deletePersonAgentDraft: (userId: string, draft?: PersonAgentRecord) => Promise<boolean>;
   /** Deletes a live agent and the draft editing it. */
   deletePersonAgent: (userId: string, id: string) => Promise<boolean>;
-  /** Everything of theirs, for the erasure of their account. */
+  /** Everything of theirs, the agent documents written from the records included, for the erasure of their account. */
   deleteUserPersonAgents: (userId: string) => Promise<void>;
+}
+
+/**
+ * The id of the agent document written from a record is this prefix and the record's id: each is told from the other with no
+ * table, and no other agent's id starts with it.
+ */
+export const OWN_AGENT_PREFIX = 'agent_own_';
+/** The category of the agent holding the base of people's own agents. The sync writes it (`render-prompt.mjs`, `BASE_AGENT_CATEGORY`). */
+export const OWN_BASE_CATEGORY = 'own-base';
+
+export interface PersonAgentDeps {
+  /** Deletes an agent document with its grants. */
+  deleteAgent: (filter: { id: string }) => Promise<unknown>;
 }
 
 interface StoredPersonAgent extends Omit<PersonAgentFields, 'look' | 'answer'> {
@@ -66,7 +79,10 @@ const toRecord = (stored: StoredPersonAgent): PersonAgentRecord => ({
 /** Two names that read the same are the same. */
 export const personAgentNameKey = (name: string): string => name.normalize('NFKC').toLowerCase();
 
-export function createPersonAgentMethods(mongoose: typeof import('mongoose')): PersonAgentMethods {
+export function createPersonAgentMethods(
+  mongoose: typeof import('mongoose'),
+  deps: PersonAgentDeps,
+): PersonAgentMethods {
   let indexes: Promise<void> | null = null;
 
   /** The unique indexes are the limits of two writes at once: built before the first write, `MONGO_AUTO_INDEX` or not. */
@@ -187,6 +203,14 @@ export function createPersonAgentMethods(mongoose: typeof import('mongoose')): P
   }
 
   async function deleteUserPersonAgents(userId: string) {
+    /* The person only views their documents, so the sweep of the agents they own does not reach them. */
+    const documents = await mongoose.models.Agent.find(
+      { author: ownedBy(userId).user, id: { $regex: `^${OWN_AGENT_PREFIX}` } },
+      { id: 1 },
+    ).lean<{ id: string }[]>();
+    for (const { id } of documents) {
+      await deps.deleteAgent({ id });
+    }
     await mongoose.models.PersonAgent.deleteMany(ownedBy(userId));
   }
 

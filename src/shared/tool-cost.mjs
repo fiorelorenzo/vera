@@ -367,7 +367,8 @@ async function appHeaders() {
 export async function eagerByAgent() {
   const headers = await appHeaders();
   const res = await (await fetch(`${BASE}/api/agents?limit=100`, { headers })).json();
-  const agents = res.data ?? res.agents ?? [];
+  /* An agent a person made for themselves is no voice: what it holds is theirs, not the installation's eager set. */
+  const agents = (res.data ?? res.agents ?? []).filter((a) => !a.id.startsWith("agent_own_"));
   const out = [];
   for (const stub of agents) {
     // The list endpoint answers with `tools: []` for every agent: the tool set and its

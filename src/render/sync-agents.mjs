@@ -46,7 +46,7 @@ import { loadTenant } from "../tenant/tenant.mjs";
 import { librechatConfigFile, librechatLoginFile, tenantDir } from "../tenant/tenant-dir.mjs";
 import { textIn } from "./tenant-text.mjs";
 import { agentModelFields, agentToolKeys, offeredToolKeys } from "../providers/model-providers.mjs";
-import { renderPrompt } from "./render-prompt.mjs";
+import { BASE_AGENT_CATEGORY, renderBasePrompt, renderPrompt } from "./render-prompt.mjs";
 import { skillsDirFor, skillsHomeFor } from "../tenant/skills-dir.mjs";
 import { readTeamSkillScopes, skillIdsByVoice } from "../tenant/skills-scope.mjs";
 import { headSkillScopes } from "../tenant/skill-trees.mjs";
@@ -364,8 +364,19 @@ tenant = withoutHelpers(
   new Set(tenant.voices.filter((voice) => voice.helperOf && helperTools(tenant, voice, offeredToolKeys(tenant, voice, LIFE.get(voice.id) ?? [])).length === 0).map((voice) => voice.id)),
 );
 
-const existing = await (await fetch(`${BASE}/api/agents?limit=100`, { headers: H })).json();
-const agents = existing.data ?? existing.agents ?? [];
+/** Every page of the head's agent list, `query` narrowing it. */
+async function listAgents(query = "") {
+  const all = [];
+  let cursor = "";
+  do {
+    const page = await (await fetch(`${BASE}/api/agents?limit=100${query}${cursor}`, { headers: H })).json();
+    all.push(...(page.data ?? page.agents ?? []));
+    cursor = page.has_more && page.after ? `&cursor=${encodeURIComponent(page.after)}` : "";
+  } while (cursor);
+  return all;
+}
+// The sync account sees every agent, the ones people made for themselves (`agent_own_`) included: none of those is ever a voice.
+const agents = (await listAgents()).filter((a) => !a.id.startsWith("agent_own_"));
 const byName = new Map(agents.map((a) => [a.name, a]));
 const byId = new Map(agents.map((a) => [a.id, a]));
 
@@ -503,7 +514,7 @@ for (const voice of inSyncOrder()) {
     if (voice.subagents) {
       console.log(`  subagents -> ${voice.subagents.childVoices.map((childId) => synced.find((s) => s.id === childId)?.agentId ?? "(pending, run --write first)").join(", ")} (allowSelf: ${voice.subagents.allowSelf})`);
     }
-    synced.push({ ...voice, agentId: found?.id ?? null, avatar: null, promptBytes: instructions.length, toolCount: mounted.length });
+    synced.push({ ...voice, asks: asking.asks, agentId: found?.id ?? null, avatar: null, promptBytes: instructions.length, toolCount: mounted.length });
     continue;
   }
   const res = found
@@ -516,7 +527,7 @@ for (const voice of inSyncOrder()) {
   // `--avatars` after editing the SVG to replace it.
   const avatar = await ensureAvatar(agent, voice, H, process.argv.includes("--avatars"));
   await shareWithMembers(agent, voice, H);
-  synced.push({ ...voice, agentId: agent.id, avatar, promptBytes: instructions.length, toolCount: (agent.tools ?? []).length });
+  synced.push({ ...voice, asks: asking.asks, agentId: agent.id, avatar, promptBytes: instructions.length, toolCount: (agent.tools ?? []).length });
   rememberedAgents[voice.id] = agent.id;
   // At once, so a sync that fails further on still knows the helper it made and does not make a second one.
   if (voice.helperOf && helperAgents[voice.id] !== agent.id) {
@@ -529,6 +540,37 @@ for (const voice of inSyncOrder()) {
       `${avatar ? "" : ", no avatar"}` +
       `${agent.subagents?.agent_ids?.length ? `, subagents -> ${agent.subagents.agent_ids.join(", ")}` : ""}`,
   );
+}
+
+// The base of the agents people make for themselves (`renderBasePrompt`): one hidden agent, shared with nobody, that the head
+// reads and never runs. Written whether or not the head's `VERA_OWN_AGENTS` is on, which the sync cannot see: a base nobody
+// reads costs nothing, and turning the switch on needs no second sync. Its lists leave its category out unless asked for it.
+const first = tenant.voices.find((v) => v.softDefault) ?? declared.voices[0];
+const baseInstructions = renderBasePrompt(tenant, first, { tenantDir: TENANT_DIR, asks: synced.find((s) => s.id === first.id)?.asks });
+promptTexts.push({ where: "prompt of the base of people's own agents", text: baseInstructions });
+const me = await (await fetch(`${BASE}/api/user`, { headers: H })).json();
+const foundBase = (await listAgents(`&category=${BASE_AGENT_CATEGORY}`)).find((a) => a.author === (me.id ?? me._id));
+if (!WRITE) {
+  console.log(`would ${foundBase ? "update" : "create"} the base of people's own agents ${foundBase?.id ?? "(new)"}, prompt ${Math.round(baseInstructions.length / 4)} tokens`);
+} else {
+  const body = {
+    name: "Base of personal agents",
+    description: "The rules every agent a person made for themselves runs on. Not an agent to chat with.",
+    category: BASE_AGENT_CATEGORY,
+    ...agentModelFields(tenant, first, { maxContextTokens: MAX_CONTEXT, maxOutputTokens: MAX_OUTPUT }),
+    instructions: baseInstructions,
+    tools: [],
+    tool_options: {},
+    subagents: { enabled: false, allowSelf: false, agent_ids: [] },
+    skills_enabled: false,
+    skills_scope: "selected",
+    skills: [],
+  };
+  const res = foundBase
+    ? await fetch(`${BASE}/api/agents/${foundBase.id}`, { method: "PATCH", headers: H, body: JSON.stringify(body) })
+    : await fetch(`${BASE}/api/agents`, { method: "POST", headers: H, body: JSON.stringify(body) });
+  if (!res.ok) throw new Error(`the base of people's own agents: ${res.status} ${(await res.text()).slice(0, 200)}`);
+  console.log(`${foundBase ? "updated" : "created"} the base of people's own agents ${(await res.json()).id}`);
 }
 
 // A helper whose switch was turned off, or whose voice lost what it was for, is deleted (its shares with it), after no voice names it any more.

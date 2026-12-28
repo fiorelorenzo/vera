@@ -20,6 +20,12 @@ const mockConfigs = jest.fn();
 jest.mock('~/server/services/MCP', () => ({
   resolveAllMcpConfigs: (...args) => mockConfigs(...args),
 }));
+/* The first voice, whose model a saved agent's document takes when it names none. */
+jest.mock('~/server/services/Config/app', () => ({
+  getAppConfig: async () => ({
+    modelSpecs: { list: [{ name: 'chat', preset: { agent_id: 'agent_first' } }] },
+  }),
+}));
 const mockGranted = new Set(['acme/granted']);
 jest.mock('~/server/services/tenantModel', () => ({
   resolveRef: (ref) => (ref.startsWith('acme/') ? { id: ref } : null),
@@ -70,6 +76,15 @@ let mongo;
 beforeAll(async () => {
   mongo = await MongoMemoryServer.create();
   await mongoose.connect(mongo.getUri(), { autoIndex: false });
+  const db = require('~/models');
+  await db.seedDefaultRoles();
+  await db.createAgent({
+    id: 'agent_first',
+    name: 'Vera',
+    author: new mongoose.Types.ObjectId(),
+    provider: 'anthropic',
+    model: 'claude-test',
+  });
 });
 
 afterAll(async () => {

@@ -54,6 +54,9 @@ const CLASSIFIED = {
   'packages/api/src/agents/initialize.ts': 4,
 
   // -- Not gates ---------------------------------------------------------------
+  /** A `tool_options` key of a person's own agent's run: how the tools the capability registers load, as the first
+   *  agent's options say. Whether they are registered at all is the loader's gate. */
+  'api/server/services/ownAgents.js': 1,
   /** Historical-name prediction only: a marker entry and expansion controlled by
    *  `codeExecutionAvailable`. This helper neither loads nor executes tools. */
   'packages/api/src/agents/tools.ts': 2,

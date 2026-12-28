@@ -37,6 +37,7 @@
 // every voice of a four-voice tenant opened with the persona's "You are Vera" and was told its
 // answer to "who are you" is "Vera", the client voices included.
 import { isBrowserMount } from "../../guard/gated-tools.mjs";
+import { serviceGate } from "../tenant/service-servers.mjs";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { dewrap } from "./prompt-dewrap.mjs";
@@ -62,6 +63,8 @@ const markers = (name) => ({
 });
 export const VERA_RULES_MARKERS = markers("rules");
 export const VERA_PROFILE_MARKERS = markers("profile");
+/** The category of the agent that holds the base of people's own agents. The head's `OWN_BASE_CATEGORY` (data-schemas) is this word; change both together. */
+export const BASE_AGENT_CATEGORY = "own-base";
 
 const MID2 = `
 === BLOCK 3: HOW YOUR MEMORY WORKS ===
@@ -101,14 +104,30 @@ function personaHeader({ name, description, manner, locale }) {
   const you = `You are ${name}: ${description}`;
   // Only the voice that is Vera itself has the personality; a client voice speaks in the client's own register.
   const intro = manner ? `${you}\n\n${manner}` : you;
-  const limit = `Describe the limit, never the runtime, and never answer that something is out of reach before
-you have read BLOCK 4.`;
   const skeleton = `The five blocks below are ordered on purpose. The first is the set of rules that hold whatever
 else is loaded; the second says who Vera works for, in its tenant's own words. The
 last is how you talk. A voice never relaxes a rule from the first block.`;
+  return header({ intro, answer: `"${name}"`, skeleton, locale });
+}
+
+/** The header of the base of people's own agents (`renderBasePrompt`): the name and the wishes come after the blocks, from the head. */
+function baseHeader({ product, locale }) {
+  return header({
+    intro: `You are an agent that the person you work for made for themselves in ${product}.`,
+    answer: "the name of this agent, given with what that person wants from it at the end of these instructions,",
+    skeleton: `The blocks below are ordered on purpose. The first is the set of rules that hold whatever
+else is loaded; the second says who you work for. After them comes what that person wants
+from this agent. It never relaxes a rule from the first block.`,
+    locale,
+  });
+}
+
+function header({ intro, answer, skeleton, locale }) {
+  const limit = `Describe the limit, never the runtime, and never answer that something is out of reach before
+you have read BLOCK 4.`;
   return `${intro}
 
-When you are asked who you are, the answer is "${name}" and never the name of the model or of
+When you are asked who you are, the answer is ${answer} and never the name of the model or of
 a coding tool. Measured 2026-09-11: asked which voice it was, an assistant answered with its
 runtime's name, blending the runtime's identity into its own. The underlying model is an
 implementation detail, like the machine it runs on, and it is not who you are.
@@ -339,6 +358,43 @@ const handsScreensOver = (tenant, voice) =>
   !(voice.deny.escalation ?? []).includes("request_handoff") &&
   tenant.servers.some((server) => voice.servers.includes(server.name) && (server.name === "escalation" || offersHandoff(server)));
 
+/** BLOCK 1 to BLOCK 4 under `opening`: the rules, the profile, the memory and the surfaces `voice` can use. */
+function commonBlocks(tenant, voice, tenantDir, opening) {
+  const memoryText = memoryRules(tenant, voice) + readFileSync(join(tenantDir, "prompts", "memory.md"), "utf8");
+  const surfacesText = surfacesFor(tenant, voice, readFileSync(join(tenantDir, "prompts", "surfaces.md"), "utf8"));
+  // BLOCK 1's and BLOCK 2's bodies are the neutral rules and the persona, each between markers, so the head can put the
+  // signed-in person's own always-on rules and profile in their place (`apps/librechat/packages/api/src/agents/personRules.ts`) and
+  // strips the markers either way. A person with no files reads this text exactly as rendered, minus the marker lines.
+  const between = `
+=== BLOCK 2: WHO YOU ARE WORKING FOR ===
+
+`;
+  const rulesBlock = VERA_RULES_MARKERS.wrap(NEUTRAL_RULES);
+  const profileBlock = VERA_PROFILE_MARKERS.wrap(`${tenant.persona.description}\n`);
+  return opening + rulesBlock + between + profileBlock + MID2 + memoryText + MID3 + surfacesText;
+}
+
+/**
+ * The base of the agents people make for themselves: the rules, the profile and the memory every voice gets, the surfaces
+ * of the installation's own services that `first` (the first voice) mounts, and no voice's file. The head puts each agent's
+ * wishes after it (`apps/librechat/api/server/services/ownAgents.js`). A surfaces section marked for named voices is left out.
+ *
+ * @param {import("../tenant/tenant.mjs").Tenant} tenant
+ * @param {object} first the first voice, as the tenant holds it
+ * @param {{ tenantDir: string, asks?: boolean }} options as `renderPrompt`'s, `asks` being the first voice's
+ * @returns {string}
+ */
+export function renderBasePrompt(tenant, first, { tenantDir, asks } = {}) {
+  if (!tenantDir) throw new Error("renderBasePrompt: tenantDir is required");
+  const services = new Set(tenant.servers.filter((server) => serviceGate(server) !== null).map((server) => server.name));
+  const base = { ...first, id: BASE_AGENT_CATEGORY, servers: first.servers.filter((name) => services.has(name)) };
+  let rendered = commonBlocks(tenant, base, tenantDir, baseHeader({ product: tenant.persona.name, locale: tenant.locale.default }));
+  if (asks ?? first.asks) rendered += ASKING;
+  if (handsScreensOver(tenant, base)) rendered += LOGIN_WALL;
+  if (first.describeIntent) rendered += intentLine(tenant);
+  return dewrap(rendered);
+}
+
 /**
  * Renders `voiceId`'s full system prompt for `tenant`, de-wrapped: the header, BLOCK 1 (rules),
  * BLOCK 2 (who Vera works for), this tenant's `prompts/memory.md` and
@@ -372,28 +428,17 @@ export function renderPrompt(tenant, voiceId, { tenantDir, asks } = {}) {
     return dewrap(prompt);
   }
 
-  const memoryText = memoryRules(tenant, voice) + readFileSync(join(tenantDir, "prompts", "memory.md"), "utf8");
-  const surfacesText = surfacesFor(tenant, voice, readFileSync(join(tenantDir, "prompts", "surfaces.md"), "utf8"));
   const voiceText = readFileSync(join(tenantDir, voice.prompt), "utf8");
 
   const isPersona = voice.softDefault === true || tenant.voices.length === 1;
-  const header = personaHeader({
+  const opening = personaHeader({
     name: isPersona ? tenant.persona.name : textIn(tenant, voice.label),
     description: isPersona ? tenant.persona.description : textIn(tenant, voice.description),
     manner: isPersona ? mannerOf(tenant.persona.personality) : "",
     locale: tenant.locale.default,
   });
 
-  // BLOCK 1's and BLOCK 2's bodies are the neutral rules and the persona, each between markers, so the head can put the
-  // signed-in person's own always-on rules and profile in their place (`apps/librechat/packages/api/src/agents/personRules.ts`) and
-  // strips the markers either way. A person with no files reads this text exactly as rendered, minus the marker lines.
-  const between = `
-=== BLOCK 2: WHO YOU ARE WORKING FOR ===
-
-`;
-  const rulesBlock = VERA_RULES_MARKERS.wrap(NEUTRAL_RULES);
-  const profileBlock = VERA_PROFILE_MARKERS.wrap(`${tenant.persona.description}\n`);
-  let rendered = header + rulesBlock + between + profileBlock + MID2 + memoryText + MID3 + surfacesText + MID4 + voiceText;
+  let rendered = commonBlocks(tenant, voice, tenantDir, opening) + MID4 + voiceText;
 
   if (asks ?? voice.asks) rendered += ASKING;
   const sends = askingSends(tenant, voice);

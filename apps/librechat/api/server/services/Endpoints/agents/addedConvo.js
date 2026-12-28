@@ -18,6 +18,7 @@ const { getMCPServerTools } = require('~/server/services/Config');
 const { getAccessibleMcpServerNames, getAccessibleMCPServers } = require('~/server/services/MCP');
 const { isFatalAgentInitializationError } = require('~/server/services/ToolService');
 const { getSkillDbMethods, canAuthorSkillFiles } = require('./skillDeps');
+const { asRun } = require('~/server/services/ownAgents');
 const db = require('~/models');
 
 const loadAddedAgent = (params) =>
@@ -124,7 +125,11 @@ const processAddedConvo = async ({
 
   try {
     const skillDbMethods = getSkillDbMethods();
-    const addedAgent = await loadAddedAgent({ req, conversation: addedConvo, primaryAgent });
+    /** TENANT-ONLY: a person's own agent is compiled for this turn; any other agent passes untouched. */
+    const addedAgent = await asRun(
+      req,
+      await loadAddedAgent({ req, conversation: addedConvo, primaryAgent }),
+    );
     if (!addedAgent) {
       return { userMCPAuthMap };
     }

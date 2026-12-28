@@ -119,6 +119,7 @@ const {
   getEffectivePermissions,
 } = require('~/server/services/PermissionService');
 const programKeys = require('~/server/services/outside/programKeys');
+const { asRun } = require('~/server/services/ownAgents');
 const {
   getSkillToolDeps,
   getSkillDbMethods,
@@ -555,7 +556,8 @@ const executeResponse = async (envelope, { req, res }) => {
         req.chatProjectContext = project.context;
       }
 
-      const agent = await agentPromise;
+      /** TENANT-ONLY: a person's own agent never runs as stored (`ownAgents.js`); any other passes untouched. */
+      const agent = await asRun(req, await agentPromise);
       if (!agent) {
         return sendResponsesErrorResponse(
           res,
