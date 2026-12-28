@@ -1,11 +1,12 @@
 // Erasing a person's own memory archive (`../../erasure`): the bank in Hindsight, then everything the gate keeps about that bank beside it (the cleanup's
-// state, themes, conflict records, the map and its marks, the pause). Only the person's bank, by account id: the group archive stays, and what they added
+// state, themes, conflict records, the map and its marks, the pause, and that they were told their own key was refused). Only the person's bank, by account id: the group archive stays, and what they added
 // to it carries only their account id (`by:<id>`), which names nobody once the account is gone.
 import { readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { failed, outcome } from "../../erasure/route.mjs";
 import { bankFor, personalServer } from "../../tenant/memory-bank.mjs";
 import { listBanks, readState, writeState } from "./cleanup.mjs";
+import { forgetTold, toldCount } from "./key-notice.mjs";
 
 const BANK_DIRS = ["themes", "conflicts", "map", "marks"];
 
@@ -46,6 +47,7 @@ export async function memoryRemaining({ tenant, hindsightUrl, hindsightKey, clea
   for (const name of BANK_DIRS) count += bankFiles(join(cleanupDir, name), bank);
   if (readState(cleanupDir).banks[bank]) count += 1;
   if (pauses.isPaused(bank)) count += 1;
+  count += toldCount(cleanupDir, userId);
   return { memory: count };
 }
 
@@ -79,6 +81,7 @@ export function createMemoryEraser({ tenant, hindsightUrl, hindsightKey, cleanup
       pauses.set(bank, false);
       count += 1;
     }
+    count += forgetTold(cleanupDir, userId);
     return { memory: outcome(count) };
   };
 }

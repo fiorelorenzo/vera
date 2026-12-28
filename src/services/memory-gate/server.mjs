@@ -33,7 +33,7 @@ import { createServiceSubscription } from "../../providers/service-subscription.
 import { createJobLedger } from "../../providers/job-ledger.mjs";
 import { createPersonJobs, JobWaitingError } from "../../providers/person-jobs.mjs";
 import { createHeadPeople, createMemoryPayer } from "./payer.mjs";
-import { createKeyNotice } from "./key-notice.mjs";
+import { createKeyNotice, toldFile } from "./key-notice.mjs";
 import { createKeyTry } from "../settings/own-keys.mjs";
 import { providerOfRef } from "../../providers/model-providers.mjs";
 import { createBedrockMessages } from "../../providers/bedrock-invoke.mjs";
@@ -89,7 +89,7 @@ const payer = createMemoryPayer({
   jobs: createPersonJobs({ tenant: tenantNow, aud: "memory", bearer: () => headKey, ledger }),
   people: createHeadPeople({ token: () => headKey }),
   tryKey: createKeyTry(),
-  notice: createKeyNotice({ file: join(cleanupDir, "own-key-told.json"), tenant: tenantNow, log }),
+  notice: createKeyNotice({ file: toldFile(cleanupDir), tenant: tenantNow, log }),
 });
 const recordRelayed = ({ model, usage, accountId, userId, ownKey, provider = providerOfRef(tenant, tenant.models.routing.memoryAgent) }) =>
   ledger.record({ job: "memory", userId, providerId: provider.id, providerKind: provider.kind, model, accountId, ownKey, usage });
