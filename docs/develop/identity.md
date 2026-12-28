@@ -20,8 +20,8 @@ claims: { kid, tid, uid, address, iat, exp, aud }
 
 - A member's value is `v2`, the bytes it always was: a fixed vector holds it in `identity.test.mjs` and in the head's spec.
 - A verifier that does not know `v3` refuses it as malformed, so a service of a release before refuses it too. A claim inside `v2` would have been ignored.
-- A verifier refuses `v3` unless its door passes `outsiders: true` (`verifyIdentity`, `callerFromHeaders`). The doors that do are the erasure and the export of a person, and the skills service's for the three rules files of a person's own library (`library-http.mjs`): somebody outside is asked for no capability there, and every other door of that service refuses them.
-- The head signs `v3` only for the audiences of `OUTSIDE_AUDIENCES` (`tenantIdentity.js`), which is `skills`, and for an erasure and an export. A service that signs for work with nobody at hand passes `outside: true` to `signIdentity`. A guest is signed nothing.
+- A verifier refuses `v3` unless its door passes `outsiders: true` (`verifyIdentity`, `callerFromHeaders`). The doors that do are the erasure and the export of a person, the skills service's for the three rules files of a person's own library (`library-http.mjs`), where somebody outside is asked for no capability, and the workspace service's Files page (`person-http.mjs`), where they have one folder, `main`. Every other door of those services refuses them.
+- The head signs `v3` only for the audiences of `OUTSIDE_AUDIENCES` (`tenantIdentity.js`), which are `skills` and `workspace-files`, and for an erasure and an export. A service that signs for work with nobody at hand passes `outside: true` to `signIdentity`. A guest is signed nothing.
 - It names no voice, project or machine, and it never travels inside a value of before.
 - The identity carries `address`, never `email`, and `callerOf` answers `{ userId, address, outside: true }`: no roster, `owner:` or grant is matched against it. An empty address holds no role (`capabilities.mjs`), so it holds no capability either. Code asks `outside === true` and infers nothing from `address`.
 

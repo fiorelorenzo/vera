@@ -116,6 +116,15 @@ describe('an upload', () => {
 });
 
 describe('who a call to the workspace service is for', () => {
+  it('lets somebody only in a team through with no section, signed as outside the installation', async () => {
+    mockUser = { id: 'user-2', email: 'sam@example.com', role: 'PERSON' };
+    const res = await request(app).get('/api/workspace/list');
+    expect(res.status).toBe(200);
+    const identity = calls[0].headers['x-vera-identity'];
+    expect(identity.split('.')[0]).toBe('v3');
+    expect(claimsOf(identity)).toMatchObject({ uid: 'user-2', aud: 'workspace-files' });
+  });
+
   it('signs the session’s person for the Files page audience, with no voice, and sends the service’s own bearer', async () => {
     const res = await request(app).get('/api/workspace/list?path=chat/reports');
 
