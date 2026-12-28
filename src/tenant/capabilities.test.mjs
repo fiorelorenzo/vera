@@ -153,7 +153,7 @@ test("the section vocabulary is closed, in the rail's order, and an unknown sect
 
 test("an installation that names no sections shows every person every section, which is what it showed before the list existed", () => {
   const plain = team();
-  for (const who of ["owner@example.com", "boss@example.com", "sam@example.com", "nobody@example.com", undefined]) {
+  for (const who of ["owner@example.com", "boss@example.com", "sam@example.com", "nobody@example.com"]) {
     assert.deepEqual([...sectionsOf(plain, who)], SECTIONS.filter((s) => s !== "agents"), `${who}: everything but the builder, which central closes`);
   }
   assert.deepEqual([...sectionsOf({ ...plain, access: { ...plain.access, agents: "personal" } }, "nobody@example.com")], [...SECTIONS]);
@@ -170,7 +170,7 @@ test("the owner and the admin role see every section; a declared role its own li
   assert.deepEqual([...sectionsOf(tenant, "anyone@example.com")], ["skills", "files"]);
   assert.equal(canSee(tenant, "anyone@example.com", "memory"), false);
   assert.equal(canSee(tenant, "anyone@example.com", "files"), true);
-  assert.equal(canSee(tenant, undefined, "skills"), true, "an unknown person is a member");
+  assert.equal(canSee(tenant, undefined, "skills"), false, "no address holds no role: somebody outside the installation is asked by none");
 });
 
 test("central: nobody has the builder, the owner and the administrators included; personal gives it to the roles that hold the section", () => {

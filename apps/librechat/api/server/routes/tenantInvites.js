@@ -6,13 +6,15 @@
  *
  *   POST   /                { email, kind: 'invite' | 'reset' }   `users.manage`: makes a link, answers `{ link, ... }` once; the
  *                           token is not stored, only its hash, so the link cannot be shown again. Where mail is configured the link is
- *                           mailed too and `mail` says what became of that (`tenantMail.js`)
+ *                           mailed too and `mail` says what became of that (`tenantMail.js`). An invite of an address that holds a
+ *                           person account answers no `link`: it goes to their mailbox alone. No reset is made for one.
  *   GET    /                `users.manage`: the links still pending, which listed people have an account and, with mail, what became of
  *                           the last mail to each
  *   DELETE /?email=&kind=    `users.manage`: stops a pending link
  *   POST   /inspect         { token }   no session: who the link is for, so the page can say it; one 404 for any link that does not work
- *   POST   /redeem          { token, password, name? }   no session: uses the link. An invite signs the person in (the refresh
- *                           cookie the login sets) and a reset does not
+ *   POST   /redeem          { token, password?, name? }   uses the link. An invite signs the person in (the refresh cookie the
+ *                           login sets) and a reset does not. A person account is taken in by an invite with no password, signed
+ *                           in as itself (`sign_in_to_accept` otherwise), and nobody is signed in by it (`kind: 'join'`)
  *
  * Who may make a link for whom is `mayManagePerson` (`tenantAccess.js`), checked from the verified session, never from the body.
  * The role is not in any request: it is read from the tenant file by the address. Nothing here logs a token.
@@ -20,6 +22,7 @@
 const express = require('express');
 const { logger } = require('@librechat/data-schemas');
 const { requireJwtAuth } = require('~/server/middleware');
+const optionalJwtAuth = require('~/server/middleware/optionalJwtAuth');
 const { tenantActive } = require('~/server/services/tenantAccess');
 const { defaultInvites } = require('~/server/services/tenantInvites');
 const { defaultMailer, mailOn } = require('~/server/services/tenantMail');
@@ -35,7 +38,12 @@ function linkBase(req) {
 }
 
 const reply = (res, result) =>
-  res.status(result.status).json({ code: result.code, message: result.code });
+  res.status(result.status).json({
+    code: result.code,
+    message: result.code,
+    /* The teams to leave first, told to their own member alone (`sign_in_to_accept` comes before). */
+    ...(result.teams ? { teams: result.teams } : {}),
+  });
 
 /**
  * @param {{ invites?: () => ReturnType<typeof defaultInvites>, signIn?: (userId: unknown, res: object, req: object) => Promise<unknown>, limiter?: import('express').RequestHandler,
@@ -76,6 +84,9 @@ function createRouter({
         passwords,
         expiresAt,
         ...(guestUntil ? { guestUntil } : {}),
+        ...(kind === 'invite' && result.hasAccount
+          ? { hasAccount: true, ended: result.ended, team: result.team }
+          : {}),
         ...(kind === 'team'
           ? {
               teamName,
@@ -93,12 +104,13 @@ function createRouter({
     }
   });
 
-  router.post('/redeem', limiter, async (req, res) => {
+  router.post('/redeem', limiter, optionalJwtAuth, async (req, res) => {
     try {
       const result = await invites().redeem({
         token: req.body?.token,
         password: req.body?.password,
         name: req.body?.name,
+        signedInAs: req.user?.id,
       });
       if (!result.ok) {
         return reply(res, result);
@@ -156,7 +168,7 @@ function createRouter({
       }
       const mail = mailOn() ? await accountMail().link(result) : undefined;
       return res.status(201).json({
-        link: `${linkBase(req)}/invite#${result.token}`,
+        ...(result.mailOnly ? {} : { link: `${linkBase(req)}/invite#${result.token}` }),
         kind: result.kind,
         email: result.email,
         role: result.role,

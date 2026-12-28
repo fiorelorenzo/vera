@@ -224,8 +224,8 @@ export function createBrowserGateRoute({
     }
 
     const origin = originOf(pages, args);
-    const hash = callHash({ tool, args: argObject, origin });
-    const declined = binding.declined(hash);
+    const hash = callHash({ tool, args: argObject, origin, exact: true });
+    const declined = binding.declined(callHash({ tool, args: argObject, origin }));
     if (declined) {
       log(`browser gate: ${tool} refused, the same action (${hash.slice(0, 8)}) was declined`);
       const row = record("refused", verdict.class, "same hash as a declined action");
@@ -340,7 +340,8 @@ export function createBrowserGateRoute({
       if (!verdict.gated) return { decision: "allow" };
 
       const origin = originOf(pages, args);
-      const hash = callHash({ tool, args: argObject, origin });
+      const hash = callHash({ tool, args: argObject, origin, exact: true });
+      const declineHash = callHash({ tool, args: argObject, origin });
       const rules = matchedRules(facts);
       const row = (verdictName, note) => {
         try {
@@ -351,7 +352,7 @@ export function createBrowserGateRoute({
         }
       };
 
-      if (binding.declined(hash)) {
+      if (binding.declined(declineHash)) {
         log(`browser gate: preflight refused ${tool}, the same action (${hash.slice(0, 8)}) was declined`);
         const r = row("refused", "same hash as a declined action");
         return r.failed ?? { decision: "deny", reason: s().declined(textOf().who) };
@@ -381,7 +382,7 @@ export function createBrowserGateRoute({
       const r = row("gated", "asked in the chat");
       if (r.failed) return r.failed;
       remember(toolUseId, {
-        reply, key: `${verdict.class}@${origin}`, callHash: hash, rules, conversationId, userId, server, tool, argsHash,
+        reply, key: `${verdict.class}@${origin}`, callHash: hash, declineHash, rules, conversationId, userId, server, tool, argsHash,
         class: verdict.class, host, askedAt: now(), decisionId: r.id, pages, args: argObject,
       });
       // The browser must stay up under the open question: the approved call needs the tabs it was asked about.
@@ -443,7 +444,7 @@ export function createBrowserGateRoute({
       binding.recordApproval(e.callHash, { key: e.key, rules: e.rules });
       log(`browser gate: the chat approved ${e.tool} once (${e.callHash.slice(0, 8)})`);
     } else {
-      binding.recordDecline(e.callHash, { key: e.key, tool: e.tool, class: e.class });
+      binding.recordDecline(e.declineHash, { key: e.key, tool: e.tool, class: e.class });
       log(`browser gate: the chat declined ${e.tool} (${e.callHash.slice(0, 8)})`);
     }
     e.answer = decision;

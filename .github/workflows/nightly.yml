@@ -572,6 +572,11 @@ jobs:
           node --import ./deploy/test-sandbox/setup.mjs --test src/services/workspace/desktop-docker.test.mjs
           node --import ./deploy/test-sandbox/setup.mjs --test --test-name-pattern="desktop adapter" src/shared/runtime/conformance.test.mjs
 
+      - name: The desktop tools on a real LibreOffice
+        env:
+          VERA_TEST_DESKTOP_IMAGE: vera-desktop:nightly
+        run: node --import ./deploy/test-sandbox/setup.mjs --test --test-reporter=spec src/services/workspace/desktop-tools-docker.test.mjs
+
   # What the night found, in one place: the failing tests are read from the lanes' result files, and a night that failed opens an issue (or adds to the open one) and fails this job.
   # A lane that is off is skipped, which counts as nothing.
   memory-db:

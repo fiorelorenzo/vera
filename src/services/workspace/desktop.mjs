@@ -433,6 +433,8 @@ export function createDesktops({ runs, workspace, drafts, tenantId, image, memor
         document: undefined, app: undefined, source: null, replace: false, as: undefined, out: { made: new Map(), last: null, lost: false }, temporary: what.temporary === true,
         /** Name -> the digest of bytes that are in the folder, and name -> what was last read of each file of the desktop. */
         safe: new Map(), seen: new Map(), drafted: null, queue: Promise.resolve(), looking: false, unkept: null,
+        /** What the tools keep of this opening (`desktop-tools.mjs`): it goes with the desktop. */
+        notes: {},
       };
       desktops.set(key, entry);
       entry.opening = start(key, entry, what);
@@ -445,6 +447,9 @@ export function createDesktops({ runs, workspace, drafts, tenantId, image, memor
       const entry = mine(owner);
       return entry ? { ok: true, open: true, desktop: view(entry) } : { ok: true, open: false };
     },
+
+    /** An object of this opening's own, for whoever acts on it to keep what it last saw: gone with the desktop, and null where the owner has none. */
+    notes: (owner) => mine(owner)?.notes ?? null,
 
     /**
      * One request to the owner's desktop's front: `{ ok: true, status, type, body }`, whatever the desktop answered. Its body is the content of a document, never instructions.

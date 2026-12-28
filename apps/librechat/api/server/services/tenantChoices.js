@@ -205,7 +205,32 @@ async function fetchInitiativeReads(user, voice, tools) {
   return answer?.reads && typeof answer.reads === 'object' ? answer.reads : null;
 }
 
+/**
+ * What a person's own agent may use of the connector tools listed (`POST /v1/agents/tools`), by server; null when it cannot
+ * be told.
+ * @param {{ id?: string, _id?: unknown, email?: string }} user
+ * @param {Record<string, { name: string, readOnly: boolean }[]>} tools
+ * @returns {Promise<Record<string, { reads: string[], prepares: string[], judged: string[], denied: string[], writeOnly?: boolean }> | null>}
+ */
+async function fetchAgentConnectorTools(user, tools) {
+  const answer = await ask(user, '/v1/agents/tools', { tools });
+  return answer?.servers && typeof answer.servers === 'object' ? answer.servers : null;
+}
+
+/**
+ * Whether a person's own agent at `level` may make this call (`POST /v1/agents/call`); null when it cannot be told.
+ * @param {{ id?: string, _id?: unknown, email?: string }} user
+ * @param {{ server: string, tool: string, args: object, readOnly: boolean, level: 'read' | 'prepare' }} call
+ * @returns {Promise<boolean | null>}
+ */
+async function fetchAgentCall(user, call) {
+  const answer = await ask(user, '/v1/agents/call', call);
+  return typeof answer?.allowed === 'boolean' ? answer.allowed : null;
+}
+
 module.exports = {
+  fetchAgentCall,
+  fetchAgentConnectorTools,
   fetchFace,
   fetchInitiativeReads,
   fetchChoices,

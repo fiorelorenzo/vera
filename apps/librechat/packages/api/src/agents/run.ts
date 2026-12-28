@@ -68,7 +68,7 @@ import type { ScheduledMCPPolicyError } from '~/schedules/authorization/policy';
 import type { ScheduleMCPExecution } from '~/schedules/authorization/execution';
 import type { ModelErrorTrackerCallback } from '~/agents/failures/tracker';
 import type { ToolInputValidationError } from '~/agents/toolValidation';
-import type { ResolvedToolApprovalHook } from '~/agents/hitl/hooks';
+import type { ResolvedToolApprovalHook, ToolApprovalHookContext } from '~/agents/hitl/hooks';
 import type { LangfuseTraceContext } from '~/langfuse/identity';
 import type { ResolvedAlwaysApplySkill } from '~/agents/skills';
 import type { CodeExecutionContext } from '~/agents/execution';
@@ -2493,6 +2493,7 @@ export async function createRun({
   onMessageLeaving,
   language,
   onAgent,
+  noteUnasked,
   toolApprovalAllows,
   toolInputValidationErrors,
   sessionStartSource,
@@ -2690,6 +2691,8 @@ export async function createRun({
   language?: ServerLanguage;
   /** TENANT-ONLY: told each agent of the run, and each subagent as it is resolved, with the model it runs on. */
   onAgent?: (agent: SubagentTreeNode) => void;
+  /** TENANT-ONLY: told of a call refused because nobody could say what it does (`ToolApprovalHookContext`). */
+  noteUnasked?: ToolApprovalHookContext['noteUnasked'];
   /** Plugin-hook SessionStart lifecycle source: 'startup' (default) or 'resume' on HITL-rebuild paths. */
   sessionStartSource?: string;
   /** Request-scoped tool input failures consumed by the completion handler. */
@@ -3382,6 +3385,7 @@ export async function createRun({
       projectId, // TENANT-ONLY
       tenantId: tenantId ?? user?.tenantId,
       appConfig,
+      noteUnasked, // TENANT-ONLY
     },
     mcpToolAliases,
     [

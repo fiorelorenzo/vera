@@ -50,6 +50,7 @@ import { setTenantPlaceholderResolver } from '~/utils/tenantPlaceholders';
 // Mock external dependencies
 jest.mock('@librechat/data-schemas', () => ({
   getTenantId: jest.fn(),
+  OWN_AGENT_PREFIX: 'agent_own_',
   logger: {
     info: jest.fn(),
     warn: jest.fn(),
@@ -1450,6 +1451,31 @@ describe('MCPManager', () => {
         resultMeta: { result: 'meta' },
       });
       expect(app?.content).toBe(toolResult.content);
+    });
+
+    it.each([
+      ['agent_own_0123456789abcdef01234567____1', 'agent_own_0123456789abcdef01234567'],
+      ['agent_first', undefined],
+    ])('binds a view of %s to the agent its calls are held to', async (agentId, bound) => {
+      const create = jest.fn(() => 'binding');
+      const manager = new MCPManager(undefined, undefined, { create, verify: jest.fn() });
+      jest
+        .spyOn(manager, 'getConnection')
+        .mockResolvedValue(connectionFor(jest.fn().mockResolvedValue(toolResult)));
+
+      await manager.callTool({
+        user,
+        serverName,
+        serverConfig,
+        toolName: 'app_tool',
+        provider: 'openai',
+        flowManager,
+        agentId,
+        mcpApps: { enabled: true, legacyHtmlEnabled: true },
+      });
+
+      expect(create).toHaveBeenCalledWith(expect.objectContaining({ serverName }));
+      expect((create.mock.calls[0] as unknown as [{ agentId?: string }])[0].agentId).toBe(bound);
     });
 
     it('keeps canonical tool output and a bound retryable URI when document reading fails', async () => {

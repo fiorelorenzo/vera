@@ -178,6 +178,16 @@ test("a close that fails does not fail the answer", async (t) => {
   await new Promise((resolve) => setImmediate(resolve));
 });
 
+// A form drawn again: the new element's uid repeats the old one's second half, and the yes was not given for it.
+test("a yes given for an element that is gone does not pass to the element drawn in its place", async (t) => {
+  const { route } = harness({ audit: tempLog(t) });
+  assert.equal((await route.preflight(pre())).decision, "ask");
+  assert.deepEqual(route.chatDecision(answer("approve")), { ok: true });
+  const drawnAgain = await route.decide({ tool: "fill", args: { uid: "4_3", value: "refund order 1234" }, pages: PAGES, initiator: "person" });
+  assert.deepEqual([drawnAgain.approved, drawnAgain.askInChat], [false, true]);
+  assert.equal((await route.preflight(pre({ args: { uid: "4_3", value: "refund order 1234" }, toolUseId: "toolu_2" }))).decision, "ask");
+});
+
 test("the yes belongs to its call: another call, and a reworded one that is the same action", async (t) => {
   const { route } = harness({ audit: tempLog(t) });
   await route.preflight(pre());

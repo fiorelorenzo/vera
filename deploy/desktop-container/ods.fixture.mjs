@@ -1,4 +1,4 @@
-// OpenDocument spreadsheets for the tests that run a real desktop: built and read as the zip files they are.
+// OpenDocument spreadsheets and presentations for the tests that run a real desktop: built and read as the zip files they are.
 import { crc32, inflateRawSync } from "node:zlib";
 
 export function zip(entries) {
@@ -62,6 +62,8 @@ const NAMESPACES = [
   ["text", "urn:oasis:names:tc:opendocument:xmlns:text:1.0"],
   ["of", "urn:oasis:names:tc:opendocument:xmlns:of:1.2"],
   ["script", "urn:oasis:names:tc:opendocument:xmlns:script:1.0"],
+  ["draw", "urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"],
+  ["svg", "urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"],
   ["xlink", "http://www.w3.org/1999/xlink"],
   ["ooo", "http://openoffice.org/2004/office"],
   ["dom", "http://www.w3.org/2001/xml-events"],
@@ -69,16 +71,25 @@ const NAMESPACES = [
   .map(([prefix, uri]) => `xmlns:${prefix}="${uri}"`)
   .join(" ");
 
-/** An `.ods` of the given tables, with whatever else goes beside them (`files`, and `before` the body). */
-export function ods(tables, { before = "", files = [] } = {}) {
-  const type = "application/vnd.oasis.opendocument.spreadsheet";
-  const content = `${XML}<office:document-content ${NAMESPACES} office:version="1.3">${before}<office:body><office:spreadsheet>${tables}</office:spreadsheet></office:body></office:document-content>`;
+/** An OpenDocument of one `kind` (spreadsheet, presentation) holding `body`, with whatever else goes beside it (`files`, and `before` the body). */
+function odf(kind, body, { before = "", files = [] } = {}) {
+  const type = `application/vnd.oasis.opendocument.${kind}`;
+  const content = `${XML}<office:document-content ${NAMESPACES} office:version="1.3">${before}<office:body><office:${kind}>${body}</office:${kind}></office:body></office:document-content>`;
   const entries = [["/", type], ["content.xml", "text/xml"], ...files.map(([path]) => [path, path.endsWith("/") ? "" : "text/xml"])];
   const manifest =
     `${XML}<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.3">` +
     `${entries.map(([path, media]) => `<manifest:file-entry manifest:full-path="${path}" manifest:media-type="${media}"/>`).join("")}</manifest:manifest>`;
   return zip([["mimetype", type], ["content.xml", content], ["META-INF/manifest.xml", manifest], ...files.filter(([path]) => !path.endsWith("/"))]);
 }
+
+/** An `.ods` of the given tables. */
+export const ods = (tables, options) => odf("spreadsheet", tables, options);
+
+/** An `.odp` of the given pages (`<draw:page>`). */
+export const odp = (pages) => odf("presentation", pages);
+
+/** A page of a presentation, named, holding `text` in a box. */
+export const slide = (name, text) => `<draw:page draw:name="${name}"><draw:frame svg:x="2cm" svg:y="2cm" svg:width="20cm" svg:height="3cm"><draw:text-box><text:p>${text}</text:p></draw:text-box></draw:frame></draw:page>`;
 
 export const row = (cell) => `<table:table-row>${cell}</table:table-row>`;
 export const textCell = (text) => `<table:table-cell office:value-type="string"><text:p>${text}</text:p></table:table-cell>`;
