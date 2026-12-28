@@ -185,7 +185,7 @@ import type { LazyMongoSaver } from '~/agents/checkpointer';
 import { getPluginHookSource } from '~/agents/hooks/source';
 import { getOpenAIConfig } from '~/endpoints/openai/config';
 import { subscriptionFetch } from '~/utils/subscriptionPrefix';
-import { markOwnKey, ownKeyFor } from '~/utils/ownKey'; // TENANT-ONLY
+import { markOwnKey, ownKeyFor, ownKeyNeededError, spendsOwnKeyOnly } from '~/utils/ownKey'; // TENANT-ONLY
 import { createStepBudgetHook } from '~/agents/stepBudget';
 import { keepToolMediaByPreview } from '~/agents/toolMedia'; // TENANT-ONLY
 import { pinSubagentDefinitions } from '~/agents/subagentPins'; // TENANT-ONLY
@@ -1623,6 +1623,21 @@ function shapeSummarizationConfig(
     agentEndpoint === EModelEndpoint.azureOpenAI &&
     (model === fallbackModel || model === agent?.model);
   const transportOverrides = summarizationTransportOverrides(userParameters);
+  /**
+   * TENANT-ONLY: a person account's summaries are written on a client built from their own key: never on a provider no key of theirs was read
+   * for (a subagent loaded later), nor with the key or the address the installation's summary settings carry.
+   */
+  if (
+    config?.enabled !== false &&
+    spendsOwnKeyOnly(headerContext.user) &&
+    (transportOverrides.apiKey != null ||
+      transportOverrides.baseURL != null ||
+      (!isSameEndpointAsAgent &&
+        isNonEmptyString(config?.provider) &&
+        !headerContext.ownKeys?.has(config.provider)))
+  ) {
+    throw ownKeyNeededError();
+  }
   const overridesAzureTransport =
     transportOverrides.baseURL != null ||
     transportOverrides.apiKey != null ||

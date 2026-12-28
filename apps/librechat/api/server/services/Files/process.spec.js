@@ -121,6 +121,7 @@ jest.mock('@librechat/api', () => {
     },
   );
   return {
+    spendsOwnKeyOnly: jest.fn(() => false),
     ...jest.requireActual('../../../../packages/api/src/files/storage'),
     ...jest.requireActual('../../../../packages/api/src/files/operations'),
     ...jest.requireActual('../../../../packages/api/src/files/finalize'),

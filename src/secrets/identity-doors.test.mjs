@@ -44,8 +44,9 @@ const viaAuthorizer = (aud) => authorized(createAuthorizer({ tenant, tenantId: "
 const erasure = (headers) => erasurePerson(headers, { tenant, key: readServiceIdentityKey(TENANT), secret: keys.shared }).ok;
 const exporting = (headers) => exportPerson(headers, { tenant, key: readServiceIdentityKey(TENANT) }).ok;
 const ownRules = authorized(createAuthorizer({ tenant, tenantId: "tenant", aud: "skills", outsiders: true }));
+const ownFiles = authorized(serviceAccess({ aud: "workspace-files", outsiders: true }).authorize);
 /** The doors that serve somebody outside the installation too. A door joins when its service knows what to answer them. */
-const OPEN_TO_OUTSIDERS = new Set([erasure, exporting, ownRules]);
+const OPEN_TO_OUTSIDERS = new Set([erasure, exporting, ownRules, ownFiles]);
 
 const access = await loadAccess({ tenantFile: join(tenantDir, "tenant.yaml"), identityKey: () => readServiceIdentityKey(TENANT) });
 const settingsDoor = (aud, signers) => (headers) => access.identify(headers, aud, signers).ok;
@@ -87,7 +88,8 @@ const DOORS = [
   ["websearch", "a person's model job", "websearch", jobs("websearch")],
   ["websearch", "the research relay", "code-read", relay],
   ["workspace", "a voice's files", "workspace", viaServiceAccess("workspace")],
-  ["workspace", "the Files page", "workspace-files", viaServiceAccess("workspace-files")],
+  ["workspace", "the Files page", "workspace-files", ownFiles],
+  ["workspace", "the file tools as the person", "workspace-files", viaServiceAccess("workspace-files")],
   ["workspace", "a project's checks", "code-read", viaServiceAccess("code-read")],
   ["settings", "the Settings area", "settings", settingsDoor(undefined)],
   ...REPOSITORY_CALLERS.map((caller) => ["settings", `repositories for ${caller.aud}`, caller.aud, settingsDoor(caller.lists)]),

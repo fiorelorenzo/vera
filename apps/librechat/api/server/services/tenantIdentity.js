@@ -61,9 +61,9 @@ const MACHINE_AUDIENCES = new Set(['projects']);
 const PROJECT = /^[0-9a-f]{24}$/;
 /**
  * The audiences a person account is signed for. A service joins when its door serves somebody outside the installation: the skills
- * service does for the rules files of their own library, and at no other door.
+ * service does for the rules files of their own library, the workspace service for the Files page, and neither at any other door.
  */
-const OUTSIDE_AUDIENCES = new Set(['skills']);
+const OUTSIDE_AUDIENCES = new Set(['skills', 'workspace-files']);
 
 const b64 = (value) => Buffer.from(value).toString('base64url');
 
