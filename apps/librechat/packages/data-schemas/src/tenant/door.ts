@@ -8,7 +8,7 @@
  * grant names itself instead (`installationWork`).
  */
 import { PermissionBits } from 'librechat-data-provider';
-import { tenantStorage } from '~/config/tenantContext';
+import { SYSTEM_TENANT_ID, tenantStorage } from '~/config/tenantContext';
 
 /** Why the installation reads or writes records that are not the asking person's. A closed list. */
 export const INSTALLATION_REASONS = [
@@ -414,6 +414,16 @@ export function guardPass(
       `${operation} on ${collection} reaches past the ${pass.kind} this pass opens`,
     );
   }
+}
+
+/**
+ * The condition that keeps a query made by a record's own key to the records of the person asking. Spread it into the filter:
+ * `{ id, ...askingOwner() }`. Empty in work of the installation and where nobody is signed in. Work done for somebody else than
+ * the person of the request runs as them (`runAsPerson`), or it finds nothing.
+ */
+export function askingOwner(field = 'user'): Record<string, string> {
+  const { userId, installation, tenantId } = tenantStorage.getStore() ?? {};
+  return userId && !installation && tenantId !== SYSTEM_TENANT_ID ? { [field]: userId } : {};
 }
 
 /** Runs the installation's own work over people's records, in the same tenant, under the name of why. */

@@ -373,7 +373,9 @@ const verifyEmail = async (req) => {
   }
 
   if (user.emailVerified) {
-    await deleteTokens(getEmailVerificationTokenDeleteQuery(emailVerificationData));
+    await installationWork('sign-in', () =>
+      deleteTokens(getEmailVerificationTokenDeleteQuery(emailVerificationData)),
+    );
     logger.info(`[verifyEmail] Email already verified [User ID: ${user._id}]`);
     return { message: 'Email verification was successful', status: 'success' };
   }
@@ -385,7 +387,9 @@ const verifyEmail = async (req) => {
     return new Error(invalidEmailVerificationMessage);
   }
 
-  await deleteTokens(getEmailVerificationTokenDeleteQuery(emailVerificationData));
+  await installationWork('sign-in', () =>
+    deleteTokens(getEmailVerificationTokenDeleteQuery(emailVerificationData)),
+  );
   logger.info(`[verifyEmail] Email verification successful [User ID: ${user._id}]`);
   return { message: 'Email verification was successful', status: 'success' };
 };
@@ -578,7 +582,10 @@ const resetPassword = (userId, token, password) =>
       deleteTokens,
       compareToken: compareSecret,
       hashPassword: hashSecret,
-      consumeResetToken: (resetToken) => deleteTokens(getPasswordResetTokenDeleteQuery(resetToken)),
+      consumeResetToken: (resetToken) =>
+        installationWork('sign-in', () =>
+          deleteTokens(getPasswordResetTokenDeleteQuery(resetToken)),
+        ),
       sendResetNotice: (user) =>
         sendPasswordResetNotice(user, {
           isEmailConfigured: checkEmailConfig,

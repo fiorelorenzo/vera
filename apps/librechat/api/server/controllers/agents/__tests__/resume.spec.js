@@ -3718,7 +3718,7 @@ describe('ResumeAgentController (POST /agents/chat/resume)', () => {
       await flush();
 
       expect(mockGetMessages).toHaveBeenCalledWith(
-        { conversationId: CONVO_ID, messageId: RESPONSE_MSG_ID },
+        { conversationId: CONVO_ID, messageId: RESPONSE_MSG_ID, user: USER_ID },
         'content',
       );
       const client = await mockInitializeClient.mock.results[0].value.then((r) => r.client);

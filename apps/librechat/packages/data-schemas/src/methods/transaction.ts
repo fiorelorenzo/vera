@@ -513,8 +513,9 @@ export function createTransactionMethods(
 
     const create = () =>
       Balance.findOneAndUpdate(
-        { _id: user },
-        { ...(updatesExisting ? { $set: set } : {}), $setOnInsert: { ...setOnInsert, user } },
+        /* The filter's `user` is what the upsert inserts. */
+        { _id: user, user },
+        { ...(updatesExisting ? { $set: set } : {}), $setOnInsert: setOnInsert },
         { upsert: true, new: true },
       ).lean<IBalance>();
     try {

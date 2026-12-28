@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { logger, createMethods } from '@librechat/data-schemas';
+import { logger, createMethods, installationWork } from '@librechat/data-schemas';
 import {
   PrincipalType,
   ResourceType,
@@ -194,7 +194,10 @@ export async function ensureLinkPermissions(
   sharedLinkId: string | Types.ObjectId,
   userId: string,
 ): Promise<void> {
-  const rawDoc = await getMethods().findSharedLinkById(sharedLinkId.toString());
+  /* TENANT-ONLY: the link's record says which grants it still needs. */
+  const rawDoc = await installationWork('grant-change', () =>
+    getMethods().findSharedLinkById(sharedLinkId.toString()),
+  );
 
   if (!rawDoc) {
     return;
