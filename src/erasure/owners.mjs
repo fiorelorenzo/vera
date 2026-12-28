@@ -34,7 +34,7 @@ export const PERSON = {
   "browser-profiles": { of: "browsers", field: "owner", holds: "email", files: ["browser-profiles.json", "lock.json"], why: "a profile made in Settings; a mounted one is its server's `owner` in the tenant file, and one of the box's own the installation's" },
   "own-keys": { of: "linked-accounts", field: "key", holds: "string", files: ["own-keys.json"], why: "their own model keys; GitHub sign-ins are in the head's database" },
   "sealing-keys": { of: "sealing-keys", field: "names", holds: "string", files: [], why: "the key their own secrets are sealed with, known by their account id and addresses; the installation's is nobody's" },
-  "own-connectors": { of: "connectors", field: "owner", holds: "email", files: ["secret-index.sealed", "account-preferences.json", "google-client-uploads.json"], why: "their connectors, voices, machine keys and linked accounts, by address in the tenant file; one with no owner is the installation's" },
+  "own-connectors": { of: "connectors", field: "owner", holds: "email", files: ["secret-index.sealed", "account-preferences.json", "google-client-uploads.json"], why: "their connectors, agents, machine keys and linked accounts, by address in the tenant file; one with no owner is the installation's" },
   roster: { of: "roster", field: "members", holds: "email", files: [], why: "their entries in the tenant file" },
   "scheduled-notices": { of: "scheduled-notices", field: "file", holds: "name", files: [], why: "`routine-notify.<id>.json`" },
   "usage-alerts": { of: "usage-alerts", field: "key", holds: "name", files: ["alerts.json", "sign-ins.json", "windows.json", "usage-windows.json"], why: "which alerts went about their window or account" },

@@ -65,7 +65,7 @@ export function createMatterMethods(mongoose: typeof import('mongoose')): Matter
     },
     async getVoiceMatters(user, voice) {
       if (!voice) {
-        throw new Error('matters: a voice is required');
+        throw new Error('matters: an agent is required');
       }
       return matters()
         .find({ ...owned(user), voice: String(voice) })

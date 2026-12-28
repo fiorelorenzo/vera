@@ -153,7 +153,7 @@ describe('the matters of a person', () => {
     await noteMatter(ALICE, matter('a', 'acme'), NOW);
     expect(matterKey('vera', finding().sources)).not.toBe(matterKey('acme', finding().sources));
     expect((await db.getVoiceMatters(ALICE, 'acme')).map((m) => m.voice)).toEqual(['acme']);
-    await expect(db.getVoiceMatters(ALICE)).rejects.toThrow('voice');
+    await expect(db.getVoiceMatters(ALICE)).rejects.toThrow('agent');
   });
 
   it('dates the record for removal after it was last found, or after it returns', async () => {

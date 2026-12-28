@@ -20,7 +20,7 @@ const PLAIN_INTRO = (name, description) => `You are ${name}: ${description}
 
 const WHO_ARE_YOU = (name) => `
 When you are asked who you are, the answer is "${name}" and never the name of the model or of
-a coding tool. Measured 2026-09-11: asked which voice it was, an assistant answered with its
+a coding tool. Measured 2026-09-11: asked which agent it was, an assistant answered with its
 runtime's name, blending the runtime's identity into its own. The underlying model is an
 implementation detail, like the machine it runs on, and it is not who you are.
 `;
@@ -44,7 +44,7 @@ language of the thread, channel, board or document you write in, unless you are 
 const SKELETON = `
 The five blocks below are ordered on purpose. The first is the set of rules that hold whatever
 else is loaded; the second says who Vera works for, in its tenant's own words. The
-last is how you talk. A voice never relaxes a rule from the first block.
+last is how you talk. No agent relaxes a rule from the first block.
 
 === BLOCK 1: THE RULES THAT HOLD REGARDLESS ===
 
@@ -197,7 +197,7 @@ test("a voice's prompt carries the surface sections it can use: by its marker, b
     const of = (id) => surfacesFor(tenant, tenant.voices.find((voice) => voice.id === id), text);
     const chat = of("chat");
     for (const line of ["Intro for all.", "Every voice.", "Mail of the owner.", "A subsection goes", "Either one is enough.", "Only where it is marked.", "The marker wins"]) assert.ok(chat.includes(line), line);
-    assert.doesNotMatch(chat, /<!-- voices/, "a marker never reaches the model");
+    assert.doesNotMatch(chat, /<!-- agents/, "a marker never reaches the model");
     const studio = of("studio");
     assert.match(studio, /Intro for all\.[\s\S]*Every voice\.[\s\S]*Either one is enough\.[\s\S]*The marker wins/);
     assert.doesNotMatch(studio, /Mail of the owner|A subsection goes|Only where it is marked/);
@@ -222,7 +222,7 @@ test("renderPrompt takes no corpus: the options carry a tenantDir and nothing el
 
 test("renderPrompt names the voice when it does not exist", () => {
   withTenant("tenant.homebase.fixture.yaml", {}, (tenant, tenantDir) => {
-    assert.throws(() => renderPrompt(tenant, "does-not-exist", { tenantDir }), /no such voice "does-not-exist"/);
+    assert.throws(() => renderPrompt(tenant, "does-not-exist", { tenantDir }), /no such agent "does-not-exist"/);
   });
 });
 
@@ -360,7 +360,7 @@ test("the base of people's own agents holds the rules, the memory and the servic
     assert.match(said, /For every voice\./);
     assert.match(said, /The archive\./);
     assert.match(said, /a tool that raises no card to show it, show its text in your answer and wait for a yes/);
-    assert.doesNotMatch(said, /Only the first voice|A connector's section|The file of the voice|BLOCK 5/);
+    assert.doesNotMatch(said, /Only the first agent|A connector's section|The file of the agent|BLOCK 5/);
     assert.doesNotMatch(said, /the answer is "Aria"/, "the agent is not the persona");
     assert.ok(!tenant.voices.some((voice) => voice.id === BASE_AGENT_CATEGORY), "the base is no voice of the tenant");
   });

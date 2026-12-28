@@ -261,7 +261,7 @@ const SHARED = {
     field: 'author',
     holds: 'objectId',
     grant: 'ACL `agent` and `remoteAgent`',
-    why: "the voices are the installation's, with the sync account as author",
+    why: "the agents are the installation's, with the sync account as author",
   },
   actions: {
     field: 'user',
@@ -347,7 +347,7 @@ const TEAM = {
   systemgrants:
     "what a role or group may administer; a `user` row names one person in `principalId`, and the ADMIN role's rows are the platform's",
   verasettings:
-    "the settings in force: connectors, voices, groups and the rest; unsure: they hold people's own connectors too, under their address",
+    "the settings in force: connectors, agents, groups and the rest; unsure: they hold people's own connectors too, under their address",
   verasettingsrevisions: 'their history',
   verasettingsfiles: 'the files of those revisions, by content',
   slackworkspaces: "a Slack app installed for the installation, not its installer's",

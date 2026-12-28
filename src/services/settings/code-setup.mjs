@@ -264,12 +264,12 @@ export function createCodeSetup({ change, current, can, credentials, audit, fetc
     async voices(caller, body) {
       const tenant = await gate(caller, "code.voices");
       const wanted = body?.voices;
-      if (!Array.isArray(wanted) || wanted.some((id) => typeof id !== "string") || wanted.length > 100) throw invalid("send the voices that get the tools, by id", "voices");
+      if (!Array.isArray(wanted) || wanted.some((id) => typeof id !== "string") || wanted.length > 100) throw invalid("send the agents that get the tools, by id", "voices");
       const make = wanted.length > 0 && credentials.list(tenant).find((row) => row.ref === CODE_TOOLS_REF)?.set !== true;
       const request = make ? { credentials: [{ ref: CODE_TOOLS_REF, action: "set", value: randomBytes(32).toString("hex") }] } : {};
       return apply(caller, "code.voices", request, (cur) => {
         const unknown = wanted.filter((id) => !cur.tenant.voices.some((voice) => voice.id === id));
-        if (unknown.length) throw invalid(`there is no voice ${unknown[0]}`, "voices");
+        if (unknown.length) throw invalid(`there is no agent ${unknown[0]}`, "voices");
         const at = (cur.config.servers ?? []).findIndex((server) => server?.name === "code");
         if (at >= 0 && !isCodeService(cur.config.servers[at])) throw invalid("a connector of your own is already called code: rename it first");
         const ops = (cur.config.voices ?? []).flatMap((voice, index) => {

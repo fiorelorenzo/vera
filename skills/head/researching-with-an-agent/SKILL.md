@@ -11,7 +11,7 @@ A broad question answered from three search snippets reads as research and is no
 
 ## Which tool
 
-- **One fact, a name, a date, a price, "what is X"**: search the web yourself (the search your model carries, or the `web_search` tool where your voice has one) and cite what you found. A few seconds, answer in this turn.
+- **One fact, a name, a date, a price, "what is X"**: search the web yourself (the search your model carries, or the `web_search` tool where your agent has one) and cite what you found. A few seconds, answer in this turn.
 - **One page you already have the address of**: `web_fetch`.
 - **Several sources, a comparison, a number that decides something, a claim to verify, "find out everything about"**: `web_research`. Never fake it with a run of searches: a snippet is not a page.
 - **Something only the owner's own signed-in session can read** (a mailbox, an account, a dashboard behind a login): the browser, not research. **A question about a repo or a bug in it**: `dispatch_repo_task` where it is mounted. Changing a repository is the owner's own coding tools' work, and files or short scripts are `skill://working-in-the-sandbox`.

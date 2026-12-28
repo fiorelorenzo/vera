@@ -6,7 +6,7 @@ Un connettore è un servizio che Vera può usare: la posta, un tracker, un datab
 
 1. Premi **Aggiungi un connettore**.
 2. Sceglilo dall'elenco, o dai l'indirizzo del tuo.
-3. Compila quello che chiede, premi **Prova il collegamento** e scegli le voci che lo usano.
+3. Compila quello che chiede, premi **Prova il collegamento** e scegli gli agenti che lo usano.
 4. Finisci i passi.
 
 ## Due tipi
@@ -16,4 +16,4 @@ Un connettore è un servizio che Vera può usare: la posta, un tracker, un datab
 
 Le azioni impostate per chiedere aspettano un sì nella chat. Quando un connettore cambia le sue azioni, quelle nuove chiedono finché qualcuno non le guarda.
 
-Rimuovere un connettore lo toglie dalle voci.
+Rimuovere un connettore lo toglie dagli agenti.

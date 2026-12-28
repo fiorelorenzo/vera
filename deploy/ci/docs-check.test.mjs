@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { checkDocs, collectFacts, repoFiles } from "./docs-check.mjs";
+import { checkDocs, collectFacts, repoFiles, voiceWords } from "./docs-check.mjs";
 import { NONE, fromUpstream, missingPage } from "./docs-reminder.mjs";
 
 const facts = collectFacts(fileURLToPath(new URL("../..", import.meta.url)));
@@ -216,4 +216,11 @@ test("the way out names its reason, on its own line or in a list", () => {
   assert.match("docs: none: internal", NONE);
   assert.doesNotMatch("Docs: none", NONE);
   assert.doesNotMatch("Docs: none, \nmore text", NONE);
+});
+
+test("a page people read that says voice for an agent is found; speech and the key in code are not", () => {
+  assert.deepEqual(voiceWords("docs/use/schedules.md", "Choose a voice.\nUse voice input, or the `voices:` key.\n"), [
+    "docs/use/schedules.md:1: says voice where people read agent",
+  ]);
+  assert.deepEqual(voiceWords("docs/develop/skills.md", "Choose a voice.\n"), []);
 });

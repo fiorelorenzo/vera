@@ -73,7 +73,7 @@ function claimsOf({ uid, email, aud, voice, project, machine }, now, ttlSec) {
   if (typeof uid !== "string" || !UID.test(uid)) throw new Error("an identity needs a uid of 1 to 64 letters, digits and . _ : -");
   if (typeof email !== "string" || !EMAIL.test(email.trim())) throw new Error("an identity needs an email address");
   if (!Number.isInteger(ttlSec) || ttlSec < 1 || ttlSec > maxTtlSec(aud)) throw new Error(`an identity lives 1 to ${maxTtlSec(aud)} seconds`);
-  if (voice !== undefined && (typeof voice !== "string" || !VOICE.test(voice))) throw new Error("an identity's voice is 1 to 64 letters, digits and . _ -, starting with a letter or digit");
+  if (voice !== undefined && (typeof voice !== "string" || !VOICE.test(voice))) throw new Error("an identity's agent is 1 to 64 letters, digits and . _ -, starting with a letter or digit");
   if (project !== undefined && (typeof project !== "string" || !PROJECT.test(project))) throw new Error("an identity's project is a project id");
   if (machine !== undefined && (typeof machine !== "string" || !VOICE.test(machine))) throw new Error("an identity's machine is a paired machine's id");
   const iat = Math.floor(now / 1000);

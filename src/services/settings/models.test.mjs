@@ -104,10 +104,10 @@ test("a provider or a model that a voice, a routing entry or the title model sti
   const at = providerIndex(await config(s), "local");
   const head = await s.store.head();
 
-  await rejects(s.settings.change(ADMIN, { ops: [{ op: "unset", path: ["models", "providers", at] }] }), { status: 422, code: "invalid", match: /the voice "Aria" still uses local\/local-1, but the provider "Local" is removed by this change/ });
+  await rejects(s.settings.change(ADMIN, { ops: [{ op: "unset", path: ["models", "providers", at] }] }), { status: 422, code: "invalid", match: /the agent "Aria" still uses local\/local-1, but the provider "Local" is removed by this change/ });
   const refusal = await s.settings.change(ADMIN, { ops: [{ op: "unset", path: ["models", "providers", at] }] }).catch((e) => e);
   const who = refusal.problems.map((p) => p.message.split(" still uses")[0]).sort();
-  assert.deepEqual(who, ["the chat model", "the title model", "the voice \"Aria\""]);
+  assert.deepEqual(who, ["the agent \"Aria\"", "the chat model", "the title model"]);
 
   await rejects(s.settings.change(ADMIN, { ops: [{ op: "unset", path: ["models", "providers", at, "models", 1] }] }), { status: 422, match: /the title model still uses local\/local-2, but "Local" no longer lists that model/ });
   assert.equal(await s.store.head(), head);

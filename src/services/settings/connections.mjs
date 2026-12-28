@@ -62,7 +62,7 @@ export function planOps(cur, request, email) {
       added.push(value.name);
       ops.push({ ...op, value });
     } else if (head === "mounts" && op.path.length === 2 && typeof index === "string" && op.op === "set") {
-      if (!Array.isArray(op.value) || op.value.length === 0 || op.value.some((id) => typeof id !== "string")) throw refuse("a connector of yours is used by at least one of your voices", "no_voice", 422);
+      if (!Array.isArray(op.value) || op.value.length === 0 || op.value.some((id) => typeof id !== "string")) throw refuse("a connector of yours is used by at least one of your agents", "no_voice", 422);
       picked.set(index, [...new Set(op.value)]);
     } else if (head === "servers" && Number.isInteger(index) && index < servers.length) {
       if (!isMine(servers[index], wanted)) throw refuse("that connector is not one of yours: only its owner changes it");
@@ -81,12 +81,12 @@ export function planOps(cur, request, email) {
   const usable = (voice) => isObject(voice) && canUseVoice(cur.tenant, wanted, voice.id);
   for (const [name, ids] of picked) {
     if (removed.includes(name) || !servers.some((server) => server?.name === name && isMine(server, wanted))) throw refuse("that connector is not one of yours: only its owner chooses who uses it");
-    for (const id of ids) if (!voices.some((voice) => usable(voice) && voice.id === id)) throw refuse(`"${id}" is not a voice you may use`);
+    for (const id of ids) if (!voices.some((voice) => usable(voice) && voice.id === id)) throw refuse(`"${id}" is not an agent you may use`);
   }
   for (const name of added) {
     if (picked.has(name)) continue;
     const mine = voices.filter((voice) => usable(voice) && !isClientVoice(voice, servers)).map((voice) => voice.id);
-    if (mine.length === 0) throw refuse("none of your voices can carry a connector of your own", "no_voice", 422);
+    if (mine.length === 0) throw refuse("none of your agents can carry a connector of your own", "no_voice", 422);
     picked.set(name, mine);
   }
   // One `set` per voice whose list moved, with what it said about a connector it no longer has taken out with it.

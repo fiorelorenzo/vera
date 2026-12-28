@@ -26,7 +26,7 @@ const REFERENCES = { type: "array", items: { type: "object", properties: { name:
 const WRITE = "skills.create";
 
 /** Who gets a skill, in one short phrase. */
-const reach = (audience) => [audience.voices.length ? `voices ${audience.voices.join(",")}` : null, audience.agents ? `coding agents${audience.machines ? ` on ${audience.machines.join(",")}` : ""}` : null].filter(Boolean).join("; ") || "nobody";
+const reach = (audience) => [audience.voices.length ? `agents ${audience.voices.join(",")}` : null, audience.agents ? `coding agents${audience.machines ? ` on ${audience.machines.join(",")}` : ""}` : null].filter(Boolean).join("; ") || "nobody";
 
 /**
  * @param {object} deps
@@ -70,12 +70,12 @@ export function createTools({ store, mongo, learner, voices, agentIds, authorize
   const definitions = [
     {
       name: "list_skills",
-      description: "List your skills (your own library): name, who gets each one, uses in the last 90 days, when it was last used and changed, and its description; then the product's and the team's skills your voices get, marked as such. Filter by voice or by a word. Skills are written automatically after non-trivial conversations; this is how to see what was kept.",
+      description: "List your skills (your own library): name, who gets each one, uses in the last 90 days, when it was last used and changed, and its description; then the product's and the team's skills your agents get, marked as such. Filter by agent or by a word. Skills are written automatically after non-trivial conversations; this is how to see what was kept.",
       inputSchema: { type: "object", properties: { voice: voiceEnum, query: { type: "string", description: "Case-insensitive word to look for in name or description" } }, additionalProperties: false },
     },
     {
       name: "skill_usage",
-      description: "Understand how your skills are used. With no name: totals, the most used, the ones never used (with their age) and the split by voice. With a name: its uses, conversations, last use and recent changes.",
+      description: "Understand how your skills are used. With no name: totals, the most used, the ones never used (with their age) and the split by agent. With a name: its uses, conversations, last use and recent changes.",
       inputSchema: { type: "object", properties: { name: NAME, days: { type: "integer", minimum: 1, maximum: 365, description: "Window, default 90" } }, additionalProperties: false },
     },
     {
@@ -86,7 +86,7 @@ export function createTools({ store, mongo, learner, voices, agentIds, authorize
     {
       name: "write_skill",
       description:
-        "Create one of your skills or replace one in full, on your request. A new skill is given to the voice of this conversation alone, never to the coding agents; a skill that exists keeps who gets it (changing that goes through manage_voice_skill). `description` is one line starting 'Use when' (the trigger, not the steps). `references` (optional) replaces the whole set of long-form files. Refused with reasons when the lint gate fails.",
+        "Create one of your skills or replace one in full, on your request. A new skill is given to the agent of this conversation alone, never to the coding agents; a skill that exists keeps who gets it (changing that goes through manage_voice_skill). `description` is one line starting 'Use when' (the trigger, not the steps). `references` (optional) replaces the whole set of long-form files. Refused with reasons when the lint gate fails.",
       inputSchema: {
         type: "object",
         properties: { name: NAME, description: { type: "string" }, body: { type: "string" }, references: REFERENCES, why: { type: "string" } },
@@ -107,7 +107,7 @@ export function createTools({ store, mongo, learner, voices, agentIds, authorize
     {
       name: "manage_voice_skill",
       description:
-        "Change who gets one of your skills, or undo a change, on your say-so; every call asks for a click first. action: audience (name, then any of voices: which voices get it, agents: whether your coding agents get it, machines: only these machines' agents, or null for all; what you leave out stays), revert (commit, from skill_history).",
+        "Change who gets one of your skills, or undo a change, on your say-so; every call asks for a click first. action: audience (name, then any of voices: which agents get it, agents: whether your coding agents get it, machines: only these machines' agents, or null for all; what you leave out stays), revert (commit, from skill_history).",
       inputSchema: {
         type: "object",
         properties: {
@@ -158,13 +158,13 @@ export function createTools({ store, mongo, learner, voices, agentIds, authorize
         const u = usage.byName.get(s.name);
         return `- ${s.name} [${s.error ? "broken" : reach(s.audience)}; ${s.origin ?? "authored"}] uses(90d) ${u?.uses ?? 0}, last used ${day(u?.lastUsed)}, changed ${day(s.updatedAt)}${s.error ? ` (BROKEN: ${s.error})` : ""}\n  ${s.description}`;
       });
-      const shown = others.map((s) => `- ${s.name} [${s.origin}${s.voices ? `; voices ${s.voices.join(",")}` : ""}]\n  ${s.description}`);
+      const shown = others.map((s) => `- ${s.name} [${s.origin}${s.voices ? `; agents ${s.voices.join(",")}` : ""}]\n  ${s.description}`);
       if (!rows.length && !shown.length) return text(`No skills${voice || q ? " match" : " yet"}. ${size}`);
       return text(
         [
           `${rows.length} of your skill${rows.length === 1 ? "" : "s"}. ${size}${usage.error ? ` (usage unavailable: ${usage.error})` : ""}`,
           ...lines,
-          shown.length ? `Product and team skills your voices get (not yours to change here):\n${shown.join("\n")}` : "",
+          shown.length ? `Product and team skills your agents get (not yours to change here):\n${shown.join("\n")}` : "",
         ].filter(Boolean).join("\n"),
       );
     },
@@ -181,7 +181,7 @@ export function createTools({ store, mongo, learner, voices, agentIds, authorize
         return text(
           [
             `${name} [${reach(skill.audience)}] created ${day(skill.createdAt)}, changed ${day(skill.updatedAt)}`,
-            u ? `Last ${days} days: ${u.uses} use${u.uses === 1 ? "" : "s"} in ${u.conversations} conversation${u.conversations === 1 ? "" : "s"}, last used ${day(u.lastUsed)}. By voice: ${Object.entries(u.byVoice).map(([v, n]) => `${v} ${n}`).join(", ")}.` : `Last ${days} days: never used.`,
+            u ? `Last ${days} days: ${u.uses} use${u.uses === 1 ? "" : "s"} in ${u.conversations} conversation${u.conversations === 1 ? "" : "s"}, last used ${day(u.lastUsed)}. By agent: ${Object.entries(u.byVoice).map(([v, n]) => `${v} ${n}`).join(", ")}.` : `Last ${days} days: never used.`,
             `Recent changes:\n${history.map((h) => `  ${h.at.slice(0, 10)} ${h.commit.slice(0, 8)} ${h.subject}${h.actor ? ` (${h.actor})` : ""}${h.why ? `: ${h.why}` : ""}`).join("\n") || "  none"}`,
           ].join("\n"),
         );
@@ -209,7 +209,7 @@ export function createTools({ store, mongo, learner, voices, agentIds, authorize
       const team = await store.teamGet(String(name ?? "")).catch(() => null);
       if (!team) return fail(`No skill named "${name}".`);
       const refs = team.referenceFiles.map((r) => `\n--- references/${r.name} ---\n${r.content}`);
-      return text([`name: ${team.name}`, "origin: team (every voice gets it; an administrator changes it)", `description: ${team.description}`, "", team.body, ...refs].join("\n"));
+      return text([`name: ${team.name}`, "origin: team (every agent gets it; an administrator changes it)", `description: ${team.description}`, "", team.body, ...refs].join("\n"));
     },
 
     async write_skill(a, ctx, { lib, actor, caller }) {
@@ -217,11 +217,11 @@ export function createTools({ store, mongo, learner, voices, agentIds, authorize
       let audience;
       if (!existing) {
         const voice = await voiceOf(ctx, caller);
-        if (!voice) return fail("Refused: I cannot tell which voice this conversation is with, so I cannot say who gets a new skill; write it from inside a chat with one of the voices.");
+        if (!voice) return fail("Refused: I cannot tell which agent this conversation is with, so I cannot say who gets a new skill; write it from inside a chat with one of the agents.");
         audience = { voices: [voice], agents: false };
       }
       const r = await lib.write({ name: a.name, description: a.description, body: a.body, references: a.references, audience }, actor, meta(ctx, a.why));
-      return text(`${r.action === "unchanged" ? "No change to" : r.action === "create" ? "Created" : "Updated"} ${r.name} for ${reach(r.audience)}${r.commit ? ` (commit ${r.commit.slice(0, 8)})` : ""}. It reaches the voices' catalogs within seconds.`);
+      return text(`${r.action === "unchanged" ? "No change to" : r.action === "create" ? "Created" : "Updated"} ${r.name} for ${reach(r.audience)}${r.commit ? ` (commit ${r.commit.slice(0, 8)})` : ""}. It reaches the agents' catalogs within seconds.`);
     },
 
     async edit_skill(a, ctx, { lib, actor }) {

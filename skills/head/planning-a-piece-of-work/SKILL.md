@@ -35,7 +35,7 @@ A choice about a screen, a flow or a layout is not asked in words: draw the opti
 
 The request usually names one case. For each line, state the answer in the proposal, ask it, or say it does not apply:
 
-- **Everybody**: does it hold for every person, every voice, every tenant (client or workspace) and every tracker, not only the example?
+- **Everybody**: does it hold for every person, every agent, every tenant (client or workspace) and every tracker, not only the example?
 - **Setup**: who turns it on or configures it, where, and what happens before they do?
 - **Phone**: how is it used on a small screen?
 - **Today**: what of it is deployed, only merged, or missing?

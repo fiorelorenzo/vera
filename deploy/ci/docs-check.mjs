@@ -261,6 +261,18 @@ const braces = (token) => {
   return m ? m[2].split(",").flatMap((part) => braces(`${m[1]}${part.trim()}${m[3]}`)) : [token];
 };
 
+/** The pages people read, where what the code calls a voice is an agent. */
+const PEOPLE_PAGE = /^(docs\/(use|administer|self-host|operate)|skills)\/.*\.md$/;
+/** What such a page may still say voice (or voce) of: a real voice, and a heading of the developer pages quoted as it is. */
+const VOICE_ALLOWED = /\bvoice (input|message|note)s?\b|\*\*Voce\*\*|\*\*Da voce a testo\*\*|"A voice's face"/gi;
+
+export function voiceWords(page, text) {
+  if (!PEOPLE_PAGE.test(page)) return [];
+  return liveLines(text)
+    .filter(({ line, fence }) => fence === null && /\b(voices?|voce|voci)\b/i.test(line.replace(VOICE_ALLOWED, "").replace(/`[^`]*`|\]\([^)]*\)|<[^>]*>|^\| (voices|your-settings) \|/g, "")))
+    .map(({ number }) => `${page}:${number}: says voice where people read agent`);
+}
+
 export function checkDocs({ root, facts }) {
   const { files } = facts;
   const findings = [];
@@ -461,6 +473,7 @@ export function checkDocs({ root, facts }) {
     if (!linked.get(index)?.has(page)) findings.push(`${page}:1: a page with no reader: list it on ${index}`);
   }
   findings.push(...languageFindings(root, known, texts));
+  for (const [page, text] of texts) findings.push(...voiceWords(page, text));
   return findings;
 }
 

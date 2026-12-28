@@ -48,6 +48,6 @@ test("the voice that lends own agents is the default, else the first that no voi
 test("a call through an own agent stands on the lending voice under its own id, and one through a voice still needs the right to it", () => {
   const tenant = { ...TENANT, voices: [voice("chat", { softDefault: true }), voice("hers", { owner: "ada@example.com" })] };
   assert.deepEqual(callingVoice(tenant, { email: GRACE.email, voice: OWN }), { voice: { ...tenant.voices[0], id: OWN }, own: true });
-  assert.equal(callingVoice(tenant, { email: GRACE.email, voice: "hers" }).refused, "this person does not use this voice");
-  for (const other of ["own-", "own-ghost", `${OWN}x`, "gone"]) assert.equal(callingVoice(tenant, { email: ADA.email, voice: other }).refused, "this voice is not one of the installation's", other);
+  assert.equal(callingVoice(tenant, { email: GRACE.email, voice: "hers" }).refused, "this person does not use this agent");
+  for (const other of ["own-", "own-ghost", `${OWN}x`, "gone"]) assert.equal(callingVoice(tenant, { email: ADA.email, voice: other }).refused, "this agent is not one of the installation's", other);
 });

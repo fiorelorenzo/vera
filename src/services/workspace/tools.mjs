@@ -121,16 +121,16 @@ export function createTools({ workspace, sandbox, authorize, authorizeFiles, imp
     let caller;
     const asVoice = authorize(headers);
     if (asVoice.ok) {
-      if (!asVoice.caller.voice) return { isError: true, text: "this identity names no voice: a voice's call must carry its voice, and the person's view is the Files page's" };
+      if (!asVoice.caller.voice) return { isError: true, text: "this identity names no agent: an agent's call must carry its agent, and the person's view is the Files page's" };
       caller = asVoice.caller;
     } else {
       const asPerson = authorizeFiles(headers);
       if (!asPerson.ok) return { isError: true, text: asVoice.reason };
-      if (asPerson.caller.voice) return { isError: true, text: "a Files page identity names no voice" };
+      if (asPerson.caller.voice) return { isError: true, text: "a Files page identity names no agent" };
       caller = asPerson.caller;
     }
     if (name === "workspace_run" && !sandbox) return { isError: true, text: "this workspace runs no code" };
-    if (name === "workspace_import" && !caller.voice) return { isError: true, text: "a file is imported into a voice's folder: the Files page imports nothing" };
+    if (name === "workspace_import" && !caller.voice) return { isError: true, text: "a file is imported into an agent's folder: the Files page imports nothing" };
     if (name === "workspace_import" && !importLink) return { isError: true, text: "this workspace imports no links" };
     // These two move bytes between the chat's file store and this folder, which only the head can reach: it carries them out itself (`api/server/services/mcpWorkspaceChat.js`) and uses `POST /v1/put` and `GET /v1/file`.
     if (name === "workspace_save_attachment" || name === "workspace_send_to_chat") return { isError: true, text: `${name} is carried out by the chat head and has no meaning outside a chat turn; use workspace_write or workspace_read here` };

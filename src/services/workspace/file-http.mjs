@@ -34,7 +34,7 @@ export function createFileRoutes({ workspace, authorize }) {
     if (req.method !== "GET") return json(res, 405, { error: "method not allowed" });
     const who = authorize(req.headers);
     if (!who.ok) return json(res, who.status ?? 401, { error: who.reason });
-    if (!who.caller.voice) return json(res, 403, { error: "this identity names no voice: a file is read from a voice's own folder" });
+    if (!who.caller.voice) return json(res, 403, { error: "this identity names no agent: a file is read from an agent's own folder" });
     const path = url.searchParams.get("path");
     if (path === null || path === "") return json(res, 400, { error: "path is required" });
     const file = await workspace.readFile(who.caller, { path, maxBytes: MAX_FILE_REF_BYTES });

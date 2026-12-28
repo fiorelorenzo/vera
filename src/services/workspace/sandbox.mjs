@@ -298,7 +298,7 @@ export function createSandbox({ workspace, runs, tenantId, image, hostRoot, egre
           const used = await (scratch ? workspace[check ? "measureCheck" : "measureScratch"](scratch).then((bytes) => ({ scratchBytes: bytes })) : workspace.measureRun(run)).catch(() => null);
           if (!used) continue;
           const limit = check ? checks.diskMb * 1024 ** 2 : SCRATCH.runBytes;
-          const reason = scratch ? (used.scratchBytes > limit ? `the run's directory passed ${limit} bytes` : null) : used.filesBytes > used.quotaBytes ? `the person's files passed their ${used.quotaBytes} byte quota (${used.filesBytes} bytes)` : used.homeBytes > jobs.homeMb * 1024 ** 2 ? `the voice's home passed its ${jobs.homeMb} MiB limit (${used.homeBytes} bytes)` : null;
+          const reason = scratch ? (used.scratchBytes > limit ? `the run's directory passed ${limit} bytes` : null) : used.filesBytes > used.quotaBytes ? `the person's files passed their ${used.quotaBytes} byte quota (${used.filesBytes} bytes)` : used.homeBytes > jobs.homeMb * 1024 ** 2 ? `the agent's home passed its ${jobs.homeMb} MiB limit (${used.homeBytes} bytes)` : null;
           if (reason) {
             outcome.limit = reason;
             runs.kill(container).catch(() => {});
@@ -342,7 +342,7 @@ export function createSandbox({ workspace, runs, tenantId, image, hostRoot, egre
      * @param {{ userId: string, voice?: string }} caller
      */
     async run(caller, { runtime, code, timeoutSeconds, secrets, offline = false, folder, inputs } = {}) {
-      if (!caller?.voice) return fail("a run belongs to a voice: the Files page runs nothing");
+      if (!caller?.voice) return fail("a run belongs to an agent: the Files page runs nothing");
       const problem = argsProblem({ runtime, code, timeoutSeconds, secrets, offline, folder, inputs });
       if (problem) return fail(problem);
       if (!image) return fail("this installation has no sandbox image: its release names none and the tenant file sets none");
@@ -352,7 +352,7 @@ export function createSandbox({ workspace, runs, tenantId, image, hostRoot, egre
       // A run the voice starts while its own goes waits for it (the bound of a write); the check and the claim below have no await between them, so of several waiters one at a time starts.
       while (voices.has(key)) {
         const waited = await workspace.waitForEnd(voices.get(key));
-        if (waited !== null) return fail(`this voice's own run was still going: waited about ${waited} s for it to end, run again when it has ended`);
+        if (waited !== null) return fail(`this agent's own run was still going: waited about ${waited} s for it to end, run again when it has ended`);
       }
       if ((perPerson.get(userId) ?? 0) >= jobs.concurrentPerPerson) return fail(`${jobs.concurrentPerPerson} runs of yours are going already: wait for one to end`);
       if (memoryInUse + caps.memory > jobs.totalMemoryMb * 1024 ** 2) return fail("every run the machine has memory for is going: try again in a moment");
@@ -382,7 +382,7 @@ export function createSandbox({ workspace, runs, tenantId, image, hostRoot, egre
           // It may still be running and writing: the voice stays locked, nothing is snapshotted over it, and the call fails.
           held = true;
           hold(outcome.container, settle, () => release(userId, key));
-          return fail("the run's container could not be removed: this voice's files and runs stay closed until it is (the service keeps trying)");
+          return fail("the run's container could not be removed: this agent's files and runs stay closed until it is (the service keeps trying)");
         }
         const settled = await settle();
         if (!settled.ok) log({ level: "error", msg: "a run could not be settled: its snapshot is kept", snapshot: settled.snapshot, error: settled.error });
