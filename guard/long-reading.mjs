@@ -48,9 +48,13 @@ const quoted = (text) => {
 
 /** What is asked of a reading, out of a call's arguments, or the words that say why it cannot be. */
 export function requestOf(args) {
-  const { within, find, full } = args ?? {};
+  // A model fills in what it does not use with nothing: an empty string is an argument not given.
+  const given = (value) => (typeof value === "string" && !value.trim() ? undefined : value);
+  const within = given(args?.within);
+  const find = given(args?.find);
+  const full = args?.full;
   if (within !== undefined && !(typeof within === "string" && UID.test(within.trim()))) return { error: "`within` is the uid of an element or of a part, as a reading names it." };
-  if (find !== undefined && !(typeof find === "string" && find.trim() && find.length <= 200)) return { error: "`find` is the words to look for, at most 200 characters." };
+  if (find !== undefined && !(typeof find === "string" && find.length <= 200)) return { error: "`find` is the words to look for, at most 200 characters." };
   if (full !== undefined && typeof full !== "boolean") return { error: "`full` is true or false." };
   return { within: within?.trim(), find: find?.trim(), full: full === true };
 }
@@ -184,7 +188,13 @@ function drawn(tree, from, to, outline, { upTo, forced }) {
     return more < EXTRA;
   };
   for (let i = from + 1; i < to; i++) if (FOCUSED.test(items[i].tail ?? "") && items[i].role !== "RootWebArea") also(i);
-  for (let i = from; i < to; i++) if (DIALOGS.has(items[i].role)) for (let j = i; j < end[i] && also(j); j++);
+  // A dialog's controls before its words, so that no length of text leaves out what it asks to press.
+  for (let i = from; i < to; i++) {
+    if (!DIALOGS.has(items[i].role)) continue;
+    also(i);
+    for (let j = i + 1; j < end[i]; j++) if (CONTROLS.has(items[j].role) && !also(j)) break;
+    for (let j = i + 1; j < end[i] && also(j); j++);
+  }
   return { shown, parts: runs.filter((run) => !run.written), extra, written: used + SPARE - spare + more, undivided };
 }
 

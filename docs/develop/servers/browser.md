@@ -349,7 +349,7 @@ is over the 90th percentile of the readings of 30 days (29,003 characters, unsho
 measured on public sites were 90,000 to 125,000 shortened. It applies to `take_snapshot`, `wait_for` and every action called with
 `includeSnapshot`. `BROWSER_READING_LIMIT` in the shim's environment changes it (the eval does).
 
-- **What is written**: a first line that says it is not the whole page and how much is left out; an open dialog; the focused element;
+- **What is written**: a first line that says it is not the whole page and how much is left out; an open dialog, its controls before its words; the focused element;
   the outline (headings with their level, landmarks, dialogs, tables, lists, forms); the start of the main content; and, for each
   run of elements left out, one line with its controls, texts and characters, the heading it is under and the uid to ask for it.
   Short runs are written instead of named, and where the lines of the parts would take too much the outline names less. Every element
@@ -362,6 +362,7 @@ measured on public sites were 90,000 to 125,000 shortened. It applies to `take_s
   20 at most, then how many more there are. A run of neighbouring elements that has the words one after another is given too, and said
   to be across neighbouring elements: it may be a sentence broken by a word in bold or two boxes side by side, which the tree does not
   tell apart. A long line is cut around the word. An address is not searched.
+- An empty `within` or `find` counts as not given.
 - **`full: true`** gives the whole short tree, as before. `verbose: true` without `within` or `find` is still the server's own.
 - A line over 8,000 characters is cut, with a mark, in anything but a whole reading or `full: true`.
 - A page no part of which could be named (no uid of its own anywhere in a stretch) gives its start, says it cannot be divided, and

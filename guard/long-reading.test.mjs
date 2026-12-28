@@ -172,6 +172,15 @@ test("an open dialog and the focused element are written however far down", () =
   assert.match(dialog, /uid=1_4 button "Accept"/);
 });
 
+test("a dialog's controls are written before its words, however many paragraphs stand above them", () => {
+  const filler = Array.from({ length: 800 }, (_, i) => `    uid=1_${100 + i} StaticText "filler ${"x".repeat(80)} ${i}"`);
+  const terms = Array.from({ length: 60 }, (_, i) => [`      uid=1_${2000 + i} paragraph`, `        uid=1_${3000 + i} StaticText "clause ${i} ${"y".repeat(200)}"`]).flat();
+  const first = reading(page(["  uid=1_1 main", ...filler, '    uid=1_2 dialog "Confirm your order" modal', ...terms, '      uid=1_3 button "Pay now"']), {});
+  assert.match(first, /uid=1_3 button "Pay now"/);
+  assert.match(first, /clause 0 /);
+  assert.ok(first.length < LONG_READING, String(first.length));
+});
+
 test("hundreds of small lists do not make the first reading long", () => {
   const lines = [];
   for (let i = 0; i < 600; i++) lines.push(`  uid=1_${i * 4 + 1} list "l${i}"`, ...[2, 3, 4].map((k) => `    uid=1_${i * 4 + k} StaticText "item ${i} ${"y".repeat(40)}"`));
@@ -272,7 +281,8 @@ test("a match is given once: not again as a run, not across two boxes, and no li
 
 test("within, find and full are checked before anything is read", () => {
   assert.deepEqual(requestOf({ within: " 3_14 ", find: " a b ", full: true }), { within: "3_14", find: "a b", full: true });
-  for (const bad of [{ within: "x" }, { within: 3 }, { find: "" }, { find: "a".repeat(201) }, { full: "yes" }]) assert.ok(requestOf(bad).error, JSON.stringify(bad));
+  assert.deepEqual(requestOf({ within: "", find: "" }), { within: undefined, find: undefined, full: false });
+  for (const bad of [{ within: "x" }, { within: 3 }, { find: 3 }, { find: "a".repeat(201) }, { full: "yes" }]) assert.ok(requestOf(bad).error, JSON.stringify(bad));
 });
 
 test("a text that is no tree is passed on whole, and find and within say how they could be used on it", () => {
