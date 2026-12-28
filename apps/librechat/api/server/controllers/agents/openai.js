@@ -97,7 +97,7 @@ const {
   getEffectivePermissions,
 } = require('~/server/services/PermissionService');
 const programKeys = require('~/server/services/outside/programKeys');
-const { asRun } = require('~/server/services/ownAgents');
+const { asRun, isBase, onChosenModel, neverATarget } = require('~/server/services/ownAgents');
 const {
   getSkillToolDeps,
   getSkillDbMethods,
@@ -476,7 +476,10 @@ const executeOpenAIChatCompletion = async (envelope, { req, res }) => {
       }
 
       /** TENANT-ONLY: a person's own agent never runs as stored (`ownAgents.js`); any other passes untouched. */
-      const agent = await asRun(req, await agentPromise);
+      const { agent, account } = await onChosenModel(req, await asRun(req, await agentPromise));
+      if (account != null) {
+        req.user.subscriptionAccount = account;
+      }
       if (!agent) {
         return sendErrorResponse(
           res,
@@ -756,7 +759,7 @@ const executeOpenAIChatCompletion = async (envelope, { req, res }) => {
         };
         const discoveryDeps = {
           /* TENANT: a program key finds no voice behind a handoff or a subagent that it does not reach. */
-          getAgent: programKeys.narrowing(req)(db.getAgent),
+          getAgent: neverATarget(programKeys.narrowing(req)(db.getAgent)),
           checkPermission: async ({ userId, role, resourceId, requiredPermission }) => {
             const permissions = await getRemoteAgentPermissions(
               { getEffectivePermissions },
@@ -1339,6 +1342,8 @@ const ListModelsController = async (req, res) => {
     if (reach) {
       agents = agents.filter((agent) => reach.has(agent.id));
     }
+    /* TENANT: the base of people's own agents is no model. */
+    agents = agents.filter((agent) => !isBase(agent));
 
     const models = agents.map((agent) => ({
       id: agent.id,

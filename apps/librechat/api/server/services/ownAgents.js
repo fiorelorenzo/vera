@@ -46,6 +46,7 @@ const IDENTITY_FIELDS = [
   'avatar',
 ];
 
+const NOT_READY_CODE = 'own_agent_not_ready';
 const NOT_READY = {
   en: 'This agent cannot answer yet: the installation has not been set up for agents of your own. An administrator has to run the agent sync (`veractl sync --write`).',
   it: "Questo agente non può ancora rispondere: l'installazione non è pronta per gli agenti personali. Un amministratore deve eseguire la sincronizzazione degli agenti (`veractl sync --write`).",
@@ -61,10 +62,18 @@ const pick = (source, fields) =>
     fields.filter((field) => source[field] !== undefined).map((field) => [field, source[field]]),
   );
 
+/**
+ * The spec of the first voice: the one a new chat opens on, else the first listed, which is the one the sync renders the base
+ * from where no voice is marked (`sync-agents.mjs`).
+ */
+function firstSpec(modelSpecs) {
+  const { rootSpec } = require('./tenantVera');
+  return rootSpec(modelSpecs) ?? modelSpecs?.list?.[0];
+}
+
 /** The agent of the first voice, which lends an own agent its tools, skills and model; null when there is none. */
 async function firstAgent(modelSpecs) {
-  const { rootSpec } = require('./tenantVera');
-  const id = rootSpec(modelSpecs)?.preset?.agent_id;
+  const id = firstSpec(modelSpecs)?.preset?.agent_id;
   return id ? db().getAgent({ id }) : null;
 }
 
@@ -138,9 +147,13 @@ function toolOptions(first, tools) {
 function notReady(req) {
   const { personLanguage } = require('@librechat/api');
   const error = new Error(NOT_READY.en);
+  error.code = NOT_READY_CODE;
   error.userFacingText = NOT_READY[personLanguage(req.headers)];
   return error;
 }
+
+/** Whether `error` is an own agent's refusal to run, which the person is told and no caller goes on without. */
+const isRefusal = (error) => error?.code === NOT_READY_CODE;
 
 /**
  * The agent `document` stands for, as a turn of `req.user`'s runs it: the base first, their text after, the first agent's
@@ -189,6 +202,42 @@ async function asRun(req, agent) {
     return null;
   }
   return isOwnAgentId(agent.id) ? compile(req, agent) : agent;
+}
+
+/**
+ * The compiled `agent` on the model its person chose, where no turn model resolution runs (an added conversation, the
+ * OpenAI and Responses APIs): as `resolveTurnModel` does it for the chat's own agent, only when they may still pick it, else
+ * with a note on the agent. `account` is the plan account the choice names, which the caller puts on `req.user` for the
+ * model client it builds. Every other agent, and none, pass untouched.
+ * @param {import('express').Request} req
+ * @param {{ ownModel?: string, additional_instructions?: string } | null | undefined} agent
+ */
+async function onChosenModel(req, agent) {
+  if (!agent?.ownModel) {
+    return { agent, account: null };
+  }
+  const { applyModelOverride } = require('./tenantModel');
+  const {
+    agent: moved,
+    applied,
+    note,
+  } = await applyModelOverride({
+    user: req.user,
+    agent,
+    candidates: [{ source: 'agent', ref: agent.ownModel }],
+    req,
+  });
+  return {
+    agent: note
+      ? {
+          ...moved,
+          additional_instructions: [moved.additional_instructions, note]
+            .filter(Boolean)
+            .join('\n\n'),
+        }
+      : moved,
+    account: applied?.account ?? null,
+  };
 }
 
 /**
@@ -289,8 +338,12 @@ async function repairDocuments(user, documents, { agents, draft }) {
 
 module.exports = {
   isOwnAgentId,
+  isBase,
+  isRefusal,
   ownAgentId,
+  firstSpec,
   asRun,
+  onChosenModel,
   neverATarget,
   installationFirstAgent,
   writeDocument,

@@ -42,6 +42,7 @@ import { ownerUserIdOf } from "../tenant/scope.mjs";
 import { loadTenant } from "../tenant/tenant.mjs";
 import { BANK_PLACEHOLDER, bankFor, personalServer, userKeyOf } from "../tenant/memory-bank.mjs";
 import { contractOf } from "../tenant/tool-contracts.mjs";
+import { headAgents } from "./head-agents.mjs";
 
 // The rendered config (`veractl render`'s `librechat.yaml` in the tenant's state dir, or
 // `LIBRECHAT_CONFIG`), resolved when a function needs it so importing this module needs no tenant.
@@ -366,9 +367,8 @@ async function appHeaders() {
  */
 export async function eagerByAgent() {
   const headers = await appHeaders();
-  const res = await (await fetch(`${BASE}/api/agents?limit=100`, { headers })).json();
   /* An agent a person made for themselves is no voice: what it holds is theirs, not the installation's eager set. */
-  const agents = (res.data ?? res.agents ?? []).filter((a) => !a.id.startsWith("agent_own_"));
+  const agents = (await headAgents({ base: BASE, headers })).filter((a) => !a.id.startsWith("agent_own_"));
   const out = [];
   for (const stub of agents) {
     // The list endpoint answers with `tools: []` for every agent: the tool set and its

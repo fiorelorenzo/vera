@@ -59,7 +59,14 @@ jest.mock('~/models', () => ({
   listAlwaysApplySkills: jest.fn(),
 }));
 
+/* The real module, its two steps of a run watched. */
+jest.mock('~/server/services/ownAgents', () => {
+  const actual = jest.requireActual('~/server/services/ownAgents');
+  return { ...actual, asRun: jest.fn(actual.asRun), onChosenModel: jest.fn(actual.onChosenModel) };
+});
+
 const { processAddedConvo } = require('./addedConvo');
+const { asRun, onChosenModel } = require('~/server/services/ownAgents');
 const { Constants, ErrorTypes } = require('librechat-data-provider');
 
 const makeReq = () => ({ user: { id: 'u1', role: 'USER' } });
@@ -109,6 +116,44 @@ describe('processAddedConvo', () => {
     primaryAgent: { id: 'primary-id' },
     userMCPAuthMap: undefined,
     ...overrides,
+  });
+
+  it('runs the added agent as compiled for the turn', async () => {
+    const compiled = { id: 'added-agent', provider: 'openai', instructions: 'BASE' };
+    asRun.mockResolvedValueOnce(compiled);
+    const params = baseParams();
+
+    await processAddedConvo(params);
+
+    expect(asRun).toHaveBeenCalledWith(params.req, { id: 'added-agent', provider: 'openai' });
+    expect(mockInitializeAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ agent: compiled }),
+      expect.anything(),
+    );
+  });
+
+  it('runs it on its chosen model, with that account for its client alone', async () => {
+    const moved = { id: 'added-agent', provider: 'openai', model: 'chosen' };
+    onChosenModel.mockResolvedValueOnce({ agent: moved, account: 'theirs.json' });
+    const params = baseParams({ req: { user: { id: 'u1', subscriptionAccount: 'primary.json' } } });
+    let during;
+    mockInitializeAgent.mockImplementationOnce(async ({ req, agent }) => {
+      during = [agent, req.user.subscriptionAccount];
+      return { id: 'added-agent' };
+    });
+
+    await processAddedConvo(params);
+
+    expect(during).toEqual([moved, 'theirs.json']);
+    expect(params.req.user.subscriptionAccount).toBe('primary.json');
+  });
+
+  it("fails the turn with an own agent's refusal instead of going on without it", async () => {
+    const refusal = Object.assign(new Error('not ready'), { code: 'own_agent_not_ready' });
+    asRun.mockRejectedValueOnce(refusal);
+    await expect(processAddedConvo(baseParams())).rejects.toBe(refusal);
+    asRun.mockRejectedValueOnce(new Error('down'));
+    await expect(processAddedConvo(baseParams())).resolves.toEqual({ userMCPAuthMap: undefined });
   });
 
   it('validates the added agent through the endpoint model loader', async () => {

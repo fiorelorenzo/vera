@@ -223,8 +223,8 @@ function listedGroups(groups) {
  */
 const voiceIdOf = (appConfig, agentId) => {
   if (agentId?.startsWith(OWN_AGENT_PREFIX)) {
-    /* Required here: `tenantVera` reads the connector and tool rules, which most callers of this module have no use for. */
-    return require('./tenantVera').rootSpec(appConfig?.modelSpecs)?.name ?? null;
+    /* Required here: `ownAgents` reads connector and tool rules that most callers of this module have no use for. */
+    return require('./ownAgents').firstSpec(appConfig?.modelSpecs)?.name ?? null;
   }
   return (
     appConfig?.modelSpecs?.list?.find((entry) => entry?.preset?.agent_id === agentId)?.name ?? null

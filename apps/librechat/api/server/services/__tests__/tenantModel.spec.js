@@ -921,6 +921,19 @@ describe("a person's own agent", () => {
     expect(refused.note).toContain('this agent');
   });
 
+  it('is put on it where no turn resolution runs, and left with a note when they may not', async () => {
+    const { onChosenModel } = require('../ownAgents');
+    const run = (agent) => onChosenModel({ ...req('en'), user: { ...SAM } }, agent);
+    const named = await run(compiled('openai/gpt-5-mini'));
+    expect(named.agent).toMatchObject({ provider: 'openAI', model: 'gpt-5-mini' });
+    expect(named.agent.additional_instructions).toBeUndefined();
+    const refused = await run(compiled('openai/gpt-5'));
+    expect(refused.agent).toMatchObject({ provider: 'anthropic', model: 'claude-sonnet-5-5' });
+    expect(refused.agent.additional_instructions).toContain('this agent');
+    const other = voice();
+    await expect(run(other)).resolves.toEqual({ agent: other, account: null });
+  });
+
   it("keeps a named model that is the first voice's own, whatever the voice is answered on", async () => {
     const result = await run(compiled('claude/claude-sonnet-5-5'));
     expect(result.agent).toMatchObject({ provider: 'anthropic', model: 'claude-sonnet-5-5' });

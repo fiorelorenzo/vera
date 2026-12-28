@@ -359,6 +359,7 @@ test("the base of people's own agents holds the rules, the memory and the servic
     assert.match(said, /## This installation/, "the memory rules");
     assert.match(said, /For every voice\./);
     assert.match(said, /The archive\./);
+    assert.match(said, /a tool that raises no card to show it, show its text in your answer and wait for a yes/);
     assert.doesNotMatch(said, /Only the first voice|A connector's section|The file of the voice|BLOCK 5/);
     assert.doesNotMatch(said, /the answer is "Aria"/, "the agent is not the persona");
     assert.ok(!tenant.voices.some((voice) => voice.id === BASE_AGENT_CATEGORY), "the base is no voice of the tenant");

@@ -1,0 +1,17 @@
+// The head's agent list, whole: it answers a page at a time, and the sync account and an administrator see every agent, the
+// ones people made for themselves (`agent_own_`) included, so one page may hold none of the voices.
+
+/**
+ * @param {{ base: string, headers: Record<string, string>, query?: string, fetchImpl?: typeof fetch }} args `query` narrows the list (`&category=...`)
+ * @returns {Promise<object[]>}
+ */
+export async function headAgents({ base, headers, query = "", fetchImpl = fetch }) {
+  const all = [];
+  let cursor = "";
+  do {
+    const page = await (await fetchImpl(`${base}/api/agents?limit=100${query}${cursor}`, { headers })).json();
+    all.push(...(page.data ?? page.agents ?? []));
+    cursor = page.has_more && page.after ? `&cursor=${encodeURIComponent(page.after)}` : "";
+  } while (cursor);
+  return all;
+}

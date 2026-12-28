@@ -308,6 +308,13 @@ A message through any other sending tool raises no card: show its text in your a
 before you call it.
 `;
 
+/** The send rule of the base of people's own agents: their connectors are not known when it is rendered, so it names no tool. */
+const OWN_SENDS = `
+
+Before you send a message with a tool that raises no card to show it, show its text in your answer and wait for a yes. A tool
+that raises a card needs no yes of its own: the call is how they are asked.
+`;
+
 /** When a voice hands work to a helper of its own, and what the helper is told. A helper is not another voice: `BRIEFING`'s "how is theirs" is not for it. */
 const HELPER_WORK = {
   browser: `When a browser task takes more than two or three page steps, hand the whole task to your browser helper (the voice whose name ends
@@ -390,6 +397,7 @@ export function renderBasePrompt(tenant, first, { tenantDir, asks } = {}) {
   const base = { ...first, id: BASE_AGENT_CATEGORY, servers: first.servers.filter((name) => services.has(name)) };
   let rendered = commonBlocks(tenant, base, tenantDir, baseHeader({ product: tenant.persona.name, locale: tenant.locale.default }));
   if (asks ?? first.asks) rendered += ASKING;
+  rendered += OWN_SENDS;
   if (handsScreensOver(tenant, base)) rendered += LOGIN_WALL;
   if (first.describeIntent) rendered += intentLine(tenant);
   return dewrap(rendered);

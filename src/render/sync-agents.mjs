@@ -52,6 +52,7 @@ import { readTeamSkillScopes, skillIdsByVoice } from "../tenant/skills-scope.mjs
 import { headSkillScopes } from "../tenant/skill-trees.mjs";
 import { ALL_TOOLS_PIN, isOpenEnded, isOthersConnector, isPinnedPersonal } from "../shared/open-ended-server.mjs";
 import { BROWSER_UA, headSession, headSessionFile } from "../tenant/head-session.mjs";
+import { headAgents } from "../shared/head-agents.mjs";
 import { toolReader } from "../tenant/head-tools.mjs";
 import { liveServers } from "../tenant/assignment-tools.mjs";
 import { reportToolContracts } from "../tenant/tool-contracts.mjs";
@@ -364,19 +365,8 @@ tenant = withoutHelpers(
   new Set(tenant.voices.filter((voice) => voice.helperOf && helperTools(tenant, voice, offeredToolKeys(tenant, voice, LIFE.get(voice.id) ?? [])).length === 0).map((voice) => voice.id)),
 );
 
-/** Every page of the head's agent list, `query` narrowing it. */
-async function listAgents(query = "") {
-  const all = [];
-  let cursor = "";
-  do {
-    const page = await (await fetch(`${BASE}/api/agents?limit=100${query}${cursor}`, { headers: H })).json();
-    all.push(...(page.data ?? page.agents ?? []));
-    cursor = page.has_more && page.after ? `&cursor=${encodeURIComponent(page.after)}` : "";
-  } while (cursor);
-  return all;
-}
 // The sync account sees every agent, the ones people made for themselves (`agent_own_`) included: none of those is ever a voice.
-const agents = (await listAgents()).filter((a) => !a.id.startsWith("agent_own_"));
+const agents = (await headAgents({ base: BASE, headers: H })).filter((a) => !a.id.startsWith("agent_own_"));
 const byName = new Map(agents.map((a) => [a.name, a]));
 const byId = new Map(agents.map((a) => [a.id, a]));
 
@@ -542,17 +532,42 @@ for (const voice of inSyncOrder()) {
   );
 }
 
+// A helper whose switch was turned off, or whose voice lost what it was for, is deleted (its shares with it), after no voice names it any more.
+for (const [id, agentId] of Object.entries(helperAgents)) {
+  if (tenant.voices.some((voice) => voice.id === id)) continue;
+  if (!WRITE) {
+    console.log(`would delete the helper ${id} (${agentId})`);
+    continue;
+  }
+  const res = await fetch(`${BASE}/api/agents/${agentId}`, { method: "DELETE", headers: H });
+  if (!res.ok && res.status !== 404) throw new Error(`${id}: deleting its helper agent answered ${res.status} ${(await res.text()).slice(0, 200)}`);
+  delete helperAgents[id];
+  delete rememberedAgents[id];
+  console.log(`deleted the helper ${id} (${agentId})`);
+}
+
+// The voices as the block lists them. Display order is the picker's, not the sync loop's: children have to sync before their
+// parent, but a person reads top-to-bottom and expects their own everyday voice first, not last. `softDefault` alone already
+// decides which voice a new chat opens on; this sort only fixes what is SEEN in the picker.
+const listed = synced.filter((s) => !s.helperOf).sort((a, b) => (b.softDefault ? 1 : 0) - (a.softDefault ? 1 : 0));
+
 // The base of the agents people make for themselves (`renderBasePrompt`): one hidden agent, shared with nobody, that the head
 // reads and never runs. Written whether or not the head's `VERA_OWN_AGENTS` is on, which the sync cannot see: a base nobody
 // reads costs nothing, and turning the switch on needs no second sync. Its lists leave its category out unless asked for it.
-const first = tenant.voices.find((v) => v.softDefault) ?? declared.voices[0];
-const baseInstructions = renderBasePrompt(tenant, first, { tenantDir: TENANT_DIR, asks: synced.find((s) => s.id === first.id)?.asks });
+// It is rendered from the voice the head takes for the first one: the default, else the first listed (`ownAgents.js`).
+const [first] = listed;
+const baseInstructions = renderBasePrompt(tenant, first, { tenantDir: TENANT_DIR, asks: first.asks });
 promptTexts.push({ where: "prompt of the base of people's own agents", text: baseInstructions });
-const me = await (await fetch(`${BASE}/api/user`, { headers: H })).json();
-const foundBase = (await listAgents(`&category=${BASE_AGENT_CATEGORY}`)).find((a) => a.author === (me.id ?? me._id));
-if (!WRITE) {
-  console.log(`would ${foundBase ? "update" : "create"} the base of people's own agents ${foundBase?.id ?? "(new)"}, prompt ${Math.round(baseInstructions.length / 4)} tokens`);
-} else {
+
+/** Creates or updates the base, the one of this account; without `--write` it only says which. */
+async function syncBase() {
+  const me = await (await fetch(`${BASE}/api/user`, { headers: H })).json();
+  const bases = await headAgents({ base: BASE, headers: H, query: `&category=${BASE_AGENT_CATEGORY}` });
+  const found = bases.find((a) => a.author === (me.id ?? me._id));
+  if (!WRITE) {
+    console.log(`would ${found ? "update" : "create"} the base of people's own agents ${found?.id ?? "(new)"}, prompt ${Math.round(baseInstructions.length / 4)} tokens`);
+    return;
+  }
   const body = {
     name: "Base of personal agents",
     description: "The rules every agent a person made for themselves runs on. Not an agent to chat with.",
@@ -566,25 +581,11 @@ if (!WRITE) {
     skills_scope: "selected",
     skills: [],
   };
-  const res = foundBase
-    ? await fetch(`${BASE}/api/agents/${foundBase.id}`, { method: "PATCH", headers: H, body: JSON.stringify(body) })
+  const res = found
+    ? await fetch(`${BASE}/api/agents/${found.id}`, { method: "PATCH", headers: H, body: JSON.stringify(body) })
     : await fetch(`${BASE}/api/agents`, { method: "POST", headers: H, body: JSON.stringify(body) });
   if (!res.ok) throw new Error(`the base of people's own agents: ${res.status} ${(await res.text()).slice(0, 200)}`);
-  console.log(`${foundBase ? "updated" : "created"} the base of people's own agents ${(await res.json()).id}`);
-}
-
-// A helper whose switch was turned off, or whose voice lost what it was for, is deleted (its shares with it), after no voice names it any more.
-for (const [id, agentId] of Object.entries(helperAgents)) {
-  if (tenant.voices.some((voice) => voice.id === id)) continue;
-  if (!WRITE) {
-    console.log(`would delete the helper ${id} (${agentId})`);
-    continue;
-  }
-  const res = await fetch(`${BASE}/api/agents/${agentId}`, { method: "DELETE", headers: H });
-  if (!res.ok && res.status !== 404) throw new Error(`${id}: deleting its helper agent answered ${res.status} ${(await res.text()).slice(0, 200)}`);
-  delete helperAgents[id];
-  delete rememberedAgents[id];
-  console.log(`deleted the helper ${id} (${agentId})`);
+  console.log(`${found ? "updated" : "created"} the base of people's own agents ${(await res.json()).id}`);
 }
 
 // Rules that stopped matching and tools nobody sorted: named here, written for the head (which asks for them) only by a sync that writes.
@@ -614,6 +615,7 @@ if (RECORD) {
 }
 
 if (!WRITE) {
+  await syncBase();
   console.log("\ndry run: nothing was written. No agent was PATCHed and librechat.yaml is untouched.");
   console.log("Pass --write to apply the agents and rewrite the modelSpecs block.");
   process.exit(0);
@@ -639,11 +641,7 @@ const block = [
   // single-quoted YAML scalar closes at the first apostrophe inside it, which serves a broken
   // config with no crash and no visible error in the UI (`enforce: true` goes with it, so the
   // picker offers a bare model with none of the prohibitions).
-  // Display order is the picker's, not the sync loop's: children have to sync before their
-  // parent, but a person reads top-to-bottom and expects their own everyday voice first, not
-  // last. `softDefault` alone already decides which voice a new chat opens on; this sort only
-  // fixes what is SEEN in the picker.
-  ...synced.filter((s) => !s.helperOf).sort((a, b) => (b.softDefault ? 1 : 0) - (a.softDefault ? 1 : 0)).flatMap((s) => [
+  ...listed.flatMap((s) => [
     `    - name: ${JSON.stringify(s.id)}`,
     `      label: ${JSON.stringify(s.label)}`,
     `      description: ${JSON.stringify(s.description)}`,
@@ -677,3 +675,5 @@ writeFileSync(AGENTS_STATE, `${JSON.stringify(rememberedAgents, null, 2)}\n`);
 writeFileSync(HELPERS_STATE, `${JSON.stringify(helperAgents, null, 2)}\n`);
 console.log(`wrote the modelSpecs block into ${CONFIG} and the voice -> agent map into ${AGENTS_STATE}`);
 console.log(`restart the api for it to be read: docker ${COMPOSE_ARGS.join(" ")} restart api`);
+// Last, once the voices are written down: a base that cannot be written stops nothing else, and still fails the sync.
+await syncBase();

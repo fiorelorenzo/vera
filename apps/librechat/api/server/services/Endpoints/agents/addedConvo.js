@@ -18,7 +18,7 @@ const { getMCPServerTools } = require('~/server/services/Config');
 const { getAccessibleMcpServerNames, getAccessibleMCPServers } = require('~/server/services/MCP');
 const { isFatalAgentInitializationError } = require('~/server/services/ToolService');
 const { getSkillDbMethods, canAuthorSkillFiles } = require('./skillDeps');
-const { asRun } = require('~/server/services/ownAgents');
+const { asRun, onChosenModel, isRefusal } = require('~/server/services/ownAgents');
 const db = require('~/models');
 
 const loadAddedAgent = (params) =>
@@ -201,6 +201,12 @@ const processAddedConvo = async ({
       ephemeralSkillsToggle,
     });
 
+    /** TENANT-ONLY: the model a person chose for an agent of their own; the account it names is for this client alone. */
+    const chosen = await onChosenModel(req, addedAgent);
+    const primaryAccount = req.user?.subscriptionAccount;
+    if (chosen.account != null) {
+      req.user.subscriptionAccount = chosen.account;
+    }
     const addedConfig = await initializeAgent(
       {
         req,
@@ -210,7 +216,7 @@ const processAddedConvo = async ({
         conversationId,
         parentMessageId,
         requestBody,
-        agent: addedAgent,
+        agent: chosen.agent,
         endpointOption,
         allowedProviders,
         accessibleSkillIds: scopedSkillIds,
@@ -253,7 +259,11 @@ const processAddedConvo = async ({
         getSkillByName: skillDbMethods.getSkillByName,
         getRoleByName: db.getRoleByName,
       },
-    );
+    ).finally(() => {
+      if (chosen.account != null) {
+        req.user.subscriptionAccount = primaryAccount;
+      }
+    });
 
     if (userMCPAuthMap != null) {
       Object.assign(userMCPAuthMap, addedConfig.userMCPAuthMap ?? {});
@@ -275,7 +285,8 @@ const processAddedConvo = async ({
 
     return { userMCPAuthMap };
   } catch (err) {
-    if (isFatalAgentInitializationError(err, { signal })) {
+    /* TENANT-ONLY: an own agent that may not run says why, rather than leaving the chat without it. */
+    if (isFatalAgentInitializationError(err, { signal }) || isRefusal(err)) {
       throw err;
     }
     logger.error('[processAddedConvo] Error processing addedConvo for parallel agent', err);

@@ -3,7 +3,7 @@ const { loadAgent: loadAgentFn } = require('@librechat/api');
 const { isAgentsEndpoint, removeNullishValues, Constants } = require('librechat-data-provider');
 const { getMCPServerTools } = require('~/server/services/Config');
 const { getAccessibleMCPServers } = require('~/server/services/MCP');
-const { asRun } = require('~/server/services/ownAgents');
+const { asRun, isRefusal } = require('~/server/services/ownAgents');
 const db = require('~/models');
 
 const loadAgent = (params) =>
@@ -30,7 +30,7 @@ const buildOptions = (req, endpoint, parsedBody, endpointType) => {
         error,
       );
       /* A refusal that says what to tell the person reaches them. */
-      if (error?.userFacingText) {
+      if (isRefusal(error)) {
         throw error;
       }
       return undefined;

@@ -38,7 +38,9 @@ jest.mock('~/server/services/tenantModel', () => ({
 }));
 
 const { AccessRoleIds, PermissionBits, ResourceType } = require('librechat-data-provider');
+const { applyDeferredToolLoading } = require('@librechat/api');
 const { asRun, neverATarget } = require('../ownAgents');
+const { keepHeldMcpTools } = require('../mcpToolHold');
 const agents = require('../tenantOwnAgents');
 const { checkPermission } = require('../PermissionService');
 const db = require('~/models');
@@ -100,8 +102,11 @@ async function synced({ base = BASE } = {}) {
   });
 }
 
+const firstVoiceOnly = mockModelSpecs.list;
+
 beforeEach(async () => {
   jest.restoreAllMocks();
+  mockModelSpecs.list = firstVoiceOnly;
   process.env.TENANT_ACCESS = JSON.stringify({
     owner: 'owner@example.com',
     member: { grants: [], voices: ['*'], connectors: ['crm', 'wiki'] },
@@ -265,21 +270,29 @@ describe('a turn of a saved agent', () => {
     await synced();
     const agent = await run(await saved());
     const first = await db.getAgent({ id: 'agent_first' });
-    const deferred = (options, key) =>
-      (options[key]?.defer_loading ?? options['*']?.defer_loading) === true;
-    /* A connector's tools arrive under names the entry never lists: the wildcard defers them. */
-    const loaded = [...agent.tools, 'search_pages_mcp_wiki'].filter(
-      (key) => !key.startsWith('sys__all__') && !deferred(agent.tool_options, key),
-    );
-    expect(loaded).toEqual([
+    /* A connector's tools arrive under names its entry never lists, and the memory capability registers its own. */
+    const names = [
+      ...agent.tools.filter((tool) => !tool.startsWith('sys__all__')),
+      'search_pages_mcp_wiki',
+      'set_memory',
+    ];
+    const loaded = (toolOptions) =>
+      applyDeferredToolLoading({
+        toolDefinitions: names.map((name) => ({ name })),
+        toolOptions,
+        capabilityToolNames: new Map([['memory', ['set_memory']]]),
+      })
+        .toolDefinitions.filter((tool) => !tool.defer_loading && tool.name !== 'tool_search')
+        .map((tool) => tool.name);
+
+    expect(loaded(agent.tool_options)).toEqual([
       'recall_mcp_memory',
       'request_handoff_mcp_escalation',
       'ask_user_question',
+      'set_memory',
     ]);
-    for (const key of loaded) {
-      expect(first.tools).toContain(key);
-      expect(deferred(first.tool_options, key)).toBe(false);
-    }
+    const asFirst = loaded(first.tool_options);
+    expect(asFirst).toEqual(expect.arrayContaining(loaded(agent.tool_options)));
   });
 
   it.each(['\n', '\r\n', '\r', '\u2028', '\u2029', '\u0085', '\v', '\f'])(
@@ -320,6 +333,44 @@ describe('a turn of a saved agent', () => {
     await expect(run(record)).rejects.toMatchObject({
       userFacingText: expect.stringContaining('veractl sync'),
     });
+  });
+
+  it('takes the first listed voice where none is the default', async () => {
+    await synced();
+    mockModelSpecs.list = [
+      { name: 'chat', preset: { agent_id: 'agent_first' } },
+      { name: 'acme', preset: { agent_id: 'agent_acme' } },
+    ];
+    const agent = await run(await saved());
+    expect(agent.tools).toContain('recall_mcp_memory');
+  });
+
+  it('keeps its installation services when the document is rewritten under it, and loses a connector taken away', async () => {
+    await synced();
+    const record = await saved();
+    const agent = await run(record);
+    const names = ['recall_mcp_memory', 'search_mcp_wiki'];
+    const held = () =>
+      keepHeldMcpTools({
+        agent,
+        toolRegistry: new Map(),
+        toolNames: names,
+        getAgent: db.getAgent,
+        getServers: async () => ({
+          names: Object.keys(mockConfigs),
+          aliases: new Map(),
+          healNames: [],
+        }),
+      });
+    expect(await held()).toEqual(names);
+
+    await agents.makeDraft(ada, { edit: record.id });
+    await agents.changeDraft(ada, { connectors: [] });
+    await agents.saveDraft(ada);
+    expect(await held()).toEqual(['recall_mcp_memory']);
+
+    await agents.deleteAgent(ada, record.id);
+    expect(await held()).toEqual([]);
   });
 
   it('is nothing for anybody but its owner', async () => {
