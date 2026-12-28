@@ -5,7 +5,9 @@
  * `features.teams`. Who may make a team or invite is `services/tenantTeamPermissions.js`.
  */
 const express = require('express');
-const { createTeamsHandlers, teamHoldings } = require('@librechat/api');
+const { createTeamsHandlers, createInviteLimit, teamHoldings } = require('@librechat/api');
+const { defaultTeamInvites } = require('~/server/services/tenantTeamInvites');
+const { mailOn } = require('~/server/services/tenantMail');
 const { teamsOn, mayMakeTeam, inviteReach } = require('~/server/services/tenantTeamPermissions');
 const { tenantAccess } = require('~/server/services/tenantAccess');
 const { requireJwtAuth } = require('~/server/middleware');
@@ -42,15 +44,21 @@ const handlers = createTeamsHandlers({
   inviteReach,
   homeName: (user) => tenantAccess(user.tenantId)?.teams?.name ?? process.env.APP_TITLE ?? 'Vera',
   holdings: teamHoldings,
-  /* Invitations are not built yet: a team has none. */
-  listInvites: async () => [],
-  forgetInvites: async () => {},
+  invites: defaultTeamInvites(),
+  inviteLimit: createInviteLimit(),
+  mailOn,
   recordAuditEntry: db.recordAuditEntry,
   auditFailClosed: process.env.AUDIT_LOG_FAIL_CLOSED === 'true',
 });
 
 router.get('/', handlers.list);
 router.post('/', handlers.create);
+/* Ahead of `/:teamId`: a team's id is never that word. */
+router.get('/invitations', handlers.myInvites);
+router.post('/invitations/:invitationId/accept', handlers.accept);
+router.post('/invitations/:invitationId/decline', handlers.decline);
+router.post('/:teamId/invitations', handlers.invite);
+router.delete('/:teamId/invitations/:invitationId', handlers.cancelInvite);
 router.get('/:teamId', handlers.read);
 router.patch('/:teamId', handlers.rename);
 router.post('/:teamId/close', handlers.close);

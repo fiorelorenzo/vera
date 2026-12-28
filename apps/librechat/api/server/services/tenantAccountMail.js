@@ -157,6 +157,23 @@ function createAccountMail(deps = {}) {
       }),
     );
 
+  /** An invitation into a team: the same link for an address with an account and one without. */
+  const teamInvite = ({ email, teamName, fromName, token, expiresAt }) =>
+    guarded('team_invite', async () => {
+      const { language, timeZone } = await readerAt(email);
+      return mailer().send({
+        to: email,
+        kind: 'team_invite',
+        language,
+        prepare: async (url) => ({
+          team: teamName,
+          from: fromName,
+          link: `${url}/invite#${token}`,
+          until: formatWhen(new Date(expiresAt), language, timeZone),
+        }),
+      });
+    });
+
   /** Tells somebody a team passed to them because its owner's account was erased. */
   const teamHandedOn = (email, team) =>
     guarded('team_owner', async () => {
@@ -224,7 +241,17 @@ function createAccountMail(deps = {}) {
     });
   }
 
-  return { link, requestReset, verifyAddress, ended, erased, teamHandedOn, noticeSignIn, readerAt };
+  return {
+    link,
+    requestReset,
+    verifyAddress,
+    ended,
+    erased,
+    teamHandedOn,
+    teamInvite,
+    noticeSignIn,
+    readerAt,
+  };
 }
 
 let shared;

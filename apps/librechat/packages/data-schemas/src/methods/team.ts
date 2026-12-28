@@ -33,6 +33,12 @@ export interface TeamMethods {
   findMembership: (teamId: string, userId: string) => Promise<MembershipRecord | null>;
   setMembershipRoles: (teamId: string, userId: string, roles: string[]) => Promise<void>;
   removeMembership: (teamId: string, userId: string) => Promise<void>;
+  addMembership: (
+    teamId: string,
+    userId: string,
+    roles: string[],
+    invitedBy: string,
+  ) => Promise<void>;
   /** Puts a removed membership back as it was. */
   restoreMembership: (membership: MembershipRecord) => Promise<void>;
   /** Passes on every team `userId` alone owns: to the longest-standing administrator, else member, else it closes. */
@@ -113,6 +119,17 @@ export function createTeamMethods(mongoose: typeof import('mongoose')): TeamMeth
     await memberships().deleteOne({ teamId, userId });
   };
 
+  const addMembership: TeamMethods['addMembership'] = async (teamId, userId, roles, invitedBy) => {
+    try {
+      await memberships().create({ teamId, userId, roles, invitedBy });
+    } catch (error) {
+      /* Accepted twice at once: they are in. */
+      if ((error as { code?: number }).code !== 11000) {
+        throw error;
+      }
+    }
+  };
+
   const restoreMembership: TeamMethods['restoreMembership'] = async (membership) => {
     await memberships().create(membership);
   };
@@ -164,6 +181,7 @@ export function createTeamMethods(mongoose: typeof import('mongoose')): TeamMeth
     findMembership,
     setMembershipRoles,
     removeMembership,
+    addMembership,
     restoreMembership,
     handOnTeamsOf,
   };

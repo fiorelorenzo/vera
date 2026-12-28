@@ -72,6 +72,15 @@ const TEXTS = {
         'What had already left {app}, such as mail you sent or cards filed on a tracker, stays with those services.',
       ],
     },
+    team_invite: {
+      subject: 'You are invited to a team on {app}',
+      lines: [
+        '{from} invites you to the team "{team}" on {app}.',
+        'The invitation is for this address alone and works until {until}.',
+      ],
+      action: 'See the invitation',
+      note: 'If you did not expect this, ignore this mail.',
+    },
     team_owner: {
       subject: 'A team on {app} is yours to run',
       lines: ['The team "{team}" on {app} has lost its owner, so you are its owner now.'],
@@ -146,6 +155,15 @@ const TEXTS = {
         'Il tuo account e i tuoi dati su {app} sono stati cancellati.',
         'Quello che era già uscito da {app}, come mail inviate o schede aperte su un tracker, resta in quei servizi.',
       ],
+    },
+    team_invite: {
+      subject: 'Ti hanno invitato in un team su {app}',
+      lines: [
+        '{from} ti invita nel team "{team}" su {app}.',
+        'L’invito vale solo per questo indirizzo, fino al {until}.',
+      ],
+      action: 'Guarda l’invito',
+      note: 'Se non te lo aspettavi, ignora questa mail.',
     },
     team_owner: {
       subject: 'Un team su {app} ora è affidato a te',

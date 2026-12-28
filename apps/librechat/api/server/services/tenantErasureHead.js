@@ -444,6 +444,11 @@ function createHeadEraser(deps) {
     await removed('openings', await deps.forgetSharedLinkViewer(userId));
     const Links = modelOf('SharedLink').collection;
     const Guests = raw('tenantguests');
+    /* Invitations they sent into a team stop with them. */
+    await removed(
+      'grants',
+      await gone(modelOf('Token').collection, { type: 'tenant_team', 'metadata.by': userId }),
+    );
     await removed('guests', await gone(Guests, { userId }));
     const theirGuests = await Guests.updateMany(
       { inviterId: userId },

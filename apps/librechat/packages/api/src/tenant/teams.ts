@@ -21,6 +21,8 @@ import type { RecordAuditEntry } from '~/admin/audit';
 import type { ServerRequest } from '~/types/http';
 import type { TeamPermission, TeamRoleView } from './teamRules';
 import type { TeamHolding } from './teamHoldings';
+import type { TeamInvites } from './teamInvites';
+import type { InviteLimit } from './teamInviteLimit';
 import { createAdminAuditEmitter } from '~/admin/audit';
 import { covers, teamPermissions, teamRolesOf, TEAM_PERMISSIONS } from './teamRules';
 
@@ -29,15 +31,6 @@ const ROLE_NAME_MAX = 40;
 const ROLES_MAX = 20;
 /** The people of the installation's own team listed at once. */
 const HOME_PEOPLE_MAX = 1000;
-
-export interface TeamInvite {
-  id: string;
-  email: string;
-  roles: string[];
-  invitedBy: { name: string; email: string } | null;
-  sentAt: Date;
-  endsAt: Date;
-}
 
 /** How far the installation lets the person invite, from the team they are asking about. */
 export type InviteReach = 'nobody' | 'accounts' | 'anybody';
@@ -68,9 +61,9 @@ export interface TeamsDeps
   inviteReach: (user: IUser) => InviteReach;
   homeName: (user: IUser) => string;
   holdings: TeamHolding[];
-  /** The pending invitations of a team, and their removal when it closes. */
-  listInvites: (teamId: string) => Promise<TeamInvite[]>;
-  forgetInvites: (teamId: string) => Promise<void>;
+  invites: TeamInvites;
+  inviteLimit: InviteLimit;
+  mailOn: () => boolean;
   recordAuditEntry?: RecordAuditEntry;
   auditFailClosed?: boolean;
 }
@@ -99,11 +92,15 @@ const refuse = (status: number, code: string): never => {
 
 /** The signed-in request, with the path's ids and whatever body came. */
 type TeamRequest = ServerRequest & {
-  params: Partial<Record<'teamId' | 'key' | 'userId', string>>;
-  body?: { name?: unknown; can?: unknown; roles?: unknown };
+  params: Partial<Record<'teamId' | 'key' | 'userId' | 'invitationId', string>>;
+  body?: { name?: unknown; can?: unknown; roles?: unknown; email?: unknown };
 };
 type Handler = (req: TeamRequest, res: Response) => Promise<unknown>;
 
+const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}$/;
+/** An id of a row, else one of nothing, so a malformed one is answered like a missing one. */
+const idFrom = (value: string | undefined): string =>
+  /^[0-9a-f]{24}$/i.test(value ?? '') ? String(value) : '0'.repeat(24);
 const PEOPLE_OF_HOME = { role: { $nin: [SystemRoles.GUEST, SystemRoles.PERSON] } };
 const userIdOf = (user: IUser): string => String(user._id ?? user.id);
 const owns = (member: MembershipRecord): boolean => member.roles.includes('owner');
@@ -133,7 +130,12 @@ export type TeamsHandlers = Record<
   | 'changeRole'
   | 'dropRole'
   | 'setMember'
-  | 'removeMember',
+  | 'removeMember'
+  | 'invite'
+  | 'cancelInvite'
+  | 'myInvites'
+  | 'accept'
+  | 'decline',
   Handler
 >;
 
@@ -299,7 +301,7 @@ export function createTeamsHandlers(deps: TeamsDeps): TeamsHandlers {
       team: await viewOf(user, team, keys),
       roles: team.kind === 'home' ? ([] as TeamRoleView[]) : teamRolesOf(team.roles),
       people: await peopleOf(user, team),
-      invitations: manages ? await deps.listInvites(teamId) : [],
+      invitations: manages ? await deps.invites.list(teamId) : [],
       mayInvite: manages ? deps.inviteReach(user) : 'nobody',
       owns: owned.filter((each) => each.count > 0),
     });
@@ -330,7 +332,7 @@ export function createTeamsHandlers(deps: TeamsDeps): TeamsHandlers {
       logger.error(`[tenant/teams] what team ${teamId} owns could not be handed over`, error);
       return refuse(500, 'close_failed');
     }
-    await deps.forgetInvites(teamId);
+    await deps.invites.forget(teamId);
     await deps.closeTeam(teamId);
     await audit(req, 'team.closed', team, {
       moved: moved.map((each) => `${each.kind}:${each.count}`).join(),
@@ -498,7 +500,71 @@ export function createTeamsHandlers(deps: TeamsDeps): TeamsHandlers {
     return res.status(204).end();
   };
 
+  const invite: Handler = async (req, res) => {
+    const { user, team, teamId, can } = await changing(req, 'members');
+    if (deps.inviteReach(user) === 'nobody') {
+      return refuse(403, 'invite_not_allowed');
+    }
+    if (!deps.mailOn()) {
+      return refuse(409, 'mail_off');
+    }
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const asked: unknown = req.body?.roles ?? ['member'];
+    if (!EMAIL.test(email) || !Array.isArray(asked) || asked.length === 0) {
+      return refuse(400, 'invalid');
+    }
+    const known = teamRolesOf(team.roles).map((role) => role.key);
+    if (!asked.every((key) => typeof key === 'string' && known.includes(key))) {
+      return refuse(409, 'unknown_role');
+    }
+    const roles = [...new Set(asked as string[])];
+    if (!covers(can, teamPermissions(team.roles, roles))) {
+      return refuse(403, 'beyond_own');
+    }
+    /* Asked of the members, never of the address: whether it has an account is not for the inviter to learn. */
+    if ((await peopleOf(user, team)).some((person) => person.email.toLowerCase() === email)) {
+      return refuse(409, 'already_member');
+    }
+    const wait = deps.inviteLimit(userIdOf(user));
+    if (wait > 0) {
+      res.set('Retry-After', String(wait));
+      return refuse(429, 'rate');
+    }
+    const invitation = await deps.invites.put({ team, inviter: user, email, roles });
+    await audit(req, 'team.member_changed', team, { invited: email, roles: roles.join() });
+    return res.status(201).json({ invitation });
+  };
+
+  const cancelInvite: Handler = async (req, res) => {
+    const { teamId } = await changing(req, 'members');
+    await deps.invites.cancel(teamId, idFrom(req.params.invitationId));
+    return res.status(204).end();
+  };
+
+  const myInvites: Handler = async (req, res) =>
+    res.json({ invitations: await deps.invites.mine(req.user as IUser) });
+
+  const accept: Handler = async (req, res) => {
+    const user = req.user as IUser;
+    const result = await deps.invites.accept(user, idFrom(req.params.invitationId));
+    if (!result.ok) {
+      return refuse(result.status, result.code);
+    }
+    await audit(req, 'team.member_changed', result.team, { userId: userIdOf(user), joined: true });
+    return res.json({ team: await viewOf(user, result.team, result.roles) });
+  };
+
+  const decline: Handler = async (req, res) => {
+    await deps.invites.decline(req.user as IUser, idFrom(req.params.invitationId));
+    return res.status(204).end();
+  };
+
   return {
+    invite: handle(invite),
+    cancelInvite: handle(cancelInvite),
+    myInvites: handle(myInvites),
+    accept: handle(accept),
+    decline: handle(decline),
     list: handle(list),
     create: handle(create),
     read: handle(read),

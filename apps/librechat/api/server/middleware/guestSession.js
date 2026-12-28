@@ -81,6 +81,8 @@ const PERSON_ALLOWED = [
   ['GET', new RegExp('^/api/user/export/file$')],
   ['GET', new RegExp('^/api/roles/PERSON$')],
   ['*', new RegExp('^/api/tenant/first-minutes$')],
+  /* the page behind a link mailed to them, which needs no session and is opened with one too */
+  ['POST', new RegExp('^/api/tenant/invites/(inspect|redeem)$')],
   /* the teams they are in: each call is judged by their place in the team (`routes/tenantTeams.js`) */
   ['*', new RegExp(`^/api/tenant/teams(/${SEG}){0,3}$`)],
 ];

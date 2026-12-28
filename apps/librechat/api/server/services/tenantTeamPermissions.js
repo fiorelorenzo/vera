@@ -8,6 +8,7 @@
 const { teamPermissions } = require('@librechat/api');
 const { can, tenantActive, tenantAccess } = require('~/server/services/tenantAccess');
 const { isOutsider } = require('~/server/services/guestRole');
+const { isAccessEnded } = require('~/server/services/accessEnded');
 const db = require('~/models');
 
 /** The installation has teams: `features.teams` of the tenant file. */
@@ -27,16 +28,15 @@ async function inATeam(person) {
   return (await db.findMembershipsOfUser(String(person.id ?? person._id))).length > 0;
 }
 
+/** Whether `person` may be in one more team. */
+const mayJoinTeam = async (person) => secondTeamAllowed() || !(await inATeam(person));
+
 /**
  * Whether `person` may make a team now.
  * @param {{ id?: string, _id?: unknown, email?: string, role?: string, tenantId?: string }} person
  */
 async function mayMakeTeam(person) {
-  return (
-    teamsOn(person) &&
-    can(person, 'teams.create') &&
-    (secondTeamAllowed() || !(await inATeam(person)))
-  );
+  return teamsOn(person) && can(person, 'teams.create') && (await mayJoinTeam(person));
 }
 
 /** How far the installation lets `person` invite: nobody, people who have an account, or anybody. */
@@ -60,7 +60,7 @@ function inviteReach(person) {
  */
 async function mayInvite(person, team, address) {
   const reach = inviteReach(person);
-  if (reach === 'nobody' || team.kind !== 'made') {
+  if (reach === 'nobody' || team.kind !== 'made' || isAccessEnded(person)) {
     return false;
   }
   const membership = await db.findMembership(String(team._id), String(person.id ?? person._id));
@@ -72,4 +72,4 @@ async function mayInvite(person, team, address) {
   );
 }
 
-module.exports = { teamsOn, mayMakeTeam, inviteReach, mayInvite };
+module.exports = { teamsOn, mayJoinTeam, mayMakeTeam, inviteReach, mayInvite };
