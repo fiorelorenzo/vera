@@ -17,3 +17,9 @@ A connector is a service Vera can use: mail, a tracker, a database. Open **Setti
 Actions set to ask wait for a yes in the chat. When a connector changes its actions, the new ones ask until someone looks at them.
 
 Removing a connector deletes it from the agents.
+
+## When a service is down
+
+A connector somebody else runs may stop answering for a while. Vera goes on as before: an update, a restart or a change of settings is not held up, and each agent keeps the tools it had of that service. The connector's row says **Does not answer since** with the date. Once it answers again Vera reads its tools by herself, within a few minutes where Settings is on. A scheduled run of an agent that uses it does not start until it answers. A key the service refuses is not this case: the row then says **Refuses our key**, and you save a new one.
+
+You cannot add a new connector while its service does not answer.

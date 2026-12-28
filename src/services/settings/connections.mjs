@@ -126,7 +126,7 @@ export function planOps(cur, request, email) {
  *   history: () => Promise<Array<{ personal?: boolean, author?: { email?: string } }>>,
  * }} options
  */
-export function createConnections({ current, can, change, undo, head, toolWatch = () => ({}), toolDigestsUnreadable = () => false, toolUse = () => ({}), credentials, connectorChecks, jobs, browsers, record, audit, history }) {
+export function createConnections({ current, can, change, undo, head, toolWatch = () => ({}), outages = () => ({}), toolDigestsUnreadable = () => false, toolUse = () => ({}), credentials, connectorChecks, jobs, browsers, record, audit, history }) {
   const notLoading = () => refuse("the current configuration does not load, so nobody can be checked against it; the operator can undo the last change with `veractl config undo`", "broken", 409);
 
   /**
@@ -156,6 +156,7 @@ export function createConnections({ current, can, change, undo, head, toolWatch 
       },
       credentials: credentials.list(cur.tenant, cur.config).filter((row) => refs.has(row.ref)).map((row) => ({ ...row, usedBy: row.usedBy.filter((use) => mine.includes(use.replace(/^server /, ""))) })),
       connectorChecks: connectorChecks.read(mine),
+      outages: outages(mine),
       // What changed on their own connectors since they last looked (`shared/tool-watch.mjs`).
       toolWatch: toolWatch(mine),
       // How many tools of each of their own connectors Vera's own rounds use; the shared ones are the admin area's to read.

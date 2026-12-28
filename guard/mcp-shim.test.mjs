@@ -69,6 +69,7 @@ async function withShim(t, env, fn, { pages = [] } = {}) {
       res.writeHead(200, { "content-type": "application/json" });
       if (req.url.endsWith("/challenge")) res.end(JSON.stringify(answers.challenge));
       else if (req.url.endsWith("/outcome")) res.end(JSON.stringify({ ok: true }));
+      else if (req.url.endsWith("/control")) res.end(JSON.stringify(answers.control ?? { allowed: true }));
       else if (req.url.endsWith("/browser-gate") && answers.gate) res.end(JSON.stringify(answers.gate));
       else res.end(JSON.stringify({ gated: false, approved: true, decisionId: "dec-1" }));
     });
@@ -96,11 +97,11 @@ async function withShim(t, env, fn, { pages = [] } = {}) {
     cdp.close();
     rmSync(dir, { recursive: true, force: true });
   });
-  const call = async (id, name, rawArgs) => {
+  const call = async (id, name, rawArgs, conversation) => {
     const { page, sees, ...args } = rawArgs ?? {};
     if (page !== undefined) args.pageHex = Buffer.from(page).toString("hex");
     if (sees !== undefined) args.seesHex = Buffer.from(sees).toString("hex");
-    shim.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } })}\n`);
+    shim.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args, ...(conversation ? { _meta: { "librechat/conversationId": conversation } } : {}) } })}\n`);
     const deadline = Date.now() + 8000;
     while (!replies.has(id)) {
       if (Date.now() > deadline) throw new Error(`no reply to ${name}`);
@@ -346,6 +347,59 @@ test("a line a page writes in its own text takes no label away from the gate", a
     assert.match(textOf(refused), /not on the page now/);
     assert.equal(gateCalls(seen).length, 1);
   }, { pages: [{ url: "https://example.test/plans", title: "Plans" }] });
+});
+
+// `within`, `find` and `full` (`long-reading.mjs`). The fake browser server renders whatever a call's `page` says.
+const listPage = (...names) => ['## Latest page snapshot', 'uid=3_0 RootWebArea "List" url="https://example.test/list"', ...names.map((name, i) => `  uid=3_${i + 1} button "${name}"`)].join("\n");
+
+test("find and within cut a new reading, and the browser server never sees the three arguments", async (t) => {
+  await withShim(t, {}, async ({ call, seen }) => {
+    await call(1, "take_snapshot", { page: listPage("Alpha", "Bravo") });
+    // The page is another by now: what is found is what is on it, and its labels are the gate's.
+    const found = textOf(await call(2, "take_snapshot", { find: "delta", page: listPage("Charlie", "Delta") }));
+    assert.match(found, /1 matches for "delta"/);
+    assert.ok(found.includes('uid=3_2 button "Delta"') && !found.includes("Bravo"), found);
+    assert.ok(snapshotPosts(seen).flatMap((body) => body.snapshot?.entries ?? []).some((entry) => entry[2] === "Delta"));
+    const part = textOf(await call(3, "take_snapshot", { within: "3_2", page: listPage("Charlie", "Delta") }));
+    assert.ok(part.includes('button "Delta"') && !part.includes("Charlie"), part);
+    assert.match(textOf(await call(4, "take_snapshot", { within: "9_9", page: listPage("Charlie") })), /gone from the page[\s\S]*button "Charlie"/);
+    // A verbose snapshot is the server's own, unless something is looked for in it.
+    assert.match(textOf(await call(5, "take_snapshot", { verbose: true, find: "Charlie", page: listPage("Charlie") })), /1 matches/);
+    const echoed = JSON.parse(textOf(await call(6, "take_snapshot", { full: true, find: "x", within: "1_1", echo: true })).split("\n").find((line) => line.startsWith("{")));
+    assert.deepEqual(Object.keys(echoed), ["echo"]);
+    assert.equal((await call(7, "take_snapshot", { within: "the list" })).isError, true);
+  });
+});
+
+test("after a handoff only a reading of the page is a look at it, not the lines find or within cut of one", async (t) => {
+  await withShim(t, {}, async ({ call, seen }) => {
+    const looked = async (id, args) => {
+      await call(id, "take_snapshot", { ...args, page: listPage("Alpha") });
+      await call(id + 1, "click", { uid: "3_1" });
+      return seen.findLast((s) => s.url.endsWith("/control") && s.body.tool === "click").body.lastSnapshotAt;
+    };
+    assert.equal(await looked(1, { find: "zzz" }), null);
+    assert.equal(await looked(3, { within: "3_1" }), null);
+    assert.equal(typeof (await looked(5, { full: true })), "number");
+  });
+});
+
+test("a long page is cut down after an action too, and find on it is a call like any other", async (t) => {
+  const long = [listPage("Alpha"), ...Array.from({ length: 900 }, (_, i) => `  uid=3_${i + 10} StaticText "row ${i} ${"x".repeat(60)}"`), '  uid=3_2000 button "Pay now"'].join("\n");
+  await withShim(t, {}, async ({ call, seen }) => {
+    for (const [id, name, args] of [[1, "take_snapshot", {}], [2, "click", { uid: "3_1", includeSnapshot: true }], [3, "wait_for", {}]]) {
+      const text = textOf(await call(id, name, { ...args, page: long }));
+      assert.match(text, /NOT THE WHOLE PAGE/, name);
+      assert.doesNotMatch(text, /Pay now/, name);
+      assert.ok(text.length < 40_000, `${name}: ${text.length}`);
+    }
+    assert.ok(textOf(await call(4, "take_snapshot", { full: true, page: long })).includes("row 899"));
+    assert.match(textOf(await call(5, "take_snapshot", { find: "row 899", page: long })), /1 matches for "row 899"/);
+    // The gate has the label of an element the reading only counted: the click is judged by it, with no new look.
+    await call(6, "take_snapshot", { page: long });
+    await call(7, "click", { uid: "3_2000" });
+    assert.equal(seen.findLast((s) => s.url.endsWith("/browser-gate")).body.target.elements[0].name, "Pay now");
+  });
 });
 
 test("a tool that only echoes page text is not read for labels, so a page cannot write them", async (t) => {

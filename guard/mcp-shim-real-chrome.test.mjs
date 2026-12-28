@@ -30,7 +30,13 @@ const DEVTOOLS = process.env.CHROME_DEVTOOLS_MCP || (existsSync(BUNDLED) ? BUNDL
 const SKIP = needs("a Chrome (CHROME_BIN, or google-chrome or chromium on PATH)", Boolean(CHROME)) || needs("chrome-devtools-mcp (CHROME_DEVTOOLS_MCP, or `npm ci` in deploy/browser-container)", Boolean(DEVTOOLS));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+const SECTION = (name) => `<section aria-label="${name}"><h2>${name}</h2>${Array.from({ length: 220 }, (_, i) => `<p>${name} line ${i}: keep the shelf dry and the labels turned outwards.</p>`).join("")}<button onclick="fetch('/bought/${name.toLowerCase()}')">Order ${name}</button></section>`;
+const LONG_PAGE = `<title>Stores</title><main><h1>Stores</h1><p>Six rooms.</p><button onclick="document.querySelector('[aria-label=Forge]').remove()">Clear out</button>${["Attic", "Barn", "Cellar", "Depot", "Eaves", "Forge"].map(SECTION).join("")}<p>The spare key is under the green pot.</p></main>`;
 const PAGES = {
+  "/long": LONG_PAGE,
+  "/ledger": `<title>Ledger</title><main><h1>Ledger</h1>${["January", "February", "March", "April", "May", "June"].map(SECTION).join("")}<p>The ledger code is under the red brick.</p></main>`,
+  // The browser gives every copy of a generated text one uid, and a page may write what reads like the server's own heading.
+  "/marked": `<title>Marked</title><style>span::before{content:"» "}</style><main><pre>intro\n## Extensions\ntail</pre>${Array.from({ length: 3000 }, (_, i) => `<div><span></span>item ${i} of the shelf</div>`).join("")}<button>Needle</button></main>`,
   "/shop": '<title>Shop</title><main><h1>Catalogue</h1><p>Three shoes, two bags.</p><button id="m" onclick="document.body.dataset.menu=1">Open menu</button></main>',
   "/wall": "<title>Just a moment...</title><h1>Verify you are human</h1><p>Checking your browser before you continue.</p>",
   "/checkout": '<title>Checkout</title><form action="/paid" method="post"><p>Total 12,00 EUR</p><button>Paga ora</button></form>',
@@ -53,7 +59,18 @@ const PAGES = {
   "/list": '<title>Things</title><main><h1>Things</h1><table aria-label="Things"><tbody><tr><td><div><a href="/shop?from=list"><span>Blue kettle</span></a></div></td><td><div><button onclick="fetch(\'/bought/kettle\')"><span>Keep</span></button></div></td></tr><tr><td><div><a href="/comment"><span>Red lamp</span></a></div></td><td><div><button onclick="fetch(\'/bought/lamp\')"><span>Keep</span></button></div></td></tr></tbody></table></main>',
 };
 
+// What a test started is ended in reverse order, and each end is named before the next thing starts: a start that fails (no
+// Chrome, no port) would otherwise leave the servers listening, and a test file with a live handle never ends.
+function endings(t) {
+  const ends = [];
+  t.after(async () => {
+    for (const end of ends.reverse()) await end();
+  });
+  return ends;
+}
+
 async function boot(t, env = {}) {
+  const ends = endings(t);
   const requests = [];
   const site = createServer((req, res) => {
     requests.push(`${req.method} ${req.url.split("?")[0]}`);
@@ -61,6 +78,7 @@ async function boot(t, env = {}) {
     res.end(PAGES[req.url.split("?")[0]] ?? "<title>Other</title>");
   });
   await new Promise((r) => site.listen(0, "127.0.0.1", r));
+  ends.push(() => site.close());
   const seen = [];
   const host = createServer((req, res) => {
     let body = "";
@@ -77,8 +95,14 @@ async function boot(t, env = {}) {
     });
   });
   await new Promise((r) => host.listen(0, "127.0.0.1", r));
+  ends.push(() => host.close());
   const profile = mkdtempSync(join(tmpdir(), "vera-shim-chrome-"));
+  ends.push(() => rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const chrome = spawn(CHROME, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-sandbox", "--disable-gpu", "about:blank"], { stdio: "ignore" });
+  ends.push(async () => {
+    chrome.kill("SIGKILL");
+    await new Promise((r) => (chrome.exitCode !== null || chrome.signalCode ? r() : chrome.once("exit", r)));
+  });
   let port;
   for (const until = Date.now() + 20_000; !port; await sleep(100)) {
     try {
@@ -88,42 +112,39 @@ async function boot(t, env = {}) {
     }
   }
   const base = `http://127.0.0.1:${host.address().port}`;
-  const shim = spawn(process.execPath, [SHIM, "--turn-tabs", "--", process.execPath, DEVTOOLS, "--browserUrl", `http://127.0.0.1:${port}`, "--no-usage-statistics"], {
-    env: { ...process.env, BROWSER_GATE_URL: `${base}/browser-gate`, BROWSER_BROKER_URL: `${base}/ensure`, BROWSER_INITIATOR: "person", ...env },
-    stdio: ["pipe", "pipe", "ignore"],
-  });
-  const replies = new Map();
-  onLines(shim.stdout, (line) => {
-    const m = JSON.parse(line);
-    replies.set(m.id, m);
-  });
-  t.after(async () => {
-    shim.kill();
-    chrome.kill("SIGKILL");
-    await new Promise((r) => (chrome.exitCode !== null || chrome.signalCode ? r() : chrome.once("exit", r)));
-    host.close();
-    site.close();
-    rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-  });
-  let seq = 0;
-  const rpc = async (method, params) => {
-    const id = ++seq;
-    shim.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
-    for (const until = Date.now() + 30_000; !replies.has(id); await sleep(10)) if (Date.now() > until) throw new Error(`no reply to ${method} ${JSON.stringify(params)}`);
-    return replies.get(id).result;
-  };
-  await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "0" } });
-  shim.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
-  await rpc("tools/list", {});
-  const call = async (name, args = {}) => {
-    const result = await rpc("tools/call", { name, arguments: args, _meta: { "librechat/conversationId": "conv-1" } });
-    return { isError: result.isError === true, text: result.content.filter((c) => c.type === "text").map((c) => c.text).join("\n") };
-  };
+  /** A mount of the browser: a shim of its own, with its own browser server, in front of the same Chrome. */
+  async function mount(conversation) {
+    const shim = spawn(process.execPath, [SHIM, "--turn-tabs", "--", process.execPath, DEVTOOLS, "--browserUrl", `http://127.0.0.1:${port}`, "--no-usage-statistics"], {
+      env: { ...process.env, BROWSER_GATE_URL: `${base}/browser-gate`, BROWSER_BROKER_URL: `${base}/ensure`, BROWSER_INITIATOR: "person", ...env },
+      stdio: ["pipe", "pipe", "ignore"],
+    });
+    ends.push(() => shim.kill());
+    const replies = new Map();
+    onLines(shim.stdout, (line) => {
+      const m = JSON.parse(line);
+      replies.set(m.id, m);
+    });
+    let seq = 0;
+    const rpc = async (method, params) => {
+      const id = ++seq;
+      shim.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
+      for (const until = Date.now() + 30_000; !replies.has(id); await sleep(10)) if (Date.now() > until) throw new Error(`no reply to ${method} ${JSON.stringify(params)}`);
+      return replies.get(id).result;
+    };
+    await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "0" } });
+    shim.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
+    await rpc("tools/list", {});
+    return async (name, args = {}) => {
+      const result = await rpc("tools/call", { name, arguments: args, _meta: { "librechat/conversationId": conversation } });
+      return { isError: result.isError === true, text: result.content.filter((c) => c.type === "text").map((c) => c.text).join("\n") };
+    };
+  }
+  const call = await mount("conv-1");
   const pageOf = (text, path) => Number(new RegExp(`^(\\d+): .*${path.replace("/", "\\/")}`, "m").exec(text)?.[1]);
   /** How often the site was asked for `request` (`"GET /shop"`). */
   const asked = (request) => requests.filter((r) => r === request).length;
   const tabs = async () => (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).filter((tab) => tab.type === "page").map((tab) => new URL(tab.url).pathname);
-  return { call, seen, pageOf, asked, tabs, origin: `http://127.0.0.1:${site.address().port}`, posted: (path) => seen.filter((s) => s.url === path).map((s) => s.body) };
+  return { call, mount, seen, pageOf, asked, tabs, origin: `http://127.0.0.1:${site.address().port}`, posted: (path) => seen.filter((s) => s.url === path).map((s) => s.body) };
 }
 
 test("a wall on another tab raises nothing, a wall on the page opened is caught, and a turn's tabs are reported", { skip: SKIP, timeout: 120_000 }, async (t) => {
@@ -207,6 +228,75 @@ test("the shortened reading says each thing once, and the uids it shows are the 
   const next = await s.call("click", { pageId: page, uid: link, includeSnapshot: true });
   assert.equal(next.isError, false, next.text);
   for (const until = Date.now() + 5000; !s.asked("GET /comment"); await sleep(50)) assert.ok(Date.now() < until, "the link was not followed");
+});
+
+test("a long page is read in parts: find and within take a new reading, and their uids are the ones to act on", { skip: SKIP, timeout: 120_000 }, async (t) => {
+  const s = await boot(t);
+  const page = selectedPageId((await s.call("new_page", { url: `${s.origin}/long` })).text);
+  const first = (await s.call("take_snapshot", { pageId: page })).text;
+  assert.match(first, /NOT THE WHOLE PAGE/);
+  assert.ok(first.length < 40_000, String(first.length));
+  for (const name of ["Attic", "Forge"]) assert.match(first, new RegExp(`heading "${name}"`), "the outline has every heading");
+  assert.doesNotMatch(first, /Forge line 219/);
+
+  const found = (await s.call("take_snapshot", { pageId: page, find: "green pot" })).text;
+  assert.match(found, /1 matches for "green pot"/);
+  const within = /heading "Forge"[\s\S]*?within: "(\d+_\d+)"/.exec(first)[1];
+  const part = (await s.call("take_snapshot", { pageId: page, within })).text;
+  assert.match(part, /Forge line 219/);
+  const uid = /uid=(\S+) button "Order Forge"/.exec(part)[1];
+  assert.equal((await s.call("click", { pageId: page, uid })).isError, false);
+  for (const until = Date.now() + 5000; !s.asked("GET /bought/forge"); await sleep(50)) assert.ok(Date.now() < until, "the button of the part was not the one clicked");
+  // An element that is still there has the uid it had.
+  assert.ok((await s.call("take_snapshot", { pageId: page, within })).text.includes(`uid=${uid} button "Order Forge"`));
+  const again = (await s.call("take_snapshot", { pageId: page, find: "Order Barn" })).text;
+  const barn = /uid=(\S+) button "Order Barn"/.exec(again)[1];
+  assert.equal((await s.call("click", { pageId: page, uid: barn })).isError, false);
+  for (const until = Date.now() + 5000; !s.asked("GET /bought/barn"); await sleep(50)) assert.ok(Date.now() < until, "the button that was found was not the one clicked");
+});
+
+test("one mount never gets a part of another's page, and a page another mount changed says so: nothing is kept", { skip: SKIP, timeout: 180_000 }, async (t) => {
+  const s = await boot(t);
+  const other = await s.mount("conv-2");
+  const mine = selectedPageId((await s.call("new_page", { url: `${s.origin}/long` })).text);
+  const theirs = selectedPageId((await other("new_page", { url: `${s.origin}/ledger` })).text);
+  const read = async (call, pageId, args = {}) => (await call("take_snapshot", { pageId, ...args })).text;
+  const stores = await read(s.call, mine);
+  const ledger = await read(other, theirs);
+  const partOf = (text, name) => new RegExp(`heading "${name}"[\\s\\S]*?within: "(\\d+_\\d+)"`).exec(text)[1];
+  assert.match(await read(s.call, mine, { find: "red brick" }), /Nothing found/);
+  assert.match(await read(other, theirs, { find: "green pot" }), /Nothing found/);
+  // Each mount's server numbers its own uids: a uid of the other's names an element of this page or none.
+  assert.doesNotMatch(await read(s.call, mine, { within: partOf(ledger, "June") }), /(January|June) line|Ledger/);
+  assert.doesNotMatch(await read(other, theirs, { within: partOf(stores, "Forge") }), /(Attic|Forge) line|Stores/);
+
+  // The other mount changes the page this one read: what was read of it is not answered from.
+  const forge = partOf(stores, "Forge");
+  assert.match(await read(s.call, mine, { within: forge }), /Forge line 219/);
+  const tab = s.pageOf((await other("list_pages")).text, "/long");
+  const clear = /uid=(\S+) button "Clear out"/.exec(await read(other, tab, { find: "Clear out" }))[1];
+  assert.equal((await other("click", { pageId: tab, uid: clear })).isError, false);
+  const after = await read(s.call, mine, { within: forge });
+  assert.match(after, new RegExp(`That part is gone from the page: no element ${forge} is on it now`));
+  assert.doesNotMatch(after, /Forge line/);
+  assert.match(await read(s.call, mine, { find: "Forge line 219" }), /Nothing found/);
+});
+
+test("on a page of generated marks every part can be asked for, and a line shaped like a heading ends nothing", { skip: SKIP, timeout: 180_000 }, async (t) => {
+  const s = await boot(t);
+  const page = selectedPageId((await s.call("new_page", { url: `${s.origin}/marked` })).text);
+  const read = async (args = {}) => (await s.call("take_snapshot", { pageId: page, ...args })).text;
+  const reached = new Set();
+  const follow = async (text, depth) => {
+    for (const item of text.match(/item \d+ of the shelf/g) ?? []) reached.add(item);
+    assert.ok(depth < 5 && text.length < 40_000, `${depth}: ${text.length}`);
+    for (const [, within] of text.matchAll(/characters.*; within: "(\d+_\d+)"\]/g)) await follow(await read({ within }), depth + 1);
+  };
+  const first = await read();
+  assert.match(first, /NOT THE WHOLE PAGE/);
+  await follow(first, 0);
+  assert.equal(reached.size, 3000);
+  assert.match(await read({ find: "Needle" }), /button "Needle"/);
 });
 
 test("a script reads an ordinary page and cannot act on it, none runs on a money page or over a draft; an unread element is looked up and judged", { skip: SKIP, timeout: 120_000 }, async (t) => {
