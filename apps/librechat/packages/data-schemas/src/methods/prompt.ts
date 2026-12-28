@@ -882,13 +882,15 @@ export function createPromptMethods(
     };
     const buildPublic = () =>
       deps.findPublicResourceIds(ResourceType.PROMPTGROUP, PermissionBits.VIEW, undefined, true);
+    /* TENANT-ONLY: what everyone of the installation reads is not a person account's (`getUserPrincipals`). */
+    const outsider = role === SystemRoles.PERSON;
     const buildOwned = () => getOwnedPromptGroupIds(userId, true);
 
     if (generation === undefined) {
       /** The marker could not be read; guessing a generation could serve an orphaned entry */
       const [accessibleIds, publiclyAccessibleIds, ownedPromptGroupIds] = await Promise.all([
         buildAccessible(),
-        buildPublic(),
+        outsider ? [] : buildPublic(),
         buildOwned(),
       ]);
       return { accessibleIds, publiclyAccessibleIds, ownedPromptGroupIds };
@@ -903,7 +905,7 @@ export function createPromptMethods(
     );
 
     const [publiclyAccessibleIds, ownedPromptGroupIds] = await Promise.all([
-      resolveCachedIds(scopedKey('public'), generationKey, buildPublic),
+      outsider ? [] : resolveCachedIds(scopedKey('public'), generationKey, buildPublic),
       resolveCachedIds(scopedKey(`owned:${userId}`), generationKey, buildOwned),
     ]);
 
