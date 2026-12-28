@@ -1233,6 +1233,61 @@ it('lets only the browser owner stop the exact response after provider settlemen
   await f.client.post(`/api/agents/responses/${id}/cancel`).send({}).expect(200);
 });
 
+it('answers the Stop when the provider proof is released underneath it', async () => {
+  GenerationJobManager.configure({
+    jobStore: new InMemoryJobStore({ ttlAfterComplete: 60_000 }),
+    eventTransport: new InMemoryEventTransport(),
+  });
+  const jobs = (GenerationJobManager as unknown as { jobStore: InMemoryJobStore }).jobStore;
+  const f = await fixture();
+  let started!: () => void;
+  const providerStarted = new Promise<void>((resolve) => (started = resolve));
+  f.setGenerate(async (signal) => {
+    started();
+    await new Promise<void>((resolve) => {
+      signal.addEventListener('abort', () => resolve(), { once: true });
+    });
+    throw new Error('cancelled');
+  });
+  const release = GenerationJobManager.finishProviderTerminalPersistence.bind(GenerationJobManager);
+  let reached!: () => void;
+  const stopReleasing = new Promise<void>((resolve) => (reached = resolve));
+  /* The run's own publication waits, so the Stop publishes and is the first to release. */
+  const finishTerminal = storage.finishTerminal.bind(storage);
+  const publication = jest.spyOn(storage, 'finishTerminal').mockImplementation(async (...args) => {
+    if (!new Error().stack?.includes('retirement.ts')) await stopReleasing;
+    return finishTerminal(...args);
+  });
+  /* Between the Stop's read of the job and its drain record, another releaser finishes whole. */
+  const finalize = jobs.finalizeTerminalPersistence.bind(jobs);
+  const overtaken = jest
+    .spyOn(jobs, 'finalizeTerminalPersistence')
+    .mockImplementationOnce(async (streamId, createdAt, event) => {
+      const job = (await jobs.getJob(streamId))!;
+      await release(streamId, createdAt, job.providerExecutionId!, job.providerExecutionOwnerId);
+      reached();
+      return finalize(streamId, createdAt, event);
+    });
+  try {
+    const created = await f.client
+      .post('/api/agents/v1/responses')
+      .auth(f.credential.key, { type: 'bearer' })
+      .send({ model: 'agent', input: 'Owner Stop', background: true, store: true });
+    await providerStarted;
+    const stopped = await f.client
+      .post(`/api/agents/responses/${created.body.id}/cancel`)
+      .send({});
+    expect(overtaken).toHaveBeenCalled();
+    expect(stopped.status).toBe(200);
+    expect(stopped.body).toMatchObject({ id: created.body.id, status: 'cancelled' });
+    expect(await GenerationJobManager.getJob(created.body.id)).toBeUndefined();
+  } finally {
+    reached();
+    publication.mockRestore();
+    overtaken.mockRestore();
+  }
+});
+
 it('denies browser cancellation for foreign owners, tenants, execution credentials, disabled policy and revoked source', async () => {
   const f = await fixture();
   const { id, owner } = await ownerPause(f.credential.id);
