@@ -391,6 +391,12 @@ function canPickVoice(user) {
 }
 
 /**
+ * The one server somebody only in a team reaches, their own memory (its bank is filled from their id, `bankOf`); undefined where the
+ * installation keeps none. Their role holds no permission, `MCP_SERVERS.USE` included, so the permission check asks this too (`MCP.js`).
+ */
+const personServer = (user) => tenantAccess(user?.tenantId)?.memoryServer?.name;
+
+/**
  * Whether `user` may reach the server `serverName` (a connector, a browser profile, a service of the installation): a server
  * with an owner (`serverOwners`) is that person's alone, whatever role anyone else holds, an administrator included; one of the
  * installation's own services (`serviceServers`: dispatch, a handoff mount, skills, artifacts...) is reached by what governs it
@@ -398,9 +404,9 @@ function canPickVoice(user) {
  * reached by the roles whose `connectors` list it.
  */
 function canReachConnector(user, serverName) {
-  /* Somebody only in a team reaches one server, their own memory: its bank is filled from their id (`bankOf`). */
   if (isPerson(user)) {
-    return serverName === tenantAccess(user?.tenantId)?.memoryServer?.name;
+    const own = personServer(user);
+    return own !== undefined && serverName === own;
   }
   if (isGuest(user)) {
     return false;
@@ -823,6 +829,7 @@ module.exports = {
   installationVoices,
   canPickVoice,
   canReachConnector,
+  personServer,
   isServiceServer,
   isGoogleServer,
   reachableServers,
