@@ -421,7 +421,9 @@ describe('a person account never spends the installation’s money', () => {
 
   it('builds their client at the vendor’s own address, with their key and nothing configured here', async () => {
     const api = require('@librechat/api');
-    api.setTenantPlaceholderResolver((value) => value.replace('{{VERA_IDENTITY:own-key}}', 'signed'));
+    api.setTenantPlaceholderResolver((value) =>
+      value.replace('{{VERA_IDENTITY:own-key}}', 'signed'),
+    );
     await api.noteOwnKeyHolder(uid, ['vendor-openai', 'vendor-anthropic', 'vendor-google']);
     keyAnswer = { own: true, key: 'sk-pat-own' };
     process.env.ANTHROPIC_USE_VERTEX = 'true';
