@@ -79,8 +79,8 @@ export function planProfile({ config, profile, cdpUrl, made, mount, owner, voice
   if (voices !== null) {
     const known = new Set(list.map((voice) => voice?.id));
     for (const id of target) {
-      if (!known.has(id)) return none("invalid", `"${id}" is not a voice of this installation`);
-      if (!mayTouch(id) && !current.includes(id)) return none("forbidden", `"${id}" is not a voice you may use`);
+      if (!known.has(id)) return none("invalid", `"${id}" is not an agent of this installation`);
+      if (!mayTouch(id) && !current.includes(id)) return none("forbidden", `"${id}" is not an agent you may use`);
     }
     // A voice the caller may not touch keeps the profile if it has it.
     target = [...new Set([...target.filter((id) => mayTouch(id)), ...current.filter((id) => !mayTouch(id))])];
@@ -89,7 +89,7 @@ export function planProfile({ config, profile, cdpUrl, made, mount, owner, voice
   let name = mount;
   const at = mount ? servers.findIndex((server) => server?.name === mount) : -1;
   // A browser mount no voice uses does not load, so an operator's profile always keeps at least one: the operator's mount is theirs to remove.
-  if (at >= 0 && !made && voices !== null && target.length === 0) return none("no_voice", "this profile is part of the installation's own configuration and stays used by at least one voice; the operator removes its mount");
+  if (at >= 0 && !made && voices !== null && target.length === 0) return none("no_voice", "this profile is part of the installation's own configuration and stays used by at least one agent; the operator removes its mount");
   const dropMount = made && at >= 0 && voices !== null && target.length === 0;
   if (at >= 0) {
     if (!dropMount && normalizeEmail(servers[at].owner) !== owner) ops.push({ op: "set", path: ["servers", at, "owner"], value: owner });

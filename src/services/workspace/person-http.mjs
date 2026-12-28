@@ -120,7 +120,7 @@ export function createPersonRoutes({ workspace, authorize, tenant, maxBytes = MA
     // One a run holds (409) is there too: the save then says it is busy.
     const own = rest.length > 0 && isOwnVoice(voice) ? await workspace.stat(caller, { path: voice }) : null;
     const theirs = rest.length > 0 && (voicesOf(caller).includes(voice) || own?.ok === true || own?.status === 409);
-    if (!theirs) return refuse(400, "a file goes inside a voice's folder", "refused");
+    if (!theirs) return refuse(400, "a file goes inside an agent's folder", "refused");
     if (Number(req.headers["content-length"]) > maxBytes) return refuse(413, `a file is capped at ${maxBytes} bytes`, "too_large");
     const buffer = await readCapped(req, res, maxBytes);
     if (buffer === null) return true;
@@ -149,7 +149,7 @@ export function createPersonRoutes({ workspace, authorize, tenant, maxBytes = MA
     const { caller } = who;
     if (caller.voice) {
       req.resume();
-      return json(res, 403, { error: "a voice's identity is not the person's: the Files page names no voice" });
+      return json(res, 403, { error: "an agent's identity is not the person's: the Files page names no agent" });
     }
     const send = (result) => (result.ok ? json(res, 200, { ...result, ok: undefined }) : refusal(res, result));
 
@@ -190,7 +190,7 @@ export function createPersonRoutes({ workspace, authorize, tenant, maxBytes = MA
     // A file goes into a voice's folder: one that exists, or one of the voices the person uses. A new top-level folder no voice owns is not a place.
     const top = await topFolders(caller);
     if (!top.ok) return refusal(res, top);
-    if (!top.entries.some((entry) => entry.name === args.to.split("/").find((part) => part !== "" && part !== "."))) return json(res, 400, { error: "the destination goes inside a voice's folder", code: "refused" });
+    if (!top.entries.some((entry) => entry.name === args.to.split("/").find((part) => part !== "" && part !== "."))) return json(res, 400, { error: "the destination goes inside an agent's folder", code: "refused" });
     return send(await workspace.move(caller, args));
   };
 }

@@ -282,7 +282,7 @@ export function createTextWriter({
       } catch (error) {
         model = null;
         logger.warn(
-          `[textWriter] ${toolName} keeps the voice's text: ${(error as Error)?.message ?? error}`,
+          `[textWriter] ${toolName} keeps the agent's text: ${(error as Error)?.message ?? error}`,
         );
       }
     }
@@ -311,7 +311,7 @@ export function createTextWriter({
             return args;
           })
           .catch((error) => {
-            logger.warn(`[textWriter] ${input.toolName} keeps the voice's text: ${error?.message}`);
+            logger.warn(`[textWriter] ${input.toolName} keeps the agent's text: ${error?.message}`);
             return null;
           });
         calls.set(input.toolUseId, call);

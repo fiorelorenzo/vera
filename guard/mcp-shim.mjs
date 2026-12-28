@@ -43,7 +43,7 @@ import { HANDOFF_IDENTITY_META, HANDOFF_TOOL_NAMES, handoffTools, createHandoffC
 import { WORKSPACE_TOOL_NAMES, WORKSPACE_ENV, IDENTITY_META, workspaceTools, createWorkspaceClient } from "./workspace-tools.mjs";
 import { judgeCall, parseSnapshot, splitSnapshot, hasSnapshotLines, createLabelCache, targetFor, uidsOf, enterOf, isCodeHost, isMessagePage, isMoneyPage, isSubmitCall } from "./gate-rules.mjs";
 import { readScript, SCRIPT_REFUSAL_HINT } from "./script-reader.mjs";
-import { shortReading } from "./short-reading.mjs";
+import { reading, requestOf, LONG_READING, READING_HELP, READING_PROPERTIES } from "./long-reading.mjs";
 import { randomBytes } from "node:crypto";
 import {
   secretTools, registerFn, probeFn, fillFn, stateFn, parseEvalResult, parsePagesAgainst, runsScript, isPageTarget, workersFn, pageIdOf, originOfUrl, collectStrings, clearFn, sweepFn, refusalText, createSecretGuard,
@@ -282,19 +282,25 @@ const TOUCH_TOOLS = new Set(["click", "fill", "fill_form"]);
 const SNAPSHOT_TEXT_MAX = 4_000_000;
 // The model is given each tree without what it says twice (`short-reading.mjs`), after everything that reads the whole one has
 // read it. A `verbose` snapshot it asked for itself is the server's own: the one call that gives every address whole.
-// Answers the texts as they were, which the password guard looks at too, or nothing where none changed.
+// Answers the texts as they were, which the password guard looks at too, or nothing where none changed. A page too long to hand
+// over is given as its outline and its parts, and `within`, `find` and `full` of a `take_snapshot` cut the new reading that
+// call took (`long-reading.mjs`).
 function shortenResult(pending, msg) {
-  if (!SNAPSHOT_TOOLS.has(pending.tool) || (pending.tool === "take_snapshot" && pending.args?.verbose === true)) return undefined;
+  const request = pending.request ?? {};
+  if (!SNAPSHOT_TOOLS.has(pending.tool) || (pending.tool === "take_snapshot" && pending.args?.verbose === true && !request.within && !request.find)) return undefined;
   const whole = [];
   for (const part of Array.isArray(msg.result?.content) ? msg.result.content : []) {
     if (part?.type !== "text" || typeof part.text !== "string" || !hasSnapshotLines(part.text)) continue;
-    const short = shortReading(part.text);
+    const short = reading(part.text, request, { limit: READING_LIMIT });
     if (short === part.text) continue;
     whole.push(part.text);
     part.text = short;
   }
   return whole.length ? whole : undefined;
 }
+
+// The characters from which a page is handed over in parts.
+const READING_LIMIT = Number(process.env.BROWSER_READING_LIMIT ?? LONG_READING);
 // Whether the browser server has handed out uids in this shim's life.
 let sawTree = false;
 async function noteSnapshot(text, pageId) {
@@ -306,10 +312,49 @@ async function noteSnapshot(text, pageId) {
   await postSnapshot(snap);
 }
 
+// What the browser server says when the element a call names is not there: nothing was done to it. The guard picks no other:
+// the answer carries the page as it is now, and whatever the model calls next is judged, and asked about, as a new call.
+const ELEMENT_TOOLS = new Set(["click", "drag", "hover", "fill", "fill_form", "upload_file"]);
+const GONE = /^(?:Error: )?(?:Failed to interact with the element with uid [^\s"]+\. )?Element (?:with )?uid "?([^\s"]+)"? (?:not found on page \d+|no longer exists on the page)\./;
+// An element taken off the page can still be held by the browser server, which then waits for it and gives up: gone only if a
+// reading no longer shows it.
+const WAITED = /^(?:Error: )?Failed to interact with the element with uid (\d+_\d+)\. The element did not become interactive/;
+
+// Answers the call with the page as it is now, and true; or false where `waited` and the element is still there, or no
+// reading says, so that the browser server's own answer stands.
+async function answerGone(id, name, args, uid, { waited = false } = {}) {
+  const pageId = Number.isInteger(args?.pageId) ? args.pageId : undefined;
+  const asks = pageId === undefined ? {} : { pageId };
+  const said = { type: "text", text: `Not done: element ${uid} is not on the page now.` };
+  // A wait that ran out may have run out after the act, so this does not say that nothing was done.
+  if (waited) said.text = `Element ${uid} is not on the page now, and the wait for it ran out: see whether it took effect before doing it again.`;
+  if (name === "fill_form") said.text += " Fields listed before it may already be filled: look at what each holds.";
+  const msg = { jsonrpc: "2.0", id, result: { isError: true, content: [said] } };
+  let whole;
+  // A reading like any other: not taken while a typed password is held, its labels with the gate, the bot challenge looked for.
+  const asked = Date.now();
+  const read = SECRET_ON && await secretBlocked("take_snapshot", asks) ? null : await callChild("take_snapshot", asks, 10_000).catch(() => null);
+  const tree = read ? resultText(read) : "";
+  const readable = read?.result?.isError !== true && hasSnapshotLines(tree);
+  if (waited && (!readable || new RegExp(`^ *uid=${uid}(?: |$)`, "m").test(tree))) return false;
+  if (readable) {
+    await noteSnapshot(tree, pageId);
+    lastSnapshotAt = asked;
+    const note = await challengeNote({ tool: "take_snapshot", args: asks }, read);
+    // After a wait the act may have happened (a button its own success removes), so no repeat is invited.
+    said.text += waited ? " This is the page as it is now." : " This is the page as it is now: choose the element on it and call again.";
+    msg.result.content.push(...read.result.content.filter((part) => part.type === "text"));
+    if (note) msg.result.content.push({ type: "text", text: note });
+    whole = shortenResult({ tool: "take_snapshot" }, msg);
+  } else said.text += " Call take_snapshot and use the uid it shows.";
+  send(msg, name, whole);
+  return true;
+}
+
 // Nothing is asked for lack of information. A call on an element the shim holds no label for, and every key that could
 // press or send, is looked at first: a fresh snapshot, taken by code (a uid names the same element across snapshots), and
-// then judged like any other. An element that is still not there cannot be judged and is not acted on. An open dialog
-// blocks a snapshot, so for an accept the tab's address is what is read.
+// then judged like any other. An element that is still not there cannot be judged and is not acted on: its uid is what
+// `lookFirst` answers. An open dialog blocks a snapshot, so for an accept the tab's address is what is read.
 const LOOKS = new Set(["click", "drag", "upload_file", "fill", "fill_form", "press_key", "type_text", "handle_dialog"]);
 const ACTS_ON_ELEMENT = new Set(["click", "drag", "upload_file"]);
 async function lookFirst(name, args) {
@@ -328,7 +373,7 @@ async function lookFirst(name, args) {
   } catch {
     // Judged on what is held.
   }
-  return ACTS_ON_ELEMENT.has(name) && unknown() ? "Not run: that element is not on the page now. Call take_snapshot and use the uid it shows." : null;
+  return ACTS_ON_ELEMENT.has(name) && unknown() ? uidsOf(args).find((uid) => !labels.get(uid)) : null;
 }
 // The tab's address and title alone, held and posted like a snapshot with nothing in it.
 async function notePage(pageId) {
@@ -1575,7 +1620,13 @@ const onChildLine = (line) => {
       if (TABS_ON) added.push(KEEP_PAGE_TOOL);
       msg.result.tools.push(...added);
     }
-    if (added.length > 0) send(msg, "tools/list");
+    // The three ways to ask for a long page are the guard's own: the browser server never sees them.
+    const snapshot = Array.isArray(msg.result?.tools) ? msg.result.tools.find((t) => t.name === "take_snapshot") : undefined;
+    if (snapshot) {
+      snapshot.description = `${snapshot.description ?? ""} ${READING_HELP}`;
+      snapshot.inputSchema = { ...snapshot.inputSchema, type: "object", properties: { ...snapshot.inputSchema?.properties, ...READING_PROPERTIES } };
+    }
+    if (added.length > 0 || snapshot) send(msg, "tools/list");
     else emit(msg, line, "tools/list");
     return;
   }
@@ -1629,13 +1680,21 @@ const onChildLine = (line) => {
   inflight.delete(msg.id);
   pending.releaseFront?.();
   const succeeded = !msg.error && msg.result?.isError !== true;
-  // Only a tree the model is given counts as the page read again after a handoff.
-  if (succeeded && pending.tool === "take_snapshot") lastSnapshotAt = pending.asked;
+  // Only a tree the model is given counts as the page read again after a handoff: not the few lines `find` or `within` cut of one.
+  if (succeeded && pending.tool === "take_snapshot" && !pending.request?.find && !pending.request?.within) lastSnapshotAt = pending.asked;
   // A new_page that failed is not vouched for, and may still have opened its tab (a navigation that timed out leaves it): a request on that
   // tab is refused with the way on (open the page again), and the next new_page may go. It is still this turn's tab to close.
   const reportsTab = Boolean(pending.conversation) && OPENS_TABS.has(pending.tool) && (succeeded || pending.tool === "new_page");
   if (!succeeded && !reportsTab) pending.unlock?.();
   if (pending.decision) reportOutcome(pending.decision, pending.tool, succeeded);
+  const named = !succeeded && ELEMENT_TOOLS.has(pending.tool) ? GONE.exec(firstText) : null;
+  const waited = !succeeded && ELEMENT_TOOLS.has(pending.tool) && !named ? WAITED.exec(firstText) : null;
+  if (named || waited) {
+    asking.run(msg.id, async () => {
+      if (!(await answerGone(msg.id, pending.tool, pending.args, (named ?? waited)[1], { waited: Boolean(waited) }))) emit(msg, line, pending.tool);
+    }).catch(() => emit(msg, line, pending.tool));
+    return;
+  }
   // held below until the service has the labels, or the model's next call could reach the head's hook first.
   const snapshotText = succeeded && SNAPSHOT_TOOLS.has(pending.tool) ? resultText(msg) : "";
   const labelsSent = snapshotText && hasSnapshotLines(snapshotText) ? noteSnapshot(snapshotText, pending.args?.pageId) : null;
@@ -1769,6 +1828,14 @@ onLines(process.stdin, (line) => {
     );
     return;
   }
+  let request;
+  if (name === "take_snapshot") {
+    request = requestOf(msg.params?.arguments);
+    if (request.error) {
+      refuseText(msg.id, request.error);
+      return;
+    }
+  }
   // The model's own screenshot is asked for as a JPEG small enough to reach it (model-screenshot.mjs).
   if (name === "take_screenshot") {
     msg.params.arguments = screenshotArgs(msg.params.arguments);
@@ -1776,16 +1843,17 @@ onLines(process.stdin, (line) => {
   }
   // The tree is how the guard reads what a uid is. With a `filePath` the browser server writes it to a file and the result
   // carries none of it, so the model keeps uids the guard never saw; without one the tree comes back in the result.
-  if (name === "take_snapshot" && msg.params?.arguments && typeof msg.params.arguments === "object" && "filePath" in msg.params.arguments) {
+  if (name === "take_snapshot" && msg.params?.arguments && typeof msg.params.arguments === "object"
+    && ["filePath", "within", "find", "full"].some((key) => key in msg.params.arguments)) {
     // Only the line that is forwarded: the password guard still reads the call as it was made and refuses it while a value is held.
     const forwarded = JSON.parse(line);
-    delete forwarded.params.arguments.filePath;
+    for (const key of ["filePath", "within", "find", "full"]) delete forwarded.params.arguments[key];
     line = JSON.stringify(forwarded);
   }
   // Not awaited inline: every message is id-matched, so a gated call can sit for hours while
   // snapshots and reads keep flowing through the same pipe.
   asking.run(msg.id, async () => {
-    const call = { line, tool: name, args: msg.params?.arguments, attempts: 0, conversation };
+    const call = { line, tool: name, args: msg.params?.arguments, attempts: 0, conversation, request };
     inflight.set(msg.id, call);
     if (READ_ONLY.has(name)) {
       const limit = limitOf(call.args);
@@ -1971,10 +2039,12 @@ onLines(process.stdin, (line) => {
       return;
     }
     const gone = await lookFirst(name, msg.params.arguments);
-    if (gone) {
+    if (gone !== null) {
       unlockNewPage();
       inflight.delete(msg.id);
-      refuseText(msg.id, gone);
+      // The guard's own no: the browser server was never asked to act.
+      times.refused(msg.id);
+      await answerGone(msg.id, name, msg.params.arguments, gone);
       return;
     }
     let verdict;

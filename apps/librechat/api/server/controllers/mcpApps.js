@@ -5,11 +5,13 @@ const { CacheKeys, resolveMCPAppCspLimits } = require('librechat-data-provider')
 const {
   createAuthIdentityContext,
   createMCPAppsController,
+  mcpAppBindingAgent,
   prepareMCPAuthorizationMutation,
 } = require('@librechat/api');
 const { getMCPManager, getFlowStateManager, getMCPServersRegistry } = require('~/config');
 const { getAppConfig, invalidateCachedTools } = require('~/server/services/Config');
 const { approvalOf } = require('~/server/services/tenantMcpCall');
+const { mayAppCall } = require('~/server/services/ownAgentLevels');
 const { createOpenIDSessionTokenProvider } = require('~/server/services/OpenIDSessionRefresh');
 const {
   clearMCPAuthorizationFenceRetry,
@@ -33,7 +35,13 @@ module.exports = createMCPAppsController({
   /** TENANT-ONLY: the reading every out-of-chat call takes. An App has no card, so what would ask is refused like what is denied. */
   authorizeAppTool: async (req, serverName, toolName, toolArguments) => {
     const decide = approvalOf(req.config?.endpoints?.agents?.toolApproval, serverName);
-    return (await decide(toolName, toolArguments)) === 'allow';
+    if ((await decide(toolName, toolArguments)) !== 'allow') {
+      return false;
+    }
+    /* A view an agent of the person's own made calls at that agent's level. The binding was verified before this is asked,
+       so the agent it names is the one the head signed when the view was made. */
+    const agentId = mcpAppBindingAgent(req.body?.serverBinding);
+    return agentId == null || mayAppCall(req, agentId, serverName, toolName, toolArguments);
   },
   getOperationBudget: () => getMCPManager().appOperationBudget,
   getFlowManager: () => getFlowStateManager(getLogStores(CacheKeys.FLOWS)),

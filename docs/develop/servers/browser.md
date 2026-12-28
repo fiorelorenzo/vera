@@ -137,7 +137,7 @@ post in their name, rotating a key and switching a service to live. The gate rea
 |---|---|
 | `navigate_page` | **never.** Navigation is reading. No URL pattern gates it. |
 | `click`, `drag` | the label of the element, resolved from the newest snapshot that named its uid, plus the dialog or form it sits in, matches one of the six classes (Italian and English); or it is a send: a bare `Send`/`Invia`/`Pubblica`/`Posta`... in a composing dialog or page, on a mail or chat app, on X, LinkedIn, Facebook or Instagram ("Reply" there only in a composing one), or anywhere with the keys that send in its name (`Invia (Ctrl-Invio)`, `Send (⌘Enter)`). A `Cancel`/`Annulla` button does not inherit its dialog's words. |
-| a uid the guard holds no label for | **never asked for that.** Before anything is judged the shim takes a fresh snapshot of the tab by code (a uid names the same element across snapshots), posts its labels and judges the element like any other. One that is still not there is not acted on: the model is told to take a snapshot. So is every Enter, Return, space, submit key and typed line break, so it is judged on the page as it is now; for a dialog accept, which no snapshot can precede, the tab's address is read. |
+| a uid the guard holds no label for | **never asked for that.** Before anything is judged the shim takes a fresh snapshot of the tab by code (a uid names the same element across snapshots), posts its labels and judges the element like any other. One that is still not there is not acted on, and the answer carries the page as it is now (below, "An element that is gone"). So is every Enter, Return, space, submit key and typed line break, so it is judged on the page as it is now; for a dialog accept, which no snapshot can precede, the tab's address is read. |
 | `press_key`, `handle_dialog` | a call with no uid asks only on an action page, by the path of the page it acts on (`/checkout`, `/payouts`, `/transfers`, `/bonifici`, `/cassa`, `/delete-account`, `/elimina-account`, `/settings/danger`, `/api-keys`...; the host is never evidence, and neither is another tab). A key that presses no button (`Tab`, an arrow) never asks, and a dialog `dismiss` confirms nothing. **Enter, Return, space** (alone or in a chord) and a `type_text` with a `submitKey` press whatever has the keyboard and nothing names it: they ask when a button the keyboard could press matches a class (`Paga ora`, `Delete account`) or is a send, or a commit verb on a money page (below). **In a message box** an Enter or a typed line break is itself the send: always in a chat (WhatsApp, Telegram, Messenger, Slack, Teams, Discord, LinkedIn and X messages, and any box named "Write a message"/"Scrivi un messaggio"), with Ctrl or ⌘ on a mail or social page or composing dialog; in a comment box or a chat window (`Aa`) of a social site; Shift+Enter, a search box and a sign-in screen (an email, phone or password box) never. An Enter whose buttons the guard can list is judged through them alone; one with no button to read on an action page still asks. Which buttons: where the keyboard is is the element the last `click`/`fill` acted on, if that came after the newest snapshot of the tab, else the one the browser marked `focused`; a focused button is the only one; a search box or a field in a search landmark presses none; a field in a form or dialog presses that form's buttons; with no focus to read, every button of the page. |
 | `fill`, `fill_form`, `type_text` | the value is a Luhn-valid card number, or the field is labelled as a card field (`Card number`, `CVV`, `Numero di carta`). **Nothing else typed asks**, an IBAN, an amount or the words of a message included: filling a form moves nothing until it is submitted, so the ask is on the click that submits. A `type_text` with a `submitKey` is a submit and is judged as an Enter (above). |
 | a click, Enter or dialog answer on a commit verb, on a money page | **asks** (rule `label:commit-on-action-page`, class `moneyActionPage`): the label of the element is a commit verb (`Conferma`, `Confirm`, `Autorizza`, `Authorize`, `Paga`, `Pay`, `Esegui`, `Execute`, `Invia`, `Send`, `Submit`, `Acquista`, `Buy`, `Purchase`, `Place order`, `Ordina`, `Completa`, `Complete`; whole word, any case, trailing words allowed: `Conferma bonifico`) and the page it acts on (the page of the newest snapshot of that tab) has an action path such as `/bonifico/`, `/checkout` or `/payouts`, or matches the money surfaces (a bank's own site, whose path says nothing). This is the click that moves the money on a bank's transfer page, whose button says only `CONFERMA` and matches none of the six classes. A step that only leads to a summary (`Prosegui`, `Continua`, `Avanti`) is not a commit verb; a back-out label (`Annulla`, `Indietro`) never asks. |
@@ -342,6 +342,59 @@ A record whose quotes cannot be told from its attributes is passed on as the ser
 1,000,000 characters, one that takes more than half a second or anything that fails is passed on whole: a page is never lost to this. It
 costs about 40 ms for a tree of 400,000 characters.
 
+### A long page
+
+A reading whose short tree has more than **40,000 characters** is not handed over whole (`guard/long-reading.mjs`). The figure
+is over the 90th percentile of the readings of 30 days (29,003 characters, unshortened), so most pages never meet it; the long ones
+measured on public sites were 90,000 to 125,000 shortened. It applies to `take_snapshot`, `wait_for` and every action called with
+`includeSnapshot`. `BROWSER_READING_LIMIT` in the shim's environment changes it (the eval does).
+
+- **What is written**: a first line that says it is not the whole page and how much is left out; an open dialog, its controls before its words; the focused element;
+  the outline (headings with their level, landmarks, dialogs, tables, lists, forms); the start of the main content; and, for each
+  run of elements left out, one line with its controls, texts and characters, the heading it is under and the uid to ask for it.
+  Short runs are written instead of named, and where the lines of the parts would take too much the outline names less. Every element
+  is written or inside exactly one named part. The uid of a part is one the tree has once: Chrome gives every copy of a generated text
+  (a bullet, a mark) one uid, so such a text names nothing.
+- **`within: "<uid>"`** gives that part, or that element with all under it, or, for an element with nothing under it, that element and
+  what follows it; a part still over the limit comes cut the same way. Where the uid is no longer on the page, the answer says that
+  part is gone and gives the page as it is.
+- **`find: "<words>"`** gives the elements whose name, text or value holds every word, with what is around each and the part it is in:
+  20 at most, then how many more there are. A run of neighbouring elements that has the words one after another is given too, and said
+  to be across neighbouring elements: it may be a sentence broken by a word in bold or two boxes side by side, which the tree does not
+  tell apart. A long line is cut around the word. An address is not searched.
+- An empty `within` or `find` counts as not given.
+- **`full: true`** gives the whole short tree, as before. `verbose: true` without `within` or `find` is still the server's own.
+- A line over 8,000 characters is cut, with a mark, in anything but a whole reading or `full: true`.
+- A page no part of which could be named (no uid of its own anywhere in a stretch) gives its start, says it cannot be divided, and
+  `find` and `full` still work.
+- A tree the guard cannot take apart (over 1,000,000 characters, more than half a second, or not in the server's form) is not handed
+  over whole either unless `full` asks: its start is given, `find` looks through it line by line and `within` says it cannot.
+
+The three arguments are the guard's: it adds them to the schema of `take_snapshot` (about 300 tokens of a voice's eager budget) and
+never sends them to the browser server. The guard's lines are those that do not start with `uid=` after their indent: a page's own
+words are always on a line that does, and where a guard line quotes a page's heading it is in quotation marks.
+
+**Each asking is a new reading.** `within`, `find` and `full` take a `take_snapshot` like any other, with its labels, its bot wall
+check, its password filter and the handoff and held-browser rules, and cut what comes back. A `find` or a `within` is not, after a
+handoff, the new look a click then waits for: only a reading of the page is. An element that is still there keeps its
+uid, so a part named by one reading can be asked of the next. Nothing is held between calls. A first version kept each tab's last tree
+and answered from it: it said a page did not hold words that had appeared on it since, and another mount's click left it naming a
+button that had changed. Half a second of a new look costs less than knowing when an old one is still the page.
+
+In read mode `take_snapshot` takes `within` and `find` and no `full`: a round is held to 40,000 characters of a tree, whatever it asks.
+
+### An element that is gone
+
+A form that is drawn again gets new elements, and a call made from the old reading names one that is not there. The call is not
+done, and the answer says so and carries the short reading of the page as it is now, its labels already with the gate, so the
+next call can be the action itself. This covers `click`, `drag`, `hover`, `fill`, `fill_form` and `upload_file`, whether the
+guard finds out before forwarding or the browser server answers so. The browser server can still hold an element taken off the
+page: it waits 5 seconds for it and gives up, and the guard then reads the page and answers this way only where the element is
+no longer in it, without saying that nothing was done, since a wait can run out after the act. A `fill_form` may have filled the
+fields listed before the missing one, and the answer says that too. The guard never picks another element, and the next call goes through the gate again:
+an approval is bound to the whole uid (`call-binding.mjs`), so a yes for the old element does not cover the new one, while a
+decline still matches by the second half of the uid. No reading is added while a typed password is held or asked for.
+
 ### How long each phase of a browser action takes
 
 A click's duration as the head measures it starts when the call is dispatched, so it counts the wait behind the other calls sent with it and says nothing of where the time went. The shim therefore times every `tools/call` itself (`guard/call-times.mjs`) and, once the answer is written, posts one record to `POST /browser-gate/times`. Nothing waits for that post, and a service that cannot take it costs the figure and nothing else. A call the client gives up on is recorded at that moment, as failed.
@@ -498,7 +551,7 @@ holds as reads, it does not.
 | tool | what it does |
 | --- | --- |
 | `open_page` | loads an address of the start's site in the round's own tab; with no `url`, the start |
-| `take_snapshot` (`verbose`) | the open page's tree, shortened as for a chat unless `verbose`; at most 40,000 characters, with how many lines are left out |
+| `take_snapshot` (`verbose`, `within`, `find`) | the open page's tree, shortened and, where long, in parts as for a chat (below); at most 40,000 characters, with how many lines are left out |
 | `wait_for` (`text`, `timeout` at most 10 s) | waits for a text, then the tree |
 | `scroll_page` (`down`, `up`) | one fixed script of the guard's, in a world the page's scripts do not reach |
 | `close_page` | closes the round's tab |

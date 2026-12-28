@@ -288,6 +288,8 @@ const startServer = async () => {
   require('./services/tenantMcp').registerTenantPlaceholders();
   /** TENANT-ONLY: the pages a project chat carries, where the installation has a projects service. */
   require('./services/projectPages').registerProjectPages();
+  /** TENANT-ONLY: a person's own agent is refused, never asked, what its level of a connector does not let run. */
+  require('./services/ownAgentLevels').registerOwnAgentRefusal();
   await initializeFavorites(await loadCustomConfig(false, { storageSelection: true }));
   registerShutdownTask('favorites persistence', closeFavorites, { priority: -100 });
   const appConfig = await getAppConfig({ baseOnly: true });
@@ -581,6 +583,8 @@ const startServer = async () => {
   app.use('/api/tenant/outside/functions', routes.outsideFunctions);
   /** TENANT-ONLY: the apps a person let in, and closing them. */
   app.use('/api/tenant/outside/apps', routes.outsideApps);
+  /** TENANT-ONLY: the guide's pages and pictures; the pictures take no session, so it is mounted before the router below. */
+  app.use('/api/tenant/guide', routes.tenantGuide);
   /** TENANT-ONLY: the out-of-band message channel for this deployment. */
   app.use('/api/tenant', routes.tenant);
   /** TENANT-ONLY: the live browser panel's stream, pictures and handoff (404 unless TENANT_BROWSER_PANEL). */

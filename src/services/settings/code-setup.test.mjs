@@ -108,7 +108,7 @@ test("choosing a voice writes the code server and its key, and unchoosing the la
   const s = await makeSettings({ tenantText: on() });
   t.after(s.cleanup);
   const [voice] = file(s).voices;
-  await refused(s.settings.codeSetup.voices(ADMIN, { voices: ["nobody"] }), 422, /no voice/);
+  await refused(s.settings.codeSetup.voices(ADMIN, { voices: ["nobody"] }), 422, /no agent/);
   await s.settings.codeSetup.voices(ADMIN, { voices: [voice.id] });
   assert.equal(file(s).servers.find((server) => server.name === "code").transport.url, "http://127.0.0.1:8329/mcp");
   assert.ok(file(s).voices[0].servers.includes("code"));

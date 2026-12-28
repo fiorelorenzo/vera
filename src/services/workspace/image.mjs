@@ -41,7 +41,7 @@ export function imageTypeOf(buffer) {
 
 /**
  * `buffer` is a png, jpeg, webp, gif or avif already identified by its first bytes. Answers `{ ok, buffer, mimeType, width, height }` with the ORIGINAL
- * dimensions, or `{ ok: false }` when the bytes do not decode as `mimeType`, take over DECODE_TIMEOUT_S to, or cannot be brought within MAX_OUT_BYTES. A picture over either limit is scaled to fit
+ * dimensions, and `shownWidth` where the picture was scaled down, or `{ ok: false }` when the bytes do not decode as `mimeType`, take over DECODE_TIMEOUT_S to, or cannot be brought within MAX_OUT_BYTES. A picture over either limit is scaled to fit
  * (never enlarged) as jpeg, or as png and then webp when it has transparency, which jpeg would flatten.
  *
  * `strip` re-encodes even a picture within both limits, so that none of its metadata is handed on; `maxPixels` refuses a larger one before it is decoded.
@@ -68,13 +68,16 @@ export async function fitForModel(buffer, mimeType, { strip = false, maxPixels }
     for (const side of SIDES) {
       if (side < MAX_SIDE && side >= Math.max(base.info.width, base.info.height)) continue;
       const at = () => bounded(base.data, raw).resize({ width: side, height: side, fit: "inside", withoutEnlargement: true });
+      // The width of what is shown, for a caller that points at the picture and has to know how far it was scaled.
+      const shownWidth = Math.round(base.info.width * Math.min(1, side / Math.max(base.info.width, base.info.height)));
+      const shown = shownWidth < width ? { shownWidth } : {};
       if (hasAlpha) {
         const png = await at().png({ compressionLevel: 9 }).toBuffer();
-        if (png.length <= MAX_OUT_BYTES) return { ok: true, buffer: png, mimeType: "image/png", width, height };
+        if (png.length <= MAX_OUT_BYTES) return { ok: true, buffer: png, mimeType: "image/png", width, height, ...shown };
       }
       for (const quality of QUALITIES) {
         const out = hasAlpha ? await at().webp({ quality }).toBuffer() : await at().jpeg({ quality, mozjpeg: true }).toBuffer();
-        if (out.length <= MAX_OUT_BYTES) return { ok: true, buffer: out, mimeType: hasAlpha ? "image/webp" : "image/jpeg", width, height };
+        if (out.length <= MAX_OUT_BYTES) return { ok: true, buffer: out, mimeType: hasAlpha ? "image/webp" : "image/jpeg", width, height, ...shown };
       }
     }
     return { ok: false };

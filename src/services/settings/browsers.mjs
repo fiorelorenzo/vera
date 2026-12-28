@@ -671,7 +671,7 @@ export function createBrowsers({ ownChanges = createOwnChangeCount(), file, audi
       if (keys.length === 0) throw refuse("send what changes: `owner`, `voices`, `purpose` or `label`", "invalid");
       if (keys.includes("label") && typeof body.label !== "string") throw refuse("the name is a line of text", "invalid");
       if (keys.includes("purpose") && typeof body.purpose !== "string") throw refuse("the purpose is a line of text", "invalid");
-      if (keys.includes("voices") && (!Array.isArray(body.voices) || body.voices.length > MAX_VOICES || body.voices.some((id) => typeof id !== "string"))) throw refuse("the voices are a list of voice ids", "invalid");
+      if (keys.includes("voices") && (!Array.isArray(body.voices) || body.voices.length > MAX_VOICES || body.voices.some((id) => typeof id !== "string"))) throw refuse("the agents are a list of agent ids", "invalid");
       if (keys.includes("owner") && (typeof body.owner !== "string" || !EMAIL.test(body.owner.trim()))) throw refuse("the owner is an email address", "invalid");
       const writer = can(tenant, caller.email, CAPABILITY.write);
       let owner = entry.owner;
@@ -692,7 +692,7 @@ export function createBrowsers({ ownChanges = createOwnChangeCount(), file, audi
       let voices = null;
       if (keys.includes("voices") || (owner !== entry.owner && oldMount !== null)) {
         if (typeof change !== "function" || typeof current !== "function") throw fail("this service cannot change the configuration", "not_enabled", 409);
-        if (owner === null) throw refuse("give the profile an owner before voices use it", "no_owner");
+        if (owner === null) throw refuse("give the profile an owner before agents use it", "no_owner");
         const cur = await current();
         // An administrator may touch every shared voice, never one that belongs to another person.
         const mayTouch = (id) => canUseVoice(tenant, caller.email, id) || (writer && voiceOwner(tenant, id) === null);
@@ -714,7 +714,7 @@ export function createBrowsers({ ownChanges = createOwnChangeCount(), file, audi
           const planned = structuredClone(cur.config);
           const guard = (now, verdict) => {
             if (!isDeepStrictEqual(now.config, planned)) throw fail("the configuration changed while this was being worked out; try again", "conflict", 409);
-            if (!verdict.paths.every((path) => ["servers", "voices", "credentials"].includes(path[0]))) throw fail("a browser's owner and voices change servers, voices and the bearer's name, and nothing else", "forbidden", 403);
+            if (!verdict.paths.every((path) => ["servers", "voices", "credentials"].includes(path[0]))) throw fail("a browser's owner and agents change servers, agents and the bearer's name, and nothing else", "forbidden", 403);
           };
           const note = typeof body.note === "string" ? body.note : undefined;
           try {
@@ -803,7 +803,7 @@ export function createBrowsers({ ownChanges = createOwnChangeCount(), file, audi
       };
       if (!entry.createdHere) throw refuse("this profile is part of the installation's own configuration: the operator removes it, not Settings", "operators");
       const mount = mountsOf(tenant).get(portOf(entry.info.cdpUrl));
-      if (mount) throw refuse(`the connector ${mount.server} uses this profile: remove or change that connector first, so no voice is left pointing at nothing`, "mounted", [{ path: "servers", message: mount.server }]);
+      if (mount) throw refuse(`the connector ${mount.server} uses this profile: remove or change that connector first, so no agent is left pointing at nothing`, "mounted", [{ path: "servers", message: mount.server }]);
       let result;
       try {
         result = await adapter.remove({ name });

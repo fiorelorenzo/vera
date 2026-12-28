@@ -107,7 +107,7 @@ test("an identity with no usable uid, email or key cannot be signed", () => {
 test("a voice claim is signed, verified and validated; an edited one is refused", () => {
   const value = signIdentity({ ...WHO, voice: "elia" }, KEYS.head, { now: NOW });
   assert.equal(verifyIdentity(value, VERIFIER, { now: NOW }).identity.voice, "elia");
-  assert.throws(() => signIdentity({ ...WHO, voice: "../x" }, KEYS.head, { now: NOW }), /voice/);
+  assert.throws(() => signIdentity({ ...WHO, voice: "../x" }, KEYS.head, { now: NOW }), /agent/);
   assert.equal(verifyIdentity(reclaimed(value, (claims) => ({ ...claims, voice: "lucia" })), VERIFIER, { now: NOW }).reason, "bad signature");
 });
 

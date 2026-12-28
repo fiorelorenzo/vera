@@ -8,8 +8,8 @@ jest.mock('~/server/middleware', () => ({
     if (!raw) {
       return res.status(401).json({ message: 'Unauthorized' });
     }
-    const [id, email] = String(raw).split(':');
-    req.user = { id, email, role: 'USER' };
+    const [id, email, role = 'USER'] = String(raw).split(':');
+    req.user = { id, email, role };
     return next();
   },
 }));
@@ -105,6 +105,16 @@ describe('the Skills page’s routes into the person’s library', () => {
     const response = await request(app).get('/api/tenant/library/rules').set(asUser(ADA));
     expect(response.status).toBe(403);
     expect(asked).toEqual([]);
+  });
+
+  it('reads the rules of somebody only in a team with no section, signed as outside the installation', async () => {
+    mockSections.allowed = false;
+    const res = await request(app)
+      .get('/api/tenant/library/rules')
+      .set({ 'x-test-user': `${SAM.id}:${SAM.email}:PERSON` });
+    expect(res.status).toBe(200);
+    expect(asked[0].headers['x-vera-identity'].split('.')[0]).toBe('v3');
+    expect(claimsOf(asked[0].headers)).toMatchObject({ uid: SAM.id, address: SAM.email });
   });
 
   it('lists the library with the tenant’s voices, for the session’s person', async () => {

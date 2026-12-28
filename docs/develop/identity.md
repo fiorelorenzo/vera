@@ -20,8 +20,8 @@ claims: { kid, tid, uid, address, iat, exp, aud }
 
 - A member's value is `v2`, the bytes it always was: a fixed vector holds it in `identity.test.mjs` and in the head's spec.
 - A verifier that does not know `v3` refuses it as malformed, so a service of a release before refuses it too. A claim inside `v2` would have been ignored.
-- A verifier refuses `v3` unless its door passes `outsiders: true` (`verifyIdentity`, `callerFromHeaders`). The doors that do are the erasure and the export of a person.
-- The head signs `v3` only for the audiences of `OUTSIDE_AUDIENCES` (`tenantIdentity.js`), which is empty, and for an erasure and an export. A service that signs for work with nobody at hand passes `outside: true` to `signIdentity`. A guest is signed nothing.
+- A verifier refuses `v3` unless its door passes `outsiders: true` (`verifyIdentity`, `callerFromHeaders`). The doors that do are the erasure and the export of a person, and the skills service's for the three rules files of a person's own library (`library-http.mjs`): somebody outside is asked for no capability there, and every other door of that service refuses them.
+- The head signs `v3` only for the audiences of `OUTSIDE_AUDIENCES` (`tenantIdentity.js`), which is `skills`, and for an erasure and an export. A service that signs for work with nobody at hand passes `outside: true` to `signIdentity`. A guest is signed nothing.
 - It names no voice, project or machine, and it never travels inside a value of before.
 - The identity carries `address`, never `email`, and `callerOf` answers `{ userId, address, outside: true }`: no roster, `owner:` or grant is matched against it. An empty address holds no role (`capabilities.mjs`), so it holds no capability either. Code asks `outside === true` and infers nothing from `address`.
 
@@ -156,7 +156,7 @@ It covers the person and shared collections kept by a model or by `tenantCollect
 - **Another person** is only told apart where the owner is an account id and somebody is signed in. Another person's email or owner hash goes unsaid, and so do the encrypted collections.
 - **Named work and open records are not said.** The installation's own work (`installationWork`, `runAsSystem`) and a query that asks only for records a grant opened to the person asking (see below) are left out; a change to an open record only where the grant was to change it. A `save()` is never left out for that.
 - **Exceptions are wide.** `OWNER_EXCEPTIONS` (`packages/data-schemas/src/tenant/owner.ts`) skips all of `aclentries`.
-- A native query written without the wrapper, a model's own `bulkWrite`, a `$lookup` or `$unionWith` into another collection, an owner an update or a replacement removes, an upsert written as a pipeline and a team's records (no owner field yet) are not judged. The query a `populate` makes may name no file.
+- A native query written without the wrapper, a model's own `bulkWrite`, a `$lookup` or `$unionWith` into another collection, an owner an update or a replacement removes, and an upsert written as a pipeline are not judged. A team's records (`verateams`, `veramemberships`) name their team, or the person a membership is about; which teams the asking person is in is not known where the query runs, so another team's id is not told apart. The query a `populate` makes may name no file.
 
 ### Refusing them (designed, not built)
 

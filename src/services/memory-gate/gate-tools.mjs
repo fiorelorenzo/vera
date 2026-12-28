@@ -19,7 +19,7 @@ export const GATE_TOOLS = Object.freeze([
     name: "answer_memory_conflict",
     description:
       "Record the person's answer to a memory conflict a recall marked (open_conflicts). Only after the person answered the question; never answer for them. "
-      + "It closes the conflict for every voice and machine: the memory that lost is invalidated (restorable), the one that holds is confirmed.",
+      + "It closes the conflict for every agent and machine: the memory that lost is invalidated (restorable), the one that holds is confirmed.",
     inputSchema: {
       type: "object",
       properties: {

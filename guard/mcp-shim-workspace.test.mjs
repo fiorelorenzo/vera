@@ -163,7 +163,7 @@ test("another person's profile is refused, and so is a voice that does not mount
 test("a call the head did not sign for a voice saves nothing: no identity, no voice, another audience", async (t) => {
   await withShim(t, {}, async ({ ask, filesOf }) => {
     assert.match(textOf(await save(ask, { url: INVOICE_URL, path: "a.pdf" })), /could not tell whose chat/);
-    assert.match(textOf(await save(ask, { url: INVOICE_URL, path: "a.pdf" }, head(undefined))), /\(403\).*names no voice/);
+    assert.match(textOf(await save(ask, { url: INVOICE_URL, path: "a.pdf" }, head(undefined))), /\(403\).*names no agent/);
     assert.match(textOf(await save(ask, { url: INVOICE_URL, path: "a.pdf" }, head("immobilsistem", { aud: "workspace-files" }))), /\(401\)/);
     // The model cannot write the identity itself: `_meta` is the head's, and an argument of that name is just an unknown argument.
     const argument = await save(ask, { url: INVOICE_URL, path: "a.pdf", "vera/identity": head("immobilsistem")["vera/identity"] });

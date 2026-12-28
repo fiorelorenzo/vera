@@ -13,6 +13,12 @@ test("a reworded label, a different case or an added stopword is the same action
   assert.equal(hash("fill", { value: "Delete the repository", uid: "1_7" }), a, "key order is not identity");
 });
 
+test("an approval's hash keeps the uid whole: an element drawn again is another element, whatever its second half", () => {
+  const exact = (uid) => callHash({ tool: "click", args: { uid }, origin: "https://example.test", exact: true });
+  assert.notEqual(exact("3_4"), exact("1_4"));
+  assert.equal(exact("1_4"), exact("1_4"));
+});
+
 test("a click retried after a read-only snapshot renumbered its uid is the same click", () => {
   const first = hash("click", { uid: "1_4" });
   assert.equal(hash("click", { uid: "2_4" }), first, "the snapshot prefix of a uid is not identity");

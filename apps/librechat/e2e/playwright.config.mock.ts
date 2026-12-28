@@ -166,6 +166,8 @@ const vanillaOverrides = {
      `first-minutes.spec.ts` puts its own account in them (`docs/develop/head/new-chat.md`, "The first minutes"). */
   TENANT_FIRST_MINUTES: 'false',
   VERA_TENANT_ID: E2E_TENANT_ID,
+  /* TENANT-ONLY: the guide the head's image carries, here the checkout's own pages (`guide-in-head.spec.ts`). */
+  TENANT_GUIDE_DIR: path.resolve(process.cwd(), '../../docs'),
   TRUST_TENANT_HEADER: 'true',
   ALLOW_PASSKEY_LOGIN: 'true',
   /** The password-reset scenario needs the reset routes; CI has no developer `.env`. */

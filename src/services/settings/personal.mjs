@@ -145,14 +145,14 @@ export function foreignProblems(before, after, email) {
   for (const [id, voice] of voicesWas) {
     const owner = voiceOwnerOf(voice);
     if (owner === "" || owner === wanted) continue;
-    if (!isDeepStrictEqual(voicesNow.get(id), voice)) problems.push({ path: "voices", message: `"${id}" is another person's own voice: only its owner changes or removes it` });
+    if (!isDeepStrictEqual(voicesNow.get(id), voice)) problems.push({ path: "voices", message: `"${id}" is another person's own agent: only its owner changes or removes it` });
   }
   for (const [id, voice] of voicesNow) {
     const owner = voiceOwnerOf(voice);
     const had = voiceOwnerOf(voicesWas.get(id));
     // A voice that was another person's is dealt with above.
     if (owner === "" || owner === wanted || isDeepStrictEqual(voicesWas.get(id), voice) || (had !== "" && had !== wanted)) continue;
-    problems.push({ path: "voices", message: `"${id}" would belong to someone else: a voice is made for its owner by that person` });
+    problems.push({ path: "voices", message: `"${id}" would belong to someone else: an agent is made for its owner by that person` });
   }
   const was = new Map(array(before?.servers).map((server) => [server?.name, server]));
   const now = new Map(array(after?.servers).map((server) => [server?.name, server]));

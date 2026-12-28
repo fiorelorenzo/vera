@@ -10,12 +10,13 @@
 // would take the person's files past the quota. Every answer is `{ ok: true, ... }` or `{ ok: false, error }`.
 import { DESKTOP_DIR, DRAFT_DIR } from "./desktop-shape.mjs";
 import { SANDBOX_CHECK_MARK, SANDBOX_SCRATCH } from "./sandbox-shape.mjs";
+import { measureTree, removeTree, STOP, walkTree } from "../../shared/tree.mjs";
 import { lstatSync, mkdirSync, realpathSync } from "node:fs";
 import { chmod, link, lstat, mkdir, open, readdir, readFile, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { createHash, randomBytes } from "node:crypto";
 import { constants as fsc } from "node:fs";
 import { dirname, join } from "node:path";
-import { readNoFollow, settleSnapshot, takeSnapshot } from "./run-snapshot.mjs";
+import { readNoFollow, settleSnapshot, SnapshotRefused, takeSnapshot } from "./run-snapshot.mjs";
 import { SANDBOX_PERSON, SANDBOX_VOICE } from "./sandbox-shape.mjs";
 import { imageTypeOf } from "./image.mjs";
 
@@ -50,22 +51,6 @@ const fsFail = (error) => fail(FS_ERRORS[error?.code] ?? `the filesystem refused
 /** What the caller sees of a stat. */
 const describe = (path, st) => ({ path, type: st.isDirectory() ? "folder" : st.isFile() ? "file" : "other", size: st.isFile() ? st.size : 0, modifiedAt: st.mtime.toISOString() });
 
-async function usedBytes(dir) {
-  let total = 0;
-  let entries;
-  try {
-    entries = await readdir(dir, { withFileTypes: true });
-  } catch {
-    return 0;
-  }
-  for (const entry of entries) {
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) total += await usedBytes(path);
-    else total += (await lstat(path).catch(() => null))?.size ?? 0;
-  }
-  return total;
-}
-
 const looksBinary = (buffer) => buffer.includes(0);
 /**
  * A file with a second name on disk (a hard link). The service never makes one in a folder and a run cannot link across its two mounts, so one that is there was put there from outside the folder
@@ -75,6 +60,10 @@ const hasTwoNames = (st) => st?.isFile() && st.nlink > 1;
 const LINKED = "that file is hard-linked to another name: it is refused like a symlink";
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 
+/** The bytes of a person's files, as the quota counts them: Infinity when folders are nested past any path the kernel names, which only removing or moving them ends. */
+const filesBytes = (dir) => measureTree(dir, { deep: true });
+const TOO_DEEP = "folders of yours are nested too deep for their files to be counted: delete or move the outermost of them first";
+
 /** How many entries the measure of a check's directory walks before it counts as over: an installed tree of dependencies is large. */
 const CHECK_ENTRIES = 2_000_000;
 /** The caps of an offline run's directory, in and out. */
@@ -83,39 +72,6 @@ export const SCRATCH = Object.freeze({ entries: 5000, files: 50, inputs: 10, dep
 const SCRATCH_TYPES = /\.(?:md|txt|csv|tsv|json|css|xml|ya?ml|docx|xlsx|pptx|odt|ods|odp|pdf|png|jpe?g|gif|webp|ics|eml)$/i;
 /** Control characters and the ones that change how a name reads (bidirectional marks among them). Not the joiners (U+200C, U+200D), which spell an emoji or a word of some scripts. */
 export const UNREADABLE_NAME = /(?![\u200C\u200D])[\p{Cc}\p{Cf}]/u;
-
-/**
- * Walks what an offline run left. `bytes` is Infinity when something cannot be read or there are too many entries to count, so a
- * folder the run shut counts as over the cap. `reopen`, only once the container is gone, opens every folder to the service first
- * (the run's user is the service's own): while it runs, a folder could be swapped for a link between the listing and the change.
- */
-async function walkTree(dir, { reopen = false, maxEntries = SCRATCH.entries } = {}, seen = { entries: 0, bytes: 0 }) {
-  let entries;
-  try {
-    if (reopen) await chmod(dir, 0o777).catch(() => {});
-    entries = await readdir(dir, { withFileTypes: true });
-  } catch (error) {
-    if (error.code !== "ENOENT") seen.bytes = Infinity;
-    return seen;
-  }
-  for (const entry of entries) {
-    seen.entries += 1;
-    if (seen.entries > maxEntries) seen.bytes = Infinity;
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) await walkTree(path, { reopen, maxEntries }, seen);
-    else {
-      // A file that is listed and cannot be looked at (a folder that can be read and not entered) counts as over the cap too.
-      seen.bytes += await lstat(path).then((st) => st.size, (error) => (error.code === "ENOENT" ? 0 : Infinity));
-    }
-  }
-  return seen;
-}
-
-/** Removes a tree an offline run had its hands on. */
-async function removeTree(dir) {
-  await walkTree(dir, { reopen: true });
-  await rm(dir, { recursive: true, force: true });
-}
 
 const SCRATCH_FOLDER = /^Vera\/[^/.\\][^/\\]{0,80}$/;
 
@@ -158,7 +114,7 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
     if (!entry) return null;
     const seconds = await waitForEnd(entry);
     if (seconds === null) return null;
-    return { ok: false, status: 409, error: `409: this voice's own run is still in progress and its files are in use; waited about ${seconds} s for it to end: try again when it has ended` };
+    return { ok: false, status: 409, error: `409: this agent's own run is still in progress and its files are in use; waited about ${seconds} s for it to end: try again when it has ended` };
   }
 
   /**
@@ -179,10 +135,10 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
     }
     if (segs.length > MAX_DEPTH) return fail("that path is too deep");
     let voice = caller.voice ?? null;
-    if (voice !== null && !VOICE.test(voice)) return fail("no voice folder");
+    if (voice !== null && !VOICE.test(voice)) return fail("no agent folder");
     if (voice === null && segs.length > 0) {
       voice = segs.shift();
-      if (!VOICE.test(voice)) return fail("a path starts with a voice's name");
+      if (!VOICE.test(voice)) return fail("a path starts with an agent's name");
     }
     // `segs` is now relative to the voice's folder; for a person-level call with an empty path `voice` is null: the root of all folders.
     const person = join(root, "people", `u-${caller.userId}`);
@@ -193,7 +149,7 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
       abs = join(abs, seg);
       chain.push(abs);
     }
-    if (voice && !duringRun && busy(caller, voice)) return { ok: false, status: 409, error: "409: a run of this voice is in progress and its files are in use: try again when it has ended" };
+    if (voice && !duringRun && busy(caller, voice)) return { ok: false, status: 409, error: "409: a run of this agent is in progress and its files are in use: try again when it has ended" };
     if (!allowEmpty && segs.length === 0) return fail("that names a whole folder");
     let st = null;
     for (let i = 0; i < chain.length; i++) {
@@ -228,7 +184,7 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
       await writeFile(join(slot, "meta.json"), JSON.stringify({ path: segs.join("/"), deletedAt: new Date(now()).toISOString() }));
       await rename(abs, join(slot, "item"));
     } catch (error) {
-      await rm(slot, { recursive: true, force: true });
+      await removeTree(slot);
       throw error;
     }
     return id;
@@ -239,7 +195,7 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
     // The snapshot of a run the service did not live to settle: kept as long as the trash, since it may hold what that run deleted.
     for (const name of await readdir(join(person, "snap")).catch(() => [])) {
       const at = (await stat(join(person, "snap", name)).catch(() => null))?.mtimeMs;
-      if (at !== undefined && at < cutoff) await rm(join(person, "snap", name), { recursive: true, force: true });
+      if (at !== undefined && at < cutoff) await removeTree(join(person, "snap", name));
     }
     let voices;
     try {
@@ -251,7 +207,7 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
       const slots = await readdir(join(person, "trash", voice)).catch(() => []);
       for (const slot of slots) {
         const at = Date.parse((await readFile(join(person, "trash", voice, slot, "meta.json"), "utf8").then(JSON.parse, () => null))?.deletedAt ?? "");
-        if (!Number.isNaN(at) && at < cutoff) await rm(join(person, "trash", voice, slot), { recursive: true, force: true });
+        if (!Number.isNaN(at) && at < cutoff) await removeTree(join(person, "trash", voice, slot));
       }
     }
   }
@@ -262,9 +218,10 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
    */
   async function put(caller, target, buffer, { exclusive = false, expect } = {}) {
     const { voice, segs, abs, person, st } = target;
-    if (!voice || segs.length === 0) return fail("a file goes inside a voice's folder");
+    if (!voice || segs.length === 0) return fail("a file goes inside an agent's folder");
     if (st && !st.isFile()) return fail("that is a folder");
-    const used = await usedBytes(join(person, "files"));
+    const used = await filesBytes(join(person, "files"));
+    if (used === Infinity) return fail(TOO_DEEP);
     if (used - (st?.size ?? 0) + buffer.length > quotaBytes) return fail(`that would take your files past the ${quotaBytes} byte quota (${used} used)`);
     const temp = join(dirname(abs), `.ws-${randomBytes(6).toString("hex")}.tmp`);
     try {
@@ -294,16 +251,31 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
     }
   }
 
-  /** Every regular file with one name under `base`, as paths relative to it: no link, no device, no hidden name, at most `SCRATCH.depth` deep. */
-  async function plainFiles(base, rel = "", depth = 0, found = { files: [], skipped: [] }) {
-    for (const entry of await readdir(join(base, rel), { withFileTypes: true }).catch(() => [])) {
-      const path = rel ? `${rel}/${entry.name}` : entry.name;
-      if (found.files.length + found.skipped.length >= SCRATCH.entries) break;
-      if (entry.name.startsWith(".")) continue;
-      if (entry.isDirectory() && depth < SCRATCH.depth) await plainFiles(base, path, depth + 1, found);
-      else if (entry.isFile()) found.files.push(path);
-      else found.skipped.push(path);
-    }
+  /** Every regular file with one name under `base`, as paths relative to it: no link, no device, no hidden name, at most `SCRATCH.depth` deep and `SCRATCH.entries` of them. `reopen` as in `walkTree`. */
+  async function plainFiles(base, { reopen = false } = {}) {
+    const found = { files: [], skipped: [] };
+    const full = () => found.files.length + found.skipped.length >= SCRATCH.entries;
+    const take = (list, names, name) => {
+      if (full()) return STOP;
+      if (!name.startsWith(".")) list.push([...names, name].join("/"));
+      return undefined;
+    };
+    await walkTree(base, {
+      paths: true,
+      reopen,
+      failed: () => {},
+      folder: ({ names, name }) => {
+        const shown = name.toString();
+        if (full()) return STOP;
+        if (shown.startsWith(".")) return false;
+        if (names.length < SCRATCH.depth) return true;
+        take(found.skipped, names, shown);
+        return false;
+      },
+      file: ({ names, name, entry }) => take(entry.isFile() ? found.files : found.skipped, names, name.toString()),
+    });
+    found.files.sort();
+    found.skipped.sort();
     return found;
   }
 
@@ -341,7 +313,7 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
       let found = false;
       for (const person of personDirs(userId)) {
         if (!(await lstat(person).then(() => true, () => false))) continue;
-        await rm(person, { recursive: true, force: true });
+        await removeTree(person);
         found = true;
       }
       return found;
@@ -467,7 +439,7 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
      * nothing else: one that changed, moved or went away is left alone and the answer says `changed`. A name that is taken says `taken`.
      */
     async save(caller, { path, buffer, overwrite = false, expect } = {}) {
-      if (!caller?.voice) return fail("a file is saved into a voice's folder");
+      if (!caller?.voice) return fail("a file is saved into an agent's folder");
       if (!Buffer.isBuffer(buffer)) return fail("no content");
       if (buffer.length > maxSaveBytes) return { ok: false, status: 413, error: `a saved file is capped at ${maxSaveBytes} bytes` };
       const waited = await ownRunEnded(caller);
@@ -509,7 +481,7 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
       if (!b.ok) return b;
       if (!a.st) return fail("not found");
       if (b.st) return fail("something is already at the destination");
-      if (!b.voice || b.segs.length === 0) return fail("the destination goes inside a voice's folder");
+      if (!b.voice || b.segs.length === 0) return fail("the destination goes inside an agent's folder");
       // Test seam: runs between the checks above and the move, where something else may take the destination (a second submit of the same move, a voice's write).
       await beforeMove?.({ from: a.abs, to: b.abs });
       try {
@@ -609,7 +581,7 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
       const r = await resolve(caller, "");
       if (!r.ok) return r;
       const voice = caller.voice ?? named;
-      if (typeof voice !== "string" || !VOICE.test(voice) || typeof id !== "string" || !/^[A-Za-z0-9-]{1,64}$/.test(id)) return fail("name the trash item (and, as the person, its voice)");
+      if (typeof voice !== "string" || !VOICE.test(voice) || typeof id !== "string" || !/^[A-Za-z0-9-]{1,64}$/.test(id)) return fail("name the trash item (and, as the person, its agent)");
       const slot = join(r.person, "trash", voice, id);
       const meta = await readFile(join(slot, "meta.json"), "utf8").then(JSON.parse, () => null);
       if (!meta) return fail("not found");
@@ -619,7 +591,7 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
       try {
         await ensureParent(target.abs);
         await rename(join(slot, "item"), target.abs);
-        await rm(slot, { recursive: true, force: true });
+        await removeTree(slot);
       } catch (error) {
         return fsFail(error);
       }
@@ -632,11 +604,11 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
      * @returns {Promise<{ ok: true, run: { files: string, home: string, voice: string, person: string, snap: string, manifest: Map<string, object> } } | { ok: false, error: string }>}
      */
     async beginRun(caller, { homeBytes, seconds }) {
-      if (!caller?.voice) return fail("a run belongs to a voice");
+      if (!caller?.voice) return fail("a run belongs to an agent");
       if (typeof caller.userId !== "string" || !PERSON.test(caller.userId)) return fail("this person has no workspace a run can use");
-      if (!VOICE.test(caller.voice)) return fail("no voice folder");
+      if (!VOICE.test(caller.voice)) return fail("no agent folder");
       const key = `${caller.userId}/${caller.voice}`;
-      if (running.has(key)) return fail("a run of this voice is still going");
+      if (running.has(key)) return fail("a run of this agent is still going");
       let finish;
       const ended = new Promise((done) => (finish = done));
       running.set(key, { ended, finish, endsBy: seconds === undefined ? Infinity : Date.now() + seconds * 1000 });
@@ -650,22 +622,23 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
         }
         await mkdir(r.abs, { recursive: true });
         await mkdir(home, { recursive: true });
-        const used = await usedBytes(join(r.person, "files"));
+        const used = await filesBytes(join(r.person, "files"));
+        if (used === Infinity) throw fail(TOO_DEEP);
         if (used >= quotaBytes) throw fail(`your files are at the ${quotaBytes} byte quota (${used} used): free some space before running code`);
-        let homeUsed = await usedBytes(home);
+        let homeUsed = await measureTree(home);
         if (homeUsed > homeBytes) {
           // The caches are what a home grows with, and they come back on their own.
-          await rm(join(home, ".cache"), { recursive: true, force: true });
-          homeUsed = await usedBytes(home);
-          if (homeUsed > homeBytes) throw fail(`this voice's sandbox home is ${homeUsed} bytes, over its ${homeBytes} byte limit, after its caches were cleared: delete files from it in a run`);
+          await removeTree(join(home, ".cache"));
+          homeUsed = await measureTree(home);
+          if (homeUsed > homeBytes) throw fail(`this agent's sandbox home is ${homeUsed} bytes, over its ${homeBytes} byte limit, after its caches were cleared: delete files from it in a run`);
         }
         const snap = join(r.person, "snap", `${caller.voice}-${randomBytes(4).toString("hex")}`);
         try {
           const manifest = await takeSnapshot(r.abs, snap);
           return { ok: true, run: { key, files: r.abs, home, voice: caller.voice, person: r.person, snap, manifest } };
         } catch (error) {
-          await rm(snap, { recursive: true, force: true });
-          throw fsFail(error);
+          await removeTree(snap);
+          throw error instanceof SnapshotRefused ? fail(error.message) : fsFail(error);
         }
       } catch (refusal) {
         leave(key);
@@ -675,7 +648,7 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
 
     /** What a run in progress holds of the disk right now: the person's files (every voice) and this voice's home, in bytes. */
     async measureRun(run) {
-      return { filesBytes: await usedBytes(join(run.person, "files")), homeBytes: await usedBytes(run.home), quotaBytes };
+      return { filesBytes: await filesBytes(join(run.person, "files")), homeBytes: await measureTree(run.home), quotaBytes };
     },
 
     /**
@@ -686,9 +659,10 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
     async endRun(run) {
       try {
         const settled = await settleSnapshot({ live: run.files, snap: run.snap, manifest: run.manifest, trash: (path, snapPath) => toTrash(run.person, run.voice, path.split("/"), snapPath) });
-        await rm(run.snap, { recursive: true, force: true });
+        await removeTree(run.snap);
         purgeTrash(run.person).catch(() => {});
-        return { ok: true, ...settled, usedBytes: await usedBytes(join(run.person, "files")), quotaBytes };
+        // A count that cannot be made is shown as a full quota, which is what it does to a write.
+        return { ok: true, ...settled, usedBytes: Math.min(await filesBytes(join(run.person, "files")), quotaBytes), quotaBytes };
       } catch (error) {
         return { ...fsFail(error), snapshot: run.snap };
       } finally {
@@ -701,7 +675,7 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
      * `inputs/`, of the voice's files named in `inputs`. It is the only thing the run is given; nothing of it is a link into the workspace.
      */
     async beginScratch(caller, { folder, inputs = [] }) {
-      if (!caller?.voice) return fail("a run belongs to a voice");
+      if (!caller?.voice) return fail("a run belongs to an agent");
       if (typeof folder !== "string" || !SCRATCH_FOLDER.test(folder)) return fail("an offline run works for one folder under Vera/");
       if (!Array.isArray(inputs) || inputs.length > SCRATCH.inputs || inputs.some((path) => typeof path !== "string")) return fail(`inputs is a list of at most ${SCRATCH.inputs} paths of your folder`);
       const at = await resolve(caller, folder);
@@ -744,7 +718,7 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
     },
 
     /** What an offline run's directory holds, in bytes. */
-    measureScratch: async (scratch) => (await walkTree(scratch.dir)).bytes,
+    measureScratch: (scratch) => measureTree(scratch.dir, { strict: true, maxEntries: SCRATCH.entries }),
 
     /** The directory of a project's check (`check.mjs`): fresh, holding only the word its setup says it is done with, outside every person's folders, and removed with `endCheck`. */
     async beginCheck(mark) {
@@ -757,7 +731,7 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
       await writeFile(join(dir, SANDBOX_CHECK_MARK), `${mark}\n`, { mode: 0o644 });
       return { name, dir };
     },
-    measureCheck: async (scratch) => (await walkTree(scratch.dir, { maxEntries: CHECK_ENTRIES })).bytes,
+    measureCheck: (scratch) => measureTree(scratch.dir, { strict: true, maxEntries: CHECK_ENTRIES }),
     /** Only call it when the run's container is gone. */
     endCheck: (scratch) => removeTree(scratch.dir),
 
@@ -771,8 +745,7 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
       const modified = [];
       const skipped = [];
       try {
-        await walkTree(scratch.dir, { reopen: true });
-        const found = await plainFiles(scratch.dir);
+        const found = await plainFiles(scratch.dir, { reopen: true });
         skipped.push(...found.skipped);
         let bytes = 0;
         for (const path of found.files) {
@@ -811,7 +784,8 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
     async usage(caller) {
       const r = await resolve(caller, "");
       if (!r.ok) return r;
-      return { ok: true, usedBytes: await usedBytes(join(r.person, "files")), quotaBytes };
+      const used = await filesBytes(join(r.person, "files"));
+      return { ok: true, usedBytes: used === Infinity ? quotaBytes : used, quotaBytes };
     },
   };
 }

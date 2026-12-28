@@ -17,6 +17,7 @@ import { createUpdates } from "./updates.mjs";
 import { createLinkedAccounts } from "./linked-accounts.mjs";
 import { createGoogleAccounts } from "./google-accounts.mjs";
 import { createHealth } from "./health.mjs";
+import { createOutsideRetry } from "./outside-retry.mjs";
 import { openAudit } from "./audit.mjs";
 import { executorFor } from "./executors.mjs";
 import { createJobs } from "./jobs.mjs";
@@ -163,6 +164,8 @@ export async function wireSettings({ tenant, tenantDir, can, env = process.env, 
   });
   // The last result of the installation's own check: a read of the file the check leaves.
   const health = createHealth({ stateDir: stateRoot, audit, can, tenantNow });
+  // An outside server a sync could not read: asked again, and synced once it answers.
+  const outsideRetry = createOutsideRetry({ stateDir: stateRoot, clientsDir: clientsDir(env), tenantNow, jobs });
   // GitHub sign-ins and the repositories projects link.
   const person = personIn(mongo);
   const credential = (current, name) => credentialReader(current, env)(name);
@@ -203,5 +206,5 @@ export async function wireSettings({ tenant, tenantDir, can, env = process.env, 
     env,
   });
   const exporters = settingsExporters({ accounts, browsers: settings.browsers, repositories, plans: createPlanStore({ mongo }), tenantNow, dataDir: env.VERA_DATA ?? defaultDataDir(tenant) });
-  return { settings, accounts, backups, updates, linkedAccounts, googleAccounts, health, github, repositories, githubTracker, store, audit, jobs, where, stateRoot, eraser, close, exporters };
+  return { settings, accounts, backups, updates, linkedAccounts, googleAccounts, health, github, repositories, githubTracker, store, audit, jobs, where, stateRoot, eraser, close, exporters, outsideRetry };
 }

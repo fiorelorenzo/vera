@@ -44,9 +44,9 @@ function otherVoicesNote(user, children, off) {
     return '';
   }
   return [
-    'The voices you may hand work to reach these, through their own connectors:',
+    'The agents you may hand work to reach these, through their own connectors:',
     lines.join('\n'),
-    'Before you say that something cannot be reached or checked, look at that list. When the check is part of what the person asked, hand it to the voice that reaches it, at once, without asking whether you should. Say it cannot be reached only when none of them does, or the subagent tool does not offer that voice.',
+    'Before you say that something cannot be reached or checked, look at that list. When the check is part of what the person asked, hand it to the agent that reaches it, at once, without asking whether you should. Say it cannot be reached only when none of them does, or the subagent tool does not offer that agent.',
   ].join('\n\n');
 }
 

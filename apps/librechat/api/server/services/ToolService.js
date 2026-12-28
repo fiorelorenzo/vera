@@ -90,6 +90,7 @@ const {
   Time,
   Tools,
   Constants,
+  normalizeServerName,
   CacheKeys,
   ErrorTypes,
   ContentTypes,
@@ -159,7 +160,9 @@ const {
   getUserById,
 } = require('~/models');
 const { isAccessEnded } = require('./accessEnded');
-const { keepHeldMcpTools, keepReachableMcpTools } = require('./mcpToolHold');
+const { keepHeldMcpTools, keepReachableMcpTools, serverOf } = require('./mcpToolHold');
+const { connectorGate } = require('./ownAgentLevels');
+const { unansweredDefinitions, answerUnanswered, unansweredContext } = require('./unansweredMcp');
 const { canReachConnector } = require('./tenantAccess');
 const { offForRun, withoutOffTools } = require('./tenantVera');
 const { buildMcpKeyServers } = require('./mcpKeyServers');
@@ -954,7 +957,9 @@ async function loadToolDefinitionsWrapper({
   );
   const capabilityProfile = resolveMCPClientCapabilityProfile(mcpApps);
   const runtimeRequestBody = requestBody ?? req.body;
-  const hasExpectedMCPTools = agent.tools.some(isExpectedMCPTool);
+  /** TENANT-ONLY: what a person's own agent is given of each connector; it goes on without what none of its levels let through. */
+  const levels = await connectorGate(req, agent.id);
+  const hasExpectedMCPTools = levels == null && agent.tools.some(isExpectedMCPTool);
   const enabledCapabilities = await resolveAgentCapabilities(req, appConfig, agent.id);
 
   const checkCapability = (capability) => enabledCapabilities.has(capability);
@@ -1160,6 +1165,9 @@ async function loadToolDefinitionsWrapper({
   });
   /** TENANT-ONLY (LOR-1704): the servers this turn does not try, each with whether it waits for a sign-in. */
   const heldServers = new Map();
+  /** TENANT-ONLY (LOR-1704): the servers this scheduled run goes without, and what each is shown under once its tools were asked for. */
+  const unansweredServers = new Set((req._scheduleUnanswered ?? []).map(normalizeServerName));
+  const unansweredTitles = new Map();
   /** Set when the holds would leave the run none of its tools: every server is tried then. */
   let tryHeld = false;
   /** @type {Record<string, import('@librechat/api').LCAvailableTools>} */
@@ -1265,6 +1273,11 @@ async function loadToolDefinitionsWrapper({
     }
 
     const customUserVars = userMCPAuthMap?.[`${Constants.mcp_prefix}${serverName}`];
+    if (unansweredServers.has(normalizeServerName(serverName))) {
+      unansweredTitles.set(serverName, serverConfig.title);
+      /** Its approval rules are those of the agent's and the server's configuration, which are unchanged. */
+      return unansweredDefinitions(req, serverName, serverConfig.title, defsFilteredTools);
+    }
     approvalMetadata.capture({
       serverName,
       config: serverConfig,
@@ -1421,7 +1434,11 @@ async function loadToolDefinitionsWrapper({
 
   const refreshMCPServerTools = async (_userId, serverName) => {
     /** A held server is not connected for the tool its list lacks either. */
-    if (oauthDeferral.hasSignInDecision(serverName) || heldServers.has(serverName)) {
+    if (
+      oauthDeferral.hasSignInDecision(serverName) ||
+      heldServers.has(serverName) ||
+      unansweredServers.has(normalizeServerName(serverName))
+    ) {
       return null;
     }
 
@@ -1548,6 +1565,7 @@ async function loadToolDefinitionsWrapper({
         getOrFetchMCPServerTools,
         refreshMCPServerTools,
         getActionToolDefinitions,
+        keepMCPTools: levels?.catalog,
       },
     );
   let {
@@ -1710,6 +1728,12 @@ async function loadToolDefinitionsWrapper({
   const hasFileSearch = filteredTools.includes(Tools.file_search);
   const hasExecuteCode = filteredTools.includes(Tools.execute_code);
 
+  /** TENANT-ONLY: an own agent is told which of its connectors could not be checked, so it does not answer as if it had looked. */
+  const unchecked = await levels?.unchecked();
+  if (unchecked) {
+    dynamicToolContextMap.own_agent_unchecked = unchecked;
+  }
+
   if (hasWebSearch) {
     toolContextMap[Tools.web_search] = buildWebSearchContext();
     dynamicToolContextMap[Tools.web_search] = buildWebSearchDynamicContext(req.turnStartedAt);
@@ -1819,6 +1843,11 @@ async function loadToolDefinitionsWrapper({
       )
       .join(', ');
     dynamicToolContextMap.mcp_unavailable = `These connectors are not available in this run: ${named}. Only if the request needs one of them, say which one and why, once in this conversation: if you already said it, do not repeat it. Otherwise do not mention them.`;
+  }
+  if (unansweredTitles.size > 0) {
+    dynamicToolContextMap.mcp_not_answering = unansweredContext(
+      [...unansweredTitles].map(([name, title]) => title || name),
+    );
   }
   if (signInServers.length > 0) {
     dynamicToolContextMap.mcp_sign_in_needed = `The tools of ${describeSignInNeeded(signInServers)} that has not happened, so they are not available in this run. If the task needs one of them, say which connector needs the sign-in; otherwise carry on without it.`;
@@ -2519,6 +2548,47 @@ async function loadToolsForExecution({
     `[loadToolsForExecution] isToolSearch: ${isToolSearch}, toolRegistry: ${toolRegistry?.size ?? 'undefined'}`,
   );
 
+  /** The same two inputs the loader splits keys with at execution: the request's configured
+   *  servers and the collision audit seeded with initialization's snapshot. */
+  let serverLists;
+  const getServers = () => {
+    serverLists ??= (async () => {
+      const { serverNames, rawServerNames } = await resolveMcpServerContext(req);
+      const audit = await resolveCollisionAuditNames({
+        rawServerNames,
+        accessibleServerNames: accessibleMcpServerNames,
+        userId: req.user.id,
+        role: req.user?.role,
+      });
+      return {
+        ...buildMcpKeyServers({ serverNames, auditNames: audit.names }),
+        healNames: [...new Set([...audit.names, ...rawServerNames])],
+      };
+    })();
+    return serverLists;
+  };
+
+  /** TENANT-ONLY: the levels of a person's own agent, its record read now: they hold what runs below and what is searched. */
+  const levels = await connectorGate(req, agent?.id);
+  if (levels != null && toolRegistry != null && (isToolSearch || isPTCRequested)) {
+    const servers = await getServers();
+    const connectorTools = [...toolRegistry.values()].filter((definition) =>
+      definition.name.includes(Constants.mcp_delimiter),
+    );
+    const open = await levels.running(
+      connectorTools.map((definition) => ({
+        key: definition.name,
+        server: definition.serverName ?? serverOf(definition.name, servers),
+        definition,
+      })),
+    );
+    toolRegistry = new Map(
+      [...toolRegistry].filter(
+        ([name]) => !name.includes(Constants.mcp_delimiter) || open.has(name),
+      ),
+    );
+  }
+
   if (isToolSearch && toolRegistry) {
     const toolSearchTool = createToolSearch({
       mode: 'local',
@@ -2680,22 +2750,12 @@ async function loadToolsForExecution({
     agent,
     toolRegistry,
     getAgent,
-    /** The same two inputs the loader splits keys with at execution: the request's configured
-     *  servers and the collision audit seeded with initialization's snapshot. */
-    getServers: async () => {
-      const { serverNames, rawServerNames } = await resolveMcpServerContext(req);
-      const audit = await resolveCollisionAuditNames({
-        rawServerNames,
-        accessibleServerNames: accessibleMcpServerNames,
-        userId: req.user.id,
-        role: req.user?.role,
-      });
-      return {
-        ...buildMcpKeyServers({ serverNames, auditNames: audit.names }),
-        healNames: [...new Set([...audit.names, ...rawServerNames])],
-      };
-    },
+    getServers,
     toolNames: toolNames.filter((name) => !specialToolNames.has(name)),
+    ...(levels != null && {
+      mayRun: (calls) =>
+        levels.running(calls.map((call) => ({ ...call, definition: toolRegistry?.get(call.key) }))),
+    }),
   });
   const allowedNonSpecialToolNames = requestedNonSpecialToolNames.filter((name) => {
     if (name !== Tools.execute_code) {
@@ -2716,7 +2776,9 @@ async function loadToolsForExecution({
 
   const actionToolNames = [];
   const regularToolNames = [];
-  for (const name of allToolNamesToLoad) {
+  const unanswered = answerUnanswered(req, allToolNamesToLoad);
+  allLoadedTools.push(...unanswered.tools);
+  for (const name of unanswered.rest) {
     (isActionTool(name) ? actionToolNames : regularToolNames).push(name);
   }
 

@@ -143,7 +143,7 @@ async function outcome(record, deadline) {
   if (state.status === 'needs_person') {
     return {
       ...said,
-      next: `The voice waits for the person's yes in Vera, at ${chat}. You cannot give it: tell them, then call read_voice_answer.`,
+      next: `The agent waits for the person's yes in Vera, at ${chat}. You cannot give it: tell them, then call read_voice_answer.`,
     };
   }
   if (state.status === 'taken') {
@@ -156,7 +156,7 @@ async function outcome(record, deadline) {
   if (state.status === 'failed') {
     return {
       ...said,
-      next: `The voice stopped before answering. The person can see why at ${chat}.`,
+      next: `The agent stopped before answering. The person can see why at ${chat}.`,
     };
   }
   return said;
@@ -180,7 +180,7 @@ async function admit(claim) {
   const own = earlier.filter((each) => each.grantId === grantId).length;
   let words = null;
   if (earlier.length >= LIMITS.hour || own >= LIMITS.hour * LIMITS.share) {
-    words = 'Too many questions to voices. Try again in an hour.';
+    words = 'Too many questions to agents. Try again in an hour.';
   } else {
     const open = await Promise.all(
       earlier.map(async (record) => {
@@ -196,7 +196,7 @@ async function admit(claim) {
     }
   }
   if (words) {
-    await askModel().deleteOne({ _id });
+    await askModel().deleteOne({ _id, userId });
     throw Object.assign(new Problem(words), { limited: true });
   }
 }
@@ -211,7 +211,7 @@ async function ask(person, { voice, question }, context) {
   });
   const agentId = config?.modelSpecs?.list?.find((spec) => spec.name === voice)?.preset?.agent_id;
   if (!agentId) {
-    throw new Problem('That voice cannot be asked now.');
+    throw new Problem('That agent cannot be asked now.');
   }
   const askId = randomUUID();
   const conversationId = randomUUID();
@@ -220,7 +220,7 @@ async function ask(person, { voice, question }, context) {
   try {
     await context.writing('write', conversationId);
   } catch (error) {
-    await askModel().deleteOne({ askId });
+    await askModel().deleteOne({ askId, userId: person.id });
     throw error;
   }
   const from = FROM[(process.env.TENANT_DEFAULT_LOCALE ?? '').slice(0, 2)] ?? FROM.en;
@@ -251,15 +251,15 @@ async function ask(person, { voice, question }, context) {
     if (error?.certainty !== 'definite') {
       throw error;
     }
-    logger.warn(`[outside] a voice could not be asked: ${error.code}`);
-    await askModel().deleteOne({ askId });
-    throw new Problem('The voice could not be asked now. Try again later.');
+    logger.warn(`[outside] an agent could not be asked: ${error.code}`);
+    await askModel().deleteOne({ askId, userId: person.id });
+    throw new Problem('The agent could not be asked now. Try again later.');
   }
   const made = {
     responseMessageId: started.responseMessageId ?? null,
     generation: started.generationCreatedAt ?? null,
   };
-  await askModel().updateOne({ askId }, made);
+  await askModel().updateOne({ askId, userId: person.id }, made);
   return outcome({ ...record, ...made }, deadline);
 }
 
@@ -289,7 +289,7 @@ function askTools(reach) {
       function: 'voice',
       name: 'ask_voice',
       level: 'write',
-      description: `Ask one of the person's voices a question or give it a task: it knows the person and their work and answers as in their chat. It starts a chat of theirs; before it changes or sends anything it asks them in Vera. Voices: ${voices.map((voice) => `${voice.id} (${voice.name})`).join(', ')}.`,
+      description: `Ask one of the person's agents a question or give it a task: it knows the person and their work and answers as in their chat. It starts a chat of theirs; before it changes or sends anything it asks them in Vera. Agents: ${voices.map((voice) => `${voice.id} (${voice.name})`).join(', ')}.`,
       inputSchema: {
         type: 'object',
         properties: {
@@ -302,7 +302,7 @@ function askTools(reach) {
           },
           question: {
             type: 'string',
-            description: 'The question or the task, with everything the voice needs',
+            description: 'The question or the task, with everything the agent needs',
             minLength: 1,
             maxLength: QUESTION_MAX,
           },
@@ -316,7 +316,7 @@ function askTools(reach) {
       function: 'voice',
       name: 'read_voice_answer',
       description:
-        'The answer to a question asked with ask_voice, when the voice was not done yet. Waits a little.',
+        'The answer to a question asked with ask_voice, when the agent was not done yet. Waits a little.',
       inputSchema: {
         type: 'object',
         properties: {

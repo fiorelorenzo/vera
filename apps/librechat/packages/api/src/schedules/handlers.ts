@@ -439,10 +439,13 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
     signal: AbortSignal,
     limits: ScheduleLimits,
     scheduleId: string,
+    /** TENANT-ONLY (LOR-1704): the schedule's words, which say what it was made for. */
+    text: string,
   ): Promise<boolean> {
     try {
       await deps.preflightMCP(agentId, requestUser(req), {
         scheduleId,
+        text,
         stage: 'activation',
         signal,
         concurrency: limits.mcpPreflightConcurrency,
@@ -799,7 +802,15 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
     const id = `sched_${randomUUID()}`;
     if (
       parsed.data.enabled &&
-      !(await validateMCP(parsed.data.agent_id, req, res, mcpSignal, limits, id))
+      !(await validateMCP(
+        parsed.data.agent_id,
+        req,
+        res,
+        mcpSignal,
+        limits,
+        id,
+        `${parsed.data.name}\n${parsed.data.prompt}`,
+      ))
     )
       return;
     // Project policy applies to a NEW insert only, and is therefore resolved AFTER every
@@ -1070,6 +1081,7 @@ export function createSchedulesHandlers(deps: SchedulesHandlersDeps): SchedulesH
         mcpSignal,
         limits,
         existing.id,
+        `${parsed.data.name ?? existing.name}\n${parsed.data.prompt ?? existing.prompt}`,
       ))
     )
       return;

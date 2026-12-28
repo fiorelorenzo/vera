@@ -33,7 +33,8 @@ export type InviteState = {
 };
 
 export type MadeLink = {
-  link: string;
+  /** Absent for a person who has an account of their own: it went to their mailbox and is shown to nobody else. */
+  link?: string;
   kind: LinkKind;
   email: string;
   role: string | null;
@@ -74,6 +75,8 @@ const CODES = [
   'no_account',
   'passwords_off',
   'not_local',
+  'person_account',
+  'needs_mail',
 ] as const;
 
 /** The key of the sentence for what the server refused with (`data.code`), or the general one. */

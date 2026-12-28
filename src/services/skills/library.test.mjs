@@ -156,19 +156,19 @@ test("a learner's new skill is scoped to its voice alone, learned, and not for c
 
 test("a skill's audience names voices of the installation only: never an agent of a person's own", async () => {
   await withStore({}, async (store) => {
-    await refused(store.library(A).write({ ...skill(), audience: { voices: [`own-${"a".repeat(24)}`], agents: false } }, personActor(A)), /unknown voice/);
+    await refused(store.library(A).write({ ...skill(), audience: { voices: [`own-${"a".repeat(24)}`], agents: false } }, personActor(A)), /unknown agent/);
   });
 });
 
 test("a learner cannot pass another audience, on write or by editing the frontmatter", async () => {
   await withStore({}, async (store) => {
     const lib = store.library(A);
-    await refused(lib.write({ ...skill(), audience: { voices: ["chat", "acme"] } }, learner("chat")), /for this voice alone/);
-    await refused(lib.write({ ...skill(), audience: { voices: ["chat"], agents: true } }, learner("chat")), /for this voice alone/);
+    await refused(lib.write({ ...skill(), audience: { voices: ["chat", "acme"] } }, learner("chat")), /for this agent alone/);
+    await refused(lib.write({ ...skill(), audience: { voices: ["chat"], agents: true } }, learner("chat")), /for this agent alone/);
     await lib.write(skill(), learner("chat"));
-    await refused(lib.write({ ...skill(), audience: { voices: ["acme"] } }, learner("chat")), /for this voice alone/);
+    await refused(lib.write({ ...skill(), audience: { voices: ["acme"] } }, learner("chat")), /for this agent alone/);
     // editing the frontmatter to add a voice is the same move by another route
-    await refused(lib.edit({ name: "checking-ci-before-merge", oldText: "  voices:\n    - chat", newText: "  voices:\n    - chat\n    - acme" }, learner("chat")), /for this voice alone/);
+    await refused(lib.edit({ name: "checking-ci-before-merge", oldText: "  voices:\n    - chat", newText: "  voices:\n    - chat\n    - acme" }, learner("chat")), /for this agent alone/);
     assert.deepEqual((await lib.get("checking-ci-before-merge")).audience.voices, ["chat"]);
   });
 });

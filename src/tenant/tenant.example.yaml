@@ -105,11 +105,9 @@ welcome: "Hi. Ask me anything, or tell me what you'd like me to remember."
 # The line shown at the foot of the interface, naming the tenant and the product.
 footer: "Vera · a daily-driver agent platform"
 
-# The account menu's Help/FAQ link, rendered as `HELP_AND_FAQ_URL` in librechat.env.
-# Optional: unset, the fork's own `https://librechat.ai` stands, which a whitelabel tenant
-# rarely wants. `/` is the one value that HIDES the entry entirely (the client treats it as
-# absent); a tenant with no help page of its own yet sets this to `/` rather than leaving it
-# out. The footer above has no such choice: it always renders, as `CUSTOM_FOOTER`.
+# A help page of the installation's own: a "Help & FAQ" row of the account menu, beside the product's guide. Rendered as `HELP_AND_FAQ_URL` in librechat.env.
+# Optional: unset, the menu has no such row, and `/` says the same.
+# The footer above has no such choice: it always renders, as `CUSTOM_FOOTER`.
 
 # Exactly one of:
 #   { kind: email-only }
@@ -405,7 +403,9 @@ features:
   # entry on http://127.0.0.1:<port>/mcp and the `WORKSPACE_API_KEY` credential. docs/develop/servers/workspace.md.
   workspace: false
   # EXPERIMENTAL: the workspace service may open a throwaway LibreOffice desktop for a person and a voice, with no network. Needs
-  # `workspace` and a desktop image; its limits are the `desktop` block. docs/develop/servers/desktop-container.md.
+  # `workspace` and a desktop image; its limits are the `desktop` block. A voice has its tools by mounting a server named `desktop`
+  # (streamable-http on http://127.0.0.1:<the workspace's port>/desktop/mcp, header auth on `WORKSPACE_API_KEY`), and hands the work to
+  # a helper on `models.routing.desktopAgent`. docs/develop/servers/desktop-container.md.
   desktop: false
   # The installation checks itself every minute and pushes the owner once when a part stops working and once when it works
   # again (`vera-self-monitor`). It asks the compose project which containers run. docs/operate/running.md.

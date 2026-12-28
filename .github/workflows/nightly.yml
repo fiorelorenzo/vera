@@ -399,6 +399,10 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      # A tree a script left too deep and too large for a path or for memory, erased by the workspace service held to 512 MB (`tools/proofs/deep-erase-proof.mjs`).
+      - name: Erase a person with a tree too deep and too large
+        run: node tools/proofs/deep-erase-proof.mjs "$(sed -n 's/^ARG NODE_IMAGE=//p' deploy/install/Dockerfile)"
+
       # The head, the services, Hindsight and the other images of an installation with every part on are held on the runner and in the host: make room.
       - name: Free disk space
         run: |
@@ -567,6 +571,11 @@ jobs:
         run: |
           node --import ./deploy/test-sandbox/setup.mjs --test src/services/workspace/desktop-docker.test.mjs
           node --import ./deploy/test-sandbox/setup.mjs --test --test-name-pattern="desktop adapter" src/shared/runtime/conformance.test.mjs
+
+      - name: The desktop tools on a real LibreOffice
+        env:
+          VERA_TEST_DESKTOP_IMAGE: vera-desktop:nightly
+        run: node --import ./deploy/test-sandbox/setup.mjs --test --test-reporter=spec src/services/workspace/desktop-tools-docker.test.mjs
 
   # What the night found, in one place: the failing tests are read from the lanes' result files, and a night that failed opens an issue (or adds to the open one) and fails this job.
   # A lane that is off is skipped, which counts as nothing.

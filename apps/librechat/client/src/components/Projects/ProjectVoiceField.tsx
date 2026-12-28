@@ -3,9 +3,6 @@ import { Dropdown, Label } from '@librechat/client';
 import { useGetStartupConfig } from '~/data-provider';
 import { useLocalize } from '~/hooks';
 
-/** The voice that reaches every project, so there is nothing to bind it to. */
-const CHAT_VOICE = 'chat';
-
 type ProjectVoiceFieldProps = {
   value: string | null;
   onChange: (value: string | null) => void;
@@ -13,8 +10,8 @@ type ProjectVoiceFieldProps = {
 };
 
 /**
- * TENANT-ONLY: the voice a project is bound to, the one beside the chat voice that reads and writes its pages. Offered only where
- * projects keep pages and there is such a voice.
+ * TENANT-ONLY: the agent a project is bound to, the one beside the agent that reaches every project that reads and writes its pages. Offered only where
+ * projects keep pages and there is such an agent: `projectVoices` leaves out the one that reaches every project.
  */
 export default function ProjectVoiceField({ value, onChange, disabled }: ProjectVoiceFieldProps) {
   const localize = useLocalize();
@@ -22,11 +19,12 @@ export default function ProjectVoiceField({ value, onChange, disabled }: Project
   const { data: startupConfig } = useGetStartupConfig();
   const agents = startupConfig?.projectVoices;
   const specs = startupConfig?.modelSpecs?.list;
+  const name = startupConfig?.projectsAgentName;
   const options = useMemo(() => {
     const voices = new Map<string, string>();
     for (const spec of specs ?? []) {
       const voice = agents?.[spec.preset?.agent_id ?? ''];
-      if (voice && voice !== CHAT_VOICE) {
+      if (voice) {
         voices.set(voice, spec.label);
       }
     }
@@ -44,7 +42,15 @@ export default function ProjectVoiceField({ value, onChange, disabled }: Project
       <Dropdown
         value={value ?? ''}
         onChange={(next) => onChange(next === '' ? null : next)}
-        options={[{ value: '', label: localize('com_ui_project_voice_none') }, ...options]}
+        options={[
+          {
+            value: '',
+            label: name
+              ? localize('com_ui_project_voice_none', { name })
+              : localize('com_ui_project_voice_unbound'),
+          },
+          ...options,
+        ]}
         disabled={disabled}
         variant="field"
         sameWidth

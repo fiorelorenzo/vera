@@ -15,7 +15,7 @@ const path = require('node:path');
 const mongoose = require('mongoose');
 const { tenantSchema } = require('./tenantScope');
 const nodemailer = require('nodemailer');
-const { logger } = require('@librechat/data-schemas');
+const { logger, installationWork } = require('@librechat/data-schemas');
 const paths = require('~/config/paths');
 const { MARK_CID, composeMail } = require('./tenantMailTexts');
 
@@ -35,7 +35,14 @@ const KEPT_SECONDS = 30 * 24 * 60 * 60;
 /** One address and nothing else: a mail library reads `name<other@host>` or a list as somebody else than what is stored. */
 const BARE_ADDRESS = /^[^\s@<>()[\]\\,;:"]{1,64}@[^\s@<>()[\]\\,;:"]{1,255}$/;
 /** The kinds an invitation's row reports on. */
-const INVITATION_KINDS = Object.freeze(['invite', 'invite_company', 'guest', 'reset', 'verify']);
+const INVITATION_KINDS = Object.freeze([
+  'invite',
+  'invite_company',
+  'invite_join',
+  'guest',
+  'reset',
+  'verify',
+]);
 const HOUR_MS = 60 * 60 * 1000;
 
 const normalizeEmail = (email) => (typeof email === 'string' ? email.trim().toLowerCase() : '');
@@ -231,7 +238,9 @@ function createMailer(deps = {}) {
       return { state: 'bounced', reason: 'recipient' };
     }
     try {
-      const reserved = record ? await reserve(to, kind, by) : undefined;
+      /* TENANT-ONLY: the send log is the installation's: its limits count every address. */
+      const logged = (work) => installationWork('installation-record', work);
+      const reserved = record ? await logged(() => reserve(to, kind, by)) : undefined;
       if (reserved === null) {
         logger.warn(`[tenant/mail] ${kind}: not sent, a limit was reached`);
         return { state: 'limited' };
@@ -239,7 +248,7 @@ function createMailer(deps = {}) {
       const prepared = prepare ? await prepare(url) : {};
       if (prepared === null) {
         if (reserved) {
-          await Sends().deleteOne({ _id: reserved });
+          await logged(() => Sends().deleteOne({ _id: reserved }));
         }
         return { state: 'skipped' };
       }
@@ -248,7 +257,7 @@ function createMailer(deps = {}) {
         ...messageOf(kind, language, { ...values, ...prepared }),
       });
       if (reserved) {
-        await Sends().updateOne({ _id: reserved }, { $set: outcome });
+        await logged(() => Sends().updateOne({ _id: reserved }, { $set: outcome }));
       }
       if (outcome.state === 'sent') {
         logger.info(`[tenant/mail] ${kind}: sent`);

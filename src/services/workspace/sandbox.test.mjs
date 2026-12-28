@@ -13,6 +13,9 @@ import { sandboxRuntime } from "./docker-api.mjs";
 import { createSandbox } from "./sandbox.mjs";
 import { createWorkspace } from "./workspace.mjs";
 import { COPY_LIMIT } from "./run-snapshot.mjs";
+import { needsProc } from "../../../deploy/test-sandbox/prerequisites.mjs";
+
+const NO_PROC = needsProc();
 
 const JOBS = { cpus: 2, memoryMb: 2048, timeoutSeconds: 300, outputMb: 500, homeMb: 5120, concurrentPerPerson: 2, totalMemoryMb: 8192 };
 const IMAGE = "registry.example/vera-sandbox@sha256:" + "b".repeat(64);
@@ -79,7 +82,7 @@ function setup(t, { docker = fakeDocker(), jobs = JOBS, image = IMAGE, quotaByte
   return { dir, workspace, sandbox, docker, files, home: (user = "uA", voice = "chat") => join(dir, "people", `u-${user}`, "home", voice) };
 }
 
-test("a run asks the daemon for the voice's folder and home under the host's workspace directory, held to the caps, and the guard allows exactly that", async (t) => {
+test("a run asks the daemon for the voice's folder and home under the host's workspace directory, held to the caps, and the guard allows exactly that", { skip: NO_PROC }, async (t) => {
   const s = setup(t);
   const r = await s.sandbox.run(CHAT, { runtime: "python", code: "print(1)" });
   assert.equal(r.ok, true);
@@ -99,7 +102,7 @@ test("a run asks the daemon for the voice's folder and home under the host's wor
   }
 });
 
-test("the container is removed after every call, however it went: done, failed to start, past its time", async (t) => {
+test("the container is removed after every call, however it went: done, failed to start, past its time", { skip: NO_PROC }, async (t) => {
   const done = setup(t);
   await done.sandbox.run(CHAT, { runtime: "shell", code: "true" });
   assert.deepEqual(done.docker.calls.filter(([c]) => c === "remove"), [["remove", "c1"]]);
@@ -127,7 +130,7 @@ test("the container is removed after every call, however it went: done, failed t
   assert.deepEqual(stuck.calls.filter(([c]) => c === "remove"), [["remove", "c1"]]);
 });
 
-test("what the run deletes or rewrites goes to the trash and what it makes is listed; a person restores a deleted file", async (t) => {
+test("what the run deletes or rewrites goes to the trash and what it makes is listed; a person restores a deleted file", { skip: NO_PROC }, async (t) => {
   const behave = async () => {
     const dir = s.files();
     rmSync(join(dir, "gone.txt"));
@@ -166,7 +169,7 @@ test("what the run deletes or rewrites goes to the trash and what it makes is li
   assert.deepEqual(readdirSync(join(s.dir, "people", "u-uA", "snap")), [], "no snapshot is left behind");
 });
 
-test("a file replaced by a rename keeps its old bytes; a large file rewritten in place cannot, and the answer says so; a large file removed can be restored", async (t) => {
+test("a file replaced by a rename keeps its old bytes; a large file rewritten in place cannot, and the answer says so; a large file removed can be restored", { skip: NO_PROC }, async (t) => {
   const s = setup(t, {
     docker: fakeDocker({
       behave: async () => {
@@ -196,7 +199,7 @@ test("a file replaced by a rename keeps its old bytes; a large file rewritten in
   assert.equal((await s.workspace.restore(CHAT, { id: items.find((x) => x.path === "big-removed.bin").id })).ok, true);
 });
 
-test("a symlink the code makes is never followed, kept or listed as a file of the person's", async (t) => {
+test("a symlink the code makes is never followed, kept or listed as a file of the person's", { skip: NO_PROC }, async (t) => {
   const s = setup(t, {
     docker: fakeDocker({
       behave: async () => {
@@ -218,7 +221,7 @@ test("a run is refused without a voice, with the wrong arguments, past the time 
     assert.equal(r.ok, false);
     assert.match(r.error, pattern);
   };
-  await no({ userId: "uA" }, { runtime: "shell", code: "x" }, /belongs to a voice/);
+  await no({ userId: "uA" }, { runtime: "shell", code: "x" }, /belongs to an agent/);
   await no(CHAT, { runtime: "ruby", code: "x" }, /runtime is one of/);
   await no(CHAT, { runtime: "python", code: "" }, /non-empty/);
   await no(CHAT, { runtime: "python", code: "x".repeat(100 * 1024 + 1) }, /at most/);
@@ -226,14 +229,14 @@ test("a run is refused without a voice, with the wrong arguments, past the time 
   await no(CHAT, { runtime: "python", code: "x", timeoutSeconds: 301 }, /above this installation's limit of 300/);
   await no(CHAT, { runtime: "python", code: "x", timeoutSeconds: 0 }, /positive integer/);
   await no({ userId: "../x", voice: "chat" }, { runtime: "python", code: "x" }, /no workspace a run can use/);
-  await no({ userId: "uA", voice: "../chat" }, { runtime: "python", code: "x" }, /no voice folder/);
+  await no({ userId: "uA", voice: "../chat" }, { runtime: "python", code: "x" }, /no agent folder/);
   assert.deepEqual(s.docker.calls, []);
   const bare = setup(t, { image: null });
   assert.match((await bare.sandbox.run(CHAT, { runtime: "python", code: "x" })).error, /no sandbox image/);
   assert.deepEqual(bare.docker.calls, []);
 });
 
-test("one run of a voice at a time, the person's cap, and the memory of all of them", async (t) => {
+test("one run of a voice at a time, the person's cap, and the memory of all of them", { skip: NO_PROC }, async (t) => {
   const releases = [];
   let open = true;
   const docker = fakeDocker({ hold: () => (open ? new Promise((resolve) => releases.push(() => resolve(0))) : 0) });
@@ -254,7 +257,7 @@ test("one run of a voice at a time, the person's cap, and the memory of all of t
   assert.equal((await go({ userId: "uC", voice: "chat" })).ok, true, "what ended freed its place");
 });
 
-test("a person at their quota runs nothing; a home over its limit has its caches cleared, and one still over is refused", async (t) => {
+test("a person at their quota runs nothing; a home over its limit has its caches cleared, and one still over is refused", { skip: NO_PROC }, async (t) => {
   const full = setup(t, { quotaBytes: 10 });
   mkdirSync(full.files(), { recursive: true });
   writeFileSync(join(full.files(), "big.txt"), "x".repeat(20));
@@ -273,7 +276,7 @@ test("a person at their quota runs nothing; a home over its limit has its caches
   assert.match((await s.sandbox.run(CHAT, { runtime: "shell", code: "x" })).error, /over its 104857600 byte limit/);
 });
 
-test("a person's runs see their own paths: the home of one voice is not the home of another or of another person", async (t) => {
+test("a person's runs see their own paths: the home of one voice is not the home of another or of another person", { skip: NO_PROC }, async (t) => {
   const s = setup(t);
   for (const caller of [{ userId: "uA", voice: "chat" }, { userId: "uA", voice: "mail" }, { userId: "uB", voice: "chat" }]) await s.sandbox.run(caller, { runtime: "shell", code: "x" });
   const binds = s.docker.calls.filter(([c]) => c === "create").map(([, , body]) => body.HostConfig.Binds);
@@ -284,7 +287,7 @@ test("a person's runs see their own paths: the home of one voice is not the home
   ]);
 });
 
-test("a service that died mid-run leaves containers that the next start removes, and a stopping one removes its own", async (t) => {
+test("a service that died mid-run leaves containers that the next start removes, and a stopping one removes its own", { skip: NO_PROC }, async (t) => {
   let release;
   const docker = fakeDocker({ hold: () => new Promise((resolve) => (release = () => resolve(0))) });
   const s = setup(t, { docker });
@@ -301,7 +304,7 @@ test("a service that died mid-run leaves containers that the next start removes,
 /** For the one thing a condition cannot show: that nothing has happened yet. It can only pass too soon, never fail for being slow. */
 const settle = (ms = 50) => new Promise((resolve) => setTimeout(resolve, ms));
 
-test("a voice's own write, edit, move, delete and restore wait for its own run to settle, and land after the run's own changes", async (t) => {
+test("a voice's own write, edit, move, delete and restore wait for its own run to settle, and land after the run's own changes", { skip: NO_PROC }, async (t) => {
   let end;
   const docker = fakeDocker({ hold: () => new Promise((resolve) => (end = () => resolve(0))) });
   const s = setup(t, { docker });
@@ -330,7 +333,7 @@ test("a voice's own write, edit, move, delete and restore wait for its own run t
   assert.deepEqual([existsSync(join(s.files(), "move.txt")), existsSync(join(s.files(), "moved.txt")), existsSync(join(s.files(), "delete.txt")), existsSync(join(s.files(), "gone.txt"))], [false, true, false, true]);
 });
 
-test("a second run of a voice waits for its first and runs after it, never beside it; three go one after the other", async (t) => {
+test("a second run of a voice waits for its first and runs after it, never beside it; three go one after the other", { skip: NO_PROC }, async (t) => {
   let active = 0;
   let overlap = false;
   const order = [];
@@ -352,7 +355,7 @@ test("a second run of a voice waits for its first and runs after it, never besid
   assert.equal(order.length, 3);
 });
 
-test("a second run that outlasts the wait is refused, saying the voice's own run was still going and about how long it waited", async (t) => {
+test("a second run that outlasts the wait is refused, saying the voice's own run was still going and about how long it waited", { skip: NO_PROC }, async (t) => {
   let end;
   const docker = fakeDocker({ hold: () => new Promise((resolve) => (end = () => resolve(0))) });
   const s = setup(t, { runWaitMs: 150, docker });
@@ -361,13 +364,13 @@ test("a second run that outlasts the wait is refused, saying the voice's own run
   const began = Date.now();
   const refused = await s.sandbox.run(CHAT, { runtime: "shell", code: "x" });
   assert.equal(refused.ok, false);
-  assert.match(refused.error, /^this voice's own run was still going: waited about 1 s/);
+  assert.match(refused.error, /^this agent's own run was still going: waited about 1 s/);
   assert.ok(Date.now() - began >= 140 && Date.now() - began < 2000);
   end();
   assert.equal((await first).ok, true);
 });
 
-test("a voice's own write that outlasts the wait is refused, saying it was its own run still going and about how long it waited", async (t) => {
+test("a voice's own write that outlasts the wait is refused, saying it was its own run still going and about how long it waited", { skip: NO_PROC }, async (t) => {
   let end;
   const docker = fakeDocker({ hold: () => new Promise((resolve) => (end = () => resolve(0))) });
   const s = setup(t, { runWaitMs: 150, docker });
@@ -376,7 +379,7 @@ test("a voice's own write that outlasts the wait is refused, saying it was its o
   const began = Date.now();
   const refused = await s.workspace.write(CHAT, { path: "tmp/item.json", content: "x" });
   assert.deepEqual([refused.ok, refused.status], [false, 409]);
-  assert.match(refused.error, /^409: this voice's own run is still in progress and its files are in use; waited about 1 s for it to end/);
+  assert.match(refused.error, /^409: this agent's own run is still in progress and its files are in use; waited about 1 s for it to end/);
   assert.ok(Date.now() - began >= 140 && Date.now() - began < 2000, "it waited the bound, not the run");
   assert.equal(existsSync(join(s.files(), "tmp")), false, "nothing was written");
   end();
@@ -384,7 +387,7 @@ test("a voice's own write that outlasts the wait is refused, saying it was its o
   assert.equal((await s.workspace.write(CHAT, { path: "tmp/item.json", content: "x" })).ok, true, "open again once the run is settled");
 });
 
-test("while a voice has a run, every read of its folder, and every call of the person on the Files page, is refused with a 409, and the other voices and the end of the run are not affected", async (t) => {
+test("while a voice has a run, every read of its folder, and every call of the person on the Files page, is refused with a 409, and the other voices and the end of the run are not affected", { skip: NO_PROC }, async (t) => {
   let end;
   const docker = fakeDocker({ hold: () => new Promise((resolve) => (end = () => resolve(0))) });
   const s = setup(t, { docker });
@@ -398,7 +401,7 @@ test("while a voice has a run, every read of its folder, and every call of the p
     s.workspace.list(person, { path: "chat" }), s.workspace.read(person, { path: "chat/a.txt" }), s.workspace.move(person, { from: "mail/m.txt", to: "chat/m.txt" }),
     s.workspace.write(person, { path: "chat/b.txt", content: "b" }), s.workspace.delete(person, { path: "chat/a.txt" }),
   ]);
-  for (const r of refusals) assert.deepEqual([r.ok, r.status, /^409: a run of this voice is in progress/.test(r.error)], [false, 409, true]);
+  for (const r of refusals) assert.deepEqual([r.ok, r.status, /^409: a run of this agent is in progress/.test(r.error)], [false, 409, true]);
   assert.equal((await s.workspace.read(MAIL, { path: "m.txt" })).content, "mail", "another voice of the person is not locked");
   assert.deepEqual((await s.workspace.search(person, { query: "mail" })).matches.map((m) => m.path), ["mail/m.txt"], "the person's search passes over the voice that is running");
   assert.match((await s.workspace.beginRun(CHAT, { homeBytes: 1e9 })).error, /still going/);
@@ -413,7 +416,7 @@ test("while a voice has a run, every read of its folder, and every call of the p
   assert.equal((await s.workspace.write({ userId: "uA", voice: "legal" }, { path: "x", content: "x" })).ok, true, "...leaves the voice unlocked");
 });
 
-test("a container that will not be removed keeps its voice locked, its slot and its memory, fails the call, and is settled when a later try removes it", async (t) => {
+test("a container that will not be removed keeps its voice locked, its slot and its memory, fails the call, and is settled when a later try removes it", { skip: NO_PROC }, async (t) => {
   let removable = false;
   const docker = fakeDocker({
     behave: async () => {
@@ -446,7 +449,7 @@ test("a container that will not be removed keeps its voice locked, its slot and 
   assert.equal(again.ok, true, again.error);
 });
 
-test("a removal that fails and then goes is retried within the call, and the call succeeds", async (t) => {
+test("a removal that fails and then goes is retried within the call, and the call succeeds", { skip: NO_PROC }, async (t) => {
   let failures = 2;
   const docker = fakeDocker({ remove: () => { if (failures-- > 0) throw new Error("busy"); } });
   const s = setup(t, { docker, removeRetryMs: 1 });
@@ -454,7 +457,7 @@ test("a removal that fails and then goes is retried within the call, and the cal
   assert.equal(docker.calls.filter(([c]) => c === "remove").length, 3);
 });
 
-test("a run that cannot be settled keeps its snapshot, names where, and opens the voice's files again", async (t) => {
+test("a run that cannot be settled keeps its snapshot, names where, and opens the voice's files again", { skip: NO_PROC }, async (t) => {
   const s = setup(t);
   await s.workspace.write(CHAT, { path: "keep.txt", content: "earlier" });
   const begun = await s.workspace.beginRun(CHAT, { homeBytes: 1e9 });
@@ -466,7 +469,7 @@ test("a run that cannot be settled keeps its snapshot, names where, and opens th
   assert.equal((await s.workspace.stat(CHAT, { path: "" })).status, undefined, "the voice is not locked for ever");
 });
 
-test("a sweep leaves the containers of runs going now alone and is tried again while the guard's socket is not there yet", async (t) => {
+test("a sweep leaves the containers of runs going now alone and is tried again while the guard's socket is not there yet", { skip: NO_PROC }, async (t) => {
   let end;
   let list = ["c1", "left"];
   const docker = fakeDocker({ hold: () => new Promise((resolve) => (end = () => resolve(0))), labelled: () => list });
@@ -489,7 +492,7 @@ test("a sweep leaves the containers of runs going now alone and is tried again w
   await assert.rejects(refused.sandbox.sweep({ attempts: 5, delayMs: 1 }), /guard refused/, "another failure is not retried");
 });
 
-test("a run that fills the disk is killed when the person's files pass their quota or the home passes its limit, and the answer says why", async (t) => {
+test("a run that fills the disk is killed when the person's files pass their quota or the home passes its limit, and the answer says why", { skip: NO_PROC }, async (t) => {
   const run = async (what, jobs, quotaBytes) => {
     const resolvers = [];
     const docker = fakeDocker({ hold: () => new Promise((resolve) => resolvers.push(resolve)), kill: () => resolvers.forEach((resolve) => resolve(137)) });
@@ -511,7 +514,7 @@ test("a run that fills the disk is killed when the person's files pass their quo
   assert.match(home.stoppedBecause, /home passed its 1 MiB limit/);
 });
 
-test("a run within its limits is measured and left alone", async (t) => {
+test("a run within its limits is measured and left alone", { skip: NO_PROC }, async (t) => {
   const resolvers = [];
   const docker = fakeDocker({ hold: () => new Promise((resolve) => resolvers.push(resolve)) });
   const s = setup(t, { docker, watchMs: 10 });
@@ -532,7 +535,7 @@ test("a run within its limits is measured and left alone", async (t) => {
   assert.deepEqual([out.exitCode, out.stoppedBecause, docker.calls.filter(([c]) => c === "kill").length], [0, undefined, 0]);
 });
 
-test("a file that cannot be read for its backup refuses the run, never leaving it unprotected and silent", async (t) => {
+test("a file that cannot be read for its backup refuses the run, never leaving it unprotected and silent", { skip: NO_PROC }, async (t) => {
   if (process.getuid() === 0) return t.skip("root reads everything");
   const s = setup(t);
   await s.workspace.write(CHAT, { path: "locked.txt", content: "mine" });
@@ -549,7 +552,7 @@ test("a file that cannot be read for its backup refuses the run, never leaving i
 const SOCKETS = "/srv/host/sockets/sandbox";
 const PEOPLE = { userId: "uA", voice: "chat", email: "a@example.com" };
 
-test("a run is given its person's egress socket directory, read-only, once the egress service has made the socket, and the guard allows exactly that", async (t) => {
+test("a run is given its person's egress socket directory, read-only, once the egress service has made the socket, and the guard allows exactly that", { skip: NO_PROC }, async (t) => {
   const asked = [];
   const control = { ensure: async (who) => (asked.push(who), { ok: true }) };
   const s = setup(t, { egress: { root: SOCKETS, control } });
@@ -568,7 +571,7 @@ test("a run is given its person's egress socket directory, read-only, once the e
   assert.match(checkSandboxCreate(bare, name, body), /exactly two/);
 });
 
-test("when the egress service cannot make the socket the run goes without a network and the answer says why; the person is never someone else's", async (t) => {
+test("when the egress service cannot make the socket the run goes without a network and the answer says why; the person is never someone else's", { skip: NO_PROC }, async (t) => {
   const s = setup(t, { egress: { root: SOCKETS, control: { ensure: async () => ({ ok: false, error: "the egress service is not running" }) } } });
   const r = await s.sandbox.run(PEOPLE, { runtime: "python", code: "print(1)" });
   assert.equal(r.ok, true);
@@ -584,7 +587,7 @@ test("when the egress service cannot make the socket the run goes without a netw
   assert.deepEqual(asked, ["uB"]);
 });
 
-test("an installation with no egress service runs as before: two binds, no question asked, nothing to report", async (t) => {
+test("an installation with no egress service runs as before: two binds, no question asked, nothing to report", { skip: NO_PROC }, async (t) => {
   const s = setup(t);
   const r = await s.sandbox.run(PEOPLE, { runtime: "python", code: "x" });
   assert.equal(r.network, undefined);
@@ -631,7 +634,7 @@ const created = (docker) => docker.calls.filter(([c]) => c === "create");
 const tokenOf = (docker, id = "c1") => created(docker)[Number(id.slice(1)) - 1][2].Env.find((entry) => entry.startsWith("VERA_LEASE_TOKEN="))?.slice("VERA_LEASE_TOKEN=".length);
 const status = (promise) => promise.then(() => null, (err) => err.status);
 
-test("a run that names a granted key is given a token for that run alone, leases the key in the container, and the token and the lease are gone when the call ends", async (t) => {
+test("a run that names a granted key is given a token for that run alone, leases the key in the container, and the token and the lease are gone when the call ends", { skip: NO_PROC }, async (t) => {
   const broker = await withBroker(t);
   let seen = null;
   const docker = fakeDocker({
@@ -667,7 +670,7 @@ test("a run that names a granted key is given a token for that run alone, leases
   assert.match(broker.f.auditText(), /"action":"job\.revoke"/);
 });
 
-test("the keys end when the run is killed for its time, when the daemon cannot start it, and when a call fails before it begins", async (t) => {
+test("the keys end when the run is killed for its time, when the daemon cannot start it, and when a call fails before it begins", { skip: NO_PROC }, async (t) => {
   const broker = await withBroker(t);
   // Past its time: the token works while the run goes, and is refused when the call returns.
   let release;
@@ -718,7 +721,7 @@ test("the keys end when the run is killed for its time, when the daemon cannot s
   assert.equal(mints, ends, "every token minted was ended");
 });
 
-test("a key is refused before anything starts when it is not granted to the person's sandbox, is another person's, does not exist or is added to requests by the proxy; a key that asks first is named but not lent", async (t) => {
+test("a key is refused before anything starts when it is not granted to the person's sandbox, is another person's, does not exist or is added to requests by the proxy; a key that asks first is named but not lent", { skip: NO_PROC }, async (t) => {
   const broker = await withBroker(t, INJECTED);
   const s = withKeys(t, broker);
   for (const [secrets, reason] of [
@@ -753,7 +756,7 @@ test("a key is refused before anything starts when it is not granted to the pers
   assert.equal(asked, "409 approval_required");
 });
 
-test("another person's token opens nothing of this run's, and the key it names is judged for the person it was minted for", async (t) => {
+test("another person's token opens nothing of this run's, and the key it names is judged for the person it was minted for", { skip: NO_PROC }, async (t) => {
   const broker = await withBroker(t);
   let ownLease;
   let ownToken;
@@ -796,7 +799,7 @@ test("another person's token opens nothing of this run's, and the key it names i
   assert.equal(await status(broker.container(ownToken).grants()), 401);
 });
 
-test("a call that names keys is refused where there is no broker, no lease socket or a list that is not names, and a revoke the broker did not hear says when the token ends by itself", async (t) => {
+test("a call that names keys is refused where there is no broker, no lease socket or a list that is not names, and a revoke the broker did not hear says when the token ends by itself", { skip: NO_PROC }, async (t) => {
   const bare = setup(t, { egress: { root: SOCKETS, control: { ensure: async () => ({ ok: true }) } } });
   assert.match((await bare.sandbox.run(OWN, { runtime: "shell", code: "true", secrets: ["deploy-token"] })).error, /has no secrets broker/);
   const broker = await withBroker(t);
@@ -827,7 +830,7 @@ test("a call that names keys is refused where there is no broker, no lease socke
 
 // --- the end of a run's keys, when the broker blips, when the service stops and when it died before ----------------------------------------------------------------------------------------
 
-test("ending a run's keys is tried again when the broker does not answer, and a failure is not remembered: the answer warns only when every try failed", async (t) => {
+test("ending a run's keys is tried again when the broker does not answer, and a failure is not remembered: the answer warns only when every try failed", { skip: NO_PROC }, async (t) => {
   const broker = await withBroker(t);
   // Two blips and then the broker has it: nothing to warn about, and the token is over.
   let calls = 0;
@@ -852,7 +855,7 @@ test("ending a run's keys is tried again when the broker does not answer, and a 
   assert.equal((await u.sandbox.run(OWN, { runtime: "shell", code: "true", secrets: ["deploy-token"] })).keysWarning, undefined);
 });
 
-test("when the service stops it ends the keys of the runs going before it exits, and does not wait on the broker for more than a few seconds", async (t) => {
+test("when the service stops it ends the keys of the runs going before it exits, and does not wait on the broker for more than a few seconds", { skip: NO_PROC }, async (t) => {
   const broker = await withBroker(t);
   let release;
   const docker = fakeDocker({ hold: () => new Promise((resolve) => (release = () => resolve(137))) });
@@ -883,7 +886,7 @@ test("when the service stops it ends the keys of the runs going before it exits,
   assert.equal((await going).ok, true);
 });
 
-test("a sweep at start ends the keys of the runs the last service left going, and leaves the keys of a run this service has already started", async (t) => {
+test("a sweep at start ends the keys of the runs the last service left going, and leaves the keys of a run this service has already started", { skip: NO_PROC }, async (t) => {
   const broker = await withBroker(t);
   // The last service died with two runs going: their tokens are in the broker, and nobody here knows their ids.
   const dead = [await broker.leases.mintJob({ person: OWNER, job: "ws-0000000000aa", secrets: ["deploy-token"] }), await broker.leases.mintJob({ person: MEMBER, job: "ws-0000000000bb", secrets: ["team-ssh"] })];
@@ -910,7 +913,7 @@ test("a sweep at start ends the keys of the runs the last service left going, an
   assert.ok(warned.some((msg) => /could not be revoked/.test(msg)));
 });
 
-test("a sweep removes the containers before the offline directories it found, and no directory made meanwhile", async (t) => {
+test("a sweep removes the containers before the offline directories it found, and no directory made meanwhile", { skip: NO_PROC }, async (t) => {
   const order = [];
   let s;
   const docker = fakeDocker({

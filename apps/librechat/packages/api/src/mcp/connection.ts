@@ -1042,6 +1042,8 @@ interface CircuitBreakerState {
   failedRounds: number;
   failedWindowStart: number;
   failedBackoffUntil: number;
+  /** TENANT-ONLY (LOR-1704): what the last failed round failed with, which a refusal by the open breaker carries as its cause. */
+  lastFailure?: unknown;
 }
 
 /** Default body timeout for Streamable HTTP GET SSE streams that idle between server pushes */
@@ -1232,8 +1234,9 @@ export class MCPConnection extends EventEmitter {
     }
   }
 
-  private recordFailedRound(): void {
+  private recordFailedRound(failure?: unknown): void {
     const cb = this.getCircuitBreaker();
+    cb.lastFailure = failure;
     const now = Date.now();
     if (now - cb.failedWindowStart > mcpConfig.CB_FAILED_WINDOW_MS) {
       cb.failedRounds = 0;
@@ -1258,6 +1261,7 @@ export class MCPConnection extends EventEmitter {
     cb.failedRounds = 0;
     cb.failedWindowStart = Date.now();
     cb.failedBackoffUntil = 0;
+    cb.lastFailure = undefined;
   }
 
   public static decrementCycleCount(serverName: string): void {
@@ -2311,7 +2315,12 @@ export class MCPConnection extends EventEmitter {
     if (this.isCircuitOpen()) {
       this.connectionState = 'error';
       this.emit('connectionChange', 'error');
-      throw new Error(`${this.getLogPrefix()} Circuit breaker is open, connection attempt blocked`);
+      throw new Error(
+        `${this.getLogPrefix()} Circuit breaker is open, connection attempt blocked`,
+        {
+          cause: this.getCircuitBreaker().lastFailure,
+        },
+      );
     }
 
     this.emit('connectionChange', 'connecting');
@@ -2478,7 +2487,7 @@ export class MCPConnection extends EventEmitter {
 
         this.connectionState = 'error';
         this.emit('connectionChange', 'error');
-        this.recordFailedRound();
+        this.recordFailedRound(error);
         throw error;
       } finally {
         this.connectPromise = null;

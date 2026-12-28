@@ -17,14 +17,27 @@ export function ownVoiceOfAgent(agentId) {
 }
 
 /**
- * The voice that lends people's own agents its tools, skills and model, and by which what is priced or granted per voice is asked for them: the default,
- * else the first of the tenant file that no other voice delegates to. The agent sync writes their base from it.
+ * The first agent: the one marked default; with none marked, the one whose id is `chat` (the older way of marking it, which installations made
+ * before the mark still rely on); else the first of the tenant file that no other voice delegates to. It lends people's own agents their tools,
+ * skills and model (the agent sync writes their base from it), and by it what is priced or granted per voice is asked for them.
  */
 export function lendingVoice(tenant) {
   const voices = tenant?.voices ?? [];
   const delegated = new Set(voices.flatMap((voice) => voice.subagents?.childVoices ?? []));
-  return voices.find((voice) => voice.softDefault) ?? voices.find((voice) => !delegated.has(voice.id)) ?? voices[0];
+  return voices.find((voice) => voice.softDefault) ?? voices.find((voice) => voice.id === "chat") ?? voices.find((voice) => !delegated.has(voice.id)) ?? voices[0];
 }
+
+/**
+ * The one agent that reaches every project and repository of its person, or undefined. An update must never widen what an agent reaches: an agent
+ * called `chat` held this reach before the default counted, so it keeps it and no other default takes it, and an agent that works for a client
+ * (`client:`) never has it. With no `chat`, it is the first agent.
+ */
+export function reachingVoice(tenant) {
+  const holder = tenant?.voices?.find((voice) => voice.id === "chat") ?? lendingVoice(tenant);
+  return holder && !holder.client ? holder : undefined;
+}
+
+export const reachesEveryProject = (tenant, voiceId) => voiceId !== undefined && reachingVoice(tenant)?.id === voiceId;
 
 /**
  * The voice a call of `caller`'s (`{ email, voice }` of the signed identity) is made through, or why there is none. An installation voice is the tenant
@@ -34,10 +47,10 @@ export function lendingVoice(tenant) {
 export function callingVoice(tenant, caller) {
   if (isOwnVoice(caller.voice)) {
     const lender = lendingVoice(tenant);
-    return lender ? { voice: { ...lender, id: caller.voice }, own: true } : { refused: "this installation has no voice an agent of your own could stand on" };
+    return lender ? { voice: { ...lender, id: caller.voice }, own: true } : { refused: "this installation has no agent an agent of your own could stand on" };
   }
   const voice = tenant?.voices?.find((entry) => entry.id === caller.voice);
-  if (!voice) return { refused: "this voice is not one of the installation's" };
-  if (!canUseVoice(tenant, caller.email, voice.id)) return { refused: "this person does not use this voice" };
+  if (!voice) return { refused: "this agent is not one of the installation's" };
+  if (!canUseVoice(tenant, caller.email, voice.id)) return { refused: "this person does not use this agent" };
   return { voice, own: false };
 }

@@ -306,6 +306,7 @@ export type Use =
   | { kind: 'memory' }
   | { kind: 'browser' }
   | { kind: 'reading' }
+  | { kind: 'desktop' }
   | { kind: 'schedules' }
   | { kind: 'service'; id: ServiceId | 'summaries' };
 
@@ -319,6 +320,7 @@ export function usesOfRef(config: Config, matches: (ref: unknown) => boolean): U
   if (matches(config.models?.routing?.memoryAgent)) uses.push({ kind: 'memory' });
   if (matches(config.models?.routing?.browserAgent)) uses.push({ kind: 'browser' });
   if (matches(config.models?.routing?.readingAgent)) uses.push({ kind: 'reading' });
+  if (matches(config.models?.routing?.desktopAgent)) uses.push({ kind: 'desktop' });
   if (matches(config.models?.routing?.schedules)) uses.push({ kind: 'schedules' });
   for (const id of [...SERVICE_IDS, 'summaries' as const]) {
     if (matches(config.models?.services?.[id]?.model)) uses.push({ kind: 'service', id });

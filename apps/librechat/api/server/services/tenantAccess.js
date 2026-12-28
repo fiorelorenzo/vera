@@ -795,10 +795,15 @@ function mayManagePerson(actor, email) {
   return { ok: true };
 }
 
+/** What the installation's own team is called: its name in the tenant file, else the product's. */
+const homeTeamName = (tenantId) =>
+  tenantAccess(tenantId)?.teams?.name ?? process.env.APP_TITLE ?? 'Vera';
+
 module.exports = {
   CAPABILITIES,
   ALL,
   BANK_PLACEHOLDER,
+  homeTeamName,
   tenantAccess,
   tenantActive,
   accessOf,
