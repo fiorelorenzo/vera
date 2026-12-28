@@ -257,6 +257,47 @@ describe('Share Methods', () => {
       expect(surviving[0].shareId).toBe(winner.value.shareId);
     });
 
+    test('should leave one share when the earlier create lands after a later one has checked', async () => {
+      const userId = new mongoose.Types.ObjectId().toString();
+      const conversationId = `conv_${nanoid()}`;
+      await Conversation.create({ conversationId, user: userId, title: 'Racing Conversation' });
+      await Message.create({
+        messageId: `msg_${nanoid()}`,
+        conversationId,
+        user: userId,
+        text: 'Test message',
+        isCreatedByUser: true,
+      });
+
+      /* The first insert, already stamped, waits for the second create to finish. */
+      let arrived!: () => void;
+      let release!: () => void;
+      const inserting = new Promise<void>((resolve) => (arrived = resolve));
+      const held = new Promise<void>((resolve) => (release = resolve));
+      const insert = SharedLink.collection.insertOne.bind(SharedLink.collection);
+      const spy = jest
+        .spyOn(SharedLink.collection, 'insertOne')
+        .mockImplementationOnce(async (...args) => {
+          arrived();
+          await held;
+          return insert(...args);
+        });
+      try {
+        const first = shareMethods.createSharedLink(userId, conversationId);
+        await inserting;
+        const [second] = await Promise.allSettled([
+          shareMethods.createSharedLink(userId, conversationId),
+        ]);
+        release();
+        const [settled] = await Promise.allSettled([first]);
+
+        expect([settled.status, second.status]).toEqual(['fulfilled', 'rejected']);
+        expect(await SharedLink.countDocuments({ conversationId, user: userId })).toBe(1);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
     test('should ignore expired shares when checking for duplicates', async () => {
       const userId = new mongoose.Types.ObjectId().toString();
       const conversationId = `conv_${nanoid()}`;

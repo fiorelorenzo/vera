@@ -64,6 +64,30 @@ The head's account has one role, `role`: the administrators' one, else the first
 
 Settings gives a person one role. A release before this rule cannot load a file with two, so Settings writes neither a second role nor `access.member.members` until the release after the one that reads them; a file edited by hand that has either cannot be rolled back past this release. A feature of the head (prompts, agents, sharing and the rest) is on for a person where any of their roles turns it on. `veractl apply` and an update write their `extraRoles` with the role sync. The admin panel lists who holds a role beside their own and removing them takes only that role (the next sync gives it back while the file still lists them). Each role given or taken this way is in the audit log with who did it, and nobody changes their own: the sync leaves the extra roles of the account it signs in with, and says so.
 
+## Person accounts
+
+A person account is somebody's own account that is in no role of the installation: its head role is `PERSON`, whose every permission is off. The installation gives it nothing: no voice, connector, model, memory, section or capability, no signed identity towards any service, and the tenant file does not name it. One list of routes answers it (`api/server/middleware/personRoutes.js`, which the gate is compiled from): its sign-in and second factor, its own record, address, terms, export and erasure, its first minutes and its teams. Every other request is refused, by the company sign-in's token as by the head's own. Its startup configuration is what a signed-out caller gets and the fields its own pages draw from, as a guest's is. An address the file lists that has a person account is given no role: the role sync says so and leaves the account as it is.
+
+`PERSON`, like `GUEST`, is a reserved name: a role of the tenant file cannot take it, whatever the case.
+
+What an account held before it became a guest's or a person's stops with it: its machine keys (revoked at the conversion, and answered nothing while the account is either), its API keys (refused by the role, whatever the role's permission bits say), its schedules, the runs a trigger, an inbox note or a held turn would start, and the background rounds and quick prompts. The admin panel's member routes neither give nor take the role of such an account, and the role sync leaves it as it is: only a new invitation changes what it is. Company sign-in's account conversion skips it, and nothing is paid for its memory.
+
+`features.teams` is refused when the tenant file is loaded, and Settings says why: a person of a team has no Vera of their own yet (LOR-2099), and the release a rollback would go back to must know person accounts. A release says it does in its compose file (`x-vera-knows`), which an update keeps with the release it replaced (`src/install/update/teams.mjs`); an update or a rollback that would leave `features.teams` on with a release that does not is refused before anything is touched.
+
+## Teams
+
+With `features.teams` in the tenant file, people make teams beside the installation's own, over `/api/tenant/teams`. A team starts with three roles, `owner`, `administrator` (everything but closing it) and `member` (put things in, take things out), can add its own and change what the last two may; a person holds any number and may do what any of them allows. Nobody gives, changes or takes away a permission they lack, and a team always keeps an owner. The installation's own team is read only here: its people and roles stay the file's.
+
+Making a team needs the installation capability `teams.create`; inviting needs `teams.invite` (people who have an account) or `teams.invite.new` (anybody, since a new address makes an account), and the team's own permission too. Administrators hold all three; another role holds what `grants` gives it. A release before these names refuses a file that uses them, so write them only where a rollback lands on a release that knows them.
+
+A person is in one team at most for now, so on an installation whose accounts are its own team nobody can make a second one.
+
+A person is invited by mail alone, so the installation needs mail set up. An invitation lasts 7 days and is for its address only. A new address chooses a name and a password and gets a person account; somebody with an account signs in and accepts, and is never asked for a password there; a guest's account becomes a person account and loses its end date. Under company sign-in the invited address signs in with the company account, and one the installation's own rules would refuse gets in as a person account. The inviter learns nothing of whether an address has an account. What they may do is asked again when the invitation is used. One person may send 10 at once, then 5 a minute, and 20 in an hour.
+
+When a team's only owner is erased, it passes to its longest-standing administrator, else its longest-standing member, whose account can own it (not ended, not a guest's, not being erased too), who is told by mail where mail is on. With nobody left, what the team owns goes with the erased account and the team closes.
+
+An invitation into a team makes no person account for an address the tenant file lists: the installation's own invitation is that address's way in, and it takes a person account of a listed address into its role. A guest who accepts a team invitation becomes a person account and reaches what was shared with them as a guest no longer, which the page says first. A cancelled, replaced or refused invitation, one whose sender has left the team or may no longer invite, and one of a closed team says it is over until its seven days would have passed.
+
 ## Capabilities
 
 | Name | Holds |

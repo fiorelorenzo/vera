@@ -10,7 +10,7 @@
  * `access` is the head's `TENANT_ACCESS` (`access-export.mjs`): `{ owner, ownerUserId, memoryServer }`.
  */
 const { personOf } = require('~/server/services/tenantIdentity');
-const { isGuest } = require('~/server/services/guestRole');
+const { isOutsider } = require('~/server/services/guestRole');
 
 const BANK_PLACEHOLDER = '{{VERA_USER_BANK}}';
 const USER_KEY = /^[a-z0-9-]{1,64}$/;
@@ -50,7 +50,7 @@ function bankFor(access, user) {
   if (!server?.identity) {
     throw new Error('memory bank: this tenant has no memory server');
   }
-  if (isGuest(user)) {
+  if (isOutsider(user)) {
     throw new Error('memory bank: a guest has none');
   }
   if (isOwner(access, user)) {
@@ -68,7 +68,7 @@ function bankFor(access, user) {
  * `[a-z0-9-]{1,64}`, else null (never put into a header or a URL); a guest has none.
  */
 function userKeyOf(user) {
-  if (isGuest(user)) {
+  if (isOutsider(user)) {
     return null;
   }
   const key = String(user?.id ?? user?._id ?? '').toLowerCase();

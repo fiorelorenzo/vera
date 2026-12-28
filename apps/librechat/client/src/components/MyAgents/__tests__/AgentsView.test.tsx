@@ -14,6 +14,8 @@ const mockToast = jest.fn();
 const mockPut = jest.fn();
 let mockServer: Record<string, any>;
 let mockPhone = false;
+let mockPickerOff = false;
+const mockOwn = `own-${'a'.repeat(24)}`;
 
 jest.mock('librechat-data-provider', () => ({
   ...jest.requireActual('librechat-data-provider'),
@@ -27,9 +29,12 @@ jest.mock('~/data-provider', () => ({
   ...jest.requireActual('~/data-provider/Vera'),
   useGetStartupConfig: () => ({
     data: {
-      voicePicker: true,
+      voicePicker: !mockPickerOff,
       modelSpecs: {
         list: [
+          ...(mockPickerOff
+            ? [{ name: mockOwn, label: 'Ledger', preset: { agent_id: 'agent_own_1' } }]
+            : []),
           { name: 'vera', label: 'Assistant', softDefault: true, preset: { agent_id: 'a_vera' } },
           { name: 'ops', label: 'Operations', preset: { agent_id: 'a_ops' } },
           {
@@ -97,6 +102,7 @@ function writes(url: string, body: Record<string, any>) {
 }
 
 beforeEach(() => {
+  mockPickerOff = false;
   jest.clearAllMocks();
   forgetVeraChoices();
   mockPhone = false;
@@ -132,6 +138,18 @@ it('lists the first agent first, under its label, and opens her sheet', async ()
   ]);
   fireEvent.click(within(sheet).getByRole('button', { name: 'com_agents_start_chat' }));
   expect(screen.getByTestId('where')).toHaveTextContent('/c/new?spec=vera');
+});
+
+it('with the voice picker off, lists the person’s own agents beside the one a new chat starts on', async () => {
+  mockPickerOff = true;
+  open();
+  const list = await screen.findByRole('navigation', { name: 'com_vera_list_label' });
+  /* No installation voice is the default here, so only the own one can be started. */
+  expect(
+    within(list)
+      .getAllByRole('link')
+      .map((link) => link.textContent),
+  ).toEqual([expect.stringContaining('Ledger')]);
 });
 
 it('saves what the arrow keys walk over once, where they stop', async () => {

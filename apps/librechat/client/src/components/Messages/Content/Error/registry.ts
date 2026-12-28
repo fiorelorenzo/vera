@@ -28,6 +28,8 @@ const OWN_KEY_OFF = 'own_key_off';
 const OWN_KEY_REFUSED = 'own_key_refused';
 const OWN_KEY_NO_CREDIT = 'own_key_no_credit';
 const OWN_KEY_AWAY = 'own_key_service_away';
+/** A new turn on an agent of the person's own that is gone (`ownAgentDoors.js`): a code of the tenant head. */
+const OWN_AGENT_GONE = 'own_agent_gone';
 
 /**
  * The `type` of the payload a scheduled run stores when it stopped because it could not wait for an approval
@@ -66,6 +68,7 @@ export const errorCopy: Record<string, TranslationKeys> = {
   [OWN_KEY_REFUSED]: 'com_error_own_key_refused',
   [OWN_KEY_NO_CREDIT]: 'com_error_own_key_no_credit',
   [OWN_KEY_AWAY]: 'com_error_own_key_service_away',
+  [OWN_AGENT_GONE]: 'com_error_own_agent_gone',
   [SCHEDULED_RUN_CANNOT_PAUSE]: 'com_error_scheduled_run_cannot_pause',
   [AGENT_STATE_NOT_SAVED]: 'com_error_agent_state_not_saved',
   [ErrorTypes.MODEL_RATE_LIMIT]: 'com_error_model_rate_limit',

@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
 import { logger } from '@librechat/data-schemas';
 import { tool } from '@librechat/agents/langchain/tools';
-import { ContentTypes, SystemRoles } from 'librechat-data-provider';
+import { ContentTypes, isOutsiderRole } from 'librechat-data-provider';
 import type { DynamicStructuredTool } from '@librechat/agents/langchain/tools';
 import type { IUser } from '@librechat/data-schemas';
 import type { Picture, PictureDeps } from './generate';
@@ -91,8 +91,8 @@ export function createPictureTool({
     async (input: z.infer<typeof pictureSchema>, config?: { signal?: AbortSignal }) => {
       const uid = String(user?.id ?? user?._id ?? '');
       const email = String(user?.email ?? '').trim();
-      /** A guest has no signed identity and no plan, and the installation's keys are not theirs to spend. */
-      if (uid === '' || email === '' || user?.role === SystemRoles.GUEST) {
+      /** A guest or a person account has no signed identity and no plan, and the installation's keys are not theirs to spend. */
+      if (uid === '' || email === '' || isOutsiderRole(user?.role)) {
         return failed('Pictures are not available to this person.');
       }
       let picture: Picture;

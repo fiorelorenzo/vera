@@ -44,6 +44,7 @@ const {
 const { getAppConfig } = require('~/server/services/Config');
 const getLogStores = require('~/cache/getLogStores');
 const { isInvitedAddress } = require('~/server/services/tenantInvites');
+const { admitsTeamInvitee } = require('~/server/services/tenantTeamInvites');
 const { joinsByRoster, isListedAddress } = require('~/server/services/tenantAccess');
 const { isEndedAddress } = require('~/server/services/endedAddresses');
 const { ACCESS_ENDED_MESSAGE, isAccessEnded } = require('~/server/services/accessEnded');
@@ -59,17 +60,21 @@ async function joinDecision(email, allowedDomains) {
   if (await isInvitedAddress(email)) {
     return 'ok';
   }
-  if (!isEmailDomainAllowed(email, allowedDomains)) {
-    return 'domain';
+  const refused = !isEmailDomainAllowed(email, allowedDomains)
+    ? 'domain'
+    : joinsByRoster() && !isListedAddress(email) && 'not_listed';
+  if (!refused) {
+    return 'ok';
   }
-  return joinsByRoster() && !isListedAddress(email) ? 'not_listed' : 'ok';
+  /* An invitation into a team lets in an address the installation's own rules refuse, as a person account and nothing more. */
+  return (await admitsTeamInvitee(email)) ? 'person' : refused;
 }
 
 /** Throws what the login callback turns into a refusal: the domain's, or the roster's (which carries who to ask). */
 async function assertMayJoin(email, allowedDomains) {
   const decision = await joinDecision(email, allowedDomains);
-  if (decision === 'ok') {
-    return;
+  if (decision === 'ok' || decision === 'person') {
+    return decision;
   }
   if (decision === 'not_listed') {
     logger.error(
@@ -84,6 +89,12 @@ async function assertMayJoin(email, allowedDomains) {
 }
 
 const UNTRUSTED_EMAIL = 'OPENID_EMAIL_UNTRUSTED';
+/** What the role claims say of a person account: nothing. */
+const PERSON_CLAIMS = Object.freeze({
+  role: SystemRoles.PERSON,
+  adminRoleGranted: false,
+  demoted: false,
+});
 /** The refusal of an address the roster does not list (`auth.joinPolicy: roster`); the callback passes it on to the login page. */
 const JOIN_NOT_LISTED = 'JOIN_NOT_LISTED';
 
@@ -771,7 +782,7 @@ async function processOpenIDAuth(tokenset, existingUsersOnly = false) {
 
   let appConfig = user ? await resolveAppConfigForUser(getAppConfig, user) : baseConfig;
 
-  await assertMayJoin(email, appConfig?.registration?.allowedDomains);
+  const admitted = await assertMayJoin(email, appConfig?.registration?.allowedDomains);
 
   const fullName = getFullName(userinfo);
 
@@ -865,10 +876,10 @@ async function processOpenIDAuth(tokenset, existingUsersOnly = false) {
       await require('~/server/services/tenantErasureRecords').rememberAddress(user._id, before);
     }
   } else {
-    const newUserClaimsRole = await resolveOpenIdClaimsRole(
-      { role: SystemRoles.USER },
-      claimsContext,
-    );
+    const newUserClaimsRole =
+      admitted === 'person'
+        ? PERSON_CLAIMS
+        : await resolveOpenIdClaimsRole({ role: SystemRoles.USER }, claimsContext);
     const provisioned = await createOpenIDUser({
       lookup,
       profile,
@@ -883,7 +894,17 @@ async function processOpenIDAuth(tokenset, existingUsersOnly = false) {
   }
 
   const roleBeforeClaims = user.role;
-  claimsRole ??= await resolveOpenIdClaimsRole(user, claimsContext);
+  /* A person account is given no role by the provider's claims. */
+  /* TENANT: an installation invitation to their address takes it into the installation, as any new account. */
+  const takenIn =
+    user.role === SystemRoles.PERSON && admitted === 'ok' && (await isInvitedAddress(email));
+  claimsRole ??=
+    user.role === SystemRoles.PERSON && !takenIn
+      ? PERSON_CLAIMS
+      : await resolveOpenIdClaimsRole(
+          takenIn ? { ...(user.toObject?.() ?? user), role: SystemRoles.USER } : user,
+          claimsContext,
+        );
   applyOpenIdClaimsRole(user, username, claimsRole);
 
   /**

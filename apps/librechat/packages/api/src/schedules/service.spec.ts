@@ -342,9 +342,10 @@ describe('terms acceptance at fire', () => {
   function serviceWithOwner(
     owner: Record<string, unknown> | null,
     getAppConfig: jest.Mock = jest.fn(async () => termsConfig(true)),
+    methods: Record<string, unknown> = {},
   ) {
     const service = createSchedulesService({
-      methods: {} as unknown as SchedulesServiceDeps['methods'],
+      methods: methods as unknown as SchedulesServiceDeps['methods'],
       getAppConfig: getAppConfig as unknown as SchedulesServiceDeps['getAppConfig'],
       findUserById: jest.fn(async () => owner),
       findBalance: jest.fn(async () => null),
@@ -372,6 +373,21 @@ describe('terms acceptance at fire', () => {
     const context = await service.engineDeps.getUserContext('user-1');
     return service.engineDeps.isTermsBlocked(context as NonNullable<typeof context>);
   }
+
+  it.each(['GUEST', 'PERSON'])(
+    'gives a %s account no schedule access, whatever its role’s permissions say',
+    async (role) => {
+      const { service } = serviceWithOwner(null, undefined, {
+        getRoleByName: jest.fn(async () => ({ permissions: { SCHEDULES: { USE: true } } })),
+      });
+
+      const access = (held: string) =>
+        service.engineDeps.hasScheduleAccess({ id: 'user-1', role: held });
+
+      await expect(access(role)).resolves.toBe(false);
+      await expect(access('USER')).resolves.toBe(true);
+    },
+  );
 
   it('carries the owner acceptance flag into the user context', async () => {
     const { service } = serviceWithOwner(owner(false));

@@ -27,7 +27,7 @@
  */
 
 const { isDeepStrictEqual } = require('node:util');
-const { isGuest } = require('./guestRole');
+const { isOutsider, isPerson } = require('./guestRole');
 const settings = require('./tenantSettings');
 
 /** In a `voices` or `connectors` list: every voice, every server. */
@@ -56,11 +56,15 @@ const CAPABILITIES = Object.freeze([
   'accounts.plan',
   'accounts.github',
   'accounts.key',
+  'teams.create',
+  'teams.invite',
+  'teams.invite.new',
 ]);
 /** What a grant holds besides itself (`IMPLIED` in `src/tenant/capabilities.mjs`). */
 const IMPLIED = Object.freeze({
   'settings.write': ['connectors.add_supported', 'connectors.add_custom', 'browsers.add'],
   'browser.use': ['browsers.add'],
+  'teams.invite.new': ['teams.invite'],
 });
 /** `grants` and what they imply, as a set. */
 function withImplied(grants) {
@@ -194,6 +198,9 @@ const GUEST = Object.freeze({
   voicePicker: false,
 });
 
+/** What a person account holds of the installation (`guestRole.js`), whatever the tenant file says: nothing, not one section. */
+const PERSON = Object.freeze({ ...GUEST, kind: 'person', grants: new Set(), sections: [] });
+
 /**
  * What `accessOf` answers when the tenant layer is inactive (plain upstream): no Settings grant, the product's own scoping and
  * skill grants, every voice, connector, model, and every section the rail can show.
@@ -279,8 +286,8 @@ function roleAccess(access, user) {
  * @param {{ email?: string, tenantId?: string } | null | undefined} user the verified session's user
  */
 function accessOf(user) {
-  if (isGuest(user)) {
-    return GUEST;
+  if (isOutsider(user)) {
+    return isPerson(user) ? PERSON : GUEST;
   }
   if (!tenantActive()) {
     return PLAIN;
@@ -331,13 +338,38 @@ function can(user, capability) {
   return accessOf(user).grants.has(capability);
 }
 
+/** The voice id of an agent of a person's own: `own-<record id>`. No tenant voice has that shape. */
+const OWN_VOICE = /^own-[0-9a-f]{24}$/;
+/** On the request's person: the own voices loaded for them (`ownAgentDoors.js`). */
+const OWN_VOICES = Symbol('ownVoices');
+
+const isOwnVoice = (voiceId) => OWN_VOICE.test(String(voiceId));
+
+/** Holds `user`, the person of one request, to `voiceIds` as their own voices. */
+function holdOwnVoices(user, voiceIds) {
+  user[OWN_VOICES] = new Set(voiceIds);
+}
+
+/** Whether `voiceId` is one of the own voices loaded for `user`: nothing loaded holds none. */
+const holdsOwnVoice = (user, voiceId) => user?.[OWN_VOICES]?.has(voiceId) === true;
+
+/** The voices of the installation in `modelSpecs`: what is read as "every voice" never counts a person's own. */
+const installationVoices = (modelSpecs) =>
+  (Array.isArray(modelSpecs?.list) ? modelSpecs.list : []).filter(
+    (spec) => !isOwnVoice(spec?.name),
+  );
+
 /**
- * Whether `user` may talk to the voice `voiceId`: a voice with an owner (`voiceOwners`) is that person's alone, the
- * installation's owner and every administrator included; any other voice is held by the roles whose `voices` list it.
+ * Whether `user` may talk to the voice `voiceId`: a person's own agent is theirs alone, whatever their role or anyone's
+ * lists; a voice with an owner (`voiceOwners`) is that person's alone, the installation's owner and every administrator
+ * included; any other voice is held by the roles whose `voices` list it.
  */
 function canUseVoice(user, voiceId) {
-  if (isGuest(user)) {
+  if (isOutsider(user)) {
     return false;
+  }
+  if (isOwnVoice(voiceId)) {
+    return holdsOwnVoice(user, String(voiceId));
   }
   if (tenantActive()) {
     const owners = tenantAccess(user?.tenantId)?.voiceOwners ?? {};
@@ -369,7 +401,7 @@ function canPickVoice(user) {
  * reached by the roles whose `connectors` list it.
  */
 function canReachConnector(user, serverName) {
-  if (isGuest(user)) {
+  if (isOutsider(user)) {
     return false;
   }
   if (!tenantActive()) {
@@ -482,7 +514,7 @@ function requireSection(section) {
  * (`callerOf` in `src/tenant/scope.mjs`).
  */
 function isOwner(user) {
-  if (isGuest(user)) {
+  if (isOutsider(user)) {
     return false;
   }
   if (!tenantActive()) {
@@ -653,7 +685,7 @@ function requireSkillCreate(req, res, next) {
  * anyone's.
  */
 function ownsRecord(user, stampedUserId) {
-  if (!tenantActive() && !isGuest(user)) {
+  if (!tenantActive() && !isOutsider(user)) {
     return true;
   }
   const uid = String(user?.id ?? user?._id ?? '');
@@ -674,7 +706,7 @@ const USER_KEY = /^[a-z0-9-]{1,64}$/;
  * @returns {string | null}
  */
 function bankOf(user) {
-  if (isGuest(user)) {
+  if (isOutsider(user)) {
     return null;
   }
   const identity = tenantAccess(user?.tenantId)?.memoryServer?.identity;
@@ -779,6 +811,10 @@ module.exports = {
   can,
   grantsOf,
   canUseVoice,
+  isOwnVoice,
+  holdOwnVoices,
+  holdsOwnVoice,
+  installationVoices,
   canPickVoice,
   canReachConnector,
   isServiceServer,

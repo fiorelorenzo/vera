@@ -39,6 +39,12 @@ export enum SystemRoles {
    * its allowlist does not name (`api/server/middleware/guestSession.js`), so a role is never what keeps a guest out.
    */
   GUEST = 'GUEST',
+  /**
+   * TENANT-ONLY (docs/administer/multi-user.md, "Person accounts"): a person with an account of their own who is in no role
+   * of the installation. Every permission is off, and the same gate as a guest's answers 403 to every route its own
+   * allowlist does not name.
+   */
+  PERSON = 'PERSON',
 }
 
 export const roleSchema = z.object({
@@ -138,7 +144,15 @@ const defaultRolesSchema = z.object({
     name: z.literal(SystemRoles.GUEST),
     permissions: permissionsSchema,
   }),
+  [SystemRoles.PERSON]: roleSchema.extend({
+    name: z.literal(SystemRoles.PERSON),
+    permissions: permissionsSchema,
+  }),
 });
+
+/** TENANT-ONLY: whether an account of this role is not of the installation (a guest or a person account), so it is given nothing of it. */
+export const isOutsiderRole = (role: unknown): boolean =>
+  role === SystemRoles.GUEST || role === SystemRoles.PERSON;
 
 const systemRoleSet = new Set(Object.values(SystemRoles).map((r) => r.toUpperCase()));
 
@@ -149,6 +163,70 @@ export function isSystemRoleName(name: string | undefined | null): boolean {
   }
   return systemRoleSet.has(name.toUpperCase());
 }
+
+/** What a guest and a person account may: nothing. Every bit of every type is written out, since a type left to its schema default would read as on. */
+const NOTHING = {
+  [PermissionTypes.PROMPTS]: {
+    [Permissions.USE]: false,
+    [Permissions.CREATE]: false,
+    [Permissions.SHARE]: false,
+    [Permissions.SHARE_PUBLIC]: false,
+  },
+  [PermissionTypes.BOOKMARKS]: { [Permissions.USE]: false },
+  [PermissionTypes.MEMORIES]: {
+    [Permissions.USE]: false,
+    [Permissions.CREATE]: false,
+    [Permissions.UPDATE]: false,
+    [Permissions.READ]: false,
+    [Permissions.OPT_OUT]: false,
+  },
+  [PermissionTypes.AGENTS]: {
+    [Permissions.USE]: false,
+    [Permissions.CREATE]: false,
+    [Permissions.SHARE]: false,
+    [Permissions.SHARE_PUBLIC]: false,
+  },
+  [PermissionTypes.MULTI_CONVO]: { [Permissions.USE]: false },
+  [PermissionTypes.TEMPORARY_CHAT]: { [Permissions.USE]: false },
+  [PermissionTypes.RUN_CODE]: { [Permissions.USE]: false },
+  [PermissionTypes.WEB_SEARCH]: { [Permissions.USE]: false },
+  [PermissionTypes.PEOPLE_PICKER]: {
+    [Permissions.VIEW_USERS]: false,
+    [Permissions.VIEW_GROUPS]: false,
+    [Permissions.VIEW_ROLES]: false,
+  },
+  [PermissionTypes.MARKETPLACE]: { [Permissions.USE]: false },
+  [PermissionTypes.FILE_SEARCH]: { [Permissions.USE]: false },
+  [PermissionTypes.FILE_CITATIONS]: { [Permissions.USE]: false },
+  [PermissionTypes.MCP_SERVERS]: {
+    [Permissions.USE]: false,
+    [Permissions.CREATE]: false,
+    [Permissions.SHARE]: false,
+    [Permissions.SHARE_PUBLIC]: false,
+    [Permissions.CONFIGURE_OBO]: false,
+  },
+  [PermissionTypes.REMOTE_AGENTS]: {
+    [Permissions.USE]: false,
+    [Permissions.CREATE]: false,
+    [Permissions.SHARE]: false,
+    [Permissions.SHARE_PUBLIC]: false,
+  },
+  [PermissionTypes.SKILLS]: {
+    [Permissions.USE]: false,
+    [Permissions.CREATE]: false,
+    [Permissions.SHARE]: false,
+    [Permissions.SHARE_PUBLIC]: false,
+  },
+  [PermissionTypes.SHARED_LINKS]: {
+    [Permissions.CREATE]: false,
+    [Permissions.SHARE]: false,
+    [Permissions.SHARE_PUBLIC]: false,
+  },
+  [PermissionTypes.SCHEDULES]: {
+    [Permissions.USE]: false,
+    [Permissions.CREATE]: false,
+  },
+};
 
 export const roleDefaults = defaultRolesSchema.parse({
   [SystemRoles.ADMIN]: {
@@ -293,70 +371,6 @@ export const roleDefaults = defaultRolesSchema.parse({
       },
     },
   },
-  [SystemRoles.GUEST]: {
-    name: SystemRoles.GUEST,
-    /** Every bit of every type is written out: a type left to its schema default would read as on. */
-    permissions: {
-      [PermissionTypes.PROMPTS]: {
-        [Permissions.USE]: false,
-        [Permissions.CREATE]: false,
-        [Permissions.SHARE]: false,
-        [Permissions.SHARE_PUBLIC]: false,
-      },
-      [PermissionTypes.BOOKMARKS]: { [Permissions.USE]: false },
-      [PermissionTypes.MEMORIES]: {
-        [Permissions.USE]: false,
-        [Permissions.CREATE]: false,
-        [Permissions.UPDATE]: false,
-        [Permissions.READ]: false,
-        [Permissions.OPT_OUT]: false,
-      },
-      [PermissionTypes.AGENTS]: {
-        [Permissions.USE]: false,
-        [Permissions.CREATE]: false,
-        [Permissions.SHARE]: false,
-        [Permissions.SHARE_PUBLIC]: false,
-      },
-      [PermissionTypes.MULTI_CONVO]: { [Permissions.USE]: false },
-      [PermissionTypes.TEMPORARY_CHAT]: { [Permissions.USE]: false },
-      [PermissionTypes.RUN_CODE]: { [Permissions.USE]: false },
-      [PermissionTypes.WEB_SEARCH]: { [Permissions.USE]: false },
-      [PermissionTypes.PEOPLE_PICKER]: {
-        [Permissions.VIEW_USERS]: false,
-        [Permissions.VIEW_GROUPS]: false,
-        [Permissions.VIEW_ROLES]: false,
-      },
-      [PermissionTypes.MARKETPLACE]: { [Permissions.USE]: false },
-      [PermissionTypes.FILE_SEARCH]: { [Permissions.USE]: false },
-      [PermissionTypes.FILE_CITATIONS]: { [Permissions.USE]: false },
-      [PermissionTypes.MCP_SERVERS]: {
-        [Permissions.USE]: false,
-        [Permissions.CREATE]: false,
-        [Permissions.SHARE]: false,
-        [Permissions.SHARE_PUBLIC]: false,
-        [Permissions.CONFIGURE_OBO]: false,
-      },
-      [PermissionTypes.REMOTE_AGENTS]: {
-        [Permissions.USE]: false,
-        [Permissions.CREATE]: false,
-        [Permissions.SHARE]: false,
-        [Permissions.SHARE_PUBLIC]: false,
-      },
-      [PermissionTypes.SKILLS]: {
-        [Permissions.USE]: false,
-        [Permissions.CREATE]: false,
-        [Permissions.SHARE]: false,
-        [Permissions.SHARE_PUBLIC]: false,
-      },
-      [PermissionTypes.SHARED_LINKS]: {
-        [Permissions.CREATE]: false,
-        [Permissions.SHARE]: false,
-        [Permissions.SHARE_PUBLIC]: false,
-      },
-      [PermissionTypes.SCHEDULES]: {
-        [Permissions.USE]: false,
-        [Permissions.CREATE]: false,
-      },
-    },
-  },
+  [SystemRoles.GUEST]: { name: SystemRoles.GUEST, permissions: NOTHING },
+  [SystemRoles.PERSON]: { name: SystemRoles.PERSON, permissions: NOTHING },
 });

@@ -49,5 +49,5 @@ export async function personOf(mongo, userId) {
   const id = String(userId ?? "").toLowerCase();
   if (!/^[0-9a-f]{24}$/.test(id)) return null;
   const user = await (await mongo.db()).collection("users").findOne({ _id: new ObjectId(id) }, { projection: { email: 1, role: 1 } });
-  return user?.email && user.role !== "GUEST" ? { userId: id, email: user.email } : null;
+  return user?.email && user.role !== "GUEST" && user.role !== "PERSON" ? { userId: id, email: user.email } : null;
 }

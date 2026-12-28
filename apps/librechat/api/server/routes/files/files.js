@@ -53,6 +53,7 @@ const {
   resolveUploadEndpoint,
   resolveUploadAgent,
 } = require('~/server/services/Files/routing');
+const { isOwnAgentId } = require('~/server/services/ownAgents');
 const { fileAccess } = require('~/server/middleware/accessResources/fileAccess');
 const { getStrategyFunctions } = require('~/server/services/Files/strategies');
 const { getOpenAIClient } = require('~/server/controllers/assistants/helpers');
@@ -239,6 +240,10 @@ router.delete('/', async (req, res) => {
 
       if (!agent) {
         return res.status(404).json({ message: 'Agent not found' });
+      }
+      /* TENANT-ONLY: a person's own agent has no files of its own, and no route writes it. */
+      if (isOwnAgentId(agent.id)) {
+        return res.status(403).json({ message: 'An agent of your own takes no files of its own' });
       }
 
       const hasAgentEditAccess =

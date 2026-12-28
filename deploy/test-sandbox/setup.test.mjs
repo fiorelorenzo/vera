@@ -76,6 +76,21 @@ test("a process a test file starts keeps the variables the test sets for it, eve
   }
 });
 
+test("a test file that never ends is ended at the limit and names itself, with what held it open, and the files after it are still reported", () => {
+  const dir = mkdtempSync(join(tmpdir(), "sandbox-hang-"));
+  try {
+    writeFileSync(join(dir, "a-hangs.test.mjs"), `import { test } from "node:test"; test("passes and leaves a timer", () => { setInterval(() => {}, 1000); });`);
+    writeFileSync(join(dir, "b-fine.test.mjs"), `import { test } from "node:test"; test("the next file", () => {});`);
+    const r = spawnSync(process.execPath, ["--import", SETUP, "--test", "--test-reporter=spec", join(dir, "a-hangs.test.mjs"), join(dir, "b-fine.test.mjs")], { encoding: "utf8", timeout: 60_000, env: { PATH: process.env.PATH, VERA_TEST_FILE_LIMIT_MS: "1500" } });
+    const said = r.stdout + r.stderr;
+    assert.equal(r.status, 1, said);
+    assert.match(said, /a-hangs\.test\.mjs is still running after 1\.5 s; held open by: .*Timeout/);
+    assert.match(said, /the next file/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a connection to anything but loopback is refused, makes the process exit non-zero, and loopback, and a name a test pins to loopback with its own lookup, still work", async () => {
   const server = createServer((socket) => socket.end("hi"));
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));

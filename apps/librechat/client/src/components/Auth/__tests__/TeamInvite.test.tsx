@@ -206,3 +206,11 @@ it('takes the invited person, signed in already, to where the invitation waits',
   open({ hasAccount: true });
   await waitFor(() => expect(assign).toHaveBeenCalledWith('/c/new'));
 });
+
+it('warns a guest what joining ends and keeps them on the form, signed in or not', async () => {
+  mockSession.mockResolvedValue({ token: 't', user: { email: 'nora@example.com' } });
+  open({ guest: true });
+  expect(await screen.findByRole('note')).toHaveTextContent('shared with you as a guest');
+  expect(screen.getByLabelText('Password')).toBeInTheDocument();
+  expect(assign).not.toHaveBeenCalled();
+});

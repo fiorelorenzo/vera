@@ -5,10 +5,10 @@
  * older head reads (so it gives them less, never more), and the others in `extraRoles`, with the role they were written beside in
  * `extraRolesFor`. The head's answer is the sum over them. They are read from the account, never from what a caller passes, and
  * count only while the account holds that very role: a role changed by any path, an older head's included, leaves them aside. A
- * guest holds no other role whatever is stored. Their only writers are the admin routes the role sync calls; every other write
+ * guest or a person account holds no other role whatever is stored. Their only writers are the admin routes the role sync calls; every other write
  * through the model drops what it would add to them.
  */
-import { SystemRoles } from 'librechat-data-provider';
+import { isOutsiderRole } from 'librechat-data-provider';
 import type { Query, Schema } from 'mongoose';
 
 export interface RoleAccount {
@@ -26,7 +26,7 @@ export function rolesHeld(role: string | null | undefined, account?: RoleAccount
     return [];
   }
   if (
-    role === SystemRoles.GUEST ||
+    isOutsiderRole(role) ||
     account?.role !== role ||
     account.extraRolesFor !== role ||
     !account.extraRoles?.length

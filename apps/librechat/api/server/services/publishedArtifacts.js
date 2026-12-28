@@ -3,7 +3,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { logger } = require('@librechat/data-schemas');
 const { ownsRecord } = require('./tenantAccess');
-const { isGuest } = require('./guestRole');
+const { isOutsider } = require('./guestRole');
 const { identityHeaders } = require('./tenantIdentity');
 
 /**
@@ -223,7 +223,7 @@ function roleOf(raw, user) {
   }
   const share = readShare(raw?.share);
   const uid = String(user?.id ?? user?._id ?? '');
-  const everyone = share?.everyone === true && !isGuest(user);
+  const everyone = share?.everyone === true && !isOutsider(user);
   return share != null && (everyone || (uid !== '' && share.users.includes(uid))) ? 'reader' : null;
 }
 

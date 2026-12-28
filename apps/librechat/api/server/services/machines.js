@@ -8,6 +8,7 @@ const { identityHeaders } = require('~/server/services/tenantIdentity');
 const { canSee } = require('~/server/services/tenantAccess');
 const { ownersOf } = require('~/server/services/tenantAvatars');
 const { isAccessEnded } = require('~/server/services/accessEnded');
+const { isOutsider } = require('~/server/services/guestRole');
 
 /**
  * TENANT-ONLY. Never goes upstream: see docs/develop/head/machines.md ("Machines: pairing and the relay").
@@ -319,9 +320,16 @@ async function listAllMachines() {
 
 /** The person's session as `{ id, email }`, from the database, for the gate's bank (the owner's is the bare identity). */
 async function userRecord(userId) {
-  const found = await User.findById(userId).select('email accessEndedAt guestExpiresAt').lean();
-  /** A person whose access was ended has no machine either: the key stops answering with the sessions. */
-  return found && !isAccessEnded(found) ? { id: String(found._id), email: found.email } : null;
+  const found = await User.findById(userId)
+    .select('email role accessEndedAt guestExpiresAt')
+    .lean();
+  /**
+   * A person whose access was ended has no machine either: the key stops answering with the sessions. Nor has a guest or a person
+   * account: the services behind a machine read by address, so they would be served as whoever the file lists there.
+   */
+  return found && !isAccessEnded(found) && !isOutsider(found)
+    ? { id: String(found._id), email: found.email }
+    : null;
 }
 
 // ----- the person's machines ---------------------------------------------------------------------------------------------------------

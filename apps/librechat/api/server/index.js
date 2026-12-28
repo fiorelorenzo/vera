@@ -619,6 +619,7 @@ const startServer = async () => {
   /** TENANT-ONLY: a person's quick prompts and their "Clear suggestions". */
   app.use('/api/tenant/quick-prompts', routes.tenantQuickPrompts);
   app.use('/api/tenant/initiative', routes.tenantInitiative);
+  app.use('/api/tenant/teams', routes.tenantTeams);
   /** TENANT-ONLY: a person's own version of the first agent. */
   app.use('/api/tenant/vera', routes.tenantVera);
   /** TENANT-ONLY: the agents a person makes for themselves (404 unless VERA_OWN_AGENTS). */

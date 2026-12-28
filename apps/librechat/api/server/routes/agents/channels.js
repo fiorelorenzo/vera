@@ -3,10 +3,13 @@ const { PermissionBits } = require('librechat-data-provider');
 const { canAccessAgentResource, requireSameOrigin } = require('~/server/middleware');
 const handlers = require('~/server/services/Channels');
 const workspaceBindings = require('~/server/services/SlackWorkspaceBindings');
+const { ownAgentReadOnly } = require('~/server/services/ownAgentDoors');
 const { checkRemoteAgentsFeature } = require('./middleware');
 
 const router = express.Router({ mergeParams: true });
 router.use(checkRemoteAgentsFeature);
+/** TENANT-ONLY: nobody binds an outside channel to an agent of a person's own. */
+router.use(ownAgentReadOnly('agentId'));
 router.use(
   canAccessAgentResource({
     requiredPermission: PermissionBits.SHARE,
