@@ -82,10 +82,15 @@ function createAccountMail(deps = {}) {
   const link = ({ kind, email, token, expiresAt, guestUntil, mailOnly, headers, by }) =>
     guarded(kind, async () => {
       const { language, timeZone } = await readerAt(email, headers);
-      const invite = mailOnly ? 'invite_join' : 'invite';
+      let sent = kind;
+      if (kind === 'invite' && !passwordsOn()) {
+        sent = 'invite_company';
+      } else if (kind === 'invite' && mailOnly) {
+        sent = 'invite_join';
+      }
       return mailer().send({
         to: email,
-        kind: kind === 'invite' ? (passwordsOn() ? invite : 'invite_company') : kind,
+        kind: sent,
         language,
         by,
         prepare: async (url) => ({

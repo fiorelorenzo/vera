@@ -25,6 +25,10 @@ On the person's row:
 
 **Guests from outside** lists people invited to read what was shared with them: end or extend them there.
 
+## Somebody who already has an account of their own
+
+A person who is only in a team has an account that is theirs, not yours. You can add their address to a role, but their row offers only the invite: it goes to their mailbox and you never see the link, so mail has to be set up (with company sign-in they join at their next sign-in). You cannot reset their password or change their address. They join signed in, or, if you had removed their access, from the link and then sign in as before. The page tells them that as members your administrators can end their access and reset their password. Somebody who is still in a team of their own first leaves it or hands it over.
+
 ## What people may connect
 
 Under **What people may connect**, set for each kind of account **Who can connect it**: **Administrators only** (how a new installation starts), **Everybody**, or some roles. **Give everything to everybody** does it in one press. Administrators always can, and what is already connected stays. Some other permissions include a kind: adding connectors includes Google, WhatsApp, Telegram and the other services, using the browser includes a browser, and changing settings includes all of these. An installation made before these permissions keeps computers, Claude and ChatGPT plans and GitHub open to everybody until you first take one away. One kind is **A model API key of their own**: a person pays a provider of yours themselves, for their own chats only; you see that they have a key, never the key.
