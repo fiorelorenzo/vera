@@ -2041,6 +2041,8 @@ onLines(process.stdin, (line) => {
     if (gone !== null) {
       unlockNewPage();
       inflight.delete(msg.id);
+      // The guard's own no: the browser server was never asked to act.
+      times.refused(msg.id);
       await answerGone(msg.id, name, msg.params.arguments, gone);
       return;
     }
