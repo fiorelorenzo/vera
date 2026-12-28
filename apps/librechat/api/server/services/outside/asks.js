@@ -18,6 +18,7 @@ const { createAgentTriggerEnvelope, GenerationJobManager } = require('@librechat
 const { Constants, ContentTypes } = require('librechat-data-provider');
 const { Problem } = require('./problem');
 const { hold } = require('./askedPolicy');
+const { inTurn } = require('./turn');
 const { outsideConfig } = require('./config');
 const db = require('~/models');
 
@@ -163,20 +164,23 @@ async function outcome(record, deadline) {
 }
 
 /**
- * Claims a place for `claim`, or refuses past the hour's questions or with too many unanswered. The record is made first and
- * judged against the ones made before it, so two questions at once cannot both take the last place.
+ * Claims a place for `claim`, or refuses past the hour's questions or with too many unanswered. The record is made and the ones
+ * there before it are read in one turn (`turn.js`), so two questions at once cannot both take the last place.
  */
 async function admit(claim) {
-  const { _id } = await askModel().create(claim);
   const { userId, grantId } = claim;
-  const earlier = await askModel()
-    .find({
-      userId,
-      _id: { $lt: _id },
-      copy: { $ne: true },
-      createdAt: { $gte: new Date(Date.now() - HOUR_MS) },
-    })
-    .lean();
+  const { _id, earlier } = await inTurn(`outside-asks:${userId}`, async () => {
+    const { _id } = await askModel().create(claim);
+    const earlier = await askModel()
+      .find({
+        userId,
+        _id: { $ne: _id },
+        copy: { $ne: true },
+        createdAt: { $gte: new Date(Date.now() - HOUR_MS) },
+      })
+      .lean();
+    return { _id, earlier };
+  });
   const own = earlier.filter((each) => each.grantId === grantId).length;
   let words = null;
   if (earlier.length >= LIMITS.hour || own >= LIMITS.hour * LIMITS.share) {
