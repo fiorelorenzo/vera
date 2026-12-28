@@ -29,6 +29,7 @@ import { DOOR_SERVICE, checkVerdict, drained, establishedOn, failureKeepsRelease
 import { installationPulls, updateRefusal } from "./release.mjs";
 import { holdMaintenance } from "../../shared/maintenance.mjs";
 import { retiredProblems } from "../../tenant/retired-fields.mjs";
+import { knowsPersonAccounts } from "./teams.mjs";
 import { appendLog, backupRunning, memoryBusy, currentRecord, previousRecord, readJson, restoreSnapshot, snapshot, updatePaths, writeJson } from "./state.mjs";
 
 /** The longest one request to the browser broker waits for its answer (ms), under the five minutes after which the engine's `fetch` gives up on a silent connection. */
@@ -601,6 +602,11 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
       if (memoryBusy(L.state, io.now())) throw new UpdateError("a move or a restore of the memory is running: try again when it has finished. Nothing was changed", { code: "refused" });
       const unsettled = memoryUnsettled(L.state);
       if (unsettled) throw new UpdateError(`${unsettledWhy(unsettled)}. Nothing was changed`, { code: "refused" });
+      // What this run leaves to go back to: the release that runs now for an update, the recorded one for a rollback.
+      const goesBackTo = plan.kind === "update" ? L.product : join(p.previousDir, "product");
+      if (tenantFile()?.features?.teams === true && !knowsPersonAccounts(goesBackTo)) {
+        throw new UpdateError(`features.teams is true in tenant.yaml and the release ${plan.kind === "update" ? "that runs now, which a rollback would go back to," : "this goes back to"} does not know person accounts: set it to false first. Nothing was changed`, { code: "refused" });
+      }
       if (plan.kind === "update") {
         // The release that runs now may be updated to itself when its Hindsight vectors belong to another model than it renders: that update is what re-embeds them.
         const why = updateRefusal(before.version, target, { allowSame: needsReembed(L.state) });

@@ -3,6 +3,7 @@ import {
   ResourceType,
   PermissionBits,
   hasPermissions,
+  isOutsiderRole,
   TWO_FACTOR_ENROLLMENT_REQUIRED_CODE,
 } from 'librechat-data-provider';
 import type { Request, Response, NextFunction, RequestHandler } from 'express';
@@ -114,6 +115,18 @@ export function createRequireApiKeyAuth(deps: ApiKeyAuthDependencies) {
         return res.status(401).json({
           error: {
             message: 'User not found for this API key',
+            type: 'invalid_request_error',
+            code: 'invalid_api_key',
+          },
+        });
+      }
+
+      /* TENANT-ONLY: a guest's and a person account's key, made before their account became one, stops here, whatever the role's
+       * permission bits say. */
+      if (isOutsiderRole(user.role)) {
+        return res.status(401).json({
+          error: {
+            message: 'Invalid API key',
             type: 'invalid_request_error',
             code: 'invalid_api_key',
           },

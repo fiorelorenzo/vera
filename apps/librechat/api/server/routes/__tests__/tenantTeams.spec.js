@@ -1,0 +1,187 @@
+/** TENANT-ONLY: two teams and the people of each, over the routes: what one team's people may see and change of the other. */
+const express = require('express');
+const request = require('supertest');
+const mongoose = require('mongoose');
+const { MongoMemoryServer } = require('mongodb-memory-server');
+
+jest.mock('~/server/middleware', () => ({
+  requireJwtAuth: (req, res, next) => {
+    const user = global.teamsUsers[req.headers['x-as']];
+    if (user === undefined) {
+      return res.status(401).end();
+    }
+    req.user = user;
+    return next();
+  },
+}));
+
+const ACCESS = {
+  owner: 'owner@example.com',
+  agents: 'central',
+  teams: { name: 'Home' },
+  member: { grants: [] },
+  roles: [
+    { name: 'makers', members: ['ada@example.com', 'bob@example.com'], grants: ['teams.create'] },
+  ],
+};
+
+/* Loaded before any hook: compiling the built packages for the first time, on a busy machine, takes longer than a hook's time. */
+require('@librechat/data-schemas').createModels(mongoose);
+const db = require('~/models');
+const app = express();
+app.use('/teams', require('../tenantTeams'));
+
+let server;
+const users = {};
+global.teamsUsers = users;
+
+const as = (who, method, url) => request(app)[method](`/teams${url}`).set('x-as', who);
+
+beforeAll(async () => {
+  process.env.TENANT_ACCESS = JSON.stringify(ACCESS);
+  process.env.TENANT_TEAMS_SECOND_FOR_TESTS = 'true';
+  server = await MongoMemoryServer.create();
+  await mongoose.connect(server.getUri());
+  for (const name of ['ada', 'bob', 'cyn', 'dan', 'eve']) {
+    const account = await mongoose.models.User.create({
+      name,
+      email: `${name}@example.com`,
+      provider: 'local',
+      role: name === 'eve' ? 'PERSON' : 'USER',
+    });
+    users[name] = { id: String(account._id), _id: account._id, email: account.email };
+    users[name].role = account.role;
+  }
+  await db.ensureHomeTeam();
+  /* a database of its own to start, which on a busy machine takes longer than a test's time */
+}, 60_000);
+
+afterAll(async () => {
+  delete process.env.TENANT_TEAMS_SECOND_FOR_TESTS;
+  await mongoose.disconnect();
+  await server.stop();
+});
+
+/** Puts `who` in the team as the invitations will. */
+const join = (teamId, who, roles) =>
+  mongoose.models.VeraMembership.create({ teamId, userId: users[who].id, roles });
+
+describe('two teams', () => {
+  let red;
+  let blue;
+
+  beforeAll(async () => {
+    red = (await as('ada', 'post', '').send({ name: 'Red' })).body.team.id;
+    blue = (await as('bob', 'post', '').send({ name: 'Blue' })).body.team.id;
+    await join(red, 'cyn', ['member']);
+    await join(red, 'dan', ['administrator']);
+  });
+
+  it('answers somebody outside a team as if there were none, whatever they ask', async () => {
+    const calls = [
+      ['get', `/${red}`],
+      ['patch', `/${red}`, { name: 'Mine' }],
+      ['post', `/${red}/close`, { name: 'Red' }],
+      ['post', `/${red}/roles`, { name: 'x', can: [] }],
+      ['patch', `/${red}/roles/member`, { can: [] }],
+      ['delete', `/${red}/roles/member`],
+      ['put', `/${red}/members/${users.cyn.id}`, { roles: ['owner'] }],
+      ['delete', `/${red}/members/${users.cyn.id}`],
+      ['delete', `/${red}/members/${users.bob.id}`],
+    ];
+    for (const [method, url, body] of calls) {
+      const answer = await as('bob', method, url).send(body);
+      expect([method, url, answer.status, answer.body.code]).toEqual([
+        method,
+        url,
+        404,
+        'not_found',
+      ]);
+    }
+    const mine = (await as('bob', 'get', '')).body.teams.map((team) => team.name);
+    expect(mine).toEqual(['Home', 'Blue']);
+    expect((await as('ada', 'get', `/${red}`)).body.team.name).toBe('Red');
+    expect((await as('ada', 'get', `/${blue}`)).status).toBe(404);
+  });
+
+  it('keeps a person account out of the installation’s team and lets it use the one it is in', async () => {
+    const home = (await as('ada', 'get', '')).body.teams[0].id;
+    expect((await as('eve', 'get', '')).body).toEqual({ teams: [], mayMake: false });
+    expect((await as('eve', 'get', `/${home}`)).status).toBe(404);
+    expect((await as('ada', 'patch', `/${home}`).send({ name: 'x' })).body.code).toBe('home_team');
+    await join(blue, 'eve', ['member']);
+    expect((await as('eve', 'get', `/${blue}`)).body.team.can).toEqual([
+      'content.add',
+      'content.take',
+    ]);
+  });
+
+  it('lets nobody give, change or take away a permission they lack', async () => {
+    expect((await as('cyn', 'patch', `/${red}`).send({ name: 'x' })).status).toBe(403);
+    const up = await as('dan', 'put', `/${red}/members/${users.cyn.id}`).send({ roles: ['owner'] });
+    expect(up.body.code).toBe('beyond_own');
+    const role = await as('dan', 'post', `/${red}/roles`).send({ name: 'closer', can: ['close'] });
+    expect(role.body.code).toBe('beyond_own');
+    expect((await as('dan', 'delete', `/${red}/members/${users.ada.id}`)).body.code).toBe(
+      'beyond_own',
+    );
+    expect((await as('dan', 'post', `/${red}/close`).send({ name: 'Red' })).status).toBe(403);
+  });
+
+  it('adds up the roles of a person, the team’s own included', async () => {
+    const made = await as('ada', 'post', `/${red}/roles`).send({ name: 'Hosts', can: ['members'] });
+    expect(made.status).toBe(201);
+    const roles = ['member', made.body.role.key];
+    await as('ada', 'put', `/${red}/members/${users.cyn.id}`).send({ roles });
+    expect((await as('cyn', 'get', `/${red}`)).body.team.can).toEqual([
+      'content.add',
+      'content.take',
+      'members',
+    ]);
+    const held = await as('ada', 'delete', `/${red}/roles/${made.body.role.key}`);
+    expect(held.body.code).toBe('role_held');
+  });
+
+  it('gives a team twenty roles of its own beside the built-in ones, and no more', async () => {
+    const add = (name) => as('bob', 'post', `/${blue}/roles`).send({ name, can: [] });
+    for (let i = 0; i < 20; i += 1) {
+      expect((await add(`Role ${i}`)).status).toBe(201);
+    }
+    expect((await add('One more')).body.code).toBe('too_many');
+  });
+
+  it('never leaves a team without an owner, two leaving at once included', async () => {
+    expect((await as('ada', 'delete', `/${red}/members/${users.ada.id}`)).body.code).toBe(
+      'last_owner',
+    );
+    await as('ada', 'put', `/${red}/members/${users.dan.id}`).send({ roles: ['owner'] });
+    await Promise.all([
+      as('ada', 'delete', `/${red}/members/${users.ada.id}`),
+      as('dan', 'delete', `/${red}/members/${users.dan.id}`),
+    ]);
+    const left = await db.listTeamMembers(red);
+    expect(left.some((member) => member.roles.includes('owner'))).toBe(true);
+  });
+
+  it('refuses the next call of somebody who has left, and everybody’s once it is closed', async () => {
+    await as('cyn', 'delete', `/${red}/members/${users.cyn.id}`).expect(204);
+    expect((await as('cyn', 'get', `/${red}`)).status).toBe(404);
+    expect((await as('bob', 'post', `/${blue}/close`).send({ name: 'blue' })).body.code).toBe(
+      'name_mismatch',
+    );
+    const closed = await as('bob', 'post', `/${blue}/close`).send({ name: 'Blue' }).expect(200);
+    expect(closed.body).toEqual({ moved: [] });
+    expect((await as('bob', 'get', `/${blue}`)).status).toBe(404);
+    expect((await as('eve', 'get', '')).body.teams).toEqual([]);
+  });
+
+  it('refuses a second team where no test allows one, and has none where the file has no teams', async () => {
+    delete process.env.TENANT_TEAMS_SECOND_FOR_TESTS;
+    expect((await as('ada', 'post', '').send({ name: 'Two' })).body.code).toBe('one_team_only');
+    expect((await as('cyn', 'post', '').send({ name: 'Two' })).status).toBe(409);
+    process.env.TENANT_ACCESS = JSON.stringify({ ...ACCESS, teams: undefined });
+    expect((await as('ada', 'get', '')).status).toBe(404);
+    process.env.TENANT_ACCESS = JSON.stringify(ACCESS);
+    process.env.TENANT_TEAMS_SECOND_FOR_TESTS = 'true';
+  });
+});

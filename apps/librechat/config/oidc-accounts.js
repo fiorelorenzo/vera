@@ -123,7 +123,7 @@ async function linkPasswordAccounts(deps, { keep, adopt, dryRun }) {
   const { User } = deps;
   const kept = keep.map(normalize);
   const users = await User.find(
-    { provider: 'local', role: { $ne: 'GUEST' }, email: { $nin: kept } },
+    { provider: 'local', role: { $nin: ['GUEST', 'PERSON'] }, email: { $nin: kept } },
     '_id email',
   ).lean();
   let adopted = [];

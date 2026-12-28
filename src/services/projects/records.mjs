@@ -36,7 +36,7 @@ async function sharedWith(db, userId) {
   // Its head role and, for a person in several of the tenant's roles, the rest, by the head's own rule (`tenant/rolesHeld.ts`): the others count only
   // beside the role they were written for, and a guest has none.
   const account = await db.collection("users").findOne({ _id: id }, { projection: { role: 1, extraRoles: 1, extraRolesFor: 1 } });
-  const beside = account?.role !== "GUEST" && account?.extraRolesFor === account?.role ? (account?.extraRoles ?? []) : [];
+  const beside = account?.role !== "GUEST" && account?.role !== "PERSON" && account?.extraRolesFor === account?.role ? (account?.extraRoles ?? []) : [];
   const roles = account?.role ? [account.role, ...beside] : [];
   const principals = [{ principalType: "user", principalId: id }, ...roles.map((role) => ({ principalType: "role", principalId: role }))];
   const entries = await db.collection("aclentries").find({ resourceType: "project", $or: principals }, { projection: { resourceId: 1, permBits: 1 } }).toArray();

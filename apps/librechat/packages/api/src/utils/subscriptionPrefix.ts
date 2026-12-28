@@ -28,7 +28,7 @@
  * with an error that says so ({@link SUBSCRIPTION_AWAY_CODE}). Only a connection that was never made is tried again on the proxy: a
  * request it may have read is not.
  */
-import { SystemRoles } from 'librechat-data-provider';
+import { isOutsiderRole } from 'librechat-data-provider';
 import type { IUser } from '@librechat/data-schemas';
 import { resolveTenantPlaceholders } from './tenantPlaceholders';
 
@@ -429,10 +429,10 @@ export function subscriptionFetch({
   const picked: unknown = (user as { subscriptionAccount?: unknown } | null | undefined)
     ?.subscriptionAccount;
   const account = typeof picked === 'string' && ACCOUNT_ID.test(picked) ? picked : undefined;
-  /** A guest has no signed identity (`tenantIdentity.js`): it has no account to spend either. */
-  const guest = user?.role === SystemRoles.GUEST;
+  /** A guest or a person account has no signed identity (`tenantIdentity.js`): it has no account to spend either. */
+  const outsider = isOutsiderRole(user?.role);
   const person =
-    !guest && uid != null && EMAIL.test(email)
+    !outsider && uid != null && EMAIL.test(email)
       ? { uid, email, tenantId: user?.tenantId }
       : undefined;
   return async (input, init) => {

@@ -71,6 +71,16 @@ describe('machines of a person whose access ended', () => {
     expect(await machines.revokeAllMachines(sue._id)).toBe(0);
   });
 
+  it.each(['GUEST', 'PERSON'])(
+    'answers nothing to a key whose account is now %s, listed address or not',
+    async (role) => {
+      const secret = key();
+      await machine(sue, 'laptop', secret);
+      await models.User.updateOne({ _id: sue._id }, { $set: { role } });
+      expect(await machines.authenticateKey(secret)).toBeNull();
+    },
+  );
+
   it('burns the pairings the person had open, and no one else’s', async () => {
     const pairing = (user, requestId) =>
       models.MachinePairing.collection.insertOne({

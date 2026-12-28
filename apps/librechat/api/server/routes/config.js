@@ -66,7 +66,7 @@ const { isWorkspaceFilesConfigured } = require('~/server/services/workspaceFiles
 const { isQuickPromptsEnabled } = require('~/server/services/quickPrompts/config');
 const { liveTenantFace, liveIcons } = require('~/server/services/tenantFace');
 const { withPersonalLook } = require('~/server/services/tenantVera');
-const { isGuest } = require('~/server/services/guestRole');
+const { isOutsider } = require('~/server/services/guestRole');
 const { mailResetOn } = require('~/server/middleware/tenantMailReset');
 
 const router = express.Router();
@@ -351,35 +351,69 @@ function buildCloudFrontStartupConfig() {
   };
 }
 
+/** The startup configuration of a caller with no session. */
+async function buildAnonymousPayload(preLoginPayload) {
+  const baseConfig = await resolvePreLoginAppConfig(getAppConfig);
+
+  /** @type {Partial<TStartupConfig>} */
+  const payload = {
+    ...preLoginPayload,
+    socialLogins: baseConfig?.registration?.socialLogins ?? defaultSocialLogins,
+    turnstile: baseConfig?.turnstileConfig,
+    rum: getRumConfig(baseConfig?.config?.telemetry),
+    clientLimits: getClientLimits(baseConfig?.config?.clientLimits),
+  };
+
+  const interfaceConfig = baseConfig?.interfaceConfig;
+  const preLoginInterface = buildPreLoginInterface(interfaceConfig);
+  if (preLoginInterface) {
+    payload.interface = preLoginInterface;
+  }
+
+  const buildInfo = buildBuildInfoPayload(interfaceConfig);
+  if (buildInfo) {
+    payload.buildInfo = buildInfo;
+  }
+  return payload;
+}
+
+/** TENANT-ONLY: the anonymous configuration and the fields the account's own pages draw from, and no other. */
+async function buildOutsiderPayload(user, preLoginPayload) {
+  const anonymous = await buildAnonymousPayload(preLoginPayload);
+  const account = buildPostLoginPayload(await resolvePreLoginAppConfig(getAppConfig));
+  return {
+    ...anonymous,
+    ...buildPublicSharePayload(),
+    helpAndFaqURL: account.helpAndFaqURL,
+    allowAccountDeletion: account.allowAccountDeletion,
+    allowEmailChange: account.allowEmailChange,
+    maxPasskeysPerUser: account.maxPasskeysPerUser,
+    openidReuseTokens: account.openidReuseTokens,
+    sharedLinksEnabled: account.sharedLinksEnabled,
+    artifactsEnabled: account.artifactsEnabled,
+    settingsAccess: settingsAccess(user),
+    /* said empty: a page that reads no list of sections shows every one */
+    sections: sectionsOf(user),
+    cannotConnect: [],
+    canShareChats: false,
+  };
+}
+
 router.get('/', async function (req, res) {
   try {
     const preLoginPayload = buildPreLoginPayload();
     const publicSharePayload = buildPublicSharePayload();
 
     if (!req.user) {
-      const baseConfig = await resolvePreLoginAppConfig(getAppConfig);
+      return res.status(200).send(await buildAnonymousPayload(preLoginPayload));
+    }
 
-      /** @type {Partial<TStartupConfig>} */
-      const payload = {
-        ...preLoginPayload,
-        socialLogins: baseConfig?.registration?.socialLogins ?? defaultSocialLogins,
-        turnstile: baseConfig?.turnstileConfig,
-        rum: getRumConfig(baseConfig?.config?.telemetry),
-        clientLimits: getClientLimits(baseConfig?.config?.clientLimits),
-      };
-
-      const interfaceConfig = baseConfig?.interfaceConfig;
-      const preLoginInterface = buildPreLoginInterface(interfaceConfig);
-      if (preLoginInterface) {
-        payload.interface = preLoginInterface;
-      }
-
-      const unauthBuildInfo = buildBuildInfoPayload(interfaceConfig);
-      if (unauthBuildInfo) {
-        payload.buildInfo = unauthBuildInfo;
-      }
-
-      return res.status(200).send(payload);
+    /**
+     * TENANT-ONLY: a guest and a person account are told what a signed-out caller is, and what their own pages need: nothing of the
+     * installation's voices, models, role names or faces reaches them.
+     */
+    if (isOutsider(req.user)) {
+      return res.status(200).send(await buildOutsiderPayload(req.user, preLoginPayload));
     }
 
     const [appConfig, conversationListLimits] = await Promise.all([
@@ -573,8 +607,8 @@ router.get('/', async function (req, res) {
         : {}),
     };
 
-    /** TENANT-ONLY: which voice each of this person's agents is, so a project can be bound to one. A guest binds none. */
-    if (payload.projectPagesEnabled && !isGuest(req.user)) {
+    /** TENANT-ONLY: which voice each of this person's agents is, so a project can be bound to one. */
+    if (payload.projectPagesEnabled) {
       payload.projectVoices = projectVoices(payload.modelSpecs?.list);
     }
 
@@ -582,11 +616,7 @@ router.get('/', async function (req, res) {
      * TENANT-ONLY: the faces (the root voice's palette entry and lines, the looks of this person's voices, the first one
      * wearing what this person chose), when the tenant has them on.
      */
-    const face = withPersonalLook(
-      req.user,
-      await liveTenantFace(req.user, appConfig?.modelSpecs),
-      appConfig?.modelSpecs,
-    );
+    const face = withPersonalLook(req.user, await liveTenantFace(req.user), appConfig?.modelSpecs);
     if (face) {
       payload.face = face;
     }

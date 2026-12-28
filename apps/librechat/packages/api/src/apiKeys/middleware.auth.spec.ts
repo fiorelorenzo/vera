@@ -26,6 +26,23 @@ function createRequest(): ApiKeyAuthRequest {
 
 describe('remote Agent API key authentication', () => {
   afterEach(() => jest.restoreAllMocks());
+  it.each(['GUEST', 'PERSON'])('refuses the key of a %s account', async (role) => {
+    const userId = new Types.ObjectId();
+    const next = jest.fn();
+    const { res, status } = createResponse();
+    const req = createRequest();
+
+    await createRequireApiKeyAuth({
+      validateAgentApiKey: jest.fn().mockResolvedValue({ userId, keyId: new Types.ObjectId() }),
+      findUser: jest.fn().mockResolvedValue({ _id: userId, provider: 'openid', role }),
+      isPrincipalActive: jest.fn().mockResolvedValue(true),
+    })(req, res, next);
+
+    expect(status).toHaveBeenCalledWith(401);
+    expect(req.user).toBeUndefined();
+    expect(next).not.toHaveBeenCalled();
+  });
+
   describe('bound grants', () => {
     const binding = { kind: 'test-grant', id: 'grant-1' };
     function fixture(authorizeBinding?: ApiKeyAuthDependencies['authorizeBinding']) {

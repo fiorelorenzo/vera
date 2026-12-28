@@ -10,6 +10,8 @@ describe('who the background jobs may work for', () => {
     ['access ended', { accessEndedAt: new Date() }],
     ['guest days ran out', { guestExpiresAt: new Date(Date.now() - 1000) }],
     ['account being deleted', { agentTriggerDeletionStartedAt: new Date() }],
+    ['account became a guest’s', { role: 'GUEST' }],
+    ['account became a person’s own', { role: 'PERSON' }],
   ])('is nobody whose %s', async (_why, extra) => {
     mockGetUserById.mockResolvedValue({ ...person, ...extra });
     expect(await loadPerson('u1')).toBeNull();
