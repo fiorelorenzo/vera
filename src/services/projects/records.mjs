@@ -75,6 +75,14 @@ export function createRecords({ mongo }) {
         return { ...record, ...(access === "owner" ? {} : { trackerLinks: [] }), access };
       });
     },
+    /** The first thing that person said in their chat, when the chat began and where it is filed; null where there is none. */
+    async opening(userId, conversationId) {
+      const db = await mongo.db();
+      const chat = await db.collection("conversations").findOne({ conversationId, user: userId }, { projection: { chatProjectId: 1, createdAt: 1 } });
+      if (!chat) return null;
+      const [said] = await db.collection("messages").find({ conversationId, user: userId, isCreatedByUser: true }, { projection: { text: 1 } }).sort({ createdAt: 1 }).limit(1).toArray();
+      return said ? { projectId: String(chat.chatProjectId ?? ""), at: Number(chat.createdAt), text: String(said.text ?? "") } : null;
+    },
     /** Keeps these projects, by id, among those that were shared (`tenantErasureRecords.js`): their owner's erasure passes them on. */
     async rememberShared(ids) {
       const db = await mongo.db();
