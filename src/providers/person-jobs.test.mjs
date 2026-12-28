@@ -170,3 +170,42 @@ test("the voice of the conversation, named by the job or by the signed identity,
     double.done();
   }
 });
+
+test("a person account's job is paid by their own key or waits: no grant, no plan and no key of the installation's pays it", async () => {
+  const stranger = { userId: "f".repeat(24), address: "pat@outside.test", outside: true };
+  for (const [provider, ref] of [[ANTHROPIC, "anthropic/claude-sonnet-5"], [CLAUDE_PLAN, "claude-plan/claude-sonnet-4-6"]]) {
+    const tenant = serviceTenant({ providers: [provider], model: ref });
+    const model = fakeModels();
+    const people = { [stranger.address]: { ref, accounts: [{ id: "claude-pat.json", prefix: PREFIX.spare }] } };
+    const double = personJobsDouble({ tenant, aud: "skills", model, people });
+    try {
+      await assert.rejects(double.jobs.open({ job: "skills", person: stranger }), { name: "JobWaitingError", reason: "own_key_needed" });
+      people[stranger.address] = { reason: "no_model" };
+      await assert.rejects(double.jobs.open({ job: "skills", person: stranger }), { name: "JobWaitingError", reason: "own_key_needed" });
+      tenant.features.settings = false;
+      await assert.rejects(double.jobs.open({ job: "skills", person: stranger }), { name: "JobWaitingError", reason: "own_key_needed" });
+      assert.equal(model.calls.length, 0);
+      assert.ok(!double.asked.some((ask) => ask.path === "/v1/accounts/route"), "no plan account is even asked for");
+    } finally {
+      double.done();
+    }
+  }
+});
+
+test("a person account with their own key pays with it, and the job waits once it is removed", async () => {
+  const stranger = { userId: "f".repeat(24), address: "pat@outside.test", outside: true };
+  const ref = "anthropic/claude-sonnet-5";
+  const tenant = serviceTenant({ providers: [ANTHROPIC], model: ref });
+  const model = fakeModels();
+  const people = { [stranger.address]: { ref, ownKey: { own: true, key: "pat-own-key" } } };
+  const double = personJobsDouble({ tenant, aud: "skills", model, people });
+  try {
+    const session = await double.jobs.open({ job: "skills", person: stranger });
+    await session.call({ messages: ASK });
+    people[stranger.address].ownKey = { own: false };
+    await assert.rejects(session.call({ messages: ASK }), { name: "JobWaitingError", reason: "own_key_needed" });
+    assert.deepEqual(model.calls.map((call) => call.headers["x-api-key"]), ["pat-own-key"]);
+  } finally {
+    double.done();
+  }
+});

@@ -227,7 +227,7 @@ jobs:
         working-directory: apps/librechat
         run: |
           (cd client && npm run test:ci -- --coverage=false src/utils/format.guard.spec.ts src/components/RemoteImage/__tests__/surfaces.spec.ts Composer/__tests__/semanticTokens panelRadius)
-          (cd api && npm run test:ci -- --coverage=false toolCapabilityGates)
+          (cd api && npm run test:ci -- --coverage=false toolCapabilityGates personPayer)
           (cd packages/client && npm run test:ci -- --coverage=false src/theme/semanticTokens src/theme/disclosure)
           (cd packages/data-schemas && npm run test:ci -- --coverage=false src/methods/documentdb.spec.ts)
 

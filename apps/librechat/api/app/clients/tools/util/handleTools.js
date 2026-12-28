@@ -28,6 +28,7 @@ const {
   PICTURE_TOOL_NAME,
   createPictureTool,
   pictureTransaction,
+  ownKeyFor,
   getBalanceConfig,
   getTransactionsConfig,
   resolveWebSearchSSRFAgents,
@@ -159,6 +160,13 @@ const recordPicture = (picture, req, userId, agentId) =>
       transactions: getTransactionsConfig(req?.config),
     }),
   );
+
+/** TENANT-ONLY: the tools that call a paid service on the installation's keys. The picture tool asks for itself (`createPictureTool`). */
+const FREE_TOOLS = new Set(['calculator', 'github_compare']);
+const spendsInstallationKey = (tool, constructors) =>
+  tool === Tools.web_search ||
+  (tool === Tools.file_search && !!process.env.RAG_API_URL) ||
+  (!FREE_TOOLS.has(tool) && constructors.some((each) => Object.hasOwn(each, tool)));
 
 const loadTools = async ({
   user,
@@ -328,6 +336,10 @@ const loadTools = async ({
   const shadowedServers = findShadowedServerNames(collisionAudit.names);
 
   for (const tool of tools) {
+    if (spendsInstallationKey(tool, [toolConstructors, customConstructors])) {
+      /** TENANT-ONLY: these keys are the installation's, never a person account's to spend. */
+      await ownKeyFor({ user: options.req?.user ?? { id: user }, endpoint: tool, keyless: true });
+    }
     /** `loadTools` is the shared boundary for every runtime that equips these
      *  tools — agents, and the Assistants required-action flow via
      *  `processRequiredActions`, which never passes through the agent capability

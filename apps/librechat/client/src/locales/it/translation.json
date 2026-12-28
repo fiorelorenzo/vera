@@ -678,6 +678,7 @@
   "com_error_own_agent_gone": "Questo agente non è più disponibile: la chat si può leggere ma non continuare.",
   "com_error_own_key_off": "La tua chiave API per questo fornitore è stata disattivata o rimossa, quindi non è stato inviato altro. Rimanda il messaggio, oppure rimuovi la chiave nelle Impostazioni se c'è ancora.",
   "com_error_own_key_refused": "Il fornitore ha rifiutato la tua chiave API, quindi non è stato tentato altro. Aggiungila di nuovo nelle Impostazioni, oppure rimuovila per usare i modelli che il tuo ruolo ti dà.",
+  "com_error_own_key_needed": "Per questo serve una tua chiave API: aggiungila nelle Impostazioni, in Modelli e account. Non è stato inviato nulla a un modello.",
   "com_error_own_key_no_credit": "La tua chiave API non ha più credito o quota, quindi non è stato tentato altro. Ricarica il credito presso il fornitore, oppure rimuovi la chiave nelle Impostazioni.",
   "com_error_own_key_service_away": "Vera non è riuscita a controllare se paghi con la tua chiave API, quindi il modello non è stato interpellato. Rimanda il messaggio tra un minuto.",
   "com_error_token_balance": "Non hai abbastanza crediti token per questa richiesta. Ne servono {{0}} e il tuo saldo è {{1}}.",

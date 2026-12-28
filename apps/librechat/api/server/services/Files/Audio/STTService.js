@@ -13,6 +13,7 @@ const {
   applyAxiosProxyConfig,
   resolveConfigSecret,
   applySSRFSafeAgentIfDirect,
+  ownKeyFor,
   contentFilterBlockResponse,
   contentFilterUninspectableResponse,
   getBlockedUninspectableFileField,
@@ -154,6 +155,8 @@ class STTService {
    * @throws {Error} If no STT schema is set, multiple providers are set, or no provider is set.
    */
   async getProviderSchema(req) {
+    /** TENANT-ONLY: speech runs on the installation's key, never a person account's to spend. */
+    await ownKeyFor({ user: req.user, endpoint: 'stt', keyless: true });
     const appConfig =
       req.config ??
       (await getAppConfig({
@@ -359,6 +362,11 @@ class STTService {
     }
 
     try {
+      try {
+        await ownKeyFor({ user: req.user, endpoint: 'stt', keyless: true });
+      } catch (refusal) {
+        return res.status(403).json(JSON.parse(refusal.message));
+      }
       if (hasActiveFileFieldPolicy(req.config?.filters, ['name', 'content', 'transcript'])) {
         const finding = inspectContent(extractFileContent({ name: req.file.originalname }), {
           filters: req.config.filters,

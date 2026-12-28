@@ -13,6 +13,7 @@ import type { Picture, PictureDeps } from './generate';
 import type { PictureRoute } from './routes';
 import { PICTURE_QUALITIES, PICTURE_SHAPES, PictureError, generatePicture } from './generate';
 import { pictureRoutesFrom } from './routes';
+import { OWN_KEY_NEEDED_CODE, OWN_KEY_REFUSALS, ownKeyFor } from '../../utils/ownKey';
 
 export const PICTURE_TOOL_NAME = 'generate_picture';
 
@@ -91,7 +92,13 @@ export function createPictureTool({
     async (input: z.infer<typeof pictureSchema>, config?: { signal?: AbortSignal }) => {
       const uid = String(user?.id ?? user?._id ?? '');
       const email = String(user?.email ?? '').trim();
-      /** A guest or a person account has no signed identity and no plan, and the installation's keys are not theirs to spend. */
+      /** Every route is on the installation's key: a person account is refused, typed (`utils/ownKey.ts`). */
+      try {
+        await ownKeyFor({ user, endpoint: PICTURE_TOOL_NAME, keyless: true });
+      } catch {
+        return failed(OWN_KEY_REFUSALS[OWN_KEY_NEEDED_CODE]);
+      }
+      /** A guest has no signed identity and no plan, and the installation's keys are not theirs to spend. */
       if (uid === '' || email === '' || isOutsiderRole(user?.role)) {
         return failed('Pictures are not available to this person.');
       }

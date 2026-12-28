@@ -44,9 +44,9 @@ export function personJobsDouble({ tenant, aud, people, model, readCredential = 
     const { pathname, searchParams } = new URL(url);
     if (!pathname.startsWith("/v1/accounts/")) return model(url, init);
     if (init.headers.authorization !== `Bearer ${SERVICE_KEY}`) return json(401, {});
-    const checked = verifyIdentity(init.headers["x-vera-identity"], verifier(), { aud: aud === "websearch" ? ["websearch", "code-read", "planning"] : aud, signers: aud in SIGNERS ? ["head", aud] : ["head"] });
+    const checked = verifyIdentity(init.headers["x-vera-identity"], verifier(), { aud: aud === "websearch" ? ["websearch", "code-read", "planning"] : aud, signers: aud in SIGNERS ? ["head", aud] : ["head"], outsiders: true });
     if (!checked.ok) return json(401, {});
-    const { email } = checked.identity;
+    const { email = checked.identity.address } = checked.identity;
     asked.push({ path: pathname, email, query: Object.fromEntries(searchParams) });
     const person = people[email] ?? { reason: "no_model" };
     if (pathname === "/v1/accounts/own-key") return json(200, person.ownKey ?? { provider: searchParams.get("provider"), own: false });

@@ -88,9 +88,13 @@ export async function initializeOpenAI(
   }
 
   /** TENANT-ONLY: the person's own key, which stands in for the installation's. */
-  const ownKey = isAzureOpenAI
-    ? undefined
-    : await ownKeyFor({ user, endpoint, model: modelName, signal });
+  const ownKey = await ownKeyFor({
+    user,
+    endpoint,
+    model: modelName,
+    signal,
+    keyless: isAzureOpenAI,
+  });
   let apiKey =
     ownKey ??
     (userProvidesKey ? userValues?.apiKey : credentials[endpoint as keyof typeof credentials]);
@@ -206,7 +210,7 @@ export async function initializeOpenAI(
 
   const options: InitializeResultBase = getOpenAIConfig(apiKey, finalClientOptions, endpoint);
   if (ownKey != null) {
-    markOwnKey(options.llmConfig);
+    markOwnKey(options.llmConfig, { user, endpoint, model: modelName });
   }
   if (clientOptions.azure) {
     options.azureOptions = { ...clientOptions.azure };

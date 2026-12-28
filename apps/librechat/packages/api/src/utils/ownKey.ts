@@ -10,6 +10,10 @@
  *
  * The key is held only in the options of the client being built. It is never logged, and the provider's own words about it (which may repeat
  * part of it) are replaced before anything reads the error.
+ *
+ * A person account (`PERSON`, in a team and not in the installation) spends a key of their own or nothing: for them {@link ownKeyFor} is the
+ * one place that decides who pays, everything that would spend the installation's asks it, and it answers their key or `own_key_needed`
+ * (docs/develop/head/settings.md, "A person account never spends the installation's money").
  */
 import mongoose from 'mongoose';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -25,6 +29,7 @@ export const OWN_KEY_OFF_CODE = 'own_key_off';
 export const OWN_KEY_REFUSED_CODE = 'own_key_refused';
 export const OWN_KEY_NO_CREDIT_CODE = 'own_key_no_credit';
 export const OWN_KEY_AWAY_CODE = 'own_key_service_away';
+export const OWN_KEY_NEEDED_CODE = 'own_key_needed';
 
 /** Every refusal of a person's own key, by its code, with the English text for a client that cannot word the code. */
 export const OWN_KEY_REFUSALS: Readonly<Record<string, string>> = {
@@ -36,7 +41,31 @@ export const OWN_KEY_REFUSALS: Readonly<Record<string, string>> = {
     'Your own API key has no credit or quota left, so nothing else was tried. Add credit with the provider, or remove the key in Settings.',
   [OWN_KEY_AWAY_CODE]:
     'Vera could not check whether you pay with your own API key, so the model was not asked. Send the message again in a minute.',
+  [OWN_KEY_NEEDED_CODE]:
+    'This needs an API key of your own: add your key in Settings, under Models and accounts. Nothing was sent to a model.',
 };
+
+/** `SystemRoles.PERSON`, written out: this module is widely required, and several specs replace the provider package with a partial mock. */
+const PERSON_ROLE = 'PERSON';
+
+/** Whether `user` may spend nothing but a key of their own: a person account. A guest and somebody of the installation may spend its keys. */
+export function spendsOwnKeyOnly(user?: { role?: string } | null): boolean {
+  return user?.role === PERSON_ROLE;
+}
+
+/** The refusal a person account gets where no key of theirs can pay. */
+export function ownKeyNeededError(): Error {
+  return refusalError(OWN_KEY_NEEDED_CODE);
+}
+
+/** The role on the record of somebody a caller named without one. */
+async function recordedRole(uid: string): Promise<string | undefined> {
+  const User = people();
+  if (User == null || !mongoose.isValidObjectId(uid)) {
+    return undefined;
+  }
+  return (await User.findById(uid).select('role').lean<Pick<IUser, 'role'>>())?.role;
+}
 
 /** The provider kinds a person may bring a key for (`OWN_KEY_KINDS`, `src/providers/model-providers.mjs`). */
 const KEY_KINDS: Readonly<Record<string, true>> = {
@@ -219,37 +248,57 @@ async function askOnce(url: string, headers: Record<string, string>): Promise<un
 }
 
 /**
- * The person's own key for the provider that serves `model` on `endpoint`, or undefined where they pay nothing of their own there: no Settings
- * service, no such provider, a guest, or no key added. Asked every time a client is built, so removing a key or a permission applies at the
- * next request. Throws the typed refusal (`own_key_off`, `own_key_service_away`) instead of letting another key be spent.
+ * Who pays for a call on `endpoint`: the person's own key for the provider that serves `model` there, or undefined where they pay nothing of
+ * their own: no Settings service, no such provider, a guest, or no key added. Asked every time a client is built, so removing a key or a
+ * permission applies at the next request. Throws the typed refusal (`own_key_off`, `own_key_service_away`) instead of letting another key be
+ * spent. For a person account ({@link spendsOwnKeyOnly}) it never answers undefined: where there is no key of theirs it throws
+ * `own_key_needed`. `keyless` says the call cannot take a person's own key (Vertex, Azure, Bedrock, an address or a key the person typed into
+ * the head, a tool or a service on the installation's key).
  */
 export async function ownKeyFor({
   user,
   endpoint,
   model,
   signal,
+  keyless = false,
 }: {
   user?: Partial<IUser> | null;
   endpoint: string;
   model?: string;
   signal?: AbortSignal;
+  keyless?: boolean;
 }): Promise<string | undefined> {
+  /* With no person at all (a model list) there is nobody's key to spend. */
+  if (user == null) {
+    return undefined;
+  }
+  const uid = String(user.id ?? user._id ?? '');
+  const role = user.role ?? (await recordedRole(uid));
+  const only = role === PERSON_ROLE;
+  /** What a call with no key of theirs comes to: the installation's for its own people, a refusal for a person account. */
+  const none = (): undefined => {
+    if (only) {
+      throw ownKeyNeededError();
+    }
+    return undefined;
+  };
+  if (keyless) {
+    return none();
+  }
   const base = (process.env.TENANT_SETTINGS_URL ?? '').trim().replace(/\/+$/, '');
   const bearer = (process.env.TENANT_SETTINGS_API_KEY ?? '').trim();
   const provider = base === '' || bearer === '' ? undefined : keyProviderOf(endpoint, model);
-  const uid = String(user?.id ?? user?._id ?? '');
-  const email = String(user?.email ?? '').trim();
-  /* With no person at all (a model list) there is nobody's key to spend. */
-  if (provider == null || user == null || isOutsiderRole(user.role) || uid === '') {
-    return undefined;
+  const email = String(user.email ?? '').trim();
+  if (provider == null || (!only && isOutsiderRole(role)) || uid === '') {
+    return none();
   }
   const answered = ownKeyRecordOf(user);
   /* Somebody who added no key is nobody the service is asked about: their chats neither wait for it nor depend on it. */
   if ((await ownKeyHoldings(uid))?.length === 0) {
-    if (answered.includes(provider)) {
+    if (!only && answered.includes(provider)) {
       throw refusalError(OWN_KEY_OFF_CODE);
     }
-    return undefined;
+    return none();
   }
   const identity = UID.test(uid) && email !== '' ? keyIdentity(uid, email, user.tenantId) : '';
   if (identity === '') {
@@ -272,10 +321,10 @@ export async function ownKeyFor({
   }
   const { own, off, key } = (answer ?? {}) as { own?: unknown; off?: unknown; key?: unknown };
   if (own === false) {
-    if (answered.includes(provider)) {
+    if (!only && answered.includes(provider)) {
       throw refusalError(OWN_KEY_OFF_CODE);
     }
-    return undefined;
+    return none();
   }
   if (own === true && !answered.includes(provider)) {
     answered.push(provider);
@@ -362,8 +411,28 @@ export function ownKeyRefusalCode(error: unknown): string | undefined {
     : undefined;
 }
 
-/** Adds {@link ownKeyCallback} to a model client's options. */
-export function markOwnKey(llmConfig: object): void {
+/** Asks again before each call of a client, so a key a person account removed in the middle of a turn pays for nothing more. */
+function stillTheirs(spend: Parameters<typeof ownKeyFor>[0]) {
+  const ask = async (): Promise<void> => {
+    await ownKeyFor(spend);
+  };
+  return {
+    name: 'vera-own-key-still',
+    awaitHandlers: true,
+    raiseError: true,
+    handleChatModelStart: ask,
+  };
+}
+
+/** Adds {@link ownKeyCallback} to a model client's options, and for a person account's call the check before each request. */
+export function markOwnKey(
+  llmConfig: object,
+  spend?: { user?: Partial<IUser> | null; endpoint: string; model?: string },
+): void {
   const options = llmConfig as { callbacks?: unknown[] };
-  options.callbacks = [...(options.callbacks ?? []), ownKeyCallback];
+  options.callbacks = [
+    ...(options.callbacks ?? []),
+    ownKeyCallback,
+    ...(spend != null && spendsOwnKeyOnly(spend.user) ? [stillTheirs(spend)] : []),
+  ];
 }

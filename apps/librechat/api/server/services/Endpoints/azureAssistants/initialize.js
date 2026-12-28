@@ -1,5 +1,6 @@
 const OpenAI = require('openai');
 const {
+  ownKeyFor,
   isUserProvided,
   resolveHeaders,
   constructAzureURL,
@@ -48,6 +49,8 @@ class Files {
 }
 
 const initializeClient = async ({ req, res, version, endpointOption, initAppClient = false }) => {
+  /** TENANT-ONLY: assistants run on the installation's key, never a person account's to spend. */
+  await ownKeyFor({ user: req.user, endpoint: EModelEndpoint.azureAssistants, keyless: true });
   const appConfig = req.config;
   const { PROXY, OPENAI_ORGANIZATION, AZURE_ASSISTANTS_API_KEY, AZURE_ASSISTANTS_BASE_URL } =
     process.env;

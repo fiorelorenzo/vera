@@ -39,9 +39,13 @@ export async function initializeGoogle(
   const { key: expiresAt } = requestBody;
 
   /** TENANT-ONLY: the person's own key, which stands in for the installation's. */
-  const ownKey = isVertexEndpoint
-    ? undefined
-    : await ownKeyFor({ user, endpoint, model: model_parameters?.model as string, signal });
+  const ownKey = await ownKeyFor({
+    user,
+    endpoint,
+    model: model_parameters?.model as string,
+    signal,
+    keyless: isVertexEndpoint,
+  });
 
   let userKey = null;
   if (expiresAt && useUserProvidedGoogleKey) {
@@ -139,7 +143,11 @@ export async function initializeGoogle(
 
   const result = getGoogleConfig(credentials, clientOptions);
   if (ownKey != null) {
-    markOwnKey(result.llmConfig);
+    markOwnKey(result.llmConfig, {
+      user,
+      endpoint,
+      model: model_parameters?.model as string,
+    });
   }
 
   if (clientOptions.streamRate != null) {

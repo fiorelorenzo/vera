@@ -191,3 +191,8 @@ test("a call in another dialect than the person's is refused", async () => {
     await i.done();
   }
 });
+
+test("a person account's archive waits for a key of their own: nothing of the installation's pays it", async () => {
+  const people = createHeadPeople({ token: () => "gate-key", fetch: async () => ({ ok: true, status: 200, json: async () => ({ person: null, outside: true }) }) });
+  await assert.rejects(people({ id: "f".repeat(24) }), { name: "JobWaitingError", reason: "own_key_needed" });
+});
