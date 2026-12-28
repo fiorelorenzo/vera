@@ -1,4 +1,4 @@
-import { logger } from '@librechat/data-schemas';
+import { logger, installationWork } from '@librechat/data-schemas';
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
 import type { PasskeyCreateData, PasskeyRecord, AppConfig } from '@librechat/data-schemas';
 import type { TPasskey } from 'librechat-data-provider';
@@ -437,7 +437,9 @@ export function createPasskeyHandlers(deps: PasskeyHandlersDeps): PasskeyHandler
         return res.status(400).json({ message: 'Passkey registration could not be verified' });
       }
 
-      if (await findPasskeyByCredentialId(verified.credentialId)) {
+      if (
+        await installationWork('sign-in', () => findPasskeyByCredentialId(verified.credentialId))
+      ) {
         return res.status(409).json({ message: 'This passkey is already registered' });
       }
 
@@ -614,7 +616,9 @@ export function createPasskeyHandlers(deps: PasskeyHandlersDeps): PasskeyHandler
         return res.status(400).json({ message: 'Missing credential' });
       }
 
-      const passkey = await findPasskeyByCredentialId(credential.id);
+      const passkey = await installationWork('sign-in', () =>
+        findPasskeyByCredentialId(credential.id),
+      );
       if (!passkey) {
         return failure();
       }
@@ -671,10 +675,8 @@ export function createPasskeyHandlers(deps: PasskeyHandlersDeps): PasskeyHandler
        * another assertion already consumed this counter value, so this one is a replay
        * or a clone even though the signature verified.
        */
-      const counterAdvanced = await recordPasskeyUse(
-        passkey.credentialId,
-        result.newCounter,
-        result.backedUp,
+      const counterAdvanced = await installationWork('sign-in', () =>
+        recordPasskeyUse(passkey.credentialId, result.newCounter, result.backedUp),
       );
       if (!counterAdvanced) {
         logger.warn(

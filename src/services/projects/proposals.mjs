@@ -1,5 +1,5 @@
-// Changes a voice proposes and a person accepts: to the brief, which every turn of every chat reads, so it never changes by itself
-// (docs/develop/decisions.md, "A voice reaches only the projects bound to it"). One small JSON file per project, beside its repository.
+// Changes a voice proposes and a person accepts: to the brief, which every turn of every chat reads, so it changes by itself only
+// once, when its owner first says what a new project is about (docs/develop/decisions.md, "A project starts from its name"). One small JSON file per project, beside its repository.
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -9,6 +9,8 @@ export const MAX_PENDING = 20;
 
 export function createProposals({ root, now = () => new Date() }) {
   const fileOf = (id) => join(root, `${id}.json`);
+  /* A file of its own, which holds nothing of anybody: that the one unasked write of the brief is over (`projects.mjs`). */
+  const spentFile = (id) => join(root, `${id}.first-brief`);
   const list = (id) => (existsSync(fileOf(id)) ? JSON.parse(readFileSync(fileOf(id), "utf8")) : []);
   /** The projects that have a file of proposals. */
   const ids = () => (existsSync(root) ? readdirSync(root).filter((file) => file.endsWith(".json")).map((file) => file.slice(0, -5)) : []);
@@ -29,6 +31,11 @@ export function createProposals({ root, now = () => new Date() }) {
   return {
     ids,
     list,
+    firstBriefSpent: (id) => existsSync(spentFile(id)),
+    spendFirstBrief(id) {
+      mkdirSync(root, { recursive: true, mode: 0o700 });
+      writeFileSync(spentFile(id), "", { mode: 0o600 });
+    },
     /**
      * `{ path, content, base, reason, actor }`, a whole new page: the newest waiting one for a page replaces the earlier one of the
      * same voice or machine. `{ kind: "entry", path, entry, quote, date, for, actor }`, a line to add from a chat (`pass.mjs`):
@@ -58,6 +65,7 @@ export function createProposals({ root, now = () => new Date() }) {
     /** Removes a project's file of proposals. */
     destroy(id) {
       rmSync(fileOf(id), { force: true });
+      rmSync(spentFile(id), { force: true });
     },
     /** Removes, in every project, what a person being erased proposed or was to be asked; the number removed. */
     forgetPerson(person) {

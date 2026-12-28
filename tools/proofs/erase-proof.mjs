@@ -239,6 +239,12 @@ const jsonFile = async (path, empty) => {
   return read.code === 0 ? JSON.parse(read.stdout) : empty;
 };
 const ALERTS = `${ROOT}/home/.local/state/vera-budget/alerts.json`;
+const VAULT_KEYS = `${ROOT}/admin/.config/vera/vault-keys`;
+const HOLDERS = `${VAULT_KEYS}/holders/vera.json`;
+/** A person's key in the vault's record, `[id, holder]`. */
+const holderOf = (record, person) => Object.entries(record.holders ?? {}).find(([, h]) => h.names?.addresses.includes(person.email) || h.names?.userIds.includes(person.id));
+/** How many of these keys the ring still holds a plain copy of. */
+const copiesOf = async (kids) => (await Promise.all(kids.map((kid) => dx(["test", "-e", `${VAULT_KEYS}/${kid}.key`], { must: false })))).filter((found) => found.code === 0).length;
 const browserVolumes = async (profile) => (await dx(["docker", "volume", "ls", "--quiet", "--filter", `label=com.vera.browser.profile=${profile}`])).stdout.split("\n").filter(Boolean).length;
 const refused = async () => (await dx(["cat", "/root/proof/stub/oauth-requests.jsonl"], { must: false })).stdout;
 const revocations = async () => (await dx(["cat", "/root/proof/stub/requests.jsonl"], { must: false })).stdout.split("\n").filter(Boolean).map((line) => new URLSearchParams(JSON.parse(line).body).get("token"));
@@ -457,6 +463,10 @@ async function proof() {
   const before = await search(needles, "before");
   const commitsBefore = await commits();
   const alertsBefore = await jsonFile(ALERTS, {});
+  const holdersBefore = await jsonFile(HOLDERS, {});
+  const [adasHolder, beasHolder] = [ada, bea].map((person) => holderOf(holdersBefore, person));
+  const adasKeys = Object.keys(adasHolder?.[1].keys ?? {});
+  const copiesBefore = await copiesOf(adasKeys);
   const holdingsBefore = await attempt("what the gateway and the proxy hold", () => accounts("list"));
   const volumesBefore = { ada: await browserVolumes("ada-browsing"), bea: await browserVolumes("bea-browsing") };
 
@@ -534,6 +544,8 @@ async function proof() {
   const afterwards = await search([...needles, opaque], "after");
   const commitsAfter = new Set(await commits());
   const alertsAfter = await jsonFile(ALERTS, {});
+  const holdersAfter = await jsonFile(HOLDERS, {});
+  const copiesAfter = await copiesOf(adasKeys);
   const holdingsAfter = await attempt("what the gateway and the proxy hold after", () => accounts("list"));
   const volumesAfter = { ada: await browserVolumes("ada-browsing"), bea: await browserVolumes("bea-browsing") };
   const revoked = await revocations();
@@ -579,6 +591,14 @@ async function proof() {
     check(auditRows(before, ada.id).length > 0, "the head's audit log held nothing of Ada before"),
     check(auditRows(afterwards, ada.id).length === 0 && auditRows(afterwards, ada.email).length === 0, "the head's audit log still names Ada"),
     check(auditRows(afterwards, opaque).length > 0, "the head's audit log does not name her by the opaque id"),
+  ] };
+  // Their own secrets' keys: hers destroyed, with no name left beside it and no copy in the ring, Bea's as it was.
+  const [, adasAfter] = (adasHolder && Object.entries(holdersAfter.holders ?? {}).find(([id]) => id === adasHolder[0])) ?? [];
+  seeded["sealing-keys"] = { beaChecked: true, checks: [
+    check(adasKeys.length > 0 && copiesBefore === adasKeys.length, "Ada had no key of her own before the erasure"),
+    check(adasAfter?.destroyed && !adasAfter.names && !adasAfter.keys, "Ada's key is not destroyed, or its record still names her"),
+    check(copiesAfter === 0, "a plain copy of Ada's key is still in the ring"),
+    check(beasHolder && JSON.stringify(holdersAfter.holders?.[beasHolder[0]]) === JSON.stringify(beasHolder[1]), "Bea's key is not as it was"),
   ] };
   const tenantFile = /\/vera\/tenants\/vera\/tenant\.yaml$/;
   // Bea's roster is her entries in the tenant file: what jobs and the doctor print about her role afterwards is no part of it.

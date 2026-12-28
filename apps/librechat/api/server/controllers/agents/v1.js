@@ -2,7 +2,7 @@ const { z } = require('zod');
 const { load } = require('js-yaml');
 const fs = require('fs').promises;
 const { nanoid } = require('nanoid');
-const { logger } = require('@librechat/data-schemas');
+const { logger, installationWork } = require('@librechat/data-schemas');
 const {
   refreshS3Url,
   splitMCPToolKey,
@@ -347,7 +347,8 @@ const classifyAgentReferences = async (agentIds, userId, userRole) => {
   const ids = [...new Set(agentIds)];
   if (ids.length === 0) return { missing: [], unauthorized: [] };
 
-  const agents = await db.getAgents({ id: { $in: ids } });
+  /* TENANT-ONLY: the records are looked up to ask for their grants. */
+  const agents = await installationWork('grant-check', () => db.getAgents({ id: { $in: ids } }));
   const foundIds = new Set(agents.map((a) => a.id));
   const missing = ids.filter((id) => !foundIds.has(id));
 
@@ -739,10 +740,10 @@ const pruneToolResourceFileIdsForAgent = async ({
   const existingFileIds = new Set(collectToolResourceFileIds(existingToolResources ?? {}));
 
   try {
-    const files = await db.getFiles({ file_id: { $in: referencedFileIds } }, null, {
-      file_id: 1,
-      user: 1,
-    });
+    /* TENANT-ONLY: whose each file is decides whether it may stay. */
+    const files = await installationWork('grant-check', () =>
+      db.getFiles({ file_id: { $in: referencedFileIds } }, null, { file_id: 1, user: 1 }),
+    );
     const allowedIds = new Set(
       (files ?? [])
         .filter((file) => {

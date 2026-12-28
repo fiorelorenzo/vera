@@ -43,6 +43,9 @@
 import { clientsDir as installClientsDir, subscriptionProxyPort } from "../../tenant/install.mjs";
 import { DEFAULT_SUBSCRIPTION_PROXY_PORT, ProxyError, createProxyClient, readManagementKey, subscriptionProxyUrl } from "../../providers/subscription-proxy.mjs";
 import { existsSync, readFileSync } from "node:fs";
+import { checkMemoryDatabase } from "./doctor-memory.mjs";
+import { composeVolumes } from "../../install/update/volume-labels.mjs";
+import { defaultOutDir } from "./render.mjs";
 import { execFile, spawnSync } from "node:child_process";
 import { promisify } from "node:util";
 import { createConnection } from "node:net";
@@ -612,8 +615,8 @@ function installedRecord(tenantId) {
 }
 
 /** A command with its standard input, as `{ code, stdout, stderr }`. */
-function execCapture(command, args, { input } = {}) {
-  const done = spawnSync(command, args, { input, encoding: "utf8", timeout: 60_000 });
+function execCapture(command, args, { input, env } = {}) {
+  const done = spawnSync(command, args, { input, encoding: "utf8", timeout: 60_000, env: env ? { ...process.env, ...env } : process.env });
   return { code: done.status ?? 1, stdout: done.stdout ?? "", stderr: done.stderr ?? "" };
 }
 
@@ -664,6 +667,8 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
   const unstamped = offline ? skip("unstamped-records") : await checkUnstampedRecords({ exec: execCapture, tenantId: tenant.id });
   const recordOwners = offline ? skip("records-without-owner") : await checkRecordOwners(tenant, { exec: execCapture, svcHome: installEnv.VERA_SVC_HOME, pushDir: installEnv.VERA_PUSH_STATE });
   const fileStorage = offline ? skip("file-storage") : await checkFileStorage(tenant, { clientsDir });
+  // A row for a memory on a database of the operator's (`memory.database.url`), and for one a move or a restore left unfinished.
+  const memoryDatabase = offline || !tenant.features.memory ? null : checkMemoryDatabase({ stateDir: defaultOutDir(tenant.id), project: existsSync(compose) ? composeVolumes(readFileSync(compose, "utf8")).project ?? "vera" : "vera", exec: (command, args, { env } = {}) => execCapture(command, args, { env }) });
   const search = tenant.features.meilisearch ? [offline ? skip("meilisearch") : checkMeilisearch(compose, undefined, tenant.id)] : [];
   // gated by the server list, not a feature flag (see `checkGws`). Its own key, not
   // folded into `search`: a different service with a different reason to exist.
@@ -680,8 +685,8 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
   const bedrockModels = await checkBedrockAnswers(tenant, { offline });
   // The paths a host firewall cuts, each asked from inside a container, the way an agent and Hindsight reach it.
   const paths = offline ? [{ name: "paths", status: "skipped", reason: "offline" }] : [...(await checkSocketPaths(tenant)), ...(await checkMetadataReach(tenant))];
-  const anyFail = [...features, ...servers, door, apps, ...services, gates, handoffs, ...access, ...skills, ...search, ...gws, ...subscriptionProxy, ...installServers, ...paths, ...code, openid, sharepoint, openidAccounts, peopleAddresses, awsStaticKey, bedrockCredential, ...bedrockModels, residency, sandboxImage, sandboxRun, fileStorage].some((c) => c.status === "fail");
-  const report = { unstamped, recordOwners, features, servers, door: { name: tenant.domain, ...door }, apps, services, gates, handoffs, access, skills, search, gws, subscriptionProxy, installServers, paths, openid, sharepoint, openidAccounts, peopleAddresses, awsStaticKey, bedrockCredential, bedrockModels, residency, sandboxImage, sandboxRun, workspaceRunTimeout, code, fileStorage };
+  const anyFail = [...features, ...servers, door, apps, ...services, gates, handoffs, ...access, ...skills, ...search, ...gws, ...subscriptionProxy, ...installServers, ...paths, ...code, openid, sharepoint, openidAccounts, peopleAddresses, awsStaticKey, bedrockCredential, ...bedrockModels, residency, sandboxImage, sandboxRun, fileStorage, ...(memoryDatabase ? [memoryDatabase] : [])].some((c) => c.status === "fail");
+  const report = { unstamped, recordOwners, features, servers, door: { name: tenant.domain, ...door }, apps, services, gates, handoffs, access, skills, search, gws, subscriptionProxy, installServers, paths, openid, sharepoint, openidAccounts, peopleAddresses, awsStaticKey, bedrockCredential, bedrockModels, residency, sandboxImage, sandboxRun, workspaceRunTimeout, code, fileStorage, memoryDatabase };
   if (json) {
     log(JSON.stringify(report, null, 2));
   } else {
@@ -713,6 +718,7 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
     log(`${unstamped.name}: ${unstamped.status}${unstamped.reason ? ` (${unstamped.reason})` : ""}`);
     log(`${recordOwners.name}: ${recordOwners.status}${recordOwners.reason ? ` (${recordOwners.reason})` : ""}`);
     log(`file-storage: ${fileStorage.status}${fileStorage.reason ? ` (${fileStorage.reason})` : ""}`);
+    if (memoryDatabase) log(`${memoryDatabase.name}: ${memoryDatabase.status} (${memoryDatabase.reason})`);
     log(`residency: ${residency.status}${residency.reason ? ` (${residency.reason})` : ""}`);
   }
 

@@ -17,7 +17,7 @@ import {
   stripMessageUIResourceMarkers,
 } from '~/utils/stripUIResourceMarkers';
 import { activeExpirationFilter, openSharedLinkFilter } from '~/utils/retention';
-import { bringToPass } from '~/tenant/door';
+import { bringToPass, PassError } from '~/tenant/door';
 import { isValidObjectIdString } from '~/utils/objectId';
 import { runAsSystem } from '~/config/tenantContext';
 import { MEILI_SEARCH_LIMIT } from '~/common/search';
@@ -1309,7 +1309,8 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
 
       return result;
     } catch (error) {
-      if (preflightFailed) {
+      /* TENANT-ONLY: a read its pass refused is a fault to see, not a link that cannot be read. */
+      if (preflightFailed || error instanceof PassError) {
         throw error;
       }
       logger.error('[getSharedMessages] Error getting share link', {
@@ -1928,6 +1929,10 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
       }
       return fileSnapshots;
     } catch (error) {
+      /* TENANT-ONLY: a read its pass refused is a fault to see, never a file that is not in the link. */
+      if (error instanceof PassError) {
+        throw error;
+      }
       logger.error('[backfillSharedLinkFiles] Error backfilling file snapshots', {
         error: error instanceof Error ? error.message : 'Unknown error',
         shareId,

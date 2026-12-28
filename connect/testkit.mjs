@@ -94,6 +94,8 @@ export async function fakeRelay({ polls = 1, receives = { memory: true, skills: 
     bundle: { skills: [skill("on-every-machine"), skill("using-notes", "product")], rules: { profile: "Who I am.", rules: "Rule one.", writing: "", notes: "Desk notes." } },
     library: "1234567890abcdef1234567890abcdef12345678",
     revoked: false,
+    /** The head's sentence for an ended key, or null while the key works. */
+    ended: null,
     skipped: [],
     /** The keys the relay accepts, and the one the next approval hands out; a `{ disconnected: true }` from a live key removes it, as the head does. */
     keys: new Set([KEY]),
@@ -185,6 +187,8 @@ export async function fakeRelay({ polls = 1, receives = { memory: true, skills: 
       }
       const presented = String(req.headers.authorization ?? "").slice(7);
       if (!state.keys.has(presented) && !(state.revoked && presented === KEY)) return json(401, { code: "MACHINE_KEY_REQUIRED" });
+      /** As the head does for a key nobody used for 90 days: 410 and the sentence, but for the cleanup notice. */
+      if (state.ended !== null && !(req.url === `${base}/status` && body?.disconnected === true)) return json(410, { code: "MACHINE_KEY_ENDED", message: state.ended });
       if (req.url === `${base}/status` && body?.disconnected === true && !state.revoked) {
         state.keys.delete(presented);
         return json(200, { ok: true });

@@ -27,7 +27,8 @@ Le password e le chiavi che una persona ha salvato qui sono chiuse con una chiav
 ## Cosa resta
 
 - I registri di controllo, dove un identificativo anonimo sta per la persona, finché i registri si conservano.
-- I backup, finché non scadono o vengono eliminati.
+- I backup, finché non scadono o vengono eliminati. Se la memoria è su un database tuo, ci sono anche i backup e il ripristino a un istante del fornitore, che conservano il cancellato finché arrivano indietro.
+- La copia della memoria che uno spostamento o un ripristino ha lasciato indietro (il vecchio database, o il volume sulla macchina dopo uno spostamento), finché non la rimuovi.
 - I log del server, che non vengono riscritti.
 - Le versioni precedenti della configurazione, tenute per annullare, che la nominano ancora. Un annullamento non le ridà mai l'accesso.
 - Ciò che è stato aggiunto alla memoria condivisa, così com'è scritto, che può nominarla.

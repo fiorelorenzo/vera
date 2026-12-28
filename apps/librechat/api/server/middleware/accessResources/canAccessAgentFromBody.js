@@ -109,7 +109,7 @@ const checkAddedConvoAccess = (requiredPermission) => async (req, res, next) => 
     }
 
     if (req.user.role === SystemRoles.ADMIN) {
-      openGranted(ResourceType.AGENT, { id: addedAgentId });
+      openGranted(ResourceType.AGENT, { id: addedAgentId }, requiredPermission);
       return next();
     }
 
@@ -136,7 +136,7 @@ const checkAddedConvoAccess = (requiredPermission) => async (req, res, next) => 
       });
     }
 
-    openGranted(ResourceType.AGENT, agent);
+    openGranted(ResourceType.AGENT, agent, requiredPermission);
     req.resolvedAddedAgent = agent;
     return next();
   } catch (error) {

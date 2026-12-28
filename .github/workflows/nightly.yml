@@ -11,6 +11,7 @@ name: Nightly
 #   erase         the erasure proof on an installation built from this commit (`deploy/install/erase-proof.sh`), which also finds a broken install before a release does
 #   browser-arm   the browser image built natively on arm64 and run (`deploy/browser-container/image-proof.mjs`): a page read headless, then with the window a handoff opens
 #   runner        the contract lane of the pinned omp (`runner/contract.test.mjs`): a pull request runs it only when the runner or the pin changed
+#   memory-db     the memory on a PostgreSQL of its own (`deploy/install/memory-database-proof.mjs`): written there, backed up, restored, moved back and out again, on the pinned Hindsight
 #   desktop       the desktop image (`deploy/desktop-container`, experimental) built from this commit and run under its confinement with its own test
 #
 # A night that fails opens an issue naming the test (`deploy/ci/nightly-report.mjs`), or adds to the one that is open. A test that passed only on a retry does not fail the night it
@@ -47,6 +48,7 @@ env:
     browser-arm on
     runner      on
     desktop     on
+    memory-db   on
 
 concurrency:
   # A night never cancels another run and never waits for one.
@@ -146,8 +148,19 @@ jobs:
 
       - run: npm ci --no-audit --no-fund
 
+      # The pinned suite one spec of `api` runs against the head's outside server (`outsideServe.spec.js`, "the MCP conformance suite").
+      - name: Install the MCP conformance suite
+        if: matrix.workspaces == 'api'
+        run: npm ci --prefix ../../deploy/ci/mcp-conformance --ignore-scripts --no-audit --no-fund
+
       # The specs load the built packages.
       - run: npm run build:packages
+
+      # A head spec that asks the host's Settings service runs it from `src` (`outsideServe.spec.js`), so the host's dependencies too.
+      - uses: pnpm/action-setup@v6
+
+      - run: pnpm install --frozen-lockfile
+        working-directory: .
 
       # `--json --outputFile` is what `nightly-report.mjs` reads to name a failing test. The api workspace's setup file calls `jest.setTimeout`, which wins over `--testTimeout`, so it reads
       # `JEST_TEST_TIMEOUT_MS`. Never `--runInBand`: a suite that leaves a timer open would keep jest's own process alive after every spec passed.
@@ -156,6 +169,8 @@ jobs:
           JEST_TEST_TIMEOUT_MS: '120000'
           WORKSPACES: ${{ matrix.workspaces }}
           SHARD: ${{ matrix.shard }}
+          # Without it the conformance case is skipped, as on a pull request.
+          MCP_CONFORMANCE_DIR: ${{ matrix.workspaces == 'api' && format('{0}/deploy/ci/mcp-conformance', github.workspace) || '' }}
         run: |
           mkdir -p "$RUNNER_TEMP/jest"
           failed=""
@@ -484,11 +499,31 @@ jobs:
 
   # What the night found, in one place: the failing tests are read from the lanes' result files, and a night that failed opens an issue (or adds to the open one) and fails this job.
   # A lane that is off is skipped, which counts as nothing.
+  memory-db:
+    name: memory on a database of its own
+    needs: lanes
+    if: contains(fromJSON(needs.lanes.outputs.on), 'memory-db')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: node deploy/install/memory-database-proof.mjs
+
   report:
     name: report
     # A night someone cancelled is not a failed night, and a manual run of another branch is not a night: it opens no issue.
     if: ${{ !cancelled() && github.ref_name == github.event.repository.default_branch }}
-    needs: [lanes, fork-lint, fork-jest, e2e, image, install, erase, browser-arm, runner, desktop]
+    needs: [lanes, fork-lint, fork-jest, e2e, image, install, erase, browser-arm, runner, desktop, memory-db]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

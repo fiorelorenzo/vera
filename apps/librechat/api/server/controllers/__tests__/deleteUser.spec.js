@@ -118,6 +118,7 @@ jest.mock('~/models', () => ({
   getFiles: (...args) => mockGetFiles(...args),
   deleteToolCalls: (...args) => mockDeleteToolCalls(...args),
   deleteUserAgents: (...args) => mockDeleteUserAgents(...args),
+  deleteUserPersonAgents: jest.fn(),
   deleteUserPrompts: (...args) => mockDeleteUserPrompts(...args),
   deleteUserSkills: (...args) => mockDeleteUserSkills(...args),
   deleteUserCodeEnvironments: (...args) => mockDeleteUserCodeEnvironments(...args),

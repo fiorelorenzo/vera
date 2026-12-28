@@ -7,6 +7,7 @@
  * the rule that filters by owner asks `isOpened` about each query. Work of the installation that reads people's records with no
  * grant names itself instead (`installationWork`).
  */
+import { PermissionBits } from 'librechat-data-provider';
 import { tenantStorage } from '~/config/tenantContext';
 
 /** Why the installation reads or writes records that are not the asking person's. A closed list. */
@@ -34,8 +35,12 @@ type Table = Record<string, Set<string>>;
 interface Kind {
   /** The collection of the record itself, the only one a pass may write. */
   readonly record: string;
+  /** What a grant to change the record changes besides it; whatever else it brings is only ever read. */
+  readonly changes?: readonly string[];
   /** The fields of the record a query may name it by. */
   readonly named: readonly string[];
+  /** The fields of the record a read may update on the way (`readThrough`): its bookkeeping, nothing a person wrote. */
+  readonly writable?: readonly string[];
   /** What comes with it: by collection and field, the values that tie a record there to this one. */
   readonly brings: Readonly<Record<string, Readonly<Record<string, (record: Plain) => unknown>>>>;
 }
@@ -50,12 +55,15 @@ export type SharedKind =
   | 'file'
   | 'promptGroup'
   | 'mcpServer'
-  | 'codeEnvironment';
+  | 'codeEnvironment'
+  | 'assistant';
 
 export const SHARED_KINDS: Record<SharedKind, Kind> = {
   chat: {
     record: 'sharedlinks',
     named: ['_id', 'shareId'],
+    /* Who opened it, and the files it holds, listed on the first view of a link from before. */
+    writable: ['seenBy', 'fileSnapshots'],
     brings: {
       conversations: { conversationId: (link) => link.conversationId },
       messages: { conversationId: (link) => link.conversationId },
@@ -69,6 +77,7 @@ export const SHARED_KINDS: Record<SharedKind, Kind> = {
   agent: {
     record: 'agents',
     named: ['_id', 'id'],
+    changes: ['actions'],
     brings: {
       actions: { agent_id: (agent) => agent.id },
       files: {
@@ -82,17 +91,34 @@ export const SHARED_KINDS: Record<SharedKind, Kind> = {
   skill: {
     record: 'skills',
     named: ['_id'],
+    changes: ['skillfiles'],
     brings: { skillfiles: { skillId: (skill) => skill._id } },
   },
   file: { record: 'files', named: ['_id', 'file_id'], brings: {} },
   promptGroup: {
     record: 'promptgroups',
     named: ['_id'],
+    changes: ['prompts'],
     brings: { prompts: { groupId: (group) => group._id } },
   },
   mcpServer: { record: 'mcpservers', named: ['_id', 'serverName'], brings: {} },
   codeEnvironment: { record: 'codeenvironments', named: ['_id'], brings: {} },
+  /* Shared by the endpoint's configuration, not by a grant of the access list. */
+  assistant: {
+    record: 'assistants',
+    named: ['_id', 'assistant_id'],
+    changes: ['actions'],
+    brings: { actions: { assistant_id: (assistant) => assistant.assistant_id } },
+  },
 };
+
+/** A record a grant left open to a request, for the person it was checked for, to read or also to change. */
+export interface Opened {
+  readonly pass: Pass;
+  readonly viewer: string;
+  /** The permission bits that were checked. */
+  readonly permission: number;
+}
 
 export interface Pass {
   readonly kind: SharedKind;
@@ -154,11 +180,14 @@ export function readThrough<T>(pass: Pass, read: () => PromiseLike<T> | T): Prom
   );
 }
 
-/** Keeps the pass's record open for the rest of this request. */
-export function leaveOpen(pass: Pass): void {
+/** A check that asked to edit or delete lets the record be changed too; one that asked to see it never does. */
+const CHANGES = PermissionBits.EDIT | PermissionBits.DELETE;
+
+/** Keeps the pass's record open for the rest of this request, to the person asking. */
+export function leaveOpen(pass: Pass, permission: number = PermissionBits.VIEW): void {
   const context = tenantStorage.getStore();
-  if (context) {
-    (context.opened ??= []).push(pass);
+  if (context?.userId) {
+    (context.opened ??= []).push({ pass, viewer: context.userId, permission });
   }
 }
 
@@ -174,27 +203,52 @@ const KIND_OF: Record<string, SharedKind> = {
   sharedLink: 'chat',
 };
 
-/** What a grant check calls once it has said yes: the record stays open to the request. */
-export function openGranted(resourceType: string, record: object): void {
-  const kind = KIND_OF[resourceType];
-  if (kind) {
-    leaveOpen(passOf(kind, record));
-  }
+/** Whether a grant checked for `userId` is the one asking's: what somebody else's grants name opens nothing to them. */
+function isAsking(userId: unknown): boolean {
+  const asking = tenantStorage.getStore()?.userId;
+  return userId === undefined || (asking !== undefined && asking === idOf(userId));
 }
 
 /**
- * What a grant check that answers with a list calls: each listed record stays open to the request. Only for a list of the person
- * asking: what somebody else's grants name opens nothing to them.
+ * What a grant check calls once it has said yes, with the permission bits it asked for: the record stays open to the request. A
+ * check for somebody else than the person asking opens nothing.
  */
-export function openListed(resourceType: string, userId: unknown, ids: readonly unknown[]): void {
+export function openGranted(
+  resourceType: string,
+  record: object,
+  permission: number,
+  userId?: unknown,
+): void {
   const kind = KIND_OF[resourceType];
-  const asking = tenantStorage.getStore()?.userId;
-  if (!kind || ids.length === 0 || !asking || asking !== idOf(userId)) {
+  if (kind && isAsking(userId)) {
+    leaveOpen(passOf(kind, record), permission);
+  }
+}
+
+/** The same for a check that answers with a list: each listed record stays open to the request. */
+export function openListed(
+  resourceType: string,
+  userId: unknown,
+  ids: readonly unknown[],
+  permission: number,
+): void {
+  const kind = KIND_OF[resourceType];
+  /* An empty list is kept too: the read that asks for none of them matches nothing. */
+  if (!kind || userId === undefined || !isAsking(userId)) {
     return;
   }
   const pass = passOf(kind, {});
   add(pass.reads[SHARED_KINDS[kind].record]._id, ids);
-  leaveOpen(pass);
+  leaveOpen(pass, permission);
+}
+
+/** Runs work over one person's records as that person, so that whatever else it reaches is judged as theirs would be. */
+export function runAsPerson<T>(userId: string, work: () => PromiseLike<T> | T): Promise<T> {
+  const context = tenantStorage.getStore();
+  return tenantStorage.run(
+    { ...context, userId, installation: undefined, reading: undefined, opened: undefined },
+    async () => await work(),
+  );
 }
 
 /** Adds to the pass being read through what its record turned out to hold, where its kind brings that. */
@@ -252,20 +306,55 @@ function within(filter: unknown, tables: readonly Table[]): boolean {
   return filter.$or.every((branch) => within(branch, tables));
 }
 
+const WRITES: Record<string, true> = {
+  updateOne: true,
+  updateMany: true,
+  replaceOne: true,
+  deleteOne: true,
+  deleteMany: true,
+  findOneAndUpdate: true,
+  findOneAndReplace: true,
+  findOneAndDelete: true,
+};
+
+const REMOVES: Record<string, true> = { deleteOne: true, deleteMany: true, findOneAndDelete: true };
+
+/** Whether the bits checked allow this operation there: the record itself is removed only by a check that asked to delete. */
+function allows({ pass, permission }: Opened, collection: string, operation: string): boolean {
+  if (!WRITES[operation]) {
+    return true;
+  }
+  const { record, changes }: Kind = SHARED_KINDS[pass.kind];
+  if (collection === record) {
+    return (permission & (REMOVES[operation] ? PermissionBits.DELETE : CHANGES)) !== 0;
+  }
+  return changes?.includes(collection) === true && (permission & CHANGES) !== 0;
+}
+
 /**
- * Whether a query asks only for records opened to this request. `own` is what a query may name besides: the field of the
- * collection that names its owner, and the person asking.
+ * Whether a query asks only for records opened to this request, for the person asking now, and by a grant that allows what it
+ * does: a write or a delete needs one that was checked to edit or delete. `own` is what a query may name besides: the field of
+ * the collection that names its owner, and the person asking.
  */
 export function isOpened(
   collection: string,
+  operation: string,
   filter: unknown,
   own?: { field: string; value: string },
 ): boolean {
-  const { reading, opened = [] } = tenantStorage.getStore() ?? {};
+  const { reading, opened, userId } = tenantStorage.getStore() ?? {};
   const tables: Table[] = [];
-  for (const pass of reading ? [reading, ...opened] : opened) {
-    const table = pass.reads[collection];
-    if (table) {
+  /* A read in progress has had `guardPass` say what it may do: its one write is an update of its own record. */
+  if (
+    reading?.reads[collection] &&
+    (!WRITES[operation] ||
+      (operation === 'updateOne' && collection === SHARED_KINDS[reading.kind].record))
+  ) {
+    tables.push(reading.reads[collection]);
+  }
+  for (const entry of opened ?? []) {
+    const table = entry.pass.reads[collection];
+    if (table && entry.viewer === userId && allows(entry, collection, operation)) {
       tables.push(table);
     }
   }
@@ -278,31 +367,49 @@ export function isOpened(
   return within(filter, tables);
 }
 
-const WRITES: Record<string, true> = {
-  updateOne: true,
-  updateMany: true,
-  replaceOne: true,
-  deleteOne: true,
-  deleteMany: true,
-  findOneAndUpdate: true,
-  findOneAndReplace: true,
-  findOneAndDelete: true,
-};
+/** Whether an update touches only these fields, the timestamps mongoose adds aside. */
+function touchesOnly(update: unknown, fields: readonly string[]): boolean {
+  if (update == null || typeof update !== 'object' || Array.isArray(update)) {
+    return false;
+  }
+  return Object.entries(update).every(([key, value]) => {
+    /* A rename writes the name it is given as a value: no bookkeeping needs one. */
+    if (key === '$rename') {
+      return false;
+    }
+    const paths = key.startsWith('$') ? Object.keys(value ?? {}) : [key];
+    return paths.every((path) => {
+      const [field] = path.split('.');
+      return field === 'updatedAt' || field === 'createdAt' || fields.includes(field);
+    });
+  });
+}
 
 /**
  * Inside `readThrough`, refuses whatever does not name the pass's record or what it brings, and any write but an update of the
- * record itself. A call with no filter to judge (`save`, an insert, a pipeline, a native collection) is refused with them.
+ * record's own bookkeeping (`writable`), never one that would insert. A call with no filter to judge (`save`, an insert, a
+ * pipeline, a native collection) is refused with them.
  */
-export function guardPass(collection: string, operation: string, filter?: unknown): void {
+export function guardPass(
+  collection: string,
+  operation: string,
+  filter?: unknown,
+  change?: { update?: unknown; upsert?: boolean },
+): void {
   const pass = tenantStorage.getStore()?.reading;
   if (!pass) {
     return;
   }
+  const { record, writable }: Kind = SHARED_KINDS[pass.kind];
   const table = pass.reads[collection];
-  const mayWrite =
+  const mayDo =
     !WRITES[operation] ||
-    (operation === 'updateOne' && collection === SHARED_KINDS[pass.kind].record);
-  if (!table || !mayWrite || !within(filter, [table])) {
+    (operation === 'updateOne' &&
+      collection === record &&
+      !change?.upsert &&
+      writable !== undefined &&
+      touchesOnly(change?.update, writable));
+  if (!table || !mayDo || !within(filter, [table])) {
     throw new PassError(
       `${operation} on ${collection} reaches past the ${pass.kind} this pass opens`,
     );

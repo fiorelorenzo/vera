@@ -50,6 +50,8 @@ export type Machine = {
   hostname: string | null;
   createdAt: string;
   lastSeenAt: string | null;
+  /** When the key ends unless the machine is used before; absent or null for one the head has not counted yet or that is disconnected. */
+  endsAt?: string | null;
   lastSyncAt: string | null;
   clientVersion: string | null;
   agents: MachineAgent[];
@@ -134,7 +136,7 @@ export type PairRequest = {
   expiresAt: string;
 };
 
-export type MachineState = 'synced' | 'stale' | 'new' | 'attention' | 'revoked';
+export type MachineState = 'synced' | 'stale' | 'new' | 'attention' | 'ended' | 'revoked';
 
 export const DAY_MS = 86_400_000;
 
@@ -150,12 +152,13 @@ export function agentGaps(machine: Pick<Machine, 'agents' | 'receives'>): Machin
 
 /**
  * The state of a machine's row: one disconnected from this page whose files are not reported cleaned yet
- * (`revoked`, which wins over everything else); a connected machine that has not reported yet (`new`, or `stale` once it has been a
+ * (`revoked`, which wins over everything else); one whose key ended for want of use (`ended`); a connected machine that has not reported yet (`new`, or `stale` once it has been a
  * day); one that synced within the day (`synced`, or `attention` when an agent it found is missing something it should receive); and
  * one silent for a day (`stale`).
  */
 export function machineState(machine: Machine, now: number = Date.now()): MachineState {
   if (machine.revokedAt) return 'revoked';
+  if (machine.endsAt && Date.parse(machine.endsAt) <= now) return 'ended';
   const synced = machine.lastSyncAt ? Date.parse(machine.lastSyncAt) : Number.NaN;
   if (Number.isNaN(synced)) {
     return now - Date.parse(machine.createdAt) > STALE_AFTER_MS ? 'stale' : 'new';

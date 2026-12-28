@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The `veractl` binary: render, sync, doctor, up (and install, auth, backup, restore, vault, coding-data, version, update and rollback, which parse their own arguments). This file only parses argv and
+// The `veractl` binary: render, sync, doctor, up (and install, auth, backup, restore, memory, vault, coding-data, version, update and rollback, which parse their own arguments). This file only parses argv and
 // dispatches; every actual decision (what a tenant looks like, how to render one, what "healthy"
 // means) lives in src/tenant's own modules or in this package's lib/, never duplicated here.
 import { dirname, join } from "node:path";
@@ -31,6 +31,10 @@ async function main(argv) {
     return runInstallCommand(argv.slice(1), { runUp, runRender: (a) => runRender(a) });
   }
   // `backup` and `restore` have a parser of their own as well (a secret is never an argument).
+  if (argv[0] === "memory") {
+    const { runMemoryCommand } = await import("../../install/memory-move.mjs");
+    return runMemoryCommand(argv.slice(1), { runUp, runRender: (a) => runRender(a) });
+  }
   if (argv[0] === "backup" || argv[0] === "restore") {
     const { runBackupCommand, runRestoreCommand } = await import("../../install/backup-cli.mjs");
     return argv[0] === "backup" ? runBackupCommand(argv.slice(1)) : runRestoreCommand(argv.slice(1), { runUp, runRender: (a) => runRender(a) });

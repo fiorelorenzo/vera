@@ -21,80 +21,17 @@ const { Constants, stripAgentIdSuffix } = require('librechat-data-provider');
 const { canReachConnector, canUseVoice, isServiceServer, tenantAccess } = require('./tenantAccess');
 const { keepReachableMcpTools, mountedServers } = require('./mcpToolHold');
 const { buildMcpKeyServers } = require('./mcpKeyServers');
+const {
+  WOMEN,
+  ANSWER_LINES,
+  ANSWER_VALUES,
+  LOOK_VALUES: ALL_LOOK_VALUES,
+  known,
+  describeConnector,
+} = require('./tenantAgentParts');
 
-/*
- * The ids a person may choose, as the head draws them (`client/src/components/Face/ids.js`; a spec holds the two equal). The
- * characters are the women's alone: the first agent takes no other.
- */
-const LOOK_VALUES = Object.freeze({
-  character: Object.freeze([
-    'bob',
-    'rossella',
-    'scarlett',
-    'carmen',
-    'ginevra',
-    'bianca',
-    'nora',
-    'livia',
-    'agata',
-    'zoe',
-    'amira',
-    'viola',
-    'mei',
-    'ines',
-    'greta',
-    'dalia',
-    'priya',
-    'aisha',
-    'zuri',
-    'naomi',
-    'marta',
-    'luna',
-    'kira',
-    'tessa',
-    'rosa',
-    'sole',
-    'neve',
-  ]),
-  color: Object.freeze(['petrol', 'blue', 'plum', 'coral', 'mustard', 'sage', 'sky', 'graphite']),
-  accessory: Object.freeze([
-    'clip',
-    'flower',
-    'bow',
-    'band',
-    'beret',
-    'cap',
-    'headphones',
-    'crown',
-    'santa',
-    'none',
-  ]),
-  glasses: Object.freeze([true, false]),
-});
-
-/** Each way of answering, and what the model is told for it. */
-const ANSWER_LINES = Object.freeze({
-  length: Object.freeze({
-    brief: 'Keep your answers short: the answer first, then only what they need in order to act.',
-    full: 'Answer in full: the details, the reasons and what follows from them.',
-  }),
-  tone: Object.freeze({
-    warm: 'Use a warm, friendly tone.',
-    direct: 'Be direct and matter-of-fact, with no pleasantries.',
-  }),
-  address: Object.freeze({
-    informal:
-      'In a language with a formal and an informal "you", use the informal one (in Italian, "tu").',
-    formal:
-      'In a language with a formal and an informal "you", use the formal one (in Italian, "Lei").',
-  }),
-});
-
-const ANSWER_VALUES = Object.freeze(
-  Object.fromEntries(
-    Object.entries(ANSWER_LINES).map(([key, lines]) => [key, Object.freeze(Object.keys(lines))]),
-  ),
-);
+/** The first agent takes no character but the women's. */
+const LOOK_VALUES = Object.freeze({ ...ALL_LOOK_VALUES, character: WOMEN });
 
 /** The spec of the first agent: the one a new chat opens on (`softDefault`), or the only one, as the faces read it. */
 function rootSpec(modelSpecs) {
@@ -102,21 +39,6 @@ function rootSpec(modelSpecs) {
   return (
     list.find((spec) => spec.softDefault === true) ?? (list.length === 1 ? list[0] : undefined)
   );
-}
-
-/**
- * What `values` holds of the keys of `allowed`, and only values it allows: a record kept from an earlier release, or a hand's,
- * says nothing the head does not know.
- */
-function known(values, allowed) {
-  const kept = {};
-  for (const [key, list] of Object.entries(allowed)) {
-    const value = values?.[key];
-    if (value != null && list.includes(value)) {
-      kept[key] = value;
-    }
-  }
-  return kept;
 }
 
 /** What `user` chose for their first agent, as the head can use it. */
@@ -373,18 +295,7 @@ async function servicesFor(req, agentId) {
   const owners = tenantAccess(req.user.tenantId)?.serverOwners ?? {};
   return names
     .filter((name) => configs[name] != null)
-    .map((name) => {
-      const config = configs[name];
-      return {
-        name,
-        title: config.title || name,
-        /* A service each person signs in to, or one only they own, acts as them. */
-        mine:
-          Object.hasOwn(owners, name) ||
-          config.requiresOAuth === true ||
-          Object.keys(config.customUserVars ?? {}).length > 0,
-      };
-    })
+    .map((name) => describeConnector(name, configs[name], owners))
     .sort((a, b) => a.title.localeCompare(b.title));
 }
 

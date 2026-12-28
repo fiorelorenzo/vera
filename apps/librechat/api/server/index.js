@@ -621,6 +621,8 @@ const startServer = async () => {
   app.use('/api/tenant/initiative', routes.tenantInitiative);
   /** TENANT-ONLY: a person's own version of the first agent. */
   app.use('/api/tenant/vera', routes.tenantVera);
+  /** TENANT-ONLY: the agents a person makes for themselves (404 unless VERA_OWN_AGENTS). */
+  app.use('/api/tenant/agents', routes.tenantAgents);
   /** TENANT-ONLY: the screens a new account walks before its first chat. */
   app.use('/api/tenant/first-minutes', routes.tenantFirstMinutes);
   /** TENANT-ONLY: what the Settings People view needs from the head: profiles (`settings.read`) and memory counts (`users.manage`). */
@@ -768,6 +770,8 @@ const startServer = async () => {
         require('./services/tenantExport').startExportRunner();
         /** TENANT-ONLY: records the end of an app's access whose day has passed, where apps may be let in. */
         require('./services/outside/access').startOutsideSweep();
+        /** TENANT-ONLY: ends machine keys nobody uses, and tells their person a week before (`services/machines.js`). */
+        require('./services/machines').startKeySweep();
       });
       serverReady = true;
       logger.info('Server readiness checks passing.');

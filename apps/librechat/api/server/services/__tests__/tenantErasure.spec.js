@@ -714,6 +714,12 @@ describe('the head’s own records', () => {
       { teamId, userId: new mongoose.Types.ObjectId(ADA), roles: ['owner'] },
       { teamId, userId: new mongoose.Types.ObjectId(GRACE), roles: ['member'] },
     ]);
+    /* Named here: the seed follows `SWEEP`, so a row gone from it would not be missed. */
+    const { PersonAgent } = mongoose.models;
+    for (const user of [ADA, GRACE]) {
+      await PersonAgent.create({ user, state: 'live', name: 'Scout', nameKey: 'scout' });
+    }
+    const agentsOf = (user) => PersonAgent.countDocuments({ user, name: 'Scout' });
     const theirs = async (userId) =>
       Object.entries(await everything()).flatMap(([name, docs]) =>
         docs.filter((doc) => doc.includes(userId)).map((doc) => `${name} ${doc}`),
@@ -725,6 +731,7 @@ describe('the head’s own records', () => {
     const results = await eraser()(person());
 
     expect(await theirs(ADA)).toEqual([]);
+    expect([await agentsOf(ADA), await agentsOf(GRACE)]).toEqual([0, 1]);
     const mailed = await mongoose.connection.collection('tenantmailsends').find().toArray();
     expect(mailed.map((send) => send.to)).toEqual(['nada@example.com']);
     for (const dir of ['images', 'uploads']) {
