@@ -6,6 +6,7 @@ import {
   PrincipalModel,
   PrincipalType,
   ResourceType,
+  SystemRoles,
   Time,
 } from 'librechat-data-provider';
 import type { CacheStore } from '~/types';
@@ -649,5 +650,28 @@ describe('runAfterTransaction', () => {
     const invalidate = jest.fn();
     await runAfterTransaction(undefined, invalidate);
     expect(invalidate).toHaveBeenCalledTimes(1);
+  });
+  /* TENANT-ONLY: what everyone of the installation reads is not a person account's; a grant that names it is. */
+  it('lists no public prompt group to a person account, with a cache already filled by a member', async () => {
+    const author = new mongoose.Types.ObjectId();
+    const open = await seedGroupAndPrompt(author);
+    const named = await seedGroupAndPrompt(author);
+    const member = new mongoose.Types.ObjectId();
+    const person = new mongoose.Types.ObjectId();
+    await grantView(PrincipalType.PUBLIC, null, open._id);
+    await grantView(PrincipalType.USER, person, named._id);
+
+    const asMember = await methods.getPromptGroupAccessContext({
+      userId: member.toString(),
+      role: SystemRoles.USER,
+    });
+    const asPerson = await methods.getPromptGroupAccessContext({
+      userId: person.toString(),
+      role: SystemRoles.PERSON,
+    });
+
+    expect(idStrings(asMember.publiclyAccessibleIds)).toEqual([open._id.toString()]);
+    expect(idStrings(asPerson.accessibleIds)).toEqual([named._id.toString()]);
+    expect(asPerson.publiclyAccessibleIds).toEqual([]);
   });
 });
