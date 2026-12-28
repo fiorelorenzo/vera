@@ -385,15 +385,20 @@ test("after a handoff only a reading of the page is a look at it, not the lines 
 });
 
 test("a long page is cut down after an action too, and find on it is a call like any other", async (t) => {
-  const long = [listPage("Alpha"), ...Array.from({ length: 900 }, (_, i) => `  uid=3_${i + 10} StaticText "row ${i} ${"x".repeat(60)}"`)].join("\n");
-  await withShim(t, {}, async ({ call }) => {
+  const long = [listPage("Alpha"), ...Array.from({ length: 900 }, (_, i) => `  uid=3_${i + 10} StaticText "row ${i} ${"x".repeat(60)}"`), '  uid=3_2000 button "Pay now"'].join("\n");
+  await withShim(t, {}, async ({ call, seen }) => {
     for (const [id, name, args] of [[1, "take_snapshot", {}], [2, "click", { uid: "3_1", includeSnapshot: true }], [3, "wait_for", {}]]) {
       const text = textOf(await call(id, name, { ...args, page: long }));
       assert.match(text, /NOT THE WHOLE PAGE/, name);
+      assert.doesNotMatch(text, /Pay now/, name);
       assert.ok(text.length < 40_000, `${name}: ${text.length}`);
     }
     assert.ok(textOf(await call(4, "take_snapshot", { full: true, page: long })).includes("row 899"));
     assert.match(textOf(await call(5, "take_snapshot", { find: "row 899", page: long })), /1 matches for "row 899"/);
+    // The gate has the label of an element the reading only counted: the click is judged by it, with no new look.
+    await call(6, "take_snapshot", { page: long });
+    await call(7, "click", { uid: "3_2000" });
+    assert.equal(seen.findLast((s) => s.url.endsWith("/browser-gate")).body.target.elements[0].name, "Pay now");
   });
 });
 

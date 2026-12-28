@@ -62,6 +62,12 @@ const PAGES = {
 };
 
 async function world(t) {
+  // What was started is ended in reverse order, and each end is named before the next thing starts: a start that fails (no
+  // Chrome, no port) would otherwise leave the servers listening, and a test file with a live handle never ends.
+  const ends = [];
+  t.after(async () => {
+    for (const end of ends.reverse()) await end();
+  });
   const requests = [];
   let port = 0;
   const site = createServer((req, res) => {
@@ -75,6 +81,7 @@ async function world(t) {
     return res.end(PAGES[path]?.(/sid=abc/.test(req.headers.cookie ?? ""), port) ?? "<title>Other</title>");
   });
   await new Promise((r) => site.listen(0, "127.0.0.1", r));
+  ends.push(() => site.close());
   port = site.address().port;
   // `holdFrom`: the question from which on a person holds the screen.
   const control = { answer: { allowed: true, passwordChecked: true }, down: false, holdFrom: Infinity, asked: [] };
@@ -93,11 +100,17 @@ async function world(t) {
     });
   });
   await new Promise((r) => host.listen(0, "127.0.0.1", r));
+  ends.push(() => host.close());
   const profile = mkdtempSync(join(tmpdir(), "vera-read-chrome-"));
+  ends.push(() => rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   // Popups are allowed in this profile, so that what stops one is the guard and not Chrome's own blocker. The sites are on this
   // machine, which Chrome otherwise keeps a page it takes for a public one away from (local network access): off, so that
   // what a frame or a script is not allowed to load here is the guard's doing and not that.
   const chrome = spawn(CHROME, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-sandbox", "--disable-gpu", "--disable-popup-blocking", "--disable-features=LocalNetworkAccessChecks", "--host-resolver-rules=MAP *.test 127.0.0.1", "about:blank"], { stdio: "ignore" });
+  ends.push(async () => {
+    chrome.kill("SIGKILL");
+    await new Promise((r) => (chrome.exitCode !== null || chrome.signalCode ? r() : chrome.once("exit", r)));
+  });
   let cdp;
   await until(() => {
     try {
@@ -113,15 +126,6 @@ async function world(t) {
   await open(`${origin}/sign-me-in`);
   await open(`${origin}/note`);
   await until(() => requests.includes("GET site.test /sign-me-in") && requests.includes("GET site.test /note"), "the person's tabs loaded");
-  const shims = [];
-  t.after(async () => {
-    for (const shim of shims) shim.kill("SIGKILL");
-    chrome.kill("SIGKILL");
-    await new Promise((r) => (chrome.exitCode !== null || chrome.signalCode ? r() : chrome.once("exit", r)));
-    host.close();
-    site.close();
-    rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-  });
 
   /** A shim in read mode whose start page is `start`. */
   async function session(start = "/inbox", env = {}, hosts = []) {
@@ -130,7 +134,7 @@ async function world(t) {
       env: { ...process.env, BROWSER_GATE_URL: `http://127.0.0.1:${host.address().port}/browser-gate`, BROWSER_BROKER_URL: `http://127.0.0.1:${host.address().port}/ensure`, BROWSER_INITIATOR: "scheduled", ...env },
       stdio: ["pipe", "pipe", "ignore"],
     });
-    shims.push(shim);
+    ends.push(() => shim.kill("SIGKILL"));
     const replies = new Map();
     onLines(shim.stdout, (line) => {
       const m = JSON.parse(line);
@@ -161,6 +165,9 @@ test("a long page is read in parts by a round that can only read", { skip: SKIP,
   await s.call("open_page", { url: `${w.origin}/stores` });
   const first = (await s.call("take_snapshot")).text;
   assert.match(first, /NOT THE WHOLE PAGE/);
+  // The parts fit under the round's own cut, which would take the last of them away without naming them.
+  assert.doesNotMatch(first, /were not read/);
+  assert.match((await s.call("wait_for", { text: ["green pot"] })).text, /NOT THE WHOLE PAGE/);
   const within = /heading "Forge"[\s\S]*?within: "(\d+_\d+)"/.exec(first)[1];
   assert.match((await s.call("take_snapshot", { within })).text, /Forge line 219/);
   assert.match((await s.call("take_snapshot", { find: "green pot" })).text, /1 matches for "green pot"/);
