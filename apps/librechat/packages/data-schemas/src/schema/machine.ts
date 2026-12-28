@@ -41,6 +41,10 @@ export const machineSchema: Schema<IMachineDocument> = new Schema<IMachineDocume
     keyPrefix: { type: String, required: true },
     lastSeenAt: { type: Date, default: null },
     lastSyncAt: { type: Date, default: null },
+    /** Where the count of the key's idle time starts when nothing later does: the pairing, or the first count of an older key. */
+    endCountsFrom: { type: Date },
+    /** When the person was last told the key ends soon. */
+    endToldAt: { type: Date },
     /** Set when the person disconnects it: the key is refused from then on, and the row stays until the client reports its cleanup or the person removes it. */
     revokedAt: { type: Date, default: null },
     /** What the client reports of the skills it holds, by origin. */

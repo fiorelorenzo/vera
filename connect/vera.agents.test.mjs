@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { CLIENT_VERSION, connect, disconnect, disconnectLocal, install, main, status, sync } from "./vera.mjs";
 import { KEY, TICKET, fakeRelay, makeRun, makeTestContext, put, skill, snapshot, tempHome } from "./testkit.mjs";
 
@@ -263,6 +264,47 @@ test("a 401 undoes everything this client set up, and the owner's files are as t
     assert.match(ctx.lines.join("\n"), /disconnected in Vera/);
     assert.deepEqual(relay.statuses().at(-1), { disconnected: true }, "Vera is told the files are gone, with the key it just revoked");
   });
+});
+
+test("an ended key says in one sentence what to do, and removes nothing", async () => {
+  await withMachine(async ({ t, relay, ctx }) => {
+    await connect(ctx, { origin: relay.origin, ticket: TICKET });
+    const connected = snapshot(t.home);
+    relay.state.ended = "This machine's key ended after 90 days without use: pair the machine again, from Connections, Machines in Vera.";
+    await assert.rejects(sync(ctx, {}), { message: relay.state.ended });
+    /* The hook and the timer sync quietly: they neither fail nor remove anything, and say the sentence once a day each. */
+    const said = () => ctx.errLines.filter((line) => line === `vera: ${relay.state.ended}`).length;
+    assert.equal((await sync(ctx, { quiet: true })).disconnected, undefined);
+    await sync(ctx, { quiet: true });
+    assert.equal(said(), 1);
+    ctx.env.VERA_SYNC_SESSION = "1";
+    await sync(ctx, { quiet: true });
+    await sync(ctx, { quiet: true });
+    delete ctx.env.VERA_SYNC_SESSION;
+    assert.equal(said(), 2);
+    assert.deepEqual(Object.keys(snapshot(t.home)), Object.keys(connected), "no file is removed or added");
+  });
+});
+
+test("the session hook shows what a quiet sync says, and an earlier client's hook is brought up to date", async () => {
+  await withMachine(async ({ t, relay, ctx }) => {
+    await connect(ctx, { origin: relay.origin, ticket: TICKET });
+    const path = join(t.home, ".omp/agent/hooks/post/vera-sync.js");
+    /* As an earlier client left it: its own text, recorded as its own. */
+    const earlier = "export default function () {}\n";
+    writeFileSync(path, earlier);
+    const manifest = JSON.parse(readFileSync(ctx.paths.manifest, "utf8"));
+    manifest.entries.find((entry) => entry.id === "omp:hook").sha256 = createHash("sha256").update(earlier).digest("hex");
+    writeFileSync(ctx.paths.manifest, JSON.stringify(manifest));
+    await sync(ctx, {});
+    /* The wrapper `connect.sh` writes, stood in for by one that only says. */
+    put(t.home, ".local/bin/vera", '#!/bin/sh\necho "(node) a warning" >&2\necho "vera: pair the machine again" >&2\n', 0o755);
+    const hooks = {};
+    (await import(`${pathToFileURL(path).href}?${Date.now()}`)).default({ on: (event, handle) => (hooks[event] = handle) });
+    const notices = [];
+    await hooks.session_start({}, { ui: { notify: (text, type) => notices.push([text, type]) } });
+    assert.deepEqual(notices, [["vera: pair the machine again", "warning"]]);
+  }, { prepare: (home) => mkdirSync(join(home, ".omp/agent"), { recursive: true }) });
 });
 
 test("an install that is not for a machine without agents still connects, and says so", async () => {
