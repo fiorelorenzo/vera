@@ -149,7 +149,12 @@ async function topicsOf(db, userId, rootAgentId, now) {
     .sort({ updatedAt: -1 })
     .limit(MAX_CONVERSATION_ROWS)
     .toArray();
-  const own = new Set(await withoutAsked(rows.map((row) => row.conversationId)));
+  const own = new Set(
+    await withoutAsked(
+      userId,
+      rows.map((row) => row.conversationId),
+    ),
+  );
   const groups = new Map();
   for (const row of rows.filter((each) => own.has(each.conversationId))) {
     const title = clean(row.title, TITLE_CHARS);

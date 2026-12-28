@@ -8,7 +8,12 @@ const {
   createAdminUsersHandlers,
   revokeUserCodeEnvironmentWorkers,
 } = require('@librechat/api');
-const { SystemCapabilities, runAsSystem, tenantStorage } = require('@librechat/data-schemas');
+const {
+  SystemCapabilities,
+  runAsSystem,
+  tenantStorage,
+  installationWork,
+} = require('@librechat/data-schemas');
 const { requireCapability } = require('~/server/middleware/roles/capabilities');
 const { requireJwtAuth } = require('~/server/middleware');
 const {
@@ -57,8 +62,9 @@ const requireReadUsers = requireCapability(SystemCapabilities.READ_USERS);
 // const requireManageUsers = requireCapability(SystemCapabilities.MANAGE_USERS);
 
 const handlers = createAdminUsersHandlers({
-  findUsers: db.findUsers,
-  countUsers: db.countUsers,
+  /* TENANT-ONLY: the list of everybody's accounts, behind the capability checks below. */
+  findUsers: (...args) => installationWork('administration', () => db.findUsers(...args)),
+  countUsers: (...args) => installationWork('administration', () => db.countUsers(...args)),
   beginAgentTriggerUserDeletion: db.beginAgentTriggerUserDeletion,
   isAgentTriggerUserDeletionOwner: db.isAgentTriggerUserDeletionOwner,
   cancelAgentTriggerUserDeletion: db.cancelAgentTriggerUserDeletion,

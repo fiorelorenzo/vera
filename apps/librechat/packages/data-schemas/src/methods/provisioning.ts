@@ -1,6 +1,7 @@
 import type { ClientSession, Model, Types } from 'mongoose';
 import { getTransactionSupport } from '~/utils/transactions';
 import { runAfterTransaction } from '~/utils/postCommit';
+import { installationWork } from '~/tenant/door';
 
 export interface PermissionPrincipalRecord {
   id: string;
@@ -72,9 +73,11 @@ export function createPermissionPrincipalMethods(
 
   async function findPermissionUser(query: PermissionPrincipalQuery) {
     return record(
-      await (mongoose.models.User as Model<StoredPrincipal>)
-        .findOne(queryFor(query))
-        .lean<StoredPrincipal>(),
+      await installationWork('directory', () =>
+        (mongoose.models.User as Model<StoredPrincipal>)
+          .findOne(queryFor(query))
+          .lean<StoredPrincipal>(),
+      ),
     );
   }
 

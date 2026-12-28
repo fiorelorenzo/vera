@@ -2,6 +2,7 @@ import { PrincipalType, SystemRoles } from 'librechat-data-provider';
 import type { Model } from 'mongoose';
 import { tenantPartitionFilter } from '~/models/plugins/tenantIsolation';
 import { isCanonicalObjectIdString } from '~/utils/objectId';
+import { installationWork } from '~/tenant/door';
 
 const systemRoleNames: ReadonlySet<string> = new Set(Object.values(SystemRoles));
 
@@ -28,10 +29,12 @@ export function createPrincipalMethods(mongoose: typeof import('mongoose')): Pri
     filter: { name: string } | { _id: string },
   ): Promise<boolean> {
     const model = mongoose.models[modelName] as Model<{ name?: string; tenantId?: string }>;
-    const found = await model
-      .findOne({ ...filter, ...tenantPartitionFilter('principalExists') })
-      .select('_id')
-      .lean();
+    const found = await installationWork('directory', () =>
+      model
+        .findOne({ ...filter, ...tenantPartitionFilter('principalExists') })
+        .select('_id')
+        .lean(),
+    );
     return found != null;
   }
 
