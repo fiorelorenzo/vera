@@ -1196,7 +1196,7 @@ services:
       # host, so the service is told where the workspace directory is there (it mounts it below at `VERA_WORKSPACE_DIR`). With no image the tool answers that the release names none.
       DOCKER_HOST: unix:///run/docker-guard/docker.sock
       VERA_SANDBOX_IMAGE: ${VERA_SANDBOX_IMAGE:-}
-      # The image of the throwaway desktops (`features.desktop`, experimental; no release publishes it yet). Unset, none opens.
+      # The image of the throwaway desktops (`features.desktop`, experimental). Unset, none opens.
       VERA_DESKTOP_IMAGE: ${VERA_DESKTOP_IMAGE:-}
       VERA_WORKSPACE_HOST_DIR: ${VERA_DATA:-/nonexistent}/workspace
       # The way out of a run is the egress service's socket for the person (`sandbox-egress` below): this is where its directory is, at the same path here and on the host.
@@ -1483,7 +1483,7 @@ services:
       DOCKER_GUARD_UPSTREAM: /var/run/docker.sock
       DOCKER_GUARD_PROJECT: ${COMPOSE_PROJECT_NAME:-vera}
       # What the project runs (each service's `image:` above, as it is interpolated), and the repository of the head's image, whose tag a rebuild moves.
-      DOCKER_GUARD_IMAGES: ${VERA_SERVICES_IMAGE:-vera-services:latest},mongo:8.0.20,postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5,getmeili/meilisearch:v1.35.1,ghcr.io/taylorwilsdon/google_workspace_mcp:1.28.0@sha256:56f120ec6d04bcf70176ebd2515572cffd00f3359955d2b0a5ef7437fc0c8856,eceasy/cli-proxy-api:v8.1.36@sha256:cc04dd9b0833ab67d6648d460adf6d8d8258aba7f13f86bf28df6e20bfa81417,ghcr.io/vectorize-io/hindsight:1.2.1@sha256:d2bc230a714e933affd63753e181a0579328fdcbbc021800a76e0bc7b6e76b31,ghcr.io/rmyndharis/openwa:0.34.0@sha256:8b236650c35cbd5bbfc373914c07a13f63388e18cf6b7fd4a76ede36a48c1fa3,${VERA_TELEGRAM_IMAGE:-telegram-mcp:3.3.1-43e4eb3},${VERA_PROXY_IMAGE:-caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d}
+      DOCKER_GUARD_IMAGES: ${VERA_SERVICES_IMAGE:-vera-services:latest},mongo:8.0.20,postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5,getmeili/meilisearch:v1.35.1,ghcr.io/taylorwilsdon/google_workspace_mcp:1.28.0@sha256:56f120ec6d04bcf70176ebd2515572cffd00f3359955d2b0a5ef7437fc0c8856,eceasy/cli-proxy-api:v8.1.36@sha256:cc04dd9b0833ab67d6648d460adf6d8d8258aba7f13f86bf28df6e20bfa81417,ghcr.io/vectorize-io/hindsight:1.2.1@sha256:d2bc230a714e933affd63753e181a0579328fdcbbc021800a76e0bc7b6e76b31,ghcr.io/rmyndharis/openwa:0.34.0@sha256:8b236650c35cbd5bbfc373914c07a13f63388e18cf6b7fd4a76ede36a48c1fa3,${VERA_TELEGRAM_IMAGE:-telegram-mcp:3.3.1-43e4eb3},${VERA_PROXY_IMAGE:-caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d},${VERA_DESKTOP_RELEASE_IMAGE:-}
       DOCKER_GUARD_HEAD_IMAGE: ${LIBRECHAT_IMAGE:-vera-librechat:tenant}
       # The host directories a container of the project mounts: the same variables the services above mount them from.
       DOCKER_GUARD_BIND_ROOTS: ${VERA_HOME:-/nonexistent}:${VERA_SVC_HOME:-/nonexistent}:${VERA_STATE:-/nonexistent}:${VERA_DATA:-/nonexistent}:${VERA_REPO:-/nonexistent}:${VERA_CONFIG_HOME:-/nonexistent}:${VERA_TENANT_DIR:-/nonexistent}:${VERA_CLIENTS_DIR:-/nonexistent}:${VERA_PUSH_STATE:-/nonexistent}:${VERA_SKILLS:-/nonexistent}:${VERA_SKILLS_PRODUCT:-/nonexistent}:${VERA_ARTIFACTS:-/nonexistent}:${VERA_BEDROCK:-/nonexistent}:${VERA_MEMORY_SOCKETS:-/nonexistent}:${VERA_SANDBOX_SOCKETS:-/nonexistent}

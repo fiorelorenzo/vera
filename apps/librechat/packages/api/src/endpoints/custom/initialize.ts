@@ -252,10 +252,13 @@ export async function initializeCustom(
   }
 
   /** TENANT-ONLY: the person's own key, which stands in for the installation's, at the installation's address only. */
-  const ownKey =
-    userProvidesKey || userProvidesURL
-      ? undefined
-      : await ownKeyFor({ user, endpoint, model: model_parameters?.model as string, signal });
+  const ownKey = await ownKeyFor({
+    user,
+    endpoint,
+    model: model_parameters?.model as string,
+    signal,
+    keyless: userProvidesKey || userProvidesURL,
+  });
   const apiKey =
     userProvidesKey || userProvidesURL ? userValues?.apiKey : (ownKey ?? CUSTOM_API_KEY);
   const baseURL = userProvidesURL ? userValues?.baseURL : CUSTOM_BASE_URL;
@@ -436,7 +439,11 @@ export async function initializeCustom(
   }
 
   if (ownKey != null) {
-    markOwnKey(options.llmConfig);
+    markOwnKey(options.llmConfig, {
+      user,
+      endpoint,
+      model: model_parameters?.model as string,
+    });
   }
 
   const streamRate = clientOptions.streamRate as number | undefined;

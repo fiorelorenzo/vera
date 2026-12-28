@@ -361,6 +361,22 @@ test("a run that outlasts the bounded wait is said and cut short with the servic
   }
 });
 
+test("an update whose plan was written by an updater from before desktops reads the desktop image from the release's manifest, and records it", async () => {
+  const w = world();
+  try {
+    writeFileSync(join(w.L.tenantDir, "tenant.yaml"), "id: t\nfeatures:\n  desktop: true\n");
+    const desktop = `r/vera-desktop@${digest("d")}`;
+    const asked = [];
+    w.io.releaseImage = async ({ version, services }) => (asked.push([version, services]), desktop);
+    const result = await runUpdate({ layout: w.L, plan: { id: "u-dt", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
+    assert.deepEqual(result, { outcome: "done", message: null });
+    assert.deepEqual(asked, [["1.1.0", images("b").services]]);
+    assert.equal(readJson(w.p.release).images.desktop, desktop);
+  } finally {
+    w.cleanup();
+  }
+});
+
 test("an update from a release whose manifest names a worker image to one that names none works, and what runs after it names none", async () => {
   const w = world();
   try {

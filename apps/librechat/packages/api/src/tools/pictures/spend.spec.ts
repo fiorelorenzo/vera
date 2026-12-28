@@ -57,7 +57,7 @@ it('writes a spend row for the right person on each key route, at the price of t
   ];
   for (const each of routes) {
     const tool = createPictureTool({
-      user: { id: user, email: 'ada@example.com' },
+      user: { id: user, email: 'ada@example.com', role: 'USER' },
       routes: [each],
       deps: {
         fetch: send,

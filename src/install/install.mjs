@@ -339,7 +339,7 @@ export async function runInstall({ parsed, opts, io }) {
   if (record ? isVersion(wanted) && wanted !== record.version : Boolean(opts.env.VERA_RELEASE_VERSION)) {
     writeJson(recordFile, {
       version: wanted,
-      images: { head: headBase, services: installEnv.VERA_SERVICES_IMAGE, ...(opts.env.VERA_BROWSER_IMAGE_REF ? { browser: opts.env.VERA_BROWSER_IMAGE_REF } : {}), ...(opts.env.VERA_SANDBOX_IMAGE_REF ? { sandbox: opts.env.VERA_SANDBOX_IMAGE_REF } : {}), ...(opts.env.VERA_SANDBOX_CHROME_IMAGE_REF ? { "sandbox-chrome": opts.env.VERA_SANDBOX_CHROME_IMAGE_REF } : {}), ...(opts.env.VERA_RUNNER_IMAGE_REF ? { runner: opts.env.VERA_RUNNER_IMAGE_REF } : {}), ...(opts.env.VERA_RUNNER_CHROME_IMAGE_REF ? { "runner-chrome": opts.env.VERA_RUNNER_CHROME_IMAGE_REF } : {}) },
+      images: { head: headBase, services: installEnv.VERA_SERVICES_IMAGE, ...(opts.env.VERA_BROWSER_IMAGE_REF ? { browser: opts.env.VERA_BROWSER_IMAGE_REF } : {}), ...(opts.env.VERA_SANDBOX_IMAGE_REF ? { sandbox: opts.env.VERA_SANDBOX_IMAGE_REF } : {}), ...(opts.env.VERA_SANDBOX_CHROME_IMAGE_REF ? { "sandbox-chrome": opts.env.VERA_SANDBOX_CHROME_IMAGE_REF } : {}), ...(opts.env.VERA_DESKTOP_IMAGE_REF ? { desktop: opts.env.VERA_DESKTOP_IMAGE_REF } : {}), ...(opts.env.VERA_RUNNER_IMAGE_REF ? { runner: opts.env.VERA_RUNNER_IMAGE_REF } : {}), ...(opts.env.VERA_RUNNER_CHROME_IMAGE_REF ? { "runner-chrome": opts.env.VERA_RUNNER_CHROME_IMAGE_REF } : {}) },
       overlay: existsSync(imageFile) ? readFileSync(imageFile, "utf8").trim() : null,
       installedAt: new Date().toISOString(),
       // The model Hindsight's vectors will belong to, for the rollback check (`update-cli.mjs`): what an earlier render of this installation said, else this release's.

@@ -16,6 +16,8 @@ Vale entro pochi secondi, senza riavvii. Spostare qualcuno in un altro ruolo, o 
 - Ogni persona ha un solo ruolo. Chi non ne ha nessuno ha quello di **Tutti gli altri**.
 - **Mostra il selettore degli agenti**: spento, com'è in partenza, le persone del ruolo non vedono nessun elenco di agenti e ogni nuova chat parte dal loro agente predefinito.
 
+**Usare una scrivania** (sperimentale) permette alle persone del ruolo di far lavorare un agente in LibreOffice sui propri file, se [Scrivanie](features.md) è accesa. Toglierlo a un ruolo, o spostare qualcuno fuori, chiude la sua scrivania aperta.
+
 ## Cambiare o chiudere l'accesso
 
 Sulla riga della persona:

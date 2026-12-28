@@ -6,6 +6,7 @@ jest.mock('@librechat/data-schemas', () => ({
   logger: { warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
 jest.mock('@librechat/api', () => ({
+  ownKeyFor: jest.fn(),
   inspectContent: jest.fn(),
   extractFileContent: jest.fn((input) => [input]),
   hasActiveFileFieldPolicy: jest.fn((filters, candidates) => {

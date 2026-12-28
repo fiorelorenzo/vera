@@ -37,6 +37,8 @@
 //   sharing.guests     invite a guest from outside the installation, from a share dialog, to read what one shares with them (a chat or an artifact, read only);
 //                      held by administrators until a role is given it, and not implied by `sharing`: a guest is someone the installation does not otherwise know
 //   outside.connect    let an app into Vera as oneself and make a key for a program, with `features.outside` (`outside.mjs`); never a guest
+//   desktop.use        have an agent work in a desktop app for oneself, with `features.desktop` (experimental); held by administrators until a role is given
+//                      it, and never by a guest, who holds no grant at all
 //
 // The three additions are held per role like the rest, and today's grants already hold them, so nobody loses what they can do
 // (`IMPLIED`): `settings.write` holds all three (whoever may change the connectors may add one) and `browser.use` holds `browsers.add` (a person who
@@ -60,7 +62,7 @@
 
 import { serviceGate } from "./service-servers.mjs";
 
-export const CAPABILITIES = Object.freeze(["settings.read", "settings.write", "credentials.write", "users.manage", "browser.use", "skills.create", "connectors.add_supported", "connectors.add_custom", "browsers.add", "secrets.write", "sharing", "sharing.guests", "sharing.public", "outside.connect", "accounts.google", "accounts.services", "accounts.whatsapp", "accounts.telegram", "accounts.machine", "accounts.plan", "accounts.github", "accounts.key", "teams.create", "teams.invite", "teams.invite.new"]);
+export const CAPABILITIES = Object.freeze(["settings.read", "settings.write", "credentials.write", "users.manage", "browser.use", "skills.create", "connectors.add_supported", "connectors.add_custom", "browsers.add", "secrets.write", "sharing", "sharing.guests", "sharing.public", "outside.connect", "desktop.use", "accounts.google", "accounts.services", "accounts.whatsapp", "accounts.telegram", "accounts.machine", "accounts.plan", "accounts.github", "accounts.key", "teams.create", "teams.invite", "teams.invite.new"]);
 
 /** What a grant holds besides itself: the additions that `settings.write` and `browser.use` already allowed before they were capabilities of their own. */
 export const IMPLIED = Object.freeze({

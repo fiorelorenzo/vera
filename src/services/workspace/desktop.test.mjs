@@ -613,6 +613,18 @@ test("a temporary chat keeps no draft, and a draft is a file of theirs: kept whe
   assert.equal(await workspace.holdsPerson(ANA), false);
 });
 
+test("a role that no longer gives a desktop closes it at the next look, and what was saved in it stays theirs as a draft", { skip: NO_PROC }, async (t) => {
+  const without = new Set();
+  const { desktops, engine, root } = await installation(t, { mayUse: (email) => !without.has(email) });
+  await desktops.open(ana, { path: DOCUMENT.name, email: "ana@example.com" });
+  await desktops.open(ben, { path: DOCUMENT.name, email: "ben@example.com" });
+  save(engine);
+  without.add("ana@example.com");
+  await look(desktops);
+  assert.deepEqual([desktops.state(ana).open, desktops.state(ben).open, engine.containers.size], [false, true, 1]);
+  assert.deepEqual(draftsOf(root), [`u-${ANA}`]);
+});
+
 test("a copy back and a close at the same moment both end well", { skip: NO_PROC }, async (t) => {
   const { desktops, engine, workspace, root } = await installation(t);
   await desktops.open(ana, { path: DOCUMENT.name });

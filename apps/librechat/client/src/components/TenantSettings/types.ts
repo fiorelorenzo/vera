@@ -54,6 +54,8 @@ export type Job = {
   steps?: JobStep[];
   /** A change of how people sign in, checked after it was applied: `reverted` when the earlier values were put back. */
   guard?: { reverted: boolean; code?: string; reason?: string };
+  /** The change turns desktops on, whose image is downloaded the first time. */
+  desktopOn?: boolean;
 };
 
 /** The last test call the service made for a provider (`modelTests` of the state, by provider id). */
@@ -211,6 +213,12 @@ export type PersonalConnector = { name: string; owner: string; mine?: boolean };
 
 export type SettingsState = {
   revision: string;
+  /** With desktops on: why none opens, and what is open or kept now. */
+  desktop?: {
+    problem: 'none' | 'download' | 'room' | 'host' | null;
+    open: number;
+    drafts: number;
+  } | null;
   config: Record<string, any>;
   credentials: CredentialRow[];
   /** Every model each provider lists and what was done with it; absent from a service that predates the catalog. */

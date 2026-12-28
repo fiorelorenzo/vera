@@ -9,6 +9,9 @@
 // their own key of it (`/v1/accounts/own-key`), asked again at every call. An installation with no Settings service gives nobody a plan account or
 // a key of their own, so the model is resolved here from the key grants of the tenant file.
 //
+// A person account (`outside: true`, in a team and not in the installation) is paid by a key of their own or not at all: no plan, no key of the
+// installation and no model of the tenant file's grants, and a missing key waits as `own_key_needed`.
+//
 // A job that cannot be paid for now is a `JobWaitingError` with a reason a person can act on, never a call on somebody else's account. Work
 // nobody is waiting for (`background`) is also held while the plan is above `BACKGROUND_WINDOW_LIMIT` of a window.
 import { readFileSync } from "node:fs";
@@ -49,6 +52,7 @@ const WAITING = {
   no_person: "the person whose archive it is has no account in the installation any more",
   head_unavailable: "the head did not answer, so whose archive it is cannot be told",
   window: `the plan that would pay is above ${BACKGROUND_WINDOW_LIMIT * 100}% of its window, which is kept for chats`,
+  own_key_needed: "this needs an API key of the person's own: they add their key under Settings, Models and accounts",
   own_key_off: "the person's own API key of this provider is switched off: they remove it under Settings, Models and accounts, or an administrator gives the permission back",
   own_key_auth: "the provider refused the person's own API key: they add it again or remove it under Settings, Models and accounts",
   own_key_no_credit: "the person's own API key has no credit or quota left: they add credit with the provider, or remove the key",
@@ -103,11 +107,14 @@ export function createPersonJobs({
     if (identity !== undefined) {
       const checked = verifyIdentity(identity, verifier(tenant), { aud: audiences });
       if (!checked.ok) throw new JobWaitingError("no_identity");
-      return { header: identity, userId: checked.identity.userId, email: checked.identity.email, voice: checked.identity.voice };
+      return { header: identity, userId: checked.identity.userId, email: checked.identity.email, voice: checked.identity.voice, outside: checked.identity.outside === true };
     }
-    const own = person?.userId && person.email ? signer(tenant) : null;
+    // A person account is named by `address`, never by `email`: an address is what nothing of the installation's matches.
+    const outside = person?.outside === true;
+    const address = outside ? person.address : person?.email;
+    const own = person?.userId && address ? signer(tenant) : null;
     if (!own) throw new JobWaitingError("no_identity");
-    return { header: signIdentity({ uid: person.userId, email: person.email, aud }, own), userId: person.userId, email: person.email };
+    return { header: signIdentity({ uid: person.userId, email: address, aud, ...(outside && { outside }) }, own), userId: person.userId, email: person.email, outside };
   }
 
   async function ask(tenant, header, path, query) {
@@ -156,7 +163,7 @@ export function createPersonJobs({
    * @param {"skills" | "research" | "memory"} request.job
    * @param {string} [request.identity] - the identity header of a chat tool's call, as the head signed it.
    * @param {string[]} [request.audiences] - whom the head may have signed it for, when not for this service: a service that forwarded it here.
-   * @param {{ userId: string, email: string } | null} [request.person] - the owner of the record a background job is about.
+   * @param {{ userId: string, email: string } | { userId: string, address: string, outside: true } | null} [request.person] - the owner of the record a background job is about.
    * @param {string} [request.voice] - the voice of the conversation or library the job is about; a forwarded identity may name it itself.
    * @param {string} [request.chat] - the model the conversation runs on, when it was picked for it.
    * @param {boolean} [request.background] - nobody is waiting: held while the plan is nearly used up.
@@ -167,11 +174,15 @@ export function createPersonJobs({
     /* What is priced or granted per voice is asked, for an agent of the person's own, as the voice that lends it its model. */
     const speaking = voice ?? who.voice;
     const own = (isOwnVoice(speaking) ? lendingVoice(tenant) : tenant.voices.find((entry) => entry.id === speaking))?.model;
+    // With no Settings service there is no key of a person's own, and the tenant file's grants are not a person account's.
+    if (who.outside && !tenant.features.settings) throw new JobWaitingError("own_key_needed");
     const answer = await modelOf(tenant, who, { job, own, chat, background });
-    if (!answer?.ref) throw new JobWaitingError(answer?.reason ?? "settings_unavailable", { resetsAt: answer?.resetsAt });
+    if (!answer?.ref) throw new JobWaitingError(who.outside ? "own_key_needed" : (answer?.reason ?? "settings_unavailable"), { resetsAt: answer?.resetsAt });
     const { providerId, modelId, accountId } = splitChoiceRef(answer.ref) ?? {};
     const provider = tenant.models.providers.find((entry) => entry.id === providerId);
     if (!provider || !isClientKind(provider.kind)) throw new JobWaitingError("no_capable_model");
+    const held = await ownKeyOf(tenant, who, provider);
+    if (who.outside && held === null) throw new JobWaitingError("own_key_needed");
     let subscription;
     let accounts = [];
     if (provider.kind === "subscription") {
@@ -187,11 +198,11 @@ export function createPersonJobs({
       };
     }
     let ownKey;
-    if ((await ownKeyOf(tenant, who, provider)) !== null) {
+    if (held !== null) {
       // Removed or switched off since: the job waits, it does not go on on the installation's key.
       ownKey = async () => {
         const key = await ownKeyOf(tenant, who, provider);
-        if (key === null) throw new JobWaitingError("own_key_off");
+        if (key === null) throw new JobWaitingError(who.outside ? "own_key_needed" : "own_key_off");
         return key;
       };
     }

@@ -5,6 +5,7 @@
 // It runs in a container of the release being put in place (`veractl update --apply`), started by `veractl update` or by the Settings service, with the installation's root
 // and the engine's socket mounted at the paths they have on the machine, like the installer. The steps that depend on the release (the product's files, the head's image, the render,
 // the sync, `doctor`) run in a container of the target's services image, so a rollback renders with the code of the release it goes back to.
+import { noteDesktopProblem } from "../desktop-image.mjs";
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, statfsSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parse as parseYaml } from "yaml";
@@ -129,6 +130,16 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
   const beat = setInterval(() => { try { write(); } catch { /* the next one */ } }, 20_000);
   beat.unref?.();
 
+  // The updater of a release from before desktops read the new manifest and dropped the image it does not know: the release's own code reads it again.
+  if (plan.kind === "update" && io.releaseImage && target.version && !target.images.desktop) {
+    try {
+      const desktop = await io.releaseImage({ version: target.version, services: target.images.services, installEnv: { ...existingEnv, ...env }, credentialDir: L.credentialDir });
+      if (desktop) target.images.desktop = desktop;
+    } catch (error) {
+      say(`the desktop image of release ${target.version} could not be read from the registry: ${error.message}`);
+    }
+  }
+
   // ---- helpers ----------------------------------------------------------------------------------------------------------------
   const docker = (args, o) => io.exec("docker", args, o);
   const must = async (args, what, o) => {
@@ -160,7 +171,7 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
     if (voice) write({ detail: `syncing the agents (${voice})` });
   };
   const cli = (argv) => ["node", "src/cli/bin/veractl.mjs", ...argv];
-  const imageEnv = (images) => ({ ...(images.services ? { VERA_SERVICES_IMAGE: images.services } : {}), ...(images.worker ? { VERA_WORKER_IMAGE: images.worker } : {}), ...(images.head ? { VERA_HEAD_IMAGE: images.head } : {}), ...(images.sandbox ? { VERA_SANDBOX_IMAGE_REF: images.sandbox } : {}), ...(images["sandbox-chrome"] ? { VERA_SANDBOX_CHROME_IMAGE_REF: images["sandbox-chrome"] } : {}), ...(images.runner ? { VERA_RUNNER_IMAGE_REF: images.runner } : {}), ...(images["runner-chrome"] ? { VERA_RUNNER_CHROME_IMAGE_REF: images["runner-chrome"] } : {}) });
+  const imageEnv = (images) => ({ ...(images.services ? { VERA_SERVICES_IMAGE: images.services } : {}), ...(images.worker ? { VERA_WORKER_IMAGE: images.worker } : {}), ...(images.head ? { VERA_HEAD_IMAGE: images.head } : {}), ...(images.sandbox ? { VERA_SANDBOX_IMAGE_REF: images.sandbox } : {}), ...(images["sandbox-chrome"] ? { VERA_SANDBOX_CHROME_IMAGE_REF: images["sandbox-chrome"] } : {}), ...(images.desktop ? { VERA_DESKTOP_IMAGE_REF: images.desktop } : {}), ...(images.runner ? { VERA_RUNNER_IMAGE_REF: images.runner } : {}), ...(images["runner-chrome"] ? { VERA_RUNNER_CHROME_IMAGE_REF: images["runner-chrome"] } : {}) });
 
   const renderWith = async (images, extraEnv = {}) => {
     const r = await runIn(images.services, cli(["render", "all", "--tenant", L.tenantId]), { ...imageEnv(images), ...extraEnv, [UPDATER_RENDER]: "1" });
@@ -647,11 +658,19 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
     },
 
     async pull() {
+      const desktops = tenantFile()?.features?.desktop === true;
+      // What the closing doctor and Settings say of desktops with no image, until an apply fetches one.
+      noteDesktopProblem(L.state, desktops && !target.images.desktop ? { reason: "none", why: "there is no desktop image: the release's could not be read" } : null);
       for (const [kind, ref] of Object.entries(target.images)) {
-        if (!installationPulls(kind, { sandboxChrome: tenantFile()?.sandbox?.chrome === true })) continue;
+        if (!installationPulls(kind, { sandboxChrome: tenantFile()?.sandbox?.chrome === true, desktop: tenantFile()?.features?.desktop === true })) continue;
         if ((await docker(["image", "inspect", ref])).code === 0) continue;
         say(`pulling ${kind}: ${ref}`);
-        await must(["pull", ref], `pulling ${ref}`);
+        // An experimental image keeps no update back.
+        if (kind !== "desktop") await must(["pull", ref], `pulling ${ref}`);
+        else if ((await docker(["pull", ref])).code !== 0) {
+          say(`warning: pulling ${ref} failed: desktops do not open until an apply fetches it`);
+          noteDesktopProblem(L.state, { reason: "download", why: `the desktop image ${ref} could not be downloaded` });
+        }
       }
     },
 

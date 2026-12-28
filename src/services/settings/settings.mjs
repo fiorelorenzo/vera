@@ -141,7 +141,7 @@ const maxClass = (a, b) => (CLASS_ORDER.indexOf(a) >= CLASS_ORDER.indexOf(b) ? a
  *   stand in for `https.request` in a test (the connector test, the discovery probe and the logo lookup; the model providers' test call and list); `proxyFetch` stands in for `fetch` toward the subscription proxy's model list, `openidFetch` for the one toward a sign-in provider's discovery document (the check after a change to the OAuth client),
  *   `signInFetch` for the requests of a sign-in test (discovery, token, userinfo).
  */
-export function createSettings({ tenantId, tenantDir, store, audit, jobs, erasedEntries = null, executor, scratchDir, stateDir = dirname(scratchDir), can, env = process.env, resolveHost, browserProfilesFor = () => ({ list: async () => notEnabled("Browser profiles are not available here.") }), connectorCatalog = shippedCatalog, connectorTransport, modelTransport, proxyFetch, openidFetch = (url) => fetch(url, { signal: AbortSignal.timeout(5000) }), signInFetch, storageFetch, codeFetch, bedrockTest = createBedrockTest(), broker = createBrokerClient({ env }), challengeCounts = () => ({}), ownChanges = createOwnChangeCount() }) {
+export function createSettings({ tenantId, tenantDir, store, audit, jobs, erasedEntries = null, executor, scratchDir, stateDir = dirname(scratchDir), can, env = process.env, resolveHost, browserProfilesFor = () => ({ list: async () => notEnabled("Browser profiles are not available here.") }), connectorCatalog = shippedCatalog, connectorTransport, modelTransport, proxyFetch, openidFetch = (url) => fetch(url, { signal: AbortSignal.timeout(5000) }), signInFetch, storageFetch, codeFetch, bedrockTest = createBedrockTest(), broker = createBrokerClient({ env }), challengeCounts = () => ({}), ownChanges = createOwnChangeCount(), desktop = () => null }) {
   const lock = new Mutex();
   const credentials = createCredentials({ env });
   const signIn = createSignIn({ current: () => current(), readSecret: (tenant, ref) => credentials.readValue(tenant, ref), checkValue: credentials.checkValue, can, audit, ...(signInFetch ? { fetchFn: signInFetch } : {}) });
@@ -288,6 +288,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
         ownServices: (cur.tenant.servers ?? []).filter((server) => isOwnService(server) || isPersonal(server)).map((server) => server.name),
         // The connectors with a tool that sends, the only ones the `send` level of access from outside adds anything to.
         sendConnectors: (cur.tenant.servers ?? []).filter(canSend).map((server) => server.name),
+        ...(cur.tenant.features.desktop ? { desktop: desktop() } : {}),
       };
     });
   }
@@ -589,7 +590,8 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
     const { enable, disable } = serviceChanges(tenantNow.features, verdict.tenant.features);
     // An undo is not checked: it is what a failed check does.
     const after = signInChange !== null && kind === "change" ? signInCheck(caller, commit, signInChange) : undefined;
-    const queued = jobs.enqueue({ restart, services: verdict.services, roles, access: addsMembers, pictures: verdict.pictures, enable, disable, commit, actor: caller, summary: summaryText, after, batch });
+    const desktopOn = verdict.tenant.features.desktop && !tenantNow.features.desktop;
+    const queued = jobs.enqueue({ restart, services: verdict.services, roles, access: addsMembers, pictures: verdict.pictures, enable, disable, commit, actor: caller, summary: summaryText, desktopOn, after, batch });
     audit.record({
       actor: caller,
       action,
@@ -827,7 +829,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
       if (old.status !== "failed") throw new ChangeError("only a job that failed is run again", { code: "conflict", status: 409 });
       // A job whose change was put back has nothing left to run again.
       if (old.guard?.reverted) throw new ChangeError("that change was put back: make it again", { code: "conflict", status: 409 });
-      const queued = jobs.enqueue({ restart: old.restart, services: old.services, roles: old.roles, access: old.access, pictures: old.pictures, enable: old.enable, disable: old.disable, commit: old.commit, actor: caller, summary: old.summary, doctor: old.doctor !== false });
+      const queued = jobs.enqueue({ restart: old.restart, services: old.services, roles: old.roles, access: old.access, pictures: old.pictures, enable: old.enable, disable: old.disable, commit: old.commit, actor: caller, summary: old.summary, doctor: old.doctor !== false, desktopOn: old.desktopOn === true });
       audit.record({ actor: caller, action: "apply", target: old.id, outcome: "ok", detail: { restart: old.restart, job: queued.id } });
       return { job: queued };
     });

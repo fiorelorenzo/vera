@@ -17,6 +17,7 @@ const { Constants } = require('librechat-data-provider');
 const { fetchChoices, fetchJobModel, keepRoute, settingsConfigured } = require('./tenantChoices');
 const { resolveRef, refOfAgent, onModel, mayPick } = require('./tenantModel');
 const { turnAnswer } = require('./tenantTurnModels');
+const { canReachConnector, offeredInTurn } = require('./tenantAccess');
 
 const parsed = new Map();
 
@@ -43,6 +44,17 @@ const delegatedModels = () => envMap('TENANT_DELEGATED_MODELS');
 
 /** `TENANT_HELPER_JOBS`: the job of each helper agent, `browser`, `reading` or `desktop`. */
 const helperJobs = () => envMap('TENANT_HELPER_JOBS');
+
+/**
+ * Whether the subagent `agentId` has anything to work with in the turn: the desktop helper only where the desktop is offered, so a
+ * person without it, or a turn nobody wrote, is told of none.
+ */
+function helperInTurn(req, agentId) {
+  return (
+    helperJobs()[agentId] !== 'desktop' ||
+    (canReachConnector(req.user, 'desktop') && offeredInTurn('desktop', { req }))
+  );
+}
 
 /** What was already asked for a request: its `user` object lives as long as it. */
 const asked = new WeakMap();
@@ -219,6 +231,7 @@ async function delegatedAgent({ user, appConfig, agent }) {
 
 module.exports = {
   delegatedAgent,
+  helperInTurn,
   titleModelFor,
   planServes,
   targetFor,

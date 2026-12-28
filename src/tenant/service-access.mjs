@@ -2,7 +2,7 @@
 // identity, in one place so both read it the same way:
 //
 //   const access = serviceAccess({ aud: "artifacts" });
-//   const who = access.authorize(req.headers);           // { ok: true, caller } | { ok: false, status, reason }
+//   const who = access.authorize(req.headers);           // { ok: true, caller } | { ok: false, status, reason }; a second argument is a capability asked of them
 //   access.owns(record, who.caller);                      // a record with no `userId` is nobody's
 //   { ...fields, ...access.stamp(who.caller) };           // the stamp a new record takes
 //
@@ -22,8 +22,9 @@ import { ownerUserIdOf, ownsRecord, stampOf } from "./scope.mjs";
  *   change shows without a restart; none configured refuses every request
  * @param {string} [opts.tenantId] names the identity key file; default the served tenant's id
  * @param {() => number} [opts.now]
+ * @param {boolean} [opts.outsiders] the door serves somebody outside the installation too, and decides nothing about them by the tenant file
  */
-export function serviceAccess({ aud, tenant, tenantId, now }) {
+export function serviceAccess({ aud, tenant, tenantId, now, outsiders }) {
   const read =
     tenant !== undefined
       ? typeof tenant === "function"
@@ -38,7 +39,7 @@ export function serviceAccess({ aud, tenant, tenantId, now }) {
     }
   };
   return {
-    authorize: (headers) => createAuthorizer({ tenant: read, tenantId: idOf(), aud, now })(headers),
+    authorize: (headers, capability) => createAuthorizer({ tenant: read, tenantId: idOf(), aud, now, outsiders })(headers, capability),
     /**
      * The caller of a request that presented the service's operator key (a second bearer a service may hold for the tools of the
      * box's operator, whose static config cannot carry a signed identity): the installation's owner, with the owner's head id

@@ -40,6 +40,8 @@ export async function initializeAnthropic(
     (vertexConfig && vertexConfig.enabled !== false) || isEnabled(process.env.ANTHROPIC_USE_VERTEX);
 
   if (useVertexAI) {
+    /** TENANT-ONLY: Vertex takes no key of a person's own, so a person account is refused. */
+    await ownKeyFor({ user, endpoint, keyless: true });
     // Load credentials with optional YAML config overrides
     const credentialOptions = vertexConfig ? getVertexCredentialOptions(vertexConfig) : undefined;
     credentials = await loadAnthropicVertexCredentials(credentialOptions);
@@ -98,7 +100,11 @@ export async function initializeAnthropic(
 
   const result = getLLMConfig(credentials, clientOptions);
   if (ownKey != null) {
-    markOwnKey(result.llmConfig);
+    markOwnKey(result.llmConfig, {
+      user,
+      endpoint,
+      model: model_parameters?.model as string,
+    });
   }
 
   /**

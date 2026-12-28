@@ -14,6 +14,9 @@
 // (`WORKSPACE_API_KEY`), and the identity must be the signed one of audience `workspace-files`, which only the head's Files page signs and which names no
 // voice: a voice's own identity (audience `workspace`) is refused here, and the person's is refused on `/v1/file`. The person is the identity's, never a
 // query or a body: a name outside each route's allowlist is a 400, so a `userId` or a `voice` that is not one of the route's own cannot be sent along.
+//
+// Somebody outside the installation (an account only in a team) has a plain file area of one folder, `main`: they list, read, upload and delete in it.
+// No voice of the tenant is theirs, and move, trash and restore answer 403.
 import { canUseVoice } from "../../tenant/capabilities.mjs";
 import { isOwnVoice } from "../../tenant/own-voice.mjs";
 import { MAX_FILE_REF_BYTES } from "./file-http.mjs";
@@ -21,6 +24,12 @@ import { typeOfName } from "./file-types.mjs";
 import { MAX_SAVE_BYTES, readCapped, sanitizePath } from "./save.mjs";
 
 const MAX_BODY_BYTES = 16 * 1024;
+/** The one folder of somebody outside the installation. */
+const OUTSIDE_FOLDER = "main";
+const OUTSIDE_ACTIONS = new Set(["list", "file", "upload", "delete"]);
+/** Whether `path` starts inside their folder; `..` is refused by the store, which every path goes through. */
+const inOutsideFolder = (path) => String(path).split("/").find((part) => part !== "" && part !== ".") === OUTSIDE_FOLDER;
+const OUTSIDE_REFUSAL = { error: `your files are in the folder ${OUTSIDE_FOLDER}`, code: "refused" };
 
 const json = (res, status, body) => {
   res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
@@ -88,8 +97,9 @@ function pick(body, names) {
  * @returns {(req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) => Promise<boolean>} serves `/v1/person/*` (true) or leaves the request (false)
  */
 export function createPersonRoutes({ workspace, authorize, tenant, maxBytes = MAX_SAVE_BYTES }) {
-  /** The voices whose folder this person has a right to: those they use that mount the workspace. */
+  /** The voices whose folder this person has a right to: those they use that mount the workspace. Somebody outside the installation has their one folder. */
   const voicesOf = (caller) => {
+    if (caller.outside) return [OUTSIDE_FOLDER];
     const current = tenant();
     return (current?.voices ?? []).filter((voice) => voice.servers?.includes("workspace") && canUseVoice(current, caller.email, voice.id)).map((voice) => voice.id);
   };
@@ -98,8 +108,8 @@ export function createPersonRoutes({ workspace, authorize, tenant, maxBytes = MA
   async function topFolders(caller) {
     const listed = await workspace.list(caller, { path: "" }, { markEmpty: true });
     if (!listed.ok) return listed;
-    const known = new Set(listed.entries.map((entry) => entry.name));
-    const entries = [...listed.entries.filter((entry) => entry.type === "folder")];
+    const entries = listed.entries.filter((entry) => entry.type === "folder" && (!caller.outside || entry.name === OUTSIDE_FOLDER));
+    const known = new Set(entries.map((entry) => entry.name));
     for (const voice of voicesOf(caller)) if (!known.has(voice)) entries.push({ name: voice, type: "folder", size: 0, modifiedAt: null, empty: true });
     entries.sort((a, b) => (a.name < b.name ? -1 : 1));
     return { ok: true, path: "", entries, truncated: false };
@@ -116,6 +126,7 @@ export function createPersonRoutes({ workspace, authorize, tenant, maxBytes = MA
     const named = sanitizePath(url.searchParams.get("path"));
     if (!named.ok) return refuse(400, named.error, "refused");
     const [voice, ...rest] = named.path.split("/");
+    if (caller.outside && voice !== OUTSIDE_FOLDER) return refuse(400, OUTSIDE_REFUSAL.error, OUTSIDE_REFUSAL.code);
     // The folder of an agent of the person's own is theirs as soon as something is in it: no list here names their agents.
     // One a run holds (409) is there too: the save then says it is busy.
     const own = rest.length > 0 && isOwnVoice(voice) ? await workspace.stat(caller, { path: voice }) : null;
@@ -151,6 +162,10 @@ export function createPersonRoutes({ workspace, authorize, tenant, maxBytes = MA
       req.resume();
       return json(res, 403, { error: "an agent's identity is not the person's: the Files page names no agent" });
     }
+    if (caller.outside && !OUTSIDE_ACTIONS.has(action)) {
+      req.resume();
+      return json(res, 403, { error: "this is not part of your file area", code: "refused" });
+    }
     const send = (result) => (result.ok ? json(res, 200, { ...result, ok: undefined }) : refusal(res, result));
 
     if (method === "GET") {
@@ -159,6 +174,7 @@ export function createPersonRoutes({ workspace, authorize, tenant, maxBytes = MA
       if (names.some((name) => !allowed.includes(name)) || new Set(names).size !== names.length) return json(res, 400, { error: `unknown query parameter; allowed: ${allowed.join(", ") || "none"}` });
       if (action === "trash") return send(await workspace.trash(caller));
       const path = url.searchParams.get("path") ?? "";
+      if (caller.outside && path !== "" && !inOutsideFolder(path)) return json(res, 400, OUTSIDE_REFUSAL);
       if (action === "list") return send(path === "" ? await topFolders(caller) : await workspace.list(caller, { path }, { markEmpty: true }));
       if (path === "") return json(res, 400, { error: "path is required" });
       const file = await workspace.readFile(caller, { path, maxBytes: MAX_FILE_REF_BYTES });
@@ -185,6 +201,7 @@ export function createPersonRoutes({ workspace, authorize, tenant, maxBytes = MA
     const picked = pick(body, { move: ["from", "to"], delete: ["path"], restore: ["id", "voice"] }[action]);
     if (picked.error) return json(res, 400, { error: picked.error });
     const args = picked.value;
+    if (caller.outside && !inOutsideFolder(args.path)) return json(res, 400, OUTSIDE_REFUSAL);
     if (action === "delete") return send(await workspace.delete(caller, args));
     if (action === "restore") return send(await workspace.restore(caller, args));
     // A file goes into a voice's folder: one that exists, or one of the voices the person uses. A new top-level folder no voice owns is not a place.

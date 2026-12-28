@@ -193,6 +193,8 @@ function targetOf(protocol, model, pays) {
 async function upstreamOf(protocol, target, user, account) {
   const path = protocol === 'anthropic' ? '/v1/messages' : '/responses';
   if (target.providerKind === 'subscription') {
+    /** TENANT-ONLY: a plan takes no key of a person's own, so a person account is refused. */
+    await ownKeyFor({ user, endpoint: target.endpoint, keyless: true });
     const base = (process.env.TENANT_SUBSCRIPTION_PROXY_URL ?? '').replace(/\/+$/, '');
     const spent = { account: null };
     return {

@@ -1,9 +1,16 @@
 const OpenAI = require('openai');
-const { isUserProvided, checkUserKeyExpiry, getProxyDispatcher } = require('@librechat/api');
+const {
+  isUserProvided,
+  checkUserKeyExpiry,
+  getProxyDispatcher,
+  ownKeyFor,
+} = require('@librechat/api');
 const { ErrorTypes, EModelEndpoint } = require('librechat-data-provider');
 const { getUserKeyValues, getUserKeyExpiry } = require('~/models');
 
 const initializeClient = async ({ req, res, version }) => {
+  /** TENANT-ONLY: assistants run on the installation's key, never a person account's to spend. */
+  await ownKeyFor({ user: req.user, endpoint: EModelEndpoint.assistants, keyless: true });
   const { PROXY, OPENAI_ORGANIZATION, ASSISTANTS_API_KEY, ASSISTANTS_BASE_URL } = process.env;
 
   const userProvidesKey = isUserProvided(ASSISTANTS_API_KEY);
