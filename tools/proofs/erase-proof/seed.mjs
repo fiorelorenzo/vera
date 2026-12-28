@@ -349,7 +349,7 @@ const { connectDb } = require('~/db');
   await connectDb();
   const { tenantStorage, installationTenantId } = require('@librechat/data-schemas');
   // The proof writes and reads everybody's records, as an operator's script does, and says so.
-  if (installationTenantId()) tenantStorage.enterWith({ tenantId: installationTenantId(), installation: 'maintenance' });
+  if (installationTenantId()) tenantStorage.enterWith({ tenantId: installationTenantId(), installation: 'operator-script' });
   const models = require('~/models');
   const mongoose = require('mongoose');
   const db = mongoose.connection.db;

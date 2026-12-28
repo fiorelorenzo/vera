@@ -77,20 +77,24 @@ const skillImportFilter = (_req, file, cb) => {
 };
 
 const skillUpload = (req, res, next) =>
-  multer({
-    storage: memoryStorage,
-    defParamCharset,
-    fileFilter: skillImportFilter,
-    limits: { fileSize: getSkillImportSizeLimit(req) },
-  }).single('file')(req, res, next);
+  keepContext(
+    multer({
+      storage: memoryStorage,
+      defParamCharset,
+      fileFilter: skillImportFilter,
+      limits: { fileSize: getSkillImportSizeLimit(req) },
+    }),
+  ).single('file')(req, res, next);
 
 // Per-file upload (for adding individual files to an existing skill)
 const MAX_SINGLE_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
-const singleFileUpload = multer({
-  storage: memoryStorage,
-  defParamCharset,
-  limits: { fileSize: MAX_SINGLE_FILE_SIZE },
-});
+const singleFileUpload = keepContext(
+  multer({
+    storage: memoryStorage,
+    defParamCharset,
+    limits: { fileSize: MAX_SINGLE_FILE_SIZE },
+  }),
+);
 
 // ---------------------------------------------------------------------------
 // Role-based capability gates
@@ -186,7 +190,7 @@ router.post(
   checkSkillCreate,
   fileUploadIpLimiter,
   fileUploadUserLimiter,
-  keepContext(skillUpload),
+  skillUpload,
   restoreTenantContextFromReq,
   libraryPage.importSkill,
   importHandler,
@@ -232,7 +236,7 @@ router.post(
   canAccessSkillResource({ requiredPermission: PermissionBits.EDIT }),
   fileUploadIpLimiter,
   fileUploadUserLimiter,
-  keepContext(singleFileUpload.single('file')),
+  singleFileUpload.single('file'),
   restoreTenantContextFromReq,
   uploadFileHandler,
 );

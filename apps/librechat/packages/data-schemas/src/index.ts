@@ -213,6 +213,7 @@ export {
   OwnerRefusedError,
   isOwnerRefusalOn,
   watchOwnerRefusals,
+  isOwnerRefusal,
 } from './tenant/ownerReport';
 /* TENANT-ONLY: the door to the agents of people's own. */
 export { writingOwnAgents, closeOwnAgents, OwnAgentDoorError } from './tenant/ownAgentDoor';

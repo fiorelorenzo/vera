@@ -40,6 +40,16 @@ router.use((_req, res, next) => {
 
 const forbidden = (res) => res.status(403).json({ code: 'FORBIDDEN' });
 
+/* The permission first, and only who has it reads other people's records; each handler still answers who does not. */
+const forThose = (may) => (req, res, next) =>
+  may(req.user) ? asAdministration(req, res, next) : next();
+const managesPeople = forThose((user) => can(user, 'users.manage'));
+const readsProfiles = forThose((user) => can(user, 'settings.read'));
+/* The host asks as its sync account, an administrator of the head that no role of the tenant file lists. */
+const readsPasskeys = forThose(
+  (user) => user.role === SystemRoles.ADMIN || can(user, 'users.manage'),
+);
+
 /** The people of the head with an address, sorted so the 500 kept are always the same. */
 const listUsers = (fields) =>
   User.find({ email: { $type: 'string', $ne: '' } })
@@ -48,8 +58,7 @@ const listUsers = (fields) =>
     .limit(MAX_PEOPLE)
     .lean();
 
-router.get('/passkeys', asAdministration, async (req, res) => {
-  /* The host asks as its sync account, an administrator of the head that no role of the tenant file lists. */
+router.get('/passkeys', readsPasskeys, async (req, res) => {
   if (req.user.role !== SystemRoles.ADMIN && !can(req.user, 'users.manage')) {
     return forbidden(res);
   }
@@ -61,7 +70,7 @@ router.get('/passkeys', asAdministration, async (req, res) => {
   }
 });
 
-router.get('/profiles', asAdministration, async (req, res) => {
+router.get('/profiles', readsProfiles, async (req, res) => {
   if (!can(req.user, 'settings.read')) {
     return forbidden(res);
   }
@@ -78,7 +87,7 @@ router.get('/profiles', asAdministration, async (req, res) => {
   }
 });
 
-router.get('/memory-counts', asAdministration, async (req, res) => {
+router.get('/memory-counts', managesPeople, async (req, res) => {
   if (!can(req.user, 'users.manage')) {
     return forbidden(res);
   }
@@ -159,7 +168,7 @@ async function endGuestsOf(actor, inviterId) {
   }
 }
 
-router.post('/end-access', express.json({ limit: '2kb' }), asAdministration, async (req, res) => {
+router.post('/end-access', express.json({ limit: '2kb' }), managesPeople, async (req, res) => {
   const email = typeof req.body?.email === 'string' ? req.body.email : '';
   const upstream = settingsUpstream();
   if (upstream == null) {
@@ -223,76 +232,71 @@ router.post('/end-access', express.json({ limit: '2kb' }), asAdministration, asy
  * is its status with a `code` (`taken`, `not_listed`, `forbidden`, `owner`, `beyond`, `sync_account`, `same_address`, `bad_email`, `settings_unreachable`); `account_not_renamed` and
  * `account_not_restored` (500, 502) mean the account and the file disagree on the address, and asking again settles it.
  */
-router.post(
-  '/change-address',
-  express.json({ limit: '2kb' }),
-  asAdministration,
-  async (req, res) => {
-    const upstream = settingsUpstream();
-    if (upstream == null) {
-      return res.status(404).json({ code: 'not_found' });
-    }
-    const askSettings = async ({ email, newEmail, dryRun, vouched }) => {
-      const { identityHeaders } = require('~/server/services/tenantIdentity');
-      let response;
-      try {
-        response = await fetch(`${upstream.base}/v1/people/change-address`, {
-          method: 'POST',
-          headers: {
-            authorization: `Bearer ${upstream.key}`,
-            ...identityHeaders(req.user, { aud: SETTINGS_AUDIENCE }),
-            'content-type': 'application/json',
-          },
-          body: JSON.stringify({
-            email,
-            newEmail,
-            ...(dryRun ? { dryRun: true } : {}),
-            ...(vouched ? { vouched: true } : {}),
-          }),
-          signal: AbortSignal.timeout(SETTINGS_TIMEOUT_MS),
-        });
-      } catch (error) {
-        logger.error(
-          `[tenant-people] change-address: the Settings service did not answer: ${error.message}`,
-        );
-        return { ok: false, status: 502, code: 'settings_unreachable' };
-      }
-      const data = await response.json().catch(() => null);
-      return response.ok
-        ? { ok: true, data: data ?? {} }
-        : { ok: false, status: response.status, code: data?.code ?? 'settings_failed' };
-    };
+router.post('/change-address', express.json({ limit: '2kb' }), managesPeople, async (req, res) => {
+  const upstream = settingsUpstream();
+  if (upstream == null) {
+    return res.status(404).json({ code: 'not_found' });
+  }
+  const askSettings = async ({ email, newEmail, dryRun, vouched }) => {
+    const { identityHeaders } = require('~/server/services/tenantIdentity');
+    let response;
     try {
-      const { defaultChangeAddress } = require('~/server/services/tenantChangeAddress');
-      const done = await defaultChangeAddress(askSettings).change({
-        actor: req.user,
-        email: typeof req.body?.email === 'string' ? req.body.email : '',
-        newEmail: typeof req.body?.newEmail === 'string' ? req.body.newEmail : '',
-        confirmAccount:
-          typeof req.body?.confirmAccount === 'string' ? req.body.confirmAccount : undefined,
-        ...(req.body?.dryRun === true ? { dryRun: true } : {}),
-      });
-      if (!done.ok) {
-        return res
-          .status(done.status)
-          .json({ code: done.code, ...(done.account ? { account: done.account } : {}) });
-      }
-      if (done.dryRun) {
-        return res.json({ dryRun: true, email: done.email, from: done.from });
-      }
-      return res.json({
-        changed: true,
-        email: done.email,
-        from: done.from,
-        renamed: done.renamed,
-        settings: { unchanged: done.settings.unchanged === true, job: done.settings.job },
+      response = await fetch(`${upstream.base}/v1/people/change-address`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${upstream.key}`,
+          ...identityHeaders(req.user, { aud: SETTINGS_AUDIENCE }),
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          email,
+          newEmail,
+          ...(dryRun ? { dryRun: true } : {}),
+          ...(vouched ? { vouched: true } : {}),
+        }),
+        signal: AbortSignal.timeout(SETTINGS_TIMEOUT_MS),
       });
     } catch (error) {
-      logger.error(`[tenant-people] change-address: ${error.message}`);
-      return res.status(500).json({ code: 'failed' });
+      logger.error(
+        `[tenant-people] change-address: the Settings service did not answer: ${error.message}`,
+      );
+      return { ok: false, status: 502, code: 'settings_unreachable' };
     }
-  },
-);
+    const data = await response.json().catch(() => null);
+    return response.ok
+      ? { ok: true, data: data ?? {} }
+      : { ok: false, status: response.status, code: data?.code ?? 'settings_failed' };
+  };
+  try {
+    const { defaultChangeAddress } = require('~/server/services/tenantChangeAddress');
+    const done = await defaultChangeAddress(askSettings).change({
+      actor: req.user,
+      email: typeof req.body?.email === 'string' ? req.body.email : '',
+      newEmail: typeof req.body?.newEmail === 'string' ? req.body.newEmail : '',
+      confirmAccount:
+        typeof req.body?.confirmAccount === 'string' ? req.body.confirmAccount : undefined,
+      ...(req.body?.dryRun === true ? { dryRun: true } : {}),
+    });
+    if (!done.ok) {
+      return res
+        .status(done.status)
+        .json({ code: done.code, ...(done.account ? { account: done.account } : {}) });
+    }
+    if (done.dryRun) {
+      return res.json({ dryRun: true, email: done.email, from: done.from });
+    }
+    return res.json({
+      changed: true,
+      email: done.email,
+      from: done.from,
+      renamed: done.renamed,
+      settings: { unchanged: done.settings.unchanged === true, job: done.settings.job },
+    });
+  } catch (error) {
+    logger.error(`[tenant-people] change-address: ${error.message}`);
+    return res.status(500).json({ code: 'failed' });
+  }
+});
 
 /** `POST /erase`, `GET /erasures`, `POST /erasures/:ref/retry`: erasing a person (`routes/tenantErasure.js`). */
 router.use(require('./tenantErasure').members);

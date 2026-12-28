@@ -19,6 +19,7 @@ export const INSTALLATION_REASONS = [
   'timed-job', // a job of a timer or a queue
   'installation-record', // what the installation keeps for everybody
   'maintenance', // start-up, migrations, indexes, recovery commands
+  'operator-script', // a command the operator runs by hand: what it names, never a person's own agents
   'metrics', // counts with no record in them
   'erasure',
   'export',

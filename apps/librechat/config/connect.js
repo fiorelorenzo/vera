@@ -11,7 +11,7 @@ require('./helpers');
 
 /* TENANT-ONLY: an operator's script works in the installation's tenant, on whoever's records its command names. Entered as this module loads, so it holds for all the script does after. */
 if (installationTenantId()) {
-  tenantStorage.enterWith({ tenantId: installationTenantId(), installation: 'maintenance' });
+  tenantStorage.enterWith({ tenantId: installationTenantId(), installation: 'operator-script' });
 }
 
 async function connect() {

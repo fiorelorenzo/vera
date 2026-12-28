@@ -28,7 +28,6 @@ const {
   requireTermsAcceptance,
 } = require('~/server/middleware');
 const { hasCapability } = require('~/server/middleware/roles/capabilities');
-const keepContext = require('~/server/middleware/keepContext');
 const { checkPermission, findAccessibleResources } = require('~/server/services/PermissionService');
 const { createMulterInstance } = require('~/server/routes/files/multer');
 const { handleFileUpload } = require('~/server/routes/files/files');
@@ -137,7 +136,7 @@ const uploadSingleFile = async (req, res, next) => {
       resolveEndpoint: fileHandlers.getUploadConfig,
       uniqueTempPath: true,
     });
-    return keepContext(upload.single('file'))(req, res, next);
+    return upload.single('file')(req, res, next);
   } catch (error) {
     return next(error);
   }

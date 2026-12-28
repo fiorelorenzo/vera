@@ -282,7 +282,7 @@ Before Vera is shared by people who are strangers to each other, the head can sa
 
 ### Refusing queries that name no owner
 
-`VERA_OWNER_REFUSE=true` in `install.env`, then `veractl up`, makes the head refuse such a query instead of only saying it ([identity](../develop/identity.md#refusing-them)). Off unless set. Somebody who meets one is told that Vera stopped the operation and that nothing of theirs was lost; `owner-report.jsonl` holds the place, marked `refused`, the head's log an error, and `veractl doctor` warns. To go back, remove the line or set it to `false` and run `veractl up`: nothing stored has changed.
+`VERA_OWNER_REFUSE=true` in `install.env`, then `veractl up`, makes the head refuse such a query instead of only saying it ([identity](../develop/identity.md#refusing-them)). Off unless set. Somebody who meets one is told that Vera stopped the operation and that nothing of theirs was lost; `owner-report.jsonl` holds the place, marked `refused`, the head's log an error, and `veractl doctor` warns. To go back, remove the line or set it to `false` and run `veractl up`. Nothing needs migrating; [identity](../develop/identity.md#refusing-them) says what a refusal can leave half done and what to check.
 
 ### Servers the install hosts
 

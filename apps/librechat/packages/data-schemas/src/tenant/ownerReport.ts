@@ -52,6 +52,17 @@ export class OwnerRefusedError extends Error {
   }
 }
 
+/** Whether a failure is a refused query, as the error itself or as the answer or record that carries its words. */
+export function isOwnerRefusal(failure: unknown): boolean {
+  if (typeof failure === 'string') {
+    return failure.includes(OWNER_REFUSAL);
+  }
+  const { code, message } = (failure ?? {}) as { code?: unknown; message?: unknown };
+  return (
+    code === 'OWNER_UNNAMED' || (typeof message === 'string' && message.includes(OWNER_REFUSAL))
+  );
+}
+
 /** Whether anything was refused while a request was being answered, for `watchOwnerRefusals`. */
 const watched = new AsyncLocalStorage<{ refused: boolean }>();
 

@@ -635,7 +635,7 @@ export function checkOwnerRefusals(dataDir) {
   const refused = readFileSync(file, "utf8").split("\n").filter((line) => line.includes('"refused":true'));
   const places = new Set(refused);
   if (places.size === 0) return { name, status: "pass", reason: "nothing refused" };
-  return { name, status: "warn", reason: `${places.size} refused queries are listed in ${file}: somebody was told Vera stopped them. Keep the file for whoever fixes it; VERA_OWNER_REFUSE=false in install.env and veractl up stops refusing` };
+  return { name, status: "warn", reason: `${places.size} refused queries are listed in ${file}: somebody was told Vera stopped them. Keep the file for whoever fixes it; VERA_OWNER_REFUSE=false in install.env and veractl up stops refusing. This line stays until the file is moved aside: do that once the places are fixed` };
 }
 
 /** The release record of the installation the tenant file belongs to, or null when there is none to read (a box that is not an install, an unreadable state directory). */
