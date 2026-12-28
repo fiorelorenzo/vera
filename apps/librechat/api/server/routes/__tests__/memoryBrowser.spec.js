@@ -5,13 +5,14 @@ const mockListMemoryItems = jest.fn();
 const mockIsConfigured = jest.fn();
 const mockListMemoryTags = jest.fn();
 let mockSignedIn = true;
+let mockRole = 'USER';
 
 jest.mock('~/server/middleware', () => ({
   requireJwtAuth: (req, res, next) => {
     if (!mockSignedIn) {
       return res.status(401).json({ message: 'Unauthorized' });
     }
-    req.user = { id: 'user-1', role: 'USER' };
+    req.user = { id: 'user-1', role: mockRole };
     next();
   },
 }));
@@ -248,6 +249,38 @@ describe('GET /api/memory-browser/items', () => {
 
     expect(res.status).toBe(502);
     expect(res.body).toEqual({ code: 'MEMORY_UNAVAILABLE' });
+  });
+});
+
+describe('the memory pages of somebody only in a team', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockSignedIn = true;
+    mockRole = 'PERSON';
+    mockIsConfigured.mockReturnValue(true);
+    mockListMemoryItems.mockResolvedValue({ items: [] });
+    mockListMemoryTags.mockResolvedValue({ tags: [] });
+    mockRemove.mockResolvedValue({ id: 'm1', archive: 'mine', state: 'invalidated' });
+  });
+  afterAll(() => {
+    mockRole = 'USER';
+  });
+
+  it('are their own archive, and never the team’s', async () => {
+    expect((await request(app).get('/api/memory-browser/items')).status).toBe(200);
+    expect((await request(app).post('/api/memory-browser/items/m1/remove')).status).toBe(200);
+    for (const [method, path] of [
+      ['get', '/api/memory-browser/items?archive=group'],
+      ['get', '/api/memory-browser/tags?archive=group'],
+      ['post', '/api/memory-browser/items/m1/remove?archive=group'],
+      ['post', '/api/memory-browser/items/m1/restore?archive=group'],
+    ]) {
+      expect([path, (await request(app)[method](path)).status]).toEqual([path, 404]);
+    }
+    expect(mockListMemoryItems).toHaveBeenCalledTimes(1);
+    expect(mockListMemoryTags).not.toHaveBeenCalled();
+    expect(mockRemove).toHaveBeenCalledTimes(1);
+    expect(mockRestore).not.toHaveBeenCalled();
   });
 });
 
