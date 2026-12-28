@@ -187,7 +187,12 @@ describe('every collection has one kind of owner', () => {
     );
     const unproved = {};
     const absent = [];
-    for (const [collection, { field }] of Object.entries({ ...PERSON, ...SHARED })) {
+    const teams = Object.entries(TEAM).filter(([, entry]) => typeof entry !== 'string');
+    for (const [collection, { field }] of Object.entries({
+      ...PERSON,
+      ...SHARED,
+      ...Object.fromEntries(teams),
+    })) {
       const schema = schemas.get(collection);
       if (!schema || schema.path(field.split('.')[0])?.instance === 'Mixed') {
         unproved[collection] = field;

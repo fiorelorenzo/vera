@@ -1,6 +1,7 @@
 /** TENANT-ONLY: teams and who is in them (models/team.ts). What may be done to them is decided above (packages/api `tenant/teams.ts`). */
 import type { Model } from 'mongoose';
 import type { ITeam, ITeamMembership, TeamRole } from '~/models/team';
+import { installationWork } from '~/tenant/door';
 import { createIndexesWithRetry } from '~/utils/retry';
 
 export type TeamRecord = Pick<
@@ -62,10 +63,8 @@ export function createTeamMethods(mongoose: typeof import('mongoose')): TeamMeth
     /* The unique index is what keeps one: two heads start together in an update, and it may not be there yet. */
     await createIndexesWithRetry(teams());
     try {
-      await teams().updateOne(
-        { kind: 'home' },
-        { $setOnInsert: { kind: 'home' } },
-        { upsert: true },
+      await installationWork('installation-record', () =>
+        teams().updateOne({ kind: 'home' }, { $setOnInsert: { kind: 'home' } }, { upsert: true }),
       );
     } catch (error) {
       if ((error as { code?: number }).code !== 11000) {
@@ -74,8 +73,11 @@ export function createTeamMethods(mongoose: typeof import('mongoose')): TeamMeth
     }
   }
 
+  /* TENANT-ONLY: the installation's own team, which is nobody's. */
   const findHomeTeam: TeamMethods['findHomeTeam'] = () =>
-    teams().findOne({ kind: 'home' }).lean<TeamRecord | null>();
+    installationWork('installation-record', () =>
+      teams().findOne({ kind: 'home' }).lean<TeamRecord | null>(),
+    );
 
   const findTeam: TeamMethods['findTeam'] = async (teamId) =>
     mongoose.isValidObjectId(teamId)

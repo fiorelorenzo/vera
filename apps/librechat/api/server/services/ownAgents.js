@@ -12,6 +12,7 @@ const {
   OWN_AGENT_PREFIX,
   OWN_BASE_CATEGORY,
   writingOwnAgents,
+  installationWork,
 } = require('@librechat/data-schemas');
 const {
   Constants,
@@ -75,15 +76,19 @@ const pick = (source, fields) =>
  * could give one of theirs the category.
  */
 async function syncedBase() {
-  const admins = await db().findUsers({ role: SystemRoles.ADMIN }, '_id');
-  const bases = await db().getAgents(
-    { category: OWN_BASE_CATEGORY, author: { $in: admins.map((admin) => admin._id) } },
-    { instructions: 1, 'subagents.agent_ids': 1, updatedAt: 1 },
+  /* TENANT-ONLY: the base is what an administrator's sync wrote for the installation, read for whoever has an own agent. */
+  const shared = (work) => installationWork('installation-record', work);
+  const admins = await shared(() => db().findUsers({ role: SystemRoles.ADMIN }, '_id'));
+  const bases = await shared(() =>
+    db().getAgents(
+      { category: OWN_BASE_CATEGORY, author: { $in: admins.map((admin) => admin._id) } },
+      { instructions: 1, 'subagents.agent_ids': 1, updatedAt: 1 },
+    ),
   );
   bases.sort((a, b) => b.updatedAt - a.updatedAt);
   const [base] = bases;
   const id = base?.subagents?.agent_ids?.[0];
-  const first = id ? await db().getAgent({ id }) : null;
+  const first = id ? await shared(() => db().getAgent({ id })) : null;
   return first && base.instructions ? { instructions: base.instructions, first } : null;
 }
 
@@ -310,11 +315,11 @@ const writeDocument = (user, record, first) =>
   writingOwnAgents(user.id, async () => {
     const id = ownAgentId(record.id);
     const fields = documentFields(record, first);
-    let document = await db().getAgent({ id });
+    let document = await db().getAgent({ id, author: user.id });
     if (!document) {
       document = await db().createAgent({ ...fields, id, author: user.id });
     } else if (!isDeepStrictEqual(pick(document, Object.keys(fields)), fields)) {
-      await db().updateAgent({ id }, fields, { skipVersioning: true });
+      await db().updateAgent({ id, author: user.id }, fields, { skipVersioning: true });
     }
     await shareWithAuthor(user, document);
   });

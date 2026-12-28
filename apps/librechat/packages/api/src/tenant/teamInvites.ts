@@ -11,7 +11,7 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { SystemRoles } from 'librechat-data-provider';
-import { logger } from '@librechat/data-schemas';
+import { logger, installationWork } from '@librechat/data-schemas';
 import type { IUser, TeamMethods, TeamRecord } from '@librechat/data-schemas';
 import { covers, teamPermissions, teamRolesOf } from './teamRules';
 
@@ -169,7 +169,10 @@ export function createTeamInvites(deps: TeamInvitesDeps): TeamInvites {
     const team = await deps.findTeam(record.metadata?.teamId ?? '');
     const by = record.metadata?.by ?? '';
     const inviter =
-      team && (await deps.findUser({ _id: by }, 'name email role tenantId accessEndedAt'));
+      team &&
+      (await installationWork('directory', () =>
+        deps.findUser({ _id: by }, 'name email role tenantId accessEndedAt'),
+      ));
     if (!team || !inviter || !(await deps.mayInvite(inviter, team, record.email))) {
       return null;
     }
@@ -192,7 +195,11 @@ export function createTeamInvites(deps: TeamInvitesDeps): TeamInvites {
 
   async function view(records: InviteRecord[]): Promise<TeamInvite[]> {
     const ids = records.map((record) => record.metadata?.by).filter(Boolean);
-    const accounts = ids.length ? await deps.findUsers({ _id: { $in: ids } }, 'name email') : [];
+    const accounts = ids.length
+      ? await installationWork('directory', () =>
+          deps.findUsers({ _id: { $in: ids } }, 'name email'),
+        )
+      : [];
     const byId = new Map(accounts.map((account) => [String(account._id), account]));
     return records.map((record) => {
       const inviter = byId.get(record.metadata?.by ?? '');
@@ -324,7 +331,9 @@ export function createTeamInvites(deps: TeamInvitesDeps): TeamInvites {
 
   /** An account that signs in to accept; a guest's is taken over by the link instead, as it may have no password. */
   const accountAt = async (email: string) => {
-    const account = await deps.findUser({ email }, '_id role accessEndedAt guestExpiresAt');
+    const account = await installationWork('sign-in', () =>
+      deps.findUser({ email }, '_id role accessEndedAt guestExpiresAt'),
+    );
     const guest = account?.role === SystemRoles.GUEST;
     return { account, guest, signsIn: account != null && !guest };
   };
@@ -423,7 +432,7 @@ export function createTeamInvites(deps: TeamInvitesDeps): TeamInvites {
    */
   async function admits(address: string): Promise<boolean> {
     const email = addressOf(address);
-    const account = await deps.findUser({ email }, 'role');
+    const account = await installationWork('sign-in', () => deps.findUser({ email }, 'role'));
     if (account) {
       return account.role === SystemRoles.PERSON;
     }

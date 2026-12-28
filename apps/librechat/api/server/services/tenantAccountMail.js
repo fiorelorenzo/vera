@@ -11,7 +11,7 @@ const crypto = require('node:crypto');
 const uap = require('ua-parser-js');
 const mongoose = require('mongoose');
 const { tenantSchema } = require('./tenantScope');
-const { logger } = require('@librechat/data-schemas');
+const { logger, installationWork } = require('@librechat/data-schemas');
 const { isEnabled, personLanguage, shouldUseSecureCookie } = require('@librechat/api');
 const { defaultMailer, mailOn } = require('./tenantMail');
 const { describeDevice, formatWhen, LANGUAGES } = require('./tenantMailTexts');
@@ -52,9 +52,10 @@ function createAccountMail(deps = {}) {
 
   /** What is known of who reads at `email`: their language and their time zone. */
   async function readerAt(email, headers) {
-    const account = await User()
-      .findOne({ email }, 'personalization.language personalization.timezone')
-      .lean();
+    /* TENANT-ONLY: whoever reads at an address, for the language and the hour of a mail to it. */
+    const account = await installationWork('directory', () =>
+      User().findOne({ email }, 'personalization.language personalization.timezone').lean(),
+    );
     const saved = account?.personalization?.language;
     return {
       language: LANGUAGES.includes(saved) ? saved : personLanguage(headers),
@@ -126,7 +127,9 @@ function createAccountMail(deps = {}) {
       if (!mailOn() || !passwordsOn() || !email) {
         return { state: 'off' };
       }
-      const account = await User().findOne({ email }, '_id provider').lean();
+      const account = await installationWork('sign-in', () =>
+        User().findOne({ email }, '_id provider').lean(),
+      );
       if (!account || (account.provider ?? 'local') !== 'local') {
         return { state: 'skipped' };
       }

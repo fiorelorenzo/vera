@@ -10,7 +10,7 @@
  */
 const express = require('express');
 const { Readable } = require('node:stream');
-const { logger } = require('@librechat/data-schemas');
+const { logger, installationWork } = require('@librechat/data-schemas');
 const {
   accountPrefixes,
   getProviderConfig,
@@ -130,10 +130,13 @@ const authenticateRun = (refusal) => async (req, res, next) => {
       return send(res, 502, 'CODE_UNAVAILABLE');
     }
     const run = await answer.json();
+    /* TENANT-ONLY: the run's token says whose it is: who is asking, before there is a person. */
     const person = run.person
-      ? await User.findOne({ email: run.person.toLowerCase() })
-          .select('email role accessEndedAt guestExpiresAt')
-          .lean()
+      ? await installationWork('sign-in', () =>
+          User.findOne({ email: run.person.toLowerCase() })
+            .select('email role accessEndedAt guestExpiresAt')
+            .lean(),
+        )
       : null;
     if (!person || isAccessEnded(person)) {
       return send(res, 403, 'PERSON_NOT_ALLOWED');
