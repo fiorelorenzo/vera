@@ -626,11 +626,13 @@ async function removeAgentIdsFromEdges(
   let sweeps = 0;
   let after: Types.ObjectId | undefined;
   for (;;) {
-    const graphs = await Agent.find(after == null ? filter : { ...filter, _id: { $gt: after } })
-      .sort({ _id: 1 })
-      .limit(EDGE_CLEANUP_BATCH)
-      .select('_id edges')
-      .lean<GraphEdges[]>();
+    const graphs = await installationWork('grant-change', () =>
+      Agent.find(after == null ? filter : { ...filter, _id: { $gt: after } })
+        .sort({ _id: 1 })
+        .limit(EDGE_CLEANUP_BATCH)
+        .select('_id edges')
+        .lean<GraphEdges[]>(),
+    );
     if (graphs.length === 0) {
       if (after == null) {
         return;
@@ -644,15 +646,17 @@ async function removeAgentIdsFromEdges(
       after = undefined;
       continue;
     }
-    const result = await tenantSafeBulkWrite(
-      Agent,
-      graphs.map((graph) => ({
-        updateOne: {
-          filter: { _id: graph._id, edges: graph.edges },
-          update: { $set: { edges: pruneEdges(graph.edges, removed) } },
-        },
-      })),
-      { ordered: false },
+    const result = await installationWork('grant-change', () =>
+      tenantSafeBulkWrite(
+        Agent,
+        graphs.map((graph) => ({
+          updateOne: {
+            filter: { _id: graph._id, edges: graph.edges },
+            update: { $set: { edges: pruneEdges(graph.edges, removed) } },
+          },
+        })),
+        { ordered: false },
+      ),
     );
     stalledPasses = result.matchedCount === 0 ? stalledPasses + 1 : 0;
     if (stalledPasses >= EDGE_CLEANUP_STALLED_PASSES) {
@@ -1914,7 +1918,12 @@ export function createAgentMethods(
     }
 
     const File = mongoose.models.File as Model<IMongoFile>;
-    const held = new Set(await File.distinct('file_id', { file_id: { $in: file_ids } }));
+    /* TENANT-ONLY: a file is gone only when nobody at all holds it. */
+    const held = new Set(
+      await installationWork('grant-change', () =>
+        File.distinct('file_id', { file_id: { $in: file_ids } }),
+      ),
+    );
     const orphaned = file_ids.filter((fileId) => !held.has(fileId));
     if (orphaned.length === 0) {
       return { matchedCount: 0, modifiedCount: 0 };
@@ -1931,7 +1940,9 @@ export function createAgentMethods(
       return acc;
     }, {});
 
-    const result = await Agent.updateMany({ $or: orQuery }, { $pullAll: pullAllOps });
+    const result = await installationWork('grant-change', () =>
+      Agent.updateMany({ $or: orQuery }, { $pullAll: pullAllOps }),
+    );
     return {
       matchedCount: result.matchedCount ?? 0,
       modifiedCount: result.modifiedCount ?? 0,
@@ -2005,7 +2016,9 @@ export function createAgentMethods(
     if (!isAuthUserDocCacheEnabled()) {
       return [];
     }
-    const ids = await (mongoose.models.User as Model<unknown>).distinct('_id', filter);
+    const ids = await installationWork('grant-change', () =>
+      (mongoose.models.User as Model<unknown>).distinct('_id', filter),
+    );
     return ids.map(String);
   }
 
@@ -2039,9 +2052,11 @@ export function createAgentMethods(
           'favorites.agentId': deletedAgent.id,
         };
         const holders = await findFavoriteHolders(favoritesFilter);
-        await User.updateMany(favoritesFilter, {
-          $pull: { favorites: { agentId: deletedAgent.id } },
-        });
+        await installationWork('grant-change', () =>
+          User.updateMany(favoritesFilter, {
+            $pull: { favorites: { agentId: deletedAgent.id } },
+          }),
+        );
         await evictAuthUserDocsForUsers(deps.getCache, holders);
       } catch (error) {
         logger.error('[deleteAgent] Error removing agent from user favorites', error);
@@ -2891,7 +2906,7 @@ export function createAgentMethods(
    */
   async function countPromotedAgents(): Promise<number> {
     const Agent = mongoose.models.Agent as Model<IAgent>;
-    return await Agent.countDocuments({ is_promoted: true });
+    return await installationWork('metrics', () => Agent.countDocuments({ is_promoted: true }));
   }
 
   /** Removes an agent from the favorites of specified users. */

@@ -2327,7 +2327,9 @@ describe('asking a voice', () => {
       parentMessageId: NO_PARENT,
     });
     expect(programKeys.narrowed(copy)).toBe(true);
-    expect(await withoutAsked([conversationId, 'copy-of-it', 'other'])).toEqual(['other']);
+    expect(
+      await withoutAsked(String(users.ada._id), [conversationId, 'copy-of-it', 'other']),
+    ).toEqual(['other']);
 
     /* With outside access turned off a turn that waits keeps its hold. */
     delete process.env.TENANT_OUTSIDE;

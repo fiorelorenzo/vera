@@ -5,6 +5,7 @@ const mockFindUser = jest.fn();
 jest.mock('~/models', () => ({ findUser: (...args) => mockFindUser(...args) }));
 jest.mock('@librechat/data-schemas', () => ({
   logger: { warn: jest.fn(), error: jest.fn(), info: jest.fn(), debug: jest.fn() },
+  installationWork: (_reason, work) => work(),
 }));
 
 const router = require('../tenantMemoryPayer');

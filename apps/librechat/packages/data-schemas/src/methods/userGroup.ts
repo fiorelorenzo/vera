@@ -9,6 +9,7 @@ import { runAfterTransaction } from '~/utils/postCommit';
 import { scopedCacheKey } from '~/config/tenantContext';
 import { rolesHeld, EXTRA_ROLE_FIELDS, type RoleAccount } from '~/tenant/rolesHeld';
 import { escapeRegExp } from '~/utils/string';
+import { installationWork } from '~/tenant/door';
 
 export interface UserGroupDeps {
   /** Returns the USER_PRINCIPALS cache store when principal caching is enabled. From getLogStores. */
@@ -769,7 +770,10 @@ export function createUserGroupMethods(
       if (session) {
         query.session(session);
       }
-      account = await query.lean<RoleAccount & Pick<IUser, 'idOnTheSource'>>();
+      /* TENANT-ONLY: the principals of an account are what a grant is checked against, whoever asks. */
+      account = await installationWork('grant-check', () =>
+        query.lean<RoleAccount & Pick<IUser, 'idOnTheSource'>>(),
+      );
       if (userRole === undefined) {
         userRole = account?.role;
       }
@@ -911,7 +915,7 @@ export function createUserGroupMethods(
       }
 
       promises.push(
-        userQuery.lean<IUser[]>().then((users) =>
+        installationWork('directory', () => userQuery.lean<IUser[]>()).then((users) =>
           users.map((user) =>
             transformUserToTPrincipalSearchResult({
               id: user._id?.toString() || '',
