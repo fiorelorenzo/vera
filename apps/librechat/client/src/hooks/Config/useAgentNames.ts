@@ -6,7 +6,7 @@
 import { useCallback, useMemo } from 'react';
 import type { TModelSpec } from 'librechat-data-provider';
 import type { TranslationKeys } from '~/hooks';
-import { isOwnVoice } from '~/components/Nav/Favorites/voiceFavorites';
+import { isOwnVoice } from '~/utils/ownAgents';
 import { useGetStartupConfig } from '~/data-provider';
 import { useLocalize } from '~/hooks';
 
