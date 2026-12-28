@@ -87,16 +87,10 @@ const canAccessResource = (options) => {
         logger.debug(
           `[canAccessResource] ${cap} bypass for user ${req.user.id} on ${resourceType} ${rawResourceId}`,
         );
-        /* TENANT-ONLY: the capability is the grant; the route's parameter is the record's own id or its custom one, or names
-           something of the record (a prompt of a group), which only the resolver knows. */
-        const found = idResolver
-          ? await installationWork('grant-check', () => idResolver(rawResourceId))
-          : null;
-        openGranted(
-          resourceType,
-          found?._id ? found : { _id: rawResourceId, id: rawResourceId },
-          requiredPermission,
-        );
+        /* TENANT-ONLY: the capability is the grant; the route's parameter is the record's own id or its custom one, or that of
+           something it brings (a prompt of a group), whose record is opened as it is read (`openParent`). */
+        const named = { _id: rawResourceId, id: rawResourceId, prompt: { _id: rawResourceId } };
+        openGranted(resourceType, named, requiredPermission);
         return next();
       }
       const userId = req.user.id;

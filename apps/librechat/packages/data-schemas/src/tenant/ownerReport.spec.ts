@@ -6,7 +6,7 @@ import { MongoMemoryServer } from 'mongodb-memory-server';
 import { filterOwners, ownerGap, ownerOf } from './owner';
 import { resetOwnerReport } from './ownerReport';
 import type { OwnerReport } from './ownerReport';
-import { installationWork, leaveOpen, passOf, runAsPerson } from './door';
+import { installationWork, leaveOpen, openParent, passOf, runAsPerson } from './door';
 import { applyTenantIsolation } from '~/models/plugins/tenantIsolation';
 import { runAsSystem, tenantStorage } from '~/config/tenantContext';
 import { tenantCollection } from '~/config/installationTenant';
@@ -165,6 +165,18 @@ describe('the report', () => {
       ['deleteMany', 'unnamed'],
       ['findOne', 'another'],
     ]);
+  });
+
+  it('opens the group a prompt read by its id belongs to, and no other', async () => {
+    const groups = tenantCollection(mongoose.connection.collection('promptgroups'));
+    await asPerson('ada', async () => {
+      leaveOpen(passOf('promptGroup', { _id: 'p1', prompt: { _id: 'p1' } }));
+      openParent('prompts', 'p1', 'g1');
+      await groups.findOne({ _id: 'g1' as unknown as mongoose.mongo.ObjectId });
+      await groups.findOne({ _id: 'g2' as unknown as mongoose.mongo.ObjectId });
+    });
+
+    expect(reports()).toHaveLength(1);
   });
 
   it("says a team's record read with neither its team nor the person it is about", async () => {

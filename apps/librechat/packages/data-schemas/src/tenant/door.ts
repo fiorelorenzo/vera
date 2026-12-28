@@ -261,6 +261,21 @@ export function runAsPerson<T>(userId: string, work: () => PromiseLike<T> | T): 
   );
 }
 
+/**
+ * Opens the record that brings what was just read: a request that was let at `child` of `name` by its own id learns from it
+ * whose record it is part of, and what it was let to do there.
+ */
+export function openParent(name: string, child: unknown, parent: unknown): void {
+  for (const { pass } of tenantStorage.getStore()?.opened ?? []) {
+    if (pass.reads[name]?._id?.has(idOf(child))) {
+      for (const [collection, table] of Object.entries(pass.reads)) {
+        const field = collection === SHARED_KINDS[pass.kind].record ? '_id' : 'groupId';
+        add((table[field] ??= new Set()), parent);
+      }
+    }
+  }
+}
+
 /** Adds to the pass being read through what its record turned out to hold, where its kind brings that. */
 export function bringToPass(name: string, field: string, values: Iterable<unknown>): void {
   const set = tenantStorage.getStore()?.reading?.reads[name]?.[field];
