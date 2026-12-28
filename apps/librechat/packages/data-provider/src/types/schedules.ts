@@ -239,7 +239,7 @@ export const scheduleMCPOutcomeSchema = z.object({
    * recovery chat when the requirement belongs to a handoff or subagent. */
   agentId: z.string().optional(),
   /** Additional diagnosis; older clients ignore unknown keys and retain the known status. */
-  detail: z.enum(['unattended_auth_required']).optional(),
+  detail: z.enum(['unattended_auth_required', 'not_answering']).optional(),
   reason: scheduledMCPFailureReasonSchema.optional(),
   recovery: z.enum(['authorize', 'configure', 'restore_permission', 'retry_later']).optional(),
   automaticReplay: z.literal(false).optional(),

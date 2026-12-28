@@ -297,6 +297,7 @@ const STRINGS = {
       },
       // The head's own fixed failure texts for a run (`schedules/engine.ts`, `fire.ts`), by their exact English; any other
       // error is the model provider's or a tool's own words and is shown as it came.
+      notAnswering: (names) => `${names} did not answer`,
       errors: {
         "MCP preflight unavailable": "a tool it uses could not be reached",
         "Scheduled delivery failed before running": "it could not be started",
@@ -854,6 +855,7 @@ const STRINGS = {
         mcp_permission_denied: "un amministratore deve autorizzare lo strumento che usa",
         invalid_schedule: "la sua pianificazione non è più valida",
       },
+      notAnswering: (names) => `non ha risposto: ${names}`,
       errors: {
         "MCP preflight unavailable": "uno strumento che usa non era raggiungibile",
         "Scheduled delivery failed before running": "non è stato possibile avviarla",

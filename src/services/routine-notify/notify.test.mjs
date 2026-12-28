@@ -415,3 +415,18 @@ test("only the exact marker is quiet: another first line or an error still notif
   const failed = await runPlan({ state, runs: [run("r3", "s1", "error", 1, { error: "boom" })], resultLines: { "c-r3": "Nothing to report" } });
   assert.equal(failed.sent.length, 1);
 });
+
+test("a run that waited for a connector that never answered is said by the connector's name", async () => {
+  const runs = [{ _id: "r9", scheduleId: "s1", status: "error", error: "mcp_unavailable: [{}]", mcp: [{ server: "mail", status: "mcp_unavailable", detail: "not_answering" }], updatedAt: T(1) }];
+  const { messages } = planNotifications({ runs, disabled: [], names: { s1: "Morning brief" }, state: emptyState() });
+  assert.match(messages[0].text, /mail did not answer/);
+  assert.doesNotMatch(messages[0].text, /mcp_unavailable/);
+});
+
+test("a run that went without a connector says so, even where its answer says there is nothing to report", () => {
+  const runs = [{ _id: "r10", scheduleId: "s1", status: "success", conversationId: "c1", unanswered: ["mail"], updatedAt: T(1) }];
+  const { messages } = planNotifications({ runs, disabled: [], names: { s1: "Evening check" }, state: emptyState(), resultLines: { c1: "Nothing to report" } });
+  assert.match(messages[0].text, /mail did not answer\./);
+  assert.match(messages[0].notification.text, /^mail did not answer\./);
+  assert.doesNotMatch(messages[0].notification.text, /Nothing to report/);
+});
