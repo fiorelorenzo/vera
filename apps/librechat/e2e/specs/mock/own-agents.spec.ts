@@ -10,13 +10,7 @@ import { ObjectId } from 'mongodb';
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { getE2EUser } from '../../setup/user';
-import {
-  MOCK_ENDPOINTS,
-  MOCK_REPLY_TEXT,
-  NEW_CHAT_PATH,
-  mockReply,
-  sendMessage,
-} from './helpers';
+import { MOCK_ENDPOINTS, MOCK_REPLY_TEXT, NEW_CHAT_PATH, mockReply, sendMessage } from './helpers';
 import { expect, test } from './fixtures';
 import { withMongo } from './db';
 
