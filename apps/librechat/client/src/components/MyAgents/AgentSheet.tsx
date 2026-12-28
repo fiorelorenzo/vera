@@ -6,12 +6,14 @@
  * until it is saved or discarded, so a refusal or a reload loses nothing; a refusal of the head is said next to its field.
  */
 import { useEffect, useId, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import { useRecoilValue } from 'recoil';
-import { UserRound } from 'lucide-react';
+import * as Ariakit from '@ariakit/react';
 import { useNavigate } from 'react-router-dom';
+import { MoreHorizontal, RotateCcw, UserRound } from 'lucide-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Button, Dropdown, Input, Textarea } from '@librechat/client';
+import { Button, Dropdown, DropdownPopup, Input, Textarea } from '@librechat/client';
+import type { MenuItemProps } from '@librechat/client';
 import type {
   AgentFields,
   AgentRefusal,
@@ -139,7 +141,7 @@ function Row({
 }) {
   const Name = htmlFor ? 'label' : 'span';
   return (
-    <div className="grid gap-1.5 py-3 sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-4">
+    <div className="grid grid-cols-1 gap-1.5 py-3 sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-4">
       <Name id={labelId} htmlFor={htmlFor} className="text-sm font-medium sm:pt-3">
         {label}
       </Name>
@@ -162,7 +164,8 @@ export default function AgentSheet({
   agent,
   notCopied,
   justSaved,
-  actions,
+  menuItems = [],
+  menuRef,
 }: {
   storageKey: string;
   /** What the sheet starts from: an empty one, a copy, or the agent as saved. */
@@ -173,8 +176,9 @@ export default function AgentSheet({
   notCopied?: string[];
   /** The agent was saved a moment ago, on the sheet that made it. */
   justSaved?: { dropped: string[] };
-  /** What a saved agent offers beside saving: a chat, a copy, its end. */
-  actions?: (saved: boolean) => ReactNode;
+  /** What the header's menu offers beside undoing the changes: a saved agent's copy and end. */
+  menuItems?: MenuItemProps[];
+  menuRef?: RefObject<HTMLButtonElement>;
 }) {
   const localize = useLocalize();
   const navigate = useNavigate();
@@ -192,6 +196,7 @@ export default function AgentSheet({
   const [values, setValues] = useState(() => keptSheet(storageKey, version) ?? initial);
   const [error, setError] = useState<SheetError | null>(null);
   const [saved, setSaved] = useState(justSaved ?? null);
+  const [menuOpen, setMenuOpen] = useState(false);
   const dirty = JSON.stringify(values) !== JSON.stringify(initial);
 
   useEffect(() => {
@@ -311,6 +316,22 @@ export default function AgentSheet({
   );
   const name = values.name.trim();
   const submitLabel: TranslationKeys = agent ? 'com_ui_save' : 'com_own_agents_create';
+  const menu: MenuItemProps[] = [
+    ...menuItems,
+    ...(dirty
+      ? [
+          {
+            id: 'discard',
+            label: localize('com_own_agents_discard'),
+            icon: <RotateCcw aria-hidden="true" />,
+            onClick: () => {
+              setValues(initial);
+              setError(null);
+            },
+          },
+        ]
+      : []),
+  ];
 
   return (
     <form
@@ -332,11 +353,12 @@ export default function AgentSheet({
             {name ? initialsOf(name) : <UserRound className="size-5" />}
           </span>
         )}
-        {/* On a phone the page's header is the name already. */}
-        <div className="min-w-0 flex-1 max-md:sr-only">
-          <p className="text-text-secondary text-xs">
-            {localize(agent ? 'com_ui_edit' : 'com_own_agents_new')}
-          </p>
+        <div className="min-w-0 flex-1">
+          {agent || name ? (
+            <p className="text-text-secondary text-xs">
+              {localize(agent ? 'com_ui_edit' : 'com_own_agents_new')}
+            </p>
+          ) : null}
           <h2
             id={`${ids}-title`}
             data-sheet-heading=""
@@ -346,30 +368,54 @@ export default function AgentSheet({
             {name || localize('com_own_agents_new')}
           </h2>
         </div>
+        {/* On a phone a saved agent's two buttons take a line of their own, so its name keeps the first. */}
         <div
           className={cn(
-            'ml-auto flex flex-wrap items-center justify-end gap-2',
-            agent && 'max-sm:w-full',
+            'flex items-center gap-2',
+            agent && 'max-sm:order-last max-sm:w-full max-sm:*:flex-1',
           )}
         >
-          {actions?.(saved != null)}
-          {dirty ? (
+          {agent ? (
             <Button
               type="button"
-              variant="ghost"
+              variant="outline"
               className="min-h-11"
-              onClick={() => {
-                setValues(initial);
-                setError(null);
-              }}
+              onClick={() => navigate(`/c/new?spec=${ownVoiceId(agent.id)}`)}
             >
-              {localize('com_own_agents_discard')}
+              {localize('com_own_agents_talk')}
             </Button>
           ) : null}
           <Button type="submit" className="min-h-11" data-field="save" disabled={save.isLoading}>
             {localize(submitLabel)}
           </Button>
         </div>
+        {menu.length > 0 ? (
+          <DropdownPopup
+            portal
+            menuId={`${ids}-menu`}
+            focusLoop
+            unmountOnHide
+            isOpen={menuOpen}
+            setIsOpen={setMenuOpen}
+            items={menu}
+            trigger={
+              <Ariakit.MenuButton
+                ref={menuRef}
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="size-11 shrink-0"
+                    aria-label={localize('com_ui_more_options')}
+                  />
+                }
+              >
+                <MoreHorizontal aria-hidden="true" className="size-5" />
+              </Ariakit.MenuButton>
+            }
+          />
+        ) : null}
         {errorText('save') ? (
           <p role="alert" className="text-text-destructive w-full text-sm">
             {errorText('save')}
@@ -378,26 +424,12 @@ export default function AgentSheet({
       </div>
 
       {saved ? (
-        <div
-          role="status"
-          className="border-border-medium mt-4 flex flex-wrap items-center gap-3 rounded-lg border px-4 py-3"
-        >
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-medium">{localize('com_own_agents_saved')}</p>
-            {saved.dropped.length > 0 ? (
-              <p className="text-status-warning text-sm">
-                {localize('com_own_agents_dropped', { services: saved.dropped.join(', ') })}
-              </p>
-            ) : null}
-          </div>
-          {agent ? (
-            <Button
-              type="button"
-              className="min-h-11"
-              onClick={() => navigate(`/c/new?spec=${ownVoiceId(agent.id)}`)}
-            >
-              {localize('com_own_agents_talk')}
-            </Button>
+        <div role="status" className="border-border-medium mt-4 rounded-lg border px-4 py-3">
+          <p className="text-sm font-medium">{localize('com_own_agents_saved')}</p>
+          {saved.dropped.length > 0 ? (
+            <p className="text-status-warning text-sm">
+              {localize('com_own_agents_dropped', { services: saved.dropped.join(', ') })}
+            </p>
           ) : null}
         </div>
       ) : null}
@@ -422,6 +454,7 @@ export default function AgentSheet({
                 reset={false}
                 characters={FACES}
                 startingLabel="com_own_agents_look_own"
+                strip
               />
             </div>
             <ErrorLine id={`${ids}-look-error`} text={errorText('look')} />

@@ -145,7 +145,7 @@ An agent is named to its person alone. Where an administrator reads other people
 
 **Routes** (`/api/tenant/agents`, the signed-in person alone, never a guest; another person's agent is not found, for an administrator too): `GET /` and `/options`; `POST /draft` with `{ empty: true }`, `{ from: <id> }` (a new agent starting as that one) or `{ edit: <id> }` (`{ sentence }` answers 501); `PUT /draft`; `POST /draft/save`; `DELETE /draft`; `DELETE /:id`. A refusal is `{ error, code }`, with `field` where it is about one field of the sheet. An agent that lost a connector says which (`lost`).
 
-**Rules** (`api/server/services/tenantOwnAgents.js`): only ids the head knows are kept; a connector the person does not reach now is dropped and named in the answer, at a change and again at the save; names are trimmed, one line, and unique among the person's agents. A person has at most 20 agents, each at most 30 connectors, 40 characters of name, 160 of description and 8000 of instructions.
+**Rules** (`api/server/services/tenantOwnAgents.js`): only ids the head knows are kept; a connector the person does not reach now is dropped and named in the answer, at a change and again at the save, but one a saved agent already has stays with it until the person takes it off, giving nothing while lost; names are trimmed, one line, and unique among the person's agents. A person has at most 20 agents, each at most 30 connectors, 40 characters of name, 160 of description and 8000 of instructions.
 
 ## Quick prompts: suggested first messages under the greeting
 

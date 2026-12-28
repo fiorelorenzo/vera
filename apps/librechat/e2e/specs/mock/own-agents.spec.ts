@@ -93,7 +93,8 @@ test('an agent of one’s own is made, talked to, changed and deleted', async ({
     page.getByRole('navigation', { name: 'Your agents' }).getByRole('link', { name: /Ledger two/ }),
   ).toBeVisible();
 
-  await page.getByRole('button', { name: 'Delete' }).click();
+  await page.getByRole('button', { name: 'More options' }).click();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
   const question = page.getByRole('dialog', { name: 'Delete Ledger two?' });
   await expect(question.getByText('Stays')).toBeVisible();
   await question.getByRole('button', { name: 'Delete' }).click();

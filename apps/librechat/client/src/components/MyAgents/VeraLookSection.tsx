@@ -53,6 +53,7 @@ export default function VeraLookSection({
   reset = true,
   characters: offered = { few: FEW, all: WOMEN },
   startingLabel = 'com_vera_look_starting',
+  strip = false,
 }: {
   /** What she wears now: the starting look with this person's parts over it. */
   look: Partial<FaceLook>;
@@ -69,6 +70,8 @@ export default function VeraLookSection({
   characters?: { few: readonly CharacterId[]; all: readonly CharacterId[] };
   /** What the choice of no colour and no accessory of one's own reads. */
   startingLabel?: TranslationKeys;
+  /** The faces offered first are one line on a phone, scrolling sideways. */
+  strip?: boolean;
 }) {
   const localize = useLocalize();
   const headingId = useId();
@@ -97,7 +100,7 @@ export default function VeraLookSection({
       <SettledChoice onSettle={onSettle}>
         {(walking) => (
           <ChoiceList
-            variant="chips"
+            variant={strip && !all ? 'strip' : 'chips'}
             label={localize('com_vera_look_faces')}
             value={look.character}
             onChange={(next) => set('character', next, walking())}

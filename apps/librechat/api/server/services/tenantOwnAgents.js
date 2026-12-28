@@ -9,7 +9,9 @@
  * of that agent or the next listing (`listAgents`) writes or removes what is off.
  *
  * What a body says is never taken as it is: a look or an answer holds only ids the head knows, a connector only one the person
- * reaches now (the others are dropped and named). A refusal is an `AgentRefusal` with a code.
+ * reaches now (the others are dropped and named). One a saved agent already has stays with it when it is no longer reached,
+ * until the person takes it off: it gives nothing while lost (`ownAgentLevels.js`) and works again when it is back.
+ * A refusal is an `AgentRefusal` with a code.
  */
 const {
   LOOK_VALUES,
@@ -119,12 +121,20 @@ function parts(field, value, values) {
   return known(value, values);
 }
 
+/** The servers of the connectors `agent` has; none without one. */
+const serversOf = (agent) => new Set(agent?.connectors.map(({ server }) => server));
+
+/** The servers the saved agent `draft` edits already has. */
+const heldBy = async (user, draft) =>
+  serversOf(draft?.draftOf ? await db.getPersonAgent(user.id, draft.draftOf) : null);
+
 /**
- * The connectors asked for that the person reaches now, one a server, and the names of those dropped.
+ * The connectors asked for that the person reaches now or the agent already has, one a server, and the names of those dropped.
  * @param {unknown} asked
  * @param {Record<string, object>} reachable
+ * @param {Set<string>} [held] the servers of the saved agent being changed
  */
-function reachableOnly(asked, reachable) {
+function reachableOnly(asked, reachable, held = new Set()) {
   if (!Array.isArray(asked)) {
     throw invalid('invalid', 'connectors is a list');
   }
@@ -138,7 +148,7 @@ function reachableOnly(asked, reachable) {
     if (typeof server !== 'string' || !LEVELS.includes(level)) {
       throw invalid('invalid', `a connector is a server and a level of ${LEVELS.join(', ')}`);
     }
-    if (!Object.hasOwn(reachable, server)) {
+    if (!Object.hasOwn(reachable, server) && !held.has(server)) {
       dropped.add(server);
     } else if (!kept.has(server)) {
       kept.set(server, { server, level });
@@ -173,7 +183,8 @@ async function changesOf(user, body) {
     } else if (field === 'answer') {
       changes.answer = parts(field, value, ANSWER_VALUES);
     } else if (field === 'connectors') {
-      const checked = reachableOnly(value, await reachableConnectors(user));
+      const held = await heldBy(user, await db.getPersonAgentDraft(user.id));
+      const checked = reachableOnly(value, await reachableConnectors(user), held);
       changes.connectors = checked.connectors;
       dropped = checked.dropped;
     } else if (field === 'model') {
@@ -264,7 +275,12 @@ async function makeDraft(user, body) {
   if (!source) {
     throw notFound();
   }
-  const { connectors, dropped } = reachableOnly(source.connectors, await reachableConnectors(user));
+  const { connectors, dropped } = reachableOnly(
+    source.connectors,
+    await reachableConnectors(user),
+    /* A copy is a new agent: it is given only what is reached now. */
+    kind === 'edit' ? serversOf(source) : undefined,
+  );
   const fields = { ...fieldsOf(source), connectors };
   if (kind === 'from') {
     fields.name = copyName(source.name, await db.listPersonAgents(user.id));
@@ -312,7 +328,11 @@ async function saveDraft(user) {
   if (!draft.name) {
     throw invalid('name_required', 'an agent has a name');
   }
-  const { connectors, dropped } = reachableOnly(draft.connectors, await reachableConnectors(user));
+  const { connectors, dropped } = reachableOnly(
+    draft.connectors,
+    await reachableConnectors(user),
+    await heldBy(user, draft),
+  );
   const fields = { ...fieldsOf(draft), connectors, model: await modelOf(user, draft.model) };
   /* Asked before the record changes: without it no document can be written, and nothing of the agent could run. */
   const first = await ownAgents.installationFirstAgent();

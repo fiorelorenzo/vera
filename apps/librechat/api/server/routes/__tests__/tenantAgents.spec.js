@@ -218,6 +218,27 @@ it('keeps only the connectors reached now and names the others, at the draft and
   expect(saved.body.agent.connectors).toEqual([{ server: 'crm', level: 'read' }]);
 });
 
+it('keeps on a saved agent a connector no longer reached, and gives it to no other', async () => {
+  const ada = as('ada');
+  await ada.post('/draft', { empty: true });
+  await ada.put({ name: 'Scout', connectors: [{ server: 'crm' }, { server: 'wiki' }] }).expect(200);
+  const { agent } = (await ada.save().expect(200)).body;
+  mockConfigs.mockResolvedValue({ crm: { title: 'Sales CRM' } });
+
+  const edit = await ada.post('/draft', { edit: agent.id }).expect(200);
+  expect(edit.body.dropped).toEqual([]);
+  const changed = await ada.put({ connectors: [{ server: 'crm' }, { server: 'wiki' }] });
+  expect(changed.body.dropped).toEqual([]);
+  const saved = await ada.save().expect(200);
+  expect(saved.body.dropped).toEqual([]);
+  expect(saved.body.agent.connectors.map(({ server }) => server)).toEqual(['crm', 'wiki']);
+
+  const copy = await ada.post('/draft', { from: agent.id }).expect(200);
+  expect(copy.body.dropped).toEqual(['wiki']);
+  const other = await ada.put({ name: 'Other', connectors: [{ server: 'wiki' }] }).expect(200);
+  expect(other.body.dropped).toEqual(['wiki']);
+});
+
 it.each([
   [{ name: 'two\nlines' }, 'line_break'],
   [{ name: 'two\u2028lines' }, 'line_break'],

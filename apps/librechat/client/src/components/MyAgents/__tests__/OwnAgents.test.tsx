@@ -173,9 +173,17 @@ const where = () => screen.getByTestId('where').textContent;
 const create = () => screen.getByRole('button', { name: 'com_own_agents_create' });
 const levelOf = (label: string) =>
   screen.getByRole('combobox', { name: `com_own_agents_level_for ${label}` });
+/** The entry of an open level menu whose name is `key`; its line under it is another key. */
+const entry = async (key: string) =>
+  (await screen.findByText(key)).closest('[role="option"]') as HTMLElement;
 const choose = async (trigger: HTMLElement, option: string) => {
   fireEvent.click(trigger);
-  fireEvent.click(await screen.findByRole('option', { name: option }));
+  fireEvent.click(await entry(option));
+};
+/** An entry of the header's menu. */
+const press = async (name: string) => {
+  fireEvent.click(screen.getByRole('button', { name: 'com_ui_more_options' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name }));
 };
 
 it('asks nothing of own agents and offers none with the switch off', async () => {
@@ -243,8 +251,9 @@ it('keeps what was typed through a refusal and a reload, and says the refusal by
   open('/agents/new');
   await sheet();
   expect(nameField()).toHaveValue('Ledger');
-  fireEvent.click(screen.getByRole('button', { name: 'com_own_agents_discard' }));
+  await press('com_own_agents_discard');
   expect(nameField()).toHaveValue('');
+  expect(screen.queryByRole('button', { name: 'com_ui_more_options' })).toBeNull();
 });
 
 it.each([
@@ -262,7 +271,7 @@ it.each([
   expect((await screen.findByRole('alert')).textContent).toBe(words);
 });
 
-it('lists forty services off, with whose account and why a level is not there', async () => {
+it('lists forty services off, each level explained in its menu and why one is not there', async () => {
   server.connectors = [
     connector('crm', {
       mine: true,
@@ -279,34 +288,38 @@ it('lists forty services off, with whose account and why a level is not there', 
   open('/agents/new');
   await sheet();
   await screen.findByText('CRM');
-  /* One is offered nothing, so it has no control; every other one starts off. */
+  /* Every one has its menu, and starts off. */
   const controls = screen.getAllByRole('combobox', { name: /com_own_agents_level_for/ });
-  expect(controls).toHaveLength(39);
+  expect(controls).toHaveLength(40);
   expect(controls.every((control) => control.textContent === 'com_own_agents_level_off')).toBe(
     true,
   );
-
   const row = (server: string) =>
     document.querySelector<HTMLElement>(`[data-server="${server}"]`) as HTMLElement;
   expect(row('crm')).toHaveTextContent('com_own_agents_whose_mine');
-  expect(row('web')).toHaveTextContent('com_own_agents_whose_shared Acme');
-  expect(row('crm')).toHaveTextContent(
-    'com_own_agents_missing com_own_agents_level_prepare com_own_agents_why_same_as_read',
-  );
-  expect(row('web')).toHaveTextContent(
-    'com_own_agents_missing com_own_agents_level_read, com_own_agents_level_prepare com_own_agents_why_browser',
-  );
-  /* A reason with no words is a plain "not offered". */
-  expect(row('odd')).toHaveTextContent('com_own_agents_unavailable');
-  expect(row('odd')).not.toHaveTextContent('new_code');
+  expect(row('web')).toHaveTextContent('com_own_agents_whose_shared');
+  /* Closed, a row says no more than the level chosen. */
+  expect(row('web')).not.toHaveTextContent('com_own_agents_why_browser');
 
   fireEvent.click(levelOf('CRM'));
-  const offered = (await screen.findAllByRole('option')).map((option) => option.textContent);
-  expect(offered).toEqual([
-    'com_own_agents_level_off',
-    'com_own_agents_level_read',
-    'com_own_agents_level_write',
-  ]);
+  expect(await entry('com_own_agents_level_read')).toHaveTextContent(
+    'com_own_agents_level_read_text',
+  );
+  const refusedLevel = await entry('com_own_agents_level_prepare');
+  expect(refusedLevel).toHaveAttribute('aria-disabled', 'true');
+  expect(refusedLevel).toHaveTextContent('com_own_agents_why_same_as_read');
+  expect(refusedLevel).not.toHaveTextContent('com_own_agents_level_prepare_text');
+  fireEvent.click(refusedLevel);
+  expect(levelOf('CRM')).toHaveTextContent('com_own_agents_level_off');
+  fireEvent.click(await entry('com_own_agents_level_write'));
+  expect(levelOf('CRM')).toHaveTextContent('com_own_agents_level_write');
+
+  /* A reason with no words is a plain "not available", never the code. */
+  fireEvent.click(levelOf('ODD'));
+  const odd = await entry('com_own_agents_level_read');
+  expect(odd).toHaveAttribute('aria-disabled', 'true');
+  expect(odd).toHaveTextContent('com_own_agents_unavailable');
+  expect(screen.queryByText('new_code')).toBeNull();
 });
 
 it('saves what was chosen, says it can be talked to now and starts that chat', async () => {
@@ -337,23 +350,31 @@ it('saves what was chosen, says it can be talked to now and starts that chat', a
   expect(where()).toBe(`/c/new?spec=own-${ID}`);
 });
 
-it('shows a service the agent lost, and lets it be taken off before the save that would drop it', async () => {
+it.each([
+  ['keeps it on the agent', false, [{ server: 'crm', level: 'write' }]],
+  ['takes it off when asked', true, []],
+])('says once on the sheet that a service is lost, and a save %s', async (_how, remove, kept) => {
   server.agents = [
     record({
       connectors: [{ server: 'crm', level: 'write' }],
       lost: [{ server: 'crm', label: 'Sales CRM', notice: 'Sales CRM is gone.' }],
     }),
   ];
+  /* Lost by a sign-in, the head still lists it among the services. */
+  server.connectors = [connector('crm', { levels: [], missing: {} })];
   open(`/agents/own-${ID}`);
   await sheet();
-  expect(await screen.findByText('Sales CRM is gone.')).toBeInTheDocument();
-  await screen.findByText('com_own_agents_lost_removed');
-  fireEvent.click(screen.getByRole('button', { name: 'com_own_agents_remove_tool Sales CRM' }));
+  expect(await screen.findAllByText('com_own_agents_tool_gone')).toHaveLength(1);
+  expect(screen.queryByText('Sales CRM is gone.')).toBeNull();
+  expect(screen.queryByRole('combobox', { name: /com_own_agents_level_for/ })).toBeNull();
+  if (remove) {
+    fireEvent.click(screen.getByRole('button', { name: 'com_own_agents_remove_tool Sales CRM' }));
+  }
   fireEvent.click(screen.getByRole('button', { name: 'com_ui_save' }));
   await waitFor(() => expect(mockPut).toHaveBeenCalled());
   expect(mockPost.mock.calls[0][1]).toEqual({ edit: ID });
   expect(mockPut.mock.calls[0][1]).toMatchObject({
-    connectors: [],
+    connectors: kept,
     description: 'Keeps the books.',
   });
 });
@@ -375,7 +396,7 @@ it('asks before deleting, saying what stays and what goes', async () => {
   open(`/agents/own-${ID}`);
   await sheet();
   fireEvent.change(nameField(), { target: { value: 'Ledger typed' } });
-  fireEvent.click(screen.getByRole('button', { name: 'com_ui_delete' }));
+  await press('com_ui_delete');
   const dialog = await screen.findByRole('dialog');
   expect(dialog).toHaveTextContent('com_own_agents_delete_goes_text');
   expect(dialog).toHaveTextContent('com_own_agents_delete_stays_text');
@@ -390,7 +411,7 @@ it('opens a sheet with the copy the head names, and saves it as a new agent', as
   server.agents = [record()];
   open(`/agents/own-${ID}`);
   await sheet();
-  fireEvent.click(screen.getByRole('button', { name: 'com_ui_duplicate' }));
+  await press('com_ui_duplicate');
   await waitFor(() => expect(nameField()).toHaveValue('Ledger 2'));
   expect(mockPost).toHaveBeenCalledWith(expect.stringMatching(/\/draft$/), { from: ID });
   fireEvent.click(create());

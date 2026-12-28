@@ -6,13 +6,13 @@
  */
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { Copy, Trash2 } from 'lucide-react';
 import { Button } from '@librechat/client';
 import type { OwnAgent } from '~/data-provider';
 import AgentSheet, { EMPTY_FIELDS, fieldsOf, keptSheet, sheetKey } from './AgentSheet';
 import { useAgentCopyQuery } from '~/data-provider';
 import { useAuthContext, useLocalize } from '~/hooks';
 import DeleteAgentDialog from './DeleteAgentDialog';
-import { ownVoiceId } from '~/utils/ownAgents';
 import { Loading } from '~/components/Loading';
 
 export function NewAgentPane() {
@@ -78,61 +78,34 @@ export function EditAgentPane({
   const [deleting, setDeleting] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const key = sheetKey(user?.id, agent.id);
-  const lost = agent.lost ?? [];
 
   return (
     <>
-      {lost.length > 0 ? (
-        <ul
-          role="status"
-          className="border-border-medium text-status-warning my-3 flex flex-col gap-1 rounded-lg border px-4 py-3 text-sm"
-        >
-          {lost.map(({ server, notice }) => (
-            <li key={server}>{notice}</li>
-          ))}
-        </ul>
-      ) : null}
       <AgentSheet
         key={key}
         storageKey={key}
         agent={agent}
         initial={fieldsOf(agent)}
         justSaved={justSaved}
-        actions={(saved) => (
-          <>
-            {saved ? null : (
-              <Button
-                type="button"
-                variant="outline"
-                className="min-h-11"
-                onClick={() => navigate(`/c/new?spec=${ownVoiceId(agent.id)}`)}
-              >
-                {localize('com_own_agents_talk')}
-              </Button>
-            )}
-            <Button
-              type="button"
-              variant="ghost"
-              className="min-h-11"
-              onClick={() => {
-                /* A press asks for a copy of it as it is now. */
-                sessionStorage.removeItem(sheetKey(user?.id, `from:${agent.id}`));
-                navigate(`/agents/new?from=${agent.id}`);
-              }}
-            >
-              {localize('com_ui_duplicate')}
-            </Button>
-            <Button
-              ref={trigger}
-              type="button"
-              variant="ghost"
-              className="min-h-11"
-              onClick={() => setDeleting(true)}
-            >
-              {localize('com_ui_delete')}
-            </Button>
-          </>
-        )}
+        menuRef={trigger}
+        menuItems={[
+          {
+            id: 'duplicate',
+            label: localize('com_ui_duplicate'),
+            icon: <Copy aria-hidden="true" />,
+            onClick: () => {
+              /* A press asks for a copy of it as it is now. */
+              sessionStorage.removeItem(sheetKey(user?.id, `from:${agent.id}`));
+              navigate(`/agents/new?from=${agent.id}`);
+            },
+          },
+          {
+            id: 'delete',
+            label: localize('com_ui_delete'),
+            icon: <Trash2 aria-hidden="true" />,
+            onClick: () => setDeleting(true),
+          },
+        ]}
       />
       <DeleteAgentDialog
         agent={agent}

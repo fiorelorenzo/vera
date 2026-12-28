@@ -21,10 +21,11 @@ export const LEVEL_TEXTS: Record<AgentLevel, TranslationKeys> = {
   write: 'com_own_agents_level_write_text',
 };
 
-/** Why a level is missing, by the code of `GET /options`. */
-const REASONS: Partial<Record<string, TranslationKeys>> = {
+/** Why a level is missing, by the code of `GET /options`; a code that is not here has no words. */
+export const REASONS: Partial<Record<string, TranslationKeys>> = {
   nothing_read_only: 'com_own_agents_why_nothing_read_only',
   everything_asks: 'com_own_agents_why_everything_asks',
+  nothing_prepares: 'com_own_agents_why_nothing_prepares',
   same_as_read: 'com_own_agents_why_same_as_read',
   same_as_write: 'com_own_agents_why_same_as_write',
   browser: 'com_own_agents_why_browser',
@@ -33,22 +34,6 @@ const REASONS: Partial<Record<string, TranslationKeys>> = {
   not_classified: 'com_own_agents_why_not_classified',
   unavailable: 'com_own_agents_why_unavailable',
 };
-
-/** The levels not offered, one group for each reason; a group with no words has none. */
-export function missingLevels(
-  missing: Partial<Record<AgentLevel, string>>,
-  levels: AgentLevel[],
-): { levels: AgentLevel[]; why?: TranslationKeys }[] {
-  const groups = new Map<TranslationKeys | undefined, AgentLevel[]>();
-  for (const level of LEVELS) {
-    if (levels.includes(level)) {
-      continue;
-    }
-    const why = REASONS[missing[level] ?? ''];
-    groups.set(why, [...(groups.get(why) ?? []), level]);
-  }
-  return [...groups].map(([why, of]) => ({ levels: of, why }));
-}
 
 export type SheetField = 'name' | 'look' | 'answer' | 'model' | 'instructions' | 'tools' | 'save';
 
