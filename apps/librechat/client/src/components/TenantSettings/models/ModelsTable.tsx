@@ -455,6 +455,7 @@ export function ModelsTable({
       quickPrompts: t(SERVICE_NAME.quickPrompts),
       writing: t(SERVICE_NAME.writing),
       secondRead: t(SERVICE_NAME.secondRead),
+      agentDraft: t(SERVICE_NAME.agentDraft),
       initiative: t(SERVICE_NAME.initiative),
     },
   };

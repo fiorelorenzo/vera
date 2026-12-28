@@ -29,6 +29,7 @@ export const SERVICE_NAME: Record<ServiceId, TranslationKeys> = {
   quickPrompts: 'com_tenant_settings_services_name_quickPrompts',
   writing: 'com_tenant_settings_services_name_writing',
   secondRead: 'com_tenant_settings_services_name_secondRead',
+  agentDraft: 'com_tenant_settings_services_name_agentDraft',
   initiative: 'com_tenant_settings_services_name_initiative',
 };
 
@@ -41,6 +42,7 @@ export const SERVICE_USE: Record<ServiceId | 'summaries', TranslationKeys> = {
   quickPrompts: 'com_tenant_settings_services_use_quickPrompts',
   writing: 'com_tenant_settings_services_use_writing',
   secondRead: 'com_tenant_settings_services_use_secondRead',
+  agentDraft: 'com_tenant_settings_services_use_agentDraft',
   initiative: 'com_tenant_settings_services_use_initiative',
 };
 

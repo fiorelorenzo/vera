@@ -60,6 +60,11 @@ const PERSON_ROUTES = [
   /* their profile and rules: the three files of their own library (`routes/tenantLibrary.js`) */
   ['GET', '/api/tenant/library/rules'],
   ['PUT', '/api/tenant/library/rules/:a'],
+  /* what their memory holds: listed, and a memory removed or put back; never the team archive (`routes/memoryBrowser.js`) */
+  ['GET', '/api/memory-browser/items'],
+  ['GET', '/api/memory-browser/tags'],
+  ['POST', '/api/memory-browser/items/:a/remove'],
+  ['POST', '/api/memory-browser/items/:a/restore'],
   ['*', '/api/tenant/first-minutes'],
   /* the teams they are in: each call is judged by their place in the team (`routes/tenantTeams.js`) */
   ['*', '/api/tenant/teams'],

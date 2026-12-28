@@ -186,6 +186,8 @@ function blockFlags(tenant) {
     writer: serviceModelRef(tenant, "writing") !== undefined,
     // Payments and deletions are re-read before their card where a model is named for it (the loader's default included).
     secondRead: serviceModelRef(tenant, "secondRead") !== undefined,
+    // A person's own agent is prepared from a sentence where a model is named for it (the loader's default included).
+    agentDraft: serviceModelRef(tenant, "agentDraft") !== undefined,
     // Each voice another one hands work to, and the model such a run takes.
     delegatedModels: Object.keys(delegatedRuns(tenant)).length > 0,
     helperJobs: tenant.features?.browserHelper !== false || tenant.features?.readingHelper !== false || tenant.features?.desktop === true,
@@ -265,8 +267,9 @@ const quickPromptsValue = (tenant) => `'${JSON.stringify({ max: tenant.quickProm
 
 /**
  * `{ model }`, the model of `models.services.<job>`, for a job made inside a person's turn: it says the head runs it, and the Settings
- * service says on which model for that person. `TENANT_WRITER` (who writes the text that leaves in a person's name) and
- * `TENANT_SECOND_READ` (who re-reads a payment or a deletion).
+ * service says on which model for that person. `TENANT_WRITER` (who writes the text that leaves in a person's name),
+ * `TENANT_SECOND_READ` (who re-reads a payment or a deletion) and `TENANT_AGENT_DRAFT` (who prepares a person's own agent
+ * from a sentence).
  */
 const turnJobValue = (tenant, job) => `'${JSON.stringify({ model: serviceModelRef(tenant, job) }).replaceAll("'", "\\u0027")}'`;
 
@@ -428,7 +431,7 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     // Only read inside the `face` block, which only renders with `features.face`.
     faceJson: faceValue(tenant),
     // Only read inside the `teams` block.
-    outsiderBaseJson: `'${JSON.stringify(renderOutsiderBase()).replaceAll("'", "\\u0027")}'`,
+    outsiderBaseJson: `'${JSON.stringify(renderOutsiderBase({ memory: Boolean(tenant.features.memory && personalServer(tenant)) })).replaceAll("'", "\\u0027")}'`,
     // Only read inside the `outside` block, which only renders with `features.outside`.
     outsideJson: outsideValue(tenant),
     // Only read inside the `pictures` block, which renders when a voice has `pictures: true`.
@@ -439,6 +442,7 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     writerJson: turnJobValue(tenant, "writing"),
     // Only read inside the `secondRead` block.
     secondReadJson: turnJobValue(tenant, "secondRead"),
+    agentDraftJson: turnJobValue(tenant, "agentDraft"),
     delegatedModelsJson: delegatedModelsValue(tenant),
     effortModelsJson: effortModelsValue(tenant),
     scheduleJobJson: scheduleJobValue(tenant),

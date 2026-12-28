@@ -2,14 +2,21 @@
  * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md ("Agents of a person's own").
  *
  * The tools of a sheet: one row for each service the person reaches, with whose account it is and what the agent may do with
- * it, chosen in its menu. Every row starts off. A service the agent has and lost is listed first: it stays on the agent, and
- * works again when it is back, until the person takes it off.
+ * it, chosen in its menu. Every row starts off; on a sheet Vera prepared, one she turned on says which of the person's words
+ * asked for it, and where acting by itself would take a level she did not give, says so. A service the agent has and lost is listed first: it stays on the agent, and works again when it is back,
+ * until the person takes it off.
  */
 import { useId } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Button, Spinner } from '@librechat/client';
-import type { AgentConnector, AgentLevel, ConnectorOption, OwnAgent } from '~/data-provider';
+import type {
+  AgentLevel,
+  OwnAgent,
+  AgentConnector,
+  AskedConnectors,
+  ConnectorOption,
+} from '~/data-provider';
 import { Logo } from '~/components/Logo';
 import { useLocalize } from '~/hooks';
 import LevelMenu from './LevelMenu';
@@ -36,6 +43,7 @@ export default function AgentTools({
   lost: gone,
   onChange,
   error,
+  asked,
 }: {
   /** The services the person reaches; undefined while they are read. */
   options: ConnectorOption[] | undefined;
@@ -46,6 +54,8 @@ export default function AgentTools({
   lost: Record<string, NonNullable<OwnAgent['lost']>[number]>;
   onChange: (connectors: AgentConnector[]) => void;
   error?: string;
+  /** The words that asked for each service Vera turned on. */
+  asked?: AskedConnectors;
 }) {
   const localize = useLocalize();
   const headingId = useId();
@@ -117,6 +127,9 @@ export default function AgentTools({
         })}
         {listed.map(({ server, label, mine, levels, missing }) => {
           const whoseId = `${rowId}-${server}-whose`;
+          const words = asked?.[server]?.words;
+          const needsWrite = asked?.[server]?.needsWrite;
+          const askedId = `${rowId}-${server}-asked`;
           return (
             <li key={server} data-server={server} className="flex min-h-14 items-center gap-3 py-2">
               <Logo logo={{ kind: 'connector', name: server }} name={label} hue={server} />
@@ -125,10 +138,18 @@ export default function AgentTools({
                 <span id={whoseId} className="text-text-secondary block text-xs">
                   {localize(mine ? 'com_own_agents_whose_mine' : 'com_own_agents_whose_shared')}
                 </span>
+                {words ? (
+                  <span id={askedId} className="text-text-secondary block text-xs break-words">
+                    {localize('com_own_agents_said', { words })}
+                    {needsWrite ? (
+                      <span className="block">{localize('com_own_agents_needs_write')}</span>
+                    ) : null}
+                  </span>
+                ) : null}
               </span>
               <LevelMenu
                 label={localize('com_own_agents_level_for', { service: label })}
-                describedBy={whoseId}
+                describedBy={words ? `${whoseId} ${askedId}` : whoseId}
                 value={chosen.find((each) => each.server === server)?.level}
                 levels={levels}
                 missing={missing}

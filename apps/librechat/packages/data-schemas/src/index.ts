@@ -130,6 +130,9 @@ export {
   personAgentNameKey,
   OWN_AGENT_PREFIX,
   OWN_BASE_CATEGORY,
+  OWN_DRAFT_CATEGORY,
+  TRIAL_USAGE_CONTEXT,
+  TRIAL_USAGE_KEY,
 } from './methods';
 export { FAVORITE_ITEM_TYPES } from './types/favorite';
 export {

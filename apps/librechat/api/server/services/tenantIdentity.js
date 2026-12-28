@@ -69,6 +69,8 @@ const b64 = (value) => Buffer.from(value).toString('base64url');
 
 /** The own voices whose turns were compiled here, by person: a few ids a person, for the life of the process. */
 const ownTurns = new Map();
+/** The draft of a saved agent on trial reads that agent's folder: its voice to the saved one's, by person. */
+const readFolders = new Map();
 /** The agent of the voice that lends own agents, as the last compiled turn read it. */
 let lendingAgentId;
 
@@ -77,11 +79,17 @@ let lendingAgentId;
  * @param {string} userId
  * @param {string} voice
  * @param {string} lender the id of the agent of the voice that lends own agents
+ * @param {string} [folderOf] on a trial of a saved agent's draft, that agent's voice, whose workspace folder it reads
  */
-function noteOwnTurn(userId, voice, lender) {
+function noteOwnTurn(userId, voice, lender, folderOf) {
   const held = ownTurns.get(String(userId)) ?? new Set();
   ownTurns.set(String(userId), held.add(voice));
   lendingAgentId = lender;
+  if (folderOf) {
+    /* The saved agent is theirs as much as its draft: its voice may be signed for them. */
+    held.add(folderOf);
+    readFolders.set(`${userId} ${voice}`, folderOf);
+  }
 }
 
 /** Whether `userId` had a turn of their own agent `voice` compiled here. */
@@ -317,6 +325,10 @@ function fillIdentity(text, user, opts = {}) {
     /* A search is priced and granted per voice: an own agent's is asked as the voice that lends it its model. */
     if (aud === 'websearch' && isOwnVoice(voice) && ranOwnTurn(personOf(user)?.uid, voice)) {
       voice = voiceOfAgent(lendingAgentId);
+    }
+    /* Only the workspace: a trial writes nothing there (`ownAgentTrial.js`), so it reads the folder the agent has. */
+    if (aud === 'workspace' && isOwnVoice(voice)) {
+      voice = readFolders.get(`${personOf(user)?.uid} ${voice}`) ?? voice;
     }
     const project =
       PROJECT_AUDIENCES.has(aud) && PROJECT.test(projectId ?? '') ? projectId : undefined;

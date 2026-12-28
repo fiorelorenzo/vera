@@ -27,7 +27,7 @@
  */
 
 const { isDeepStrictEqual } = require('node:util');
-const { isOutsider, isPerson } = require('./guestRole');
+const { isGuest, isOutsider, isPerson } = require('./guestRole');
 const { isOwnVoice } = require('./ownVoiceIds');
 const settings = require('./tenantSettings');
 
@@ -392,6 +392,12 @@ function canPickVoice(user) {
 }
 
 /**
+ * The one server somebody only in a team reaches, their own memory (its bank is filled from their id, `bankOf`); undefined where the
+ * installation keeps none. Their role holds no permission, `MCP_SERVERS.USE` included, so the permission check asks this too (`MCP.js`).
+ */
+const personServer = (user) => tenantAccess(user?.tenantId)?.memoryServer?.name;
+
+/**
  * Whether `user` may reach the server `serverName` (a connector, a browser profile, a service of the installation): a server
  * with an owner (`serverOwners`) is that person's alone, whatever role anyone else holds, an administrator included; one of the
  * installation's own services (`serviceServers`: dispatch, a handoff mount, skills, artifacts...) is reached by what governs it
@@ -399,7 +405,11 @@ function canPickVoice(user) {
  * reached by the roles whose `connectors` list it.
  */
 function canReachConnector(user, serverName) {
-  if (isOutsider(user)) {
+  if (isPerson(user)) {
+    const own = personServer(user);
+    return own !== undefined && serverName === own;
+  }
+  if (isGuest(user)) {
     return false;
   }
   if (!tenantActive()) {
@@ -722,7 +732,7 @@ const USER_KEY = /^[a-z0-9-]{1,64}$/;
  * @returns {string | null}
  */
 function bankOf(user) {
-  if (isOutsider(user)) {
+  if (isGuest(user)) {
     return null;
   }
   const identity = tenantAccess(user?.tenantId)?.memoryServer?.identity;
@@ -839,6 +849,7 @@ module.exports = {
   canPickVoice,
   canReachConnector,
   offeredInTurn,
+  personServer,
   isServiceServer,
   isGoogleServer,
   reachableServers,
