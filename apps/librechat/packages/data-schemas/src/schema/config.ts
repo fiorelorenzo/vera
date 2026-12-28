@@ -6,7 +6,8 @@ const configSchema: Schema<IConfig> = new Schema<IConfig>(
   {
     principalType: {
       type: String,
-      enum: Object.values(PrincipalType),
+      /* TENANT-ONLY: a team holds no configuration. */
+      enum: Object.values(PrincipalType).filter((type) => type !== PrincipalType.TEAM),
       required: true,
       index: true,
     },
@@ -18,7 +19,7 @@ const configSchema: Schema<IConfig> = new Schema<IConfig>(
     },
     principalModel: {
       type: String,
-      enum: Object.values(PrincipalModel),
+      enum: Object.values(PrincipalModel).filter((model) => model !== PrincipalModel.TEAM),
       required: true,
     },
     priority: {

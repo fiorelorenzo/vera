@@ -455,6 +455,8 @@ export function createAclEntryMethods(mongoose: typeof import('mongoose')): {
         query.principalModel = PrincipalModel.GROUP;
       } else if (principalType === PrincipalType.ROLE) {
         query.principalModel = PrincipalModel.ROLE;
+      } else if (principalType === PrincipalType.TEAM) {
+        query.principalModel = PrincipalModel.TEAM;
       }
     }
 

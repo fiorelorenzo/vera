@@ -11,13 +11,14 @@ import type { IAclEntry, IChatProjectDocument, IConversation, IUser } from '~/ty
 import { isValidObjectIdString } from '~/utils/objectId';
 import { installationWork } from '~/tenant/door';
 import { rolesHeld, EXTRA_ROLE_FIELDS, type RoleAccount } from '~/tenant/rolesHeld';
+import { teamIdsOf, teamsHeldOn, TEAM_ACCOUNT_FIELDS, type TeamAccount } from '~/tenant/teamsHeld';
 
 /** What someone who is not the owner may do with a project. */
 export type ChatProjectShare = 'editor' | 'viewer';
 
 type Entry = { resourceId: Types.ObjectId; permBits?: number };
 
-/** The projects shared with `user`, by id: named to them, or to their role. */
+/** The projects shared with `user`, by id: named to them, to their role or to a team they are in. */
 export async function sharedChatProjects(
   mongoose: typeof import('mongoose'),
   user: string,
@@ -51,7 +52,7 @@ export async function closedChatProjects(
   return new Set(ids.filter((id) => !granted.has(id)));
 }
 
-/** Every project a grant names `user` or their role on, whether or not it opens anything now. */
+/** Every project a grant names `user`, their role or a team of theirs on, whether or not it opens anything now. */
 async function grantedChatProjects(
   mongoose: Parameters<typeof sharedChatProjects>[0],
   user: string,
@@ -63,13 +64,18 @@ async function grantedChatProjects(
   const User = mongoose.models.User as Model<IUser>;
   const AclEntry = mongoose.models.AclEntry as Model<IAclEntry>;
   const userId = new mongoose.Types.ObjectId(user);
-  const account = await User.findById(userId).select(EXTRA_ROLE_FIELDS).lean<RoleAccount>();
+  const teams = teamsHeldOn();
+  const account = await User.findById(userId)
+    .select(teams ? `${EXTRA_ROLE_FIELDS} ${TEAM_ACCOUNT_FIELDS}` : EXTRA_ROLE_FIELDS)
+    .lean<RoleAccount & TeamAccount>();
+  const teamIds = teams ? await teamIdsOf(mongoose, userId, account) : [];
   const principals = [
     { principalType: PrincipalType.USER, principalId: userId },
     ...rolesHeld(account?.role, account).map((name) => ({
       principalType: PrincipalType.ROLE,
       principalId: name,
     })),
+    ...teamIds.map((teamId) => ({ principalType: PrincipalType.TEAM, principalId: teamId })),
   ];
   const entries = await AclEntry.find({ resourceType: ResourceType.PROJECT, $or: principals })
     .select('resourceId permBits')

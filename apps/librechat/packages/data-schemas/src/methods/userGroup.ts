@@ -8,6 +8,7 @@ import { isValidObjectIdString } from '~/utils/objectId';
 import { runAfterTransaction } from '~/utils/postCommit';
 import { scopedCacheKey } from '~/config/tenantContext';
 import { rolesHeld, EXTRA_ROLE_FIELDS, type RoleAccount } from '~/tenant/rolesHeld';
+import { teamIdsOf, teamsHeldOn, TEAM_ACCOUNT_FIELDS, type TeamAccount } from '~/tenant/teamsHeld';
 import { escapeRegExp } from '~/utils/string';
 import { installationWork } from '~/tenant/door';
 
@@ -165,6 +166,8 @@ export function createUserGroupMethods(
     },
     session?: ClientSession,
   ) => Promise<Array<{ principalType: PrincipalType; principalId?: string | Types.ObjectId }>>;
+  /** TENANT-ONLY: the ids of the teams this account is in now, none with `features.teams` off (`tenant/teamsHeld.ts`). */
+  getUserTeamIds: (userId: string) => Promise<string[]>;
   searchPrincipals: (
     searchPattern: string,
     limitPerType?: number,
@@ -762,23 +765,34 @@ export function createUserGroupMethods(
 
     /* TENANT-ONLY: with the tenant layer the account is also read for the person's extra roles, which no caller passes (tenant/rolesHeld.ts). */
     const sumsRoles = Boolean(process.env.TENANT_ACCESS) && Boolean(userRole);
-    let account: (RoleAccount & Pick<IUser, 'idOnTheSource'>) | null = null;
+    /* TENANT-ONLY: and for what says whether it is in a team, which no caller passes either (tenant/teamsHeld.ts). */
+    const teams = teamsHeldOn();
+    let account: (RoleAccount & TeamAccount & Pick<IUser, 'idOnTheSource'>) | null = null;
     /** Single fallback lookup, for whichever identity fields the caller omitted (and the extra roles). */
-    if (userRole === undefined || memberIdOnTheSource === undefined || sumsRoles) {
+    if (userRole === undefined || memberIdOnTheSource === undefined || sumsRoles || teams) {
       const User = mongoose.models.User as Model<IUser>;
-      const query = User.findById(userId).select(`idOnTheSource ${EXTRA_ROLE_FIELDS}`);
+      const query = User.findById(userId).select(
+        `idOnTheSource ${EXTRA_ROLE_FIELDS}${teams ? ` ${TEAM_ACCOUNT_FIELDS}` : ''}`,
+      );
       if (session) {
         query.session(session);
       }
       /* TENANT-ONLY: the principals of an account are what a grant is checked against, whoever asks. */
       account = await installationWork('grant-check', () =>
-        query.lean<RoleAccount & Pick<IUser, 'idOnTheSource'>>(),
+        query.lean<RoleAccount & TeamAccount & Pick<IUser, 'idOnTheSource'>>(),
       );
       if (userRole === undefined) {
         userRole = account?.role;
       }
       if (memberIdOnTheSource === undefined) {
         memberIdOnTheSource = account?.idOnTheSource ?? null;
+      }
+    }
+
+    /* TENANT-ONLY: the teams the account is in, a person account's too: a membership names it. */
+    if (teams) {
+      for (const teamId of await teamIdsOf(mongoose, userObjectId, account, session)) {
+        principals.push({ principalType: PrincipalType.TEAM, principalId: teamId });
       }
     }
 
@@ -803,6 +817,18 @@ export function createUserGroupMethods(
     principals.push({ principalType: PrincipalType.PUBLIC });
 
     return principals;
+  }
+
+  /** TENANT-ONLY: for a reader of something that is not in the access list (an artifact's manifest). */
+  async function getUserTeamIds(userId: string): Promise<string[]> {
+    if (!teamsHeldOn() || !isValidObjectIdString(userId)) {
+      return [];
+    }
+    const User = mongoose.models.User as Model<IUser>;
+    const account = await installationWork('grant-check', () =>
+      User.findById(userId).select(TEAM_ACCOUNT_FIELDS).lean<TeamAccount>(),
+    );
+    return (await teamIdsOf(mongoose, userId, account)).map(String);
   }
 
   /**
@@ -1221,6 +1247,7 @@ export function createUserGroupMethods(
     updateGroupFieldsTracked,
     bulkUpdateGroups,
     getUserPrincipals,
+    getUserTeamIds,
     searchPrincipals,
     calculateRelevanceScore,
     sortPrincipalsByRelevance,
