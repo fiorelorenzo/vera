@@ -481,6 +481,24 @@ describe('AgentClient - recordCollectedUsage', () => {
       expect(usage).toBeUndefined();
     });
 
+    it('books the trial of an agent as a trial, by the request the gate marked', async () => {
+      client.options.req.ownTrial = { id: 'draft', allows: () => true };
+
+      await client.recordCollectedUsage({
+        collectedUsage: [{ input_tokens: 1, output_tokens: 1, model: 'gpt-4' }],
+        balance: { enabled: true },
+        transactions: { enabled: true },
+        context: 'title',
+      });
+      await client.recordTokenUsage({ promptTokens: 4, completionTokens: 1, model: 'gpt-4' });
+
+      expect(mockRecordCollectedUsage.mock.calls[0][1].context).toBe('trial');
+      expect(mockSpendTokens).toHaveBeenCalledWith(
+        expect.objectContaining({ context: 'trial' }),
+        expect.any(Object),
+      );
+    });
+
     /** Verifies usage passes the check in BaseClient.sendMessage: if (usage != null && Number(usage[this.outputTokensKey]) > 0) */
     it('should have output_tokens > 0 for BaseClient.sendMessage check', async () => {
       mockRecordCollectedUsage.mockResolvedValue({ input_tokens: 200, output_tokens: 130 });

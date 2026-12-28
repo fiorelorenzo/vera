@@ -2379,3 +2379,22 @@ describe('share routes with the tenant layer', () => {
     expect(response.status).toBe(404);
   });
 });
+
+/* TENANT-ONLY */
+describe('the chat of an agent’s trial', () => {
+  const models = require('~/models');
+  const kept = models.getPersonAgentDraft;
+  beforeAll(() => {
+    process.env.VERA_OWN_AGENTS = 'true';
+    models.getPersonAgentDraft = async () => ({ trial: 'convo-123' });
+  });
+  afterAll(() => {
+    delete process.env.VERA_OWN_AGENTS;
+    models.getPersonAgentDraft = kept;
+  });
+
+  it('is shared with nobody', async () => {
+    const response = await request(buildApp()).post('/api/share/convo-123').send({});
+    expect([response.status, response.body.message]).toEqual([404, 'Conversation not found']);
+  });
+});

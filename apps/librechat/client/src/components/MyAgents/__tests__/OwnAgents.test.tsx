@@ -5,7 +5,7 @@
  */
 import '@testing-library/jest-dom';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RecoilRoot } from 'recoil';
 import type { ConnectorOption, OwnAgent } from '~/data-provider';
@@ -62,6 +62,15 @@ jest.mock('~/components/Face', () => ({
 }));
 jest.mock('~/components/Logo', () => ({ Logo: () => null, initialsOf: () => 'XX' }));
 jest.mock('~/components/Teams/TeamsNearby', () => ({ __esModule: true, default: () => null }));
+/* The trial's chat has its own spec (`AgentTrial.test.tsx`); here only where the sheet shows it. */
+const mockTrial = jest.fn();
+jest.mock('../trial/TrialPanel', () => ({
+  __esModule: true,
+  default: (props: { fields: { name: string } }) => {
+    mockTrial(props);
+    return <div data-testid="trial-panel">{props.fields.name}</div>;
+  },
+}));
 jest.mock('~/Providers/AgentsMapContext', () => ({ useAgentsMapContext: () => ({}) }));
 
 const connector = (server: string, extra: object = {}): ConnectorOption => ({
@@ -575,4 +584,40 @@ it('moves focus to a new sheet on a phone, and back to its row', async () => {
   ).toHaveFocus();
   fireEvent.click(screen.getByRole('button', { name: 'com_ui_back' }));
   expect(screen.getByRole('link', { name: /com_own_agents_new/ })).toHaveFocus();
+});
+
+it('puts the trial beside the sheet where there is room, with what the sheet says now', async () => {
+  open('/agents/new?sheet=1');
+  await sheet();
+  expect(screen.queryByRole('tab')).toBeNull();
+  await screen.findByTestId('trial-panel');
+  fireEvent.change(nameField(), { target: { value: 'Ledger' } });
+  expect(screen.getByTestId('trial-panel')).toHaveTextContent('Ledger');
+});
+
+it('shows the sheet and the trial as two tabs on a narrow page, and reads the chat only when asked for', async () => {
+  mockPhone = true;
+  open('/agents/new?sheet=1');
+  await sheet();
+  const tab = (name: string) => screen.getByRole('tab', { name });
+  expect(tab('com_own_agents_trial_sheet')).toHaveAttribute('aria-selected', 'true');
+  expect(mockTrial).not.toHaveBeenCalled();
+
+  fireEvent.click(tab('com_own_agents_trial'));
+  const panel = await screen.findByTestId('trial-panel');
+  expect(tab('com_own_agents_trial')).toHaveAttribute('aria-selected', 'true');
+
+  /* Back on the sheet the trial stays, so that an answer on its way is not stopped. */
+  fireEvent.click(tab('com_own_agents_trial_sheet'));
+  expect(screen.getByTestId('trial-panel')).toBe(panel);
+});
+
+it('keeps the sheet from being saved while a trial message is on its way', async () => {
+  open('/agents/new?sheet=1');
+  await sheet();
+  await screen.findByTestId('trial-panel');
+  act(() => mockTrial.mock.lastCall[0].onBusy(true));
+  expect(create()).toBeDisabled();
+  act(() => mockTrial.mock.lastCall[0].onBusy(false));
+  expect(create()).toBeEnabled();
 });

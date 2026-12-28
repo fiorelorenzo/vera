@@ -132,6 +132,23 @@ export async function saveOwnAgent(
 export const deleteOwnAgent = (id: string): Promise<{ ok: boolean }> =>
   request.delete(url(`/${encodeURIComponent(id)}`));
 
+/** The draft a trial runs on, its conversation where it has one, and the connectors left out of it. */
+export type OwnTrial = { draft: string; trial?: string; dropped: string[] };
+
+/**
+ * Puts the sheet as it is now in the draft the trial runs on: the one tried last (`draft`), else a new one of the agent
+ * `edit`, or empty. The saved agent is not touched.
+ */
+export const prepareOwnTrial = (
+  fields: AgentFields,
+  { draft, edit }: { draft?: string; edit?: string },
+): Promise<OwnTrial> =>
+  request.put(url('/trial'), { ...fields, ...(draft && { draft }), ...(edit && { edit }) });
+
+/** Ends the trial on the draft `draft`: its chat and the draft are gone. */
+export const discardOwnTrial = (draft: string): Promise<{ ok: boolean }> =>
+  request.deleteWithOptions(url('/trial'), { data: { draft } });
+
 /**
  * Reads again everything that lists the person's agents: their records, the specs of the config (the picker, projects) and
  * the agents catalog (schedules, mentions), so one just saved can be talked to at once.

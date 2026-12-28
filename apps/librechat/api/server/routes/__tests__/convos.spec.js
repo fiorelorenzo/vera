@@ -2411,3 +2411,31 @@ expect.extend({
     };
   },
 });
+
+/* TENANT-ONLY */
+describe('the chat of an agent’s trial', () => {
+  const models = require('~/models');
+  const kept = models.getPersonAgentDraft;
+  beforeAll(() => {
+    process.env.VERA_OWN_AGENTS = 'true';
+    models.getPersonAgentDraft = async () => ({ trial: 'on-trial' });
+  });
+  afterAll(() => {
+    delete process.env.VERA_OWN_AGENTS;
+    models.getPersonAgentDraft = kept;
+  });
+
+  it.each(['/api/convos/fork', '/api/convos/duplicate'])('is not copied by %s', async (route) => {
+    const app = express();
+    app.use(express.json());
+    app.use((req, _res, next) => {
+      req.user = { id: 'test-user-123' };
+      next();
+    });
+    app.use('/api/convos', require('~/server/routes/convos'));
+    const response = await request(app)
+      .post(route)
+      .send({ conversationId: 'on-trial', messageId: 'm' });
+    expect([response.status, response.body.message]).toEqual([404, 'Conversation not found']);
+  });
+});

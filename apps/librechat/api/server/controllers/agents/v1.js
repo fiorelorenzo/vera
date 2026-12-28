@@ -2,7 +2,12 @@ const { z } = require('zod');
 const { load } = require('js-yaml');
 const fs = require('fs').promises;
 const { nanoid } = require('nanoid');
-const { logger, installationWork, OWN_BASE_CATEGORY } = require('@librechat/data-schemas');
+const {
+  logger,
+  installationWork,
+  OWN_BASE_CATEGORY,
+  OWN_DRAFT_CATEGORY,
+} = require('@librechat/data-schemas');
 const {
   refreshS3Url,
   splitMCPToolKey,
@@ -1850,10 +1855,11 @@ const getListAgentsHandler = async (req, res) => {
 
     // Handle category filter - only apply if category is defined
     if (category !== undefined && category.trim() !== '') {
-      filter.category = category;
+      /** TENANT-ONLY: a draft on trial is in no list, asked for by its category either. */
+      filter.category = category === OWN_DRAFT_CATEGORY ? { $in: [] } : category;
     } else {
-      /** TENANT-ONLY: the base of people's own agents is in no list; the sync asks for its category by name. */
-      filter.category = { $ne: OWN_BASE_CATEGORY };
+      /** TENANT-ONLY: the base of people's own agents is in no list (the sync asks for its category by name), nor is a draft. */
+      filter.category = { $nin: [OWN_BASE_CATEGORY, OWN_DRAFT_CATEGORY] };
     }
 
     // Handle promoted filter - only from query param
