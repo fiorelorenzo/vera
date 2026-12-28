@@ -7,13 +7,17 @@
 const mongoose = require('mongoose');
 const { tenantCollection } = require('@librechat/data-schemas');
 
-/** `conversationIds` without the asked ones, in order. `src/shared/asked-chats.mjs` is the services' same read. */
-async function withoutAsked(conversationIds, connection = mongoose.connection) {
+/** The person's `conversationIds` without the asked ones, in order. `src/shared/asked-chats.mjs` is the services' same read. */
+async function withoutAsked(userId, conversationIds, connection = mongoose.connection) {
   if (conversationIds.length === 0) {
     return [];
   }
+  /* A chat's mark, a copy's included, is written under the id of the person whose chat it is. */
   const rows = await tenantCollection(connection.collection('tenantoutsideasks'))
-    .find({ conversationId: { $in: conversationIds } }, { projection: { conversationId: 1 } })
+    .find(
+      { userId: String(userId), conversationId: { $in: conversationIds } },
+      { projection: { conversationId: 1 } },
+    )
     .toArray();
   const asked = new Set(rows.map((row) => row.conversationId));
   return conversationIds.filter((id) => !asked.has(id));

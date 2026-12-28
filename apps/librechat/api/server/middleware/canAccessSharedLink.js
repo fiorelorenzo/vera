@@ -1,11 +1,16 @@
 const mongoose = require('mongoose');
+const { installationWork } = require('@librechat/data-schemas');
 const { createSharedLinkAccessMiddleware, createSharedWithMeLister } = require('@librechat/api');
 const { isOwnerServing, honoursPublicGrant } = require('~/server/services/tenantChatShare');
 
 /** What the owner is judged by, at a view and in a reader's list alike. */
 const OWNER_FIELDS = 'email role accessEndedAt guestExpiresAt';
 
-const findOwner = (id) => mongoose.models.User.findById(id).select(OWNER_FIELDS).lean();
+/* TENANT-ONLY: the owner of a link is read to judge the link, by a reader who is somebody else. */
+const findOwner = (id) =>
+  installationWork('grant-check', () =>
+    mongoose.models.User.findById(id).select(OWNER_FIELDS).lean(),
+  );
 
 const canAccessSharedLink = createSharedLinkAccessMiddleware({
   mongoose,
@@ -19,9 +24,11 @@ const canAccessSharedLink = createSharedLinkAccessMiddleware({
 const listSharedWithMe = createSharedWithMeLister({
   mongoose,
   findOwners: (ids) =>
-    mongoose.models.User.find({ _id: { $in: ids } })
-      .select(`${OWNER_FIELDS} name username avatar`)
-      .lean(),
+    installationWork('grant-check', () =>
+      mongoose.models.User.find({ _id: { $in: ids } })
+        .select(`${OWNER_FIELDS} name username avatar`)
+        .lean(),
+    ),
   isOwnerServing: (ownerId, owner) => isOwnerServing(ownerId, { findOwner: async () => owner }),
 });
 
