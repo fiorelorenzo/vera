@@ -1,6 +1,7 @@
 /** TENANT-ONLY: teams (models/team.ts). */
 import type { Model } from 'mongoose';
 import type { ITeam } from '~/models/team';
+import { createIndexesWithRetry } from '~/utils/retry';
 
 export interface TeamMethods {
   ensureHomeTeam: () => Promise<void>;
@@ -11,7 +12,7 @@ export function createTeamMethods(mongoose: typeof import('mongoose')): TeamMeth
   async function ensureHomeTeam(): Promise<void> {
     const Team = mongoose.models.VeraTeam as Model<ITeam>;
     /* The unique index is what keeps one: two heads start together in an update, and it may not be there yet. */
-    await Team.createIndexes();
+    await createIndexesWithRetry(Team);
     try {
       await Team.updateOne({ kind: 'home' }, { $setOnInsert: { kind: 'home' } }, { upsert: true });
     } catch (error) {
