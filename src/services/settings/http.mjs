@@ -157,7 +157,8 @@ export const SERVICE_CALLERS = Object.freeze([
   { aud: "skills", accepts: ["skills"], signer: "skills", credential: "SKILLS_API_KEY", job: "skills" },
   { aud: "projects", accepts: ["projects"], signer: "projects", credential: "PROJECTS_API_KEY", job: "skills" },
   // The memory gate asks for the work on one person's archive; its bearer is the key the head presents to it, which no tenant file declares (`gate-key.mjs`).
-  { aud: "memory", accepts: ["memory"], signer: "memory", credential: "MEMORY_GATE_KEY", job: "memory" },
+  // `outsiders`: it works on a person account's archive too, and reads the key of their own that pays for it; no model or account of the installation's.
+  { aud: "memory", accepts: ["memory"], signer: "memory", credential: "MEMORY_GATE_KEY", job: "memory", outsiders: true },
 ]);
 const ID = /^[0-9a-zA-Z-]{7,64}$/;
 const REF = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
@@ -303,7 +304,7 @@ export function createServer({ settings, accounts, linkedAccounts, googleAccount
         const jobRoute = req.method === "GET" && accounts !== undefined && (url.pathname === "/v1/accounts/model" || url.pathname === "/v1/accounts/route" || url.pathname === "/v1/accounts/own-key");
         const service = jobRoute && given ? SERVICE_CALLERS.find((entry) => { const own = serviceKey(entry.credential); return own !== "" && sameSecret(given, own); }) : undefined;
         if (service) {
-          const forwarded = identify(req.headers, service.accepts, service.signer ? ["head", service.signer] : ["head"]);
+          const forwarded = identify(req.headers, service.accepts, service.signer ? ["head", service.signer] : ["head"], service.outsiders === true && url.pathname === "/v1/accounts/own-key");
           if (!forwarded.ok) throw new HttpError(forwarded.status, forwarded.reason, forwarded.status === 401 ? "unauthorized" : "forbidden");
           who = forwarded.caller.email ?? null;
           signedBy = forwarded.caller.via ?? null;

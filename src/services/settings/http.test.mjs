@@ -16,7 +16,6 @@ async function start(t, options = {}, extra = {}) {
   const logs = [];
   const server = createServer({
     settings: s.settings,
-    ...extra,
     bearer: () => KEY,
     // Stands in for the signed identity of src/secrets/identity.mjs: the header names who, or the request is refused.
     identify: (headers) => {
@@ -24,6 +23,7 @@ async function start(t, options = {}, extra = {}) {
       return who ? { ok: true, caller: who } : { ok: false, status: 401, reason: "the request names nobody" };
     },
     log: (line) => logs.push(line),
+    ...extra,
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => {
@@ -447,4 +447,21 @@ test("the faces are told to any signed-in person, one with no capability include
   assert.equal(answer.json.style, "flat");
   assert.deepEqual(answer.json.looks.studio, { character: "owl" });
   assert.equal((await call("/v1/face", { identity: null })).status, 401);
+});
+
+test("the memory service's bearer reads the own key of a person account, and no model or account of theirs", async (t) => {
+  const opened = [];
+  const { call } = await start(t, {}, {
+    serviceKey: (credential) => (credential === "MEMORY_GATE_KEY" ? "m".repeat(40) : ""),
+    accounts: { keys: { read: async (caller, provider) => ({ provider, own: true, key: `of-${caller.userId}` }) } },
+    identify: (_headers, _aud, _signers, outsiders) => {
+      opened.push(outsiders);
+      return outsiders ? { ok: true, caller: { userId: "u1", address: "pat@outside.test", outside: true } } : { ok: false, status: 401, reason: "not open to people outside the installation" };
+    },
+  });
+  const asked = (path) => call(path, { bearer: "m".repeat(40) });
+  assert.deepEqual((await asked("/v1/accounts/own-key?provider=vendor-openai")).json, { provider: "vendor-openai", own: true, key: "of-u1" });
+  assert.equal((await asked("/v1/accounts/model")).status, 401);
+  assert.equal((await asked("/v1/accounts/route?service=claude")).status, 401);
+  assert.deepEqual(opened, [true, false, false]);
 });
