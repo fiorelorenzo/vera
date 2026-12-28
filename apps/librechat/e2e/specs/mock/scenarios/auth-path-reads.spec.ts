@@ -42,7 +42,12 @@ async function seedAgentWithFile(author: string, fileId: string): Promise<Object
   return _id;
 }
 
-async function grantOnAgent(userId: string, agentId: ObjectId, grantedBy: string, permBits: number) {
+async function grantOnAgent(
+  userId: string,
+  agentId: ObjectId,
+  grantedBy: string,
+  permBits: number,
+) {
   await withMongo((db) =>
     db.collection('aclentries').insertOne({
       principalType: 'user',
