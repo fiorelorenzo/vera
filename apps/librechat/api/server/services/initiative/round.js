@@ -125,7 +125,7 @@ async function modelFor(
 }
 
 /** The voice's matters still to be checked, as the model is given them. */
-async function knownMatters({ person, voice }) {
+async function knownMatters({ person, voice, items = [] }) {
   const rows = (await db.getVoiceMatters(person.id, voice)).filter(ofRounds);
   const closed = await matters.closedKeys(
     person.id,
@@ -133,23 +133,29 @@ async function knownMatters({ person, voice }) {
   );
   /** A page has one address for all it shows: its closed matters are given too, or one would come back under a new name. */
   const fromPage = (row) => row.sources.some(({ ref }) => ref.includes(PAGE_REF));
-  return (
-    rows
-      /** A matter that asks to sign in is the check's own: no round can look at its source or report it. */
-      .filter((row) => !row.sources.some(({ kind }) => kind === SIGN_IN))
-      .filter((row) => !closed.has(row.key) || fromPage(row))
-      .sort((a, b) => Number(closed.has(a.key)) - Number(closed.has(b.key)))
-      .slice(0, MAX_KNOWN)
-      .map((row) => ({
-        title: row.title,
-        ...(closed.has(row.key) && { closed: true }),
-        sources: row.sources.map(({ kind, ref }) => ({
-          kind: kind === 'topic' ? 'chat' : kind,
-          ref,
-        })),
-        ...(row.deadline ? { deadline: row.deadline } : {}),
-      }))
-  );
+  /** A matter that asks to sign in is the check's own: no round can look at its source or report it. */
+  const given = rows.filter((row) => !row.sources.some(({ kind }) => kind === SIGN_IN));
+  const open = given.filter((row) => !closed.has(row.key));
+  /**
+   * What the person answered is given too, or a round finds it again as new: first what rests on one of its own new items,
+   * however old, since a new request there is dropped unless the round knows to say what sets it apart, then the latest.
+   */
+  const own = new Set(items.flatMap(({ id, key }) => [id, key]));
+  const onItem = (row) => row.sources.some(({ ref }) => own.has(ref));
+  const done = given
+    .filter((row) => closed.has(row.key) && (matters.isAnswered(row) || fromPage(row)))
+    .sort(
+      (a, b) => Number(onItem(b)) - Number(onItem(a)) || new Date(b.stateAt) - new Date(a.stateAt),
+    );
+  return [...open.slice(0, MAX_KNOWN), ...done.slice(0, MAX_KNOWN)].map((row) => ({
+    title: row.title,
+    ...(closed.has(row.key) && { closed: true }),
+    sources: row.sources.map(({ kind, ref }) => ({
+      kind: kind === 'topic' ? 'chat' : kind,
+      ref,
+    })),
+    ...(row.deadline ? { deadline: row.deadline } : {}),
+  }));
 }
 
 /**
@@ -349,6 +355,8 @@ async function runLastPass({ person, ref, voices }, { zoneOf, languageOf, loadPe
     brief.urgent = [...(brief.urgent ?? []), ...held].map(({ key, private: hidden }) => ({
       key,
       private: hidden,
+      /** Its `private` was said of what the matter held at an earlier pass. */
+      ...(marked.has(key) ? {} : { held: true }),
       at: since(key) ?? brief.at,
       day: due.get(key),
     }));

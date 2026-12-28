@@ -149,13 +149,19 @@ export function notificationsIn(locale) {
 
     signIn: ({ service }) => notification(titled(s.signIn.title, service), s.signIn.text),
 
-    /** A matter that cannot wait: its title and when it is due, or (`title` null) only that there is one. */
-    urgent: ({ title, deadline, timeZone, locale: at = locale ?? "en" }) => {
-      if (title === null) return notification(s.urgent.hidden, s.urgent.something);
+    /**
+     * A matter that cannot wait: its title, when it is due and the start of what was found (`detail`). With `title` null its words stay
+     * off the lock screen: when it is due, the voice it is of (`label`) and the kind of thing it comes from (`source`).
+     */
+    urgent: ({ title, detail, label, source, deadline, timeZone, locale: at = locale ?? "en" }) => {
       const zone = timeZone ? { timeZone } : {};
       const day = new Intl.DateTimeFormat(at, { day: "numeric", month: "long", ...zone }).format(deadline);
       const time = new Intl.DateTimeFormat(at, { hour: "2-digit", minute: "2-digit", hourCycle: "h23", ...zone }).format(deadline);
-      return notification(title, s.urgent.due(day, time));
+      if (title === null) {
+        const from = Object.hasOwn(s.urgent.from, source) ? s.urgent.from[source] : null;
+        return notification(label ? titled(s.urgent.of, label) : s.urgent.hidden, s.urgent.due(day, time, from));
+      }
+      return notification(title, [s.urgent.due(day, time), sentence(detail)].filter(Boolean).join(" "));
     },
 
     /** A connected service refuses because the person's sign-in to it ended. */
