@@ -259,5 +259,11 @@ export * from './postgres/import';
 export * from './postgres/mongo';
 
 export { migrateMCPReservationIndex } from './migrations/mcpReservations';
-export type { TeamRecord, MembershipRecord, TeamHandOn, TeamMethods } from './methods/team'; // TENANT-ONLY
+export type {
+  TeamRecord,
+  MembershipRecord,
+  TeamHandOn,
+  TeamMethods,
+  HandOnRules,
+} from './methods/team'; // TENANT-ONLY
 export type { TeamRole } from './models/team'; // TENANT-ONLY

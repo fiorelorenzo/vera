@@ -78,7 +78,7 @@ Making a team needs the installation capability `teams.create`; inviting needs `
 
 A person is in one team at most for now, so on an installation whose accounts are its own team nobody can make a second one.
 
-When a team's only owner is erased, it passes to its longest-standing administrator, else its longest-standing member, and closes when there is nobody.
+When a team's only owner is erased, it passes to its longest-standing administrator, else its longest-standing member, whose account can own it (not ended, not a guest's, not being erased too), who is told by mail where mail is on. With nobody left, what the team owns goes with the erased account and the team closes.
 
 ## Capabilities
 

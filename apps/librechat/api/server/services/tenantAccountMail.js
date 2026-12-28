@@ -157,6 +157,21 @@ function createAccountMail(deps = {}) {
       }),
     );
 
+  /** Tells somebody a team passed to them because its owner's account was erased. */
+  const teamHandedOn = (email, team) =>
+    guarded('team_owner', async () => {
+      if (!mailOn()) {
+        return { state: 'off' };
+      }
+      const { language } = await readerAt(email);
+      return mailer().send({
+        to: email,
+        kind: 'team_owner',
+        language,
+        prepare: async (url) => ({ team, link: url }),
+      });
+    });
+
   async function remember(user, hash, req) {
     const userId = String(user._id);
     const at = new Date();
@@ -209,7 +224,7 @@ function createAccountMail(deps = {}) {
     });
   }
 
-  return { link, requestReset, verifyAddress, ended, erased, noticeSignIn, readerAt };
+  return { link, requestReset, verifyAddress, ended, erased, teamHandedOn, noticeSignIn, readerAt };
 }
 
 let shared;
