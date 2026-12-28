@@ -51,7 +51,7 @@ const log = (event) => process.stdout.write(`${JSON.stringify({ at: new Date().t
 mkdirSync(join(stateDir, "repos"), { recursive: true, mode: 0o700 });
 const access = serviceAccess({ aud: "projects" });
 const mongo = createMongo({ tenantId: loadTenant(tenantDir()).id });
-const records = createRecords({ mongo });
+const records = createRecords({ mongo, teamsOn: () => tenant()?.features.teams === true });
 const store = createStore({ root: join(stateDir, "repos") });
 /** The tenant file as it is now, the last good copy while it is being edited: its language picks the built-in frame. */
 const tenant = fileSettings(tenantDir).current;
