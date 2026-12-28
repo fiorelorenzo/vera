@@ -1205,8 +1205,7 @@ const initializeClientWithProvider = async ({
       new Set(
         Array.isArray(agent.subagents?.agent_ids)
           ? agent.subagents.agent_ids.filter(
-              (id) =>
-                typeof id === 'string' && id && id !== agent.id && helperInTurn(req, id),
+              (id) => typeof id === 'string' && id && id !== agent.id && helperInTurn(req, id),
             )
           : [],
       ),
