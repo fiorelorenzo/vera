@@ -72,7 +72,7 @@ const KNOWN = {
   'packages/api/src/agents/initialize.ts': { calls: 3, because: BY_OPTIONS },
   'packages/api/src/agents/memory.ts': { calls: 1, because: BY_OPTIONS },
   'packages/api/src/agents/remoteSdk/client.ts': { calls: 1, because: BY_OPTIONS },
-  'packages/api/src/agents/run.ts': { calls: 8, called: 'summaries on another provider' },
+  'packages/api/src/agents/run.ts': { calls: 8, called: 'summaries' },
   'packages/api/src/endpoints/anthropic/initialize.ts': { calls: 2, called: 'Anthropic' },
   'packages/api/src/endpoints/anthropic/llm.ts': { calls: 1, because: BY_OPTIONS },
   'packages/api/src/endpoints/anthropic/vertex.ts': { calls: 1, called: 'Anthropic on Vertex' },
@@ -85,6 +85,7 @@ const KNOWN = {
   'packages/api/src/endpoints/google/llm.ts': { calls: 1, because: BY_OPTIONS },
   'packages/api/src/endpoints/models.ts': { calls: 3, because: NO_CALL },
   'packages/api/src/endpoints/openai/config.ts': { calls: 3, because: BY_OPTIONS },
+  'packages/api/src/endpoints/ownVendor.ts': { calls: 3, called: 'OpenAI' },
   'packages/api/src/endpoints/openai/initialize.ts': { calls: 2, called: 'OpenAI' },
   'packages/api/src/files/mistral/crud.ts': {
     calls: 2,
@@ -279,25 +280,36 @@ const CASES = {
     await expect(options('Gateway', 'm-1')).rejects.toThrow(NEEDED);
     await expect(options('Typed', 'm-1')).rejects.toThrow(NEEDED);
   },
-  'summaries on another provider': () => {
+  /* The installation's summary settings name a provider, a model, a key and an address: none of it is a person account's. */
+  summaries: async () => {
     const { createRun } = require('@librechat/api');
-    return expect(
-      createRun({
-        agents: [
-          {
-            id: 'agent_vera',
-            provider: 'anthropic',
-            model: 'claude-sonnet-5',
-            model_parameters: { model: 'claude-sonnet-5' },
-            tools: [],
-            summarization: { provider: 'openAI', model: 'gpt-5' },
-          },
-        ],
-        user: person(),
-        appConfig: { endpoints: endpoints() },
-        signal: new AbortController().signal,
-      }),
-    ).rejects.toThrow(NEEDED);
+    const { Run } = require('@librechat/agents');
+    const create = jest.spyOn(Run, 'create');
+    await createRun({
+      agents: [
+        {
+          id: 'agent_vera',
+          provider: 'anthropic',
+          model: 'claude-sonnet-5',
+          model_parameters: { model: 'claude-sonnet-5' },
+          tools: [],
+        },
+      ],
+      summarizationConfig: {
+        provider: 'Gateway',
+        model: 'm-1',
+        parameters: { baseURL: base, apiKey: INSTALLATION },
+      },
+      user: person(),
+      appConfig: { endpoints: endpoints() },
+      signal: new AbortController().signal,
+    });
+    const [{ summarizationConfig }] = create.mock.calls[0][0].graphConfig.agents;
+    create.mockRestore();
+    expect(summarizationConfig).toMatchObject({ provider: 'anthropic', model: 'claude-sonnet-5' });
+    const said = JSON.stringify(summarizationConfig);
+    expect(said).not.toContain(INSTALLATION);
+    expect(said).not.toContain(base);
   },
   assistants: () =>
     expect(
@@ -407,6 +419,35 @@ describe('a person account never spends the installation’s money', () => {
     expect(modelCalls).toEqual([]);
   });
 
+  it('builds their client at the vendor’s own address, with their key and nothing configured here', async () => {
+    const api = require('@librechat/api');
+    api.setTenantPlaceholderResolver((value) =>
+      value.replace('{{VERA_IDENTITY:own-key}}', 'signed'),
+    );
+    await api.noteOwnKeyHolder(uid, ['vendor-openai', 'vendor-anthropic', 'vendor-google']);
+    keyAnswer = { own: true, key: 'sk-pat-own' };
+    process.env.ANTHROPIC_USE_VERTEX = 'true';
+    const openai = await options('openAI', 'gpt-5.6');
+    const anthropic = await options('anthropic', 'claude-sonnet-5');
+    const google = await options('google', 'gemini-3.5-flash');
+    expect(openai.configOptions.baseURL).toBe('https://api.openai.com/v1');
+    expect(anthropic.llmConfig.anthropicApiUrl).toBe('https://api.anthropic.com');
+    expect(anthropic.llmConfig.clientOptions.baseURL).toBe('https://api.anthropic.com');
+    for (const built of [openai, anthropic, google]) {
+      const said = JSON.stringify(built);
+      expect(said).toContain('sk-pat-own');
+      expect(said).not.toContain(INSTALLATION);
+      expect(said).not.toContain(base);
+    }
+    await expect(options('openAI', 'gpt-5')).rejects.toThrow(NEEDED);
+    /* Named without the role, the vendor's client is not the one built, so their key is sent nowhere. */
+    const unnamed = { id: uid, email: person().email };
+    await expect(options('openAI', 'gpt-5.6', unnamed)).rejects.toThrow(NEEDED);
+    for (const vendor of ['vendor-openai', 'vendor-anthropic', 'vendor-google']) {
+      await api.forgetOwnKeyHolder(uid, vendor);
+    }
+  });
+
   it('ends a turn whose key was removed in the middle of it, before the next call', async () => {
     const api = require('@librechat/api');
     const { initializeModel } = require('@librechat/agents');
@@ -415,11 +456,11 @@ describe('a person account never spends the installation’s money', () => {
       signedFor.push(who.role);
       return value.replace('{{VERA_IDENTITY:own-key}}', 'signed');
     });
-    await api.noteOwnKeyHolder(uid, ['openai']);
+    await api.noteOwnKeyHolder(uid, ['vendor-openai']);
     keyAnswer = { own: true, key: 'sk-pat-own' };
-    const { llmConfig, configOptions } = await options('openAI', 'gpt-5');
+    const { llmConfig, configOptions } = await options('openAI', 'gpt-5.6');
     expect(llmConfig.apiKey).toBe('sk-pat-own');
-    await api.forgetOwnKeyHolder(uid, 'openai');
+    await api.forgetOwnKeyHolder(uid, 'vendor-openai');
     keyAnswer = { own: false };
     const model = initializeModel({
       provider: 'openAI',
