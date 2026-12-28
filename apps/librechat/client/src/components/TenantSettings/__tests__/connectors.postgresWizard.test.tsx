@@ -77,7 +77,6 @@ const POSTGRES = {
     help: { en: ['Use a user made for this', 'Keep it reachable'] },
   },
   readTools: ['search_objects'],
-  voices: 'chat',
   check: {
     tool: 'search_objects',
     arguments: { object_type: 'schema' },

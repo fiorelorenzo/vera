@@ -23,7 +23,7 @@ const KEY = KEYS.head;
 const TOKEN = "t".repeat(40);
 const [ADA, GRACE, EVE] = ["a", "b", "e"].map((c) => c.repeat(24));
 const PROJECT = "1".repeat(24);
-const TENANT = { access: { owner: "ada@example.com" }, roles: [{ name: "team", members: ["grace@example.com", "eve@example.com"] }] };
+const TENANT = { access: { owner: "ada@example.com" }, roles: [{ name: "team", members: ["grace@example.com", "eve@example.com"] }], voices: [{ id: "chat" }] };
 
 const matches = (doc, filter) =>
   Object.entries(filter).every(([key, wanted]) => {
@@ -54,7 +54,7 @@ test("a shared page is edited by a member under their own name, hidden from othe
   };
   const dir = mkdtempSync(join(tmpdir(), "projects-sharing-"));
   const access = serviceAccess({ aud: "projects", tenant: TENANT, tenantId: "t" });
-  const projects = createProjects({ store: createStore({ root: join(dir, "repos") }), records: createRecords({ mongo: database(data) }), frame: () => ({ "status.md": "## Now\n" }), proposals: createProposals({ root: join(dir, "proposals") }) });
+  const projects = createProjects({ store: createStore({ root: join(dir, "repos") }), records: createRecords({ mongo: database(data) }), tenant: () => TENANT, frame: () => ({ "status.md": "## Now\n" }), proposals: createProposals({ root: join(dir, "proposals") }) });
   const server = serveMcp({ port: 0, token: TOKEN, serverName: "projects", tools: [], call: async () => ({}), http: createHttp({ projects, authorize: access.authorize, fileBytes: 1024 }) });
   await once(server, "listening");
   t.after(() => {

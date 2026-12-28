@@ -37,7 +37,7 @@ const OTHER = "b".repeat(24);
 const APP = 10;
 const API = 11;
 
-async function world(t, { features = {} } = {}) {
+async function world(t, { features = {}, first = "chat" } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "repositories-"));
   const env = { VERA_VAULT_KEY_FILE: join(dir, "vault.key") };
   const clock = { at: Date.parse("2026-12-25T10:00:00Z") };
@@ -51,7 +51,7 @@ async function world(t, { features = {} } = {}) {
     ],
     aclentries: [shared("bo", 3), shared("vi", 1), shared("gus", 1)],
   });
-  const tenant = { id: "homebase", domain: "vera.example.test", features: { code: false, ...features }, code: { githubApp: { appId: 1, privateKey: "KEY", slug: "vera-test", clientId: "Iv1.test", clientSecret: "SECRET" } } };
+  const tenant = { id: "homebase", domain: "vera.example.test", voices: [{ id: first, softDefault: true }, { id: "builder" }, { id: "writer" }], features: { code: false, ...features }, code: { githubApp: { appId: 1, privateKey: "KEY", slug: "vera-test", clientId: "Iv1.test", clientSecret: "SECRET" } } };
   const forgotten = [];
   const audit = { record: () => {} };
   const tenantNow = async () => tenant;
@@ -164,6 +164,15 @@ test("only who reads a repository on GitHub, and may edit the project, links it"
   w.github.world.repos[APP].private = false;
   assert.equal((await w.link("ada")).body.code, "not_installed");
   assert.deepEqual(w.stored().map((each) => each.fullName), ["acme/api"]);
+});
+
+test("the first agent reaches its chat's project whatever the file calls it, and no other id does", async (t) => {
+  const w = await world(t, { first: "main" });
+  await w.signIn("ada", 1);
+  const { id } = (await w.link("ada")).body;
+  w.mongo.data.chatprojects[0].voice = "builder";
+  assert.equal((await w.token("ada", id, { voice: "main" })).status, 200);
+  assert.equal((await w.token("ada", id, { voice: "chat" })).status, 404);
 });
 
 test("a chat reaches only the project it is in, and a token goes to the code reader alone", async (t) => {

@@ -4,10 +4,10 @@ Due modi per far fare qualcosa a Vera senza chiederlo ogni volta.
 
 ## Una chat pianificata
 
-Una voce esegue un prompt a orari fissi e lascia il risultato in una chat.
+Un agente esegue un prompt a orari fissi e lascia il risultato in una chat.
 
 1. Premi **Pianificate** nella barra laterale.
-2. Premi **Nuova pianificazione**. Scrivi il prompt, scegli la voce e la frequenza.
+2. Premi **Nuova pianificazione**. Scrivi il prompt, scegli l'agente e la frequenza.
 3. Leggi il risultato in **Esecuzioni recenti**. **Esegui ora** la prova subito.
 
 Un'esecuzione che aspetta il tuo sì lo attende nella sua chat.

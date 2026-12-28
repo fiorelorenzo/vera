@@ -54,7 +54,7 @@ function parseRequest(body) {
   }
   const { plan, voice } = body;
   if (voice !== undefined && !VOICE.test(voice)) {
-    return { error: 'voice is the id of a voice' };
+    return { error: '`voice` is the id of an agent' };
   }
   if (op === 'links') {
     return { op, userId, email, project, voice };

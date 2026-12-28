@@ -72,7 +72,7 @@ async function triage({ items, voices, general, model }) {
     cost.completionTokens = reply.completion ?? 0;
     answer = answered(reply.message.content);
   } catch (error) {
-    logger.warn(`[initiative] the new items were not sorted among the voices (${error?.message})`);
+    logger.warn(`[initiative] the new items were not sorted among the agents (${error?.message})`);
   }
   return {
     voices: items.map((_item, index) => {

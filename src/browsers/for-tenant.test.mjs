@@ -49,7 +49,7 @@ test("a tenant id docker names cannot be built from fails to load with a browser
 });
 
 test("a containerBrowser browser that is neither a voice nor a profile a mount drives fails to load, naming it", () => {
-  assert.throws(() => load({ browser: true, block: BLOCK.replace("acme:", "ghost:") }), /names "ghost", which is neither a voice nor the profile a browser mount drives/);
+  assert.throws(() => load({ browser: true, block: BLOCK.replace("acme:", "ghost:") }), /names "ghost", which is neither an agent nor the profile a browser mount drives/);
 });
 
 test("browserProfilesFor: the container browsers' methods with a block, NotEnabled for every method without one", async () => {

@@ -58,7 +58,7 @@ const tenant = fileSettings(tenantDir).current;
 const frame = () => installationFrame({ dir: join(tenantDir(), "projects", "frame"), language: tenant()?.locale?.default, log });
 const proposals = createProposals({ root: join(stateDir, "proposals") });
 const removed = createRemoved({ stateDir, records, log });
-const projects = createProjects({ store, records, frame, proposals, removed, memory: () => tenant()?.features.memory !== false });
+const projects = createProjects({ store, records, tenant, frame, proposals, removed, memory: () => tenant()?.features.memory !== false });
 // A write a restart cut off leaves a lock, or changes staged for the next commit: put every repository back before serving.
 await store.recover();
 // A project deleted while this service was off, or before it removed anything, still has its folder (`removed.mjs`). Not waited for: a database

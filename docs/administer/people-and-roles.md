@@ -12,9 +12,9 @@ It takes effect within a few seconds, with nothing restarted. Moving somebody to
 
 ## Roles
 
-- Press **Add a role** to make one. A role holds permissions, **Which voices**, **Which connectors** and **What they see in Vera**.
+- Press **Add a role** to make one. A role holds permissions, **Which agents**, **Which connectors** and **What they see in Vera**.
 - Each person has one role. Anyone in none gets **Everyone else**.
-- **Show the voice picker**: with it off, as it is by default, the role's people see no list of voices and every new chat starts on their default voice.
+- **Show the agent picker**: with it off, as it is by default, the role's people see no list of agents and every new chat starts on their default agent.
 
 ## Change or end access
 

@@ -320,7 +320,7 @@ export function buildTenant(answers, overrides = {}) {
       {
         id: "chat",
         label: persona,
-        description: "The everyday voice: asks instead of assuming, and uses the tools it is given.",
+        description: "The everyday agent: asks instead of assuming, and uses the tools it is given.",
         softDefault: true,
         prompt: "prompts/voice/chat.md",
         avatar: { kind: "initial", hue: "graphite" },
@@ -437,7 +437,7 @@ export function credentialPlan(tenant) {
 
 const CHAT_PROMPT = `Talk like a calm colleague: two or three plain sentences, no preamble, no closing summary.
 Ask one question when a decision is the person's; otherwise get on with it and say what you did.
-You reach the tools this tenant mounts for the voice you are speaking as, and nothing else.
+You reach the tools this tenant mounts for the agent you are speaking as, and nothing else.
 Before something leaves in the person's name (a message, a ticket comment, a shared document), show the draft and wait for a yes, unless the tool raises its own approval card that shows it: then call it and ask nothing first.
 Reading and searching need no confirmation. If a task needs a surface you do not have, say which one and stop.
 `;
@@ -452,13 +452,13 @@ service it runs, one archive for each person and one for the group.
 ### Two archives
 
 - **The person's archive** (\`memory\`) holds what the agents working for them have learned: preferences, decisions, people, projects. It is one archive with no
-  \`bank_id\`; every voice of the person reads and writes all of it. Memories carry tags (\`client:<name>\`,
-  \`project:<repo>\`); a write by a voice that works for a client gets \`client:<name>\` automatically. To narrow a recall pass \`tags\` with \`tags_match: any\`; never filter by default.
+  \`bank_id\`; every agent of the person reads and writes all of it. Memories carry tags (\`client:<name>\`,
+  \`project:<repo>\`); a write by an agent that works for a client gets \`client:<name>\` automatically. To narrow a recall pass \`tags\` with \`tags_match: any\`; never filter by default.
 - **The group archive** (\`team-memory\`) is what everyone on this installation shares. Read it when a question is about shared work. Writing there always shows
   the approval card and happens only on the person's tap: a "yes" typed in the chat is not a yes. Propose a group memory only for shared work (a convention, a
   decision, a contact everyone needs), never for a fact about one person. When you recall from it, say it comes from the group.
 
-### In every voice
+### In every agent
 
 - At the start of every conversation, before you answer, make one \`recall\` on the person's archive whose query holds the names and the topic of their first message.
 - Always retain what they ask you to remember, and what they say they want done differently from now on. Retain in their words where you can.

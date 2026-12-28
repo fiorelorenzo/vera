@@ -1618,7 +1618,7 @@ describe('TENANT-ONLY: an outside server that does not answer', () => {
       },
     );
 
-  /** Two connectors of the voice, `docs` and `mail`; `mail` fails as `error` says. */
+  /** Two connectors of the agent, `docs` and `mail`; `mail` fails as `error` says. */
   function two(error: Error, url = 'https://mail.vendor.example/mcp') {
     const { check, deps } = setup(['search_mcp_docs', 'search_mcp_mail']);
     deps.getServerConfigs = jest.fn(async () => ({

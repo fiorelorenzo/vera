@@ -172,7 +172,7 @@ function voiceFor(agentId, label, env) {
   const voice = voiceOfAgent(agentId, env);
   if (voice === undefined) {
     throw new WorkspaceFileError(
-      `${label}: this call is not made by a voice, so it has no workspace folder to read from.`,
+      `${label}: this call is not made by an agent, so it has no workspace folder to read from.`,
     );
   }
   return voice;

@@ -12,9 +12,9 @@ Vale entro pochi secondi, senza riavvii. Spostare qualcuno in un altro ruolo, o 
 
 ## Ruoli
 
-- Premi **Aggiungi un ruolo** per crearne uno. Un ruolo ha i permessi, **Quali voci**, **Quali connettori** e **Cosa vedono in Vera**.
+- Premi **Aggiungi un ruolo** per crearne uno. Un ruolo ha i permessi, **Quali agenti**, **Quali connettori** e **Cosa vedono in Vera**.
 - Ogni persona ha un solo ruolo. Chi non ne ha nessuno ha quello di **Tutti gli altri**.
-- **Mostra il selettore delle voci**: spento, com'è in partenza, le persone del ruolo non vedono nessun elenco di voci e ogni nuova chat parte dalla loro voce predefinita.
+- **Mostra il selettore degli agenti**: spento, com'è in partenza, le persone del ruolo non vedono nessun elenco di agenti e ogni nuova chat parte dal loro agente predefinito.
 
 ## Cambiare o chiudere l'accesso
 

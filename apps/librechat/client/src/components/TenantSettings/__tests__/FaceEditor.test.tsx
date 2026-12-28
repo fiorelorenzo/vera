@@ -241,7 +241,7 @@ describe('colour, accessories and glasses', () => {
 describe('the drawing style and the preview', () => {
   it('stages one style for all the voices, and choosing the one in use is no change', () => {
     setup(configOf([initial]));
-    const style = 'Drawing style, for all voices';
+    const style = 'Drawing style, for all agents';
     fireEvent.click(radio(style, 'Comic'));
     expect(sent().ops).toEqual([{ op: 'set', path: ['brand', 'faceStyle'], value: 'ink' }]);
     expect(screen.getAllByTestId('face').every((f) => f.getAttribute('data-style') === 'ink')).toBe(
@@ -272,7 +272,7 @@ it('is read only without the right to write settings, and can still be looked at
     index: 1,
     canWrite: false,
   });
-  for (const name of ['Face', 'Colour', 'Accessories', 'Drawing style, for all voices']) {
+  for (const name of ['Face', 'Colour', 'Accessories', 'Drawing style, for all agents']) {
     for (const input of within(group(name)).getAllByRole('radio')) {
       expect(input).toBeDisabled();
     }
