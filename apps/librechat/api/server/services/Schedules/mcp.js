@@ -26,8 +26,13 @@ function createMCPPreflight(options = {}) {
     getModelsConfig: (user) => getModelsConfig({ user }),
     getUser: (id) => methods.findUser({ _id: id }),
     getAppConfig,
-    /** TENANT-ONLY: a service the person turned off for their first agent does not stop its scheduled chats. */
-    turnedOffServers: require('~/server/services/tenantVera').offForSchedule,
+    /**
+     * TENANT-ONLY: a service the person turned off for their first agent does not stop its scheduled chats, and neither
+     * does a connector an agent of their own has lost.
+     */
+    turnedOffServers: async (user, agentId) =>
+      (await require('~/server/services/ownAgentLevels').lostForSchedule(user, agentId)) ??
+      require('~/server/services/tenantVera').offForSchedule(user, agentId),
     ensureConfigServers: (config, limit) =>
       getMCPServersRegistry().ensureConfigServers(config, limit),
     getServerConfigs: (userId, config, role) =>

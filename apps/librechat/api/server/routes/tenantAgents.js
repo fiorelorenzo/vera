@@ -3,11 +3,12 @@
  *
  * The agents the signed-in person made for themselves. The person is `req.user` of the verified session, never a query or a
  * body: somebody else's agent is not found, an administrator's asking included, and a guest has none. A saved agent runs
- * (`services/ownAgents.js`), is its person's alone (`services/ownAgentDoors.js`) and is a voice to the host services, but its
- * levels are not built, so every route answers 404 unless `VERA_OWN_AGENTS` is `true`.
+ * (`services/ownAgents.js`), is its person's alone (`services/ownAgentDoors.js`), is a voice to the host services and holds its
+ * connectors at their levels (`services/ownAgentLevels.js`); no page makes one yet, so every route answers 404 unless
+ * `VERA_OWN_AGENTS` is `true`.
  *
- *   GET    /api/tenant/agents              { agents, draft }
- *   GET    /api/tenant/agents/options      { connectors: [{ server, label, logo, mine }], look, answer, limits }
+ *   GET    /api/tenant/agents              { agents, draft }; an agent that lost a connector says which (`lost`)
+ *   GET    /api/tenant/agents/options      { connectors: [{ server, label, logo, mine, levels, missing }], look, answer, limits }
  *   POST   /api/tenant/agents/draft        { empty: true } | { from: id } | { edit: id }: { draft, dropped }; { sentence } is 501
  *   PUT    /api/tenant/agents/draft        any of name, description, look, answer, instructions, model, connectors: { draft, dropped }
  *   POST   /api/tenant/agents/draft/save   { agent, dropped }
@@ -17,8 +18,9 @@
  * `dropped` names the servers asked for that the person does not reach now. A refusal is `{ error, code }`.
  */
 const express = require('express');
+const { personLanguage } = require('@librechat/api');
 const { logger } = require('@librechat/data-schemas');
-const { requireJwtAuth } = require('~/server/middleware');
+const { requireJwtAuth, configMiddleware } = require('~/server/middleware');
 const { isGuest } = require('~/server/services/guestRole');
 const agents = require('~/server/services/tenantOwnAgents');
 
@@ -28,10 +30,7 @@ const missing = (res) => res.status(404).json({ error: 'not found', code: 'not_f
 
 router.use((_req, res, next) => {
   res.set('Cache-Control', 'no-store');
-  /*
-   * Closed until the agents can be opened: delete this line to open the routes. Before that, a connector's whole-server entry
-   * must not bring back a tool every voice of the installation denies (the levels, not built yet).
-   */
+  /* Closed until a page makes agents: delete this line to open the routes. */
   if (process.env.VERA_OWN_AGENTS !== 'true') return missing(res);
   return next();
 });
@@ -52,11 +51,12 @@ const answer = (work) => async (req, res) => {
 
 router.get(
   '/',
-  answer((req) => agents.listAgents(req.user)),
+  answer((req) => agents.listAgents(req.user, personLanguage(req.headers))),
 );
 router.get(
   '/options',
-  answer((req) => agents.optionsFor(req.user)),
+  configMiddleware,
+  answer((req) => agents.optionsFor(req.user, req.config)),
 );
 router.post(
   '/draft',

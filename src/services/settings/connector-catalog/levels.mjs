@@ -7,6 +7,9 @@
 //   read    tools that only read and are not in `readTools`, which also decides what asks in the chat and is left alone here
 //   files   a call that names a file of the server's own machine (`file_path`, `file:`, an attachment by path) is `never`, whatever the tool
 //   calls   a tool whose arguments decide, and writes only on its closed list of keys with plain texts (`closed`): `from` is the lowest level any call of it can have (what lists it), `to` the highest, `of(args)` the level of one call, the strict one when the arguments do not say
+//   unprepared  the write tools an agent of a person's own at "reads and prepares" runs none of: they delete, archive or bring back
+//   beyond      a write tool some of whose calls an agent at "reads and prepares" may not make, told by its arguments: `(args)` is whether this call
+//               deletes or empties something, or shows it to more people; or cannot be judged surely. Neither list changes a level of access from outside.
 //
 // A tool in none of these is unknown and offered to nobody. A connector added here or a tool its vendor adds stays so until somebody classifies it.
 //
@@ -123,6 +126,9 @@ const closed = (tool, keys, addresses = []) => {
   };
   return { from: tool.from, to: tool.to, keys: known, of };
 };
+
+/** Whether an argument of that name is anywhere in `value`, whatever it says: unarchiving is `false`. */
+const holdsName = (value, key) => value !== null && typeof value === "object" && Object.entries(value).some(([name, inner]) => name === key || holdsName(inner, key));
 
 /** Whether `key` is given a value anywhere in `value`. */
 const holdsKey = (value, key) => value !== null && typeof value === "object" && Object.entries(value).some(([name, inner]) => (name === key && given(inner)) || holdsKey(inner, key));
@@ -306,6 +312,100 @@ const telegram = {
     list_photos list_topics open_photo preview_custom_emoji search_public_chats transcribe_voice wait_for_events wait_for_new_message wait_for_settled_message`),
   send: names("forward_message reply_to_message send_message send_reaction"),
 };
+
+/** A text that says nothing: what replaces a content with it empties it. */
+const blank = (value) => typeof value === "string" && value.replace(/[\s\u200B-\u200D\uFEFF]/g, "") === "";
+const filled = (value) => typeof value === "string" && !blank(value);
+const present = (value) => value !== undefined && value !== null;
+const object = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+
+/** Whether `test` holds of `value` or of anything within it, a structure written out as text included. */
+const within = (value, test) => {
+  if (typeof value === "string" && WRITTEN_OUT.test(value)) {
+    try {
+      return within(JSON.parse(value), test);
+    } catch {
+      return true;
+    }
+  }
+  return test(value) || (value !== null && typeof value === "object" && Object.values(value).some((inner) => within(inner, test)));
+};
+
+/** A Gmail label change that trashes, marks as spam or takes out of the inbox, or brings back from the trash or spam. */
+const movesMail = (args) => /TRASH|SPAM/i.test(JSON.stringify([args.add_label_ids ?? null, args.remove_label_ids ?? null])) || /INBOX/i.test(JSON.stringify(args.remove_label_ids ?? null));
+
+/* The operations of a batch that take nothing away. One that replaces a text does when the new one, under `replaces`, says nothing. */
+const DOC_KEEPS = new Set(
+  names(`
+    create_bullet_list create_header_footer create_named_range find_replace format_text insert_doc_tab insert_image insert_page_break insert_section_break insert_table
+    insert_table_column insert_table_row insert_text merge_table_cells pin_table_header_rows replace_named_range_content replace_text unmerge_table_cells update_doc_tab
+    update_document_style update_paragraph_style update_section_style update_table_cell_style update_table_column_properties update_table_row_style`),
+);
+const DOC_REPLACES = { find_replace: "replace_text", replace_named_range_content: "text", replace_text: "text" };
+const SLIDE_KEEPS = new Set(names("createShape createSlide insertText replaceAllText updatePageElementTransform updateParagraphStyle updateTextStyle"));
+/* An update of a form's item or settings clears whatever its mask names and it does not give: which, the call does not say surely. */
+const FORM_KEEPS = new Set(names("createItem moveItem"));
+
+/** Whether every one of `list` passes `keeps`; a list that is not one cannot be judged. */
+const all = (list, keeps) => Array.isArray(list) && list.every((each) => object(each) && keeps(each));
+const docKeeps = (operation) => DOC_KEEPS.has(operation.type) && (!Object.hasOwn(DOC_REPLACES, operation.type) || filled(operation[DOC_REPLACES[operation.type]]));
+const slideKeeps = (request) => Object.keys(request).every((key) => SLIDE_KEEPS.has(key)) && (!("replaceAllText" in request) || filled(request.replaceAllText?.replaceText));
+
+/** The visibilities that show an event to nobody who does not already see the calendar. */
+const QUIET_EVENT = ["", "default", "private", "confidential"];
+
+google.beyond = {
+  batch_modify_gmail_message_labels: movesMail,
+  modify_gmail_message_labels: movesMail,
+  manage_event: (args) => !absentOr(args.visibility, QUIET_EVENT),
+  resize_sheet_dimensions: (args) => given(args.delete_rows) || given(args.delete_row_range) || given(args.delete_columns),
+  // An empty text written into a cell empties it; a cell left out of a row (`null`) is left as it was.
+  modify_sheet_values: (args) => given(args.clear_values) || within(rows(args.values), blank),
+  // The trash, both ways, and content replaced by none: a rich text document can say nothing in many bytes.
+  update_drive_file: (args) => present(args.trashed) || ["content", "description", "name", "mime_type"].some((key) => blank(args[key])) || /^\s*\{\\rtf/.test(text(args.content)),
+  find_and_replace_doc: (args) => !filled(args.replace_text),
+  // With an end the text replaces what the range held.
+  modify_doc_text: (args) => blank(args.text) && present(args.end_index),
+  update_doc_headers_footers: (args) => !filled(args.content),
+  batch_update_doc: (args) => !all(args.operations, docKeeps),
+  batch_update_presentation: (args) => !all(args.requests, slideKeeps),
+  batch_update_form: (args) => !all(args.requests, (request) => Object.keys(request).every((key) => FORM_KEEPS.has(key))),
+};
+
+/* A retired label is an archived one. */
+linear.unprepared = names(`
+  DeleteDocument DeleteInitiative DeleteIssue DeleteProject RestoreDocument RestoreInitiative RestoreInitiativeLabel RestoreIssue RestoreIssueLabel RestoreProject
+  RestoreProjectLabel RetireInitiativeLabel RetireIssueLabel RetireProjectLabel`);
+
+/** A value that says nothing: on something that exists, giving it one of these clears what it had. */
+const nothing = (value) => value === null || blank(value) || (typeof value === "object" && value !== null && Object.keys(value).length === 0);
+
+/**
+ * One part of a Linear call that takes something away: a removal from a list, an unpinned document, a relation cut, an archive
+ * either way, and a change of a text that is a patch (what it takes out cannot be told) or a replacement by nothing.
+ */
+const takesAway = (part) =>
+  object(part) && ("isArchived" in part || "unrelatedTo" in part || part.keyDocument === false || part.type === "remove" || part.type === "patch" || (part.type === "replace" && !filled(part.value)));
+
+/* A view is its maker's own under a `User`; under a team or the workspace it is shared. */
+const ownView = (parent) => text(parent?.type).toLowerCase() === "user";
+/* A document moved, or made at the top of the workspace, is shown to other people or taken from them. */
+const MOVES_DOCUMENT = ["personal", "workspace", "parent", "parentDocument"];
+
+const linearBeyond = (tool) => (args) => {
+  if (within(args, takesAway)) return true;
+  if (/^(Update|Upsert|BulkUpdate)/.test(tool) && within(args, nothing)) return true;
+  if (/^Create\w*View$/.test(tool)) return !ownView(args.parent);
+  if (/^Update\w*View$/.test(tool)) return present(args.parent) && !ownView(args.parent);
+  if (tool === "CreateDocument") return given(args.workspace);
+  return tool === "UpdateDocument" && MOVES_DOCUMENT.some((key) => present(args[key]));
+};
+linear.beyond = Object.fromEntries(Object.keys(linear.calls).map((tool) => [tool, linearBeyond(tool)]));
+
+// A ticket's fields are cleared by giving them nothing.
+atlassian.beyond = { editJiraIssue: (args) => within(args, nothing) };
+
+whatsapp.unprepared = ["LabelRemoveFromChat"];
 
 /**
  * The arguments of the tools judged on their arguments that a write is never made with, by connector, as their schemas list them

@@ -12532,3 +12532,24 @@ describe('seedContextMeta', () => {
     expect(client.contextMeta).toBeUndefined();
   });
 });
+
+describe('the answer of a turn that went without a connector', () => {
+  it('carries the lost connectors and their line', () => {
+    const req = { user: { id: 'user-123' }, headers: {}, body: {}, config: {} };
+    const { noteLost } = require('~/server/services/ownAgentLevels');
+    noteLost(req, 'agent_own_x', 'Scout', [{ server: 'crm', label: 'CRM' }]);
+    const client = new AgentClient({
+      req,
+      res: {},
+      agent: { id: 'agent_own_x', endpoint: EModelEndpoint.openAI, model_parameters: {} },
+      contentParts: [],
+      collectedUsage: [],
+      artifactPromises: [],
+    });
+
+    expect(client.buildResponseMetadata().lostConnectors).toEqual({
+      servers: ['crm'],
+      notices: ['CRM is no longer available. Scout goes on without it.'],
+    });
+  });
+});
