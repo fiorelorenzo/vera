@@ -33,6 +33,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const SECTION = (name) => `<section aria-label="${name}"><h2>${name}</h2>${Array.from({ length: 220 }, (_, i) => `<p>${name} line ${i}: keep the shelf dry and the labels turned outwards.</p>`).join("")}<button onclick="fetch('/bought/${name.toLowerCase()}')">Order ${name}</button></section>`;
 const LONG_PAGE = `<title>Stores</title><main><h1>Stores</h1><p>Six rooms.</p><button onclick="document.querySelector('[aria-label=Forge]').remove()">Clear out</button>${["Attic", "Barn", "Cellar", "Depot", "Eaves", "Forge"].map(SECTION).join("")}<p>The spare key is under the green pot.</p></main>`;
 const PAGES = {
+  // A form that is drawn again: every element of it is another one, with the same words.
+  "/redraw": '<title>Redraw</title><main><button onclick="const f = document.querySelector(\'form\'); f.innerHTML = f.innerHTML">Draw again</button><form><input aria-label="Name" oninput="fetch(\'/typed/\' + this.value)"></form></main>',
   "/long": LONG_PAGE,
   "/ledger": `<title>Ledger</title><main><h1>Ledger</h1>${["January", "February", "March", "April", "May", "June"].map(SECTION).join("")}<p>The ledger code is under the red brick.</p></main>`,
   // The browser gives every copy of a generated text one uid, and a page may write what reads like the server's own heading.
@@ -280,6 +282,23 @@ test("one mount never gets a part of another's page, and a page another mount ch
   assert.match(after, new RegExp(`That part is gone from the page: no element ${forge} is on it now`));
   assert.doesNotMatch(after, /Forge line/);
   assert.match(await read(s.call, mine, { find: "Forge line 219" }), /Nothing found/);
+});
+
+test("on a page that drew its form again, the second call succeeds with no reading in between", { skip: SKIP, timeout: 120_000 }, async (t) => {
+  const s = await boot(t);
+  const page = selectedPageId((await s.call("new_page", { url: `${s.origin}/redraw` })).text);
+  const first = (await s.call("take_snapshot", { pageId: page })).text;
+  const uidOf = (text, what) => new RegExp(`uid=(\\S+) ${what}`).exec(text)[1];
+  const old = uidOf(first, 'textbox "Name"');
+  assert.equal((await s.call("click", { pageId: page, uid: uidOf(first, 'button "Draw again"') })).isError, false);
+  const gone = await s.call("fill", { pageId: page, uid: old, value: "ada" });
+  assert.equal(gone.isError, true);
+  assert.match(gone.text, new RegExp(`[Ee]lement ${old} is not on the page now`));
+  const now = uidOf(gone.text, 'textbox "Name"');
+  assert.notEqual(now, old);
+  assert.equal(s.asked("GET /typed/ada"), 0);
+  assert.equal((await s.call("fill", { pageId: page, uid: now, value: "ada" })).isError, false);
+  for (const until = Date.now() + 5000; !s.asked("GET /typed/ada"); await sleep(50)) assert.ok(Date.now() < until, "the new field was not filled");
 });
 
 test("on a page of generated marks every part can be asked for, and a line shaped like a heading ends nothing", { skip: SKIP, timeout: 180_000 }, async (t) => {

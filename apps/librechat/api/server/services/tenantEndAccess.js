@@ -24,6 +24,7 @@
  */
 const { logger } = require('@librechat/data-schemas');
 const { tenantActive, mayManagePerson, isListedAddress } = require('./tenantAccess');
+const { isPerson } = require('./guestRole');
 
 const { retireCredentials: retire } = require('./retireCredentials');
 
@@ -36,11 +37,15 @@ const SERVICE_TIMEOUT_MS = 60_000;
  * Tells each host service that has something of the person's running that their access has ended (`accessEnded` of `TENANT_ERASURE`, which
  * the render writes from `src/erasure/registry.mjs`), with the identity only the head signs for erasing. Nothing of theirs is erased.
  */
-async function tellAccessEnded({ userId, email, tenantId }, env = process.env, send = fetch) {
+async function tellAccessEnded(
+  { userId, email, tenantId, outside },
+  env = process.env,
+  send = fetch,
+) {
   const urls = env.TENANT_ERASURE ? (JSON.parse(env.TENANT_ERASURE).accessEnded ?? []) : [];
   for (const url of urls) {
     const { erasureHeaders } = require('./tenantIdentity');
-    const headers = erasureHeaders({ userId, email, tenantId }, { env });
+    const headers = erasureHeaders({ userId, email, tenantId, outside }, { env });
     if (!headers) {
       throw new Error('no identity could be signed');
     }
@@ -107,7 +112,7 @@ function createEndAccess(deps) {
     if (email === normalizeEmail(actor?.email)) {
       return failure(403, 'self');
     }
-    const account = await User.findOne({ email }, '_id accessEndedAt tenantId').lean();
+    const account = await User.findOne({ email }, '_id role accessEndedAt tenantId').lean();
     if (!account && !isListedAddress(email)) {
       return failure(409, 'not_listed');
     }
@@ -168,7 +173,14 @@ function createEndAccess(deps) {
       machines = (await step('machines', () => revokeMachines(account._id))) ?? 0;
       await step('connections', () => deps.closeConnections(userId));
       await step('generations', () => deps.abortGenerations(userId, account.tenantId));
-      await step('running', () => deps.stopRunning({ userId, email, tenantId: account.tenantId }));
+      await step('running', () =>
+        deps.stopRunning({
+          userId,
+          email,
+          tenantId: account.tenantId,
+          ...(isPerson(account) ? { outside: true } : {}),
+        }),
+      );
       devices = (await step('push', () => deps.forgetPushState(userId))) ?? 0;
       await step('schedules', () => deps.pauseSchedules(account._id));
       await step('apiKeys', () => deps.deleteApiKeys(account._id));

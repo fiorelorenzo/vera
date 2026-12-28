@@ -41,6 +41,18 @@ test("no identity is a 401, a valid one names the user, only the owner's email i
   assert.equal(callerFromHeaders(head(SAM), { ...ctx(multi), key: { ...ctx(multi).key, keys: new Map() } }).status, 401, "another key signs nothing");
 });
 
+test("somebody outside the installation is their account: no roster, owned server or capability answers to their address", () => {
+  const key = readServiceIdentityKey("t");
+  // Listed as sales and as a server's owner: what an address opens to a member opens nothing to them.
+  const headers = head({ ...SAM, outside: true, aud: "crm" });
+  assert.equal(callerFromHeaders(headers, ctx(multi)).ok, false, "a door that did not ask for them refuses");
+  const { caller } = callerFromHeaders(headers, { tenant: multi, key, outsiders: true, now: NOW });
+  assert.deepEqual(caller, { userId: SAM.uid, address: SAM.email, outside: true, isOwner: false, via: "identity" });
+  assert.equal(canReachServer(multi, caller, "browser-sam"), false);
+  assert.equal(canReachServer(multi, caller, "crm"), false);
+  assert.equal(authorize(headers, { tenant: multi, key, outsiders: true, now: NOW }, "browser.use").status, 403);
+});
+
 test("authorize adds the capability check: a member is a 403 on dispatch, a sales user is not", () => {
   const stranger = { uid: "u-x", email: "x@example.com" };
   assert.equal(authorize(head(stranger), ctx(multi), "browser.use").status, 403);
