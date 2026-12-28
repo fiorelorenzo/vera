@@ -79,6 +79,7 @@ src/
   shared/         what several parts use and none owns: tool costing, durations, push helpers, socket forwarding, the egress proxy, CA and leases,
                   the head's database as one tenant's (`tenant-db.mjs`: a service reads and writes it only so, docs/develop/identity.md),
                   the step of a bounded research loop (`research/`),
+                  the walk and the removal of a tree a script made, of any depth and size (`tree.mjs`),
                   and the runtime interface a service runs a program over somebody else's files through (`runtime/`)
   services/       one directory per service of an installation, each a compose service:
     escalation/     pushes an agent's question (or a handoff, or a password request) to the phone through Vera and takes the answer inside the app (question

@@ -5,6 +5,7 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from "node:os";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
+import { execFileSync } from "node:child_process";
 import { IDENTITY_HEADER, signIdentity } from "../../secrets/identity.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
 import { createWorkspace } from "./workspace.mjs";
@@ -410,4 +411,36 @@ test("a delete that cannot record where the file came from leaves the file where
   calls = Infinity;
   assert.equal((await workspace.read(caller, { path: "note.txt" })).content, "keep me");
   assert.deepEqual((await workspace.trash(caller)).items, []);
+});
+
+/** `count` folders one inside the other under `at`, as a script makes them (no path can name the deepest), with five bytes at the bottom. */
+const nest = (at, count) =>
+  execFileSync(process.execPath, ["-e", 'const fs=require("fs");const[at,count]=process.argv.slice(1);process.chdir(at);for(let i=0;i<count;i++){fs.mkdirSync("d".repeat(20));process.chdir("d".repeat(20))}fs.writeFileSync("bottom","12345")', at, String(count)]);
+
+test("what a script nested past any path counts in the quota, is named when a run is asked, is settled after one, and is erased", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "workspace-deep-"));
+  t.after(() => execFileSync("rm", ["-rf", dir]));
+  const workspace = createWorkspace({ dir });
+  const caller = { userId: "uA", voice: "elia" };
+  const files = join(dir, "people", "u-uA", "files", "elia");
+  await workspace.write(caller, { path: "keep/earlier.txt", content: "before" });
+
+  // A run makes the tree: it is settled, the file it removed is in the trash and what it made is counted.
+  const begun = await workspace.beginRun(caller, { homeBytes: 1e9 });
+  rmSync(join(files, "keep"), { recursive: true });
+  nest(files, 2200);
+  nest(begun.run.home, 2200);
+  const ended = await workspace.endRun(begun.run);
+  assert.equal(ended.ok, true);
+  assert.deepEqual(ended.deleted, ["keep/"]);
+  assert.equal(ended.trashed.length, 1);
+  assert.equal(ended.usedBytes, 5);
+  assert.equal((await workspace.usage(caller)).usedBytes, 5);
+
+  const refused = await workspace.beginRun(caller, { homeBytes: 1e9 });
+  assert.equal(refused.ok, false);
+  assert.match(refused.error, /nested too deep.*move or delete d{20}$/);
+
+  assert.equal(await workspace.erasePerson("uA"), true);
+  assert.equal(await workspace.holdsPerson("uA"), false);
 });

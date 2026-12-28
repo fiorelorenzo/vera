@@ -87,6 +87,20 @@ test("files come whole, a link is not followed, one that does not fit is named, 
   assert.equal(results.broken.state, "failed");
 });
 
+test("a folder nested past any name an export keeps is named as left out, and what is above it comes", async (t) => {
+  const source = mkdtempSync(join(tmpdir(), "export-deep-"));
+  t.after(() => rmSync(source, { recursive: true, force: true }));
+  const deep = join(source, ...Array(12).fill("d".repeat(200)));
+  mkdirSync(deep, { recursive: true });
+  writeFileSync(join(source, "d".repeat(200), "near"), "here");
+  writeFileSync(join(deep, "far"), "too deep");
+  const { dir, ask } = await door(t, { files: (_person, out) => out.tree("files", source) });
+  const { results, files, skipped } = await staged(dir, await ask({ uid: ADA, email: "ada@example.com", aud: "export" }));
+  assert.deepEqual(Object.values(files), ["here"]);
+  assert.equal(skipped.length, 1);
+  assert.equal(results.files.state, "done");
+});
+
 test("no name in an answer leaves the folder, two files never take one name, and an answer cut short is none", async (t) => {
   const { dir, ask } = await door(t, {
     async names(_person, out) {
