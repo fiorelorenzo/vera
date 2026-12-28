@@ -575,9 +575,16 @@ it('makes one agent out of two saves at once, and one draft out of two at once',
   expect((await ada.get()).body.agents).toHaveLength(1);
 });
 
-it('does not draft from a sentence yet', async () => {
-  const res = await as('ada').post('/draft', { sentence: 'watch my mail' }).expect(501);
-  expect(res.body.code).toBe('not_built');
+it('takes a sentence alone, and only a text within its length', async () => {
+  const bad = [{ sentence: '  ' }, { sentence: 7 }, { sentence: 'watch my mail', empty: true }];
+  for (const body of bad) {
+    const res = await as('ada').post('/draft', body).expect(400);
+    expect(res.body).toMatchObject({ code: 'invalid', field: 'sentence' });
+  }
+  const long = await as('ada')
+    .post('/draft', { sentence: 'a'.repeat(2001) })
+    .expect(400);
+  expect(long.body.code).toBe('too_long');
 });
 
 it('has nothing for a guest, nor for anybody while the switch is off', async () => {

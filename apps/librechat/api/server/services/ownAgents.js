@@ -11,6 +11,7 @@ const { isDeepStrictEqual } = require('node:util');
 const {
   OWN_AGENT_PREFIX,
   OWN_BASE_CATEGORY,
+  OWN_DRAFT_CATEGORY,
   writingOwnAgents,
   installationWork,
 } = require('@librechat/data-schemas');
@@ -56,6 +57,9 @@ const NOT_READY = {
   en: 'This agent cannot answer yet: the installation has not been set up for agents of your own. An administrator has to run the agent sync (`veractl sync --write`).',
   it: "Questo agente non può ancora rispondere: l'installazione non è pronta per gli agenti personali. Un amministratore deve eseguire la sincronizzazione degli agenti (`veractl sync --write`).",
 };
+
+/** What a draft with no name yet is called where one is needed. */
+const UNNAMED = { en: 'New agent', it: 'Nuovo agente' };
 
 const isOwnAgentId = (id) => typeof id === 'string' && id.startsWith(OWN_AGENT_PREFIX);
 /** An agent with no category is never the base. */
@@ -153,30 +157,52 @@ function notReady(req, text = NOT_READY) {
 /** Whether `error` is an own agent's refusal to run, which the person is told and no caller goes on without. */
 const isRefusal = (error) => error?.code === NOT_READY_CODE;
 
+/** The draft `recordId` of `userId`'s, or null where another, or none, is in its place. */
+async function draftOf(userId, recordId) {
+  const draft = await db().getPersonAgentDraft(userId);
+  return draft?.id === recordId ? draft : null;
+}
+
 /**
  * The agent `document` stands for, as a turn of `req.user`'s runs it: the base first, their text after, the first agent's
  * base tools, skills and model, and the connectors they chose, without the ones they have lost since, which its model is
- * told of (`ownAgentLevels.js`). Null when the record is not theirs or is gone. Refuses (`userFacingText`) rather than run
- * without the base.
+ * told of (`ownAgentLevels.js`). Null when the record is not theirs or is gone; a draft runs only as the trial the chat's
+ * gate marked (`ownAgentTrial.js`), with what a trial may hold. Refuses (`userFacingText`) rather than run without the base.
  */
 async function compile(req, document) {
   const recordId = stripAgentIdSuffix(document.id).slice(OWN_AGENT_PREFIX.length);
-  const record = await db().getPersonAgent(req.user.id, recordId);
-  if (!record) {
+  const trial = req.ownTrial?.id === recordId;
+  const found = trial
+    ? await draftOf(req.user.id, recordId)
+    : await db().getPersonAgent(req.user.id, recordId);
+  if (!found) {
     return null;
   }
+  const { personLanguage } = require('@librechat/api');
+  const record = found.name ? found : { ...found, name: UNNAMED[personLanguage(req.headers)] };
   const synced = await syncedBase();
   if (!synced) {
     throw notReady(req);
   }
   const { instructions, first } = synced;
   /* What this turn's calls may be signed with (`tenantIdentity.js`): the record was just read as this person's. */
-  require('./tenantIdentity').noteOwnTurn(req.user.id, ownVoiceId(record.id), first.id);
-  const tools = await baseTools(req, first);
+  require('./tenantIdentity').noteOwnTurn(
+    req.user.id,
+    ownVoiceId(record.id),
+    first.id,
+    trial && record.draftOf ? ownVoiceId(record.draftOf) : undefined,
+  );
+  let tools = await baseTools(req, first);
   const { lostConnectors, noteLost } = require('./ownAgentLevels');
   const lost = await lostConnectors(req.user, record.connectors);
   const gone = new Set(lost.map(({ server }) => server));
-  const note = noteLost(req, document.id, record.name, lost);
+  const notes = [noteLost(req, document.id, record.name, lost)];
+  if (trial) {
+    /* The asking tools put themselves in the run by being named here: in a trial they are not. */
+    tools = tools.filter((tool) => tool !== AgentCapabilities.ask_user_question);
+    notes.push(require('./ownAgentTrial').TRIAL_NOTE);
+  }
+  const note = notes.filter(Boolean).join('\n\n');
   return {
     ...pick(document, IDENTITY_FIELDS),
     ...pick(first, SKILL_FIELDS),
@@ -327,6 +353,7 @@ function documentFields(record, first) {
     name: record.name,
     description: record.description,
     instructions: record.instructions,
+    category: record.state === 'draft' ? OWN_DRAFT_CATEGORY : 'general',
     provider: target?.endpoint ?? first.provider,
     model: target?.modelId ?? first.model,
     tools: servers.map((server) => `${WHOLE_SERVER}${server}`),

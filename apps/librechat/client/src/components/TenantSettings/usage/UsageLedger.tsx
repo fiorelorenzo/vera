@@ -143,12 +143,17 @@ function CostCell({ group, lang }: { group: UsageSums; lang?: string }) {
 
 /** The keys of the `job` grouping: a chat turn, or the work a service did for one. */
 const JOB_NAMES: Record<string, TranslationKeys> = {
+  'agent-draft': 'com_ui_usage_job_agent_draft',
   chat: 'com_ui_usage_job_chat',
   memory: 'com_ui_usage_job_memory',
   skills: 'com_ui_usage_job_skills',
   research: 'com_ui_usage_job_research',
   initiative: 'com_ui_usage_job_initiative',
+  trial: 'com_ui_usage_job_trial',
 };
+
+/** What the head groups an agent's trial under where rows are named by agent or by chat: a trial is no chat. */
+const TRIAL_KEY = 'agent-trial';
 
 function rowName(
   group: UsageGroup,
@@ -158,6 +163,9 @@ function rowName(
   const job = groupBy === 'job' ? JOB_NAMES[group.key ?? ''] : undefined;
   if (job != null) {
     return localize(job);
+  }
+  if ((groupBy === 'voice' || groupBy === 'conversation') && group.key === TRIAL_KEY) {
+    return localize('com_ui_usage_job_trial');
   }
   /** A row with no person is one whose person is not known: the installation's. */
   if (groupBy === 'person' && group.key == null) {

@@ -3,9 +3,9 @@
  *
  * The Agents page: at the left the agents the person may start a chat with (the first one, Vera, first, then their own where
  * they make them, then the others by name), at the right the chosen one. The first one's sheet is the person's own version of
- * her; an agent of their own is its sheet, changed there; every other agent shows what it is; each starts a chat. On a phone
- * the list is a page and each agent another, and focus follows: to the agent's heading on the way in, back to its row on the
- * way out.
+ * her; an agent of their own is its sheet, changed there; every other agent shows what it is; each starts a chat. A new one
+ * starts at Vera's question (`/agents/new`), and its sheet is at `?sheet`. On a phone the list is a page and each agent
+ * another, and focus follows: to the agent's heading on the way in, back to its row on the way out.
  */
 import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
@@ -17,6 +17,7 @@ import type { TModelSpec } from 'librechat-data-provider';
 import type { OwnAgent } from '~/data-provider';
 import { useGetStartupConfig, useOwnAgentsQuery, useVeraQuery } from '~/data-provider';
 import { CopyAgentPane, EditAgentPane, NewAgentPane } from './OwnAgentPanes';
+import NewAgentStart from './NewAgentStart';
 import PageShell, { usePagePhone } from '~/components/PageShell/PageShell';
 import { isOwnVoice, ownAgentId, ownVoiceId, recordIdOfVoice } from '~/utils/ownAgents';
 import { keepSheet, keptSheet, sheetKey } from './sheetStorage';
@@ -134,13 +135,25 @@ export default function AgentsView() {
       gone: true,
     });
     sessionStorage.removeItem(key);
-    navigate(taken ? `/agents/${NEW}?from=${vanished}` : `/agents/${NEW}`, { replace: true });
+    navigate(`/agents/${NEW}?${taken ? `from=${vanished}` : 'sheet=1'}`, { replace: true });
   }, [vanished, user?.id, navigate]);
 
-  /* After a delete the button it was asked from is gone: the focus goes to what is shown instead. */
-  const deleted = (location.state as { deleted?: boolean } | null)?.deleted === true;
+  const from = search.get('from');
+  const asking = adding && from == null && !search.has('sheet');
+  /* Words for a new sheet already in this tab open it, at its own address: there is nothing left to ask. */
+  const held = asking && keptSheet(sheetKey(user?.id, NEW)) != null;
   useEffect(() => {
-    if (!deleted || !ready) {
+    if (held) {
+      navigate(`/agents/${NEW}?sheet=1`, { replace: true });
+    }
+  }, [held, navigate]);
+  const starting = asking && !held;
+
+  /* After a delete, or from Vera's question to the sheet, what was pressed is gone: the focus goes to what is shown. */
+  const state = location.state as { deleted?: boolean; opened?: boolean } | null;
+  const moved = state?.deleted === true || state?.opened === true;
+  useEffect(() => {
+    if (!moved || !ready) {
       return;
     }
     /* After the dialog has given up on returning the focus to that button. */
@@ -151,7 +164,7 @@ export default function AgentsView() {
       shownNow?.focus();
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [deleted, ready]);
+  }, [moved, ready]);
 
   const row = ({ spec, own: record }: Entry) => {
     const current = spec === chosen?.spec;
@@ -208,6 +221,8 @@ export default function AgentsView() {
           <Link
             data-agent={NEW}
             to={`/agents/${NEW}`}
+            /* Pressed from a new sheet it takes its place: Back leaves the new agent, and does not open the sheet again. */
+            replace={adding}
             aria-current={adding ? 'page' : undefined}
             className={cn(
               'text-text-primary flex min-h-11 items-center gap-3 rounded-lg px-2 py-1.5 text-sm font-medium',
@@ -232,10 +247,12 @@ export default function AgentsView() {
   const teams = <TeamsNearby className="border-border-light mt-3 border-t pt-3" />;
 
   let sheet: ReactNode = null;
-  /* A sheet's header stays in sight as it scrolls, so it meets the top of the column with no space above. */
-  const editing = adding || chosen?.own != null;
-  if (adding) {
-    const from = search.get('from');
+  /* A sheet of one's own fills the column, its trial beside it, and scrolls on its own: its header meets the top. */
+  const editing = (adding && !starting) || chosen?.own != null;
+  if (starting) {
+    /* After a reload the person's id arrives a moment late: the words kept under it are read then. */
+    sheet = <NewAgentStart key={user?.id} agents={records} vera={vera.data} />;
+  } else if (adding) {
     sheet = from ? <CopyAgentPane key={from} from={from} agents={records} /> : <NewAgentPane />;
   } else if (chosen?.own) {
     const saved = (location.state as { saved?: { id: string; dropped: string[] } } | null)?.saved;
@@ -271,9 +288,11 @@ export default function AgentsView() {
   let body: ReactNode;
   if (!ready) {
     body = <Loading label={localize('com_ui_loading')} />;
+  } else if (phone && editing) {
+    body = <div className="flex min-h-0 flex-1">{sheet}</div>;
   } else if (phone) {
     body = (
-      <div className={cn('min-h-0 flex-1 overflow-y-auto p-4', sheet && editing && 'pt-0')}>
+      <div className="min-h-0 flex-1 overflow-y-auto p-4">
         {sheet ?? (
           <>
             {list}
@@ -289,9 +308,13 @@ export default function AgentsView() {
           {list}
           {teams}
         </div>
-        <div className="min-w-0 flex-1 overflow-y-auto">
-          <div className={cn('max-w-[45rem] px-6 pb-6', !editing && 'pt-6')}>{sheet}</div>
-        </div>
+        {editing ? (
+          <div className="flex min-w-0 flex-1">{sheet}</div>
+        ) : (
+          <div className="min-w-0 flex-1 overflow-y-auto">
+            <div className="max-w-[45rem] px-6 py-6">{sheet}</div>
+          </div>
+        )}
       </div>
     );
   }

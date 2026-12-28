@@ -38,6 +38,7 @@ const HELP: Partial<Record<string, TranslationKeys>> = {
   summaries: 'com_settings_models_help_summaries',
   writing: 'com_settings_models_help_writing',
   secondRead: 'com_settings_models_help_second_read',
+  agentDraft: 'com_settings_models_help_agent_draft',
   research: 'com_settings_models_help_research',
   initiative: 'com_settings_models_help_initiative',
   skills: 'com_settings_models_help_skills',
@@ -433,7 +434,12 @@ export default function MyModels() {
     if (!data) {
       return <AreaLoading />;
     }
-    const jobs = data.jobs.filter((job) => job.id !== 'initiative' || rounds);
+    /* Each only where the head has it on: Vera's rounds, and own agents. */
+    const jobs = data.jobs.filter(
+      (job) =>
+        (job.id !== 'initiative' || rounds) &&
+        (job.id !== 'agentDraft' || config?.ownAgents === true),
+    );
     if (jobs.length > 0 && jobs.every((job) => job.stopped?.reason === 'no_model')) {
       return (
         <div>

@@ -199,6 +199,8 @@ function jobTable(doc) {
     afterTitles("quickPrompts", "services_quick_prompts_default"),
     service("summaries", "behind", "strong", chatRef, { follows: "conversation", free: true }),
     service("writing", "behind", "strong", defaultRef(doc, chat, "strong"), { pays: "person" }),
+    // Whether the head offers own agents at all is its own switch, which this cannot see: its pages leave the row out while it is off.
+    service("agentDraft", "behind", "strong", defaultRef(doc, chat, "strong"), { pays: "person" }),
     // A tier below the voice where there is one: another model than made the call, and quick enough to hold a card for.
     service("secondRead", "behind", "capable", capable(canCall), { fits: canCall, pays: "person", another: true }),
     service("research", "alone", "capable", capable(canSearch), {

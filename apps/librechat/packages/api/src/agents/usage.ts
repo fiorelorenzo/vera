@@ -1,5 +1,5 @@
 import type { Agents } from 'librechat-data-provider';
-import { logger } from '@librechat/data-schemas';
+import { logger, TRIAL_USAGE_CONTEXT } from '@librechat/data-schemas';
 import {
   ContentTypes,
   inputTokensIncludesCache,
@@ -902,7 +902,8 @@ export async function recordFallbackTokenUsage(
     const reasoningTokens = usage?.reasoning_tokens;
     if (typeof reasoningTokens === 'number') {
       await deps.spendTokens(
-        { ...txMetadata, context: 'reasoning' },
+        /* TENANT-ONLY: a trial's rows are all the trial's (`TRIAL_USAGE_CONTEXT`). */
+        { ...txMetadata, context: context === TRIAL_USAGE_CONTEXT ? context : 'reasoning' },
         { completionTokens: reasoningTokens },
       );
     }
@@ -1126,8 +1127,10 @@ export async function recordCollectedUsage(
   };
 
   const allDocs: PreparedEntry[] = [];
+  /* TENANT-ONLY: a trial's rows are all the trial's, whatever each call was for. */
+  const labelled = (own: string) => (context === TRIAL_USAGE_CONTEXT ? context : own);
   processUsageGroup(messageUsages, context, allDocs);
-  processUsageGroup(summarizationUsages, 'summarization', allDocs);
+  processUsageGroup(summarizationUsages, labelled('summarization'), allDocs);
   /**
    * Subagent child-run usage is billed in full (transactions + balance) but
    * excluded from the reported output total: the result's `output_tokens`
@@ -1135,8 +1138,12 @@ export async function recordCollectedUsage(
    * `getStreamUsage` consumer), and child output the parent never saw would
    * distort next-turn context accounting by orders of magnitude.
    */
-  processUsageGroup(subagentUsages, 'subagent', allDocs, { excludeFromOutputTotal: true });
-  processUsageGroup(sequentialUsages, 'sequential', allDocs, { excludeFromOutputTotal: true });
+  processUsageGroup(subagentUsages, labelled('subagent'), allDocs, {
+    excludeFromOutputTotal: true,
+  });
+  processUsageGroup(sequentialUsages, labelled('sequential'), allDocs, {
+    excludeFromOutputTotal: true,
+  });
   if (useBulk && allDocs.length > 0) {
     try {
       await bulkWriteTransactions({ user, docs: allDocs }, bulkWriteOps);

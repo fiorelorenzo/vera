@@ -6,6 +6,7 @@ import type { MyJob, MyModelsAnswer } from '../person/useMyModels';
 import MyModels from '../person/MyModels';
 
 const mockSet = jest.fn();
+let mockOwnAgents = false;
 let mockAnswer: MyModelsAnswer;
 
 jest.mock('../person/useMyModels', () => ({
@@ -20,7 +21,9 @@ jest.mock('../person/useMyModels', () => ({
 }));
 jest.mock('~/data-provider', () => ({
   useInitiativeQuery: () => ({ data: { available: false, enabled: true } }),
-  useGetStartupConfig: () => ({ data: { modelSpecs: { list: [] } } }),
+  useGetStartupConfig: () => ({
+    data: { modelSpecs: { list: [] }, ...(mockOwnAgents && { ownAgents: true }) },
+  }),
 }));
 jest.mock('~/hooks/useClockFormat', () => () => undefined);
 jest.mock('~/components/Nav/SettingsTabs/Account/InitiativeSwitch', () => () => null);
@@ -71,7 +74,10 @@ const open = () =>
     </RecoilRoot>,
   );
 
-beforeEach(() => mockSet.mockClear());
+beforeEach(() => {
+  mockSet.mockClear();
+  mockOwnAgents = false;
+});
 
 it('offers each model with what it costs and saves the one picked for that job', async () => {
   mockAnswer = answer([job({ id: 'titles' })]);
@@ -116,4 +122,16 @@ it('sends a person with nothing to Account instead of a list of stopped work', (
   open();
   expect(screen.queryByTestId('my-models')).toBeNull();
   expect(screen.getByRole('button', { name: 'Go to Account' })).toBeInTheDocument();
+});
+
+it('lists the job of preparing an agent only where the head offers own agents', () => {
+  mockAnswer = answer([job({ id: 'titles' }), job({ id: 'agentDraft' })]);
+  const off = open();
+  expect(screen.getByTestId('my-job-titles')).toBeInTheDocument();
+  expect(screen.queryByTestId('my-job-agentDraft')).toBeNull();
+  off.unmount();
+
+  mockOwnAgents = true;
+  open();
+  expect(screen.getByTestId('my-job-agentDraft')).toBeInTheDocument();
 });

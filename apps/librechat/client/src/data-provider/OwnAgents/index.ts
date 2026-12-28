@@ -99,6 +99,22 @@ export function useAgentCopyQuery(id: string | null) {
 }
 
 /**
+ * For each connector Vera turned on, the level she chose and the person's own words that asked for it. `needsWrite` where
+ * acting by itself would take "write", which she did not give; `level` is null where that left the connector off.
+ */
+export type AskedConnectors = Record<
+  string,
+  { level: AgentLevel | null; words: string; needsWrite?: boolean }
+>;
+
+/** A sheet prepared from one sentence; `failed` where it could not be, and holds the sentence as its instructions. */
+export type PreparedSheet = { sheet: AgentFields; asked: AskedConnectors; failed?: boolean };
+
+/** Has a sheet prepared from `sentence`; nothing is created or written. Aborting `signal` stops it. */
+export const prepareOwnAgent = (sentence: string, signal: AbortSignal): Promise<PreparedSheet> =>
+  request.post(url('/draft'), { sentence }, { signal });
+
+/**
  * Publishes the sheet as the saved agent it was made of, or as a new one. Every request names the draft this sheet made, and
  * an edit the version it started from, so that a sheet never writes over another's work. Answers the agent and the
  * connectors the head left out because the person no longer reaches them.
@@ -121,6 +137,23 @@ export async function saveOwnAgent(
 
 export const deleteOwnAgent = (id: string): Promise<{ ok: boolean }> =>
   request.delete(url(`/${encodeURIComponent(id)}`));
+
+/** The draft a trial runs on, its conversation where it has one, and the connectors left out of it. */
+export type OwnTrial = { draft: string; trial?: string; dropped: string[] };
+
+/**
+ * Puts the sheet as it is now in the draft the trial runs on: the one tried last (`draft`), else a new one of the agent
+ * `edit`, or empty. The saved agent is not touched.
+ */
+export const prepareOwnTrial = (
+  fields: AgentFields,
+  { draft, edit }: { draft?: string; edit?: string },
+): Promise<OwnTrial> =>
+  request.put(url('/trial'), { ...fields, ...(draft && { draft }), ...(edit && { edit }) });
+
+/** Ends the trial on the draft `draft`: its chat and the draft are gone. */
+export const discardOwnTrial = (draft: string): Promise<{ ok: boolean }> =>
+  request.deleteWithOptions(url('/trial'), { data: { draft } });
 
 /**
  * Reads again everything that lists the person's agents: their records, the specs of the config (the picker, projects) and

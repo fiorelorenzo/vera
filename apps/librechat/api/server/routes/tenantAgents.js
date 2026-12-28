@@ -9,11 +9,17 @@
  *
  *   GET    /api/tenant/agents              { agents, draft }; an agent that lost a connector says which (`lost`)
  *   GET    /api/tenant/agents/options      { connectors: [{ server, label, logo, mine, levels, missing }], look, answer, limits }
- *   POST   /api/tenant/agents/draft        { empty: true } | { from: id } | { edit: id, version }: { draft, dropped }; { sentence } is 501
+ *   POST   /api/tenant/agents/draft        { empty: true } | { from: id } | { edit: id, version }: { draft, dropped }
+ *                                          { sentence }: { sheet, asked, failed? }, a sheet prepared from it (`ownAgentDraft.js`);
+ *                                          nothing is written. One at a time (`draft_busy`) and 20 an hour (`draft_limit`) a
+ *                                          person; none for who has no room for one more agent (`agent_limit`)
  *   PUT    /api/tenant/agents/draft        { draft: id } and any of name, description, look, answer, instructions, model,
  *                                          connectors: { draft, dropped }
  *   POST   /api/tenant/agents/draft/save   { draft: id }: { agent, dropped }
  *   DELETE /api/tenant/agents/draft        { ok }
+ *   PUT    /api/tenant/agents/trial        the sheet's fields, `draft` (the one tried last) and `edit`: { draft, dropped },
+ *                                          the draft a chat turn on `agent_own_<draft>` then tries (`ownAgentTrial.js`)
+ *   DELETE /api/tenant/agents/trial        { draft: id }: { ok }, the trial's chat and draft gone
  *   DELETE /api/tenant/agents/:id          { ok }
  *
  * `dropped` names the servers asked for that the person does not reach now. A refusal is `{ error, code }`, with `field`
@@ -26,6 +32,9 @@ const { logger } = require('@librechat/data-schemas');
 const { requireJwtAuth, configMiddleware } = require('~/server/middleware');
 const { isGuest } = require('~/server/services/guestRole');
 const agents = require('~/server/services/tenantOwnAgents');
+const { prepareSheet } = require('~/server/services/ownAgentDraft');
+const { SENTENCE_MAX } = require('~/server/services/ownAgentDraftRules');
+const draftLimiter = require('~/server/middleware/limiters/tenantAgentDraftLimiter');
 
 const router = express.Router();
 
@@ -39,18 +48,23 @@ router.use((_req, res, next) => {
 
 router.use(requireJwtAuth, (req, res, next) => (isGuest(req.user) ? missing(res) : next()));
 
+/** The answer to a request that `error` ended. */
+const refused = (req, res, error) => {
+  if (error instanceof agents.AgentRefusal) {
+    const { message, code, field, current } = error;
+    return res
+      .status(error.status)
+      .json({ error: message, code, ...(field && { field }), ...(current && { current }) });
+  }
+  logger.error(`[tenant/agents] ${req.method} failed: ${error?.message ?? error}`);
+  return res.status(500).json({ error: 'could not do that' });
+};
+
 const answer = (work) => async (req, res) => {
   try {
     return res.json(await work(req));
   } catch (error) {
-    if (error instanceof agents.AgentRefusal) {
-      const { message, code, field, current } = error;
-      return res
-        .status(error.status)
-        .json({ error: message, code, ...(field && { field }), ...(current && { current }) });
-    }
-    logger.error(`[tenant/agents] ${req.method} failed: ${error?.message ?? error}`);
-    return res.status(500).json({ error: 'could not do that' });
+    return refused(req, res, error);
   }
 };
 
@@ -71,6 +85,71 @@ const named = (value, what) => {
   return value;
 };
 
+/** A body that asks for a sheet from a sentence, checked; any other goes on to the drafts below. */
+const sentenceOnly = (req, res, next) => {
+  const { sentence, ...rest } = req.body ?? {};
+  if (sentence === undefined) {
+    return next('route');
+  }
+  const refuse = (code, error) => res.status(400).json({ error, code, field: 'sentence' });
+  if (Object.keys(rest).length > 0 || typeof sentence !== 'string' || !sentence.trim()) {
+    return refuse('invalid', 'a sentence is a text, asked for alone');
+  }
+  if (sentence.trim().length > SENTENCE_MAX) {
+    return refuse('too_long', `a sentence holds at most ${SENTENCE_MAX} characters`);
+  }
+  return next();
+};
+
+/** No model call for a sheet that could never be saved. */
+const roomForOne = async (req, res, next) => {
+  try {
+    await agents.assertRoom(req.user);
+  } catch (error) {
+    return refused(req, res, error);
+  }
+  return next();
+};
+
+/** The people a sheet is being prepared for. */
+const preparing = new Set();
+/** Before the hourly count, so that a request refused here is not one of them. */
+const oneAtATime = (req, res, next) => {
+  /* Who left already has no `close` to come, and would hold their place for good. */
+  if (res.destroyed) {
+    return undefined;
+  }
+  if (preparing.has(req.user.id)) {
+    return res.status(409).json({ error: 'one is being prepared already', code: 'draft_busy' });
+  }
+  preparing.add(req.user.id);
+  res.once('close', () => preparing.delete(req.user.id));
+  return next();
+};
+
+router.post(
+  '/draft',
+  sentenceOnly,
+  roomForOne,
+  configMiddleware,
+  oneAtATime,
+  draftLimiter,
+  answer(async (req) => {
+    /* The person who leaves stops the call. */
+    const leaving = new AbortController();
+    const { res } = req;
+    res.once('close', () => !res.writableFinished && leaving.abort());
+    if (res.destroyed) {
+      leaving.abort();
+    }
+    return prepareSheet({
+      user: req.user,
+      config: req.config,
+      sentence: req.body.sentence.trim(),
+      signal: leaving.signal,
+    });
+  }),
+);
 router.post(
   '/draft',
   answer((req) => {
@@ -96,6 +175,17 @@ router.delete(
   '/draft',
   answer(async (req) => {
     await agents.discardDraft(req.user);
+    return { ok: true };
+  }),
+);
+router.put(
+  '/trial',
+  answer((req) => agents.prepareTrial(req.user, req.body)),
+);
+router.delete(
+  '/trial',
+  answer(async (req) => {
+    await agents.discardTrial(req.user, named(req.body?.draft, 'the draft'));
     return { ok: true };
   }),
 );

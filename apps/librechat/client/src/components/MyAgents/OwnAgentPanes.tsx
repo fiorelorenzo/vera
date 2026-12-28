@@ -10,7 +10,7 @@ import { Copy, Trash2 } from 'lucide-react';
 import { Button } from '@librechat/client';
 import type { OwnAgent } from '~/data-provider';
 import AgentSheet, { EMPTY_FIELDS, fieldsOf } from './AgentSheet';
-import { keptSheet, sheetKey } from './sheetStorage';
+import { keptSheet, sheetKey, trialKey } from './sheetStorage';
 import { useAgentCopyQuery } from '~/data-provider';
 import { useAuthContext, useLocalize } from '~/hooks';
 import DeleteAgentDialog from './DeleteAgentDialog';
@@ -48,7 +48,7 @@ export function CopyAgentPane({ from, agents }: { from: string; agents: OwnAgent
   }
   if (copy.isError) {
     return (
-      <div role="alert" className="flex flex-col items-start gap-3">
+      <div role="alert" className="flex flex-col items-start gap-3 p-4 md:p-6">
         <h2 data-sheet-heading="" tabIndex={-1} className="text-base font-semibold">
           {localize('com_own_agents_copy_failed')}
         </h2>
@@ -63,7 +63,11 @@ export function CopyAgentPane({ from, agents }: { from: string; agents: OwnAgent
       </div>
     );
   }
-  return <Loading label={localize('com_ui_loading')} />;
+  return (
+    <div className="p-4 md:p-6">
+      <Loading label={localize('com_ui_loading')} />
+    </div>
+  );
 }
 
 export function EditAgentPane({
@@ -115,6 +119,7 @@ export function EditAgentPane({
         triggerRef={trigger}
         onDeleted={() => {
           sessionStorage.removeItem(key);
+          sessionStorage.removeItem(trialKey(key));
           sessionStorage.removeItem(sheetKey(user?.id, `from:${agent.id}`));
         }}
       />

@@ -60,6 +60,9 @@ export type ServerRequest = Request<unknown, unknown, RequestBody> & {
   /** Conversation read by request middleware (`null` = looked up, absent), reused by the
    *  subagent guard, agent initialization, and the first save instead of re-reading it. */
   resolvedConversation?: Partial<IConversation> | null;
+  /** TENANT-ONLY: set by the chat's gate on a turn that is the trial of an agent being made (`ownAgentTrial.js`): the only
+   *  tools such a turn holds and runs are the ones it allows. */
+  ownTrial?: { id: string; allows: (toolName: string) => boolean };
   /** Link rows of the conversation, read to resolve an inherited reasoning level. The turn's
    *  history read consumes and clears them to fetch only the active branch. */
   branchLinks?: BranchLinks;

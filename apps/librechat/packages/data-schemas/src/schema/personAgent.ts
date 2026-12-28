@@ -14,6 +14,7 @@ const personAgentSchema = new Schema(
     user: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     state: { type: String, enum: ['live', 'draft'], required: true },
     draftOf: { type: Schema.Types.ObjectId },
+    trial: { type: String },
     name: { type: String, default: '' },
     nameKey: { type: String },
     description: { type: String, default: '' },

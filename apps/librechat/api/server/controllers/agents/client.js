@@ -3,7 +3,11 @@ const { messageDirectory } = require('~/server/services/messageDirectory');
 const { getMCPRequestContext } = require('~/server/services/MCPRequestContext');
 const { notifyPauseAsked } = require('~/server/services/chatPauseNotify');
 require('events').EventEmitter.defaultMaxListeners = 100;
-const { logger, MAX_AGENT_EVENT_ACTOR_ENCODING_LENGTH } = require('@librechat/data-schemas');
+const {
+  logger,
+  TRIAL_USAGE_CONTEXT,
+  MAX_AGENT_EVENT_ACTOR_ENCODING_LENGTH,
+} = require('@librechat/data-schemas');
 const { getBufferString, HumanMessage } = require('@librechat/agents/langchain/messages');
 const {
   createRun,
@@ -4288,6 +4292,8 @@ class AgentClient extends BaseClient {
         balance,
         transactions,
         ledger: this.ledgerContext(),
+        /** TENANT-ONLY: whatever the call was for, a trial's is booked as the trial. */
+        ...(this.options.req?.ownTrial && { context: TRIAL_USAGE_CONTEXT }),
         endpointTokenConfig: overrideTokenConfig
           ? endpointTokenConfig
           : this.options.endpointTokenConfig,
@@ -7135,7 +7141,8 @@ class AgentClient extends BaseClient {
       { spendTokens: db.spendTokens },
       {
         usage,
-        context,
+        /** TENANT-ONLY: as above. */
+        context: this.options.req?.ownTrial ? TRIAL_USAGE_CONTEXT : context,
         collectedUsage: this.collectedUsage,
         contentParts: this.contentParts,
         maxContextTokens: this.maxContextTokens,

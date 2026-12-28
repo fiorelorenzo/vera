@@ -5,6 +5,31 @@
  * the look, the way of answering, and how a connector is named to a person.
  */
 
+/** What a sheet holds at most, and what a person has at most. */
+const LIMITS = Object.freeze({
+  agents: 20,
+  connectors: 30,
+  /* What one body may ask for, so that the names dropped and sent back are bounded. */
+  askedConnectors: 100,
+  name: 40,
+  description: 160,
+  instructions: 8000,
+});
+/** What a connector may be given, each level holding the one before it. */
+const LEVELS = Object.freeze(['read', 'prepare', 'write']);
+
+/** The longest start of `name` within `length`, never half a character. */
+function truncate(name, length) {
+  let kept = '';
+  for (const char of name) {
+    if (kept.length + char.length > length) {
+      break;
+    }
+    kept += char;
+  }
+  return kept.trimEnd();
+}
+
 /*
  * The ids a person may choose, as the head draws them (`client/src/components/Face/ids.js`; a spec holds them equal).
  */
@@ -159,7 +184,12 @@ function describeConnector(name, config, owners) {
 }
 
 module.exports = {
+  LIMITS,
+  LEVELS,
+  truncate,
   WOMEN,
+  MEN,
+  CREATURES,
   LOOK_VALUES,
   ANSWER_LINES,
   ANSWER_VALUES,

@@ -12,10 +12,15 @@
  * reaches now (the others are dropped and named). One a saved agent already has stays with it when it is no longer reached,
  * until the person takes it off: it gives nothing while lost (`ownAgentLevels.js`) and works again when it is back.
  * A refusal is an `AgentRefusal` with a code.
+ *
+ * A draft is tried on a document of its own (`prepareTrial`, `ownAgentTrial.js`). Whatever ends the draft, a save, a discard,
+ * a delete of the agent it edits or another draft in its place, ends its trial with it.
  */
 const {
+  LIMITS,
   LOOK_VALUES,
   ANSWER_VALUES,
+  truncate,
   isLookOrAnswerPart,
   known,
   describeConnector,
@@ -25,19 +30,11 @@ const { ResourceType, PermissionBits } = require('librechat-data-provider');
 const { LEVELS, lostConnectors, lostLines, offeredLevels } = require('./ownAgentLevels');
 const { isOwnVoice } = require('./ownVoiceIds');
 const ownAgents = require('./ownAgents');
+const { dropDraft, removeConversation } = require('./ownAgentTrial');
 const { resolveRef, mayPick } = require('./tenantModel');
 const { logger, personAgentNameKey } = require('@librechat/data-schemas');
 const db = require('~/models');
 
-const LIMITS = Object.freeze({
-  agents: 20,
-  connectors: 30,
-  /* What one body may ask for, so that the names dropped and sent back are bounded. */
-  askedConnectors: 100,
-  name: 40,
-  description: 160,
-  instructions: 8000,
-});
 /** Every character that ends a line. */
 const LINE_BREAK = /[\n\v\f\r\u0085\u2028\u2029]/;
 
@@ -227,18 +224,6 @@ const EMPTY = Object.freeze({
   connectors: [],
 });
 
-/** The longest start of `name` within `length`, never half a character. */
-function truncate(name, length) {
-  let kept = '';
-  for (const char of name) {
-    if (kept.length + char.length > length) {
-      break;
-    }
-    kept += char;
-  }
-  return kept.trimEnd();
-}
-
 /** The first free `<name> <n>` for a copy of an agent. */
 function copyName(name, agents) {
   const taken = new Set(agents.map((agent) => personAgentNameKey(agent.name)));
@@ -253,6 +238,7 @@ function copyName(name, agents) {
 
 /** Puts `fields` in the draft's place; more asks at once than the method retries are a refusal. */
 async function replaceDraft(user, fields, draftOf) {
+  await dropDraft(user, await db.getPersonAgentDraft(user.id));
   try {
     return await db.replacePersonAgentDraft(user.id, fields, draftOf);
   } catch (error) {
@@ -266,7 +252,7 @@ async function replaceDraft(user, fields, draftOf) {
 /**
  * A new draft in place of the one there was: `{ empty: true }`, `{ from: id }` (a new agent starting as that one) or
  * `{ edit: id }` (that agent's own sheet), with the `version` (`updatedAt`) the sheet started from: an agent saved since is
- * refused. `{ sentence }` is not built yet.
+ * refused. A sheet from a sentence writes no draft (`ownAgentDraft.js`).
  */
 async function makeDraft(user, body) {
   const { version, ...what } = isObject(body) ? body : {};
@@ -274,13 +260,10 @@ async function makeDraft(user, body) {
   const [kind] = asked;
   if (
     asked.length !== 1 ||
-    !['empty', 'from', 'edit', 'sentence'].includes(kind) ||
+    !['empty', 'from', 'edit'].includes(kind) ||
     (version !== undefined && kind !== 'edit')
   ) {
-    throw invalid('invalid', 'one of empty, from, edit, sentence');
-  }
-  if (kind === 'sentence') {
-    throw new AgentRefusal(501, 'not_built', 'a draft from a sentence is not built yet');
+    throw invalid('invalid', 'one of empty, from, edit');
   }
   if (kind === 'empty') {
     return { draft: await replaceDraft(user, EMPTY), dropped: [] };
@@ -347,6 +330,19 @@ async function otherNames(user, config) {
   ];
 }
 
+/** Every name a new agent of `user`'s should not repeat: their own agents' and the others they can talk to, each once. */
+async function takenNames(user, config) {
+  const [own, others] = await Promise.all([db.listPersonAgents(user.id), otherNames(user, config)]);
+  return [...new Set([...own.map((agent) => agent.name), ...others].filter(Boolean))];
+}
+
+/** Refuses where `user` has no room for one more agent. */
+async function assertRoom(user) {
+  if ((await db.listPersonAgents(user.id)).length >= LIMITS.agents) {
+    throw conflict('agent_limit', `a person has at most ${LIMITS.agents} agents`);
+  }
+}
+
 /** The live record the draft as read becomes; the unique index on the name is the caller's to tell. */
 async function publish(user, draft, fields, current) {
   if (draft.draftOf) {
@@ -359,9 +355,7 @@ async function publish(user, draft, fields, current) {
     return agent;
   }
   /* Counted after the draft was read and published only as read: a second agent in between needs a second draft. */
-  if ((await db.listPersonAgents(user.id)).length >= LIMITS.agents) {
-    throw conflict('agent_limit', `a person has at most ${LIMITS.agents} agents`);
-  }
+  await assertRoom(user);
   const agent = await db.publishPersonAgentDraft(user.id, draft, fields);
   if (!agent) {
     throw changed();
@@ -422,8 +416,47 @@ async function saveDraft(user, named, config) {
     }
     throw error;
   }
+  /* Saved, the trial is over: its chat goes, and the document of a draft that edited an agent with it. */
+  if (draft.trial) {
+    /* The agent is saved whatever happens to the trial's chat, which is temporary and expires. */
+    await removeConversation(user.id, draft.trial).catch((error) =>
+      logger.warn(`[tenant/agents] a saved draft's trial stayed: ${error?.message ?? error}`),
+    );
+  }
+  if (agent.id !== draft.id) {
+    await ownAgents.removeDocument(user, draft.id);
+  }
   await ownAgents.writeDocument(user, agent, first);
   return { agent, dropped };
+}
+
+/**
+ * The draft a trial runs on, as the sheet is now: the one named if it is still there, else a new one (of the agent `edit`,
+ * or empty), with `fields` put in it and its document written. The saved agent is not touched.
+ * @param {object} user
+ * @param {{ draft?: string, edit?: string } & Record<string, unknown>} body `draft`, the one the page tried last
+ * @returns {Promise<{ draft: string, trial?: string, dropped: string[] }>} `trial`, the conversation the draft's trial is in
+ */
+async function prepareTrial(user, body) {
+  const { draft: named, edit, ...fields } = isObject(body) ? body : {};
+  const first = await ownAgents.installationFirstAgent();
+  if (!first) {
+    throw conflict('not_ready', 'the installation has no agent yet: its agent sync has not run');
+  }
+  const current = await db.getPersonAgentDraft(user.id);
+  const same = current != null && current.id === named;
+  const id = same ? named : (await makeDraft(user, edit ? { edit } : { empty: true })).draft.id;
+  const { draft, dropped } = await changeDraft(user, fields, id);
+  await ownAgents.writeDocument(user, draft, first);
+  return { draft: draft.id, ...(draft.trial && { trial: draft.trial }), dropped };
+}
+
+/** Ends the trial the page knows as the draft `named`, if it is still the draft. */
+async function discardTrial(user, named) {
+  const draft = await db.getPersonAgentDraft(user.id);
+  if (draft && draft.id === named) {
+    await discardDraft(user);
+  }
 }
 
 /**
@@ -460,11 +493,18 @@ async function listAgents(user, language = 'en') {
   return { agents: agents.map(shown), draft: draft && shown(draft) };
 }
 
-const discardDraft = (user) => db.deletePersonAgentDraft(user.id);
+async function discardDraft(user) {
+  await dropDraft(user, await db.getPersonAgentDraft(user.id));
+  return db.deletePersonAgentDraft(user.id);
+}
 
 async function deleteAgent(user, id) {
   if (!(await db.getPersonAgent(user.id, id))) {
     throw notFound();
+  }
+  const draft = await db.getPersonAgentDraft(user.id);
+  if (draft?.draftOf === id) {
+    await dropDraft(user, draft);
   }
   await ownAgents.removeDocument(user, id);
   /* A project bound to its voice is bound to none once it is gone; before the record, so a failure is asked again. */
@@ -477,6 +517,10 @@ async function deleteAgent(user, id) {
 module.exports = {
   LIMITS,
   AgentRefusal,
+  reachableConnectors,
+  takenNames,
+  assertRoom,
+  copyName,
   optionsFor,
   listAgents,
   makeDraft,
@@ -484,4 +528,6 @@ module.exports = {
   saveDraft,
   discardDraft,
   deleteAgent,
+  prepareTrial,
+  discardTrial,
 };
