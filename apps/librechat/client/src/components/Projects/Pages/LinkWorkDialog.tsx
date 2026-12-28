@@ -19,11 +19,14 @@ import { useAccountAllowed, useNoPermissionText } from '~/hooks/Nav/useTenantSec
 export default function LinkWorkDialog({
   projectId,
   connectors,
+  initialServer = '',
   open,
   onOpenChange,
 }: {
   projectId: string;
   connectors: ProjectWork['connectors'];
+  /** The connector chosen when it opens. */
+  initialServer?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -31,7 +34,7 @@ export default function LinkWorkDialog({
   const { showToast } = useToastContext();
   const connectorLabel = useId();
   const projectLabel = useId();
-  const [server, setServer] = useState('');
+  const [server, setServer] = useState(initialServer);
   const [chosen, setChosen] = useState('');
   const connector = connectors.find((c) => c.server === server) ?? connectors[0];
   const isJira = connector?.kind === 'jira';
