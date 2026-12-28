@@ -159,7 +159,9 @@ function createAdapter({ onReuse, InvalidGrant }) {
       if (await claim(this.name, id)) {
         return;
       }
-      const stored = await stateModel().findById(keyOf(this.name, id), 'grantId').lean();
+      const stored = await installationWork('sign-in', () =>
+        stateModel().findById(keyOf(this.name, id), 'grantId').lean(),
+      );
       if (stored?.grantId) {
         await onReuse(stored.grantId);
       }
@@ -167,11 +169,15 @@ function createAdapter({ onReuse, InvalidGrant }) {
     }
 
     async destroy(id) {
-      await stateModel().deleteOne({ _id: keyOf(this.name, id) });
+      await installationWork('sign-in', () =>
+        stateModel().deleteOne({ _id: keyOf(this.name, id) }),
+      );
     }
 
     async revokeByGrantId(grantId) {
-      await stateModel().deleteMany({ grantId, _id: { $regex: `^${this.name}:` } });
+      await installationWork('grant-change', () =>
+        stateModel().deleteMany({ grantId, _id: { $regex: `^${this.name}:` } }),
+      );
     }
   };
 }

@@ -341,16 +341,16 @@ export function createSlackWorkspaceHandlers(deps: {
           fail('invalid_state');
           return;
         }
-        const claimed = await tenantStorage.run({ tenantId: flow.tenantId }, () =>
-          deps.service.claim(flow),
-        );
+        /* TENANT-ONLY: the provider's redirect, known by the flow it names. */
+        const callback = { tenantId: flow.tenantId, installation: 'sign-in' as const };
+        const claimed = await tenantStorage.run(callback, () => deps.service.claim(flow));
         if (!claimed) {
           fail('invalid_state');
           return;
         }
         flowId = claimed.stateHash;
         const code = req.query.code;
-        const result = await tenantStorage.run({ tenantId: flow.tenantId }, async () => {
+        const result = await tenantStorage.run(callback, async () => {
           try {
             if (req.query.error || typeof code !== 'string')
               return { ok: false, error: { code: 'slack_refused' } } as const;

@@ -102,7 +102,10 @@ export const initiativeCheckSchema: Schema<IInitiativeCheckDocument> =
             default: null,
           },
           urgent: [
-            new Schema({ key: String, private: Boolean, at: Date, day: String }, { _id: false }),
+            new Schema(
+              { key: String, private: Boolean, held: Boolean, at: Date, day: String },
+              { _id: false },
+            ),
           ],
         },
         { _id: false },

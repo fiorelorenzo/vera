@@ -138,9 +138,12 @@ async function isClosed(keyId) {
 
 /** How many personal keys, of how many people, stop when the rules start to apply. */
 async function closing() {
-  const keys = await personal().select('_id userId').lean();
+  /* TENANT-ONLY: a count of everybody's keys, for an administrator, with no key in it. */
+  const keys = await installationWork('metrics', () => personal().select('_id userId').lean());
   const underRules = new Set(
-    await keyModel().distinct('keyId', { keyId: { $in: keys.map((key) => String(key._id)) } }),
+    await installationWork('metrics', () =>
+      keyModel().distinct('keyId', { keyId: { $in: keys.map((key) => String(key._id)) } }),
+    ),
   );
   const old = keys.filter((key) => !underRules.has(String(key._id)));
   return { keys: old.length, people: new Set(old.map((key) => String(key.userId))).size };
@@ -426,7 +429,10 @@ async function stillReaches({ keyId, agentId, user, modelSpecs, conversationId, 
   if (!config) {
     return true;
   }
-  const key = await mongoose.models.AgentApiKey.findById(keyId, 'keyPrefix').lean();
+  const key = await mongoose.models.AgentApiKey.findOne(
+    { _id: keyId, userId: user.id },
+    'keyPrefix',
+  ).lean();
   if (key?.keyPrefix.startsWith(BOUND)) {
     return true;
   }
@@ -483,7 +489,7 @@ async function authorizeDelivery(envelope) {
   }
 }
 
-/** Tells each person, once, of a key that ends within the notice. */
+/** Tells each person, once, of a key that ends within the notice. Run by the outside doors' timed job (`access.js`). */
 async function sweep() {
   const records = await keyModel().find({ toldAt: null }, 'keyId userId').lean();
   const ending = await mongoose.models.AgentApiKey.find(
