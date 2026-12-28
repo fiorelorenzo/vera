@@ -20,6 +20,8 @@ type PagesPanelProps = {
   treeHidden?: boolean;
   /** Opens the project's instructions, which are the record's and not a page. */
   onInstructions?: () => void;
+  /** The page open at first, instead of the status one. */
+  initialPath?: string;
 };
 
 /** A project's tree of pages and the one that is open: the status page first, as the chats see it. */
@@ -28,12 +30,13 @@ export default function PagesPanel({
   stacked,
   treeHidden,
   onInstructions,
+  initialPath,
 }: PagesPanelProps) {
   const localize = useLocalize();
   const { showToast } = useToastContext();
   const { data, isLoading, isError } = useProjectPagesQuery(projectId);
   const create = useSaveProjectPage(projectId);
-  const [chosen, setChosen] = useState<string | null>(null);
+  const [chosen, setChosen] = useState<string | null>(initialPath ?? null);
   const [allNotes, setAllNotes] = useState(false);
   const [newPath, setNewPath] = useState<string | null>(null);
 

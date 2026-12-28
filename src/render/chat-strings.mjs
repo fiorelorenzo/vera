@@ -130,6 +130,7 @@ const STRINGS = {
         trying: { title: (name) => `${name} still tries`, text: "You closed it, and it keeps asking to get in." },
         unusual: { title: (name) => `${name}: unusual use`, text: "It asks for much more than usual. See Who can get in." },
         ending: { title: (name) => `${name} ends soon`, text: "This key stops working within a week. Make a new one in API keys." },
+        machine: { title: (name) => `${name}: key ends soon`, text: "Unused, its key stops working within a week. Use the machine to keep it." },
       },
       health: {
         down: (name) => `${name} is not working`,
@@ -703,6 +704,7 @@ const STRINGS = {
         trying: { title: (name) => `${name} ci riprova`, text: "L'hai chiuso, e continua a chiedere di entrare." },
         unusual: { title: (name) => `${name}: uso insolito`, text: "Chiede molto più del solito. Guarda Chi può entrare." },
         ending: { title: (name) => `${name} sta per scadere`, text: "Entro una settimana non funziona più. Creane una nuova in Chiavi API." },
+        machine: { title: (name) => `${name}: chiave in scadenza`, text: "Se non la usi, entro una settimana la sua chiave non funziona più." },
       },
       health: {
         down: (name) => `${name}: non funziona`,

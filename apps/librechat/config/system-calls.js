@@ -109,7 +109,7 @@ const NATIVE = {
   'config/migrate-prompt-permissions.js': ['maintenance', 1],
   'config/migrate-shared-link-permissions.js': ['maintenance', 2],
   'config/reset-meili-sync.js': ['maintenance', 4],
-  'config/tenant-stamp.js': ['maintenance', 2],
+  'config/tenant-stamp.js': ['maintenance', 3],
   'packages/api/src/agents/migration.ts': ['maintenance', 1],
   'packages/api/src/app/checks.ts': ['installation-record', 2],
   'packages/api/src/cache/keyvMongo.ts': ['installation-record', 3, 'the cache'],

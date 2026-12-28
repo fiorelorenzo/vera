@@ -37,6 +37,14 @@ export function installationTenantId(): string | undefined {
 }
 
 /**
+ * The tenant a digest or a binding holds: none for the installation's own, as before isolation, so what was hashed or
+ * bound then still answers; another tenant's is itself. A plain stored field is compared as it is, and the stamp fills it.
+ */
+export function digestTenant(tenantId: string | null | undefined): string | undefined {
+  return tenantId && tenantId !== installationTenantId() ? tenantId : undefined;
+}
+
+/**
  * Runs `fn` in the tenant of the record or account it works on, the installation's when that one says none. With neither, `fn`
  * runs where it is. `fn` must be `async` and await its queries inside, or the context is lost.
  */

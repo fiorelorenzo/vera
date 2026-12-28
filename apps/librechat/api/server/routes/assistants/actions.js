@@ -5,7 +5,6 @@ const {
   isActionDomainAllowed,
   blockFilteredActionProjection,
   validateActionOAuthMetadata,
-  openSharedAssistant,
 } = require('@librechat/api');
 const { actionDelimiter, EModelEndpoint, removeNullishValues } = require('librechat-data-provider');
 const {
@@ -15,6 +14,7 @@ const {
   domainParser,
 } = require('~/server/services/ActionService');
 const { getOpenAIClient } = require('~/server/controllers/assistants/helpers');
+const validateAuthor = require('~/server/middleware/assistants/validateAuthor');
 const db = require('~/models');
 
 const router = express.Router();
@@ -70,11 +70,8 @@ router.post('/:assistant_id', async (req, res) => {
     const initialPromises = [];
 
     const { openai } = await getOpenAIClient({ req, res });
-    openSharedAssistant(
-      req.config?.endpoints,
-      req.body?.endpoint ?? req.query?.endpoint,
-      assistant_id,
-    );
+    /* A private assistant is changed by its author or by who manages assistants, as its other routes ask. */
+    await validateAuthor({ req, openai });
 
     initialPromises.push(db.getAssistant({ assistantId: assistant_id }));
     initialPromises.push(openai.beta.assistants.retrieve(assistant_id));
@@ -206,11 +203,7 @@ router.delete('/:assistant_id/:action_id/:model', async (req, res) => {
     req.body = req.body || {}; // Express 5: ensure req.body exists
     req.body.model = model;
     const { openai } = await getOpenAIClient({ req, res });
-    openSharedAssistant(
-      req.config?.endpoints,
-      req.body?.endpoint ?? req.query?.endpoint,
-      assistant_id,
-    );
+    await validateAuthor({ req, openai });
 
     const initialPromises = [];
     initialPromises.push(db.getAssistant({ assistantId: assistant_id }));

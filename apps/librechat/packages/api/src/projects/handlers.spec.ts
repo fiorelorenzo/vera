@@ -58,6 +58,17 @@ describe('ChatProject handlers', () => {
     expect(deps.createChatProject).not.toHaveBeenCalled();
   });
 
+  it('marks a project the person makes, whatever the request says, to ask what it is about', async () => {
+    const { handlers, deps } = setup();
+    const { res } = response();
+    await handlers.createProject(request({ body: { name: 'Project', firstBrief: false } }), res);
+    expect(deps.createChatProject).toHaveBeenCalledWith(
+      'owner',
+      expect.objectContaining({ name: 'Project', firstBrief: true }),
+      undefined,
+    );
+  });
+
   it('rejects invalid update instructions before persistence', async () => {
     const { handlers, deps } = setup();
     const { res, result } = response();

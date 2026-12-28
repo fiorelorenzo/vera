@@ -103,6 +103,8 @@ export interface ToolApprovalGrantBinding {
   consentBinding?: string | null;
   canRemember?: boolean;
   unavailable?: 'connection' | 'disabled' | 'storage' | 'background';
+  /** TENANT-ONLY: the binding a grant remembered while it held the installation's tenant has; a read moves it over. */
+  formerBinding?: string;
 }
 
 export interface ToolApprovalGrantScope {

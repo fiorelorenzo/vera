@@ -464,6 +464,7 @@ export function createAgentTriggerService(deps: AgentTriggerServiceDeps = {}): A
   const dispatchForActivePrincipal = async (
     envelope: unknown,
     options?: {
+      deliveryKey?: string;
       signal?: AbortSignal;
       attempt?: number;
       maxAttempts?: number;

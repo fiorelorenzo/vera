@@ -18,7 +18,7 @@ import { TAR_END, tarHeader, tarPadding } from "../code-reader/tar.mjs";
 import { sandboxPolicyFromTenant, serve } from "../../install/docker-guard.mjs";
 import { MEMBER, OWNER, VALUE, makeBroker } from "../secrets-broker/broker.fixture.mjs";
 import { createSandboxEgress } from "../sandbox-egress/egress.mjs";
-import { dockerClient } from "./docker-api.mjs";
+import { dockerClient, sandboxRuntime } from "./docker-api.mjs";
 import { createSandbox } from "./sandbox.mjs";
 import { createWorkspace } from "./workspace.mjs";
 
@@ -124,7 +124,7 @@ describe("a run's way out, in a real container", { skip: SKIP }, () => {
     const socket = join(dir, "guard.sock");
     guard = serve({ policy, socket, upstream: DAEMON, log: (line) => (String(line).includes("refused") ? refusals.push(line) : undefined) });
     await new Promise((resolve) => (guard.listening ? resolve() : guard.once("listening", resolve)));
-    sandbox = createSandbox({ workspace, docker: dockerClient({ socketPath: socket }), tenantId: "eg", image: IMAGE, hostRoot: realpathSync(data), egress: { root: sockets, control: egress }, jobs: JOBS, checks: { registries: ["registry.vera.test"], concurrentPerProject: 1, diskMb: 512 } });
+    sandbox = createSandbox({ workspace, runs: sandboxRuntime(dockerClient({ socketPath: socket })), tenantId: "eg", image: IMAGE, hostRoot: realpathSync(data), egress: { root: sockets, control: egress }, jobs: JOBS, checks: { registries: ["registry.vera.test"], concurrentPerProject: 1, diskMb: 512 } });
   });
 
   after(async () => {

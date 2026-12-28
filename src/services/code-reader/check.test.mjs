@@ -11,6 +11,7 @@ import { after, before, test } from "node:test";
 import { checkSandboxCreate, sandboxPolicyFromTenant } from "../../install/docker-guard.mjs";
 import { serveMcp } from "../skills/mcp-http.mjs";
 import { createCheckRoute } from "../workspace/check.mjs";
+import { sandboxRuntime } from "../workspace/docker-api.mjs";
 import { createSandbox } from "../workspace/sandbox.mjs";
 import { createWorkspace } from "../workspace/workspace.mjs";
 import { createSandboxClient, verdictOf } from "./check.mjs";
@@ -123,7 +124,7 @@ before(async () => {
     openRegistries: async () => (sockets.down ? { ok: false, error: "the egress service is not running" } : (sockets.open.add(SOCKET_NAME), { ok: true, name: SOCKET_NAME })),
     closeRegistries: async (name) => (sockets.open.delete(name), { ok: true, refused: refusedNext.splice(0) }),
   };
-  const sandbox = createSandbox({ workspace, docker, tenantId: "t", image: IMAGE, hostRoot: dir, egress: { root: SOCKETS, control }, jobs: JOBS, checks: CHECKS });
+  const sandbox = createSandbox({ workspace, runs: sandboxRuntime(docker), tenantId: "t", image: IMAGE, hostRoot: dir, egress: { root: SOCKETS, control }, jobs: JOBS, checks: CHECKS });
   const route = createCheckRoute({ sandbox, tenant: () => ({ features: { codeChecks: enabled } }), authorize: (headers) => ({ ok: true, caller: { userId: "uA", email: "ada@example.com", project: PROJECTS[headers["x-vera-identity"]] } }) });
   workspaceServer = await listening({ serverName: "workspace", token: BEARER, keys: { "/v1/check": () => CHECK_KEY }, http: route });
   const client = createSandboxClient({ url: `http://127.0.0.1:${workspaceServer.address().port}`, key: () => CHECK_KEY });
