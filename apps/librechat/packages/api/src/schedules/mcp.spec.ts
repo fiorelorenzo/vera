@@ -1726,7 +1726,7 @@ it('TENANT-ONLY: still reads a server that answers 500 as not answering once the
   try {
     await expect(check('agent', principal)).resolves.toEqual(leftOut);
     await expect(check('agent', principal)).resolves.toEqual(leftOut);
-    expect(failures.at(-1)).toContain('Circuit breaker is open');
+    expect(failures[failures.length - 1]).toContain('Circuit breaker is open');
   } finally {
     MCPConnection.clearCooldown('mail');
     answering500.close();
