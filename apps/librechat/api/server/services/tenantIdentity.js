@@ -7,6 +7,9 @@
  *
  *   v2.<base64url JSON {kid, tid, uid, email, iat, exp, aud?, voice?, project?, machine?}>.<base64url Ed25519(private key, "v2." + the claims part)>
  *
+ * A person account (role `PERSON`) is signed as `v3`, `{kid, tid, uid, address, iat, exp, aud}`, which only a door that serves
+ * people outside the installation takes: for the audiences of `OUTSIDE_AUDIENCES`, and to be erased or exported.
+ *
  * The private key is mounted into the head alone (`VERA_IDENTITY_SIGNING_KEY_FILE`); the services check with the public
  * one. The tenant is the account's (`user.tenantId`, its membership, set when the account is made), else the one this
  * installation serves (`VERA_TENANT_ID`): never a header, an address or an argument. Without a key or a tenant nothing is
@@ -22,7 +25,7 @@
  */
 const { createHash, createHmac, createPrivateKey, createPublicKey, sign } = require('node:crypto');
 const { readFileSync } = require('node:fs');
-const { isOutsider } = require('./guestRole');
+const { isOutsider, isPerson } = require('./guestRole');
 const { isOwnVoice, ownVoiceOfAgent } = require('./ownVoiceIds');
 
 /** The audience that erases a person (`src/erasure/route.mjs`). Only `signErasureIdentity` signs it: never `signIdentity`, so no header placeholder, tool or model reaches it. */
@@ -56,6 +59,8 @@ const PROJECT_AUDIENCES = new Set(['projects', 'planning', 'code-read']);
 /** The audience a paired machine's agent reaches with no voice: the value names the machine instead. */
 const MACHINE_AUDIENCES = new Set(['projects']);
 const PROJECT = /^[0-9a-f]{24}$/;
+/** The audiences a person account is signed for. A service joins when its door serves somebody outside the installation; none does yet. */
+const OUTSIDE_AUDIENCES = new Set();
 
 const b64 = (value) => Buffer.from(value).toString('base64url');
 
@@ -123,18 +128,19 @@ const tenantOf = (user, env = process.env) => String(user?.tenantId || env.VERA_
 /** Whether the head can sign at all. */
 const canSign = (env = process.env) => headKey(env) !== null && TENANT.test(tenantOf(null, env));
 
-/**
- * The user a request is for, as the id and the email of the signed-in session, or null. A guest is none: the head signs nothing for
- * an account from outside the installation, so every host service, the voice gate, a connector and the memory refuse it
- * (`middleware/guestSession.js`, docs/administer/multi-user.md, "Guests").
- */
-function personOf(user) {
-  if (isOutsider(user)) {
-    return null;
-  }
+/** The id and the email of the signed-in session's user, or null when either is unusable. */
+function accountOf(user) {
   const uid = String(user?.id ?? user?._id ?? '');
   const email = String(user?.email ?? '').trim();
   return UID.test(uid) && EMAIL.test(email) ? { uid, email } : null;
+}
+
+/**
+ * The person of the installation a request is for, or null. A guest and a person account are none: every host service, the voice
+ * gate, a connector and the memory refuse them (`middleware/guestSession.js`, docs/administer/multi-user.md, "Guests").
+ */
+function personOf(user) {
+  return isOutsider(user) ? null : accountOf(user);
 }
 
 /**
@@ -155,7 +161,8 @@ function signIdentity(
     env = process.env,
   } = {},
 ) {
-  const person = personOf(user);
+  const outside = isPerson(user) && OUTSIDE_AUDIENCES.has(aud);
+  const person = outside ? accountOf(user) : personOf(user);
   const maxTtl = aud === 'code-read' ? CODE_READ_TTL_SEC : MAX_TTL_SEC;
   if (
     !person ||
@@ -179,9 +186,15 @@ function signIdentity(
     return null;
   }
   const iat = Math.floor(now / 1000);
+  const email = person.email.toLowerCase();
+  if (outside) {
+    /* No voice, project or machine: nothing of the installation's to scope by. */
+    const claims = { uid: person.uid, address: email, iat, exp: iat + ttlSec, aud: String(aud) };
+    return seal(claims, tenantOf(user, env), env);
+  }
   const claims = {
     uid: person.uid,
-    email: person.email.toLowerCase(),
+    email,
     iat,
     exp: iat + ttlSec,
     ...(aud ? { aud: String(aud) } : {}),
@@ -192,15 +205,19 @@ function signIdentity(
   return seal(claims, tenantOf(user, env), env);
 }
 
-/** `claims` signed for `tenant`, inside a value of before while services of before may read it; null without a key or tenant. */
+/**
+ * `claims` signed for `tenant`; null without a key or tenant. A member's goes inside a value of before while services of before may
+ * read it. One of somebody outside (an `address` and no `email`) never does: such a service would read them as a member.
+ */
 function seal(claims, tenant, env) {
   const signer = headKey(env);
   if (!signer || !TENANT.test(tenant)) {
     return null;
   }
-  const body = `v2.${b64(JSON.stringify({ kid: signer.kid, tid: tenant, ...claims }))}`;
+  const outside = claims.address !== undefined;
+  const body = `${outside ? 'v3' : 'v2'}.${b64(JSON.stringify({ kid: signer.kid, tid: tenant, ...claims }))}`;
   const value = `${body}.${b64(sign(null, Buffer.from(body), signer.key))}`;
-  const secret = oldReaders(env) ? sharedSecret(env) : null;
+  const secret = !outside && oldReaders(env) ? sharedSecret(env) : null;
   if (!secret) {
     return value;
   }
@@ -215,10 +232,11 @@ function seal(claims, tenant, env) {
 /**
  * The headers of one call about everything a person has, or null when nothing can be signed. It takes the id and address of the
  * account, not a session: the job that asks runs with nobody signed in. `addresses` are the ones a service may match: theirs alone.
+ * `outside`: the account is a person account, in no role of the installation.
  */
 function wholeHeaders(
   aud,
-  { userId, email, addresses, tenantId },
+  { userId, email, addresses, tenantId, outside },
   { now = Date.now(), env = process.env } = {},
 ) {
   const uid = String(userId ?? '');
@@ -234,7 +252,7 @@ function wholeHeaders(
   const iat = Math.floor(now / 1000);
   const claims = {
     uid,
-    email: address,
+    ...(outside ? { address } : { email: address }),
     addresses: matched,
     iat,
     exp: iat + DEFAULT_TTL_SEC,
@@ -314,6 +332,7 @@ function fillIdentity(text, user, opts = {}) {
 module.exports = {
   IDENTITY_HEADER,
   IDENTITY_PLACEHOLDER,
+  OUTSIDE_AUDIENCES,
   signIdentity,
   identityHeaders,
   erasureHeaders,

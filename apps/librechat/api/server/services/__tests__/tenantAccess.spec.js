@@ -460,11 +460,12 @@ describe('tenantAccess against packages/core (the host rule)', () => {
     expect(access.canUseVoice(user('sam@example.com'), 'other')).toBe(false);
     // a declared role with an empty voices list holds every voice
     expect(access.canUseVoice(user('olga@example.com'), 'sales-bot')).toBe(true);
-    // everyone else is the member role, and an unnamed caller is a member too
+    // everyone else is the member role; a caller with no address holds no role at all
     expect(access.canUseVoice(user('rando@example.com'), 'sales-bot')).toBe(false);
     expect(access.canUseVoice(user('rando@example.com'), 'support')).toBe(true);
     expect(access.can(user('rando@example.com'), 'browser.use')).toBe(false);
-    expect(access.can({ id: 'x' }, 'settings.read')).toBe(true);
+    expect(access.can({ id: 'x' }, 'settings.read')).toBe(false);
+    expect(access.canUseVoice({ id: 'x' }, 'support')).toBe(false);
     expect(access.can(null, 'settings.write')).toBe(false);
   });
 
@@ -601,7 +602,7 @@ describe('tenantAccess against packages/core (the host rule)', () => {
       owner: false,
     });
     expect(access.settingsAccess(undefined)).toEqual({
-      read: true,
+      read: false,
       write: false,
       credentials: false,
       users: false,
