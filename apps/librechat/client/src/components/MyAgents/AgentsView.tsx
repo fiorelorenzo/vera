@@ -221,6 +221,8 @@ export default function AgentsView() {
           <Link
             data-agent={NEW}
             to={`/agents/${NEW}`}
+            /* Pressed from a new sheet it takes its place: Back leaves the new agent, and does not open the sheet again. */
+            replace={adding}
             aria-current={adding ? 'page' : undefined}
             className={cn(
               'text-text-primary flex min-h-11 items-center gap-3 rounded-lg px-2 py-1.5 text-sm font-medium',
@@ -248,7 +250,8 @@ export default function AgentsView() {
   /* A sheet of one's own fills the column, its trial beside it, and scrolls on its own: its header meets the top. */
   const editing = (adding && !starting) || chosen?.own != null;
   if (starting) {
-    sheet = <NewAgentStart agents={records} vera={vera.data} />;
+    /* After a reload the person's id arrives a moment late: the words kept under it are read then. */
+    sheet = <NewAgentStart key={user?.id} agents={records} vera={vera.data} />;
   } else if (adding) {
     sheet = from ? <CopyAgentPane key={from} from={from} agents={records} /> : <NewAgentPane />;
   } else if (chosen?.own) {

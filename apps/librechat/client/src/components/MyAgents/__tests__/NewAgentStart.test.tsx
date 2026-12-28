@@ -12,6 +12,7 @@ import AgentsView from '../AgentsView';
 
 const mockPost = jest.fn();
 let mockAgents: OwnAgent[] = [];
+let mockUser: { id?: string } = { id: 'u1' };
 
 jest.mock('librechat-data-provider', () => ({
   ...jest.requireActual('librechat-data-provider'),
@@ -67,7 +68,7 @@ jest.mock('@librechat/client', () => ({
 jest.mock('~/hooks', () => ({
   useLocalize: () => (key: string, values?: Record<string, unknown>) =>
     [key, ...Object.values(values ?? {})].join(' '),
-  useAuthContext: () => ({ user: { id: 'u1' } }),
+  useAuthContext: () => ({ user: mockUser }),
 }));
 jest.mock('~/components/Face', () => ({
   Face: () => null,
@@ -77,9 +78,12 @@ jest.mock('~/components/Face', () => ({
 jest.mock('~/components/Logo', () => ({ Logo: () => null, initialsOf: () => 'XX' }));
 jest.mock('~/components/Teams/TeamsNearby', () => ({ __esModule: true, default: () => null }));
 jest.mock('~/Providers/AgentsMapContext', () => ({ useAgentsMapContext: () => ({}) }));
+/* The trial's chat has its own spec; the sheet here is the new one, with it beside. */
+jest.mock('../trial/TrialPanel', () => ({ __esModule: true, default: () => null }));
 
 const SENTENCE = 'Look up customers in the CRM and draft the mail.';
 const LEAVE = 'leave';
+const BACK = 'back';
 const prepared = {
   sheet: {
     name: 'Customers',
@@ -107,16 +111,20 @@ function Where() {
       <button type="button" onClick={() => navigate('/agents/vera')}>
         {LEAVE}
       </button>
+      <button type="button" onClick={() => navigate(-1)}>
+        {BACK}
+      </button>
     </>
   );
 }
 
-function open(path = '/agents/new') {
+/** The page at the last of `paths`, as come to through the others. */
+function open(...paths: string[]) {
   const client = new QueryClient({ logger: { log() {}, warn() {}, error() {} } });
   return render(
     <RecoilRoot>
       <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={[path]}>
+        <MemoryRouter initialEntries={paths.length > 0 ? paths : ['/agents/new']}>
           <Routes>
             <Route path="/agents/:voiceId?" element={<AgentsView />} />
           </Routes>
@@ -141,6 +149,7 @@ const say = async () => {
 beforeEach(() => {
   mockPost.mockReset();
   mockAgents = [];
+  mockUser = { id: 'u1' };
   sessionStorage.clear();
 });
 
@@ -170,6 +179,19 @@ it('asks its question with an empty box, and offers a copy only with an agent to
   expect(where()).toBe(`/agents/new?from=${'b'.repeat(24)}`);
 });
 
+it('shows the words kept for the person whose id arrives after the page', async () => {
+  sessionStorage.setItem('vera.agentSheet.u1.sentence', SENTENCE);
+  /* As after a reload: signed in, the id still to come. */
+  mockUser = {};
+  open();
+  await start();
+  expect(box()).toHaveValue('');
+  mockUser = { id: 'u1' };
+  /* Any state of the page changing renders it again, as the arrival of the person does. */
+  fireEvent.click(screen.getByRole('link', { name: /com_own_agents_new/ }));
+  await waitFor(() => expect(box()).toHaveValue(SENTENCE));
+});
+
 it('opens the sheet by hand without asking anything of a model', async () => {
   open();
   await start();
@@ -177,6 +199,18 @@ it('opens the sheet by hand without asking anything of a model', async () => {
   expect(await screen.findByTestId('own-agent-sheet')).toBeVisible();
   expect(where()).toBe('/agents/new?sheet=1');
   expect(mockPost).not.toHaveBeenCalled();
+});
+
+it('goes back past the question from a sheet filled by hand, not to the sheet again', async () => {
+  open('/agents/vera', '/agents/new');
+  await start();
+  fireEvent.click(screen.getByRole('button', { name: 'com_own_agents_start_manual' }));
+  await screen.findByTestId('own-agent-sheet');
+  fireEvent.change(screen.getByRole('textbox', { name: 'com_own_agents_name' }), {
+    target: { value: 'Mine' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: BACK }));
+  expect(where()).toBe('/agents/vera');
 });
 
 it('shows that Vera is preparing, then the sheet filled, with the words beside what she turned on', async () => {
@@ -236,6 +270,7 @@ it('opens the sheet with the sentence as instructions and one line where Vera co
 it.each([
   ['draft_limit', 'com_own_agents_start_limit'],
   ['draft_busy', 'com_own_agents_start_busy'],
+  ['agent_limit', 'com_own_agents_err_agent_limit 20'],
   [undefined, 'com_own_agents_start_failed'],
 ])('keeps the words and says why where the head refuses with %s', async (code, line) => {
   mockPost.mockRejectedValue({ response: { data: { code } } });

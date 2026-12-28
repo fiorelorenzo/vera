@@ -17,6 +17,7 @@ import type { TranslationKeys } from '~/hooks';
 import { keepSheet, sheetKey } from './sheetStorage';
 import { useAuthContext, useLocalize } from '~/hooks';
 import { prepareOwnAgent } from '~/data-provider';
+import { LIMITS } from './sheetWords';
 import { useLiveAnnouncer } from '~/Providers';
 import { EMPTY_FIELDS } from './AgentSheet';
 import { Face } from '~/components/Face';
@@ -29,6 +30,7 @@ const SENTENCE_MAX = 2000;
 const PROBLEMS: Partial<Record<string, TranslationKeys>> = {
   draft_limit: 'com_own_agents_start_limit',
   draft_busy: 'com_own_agents_start_busy',
+  agent_limit: 'com_own_agents_err_agent_limit',
 };
 
 export default function NewAgentStart({
@@ -167,7 +169,7 @@ export default function NewAgentStart({
         </p>
         {problem ? (
           <p role="alert" className="text-text-destructive text-sm">
-            {localize(problem)}
+            {localize(problem, { max: LIMITS.agents })}
           </p>
         ) : null}
         <div className="flex flex-wrap gap-2 max-md:justify-center">
@@ -202,7 +204,10 @@ export default function NewAgentStart({
             type="button"
             variant="ghost"
             className="min-h-11"
-            onClick={() => navigate('/agents/new?sheet=1', { state: { opened: true } })}
+            /* In the question's place, so that Back does not lead to it and from there to the sheet again. */
+            onClick={() =>
+              navigate('/agents/new?sheet=1', { replace: true, state: { opened: true } })
+            }
           >
             {localize('com_own_agents_start_manual')}
           </Button>
