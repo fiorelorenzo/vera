@@ -1,5 +1,5 @@
 const path = require('path');
-const { logger } = require('@librechat/data-schemas');
+const { logger, installationWork } = require('@librechat/data-schemas');
 const { getCodeBaseURL } = require('@librechat/agents');
 const {
   withTimeout,
@@ -730,8 +730,11 @@ const primeFiles = async (options) => {
   );
 
   // Get all files first
+  /* TENANT-ONLY: read before the access filter below cuts them to what this person reaches. */
   const allFiles =
-    (await getFiles({ file_id: { $in: Array.from(candidateFileIds) } }, null, { text: 0 })) ?? [];
+    (await installationWork('grant-check', () =>
+      getFiles({ file_id: { $in: Array.from(candidateFileIds) } }, null, { text: 0 }),
+    )) ?? [];
 
   // Filter by access if user and agent are provided
   let dbFiles;

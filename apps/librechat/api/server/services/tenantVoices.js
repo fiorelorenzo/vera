@@ -13,6 +13,7 @@
  *
  * An agent that is no voice (a voice's subagent, a person's own agent) is not a voice and is judged as it always was.
  */
+const { installationWork } = require('@librechat/data-schemas');
 const { personLanguage } = require('@librechat/api');
 const { SystemRoles } = require('librechat-data-provider');
 const { canUseVoice, canPickVoice, canSee } = require('./tenantAccess');
@@ -436,7 +437,8 @@ function tenantVoiceReadOnly(param, getAgent = (filter) => require('~/models').g
     }
     let agent = null;
     try {
-      agent = await getAgent({ id });
+      /* TENANT-ONLY: whether the id is one of the installation's voices, which nobody else writes. */
+      agent = await installationWork('installation-record', () => getAgent({ id }));
     } catch {
       agent = null;
     }

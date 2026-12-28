@@ -107,6 +107,10 @@ const grantPermission = async ({
       session,
       role._id,
     );
+    /* TENANT-ONLY: whoever is given a record in this request (they made it) has it open for the rest of it. */
+    if (principalType === PrincipalType.USER) {
+      openGranted(resourceType, { _id: resourceId }, role.permBits, principalId);
+    }
     if (resourceType === ResourceType.PROMPTGROUP) {
       /** A caller-owned session may not have committed yet; invalidating early
        * would let a concurrent read re-cache pre-commit IDs under the new generation. */

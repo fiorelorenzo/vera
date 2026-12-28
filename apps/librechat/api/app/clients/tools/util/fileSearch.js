@@ -1,5 +1,5 @@
 const axios = require('axios');
-const { logger } = require('@librechat/data-schemas');
+const { logger, installationWork } = require('@librechat/data-schemas');
 const { tool } = require('@librechat/agents/langchain/tools');
 const {
   logAxiosError,
@@ -42,7 +42,11 @@ const primeFiles = async (options) => {
   const resourceFiles = tool_resources?.[EToolResources.file_search]?.files ?? [];
 
   // Get all files first
-  const allFiles = (await getFiles({ file_id: { $in: file_ids } }, null, { text: 0 })) ?? [];
+  /* TENANT-ONLY: read before the access filter below cuts them to what this person reaches. */
+  const allFiles =
+    (await installationWork('grant-check', () =>
+      getFiles({ file_id: { $in: file_ids } }, null, { text: 0 }),
+    )) ?? [];
 
   // Filter by access if user and agent are provided
   let dbFiles;

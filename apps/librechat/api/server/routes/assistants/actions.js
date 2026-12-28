@@ -71,7 +71,7 @@ router.post('/:assistant_id', async (req, res) => {
 
     const { openai } = await getOpenAIClient({ req, res });
     /* A private assistant is changed by its author or by who manages assistants, as its other routes ask. */
-    await validateAuthor({ req, openai });
+    const assistantQuery = await validateAuthor({ req, openai });
 
     initialPromises.push(db.getAssistant({ assistantId: assistant_id }));
     initialPromises.push(openai.beta.assistants.retrieve(assistant_id));
@@ -153,7 +153,7 @@ router.post('/:assistant_id', async (req, res) => {
     if (!assistant_data) {
       assistantUpdateData.user = req.user.id;
     }
-    promises.push(db.updateAssistantDoc({ assistantId: assistant_id }, assistantUpdateData));
+    promises.push(db.updateAssistantDoc(assistantQuery, assistantUpdateData));
 
     // Only update user field for new actions
     const actionUpdateData = { metadata, assistant_id };
@@ -203,7 +203,7 @@ router.delete('/:assistant_id/:action_id/:model', async (req, res) => {
     req.body = req.body || {}; // Express 5: ensure req.body exists
     req.body.model = model;
     const { openai } = await getOpenAIClient({ req, res });
-    await validateAuthor({ req, openai });
+    const assistantQuery = await validateAuthor({ req, openai });
 
     const initialPromises = [];
     initialPromises.push(db.getAssistant({ assistantId: assistant_id }));
@@ -244,7 +244,7 @@ router.delete('/:assistant_id/:action_id/:model', async (req, res) => {
     if (!assistant_data) {
       assistantUpdateData.user = req.user.id;
     }
-    promises.push(db.updateAssistantDoc({ assistantId: assistant_id }, assistantUpdateData));
+    promises.push(db.updateAssistantDoc(assistantQuery, assistantUpdateData));
     promises.push(db.deleteAction({ actionId: action_id, assistantId: assistant_id }));
 
     const [, deletedAction] = await Promise.all(promises);

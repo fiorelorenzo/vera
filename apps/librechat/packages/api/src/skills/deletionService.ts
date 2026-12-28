@@ -6,6 +6,7 @@ import type {
   SkillDeletionRecord,
   SkillUploadIntentRecord,
 } from '@librechat/data-schemas';
+import { installationWork } from '@librechat/data-schemas';
 import type { SkillDeletionDeps, SkillDeletionProgress } from './deletion';
 import type { ServerRequest, StrategyFunctions } from '~/types';
 import { runSkillDeletion, SkillDeletionClaimLostError } from './deletion';
@@ -246,7 +247,10 @@ export function createSkillDeletionService(deps: SkillDeletionServiceDeps): Skil
 
   async function deleteSkillById(skillId: string) {
     const config = await deps.loadConfig();
-    return deleteWithClaim(skillId, config?.skillDeletion?.claimLeaseMs ?? 120_000, config);
+    /* TENANT-ONLY: what removing a skill leaves behind; whoever calls has checked that it may be removed. */
+    return installationWork('grant-change', () =>
+      deleteWithClaim(skillId, config?.skillDeletion?.claimLeaseMs ?? 120_000, config),
+    );
   }
 
   async function deleteSkillForLegacy(skillId: string) {

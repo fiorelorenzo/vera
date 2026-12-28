@@ -1,4 +1,4 @@
-import { logger } from '@librechat/data-schemas';
+import { logger, installationWork } from '@librechat/data-schemas';
 import {
   EModelEndpoint,
   EToolResources,
@@ -975,12 +975,15 @@ export const primeResources = async ({
 
     let persistedResourceFiles: Array<TFile> = [];
     if (persistedResourceFileIds.size > 0) {
-      persistedResourceFiles = await getFiles(
-        {
-          file_id: { $in: Array.from(persistedResourceFileIds) },
-        },
-        {},
-        {},
+      /* TENANT-ONLY: the files an agent lists are read before the access filter below cuts them to the person's. */
+      persistedResourceFiles = await installationWork('grant-check', () =>
+        getFiles(
+          {
+            file_id: { $in: Array.from(persistedResourceFileIds) },
+          },
+          {},
+          {},
+        ),
       );
 
       if (filterFiles && resourcePrincipal?.id && agentId) {
