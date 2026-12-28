@@ -88,12 +88,12 @@ async function installation(t, { desktop = true } = {}) {
       const res = await fetch(`http://127.0.0.1:${port}${path}`, { method: "POST", headers: { authorization: `Bearer ${bearer}`, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) });
       return (await res.json()).result.tools.map((tool) => tool.name);
     };
-    /** What one desktop tool answers to a person's signed identity. */
-    const tool = async (who, name) => {
+    /** What one desktop tool answers to a person's signed identity, signed by the head or by another signer. */
+    const tool = async (who, name, signer = keys.head) => {
       const bearer = readFileSync(join(dir, "workspace.token"), "utf8").trim();
       const res = await fetch(`http://127.0.0.1:${port}/desktop/mcp`, {
         method: "POST",
-        headers: { authorization: `Bearer ${bearer}`, "content-type": "application/json", [IDENTITY_HEADER]: signIdentity({ ...who, voice: "chat", aud: "workspace" }, keys.head) },
+        headers: { authorization: `Bearer ${bearer}`, "content-type": "application/json", [IDENTITY_HEADER]: signIdentity({ ...who, voice: "chat", aud: "workspace" }, signer) },
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: {} } }),
       });
       return (await res.json()).result.content[0].text;
@@ -101,7 +101,7 @@ async function installation(t, { desktop = true } = {}) {
     return { post, stop, tools, tool };
   }
 
-  return { engine, leftover, start, workspace };
+  return { engine, keys, leftover, start, workspace };
 }
 
 test("the service removes what was left at its start, a person's when their access ends or they are erased, and everything when it stops", async (t) => {
@@ -143,6 +143,16 @@ test("with desktops on, a voice's five tools are at their own address and the fi
   const { tools } = await start();
   assert.deepEqual(await tools("/desktop/mcp"), ["desktop_open", "desktop_look", "desktop_act", "desktop_save", "desktop_close"]);
   assert.ok((await tools("/mcp")).every((name) => name.startsWith("workspace_")));
+});
+
+test("doctor's key opens, reads and closes as the owner, and acts on nothing", async (t) => {
+  const { keys, start } = await installation(t);
+  const { tool } = await start();
+  const owner = { uid: "owner-1", email: parseYaml(readFileSync(EXAMPLE, "utf8")).access.owner };
+  const operator = keys.signer("operator");
+  assert.match(await tool(owner, "desktop_look", operator), /no desktop of yours is open/);
+  assert.match(await tool(owner, "desktop_close", operator), /no desktop of yours is open/);
+  assert.match(await tool(owner, "desktop_save", operator), /does not sign/);
 });
 
 test("a desktop tool is refused to somebody whose role does not hold desktop.use, and not to the owner", async (t) => {

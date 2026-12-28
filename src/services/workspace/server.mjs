@@ -122,7 +122,8 @@ const desktopTools = createDesktopTools({ desktops, enabled: tenant.features.des
 const server = serveMcp({
   port: PORT,
   token,
-  mounts: { "/desktop/mcp": { serverName: "desktop", tools: desktopTools.definitions, call: desktopTools.call } },
+  // `probes`: what `doctor` calls to open a desktop, read its window and close it, with the operator's key.
+  mounts: { "/desktop/mcp": { serverName: "desktop", tools: desktopTools.definitions, call: desktopTools.call, probes: ["desktop_open", "desktop_look", "desktop_close"] } },
   // The code reader's way in for a project's check: a key of its own, which opens this and nothing else.
   keys: { "/v1/check": () => readServiceKey(join(clientsDir(), tenant.id), CHECK_KEY_FILE) },
   serverName: "workspace",
