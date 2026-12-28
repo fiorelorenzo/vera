@@ -870,8 +870,7 @@ async function authenticateKey(key, { allowRevoked = false } = {}) {
       { new: true },
     ).lean(),
   );
-  const machine =
-    used ?? (await installationWork('sign-in', () => Machine.findOne(theirs).lean()));
+  const machine = used ?? (await installationWork('sign-in', () => Machine.findOne(theirs).lean()));
   if (!machine) {
     return null;
   }
