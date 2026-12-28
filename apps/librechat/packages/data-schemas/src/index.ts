@@ -201,6 +201,7 @@ export {
   bringToPass,
   isOpened,
   installationWork,
+  askingOwner,
 } from './tenant/door';
 export type { Pass, Opened, SharedKind, InstallationReason } from './tenant/door';
 /* TENANT-ONLY: the door to the agents of people's own. */

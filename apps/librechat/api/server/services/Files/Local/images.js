@@ -94,7 +94,9 @@ async function prepareImagesLocal(req, file) {
   const filepath = await resolveLocalFile(publicPath, stripCacheBust(file.filepath));
 
   const promises = [];
-  promises.push(updateFile({ file_id: file.file_id }));
+  /* The record in hand, named by its owner. */
+  const owner = file.user ? [{ user: file.user }] : [];
+  promises.push(updateFile({ file_id: file.file_id }, ...owner));
   promises.push(encodeImage(filepath));
   return await Promise.all(promises);
 }

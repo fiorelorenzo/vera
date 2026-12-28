@@ -169,7 +169,7 @@ export function createApprovalDecisionMethods(
     }
     /** Settled once: a later replay or refusal of the same call must not rewrite what ran. */
     await ApprovalDecision.updateOne(
-      { _id: row._id, outcome: { $exists: false }, withheld: { $exists: false } },
+      { _id: row._id, user, outcome: { $exists: false }, withheld: { $exists: false } },
       { $set: set },
     );
     return true;
