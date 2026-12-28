@@ -61,7 +61,7 @@ describe('invite and reset links', () => {
   let Role;
   let clock;
   let mail;
-  let mayJoin;
+  let teams;
   let invites;
   let createUser;
 
@@ -86,7 +86,7 @@ describe('invite and reset links', () => {
     );
     clock = Date.now();
     mail = true;
-    mayJoin = true;
+    teams = [];
     createUser = jest.fn((data) => User.create(data));
     invites = createInvites({
       Token,
@@ -95,7 +95,7 @@ describe('invite and reset links', () => {
       roleExists: async (name) => (await Role.exists({ name })) !== null,
       deleteAllUserSessions: ({ userId }) => Session.deleteMany({ user: userId }),
       mailOn: () => mail,
-      mayJoinInstallation: async () => mayJoin,
+      teamsToLeave: async () => teams,
       now: () => clock,
     });
   });
@@ -624,16 +624,38 @@ describe('invite and reset links', () => {
     it('stays out while it is in a team of its own, and the link stays good', async () => {
       const account = await own();
       const made = await invite('boss@example.com', 'sam@example.com');
-      mayJoin = false;
+      teams = [{ id: 't1', name: 'Sales' }];
       expect(await invites.redeem({ token: made.token, signedInAs: account._id })).toMatchObject({
         ok: false,
         code: 'leave_teams_first',
+        teams,
       });
       expect((await stored(account._id)).role).toBe('PERSON');
-      mayJoin = true;
+      teams = [];
       expect(await invites.redeem({ token: made.token, signedInAs: account._id })).toMatchObject({
         ok: true,
       });
+    });
+
+    it('closed while in a team is only opened again, so that it can sign in and leave, and then joins', async () => {
+      const account = await own({ accessEndedAt: new Date(clock - 1000) });
+      const made = await invite('boss@example.com', 'sam@example.com');
+      teams = [{ id: 't1', name: 'Sales' }];
+      expect(await invites.redeem({ token: made.token })).toMatchObject({
+        ok: true,
+        kind: 'reopened',
+      });
+      const open = await stored(account._id);
+      expect([open.role, open.accessEndedAt]).toEqual(['PERSON', null]);
+      expect(await invites.redeem({ token: made.token })).toMatchObject({
+        code: 'sign_in_to_accept',
+      });
+      teams = [];
+      expect(await invites.redeem({ token: made.token, signedInAs: account._id })).toMatchObject({
+        ok: true,
+        kind: 'join',
+      });
+      expect((await stored(account._id)).role).toBe('Support');
     });
 
     it('whose access was ended is opened again with what it signed in with, and no new password', async () => {
