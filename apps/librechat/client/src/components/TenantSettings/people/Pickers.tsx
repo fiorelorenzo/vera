@@ -62,30 +62,38 @@ export function useReachOptions(
   return { voices, connectors, services };
 }
 
+/** The capabilities that mean something only while a part of the installation is on, and which part. */
+const FEATURE_OF: Partial<Record<string, 'outside' | 'desktop'>> = {
+  'outside.connect': 'outside',
+  'desktop.use': 'desktop',
+};
+
 /** "What they can do": the capabilities, ticked from what is held; an administrator role shows all of them ticked and fixed. */
 export function GrantsPicker({
   value,
   onChange,
   disabled,
   everything,
-  outside,
+  features,
 }: {
   value: string[];
   onChange: (next: string[]) => void;
   disabled?: boolean;
   /** An administrator role holds every capability: shown ticked, not editable. */
   everything?: boolean;
-  /** `features.outside`: off, letting apps in is not offered, unless a role already holds it. */
-  outside: boolean;
+  /** The installation's features: a capability of a part that is off is not offered, unless a role already holds it. */
+  features?: Partial<Record<'outside' | 'desktop', boolean>>;
 }) {
   const t = useLocalize();
   /* The permissions of one's own accounts, the browser's two among them, are given in "What people may connect", so they are no switch here. */
   const personal = (grant: string) =>
     grant.startsWith('accounts.') || grant === 'browser.use' || grant === 'browsers.add';
+  const offered = (grant: string) => {
+    const part = FEATURE_OF[grant];
+    return part === undefined || features?.[part] === true || value.includes(grant);
+  };
   const options = useCapabilityOptions(everything ? [] : value).filter(
-    (option) =>
-      !personal(option.value) &&
-      (outside || option.value !== 'outside.connect' || value.includes(option.value)),
+    (option) => !personal(option.value) && offered(option.value),
   );
   return (
     <Checklist

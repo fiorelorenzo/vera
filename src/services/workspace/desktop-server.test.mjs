@@ -2,53 +2,23 @@
 // The leftovers are containers the engine holds and this process knows nothing of, which is what a service finds of the one before it. The voice's tools are at an address of their own.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
+import { parse as parseYaml } from "yaml";
 import { testIdentity } from "../../secrets/identity.fixture.mjs";
 import { IDENTITY_HEADER, signIdentity } from "../../secrets/identity.mjs";
 import { fakeEngine } from "./desktop-engine.fixture.mjs";
-import { DESKTOP_DIR, desktopLabels, desktopName } from "./desktop-shape.mjs";
+import { writeDesktopTenant as writeTenant } from "./desktop-tenant.fixture.mjs";
+import { DESKTOP_DIR, DRAFT_DIR, desktopLabels, desktopName } from "./desktop-shape.mjs";
+import { createDrafts } from "./desktop-drafts.mjs";
 
 const SERVER = fileURLToPath(new URL("./server.mjs", import.meta.url));
 const EXAMPLE = fileURLToPath(new URL("../../tenant/tenant.example.yaml", import.meta.url));
 const ADA = { uid: "a".repeat(24), email: "ada@example.com" };
 const GRACE = { uid: "b".repeat(24), email: "grace@example.com" };
-
-/** The example tenant with a workspace, and desktops when asked. */
-function writeTenant(dir, desktop) {
-  const tenant = parseYaml(readFileSync(EXAMPLE, "utf8"));
-  tenant.features.workspace = true;
-  tenant.features.desktop = desktop;
-  tenant.credentials.WORKSPACE_API_KEY = "workspace.token";
-  tenant.servers.push({
-    name: "workspace",
-    chatMenu: false,
-    timeout: 60000,
-    identity: "example-user",
-    transport: { kind: "streamable-http", url: "http://127.0.0.1:8330/mcp" },
-    auth: { kind: "header", header: "Authorization", ref: "WORKSPACE_API_KEY", scheme: "Bearer" },
-    healthcheck: { tool: "workspace_list", args: {} },
-    writeTools: ["delete"],
-  });
-  if (desktop) {
-    tenant.servers.push({
-      name: "desktop",
-      chatMenu: false,
-      timeout: 120000,
-      identity: "example-user",
-      transport: { kind: "streamable-http", url: "http://127.0.0.1:8330/desktop/mcp" },
-      auth: { kind: "header", header: "Authorization", ref: "WORKSPACE_API_KEY", scheme: "Bearer" },
-    });
-    tenant.voices[0].servers.push("workspace", "desktop");
-  }
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "tenant.yaml"), stringifyYaml(tenant));
-  return tenant.id;
-}
 
 async function until(condition, what) {
   for (let i = 0; i < 500; i++) {
@@ -118,10 +88,20 @@ async function installation(t, { desktop = true } = {}) {
       const res = await fetch(`http://127.0.0.1:${port}${path}`, { method: "POST", headers: { authorization: `Bearer ${bearer}`, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) });
       return (await res.json()).result.tools.map((tool) => tool.name);
     };
-    return { post, stop, tools };
+    /** What one desktop tool answers to a person's signed identity, signed by the head or by another signer. */
+    const tool = async (who, name, signer = keys.head) => {
+      const bearer = readFileSync(join(dir, "workspace.token"), "utf8").trim();
+      const res = await fetch(`http://127.0.0.1:${port}/desktop/mcp`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${bearer}`, "content-type": "application/json", [IDENTITY_HEADER]: signIdentity({ ...who, voice: "chat", aud: "workspace" }, signer) },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: {} } }),
+      });
+      return (await res.json()).result.content[0].text;
+    };
+    return { post, stop, tools, tool };
   }
 
-  return { engine, leftover, start, workspace };
+  return { engine, keys, leftover, start, workspace };
 }
 
 test("the service removes what was left at its start, a person's when their access ends or they are erased, and everything when it stops", async (t) => {
@@ -163,4 +143,33 @@ test("with desktops on, a voice's five tools are at their own address and the fi
   const { tools } = await start();
   assert.deepEqual(await tools("/desktop/mcp"), ["desktop_open", "desktop_look", "desktop_act", "desktop_save", "desktop_close"]);
   assert.ok((await tools("/mcp")).every((name) => name.startsWith("workspace_")));
+});
+
+test("doctor's key opens, reads and closes as the owner, and acts on nothing", async (t) => {
+  const { keys, start } = await installation(t);
+  const { tool } = await start();
+  const owner = { uid: "owner-1", email: parseYaml(readFileSync(EXAMPLE, "utf8")).access.owner };
+  const operator = keys.signer("operator");
+  assert.match(await tool(owner, "desktop_look", operator), /no desktop of yours is open/);
+  assert.match(await tool(owner, "desktop_close", operator), /no desktop of yours is open/);
+  assert.match(await tool(owner, "desktop_save", operator), /does not sign/);
+});
+
+test("a desktop tool is refused to somebody whose role does not hold desktop.use, and not to the owner", async (t) => {
+  const { start } = await installation(t);
+  const { tool } = await start();
+  assert.match(await tool(ADA, "desktop_look"), /desktop\.use/);
+  const owner = { uid: "owner-1", email: parseYaml(readFileSync(EXAMPLE, "utf8")).access.owner };
+  assert.doesNotMatch(await tool(owner, "desktop_look"), /desktop\.use/);
+});
+
+test("turning desktops off closes what was open and leaves a kept draft for its day, which an export still gives and an erasure removes", async (t) => {
+  const { engine, leftover, start, workspace } = await installation(t, { desktop: false });
+  await createDrafts({ dir: workspace, tenantId: "example" }).write({ userId: ADA.uid, voice: "chat" }, { name: "report.ods", bytes: Buffer.from("kept"), source: null, replace: false, out: { made: [], last: null, lost: false } });
+  leftover(ADA);
+  const { post } = await start();
+  await until(() => engine.containers.size === 0, "what was open is removed");
+  assert.equal(existsSync(join(workspace, DRAFT_DIR, `u-${ADA.uid}`)), true);
+  assert.equal((await post("/erase", ADA)).status, 200);
+  assert.equal(existsSync(join(workspace, DRAFT_DIR, `u-${ADA.uid}`)), false);
 });

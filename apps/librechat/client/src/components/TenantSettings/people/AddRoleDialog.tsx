@@ -137,11 +137,7 @@ export function AddRoleDialog({ open, onClose, config, revision, options, onJob 
           <p className="text-text-secondary text-sm">
             {t('com_tenant_settings_people_role_can_help')}
           </p>
-          <GrantsPicker
-            value={grants}
-            onChange={setGrants}
-            outside={config.features?.outside === true}
-          />
+          <GrantsPicker value={grants} onChange={setGrants} features={config.features} />
         </>
       ) : null}
       {step === 2 ? (

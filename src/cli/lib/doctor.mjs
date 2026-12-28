@@ -73,6 +73,7 @@ import { checkPeopleAddresses } from "./doctor-people.mjs";
 import { checkRecordOwners } from "./doctor-owners.mjs";
 import { serverProbeHeaders } from "./probe-headers.mjs";
 import { checkSandboxRun } from "./doctor-sandbox.mjs";
+import { checkDesktopRun } from "./doctor-desktop.mjs";
 import { checkAppsHost, checkComposeServices, checkIngress, expectedServices } from "../../install/doctor-compose.mjs";
 import { checkCode } from "../../install/doctor-code.mjs";
 import { checkUnstampedRecords } from "../../install/update/migrations.mjs";
@@ -703,12 +704,13 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
   const workspaceRunTimeout = checkWorkspaceRunTimeout(tenant);
   // After the servers' rows, and awaited on its own: a run takes seconds, and nothing else in the report waits on it.
   const sandboxRun = await checkSandboxRun(tenant, { clientsDir, offline });
+  const desktopRun = await checkDesktopRun(tenant, { clientsDir, offline });
   // Awaited on its own too: the checks above that block the event loop would be counted in a model's latency.
   const bedrockModels = await checkBedrockAnswers(tenant, { offline });
   // The paths a host firewall cuts, each asked from inside a container, the way an agent and Hindsight reach it.
   const paths = offline ? [{ name: "paths", status: "skipped", reason: "offline" }] : [...(await checkSocketPaths(tenant)), ...(await checkMetadataReach(tenant))];
-  const anyFail = [...features, ...servers, door, apps, ...services, gates, handoffs, ...access, ...skills, ...search, ...gws, ...subscriptionProxy, ...installServers, ...paths, ...code, openid, sharepoint, openidAccounts, peopleAddresses, awsStaticKey, bedrockCredential, ...bedrockModels, residency, sandboxImage, sandboxRun, fileStorage, ...(memoryDatabase ? [memoryDatabase] : [])].some((c) => c.status === "fail");
-  const report = { unstamped, recordOwners, features, servers, door: { name: tenant.domain, ...door }, apps, services, gates, handoffs, access, skills, search, gws, subscriptionProxy, installServers, paths, openid, sharepoint, openidAccounts, peopleAddresses, awsStaticKey, bedrockCredential, bedrockModels, residency, sandboxImage, sandboxRun, workspaceRunTimeout, code, fileStorage, memoryDatabase };
+  const anyFail = [...features, ...servers, door, apps, ...services, gates, handoffs, ...access, ...skills, ...search, ...gws, ...subscriptionProxy, ...installServers, ...paths, ...code, openid, sharepoint, openidAccounts, peopleAddresses, awsStaticKey, bedrockCredential, ...bedrockModels, residency, sandboxImage, sandboxRun, desktopRun, fileStorage, ...(memoryDatabase ? [memoryDatabase] : [])].some((c) => c.status === "fail");
+  const report = { unstamped, recordOwners, features, servers, door: { name: tenant.domain, ...door }, apps, services, gates, handoffs, access, skills, search, gws, subscriptionProxy, installServers, paths, openid, sharepoint, openidAccounts, peopleAddresses, awsStaticKey, bedrockCredential, bedrockModels, residency, sandboxImage, sandboxRun, desktopRun, workspaceRunTimeout, code, fileStorage, memoryDatabase };
   if (json) {
     log(JSON.stringify(report, null, 2));
   } else {
@@ -733,6 +735,7 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
     log(`people-addresses: ${peopleAddresses.status}${peopleAddresses.reason ? ` (${peopleAddresses.reason})` : ""}`);
     log(`sandbox-image: ${sandboxImage.status}${sandboxImage.reason ? ` (${sandboxImage.reason})` : ""}`);
     log(`sandbox-run: ${sandboxRun.status}${sandboxRun.reason ? ` (${sandboxRun.reason})` : ""}`);
+    if (tenant.features.desktop) log(`desktop-run: ${desktopRun.status}${desktopRun.reason ? ` (${desktopRun.reason})` : ""}`);
     log(`workspace-run-timeout: ${workspaceRunTimeout.status}${workspaceRunTimeout.reason ? ` (${workspaceRunTimeout.reason})` : ""}`);
     log(`aws-static-key: ${awsStaticKey.status}${awsStaticKey.reason ? ` (${awsStaticKey.reason})` : ""}`);
     log(`bedrock-credential: ${bedrockCredential.status}${bedrockCredential.reason ? ` (${bedrockCredential.reason})` : ""}`);

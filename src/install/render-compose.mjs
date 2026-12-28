@@ -35,7 +35,7 @@ import { holdsMemoryLock, memoryBusy, removeMoveDump } from "./update/state.mjs"
  * The image variables are in it for a second reason: `install.env` is read into a CLI process once, at its start, and an update rewrites that file in the middle of its run, so
  * a process that kept the old release's image names would have compose leave every service on it.
  */
-export const COMPOSE_OWNED = ["VERA_DB_AUTH_MODE", "VERA_DB_URI", "VERA_DB_USER", "VERA_DB_PASSWORD", "VERA_SERVICES_IMAGE", "VERA_PROXY_IMAGE", "VERA_SANDBOX_IMAGE", "VERA_DESKTOP_IMAGE", "VERA_RUNNER_IMAGE", "VERA_RUNNER_CHROME_IMAGE", MEMORY_SOCKETS_ENV, SANDBOX_SOCKETS_ENV];
+export const COMPOSE_OWNED = ["VERA_DB_AUTH_MODE", "VERA_DB_URI", "VERA_DB_USER", "VERA_DB_PASSWORD", "VERA_SERVICES_IMAGE", "VERA_PROXY_IMAGE", "VERA_SANDBOX_IMAGE", "VERA_DESKTOP_IMAGE", "VERA_DESKTOP_RELEASE_IMAGE", "VERA_RUNNER_IMAGE", "VERA_RUNNER_CHROME_IMAGE", MEMORY_SOCKETS_ENV, SANDBOX_SOCKETS_ENV];
 export function withoutOwned(env) {
   const out = { ...env };
   for (const name of COMPOSE_OWNED) delete out[name];
@@ -141,6 +141,20 @@ export function sandboxImageOf(tenant, { env, outDir }) {
 }
 
 /**
+ * The desktop's image: `VERA_DESKTOP_IMAGE`, what a desktop is made of, only where `features.desktop` is on (one built or loaded and named in
+ * `install.env`, else the release's), and `VERA_DESKTOP_RELEASE_IMAGE`, the release's whatever the switch says, which the Settings service's
+ * guard may pull: it is running already when somebody turns desktops on.
+ */
+export function desktopImageLines(tenant, { env, outDir }) {
+  // Read from install.env too: an apply from Settings renders with an environment of its own.
+  const installed = { ...env };
+  loadInstallEnv(installed);
+  const release = env.VERA_DESKTOP_IMAGE_REF ?? (outDir ? currentRecord({ state: outDir, installEnv: {} }).images?.desktop : undefined);
+  const named = installed.VERA_DESKTOP_IMAGE_REF ?? release;
+  return [...(release ? [`VERA_DESKTOP_RELEASE_IMAGE=${release}`] : []), ...(tenant.features.desktop && named ? [`VERA_DESKTOP_IMAGE=${named}`] : [])];
+}
+
+/**
  * The run images the code service names to a runner (`VERA_RUNNER_IMAGE`, `VERA_RUNNER_CHROME_IMAGE`), from the release as `sandboxImageOf` reads the sandbox's. Only the paired machines pull
  * them. A tenant's own (`code.image`) is read by the service itself.
  */
@@ -226,13 +240,7 @@ export function composeProfileLines(tenant, { home, tenantDir, clientsDir, env, 
   else if (report.VERA_OWNER_REPORT && report.VERA_OWNER_REPORT !== "false") throw new Error(`VERA_OWNER_REPORT is ${JSON.stringify(report.VERA_OWNER_REPORT)} in install.env: true or false`);
   const sandboxImage = tenant.features.workspace ? sandboxImageOf(tenant, { env, outDir }) : "";
   if (sandboxImage) lines.push(`VERA_SANDBOX_IMAGE=${sandboxImage}`);
-  // No release publishes the desktop image yet: an installation that turns desktops on names one it built or loaded (`install.env`).
-  if (tenant.features.desktop) {
-    // Read from install.env too: an apply from Settings renders with an environment of its own.
-    const installed = { ...env };
-    loadInstallEnv(installed);
-    if (installed.VERA_DESKTOP_IMAGE_REF) lines.push(`VERA_DESKTOP_IMAGE=${installed.VERA_DESKTOP_IMAGE_REF}`);
-  }
+  lines.push(...desktopImageLines(tenant, { env, outDir }));
   if (tenant.features.code) lines.push(...runnerImageLines({ env, outDir }));
   lines.push(...mongoAuthLines(tenant, { clientsDir, outDir, data }));
   const loopback = loopbackPortsOf(tenant);

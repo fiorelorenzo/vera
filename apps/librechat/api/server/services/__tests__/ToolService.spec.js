@@ -202,6 +202,7 @@ jest.mock('~/server/services/MCP', () => ({
 /** Which connectors a person's role reaches is covered by tenantConnectors.spec.js. */
 jest.mock('~/server/services/tenantAccess', () => ({
   canReachConnector: () => true,
+  offeredInTurn: () => true,
   isServiceServer: () => false,
   installationVoices: (modelSpecs) => modelSpecs?.list ?? [],
 }));
