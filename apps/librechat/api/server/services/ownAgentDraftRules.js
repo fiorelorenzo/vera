@@ -402,9 +402,9 @@ function shortened(words) {
 
 /**
  * The connectors the answer asks for that the sentence asks for, each at a level it offers, and in `asked` the words that ask.
- * Where code kept one below "write" for want of a verb that asks to act, its entry says `needsWrite`, never where the
- * sentence denies a verb that acts; one left off because it offers no level as low as the one asked says it too, with a
- * null `level`. Either way the person can turn it on.
+ * Where code kept one below "write", or off, for want of a verb that asks to act, its entry says `needsWrite` (with a null
+ * `level` where it is off), so that the person can turn it on; never where the sentence denies a verb that acts, except for
+ * one that offers "write" alone. `toRead` marks that one where only reading was asked.
  */
 function connectorsOf(answer, sentence, offered) {
   const given = new Map();
@@ -446,16 +446,18 @@ function connectorsOf(answer, sentence, offered) {
     if (level) {
       given.set(connector.id, { server: connector.id, level });
     }
-    /* One left off for want of a lower level is always said: a denial of acting does not make the person's request go away. */
+    /* Where "write" is all there is, a denial of acting does not make the person's request go away: it is said. */
+    const onlyWrite = !level && connector.levels.length === 1;
     const needsWrite =
       level !== 'write' &&
-      (!level || (asksWrite && !forbids)) &&
-      connector.levels.includes('write');
+      connector.levels.includes('write') &&
+      (forbids ? onlyWrite : asksWrite || !level);
     if (level || (needsWrite && !asked[connector.id])) {
       asked[connector.id] = {
         level: level ?? null,
         words: shortened(sentence.slice(at.from, at.to)),
         ...(needsWrite && { needsWrite }),
+        ...(needsWrite && onlyWrite && wanted === 'read' && { toRead: true }),
       };
     }
   }

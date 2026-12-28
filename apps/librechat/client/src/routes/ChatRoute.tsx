@@ -86,6 +86,9 @@ export default function ChatRoute() {
   const { newConversation } = useNewConvo();
   /** TENANT-ONLY (components/Boot): the new chat was set up from the device's copy of the config, until the fresh one answers. */
   const setUpFromCopy = useRef<{ spec: string; setup: string } | null>(null);
+  /** TENANT-ONLY: the spec of a link the config was asked for again, and the one it has answered for. */
+  const rereading = useRef<string>();
+  const [reread, setReread] = useState<string>();
   const jotaiStore = useStore();
   const { showToast } = useToastContext();
   const localize = useLocalize();
@@ -227,8 +230,13 @@ export default function ChatRoute() {
       isNewConvo &&
       isOwnVoice(queryParams.spec) &&
       !specList.some((spec) => spec.name === queryParams.spec);
-    /* The device's copy of the config may be from before the agent was made: the fresh one answers. */
-    if (notHere && startupQuery.dataUpdatedAt === COPIED_AT) {
+    /* The config in hand may be from before the agent was made: it is read once more before saying so. */
+    const asked = queryParams.spec;
+    if (notHere && reread !== asked) {
+      if (rereading.current !== asked) {
+        rereading.current = asked;
+        void startupQuery.refetch().finally(() => setReread(asked));
+      }
       return;
     }
     const instead = notHere ? firstSpec(specList) : undefined;
@@ -283,6 +291,17 @@ export default function ChatRoute() {
       }
 
       hasSetConversation.current = true;
+      if (notHere) {
+        /* The address still names it, and the composer would set the chat up on it again (`useQueryParams`). */
+        setSearchParams(
+          (params) => {
+            const next = new URLSearchParams(params);
+            next.delete('spec');
+            return next;
+          },
+          { replace: true },
+        );
+      }
       if (instead) {
         showToast({
           message: localize('com_own_agents_new_chat_instead', { name: instead.label }),
@@ -342,6 +361,7 @@ export default function ChatRoute() {
     queryClient,
     conversation?.chatProjectId,
     conversation?.conversationId,
+    reread,
   ]);
 
   if (!isAuthenticated) {

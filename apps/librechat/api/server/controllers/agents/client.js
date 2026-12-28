@@ -482,6 +482,19 @@ function askNoter(client) {
   };
 }
 
+/** TENANT-ONLY: on the job too, so that a stopped answer says what a person's own agent ran with (`ownAgentLevels.js`). */
+async function keepOwnConnectors(client) {
+  const ran = ranMetadata(client.options.req);
+  const streamId = client.options.req?._resumableStreamId;
+  const createdAt = client.jobCreatedAt;
+  if (!ran || !streamId || createdAt == null) {
+    return;
+  }
+  await GenerationJobManager.saveOwnConnectors(streamId, JSON.stringify(ran), createdAt).catch(
+    (error) => logger.warn('[AgentClient] Failed to keep what the agent ran with', error),
+  );
+}
+
 /** TENANT-ONLY: keeps the person's line of a call of an own agent that could not be checked (`ownAgentLevels.js`). */
 function unaskedNoter(client) {
   return (agentId, agent, connector) => noteUnasked(client.options.req, agentId, agent, connector);
@@ -5170,6 +5183,7 @@ class AgentClient extends BaseClient {
     /** The inherited state is on the job before any abortable setup begins; a
      * publish already started while loading history is simply awaited. */
     await this.publishRunContextMeta?.();
+    await keepOwnConnectors(this); // TENANT-ONLY
     /** @type {Partial<GraphRunnableConfig>} */
     let config;
     /** @type {ReturnType<createRun>} */
@@ -6121,6 +6135,7 @@ class AgentClient extends BaseClient {
     /** The seeded state is on the job before the run is rebuilt, so a Stop
      * during rebuild still persists it onto the stopped response. */
     await this.publishRunContextMeta?.();
+    await keepOwnConnectors(this); // TENANT-ONLY
     /** @type {Partial<GraphRunnableConfig>} */
     let config;
     /** @type {ReturnType<createRun>} */

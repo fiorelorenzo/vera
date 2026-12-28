@@ -207,7 +207,12 @@ it('shows a connector left off for want of an asking verb, and turns nothing on'
     });
   const off = ask('Look at the news in the browser.', 'write', 'the browser');
   expect(off.sheet.connectors).toEqual([]);
-  expect(off.asked.browser).toEqual({ level: null, words: 'the browser', needsWrite: true });
+  expect(off.asked.browser).toEqual({
+    level: null,
+    words: 'the browser',
+    needsWrite: true,
+    toRead: true,
+  });
   expect(ask('Never use the browser.', 'write', 'the browser').asked).toEqual({});
 });
 
@@ -223,7 +228,30 @@ it.each([
     connectors: [{ id: 'mail', levels: ['write'] }],
   });
   expect(sheet.connectors).toEqual([]);
-  expect(asked.mail).toEqual({ level: null, words, needsWrite: true });
+  expect(asked.mail).toEqual({
+    level: null,
+    words,
+    needsWrite: true,
+    ...(level === 'read' && { toRead: true }),
+  });
+});
+
+it('does not point to "write" under a denial where a level below it is offered', () => {
+  const ask = (sentence) =>
+    sheetFrom({
+      sentence,
+      raw: JSON.stringify({
+        name: 'CRM',
+        connectors: [{ id: 'crm', level: 'read', words: 'Read the CRM' }],
+      }),
+      connectors: [{ id: 'crm', levels: ['prepare', 'write'] }],
+    }).asked;
+  expect(ask('Read the CRM, never send anything.')).toEqual({});
+  expect(ask('Read the CRM.').crm).toEqual({
+    level: null,
+    words: 'Read the CRM',
+    needsWrite: true,
+  });
 });
 
 it.each([

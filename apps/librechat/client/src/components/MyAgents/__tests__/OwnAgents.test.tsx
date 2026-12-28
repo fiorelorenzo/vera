@@ -9,6 +9,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RecoilRoot } from 'recoil';
 import type { ConnectorOption, OwnAgent } from '~/data-provider';
+import { OWN_AGENTS_KEY } from '~/data-provider/OwnAgents';
 import AgentsRoute from '../AgentsRoute';
 
 const mockGet = jest.fn();
@@ -163,8 +164,10 @@ function Where() {
   return <output data-testid="where">{location.pathname + location.search}</output>;
 }
 
-function open(path = '/agents') {
-  const client = new QueryClient({ logger: { log() {}, warn() {}, error() {} } });
+function open(
+  path = '/agents',
+  client = new QueryClient({ logger: { log() {}, warn() {}, error() {} } }),
+) {
   const invalidate = jest.spyOn(client, 'invalidateQueries');
   const view = render(
     <RecoilRoot>
@@ -347,6 +350,17 @@ it('says an agent that is not theirs is not here, with the way to the list, and 
   fireEvent.click(within(notHere).getByRole('link', { name: 'com_own_agents_see_list' }));
   await screen.findByTestId('vera-sheet');
   expect(where()).toBe('/agents');
+});
+
+it('says nothing of an agent the list it holds lacks while the list is being read again', async () => {
+  server.agents = [record()];
+  const client = new QueryClient({ logger: { log() {}, warn() {}, error() {} } });
+  /* A list read before the agent was made, on another device. */
+  client.setQueryData(OWN_AGENTS_KEY, { agents: [] });
+  open(`/agents/own-${ID}`, client);
+  expect(screen.queryByTestId('agent-not-here')).toBeNull();
+  await sheet();
+  expect(screen.queryByTestId('agent-not-here')).toBeNull();
 });
 
 it('saves what was chosen, says it can be talked to now and starts that chat', async () => {

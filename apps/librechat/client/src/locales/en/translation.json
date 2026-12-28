@@ -9232,6 +9232,7 @@
   "com_own_agents_model_gone": "{{model}} (no longer available)",
   "com_own_agents_name": "Name",
   "com_own_agents_needs_write": "To do it by itself it needs Reads and writes.",
+  "com_own_agents_needs_write_to_read": "To read it, it needs Reads and writes, which includes sending.",
   "com_own_agents_new_chat_instead": "That agent is not here, so this is a new chat with {{name}}.",
   "com_own_agents_not_here": "This agent is not here.",
   "com_own_agents_see_list": "See your agents",

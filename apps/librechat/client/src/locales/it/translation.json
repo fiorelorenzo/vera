@@ -9279,6 +9279,7 @@
   "com_own_agents_model_gone": "{{model}} (non più disponibile)",
   "com_own_agents_name": "Nome",
   "com_own_agents_needs_write": "Per farlo da solo serve Legge e scrive.",
+  "com_own_agents_needs_write_to_read": "Per leggerlo serve Legge e scrive, che comprende anche inviare.",
   "com_own_agents_new_chat_instead": "Quell'agente non è qui: questa è una nuova chat con {{name}}.",
   "com_own_agents_not_here": "Questo agente non è qui.",
   "com_own_agents_see_list": "Vedi i tuoi agenti",

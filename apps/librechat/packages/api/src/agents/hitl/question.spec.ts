@@ -125,6 +125,12 @@ describe('describeQuestions', () => {
     expect(line('Consegna entro oggi.')).toBe(`Note: Consegna entro oggi. ${unknown}`);
     expect(line('Serve entro oggi?')).toBe(`Note: Serve entro oggi? ${unknown}`);
     expect(line('Così:')).toBe(`Note: Così. ${unknown}`);
+    expect(line('Entro oggi.;')).toBe(`Note: Entro oggi. ${unknown}`);
+    expect(line('Ha detto ‘oggi.’')).toBe(`Note: Ha detto ‘oggi.’ ${unknown}`);
+    const two = ask(action('do_it_mcp_linear', { note: 'Entro oggi.', other: 'Con calma.' }), {
+      language,
+    })?.line;
+    expect(two).toBe(`Note: Entro oggi, Other: Con calma. ${unknown}`);
     /* Cut right after a full stop: one ellipsis and nothing beside it. */
     const head = `${'abc '.repeat(11)}ab`;
     expect(line(`${head}. ${'abc '.repeat(10)}`)).toBe(`Note: ${head}… ${unknown}`);

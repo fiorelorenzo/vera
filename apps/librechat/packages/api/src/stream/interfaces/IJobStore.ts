@@ -335,6 +335,8 @@ export interface SerializableJobData {
   tokenUsage?: string;
   /** TENANT-ONLY: what was timed of the answer so far, as JSON. */
   turnTiming?: string;
+  /** TENANT-ONLY: what a person's own agent runs with, by agent, as JSON. */
+  ownConnectors?: string;
 
   /** Endpoint metadata for abort handling - avoids storing functions */
   endpoint?: string;

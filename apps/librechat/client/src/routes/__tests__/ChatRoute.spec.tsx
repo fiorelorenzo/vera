@@ -148,7 +148,7 @@ function setup(initialEntries = ['/c/chat-a'], initialIndex = initialEntries.len
 
 beforeEach(() => {
   mockPrefetchMessages.mockClear();
-  mockRefetchStartup.mockReset();
+  mockRefetchStartup.mockReset().mockResolvedValue({});
   mockRefetchEndpoints.mockReset();
   mockStartupQuery = {
     data: mockConfig,
@@ -475,35 +475,45 @@ it.each([
 });
 
 /* TENANT-ONLY */
-it('a link to an agent of one’s own that is not here opens a new chat with the first agent, and says so once', async () => {
+it.each([
+  ['is not here opens a new chat with the first agent, and says so once', false],
+  ['the config in hand did not have yet opens it, once the config is read again', true],
+])('a link to an agent of one’s own that %s', async (_what, there) => {
   const spec = (name: string, extra: object = {}) => ({
     name,
     label: name,
     preset: { endpoint: 'agents' },
     ...extra,
   });
+  const linked = `own-${'d'.repeat(24)}`;
   mockShowToast.mockClear();
   mockQuerySettings = (params) => params;
   /* The last one picked is not what stands in for it. */
   mockDefaultSpec = spec('work');
   mockConversation = null;
   mockHasSetConversation.current = false;
-  const data = {
-    voicePicker: true,
-    modelSpecs: { list: [spec('work'), spec('vera', { softDefault: true })] },
+  const list = [spec('work'), spec('vera', { softDefault: true })];
+  mockStartupQuery = {
+    ...mockStartupQuery,
+    data: { voicePicker: true, modelSpecs: { list } },
   };
-  /* The device's copy may be older than the agent: nothing is said on it. */
-  mockStartupQuery = { ...mockStartupQuery, data, dataUpdatedAt: 1 };
-  setup([`/c/new?spec=own-${'d'.repeat(24)}`]);
-  expect(mockNewConversation).not.toHaveBeenCalled();
-
-  act(() => {
-    mockStartupQuery = { ...mockStartupQuery, data: { ...data }, dataUpdatedAt: 1000 };
-    mockSetConversation();
+  mockRefetchStartup.mockImplementation(async () => {
+    if (there) {
+      mockStartupQuery = {
+        ...mockStartupQuery,
+        data: { voicePicker: true, modelSpecs: { list: [...list, spec(linked)] } },
+        dataUpdatedAt: 2000,
+      };
+    }
   });
+  setup([`/c/new?spec=${linked}`]);
 
   await waitFor(() => expect(mockNewConversation).toHaveBeenCalledTimes(1));
-  expect(mockNewConversation.mock.calls[0][0].preset).toMatchObject({ spec: 'vera' });
-  expect(mockShowToast).toHaveBeenCalledTimes(1);
-  expect(mockShowToast.mock.calls[0][0].message).toBe('com_own_agents_new_chat_instead');
+  expect(mockRefetchStartup).toHaveBeenCalledTimes(1);
+  expect(mockNewConversation.mock.calls[0][0].preset).toMatchObject({
+    spec: there ? linked : 'vera',
+  });
+  expect(mockShowToast.mock.calls.map(([toast]) => toast.message)).toEqual(
+    there ? [] : ['com_own_agents_new_chat_instead'],
+  );
 });

@@ -67,7 +67,7 @@ const DOES = {
   read: 'only read',
   prepare: 'read and make drafts',
   write: 'read and make changes, sending included, asking first where it asks',
-  none: 'nothing, as it is not one of this agent’s services',
+  none: 'use none of it, as it is not one of this agent’s services',
 };
 
 const NOTICE = {
@@ -259,7 +259,8 @@ async function lastRanWith(req, agentId) {
 
 /**
  * Keeps what the turn of the agent `agentId` runs with for its answer, and gives the note for its model of what the person
- * changed since the last one. A connector in `lost` is `noteLost`'s to tell of.
+ * changed since the last one. A connector in `lost` is `noteLost`'s to tell of: the turn does not run with it, so what the
+ * answer before ran with is kept for it, and a change made meanwhile is told once it is back.
  * @param {import('express').Request} req
  * @param {string} agentId
  * @param {{ server: string, level: string }[]} connectors the record's now
@@ -267,17 +268,30 @@ async function lastRanWith(req, agentId) {
  * @returns {Promise<string | undefined>}
  */
 async function noteChanged(req, agentId, connectors, lost) {
-  req[RAN] ??= {};
-  req[RAN][agentId] = connectors.map(({ server, level }) => ({ server, level }));
   const before = await lastRanWith(req, agentId);
+  const was = levelsOf({ connectors: before });
+  const now = levelsOf({ connectors });
+  const out = new Set(lost.map(({ server }) => server));
+  req[RAN] ??= {};
+  req[RAN][agentId] = connectors.flatMap(({ server, level }) => {
+    const ran = out.has(server) ? was.get(server) : level;
+    return ran ? [{ server, level: ran }] : [];
+  });
   if (!before) {
     return undefined;
   }
-  const was = levelsOf({ connectors: before });
-  const now = levelsOf({ connectors });
-  const gone = new Set(lost.map(({ server }) => server));
+  /* One taken off that was gone already is nothing the person could bring back: nothing to say of it. */
+  const removed = [...was.keys()].filter((server) => !now.has(server));
+  for (const { server, signIn } of await lostConnectors(
+    req.user,
+    removed.map((server) => ({ server })),
+  )) {
+    if (!signIn) {
+      out.add(server);
+    }
+  }
   const changed = [...new Set([...was.keys(), ...now.keys()])].filter(
-    (server) => !gone.has(server) && was.get(server) !== now.get(server),
+    (server) => !out.has(server) && was.get(server) !== now.get(server),
   );
   if (changed.length === 0) {
     return undefined;
@@ -287,7 +301,7 @@ async function noteChanged(req, agentId, connectors, lost) {
     (server) =>
       `${configs[server]?.title || server}: before you could ${DOES[was.get(server) ?? 'none']}; now you can ${DOES[now.get(server) ?? 'none']}.`,
   );
-  return `Since your last answer in this conversation the person you work for changed, on this agent's page, what it may do. ${changes.join(' ')} It was their choice and it is what counts now: do not retry a tool you used earlier that you no longer have, and do not send them to an administrator or to connect or sign in again. If what they ask needs more than you have, say so, and that they can change it on this agent's page.`;
+  return `Since your last answer in this conversation the person you work for changed, on this agent's page, what it may do. ${changes.join(' ')} It was their choice and it is what counts now: do not retry a tool you used earlier that you no longer have, and do not send them to an administrator or to connect or sign in for these. If what they ask needs more than you have, say so, and that they can change it on this agent's page.`;
 }
 
 /** What the answer of this turn carries of what its agents ran with (`metadata.ownConnectors`, by agent). */
