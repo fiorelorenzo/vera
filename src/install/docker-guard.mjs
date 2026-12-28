@@ -1294,7 +1294,9 @@ export function serve({ policy, socket, upstream, log = (line) => console.error(
       // What is forwarded is this guard's own serialisation of the body it judged, never the bytes it was sent: the daemon's JSON reader and
       // this one cannot then disagree about a duplicate or a differently cased key.
       // The path forwarded is the one that was judged: `url` is URL-normalised, so a dot-segment (`/v1.56/containers/../../x`) is resolved before the decision and not by the daemon after it.
-      const call = { method: req.method, path: `${url.pathname}${url.search}`, headers: { "content-type": req.headers["content-type"] ?? "application/json" }, body: body !== undefined && raw.length ? Buffer.from(JSON.stringify(body)) : raw.length ? raw : undefined };
+      // A pull of an image the policy allowed carries the client's own registry credential: without it a private release cannot be pulled.
+      const auth = url.pathname.endsWith("/images/create") ? req.headers["x-registry-auth"] : undefined;
+      const call = { method: req.method, path: `${url.pathname}${url.search}`, headers: { "content-type": req.headers["content-type"] ?? "application/json", ...(auth ? { "x-registry-auth": auth } : {}) }, body: body !== undefined && raw.length ? Buffer.from(JSON.stringify(body)) : raw.length ? raw : undefined };
       const isCreate = url.pathname.endsWith("/containers/create");
       const isExec = policy.execs && /\/containers\/[^/]+\/exec$/.test(url.pathname);
       if (!isCreate && !isExec) return await forwardStreaming(upstream, call, res);

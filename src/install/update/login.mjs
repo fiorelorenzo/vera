@@ -3,7 +3,7 @@
 // installation (0600, in the directory only the installer and the Settings service mount), so that `veractl update` and the Settings area can look for and pull the next
 // release without being given them again. A Docker login of the engine is made from it in a temporary directory for the length of a pull and removed after (the logout):
 // nothing is written to anyone's own `~/.docker`.
-import { existsSync, mkdtempSync, readFileSync, rmSync, chmodSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, chmodSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ecrLogin, ecrRegion } from "./ecr.mjs";
@@ -44,16 +44,21 @@ export function readRegistryLogin(credentialDir) {
 
 /**
  * Runs `fn(env)` with `DOCKER_CONFIG` pointing at a login to `registry`'s host made from `login` (the token on stdin, never an argument), and removes the directory after.
- * With no login, `fn` runs with an empty environment: a public registry or images already here need none.
- * @param {{ registry: string | undefined, login: { user: string, token: string } | null, exec: (cmd: string, args: string[], opts?: any) => Promise<{ code: number, stdout: string, stderr: string }> }} args
+ * With no login, `fn` runs with an empty environment: a public registry or images already here need none. `verify: false` writes the login as `docker login` would
+ * have and asks the engine nothing, for a client whose engine is behind a guard that has no login route.
+ * @param {{ registry: string | undefined, login: { user: string, token: string } | null, exec: (cmd: string, args: string[], opts?: any) => Promise<{ code: number, stdout: string, stderr: string }>, verify?: boolean }} args
  */
-export async function withDockerLogin({ registry, login, exec }, fn) {
+export async function withDockerLogin({ registry, login, exec, verify = true }, fn) {
   if (!registry || !login) return fn({});
   const dir = mkdtempSync(join(tmpdir(), "vera-registry-login-"));
   try {
     chmodSync(dir, 0o700);
     const env = { DOCKER_CONFIG: dir };
     const host = registry.split("/")[0];
+    if (!verify) {
+      writeFileSync(join(dir, "config.json"), JSON.stringify({ auths: { [host]: { auth: Buffer.from(`${login.user}:${login.token}`).toString("base64") } } }), { mode: 0o600 });
+      return await fn(env);
+    }
     const r = await exec("docker", ["login", host, "-u", login.user, "--password-stdin"], { input: login.token, env });
     if (r.code !== 0) throw new Error(`the registry ${host} refused the login of ${login.user}: ${(r.stderr || r.stdout).trim().split("\n").pop()}`);
     return await fn(env);

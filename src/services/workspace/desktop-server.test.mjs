@@ -12,7 +12,8 @@ import { testIdentity } from "../../secrets/identity.fixture.mjs";
 import { IDENTITY_HEADER, signIdentity } from "../../secrets/identity.mjs";
 import { fakeEngine } from "./desktop-engine.fixture.mjs";
 import { writeDesktopTenant as writeTenant } from "./desktop-tenant.fixture.mjs";
-import { DESKTOP_DIR, desktopLabels, desktopName } from "./desktop-shape.mjs";
+import { DESKTOP_DIR, DRAFT_DIR, desktopLabels, desktopName } from "./desktop-shape.mjs";
+import { createDrafts } from "./desktop-drafts.mjs";
 
 const SERVER = fileURLToPath(new URL("./server.mjs", import.meta.url));
 const EXAMPLE = fileURLToPath(new URL("../../tenant/tenant.example.yaml", import.meta.url));
@@ -150,4 +151,15 @@ test("a desktop tool is refused to somebody whose role does not hold desktop.use
   assert.match(await tool(ADA, "desktop_look"), /desktop\.use/);
   const owner = { uid: "owner-1", email: parseYaml(readFileSync(EXAMPLE, "utf8")).access.owner };
   assert.doesNotMatch(await tool(owner, "desktop_look"), /desktop\.use/);
+});
+
+test("turning desktops off closes what was open and leaves a kept draft for its day, which an export still gives and an erasure removes", async (t) => {
+  const { engine, leftover, start, workspace } = await installation(t, { desktop: false });
+  await createDrafts({ dir: workspace, tenantId: "example" }).write({ userId: ADA.uid, voice: "chat" }, { name: "report.ods", bytes: Buffer.from("kept"), source: null, replace: false, out: { made: [], last: null, lost: false } });
+  leftover(ADA);
+  const { post } = await start();
+  await until(() => engine.containers.size === 0, "what was open is removed");
+  assert.equal(existsSync(join(workspace, DRAFT_DIR, `u-${ADA.uid}`)), true);
+  assert.equal((await post("/erase", ADA)).status, 200);
+  assert.equal(existsSync(join(workspace, DRAFT_DIR, `u-${ADA.uid}`)), false);
 });

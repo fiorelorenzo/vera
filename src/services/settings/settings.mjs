@@ -589,7 +589,8 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
     const { enable, disable } = serviceChanges(tenantNow.features, verdict.tenant.features);
     // An undo is not checked: it is what a failed check does.
     const after = signInChange !== null && kind === "change" ? signInCheck(caller, commit, signInChange) : undefined;
-    const queued = jobs.enqueue({ restart, services: verdict.services, roles, access: addsMembers, pictures: verdict.pictures, enable, disable, commit, actor: caller, summary: summaryText, after, batch });
+    const desktopOn = verdict.tenant.features.desktop && !tenantNow.features.desktop;
+    const queued = jobs.enqueue({ restart, services: verdict.services, roles, access: addsMembers, pictures: verdict.pictures, enable, disable, commit, actor: caller, summary: summaryText, desktopOn, after, batch });
     audit.record({
       actor: caller,
       action,
@@ -827,7 +828,7 @@ export function createSettings({ tenantId, tenantDir, store, audit, jobs, erased
       if (old.status !== "failed") throw new ChangeError("only a job that failed is run again", { code: "conflict", status: 409 });
       // A job whose change was put back has nothing left to run again.
       if (old.guard?.reverted) throw new ChangeError("that change was put back: make it again", { code: "conflict", status: 409 });
-      const queued = jobs.enqueue({ restart: old.restart, services: old.services, roles: old.roles, access: old.access, pictures: old.pictures, enable: old.enable, disable: old.disable, commit: old.commit, actor: caller, summary: old.summary, doctor: old.doctor !== false });
+      const queued = jobs.enqueue({ restart: old.restart, services: old.services, roles: old.roles, access: old.access, pictures: old.pictures, enable: old.enable, disable: old.disable, commit: old.commit, actor: caller, summary: old.summary, doctor: old.doctor !== false, desktopOn: old.desktopOn === true });
       audit.record({ actor: caller, action: "apply", target: old.id, outcome: "ok", detail: { restart: old.restart, job: queued.id } });
       return { job: queued };
     });

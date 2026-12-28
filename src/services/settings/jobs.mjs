@@ -14,6 +14,7 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { DESKTOP_IMAGE_FAILED, DESKTOP_IMAGE_NO_ROOM } from "../../install/desktop-image.mjs";
 
 const KEEP = 60;
 /** The restart classes, the lighter first. */
@@ -164,8 +165,8 @@ export function createJobs({ dir, executor, now = () => new Date(), rebuild = "q
     const record = () => {
       save(job);
       for (const other of together.slice(1)) {
-        const { status, steps, startedAt, finishedAt, message } = job;
-        Object.assign(other, { status, steps, startedAt, finishedAt, message });
+        const { status, steps, startedAt, finishedAt, message, reason } = job;
+        Object.assign(other, { status, steps, startedAt, finishedAt, message, ...(reason ? { reason } : {}) });
         save(other);
       }
     };
@@ -188,6 +189,8 @@ export function createJobs({ dir, executor, now = () => new Date(), rebuild = "q
       step.output = result.output;
       if (!result.ok) {
         job.status = "failed";
+        const output = String(result.output);
+        if (output.includes(DESKTOP_IMAGE_FAILED)) job.reason = output.includes(DESKTOP_IMAGE_NO_ROOM) ? "desktop-image-room" : "desktop-image";
         job.message = `${step.label} failed${result.code === null ? "" : ` (exit ${result.code})`}; the change is saved. Fix the cause and apply it again, or undo the change.`;
         for (const rest of job.steps) if (rest.status === "pending") rest.status = "skipped";
         break;
@@ -210,11 +213,11 @@ export function createJobs({ dir, executor, now = () => new Date(), rebuild = "q
 
   /**
    * Queues a job for a restart class. Returns the job (status `queued`, or already `done` when there is nothing to run).
-   * @param {{ restart: string, services?: string[], roles?: boolean, access?: boolean, pictures?: boolean, enable?: string[], disable?: string[], commit?: string|null, actor?: object, summary?: string, doctor?: boolean,
+   * @param {{ restart: string, services?: string[], roles?: boolean, access?: boolean, pictures?: boolean, enable?: string[], disable?: string[], commit?: string|null, actor?: object, summary?: string, doctor?: boolean, desktopOn?: boolean,
    *   after?: (result: { applied: boolean }) => Promise<null | { code: string, reason: string, reverted: boolean }>, batch?: boolean }} request `batch`: a member's own change,
    *   applied together with the others of the kind that wait (never one with a check, which puts its own change back)
    */
-  function enqueue({ restart, services = [], roles = false, access = false, pictures = false, enable = [], disable = [], commit = null, actor = null, summary = "", doctor = true, after, batch = false }) {
+  function enqueue({ restart, services = [], roles = false, access = false, pictures = false, enable = [], disable = [], commit = null, actor = null, summary = "", doctor = true, desktopOn = false, after, batch = false }) {
     const id = `${now().toISOString().replace(/[-:.TZ]/g, "").slice(0, 14)}-${randomBytes(3).toString("hex")}`;
     const steps = stepsFor({ restart, services, roles, access, pictures, enable, disable, doctor });
     const job = {
@@ -231,6 +234,8 @@ export function createJobs({ dir, executor, now = () => new Date(), rebuild = "q
       enable,
       disable,
       doctor,
+      // Desktops are being turned on: the page says their image is downloaded while this runs.
+      ...(desktopOn ? { desktopOn } : {}),
       steps,
       needsRebuild: restart === "rebuild" && rebuild === "queue",
       status: "queued",

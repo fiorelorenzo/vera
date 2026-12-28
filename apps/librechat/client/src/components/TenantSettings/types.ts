@@ -54,6 +54,10 @@ export type Job = {
   steps?: JobStep[];
   /** A change of how people sign in, checked after it was applied: `reverted` when the earlier values were put back. */
   guard?: { reverted: boolean; code?: string; reason?: string };
+  /** The change turns desktops on, whose image is downloaded the first time. */
+  desktopOn?: boolean;
+  /** Why it failed, where the service can name it. */
+  reason?: 'desktop-image' | 'desktop-image-room';
 };
 
 /** The last test call the service made for a provider (`modelTests` of the state, by provider id). */

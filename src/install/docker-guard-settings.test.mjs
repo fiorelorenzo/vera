@@ -200,6 +200,33 @@ test("at the daemon: a container may join another's network only when the daemon
   }
 });
 
+test("at the daemon: the registry login of a pull goes with it, and with no other call", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "guard-pull-"));
+  const upstream = join(dir, "daemon.sock");
+  const seen = [];
+  const daemon = createServer((req, res) => {
+    seen.push([req.url, req.headers["x-registry-auth"]]);
+    res.writeHead(200, { "content-type": "application/json" }).end("{}");
+  });
+  await new Promise((r) => daemon.listen(upstream, r));
+  const guardSocket = join(dir, "guard.sock");
+  const guard = serve({ policy: settingsPolicyFromTenant(tenant, settingsOptionsFromEnv(ENV)), socket: guardSocket, upstream, log: () => {} });
+  await new Promise((r) => guard.once("listening", r));
+  const ask = (method, path) => new Promise((resolve, reject) => {
+    request({ socketPath: guardSocket, method, path, headers: { "x-registry-auth": "example-login" } }, (res) => { res.resume(); res.on("end", () => resolve(res.statusCode)); }).on("error", reject).end();
+  });
+  const pull = "/v1.56/images/create?fromImage=docker.io%2Flibrary%2Fmongo&tag=8.0.20";
+  try {
+    assert.equal(await ask("POST", pull), 200);
+    assert.equal(await ask("GET", "/v1.56/version"), 200);
+    assert.deepEqual(seen, [[pull, "example-login"], ["/v1.56/version", undefined]]);
+  } finally {
+    guard.close();
+    daemon.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a container of another project or tenant, or one not named like the install's, is refused", () => {
   assert.match(refusal(created("create vera-pages", (b) => { b.Labels["com.docker.compose.project"] = "other"; })), /not labelled com\.docker\.compose\.project=vera/);
   assert.match(refusal(created("create vera-pages", (b) => { delete b.Labels["com.docker.compose.project"]; })), /not labelled/);

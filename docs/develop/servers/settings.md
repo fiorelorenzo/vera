@@ -38,6 +38,10 @@ author, and applies what needs applying, the same steps as `veractl up`. Everyth
 `tenant.yaml` stays what it was: the file the loader reads and a person can edit. The service is one more writer of it, and
 git is what makes the two safe together.
 
+### A switch that downloads
+
+Turning **Desktops** on makes the apply's render step pull the desktop image before anything is restarted ([desktop-container.md](desktop-container.md), "Turn it on"). The job carries `desktopOn`, so the page says the image is being downloaded, and a failed pull sets the job's `reason` (`desktop-image`, or `desktop-image-room` for a full disk), so the page says that rather than only that it could not be applied. The guard forwards the pull's registry login and has no login route, so the login is written for the pull alone and never checked first.
+
 ### The history is git
 
 A tenant directory that is already in a repository of its own, or directly under a repository's top (the tenants-root layout in

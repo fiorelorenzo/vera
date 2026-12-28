@@ -1,6 +1,6 @@
 # The desktop container
 
-**EXPERIMENTAL.** A voice can work in one through five tools (`features.desktop`, [The tools](#the-tools)). There is no take over yet, and no release publishes the image.
+**EXPERIMENTAL.** A voice can work in one through five tools (`features.desktop`, [The tools](#the-tools)), for the people whose role holds `desktop.use`. There is no take over yet. A release publishes the image as `vera-desktop`.
 
 A throwaway desktop for one app and one document: LibreOffice (Writer, Calc or Impress) on its own X display, the desktop controller of [NVIDIA NOCA](https://github.com/NVIDIA/NOCA) (Apache 2.0, installed from source at a pinned commit, its licence and notices in `/opt/noca`), and a front of our own, which is the one way in. It has no network and writes nothing on the host.
 
@@ -22,6 +22,8 @@ About 1.7 GB on disk (420 MB compressed). The pins are in the Dockerfile's heade
 
 ## Turn it on
 
+The **Desktops (experimental)** switch in Settings, under Features, or the tenant file:
+
 ```yaml
 features:
   workspace: true
@@ -32,7 +34,13 @@ desktop:               # optional, these are the defaults
   atOnce: 1
 ```
 
-and name the built image in `install.env`: `VERA_DESKTOP_IMAGE_REF=vera-desktop:noca0.0.2`, then `veractl up`. With the feature off, or no image named, no desktop opens: the guard still lets the service list, inspect and remove this tenant's desktops, so that one left from before is cleared at the next start, and allows nothing else about them. The switch is not on the Settings page: it is written in the tenant file.
+Then give the permission **Use a desktop** (`desktop.use`) to a role: administrators hold it already, a guest cannot.
+
+**The image.** `VERA_DESKTOP_IMAGE` is the release's, or the one `install.env` names (`VERA_DESKTOP_IMAGE_REF=vera-desktop:noca0.0.2` for one built by hand), and empty while the feature is off, so nothing is fetched. No compose service is of this image, so `docker compose up` never pulls it: an `up` with the feature on that finds a digest reference missing pulls it first, with the installation's registry login (`src/install/desktop-image.mjs`). That is also the download a switch turned on in Settings makes, through the Settings guard, which allows the release's image alone; an image of the operator's own named by digest is pulled by `veractl up` on the host. A local tag is never pulled. **A pull that fails stops the `up` before anything is restarted**, whether it was refused, unreachable or out of room; the Settings page says which of the last two kinds it was, the change stays saved, and applying it again or undoing it is the way on. An update pulls the image itself, like the others.
+
+**Turning it off** recreates the workspace service without the image: what was open is closed as the service stops, its saved work kept as a draft for its day (still in the person's export, gone with their erasure), and whatever a stop left is removed at the next start. With the feature off the guard still lets the service list, inspect and remove this tenant's desktops, and allows nothing else about them.
+
+**The check.** `veractl doctor` opens a desktop, reads its window and closes it.
 
 ## Who opens one, and whose it is
 
@@ -43,7 +51,7 @@ The workspace service (`src/services/workspace/desktop.mjs`), through the runtim
 - **At once** at most `desktop.atOnce` in the installation (1). Whoever is one too many is told so, and nothing about whose are open.
 - **Not below the memory floor** the browsers keep (`src/shared/host-memory.mjs`, about 1.5 GB of `MemAvailable`).
 
-It ends when its owner closes it; after `idleMinutes` without a call of theirs (a call in progress counts, asking for its state does not); 8 hours after it opened, however busy; when it ends by itself (a closed document); when the service stops; when its owner's access ends (the head tells the service, `POST /erase/access-ended`) or they are erased; and, for what a crash left, at the next start of the service (containers by label and directories). One that will not be removed counts against `atOnce` and is tried again every few seconds; an erasure or an access end that meets one says it is not done, and is asked again. While one is open the service calls its own address every few seconds, so that the activator does not stop it for idleness.
+It ends when its owner closes it; after `idleMinutes` without a call of theirs (a call in progress counts, asking for its state does not); 8 hours after it opened, however busy; when it ends by itself (a closed document); when the service stops; when its owner's access ends (the head tells the service, `POST /erase/access-ended`) or they are erased; when their role stops holding `desktop.use` (the service asks the tenant file as it is now at every look, a few seconds apart, and keeps what was saved as their draft); and, for what a crash left, at the next start of the service (containers by label and directories). One that will not be removed counts against `atOnce` and is tried again every few seconds; an erasure or an access end that meets one says it is not done, and is asked again. While one is open the service calls its own address every few seconds, so that the activator does not stop it for idleness.
 
 ## Files in and out
 
@@ -72,7 +80,7 @@ What was saved in the app and not copied back outlives the desktop for **24 hour
 
 ## The tools
 
-A voice has them by mounting a server named `desktop`, the workspace service's second address: the same port, bearer and signed identity as `workspace`, on a path of its own.
+With `features.desktop` on, every voice that mounts `workspace` has them without a line of the file, as a server named `desktop`: the workspace service's second address, on the same port, bearer and signed identity, on a path of its own. The head offers it only to a person whose role holds `desktop.use`, and only in a turn that person wrote: not a scheduled run, a round of Vera's own, a paired machine or an outside app. A file that declares the server itself says which voices have it:
 
 ```yaml
 servers:
@@ -169,7 +177,6 @@ It reaches nothing: there is no network, no other desktop's socket and no file o
 ## Not there yet
 
 - Taking over its screen: the X server has no VNC port.
-- Settings, roles and `doctor` for it, and publishing the image with a release. Until the roles, everyone who holds a voice that mounts `desktop` can open one.
 - A file LibreOffice refuses shows its error dialog, which is all there is to read. A broken file it can read as text opens as text.
 
 ## Test

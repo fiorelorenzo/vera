@@ -26,6 +26,7 @@ import { serverTokenFile } from "../../tenant/tenant-dir.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
 import { loadTenant } from "../../tenant/tenant.mjs";
 import { fileSettings } from "../../tenant/settings-reader.mjs";
+import { can } from "../../tenant/capabilities.mjs";
 import { serveMcp } from "../skills/mcp-http.mjs";
 import { createWorkspace, DEFAULTS } from "./workspace.mjs";
 import { createTools } from "./tools.mjs";
@@ -67,6 +68,9 @@ const log = (event) => process.stdout.write(`${JSON.stringify({ at: new Date().t
 const access = serviceAccess({ aud: "workspace" });
 const workspace = createWorkspace({ dir, quotaBytes });
 const tenant = loadTenant(process.env.VERA_TENANT_DIR);
+// The tenant file as it is now, so that a voice, a mount or a role taken away stops at once; the last copy that loaded is kept while the file is mid-edit.
+const settings = fileSettings(process.env.VERA_TENANT_DIR);
+const freshTenant = () => settings.current() ?? tenant;
 const hostRoot = process.env.VERA_WORKSPACE_HOST_DIR ?? dir;
 if (!isAbsolute(hostRoot)) throw new Error(`VERA_WORKSPACE_HOST_DIR must be absolute, got ${hostRoot}`);
 const egressRoot = process.env[SANDBOX_SOCKETS_ENV] || null;
@@ -89,6 +93,7 @@ const desktops = process.env.DOCKER_HOST
       tenantId: tenant.id,
       image: desktopImage,
       ...tenant.desktop,
+      mayUse: (email) => can(freshTenant(), email, "desktop.use"),
       stayAwake: stayAwakeAt(tenant.servers.find((entry) => entry.name === "workspace").transport.url),
       log,
     })
@@ -98,9 +103,7 @@ const expireDrafts = () => drafts.expire().catch((error) => log({ level: "warn",
 expireDrafts();
 if (!desktops) setInterval(expireDrafts, 60_000).unref();
 desktops?.sweep().catch((error) => log({ level: "warn", msg: "the leftover desktops could not be swept", error: error.message }));
-// The file a browser mount saves (`POST /v1/save`, save.mjs) and a link `workspace_import` fetches are judged against the tenant file as it is now, so a voice or a mount taken away stops at once; the last copy that loaded is kept while the file is mid-edit.
-const settings = fileSettings(process.env.VERA_TENANT_DIR);
-const freshTenant = () => settings.current() ?? tenant;
+// The file a browser mount saves (`POST /v1/save`, save.mjs) and a link `workspace_import` fetches are judged against that fresh copy.
 const filesAccess = serviceAccess({ aud: "workspace-files" });
 const tools = createTools({ workspace, sandbox, authorize: access.authorize, authorizeFiles: filesAccess.authorize, importLink: createImporter({ workspace, tenant: freshTenant }) });
 const egressControl = () => (egressRoot ? controlClient({ dir: egressRoot }) : null);

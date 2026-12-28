@@ -23,6 +23,7 @@ import { resolveTenant } from "./tenant-resolve.mjs";
 import { ensureSocketDirs } from "../../shared/sockets.mjs";
 import { parseEnvFile } from "../../install/install.mjs";
 import { realExec } from "../../install/cli.mjs";
+import { fetchDesktopImage } from "../../install/desktop-image.mjs";
 import { HEAD_CONTAINER, leftoverLocalAccounts, leftoverMessage } from "../../install/oidc-accounts.mjs";
 import { bindOwner } from "../../install/owner-binding.mjs";
 import { claimOutsideDatabase } from "../../install/update/database-stamp.mjs";
@@ -292,8 +293,11 @@ async function converge({ repoRoot, tenantId, tenant, tenantDir, compose, outDir
   if (unasked) log(`warning: ${unasked}. Hindsight and the memory map are left as they are, on what they were configured with; run \`veractl up\` again once the database answers`);
 
   // The directories of Unix sockets exist, owned by the administrator's uid (the services', 1000), before compose bind-mounts them: a source the daemon finds missing is made as root.
-  const root = parseEnvFile(readFileSync(join(outDir, "compose.env"), "utf8")).VERA_ROOT;
+  const { VERA_ROOT: root, VERA_DESKTOP_IMAGE: desktopImage } = parseEnvFile(readFileSync(join(outDir, "compose.env"), "utf8"));
   if (root) ensureSocketDirs(root);
+  await (deps.desktopImage ?? fetchDesktopImage)({ tenantId, ref: desktopImage }, log).catch((error) => {
+    throw new CliError(error.message, { exitCode: 1 });
+  });
   const composeResult = await (deps.up ?? upServices)({ repoRoot, tenantId, compose, outDir, except }, log);
   if (composeResult.status !== 0) throw new CliError(`docker compose up failed (exit ${composeResult.status})`, { exitCode: 1 });
 

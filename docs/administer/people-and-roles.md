@@ -16,6 +16,8 @@ It takes effect within a few seconds, with nothing restarted. Moving somebody to
 - Each person has one role. Anyone in none gets **Everyone else**.
 - **Show the agent picker**: with it off, as it is by default, the role's people see no list of agents and every new chat starts on their default agent.
 
+**Use a desktop** (experimental) lets the role's people have an agent work in LibreOffice on their files, when [Desktops](features.md) is on. Taking it from a role, or moving somebody out of it, closes their open desktop.
+
 ## Change or end access
 
 On the person's row:

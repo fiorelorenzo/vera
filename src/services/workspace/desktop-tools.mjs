@@ -450,11 +450,11 @@ export function createDesktopTools({ desktops, enabled, authorize, log = () => {
 
   const draftLine = (draft) => ` A draft of ${quoted(draft.file)} is kept until ${draft.until}.`;
 
-  async function open(owner, args, conversation, temporary, record) {
+  async function open(owner, args, { conversation, temporary, email }, record) {
     const held = desktops.notes(owner);
     if (held && held.conversation !== conversation) throw new Told(ELSEWHERE);
     const what = Object.fromEntries(["path", "app", "replace", "as", "draft"].flatMap((key) => (args[key] === undefined ? [] : [[key, args[key]]])));
-    const opened = await desktops.open(owner, { ...what, temporary });
+    const opened = await desktops.open(owner, { ...what, temporary, email });
     record.result = opened.ok ? "done" : "refused";
     if (!opened.ok) return { isError: true, text: opened.error };
     const notes = desktops.notes(owner);
@@ -474,8 +474,9 @@ export function createDesktopTools({ desktops, enabled, authorize, log = () => {
     return { text: `${head}\n${titles(seen)} desktop_look shows it.` };
   }
 
-  async function run(name, owner, args, { conversation, temporary }, record) {
-    if (name === "desktop_open") return open(owner, args, conversation, temporary, record);
+  async function run(name, owner, args, chat, record) {
+    const { conversation } = chat;
+    if (name === "desktop_open") return open(owner, args, chat, record);
     const notes = desktops.notes(owner);
     if (name === "desktop_close") {
       const closed = await desktops.close(owner);
@@ -523,7 +524,7 @@ export function createDesktopTools({ desktops, enabled, authorize, log = () => {
     const record = { userId: owner.userId, voice: owner.voice, tool: name };
     const started = now();
     try {
-      return await run(name, owner, present, { conversation: ctx.conversationId ?? null, temporary: ctx.temporary === true }, record);
+      return await run(name, owner, present, { conversation: ctx.conversationId ?? null, temporary: ctx.temporary === true, email: who.caller.email }, record);
     } catch (error) {
       record.result ??= "failed";
       if (error instanceof Told) return { isError: true, text: error.message };
