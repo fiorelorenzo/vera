@@ -21,24 +21,25 @@ function unansweredDefinitions(req, serverName, title, selected) {
   const suffix = `${Constants.mcp_delimiter}${normalizeServerName(serverName)}`;
   const sentence = `${title || serverName} does not answer now: this tool cannot be used in this run.`;
   req.unansweredMcpTools ??= new Map();
+  const own = selected.filter(
+    (key) => key.endsWith(suffix) && !key.startsWith(Constants.mcp_server),
+  );
+  const names = own.filter((key) => !key.startsWith(Constants.mcp_all));
+  /** A selection of all its tools names none of them: one stands for the lot. */
+  if (names.length < own.length) {
+    names.push(`unavailable${suffix}`);
+  }
   return Object.fromEntries(
-    selected
-      .filter(
-        (key) =>
-          key.endsWith(suffix) &&
-          !key.startsWith(Constants.mcp_all) &&
-          !key.startsWith(Constants.mcp_server),
-      )
-      .map((key) => {
-        req.unansweredMcpTools.set(key, sentence);
-        return [
-          key,
-          {
-            type: 'function',
-            function: { name: key, description: sentence, parameters: NO_ARGUMENTS },
-          },
-        ];
-      }),
+    names.map((key) => {
+      req.unansweredMcpTools.set(key, sentence);
+      return [
+        key,
+        {
+          type: 'function',
+          function: { name: key, description: sentence, parameters: NO_ARGUMENTS },
+        },
+      ];
+    }),
   );
 }
 

@@ -498,6 +498,8 @@ export function createScheduleMCPPreflight(deps: ScheduleMCPDeps): ScheduleMCPPr
                     ),
                   );
                   if (snapshot.authenticationError) throw snapshot.authenticationError;
+                  /* TENANT-ONLY (LOR-1704): a list cut short is no answer, and is said before a consent is checked against it. */
+                  if (outside && !reauth && !snapshot.complete) return notAnswering();
                   if (execution) {
                     const authorizations: Array<Promise<unknown>> = [];
                     for (const [toolKey, owners] of toolAgentIds.get(server) ?? []) {
@@ -535,7 +537,6 @@ export function createScheduleMCPPreflight(deps: ScheduleMCPDeps): ScheduleMCPPr
                   if (reauth) {
                     status = 'mcp_reauth_required';
                   } else if (!snapshot.complete) {
-                    if (outside) return notAnswering();
                     status = 'mcp_unavailable';
                   } else if (
                     available.size === 0 ||

@@ -694,9 +694,8 @@ export async function fireSchedule(
         error: mcpFailure.message,
         ...(mcpFailure.error ? { mcp: mcpFailure.error.outcomes } : {}),
         /* TENANT-ONLY (LOR-1704): somebody else's outage switches no schedule off. */
-        autoDisableAfterFailures: onlySilent
-          ? Number.MAX_SAFE_INTEGER
-          : ownerLimits.autoDisableAfterFailures,
+        ...(onlySilent && { countsAsFailure: false }),
+        autoDisableAfterFailures: ownerLimits.autoDisableAfterFailures,
         clearConversationId: true,
       });
       await advance();

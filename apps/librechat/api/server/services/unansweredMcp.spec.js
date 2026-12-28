@@ -12,7 +12,11 @@ describe('a connector that does not answer in a scheduled run', () => {
   it('lists its selected tools, which say so, and answers a call without connecting', async () => {
     const req = {};
     const definitions = unansweredDefinitions(req, 'mail', 'Company Mail', selected);
-    expect(Object.keys(definitions)).toEqual(['search_mcp_mail', 'send_mcp_mail']);
+    expect(Object.keys(definitions)).toEqual([
+      'search_mcp_mail',
+      'send_mcp_mail',
+      'unavailable_mcp_mail',
+    ]);
     const sentence = 'Company Mail does not answer now: this tool cannot be used in this run.';
     expect(definitions.search_mcp_mail.function.description).toBe(sentence);
 

@@ -46,7 +46,9 @@ function clip(text, max) {
 /** A run's error as the person reads it: the head's own fixed texts in the phrasebook's words, anything else (a provider's or a tool's) clipped as it came. */
 function errorText({ error, mcp }, strings) {
   // A run that waited for connectors that never answered is said by their names, not by the head's record of it.
-  const silent = [...new Set((mcp ?? []).filter((outcome) => outcome.detail === "not_answering").map((outcome) => outcome.server))];
+  // A run that started without one, or one refused for something else too (a key, a sign-in), says its own error.
+  const broken = (mcp ?? []).filter((outcome) => outcome.status !== "ready");
+  const silent = /^mcp_unavailable:/.test(error ?? "") && broken.every((outcome) => outcome.detail === "not_answering") ? [...new Set(broken.map((outcome) => outcome.server))] : [];
   if (silent.length > 0) return clip(strings.notAnswering(silent.join(", ")), ERROR_CLIP);
   const flat = clip(error, ERROR_CLIP);
   return strings.errors?.[flat] ?? flat;

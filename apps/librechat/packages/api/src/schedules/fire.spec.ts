@@ -1192,7 +1192,7 @@ describe('TENANT-ONLY: connectors that do not answer', () => {
       expect.objectContaining({
         status: 'error',
         mcp: [silent],
-        autoDisableAfterFailures: Number.MAX_SAFE_INTEGER,
+        countsAsFailure: false,
       }),
     );
   });
