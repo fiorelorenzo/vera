@@ -55,6 +55,8 @@ async function takeGuest(userId, password) {
     { preserveExpiresAt: true },
   );
   await db.deleteAllUserSessions({ userId });
+  /* No machine of the time before answers for a person's account. */
+  await require('~/server/services/machines').revokeAllMachines(userId);
   await require('~/server/services/tenantGuests').guestModel().deleteOne({ userId });
 }
 
@@ -65,6 +67,7 @@ function defaultTeamInvites() {
     findTeam: db.findTeam,
     findMembership: db.findMembership,
     addMembership: db.addMembership,
+    listTeamMembers: db.listTeamMembers,
     listTokens: (filter) => Token().find(filter).sort({ createdAt: -1 }).lean(),
     createToken: (record) => Token().create(record),
     claimToken: (filter) => Token().findOneAndDelete(filter).lean(),
@@ -98,4 +101,4 @@ async function admitsTeamInvitee(email) {
   }
 }
 
-module.exports = { defaultTeamInvites, admitsTeamInvitee };
+module.exports = { defaultTeamInvites, admitsTeamInvitee, takeGuest };

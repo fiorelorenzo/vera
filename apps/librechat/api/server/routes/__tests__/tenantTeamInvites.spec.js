@@ -61,16 +61,18 @@ async function teamOf(owner) {
   return String((await db.createTeam(`${owner}'s`, users[owner].id))._id);
 }
 
+/* Loaded before any hook: compiling the built packages for the first time, on a busy machine, takes longer than a hook's time. */
+require('@librechat/data-schemas').createModels(mongoose);
+db = require('~/models');
+app = express();
+app.use('/teams', require('../tenantTeams'));
+invites = require('~/server/services/tenantInvites').defaultInvites();
+
 beforeAll(async () => {
   process.env.TENANT_ACCESS = JSON.stringify(ACCESS);
   process.env.ALLOW_EMAIL_LOGIN = 'true';
   server = await MongoMemoryServer.create();
   await mongoose.connect(server.getUri());
-  require('@librechat/data-schemas').createModels(mongoose);
-  db = require('~/models');
-  app = express();
-  app.use('/teams', require('../tenantTeams'));
-  invites = require('~/server/services/tenantInvites').defaultInvites();
   await account('ada');
   await account('bob');
   await account('cyn', 'PERSON');
@@ -126,7 +128,12 @@ it('makes a person account from the link of a new address, once, and never asks 
 
   const signIn = await invites.redeem({ token: known.token, password: 'a long password' });
   expect(signIn).toMatchObject({ status: 409, code: 'sign_in_to_accept' });
-  expect(await invites.inspect(fresh.token)).toMatchObject({ kind: 'team', hasAccount: false });
+  expect(await invites.inspect(fresh.token)).toMatchObject({
+    kind: 'team',
+    hasAccount: false,
+    people: 1,
+    roles: [{ key: 'member', name: null }],
+  });
   const made = await invites.redeem({
     token: fresh.token,
     password: 'a long password',
@@ -144,9 +151,46 @@ it('makes a person account from the link of a new address, once, and never asks 
 
   const waiting = (await as('cyn', 'get', '/invitations')).body.invitations;
   const mine = waiting.find((each) => each.team.id === team);
+  expect(mine).toMatchObject({ people: 2, roles: [{ key: 'member', name: null }] });
   expect((await as('ada', 'post', `/invitations/${mine.id}/accept`)).status).toBe(410);
   expect((await as('cyn', 'post', `/invitations/${mine.id}/accept`)).body.team.id).toBe(team);
   expect((await as('cyn', 'get', `/${team}`)).status).toBe(200);
+});
+
+it('keeps a role a pending invitation carries, and refuses one the team has not', async () => {
+  const team = await teamOf('bob');
+  const role = (await as('bob', 'post', `/${team}/roles`).send({ name: 'Hosts', can: [] })).body
+    .role.key;
+  const invite = (roles) =>
+    as('bob', 'post', `/${team}/invitations`).send({ email: 'host@example.com', roles });
+  expect((await invite(['nothing'])).body.code).toBe('unknown_role');
+  await invite([role]).expect(201);
+  expect((await as('bob', 'delete', `/${team}/roles/${role}`)).body.code).toBe('role_held');
+  await settled();
+});
+
+it('leaves a guest’s account a person’s, with no end and no machine of the time before', async () => {
+  const guest = await mongoose.models.User.create({
+    name: 'gwen',
+    email: 'gwen@example.com',
+    provider: 'local',
+    role: 'GUEST',
+    guestExpiresAt: new Date(Date.now() + 86_400_000),
+  });
+  await mongoose.models.Machine.create({
+    user: String(guest._id),
+    id: 'laptop',
+    name: 'laptop',
+    receives: { memory: true, skills: true, rules: true },
+    keyHash: 'h',
+    keyPrefix: 'vm_',
+  });
+  await require('~/server/services/tenantTeamInvites').takeGuest(String(guest._id), 'a long one');
+  const account = await mongoose.models.User.findById(guest._id).lean();
+  expect(account).toMatchObject({ role: 'PERSON' });
+  expect(account.guestExpiresAt ?? null).toBeNull();
+  const machine = await mongoose.models.Machine.findOne({ user: String(guest._id) }).lean();
+  expect(machine.revokedAt).toBeInstanceOf(Date);
 });
 
 it('stops a pending invitation when its inviter may no longer invite', async () => {

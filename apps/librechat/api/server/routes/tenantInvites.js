@@ -73,11 +73,18 @@ function createRouter({
       return res.json({
         kind,
         email,
-        role,
         passwords,
         expiresAt,
         ...(guestUntil ? { guestUntil } : {}),
-        ...(kind === 'team' ? { teamName, fromName, hasAccount: result.hasAccount } : {}),
+        ...(kind === 'team'
+          ? {
+              teamName,
+              fromName,
+              people: result.people,
+              roles: result.roles,
+              hasAccount: result.hasAccount,
+            }
+          : { role }),
       });
     } catch (error) {
       logger.error(`[tenant/invites] a link could not be read: ${error?.message ?? error}`);

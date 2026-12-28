@@ -12,7 +12,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { SystemRoles } from 'librechat-data-provider';
 import { logger } from '@librechat/data-schemas';
 import type { IUser, TeamMethods, TeamRecord } from '@librechat/data-schemas';
-import { covers, teamPermissions } from './teamRules';
+import { covers, teamPermissions, teamRolesOf } from './teamRules';
 
 /** The `Token` type of a team invitation. */
 export const TEAM_INVITE_TYPE = 'tenant_team';
@@ -49,7 +49,7 @@ export interface InviteMail {
 }
 
 export interface TeamInvitesDeps
-  extends Pick<TeamMethods, 'findTeam' | 'findMembership' | 'addMembership'> {
+  extends Pick<TeamMethods, 'findTeam' | 'findMembership' | 'addMembership' | 'listTeamMembers'> {
   listTokens: (filter: object) => Promise<InviteRecord[]>;
   createToken: (record: object) => Promise<unknown>;
   claimToken: (filter: object) => Promise<InviteRecord | null>;
@@ -78,12 +78,20 @@ const rolesIn = (record: InviteRecord): string[] =>
   (record.metadata?.roles ?? '').split(',').filter(Boolean);
 const addressOf = (value: string | undefined): string => (value ?? '').trim().toLowerCase();
 
+/** A role an invitation gives, for the invited person, who cannot read the team yet; `name` is null for a built-in one. */
+export interface InvitedRole {
+  key: string;
+  name: string | null;
+}
+
 /** A waiting invitation as the person it is for sees it. */
 export interface OwnInvite {
   id: string;
   team: { id: string; name: string };
+  /** How many are in the team. */
+  people: number;
+  roles: InvitedRole[];
   from: { name: string; email: string } | null;
-  roles: string[];
   endsAt: Date;
 }
 
@@ -93,9 +101,10 @@ export type InviteSeen =
       ok: true;
       kind: 'team';
       email: string;
-      role: null;
       teamName: string;
       fromName: string;
+      people: number;
+      roles: InvitedRole[];
       hasAccount: boolean;
       passwords: boolean;
       expiresAt: Date;
@@ -150,6 +159,14 @@ export function createTeamInvites(deps: TeamInvitesDeps): TeamInvites {
       teamPermissions(team.roles, known),
     );
     return stillTheirs ? { team, inviter, roles: known.length > 0 ? known : ['member'] } : null;
+  }
+
+  /** The team as somebody invited into it is told of it: how many are in it and the roles they would hold. */
+  async function offered(team: TeamRecord, keys: string[]) {
+    const roles = teamRolesOf(team.roles)
+      .filter((role) => keys.includes(role.key))
+      .map(({ key, name }) => ({ key, name }));
+    return { people: (await deps.listTeamMembers(String(team._id))).length, roles };
   }
 
   async function view(records: InviteRecord[]): Promise<TeamInvite[]> {
@@ -226,20 +243,19 @@ export function createTeamInvites(deps: TeamInvitesDeps): TeamInvites {
     const found = await Promise.all(
       records.map((record) => deps.findTeam(record.metadata?.teamId ?? '')),
     );
-    return shown.flatMap((invite, at) => {
+    const waiting = shown.map(async (invite, at) => {
       const team = found[at];
       return team
-        ? [
-            {
-              id: invite.id,
-              team: { id: String(team._id), name: team.name ?? '' },
-              from: invite.invitedBy,
-              roles: invite.roles,
-              endsAt: invite.endsAt,
-            },
-          ]
-        : [];
+        ? {
+            id: invite.id,
+            team: { id: String(team._id), name: team.name ?? '' },
+            ...(await offered(team, invite.roles)),
+            from: invite.invitedBy,
+            endsAt: invite.endsAt,
+          }
+        : null;
     });
+    return (await Promise.all(waiting)).filter((invite): invite is OwnInvite => invite != null);
   }
 
   async function join(team: TeamRecord, userId: string, roles: string[], by: string) {
@@ -298,9 +314,9 @@ export function createTeamInvites(deps: TeamInvitesDeps): TeamInvites {
       ok: true as const,
       kind: 'team' as const,
       email: record.email,
-      role: null,
       teamName: found.team.name ?? '',
       fromName: found.inviter.name ?? found.inviter.email,
+      ...(await offered(found.team, found.roles)),
       hasAccount: (await accountAt(record.email)).signsIn,
       passwords: deps.passwordsOn(),
       expiresAt: record.expiresAt,
