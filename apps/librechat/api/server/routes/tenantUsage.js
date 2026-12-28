@@ -59,10 +59,12 @@ const {
   legacyChatProvider,
   getTransactionsConfig,
   customEndpointBilling,
+  personLanguage,
 } = require('@librechat/api');
 const { requireJwtAuth } = require('~/server/middleware');
 const { getAppConfig } = require('~/server/services/Config/app');
 const { accessOf } = require('~/server/services/tenantAccess');
+const { agentLabel, storedAgentId } = require('~/server/services/ownVoiceIds');
 const db = require('~/models');
 
 const router = express.Router();
@@ -143,18 +145,27 @@ function seesEveryone(user) {
   return accessOf(user).kind === 'admin';
 }
 
-/** `{ key -> label }` for the dimensions whose names are the installation's own: people and voices. */
-async function labelsOf(groupBy, keys) {
+/**
+ * `{ key -> label }` for the dimensions whose names are the installation's own: people and voices. An agent of a person's own
+ * is named only to its person, whose documents alone are found (`agentLabel`).
+ */
+async function labelsOf(groupBy, keys, language) {
   const present = keys.filter((key) => key != null);
   if (present.length === 0) {
     return new Map();
   }
   try {
     if (groupBy === 'voice') {
-      const agents = await mongoose.models.Agent?.find({ id: { $in: present } })
+      const agents = await mongoose.models.Agent?.find({ id: { $in: present.map(storedAgentId) } })
         .select('id name')
         .lean();
-      return new Map((agents ?? []).map((agent) => [agent.id, agent.name]));
+      const names = new Map((agents ?? []).map((agent) => [agent.id, agent.name]));
+      return new Map(
+        present.flatMap((key) => {
+          const label = agentLabel(names, key, language);
+          return label == null ? [] : [[key, label]];
+        }),
+      );
     }
     if (groupBy === 'person') {
       const users = await mongoose.models.User?.find({ _id: { $in: present } })
@@ -306,6 +317,7 @@ router.get('/', requireJwtAuth, async (req, res) => {
     const labels = await labelsOf(
       groupBy,
       report.groups.map((group) => group.key),
+      personLanguage(req.headers),
     );
     return { report, labels };
   };

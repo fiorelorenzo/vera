@@ -7,7 +7,8 @@
  * for any reader, and no route writes one. This file holds what a document does not say:
  *
  *  - which voices a request's person has of their own, read once a request and listed on a copy of the configuration
- *    (`withOwnAgents`): nothing is listed for anybody else, and the cached configuration is never touched;
+ *    (`withOwnAgents`): nothing is listed for anybody else, and the cached configuration is never touched; their faces are
+ *    added the same way (`withOwnLooks`);
  *  - what a request is told where an id alone is enough to refuse it: a chat on an agent that is gone, a write through a
  *    route of the builder, a grant, a favourite, a project's voice;
  *  - that a program, whoever's key it holds, has none (`closeOwnAgents`).
@@ -25,6 +26,7 @@ const {
 const { ResourceType, SystemRoles, stripAgentIdSuffix } = require('librechat-data-provider');
 const { isOwnVoice, holdOwnVoices, holdsOwnVoice } = require('./tenantAccess');
 const { isOwnAgentId, ownVoiceId } = require('./ownAgents');
+const { LOOK_VALUES, known } = require('./tenantAgentParts');
 const { isGuest } = require('./guestRole');
 
 const db = () => require('~/models');
@@ -131,6 +133,24 @@ async function withOwnAgents(req, config) {
       list: [...list, ...records.map((record) => specOf(record, maxContextTokens))],
     },
   };
+}
+
+/**
+ * `face` with the look of each of the person's own agents under its voice id, on a copy. An agent whose record names no
+ * character keeps the picture a voice without a face has; with faces off there is nothing to add.
+ * @template {{ looks?: Record<string, object> } | undefined} F
+ * @param {import('express').Request} req
+ * @param {F} face the face cut for this person
+ * @returns {Promise<F>}
+ */
+async function withOwnLooks(req, face) {
+  if (!face) {
+    return face;
+  }
+  const looks = ((await ownRecords(req)) ?? [])
+    .map((record) => [ownVoiceId(record.id), known(record.look, LOOK_VALUES)])
+    .filter(([, look]) => look.character);
+  return looks.length ? { ...face, looks: { ...face.looks, ...Object.fromEntries(looks) } } : face;
 }
 
 /**
@@ -258,6 +278,7 @@ async function ownProjectVoice(req, res, next) {
 
 module.exports = {
   withOwnAgents,
+  withOwnLooks,
   ownAgentGate,
   ownAgentReadOnly,
   ownAgentPermissions,

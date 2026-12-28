@@ -722,6 +722,16 @@ describe('resolveAgentScopedSkillIds', () => {
       ]);
     });
 
+    it('an agent of a person’s own takes the library skills of the voice it stands on', () => {
+      const own = (voiceAgentId?: string) => ({
+        ...agentOf(`agent_own_${'a'.repeat(24)}`, [ids['team-one'].toString()]),
+        skills_scope: SkillsScope.selected,
+        voiceAgentId,
+      });
+      expect(names(resolve(own('agent_chat')))).toEqual(['for-chat', 'team-one']);
+      expect(names(resolve(own('agent_acme')))).toEqual(['team-one']);
+    });
+
     it('a list with no library skill comes back as it is', () => {
       const plain = [ids['team-one']];
       expect(resolve(agentOf('agent_chat', undefined, SkillsScope.all), plain)).toBe(plain);

@@ -173,6 +173,16 @@ test("a voice's tool call is signed with its voice by the head, reaches its own 
   for (const who of [head("agent_of_no_voice"), head(undefined), ADA, {}]) assert.equal((await tool(who, "list_projects")).isError, true);
 });
 
+test("an agent of the person's own reaches the projects bound to it and the chat's unbound one, never another voice's", async (t) => {
+  const own = `own-${"a".repeat(24)}`;
+  const [bound, loose] = ["d".repeat(24), "e".repeat(24)];
+  const { tool, identity } = await service(t, [...RECORDS, record(bound, "uAda", { voice: own }), record(loose, "uAda")]);
+  const ids = async (extra) => JSON.parse((await tool(identity("uAda", "ada@example.com", extra), "list_projects")).text).projects.map((p) => p.id);
+  assert.deepEqual(await ids({ voice: own }), [bound]);
+  assert.deepEqual(await ids({ voice: own, project: loose }), [bound, loose]);
+  assert.deepEqual(await ids({ voice: own, project: PROJECT }), [bound], "the chat's project is another voice's");
+});
+
 test("a restart drops a half-done write, and a name too long for the file system or a wildcard version is refused", async (t) => {
   const root = tempDir(t);
   const store = createStore({ root });

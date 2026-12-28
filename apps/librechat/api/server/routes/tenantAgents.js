@@ -3,8 +3,8 @@
  *
  * The agents the signed-in person made for themselves. The person is `req.user` of the verified session, never a query or a
  * body: somebody else's agent is not found, an administrator's asking included, and a guest has none. A saved agent runs
- * (`services/ownAgents.js`) and is its person's alone (`services/ownAgentDoors.js`), but its limits and the services' knowledge
- * of it are not built, so every route answers 404 unless `VERA_OWN_AGENTS` is `true`.
+ * (`services/ownAgents.js`), is its person's alone (`services/ownAgentDoors.js`) and is a voice to the host services, but its
+ * levels are not built, so every route answers 404 unless `VERA_OWN_AGENTS` is `true`.
  *
  *   GET    /api/tenant/agents              { agents, draft }
  *   GET    /api/tenant/agents/options      { connectors: [{ server, label, logo, mine }], look, answer, limits }

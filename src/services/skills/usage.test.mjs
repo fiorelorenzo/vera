@@ -57,6 +57,15 @@ test("uses are counted once per message, split by the voice of the conversation,
   assert.equal(usage.totalSkillAccesses, 5);
 });
 
+test("a load in a chat with an agent of the person's own is counted as a personal agent's", async () => {
+  const mongo = fakeMongo({
+    messages: [{ conversationId: "c1", createdAt: at("2026-09-20T10:00:00Z"), content: [call("skill", { skillName: "a-b" })] }],
+    conversations: [{ conversationId: "c1", agent_id: `agent_own_${"a".repeat(24)}` }],
+  });
+  const usage = await collectUsage({ mongo, days: 30, agentToVoice: { "agent-chat": "chat" } });
+  assert.deepEqual(usage.byName.get("a-b").byVoice, { "a personal agent": 1 });
+});
+
 const toolTurn = (name, output = "ok") => ({ isCreatedByUser: false, content: [{ type: "tool_call", tool_call: { name, args: "{}", output } }] });
 
 test("a conversation is worth reflecting on when tools ran or the user kept talking, not for chatter", () => {

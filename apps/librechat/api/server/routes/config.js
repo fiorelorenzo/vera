@@ -42,7 +42,7 @@ const { getLdapConfig } = require('~/server/services/Config/ldap');
 const { getRumConfig } = require('~/server/services/Config/rum');
 const { getAppConfig } = require('~/server/services/Config/app');
 const { filterModelSpecs, filterTenantTexts } = require('~/server/services/tenantVoices');
-const { withOwnAgents } = require('~/server/services/ownAgentDoors');
+const { withOwnAgents, withOwnLooks } = require('~/server/services/ownAgentDoors');
 const {
   settingsAccess,
   sectionsOf,
@@ -56,6 +56,7 @@ const {
   isInternalAddress,
   adminRoleName,
   shareExpiryDays,
+  isOwnVoice,
 } = require('~/server/services/tenantAccess');
 const { limitsFromEnv } = require('~/server/services/tenantGuests');
 const { outsideConfig } = require('~/server/services/outside/config');
@@ -97,7 +98,8 @@ function ownKeysEnabled() {
 
 /**
  * Product patch: the voice each of `specs`'s agents is (`TENANT_VOICE_AGENTS`), or nothing when it cannot be read. `specs` is the
- * person's own filtered list, so nobody is told of a voice they may not use.
+ * person's own filtered list, so nobody is told of a voice they may not use. A saved agent of the person's own is the voice
+ * its spec is named after; a draft takes no project, so it is none.
  */
 function projectVoices(specs) {
   let voiceOf;
@@ -108,7 +110,12 @@ function projectVoices(specs) {
   }
   return Object.fromEntries(
     (specs ?? [])
-      .map((spec) => [spec.preset?.agent_id, voiceOf[spec.preset?.agent_id]])
+      .map((spec) => [
+        spec.preset?.agent_id,
+        isOwnVoice(spec.name) && spec.showInMenu !== false
+          ? spec.name
+          : voiceOf[spec.preset?.agent_id],
+      ])
       .filter(([agentId, voice]) => agentId && voice),
   );
 }
@@ -583,12 +590,15 @@ router.get('/', async function (req, res) {
 
     /**
      * TENANT-ONLY: the faces (the root voice's palette entry and lines, the looks of this person's voices, the first one
-     * wearing what this person chose), when the tenant has them on.
+     * wearing what this person chose, their own agents' as their records say), when the tenant has them on.
      */
-    const face = withPersonalLook(
-      req.user,
-      await liveTenantFace(req.user, appConfig?.modelSpecs),
-      appConfig?.modelSpecs,
+    const face = await withOwnLooks(
+      req,
+      withPersonalLook(
+        req.user,
+        await liveTenantFace(req.user, appConfig?.modelSpecs),
+        appConfig?.modelSpecs,
+      ),
     );
     if (face) {
       payload.face = face;

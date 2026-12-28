@@ -31,16 +31,18 @@ const tenant = {
 };
 const id = (uid, email, voice, aud = "workspace") => signIdentity({ uid, email, aud, ...(voice ? { voice } : {}) }, KEY);
 const ALICE_ELIA = id("uA", "a@example.com", "elia");
+/** An agent of a person's own, as the head signs its voice. */
+const OWN = `own-${"a".repeat(24)}`;
 const PDF = Buffer.concat([Buffer.from("%PDF-1.4\n"), Buffer.alloc(300_000, 9)]);
 
-async function start(t, { maxBytes } = {}) {
+async function start(t, { maxBytes, installation = tenant } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "workspace-save-"));
   const keyFile = join(dir, "identity.key");
   const data = join(dir, "data");
   const workspace = createWorkspace({ dir: data });
   const access = serviceAccess({ aud: "workspace", tenant, tenantId: "t" });
   const tools = createTools({ workspace, authorize: access.authorize, authorizeFiles: serviceAccess({ aud: "workspace-files", tenant, tenantId: "t" }).authorize });
-  const server = serveMcp({ port: 0, token: BEARER, serverName: "workspace", tools: tools.definitions, call: tools.call, http: createSaveHandler({ workspace, authorize: access.authorize, tenant: () => tenant, ...(maxBytes ? { maxBytes } : {}) }) });
+  const server = serveMcp({ port: 0, token: BEARER, serverName: "workspace", tools: tools.definitions, call: tools.call, http: createSaveHandler({ workspace, authorize: access.authorize, tenant: () => installation, ...(maxBytes ? { maxBytes } : {}) }) });
   await new Promise((r) => server.once("listening", r));
   t.after(() => {
     server.close();
@@ -101,6 +103,17 @@ test("another person's profile and a voice that does not mount the workspace or 
   const unknownVoice = await s.save({ identity: id("uA", "a@example.com", "ghost") });
   assert.equal(unknownVoice.status, 403);
   assert.equal(existsSync(join(s.person("uA"), "files")), false, "nothing was written for any refusal");
+});
+
+test("an agent of the person's own saves from any browser the person reaches, into its own folder, and from no other person's", async (t) => {
+  // The lending voice (the first of the file) mounts the workspace and no browser: which browser the agent holds is in no file.
+  const s = await start(t, { installation: { ...tenant, voices: [tenant.voices[3], tenant.voices[0]] } });
+  const mine = id("uA", "a@example.com", OWN);
+  assert.equal((await s.save({ identity: mine })).status, 200);
+  assert.ok(existsSync(join(s.person("uA"), "files", OWN, "invoices", "a.pdf")));
+  const others = await s.save({ identity: mine, mount: "browser-bob" });
+  assert.equal(others.status, 403);
+  assert.match(others.json.error, /not this person's/);
 });
 
 test("the identity decides whose folder: no identity, no voice, another audience, a forged signature and a replayed old one are refused", async (t) => {

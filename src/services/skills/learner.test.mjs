@@ -120,6 +120,18 @@ test("a conversation of a person who is not the owner lands in that person's lib
   }
 });
 
+test("a conversation with an agent of a person's own is never learned from, asked for or not", async () => {
+  const agent = `agent_own_${"a".repeat(24)}`;
+  const r = await rig({ script: [], io: { conversation: async () => ({ agent_id: agent, user: OWNER }) } });
+  try {
+    assert.match((await r.learner.reflect({ conversationId: "own", force: true })).skipped, /not on one of the tenant's voices/);
+    assert.equal(r.seen.length, 0);
+    assert.deepEqual(r.store.libraryKeys(), []);
+  } finally {
+    r.done();
+  }
+});
+
 test("a chat an outside app's question made is never learned from, asked for or not", async () => {
   const rows = { conversations: [{ conversationId: "asked", agent_id: "agent-chat", user: OWNER }, { conversationId: "own", agent_id: "agent-chat", user: OWNER }], tenantoutsideasks: [{ conversationId: "asked" }] };
   const mongo = { db: async () => ({ collection: (name) => ({ find: () => ({ sort: () => ({ toArray: async () => rows[name] }), toArray: async () => rows[name] }) }) }) };

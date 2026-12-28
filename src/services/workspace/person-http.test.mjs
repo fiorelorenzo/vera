@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { IDENTITY_HEADER, signIdentity } from "../../secrets/identity.mjs";
@@ -108,6 +108,18 @@ test("an uploaded file lands in the voice's folder; a taken name, an oversized f
   assert.equal(large.status, 413);
   assert.equal((await large.json()).code, "too_large");
   for (const name of ["vera/a.txt", "a.txt", "../uB/files/chat/a.txt", "research/../../a.txt"]) assert.equal((await upload(name, "x")).status, 400, name);
+});
+
+test("the folder of an agent of the person's own takes their uploads once it holds something, and no other person's does", async (t) => {
+  const s = await start(t);
+  const own = `own-${"a".repeat(24)}`;
+  const upload = (who) => s.raw("upload", { method: "POST", headers: { authorization: `Bearer ${TOKEN}`, ...who, "content-type": "application/octet-stream" }, body: "more" }, path(`${own}/added.txt`));
+  s.put("uA", own, "made.txt", "by the agent");
+  assert.equal((await upload(ALICE)).status, 200);
+  assert.equal(String(s.read("uA", own, "added.txt")), "more");
+  // The same id from somebody whose files hold no such folder is no voice of theirs.
+  assert.equal((await upload(BOB)).status, 400);
+  assert.equal(existsSync(s.folder("uB", own)), false);
 });
 
 test("a file comes back byte for byte with its type, and a folder or a missing path is refused", async (t) => {

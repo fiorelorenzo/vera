@@ -17,6 +17,7 @@ import { fileSettings } from "../../tenant/settings-reader.mjs";
 import { installationFrame } from "./frame.mjs";
 import { serverTokenFile, tenantDir } from "../../tenant/tenant-dir.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
+import { ownVoiceOfAgent } from "../../tenant/own-voice.mjs";
 import { serveMcp } from "../skills/mcp-http.mjs";
 import { createMongo, personOf } from "../skills/mongo.mjs";
 import { createHttp } from "./http.mjs";
@@ -74,6 +75,8 @@ setInterval(sweep, 24 * 3600_000).unref();
 // (`providers/person-jobs.mjs`): the same kind of job, and nothing more to set up. The chat's voice is the one `agents.json` gives its agent.
 const agentsFile = process.env.VERA_AGENTS_FILE ?? join(homedir(), ".local", "state", "vera", tenant()?.id ?? "vera", "agents.json");
 function voiceOf(agentId) {
+  const own = ownVoiceOfAgent(agentId);
+  if (own) return own;
   try {
     return Object.entries(JSON.parse(readFileSync(agentsFile, "utf8"))).find(([, id]) => id === agentId)?.[0];
   } catch {
