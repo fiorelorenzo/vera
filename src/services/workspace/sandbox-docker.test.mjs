@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { needs } from "../../../deploy/test-sandbox/prerequisites.mjs";
+import { needs, needsProc } from "../../../deploy/test-sandbox/prerequisites.mjs";
 import { sandboxPolicyFromTenant, serve } from "../../install/docker-guard.mjs";
 import { dockerClient, sandboxRuntime } from "./docker-api.mjs";
 import { createSandbox } from "./sandbox.mjs";
@@ -24,7 +24,7 @@ function localSandboxImage() {
   return null;
 }
 const IMAGE = existsSync(DAEMON) ? localSandboxImage() : null;
-const SKIP = needs("the container engine's socket and the sandbox image (VERA_TEST_SANDBOX_IMAGE, or a vera-sandbox image in the local Docker)", () => Boolean(IMAGE));
+const SKIP = needsProc() || needs("the container engine's socket and the sandbox image (VERA_TEST_SANDBOX_IMAGE, or a vera-sandbox image in the local Docker)", () => Boolean(IMAGE));
 
 const JOBS = { cpus: 1, memoryMb: 2048, timeoutSeconds: 120, outputMb: 50, homeMb: 5120, concurrentPerPerson: 4, totalMemoryMb: 8192 };
 const CHAT = { userId: "uA", voice: "chat" };

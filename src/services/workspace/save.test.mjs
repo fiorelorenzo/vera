@@ -13,6 +13,9 @@ import { createWorkspace } from "./workspace.mjs";
 import { createTools } from "./tools.mjs";
 import { createSaveHandler, sanitizePath, sanitizeSegment, typeOf } from "./save.mjs";
 import { testIdentity } from "../../secrets/identity.fixture.mjs";
+import { needsProc } from "../../../deploy/test-sandbox/prerequisites.mjs";
+
+const NO_PROC = needsProc();
 
 const KEYS = testIdentity("t");
 const KEY = KEYS.head;
@@ -61,7 +64,7 @@ async function start(t, { maxBytes, installation = tenant } = {}) {
   return { save, address: { host: "127.0.0.1", port: server.address().port }, workspace, person: (uid) => join(data, "people", `u-${uid}`) };
 }
 
-test("a file lands byte-identical in the voice's folder, with its path, size, type and hash", async (t) => {
+test("a file lands byte-identical in the voice's folder, with its path, size, type and hash", { skip: NO_PROC }, async (t) => {
   const s = await start(t);
   const r = await s.save();
   assert.equal(r.status, 200, JSON.stringify(r.json));
@@ -72,7 +75,7 @@ test("a file lands byte-identical in the voice's folder, with its path, size, ty
   assert.deepEqual(listed.entries.map((e) => [e.name, e.size]), [["a.pdf", PDF.length]]);
 });
 
-test("a name that is taken is refused, and only overwrite replaces it, the old file going to the trash", async (t) => {
+test("a name that is taken is refused, and only overwrite replaces it, the old file going to the trash", { skip: NO_PROC }, async (t) => {
   const s = await start(t);
   assert.equal((await s.save()).status, 200);
   const again = await s.save({ body: Buffer.from("%PDF-1.4 other") });
@@ -86,7 +89,7 @@ test("a name that is taken is refused, and only overwrite replaces it, the old f
   assert.deepEqual(trash.items.map((i) => i.path), ["invoices/a.pdf"]);
 });
 
-test("another person's profile and a voice that does not mount the workspace or that browser are refused", async (t) => {
+test("another person's profile and a voice that does not mount the workspace or that browser are refused", { skip: NO_PROC }, async (t) => {
   const s = await start(t);
   const bob = await s.save({ mount: "browser-bob" });
   assert.equal(bob.status, 403);
@@ -105,7 +108,7 @@ test("another person's profile and a voice that does not mount the workspace or 
   assert.equal(existsSync(join(s.person("uA"), "files")), false, "nothing was written for any refusal");
 });
 
-test("an agent of the person's own saves from any browser the person reaches, into its own folder, and from no other person's", async (t) => {
+test("an agent of the person's own saves from any browser the person reaches, into its own folder, and from no other person's", { skip: NO_PROC }, async (t) => {
   // The lending voice (the first of the file) mounts the workspace and no browser: which browser the agent holds is in no file.
   const s = await start(t, { installation: { ...tenant, voices: [tenant.voices[3], tenant.voices[0]] } });
   const mine = id("uA", "a@example.com", OWN);
@@ -132,7 +135,7 @@ test("the identity decides whose folder: no identity, no voice, another audience
   assert.equal(existsSync(join(s.person("uA"), "files")), false);
 });
 
-test("one voice's file lands in its own folder and the other voice does not see it", async (t) => {
+test("one voice's file lands in its own folder and the other voice does not see it", { skip: NO_PROC }, async (t) => {
   const s = await start(t);
   await s.save();
   await s.save({ identity: id("uA", "a@example.com", "lucia"), path: "lucia.pdf" });
@@ -140,7 +143,7 @@ test("one voice's file lands in its own folder and the other voice does not see 
   assert.deepEqual((await s.workspace.list({ userId: "uA", voice: "lucia" }, {})).entries.map((e) => e.name), ["lucia.pdf"]);
 });
 
-test("names are cleaned: no separator tricks, no leading dot, no service temporary names, no empty or oversize names", async (t) => {
+test("names are cleaned: no separator tricks, no leading dot, no service temporary names, no empty or oversize names", { skip: NO_PROC }, async (t) => {
   assert.equal(sanitizeSegment("a/b\\c:d*e?.pdf"), "a_b_c_d_e_.pdf");
   assert.equal(sanitizeSegment("..hidden.pdf"), "hidden.pdf");
   assert.equal(sanitizeSegment(".ws-1234.tmp"), "ws-1234.tmp");
@@ -158,7 +161,7 @@ test("names are cleaned: no separator tricks, no leading dot, no service tempora
   assert.equal(dotted.json.path, "hidden/secret.pdf");
 });
 
-test("a file over the cap is refused by its declared size and by its real size, and an empty one is not saved", async (t) => {
+test("a file over the cap is refused by its declared size and by its real size, and an empty one is not saved", { skip: NO_PROC }, async (t) => {
   const s = await start(t, { maxBytes: 1000 });
   const declared = await s.save({ body: Buffer.alloc(1001, 1) });
   assert.equal(declared.status, 413);

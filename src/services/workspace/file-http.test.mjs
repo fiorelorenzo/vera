@@ -11,6 +11,9 @@ import { serveMcp } from "../skills/mcp-http.mjs";
 import { createWorkspace } from "./workspace.mjs";
 import { createFileRoutes, MAX_FILE_REF_BYTES } from "./file-http.mjs";
 import { testIdentity } from "../../secrets/identity.fixture.mjs";
+import { needsProc } from "../../../deploy/test-sandbox/prerequisites.mjs";
+
+const NO_PROC = needsProc();
 
 const KEYS = testIdentity("t");
 const KEY = KEYS.head;
@@ -51,7 +54,7 @@ async function start(t) {
 const PDF = Buffer.concat([Buffer.from("%PDF-1.7\n"), randomBytes(300 * 1024), Buffer.from("\n%%EOF\n")]);
 const md5 = (buffer) => createHash("md5").update(buffer).digest("hex");
 
-test("a 300 KB file of the voice's folder comes back byte for byte, with its name and type", async (t) => {
+test("a 300 KB file of the voice's folder comes back byte for byte, with its name and type", { skip: NO_PROC }, async (t) => {
   const s = await start(t);
   assert.equal((await s.workspace.write({ userId: "uA", voice: "elia" }, { path: "invoices/2026-11/Fattura Wix.pdf", content: PDF.toString("base64"), encoding: "base64" })).ok, true);
   const res = await s.get("/v1/file", ELIA, "invoices/2026-11/Fattura Wix.pdf");

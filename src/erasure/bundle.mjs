@@ -3,11 +3,14 @@
 // answer. A part that takes long sends its files in pieces (`{"a": <path>, "n": <bytes>}` adds them to a file already given) and says where it stands
 // (`{"at": ...}`): a head that lost the answer keeps what it had up to there and asks to go on from it (`route.mjs`). The head checks every path before it writes anything under it (`apps/librechat/api/server/services/tenantExportBundle.js`).
 import { constants } from "node:fs";
-import { lstat, open, readdir, realpath } from "node:fs/promises";
+import { lstat, open, realpath } from "node:fs/promises";
 import { basename, dirname, join, sep } from "node:path";
+import { walkTree } from "../shared/tree.mjs";
 
 /** A file a service makes in memory is at most this: past it the part is refused, saying why, and the service goes on. A file on disk has no such bound. */
 export const MAX_HELD_BYTES = 32 * 1024 * 1024;
+/** The longest name a folder of a tree is gone into with: a deeper one no computer unpacks, and it is named as left out. */
+const MAX_NAME = 2048;
 
 export const BUNDLE_TYPE = "application/x-vera-export";
 
@@ -102,7 +105,7 @@ export function createBundle(res, { budget = Infinity } = {}) {
           await handle.close();
         }
       },
-      /** Every regular file under `dir`, at `prefix/<path>`, a repository's own `.git` aside; nothing when `dir` is a link or not a folder. */
+      /** Every regular file under `dir`, at `prefix/<path>`, a repository's own `.git` aside and what is nested past `MAX_NAME`; nothing when `dir` is a link or not a folder. */
       async tree(prefix, dir) {
         const info = await lstat(dir).catch((error) => {
           if (missing(error)) return null;
@@ -110,19 +113,24 @@ export function createBundle(res, { budget = Infinity } = {}) {
         });
         if (!info?.isDirectory()) return;
         const root = join(await realpath(dirname(dir)), basename(dir));
-        const walk = async (at, folder) => {
-          const entries = await readdir(folder, { withFileTypes: true }).catch((error) => {
-            if (missing(error)) return [];
-            throw error;
-          });
-          for (const entry of entries) {
-            const path = `${at}/${entry.name}`;
-            if (entry.isDirectory()) {
-              if (entry.name !== ".git") await walk(path, join(folder, entry.name));
-            } else if (entry.isFile()) await out.copy(path, join(folder, entry.name), root);
-          }
-        };
-        await walk(prefix, root);
+        const named = (names, name) => [prefix, ...names, name].join("/");
+        await walkTree(root, {
+          paths: true,
+          failed: (error) => {
+            if (!missing(error)) throw error;
+          },
+          folder: async ({ names, name }) => {
+            const own = name.toString();
+            if (own === ".git") return false;
+            const path = named(names, own);
+            if (path.length <= MAX_NAME) return true;
+            await out.skip(`${path.slice(0, 200)}...`);
+            return false;
+          },
+          file: async ({ path, names, name, entry }) => {
+            if (entry.isFile()) await out.copy(named(names, name.toString()), path, root);
+          },
+        });
       },
     };
     return out;
