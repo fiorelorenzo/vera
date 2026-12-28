@@ -6,7 +6,8 @@
  * entry too, whose move destroys the team's key.
  */
 export interface TeamHolding {
-  kind: string;
+  /** The screens name each kind from this. */
+  kind: 'project' | 'artifact' | 'agent' | 'connection' | 'memory';
   count: (teamId: string) => Promise<number>;
   /**
    * Gives everything of the team to the account closing it, private to them, and returns how many it moved. Run before the team

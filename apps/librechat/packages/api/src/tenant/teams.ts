@@ -26,6 +26,7 @@ import { covers, teamPermissions, teamRolesOf, TEAM_PERMISSIONS } from './teamRu
 
 const NAME_MAX = 60;
 const ROLE_NAME_MAX = 40;
+/** The roles of its own a team may have, beside the built-in ones. */
 const ROLES_MAX = 20;
 /** The people of the installation's own team listed at once. */
 const HOME_PEOPLE_MAX = 1000;
@@ -335,7 +336,7 @@ export function createTeamsHandlers(deps: TeamsDeps): TeamsHandlers {
     await audit(req, 'team.closed', team, {
       moved: moved.map((each) => `${each.kind}:${each.count}`).join(),
     });
-    return res.json({ moved: moved.map((each) => `${each.kind}:${each.count}`).join() });
+    return res.json({ moved });
   };
 
   const roleNameFree = (team: TeamRecord, name: string, but?: string): boolean => {
@@ -356,7 +357,7 @@ export function createTeamsHandlers(deps: TeamsDeps): TeamsHandlers {
       return refuse(409, 'name_taken');
     }
     const stored = team.roles ?? [];
-    if (teamRolesOf(stored).length >= ROLES_MAX) {
+    if (teamRolesOf(stored).filter((each) => !each.builtIn).length >= ROLES_MAX) {
       return refuse(409, 'too_many');
     }
     const role: TeamRole = { key: `r_${randomBytes(8).toString('hex')}`, name, can: asked };
@@ -410,8 +411,12 @@ export function createTeamsHandlers(deps: TeamsDeps): TeamsHandlers {
     if (role.builtIn) {
       return refuse(409, 'built_in');
     }
-    const members = await deps.listTeamMembers(teamId);
-    if (members.some((member) => member.roles.includes(role.key))) {
+    const carried = [
+      ...(await deps.listTeamMembers(teamId)),
+      /* a pending invitation gives the role to whoever accepts it */
+      ...(await deps.listInvites(teamId)),
+    ];
+    if (carried.some((each) => each.roles.includes(role.key))) {
       return refuse(409, 'role_held');
     }
     await deps.setTeamRoles(
