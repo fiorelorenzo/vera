@@ -2887,6 +2887,7 @@ describe('primeResources', () => {
 
         expect(probe).toHaveBeenCalledWith({
           userId: 'user1',
+          role: mockReq.user?.role,
           file_id: 'legacy-search',
           entity_id: 'agent1',
           query: 'handbook.pdf',

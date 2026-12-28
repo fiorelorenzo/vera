@@ -542,6 +542,7 @@ const computeProvisionState = async ({
       legacySearchFiles.map((file) =>
         hasEntityEmbeddings({
           userId: resourcePrincipal.id as string,
+          role: resourcePrincipal.role,
           file_id: file.file_id,
           entity_id: agentId,
           query: file.filename || file.file_id,

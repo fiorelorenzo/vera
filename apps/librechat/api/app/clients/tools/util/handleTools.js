@@ -435,6 +435,7 @@ const loadTools = async ({
         return createFileSearchTool({
           appConfig: options.req.config,
           userId: user,
+          userRole: options.req.user?.role,
           files,
           entity_id: agent?.id,
           fileCitations,
