@@ -17,3 +17,9 @@ Un connettore è un servizio che Vera può usare: la posta, un tracker, un datab
 Le azioni impostate per chiedere aspettano un sì nella chat. Quando un connettore cambia le sue azioni, quelle nuove chiedono finché qualcuno non le guarda.
 
 Rimuovere un connettore lo toglie dalle voci.
+
+## Quando un servizio è fermo
+
+Un connettore gestito da altri può smettere di rispondere per un po'. Vera va avanti come prima: un aggiornamento, un riavvio o una modifica alle impostazioni non si fermano, e ogni voce tiene gli strumenti che aveva di quel servizio. La riga del connettore dice **Non risponde da** con la data. Quando torna a rispondere, Vera rilegge i suoi strumenti da sola, entro pochi minuti dove le Impostazioni sono attive. Una chiave che il servizio rifiuta è un altro caso: salvane una nuova.
+
+Non si può aggiungere un connettore nuovo mentre il suo servizio non risponde.
