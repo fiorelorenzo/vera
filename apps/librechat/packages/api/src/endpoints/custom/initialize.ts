@@ -20,7 +20,7 @@ import { resolveModelTransportTimeouts } from '~/agents/config';
 import { extractDefaultParams } from '~/endpoints/openai/llm';
 import { isUserProvided, checkUserKeyExpiry } from '~/utils';
 import { subscriptionFetch } from '~/utils/subscriptionPrefix';
-import { markOwnKey, ownKeyFor } from '~/utils/ownKey'; // TENANT-ONLY
+import { markOwnKey, ownKeyFor, spendsOwnKeyOnly } from '~/utils/ownKey'; // TENANT-ONLY
 import { streamUsageFetch } from '~/utils/streamUsage';
 import { withSupportedEffort } from '~/endpoints/reasoning';
 import { getOpenAIConfig } from '~/endpoints/openai/config';
@@ -257,7 +257,8 @@ export async function initializeCustom(
     endpoint,
     model: model_parameters?.model as string,
     signal,
-    keyless: userProvidesKey || userProvidesURL,
+    /* A person account reaches no address the installation configured. */
+    keyless: userProvidesKey || userProvidesURL || spendsOwnKeyOnly(user),
   });
   const apiKey =
     userProvidesKey || userProvidesURL ? userValues?.apiKey : (ownKey ?? CUSTOM_API_KEY);
@@ -439,11 +440,7 @@ export async function initializeCustom(
   }
 
   if (ownKey != null) {
-    markOwnKey(options.llmConfig, {
-      user,
-      endpoint,
-      model: model_parameters?.model as string,
-    });
+    markOwnKey(options.llmConfig);
   }
 
   const streamRate = clientOptions.streamRate as number | undefined;

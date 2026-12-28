@@ -283,7 +283,7 @@ it.each(['expired', 'closed'] as const)(
       run.execution!.apiKeyId = 'key';
       if (state === 'expired')
         await mongoose.models.StoredResponse.updateOne(
-          { responseId: stored.responseId },
+          { responseId: stored.responseId, userId: owner.userId },
           { $set: { expiredAt: new Date(0) } },
         );
       else {
@@ -353,7 +353,7 @@ it('preserves pending retirement when an expired generation has no drain proof',
     run.errorCode = 'channel_authority_changed';
     run.execution!.apiKeyId = 'key';
     await mongoose.models.StoredResponse.updateOne(
-      { responseId: stored.responseId },
+      { responseId: stored.responseId, userId: owner.userId },
       { $set: { expiredAt: new Date(0), generationCreatedAt: 1234 } },
     );
     const jobs = {

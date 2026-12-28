@@ -17,7 +17,7 @@ it('requires an owned server-authored sampled message for the shared session res
     await mongoose.connect(mongo.getUri());
     createModels(mongoose);
     const db = createMethods(mongoose);
-    await tenantStorage.run({ tenantId: 'tenant' }, async () => {
+    await tenantStorage.run({ tenantId: 'tenant', installation: 'timed-job' }, async () => {
       await mongoose.models.Message.create({
         tenantId: 'tenant',
         user: 'owner',

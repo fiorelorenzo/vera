@@ -3972,6 +3972,7 @@
   "com_ui_open_source_chat_new_tab_title": "Open Source Chat in New Tab - {{title}}",
   "com_ui_open_var": "Open {{0}}",
   "com_ui_openai": "OpenAI",
+  "com_ui_owner_refused": "Vera stopped this to keep each person's data apart. Nothing of yours was lost. Tell whoever runs Vera.",
   "com_ui_optional": "(optional)",
   "com_ui_options": "options",
   "com_ui_output": "Output",

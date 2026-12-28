@@ -78,7 +78,7 @@ describe('assistant avatar multipart authorization', () => {
     });
     app.post('/api/files/images/assistants/:assistant_id/avatar', upload.single('file'));
     app.use((req, _res, next) => {
-      tenantStorage.run({ tenantId: req.user.tenantId }, next);
+      tenantStorage.run({ tenantId: req.user.tenantId, userId: req.user.id }, next);
     });
     app.use('/api/files/images/assistants', avatar);
     app.get(
@@ -287,7 +287,7 @@ describe('assistant avatar multipart authorization', () => {
     'preserves the provider author after a manager initializes an ownerless reference: %p',
     async (existingReference) => {
       if (existingReference) {
-        await tenantStorage.run({ tenantId: 'tenant-a' }, async () =>
+        await tenantStorage.run({ tenantId: 'tenant-a', installation: 'timed-job' }, async () =>
           updateAssistantDoc(
             { assistantId: 'asst-managed-provider' },
             { conversation_starters: ['Hello'] },
@@ -344,7 +344,7 @@ describe('assistant avatar multipart authorization', () => {
     async (existingReference, scenario) => {
       const id = 'asst-unverified-provider';
       if (existingReference) {
-        await tenantStorage.run({ tenantId: 'tenant-a' }, async () =>
+        await tenantStorage.run({ tenantId: 'tenant-a', installation: 'timed-job' }, async () =>
           updateAssistantDoc({ assistantId: id }, { conversation_starters: ['Hello'] }),
         );
       }
@@ -620,7 +620,7 @@ describe('assistant avatar multipart authorization', () => {
 
   it('backfills an action-created reference so a shared avatar remains accessible', async () => {
     privateAssistants = false;
-    await tenantStorage.run({ tenantId: 'tenant-a' }, async () =>
+    await tenantStorage.run({ tenantId: 'tenant-a', installation: 'timed-job' }, async () =>
       updateAssistantDoc(
         { assistantId: 'asst-action-created' },
         { user: victim, actions: ['example-action'] },
@@ -643,7 +643,7 @@ describe('assistant avatar multipart authorization', () => {
   });
 
   it('initializes an ownerless reference only after the provider author check succeeds', async () => {
-    await tenantStorage.run({ tenantId: 'tenant-a' }, async () =>
+    await tenantStorage.run({ tenantId: 'tenant-a', installation: 'timed-job' }, async () =>
       updateAssistantDoc(
         { assistantId: 'asst-ownerless' },
         { conversation_starters: ['Hello'], append_current_datetime: true },
@@ -669,7 +669,7 @@ describe('assistant avatar multipart authorization', () => {
   });
 
   it('does not claim an ownerless reference when the provider author differs', async () => {
-    await tenantStorage.run({ tenantId: 'tenant-a' }, async () =>
+    await tenantStorage.run({ tenantId: 'tenant-a', installation: 'timed-job' }, async () =>
       updateAssistantDoc({ assistantId: 'asst-ownerless' }, { conversation_starters: ['Hello'] }),
     );
     providers['asst-ownerless'] = {

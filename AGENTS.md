@@ -646,7 +646,7 @@ image, boots the stack in a throwaway compose project, and requests `/health`, `
 version against the tag the job just built (`tools/ci-boot.mjs`, whose own header
 lists every CI substitution it makes and why). The base image is built by the same job (the `image` lane of `nightly.yml`, about three and a half minutes on a hosted runner, `deploy/fork/base-image.mjs`) and refused by `boot` and `det` when its
 revision label names another tree. The fork's own checks run in the `fork` and `e2e` jobs of a pull request on what the change touched, and whole every night: every jest spec and every mock Playwright spec, in shards. A failing night opens an issue that names the test (`docs/develop/fork.md`, "Continuous integration").
-A release does not wait for any suite: `release.yml` publishes it on a `v*` tag, and the nightly's `install` lane proves an install from the registry.
+A release is published without waiting for any suite, and installed only once the nightly run its tag starts (every lane but `install`) is green: `release.yml` publishes it on a `v*` tag, and the nightly's `install` lane proves an install from the registry.
 
 **The nightly's `det` step (in the `image` lane) runs the deterministic eval tier**. `det` boots the same base image with the
 model and the MCP servers replaced by `@copilotkit/aimock` (pinned exactly) and drives the

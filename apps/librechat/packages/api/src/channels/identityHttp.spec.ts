@@ -43,7 +43,7 @@ beforeEach(async () => {
     await mongoose.models.AgentChannel.deleteMany({});
   });
   mode = 'per_user';
-  await tenantStorage.run({ tenantId }, () =>
+  await tenantStorage.run({ tenantId, installation: 'timed-job' }, () =>
     db.createAgentChannel({
       channelId: 'channel-a',
       agentId: 'agent-a',
@@ -100,7 +100,10 @@ beforeEach(async () => {
           email: 'private@example.com',
         },
       });
-    tenantStorage.run({ tenantId: req.get('x-test-tenant') ?? tenantId }, () => next());
+    tenantStorage.run(
+      { tenantId: req.get('x-test-tenant') ?? tenantId, installation: 'timed-job' },
+      () => next(),
+    );
   });
   const sameOrigin = createSameOriginGuard({ trustedOrigins: [] });
   app.post('/links/preview', sameOrigin, handlers.preview);
@@ -234,7 +237,7 @@ test('lets an owner withdraw existing consent after the channel is disabled', as
     .send({ linkId: link.linkId, revision: link.revision })
     .expect(200);
   const active = confirmed.body.value;
-  await tenantStorage.run({ tenantId }, () =>
+  await tenantStorage.run({ tenantId, installation: 'timed-job' }, () =>
     db.updateAgentChannel(
       'channel-a',
       'user-a',
@@ -252,7 +255,7 @@ test('lets an owner withdraw existing consent after the channel is disabled', as
     .send({ revision: active.revision })
     .expect(200);
   expect(result.body).toMatchObject({ ok: true, value: { state: 'revoked' } });
-  await tenantStorage.run({ tenantId }, async () => {
+  await tenantStorage.run({ tenantId, installation: 'timed-job' }, async () => {
     await db.updateAgentChannel(
       'channel-a',
       'user-a',

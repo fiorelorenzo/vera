@@ -29,10 +29,11 @@ const json = (status, body) => ({ ok: status < 400, status, json: async () => bo
  * @param {Record<string, object>} options.people - by email, what Settings answers for them: `{ ref, accounts?: [{ id, prefix }], reason?, resetsAt?, waiting?, unavailable?, ownKey? }` (`ownKey` is the answer about their own key; none without it).
  * @param {typeof fetch} options.model - what answers every other request (the providers and the proxy).
  * @param {(name: string) => string} [options.readCredential]
+ * @param {readonly object[]} [options.vendors] - the vendors a person account may keep a key of, in place of the product's.
  * @returns {{ jobs: object, asked: Array<{ path: string, email: string, query: object }>, rows: object[], done: () => void }}
  *   `rows` are what the ledger was given.
  */
-export function personJobsDouble({ tenant, aud, people, model, readCredential = (name) => `key-of-${name}` }) {
+export function personJobsDouble({ tenant, aud, people, model, readCredential = (name) => `key-of-${name}`, vendors }) {
   tenant.features.settings = true;
   const clients = mkdtempSync(join(tmpdir(), "person-jobs-"));
   const env = { HOME: clients, VERA_CLIENTS_DIR: clients };
@@ -54,6 +55,6 @@ export function personJobsDouble({ tenant, aud, people, model, readCredential = 
     return json(200, { accounts: person.accounts ?? [], waiting: person.waiting, unavailable: person.unavailable });
   };
   const ledger = { record: async (row) => void rows.push(row) };
-  const jobs = createPersonJobs({ tenant: () => tenant, aud, ledger, bearer: () => SERVICE_KEY, verifier, signer: () => (aud in SIGNERS ? readServiceSigner("homebase", aud) : null), readCredentialFor: () => readCredential, fetch, env });
+  const jobs = createPersonJobs({ tenant: () => tenant, aud, ledger, bearer: () => SERVICE_KEY, verifier, signer: () => (aud in SIGNERS ? readServiceSigner("homebase", aud) : null), readCredentialFor: () => readCredential, fetch, env, ...(vendors && { vendors }) });
   return { jobs, asked, rows, apiKey, fetch, env, done: () => rmSync(clients, { recursive: true, force: true }) };
 }

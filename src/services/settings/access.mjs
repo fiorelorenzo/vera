@@ -32,15 +32,18 @@ export async function loadAccess({ tenantFile, identityKey }) {
     can: (tenant, email, capability) => tenant !== null && capabilities.can(tenant, email, capability),
     /**
      * The caller of a request, from its signed identity; `aud` is the audience the identity must name (the head's own is `settings`; a host service
-     * forwards what the head signed for it) and `signers` whose signature this route takes (the head's, plus a job's own key on its two reads).
+     * forwards what the head signed for it) and `signers` whose signature this route takes (the head's, plus a job's own key on its two reads);
+     * `outsiders`: the route serves a person account too (their own keys, and nothing else).
      */
-    identify(headers, aud = AUDIENCE, signers) {
+    identify(headers, aud = AUDIENCE, signers, outsiders = false) {
       if (headers[IDENTITY_HEADER] === undefined) return { ok: false, status: 401, reason: "the request names nobody" };
       const tenant = tenantNow();
       const key = identityKey();
       if (!key) return { ok: false, status: 401, reason: "this service has no identity key to verify with" };
-      const checked = scope.callerFromHeaders(headers, { tenant: tenant ?? {}, key, aud, signers });
+      const checked = scope.callerFromHeaders(headers, { tenant: tenant ?? {}, key, aud, signers, outsiders });
       if (!checked.ok) return checked;
+      // Somebody outside the installation has an address that matches nothing of its own, on a door that opened itself to them.
+      if (checked.caller.outside) return { ok: true, caller: { userId: checked.caller.userId, address: checked.caller.address, outside: true } };
       if (!checked.caller.email) return { ok: false, status: 401, reason: "the identity has no email" };
       // The voice, the project of the chat and a paired machine, when the identity names them: the repositories are reached by them (`repositories.mjs`).
       const { voice, project, machine, via } = checked.caller;

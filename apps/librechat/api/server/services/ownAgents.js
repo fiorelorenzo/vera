@@ -356,7 +356,8 @@ async function onChosenModel(req, agent) {
 const neverATarget =
   (load) =>
   async (...args) => {
-    const agent = await load(...args);
+    /* TENANT-ONLY: an agent another one names is read to check the person may use it. */
+    const agent = await installationWork('grant-check', () => load(...args));
     return agent && (isOwnAgentId(agent.id) || isBase(agent)) ? null : agent;
   };
 

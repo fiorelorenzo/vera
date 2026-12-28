@@ -32,6 +32,7 @@ export const gateTag = (gateId) => `gate-${gateId}`;
 export const usageTag = (providerId, windowId, percent) => `usage-${providerId}-${windowId}-${percent}`;
 /** One tag for the weekly memory digest, so a new one replaces the last on a device. */
 export const memoryDigestTag = () => "memory-digest";
+export const ownKeyTag = (providerId) => `own-key-${String(providerId).replace(/[^A-Za-z0-9_-]+/g, "-").slice(0, 80)}`;
 export const browserAskTag = (toolUseId) => `browser-ask-${toolUseId}`;
 /** An ended sign-in of a connected service: one notification per service, taken down when it works again. */
 export const connectionTag = (server) => `connection-${String(server).replace(/[^A-Za-z0-9_.-]+/g, "-").slice(0, 100)}`;

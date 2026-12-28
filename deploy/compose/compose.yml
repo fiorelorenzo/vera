@@ -173,6 +173,8 @@ services:
       - VERA_IDENTITY_KEYRING_FILE=/run/vera/identity.d/keyring.json
       # Where the queries that name no owner are written; empty, the report is off (`VERA_OWNER_REPORT` in install.env).
       - VERA_OWNER_REPORT=${VERA_HEAD_OWNER_REPORT:-}
+      # Whether they are refused (`VERA_OWNER_REFUSE` in install.env).
+      - VERA_OWNER_REFUSE=${VERA_HEAD_OWNER_REFUSE:-}
       # What changes while the head runs (`services/tenantSettings.js`): the members of each role, from the file below, or all of it from the database.
       - VERA_ACCESS_FILE=/run/vera/live/access.json
       - VERA_SETTINGS_SOURCE=${VERA_SETTINGS_SOURCE:-file}
@@ -241,6 +243,7 @@ services:
       - VERA_IDENTITY_SIGNING_KEY_FILE=/run/vera/identity-head.pem
       - VERA_IDENTITY_KEYRING_FILE=/run/vera/identity.d/keyring.json
       - VERA_OWNER_REPORT=${VERA_HEAD_OWNER_REPORT:-}
+      - VERA_OWNER_REFUSE=${VERA_HEAD_OWNER_REFUSE:-}
       - VERA_ACCESS_FILE=/run/vera/live/access.json
       - VERA_SETTINGS_SOURCE=${VERA_SETTINGS_SOURCE:-file}
 

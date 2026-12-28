@@ -193,6 +193,10 @@ test("how long a request-only service may idle is the install's setting: compose
   assert.ok(lines({ VERA_OWNER_REPORT: "true" }).includes("VERA_HEAD_OWNER_REPORT=/app/api/logs/owner-report.jsonl"), "the report is kept with the logs");
   assert.ok(!lines({ VERA_OWNER_REPORT: "false" }).some((line) => line.startsWith("VERA_HEAD_OWNER_REPORT")), "off writes nothing");
   assert.throws(() => lines({ VERA_OWNER_REPORT: "yes" }), /true or false/);
+  const refusing = lines({ VERA_OWNER_REFUSE: "true", VERA_OWNER_REPORT: "false" });
+  assert.ok(refusing.includes("VERA_HEAD_OWNER_REFUSE=true") && refusing.includes("VERA_HEAD_OWNER_REPORT=/app/api/logs/owner-report.jsonl"), "what is refused is reported");
+  assert.ok(!lines({ VERA_OWNER_REFUSE: "false" }).some((line) => line.startsWith("VERA_HEAD_OWNER_")), "off again");
+  assert.throws(() => lines({ VERA_OWNER_REFUSE: "1" }), /true or false/);
   assert.ok(!lines({}).some((l) => l.startsWith("VERA_LAZY_IDLE_MINUTES")), "unset: compose.yml's 15");
   assert.ok(!lines({ VERA_LAZY_IDLE_MINUTES: "" }).some((l) => l.startsWith("VERA_LAZY_IDLE_MINUTES")));
   for (const bad of ["-1", "1.5", "ten", "15m", "999999"]) assert.throws(() => lines({ VERA_LAZY_IDLE_MINUTES: bad }), /whole number of minutes/, bad);

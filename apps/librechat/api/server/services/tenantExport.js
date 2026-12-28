@@ -17,7 +17,13 @@ const https = require('node:https');
 const path = require('path');
 const { createHash, randomBytes, randomUUID } = require('node:crypto');
 const mongoose = require('mongoose');
-const { logger, runAsSystem, runAsPerson, installationWork } = require('@librechat/data-schemas');
+const {
+  logger,
+  runAsSystem,
+  runAsPerson,
+  installationWork,
+  watchOwnerRefusals,
+} = require('@librechat/data-schemas');
 const { exportHeaders } = require('./tenantIdentity');
 const { isPerson } = require('./guestRole');
 const { tenantSchema } = require('./tenantScope');
@@ -445,15 +451,24 @@ function createExports(deps) {
       if (job.attempts > ATTEMPTS) {
         return fail();
       }
+      const seen = { refused: false };
       try {
         /* The bundle is built as the person it is for: whatever else it reached would be judged as their query is. */
-        const account = await runAsPerson(job.userId, () => deps.accountOf(job.userId));
+        const account = await watchOwnerRefusals(seen, () =>
+          runAsPerson(job.userId, () => deps.accountOf(job.userId)),
+        );
         if (!account) {
           await removeFiles(ref);
           await Jobs.deleteOne({ ref });
           return;
         }
-        const { skipped } = await runAsPerson(job.userId, () => prepare(job, account, fence));
+        const { skipped } = await watchOwnerRefusals(seen, () =>
+          runAsPerson(job.userId, () => prepare(job, account, fence)),
+        );
+        /* A part that caught a refusal would leave the person's data out of the bundle without saying so. */
+        if (seen.refused) {
+          throw new Error('a query of the export was refused for naming no owner');
+        }
         const { size } = await fs.promises.stat(archiveOf(ref));
         const written = await Jobs.updateOne(
           { ref, state: 'preparing' },
@@ -481,6 +496,17 @@ function createExports(deps) {
         const failure = error.part ? { part: error.part, code: error.code } : null;
         if (failure) {
           await Jobs.updateOne({ ref, state: 'preparing' }, { $set: { failure } });
+        }
+        /* A refused query is the installation's fault: the export waits, and keeps its attempts. */
+        if (seen.refused) {
+          await Jobs.updateOne(
+            { ref, state: 'preparing' },
+            {
+              $inc: { attempts: -1 },
+              $set: { state: 'queued', nextAttemptAt: new Date(now() + BACKOFF_MS.at(-1)) },
+            },
+          );
+          return;
         }
         /** What is too large to hold is too large the next time too. */
         if (job.attempts >= ATTEMPTS || failure?.code === 'large') {

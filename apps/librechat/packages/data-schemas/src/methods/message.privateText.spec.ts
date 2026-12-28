@@ -14,7 +14,8 @@ jest.mock('~/config/winston', () => ({
 
 let server: MongoMemoryServer;
 const methods = createMessageMethods(mongoose);
-const tenant = <T>(id: string, fn: () => T) => tenantStorage.run({ tenantId: id }, fn);
+const tenant = <T>(id: string, fn: () => T) =>
+  tenantStorage.run({ tenantId: id, installation: 'timed-job' }, fn);
 
 beforeAll(async () => {
   server = await MongoMemoryServer.create();

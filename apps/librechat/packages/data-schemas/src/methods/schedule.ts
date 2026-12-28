@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { isOwnerRefusal } from '~/tenant/ownerReport';
 import {
   getScheduleMCPDisabledReason,
   isScheduleMCPAuthorizationFailure,
@@ -1309,7 +1310,11 @@ export function createScheduleMethods(mongoose: typeof import('mongoose')): Sche
       mcp: params.mcp,
       firedAt: params.firedAt,
     };
-    const isFailure = params.status === 'error' && params.countsAsFailure !== false;
+    /* A query refused for naming no owner is the installation's fault: it must not cost the person their schedule. */
+    const isFailure =
+      params.status === 'error' &&
+      params.countsAsFailure !== false &&
+      !isOwnerRefusal(params.error);
     const isSuccess = params.status === 'success';
     // The COUNT is idempotent per occurrence: `countedFor` is a bounded set of
     // recently-counted occurrence timestamps, so an interleaved earlier occurrence
