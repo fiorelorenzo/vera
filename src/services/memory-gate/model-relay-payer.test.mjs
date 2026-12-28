@@ -22,19 +22,20 @@ const listen = (server) => new Promise((resolve) => server.listen(0, "127.0.0.1"
 /** The subscription proxy and an Anthropic API, both of which answer every call and keep what they were asked. */
 async function models() {
   const seen = [];
+  const refusing = {};
   const server = await listen(createServer((req, res) => {
     const chunks = [];
     req.on("data", (chunk) => chunks.push(chunk));
     req.on("end", () => {
       seen.push({ url: req.url, headers: req.headers, body: JSON.parse(Buffer.concat(chunks).toString("utf8")) });
-      res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify({ usage: { input_tokens: 7, output_tokens: 2 } }));
+      res.writeHead(refusing.status ?? 200, { "content-type": "application/json" });
+      res.end(JSON.stringify(refusing.status ? { error: { message: "refused: sk-part-of-the-key" } } : { usage: { input_tokens: 7, output_tokens: 2 } }));
     });
   }));
-  return { seen, url: `http://127.0.0.1:${server.address().port}`, close: () => new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); }) };
+  return { seen, refusing, url: `http://127.0.0.1:${server.address().port}`, close: () => new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); }) };
 }
 
-async function install() {
+async function install(payerDeps = {}) {
   const upstream = await models();
   const tenant = serviceTenant({ providers: [CLAUDE_PLAN, CHATGPT_PLAN, { ...ANTHROPIC, baseURL: upstream.url }], model: "claude-plan/claude-sonnet-4-6" });
   tenant.access.owner = ADA.email;
@@ -55,6 +56,7 @@ async function install() {
   // Where the person jobs reach the proxy: the test's own.
   double.env.VERA_SUBSCRIPTION_PROXY_PORT = new URL(upstream.url).port;
   let headUp = true;
+  let ownerOutside = false;
   const asked = [];
   const people = createHeadPeople({
     token: () => "gate-key",
@@ -65,11 +67,11 @@ async function install() {
       asked.push(Object.fromEntries(query));
       const person = Object.values(PEOPLE).find((each) => each.userId === query.get("id") || each.email === query.get("email"));
       /* `7…` is a person account: the head names no person of the installation, and says who it is beside. */
-      if (query.get("id") === "7".repeat(24)) return { ok: true, status: 200, json: async () => ({ person: null, outside: true, account: { userId: "7".repeat(24), address: "pat@outside.test" } }) };
+      if (query.get("id") === "7".repeat(24) || (ownerOutside && query.get("email") === ADA.email)) return { ok: true, status: 200, json: async () => ({ person: null, outside: true, account: { userId: "7".repeat(24), address: "pat@outside.test" } }) };
       return { ok: true, status: 200, json: async () => ({ person: person ?? null }) };
     },
   });
-  const payer = createMemoryPayer({ tenant: () => tenant, jobs: double.jobs, people });
+  const payer = createMemoryPayer({ tenant: () => tenant, jobs: double.jobs, people, ...payerDeps });
   const rows = [];
   const dir = mkdtempSync(join(tmpdir(), "relay-payer-"));
   const path = join(dir, "model-relay.sock");
@@ -104,6 +106,9 @@ async function install() {
     ask: async (bank, background = true) => (await post("/v1/payer", { bank, background })).json,
     headDown: () => {
       headUp = false;
+    },
+    ownerOutside: () => {
+      ownerOutside = true;
     },
     async done() {
       await relay.close();
@@ -162,6 +167,65 @@ test("the owner's archive is found by the owner's address", async () => {
   try {
     assert.equal((await i.ask("vera")).payer, "person");
     assert.deepEqual(i.asked, [{ email: ADA.email }]);
+  } finally {
+    await i.done();
+  }
+});
+
+test("the owner's address held by an account in a team only is not the owner: their key never works on the owner's memories", async () => {
+  const i = await install();
+  try {
+    i.ownerOutside();
+    i.keep("pat@outside.test", "pat-own-key");
+    const answer = await i.ask("vera");
+    assert.equal(answer.payer, "wait");
+    assert.match(answer.reason, /no account in the installation any more/);
+    assert.deepEqual(i.upstream.seen, []);
+  } finally {
+    await i.done();
+  }
+});
+
+test("a person's own key refused makes their work wait instead of reaching Hindsight, is told once, and works again when it answers", async () => {
+  const told = [];
+  const tried = [];
+  let at = Date.now();
+  let code = "auth";
+  const i = await install({
+    now: () => at,
+    tryKey: async (call) => (tried.push(call.key), code),
+    notice: { refused: async ({ userId, reason }) => void told.push([userId, reason]), works: () => void told.push("works") },
+  });
+  const pat = { userId: "7".repeat(24), address: "pat@outside.test" };
+  const bank = `vera-${pat.userId}`;
+  const call = () => i.post("/v1/messages", { model: "claude-haiku-4-5", messages: [] }, { "x-vera-bank": bank });
+  try {
+    i.keep(pat.address, "pat-own-key");
+    assert.equal((await i.ask(bank)).payer, "person");
+    for (const status of [401, 402, 403]) {
+      i.upstream.refusing.status = status;
+      i.keep(pat.address, `key-${status}`);
+      const answer = await call();
+      // Not the provider's own status, which Hindsight would give up on: a failure it tries again, when it is told the work waits.
+      assert.equal(answer.status, 503, String(status));
+      assert.doesNotMatch(JSON.stringify(answer.json), /sk-part/);
+      const waits = await i.ask(bank);
+      assert.equal(waits.payer, "wait");
+      assert.match(waits.reason, status === 402 ? /no credit or quota/ : /refused the person's own API key/);
+      // Nothing more is sent to the provider while it waits.
+      const sent = i.upstream.seen.length;
+      assert.equal((await call()).status, 503);
+      assert.equal(i.upstream.seen.length, sent);
+    }
+    assert.deepEqual(told.filter(Array.isArray).map((each) => each[1]), ["auth", "no_credit", "auth"]);
+    assert.deepEqual(tried, [], "not asked again before its time");
+    at += 11 * 60_000;
+    assert.equal((await i.ask(bank)).payer, "wait", "still refused");
+    at += 11 * 60_000;
+    code = null;
+    assert.equal((await i.ask(bank)).payer, "person", "the same key answers again");
+    assert.deepEqual(tried, ["key-403", "key-403"]);
+    assert.equal(told.at(-1), "works");
   } finally {
     await i.done();
   }
