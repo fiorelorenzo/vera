@@ -330,6 +330,7 @@ function ConnectionsBody({ state, lang, onJob }: BodyProps) {
                       voices={voicesOf(name)}
                       canTest
                       check={state.connectorChecks?.[name]}
+                      outage={state.outages?.[name]}
                       headCheck={checkOf(server)}
                       messaging={
                         messaging
