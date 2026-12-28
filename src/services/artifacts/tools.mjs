@@ -38,7 +38,7 @@ const ALLOWED = {
  */
 export function createTools({ store, baseUrl = "", authorize, strings = chatStrings("en").artifact }) {
   const urlOf = (slug) => (baseUrl ? `${baseUrl.replace(/\/+$/, "")}/${slug}` : undefined);
-  const shown = (m) => ({ slug: m.slug, title: m.title, project: m.project, question: m.question, answered: m.answered, total: m.total, optionalAnswered: m.optionalAnswered, optionalTotal: m.optionalTotal, by: m.by, createdAt: m.createdAt, expiresAt: m.expiresAt, seen: m.seen, hasThumb: m.hasThumb, role: m.role, ...(m.role === "owner" ? { shared: Boolean(m.share?.everyone || m.share?.users?.length) } : {}), url: urlOf(m.slug) });
+  const shown = (m) => ({ slug: m.slug, title: m.title, project: m.project, question: m.question, answered: m.answered, total: m.total, optionalAnswered: m.optionalAnswered, optionalTotal: m.optionalTotal, by: m.by, createdAt: m.createdAt, expiresAt: m.expiresAt, seen: m.seen, hasThumb: m.hasThumb, role: m.role, ...(m.role === "owner" ? { shared: Boolean(m.share?.everyone || m.share?.users?.length || m.share?.teams?.length) } : {}), url: urlOf(m.slug) });
 
   const definitions = [
     {
