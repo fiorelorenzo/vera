@@ -1,6 +1,7 @@
 /** TENANT-ONLY: teams and who is in them (models/team.ts). What may be done to them is decided above (packages/api `tenant/teams.ts`). */
 import type { Model } from 'mongoose';
 import type { ITeam, ITeamMembership, TeamRole } from '~/models/team';
+import { createIndexesWithRetry } from '~/utils/retry';
 
 export type TeamRecord = Pick<
   ITeam,
@@ -59,7 +60,7 @@ export function createTeamMethods(mongoose: typeof import('mongoose')): TeamMeth
   /** The installation's own team, made once: a second start finds it, and two starting together leave one. */
   async function ensureHomeTeam(): Promise<void> {
     /* The unique index is what keeps one: two heads start together in an update, and it may not be there yet. */
-    await teams().createIndexes();
+    await createIndexesWithRetry(teams());
     try {
       await teams().updateOne(
         { kind: 'home' },
