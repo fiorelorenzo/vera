@@ -3,10 +3,10 @@
  *
  * A person's other head roles (data-schemas `tenant/rolesHeld.ts`), for the admin API: the role sync reads who holds any and
  * sets them, and the role members' routes take one away. They are the only writers. `ADMIN` is never an extra role (the checks
- * that ask for the administrators read `role` alone, which the sync makes `ADMIN` for them), nor is `GUEST`. Nobody changes
+ * that ask for the administrators read `role` alone, which the sync makes `ADMIN` for them), nor are `GUEST` and `PERSON`. Nobody changes
  * their own, and every change is written in the audit log with who made it.
  */
-import { SystemRoles } from 'librechat-data-provider';
+import { SystemRoles, isOutsiderRole } from 'librechat-data-provider';
 import { logger, isValidObjectIdString, rolesHeld } from '@librechat/data-schemas';
 import type { IRole, IUser } from '@librechat/data-schemas';
 import type { Response } from 'express';
@@ -24,7 +24,7 @@ export interface ExtraRolesDeps {
   auditFailClosed?: boolean;
 }
 
-const NEVER_EXTRA = new Set<string>([SystemRoles.ADMIN, SystemRoles.GUEST]);
+const NEVER_EXTRA = new Set<string>([SystemRoles.ADMIN, SystemRoles.GUEST, SystemRoles.PERSON]);
 
 /** Writes the extra roles of `user` and one audit entry for each role given or taken. */
 async function changeExtraRoles(
@@ -137,7 +137,7 @@ export function createExtraRolesHandlers(deps: ExtraRolesDeps): ExtraRolesHandle
       }
       const names = [...new Set<string>(roles)];
       if (names.some((name) => NEVER_EXTRA.has(name))) {
-        return res.status(403).json({ error: 'ADMIN and GUEST are never an extra role' });
+        return res.status(403).json({ error: 'ADMIN, GUEST and PERSON are never an extra role' });
       }
       const user = await findUser({ _id: userId });
       if (!user || (user.tenantId || undefined) !== getActivePartition()) {
@@ -147,8 +147,8 @@ export function createExtraRolesHandlers(deps: ExtraRolesDeps): ExtraRolesHandle
       if (getAuditActor(req)?.id === String(user._id)) {
         return res.status(403).json({ error: 'Nobody changes their own extra roles' });
       }
-      if (user.role === SystemRoles.GUEST) {
-        return res.status(403).json({ error: 'A guest holds no other role' });
+      if (isOutsiderRole(user.role)) {
+        return res.status(403).json({ error: 'A guest or a person account holds no other role' });
       }
       const found = await Promise.all(names.map((name) => getRoleByName(name)));
       const missing = names.find((_name, index) => !found[index]);

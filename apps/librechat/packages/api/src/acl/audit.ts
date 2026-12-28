@@ -1,5 +1,6 @@
 import { PrincipalType, ResourceType } from 'librechat-data-provider';
 import type { RecordAuditEntryInput } from '@librechat/data-schemas';
+import { installationWork } from '@librechat/data-schemas';
 import type { RecordAuditEntry } from '~/admin/audit';
 import type { PermissionChange } from './types';
 import type { ServerRequest } from '~/types';
@@ -100,14 +101,17 @@ async function lookupAgentTarget({
 }): Promise<AgentTarget> {
   let agent: { id: string; name?: string } | null = null;
   try {
-    agent = await deps.getAgent(
-      {
-        _id: resourceId,
-        ...(req.user?.tenantId
-          ? { tenantId: req.user.tenantId }
-          : { tenantId: { $exists: false } }),
-      },
-      '_id id name',
+    /* TENANT-ONLY: the audit record names what was looked at. */
+    agent = await installationWork('installation-record', () =>
+      deps.getAgent(
+        {
+          _id: resourceId,
+          ...(req.user?.tenantId
+            ? { tenantId: req.user.tenantId }
+            : { tenantId: { $exists: false } }),
+        },
+        '_id id name',
+      ),
     );
   } catch (error) {
     deps.logger.error('[InsightsPermissions] Audit target lookup failed', safeMeta(error));

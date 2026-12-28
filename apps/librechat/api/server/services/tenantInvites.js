@@ -33,7 +33,7 @@ const { SystemRoles } = require('librechat-data-provider');
 const { isEnabled } = require('@librechat/api');
 const { liftAddress } = require('./endedAddresses');
 const { isAccessEnded } = require('./accessEnded');
-const { GUEST_ROLE } = require('./guestRole');
+const { GUEST_ROLE, isPerson } = require('./guestRole');
 const {
   tenantActive,
   tenantAccess,
@@ -56,7 +56,9 @@ const MADE_BY_HAND = Object.freeze(['invite', 'reset']);
 /** `Token.type` of a guest's link: not in `TYPES`, so the People page's list of pending links never shows it. */
 const GUEST_TYPE = 'tenant_guest';
 /** Every type of link this file claims. */
-const CLAIMABLE_TYPES = Object.freeze([...Object.values(TYPES), GUEST_TYPE]);
+/** `TEAM_INVITE_TYPE` of packages/api: an invitation into a team, whose link this door opens too. */
+const TEAM_TYPE = 'tenant_team';
+const CLAIMABLE_TYPES = Object.freeze([...Object.values(TYPES), GUEST_TYPE, TEAM_TYPE]);
 /** How long a link lives, in seconds: an invite may wait days, a reset is wanted at once. */
 const LIFETIME_SECONDS = Object.freeze({
   invite: 7 * 24 * 60 * 60,
@@ -74,6 +76,23 @@ const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}$/;
 const hashOf = (token) => crypto.createHash('sha256').update(token).digest('hex');
 const mintToken = () => crypto.randomBytes(32).toString('base64url');
 const failure = (status, code) => ({ ok: false, status, code });
+
+/** A username that is free: the address's local part, with a short suffix when it is taken. */
+async function freeUsername(User, email) {
+  const base =
+    email
+      .split('@')[0]
+      .toLowerCase()
+      .replace(/[^a-z0-9._-]/g, '')
+      .slice(0, 40) || 'user';
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    const candidate = attempt === 0 ? base : `${base}-${crypto.randomBytes(2).toString('hex')}`;
+    if (!(await installationWork('sign-in', () => User.exists({ username: candidate })))) {
+      return candidate;
+    }
+  }
+  return `${base}-${crypto.randomBytes(6).toString('hex')}`;
+}
 
 /** The addresses an administrator invited under `oidc` (company sign-in), kept after the link is gone (see `isInvitedAddress`). */
 function invitedModel() {
@@ -93,6 +112,14 @@ function invitedModel() {
 
 /** Whether people sign in with a password here (`email-only`): the install's own switch, rendered into the head's environment. */
 const passwordsOn = () => isEnabled(process.env.ALLOW_EMAIL_LOGIN);
+const passwordOk = (password) =>
+  typeof password === 'string' &&
+  password.length >= PASSWORD_MIN &&
+  password.length <= PASSWORD_MAX &&
+  password.trim() !== '';
+
+/** Required when asked: it asks this file in turn. */
+const teamInvites = () => require('./tenantTeamInvites').defaultTeamInvites();
 
 /**
  * @param {{
@@ -240,7 +267,7 @@ function createInvites(deps) {
       return failure(409, 'erasing');
     }
     const account = await installationWork('invitation-list', () =>
-      User.findOne({ email }, '_id provider accessEndedAt').lean(),
+      User.findOne({ email }, '_id provider role accessEndedAt').lean(),
     );
     /** An account being erased is never given back, whatever address it is asked by. */
     if (account && (await require('./tenantErasureRecords').isErased(account._id))) {
@@ -252,7 +279,8 @@ function createInvites(deps) {
       if (!role) {
         return failure(409, 'no_role');
       }
-      if (account && !ended) {
+      /* A person's own account of a listed address is taken into the installation by this invitation. */
+      if (account && !ended && !isPerson(account)) {
         return failure(409, 'has_account');
       }
     } else {
@@ -303,6 +331,9 @@ function createInvites(deps) {
     if (!record) {
       return failure(404, 'invalid_link');
     }
+    if (record.type === TEAM_TYPE) {
+      return teamInvites().inspect(token);
+    }
     const kind = kindOf(record);
     const account = await installationWork('sign-in', () =>
       User.findOne({ email: record.email }, '_id role accessEndedAt guestExpiresAt').lean(),
@@ -321,7 +352,7 @@ function createInvites(deps) {
         : failure(404, 'invalid_link');
     }
     const live = account && account.accessEndedAt == null;
-    if (kind === 'invite' ? live : !live) {
+    if (kind === 'invite' ? live && !isPerson(account) : !live) {
       return failure(404, 'invalid_link');
     }
     const role = kind === 'invite' ? rosterRoleOf(record.email) : null;
@@ -370,23 +401,6 @@ function createInvites(deps) {
     return { ok: true, kind: 'verify', userId: account._id, email: claimed.email };
   }
 
-  /** A username that is free: the address's local part, with a short suffix when it is taken. */
-  async function freeUsername(email) {
-    const base =
-      email
-        .split('@')[0]
-        .toLowerCase()
-        .replace(/[^a-z0-9._-]/g, '')
-        .slice(0, 40) || 'user';
-    for (let attempt = 0; attempt < 6; attempt += 1) {
-      const candidate = attempt === 0 ? base : `${base}-${crypto.randomBytes(2).toString('hex')}`;
-      if (!(await installationWork('sign-in', () => User.exists({ username: candidate })))) {
-        return candidate;
-      }
-    }
-    return `${base}-${crypto.randomBytes(6).toString('hex')}`;
-  }
-
   /**
    * Uses a link: sets the password the person typed. An invite makes the account (the role read from the file now) and a reset
    * changes the password and ends that person's other sessions. The record is claimed first, atomically, so a link works once.
@@ -397,16 +411,14 @@ function createInvites(deps) {
     if (pending === TYPES.verify) {
       return confirmAddress(token);
     }
+    if (pending === TEAM_TYPE) {
+      return teamInvites().redeem({ token, password, name });
+    }
     /* A guest's link needs no company password door: the guest's own is the one it signs in by. */
     if (!passwordsOn() && pending !== GUEST_TYPE) {
       return failure(400, 'passwords_off');
     }
-    if (
-      typeof password !== 'string' ||
-      password.length < PASSWORD_MIN ||
-      password.length > PASSWORD_MAX ||
-      password.trim() === ''
-    ) {
+    if (!passwordOk(password)) {
       return failure(400, 'weak_password');
     }
     const query = claimable(token);
@@ -474,9 +486,9 @@ function createInvites(deps) {
       }
       const role = rosterRoleOf(email);
       const earlier = await installationWork('sign-in', () =>
-        User.findOne({ email }, '_id accessEndedAt').lean(),
+        User.findOne({ email }, '_id role accessEndedAt').lean(),
       );
-      if (!role || (earlier && earlier.accessEndedAt == null)) {
+      if (!role || (earlier && earlier.accessEndedAt == null && !isPerson(earlier))) {
         return failure(404, 'invalid_link');
       }
       if (earlier && (await require('./tenantErasureRecords').isErased(earlier._id))) {
@@ -507,7 +519,7 @@ function createInvites(deps) {
       const created = await createUser({
         provider: 'local',
         email,
-        username: await freeUsername(email),
+        username: await freeUsername(User, email),
         name: display,
         avatar: null,
         role: await headRoleOf(role),
@@ -724,6 +736,9 @@ module.exports = {
   KINDS,
   LIFETIME_SECONDS,
   PASSWORD_MIN,
+  passwordsOn,
+  passwordOk,
+  freeUsername,
   createInvites,
   defaultInvites,
   isInvitedAddress,

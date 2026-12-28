@@ -30,7 +30,7 @@ function fakeDeps(users, { password = 'a-long-generated-password', agents = [] }
         users.filter(
           (user) =>
             user.provider === filter.provider &&
-            (filter.role?.$ne === undefined || user.role !== filter.role.$ne) &&
+            !filter.role?.$nin.includes(user.role) &&
             !filter.email.$nin.includes(user.email),
         ),
     }),
@@ -173,6 +173,7 @@ describe('oidc-accounts: link-password-accounts', () => {
     { _id: 'u3', email: 'vera-sync@vera.example.com', provider: 'local', password: 'h3' },
     { _id: 'u4', email: 'bob@example.com', provider: 'openid' },
     { _id: 'u5', email: 'guest@example.org', provider: 'local', password: 'h5', role: 'GUEST' },
+    { _id: 'u6', email: 'pat@example.org', provider: 'local', password: 'h6', role: 'PERSON' },
   ];
   const KEEP = '--keep=Vera-Sync@vera.example.com';
 
@@ -188,13 +189,16 @@ describe('oidc-accounts: link-password-accounts', () => {
       ['bob@example.com', 'openid', false],
       /* a guest from outside has no provider account: its password is the one way it signs in */
       ['guest@example.org', 'local', true],
+      ['pat@example.org', 'local', true],
     ]);
     for (const id of ['u1', 'u2']) {
       expect(deps.calls).toEqual(
         expect.arrayContaining([`passkeys ${id}`, `sessions ${id}`, `evict ${id}`]),
       );
     }
-    expect(deps.calls.filter((c) => c.includes('u3') || c.includes('u5'))).toEqual([]);
+    expect(
+      deps.calls.filter((c) => c.includes('u3') || c.includes('u5') || c.includes('u6')),
+    ).toEqual([]);
   });
 
   it('changes nothing on a dry run, and a second run finds nothing left', async () => {

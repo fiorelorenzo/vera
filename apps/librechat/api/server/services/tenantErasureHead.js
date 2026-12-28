@@ -138,6 +138,7 @@ function names(value, wanted) {
  *   exports: { erase: (userId: string) => Promise<number>, count: (userId: string) => Promise<number> },
  *   decrypt: (value: string) => string,
  *   forgetSharedLinkViewer: (userId: string) => Promise<number>,
+ *   handOnTeams: (userId: string) => Promise<unknown>,
  * }} deps `eraseAccount` runs the upstream cascade and answers whether there was an account; `revokeConnectorTokens` answers how many
  *   providers would not take a revocation and how many grants were left because another person uses them
  */
@@ -389,6 +390,8 @@ function createHeadEraser(deps) {
     const kept = await keptAvatars(either);
 
     await deps.eraseAccount(userId);
+    /* A team they alone owned passes on while their memberships still say which. */
+    await deps.handOnTeams(userId);
     for (const store of Object.keys(SWEEP)) {
       await sweepStore(store);
     }
@@ -443,6 +446,11 @@ function createHeadEraser(deps) {
     await removed('openings', await deps.forgetSharedLinkViewer(userId));
     const Links = modelOf('SharedLink').collection;
     const Guests = raw('tenantguests');
+    /* Invitations they sent into a team stop with them. */
+    await removed(
+      'grants',
+      await gone(modelOf('Token').collection, { type: 'tenant_team', 'metadata.by': userId }),
+    );
     await removed('guests', await gone(Guests, { userId }));
     const theirGuests = await Guests.updateMany(
       { inviterId: userId },

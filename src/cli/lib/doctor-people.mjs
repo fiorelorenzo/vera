@@ -27,7 +27,7 @@ export function strandedAccounts(tenant, accounts) {
   const stranded = [];
   for (const account of accounts) {
     const email = normalizeEmail(account.email);
-    if (email === "" || account.id === "" || listed.has(email)) continue;
+    if (email === "" || account.id === "" || listed.has(email) || account.role === "PERSON") continue;
     const senders = (tenant.inbox?.senders ?? []).filter((sender) => String(sender.userId) === account.id);
     const was = new Set(senders.map((sender) => normalizeEmail(sender.email)).filter((address) => address !== "" && address !== email));
     const isOwnerAccount = owner !== null && String(tenant.access?.ownerUserId ?? "") === account.id;

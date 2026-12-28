@@ -41,6 +41,15 @@ test("an agent the sync did not record is refused when the tenant has a client v
   assert.deepEqual(createVoiceTags(without)("agent_other"), []);
 });
 
+test("an agent of a person's own writes with no client tag, and nothing that only looks like one does", (t) => {
+  const s = setup(t, { tenants: { v1: tenantWith([CHAT, ACME]) }, agents: { chat: "agent_chat", acme: "agent_acme" } });
+  const voices = createVoiceTags(s);
+  const own = `agent_own_${"a".repeat(24)}`;
+  assert.deepEqual(voices(own), []);
+  assert.deepEqual(voices(`${own}____1`), [], "added beside another conversation");
+  for (const other of ["agent_own_", "agent_own_ghost", `${own}x`, `agent_${"a".repeat(24)}`]) assert.equal(voices(other), null, other);
+});
+
 test("a voice the agent map names but the tenant lacks is refused like an unknown agent", (t) => {
   const s = setup(t, { tenants: { v1: tenantWith([CHAT, ACME]) }, agents: { chat: "agent_chat", gone: "agent_gone" } });
   assert.equal(createVoiceTags(s)("agent_gone"), null);

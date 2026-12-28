@@ -296,7 +296,11 @@ function narrowing(req) {
   return (load) =>
     async (...args) => {
       shut ??= shutVoices();
-      const [agent, closed] = await Promise.all([load(...args), shut]);
+      /* TENANT-ONLY: the agent a key names is read to be judged, here and by the check that asked for it. */
+      const [agent, closed] = await Promise.all([
+        installationWork('grant-check', () => load(...args)),
+        shut,
+      ]);
       return agent && closed?.has(agent.id) ? null : agent;
     };
 }
@@ -515,6 +519,7 @@ module.exports = {
   listing,
   isClosed,
   byKey,
+  keyOf,
   agentsOf,
   narrowed,
   narrowing,

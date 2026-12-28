@@ -26,6 +26,8 @@ export type TeamLink = {
   people: number;
   roles: InvitedRole[];
   hasAccount: boolean;
+  /** The address holds a guest account, which the link would make a person's. */
+  guest?: boolean;
   passwords: boolean;
   expiresAt: string;
 };
@@ -105,6 +107,9 @@ export default function TeamInvite({
         const email = answer?.user?.email;
         if (!answer?.token || !email) {
           setSession(null);
+        } else if (email.toLowerCase() === invited && link.guest) {
+          /* The invited guest stays: the form below is what makes their account a person's. */
+          setSession(null);
         } else if (email.toLowerCase() === invited) {
           /* Signed in as who was invited: the invitation waits in the app. */
           goRef.current(`${baseHref()}c/new`);
@@ -116,7 +121,7 @@ export default function TeamInvite({
     return () => {
       live = false;
     };
-  }, [invited]);
+  }, [invited, link.guest]);
 
   /* The app's own sign-out and its cleanup, so nothing of the account that leaves is left for the one that joins. */
   const signOut = () => {
@@ -159,6 +164,10 @@ export default function TeamInvite({
         onEnded();
       } else if (statusOf(error) === 404) {
         onInvalid();
+      } else if (codeOf(error) === 'ask_installation') {
+        setFailure('com_teams_link_ask_installation');
+      } else if (codeOf(error) === 'one_team_only') {
+        setFailure('com_teams_link_one_team');
       } else if (codeOf(error) === 'sign_in_to_accept') {
         setHasAccount(true);
       } else if (codeOf(error) === 'weak_password') {
@@ -228,6 +237,11 @@ export default function TeamInvite({
           { role: invitedRoleNames(link.roles, localize) },
         )}`}
       </p>
+      {link.guest ? (
+        <p role="note" className="text-text-primary text-sm">
+          {localize('com_teams_link_guest')}
+        </p>
+      ) : null}
     </div>
   );
 

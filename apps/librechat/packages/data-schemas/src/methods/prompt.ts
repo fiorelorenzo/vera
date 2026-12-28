@@ -19,6 +19,7 @@ import type {
 import { getTenantId, scopedCacheKey, SYSTEM_TENANT_ID } from '~/config/tenantContext';
 import { isValidObjectIdString } from '~/utils/objectId';
 import { escapeRegExp } from '~/utils/string';
+import { installationWork } from '~/tenant/door';
 import logger from '~/config/winston';
 
 export interface PromptDeps {
@@ -1149,7 +1150,9 @@ export function createPromptMethods(
     getPromptGroups,
     deletePromptGroup,
     getAllPromptGroups,
-    getListPromptGroupsByAccess,
+    /* TENANT-ONLY: the ids it is given are what the grants answered. */
+    getListPromptGroupsByAccess: (params: Parameters<typeof getListPromptGroupsByAccess>[0]) =>
+      installationWork('grant-check', () => getListPromptGroupsByAccess(params)),
     incrementPromptGroupUsage,
     createPromptGroup,
     findLangfusePromptGroup,

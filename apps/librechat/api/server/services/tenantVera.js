@@ -18,7 +18,13 @@
  * the workspace and the rest of `serviceServers`) are never turned off: the product depends on them.
  */
 const { Constants, stripAgentIdSuffix } = require('librechat-data-provider');
-const { canReachConnector, canUseVoice, isServiceServer, tenantAccess } = require('./tenantAccess');
+const {
+  canReachConnector,
+  canUseVoice,
+  installationVoices,
+  isServiceServer,
+  tenantAccess,
+} = require('./tenantAccess');
 const { keepReachableMcpTools, mountedServers } = require('./mcpToolHold');
 const { buildMcpKeyServers } = require('./mcpKeyServers');
 const {
@@ -35,7 +41,7 @@ const LOOK_VALUES = Object.freeze({ ...ALL_LOOK_VALUES, character: WOMEN });
 
 /** The spec of the first agent: the one a new chat opens on (`softDefault`), or the only one, as the faces read it. */
 function rootSpec(modelSpecs) {
-  const list = modelSpecs?.list ?? [];
+  const list = installationVoices(modelSpecs);
   return (
     list.find((spec) => spec.softDefault === true) ?? (list.length === 1 ? list[0] : undefined)
   );
@@ -195,21 +201,23 @@ function answerNote(answer) {
   ].join('\n');
 }
 
-/**
- * Appends how the person asked to be answered to `config.additional_instructions` (the turn's own tail, after what is cached),
- * when the agent is the first one: the one answering, one the chat hands off to, or one added beside another. Never to
- * `instructions`, which stay the agent's.
- * @param {object} params
- * @param {import('express').Request} params.req
- * @param {{ id?: string, additional_instructions?: string }} params.config an initialized agent of this turn
- */
-function addAnswerNote({ req, config }) {
+/** How the person asked the first agent to answer, when `agentId` is that agent. */
+function firstAnswer(req, agentId) {
   const answer = req.user?.personalization?.vera?.answer;
   const rootAgent = answer ? rootSpec(req.config?.modelSpecs)?.preset?.agent_id : undefined;
-  if (!rootAgent || !config.id || stripAgentIdSuffix(config.id) !== rootAgent) {
-    return;
-  }
-  const note = answerNote(answer);
+  return rootAgent && agentId && stripAgentIdSuffix(agentId) === rootAgent ? answer : undefined;
+}
+
+/**
+ * Appends how the person asked to be answered to `config.additional_instructions` (the turn's own tail, after what is cached):
+ * an agent of their own as its record asks, the first agent as they chose for it. The one answering, one the chat hands off
+ * to, or one added beside another. Never to `instructions`, which stay the agent's.
+ * @param {object} params
+ * @param {import('express').Request} params.req
+ * @param {{ id?: string, ownAnswer?: object, additional_instructions?: string }} params.config an initialized agent of this turn
+ */
+function addAnswerNote({ req, config }) {
+  const note = answerNote(config.ownAnswer ?? firstAnswer(req, config.id));
   if (note) {
     config.additional_instructions = [config.additional_instructions ?? '', note]
       .filter(Boolean)

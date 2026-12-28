@@ -16,6 +16,7 @@ import { primeResources } from './resources';
 
 // Mock logger
 jest.mock('@librechat/data-schemas', () => ({
+  installationWork: (_reason: string, work: () => unknown) => work(),
   logger: {
     error: jest.fn(),
     info: jest.fn(),

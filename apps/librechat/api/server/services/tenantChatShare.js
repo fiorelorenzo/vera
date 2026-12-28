@@ -27,6 +27,7 @@ const {
   isListedAddress,
 } = require('./tenantAccess');
 const { isAccessEnded } = require('./accessEnded');
+const { isPerson } = require('./guestRole');
 
 const OBJECT_ID = /^[0-9a-f]{24}$/i;
 
@@ -45,6 +46,7 @@ function isSharablePerson(account) {
     email !== '' &&
     email.split('@')[0] !== SYNC_ACCOUNT &&
     !isAccessEnded(account) &&
+    !isPerson(account) &&
     isListedAddress(email)
   );
 }
@@ -113,7 +115,7 @@ function rosterSearch(search, { findUsers }) {
       ids.length === 0
         ? []
         : await installationWork('directory', () =>
-            findUsers({ _id: { $in: ids } }, 'email accessEndedAt guestExpiresAt'),
+            findUsers({ _id: { $in: ids } }, 'email role accessEndedAt guestExpiresAt'),
           );
     const sharable = new Set(accounts.filter(isSharablePerson).map((user) => String(user._id)));
     const people = found
@@ -210,7 +212,7 @@ function createGuardSharedLinkAccess({ findUsers, findLink, claimGuests = async 
     if (ids.length > 0) {
       try {
         const accounts = await installationWork('directory', () =>
-          findUsers({ _id: { $in: ids } }, 'email accessEndedAt guestExpiresAt'),
+          findUsers({ _id: { $in: ids } }, 'email role accessEndedAt guestExpiresAt'),
         );
         const sharable = new Set(accounts.filter(isSharablePerson).map((user) => String(user._id)));
         const others = ids.filter((id) => !sharable.has(String(id)));

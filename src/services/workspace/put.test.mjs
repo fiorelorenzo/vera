@@ -28,16 +28,18 @@ const tenant = {
 };
 const id = (uid, email, voice, aud = "workspace") => signIdentity({ uid, email, aud, ...(voice ? { voice } : {}) }, KEY);
 const ALICE_ELIA = id("uA", "a@example.com", "elia");
+/** An agent of a person's own, as the head signs its voice. */
+const OWN = `own-${"a".repeat(24)}`;
 /** Accents, CRLF and a quoted newline: a text round trip that is not byte-exact shows. */
 const CSV = Buffer.from('name;amount\r\nCaffè "Roma";1.500,00\r\n"two\nlines";3\r\n', "utf8");
 
-async function start(t, { maxBytes } = {}) {
+async function start(t, { maxBytes, installation = tenant } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "workspace-put-"));
   const keyFile = join(dir, "identity.key");
   const workspace = createWorkspace({ dir: join(dir, "data") });
   const access = serviceAccess({ aud: "workspace", tenant, tenantId: "t" });
   const tools = createTools({ workspace, authorize: access.authorize, authorizeFiles: serviceAccess({ aud: "workspace-files", tenant, tenantId: "t" }).authorize });
-  const server = serveMcp({ port: 0, token: BEARER, serverName: "workspace", tools: tools.definitions, call: tools.call, http: createRoutes({ workspace, authorize: access.authorize, tenant: () => tenant, ...(maxBytes ? { maxBytes } : {}) }) });
+  const server = serveMcp({ port: 0, token: BEARER, serverName: "workspace", tools: tools.definitions, call: tools.call, http: createRoutes({ workspace, authorize: access.authorize, tenant: () => installation, ...(maxBytes ? { maxBytes } : {}) }) });
   await new Promise((r) => server.once("listening", r));
   t.after(() => {
     server.close();
@@ -94,6 +96,23 @@ test("the identity decides whose folder: another person's goes to its own, and n
   assert.equal((await s.put({ path: null })).status, 400);
   assert.equal((await s.put({ method: "GET" })).status, 405);
   assert.equal(existsSync(join(s.person("uA"), "files")), false, "nothing was written for any refusal");
+});
+
+test("an agent of the person's own saves into a folder of its own where the voice that lends it mounts the workspace, and not where it does not", async (t) => {
+  const s = await start(t);
+  const mine = id("uA", "a@example.com", OWN);
+  assert.equal((await s.put({ identity: mine })).status, 200);
+  assert.ok(existsSync(join(s.person("uA"), "files", OWN, "data", "sales.csv")));
+  assert.equal(existsSync(join(s.person("uA"), "files", "elia")), false, "no other voice's folder");
+  const written = await s.tools.call("workspace_write", { path: "note.txt", content: "mine" }, { headers: { [IDENTITY_HEADER]: mine } });
+  assert.equal(written.isError, false, written.text);
+  assert.equal(readFileSync(join(s.person("uA"), "files", OWN, "note.txt"), "utf8"), "mine");
+
+  // The lender is the default voice of the file, whatever the others mount.
+  const bare = await start(t, { installation: { ...tenant, voices: [tenant.voices[0], { id: "lender", softDefault: true, servers: ["browser-studio"] }] } });
+  const refused = await bare.put({ identity: mine });
+  assert.equal(refused.status, 403);
+  assert.match(refused.json.error, /does not mount the workspace/);
 });
 
 test("a file over the cap is refused with a 413, and an empty one is not saved", async (t) => {

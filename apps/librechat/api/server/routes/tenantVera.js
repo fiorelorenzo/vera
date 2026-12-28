@@ -58,7 +58,7 @@ const failed = (res, error) => {
 router.get('/', async (req, res) => {
   try {
     const [face, services] = await Promise.all([
-      liveTenantFace(req.user, req.config.modelSpecs),
+      liveTenantFace(req.user),
       servicesFor(req, req.vera.agentId),
     ]);
     const { look, answer, off } = choicesOf(req.user);

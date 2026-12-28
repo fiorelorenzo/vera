@@ -7,6 +7,7 @@ jest.mock('@librechat/data-schemas', () => ({
   logger: mockLogger,
   getTenantId: mockGetTenantId,
   SYSTEM_TENANT_ID: '__SYSTEM__',
+  installationWork: (_reason, work) => work(),
 }));
 
 const { AccessRoleIds, ResourceType, PrincipalType, SystemRoles, PermissionTypes, Permissions } =

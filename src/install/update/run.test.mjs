@@ -456,6 +456,19 @@ test("an update is refused while the tenant file names something the new release
   }
 });
 
+test("an update is refused while teams are on and the release it would leave to go back to does not know person accounts", async () => {
+  const w = world();
+  try {
+    writeFileSync(join(w.L.tenantDir, "tenant.yaml"), "id: t\nfeatures:\n  teams: true\n");
+    const result = await runUpdate({ layout: w.L, plan: { id: "u-teams", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
+    assert.equal(result.outcome, "failed");
+    assert.match(result.message, /features\.teams is true .* does not know person accounts.*Nothing was changed/);
+    assert.equal(w.calls.filter((l) => /compose|run /.test(l)).length, 0, "no container was touched");
+  } finally {
+    w.cleanup();
+  }
+});
+
 test("an update is refused when the installation already runs that release or a newer one, and nothing is changed", async () => {
   const w = world({ current: "1.2.0" });
   try {

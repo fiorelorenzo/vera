@@ -25,6 +25,7 @@ const AgentController = require('~/server/controllers/agents/request');
 const ResumeController = require('~/server/controllers/agents/resume');
 const addTitle = require('~/server/services/Endpoints/agents/title');
 const { tenantVoiceGate } = require('~/server/services/tenantVoices');
+const { ownAgentGate } = require('~/server/services/ownAgentDoors');
 const { rememberLocale } = require('~/server/services/initiative/timezone');
 const { getFiles, getRoleByName } = require('~/models');
 
@@ -59,6 +60,8 @@ router.use(
 );
 router.use(moderateText);
 router.use(checkAgentAccess);
+/** TENANT-ONLY: an agent of a person's own that the asker does not have is refused before it is looked up. */
+router.use(ownAgentGate);
 router.use(checkAgentResourceAccess);
 /** TENANT-ONLY: a voice the person's role does not allow is refused before anything runs. */
 router.use(tenantVoiceGate);

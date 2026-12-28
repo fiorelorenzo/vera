@@ -23,6 +23,8 @@
 //   - `voices[].softDefault` <- `softDefault` on the same `VOICES` entries
 //   - `models.defaults`      <- `MAX_CONTEXT`/`MAX_OUTPUT`, hardcoded before, homed here
 import { isCodeReaderService, isCodeService, isPlanningService } from "./service-servers.mjs";
+import { isOwnVoice } from "./own-voice.mjs";
+import { teamsRefusalOf } from "../install/update/teams.mjs";
 import { parseTarget } from "../services/websearch/url-guard.mjs";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -1958,7 +1960,7 @@ const AccessSchema = z
 //  - every capability name must exist in the fork's own tables (see the two constants above:
 //    an unknown permission TYPE or an unknown bit is silently dropped by the upstream write
 //    path, so it must fail here instead);
-//  - role names must not collide with the three system roles (`GUEST` is the head's built-in role for a guest, docs/administer/multi-user.md) or the two reserved path segments
+//  - role names must not collide with the four system roles (`GUEST` and `PERSON` are the head's built-in roles for a guest and for a person account, docs/administer/multi-user.md) or the two reserved path segments
 //    (`isSystemRoleName`/`RESERVED_ROLE_NAMES`, `packages/api/src/admin/roles.ts:13-34`; a
 //    collision is a 409 at create time upstream, and here the whole tenant should not load);
 //  - at most one role may carry `admin: true`, and that role must carry no grants at all: its
@@ -1969,7 +1971,7 @@ function checkRoles(tenant, ctx) {
   let adminRoles = 0;
   for (const [index, role] of tenant.roles.entries()) {
     const lower = role.name.toLowerCase();
-    if (lower === "user" || lower === "admin" || lower === "guest") {
+    if (lower === "user" || lower === "admin" || lower === "guest" || lower === "person") {
       ctx.addIssue({
         code: "custom",
         path: ["roles", index, "name"],
@@ -2564,6 +2566,7 @@ export const TenantSchema = z
 
     tenant.voices.forEach((voice, index) => {
       if (voice.outside !== undefined && voice.owner !== undefined) ctx.addIssue({ code: "custom", path: ["voices", index, "outside"], message: `voice "${voice.id}" is one person's own, so it takes no \`outside\` level` });
+      if (isOwnVoice(voice.id)) ctx.addIssue({ code: "custom", path: ["voices", index, "id"], message: `voice "${voice.id}": \`own-\` and 24 hex characters names a person's own agent, never a voice of the file` });
     });
 
     // The installation's level is for its own connectors: a service is not one, and what a person added is theirs (`outside.personalConnectors`).
@@ -3201,7 +3204,10 @@ export function loadTenant(dir) {
   } catch (err) {
     throw new Error(`tenant.yaml: ${filePath} could not be read (${err.code ?? err.message})`);
   }
-  return parseTenantText(raw, filePath);
+  const tenant = parseTenantText(raw, filePath);
+  const refusal = teamsRefusalOf(tenant);
+  if (refusal) throw new Error(`tenant.yaml: ${filePath}: ${refusal}`);
+  return tenant;
 }
 
 /**

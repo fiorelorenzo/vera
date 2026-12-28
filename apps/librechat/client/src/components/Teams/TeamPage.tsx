@@ -56,7 +56,9 @@ function Team({ detail }: { detail: TeamDetail }) {
           )
           .join(', '),
       });
-  const summary = `${localize('com_teams_people_count', { count: people.length })}, ${mine}`;
+  const count = localize('com_teams_people_count', { count: people.length });
+  /* The installation's own team names no roles here: its people and roles stay in Settings. */
+  const summary = home ? count : `${count}, ${mine}`;
 
   return (
     <PageShell

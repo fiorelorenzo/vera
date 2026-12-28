@@ -35,9 +35,14 @@ jest.mock('~/server/services/tenantModel', () => ({
 
 const { AccessRoleIds, PermissionBits, ResourceType } = require('librechat-data-provider');
 const { applyDeferredToolLoading } = require('@librechat/api');
+const { runAsPerson, installationWork } = require('@librechat/data-schemas');
 const { asRun, neverATarget } = require('../ownAgents');
 const { keepHeldMcpTools } = require('../mcpToolHold');
 const agents = require('../tenantOwnAgents');
+const { fillIdentity, identityHeaders, voiceOfAgent } = require('../tenantIdentity');
+const { addAnswerNote } = require('../tenantVera');
+const { ANSWER_LINES } = require('../tenantAgentParts');
+const { IDENTITY_ENV, verifiedClaims } = require('../../../test/identity');
 const { checkPermission } = require('../PermissionService');
 const db = require('~/models');
 
@@ -125,7 +130,9 @@ async function saved(changes = {}, user = ada) {
   return (await agents.saveDraft(user)).agent;
 }
 
-const documentOf = (record) => db.getAgent({ id: `agent_own_${record.id}` });
+/* What is stored, whoever's it is: the model shows it to its author alone. */
+const documentOf = (record) =>
+  installationWork('maintenance', () => db.getAgent({ id: `agent_own_${record.id}` }));
 const run = async (record, user = ada) => asRun(turn(user), await documentOf(record));
 
 describe('the document a saved agent is written as', () => {
@@ -355,18 +362,21 @@ describe('a turn of a saved agent', () => {
     const record = await saved();
     const agent = await run(record);
     const names = ['recall_mcp_memory', 'search_mcp_wiki'];
+    /* As the person's turn reads the document again. */
     const held = () =>
-      keepHeldMcpTools({
-        agent,
-        toolRegistry: new Map(),
-        toolNames: names,
-        getAgent: db.getAgent,
-        getServers: async () => ({
-          names: Object.keys(mockConfigs),
-          aliases: new Map(),
-          healNames: [],
+      runAsPerson(ada.id, () =>
+        keepHeldMcpTools({
+          agent,
+          toolRegistry: new Map(),
+          toolNames: names,
+          getAgent: db.getAgent,
+          getServers: async () => ({
+            names: Object.keys(mockConfigs),
+            aliases: new Map(),
+            healNames: [],
+          }),
         }),
-      });
+      );
     expect(await held()).toEqual(names);
 
     await agents.makeDraft(ada, { edit: record.id });
@@ -392,7 +402,99 @@ describe('a turn of a saved agent', () => {
     expect(await asRun(turn(), await db.getAgent({ id: 'agent_base' }))).toBeNull();
     const target = neverATarget(db.getAgent);
     expect((await target({ id: 'agent_first' })).id).toBe('agent_first');
-    expect(await target({ id: `agent_own_${record.id}` })).toBeNull();
+    /* Its owner finds the document, and still nothing hands off to it. */
+    expect(await runAsPerson(ada.id, () => target({ id: `agent_own_${record.id}` }))).toBeNull();
     expect(await target({ id: 'agent_base' })).toBeNull();
+  });
+});
+
+describe('what a turn of it signs', () => {
+  const kept = { ...process.env };
+  const projectId = 'f'.repeat(24);
+  /* Every audience a host service scopes by the voice, and one that it does not. */
+  const AUDIENCES = ['workspace', 'projects', 'planning', 'code-read', 'websearch', 'settings'];
+  beforeEach(() => {
+    Object.assign(process.env, IDENTITY_ENV);
+    process.env.TENANT_VOICE_AGENTS = JSON.stringify({ agent_first: 'chat' });
+  });
+  afterEach(() => {
+    process.env = { ...kept };
+  });
+
+  /** The voice each audience is told for a call of `agentId` by `user`: null for none, 'unsigned' where nothing is signed. */
+  const told = (user, agentId) =>
+    Object.fromEntries(
+      AUDIENCES.map((aud) => {
+        const value = fillIdentity(`{{VERA_IDENTITY:${aud}}}`, user, { agentId, projectId });
+        return [aud, value ? (verifiedClaims(value).voice ?? null) : 'unsigned'];
+      }),
+    );
+
+  it('names its own voice to what keeps something of it, and the voice that lends it to a search', async () => {
+    await synced();
+    const record = await saved();
+    const { id } = await run(record);
+    const own = `own-${record.id}`;
+    const expected = {
+      workspace: own,
+      projects: own,
+      planning: own,
+      'code-read': own,
+      websearch: 'chat',
+      settings: null,
+    };
+    expect(told(ada, id)).toEqual(expected);
+    expect(told(ada, `${id}____1`)).toEqual(expected);
+    /* The calls the head makes itself for the turn, for a file of the chat or a project's pages. */
+    const sent = identityHeaders(ada, { aud: 'workspace', voice: voiceOfAgent(id) });
+    expect(verifiedClaims(sent['x-vera-identity']).voice).toBe(own);
+  });
+
+  it('signs nothing for somebody it is not', async () => {
+    await synced();
+    const record = await saved();
+    const { id } = await run(record);
+    const unsigned = {
+      workspace: 'unsigned',
+      projects: 'unsigned',
+      planning: 'unsigned',
+      'code-read': 'unsigned',
+      websearch: 'unsigned',
+    };
+    expect(told(bea, id)).toEqual({ ...unsigned, settings: null });
+    expect(identityHeaders(bea, { aud: 'workspace', voice: voiceOfAgent(id) })).toEqual({});
+  });
+
+  it('signs nothing for an agent no turn was compiled of', async () => {
+    await synced();
+    const record = await saved();
+    expect(told(ada, `agent_own_${record.id}`)).toMatchObject({
+      workspace: 'unsigned',
+      websearch: 'unsigned',
+    });
+  });
+});
+
+describe('how a turn of it is told to answer', () => {
+  const req = {
+    user: { ...ada, personalization: { vera: { answer: { tone: 'direct' } } } },
+    config: {
+      modelSpecs: {
+        list: [{ name: 'chat', softDefault: true, preset: { agent_id: 'agent_first' } }],
+      },
+    },
+  };
+  const noteOf = async (record) => {
+    const config = await run(record);
+    addAnswerNote({ req, config });
+    return config.additional_instructions;
+  };
+
+  it('is what its record says, and nothing the person chose for the first agent', async () => {
+    await synced();
+    const brief = await noteOf(await saved({ answer: { length: 'brief' } }));
+    expect(brief).toContain(ANSWER_LINES.length.brief);
+    expect(brief).not.toContain(ANSWER_LINES.tone.direct);
+    expect(await noteOf(await saved({ name: 'Plain' }))).toBeUndefined();
   });
 });
