@@ -27,6 +27,7 @@ const {
   tenantActive,
 } = require('~/server/services/tenantAccess');
 const { isGuest, isPerson } = require('~/server/services/guestRole');
+const asAdministration = require('~/server/middleware/asAdministration');
 const { defaultErasures, targetsFromEnv } = require('~/server/services/tenantErasure');
 
 /** How long a request waits for the job: what is left then goes on by itself, and its record says how it went. */
@@ -130,8 +131,10 @@ const managesPeople = (req, res, next) =>
   tenantActive() && can(req.user, 'users.manage')
     ? next()
     : res.status(403).json({ code: 'forbidden' });
+/* The check, and then what it lets through: other people's accounts and records, read for that reason. */
+const administers = [managesPeople, asAdministration];
 
-members.post('/erase', express.json({ limit: '2kb' }), managesPeople, async (req, res) => {
+members.post('/erase', express.json({ limit: '2kb' }), administers, async (req, res) => {
   try {
     const email = normalize(req.body?.email);
     const allowed = mayManagePerson(req.user, email);
@@ -171,7 +174,7 @@ members.post('/erase', express.json({ limit: '2kb' }), managesPeople, async (req
 });
 
 /** `{ erasures, ended }`: the records, which name nobody, and the accounts whose access is ended and that can still be erased. */
-members.get('/erasures', managesPeople, async (req, res) => {
+members.get('/erasures', administers, async (req, res) => {
   try {
     const { User } = require('~/db/models');
     const ended = await User.find(
@@ -198,7 +201,7 @@ members.get('/erasures', managesPeople, async (req, res) => {
   }
 });
 
-members.post('/erasures/:ref/retry', managesPeople, async (req, res) => {
+members.post('/erasures/:ref/retry', administers, async (req, res) => {
   try {
     const erasure = await defaultErasures().retry(String(req.params.ref));
     return erasure ? res.json({ erasure }) : res.status(404).json({ code: 'not_found' });
@@ -208,7 +211,7 @@ members.post('/erasures/:ref/retry', managesPeople, async (req, res) => {
   }
 });
 
-members.post('/erasures/:ref/cancel', managesPeople, async (req, res) => {
+members.post('/erasures/:ref/cancel', administers, async (req, res) => {
   try {
     /** A person who asked to be erased cannot ask again once locked out: taking that back is an administrator's decision. */
     const may = (job) =>
@@ -227,7 +230,7 @@ members.post('/erasures/:ref/cancel', managesPeople, async (req, res) => {
   }
 });
 
-members.post('/erasures/:ref/release', managesPeople, async (req, res) => {
+members.post('/erasures/:ref/release', administers, async (req, res) => {
   if (!isAdministrator(req.user)) {
     return res.status(403).json({ code: 'forbidden' });
   }
