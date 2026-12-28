@@ -123,6 +123,14 @@ test("every door takes the head's identity and refuses every other", async (t) =
   }
 });
 
+test("the owner's address erases nobody, whatever account is signed with it", () => {
+  const asked = (who) => erasurePerson(header(signIdentity({ aud: "erasure", uid: "c".repeat(24), ...who }, keys.head)), { tenant, key: readServiceIdentityKey(TENANT), secret: keys.shared });
+  for (const outside of [false, true]) {
+    assert.equal(asked({ email: tenant.access.owner, outside }).status, 403, outside ? "somebody outside" : "a member");
+    assert.equal(asked({ email: PERSON.email, outside }).ok, true);
+  }
+});
+
 test("the outside doors, which run in the head's own process, are taken as the head by the services they call", async () => {
   for (const [service, , aud, check] of DOORS.filter(([name, door]) => ["projects", "skills", "memory-gate"].includes(name) && door !== "erasure" && door !== "export")) {
     assert.equal(await check(header(signIdentity({ ...claimsFor(aud), machine: "outside-app" }, keys.head))), true, service);
