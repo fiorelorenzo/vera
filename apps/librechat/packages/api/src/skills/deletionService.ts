@@ -417,7 +417,9 @@ export function createSkillDeletionService(deps: SkillDeletionServiceDeps): Skil
       if (running) return;
       running = true;
       try {
-        await deps.runAsSystem(async () => {
+        /* TENANT-ONLY: the sweep finishes what everybody's removals left behind. */
+        const sweep = () => installationWork('timed-job', sweepOnce);
+        const sweepOnce = async () => {
           try {
             await deps.persistence.discoverUnjournaledDeletions(batchSize);
             const tombstones = await deps.persistence.listSkillDeletionTombstones(batchSize);
@@ -462,7 +464,8 @@ export function createSkillDeletionService(deps: SkillDeletionServiceDeps): Skil
             // Active Skills can own abandoned upload intents with no deletion tombstone.
             await sweepAbandonedIntents();
           }
-        });
+        };
+        await deps.runAsSystem(sweep);
       } catch (error) {
         deps.logger.error('[skill deletion] Sweep failed:', getSafeErrorMetadata(error));
       } finally {

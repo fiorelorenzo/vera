@@ -1,4 +1,4 @@
-import { isValidObjectIdString } from '@librechat/data-schemas';
+import { isValidObjectIdString, installationWork } from '@librechat/data-schemas';
 import type { PromptDatabase, PromptGroupRecord, PromptRecord } from './types';
 import { toPromptGroupRecord, toPromptRecord } from './records';
 
@@ -25,14 +25,17 @@ export function createPromptAccessResolvers(
       if (!isValidObjectIdString(groupId)) {
         return null;
       }
-      const group = await db.getPromptGroup({ _id: groupId });
+      /* TENANT-ONLY: the record is looked up to ask for its grant. */
+      const group = await installationWork('grant-check', () =>
+        db.getPromptGroup({ _id: groupId }),
+      );
       return group == null ? null : toPromptGroupRecord(group);
     },
     async resolvePromptViaGroup(promptId) {
       if (!isValidObjectIdString(promptId)) {
         return null;
       }
-      const record = await db.getPrompt({ _id: promptId });
+      const record = await installationWork('grant-check', () => db.getPrompt({ _id: promptId }));
       if (record == null) {
         return null;
       }
