@@ -260,6 +260,7 @@ beforeAll(async () => {
   app.use('/projects', routers.projects);
   /* The configuration the client reads. */
   app.use('/config', mockSignIn, require('~/server/routes/config'));
+  app.use('/usage', mockSignIn, require('~/server/routes/tenantUsage'));
   app.use('/files', mockSignIn, configMiddleware, require('~/server/routes/files/files'));
   /* What the two upload routes ask before they read a file. */
   app.post('/upload/:id', mockSignIn, configMiddleware, async (req, res) => {
@@ -963,6 +964,104 @@ const PAST_THE_MODEL = {
   'packages/data-schemas/src/checkpoints/mongo.ts': 'the checkpoint store’s own collections',
   'packages/data-schemas/src/postgres/mongo.ts': 'moves favorites to Postgres',
 };
+
+describe('what a view shows of it', () => {
+  const FACE = {
+    default: 'en',
+    palette: {
+      fg: '#000000',
+      bg: '#ffffff',
+      ring: '#cccccc',
+      dark: { fg: '#ffffff', bg: '#000000', ring: '#333333' },
+    },
+    style: 'flat',
+    looks: { chat: { character: 'bob' } },
+  };
+  const OTHERS = ['stranger', 'admin', 'sync'];
+
+  beforeAll(async () => {
+    process.env.TENANT_FACE = JSON.stringify(FACE);
+    /* A project names its voice only where the installation keeps project pages. */
+    process.env.TENANT_PROJECTS_URL = 'http://127.0.0.1:9';
+    process.env.PROJECTS_API_KEY = 'spec';
+    const { owner } = people;
+    await inContext(owner, () =>
+      db.updatePersonAgent(owner.id, mine.record.id, {
+        ...mine.record,
+        look: { character: 'fox', color: 'plum' },
+      }),
+    );
+  });
+
+  afterAll(async () => {
+    delete process.env.TENANT_FACE;
+    delete process.env.TENANT_PROJECTS_URL;
+    delete process.env.PROJECTS_API_KEY;
+    await mongoose.connection.db.collection('transactions').deleteMany({});
+  });
+
+  test('wears its record’s look and is a voice a project can name, for its person alone', async () => {
+    const mineSeen = (await as('owner').get('/config')).body;
+    expect(mineSeen.face.looks[mine.voice]).toEqual({ character: 'fox', color: 'plum' });
+    expect(mineSeen.projectVoices).toEqual({ [mine.id]: mine.voice });
+    for (const actor of OTHERS) {
+      const seen = (await as(actor).get('/config')).body;
+      expect(Object.keys(seen.face.looks)).toEqual(['chat']);
+      expect(seen.projectVoices).toEqual({});
+    }
+  });
+
+  test('is named in the usage by agent to its person, and is a personal agent to an administrator', async () => {
+    const { owner } = people;
+    await mongoose.connection.db.collection('transactions').insertOne({
+      user: owner._id,
+      tenantId: TENANT,
+      agentId: mine.id,
+      context: 'message',
+      tokenType: 'prompt',
+      model: 'claude-test',
+      rawAmount: -10,
+      tokenValue: -30,
+      createdAt: new Date(),
+    });
+    const seen = async (actor, query, language) => {
+      const sent = as(actor).get(`/usage?groupBy=voice${query}`);
+      const res = await (language ? sent.set('Accept-Language', language) : sent).expect(200);
+      expect(JSON.stringify(res.body)).not.toContain(INSTRUCTIONS);
+      return res.body.groups.find((group) => group.key === mine.id)?.label;
+    };
+    expect(await seen('owner', '')).toBe(NAME);
+    expect(await seen('admin', '&scope=all')).toBe('A personal agent');
+    expect(await seen('admin', '&scope=all', 'it')).toBe('Un agente personale');
+  });
+
+  test('is named in the approval ledger to its person, and is a personal agent to an administrator', async () => {
+    const { owner, admin } = people;
+    const { listApprovalLedger } = require('~/server/services/approvalLedger');
+    await inContext(owner, () =>
+      db.recordApprovalDecisions([
+        {
+          user: owner.id,
+          conversationId: 'ledger-convo',
+          actionId: 'ledger-action',
+          toolCallId: 'ledger-call',
+          name: 'send_mail',
+          tool: 'send_mail',
+          decision: 'approve',
+          agentId: `${mine.id}____1`,
+        },
+      ]),
+    );
+    const rows = (viewer, canReadAll) =>
+      inContext(viewer, async () =>
+        (await listApprovalLedger({ viewerId: viewer.id, canReadAll })).rows.map(
+          (row) => row.voice,
+        ),
+      );
+    expect(await rows(owner, false)).toEqual([NAME]);
+    expect(await rows(admin, true)).toEqual(['A personal agent']);
+  });
+});
 
 describe('nothing is left unlisted', () => {
   /** `<router> <METHOD> <path>` of every route under `router`. */

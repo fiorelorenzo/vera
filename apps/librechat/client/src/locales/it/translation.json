@@ -3308,6 +3308,7 @@
   "com_ui_permissions_failed_load": "Impossibile caricare le autorizzazioni. Riprova.",
   "com_ui_permissions_failed_update": "Non è stato possibile salvare i permessi. Riprova.",
   "com_ui_permissions_updated_success": "Permessi salvati.",
+  "com_ui_personal_agent": "Un agente personale",
   "com_ui_pin": "Fissa in alto",
   "com_ui_pin_error": "Non è stato possibile fissare la chat. Riprova.",
   "com_ui_pinned": "Fissate",

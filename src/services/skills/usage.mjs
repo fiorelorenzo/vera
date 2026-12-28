@@ -4,6 +4,8 @@
 // always-apply prime on the message itself (`manualSkills`, `alwaysAppliedSkills`). Reading those
 // back is the whole usage signal: no counter is kept anywhere, so it cannot drift from the
 // conversations it summarises, and deleting a conversation removes its uses with it.
+import { ownVoiceOfAgent } from "../../tenant/own-voice.mjs";
+
 const SKILL_TOOLS = ["skill", "read_file"];
 
 function parseArgs(args) {
@@ -82,7 +84,9 @@ export async function collectUsage({ mongo, days = 90, agentToVoice = {}, userKe
     entry.uses += 1;
     const iso = new Date(hit.at).toISOString();
     if (!entry.lastUsed || iso > entry.lastUsed) entry.lastUsed = iso;
-    const voice = agentToVoice[agentByConvo.get(hit.conversationId)] ?? "unknown";
+    const agentId = agentByConvo.get(hit.conversationId);
+    /* An agent of the person's own is no voice of the installation's, and this service holds no name for it. */
+    const voice = agentToVoice[agentId] ?? (ownVoiceOfAgent(agentId) ? "a personal agent" : "unknown");
     entry.byVoice[voice] = (entry.byVoice[voice] ?? 0) + 1;
     byName.set(hit.name, entry);
     const set = convosByName.get(hit.name) ?? new Set();

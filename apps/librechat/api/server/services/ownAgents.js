@@ -164,6 +164,8 @@ async function compile(req, document) {
     throw notReady(req);
   }
   const { instructions, first } = synced;
+  /* What this turn's calls may be signed with (`tenantIdentity.js`): the record was just read as this person's. */
+  require('./tenantIdentity').noteOwnTurn(req.user.id, ownVoiceId(record.id), first.id);
   const tools = await baseTools(req, first);
   return {
     ...pick(document, IDENTITY_FIELDS),
@@ -175,8 +177,10 @@ async function compile(req, document) {
     model_parameters: { ...first.model_parameters },
     /* Their choice is applied by the turn's model resolution, which checks they may still pick it (`tenantModel.js`). */
     ...(record.model && { ownModel: record.model }),
-    /* With no model of theirs it is asked for as that voice. */
+    /* With no model of theirs it is asked for as that voice, and its library skills are that voice's. */
     voiceAgentId: first.id,
+    /* How this agent is asked to answer, added to the turn as for the first agent (`tenantVera.js`). */
+    ownAnswer: record.answer,
     instructions: `${instructions}\n\n${personPart(record)}`,
     tools: [...tools, ...record.connectors.map(({ server }) => `${WHOLE_SERVER}${server}`)],
     tool_options: toolOptions(first, tools),

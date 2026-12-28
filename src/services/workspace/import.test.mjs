@@ -152,6 +152,20 @@ test("a voice that does not mount that Google server, or the workspace, or does 
   assert.deepEqual(s.hits, []);
 });
 
+test("an agent of the person's own saves from a hosted account the person reaches, into its own folder", async (t) => {
+  const s = await start(t);
+  // The lending voice mounts the workspace and no Google server: which the agent holds is in no file.
+  s.tenant.voices.unshift({ id: "lender", softDefault: true, servers: ["workspace"] });
+  const mine = id("uA", "a@example.com", `own-${"a".repeat(24)}`);
+  const saved = await s.run({ url: `http://localhost:${s.port}/attachments/${UUID}`, path: "a.jpg" }, mine);
+  assert.equal(saved.isError, false, saved.text);
+  assert.ok(existsSync(join(s.folder(`own-${"a".repeat(24)}`), "a.jpg")));
+  s.tenant.servers.find((entry) => entry.name === "gws-agency").owner = "b@example.com";
+  const refused = await s.run({ url: `http://localhost:${s.port}/attachments/${UUID}`, path: "b.jpg" }, mine);
+  assert.equal(refused.isError, true);
+  assert.match(refused.text, /no Google server/);
+});
+
 test("a server of another person is not reached through a voice's mount", async (t) => {
   const s = await start(t);
   s.tenant.servers.find((server) => server.name === "gws-agency").owner = "b@example.com";

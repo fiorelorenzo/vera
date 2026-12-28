@@ -28,6 +28,7 @@
 
 const { isDeepStrictEqual } = require('node:util');
 const { isOutsider, isPerson } = require('./guestRole');
+const { isOwnVoice } = require('./ownVoiceIds');
 const settings = require('./tenantSettings');
 
 /** In a `voices` or `connectors` list: every voice, every server. */
@@ -338,12 +339,8 @@ function can(user, capability) {
   return accessOf(user).grants.has(capability);
 }
 
-/** The voice id of an agent of a person's own: `own-<record id>`. No tenant voice has that shape. */
-const OWN_VOICE = /^own-[0-9a-f]{24}$/;
 /** On the request's person: the own voices loaded for them (`ownAgentDoors.js`). */
 const OWN_VOICES = Symbol('ownVoices');
-
-const isOwnVoice = (voiceId) => OWN_VOICE.test(String(voiceId));
 
 /** Holds `user`, the person of one request, to `voiceIds` as their own voices. */
 function holdOwnVoices(user, voiceIds) {

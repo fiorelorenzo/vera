@@ -22,6 +22,7 @@ import { IDENTITY_HEADER, signIdentity, verifyIdentity } from "../secrets/identi
 import { readServiceIdentityKey, readServiceSigner } from "../secrets/identity-service.mjs";
 import { clientsDir, subscriptionProxyPort } from "../tenant/install.mjs";
 import { DEFAULT_SETTINGS_PORT } from "../tenant/tenant.mjs";
+import { isOwnVoice, lendingVoice } from "../tenant/own-voice.mjs";
 import { tenantDir } from "../tenant/tenant-dir.mjs";
 import { modelsHeld, splitChoiceRef } from "./model-access.mjs";
 import { resolveModel } from "./model-jobs.mjs";
@@ -163,7 +164,9 @@ export function createPersonJobs({
   async function settle({ job, identity, audiences, person, voice, chat, background = false }) {
     const tenant = tenantNow();
     const who = identityOf(tenant, { identity, audiences, person });
-    const own = tenant.voices.find((entry) => entry.id === (voice ?? who.voice))?.model;
+    /* What is priced or granted per voice is asked, for an agent of the person's own, as the voice that lends it its model. */
+    const speaking = voice ?? who.voice;
+    const own = (isOwnVoice(speaking) ? lendingVoice(tenant) : tenant.voices.find((entry) => entry.id === speaking))?.model;
     const answer = await modelOf(tenant, who, { job, own, chat, background });
     if (!answer?.ref) throw new JobWaitingError(answer?.reason ?? "settings_unavailable", { resetsAt: answer?.resetsAt });
     const { providerId, modelId, accountId } = splitChoiceRef(answer.ref) ?? {};

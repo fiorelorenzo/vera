@@ -201,21 +201,23 @@ function answerNote(answer) {
   ].join('\n');
 }
 
-/**
- * Appends how the person asked to be answered to `config.additional_instructions` (the turn's own tail, after what is cached),
- * when the agent is the first one: the one answering, one the chat hands off to, or one added beside another. Never to
- * `instructions`, which stay the agent's.
- * @param {object} params
- * @param {import('express').Request} params.req
- * @param {{ id?: string, additional_instructions?: string }} params.config an initialized agent of this turn
- */
-function addAnswerNote({ req, config }) {
+/** How the person asked the first agent to answer, when `agentId` is that agent. */
+function firstAnswer(req, agentId) {
   const answer = req.user?.personalization?.vera?.answer;
   const rootAgent = answer ? rootSpec(req.config?.modelSpecs)?.preset?.agent_id : undefined;
-  if (!rootAgent || !config.id || stripAgentIdSuffix(config.id) !== rootAgent) {
-    return;
-  }
-  const note = answerNote(answer);
+  return rootAgent && agentId && stripAgentIdSuffix(agentId) === rootAgent ? answer : undefined;
+}
+
+/**
+ * Appends how the person asked to be answered to `config.additional_instructions` (the turn's own tail, after what is cached):
+ * an agent of their own as its record asks, the first agent as they chose for it. The one answering, one the chat hands off
+ * to, or one added beside another. Never to `instructions`, which stay the agent's.
+ * @param {object} params
+ * @param {import('express').Request} params.req
+ * @param {{ id?: string, ownAnswer?: object, additional_instructions?: string }} params.config an initialized agent of this turn
+ */
+function addAnswerNote({ req, config }) {
+  const note = answerNote(config.ownAnswer ?? firstAnswer(req, config.id));
   if (note) {
     config.additional_instructions = [config.additional_instructions ?? '', note]
       .filter(Boolean)

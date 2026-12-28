@@ -103,7 +103,25 @@ With `VERA_OWN_AGENTS` off no record is read and nobody has a voice of their own
 - Tools: the first agent's installation services and its asking tool, loaded or deferred as there, and the chosen connectors, all behind `tool_search`. What loads at once is never more than the first agent's.
 - Skills: the first agent's allowlist. Model: theirs if they may still pick it, else the first agent's, chosen as for the first voice.
 - No subagents, and it is never another agent's subagent or handoff target.
+- Answers: as the record's `answer` says, in the words the first agent's own choice uses (`addAnswerNote`). Look: `face.looks[own-<record id>]` of `/api/config`, the draft's included, when the record names a character.
 - Before the sync has written the base, the turn is refused in words. Any other agent's turn is unchanged.
+
+**To the host services an agent is a voice**, `own-<record id>`, for its person alone. The head signs it only for a person whose turn of that agent it has compiled from their record (`tenantIdentity.js`, `noteOwnTurn`); for anybody else nothing is signed, and a service that gets no identity refuses. A service has no record to look up, so it trusts the signed voice for what is the person's own and gives it nothing more than the person could do without it. The voice that lends the base (`lendingVoice`, `src/tenant/own-voice.mjs`: the default, else the first that no voice delegates to) stands for it wherever something is the tenant file's:
+
+| Service | What it does for `own-<record id>` |
+| --- | --- |
+| Workspace | Its own folder, sandbox home, trash and desktop, `own-<record id>`. A file from the chat, a browser mount or a hosted Google link is saved where the lending voice mounts the workspace; the browser or Google account is any the person reaches, since no file says which the agent holds. The Files page lists the folder once something is in it, and takes uploads there. |
+| Projects, repositories | A voice that is not `chat`: the projects bound to it, and the chat's project when that one is bound to none. |
+| Planning | Signed like projects, and a plan records it as the voice it is made through. What the person turned off for the first agent is not held against it. |
+| Code reader | Signed like projects. Its research runs on the lending voice's model. |
+| Web search, model choices, library skills | Asked as the lending voice: the search is signed with its id, the model is what the person may run for it, and its library skills are the agent's. Usage rows carry the agent's id. |
+| Skills service | No voice of the installation: a conversation of the agent is never learned from, `write_skill` refuses a new skill there, and no skill's audience can name it. |
+| Memory gate | A write carries no client tag, into the person's one archive. Any other agent the tenant does not know is still refused when a voice works for a client. An agent that holds a client's connector therefore writes what it reads there untagged, and so does every own agent where the lending voice works for a client: the quick prompts' digest and the rounds, which skip `client:` memories, read these. |
+| Rounds, outside apps, program keys | None. |
+
+An agent is named to its person alone. Where an administrator reads other people's rows (usage by agent, the approval ledger) it is "A personal agent". With `VERA_OWN_AGENTS` off no agent id of this kind reaches any service.
+
+**Deleting an agent** removes its document and its record and unbinds its projects. Nothing of the person's is removed: the folder `own-<record id>`, its trash and its sandbox home stay in their workspace. The Files page shows the folder under that id, and they can move or delete the files in it; the emptied folder, like any voice's, is not deleted there, and it and the sandbox home, which no page shows, stay until the person is erased. Its chats stay readable; its plans stay. A draft saved in its desktop and not copied back expires like any other, after 24 hours. No later agent gets the same id, so none inherits the folder. Erasing the person removes all of it.
 
 **Routes** (`/api/tenant/agents`, the signed-in person alone, never a guest; another person's agent is not found, for an administrator too): `GET /` and `/options`; `POST /draft` with `{ empty: true }`, `{ from: <id> }` (a new agent starting as that one) or `{ edit: <id> }` (`{ sentence }` answers 501); `PUT /draft`; `POST /draft/save`; `DELETE /draft`; `DELETE /:id`.
 

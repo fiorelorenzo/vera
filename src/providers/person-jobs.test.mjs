@@ -142,6 +142,21 @@ test("with no Settings service the job runs on a key the tenant file grants the 
   await assert.rejects(jobs.open({ job: "skills", person: GRACE }), { name: "JobWaitingError", reason: "no_model" });
 });
 
+test("a job for an agent of the person's own is asked for as the voice that lends it its model", async () => {
+  const tenant = serviceTenant({ providers: [ANTHROPIC], model: "anthropic/claude-sonnet-5" });
+  for (const voice of tenant.voices) voice.softDefault = false;
+  Object.assign(tenant.voices[1], { softDefault: true, model: "anthropic/the-lenders" });
+  const own = `own-${"a".repeat(24)}`;
+  const double = personJobsDouble({ tenant, aud: "websearch", model: fakeModels(), people: { [ADA.email]: { ref: "anthropic/claude-sonnet-5" } } });
+  try {
+    await double.jobs.open({ job: "research", identity: identityHeaders(ADA, "websearch", { voice: own })["x-vera-identity"] });
+    await double.jobs.open({ job: "research", identity: identityHeaders(ADA, "websearch")["x-vera-identity"], voice: own });
+    assert.deepEqual(double.asked.filter((ask) => ask.path === "/v1/accounts/model").map((ask) => ask.query.own), ["anthropic/the-lenders", "anthropic/the-lenders"]);
+  } finally {
+    double.done();
+  }
+});
+
 test("the voice of the conversation, named by the job or by the signed identity, says which chat provider comes first", async () => {
   const tenant = serviceTenant({ providers: [ANTHROPIC], model: "anthropic/claude-sonnet-5" });
   const voice = tenant.voices[0].id;

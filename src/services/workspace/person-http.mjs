@@ -15,6 +15,7 @@
 // voice: a voice's own identity (audience `workspace`) is refused here, and the person's is refused on `/v1/file`. The person is the identity's, never a
 // query or a body: a name outside each route's allowlist is a 400, so a `userId` or a `voice` that is not one of the route's own cannot be sent along.
 import { canUseVoice } from "../../tenant/capabilities.mjs";
+import { isOwnVoice } from "../../tenant/own-voice.mjs";
 import { MAX_FILE_REF_BYTES } from "./file-http.mjs";
 import { typeOfName } from "./file-types.mjs";
 import { MAX_SAVE_BYTES, readCapped, sanitizePath } from "./save.mjs";
@@ -115,7 +116,11 @@ export function createPersonRoutes({ workspace, authorize, tenant, maxBytes = MA
     const named = sanitizePath(url.searchParams.get("path"));
     if (!named.ok) return refuse(400, named.error, "refused");
     const [voice, ...rest] = named.path.split("/");
-    if (rest.length === 0 || !voicesOf(caller).includes(voice)) return refuse(400, "a file goes inside a voice's folder", "refused");
+    // The folder of an agent of the person's own is theirs as soon as something is in it: no list here names their agents.
+    // One a run holds (409) is there too: the save then says it is busy.
+    const own = rest.length > 0 && isOwnVoice(voice) ? await workspace.stat(caller, { path: voice }) : null;
+    const theirs = rest.length > 0 && (voicesOf(caller).includes(voice) || own?.ok === true || own?.status === 409);
+    if (!theirs) return refuse(400, "a file goes inside a voice's folder", "refused");
     if (Number(req.headers["content-length"]) > maxBytes) return refuse(413, `a file is capped at ${maxBytes} bytes`, "too_large");
     const buffer = await readCapped(req, res, maxBytes);
     if (buffer === null) return true;

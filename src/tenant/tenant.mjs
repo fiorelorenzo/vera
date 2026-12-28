@@ -23,6 +23,7 @@
 //   - `voices[].softDefault` <- `softDefault` on the same `VOICES` entries
 //   - `models.defaults`      <- `MAX_CONTEXT`/`MAX_OUTPUT`, hardcoded before, homed here
 import { isCodeReaderService, isCodeService, isPlanningService } from "./service-servers.mjs";
+import { isOwnVoice } from "./own-voice.mjs";
 import { teamsRefusalOf } from "../install/update/teams.mjs";
 import { parseTarget } from "../services/websearch/url-guard.mjs";
 import { readFileSync } from "node:fs";
@@ -2565,6 +2566,7 @@ export const TenantSchema = z
 
     tenant.voices.forEach((voice, index) => {
       if (voice.outside !== undefined && voice.owner !== undefined) ctx.addIssue({ code: "custom", path: ["voices", index, "outside"], message: `voice "${voice.id}" is one person's own, so it takes no \`outside\` level` });
+      if (isOwnVoice(voice.id)) ctx.addIssue({ code: "custom", path: ["voices", index, "id"], message: `voice "${voice.id}": \`own-\` and 24 hex characters names a person's own agent, never a voice of the file` });
     });
 
     // The installation's level is for its own connectors: a service is not one, and what a person added is theirs (`outside.personalConnectors`).

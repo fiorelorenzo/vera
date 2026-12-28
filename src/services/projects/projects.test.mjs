@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { IDENTITY_HEADER, signIdentity } from "../../secrets/identity.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
 import { serveMcp } from "../skills/mcp-http.mjs";
+import { chatVoice } from "./chat-voice.mjs";
 import { BLOCK_CHARS, memoryTag } from "./context.mjs";
 import { installationFrame } from "./frame.mjs";
 import { createHttp } from "./http.mjs";
@@ -171,6 +172,24 @@ test("a voice's tool call is signed with its voice by the head, reaches its own 
   assert.deepEqual(await ids(head("agent_acme")), [PROJECT]);
   assert.deepEqual(await ids(head("agent_chat")), [PROJECT, "b".repeat(24)]);
   for (const who of [head("agent_of_no_voice"), head(undefined), ADA, {}]) assert.equal((await tool(who, "list_projects")).isError, true);
+});
+
+test("an agent of the person's own reaches the projects bound to it and the chat's unbound one, never another voice's", async (t) => {
+  const own = `own-${"a".repeat(24)}`;
+  const [bound, loose] = ["d".repeat(24), "e".repeat(24)];
+  const { tool, identity } = await service(t, [...RECORDS, record(bound, "uAda", { voice: own }), record(loose, "uAda")]);
+  const ids = async (extra) => JSON.parse((await tool(identity("uAda", "ada@example.com", extra), "list_projects")).text).projects.map((p) => p.id);
+  assert.deepEqual(await ids({ voice: own }), [bound]);
+  assert.deepEqual(await ids({ voice: own, project: loose }), [bound, loose]);
+  assert.deepEqual(await ids({ voice: own, project: PROJECT }), [bound], "the chat's project is another voice's");
+});
+
+test("the job over a chat is priced by the chat's voice, an agent of a person's own being its own", (t) => {
+  const file = join(tempDir(t), "agents.json");
+  writeFileSync(file, JSON.stringify({ acme: "agent_acme" }));
+  assert.equal(chatVoice(file, `agent_own_${"a".repeat(24)}`), `own-${"a".repeat(24)}`);
+  assert.equal(chatVoice(file, "agent_acme"), "acme");
+  assert.equal(chatVoice(file, "agent_of_no_voice"), undefined);
 });
 
 test("a restart drops a half-done write, and a name too long for the file system or a wildcard version is refused", async (t) => {

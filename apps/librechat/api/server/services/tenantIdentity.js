@@ -15,10 +15,15 @@
  *
  * For the release of the update to these keys the value travels inside one of before, signed with the old shared secret
  * (`VERA_IDENTITY_KEY`), so a rollback in between finds services that still read it (the keyring says until when).
+ *
+ * A call of an agent of a person's own carries its voice, `own-<record id>`, and only for the person whose turn of it was
+ * compiled here (`noteOwnTurn`, called by `ownAgents.js` once it read their record): for anybody else nothing is signed, so
+ * no service is ever told of an agent that is not the person's.
  */
 const { createHash, createHmac, createPrivateKey, createPublicKey, sign } = require('node:crypto');
 const { readFileSync } = require('node:fs');
 const { isOutsider } = require('./guestRole');
+const { isOwnVoice, ownVoiceOfAgent } = require('./ownVoiceIds');
 
 /** The audience that erases a person (`src/erasure/route.mjs`). Only `signErasureIdentity` signs it: never `signIdentity`, so no header placeholder, tool or model reaches it. */
 const ERASURE_AUDIENCE = 'erasure';
@@ -53,6 +58,26 @@ const MACHINE_AUDIENCES = new Set(['projects']);
 const PROJECT = /^[0-9a-f]{24}$/;
 
 const b64 = (value) => Buffer.from(value).toString('base64url');
+
+/** The own voices whose turns were compiled here, by person: a few ids a person, for the life of the process. */
+const ownTurns = new Map();
+/** The agent of the voice that lends own agents, as the last compiled turn read it. */
+let lendingAgentId;
+
+/**
+ * Records that a turn of the agent `voice` of `userId`'s own was compiled from their record, on the base of `lender`.
+ * @param {string} userId
+ * @param {string} voice
+ * @param {string} lender the id of the agent of the voice that lends own agents
+ */
+function noteOwnTurn(userId, voice, lender) {
+  const held = ownTurns.get(String(userId)) ?? new Set();
+  ownTurns.set(String(userId), held.add(voice));
+  lendingAgentId = lender;
+}
+
+/** Whether `userId` had a turn of their own agent `voice` compiled here. */
+const ranOwnTurn = (userId, voice) => ownTurns.get(userId)?.has(voice) === true;
 
 /** The shared secret of before: the opaque id of an erased account, and the old value around the new one. */
 const sharedSecret = (env = process.env) => {
@@ -142,6 +167,9 @@ function signIdentity(
     return null;
   }
   if (voice !== undefined && (typeof voice !== 'string' || !VOICE.test(voice))) {
+    return null;
+  }
+  if (isOwnVoice(voice) && !ranOwnTurn(person.uid, voice)) {
     return null;
   }
   if (project !== undefined && (typeof project !== 'string' || !PROJECT.test(project))) {
@@ -236,10 +264,14 @@ function identityHeaders(user, opts = {}) {
   return value ? { [IDENTITY_HEADER]: value } : {};
 }
 
-/** The voice an agent of the head is (`TENANT_VOICE_AGENTS`, the map the render writes), or undefined for an agent that is no voice. */
+/** The voice an agent of the head is (an agent of a person's own, or `TENANT_VOICE_AGENTS`, the map the render writes), or undefined for an agent that is no voice. */
 function voiceOfAgent(agentId, env = process.env) {
   if (typeof agentId !== 'string' || agentId === '') {
     return undefined;
+  }
+  const own = ownVoiceOfAgent(agentId);
+  if (own) {
+    return own;
   }
   try {
     const voice = JSON.parse(env.TENANT_VOICE_AGENTS || '{}')[agentId];
@@ -260,7 +292,11 @@ function fillIdentity(text, user, opts = {}) {
     if (aud === CONNECT_AUDIENCE) {
       return '';
     }
-    const voice = VOICE_AUDIENCES.has(aud) ? voiceOfAgent(agentId) : undefined;
+    let voice = VOICE_AUDIENCES.has(aud) ? voiceOfAgent(agentId) : undefined;
+    /* A search is priced and granted per voice: an own agent's is asked as the voice that lends it its model. */
+    if (aud === 'websearch' && isOwnVoice(voice) && ranOwnTurn(personOf(user)?.uid, voice)) {
+      voice = voiceOfAgent(lendingAgentId);
+    }
     const project =
       PROJECT_AUDIENCES.has(aud) && PROJECT.test(projectId ?? '') ? projectId : undefined;
     return (
@@ -285,6 +321,7 @@ module.exports = {
   erasedIdOf,
   fillIdentity,
   voiceOfAgent,
+  noteOwnTurn,
   personOf,
   canSign,
   tenantOf,

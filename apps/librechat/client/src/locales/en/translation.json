@@ -4018,6 +4018,7 @@
   "com_ui_view_agent_insights": "View insights",
   "com_ui_view_agent_insights_description": "Allows this principal to view usage and conversation content for this agent.",
   "com_ui_view_agent_insights_admin_description": "Administrators always have access to insights.",
+  "com_ui_personal_agent": "A personal agent",
   "com_ui_pin": "Pin",
   "com_ui_pin_error": "Couldn't pin the chat. Try again.",
   "com_ui_pinned": "Pinned",
