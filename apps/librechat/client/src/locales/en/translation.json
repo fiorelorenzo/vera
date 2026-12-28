@@ -9912,7 +9912,7 @@
   "com_teams_yours": "Your teams",
   "com_teams_close_deleted": "Deleted: {{list}}.",
   "com_teams_close_disconnected": "Disconnected: {{list}}.",
-  "com_teams_link_ask_installation": "This address is on the installation's own list: ask an administrator for an invitation.",
+  "com_teams_link_ask_installation": "Ask who runs this Vera to invite you.",
   "com_teams_link_guest": "What was shared with you as a guest is no longer reached once you join.",
   "com_teams_link_one_team": "You are already in a team.",
   "com_teams_link_as": "You join as {{role}}.",

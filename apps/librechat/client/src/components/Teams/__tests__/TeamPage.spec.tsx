@@ -404,6 +404,7 @@ it("shows the installation's own team read only, with the way to Settings", asyn
   ).toBeNull();
   expect(screen.queryByLabelText('Addresses to invite')).toBeNull();
   expect(screen.queryByText('Actions')).toBeNull();
+  expect(screen.queryByText(/Your roles|^Roles in/)).toBeNull();
 });
 
 it('says in one line that a team is gone, and leads back, having asked for it once', async () => {
