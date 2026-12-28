@@ -495,6 +495,48 @@ describe('a guest session across every route of the head', () => {
     expect(bad).toEqual([]);
   });
 
+  it('holds a guest whose session is the company sign-in’s token to the same list', async () => {
+    const passport = require('passport');
+    const Strategy = require('passport-strategy');
+    const doc = await mongoose.models.User.findOne({ email: 'guest-one@example.test' }).lean();
+    const companySignIn = new Strategy();
+    companySignIn.authenticate = function authenticate(req) {
+      return req.headers.authorization === 'Bearer company-guest'
+        ? this.success({ ...doc, id: String(doc._id) })
+        : this.fail();
+    };
+    passport.use('openidJwt', companySignIn);
+    process.env.OPENID_REUSE_TOKENS = 'true';
+    const send = (method, routePath, token) =>
+      request(app)
+        [method](routePath)
+        .set('Authorization', `Bearer ${token}`)
+        .set('Cookie', 'token_provider=openid')
+        .timeout(8000)
+        .catch((error) => ({ status: error.message, body: {} }));
+    try {
+      const outside = routes.filter(
+        (r) => r.gated && !isGuestAllowed(r.method.toUpperCase(), r.path),
+      );
+      const bad = [];
+      for (let i = 0; i < outside.length; i += 20) {
+        await Promise.all(
+          outside.slice(i, i + 20).map(async ({ method, path: routePath }) => {
+            const res = await send(method, routePath, 'company-guest');
+            if (res.status !== 403 || res.body?.code !== 'GUEST_FORBIDDEN') {
+              bad.push(`${method.toUpperCase()} ${routePath} answered ${res.status}`);
+            }
+          }),
+        );
+      }
+      expect(bad).toEqual([]);
+      expect((await send('get', '/api/convos', 'nobody-reads-this')).status).toBe(401);
+    } finally {
+      delete process.env.OPENID_REUSE_TOKENS;
+      passport.unuse('openidJwt');
+    }
+  });
+
   it('refuses a request the walk did not think of, and serves the routes it lists', async () => {
     expect((await asGuest('get', '/api/this-route-does-not-exist')).status).toBe(403);
     expect((await asGuest('post', '/api/agents/chat/abort')).body.code).toBe('GUEST_FORBIDDEN');
