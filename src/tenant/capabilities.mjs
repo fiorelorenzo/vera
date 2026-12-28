@@ -162,6 +162,8 @@ export function rostersOf(tenant, who) {
 
 /** The blocks `who` draws from: their declared roles, and `access.member` when they are in none or it names them. */
 function blocksOf(tenant, who) {
+  // No address, no role: somebody outside the installation is a caller with none (`scope.mjs`, `callerOf`).
+  if (emailOf(who) === "") return { declared: [], member: null };
   const declared = rostersOf(tenant, who);
   const member = declared.length === 0 || lists(tenant?.access?.member?.members, emailOf(who));
   return { declared, member: member ? (tenant?.access?.member ?? {}) : null };
@@ -170,7 +172,7 @@ function blocksOf(tenant, who) {
 /**
  * The roles a person holds: `{ kind: "admin" | "custom" | "member", names, blocks }`. `names` is what a grant to a role is matched against (`member` for the
  * built-in one), `blocks` the role objects whose lists add up (none for an administrator, who holds everything). The owner is `admin` whatever any roster
- * says, and only that. An unknown or empty email is a member.
+ * says, and only that. An unknown email is a member; an empty one holds no role.
  */
 export function rolesOf(tenant, who) {
   const email = emailOf(who);
