@@ -7,9 +7,10 @@
  * but 403). The role itself, `GUEST`, has every permission off, but that is not what keeps a guest out: a route that checks no
  * permission would let it in.
  *
- * Mounted once, ahead of every router. It looks at the request's bearer token the way the routes' own sign-in check does
- * (`passport`'s `jwt` strategy: an ended or deleted account, a retired token and a bad signature are not a guest, they are
- * refused by the route's own check), so a request that carries no token, or one that is not a guest's, passes through untouched.
+ * Mounted once, ahead of every router. It reads the request's bearer token by every strategy a route's own sign-in check may
+ * accept it with (`jwt`, and `openidJwt` for a company sign-in under `OPENID_REUSE_TOKENS`). A request with no token, or one
+ * that is not a guest's, passes through untouched and the route's own check judges it: an ended or deleted account, a retired
+ * token, a bad signature, a machine's key. A company session neither strategy reads is answered 401 outside the list.
  *
  * What is on the list, and why each is safe for a person who holds nothing:
  *   - the configuration (`GET /api/config`), the guest's own sign-in and session (`/api/auth/`: login, logout, refresh, the password
@@ -30,8 +31,10 @@
  * its sign-in and second factor, its own record, terms, export and erasure, the reading of its own role and the screens of its
  * first minutes. Nothing shared by the installation is on it.
  */
+const cookies = require('cookie');
 const passport = require('passport');
-const { isGuest, isPerson } = require('~/server/services/guestRole');
+const { isEnabled } = require('@librechat/api');
+const { isGuest, isPerson, isOutsider } = require('~/server/services/guestRole');
 
 /** One segment of a path: anything but a slash (`req.path` is not decoded, so an encoded slash stays inside it). */
 const SEG = '[^/]+';
@@ -103,13 +106,31 @@ const isPersonAllowed = (method, path) => allows(PERSON_ALLOWED, method, path);
 
 const hasBearer = (req) => /^Bearer\s+\S/i.test(String(req.headers.authorization ?? ''));
 
-/** The user the request's bearer token stands for by the `jwt` strategy, or null. A strategy that errors rejects. */
-function sessionUser(req, res) {
+const hasStrategy = (name) =>
+  typeof passport._strategy === 'function' && passport._strategy(name) != null;
+
+/** Whether the request says its session is the company sign-in's own token (`OPENID_REUSE_TOKENS`). */
+const openIdSession = (req) =>
+  isEnabled(process.env.OPENID_REUSE_TOKENS) &&
+  hasStrategy('openidJwt') &&
+  cookies.parse(String(req.headers.cookie ?? '')).token_provider === 'openid';
+
+/** The user a strategy reads in the request's bearer token, or null. A strategy that errors rejects. */
+function userBy(strategy, req, res) {
   return new Promise((resolve, reject) => {
-    passport.authenticate('jwt', { session: false }, (err, user) =>
+    passport.authenticate(strategy, { session: false }, (err, user) =>
       err ? reject(err) : resolve(user || null),
     )(req, res, reject);
   });
+}
+
+/**
+ * Who the request's session stands for, by every strategy a route's own check may accept it with (`requireJwtAuth`,
+ * `optionalJwtAuth`): a guest or a person account by any of them is one here.
+ */
+async function sessionUser(req, res) {
+  const first = openIdSession(req) ? await userBy('openidJwt', req, res) : null;
+  return isOutsider(first) ? first : ((await userBy('jwt', req, res)) ?? first);
 }
 
 /**
@@ -126,6 +147,10 @@ function createGuestGate({ authenticate = sessionUser } = {}) {
       user = await authenticate(req, res);
     } catch (error) {
       return next(error);
+    }
+    /* A company session nobody could read is nobody's to pass: the answer a route's own check gives it, and the client renews. */
+    if (user == null && openIdSession(req) && !isGuestAllowed(req.method, req.path)) {
+      return res.status(401).json({ message: 'Unauthorized' });
     }
     if (isGuest(user) && !isGuestAllowed(req.method, req.path)) {
       return res.status(403).json({

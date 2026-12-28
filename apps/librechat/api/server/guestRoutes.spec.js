@@ -574,6 +574,70 @@ describe('a guest session across every route of the head', () => {
     expect(bad).toEqual([]);
   });
 
+  it.each([
+    ['guest', 'GUEST_FORBIDDEN', isGuestAllowed],
+    ['person', 'PERSON_FORBIDDEN', isPersonAllowed],
+  ])(
+    'holds a %s to its list by the company sign-in’s token, by its own beside that cookie, and serves an unread one nothing',
+    async (name, code, isAllowed) => {
+      const passport = require('passport');
+      const Strategy = require('passport-strategy');
+      const doc = await mongoose.models.User.findOne({ email: `${name}-one@example.test` }).lean();
+      const companySignIn = new Strategy();
+      companySignIn.authenticate = function authenticate(req) {
+        return req.headers.authorization === 'Bearer company-token'
+          ? this.success({ ...doc, id: String(doc._id) })
+          : this.fail();
+      };
+      passport.use('openidJwt', companySignIn);
+      process.env.OPENID_REUSE_TOKENS = 'true';
+      const claims = { id: String(doc._id), username: doc.username, email: doc.email };
+      const local = jwt.sign(claims, process.env.JWT_SECRET, { expiresIn: '10m' });
+      const expired = jwt.sign(claims, process.env.JWT_SECRET, { expiresIn: -60 });
+      const send = (method, routePath, token, cookie = 'token_provider=openid') =>
+        request(app)
+          [method](routePath)
+          .set('Authorization', `Bearer ${token}`)
+          .set('Cookie', cookie)
+          .timeout(8000)
+          .catch((error) => ({ status: error.message, body: {} }));
+      try {
+        const outside = routes.filter((r) => r.gated && !isAllowed(r.method.toUpperCase(), r.path));
+        const bad = [];
+        for (let i = 0; i < outside.length; i += 20) {
+          await Promise.all(
+            outside.slice(i, i + 20).map(async ({ method, path: routePath }) => {
+              for (const token of ['company-token', local]) {
+                const res = await send(method, routePath, token);
+                if (res.status !== 403 || res.body?.code !== code) {
+                  bad.push(`${method.toUpperCase()} ${routePath} answered ${res.status}`);
+                }
+              }
+              const stale = await send(method, routePath, expired);
+              /* A path the guest's list names and this one does not is left to the route's own check. */
+              if (stale.status !== 401 && !isGuestAllowed(method.toUpperCase(), routePath)) {
+                bad.push(`expired ${method.toUpperCase()} ${routePath} answered ${stale.status}`);
+              }
+            }),
+          );
+        }
+        expect(bad).toEqual([]);
+        /* A company token beside the head's own cookie is no session to any route. */
+        const crossed = await send(
+          'get',
+          '/api/convos',
+          'company-token',
+          'token_provider=librechat',
+        );
+        expect(crossed.status).toBe(401);
+      } finally {
+        delete process.env.OPENID_REUSE_TOKENS;
+        passport.unuse('openidJwt');
+      }
+    },
+    60_000,
+  );
+
   it('refuses a request the walk did not think of, and serves the routes it lists', async () => {
     expect((await asGuest('get', '/api/this-route-does-not-exist')).status).toBe(403);
     expect((await asGuest('post', '/api/agents/chat/abort')).body.code).toBe('GUEST_FORBIDDEN');
