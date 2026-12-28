@@ -4,14 +4,15 @@ const { MongoMemoryServer } = require('mongodb-memory-server');
 const { createModels } = require('@librechat/data-schemas');
 const { handOnTeams } = require('../tenantTeamSuccession');
 
+/* Loaded before any hook: compiling the built packages for the first time, on a busy machine, takes longer than a hook's time. */
+createModels(mongoose);
+const db = require('~/models');
+
 let server;
-let db;
 
 beforeAll(async () => {
   server = await MongoMemoryServer.create();
   await mongoose.connect(server.getUri());
-  createModels(mongoose);
-  db = require('~/models');
 }, 60_000);
 
 afterAll(async () => {
