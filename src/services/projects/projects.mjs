@@ -4,7 +4,7 @@
 import { createHash } from "node:crypto";
 import { composeBlock, firstLine, firstLineAt, FROM_OUTSIDE } from "./context.mjs";
 import { ProjectError, isPagePath } from "./store.mjs";
-import { isFirstVoice } from "../../tenant/own-voice.mjs";
+import { reachesEveryProject } from "../../tenant/own-voice.mjs";
 
 /** The person's own frame, edited like a project: `/v1/projects/frame/...`. */
 export const FRAME = "frame";
@@ -14,9 +14,9 @@ export const OUTSIDE_CALLER = "outside-app";
 
 /**
  * A call through a voice reaches what is bound to that voice, and the project of the chat it is made from when that one is bound to
- * none (the person filed the chat there); the first agent, the person's own machines and the project page (no voice) reach all of the person's.
+ * none (the person filed the chat there); the agent that reaches every project (`reachingVoice`), the person's own machines and the project page (no voice) reach all of the person's.
  */
-const inReach = (tenant, caller, project) => !caller.voice || isFirstVoice(tenant, caller.voice) || project.voice === caller.voice || (project.voice === null && project.id === caller.project);
+const inReach = (tenant, caller, project) => !caller.voice || reachesEveryProject(tenant, caller.voice) || project.voice === caller.voice || (project.voice === null && project.id === caller.project);
 
 const utf8 = new TextDecoder("utf-8", { fatal: true });
 /** The bytes as text, or null for a document that is not text. */

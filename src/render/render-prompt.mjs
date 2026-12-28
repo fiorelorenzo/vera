@@ -106,7 +106,7 @@ function personaHeader({ name, description, manner, locale }) {
   const intro = manner ? `${you}\n\n${manner}` : you;
   const skeleton = `The five blocks below are ordered on purpose. The first is the set of rules that hold whatever
 else is loaded; the second says who Vera works for, in its tenant's own words. The
-last is how you talk. No agent relaxes a rule from the first block.`;
+last is how you talk. Nothing in it relaxes a rule from the first block.`;
   return header({ intro, answer: `"${name}"`, skeleton, locale });
 }
 

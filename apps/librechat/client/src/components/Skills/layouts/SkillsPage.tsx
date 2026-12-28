@@ -1,3 +1,4 @@
+import { useGetStartupConfig } from '~/data-provider';
 import { useCallback, useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
 import { Input, useMediaQuery } from '@librechat/client';
@@ -7,7 +8,6 @@ import { CreateSkillDialog } from '~/components/Skills/dialogs';
 import { CreateSkillMenu } from '~/components/Skills/buttons';
 import DeleteSkillDialog from '~/components/Skills/dialogs/DeleteSkill';
 import SkillState from '~/components/Skills/display/SkillState';
-import useFirstAgentName from '~/hooks/Config/useFirstAgentName';
 import { useDebounce, useHasAccess, useLocalize, useSkillActiveState } from '~/hooks';
 import {
   DETAIL_DOCKED_QUERY,
@@ -53,7 +53,7 @@ const tabOf = (value: string | null): SkillTab =>
  */
 export default function SkillsPage({ skillId }: { skillId?: string }) {
   const localize = useLocalize();
-  const name = useFirstAgentName();
+  const name = useGetStartupConfig().data?.firstAgentName;
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const tab = tabOf(params.get('tab'));
@@ -127,7 +127,7 @@ export default function SkillsPage({ skillId }: { skillId?: string }) {
       actions={hasCreate ? <CreateSkillMenu /> : undefined}
     >
       <p className="text-text-secondary text-sm">
-        {localize('com_skills_page_subtitle', { name })}
+        {localize(name ? 'com_skills_page_subtitle' : 'com_skills_page_subtitle_unnamed', { name })}
       </p>
       <div className="mt-5">
         {unreachable ? (

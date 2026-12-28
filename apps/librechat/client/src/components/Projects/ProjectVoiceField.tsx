@@ -1,7 +1,6 @@
 import { useId, useMemo } from 'react';
 import { Dropdown, Label } from '@librechat/client';
 import { useGetStartupConfig } from '~/data-provider';
-import useFirstAgentName from '~/hooks/Config/useFirstAgentName';
 import { useLocalize } from '~/hooks';
 
 type ProjectVoiceFieldProps = {
@@ -11,16 +10,16 @@ type ProjectVoiceFieldProps = {
 };
 
 /**
- * TENANT-ONLY: the agent a project is bound to, the one beside the first agent that reads and writes its pages. Offered only where
- * projects keep pages and there is such an agent: `projectVoices` leaves the first one out, since it reaches every project.
+ * TENANT-ONLY: the agent a project is bound to, the one beside the agent that reaches every project that reads and writes its pages. Offered only where
+ * projects keep pages and there is such an agent: `projectVoices` leaves out the one that reaches every project.
  */
 export default function ProjectVoiceField({ value, onChange, disabled }: ProjectVoiceFieldProps) {
   const localize = useLocalize();
   const labelId = useId();
-  const name = useFirstAgentName();
   const { data: startupConfig } = useGetStartupConfig();
   const agents = startupConfig?.projectVoices;
   const specs = startupConfig?.modelSpecs?.list;
+  const name = startupConfig?.projectsAgentName;
   const options = useMemo(() => {
     const voices = new Map<string, string>();
     for (const spec of specs ?? []) {
@@ -44,7 +43,12 @@ export default function ProjectVoiceField({ value, onChange, disabled }: Project
         value={value ?? ''}
         onChange={(next) => onChange(next === '' ? null : next)}
         options={[
-          { value: '', label: localize('com_ui_project_voice_none', { name }) },
+          {
+            value: '',
+            label: name
+              ? localize('com_ui_project_voice_none', { name })
+              : localize('com_ui_project_voice_unbound'),
+          },
           ...options,
         ]}
         disabled={disabled}

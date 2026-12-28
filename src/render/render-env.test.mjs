@@ -722,7 +722,11 @@ test("the head is told which voice is the first agent, whatever the file calls i
   const tenant = fixtureTenant();
   tenant.features = { ...tenant.features, projects: true };
   tenant.voices = [{ ...tenant.voices[1], softDefault: false }, { ...tenant.voices[0], id: "main", softDefault: true }];
-  assert.match(renderEnv(tenant), /^TENANT_FIRST_VOICE=main$/m);
+  const text = renderEnv(tenant);
+  assert.match(text, /^TENANT_FIRST_VOICE=main$/m);
+  assert.match(text, /^TENANT_PROJECTS_VOICE=main$/m);
+  tenant.voices = [{ ...tenant.voices[0] }, { ...tenant.voices[1], client: "acme" }];
+  assert.match(renderEnv({ ...tenant, voices: [tenant.voices[1]] }), /^TENANT_PROJECTS_VOICE=$/m);
 });
 
 // The dispatch service is gone: the head is never told to ask for runs.

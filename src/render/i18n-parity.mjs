@@ -113,9 +113,35 @@ export const VOICE_KEYS = new Set([
 
 const VOICE_WORD = /\b(voices?|voce|voci)\b/i;
 
+/** What ordinary English and Italian say with the word about speech, menus and tone. A line of a page may also carry `<!-- voice -->`. */
+const VOICE_ALLOWED = new RegExp(
+  [
+    "\\bvoice[- ](input|output|messages?|notes?|mail|calls?|settings?|recognition|typing|mode|commands?)\\b",
+    "\\bvoice[- ]to[- ]text\\b",
+    "\\btext[- ]to[- ]voice\\b",
+    "\\b(tone of|own|your|their|his|her) voice\\b",
+    "\\bad alta voce\\b",
+    "\\b(tono di|la tua|la sua) voce\\b",
+    "\\b(voce|voci) (del|nel|di) menu\\b",
+    "\\b(voce|voci) (a|in) testo\\b",
+    "\\btesto (a|in) voce\\b",
+    "\\b(messaggi?|nota|note) vocal[ei]\\b|\\bmessaggi? a voce\\b",
+    "Impostazioni\\s*>\\s*\\*{0,2}Voce\\b",
+    "Settings\\s*>\\s*\\*{0,2}Voice\\b",
+    "\\*\\*(Voce|Da voce a testo|Voice)\\*\\*",
+    "\\bvoce \\*\\*[^*]+\\*\\*",
+    "\"A voice's face\"",
+    "<!-- voice -->.*|.*<!-- voice -->",
+  ].join("|"),
+  "gi",
+);
+
+/** Whether `text` says voice (or voce) of anything but speech, a menu or tone. */
+export const saysVoice = (text) => VOICE_WORD.test(String(text).replace(VOICE_ALLOWED, ""));
+
 export function checkVoiceWords(table, language) {
   return Object.entries(table)
-    .filter(([key, value]) => !VOICE_KEYS.has(key) && VOICE_WORD.test(String(value).replace(/\{\{[^}]*\}\}/g, "")))
+    .filter(([key, value]) => !VOICE_KEYS.has(key) && saysVoice(String(value).replace(/\{\{[^}]*\}\}/g, "")))
     .map(([key]) => `client locale: "${key}" (${language}) says voice where people read agent; reword it, or add the key to VOICE_KEYS if it means speech or an entry`);
 }
 

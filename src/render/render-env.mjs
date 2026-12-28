@@ -46,7 +46,7 @@ import { FILES_ACCESS_KEY_ENV, FILES_CREDENTIAL_REFS, FILES_SECRET_KEY_ENV, file
 import { BANK_PLACEHOLDER, groupBank, groupServer, personalServer } from "../tenant/memory-bank.mjs";
 import { helperParent } from "../tenant/helpers.mjs";
 import { erasureTargets, exportTargets } from "../erasure/registry.mjs";
-import { lendingVoice } from "../tenant/own-voice.mjs";
+import { lendingVoice, reachingVoice } from "../tenant/own-voice.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_TEMPLATE_PATH = resolve(HERE, "..", "..", "deploy", "compose", "librechat.env.tmpl");
@@ -453,6 +453,7 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     peopleSkillsDir: PEOPLE_SKILLS_MOUNT,
     voiceAgentsJson: voiceAgentsValue(tenant, agentIds),
     firstVoice: lendingVoice(tenant)?.id ?? "",
+    projectsVoice: reachingVoice(tenant)?.id ?? "",
     skillsUrl: `http://127.0.0.1:${tenant.skills?.port ?? 8323}`,
     // Only read inside the `projectPages` block: the projects service's address, its `projects` server entry's without the MCP path.
     projectsUrl: `http://127.0.0.1:${loopbackServerPort(tenant.servers.find((server) => server.name === "projects") ?? {}) ?? 8335}`,

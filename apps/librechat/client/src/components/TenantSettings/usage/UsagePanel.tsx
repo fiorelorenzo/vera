@@ -6,10 +6,10 @@
  * (`scope: 'own'`) are this one component; which rows come back is the head's decision, so a member's panel can ask for no more.
  * States: loading, an error with a retry, and a guided empty state.
  */
+import { useGetStartupConfig } from '~/data-provider';
 import { useState } from 'react';
 import { MessageSquarePlus, ReceiptText } from 'lucide-react';
 import { Button, EmptyState } from '@librechat/client';
-import useFirstAgentName from '~/hooks/Config/useFirstAgentName';
 import { useLocalize } from '~/hooks';
 import type { TranslationKeys } from '~/hooks';
 import { cn } from '~/utils';
@@ -19,6 +19,12 @@ import UsageLedger, { groupName } from './UsageLedger';
 import { GROUPINGS, OWN_GROUPINGS, PERIODS, periodRange } from './model';
 import type { Period, PeriodId, UsageGroupBy } from './model';
 import { useUsageReport } from './useUsage';
+
+/** What an empty ledger says, naming the first agent where the person holds it. */
+const EMPTY_TEXT: Record<'own' | 'all', Record<'named' | 'unnamed', TranslationKeys>> = {
+  all: { named: 'com_ui_usage_empty_all', unnamed: 'com_ui_usage_empty_all_unnamed' },
+  own: { named: 'com_ui_usage_empty_own', unnamed: 'com_ui_usage_empty_own_unnamed' },
+};
 
 const PERIOD_NAMES: Record<PeriodId, TranslationKeys> = {
   '7d': 'com_ui_usage_period_7d',
@@ -40,7 +46,7 @@ export default function UsagePanel({
   defaultGroupBy: UsageGroupBy;
 }) {
   const localize = useLocalize();
-  const name = useFirstAgentName();
+  const name = useGetStartupConfig().data?.firstAgentName;
   const [period, setPeriod] = useState<Period>({ id: '30d', from: '', to: '' });
   const [groupBy, setGroupBy] = useState<UsageGroupBy>(defaultGroupBy);
   const range = periodRange(period, Date.now());
@@ -89,10 +95,7 @@ export default function UsagePanel({
         <EmptyState
           icon={ReceiptText}
           title={localize('com_ui_usage_empty_title')}
-          description={localize(
-            scope === 'all' ? 'com_ui_usage_empty_all' : 'com_ui_usage_empty_own',
-            { name },
-          )}
+          description={localize(EMPTY_TEXT[scope][name ? 'named' : 'unnamed'], { name })}
           action={
             <a
               href="/c/new"

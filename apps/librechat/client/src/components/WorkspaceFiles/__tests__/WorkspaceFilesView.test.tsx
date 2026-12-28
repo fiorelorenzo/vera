@@ -787,6 +787,10 @@ describe('WorkspaceFilesView', () => {
     expect(drawn).toEqual([...drawn].sort((a, b) => (a ?? '').localeCompare(b ?? '')));
     expect(screen.getByText('Current folder: Vera')).toBeInTheDocument();
     expect(screen.getByTestId('files-upload')).toHaveAccessibleName('Upload to the folder Vera');
+    expect(screen.getByTestId('files-upload')).toHaveAttribute(
+      'title',
+      'Upload to the folder Vera',
+    );
 
     fireEvent.click(treeFolder(deleted));
     expect(where()).toBe(`/files/${deleted}`);

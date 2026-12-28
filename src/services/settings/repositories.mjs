@@ -7,7 +7,7 @@ import { randomBytes } from "node:crypto";
 import { ObjectId } from "mongodb";
 import { createGitHubApp } from "../code/github-app.mjs";
 import { createRecords } from "../projects/records.mjs";
-import { isFirstVoice } from "../../tenant/own-voice.mjs";
+import { reachesEveryProject } from "../../tenant/own-voice.mjs";
 import { ChangeError } from "./changes.mjs";
 import { ACCOUNTS, appOf } from "./github-accounts.mjs";
 
@@ -85,7 +85,7 @@ export function createRepositories({ tenantNow, credential, mongo, accounts, per
     const member = await person(caller.userId);
     const project = member && (await records.list(member.userId)).find((each) => each.id === projectId);
     if (!project) throw notFound();
-    if (caller.voice && project.voice && project.voice !== caller.voice && !isFirstVoice(await tenantNow(), caller.voice)) throw notFound();
+    if (caller.voice && project.voice && project.voice !== caller.voice && !reachesEveryProject(await tenantNow(), caller.voice)) throw notFound();
     return { member, project };
   }
 

@@ -4,10 +4,6 @@ import { VoiceModelControl } from '../models/Defaults';
 import { EMPTY_STAGED } from '../ops';
 import type { ModelJob } from '../types';
 
-jest.mock('~/hooks/Config/useFirstAgentName', () => ({
-  __esModule: true,
-  default: () => 'Vera',
-}));
 jest.mock('~/hooks', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const strings = require('~/locales/en/translation.json') as Record<string, string>;

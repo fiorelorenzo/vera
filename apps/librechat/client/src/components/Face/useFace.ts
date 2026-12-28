@@ -10,7 +10,6 @@ import { useRecoilValue } from 'recoil';
 import type { TFaceConfig } from 'librechat-data-provider';
 import type { TranslationKeys } from '~/hooks';
 import { useLocalize } from '~/hooks';
-import { rootSpecOf } from '~/hooks/Config/useFirstAgentName';
 import { useGetStartupConfig } from '~/data-provider';
 import { useAgentsMapContext } from '~/Providers/AgentsMapContext';
 import { getAgentAvatarUrl, pickText } from '~/utils';
@@ -90,7 +89,8 @@ export interface VoiceRef {
 function useVoice({ voiceId, agentId, iconURL }: VoiceRef) {
   const list = useGetStartupConfig().data?.modelSpecs?.list;
   const agentsMap = useAgentsMapContext();
-  const root = rootSpecOf(list);
+  const root =
+    list?.find((entry) => entry.softDefault === true) ?? (list?.length === 1 ? list[0] : undefined);
   const path = iconURL ? pathOf(iconURL) : undefined;
   const spec = list?.find((entry) => {
     if (voiceId) {

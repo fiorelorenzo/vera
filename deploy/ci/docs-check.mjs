@@ -28,6 +28,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseAllDocuments } from "yaml";
 import { HOSTED_CONTAINERS, LOOPBACK_CONTAINERS, SERVICES } from "../../src/install/service-spec.mjs";
+import { saysVoice } from "../../src/render/i18n-parity.mjs";
 import { GUIDE_SKILLS, REFERENCE_MARK } from "../../src/services/skills/guide.mjs";
 import { CAPABILITIES } from "../../src/tenant/capabilities.mjs";
 import { tenantJsonSchema } from "../../src/tenant/tenant-json-schema.mjs";
@@ -263,14 +264,11 @@ const braces = (token) => {
 
 /** The pages people read, where what the code calls a voice is an agent. */
 const PEOPLE_PAGE = /^(docs\/(use|administer|self-host|operate)|skills)\/.*\.md$/;
-/** What such a page may still say voice (or voce) of: a real voice, and a heading of the developer pages quoted as it is. */
-const VOICE_ALLOWED = /\bvoice (input|message|note)s?\b|\*\*Voce\*\*|\*\*Da voce a testo\*\*|"A voice's face"/gi;
-
 export function voiceWords(page, text) {
   if (!PEOPLE_PAGE.test(page)) return [];
   return liveLines(text)
-    .filter(({ line, fence }) => fence === null && /\b(voices?|voce|voci)\b/i.test(line.replace(VOICE_ALLOWED, "").replace(/`[^`]*`|\]\([^)]*\)|<[^>]*>|^\| (voices|your-settings) \|/g, "")))
-    .map(({ number }) => `${page}:${number}: says voice where people read agent`);
+    .filter(({ line, fence }) => fence === null && saysVoice(line.replace(/`[^`]*`|\]\([^)]*\)|<(?!!-- voice -->)[^>]*>|^\| (voices|your-settings) \|/g, "")))
+    .map(({ number }) => `${page}:${number}: says voice where people read agent; reword it, or, where it speaks of speech, a menu or tone, add <!-- voice --> to the line`);
 }
 
 export function checkDocs({ root, facts }) {

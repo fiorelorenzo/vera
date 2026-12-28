@@ -34,9 +34,8 @@ let mockUsage: Map<string, number> | undefined;
 let mockUnreachable = false;
 
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ i18n: { language: 'en' } }) }));
-jest.mock('~/hooks/Config/useFirstAgentName', () => ({
-  __esModule: true,
-  default: () => 'Vera',
+jest.mock('~/data-provider', () => ({
+  useGetStartupConfig: () => ({ data: { firstAgentName: 'Vera' } }),
 }));
 jest.mock('~/hooks', () => ({
   useLocalize: () => (key: string, values?: Record<string, string | number>) =>

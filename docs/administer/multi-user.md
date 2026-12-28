@@ -153,12 +153,12 @@ An agent with `owner: <email>` is that person's alone: nobody else sees it in th
 
 - An agent with an owner mounts only servers owned by the same person and the installation's own services; the load refuses any other, naming both. A shared agent cannot list an owned agent among its `subagents`.
 - A server owned by a person may sit on a shared agent (a person's own connector from the Connections page): only its owner reaches it, whoever holds the agent.
-- The head's sync shares the agent of an owned agent with its owner's head user alone, as a viewer, and with no role, `ADMIN` included. The owner needs an account in the head before `veractl sync` can share it.
+- The head's sync shares an owned agent's record in the head with its owner's head user alone, as a viewer, and with no role, `ADMIN` included. The owner needs an account in the head before `veractl sync` can share it.
 - Settings shows another person's agent as a stub, refuses every change, removal, prompt or logo read of it, and the history entry of a change that touched it is read by its author alone.
 
 ## Where agents are made, and what a person sees
 
-`access.agents` is `central` (default) or `personal`. With `central` the agents are the only agents and are edited in Settings (Agents); nobody gets the head's agent builder, its marketplace or per-feature admin dialogs, because role permissions have one source, this file. With `personal` the roles whose `sections` hold `agents` also build their own agents beside the agents. An agent is changed in the builder only by its author, the sync account, so an edit made there is never overwritten by the next sync. A role that grants `AGENTS.CREATE` or `MARKETPLACE.USE` under `central` is refused at load.
+`access.agents` is `central` (default) or `personal`. With `central` the installation's agents are the only ones and are edited in Settings (Agents); nobody gets the head's agent builder, its marketplace or per-feature admin dialogs, because role permissions have one source, this file. With `personal` the roles whose `sections` hold `agents` also build their own agents beside the installation's agents. An installation agent is changed in the builder only by its author, the sync account, so an edit made there is never overwritten by the next sync. A role that grants `AGENTS.CREATE` or `MARKETPLACE.USE` under `central` is refused at load.
 
 Each role and `access.member` carry:
 

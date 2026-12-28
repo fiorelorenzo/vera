@@ -1730,7 +1730,7 @@ describe('GET /api/config', () => {
 describe('GET /api/config for several people', () => {
   const specs = {
     list: [
-      { name: 'vera', preset: { endpoint: 'agents', agent_id: 'agent_vera' } },
+      { name: 'vera', label: 'Vera', preset: { endpoint: 'agents', agent_id: 'agent_vera' } },
       { name: 'support', preset: { endpoint: 'agents', agent_id: 'agent_support' } },
     ],
   };
@@ -1817,10 +1817,21 @@ describe('GET /api/config for several people', () => {
         agent_vera: 'main',
         agent_support: 'support',
       });
-      process.env.TENANT_FIRST_VOICE = 'main';
+      process.env.TENANT_PROJECTS_VOICE = 'main';
       expect(await voicesFor(person('sam@example.com'))).toEqual({ agent_support: 'support' });
+      /* The names are those of the person's own list, and only of an agent they hold. */
+      const namesFor = async (email) => {
+        const { body } = await request(createApp(person(email))).get('/api/config');
+        return [body.firstAgentName, body.projectsAgentName];
+      };
+      process.env.TENANT_FIRST_VOICE = 'vera';
+      process.env.TENANT_PROJECTS_VOICE = 'vera';
+      const vera = specs.list.find((spec) => spec.name === 'vera').label;
+      expect(await namesFor('sam@example.com')).toEqual([vera, vera]);
+      expect(await namesFor('olga@example.com')).toEqual([undefined, undefined]);
     } finally {
       delete process.env.TENANT_FIRST_VOICE;
+      delete process.env.TENANT_PROJECTS_VOICE;
       delete process.env.TENANT_PROJECTS_URL;
       delete process.env.PROJECTS_API_KEY;
       delete process.env.TENANT_VOICE_AGENTS;

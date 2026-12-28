@@ -417,7 +417,9 @@ An agent has the tools of the servers it names and no others. `prompt` says how 
 
 `color` is `petrol`, `blue`, `plum`, `coral`, `mustard`, `sage`, `sky` or `graphite`; `accessory` is `clip`, `flower`, `bow`, `band`, `beret`, `cap`, `headphones`, `crown`, `santa` or `none` (takes off the character's own); `glasses` is `true` or `false`. Each left out is the character's own. Where only a still picture will do (the agent's own picture, the picker's icon address), a character agent gets its initial in the mark's hue. An administrator chooses all of this on the agent's page in Settings, where the main agent is offered only the women ([servers/settings.md](../develop/servers/settings.md), "A voice's face").
 
-Every `servers`, `deny`, `keep` and `childVoices` name must exist. An agent's prompt is assembled from the tenant's shared blocks and its own file; an agent's agent is created and kept in step by `veractl sync`.
+Every `servers`, `deny`, `keep` and `childVoices` name must exist. An agent's prompt is assembled from the tenant's shared blocks and its own file; each agent is created in the head and kept in step by `veractl sync`.
+
+The `voices:` key is the list of agents. The first agent is the one marked `softDefault`; with none marked, the one whose id is `chat` (the older way of marking it); else the first that no other agent delegates to. One agent reaches every project and repository of its person: the one called `chat` where there is one, else the first agent, and never an agent with `client:`. For the release notes: an agent called `chat` keeps the reach it had unless it has `client:`, which it loses; marking another agent as the default does not move the reach to it; in an installation with no agent called `chat`, its first agent now has it.
 
 ### `features`
 

@@ -6,9 +6,8 @@ import UsagePanel from '../usage/UsagePanel';
 import UsageWindows from '../usage/UsageWindows';
 import { EMPTY_STAGED } from '../ops';
 
-jest.mock('~/hooks/Config/useFirstAgentName', () => ({
-  __esModule: true,
-  default: () => 'Vera',
+jest.mock('~/data-provider', () => ({
+  useGetStartupConfig: () => ({ data: { firstAgentName: 'Vera' } }),
 }));
 jest.mock('~/hooks', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports

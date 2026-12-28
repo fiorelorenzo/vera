@@ -6,10 +6,6 @@ import type { Staged } from '../ops';
 import type { AreaProps } from '../areas/types';
 import { FaceEditor } from '../voices/FaceEditor';
 
-jest.mock('~/hooks/Config/useFirstAgentName', () => ({
-  __esModule: true,
-  default: () => 'Vera',
-}));
 jest.mock('~/hooks', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const en = require('~/locales/en/translation.json') as Record<string, string>;

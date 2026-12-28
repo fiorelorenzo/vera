@@ -44,7 +44,7 @@ language of the thread, channel, board or document you write in, unless you are 
 const SKELETON = `
 The five blocks below are ordered on purpose. The first is the set of rules that hold whatever
 else is loaded; the second says who Vera works for, in its tenant's own words. The
-last is how you talk. No agent relaxes a rule from the first block.
+last is how you talk. Nothing in it relaxes a rule from the first block.
 
 === BLOCK 1: THE RULES THAT HOLD REGARDLESS ===
 
