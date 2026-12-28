@@ -145,9 +145,11 @@ it('with the voice picker off, lists the person’s own agents beside the one a 
   open();
   const list = await screen.findByRole('navigation', { name: 'com_vera_list_label' });
   /* No installation voice is the default here, so only the own one can be started. */
-  expect(within(list).getAllByRole('link').map((link) => link.textContent)).toEqual([
-    expect.stringContaining('Ledger'),
-  ]);
+  expect(
+    within(list)
+      .getAllByRole('link')
+      .map((link) => link.textContent),
+  ).toEqual([expect.stringContaining('Ledger')]);
 });
 
 it('saves what the arrow keys walk over once, where they stop', async () => {
