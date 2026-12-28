@@ -10,6 +10,8 @@ export function createTeamMethods(mongoose: typeof import('mongoose')): TeamMeth
   /** The installation's own team, made once: a second start finds it, and two starting together leave one. */
   async function ensureHomeTeam(): Promise<void> {
     const Team = mongoose.models.VeraTeam as Model<ITeam>;
+    /* The unique index is what keeps one: two heads start together in an update, and it may not be there yet. */
+    await Team.createIndexes();
     try {
       await Team.updateOne({ kind: 'home' }, { $setOnInsert: { kind: 'home' } }, { upsert: true });
     } catch (error) {
