@@ -13,6 +13,11 @@
 //   5  `--from` only: the update to the second release again
 //   6  `--from` only: every identity private key and the keyring are deleted, `veractl up` is run, and every read answers with nothing else done
 //
+// With `--from`, data is made in the first release before anything else (two people, chats, a paused question, files, shared links, memory, a schedule that
+// reaches a connector, a sealed value of the installation and of each person) and after steps 2 to 5 it is read again: the same records with the same owners
+// and tenant, the same answers to each person, every sealed value opening to what it held, and the schedule run now reaching its connector
+// (`update-proof/data.mjs`). The nightly's `update` lane runs it from the newest published release.
+//
 //   deploy/install/update-proof.sh [options]        (takes the box's DinD lock, then runs this)
 //
 // Options:
@@ -20,6 +25,7 @@
 //                        the one gap an update has (the head stopped to give up its port) is measured, and must be short and in one piece
 //   --from <dir>         build the first release from another checkout (the release people run), with its `install.sh`, and switch on the services that are
 //                        called as a person: through every step, reads of them made by each running head must never be refused for who is calling
+//   --from-version <v>   the release that checkout is, without the `v`: the releases are then numbered after it, so the migrations of this source run
 //   --from-head <ref>    the head's base image of that checkout (default: the one its own `deploy/fork` names)
 //   --head-image <ref>   the head's base image on this machine (default: the one `deploy/fork/base-image.mjs` names for this source tree)
 //   --keep               leave the dind running at the end (it is named in the last line)
@@ -35,13 +41,13 @@ import { parseArgs } from "node:util";
 import { defaultBaseImage } from "../../deploy/fork/base-image.mjs";
 import { DIND_IMAGE, needsPull } from "./isolation-image.mjs";
 import { CALLED, TENANT_SCRIPT, isExpected, isRefusal } from "./update-proof/from.mjs";
+import { releasesAfter } from "./update-proof/versions.mjs";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const ROOT = "/srv/vera";
 const TENANT = "vera";
 const REGISTRY = "127.0.0.1:5000/vera";
 const DOUBLE_PORT = 4410;
-const VERSIONS = { first: "0.1.0", second: "0.1.1", broken: "0.1.2" };
 const ALL_STEPS = ["version", "update", "broken", "rollback", "again", "lost"];
 
 if (process.argv.includes("--help") || process.argv.includes("-h")) {
@@ -50,7 +56,8 @@ if (process.argv.includes("--help") || process.argv.includes("-h")) {
   process.exit(0);
 }
 
-const { values: opts } = parseArgs({ options: { "head-image": { type: "string" }, keep: { type: "boolean", default: false }, legacy: { type: "boolean", default: false }, only: { type: "string" }, log: { type: "string" }, from: { type: "string" }, "from-head": { type: "string" } } });
+const { values: opts } = parseArgs({ options: { "head-image": { type: "string" }, keep: { type: "boolean", default: false }, legacy: { type: "boolean", default: false }, only: { type: "string" }, log: { type: "string" }, from: { type: "string" }, "from-head": { type: "string" }, "from-version": { type: "string" } } });
+const VERSIONS = opts["from-version"] ? releasesAfter(opts["from-version"]) : { first: "0.1.0", second: "0.1.1", broken: "0.1.2" };
 const FROM = opts.from ? realpathSync(opts.from) : null;
 const WATCHDOG_MIN = FROM ? 160 : 100;
 const runId = randomBytes(4).toString("hex");
@@ -375,6 +382,25 @@ const logsOf = async (tag) => (await dx(["docker", "logs", tag])).stdout;
 
 // ---- the steps -------------------------------------------------------------------------------------------------------------------------
 
+const problems = [];
+/** With `--from`, the data made before the first update, read again and compared. A difference is kept and fails the proof at its end, so that every step is read. */
+async function census(label) {
+  if (!FROM) return;
+  const found = resultOf(await steps_("census", ["--id", label])).problems;
+  problems.push(...found.map((problem) => `${label}: ${problem}`));
+}
+
+async function stepSeed() {
+  resultOf(await steps_("seed"));
+  // A head applies its own rules to the roles at every start: the data is counted after one, which every update and way back makes too.
+  await dxMust(["docker", "restart", "vera-librechat"]);
+  for (let i = 0; (await dx(["wget", "-qO-", "http://127.0.0.1:3080/health"])).code !== 0; i++) {
+    assert(i < 120, "the head does not answer after its restart");
+    await sleep(2000);
+  }
+  await census("before");
+}
+
 async function stepVersion() {
   await publish(VERSIONS.second);
   const r = await installSh(["version", "--check"]);
@@ -468,6 +494,7 @@ async function stepUpdate() {
   const convo = resultOf(await steps_("conversation", ["--id", state.conversationId]));
   assert(convo.messages >= state.messages && convo.replyIntact, "the conversation from before the update is not as it was");
   out(`the conversation from before is intact (${convo.messages} messages)`);
+  await census("after-update");
 }
 
 async function stepBroken() {
@@ -491,6 +518,7 @@ async function stepBroken() {
   const convo = resultOf(await steps_("conversation", ["--id", state.conversationId]));
   assert(convo.messages >= state.messages, "the conversation is not as it was after the failed update");
   out(`the broken release was refused by its own check; the installation runs ${VERSIONS.second} again, with its data (${convo.messages} messages)`);
+  await census("after-broken-update");
 }
 
 async function stepRollback() {
@@ -506,6 +534,7 @@ async function stepRollback() {
   assert(convo.messages >= state.messages, "the conversation is not as it was after the rollback");
   const version = await installSh(["version"]);
   assert(new RegExp(`Running ${VERSIONS.first}`).test(version.stdout), "version does not say it runs the first release again");
+  await census("after-way-back");
 }
 
 async function stepAgain() {
@@ -517,6 +546,7 @@ async function stepAgain() {
   assert(r.code === 0, `the second update exited ${r.code}`);
   assert(loop.errors === 0, `the loop saw ${loop.errors} failed requests in the second update: ${loop.firstErrors.join("; ")}`);
   await assertRuns(VERSIONS.second);
+  await census("after-second-update");
 }
 
 async function stepLost() {
@@ -539,11 +569,13 @@ async function main() {
   await loadImages(headBase);
   await publish(VERSIONS.first);
   await installFirst(headBase);
+  if (FROM) await check("data made before the update", stepSeed);
   const table = { version: ["version, a newer release shown by the CLI and by Settings", stepVersion], update: [`update to ${VERSIONS.second} from Settings: no failed request, a streamed answer survives`, stepUpdate],
     broken: [`update to ${VERSIONS.broken}, broken on purpose: it fails its check and the installation goes back by itself`, stepBroken], rollback: [`rollback to ${VERSIONS.first}`, stepRollback],
     again: [`the update to ${VERSIONS.second} again, after the rollback`, stepAgain],
     lost: ["the identity keys lost, then `veractl up`", stepLost] };
   for (const s of steps) await check(table[s][0], table[s][1]);
+  assert(problems.length === 0, `the data is not as it was:\n${problems.join("\n")}`);
 }
 
 let failure = null;

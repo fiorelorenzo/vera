@@ -2,6 +2,57 @@
   "fixtures": [
     {
       "match": {
+        "userMessage": "[upd:connector]",
+        "hasToolResult": false
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_upd_connector",
+            "name": "list_projects_mcp_projects",
+            "arguments": {}
+          }
+        ]
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[upd:connector]",
+        "hasToolResult": true
+      },
+      "response": {
+        "content": "The connector answered."
+      }
+    },
+    {
+      "match": {
+        "userMessage": "[upd:ask]",
+        "hasToolResult": false
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "id": "toolu_upd_ask",
+            "name": "ask_user_question",
+            "arguments": {
+              "question": "Which one?",
+              "options": [
+                {
+                  "label": "A",
+                  "value": "a"
+                },
+                {
+                  "label": "B",
+                  "value": "b"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "match": {
         "userMessage": "[upd:stream]"
       },
       "response": {
