@@ -11,9 +11,21 @@
  * a person, so the author alone does not tell their agents from the voices.
  */
 const mongoose = require('mongoose');
-const { logger, installationWork, OWN_BASE_CATEGORY, OWN_DRAFT_CATEGORY } = require('@librechat/data-schemas');
-const { Constants, ResourceType, PrincipalType, actionDelimiter, EToolResources, normalizeServerName, splitMCPToolKey } =
-  require('librechat-data-provider');
+const {
+  logger,
+  installationWork,
+  OWN_BASE_CATEGORY,
+  OWN_DRAFT_CATEGORY,
+} = require('@librechat/data-schemas');
+const {
+  Constants,
+  ResourceType,
+  PrincipalType,
+  actionDelimiter,
+  EToolResources,
+  normalizeServerName,
+  splitMCPToolKey,
+} = require('librechat-data-provider');
 const { LIMITS, truncate } = require('./tenantAgentParts');
 const { isServiceServer } = require('./tenantAccess');
 const { oneBuilder } = require('./tenantBuilder');
@@ -83,7 +95,9 @@ async function deleteOld(user, id) {
 function serversOf(agent) {
   const named = (agent.tools ?? [])
     .filter((tool) => tool.includes(Constants.mcp_delimiter))
-    .map((tool) => tool.slice(tool.lastIndexOf(Constants.mcp_delimiter) + Constants.mcp_delimiter.length));
+    .map((tool) =>
+      tool.slice(tool.lastIndexOf(Constants.mcp_delimiter) + Constants.mcp_delimiter.length),
+    );
   return [...new Set([...named, ...(agent.mcpServerNames ?? [])])].filter(
     (server) => server && !isServiceServer(server),
   );
@@ -180,7 +194,12 @@ async function draftOld(req, id) {
     }
   }
   const taken = (await db().listPersonAgents(user.id)).map((record) => record.name);
-  const name = truncate(String(agent.name ?? '').replace(/[\s\u0085]+/g, ' ').trim(), LIMITS.name);
+  const name = truncate(
+    String(agent.name ?? '')
+      .replace(/[\s\u0085]+/g, ' ')
+      .trim(),
+    LIMITS.name,
+  );
   await agents.makeDraft(user, { empty: true });
   const made = await agents.changeDraft(user, {
     ...(name && { name: agents.freeName(name, taken) }),

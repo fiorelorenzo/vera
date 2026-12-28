@@ -1213,7 +1213,12 @@ describe('the old builder, where there is one builder', () => {
     { door: 'read it expanded', method: 'get', url: (t) => `/agents/${t.id}/expanded`, sync: true },
     { door: 'change it', method: 'patch', url: (t) => `/agents/${t.id}`, sync: true },
     { door: 'delete it', method: 'delete', url: (t) => `/agents/${t.id}`, sync: true },
-    { door: 'give it a picture', method: 'post', url: (t) => `/avatar/${t.id}/avatar/`, sync: true },
+    {
+      door: 'give it a picture',
+      method: 'post',
+      url: (t) => `/avatar/${t.id}/avatar/`,
+      sync: true,
+    },
     {
       door: 'share it',
       method: 'put',
@@ -1332,9 +1337,7 @@ describe('the old builder, where there is one builder', () => {
     expect(await listed('sync')).not.toContain('agent_shared');
 
     delete process.env.VERA_OWN_AGENTS;
-    expect(await listed('owner')).toEqual(
-      expect.arrayContaining(['agent_shared', 'agent_theirs']),
-    );
+    expect(await listed('owner')).toEqual(expect.arrayContaining(['agent_shared', 'agent_theirs']));
     process.env.VERA_OWN_AGENTS = 'true';
   });
 

@@ -38,7 +38,9 @@ jest.mock('~/server/services/ownAgentLevels', () => ({
     const lets = (level, what) => what === 'read' || (level === 'prepare' && what === 'prepare');
     return {
       kept: new Set(
-        calls.filter((call) => lets(levels.get(call.server), kind[call.upstream])).map((c) => c.key),
+        calls
+          .filter((call) => lets(levels.get(call.server), kind[call.upstream]))
+          .map((c) => c.key),
       ),
       unchecked: [],
     };
@@ -200,7 +202,11 @@ test('leaves the old agent, its chats and its schedule byte for byte as they wer
     agent_id: 'agent_ledger',
     updatedAt: at,
   });
-  await collection('Schedule').insertOne({ user: ada._id, agent_id: 'agent_ledger', updatedAt: at });
+  await collection('Schedule').insertOne({
+    user: ada._id,
+    agent_id: 'agent_ledger',
+    updatedAt: at,
+  });
   const snapshot = async () =>
     JSON.stringify([
       await collection('Agent').findOne({ id: 'agent_ledger' }),
