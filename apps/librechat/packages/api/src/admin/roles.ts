@@ -1,4 +1,9 @@
-import { PrincipalType, SystemRoles, partialWithoutDefaults } from 'librechat-data-provider';
+import {
+  PrincipalType,
+  SystemRoles,
+  isOutsiderRole,
+  partialWithoutDefaults,
+} from 'librechat-data-provider';
 import {
   logger,
   RoleConflictError,
@@ -1189,6 +1194,13 @@ export function createAdminRolesHandlers(deps: AdminRolesDeps): {
 
       if (user.role === name) {
         return res.status(200).json({ success: true });
+      }
+
+      /* TENANT-ONLY: a guest and a person account become something else by a new invitation alone. */
+      if (isOutsiderRole(user.role)) {
+        return res.status(403).json({
+          error: 'This account is in no role of the installation; only an invitation changes that',
+        });
       }
 
       if (user.role === SystemRoles.ADMIN && name !== SystemRoles.ADMIN) {

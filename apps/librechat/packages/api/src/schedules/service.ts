@@ -1,4 +1,9 @@
-import { isBalanceRefillDue, Permissions, PermissionTypes } from 'librechat-data-provider';
+import {
+  isOutsiderRole,
+  isBalanceRefillDue,
+  Permissions,
+  PermissionTypes,
+} from 'librechat-data-provider';
 import { logger, runAsSystem, tenantStorage, isRuntimeDisabled } from '@librechat/data-schemas';
 import {
   DEFAULT_SCHEDULE_MCP_CONSENT_LIFETIME_HOURS,
@@ -712,6 +717,10 @@ export function createSchedulesService(
       };
     },
     hasScheduleAccess: async (user) => {
+      /* TENANT-ONLY: a guest's and a person account's schedules stop, whatever the role's permission bits say. */
+      if (isOutsiderRole(user.role)) {
+        return false;
+      }
       const role = await roleDocumentOf(user, methods.getRoleByName); // TENANT-ONLY
       return role?.permissions?.[PermissionTypes.SCHEDULES]?.[Permissions.USE] === true;
     },

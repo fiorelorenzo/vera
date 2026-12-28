@@ -63,6 +63,7 @@ jest.mock('@librechat/api/telemetry', () => ({
 }));
 
 const { isGuestAllowed, isPersonAllowed } = require('~/server/middleware/guestSession');
+const { PERSON_ROUTES } = require('~/server/middleware/personRoutes');
 
 const BOOT_TIMEOUT_MS = 120_000;
 /**
@@ -205,9 +206,13 @@ const EXPECTED_THROUGH_PERSON = [
   'POST /api/auth/refresh',
   'POST /api/auth/requestPasswordReset',
   'POST /api/auth/resetPassword',
+  'POST /api/user/email/change',
+  'POST /api/user/email/verify',
   'POST /api/user/export',
   'POST /api/user/export/ticket',
   'POST /api/user/terms/accept',
+  'POST /api/user/verify',
+  'POST /api/user/verify/resend',
   'PUT /api/tenant/first-minutes',
 ];
 const EXPECTED_THROUGH = [
@@ -550,6 +555,32 @@ describe('a guest session across every route of the head', () => {
         .map(([method, path]) => `${method} ${path}`),
     );
     expect(through).toEqual(EXPECTED_THROUGH_PERSON);
+  });
+
+  it('lists for a person account no address the head does not have', () => {
+    const served = (method, row) =>
+      routes.some(
+        (r) =>
+          (method === '*' || r.method.toUpperCase() === method) &&
+          (r.path === row.replace(/:\w+/g, 'x') ||
+            (r.path === '/api/roles/x' && row === '/api/roles/PERSON')),
+      );
+    expect(PERSON_ROUTES.filter(([method, row]) => !served(method, row))).toEqual([]);
+  });
+
+  it('refuses the run a schedule, a trigger or a held turn sends for an account that is a guest’s or a person’s', async () => {
+    const { generateAgentTriggerToken } = require('@librechat/api');
+    for (const [name, code] of [
+      ['guest-one', 'GUEST_FORBIDDEN'],
+      ['person-one', 'PERSON_FORBIDDEN'],
+    ]) {
+      const doc = await mongoose.models.User.findOne({ email: `${name}@example.test` }).lean();
+      const res = await request(app)
+        .post('/api/agents/chat/agents')
+        .set('Authorization', `Bearer ${await generateAgentTriggerToken(String(doc._id), '5m')}`)
+        .set('x-lc-agent-trigger', '1');
+      expect([res.status, res.body?.code]).toEqual([403, code]);
+    }
   });
 
   it('answers a person account 403 on every route outside its allowlist', async () => {

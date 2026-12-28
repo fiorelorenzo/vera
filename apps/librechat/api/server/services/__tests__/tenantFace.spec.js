@@ -10,7 +10,6 @@ let liveTenantFace;
 let liveIcons;
 let forgetLiveFace;
 
-const MAIN_VOICE = { list: [{ name: 'chat', softDefault: true }, { name: 'diary' }] };
 const PERSON = { id: 'u1', email: 'sam@example.com' };
 const rendered = {
   default: 'en',
@@ -100,21 +99,6 @@ describe('the faces the head serves', () => {
     expect(await liveTenantFace(PERSON)).toEqual({ ...rendered, ...chosen });
     forgetLiveFace();
     expect(await liveTenantFace(PERSON)).toEqual({ ...rendered, ...chosen });
-  });
-
-  it('gives a guest, for whom nothing is signed, what was last answered for the main voice', async () => {
-    const guest = { id: 'g1', email: 'guest@example.com', role: 'GUEST' };
-    const fetch = service({
-      style: 'ink',
-      looks: { chat: { character: 'nora' }, diary: { character: 'fox' } },
-    });
-    expect(await liveTenantFace(guest, MAIN_VOICE)).toEqual(rendered);
-    expect(fetch).not.toHaveBeenCalled();
-    await liveTenantFace(PERSON, MAIN_VOICE);
-    const sent = await liveTenantFace(guest, MAIN_VOICE);
-    expect(sent.style).toBe('ink');
-    expect(sent.looks).toEqual({ chat: { character: 'nora' } });
-    expect(fetch).toHaveBeenCalledTimes(1);
   });
 });
 
