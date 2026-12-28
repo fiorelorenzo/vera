@@ -1921,7 +1921,10 @@ describe('what a connector’s tool says of itself (LOR-1989)', () => {
         res.writeHead(405);
         return res.end();
       }
-      const made = new Server({ name: 'calendar', version: '1.0.0' }, { capabilities: { tools: {} } });
+      const made = new Server(
+        { name: 'calendar', version: '1.0.0' },
+        { capabilities: { tools: {} } },
+      );
       made.setRequestHandler(ListToolsRequestSchema, async () => ({
         tools: [
           offered,
