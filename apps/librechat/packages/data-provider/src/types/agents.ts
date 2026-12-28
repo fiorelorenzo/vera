@@ -1214,6 +1214,8 @@ export type SdkRuntimeBinding = z.infer<typeof sdkRuntimeBindingSchema>;
 export type Agent = {
   _id?: string;
   id: string;
+  /** TENANT-ONLY: with one builder, an agent the person may open and is offered nowhere for a new chat. */
+  notOffered?: boolean;
   name: string | null;
   author?: string | null;
   /** The original custom endpoint name, lowercased */

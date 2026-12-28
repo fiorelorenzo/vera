@@ -74,6 +74,31 @@ const PERSON_ROUTES = [
   ['GET', '/api/memory-browser/tags'],
   ['POST', '/api/memory-browser/items/:a/remove'],
   ['POST', '/api/memory-browser/items/:a/restore'],
+  /*
+   * their chat: the body is rebuilt for them (`services/outsiderTurn.js`), and every id is read as theirs or not at all. Each address is
+   * named, since `/chat/:endpoint` would open steering and queued turns too, which stay closed.
+   */
+  ['POST', '/api/agents/chat'],
+  ['POST', '/api/agents/chat/agents'],
+  ['POST', '/api/agents/chat/resume'],
+  ['POST', '/api/agents/chat/abort'],
+  ['GET', '/api/agents/chat/active'],
+  ['GET', '/api/agents/chat/status/:a'],
+  ['GET', '/api/agents/chat/stream/:a'],
+  ['GET', '/api/convos'],
+  ['GET', '/api/convos/:a'],
+  ['GET', '/api/convos/gen_title/:a'],
+  ['POST', '/api/convos/update'],
+  ['DELETE', '/api/convos'],
+  ['GET', '/api/messages/:a'],
+  ['PUT', '/api/messages/:a/:b'],
+  ['GET', '/api/files'],
+  ['GET', '/api/files/config'],
+  ['POST', '/api/files'],
+  ['POST', '/api/files/images'],
+  ['DELETE', '/api/files'],
+  ['GET', '/api/files/:a/preview'],
+  ['GET', '/api/files/download/:a/:b'],
   ['*', '/api/tenant/first-minutes'],
   /* the teams they are in: each call is judged by their place in the team (`routes/tenantTeams.js`) */
   ['*', '/api/tenant/teams'],

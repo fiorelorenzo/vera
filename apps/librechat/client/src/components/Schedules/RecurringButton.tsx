@@ -3,6 +3,7 @@ import { Repeat } from 'lucide-react';
 import { Button } from '@librechat/client';
 import { PermissionTypes, Permissions, isAgentsEndpoint } from 'librechat-data-provider';
 import type { TConversation } from 'librechat-data-provider';
+import { useAgentsMapContext } from '~/Providers/AgentsMapContext';
 import { useGetStartupConfig } from '~/data-provider';
 import { useHasAccess, useLocalize } from '~/hooks';
 import { hidesFavorite } from '~/components/Nav/Favorites/voiceFavorites';
@@ -13,8 +14,8 @@ import { useSchedulesEnabled } from './useSchedulesEntry';
  * with and the words of the message, to be named, timed and saved by the person. It saves nothing and spends nothing: a voice never creates a
  * schedule by itself, because the spend is the person's to choose. Shown only where the person may create schedules.
  *
- * With the voice picker off, a chat can have been with a voice the form's picker hides (the head refuses to save a schedule on it): the form then
- * opens on the start voice, the one the person has, so it saves.
+ * A chat can have been with an agent the form's picker does not offer (a voice with the picker off, which the head refuses to save a schedule
+ * on, or an agent of the old builder): the form then opens on the start voice, the one the person has.
  */
 export default function RecurringButton({
   text,
@@ -28,6 +29,7 @@ export default function RecurringButton({
   const localize = useLocalize();
   const navigate = useNavigate();
   const { data: startupConfig } = useGetStartupConfig();
+  const agentsMap = useAgentsMapContext();
   const enabled = useSchedulesEnabled(startupConfig?.interface ?? {});
   const canCreate = useHasAccess({
     permissionType: PermissionTypes.SCHEDULES,
@@ -39,7 +41,7 @@ export default function RecurringButton({
   }
   const chatAgentId = isAgentsEndpoint(conversation?.endpoint) ? conversation?.agent_id : undefined;
   const agentId =
-    chatAgentId && hidesFavorite(startupConfig, { agentId: chatAgentId })
+    chatAgentId && hidesFavorite(startupConfig, { agentId: chatAgentId }, agentsMap)
       ? startupConfig?.modelSpecs?.list.find((spec) => spec.default === true)?.preset?.agent_id
       : chatAgentId;
   return (

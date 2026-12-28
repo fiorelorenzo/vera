@@ -41,9 +41,12 @@ jest.mock('~/components/Chat/Input/Reasoning', () => ({
   }),
 }));
 
+let mockOneBuilder = false;
 jest.mock('~/data-provider/Endpoints/queries', () => ({
   ...jest.requireActual('~/data-provider/Endpoints/queries'),
-  useGetStartupConfig: () => ({ data: { interface: { parameters: true } } }),
+  useGetStartupConfig: () => ({
+    data: { interface: { parameters: true }, ...(mockOneBuilder && { ownAgents: true }) },
+  }),
 }));
 
 jest.mock('~/Providers', () => ({
@@ -992,5 +995,21 @@ describe('the open-connections shortcut', () => {
 
     expect(event.defaultPrevented).toBe(true);
     expect(getByTestId('path').textContent).toBe('/settings?area=my-connections');
+  });
+});
+
+describe('the open-agents shortcut', () => {
+  it('opens the Agents page where there is one builder', () => {
+    mockOneBuilder = true;
+    window.localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ openAgents: { mac: 'Meta+Shift+G', other: 'Control+Shift+G' } }),
+    );
+    const { getByTestId } = renderHarness(undefined, '/c/new');
+
+    dispatchKey({ key: 'G', ctrlKey: true, shiftKey: true });
+
+    expect(getByTestId('path').textContent).toBe('/agents');
+    mockOneBuilder = false;
   });
 });

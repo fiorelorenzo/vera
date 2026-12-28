@@ -1,4 +1,5 @@
 import React from 'react';
+import '@testing-library/jest-dom';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import Voices from '../areas/Voices';
 import { EMPTY_STAGED } from '../ops';
@@ -23,7 +24,7 @@ jest.mock('../ToolsEditor', () => ({ ToolsEditor: () => null }));
 jest.mock('../VoiceAvatar', () => ({ VoiceAvatar: () => null }));
 jest.mock('../models/Defaults', () => ({ VoiceModelControl: () => null }));
 jest.mock('../voices/AgentsChoice', () => ({
-  AgentsChoice: () => null,
+  AgentsChoice: () => <div data-testid="agents-choice" />,
   agentsModeOf: () => 'none',
 }));
 
@@ -72,4 +73,11 @@ it("offers the installation's own services to a voice, and ticking one keeps the
     ['voices', 0, 'servers'],
     expect.arrayContaining(['linear', 'dispatch', 'websearch']),
   );
+});
+
+it('offers no choice of where agents are made where there is one builder', () => {
+  const { rerender } = render(<Voices {...props()} />);
+  expect(screen.getByTestId('agents-choice')).toBeInTheDocument();
+  rerender(<Voices {...props()} oneBuilder />);
+  expect(screen.queryByTestId('agents-choice')).not.toBeInTheDocument();
 });

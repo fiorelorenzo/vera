@@ -52,6 +52,12 @@ export type AgentOptions = {
   };
 };
 
+/**
+ * An agent the person made with the old builder, which the Agents page lists to be brought over or deleted: `byRole` where a
+ * role uses it, which keeps it from being deleted, and `others` for how many other people do.
+ */
+export type OldAgent = { id: string; name: string; byRole?: boolean; others?: number };
+
 /** Why the head would not: `field` names the field of the sheet where the code does not say it. */
 export type AgentRefusal = { code?: string; field?: string };
 
@@ -60,11 +66,15 @@ export const OWN_AGENTS_KEY = ['tenant', 'agents'] as const;
 const url = (path = '') => `${apiBaseUrl()}/api/tenant/agents${path}`;
 
 export function useOwnAgentsQuery(enabled: boolean) {
-  return useQuery<{ agents: OwnAgent[] }>(OWN_AGENTS_KEY, () => request.get(url()), {
-    enabled,
-    refetchOnWindowFocus: false,
-    retry: false,
-  });
+  return useQuery<{ agents: OwnAgent[]; old?: OldAgent[] }>(
+    OWN_AGENTS_KEY,
+    () => request.get(url()),
+    {
+      enabled,
+      refetchOnWindowFocus: false,
+      retry: false,
+    },
+  );
 }
 
 export function useAgentOptionsQuery() {
@@ -80,8 +90,17 @@ export function useAgentOptionsQuery() {
 }
 
 /** A copy of the agent `id` as the head names it, to fill a new sheet with. */
-export const copyOwnAgent = (id: string): Promise<{ draft: OwnAgent; dropped: string[] }> =>
-  request.post(url('/draft'), { from: id });
+export const copyOwnAgent = (
+  id: string,
+): Promise<{
+  draft: OwnAgent;
+  dropped: string[];
+  /** Of an old builder's agent: what a sheet cannot hold, and the services left off because nobody could say what they do. */
+  without?: string[];
+  unchecked?: string[];
+  /** Services where something it read asks first, so does not run at `read`. */
+  asking?: string[];
+}> => request.post(url('/draft'), { from: id });
 
 export function useAgentCopyQuery(id: string | null) {
   return useQuery(
@@ -137,6 +156,9 @@ export async function saveOwnAgent(
 
 export const deleteOwnAgent = (id: string): Promise<{ ok: boolean }> =>
   request.delete(url(`/${encodeURIComponent(id)}`));
+
+export const deleteOldAgent = (id: string): Promise<{ ok: boolean }> =>
+  request.delete(url(`/old/${encodeURIComponent(id)}`));
 
 /** The draft a trial runs on, its conversation where it has one, and the connectors left out of it. */
 export type OwnTrial = { draft: string; trial?: string; dropped: string[] };

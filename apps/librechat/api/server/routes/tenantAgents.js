@@ -9,6 +9,7 @@
  *
  *   GET    /api/tenant/agents              { agents, draft }; an agent that lost a connector says which (`lost`)
  *   GET    /api/tenant/agents/options      { connectors: [{ server, label, logo, mine, levels, missing }], look, answer, limits }
+ *   DELETE /api/tenant/agents/old/:id      one of the old builder's (`services/ownAgentOld.js`), which `old` of the list names
  *   POST   /api/tenant/agents/draft        { empty: true } | { from: id } | { edit: id, version }: { draft, dropped }
  *                                          { sentence }: { sheet, asked, failed? }, a sheet prepared from it (`ownAgentDraft.js`);
  *                                          nothing is written. One at a time (`draft_busy`) and 20 an hour (`draft_limit`) a
@@ -32,6 +33,7 @@ const { logger } = require('@librechat/data-schemas');
 const { requireJwtAuth, configMiddleware } = require('~/server/middleware');
 const { isGuest } = require('~/server/services/guestRole');
 const agents = require('~/server/services/tenantOwnAgents');
+const old = require('~/server/services/ownAgentOld');
 const { prepareSheet } = require('~/server/services/ownAgentDraft');
 const { SENTENCE_MAX } = require('~/server/services/ownAgentDraftRules');
 const draftLimiter = require('~/server/middleware/limiters/tenantAgentDraftLimiter');
@@ -70,7 +72,20 @@ const answer = (work) => async (req, res) => {
 
 router.get(
   '/',
-  answer((req) => agents.listAgents(req.user, personLanguage(req.headers))),
+  answer(async (req) => {
+    const [listed, made] = await Promise.all([
+      agents.listAgents(req.user, personLanguage(req.headers)),
+      old.listOld(req.user),
+    ]);
+    return { ...listed, ...(made.length > 0 && { old: made }) };
+  }),
+);
+router.delete(
+  '/old/:id',
+  answer(async (req) => {
+    await old.deleteOld(req.user, req.params.id);
+    return { ok: true };
+  }),
 );
 router.get(
   '/options',
@@ -152,7 +167,12 @@ router.post(
 );
 router.post(
   '/draft',
+  configMiddleware,
   answer((req) => {
+    /* An agent of the old builder is named by the head's own id, an agent of the person's by its record's. */
+    if (typeof req.body?.from === 'string' && req.body.from.startsWith('agent_')) {
+      return old.draftOld(req, req.body.from);
+    }
     if (req.body?.edit !== undefined) {
       named(req.body.version, 'the version an edit starts from');
     }

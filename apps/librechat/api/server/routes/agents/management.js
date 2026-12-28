@@ -35,6 +35,7 @@ const { checkCapability, getEndpointsConfig } = require('~/server/services/Confi
 const v1 = require('~/server/controllers/agents/v1');
 const db = require('~/models');
 const { requireAgentManagementAuth } = require('./middleware');
+const { noBuilder } = require('~/server/services/tenantBuilder');
 
 const router = express.Router();
 const readHandlers = createAgentManagementReadHandlers({
@@ -156,10 +157,12 @@ router.use(requireAgentManagementAuth);
 router.use(requireTermsAcceptance);
 router.use(checkBan);
 
-router.post('/', configMiddleware, createHandler);
+/* TENANT-ONLY: where there is one builder no program makes or changes an agent either. */
+router.post('/', noBuilder, configMiddleware, createHandler);
 router.get('/', readHandlers.list);
 router.post(
   '/:id/files',
+  noBuilder,
   configMiddleware,
   fileUploadIpLimiter,
   fileUploadUserLimiter,
@@ -170,10 +173,10 @@ router.post(
   handleUploadError,
 );
 router.get('/:id/files', fileHandlers.list);
-router.delete('/:id/files/:fileId', fileHandlers.remove);
+router.delete('/:id/files/:fileId', noBuilder, fileHandlers.remove);
 router.get('/:id', readHandlers.get);
-router.patch('/:id', configMiddleware, updateHandler);
-router.delete('/:id', deleteHandler);
+router.patch('/:id', noBuilder, configMiddleware, updateHandler);
+router.delete('/:id', noBuilder, deleteHandler);
 
 router.use((_req, res) => {
   const { status, body } = mapAgentManagementError('not_found');

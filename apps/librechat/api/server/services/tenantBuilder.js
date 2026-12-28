@@ -1,0 +1,151 @@
+/**
+ * TENANT-ONLY. Never goes upstream: see docs/develop/head/new-chat.md ("One builder").
+ *
+ * With `VERA_OWN_AGENTS` on there is one builder, the Agents page, and the head's agent builder is closed: the routes that
+ * make, change, copy or share an agent answer only to the installation's agent sync, and an agent that is neither the
+ * installation's nor the person's own is marked `notOffered` for them. With it off nothing here refuses or marks anything.
+ *
+ * The sync is told from a person by two things together: its request says so (`x-vera-sync`, which every script of the
+ * installation that reads or writes agents sends, `src/shared/head-agents.mjs`), and its account is an administrator that
+ * holds the installation's agents (before the first sync made one, any administrator). The header alone tells the sync's run
+ * from the owner's browser, where a password installation's sync signs in as the owner.
+ */
+const { personLanguage } = require('@librechat/api');
+const { OWN_AGENT_PREFIX, installationWork } = require('@librechat/data-schemas');
+const { SystemRoles, isMessageFileUpload } = require('librechat-data-provider');
+
+const db = () => require('~/models');
+
+const SYNC_HEADER = 'x-vera-sync';
+/** The category of a voice's helper, which the sync writes and nobody picks. */
+const HELPER_CATEGORY = 'helper';
+
+const CLOSED = {
+  en: 'Agents are made and changed on the Agents page.',
+  it: 'Gli agenti si creano e si modificano dalla pagina Agenti.',
+};
+
+const oneBuilder = () => process.env.VERA_OWN_AGENTS === 'true';
+
+/** The agents of the installation's voices: what the render told the head, and what its list of voices names. */
+function installationAgentIds(config) {
+  const { voiceAgentIds } = require('./tenantVoices');
+  const ids = voiceAgentIds(config?.modelSpecs);
+  try {
+    for (const id of Object.keys(JSON.parse(process.env.TENANT_VOICE_AGENTS || '{}'))) {
+      ids.add(id);
+    }
+  } catch {
+    /* A map that does not read names no voice. */
+  }
+  return [...ids];
+}
+
+/** Whether the request is the installation's agent sync. */
+async function isSync(req) {
+  if (req.headers[SYNC_HEADER] !== '1' || req.user?.role !== SystemRoles.ADMIN) {
+    return false;
+  }
+  const ids = installationAgentIds(req.config);
+  if (ids.length === 0) {
+    return true;
+  }
+  const voices = await installationWork('installation-record', () =>
+    db().getAgents({ id: { $in: ids } }, { author: 1 }),
+  );
+  return (
+    voices.length === 0 || voices.some((voice) => String(voice.author) === String(req.user.id))
+  );
+}
+
+const refuse = (req, res) =>
+  res
+    .status(403)
+    .json({ error: 'tenant_builder_closed', message: CLOSED[personLanguage(req.headers)] });
+
+/** For a route of the old builder the sync needs: it alone passes. */
+async function syncOnly(req, res, next) {
+  try {
+    if (!oneBuilder() || (await isSync(req))) {
+      return next();
+    }
+    return refuse(req, res);
+  } catch (error) {
+    return next(error);
+  }
+}
+
+/** For a route of the old builder nothing needs any more. */
+const noBuilder = (req, res, next) => (oneBuilder() ? refuse(req, res) : next());
+
+/**
+ * Whether a request would write the knowledge of an agent of the old builder, which only that builder did: an upload that
+ * is no message's attachment, or a removal. An agent's own files are the sync's to keep.
+ * @param {import('express').Request} req
+ * @param {{ agent_id?: string, message_file?: boolean | string }} metadata what the request says of the file
+ */
+async function writesClosedAgent(req, { agent_id: agentId, message_file: messageFile }) {
+  return (
+    oneBuilder() &&
+    typeof agentId === 'string' &&
+    agentId.startsWith('agent_') &&
+    !isMessageFileUpload(messageFile) &&
+    !(await isSync(req))
+  );
+}
+
+/**
+ * Whether an agent document is one `req.user` is offered for a new chat: the installation's, or their own made on the Agents
+ * page. One made with the old builder keeps running where it already does, and is offered nowhere.
+ * @returns {(agent: { id: string, author?: unknown, category?: string }) => boolean}
+ */
+function offeredTo(req) {
+  const installation = new Set(installationAgentIds(req.config));
+  const userId = String(req.user.id);
+  return (agent) =>
+    installation.has(agent.id) ||
+    agent.category === HELPER_CATEGORY ||
+    (agent.id.startsWith(OWN_AGENT_PREFIX) && String(agent.author) === userId);
+}
+
+/**
+ * `entries` (presets) without those of an agent the person is not offered. One that names no agent, or an agent
+ * that is not there, is left as it is.
+ * @template E
+ * @param {import('express').Request} req
+ * @param {E[]} entries
+ * @param {(entry: E) => string | null | undefined} agentIdOf
+ * @returns {Promise<E[]>}
+ */
+async function onlyOffered(req, entries, agentIdOf) {
+  if (!oneBuilder()) {
+    return entries;
+  }
+  const named = [
+    ...new Set(
+      entries.map(agentIdOf).filter((id) => typeof id === 'string' && id.startsWith('agent_')),
+    ),
+  ];
+  if (named.length === 0) {
+    return entries;
+  }
+  const stored = await installationWork('grant-check', () =>
+    db().getAgents({ id: { $in: named } }, { id: 1, author: 1, category: 1 }),
+  );
+  const offered = offeredTo(req);
+  const hidden = new Set(stored.filter((agent) => !offered(agent)).map((agent) => agent.id));
+  return entries.filter((entry) => !hidden.has(agentIdOf(entry)));
+}
+
+module.exports = {
+  SYNC_HEADER,
+  oneBuilder,
+  installationAgentIds,
+  isSync,
+  syncOnly,
+  noBuilder,
+  refuse,
+  writesClosedAgent,
+  offeredTo,
+  onlyOffered,
+};

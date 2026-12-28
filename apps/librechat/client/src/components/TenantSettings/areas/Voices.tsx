@@ -351,17 +351,19 @@ export default function Voices(p: AreaProps) {
         })}
       </ul>
 
-      <Block
-        title={localize('com_tenant_settings_voices_agents_title')}
-        help={localize('com_tenant_settings_voices_agents_help')}
-      >
-        <AgentsChoice
-          value={agentsModeOf(currentValue(p.state.config, p.staged, ['access', 'agents']))}
-          // `access` is the people's: the service asks for `users.manage`, so the control is only live for who holds it.
-          disabled={!p.state.capabilities.includes('users.manage')}
-          onChange={(next) => p.onChange(['access', 'agents'], next)}
-        />
-      </Block>
+      {p.oneBuilder ? null : (
+        <Block
+          title={localize('com_tenant_settings_voices_agents_title')}
+          help={localize('com_tenant_settings_voices_agents_help')}
+        >
+          <AgentsChoice
+            value={agentsModeOf(currentValue(p.state.config, p.staged, ['access', 'agents']))}
+            // `access` is the people's: the service asks for `users.manage`, so the control is only live for who holds it.
+            disabled={!p.state.capabilities.includes('users.manage')}
+            onChange={(next) => p.onChange(['access', 'agents'], next)}
+          />
+        </Block>
+      )}
     </div>
   );
 }

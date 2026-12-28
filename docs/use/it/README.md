@@ -5,6 +5,7 @@ Come si usa Vera, una pagina per cosa da fare. In inglese: [../README.md](../REA
 - [Cosa fa Vera](what-vera-does.md)
 - [La prima chat](first-chat.md)
 - [Gli agenti](voices.md)
+- [I tuoi agenti](agents.md): dove l'installazione li ha attivi.
 - [Chiedere di fare qualcosa e approvarlo](asking-and-approving.md)
 - [Progetti e pianificazione](projects-and-planning.md)
 - [La memoria](memory.md)
