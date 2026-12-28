@@ -93,6 +93,21 @@ export function isChatRead(
   );
 }
 
+/** Whether a chat runs some call of this tool without a card, whatever that call's arguments must be. */
+export function isChatFreeByName(
+  policy: TToolApprovalPolicy | undefined,
+  toolName: string,
+): boolean {
+  const ruled = (rules: readonly TToolApprovalChatCall[] | undefined) =>
+    rules?.some((rule) => rule.tools.includes(toolName)) === true;
+  return (
+    policy?.chat?.reads?.includes(toolName) === true ||
+    isHintedRead(policy, toolName) ||
+    ruled(policy?.chat?.readCalls) ||
+    ruled(policy?.chat?.writeCalls)
+  );
+}
+
 /** Whether a chat runs this call without a card: a read, or a change that can be undone. */
 export function isChatFree(
   policy: TToolApprovalPolicy | undefined,

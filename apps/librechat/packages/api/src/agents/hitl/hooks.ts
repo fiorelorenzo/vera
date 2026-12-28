@@ -148,6 +148,36 @@ export function buildToolApprovalHooks(
   return built;
 }
 
+/**
+ * TENANT-ONLY: why a call the run would ask about is refused instead, or undefined to let it ask. Asked only of a call
+ * some hook answered `ask` for, so it can only tighten.
+ */
+export type AskRefusal = (
+  input: Parameters<ToolApprovalHook>[0],
+) => Promise<string | undefined> | string | undefined;
+
+const registeredRefusals: ((context: ToolApprovalHookContext) => AskRefusal | undefined)[] = [];
+
+/** TENANT-ONLY: registers a refusal (process-wide, once at startup); returns what removes it. */
+export function registerAskRefusal(
+  factory: (context: ToolApprovalHookContext) => AskRefusal | undefined,
+): () => void {
+  registeredRefusals.push(factory);
+  return () => {
+    const index = registeredRefusals.indexOf(factory);
+    if (index >= 0) {
+      registeredRefusals.splice(index, 1);
+    }
+  };
+}
+
+/** TENANT-ONLY: the refusals of one run. */
+export function buildAskRefusals(context: ToolApprovalHookContext): AskRefusal[] {
+  return registeredRefusals
+    .map((factory) => factory(context))
+    .filter((refusal): refusal is AskRefusal => refusal != null);
+}
+
 /** Whether any resolved hook matcher can run for one of the supplied tool names. */
 export function resolvedToolApprovalHooksCanMatch(
   hooks: readonly ResolvedToolApprovalHook[],

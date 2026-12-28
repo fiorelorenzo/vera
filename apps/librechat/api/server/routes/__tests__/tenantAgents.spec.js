@@ -19,6 +19,24 @@ jest.mock('~/models', () => {
 const mockConfigs = jest.fn();
 jest.mock('~/server/services/MCP', () => ({
   resolveAllMcpConfigs: (...args) => mockConfigs(...args),
+  getMCPSetupData: async () => ({}),
+}));
+jest.mock('~/server/services/tenantMcpCall', () => ({ needsSignIn: async () => false }));
+/* What the person's connectors list, and what Settings says of it: the levels of the options come from the two. */
+const mockTools = (server) =>
+  Object.fromEntries(
+    ['get_x', 'draft_x', 'send_x'].map((tool) => [
+      `${tool}_mcp_${server}`,
+      { serverToolName: tool, function: { name: `${tool}_mcp_${server}` } },
+    ]),
+  );
+jest.mock('~/server/services/Config', () => ({
+  getMCPServerTools: async (_user, server) => (server === 'adamail' ? null : mockTools(server)),
+  getLastMCPServerTools: async () => null,
+}));
+jest.mock('~/server/services/Tools/mcp', () => ({ reinitMCPServer: async () => null }));
+jest.mock('~/server/services/tenantChoices', () => ({
+  fetchAgentConnectorTools: async () => ({ crm: { reads: ['get_x'], denied: [] } }),
 }));
 /* The permission service's imports reach the app's configuration, which these specs have none of. */
 jest.mock('~/server/services/Config/app', () => ({ getAppConfig: jest.fn() }));
@@ -31,6 +49,13 @@ const mockPeople = new Map();
 jest.mock('~/server/middleware', () => ({
   requireJwtAuth: (req, _res, next) => {
     req.user = mockPeople.get(req.get('x-user'));
+    next();
+  },
+  configMiddleware: (req, _res, next) => {
+    const allow = ['get_x_mcp_*', 'draft_x_mcp_*'];
+    req.config = {
+      endpoints: { agents: { toolApproval: { enabled: true, mode: 'default', allow } } },
+    };
     next();
   },
 }));
@@ -120,11 +145,32 @@ beforeEach(async () => {
 
 it('offers the connectors the person reaches, none of the installation', async () => {
   const { body } = await as('ada').get('/options').expect(200);
+  const none = (why) => ({ levels: [], missing: { read: why, prepare: why, write: why } });
   expect(body.connectors).toEqual([
-    { server: 'adamail', label: 'Ada mail', logo: expect.any(String), mine: true },
-    { server: 'crm', label: 'Sales CRM', logo: expect.any(String), mine: true },
-    { server: 'wiki', label: 'Team wiki', logo: '/wiki.svg', mine: false },
+    {
+      server: 'adamail',
+      label: 'Ada mail',
+      logo: expect.any(String),
+      mine: true,
+      ...none('not_listed'),
+    },
+    {
+      server: 'crm',
+      label: 'Sales CRM',
+      logo: expect.any(String),
+      mine: true,
+      levels: ['read', 'prepare', 'write'],
+      missing: {},
+    },
+    {
+      server: 'wiki',
+      label: 'Team wiki',
+      logo: '/wiki.svg',
+      mine: false,
+      ...none('not_classified'),
+    },
   ]);
+  expect(JSON.stringify(body)).not.toContain('send_x');
   expect((await as('bea').get('/options')).body.connectors.map((c) => c.server)).toEqual([
     'crm',
     'wiki',

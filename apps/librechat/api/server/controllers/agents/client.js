@@ -292,6 +292,7 @@ const {
 const { resolveConfigServers, getAccessibleMcpServerNames } = require('~/server/services/MCP');
 const { getMCPServerTools } = require('~/server/services/Config');
 const { questionsFor } = require('~/server/services/approvalQuestions');
+const { lostMetadata } = require('~/server/services/ownAgentLevels');
 const { textWriterFor } = require('~/server/services/textWriter');
 const { secondReadFor } = require('~/server/services/secondRead');
 const { withoutModelOverride } = require('~/server/services/tenantModel');
@@ -4102,6 +4103,11 @@ class AgentClient extends BaseClient {
     const turnModel = this.options?.req?._turnModelRef;
     if (typeof turnModel === 'string' && turnModel !== '') {
       metadata.model = turnModel;
+    }
+    /** TENANT-ONLY: the connectors a person's own agent went on without (docs/develop/head/new-chat.md, "A lost connector"). */
+    const lostConnectors = lostMetadata(this.options?.req, this.currentMessages);
+    if (lostConnectors) {
+      metadata.lostConnectors = lostConnectors;
     }
     /** TENANT-ONLY: which model wrote the text of which call (`[{ toolCallId, model }]`, docs/develop/head/approvals.md, "Text in your name"). */
     const writing = this.textWriter?.models();

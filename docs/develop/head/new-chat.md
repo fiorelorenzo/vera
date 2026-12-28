@@ -84,7 +84,7 @@ The installation's own services (`serviceServers` of `TENANT_ACCESS`: memory, es
 
 `TENANT-ONLY`. A person's own agents are records of the `personagents` collection: a name, a description, a look (any character, not only the first agent's women), how it answers, instructions, a model and the connectors it may use, each at `read`, `prepare` or `write`. At most one record is a draft, the sheet being filled in; only saved agents are listed. A record is its owner's alone: it is erased and exported with them.
 
-**A saved agent runs, nothing opens it yet.** No page shows these agents, and the rest of the decision ("An agent starts from one sentence said to Vera" in [decisions](../decisions.md)) is not built: `VERA_OWN_AGENTS` keeps the routes closed, they answer 404 unless it is `true`, which nothing sets. A whole-server entry brings every tool the person's connection lists, one that every voice denies included, until the levels are built: the routes must not open before that.
+**A saved agent runs, nothing opens it yet.** No page shows these agents, and the rest of the decision ("An agent starts from one sentence said to Vera" in [decisions](../decisions.md)) is not built: `VERA_OWN_AGENTS` keeps the routes closed, they answer 404 unless it is `true`, which nothing sets.
 
 **Who reaches one.** The person, and nobody else: no administrator, not the sync account, no program. Two rules hold it.
 
@@ -119,11 +119,29 @@ With `VERA_OWN_AGENTS` off no record is read and nobody has a voice of their own
 | Memory gate | A write carries no client tag, into the person's one archive. Any other agent the tenant does not know is still refused when a voice works for a client. An agent that holds a client's connector therefore writes what it reads there untagged, and so does every own agent where the lending voice works for a client: the quick prompts' digest and the rounds, which skip `client:` memories, read these. |
 | Rounds, outside apps, program keys | None. |
 
+**Levels of a connector** (`api/server/services/ownAgentLevels.js`). The record names a level for each connector. The same rule is applied to the definitions the model receives, whole-server entries expanded, and again where a call runs (direct, parallel, found by `tool_search`, after an approval, in a resumed or scheduled turn), with the record read at that moment: a lowered level holds for the next call of a turn already running, and a connector taken off the agent is off.
+
+| Level | What it lets through |
+| --- | --- |
+| `write` | Every tool of the connector. What asks today still asks. |
+| `prepare` | Every tool some call of which runs with no approval card. A call that would ask is refused, never asked (`registerAskRefusal`, `packages/api/src/agents/hitl/hooks.ts`): a rule on the call's arguments, a connector that changed its tools and the hooks that ask are all judged on the call itself. |
+| `read` | Of those, the ones known to only read. |
+
+A tool nobody classified counts as a write: it is never read at `read`. A tool every voice that mounts the connector denies (`deny`, `keep`) comes back at no level; a connector no voice mounts has its own rules alone. A browser mount offers `write` alone, because what a call of it does is known only as it runs.
+
+Both questions about a tool are the Settings service's (`POST /v1/agents/tools`, `src/services/settings/agent-connectors.mjs`): what only reads is what the tenant file (`readTools`, never `writeTools` or `approval`) and the catalog say, plus a `readOnlyHint` somebody accepted when the connector was, as for [Vera's rounds](#initiative-veras-own-rounds); the product's own web search reads. A server the file does not declare has no known read. When the service cannot be asked, nothing of a connector is offered or run, since neither what reads nor what is denied can be told.
+
+The installation's own services (memory, the workspace and its sandbox, escalation, planning, artifacts and the rest of the list in `src/tenant/service-servers.mjs`) are not connectors: an agent holds the ones the first agent mounts, with their own approval rules, and no level applies. An agent has no code environment. The product's web search and the projects service are connectors, chosen and levelled like any other.
+
+`GET /options` says for each connector the person reaches which levels it can offer (`levels`) and why each other one is missing (`missing`): `nothing_read_only`, `everything_asks`, `same_as_read` or `same_as_write` (`prepare` is offered only where it differs from both), `browser`, `all_denied`, `not_listed` (its tools could not be listed), `not_classified` (Settings did not answer), `unavailable` (lost).
+
+**A lost connector** is one the person's role no longer reaches, the installation no longer has, or they have no account or sign-in on that would answer. Its turn is built without it, a call of it is refused, the model is told once which services are missing, and the answer carries one line for the person (`metadata.lostConnectors`, shown under the answer), `<service> is no longer available. <agent> goes on without it.`, in their language, not repeated while the thread's previous answer already went without it. `GET /api/tenant/agents` lists it on the agent's record (`lost`, with the same line). No sign-in is offered in the chat: it is restored where connectors are, and then works again with no edit.
+
 An agent is named to its person alone. Where an administrator reads other people's rows (usage by agent, the approval ledger) it is "A personal agent". With `VERA_OWN_AGENTS` off no agent id of this kind reaches any service.
 
 **Deleting an agent** removes its document and its record and unbinds its projects. Nothing of the person's is removed: the folder `own-<record id>`, its trash and its sandbox home stay in their workspace. The Files page shows the folder under that id, and they can move or delete the files in it; the emptied folder, like any voice's, is not deleted there, and it and the sandbox home, which no page shows, stay until the person is erased. Its chats stay readable; its plans stay. A draft saved in its desktop and not copied back expires like any other, after 24 hours. No later agent gets the same id, so none inherits the folder. Erasing the person removes all of it.
 
-**Routes** (`/api/tenant/agents`, the signed-in person alone, never a guest; another person's agent is not found, for an administrator too): `GET /` and `/options`; `POST /draft` with `{ empty: true }`, `{ from: <id> }` (a new agent starting as that one) or `{ edit: <id> }` (`{ sentence }` answers 501); `PUT /draft`; `POST /draft/save`; `DELETE /draft`; `DELETE /:id`.
+**Routes** (`/api/tenant/agents`, the signed-in person alone, never a guest; another person's agent is not found, for an administrator too): `GET /` and `/options`; `POST /draft` with `{ empty: true }`, `{ from: <id> }` (a new agent starting as that one) or `{ edit: <id> }` (`{ sentence }` answers 501); `PUT /draft`; `POST /draft/save`; `DELETE /draft`; `DELETE /:id`. An agent that lost a connector says which (`lost`).
 
 **Rules** (`api/server/services/tenantOwnAgents.js`): only ids the head knows are kept; a connector the person does not reach now is dropped and named in the answer, at a change and again at the save; names are trimmed, one line, and unique among the person's agents. A person has at most 20 agents, each at most 30 connectors, 40 characters of name, 160 of description and 8000 of instructions.
 

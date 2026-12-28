@@ -150,8 +150,9 @@ const isRefusal = (error) => error?.code === NOT_READY_CODE;
 
 /**
  * The agent `document` stands for, as a turn of `req.user`'s runs it: the base first, their text after, the first agent's
- * base tools, skills and model, and the connectors they chose. Null when the record is not theirs or is gone. Refuses
- * (`userFacingText`) rather than run without the base.
+ * base tools, skills and model, and the connectors they chose, without the ones they have lost since, which its model is
+ * told of (`ownAgentLevels.js`). Null when the record is not theirs or is gone. Refuses (`userFacingText`) rather than run
+ * without the base.
  */
 async function compile(req, document) {
   const recordId = stripAgentIdSuffix(document.id).slice(OWN_AGENT_PREFIX.length);
@@ -167,6 +168,10 @@ async function compile(req, document) {
   /* What this turn's calls may be signed with (`tenantIdentity.js`): the record was just read as this person's. */
   require('./tenantIdentity').noteOwnTurn(req.user.id, ownVoiceId(record.id), first.id);
   const tools = await baseTools(req, first);
+  const { lostConnectors, noteLost } = require('./ownAgentLevels');
+  const lost = await lostConnectors(req.user, record.connectors);
+  const gone = new Set(lost.map(({ server }) => server));
+  const note = noteLost(req, document.id, record.name, lost);
   return {
     ...pick(document, IDENTITY_FIELDS),
     ...pick(first, SKILL_FIELDS),
@@ -182,9 +187,15 @@ async function compile(req, document) {
     /* How this agent is asked to answer, added to the turn as for the first agent (`tenantVera.js`). */
     ownAnswer: record.answer,
     instructions: `${instructions}\n\n${personPart(record)}`,
-    tools: [...tools, ...record.connectors.map(({ server }) => `${WHOLE_SERVER}${server}`)],
+    tools: [
+      ...tools,
+      ...record.connectors
+        .filter(({ server }) => !gone.has(server))
+        .map(({ server }) => `${WHOLE_SERVER}${server}`),
+    ],
     tool_options: toolOptions(first, tools),
     subagents: { enabled: false, allowSelf: false, agent_ids: [] },
+    ...(note && { additional_instructions: note }),
   };
 }
 
