@@ -183,11 +183,15 @@ export async function syncOwnKeyHolders({
   }
 }
 
-/** A signed identity only the question about a key accepts: what the head signs for the rest of the Settings service reads no key. */
-function keyIdentity(uid: string, email: string, tenantId?: string): string {
+/**
+ * A signed identity only the question about a key accepts: what the head signs for the rest of the Settings service reads no key. The role
+ * goes with it: without it the head would sign a person account as a member.
+ */
+function keyIdentity(uid: string, email: string, role?: string, tenantId?: string): string {
   const signed = resolveTenantPlaceholders('{{VERA_IDENTITY:own-key}}', {
     id: uid,
     email,
+    role,
     tenantId,
   });
   return signed.includes('{{') ? '' : signed;
@@ -300,7 +304,8 @@ export async function ownKeyFor({
     }
     return none();
   }
-  const identity = UID.test(uid) && email !== '' ? keyIdentity(uid, email, user.tenantId) : '';
+  const identity =
+    UID.test(uid) && email !== '' ? keyIdentity(uid, email, role, user.tenantId) : '';
   if (identity === '') {
     throw refusalError(OWN_KEY_AWAY_CODE);
   }
