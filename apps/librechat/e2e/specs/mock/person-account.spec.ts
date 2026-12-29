@@ -416,7 +416,7 @@ test('somebody only in a team finds their own app and no closed door', async ({
     buffer: Buffer.from('October is billed on the last Friday.'),
   });
   expect((await uploaded).ok()).toBeTruthy();
-  await expect(page.getByText('note.txt')).toBeVisible();
+  await expect(page.getByText('note.txt').first()).toBeVisible();
   await look('attached');
 
   /* The open chat's own menu: export, rename and delete, and nothing the head would refuse. */
