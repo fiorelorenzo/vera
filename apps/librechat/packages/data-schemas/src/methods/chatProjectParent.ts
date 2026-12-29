@@ -40,7 +40,9 @@ export async function assertChatProjectParent(
   parentId: string,
   projectId?: string,
 ): Promise<void> {
-  const rows = await ChatProject.find({ user }).select('_id parentProjectId').lean<Link[]>();
+  const rows = await ChatProject.find({ user, teamId: null })
+    .select('_id parentProjectId')
+    .lean<Link[]>();
   const parents = new Map(rows.map((row) => [String(row._id), row.parentProjectId ?? null]));
   if (!parents.has(parentId)) {
     throw new ChatProjectParentError('not_found');

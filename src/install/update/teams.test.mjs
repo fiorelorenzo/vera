@@ -26,7 +26,7 @@ function state(composeText) {
 test("teams wait for the release a rollback goes back to to know person accounts and team shares", () => {
   const older = state("name: vera\nservices: {}\n");
   const half = state("name: vera\nx-vera-knows: [person-accounts]\n");
-  const knowing = state("name: vera\nx-vera-knows: [person-accounts, team-shares]\n");
+  const knowing = state("name: vera\nx-vera-knows: [person-accounts, team-shares, team-projects]\n");
   const fresh = state();
   try {
     assert.equal(teamsRefusal(older, { ownVera: true }), TEAMS_REFUSAL);

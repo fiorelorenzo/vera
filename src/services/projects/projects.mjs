@@ -81,7 +81,8 @@ export function createProjects({ store, records, tenant = () => null, frame = ()
   async function seed(caller, project, { writing = false } = {}) {
     if (project.access === "viewer" || (caller.machine === OUTSIDE_CALLER && !writing) || store.exists(project.id)) return;
     const own = `${FRAME}-${project.userId}`;
-    const mine = project.id === own ? [] : await store.files(own);
+    // A team's project starts from the installation's frame: the pages of whoever it came from are not the team's.
+    const mine = project.teamId || project.id === own ? [] : await store.files(own);
     const changes = mine.length
       ? await Promise.all(mine.map(async (file) => ({ path: file.path, content: await store.blob(own, file.version) })))
       : Object.entries(frame()).map(([path, content]) => ({ path, content }));

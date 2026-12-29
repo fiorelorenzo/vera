@@ -138,8 +138,8 @@ async function withoutEndedOwners(
   const User = mongoose.models.User as Model<IUser>;
   const [owned, ended] = await installationWork('grant-check', async () => {
     const projects = await ChatProject.find({ _id: { $in: [...shared.keys()] } })
-      .select('user')
-      .lean<Array<{ _id: Types.ObjectId; user: string }>>();
+      .select('user teamId')
+      .lean<Array<{ _id: Types.ObjectId; user: string; teamId?: Types.ObjectId }>>();
     const owners = projects.map((project) => String(project.user)).filter(isValidObjectIdString);
     const gone = await User.find({ _id: { $in: owners }, accessEndedAt: { $ne: null } })
       .select('_id')
@@ -149,7 +149,8 @@ async function withoutEndedOwners(
   const owners = new Map<string, string>();
   for (const project of owned) {
     const owner = String(project.user);
-    if (ended.has(owner)) {
+    /* What a team owns keeps opening whoever it came from. */
+    if (ended.has(owner) && project.teamId == null) {
       shared.delete(String(project._id));
     } else {
       owners.set(String(project._id), owner);
@@ -201,10 +202,15 @@ export async function detachUnsharedChats(
   const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument>;
   const Conversation = mongoose.models.Conversation as Model<IConversation>;
   await installationWork('grant-change', async () => {
-    const project = await ChatProject.findById(projectId).select('user').lean<{ user: string }>();
+    const project = await ChatProject.findById(projectId)
+      .select('user teamId')
+      .lean<{ user: string; teamId?: unknown }>();
     const filed = await Conversation.distinct('user', { chatProjectId: projectId });
     for (const user of filed.map(String)) {
-      if (user === project?.user || (await sharedChatProjects(mongoose, user)).has(projectId)) {
+      if (
+        (user === project?.user && project.teamId == null) ||
+        (await sharedChatProjects(mongoose, user)).has(projectId)
+      ) {
         continue;
       }
       await Conversation.updateMany(
@@ -238,7 +244,7 @@ export async function leaveUnreachableProjects(
     return;
   }
   const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument>;
-  const own = await ChatProject.find({ user, _id: { $in: others } })
+  const own = await ChatProject.find({ user, teamId: null, _id: { $in: others } })
     .select('_id')
     .lean<Array<{ _id: unknown }>>();
   const owned = new Set(own.map((project) => String(project._id)));

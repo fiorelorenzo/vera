@@ -6,7 +6,7 @@ const express = require('express');
 const request = require('supertest');
 const mongoose = require('mongoose');
 const { MongoMemoryServer } = require('mongodb-memory-server');
-const { tenantStorage, createModels } = require('@librechat/data-schemas');
+const { runAsSystem, tenantStorage, createModels } = require('@librechat/data-schemas');
 const { AccessRoleIds, ResourceType, PrincipalType } = require('librechat-data-provider');
 
 /* A database of its own on a loaded machine outlasts the default. */
@@ -673,6 +673,147 @@ describe('the instructions of a project given to a team', () => {
     await takeBack(ada, teams.made).expect(200);
     expect(await read(dan)).not.toHaveProperty('instructionsTeam');
     await write(dan, 'No.', (await read(dan)).contextRevision ?? 0).expect(403);
+  });
+});
+
+describe('a project a team owns (`teamId`, which nothing writes yet)', () => {
+  const url = () => `/api/projects/${things.project}`;
+  const projectId = () => new mongoose.Types.ObjectId(things.project);
+  const status = async (user, method, path = '', body) =>
+    (await request(app)[method](`${url()}${path}`).set('x-user', user.id).send(body)).status;
+  const record = () => models.ChatProject.collection.findOne({ _id: projectId() });
+
+  const granted = (principalType, principalId, permBits) => ({
+    principalType,
+    principalId,
+    resourceType: 'project',
+    resourceId: projectId(),
+    permBits,
+    tenantId: 'alpha',
+  });
+  /* The grants the record is seeded with, which a delete takes away. */
+  let grants;
+
+  /* Ada manages the team; the project came from Bea, a member of it; Dan is named to read it; Cal left; Eve's access ended. */
+  async function owned() {
+    const { ada, bea, cal, dan, quin } = people;
+    const eve = await account('Eve');
+    await models.VeraMembership.collection.updateOne(
+      { teamId: teams.made, userId: ada._id },
+      { $set: { roles: ['owner'] } },
+    );
+    await join(teams.made, eve, ['owner']);
+    await models.User.collection.updateOne(
+      { _id: eve._id },
+      { $set: { accessEndedAt: new Date() } },
+    );
+    await join(teams.made, cal);
+    await models.VeraMembership.collection.deleteOne({ teamId: teams.made, userId: cal._id });
+    await models.ChatProject.collection.updateOne(
+      { _id: projectId() },
+      { $set: { user: bea.id, teamId: teams.made, instructions: 'Ours.' } },
+    );
+    grants = () =>
+      models.AclEntry.collection.insertMany([
+        granted('team', teams.made, 3),
+        granted('user', dan._id, 1),
+      ]);
+    await grants();
+    return { manager: ada, from: bea, viewer: dan, leaver: cal, outsider: quin, ended: eve };
+  }
+
+  /* Each verb on the record as it was seeded, so that one actor's change is not the next one's answer. */
+  const VERBS = {
+    open: (user) => status(user, 'get'),
+    rename: (user) => status(user, 'patch', '', { name: 'Renamed' }),
+    instruct: async (user) =>
+      status(user, 'put', '/instructions', {
+        instructions: `By ${user.name}.`,
+        contextRevision: (await record()).contextRevision ?? 0,
+      }),
+    history: (user) => status(user, 'get', '/instructions/history'),
+    clear: (user) => status(user, 'delete', '/instructions/history'),
+    share: async (user) =>
+      (await request(app).get(`/api/permissions/project/${things.project}`).set('x-user', user.id))
+        .status,
+    delete: async (user) => {
+      const before = await record();
+      const answer = await status(user, 'delete');
+      const gone = (await record()) == null;
+      if (gone) {
+        await models.ChatProject.collection.insertOne(before);
+        await grants();
+      }
+      return `${answer}${gone ? ' gone' : ''}`;
+    },
+  };
+
+  it('is the manager’s to run and nobody’s by name, the person it came from included', async () => {
+    const actors = await owned();
+    const table = {};
+    for (const [name, user] of Object.entries(actors)) {
+      table[name] = {};
+      for (const [verb, run] of Object.entries(VERBS)) {
+        table[name][verb] = await run(user);
+      }
+    }
+    const none = {
+      open: 404,
+      rename: 404,
+      instruct: 404,
+      history: 404,
+      clear: 404,
+      share: 404,
+      delete: expect.stringMatching(/^\d+$/),
+    };
+    expect(table).toEqual({
+      manager: {
+        open: 200,
+        rename: 200,
+        instruct: 200,
+        history: 200,
+        clear: 204,
+        share: 200,
+        delete: '200 gone',
+      },
+      from: { ...none, open: 200, instruct: 200, history: 200 },
+      viewer: { ...none, open: 200, instruct: 403 },
+      leaver: none,
+      outsider: none,
+      ended: none,
+    });
+  });
+
+  it('is listed by what each is to it, and no other person’s activity comes with it', async () => {
+    const actors = await owned();
+    await models.ChatProject.collection.updateOne(
+      { _id: projectId() },
+      { $set: { conversationCount: 7 } },
+    );
+    const listed = {};
+    for (const [name, user] of Object.entries(actors)) {
+      const answer = await request(app).get('/api/projects').set('x-user', user.id);
+      const found = answer.body.projects.find((each) => each._id === things.project);
+      listed[name] = found ? [found.access ?? 'manages', found.conversationCount] : null;
+    }
+    expect(listed).toEqual({
+      manager: ['manages', 0],
+      /* The record's own count is their chats'. */
+      from: ['editor', 0],
+      viewer: ['viewer', 0],
+      leaver: null,
+      outsider: null,
+      ended: null,
+    });
+  });
+
+  it('stays through the erasure of the account’s own projects, with its grants', async () => {
+    const { from } = await owned();
+    const kept = await as(from, () => methods.createChatProject(from.id, { name: 'Private' }));
+    await runAsSystem(() => methods.deleteUserChatProjects(from.id));
+    expect(await record()).toMatchObject({ user: from.id, teamId: teams.made });
+    expect(await rows()).not.toEqual([]);
+    expect(await models.ChatProject.collection.countDocuments({ _id: kept._id })).toBe(0);
   });
 });
 

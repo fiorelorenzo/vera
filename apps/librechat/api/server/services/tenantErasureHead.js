@@ -166,7 +166,7 @@ function createHeadEraser(deps) {
     const ChatProject = modelOf('ChatProject');
     const AclEntry = modelOf('AclEntry');
     const owned = await ChatProject.collection
-      .find({ user: userId }, { projection: { _id: 1 } })
+      .find({ user: userId, teamId: null }, { projection: { _id: 1 } })
       .toArray();
     if (owned.length === 0) {
       return;
@@ -184,7 +184,11 @@ function createHeadEraser(deps) {
     /* What the instructions of the projects that go said before goes with them. */
     await modelOf('VeraProjectVersion').collection.deleteMany({
       user: userId,
-      projectId: { $nin: shared },
+      projectId: {
+        $in: owned
+          .map((project) => project._id)
+          .filter((id) => !shared.some((each) => each.equals(id))),
+      },
     });
     if (shared.length === 0) {
       return;

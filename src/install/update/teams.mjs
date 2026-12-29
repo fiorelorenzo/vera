@@ -11,10 +11,10 @@ import { updatePaths } from "./state.mjs";
 /** Whether a person of a team has a Vera of their own. LOR-2099 makes this true. */
 const OWN_VERA = false;
 
-export const TEAMS_REFUSAL = "features.teams cannot be true yet: a person of a team has no Vera of their own, and the release a rollback would go back to must know person accounts and an artifact shared with a team";
+export const TEAMS_REFUSAL = "features.teams cannot be true yet: a person of a team has no Vera of their own, and the release a rollback would go back to must know person accounts, an artifact shared with a team and a project a team owns";
 
 /** What a release must say it knows before teams can be turned on over a rollback to it. */
-const NEEDED = ["person-accounts", "team-shares"];
+const NEEDED = ["person-accounts", "team-shares", "team-projects"];
 
 /** Whether the release whose product files are under `product` knows what teams write. */
 export function knowsTeams(product) {

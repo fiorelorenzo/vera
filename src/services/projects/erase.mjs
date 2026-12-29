@@ -8,7 +8,7 @@ import { outcome } from "../../erasure/route.mjs";
 
 /** The repositories that are theirs alone, and how many of theirs pass on. One that others wrote in is remembered as shared, for the head to pass on. */
 async function theirsOf({ records, store }, person) {
-  const theirs = (await records.list(person.userId)).filter((record) => record.userId === person.userId);
+  const theirs = (await records.list(person.userId)).filter((record) => record.userId === person.userId && !record.teamId);
   const written = [];
   const alone = [];
   for (const record of theirs.filter((each) => !each.everShared)) ((await store.writtenByOthers(record.id, person)) ? written : alone).push(record.id);
