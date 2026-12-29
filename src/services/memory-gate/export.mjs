@@ -72,3 +72,16 @@ export function memoryExporters({ tenant, hindsightUrl, hindsightKey }) {
     },
   };
 }
+
+/** The group's archive whole, for an installation's export. @param {{ tenant: () => object | null, hindsightUrl: string, hindsightKey: string }} deps */
+export function teamMemoryExporters({ tenant, hindsightUrl, hindsightKey }) {
+  return {
+    async "group-memory"(_person, out) {
+      const loaded = tenant();
+      if (!loaded) throw new Error("the configuration does not load");
+      const bank = groupBank(loaded);
+      if (!bank || !(await listBanks({ hindsightUrl, hindsightKey })).includes(bank)) return;
+      await writeMemories(bankClient({ hindsightUrl, hindsightKey, bank }), out, "memory/shared memory");
+    },
+  };
+}

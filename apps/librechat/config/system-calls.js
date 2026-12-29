@@ -107,7 +107,11 @@ const NATIVE = {
   'api/server/services/tenantErasureHead.js': ['erasure', 23, 'by the erased account'],
   'api/server/services/tenantErasureRecords.js': ['erasure', 2],
   'api/server/services/tenantErasureSearch.js': ['erasure', 1],
-  'api/server/services/tenantExport.js': ['export', 2, 'the lease, and the database of the export'],
+  'api/server/services/tenantExport.js': [
+    'export',
+    3,
+    'the lease, and the database of a person’s export and of the team’s',
+  ],
   'api/server/services/tenantExportHead.js': ['export', 5, 'by the exported account'],
   'api/server/services/tenantScope.js': ['maintenance', 1],
   'config/migrate-agent-permissions.js': ['maintenance', 1],

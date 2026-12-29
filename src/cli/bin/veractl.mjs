@@ -44,6 +44,11 @@ async function main(argv) {
     const { runFilesCommand } = await import("../../install/files-cli.mjs");
     return runFilesCommand(argv.slice(1));
   }
+  // `export` (the installation's data, or an ended person's, written to a folder of this machine) parses its own arguments too.
+  if (argv[0] === "export") {
+    const { runExportCommand } = await import("../../install/export-cli.mjs");
+    return runExportCommand(argv.slice(1));
+  }
   // `vault status` and `vault rekey` (the installation's vault key and what it has sealed) parse their own arguments too.
   if (argv[0] === "vault") {
     const { runVaultCommand } = await import("../lib/vault.mjs");

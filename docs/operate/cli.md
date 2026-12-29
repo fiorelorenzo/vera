@@ -168,6 +168,14 @@ veractl restore <archive> [--tenant <id>] [--root <dir>] [--passphrase-file <f> 
 
 These name an installation by its root (`--root`, `$VERA_ROOT`, default `/srv/vera`), not through the tenants root. The tenant is optional when the root holds exactly one. The passphrase can also come from `VERA_BACKUP_PASSPHRASE` or a prompt; it is never an argument. On a machine with only Docker, run them as `install.sh backup ...` and `install.sh restore ...`. What a copy holds and what restore refuses is in [install.md](running.md#backup-and-restore).
 
+## `export`
+
+```
+veractl export --out <dir> [--person <address>] [--encrypt | --passphrase-file <f>]
+```
+
+The data of the whole installation, or of one account whose access ended, written to `<dir>` in open formats. On a machine with only Docker, run it as `install.sh export ...`. What is in it is in [Exporting an installation's data](running.md#exporting-an-installations-data).
+
 ## `memory`
 
 ```

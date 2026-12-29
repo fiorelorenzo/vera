@@ -8,6 +8,11 @@
 const TEXTS = {
   en: {
     title: 'Your data in Vera',
+    wholeTitle: 'An installation of Vera',
+    wholeIntro:
+      'Everything this installation holds, as of {date}: each person in a folder of their own under people/, what is the team’s under team/. Text is Markdown, JSON and CSV: nothing here needs Vera to be read.',
+    wholeOthers:
+      'It holds what every person wrote and remembered, private chats included: keep it as such. team/to-type-again.md lists what has to be typed again.',
     intro:
       'Everything Vera holds that is yours, as of {date}. Text is Markdown, JSON and CSV, and your files are as they were: nothing here needs Vera to be read.',
     never:
@@ -22,6 +27,13 @@ const TEXTS = {
     more: 'and {number} more',
     tools: 'What tools answered is in your chats as it was shown there.',
     leftTitle: 'Left out, and why',
+    TEAM: {
+      team: 'Teams, groups, agents and chat projects',
+      configuration: 'Settings and their history',
+      'team-skills': 'The team’s skills',
+      'group-memory': 'The shared memory',
+      'team-projects': 'Project pages',
+    },
     STORES: {
       account:
         'Your account, settings, devices you signed in from, names of your keys, apps you let in',
@@ -74,6 +86,11 @@ const TEXTS = {
   },
   it: {
     title: 'I tuoi dati in Vera',
+    wholeTitle: 'Un’installazione di Vera',
+    wholeIntro:
+      'Tutto quello che questa installazione conserva, al {date}: ogni persona in una cartella sotto people/, quello che è della squadra sotto team/. I testi sono in Markdown, JSON e CSV: per leggerli Vera non serve.',
+    wholeOthers:
+      'Contiene quello che ogni persona ha scritto e fatto ricordare, chat private comprese: conservala come tale. team/to-type-again.md elenca cosa va digitato di nuovo.',
     intro:
       'Tutto quello di tuo che Vera conserva, al {date}. I testi sono in Markdown, JSON e CSV e i tuoi file sono com’erano: per leggerli Vera non serve.',
     never:
@@ -88,6 +105,13 @@ const TEXTS = {
     more: 'e altri {number}',
     tools: 'Le risposte degli strumenti sono nelle tue chat così come le hai viste.',
     leftTitle: 'Lasciato fuori, e perché',
+    TEAM: {
+      team: 'Squadre, gruppi, agenti e progetti',
+      configuration: 'Impostazioni e loro cronologia',
+      'team-skills': 'Le skill della squadra',
+      'group-memory': 'La memoria condivisa',
+      'team-projects': 'Pagine dei progetti',
+    },
     STORES: {
       account:
         'Il tuo account, le impostazioni, i dispositivi con cui sei entrato, i nomi delle tue chiavi, le app che hai lasciato entrare',
@@ -152,7 +176,16 @@ const href = (name) => name.split('/').map(encodeURIComponent).join('/');
  * }} export_
  * @returns {string}
  */
-function indexPage({ language, date, parts, withheld, files, skipped, unnamed = 0 }) {
+function indexPage({
+  language,
+  date,
+  parts,
+  withheld,
+  files,
+  skipped,
+  unnamed = 0,
+  whole = false,
+}) {
   const lang = TEXTS[language] ? language : 'en';
   const words = TEXTS[lang];
   const list = (items) => `<ul>\n${items.join('\n')}\n</ul>`;
@@ -160,14 +193,14 @@ function indexPage({ language, date, parts, withheld, files, skipped, unnamed = 
     items.length > 0 ? `<h2>${escape(title)}</h2>\n${list(items)}` : '';
   const said = parts.map(({ id, state }) => {
     const note = state === 'done' ? '' : ` <span>(${escape(words[state])})</span>`;
-    return `<li>${escape(words.STORES[id] ?? id)}${note}</li>`;
+    return `<li>${escape(words.STORES[id] ?? words.TEAM[id] ?? id)}${note}</li>`;
   });
   return `<!doctype html>
 <html lang="${lang}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escape(words.title)}</title>
+<title>${escape(whole ? words.wholeTitle : words.title)}</title>
 <style>
 :root { color-scheme: light dark; }
 body { font: 16px/1.5 system-ui, sans-serif; max-width: 46rem; margin: 2rem auto; padding: 0 1rem; overflow-wrap: anywhere; }
@@ -175,10 +208,10 @@ span { opacity: 0.7; }
 </style>
 </head>
 <body>
-<h1>${escape(words.title)}</h1>
-<p>${escape(words.intro.replace('{date}', date.toISOString().slice(0, 10)))}</p>
+<h1>${escape(whole ? words.wholeTitle : words.title)}</h1>
+<p>${escape((whole ? words.wholeIntro : words.intro).replace('{date}', date.toISOString().slice(0, 10)))}</p>
 <p>${escape(words.never)}</p>
-<p>${escape(words.others)}</p>
+<p>${escape(whole ? words.wholeOthers : words.others)}</p>
 <p>${escape(words.tools)}</p>
 ${section(words.partsTitle, said)}
 ${section(
