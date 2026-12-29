@@ -157,10 +157,10 @@ async function withServer(fn) {
   const env = { WEBSEARCH_TOKEN_FILE: tokenFile, PATH: "/nonexistent-dir-for-this-test", VERA_TENANT_DIR: undefined, VERA_TENANT: undefined };
   const { child, port } = await startListeningServer({ script: join(dirname(fileURLToPath(import.meta.url)), "server.mjs"), portEnv: "WEBSEARCH_PORT", env });
   let session;
-  const call = async (method, params) => {
+  const call = async (method, params, headers = {}) => {
     const res = await fetch(`http://127.0.0.1:${port}/mcp`, {
       method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${token}`, ...(session ? { "mcp-session-id": session } : {}) },
+      headers: { "content-type": "application/json", authorization: `Bearer ${token}`, ...(session ? { "mcp-session-id": session } : {}), ...headers },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
     });
     session ??= res.headers.get("mcp-session-id");
@@ -190,6 +190,14 @@ test("the server offers web_fetch, web_search and web_research and no deep_resea
     const fetched = await call("tools/call", { name: "web_fetch", arguments: { url: "http://127.0.0.1:1/" } });
     assert.equal(fetched.isError, true);
     assert.match(fetched.content[0].text, /refused/);
+  });
+});
+
+test("the server runs no tool for somebody outside the installation, web_fetch included", async () => {
+  await withServer(async ({ call }) => {
+    const answer = await call("tools/call", { name: "web_fetch", arguments: { url: "http://127.0.0.1:1/" } }, { "x-vera-identity": "v3.claims.signature" });
+    assert.equal(answer.isError, true);
+    assert.match(answer.content[0].text, /outside the installation/);
   });
 });
 

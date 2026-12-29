@@ -225,6 +225,7 @@ const EXPECTED_THROUGH_PERSON = [
   'GET /api/tenant/teams',
   'GET /api/tenant/teams/invitations',
   'GET /api/tenant/teams/x',
+  'GET /api/tenant/teams/x/things',
   'GET /api/user',
   'GET /api/user/delete',
   'GET /api/user/export',
@@ -845,6 +846,44 @@ describe('a guest session across every route of the head', () => {
       for (const path of [`${chat}/steer`, `${chat}/queued-turns`]) {
         expect((await asPerson('post', path).send({})).body.code).toBe('PERSON_FORBIDDEN');
       }
+      /* The rest of the ids: a title, a rename, a removal, a preview, a file's removal and a passkey of theirs. */
+      const passkey = await mongoose.models.Passkey.create({
+        user: member._id,
+        credentialId: 'member-credential',
+        publicKey: Buffer.from('k'),
+        counter: 0,
+        name: 'member key',
+      });
+      expect([
+        await answered('get', `/api/convos/gen_title/${conversationId}`),
+        await answered('post', '/api/convos/update', {
+          arg: { conversationId, title: 'changed' },
+        }),
+        await answered('delete', '/api/convos', { arg: { conversationId } }),
+        await answered('get', '/api/files/member-file-1/preview'),
+        await answered('delete', '/api/files', {
+          files: [{ file_id: 'member-file-1', filepath: '/uploads/secret.txt' }],
+        }),
+        await answered('patch', `/api/auth/passkey/${passkey._id}`, { name: 'changed' }),
+        await answered('delete', `/api/auth/passkey/${passkey._id}`),
+      ]).toEqual([
+        [`/api/convos/gen_title/${conversationId}`, 404],
+        ['/api/convos/update', 'not theirs'],
+        /* A removal answers that it is done and removes nothing: what is left is read below. */
+        ['/api/convos', 201],
+        ['/api/files/member-file-1/preview', 403],
+        ['/api/files', 204],
+        [`/api/auth/passkey/${passkey._id}`, 404],
+        [`/api/auth/passkey/${passkey._id}`, 404],
+      ]);
+      expect(await mongoose.models.Conversation.findOne({ conversationId }).lean()).toMatchObject({
+        user: theirs,
+      });
+      expect(
+        (await mongoose.models.Conversation.findOne({ conversationId }).lean()).title,
+      ).not.toBe('changed');
+      expect(await mongoose.models.File.countDocuments({ file_id: 'member-file-1' })).toBe(1);
+      expect((await mongoose.models.Passkey.findById(passkey._id).lean()).name).toBe('member key');
       expect((await asPerson('get', `/api/messages/${conversationId}`)).text).not.toContain(
         'member secret',
       );
@@ -859,6 +898,104 @@ describe('a guest session across every route of the head', () => {
       );
       await GenerationJobManager.completeJob(conversationId);
     }));
+
+  it('refuses a team-only account’s machine key and agent API key on every door ahead of the gate', () =>
+    withAddress(async () => {
+      const crypto = require('node:crypto');
+      const db = require('~/models');
+      const account = (email) => mongoose.models.User.findOne({ email }).lean();
+      /* Keys they could hold from a time before: the head mints them none, and none may answer for them. */
+      const machineKey = async (email) => {
+        const key = `vm_${crypto.randomBytes(32).toString('hex')}`;
+        const user = await account(email);
+        await mongoose.models.Machine.create({
+          user: user._id,
+          id: crypto.randomUUID(),
+          name: `box of ${email}`,
+          receives: { memory: true, skills: true, rules: true },
+          keyHash: crypto.createHash('sha256').update(key).digest('hex'),
+          keyPrefix: key.slice(0, 11),
+        });
+        return key;
+      };
+      const send = (method, routePath, key) =>
+        request(app)
+          [method](routePath)
+          .set('Authorization', `Bearer ${key}`)
+          .set('User-Agent', BROWSER)
+          .timeout(8000)
+          .catch((error) => ({ status: error.message }));
+      const answers = async (list, key) => {
+        const bad = [];
+        for (const { method, path: routePath } of list) {
+          const res = await send(method, routePath, key);
+          if (res.status !== 401 && res.status !== 403) {
+            bad.push(`${method.toUpperCase()} ${routePath} answered ${res.status}`);
+          }
+        }
+        return bad;
+      };
+
+      /*
+       * The person's key is answered on every door as a key nobody holds: refused where a key is read, and where none is read (a
+       * method the door does not take, the pairing and the rotation, which have tokens of their own) the same whoever sends it.
+       */
+      const doors = REMOTE_AHEAD.map((line) => line.split(' '));
+      const statuses = async (key) => {
+        const lines = [];
+        for (const [method, routePath] of doors) {
+          lines.push(`${method} ${routePath} ${(await send(method, routePath, key)).status}`);
+        }
+        return lines;
+      };
+      const nobodys = await statuses(`vm_${'0'.repeat(64)}`);
+      expect(await statuses(await machineKey('person-one@example.test'))).toEqual(nobodys);
+      expect(nobodys.filter((line) => / 2\d\d$/.test(line))).toEqual([]);
+      /* The control: the same request with a member's key is let past the key. */
+      const members = await machineKey('member-one@example.test');
+      expect((await send('post', '/api/machines/remote/status', members)).status).toBe(200);
+
+      const person = await account('person-one@example.test');
+      const { key } = await db.createAgentApiKey({ userId: person._id, name: 'from before' });
+      const agentDoors = routes.filter((r) => r.path.startsWith('/api/agents/v1'));
+      expect(agentDoors.length).toBeGreaterThan(3);
+      expect(await answers(agentDoors, key)).toEqual([]);
+    }));
+
+  /**
+   * Every address a person account reaches, against somebody else's: `none` names no record of anybody's, `id` is attacked here or
+   * above, `held by` names the spec that does. A route added to their list is in no line of this table, and fails until it is.
+   */
+  const ANOTHER = {
+    'none: it answers about the account of the session': [
+      /^(GET|POST|PATCH|PUT|DELETE) \/api\/(config|user|auth\/(login|logout|refresh|requestPasswordReset|resetPassword|2fa\/.*)|user\/.*|roles\/PERSON)$/,
+      /^\w+ \/api\/(auth\/passkey(\/(login|register)\/\w+)?|tenant\/first-minutes|tenant\/invites\/\w+)$/,
+      /^GET \/api\/(agents\/chat\/active|convos|files|files\/config|tenant\/accounts|tenant\/library\/rules|memory-browser\/(items|tags))$/,
+      /^POST \/api\/(tenant\/accounts\/keys|files|files\/images)$/,
+    ],
+    'id: a conversation, message, file or passkey of somebody else': [
+      /^\w+ \/api\/(agents\/chat(\/(agents|resume|abort))?|agents\/chat\/(status|stream)\/x)$/,
+      /^\w+ \/api\/(convos(\/x|\/gen_title\/x|\/update)?|messages\/x(\/x)?|files(\/x\/preview|\/download\/x\/x)?|auth\/passkey\/x)$/,
+    ],
+    'held by routes/__tests__/tenantTeams.spec.js': [/^\w+ \/api\/tenant\/teams(\/.*)?$/],
+    'held by routes/__tests__/memoryBrowser.spec.js': [/^POST \/api\/memory-browser\/items\/x\//],
+    'held by routes/__tests__/tenantLibrary.spec.js': [/^PUT \/api\/tenant\/library\/rules\/x$/],
+    'held by routes/__tests__/workspaceFiles.spec.js': [/^\w+ \/api\/workspace\//],
+    'held by routes/__tests__/personOwnKey.spec.js': [/^DELETE \/api\/tenant\/accounts\/keys\/x$/],
+  };
+
+  it('says of every route a person account reaches where somebody else’s id is refused', () => {
+    const unclassified = EXPECTED_THROUGH_PERSON.filter(
+      (route) =>
+        Object.values(ANOTHER).filter((patterns) => patterns.some((each) => each.test(route)))
+          .length === 0,
+    );
+    expect(unclassified).toEqual([]);
+    const held = Object.keys(ANOTHER).filter((kind) => kind.startsWith('held by '));
+    for (const kind of held) {
+      expect(fs.existsSync(path.join(__dirname, kind.slice('held by '.length)))).toBe(true);
+    }
+  });
 
   it('runs a person account’s turns on their own agent and key: sent, edited, regenerated, asked and answered', () =>
     withAddress(async () => {

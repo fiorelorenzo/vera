@@ -252,8 +252,9 @@ export default function GrantAudience({
         </div>
       ) : null}
 
-      {/* What "they" will find, said only where the save leaves somebody besides the person. */}
+      {/* What "they" will find, not said while the last of them is being taken away. */}
       {isPublic ||
+      !isShared(audience) ||
       allShares.some((share) => !(share.type === PrincipalType.USER && share.id === user?.id)) ? (
         <p data-testid={`${testId}-sees`} className="text-text-secondary text-xs">
           {sees}

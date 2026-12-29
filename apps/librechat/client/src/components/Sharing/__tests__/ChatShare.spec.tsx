@@ -275,6 +275,7 @@ describe('ChatShare', () => {
     expect(within(people).queryByText('Owner')).not.toBeInTheDocument();
     expect(screen.getByTestId('chat-share-save')).toBeDisabled();
 
+    expect(screen.getByTestId('chat-share-sees')).toBeInTheDocument();
     fireEvent.click(screen.getByLabelText(/com_audience_remove .*Bob/));
     fireEvent.click(screen.getByTestId('chat-share-save'));
     await waitFor(() => expect(mockPermissions).toHaveBeenCalledTimes(1));
@@ -289,11 +290,18 @@ describe('ChatShare', () => {
     await waitFor(() => expect(mockDelete).toHaveBeenCalledWith({ shareId: 'share-1' }));
   });
 
+  it('says nothing of what they will see while the last of them is being taken away', () => {
+    mockShare = { success: true, shareId: 'share-1', _id: 'link-1', snapshotFiles: false };
+    mockPrincipals = [{ ...OWNER }, { ...mockBob, accessRoleId: AccessRoleIds.SHARED_LINK_VIEWER }];
+    renderDialog();
+    expect(screen.getByTestId('chat-share-sees')).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText(/com_audience_remove .*Bob/));
+    expect(screen.queryByTestId('chat-share-sees')).toBeNull();
+  });
+
   it('says what the people it is shared with will see, and that the files stay out unless ticked', async () => {
     renderDialog();
-    /* Said only once somebody besides the person would read it. */
-    expect(screen.queryByTestId('chat-share-sees')).toBeNull();
-    fireEvent.click(screen.getByLabelText('pick-bob'));
+    /* Said before anybody is chosen: it is what the person decides on. */
     const sees = screen.getByTestId('chat-share-sees');
 
     await waitFor(() => expect(sees).toHaveTextContent('com_chat_share_preview_messages'));

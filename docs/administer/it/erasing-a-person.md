@@ -31,6 +31,7 @@ Le password e le chiavi che una persona ha salvato qui sono chiuse con una chiav
 - La copia della memoria che uno spostamento o un ripristino ha lasciato indietro (il vecchio database, o il volume sulla macchina dopo uno spostamento), finché non la rimuovi.
 - I log del server, che non vengono riscritti.
 - Le versioni precedenti della configurazione, tenute per annullare, che la nominano ancora. Un annullamento non le ridà mai l'accesso.
+- Di chi fa parte solo di un team e ha un indirizzo indicato nelle impostazioni: ciò che le impostazioni assegnano a quell'indirizzo (un ruolo, un connettore, un browser, una chiave, un percorso di notifica), che è dell'installazione. Il resoconto lo dice.
 - Ciò che è stato aggiunto alla memoria condivisa, così com'è scritto, che può nominarla.
 - Ciò che hanno scritto i colleghi nominandola.
 - Ciò che è già uscito dall'installazione (messaggi inviati, schede del tracker, richieste ai fornitori di modelli) e le copie sui computer della persona.
