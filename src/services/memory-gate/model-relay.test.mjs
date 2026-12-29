@@ -20,7 +20,7 @@ let rows;
 
 const listen = (server, host = "127.0.0.1", port = 0) => new Promise((resolve) => server.listen(port, host, () => resolve(server)));
 
-async function start(plan = "claude") {
+async function start(plan = "claude", deps = {}) {
   proxy = await listen(createServer((req, res) => {
     const chunks = [];
     req.on("data", (c) => chunks.push(c));
@@ -34,7 +34,7 @@ async function start(plan = "claude") {
   }));
   // The relay listens on a Unix socket, as it does on the install (the `hindsight-relay` service forwards a port of Hindsight's bridge to it).
   relayPath = join(mkdtempSync(join(tmpdir(), "model-relay-")), "model-relay.sock");
-  relay = await startModelRelay({ path: relayPath, plan, key: KEY, apiKey: () => PROXY_KEY, accounts: async () => (await prefixes()).map((prefix) => ({ id: `${prefix}.json`, prefix })), record: async (row) => void rows.push(row), proxyUrl: `http://127.0.0.1:${proxy.address().port}` });
+  relay = await startModelRelay({ path: relayPath, plan, key: KEY, apiKey: () => PROXY_KEY, accounts: async () => (await prefixes()).map((prefix) => ({ id: `${prefix}.json`, prefix })), record: async (row) => void rows.push(row), proxyUrl: `http://127.0.0.1:${proxy.address().port}`, ...deps });
 }
 
 beforeEach(() => {
@@ -87,14 +87,56 @@ test("an account that answers with a limit or a signed-out error is passed over 
   assert.deepEqual((await post("/v1/messages")).json, { ok: "c" });
   assert.deepEqual(seen.map((s) => s.body.model), ["pfx-a/claude-haiku-5-5", "pfx-b/claude-haiku-5-5", "pfx-c/claude-haiku-5-5"]);
   seen = [];
-  answers = [{ status: 429, body: { error: "limit" } }, { status: 429, body: { error: "limit" } }, { status: 429, body: { error: "still" } }];
-  const last = await post("/v1/messages");
-  assert.equal(last.status, 429);
-  assert.deepEqual(last.json, { error: "still" });
-  seen = [];
   answers = [{ status: 400, body: { error: "bad" } }];
   assert.equal((await post("/v1/messages")).status, 400);
-  assert.equal(seen.length, 1, "any other status stops at the first account");
+  assert.equal(seen.length, 1, "a request at fault stops at the first account and is Hindsight's to see");
+});
+
+test("when no account answers, the call is one Hindsight tries again, the work is held, and the payer says so until the hold ends", async () => {
+  let at = Date.now();
+  const cases = [
+    { status: 401, body: { error: "signed out" }, waits: 15 * 60_000 },
+    { status: 403, body: { error: "blocked" }, waits: 15 * 60_000 },
+    { status: 404, body: { error: "unknown provider for model" }, waits: 15 * 60_000 },
+    { status: 429, body: { error: { code: "model_cooldown", reset_seconds: 1200 } }, waits: 1200_000 },
+    { status: 500, body: { error: "auth_not_found" }, waits: 60_000 },
+    { status: 503, body: { error: "auth_unavailable" }, waits: 60_000 },
+    { status: 400, body: { error: "invalid_grant" }, waits: 15 * 60_000 },
+  ];
+  await start("claude", { now: () => at, payer: { settle: async () => ({ installation: true }) } });
+  const ask = async () => (await post("/v1/payer", { body: { bank: "vera-team", background: true } })).json;
+  assert.deepEqual(await ask(), { payer: "installation" });
+  for (const { status, body, waits } of cases) {
+    answers = [{ status, body }];
+    seen = [];
+    assert.equal((await post("/v1/messages")).status, 503, `${status}`);
+    const held = await ask();
+    assert.equal(held.payer, "wait", `${status}`);
+    assert.equal(Date.parse(held.retryAt) - at, waits, `${status}`);
+    assert.equal((await post("/v1/messages")).status, 503);
+    assert.equal(seen.length, 1, "nothing more is sent while it is held");
+    // Past the hold the relay tries the account itself, on one token: still out, Hindsight is not told to go on.
+    at += waits + 1;
+    answers = [{ status, body }];
+    assert.equal((await ask()).payer, "wait", `${status} still`);
+    assert.equal(seen.at(-1).body.max_tokens, 1);
+    at += waits + 1;
+    assert.deepEqual(await ask(), { payer: "installation" }, "and it goes on by itself");
+  }
+});
+
+test("the payer waits while the installation's plan has no account that works, and a proxy that does not answer is asked soon", async () => {
+  await start("claude", { payer: { settle: async () => ({ installation: true }) } });
+  const ask = async () => (await post("/v1/payer", { body: { bank: "vera-team", background: true } })).json;
+  prefixes = async () => { throw new ServiceUnavailableError("no Claude account is given", "no_account"); };
+  assert.equal((await ask()).payer, "wait");
+  prefixes = async () => { throw new ServiceUnavailableError("cannot read the accounts", "proxy_down"); };
+  const down = await ask();
+  assert.ok(Date.parse(down.retryAt) - Date.now() <= 60_000 && down.payer === "wait");
+  await new Promise((resolve) => { proxy.close(resolve); proxy.closeAllConnections(); });
+  prefixes = async () => ["pfx-a"];
+  assert.equal((await post("/v1/messages")).status, 503, "a proxy that is not there is not the end of the work");
+  assert.equal((await ask()).payer, "wait");
 });
 
 test("no account given to the memory role is a 503 with the reason, and nothing reaches the proxy", async () => {
