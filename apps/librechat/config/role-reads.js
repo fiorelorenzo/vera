@@ -202,7 +202,7 @@ const ROLE_READS = {
   'packages/api/src/tenant/roleSum.ts': [['sum'], 2, 3],
   'packages/api/src/tenant/teamShares.ts': [['guest'], 1, 0],
   'packages/api/src/tenant/teamInvites.ts': [['guest'], 2, 0],
-  'packages/api/src/tenant/teams.ts': [['guest'], 3, 0],
+  'packages/api/src/tenant/teams.ts': [['guest'], 4, 0],
   'packages/api/src/tools/pictures/tool.ts': [['guest'], 1, 0],
   'packages/api/src/tools/rolePermissions.ts': [['sum'], 0, 1],
   'packages/api/src/utils/ownKey.ts': [['guest'], 4, 0],

@@ -48,6 +48,12 @@ export default function PrincipalAvatar({
           containerClass: 'bg-series-7/15',
           iconClass: 'text-series-7',
         };
+      case PrincipalType.TEAM:
+        return {
+          Icon: Users,
+          containerClass: 'bg-surface-tertiary',
+          iconClass: 'text-text-primary',
+        };
       case PrincipalType.ROLE:
         return {
           Icon: Shield,

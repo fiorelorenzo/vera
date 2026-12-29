@@ -35,6 +35,8 @@ import {
 } from '~/components/Sharing/audienceDraft';
 import UnifiedPeopleSearch from '~/components/Sharing/PeoplePicker/UnifiedPeopleSearch';
 import { LevelSelect, PersonRow, levelsOf } from '~/components/Sharing/AudiencePeople';
+import TeamAudience, { isTeam } from '~/components/Sharing/TeamAudience';
+import { useTeams } from '~/data-provider/Teams';
 import usePrincipalName from '~/components/Sharing/usePrincipalName';
 import { principalKey } from '~/components/Sharing/shareChanges';
 import { useHasAccess, useLocalize, usePeoplePickerPermissions } from '~/hooks';
@@ -84,6 +86,18 @@ export default function ProjectCreateDialog({
   const mayShare = pagesOn && maySharePermission && hasPeoplePickerAccess;
   const config = getResourceConfig(ResourceType.PROJECT);
   const picked = applyPeopleChanges<TPrincipal>([], people, principalKey);
+  /* TENANT-ONLY: the person's teams are offered here too, where there is one they may put a project in. */
+  const hasTeams =
+    useTeams()?.teams.some((team) => team.kind === 'home' || team.can.includes('content.add')) ===
+    true;
+  const setTeam = (team: TPrincipal, accessRoleId: TPrincipal['accessRoleId']) => {
+    const key = principalKey(team);
+    setPeople((now) =>
+      accessRoleId == null
+        ? removePerson(now, [], key, principalKey)
+        : changePerson(addPeople<TPrincipal>(now, [], [team], principalKey), key, { accessRoleId }),
+    );
+  };
   const sharing = mayShare && who === 'people';
   const ready = name.trim() !== '' && !(sharing && picked.length === 0);
 
@@ -193,39 +207,56 @@ export default function ProjectCreateDialog({
           </legend>
           <div className="grid grid-cols-2 gap-2 max-md:grid-cols-1">
             {choice('me', localize('com_ui_project_only_you'), Lock)}
-            {choice('people', localize('com_ui_project_some_people'), Users)}
+            {choice(
+              'people',
+              localize(
+                hasTeams ? 'com_ui_project_some_people_teams' : 'com_ui_project_some_people',
+              ),
+              Users,
+            )}
           </div>
         </fieldset>
       ) : null}
       {sharing && config ? (
         <div className="flex flex-col gap-2">
           <ul data-testid="project-create-people" className="flex flex-col">
-            {picked.map((person) => {
-              const key = principalKey(person);
-              const label = principalName(person);
-              return (
-                <PersonRow
-                  key={key}
-                  principal={person}
-                  name={label}
-                  detail={person.email}
-                  testId={`project-create-person-${key}`}
-                >
-                  <LevelSelect
-                    levels={levelsOf(config)}
-                    value={person.accessRoleId}
-                    label={localize('com_audience_level', { name: label })}
-                    disabled={busy}
-                    onChange={(accessRoleId) =>
-                      setPeople((now) => changePerson(now, key, { accessRoleId }))
-                    }
-                    onRemove={() => setPeople((now) => removePerson(now, [], key, principalKey))}
-                    testId={`project-create-level-${key}`}
-                  />
-                </PersonRow>
-              );
-            })}
+            {picked
+              .filter((person) => !isTeam(person))
+              .map((person) => {
+                const key = principalKey(person);
+                const label = principalName(person);
+                return (
+                  <PersonRow
+                    key={key}
+                    principal={person}
+                    name={label}
+                    detail={person.email}
+                    testId={`project-create-person-${key}`}
+                  >
+                    <LevelSelect
+                      levels={levelsOf(config)}
+                      value={person.accessRoleId}
+                      label={localize('com_audience_level', { name: label })}
+                      disabled={busy}
+                      onChange={(accessRoleId) =>
+                        setPeople((now) => changePerson(now, key, { accessRoleId }))
+                      }
+                      onRemove={() => setPeople((now) => removePerson(now, [], key, principalKey))}
+                      testId={`project-create-level-${key}`}
+                    />
+                  </PersonRow>
+                );
+              })}
           </ul>
+          <TeamAudience
+            held={[]}
+            chosen={picked}
+            levels={levelsOf(config)}
+            disabled={busy}
+            madeTeamStays
+            onSet={setTeam}
+            testId="project-create"
+          />
           <UnifiedPeopleSearch
             onAddPeople={(found) =>
               setPeople((now) =>

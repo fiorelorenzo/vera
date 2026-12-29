@@ -22,11 +22,18 @@ const mockArm = jest.fn();
 let mockMayShare = true;
 let mockPrincipals: object[] = [];
 let mockJobs: { activeJobIds: string[]; waitingJobIds?: string[] } = { activeJobIds: [] };
+let mockTeams: { teams: object[] } | undefined;
 
 jest.mock('~/hooks', () => ({
   useLocalize: () => (key: string) => key,
   useHasAccess: () => mockMayShare,
+  useAuthContext: () => ({ user: { id: 'me' } }),
   usePeoplePickerPermissions: () => ({ hasPeoplePickerAccess: true, peoplePickerTypeFilter: null }),
+}));
+jest.mock('~/data-provider/Teams', () => ({
+  useTeams: () => mockTeams,
+  useTeamPeople: () => new Map(),
+  useTakeableTeams: () => [],
 }));
 jest.mock('~/hooks/useAskInProject', () => ({ __esModule: true, default: () => mockAsk }));
 jest.mock('~/components/PageShell', () => ({ usePagePhone: () => false }));
@@ -46,7 +53,11 @@ jest.mock('~/components/Sharing/PeoplePicker/UnifiedPeopleSearch', () => ({
 }));
 jest.mock('~/components/Sharing/AudiencePeople', () => ({
   PersonRow: ({ name }: { name: string }) => <li>{name}</li>,
-  LevelSelect: () => null,
+  /* A team's row alone: one press gives it the level. */
+  LevelSelect: ({ testId, onChange }: { testId: string; onChange: (role: string) => void }) =>
+    testId.startsWith('project-create-team') ? (
+      <button type="button" data-testid={testId} onClick={() => onChange('project_editor')} />
+    ) : null,
   levelsOf: () => [],
 }));
 jest.mock('librechat-data-provider/react-query', () => ({
@@ -88,6 +99,7 @@ const wrap = (node: ReactNode) =>
   );
 
 beforeEach(() => {
+  mockTeams = undefined;
   sessionStorage.clear();
   mockCreate.mockClear();
   mockShare.mockReset();
@@ -224,5 +236,31 @@ describe('what the project page remembers', () => {
     expect(asksFirstQuestion({ ...base, offered: false, pending: true })).toBe(false);
     expect(asksFirstQuestion({ ...base, pages: written })).toBe(false);
     expect(asksFirstQuestion({ ...base, pages: written, pending: true })).toBe(true);
+  });
+});
+
+describe('a new project given to a team', () => {
+  it('offers the person’s teams and gives the project to the one chosen', async () => {
+    mockTeams = {
+      teams: [{ id: 'rebase', name: 'Rebase', kind: 'made', can: ['content.add'], people: 3 }],
+    };
+    wrap(<ProjectCreateDialog open onOpenChange={jest.fn()} />);
+    fireEvent.change(screen.getByPlaceholderText('com_ui_project_name_placeholder'), {
+      target: { value: 'March event' },
+    });
+    fireEvent.click(screen.getByLabelText('com_ui_project_some_people_teams'));
+    fireEvent.click(screen.getByTestId('project-create-team-level-rebase'));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'com_ui_create_project' }));
+    });
+
+    expect(mockShare).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: {
+          updated: [{ type: 'team', id: 'rebase', name: 'Rebase', accessRoleId: 'project_editor' }],
+          removed: [],
+        },
+      }),
+    );
   });
 });

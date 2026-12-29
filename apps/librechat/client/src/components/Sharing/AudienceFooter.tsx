@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Check, Copy } from 'lucide-react';
 import { Button, Spinner } from '@librechat/client';
 import { useLocalize } from '~/hooks';
@@ -14,6 +14,7 @@ export default function AudienceFooter({
   busy,
   error,
   onSubmit,
+  focus,
 }: {
   testId: string;
   /** Where the thing opens; null while there is no address to copy. */
@@ -24,9 +25,18 @@ export default function AudienceFooter({
   busy: boolean;
   error: string | null;
   onSubmit: () => void;
+  /** The button that takes the focus as the footer comes back from a question asked in its place. */
+  focus?: 'save' | 'copy';
 }) {
   const localize = useLocalize();
   const [copied, setCopied] = useState(false);
+  const saveRef = useRef<HTMLButtonElement>(null);
+  const copyRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (focus != null) {
+      (focus === 'save' ? saveRef : copyRef).current?.focus();
+    }
+  }, [focus]);
   useEffect(() => {
     if (!copied) {
       return undefined;
@@ -53,6 +63,7 @@ export default function AudienceFooter({
       ) : null}
       <div className="flex items-center justify-between gap-3">
         <Button
+          ref={copyRef}
           type="button"
           variant="outline"
           className="min-h-11"
@@ -68,6 +79,7 @@ export default function AudienceFooter({
           <span>{localize(copied ? 'com_audience_copied' : 'com_audience_copy')}</span>
         </Button>
         <Button
+          ref={saveRef}
           type="button"
           variant="submit"
           className="min-h-11"

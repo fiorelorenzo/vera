@@ -193,6 +193,7 @@ describe('the chats shared with a person', () => {
     expect(await listFor(bea)).toEqual([
       {
         shareId: link.shareId,
+        linkId: String(link._id),
         title: 'Quarter plan',
         sharedBy: { name: 'Ada' },
         sharedAt: expect.any(String),

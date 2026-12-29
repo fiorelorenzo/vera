@@ -54,6 +54,8 @@ import ProjectInstructionsDialog from './ProjectInstructionsDialog';
 import { useElementSize, useHasAccess, useLocalize, useNewConvo } from '~/hooks';
 import useAskInProject from '~/hooks/useAskInProject';
 import ProjectAudience from './ProjectAudience';
+import TeamTakeOut from '~/components/Teams/TeamTakeOut';
+import { useTakeableTeams } from '~/data-provider/Teams';
 import { cn } from '~/utils';
 import useDocumentDirection from '~/hooks/useDocumentDirection';
 import { Loading } from '~/components/Loading';
@@ -163,6 +165,9 @@ export default function ProjectWorkspace() {
       resourceId: projectId,
       data: { updated: [], removed: grants?.principals ?? [] },
     });
+  /* TENANT-ONLY: a member who may take things out of a team takes this project out of it from the menu. */
+  const { teams: takeable } = useTakeableTeams(ResourceType.PROJECT, projectId, shared != null);
+  const [takingFrom, setTakingFrom] = useState<{ id: string; name: string } | null>(null);
   const isSmallScreen = usePagePhone();
   /** TENANT-ONLY: the question in place of the pages of a project nobody has written in yet. */
   const listing = useProjectPagesQuery(projectId).data;
@@ -657,7 +662,7 @@ export default function ProjectWorkspace() {
                 aria-label={localize('com_ui_project_options')}
                 className={cn(
                   'aria-expanded:bg-surface-hover shrink-0',
-                  shared && !mayLinkCode && 'hidden',
+                  shared && !mayLinkCode && takeable.length === 0 && 'hidden',
                 )}
                 render={<Button type="button" variant="outline" size="icon" />}
               >
@@ -674,6 +679,11 @@ export default function ProjectWorkspace() {
                     },
                   ]
                 : []),
+              ...takeable.map((team) => ({
+                label: localize('com_audience_team_take_out', { team: team.name }),
+                icon: <UserX className="text-text-secondary size-4" aria-hidden="true" />,
+                onClick: () => setTakingFrom(team),
+              })),
               ...(!shared && !maySharePermission && (grants?.principals.length ?? 0) > 0
                 ? [
                     {
@@ -708,6 +718,13 @@ export default function ProjectWorkspace() {
           onOpenChange={closeLinking}
         />
       ) : null}
+      <TeamTakeOut
+        resourceType={ResourceType.PROJECT}
+        resourceId={projectId}
+        team={takingFrom}
+        onClose={() => setTakingFrom(null)}
+        onDone={() => navigate('/projects')}
+      />
       <ProjectDeleteDialog
         open={isDeleteOpen}
         onOpenChange={setIsDeleteOpen}
