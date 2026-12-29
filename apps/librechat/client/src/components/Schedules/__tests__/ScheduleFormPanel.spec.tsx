@@ -1,5 +1,5 @@
 import { createElement } from 'react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { ToastProvider } from '@librechat/client';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -58,12 +58,14 @@ jest.mock('~/data-provider', () => ({
   }),
   useGetStartupConfig: () => ({ data: mockStartupConfig }),
   useGetAgentByIdQuery: () => ({ data: undefined }),
-  useListAgentsQuery: () => ({
+  /* As the hook does: an agent offered nowhere is only in the list of who asks for it. */
+  useListAgentsQuery: (_params: unknown, config?: { includeNotOffered?: boolean }) => ({
     data: [
       { id: 'agent-1', name: 'Research Agent' },
       { id: 'agent-2', name: 'Digest Agent' },
       { id: 'agent-3', name: 'Digest Agent · reading', category: 'helper' },
-    ],
+      { id: 'agent-old', name: 'Old Agent', notOffered: true },
+    ].filter((agent) => config?.includeNotOffered || !agent.notOffered),
   }),
   useSchedulesQuery: () => ({ data: { schedules: [], limits: mockLimits } }),
   useProjectsInfiniteQuery: () => ({
@@ -89,6 +91,11 @@ jest.mock('~/data-provider', () => ({
   useUpdateScheduleMutation: () => ({ mutate: mockMutate, isLoading: false }),
 }));
 
+function Where() {
+  const { pathname, search } = useLocation();
+  return createElement('pre', { 'data-testid': 'where' }, pathname + search);
+}
+
 const renderDialog = (schedule?: Partial<TSchedule>, onOpenChange = jest.fn()) => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -97,7 +104,12 @@ const renderDialog = (schedule?: Partial<TSchedule>, onOpenChange = jest.fn()) =
     return createElement(
       QueryClientProvider,
       { client: queryClient },
-      createElement(MemoryRouter, null, createElement(ToastProvider, null, children)),
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(ToastProvider, null, children),
+        createElement(Where),
+      ),
     );
   }
   return render(
@@ -187,6 +199,41 @@ describe('ScheduleFormPanel', () => {
     );
 
     expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it.each([
+    ['agent-1', '/c/new?agent_id=agent-1'],
+    ['agent-old', '/settings?area=my-connections'],
+  ])('opens, for a sign-in %s waits for, %s', async (agentId, path) => {
+    const user = userEvent.setup();
+    renderDialog();
+    const error = Object.assign(new Error('sign in'), {
+      response: {
+        data: { mcp: [{ server: 'Notion', agentId, status: 'mcp_reauth_required' }] },
+      },
+    });
+
+    act(() => createMutationOptions?.onError(error));
+    await user.click(screen.getByRole('button', { name: /^Notion, / }));
+
+    expect(screen.getByTestId('where')).toHaveTextContent(path);
+  });
+
+  it('offers an agent offered nowhere only to the routine already on it', async () => {
+    const user = userEvent.setup();
+    const listed = async () => {
+      const dialog = screen.getByRole('dialog');
+      await user.click(within(dialog).getByRole('combobox', { name: 'com_ui_schedule_voice' }));
+      return within(dialog).queryAllByRole('option', { name: /Old Agent/ }).length;
+    };
+    const fresh = renderDialog();
+    expect(await listed()).toBe(0);
+    fresh.unmount();
+    renderDialog(storedSchedule({ agent_id: 'agent-old' }));
+    expect(screen.getByRole('combobox', { name: 'com_ui_schedule_voice' })).toHaveTextContent(
+      'Old Agent',
+    );
+    expect(await listed()).toBe(1);
   });
 
   it('exposes frequency as a radiogroup with the default selected', () => {

@@ -95,7 +95,11 @@ const record = (extra: object = {}): OwnAgent => ({
   ...extra,
 });
 
-let server: { agents: OwnAgent[]; connectors: ConnectorOption[] };
+let server: {
+  agents: OwnAgent[];
+  connectors: ConnectorOption[];
+  old?: { id: string; name: string; byRole?: boolean; others?: number }[];
+};
 
 /** The head: one draft, published by a save. */
 function head() {
@@ -116,7 +120,7 @@ function head() {
         },
       };
     }
-    return JSON.parse(JSON.stringify({ agents: server.agents }));
+    return JSON.parse(JSON.stringify({ agents: server.agents, old: server.old }));
   });
   mockPost.mockImplementation(async (url: string, body: Record<string, string>) => {
     if (url.endsWith('/draft/save')) {
@@ -125,7 +129,15 @@ function head() {
       return { agent, dropped: [] };
     }
     if (body.from) {
-      return { draft: record({ name: 'Ledger 2' }), dropped: [] };
+      return String(body.from).startsWith('agent_')
+        ? {
+            draft: record({ name: 'Ledger', connectors: [{ server: 'crm', level: 'read' }] }),
+            dropped: [],
+            without: ['files'],
+            unchecked: [],
+            asking: ['crm'],
+          }
+        : { draft: record({ name: 'Ledger 2' }), dropped: [] };
     }
     draft = {};
     return { draft: { id: 'dr1' }, dropped: [] };
@@ -620,4 +632,33 @@ it('keeps the sheet from being saved while a trial message is on its way', async
   expect(create()).toBeDisabled();
   act(() => mockTrial.mock.lastCall[0].onBusy(false));
   expect(create()).toBeEnabled();
+});
+
+it('lists an agent of the old builder, fills a new sheet from it, and offers to delete it once saved', async () => {
+  server.connectors = [connector('crm')];
+  server.old = [{ id: 'agent_ledger', name: 'Ledger' }];
+  open();
+  fireEvent.click(await screen.findByRole('button', { name: 'com_own_agents_old_bring' }));
+  expect(where()).toBe('/agents/new?from=agent_ledger');
+  expect(await screen.findByText(/com_own_agents_old_without/)).toBeInTheDocument();
+  expect(await screen.findByText('com_own_agents_old_asks')).toBeInTheDocument();
+  expect(mockPost).toHaveBeenCalledWith(expect.stringMatching(/\/draft$/), {
+    from: 'agent_ledger',
+  });
+  expect(mockDelete).not.toHaveBeenCalled();
+  fireEvent.click(create());
+  expect(await screen.findByText(/com_own_agents_old_offer/)).toBeInTheDocument();
+});
+
+it('says who else loses an old agent, and offers no delete of one a role uses', async () => {
+  server.old = [
+    { id: 'agent_ledger', name: 'Ledger', others: 2 },
+    { id: 'agent_team', name: 'Team', byRole: true },
+  ];
+  open();
+  await screen.findByText('com_own_agents_old_shared_role');
+  expect(screen.queryByRole('button', { name: 'com_own_agents_old_menu Team' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'com_own_agents_old_menu Ledger' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'com_ui_delete' }));
+  expect(await screen.findByText('com_own_agents_old_delete_others 2')).toBeInTheDocument();
 });

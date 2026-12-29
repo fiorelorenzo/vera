@@ -16,6 +16,7 @@ const files = require('./files');
 const images = require('./images');
 const avatar = require('./avatar');
 const speech = require('./speech');
+const { outsiderFiles } = require('~/server/services/outsiderTurn');
 
 const initialize = async () => {
   const router = express.Router();
@@ -70,6 +71,8 @@ const initialize = async () => {
     restoreTenantContextFromReq,
   );
 
+  /** TENANT-ONLY: a file of somebody only in a team is an attachment of a message and nothing else (`services/outsiderTurn.js`). */
+  router.use(outsiderFiles);
   router.use('/', files);
   router.use('/images', images);
   router.use('/images/avatar', avatar);

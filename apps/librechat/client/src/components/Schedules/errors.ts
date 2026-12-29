@@ -16,6 +16,16 @@ export function scheduleMCPStatusLabel(outcome: ScheduleMCPOutcome): Translation
     : MCP_STATUS_LABELS[outcome.status];
 }
 
+/**
+ * Where "open the agent" of a stopped schedule leads. TENANT-ONLY: an agent offered nowhere starts no chat, so the way back to
+ * a service's sign-in is Connections.
+ */
+export function agentRecoveryPath(agentId: string, notOffered?: boolean): string {
+  return notOffered
+    ? '/settings?area=my-connections'
+    : `/c/new?agent_id=${encodeURIComponent(agentId)}`;
+}
+
 export function scheduleDisabledMCPLabel(
   reason: TSchedule['disabledReason'],
   outcomes: ScheduleMCPOutcome[],

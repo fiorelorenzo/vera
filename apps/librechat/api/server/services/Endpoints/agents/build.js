@@ -4,6 +4,8 @@ const { isAgentsEndpoint, removeNullishValues, Constants } = require('librechat-
 const { getMCPServerTools } = require('~/server/services/Config');
 const { getAccessibleMCPServers } = require('~/server/services/MCP');
 const { asRun, isRefusal } = require('~/server/services/ownAgents');
+const { isPerson } = require('~/server/services/guestRole');
+const { outsiderTurnAgent } = require('~/server/services/outsiderTurn');
 const db = require('~/models');
 
 const loadAgent = (params) =>
@@ -15,6 +17,12 @@ const loadAgent = (params) =>
 
 const buildOptions = (req, endpoint, parsedBody, endpointType) => {
   const { spec, iconURL, agent_id, chatProjectId, ...model_parameters } = parsedBody;
+  /** TENANT-ONLY: somebody only in a team runs their own agent, and no parameter of the request goes to its model. */
+  if (isPerson(req.user)) {
+    const agent = outsiderTurnAgent(req);
+    agent.catch(() => {});
+    return { endpoint, agent_id, endpointType, model_parameters: {}, agent };
+  }
   const agentPromise = loadAgent({
     req,
     spec,

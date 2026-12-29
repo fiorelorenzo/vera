@@ -19,4 +19,6 @@ export type AreaProps = {
   section?: string;
   /** The tab to open: an old address (`?area=browsers`) opens the Connections area on that tab, which is otherwise the one `?tab=` names. */
   tab?: string;
+  /** With one builder, the Agents page, there is no choice of where agents are made (`access.agents` is ignored). */
+  oneBuilder?: boolean;
 };

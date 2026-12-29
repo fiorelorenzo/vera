@@ -15,9 +15,13 @@ export type HealthCheck = {
   told: boolean;
 };
 
+/** A line of the tenant file that does nothing: `access_agents` with one builder, naming the roles the line's removal needs changed. */
+export type HealthWarning = { code: 'access_agents'; roles: string[] };
+
 export type HealthAnswer =
-  | { enabled: false }
+  | { enabled: false; warnings?: HealthWarning[] }
   | {
+      warnings?: HealthWarning[];
       enabled: true;
       /** `null` before the first pass. */
       checkedAt: string | null;

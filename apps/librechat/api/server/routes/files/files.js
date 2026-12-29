@@ -54,6 +54,7 @@ const {
   resolveUploadAgent,
 } = require('~/server/services/Files/routing');
 const { isOwnAgentId } = require('~/server/services/ownAgents');
+const { writesClosedAgent, refuse } = require('~/server/services/tenantBuilder');
 const { fileAccess } = require('~/server/middleware/accessResources/fileAccess');
 const { getStrategyFunctions } = require('~/server/services/Files/strategies');
 const { getOpenAIClient } = require('~/server/controllers/assistants/helpers');
@@ -240,6 +241,10 @@ router.delete('/', async (req, res) => {
 
       if (!agent) {
         return res.status(404).json({ message: 'Agent not found' });
+      }
+      /* TENANT-ONLY: where there is one builder nobody takes files off an agent of the old one. */
+      if (await writesClosedAgent(req, { agent_id: agent.id })) {
+        return refuse(req, res);
       }
       /* TENANT-ONLY: a person's own agent has no files of its own, and no route writes it. */
       if (isOwnAgentId(agent.id)) {
@@ -843,6 +848,10 @@ const handleFileUpload = async (req, res) => {
       });
       if (denied) {
         return;
+      }
+      /* TENANT-ONLY: where there is one builder nobody adds to the knowledge of an agent of the old one. */
+      if (await writesClosedAgent(req, metadata)) {
+        return refuse(req, res);
       }
     }
 
