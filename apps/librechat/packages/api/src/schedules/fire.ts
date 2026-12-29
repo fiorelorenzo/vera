@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { logger } from '@librechat/data-schemas';
+import { logger, OWN_AGENT_PREFIX } from '@librechat/data-schemas';
 import type { ScheduleEngineDeps, ScheduleLimits, FireResult, FireableSchedule } from './types';
 import type { AgentTriggerEnvelope } from '../agents/triggers/envelope';
 import type { JsonValue } from '../agents/json';
@@ -315,6 +315,13 @@ export async function fireSchedule(
       );
       await advance();
       return { fired: false, skipped: 'terms_not_accepted' as const };
+    }
+
+    // TENANT-ONLY: with `VERA_OWN_AGENTS` off the chat refuses a turn on an agent of a person's own. A run dispatched all the
+    // same would fail each time and end in `too_many_failures`, which switching it back on does not undo. Skipped instead.
+    if (schedule.agent_id.startsWith(OWN_AGENT_PREFIX) && process.env.VERA_OWN_AGENTS !== 'true') {
+      await advance();
+      return { fired: false, skipped: 'own_agents_off' as const };
     }
 
     // The owner-config generation this occurrence was CLAIMED under, stamped onto every

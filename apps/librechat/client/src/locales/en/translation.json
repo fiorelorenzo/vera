@@ -4397,6 +4397,7 @@
   "com_ui_schedules_filter_active": "Active",
   "com_ui_schedules_filter_failing": "With errors",
   "com_ui_schedules_filter_none": "No schedule matches this filter.",
+  "com_ui_schedule_own_agents_off": "Skipped while agents of your own are off. It runs again when they are back on.",
   "com_ui_schedule_when": "When",
   "com_ui_schedule_next": "Next run",
   "com_ui_schedule_next_none": "Not scheduled",
