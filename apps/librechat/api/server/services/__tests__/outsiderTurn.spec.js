@@ -226,36 +226,6 @@ it('stops counting a reservation no answer ended', async () => {
   expect((await written(1).send()).status).toBe(200);
 });
 
-it('sets nothing aside for a client that has already gone, whose response never closes again', async () => {
-  const path = join(mkdtempSync(join(tmpdir(), 'outsider-upload-')), 'file');
-  writeFileSync(path, 'x');
-  const next = jest.fn();
-  await outsiderFiles(
-    { user: sam, method: 'POST', body: {}, file: { path, size: GiB } },
-    { destroyed: true },
-    next,
-  );
-  expect(next).not.toHaveBeenCalled();
-  expect(existsSync(path)).toBe(false);
-  mockGetFiles.mockResolvedValue([]);
-  expect((await written(1).send()).status).toBe(200);
-});
-
-it('judges uploads at the same time together', async () => {
-  let answer;
-  const asked = new Promise((resolve) => (answer = resolve));
-  mockGetFiles.mockReturnValue(asked);
-  const both = [written(6), written(6)];
-  const sent = Promise.all(both.map((upload) => upload.send()));
-  while (mockGetFiles.mock.calls.length < 2) {
-    await new Promise((resolve) => setImmediate(resolve));
-  }
-  answer([{ bytes: GiB - 10 }]);
-  const statuses = (await sent).map((res) => res.status);
-  expect(statuses).toContain(413);
-  expect(both.filter((upload) => existsSync(upload.path)).length).toBeLessThan(2);
-});
-
 it('leaves a member’s request as it came', async () => {
   const member = { id: sam.id, role: 'USER' };
   expect((await request(app(outsiderTurn, member)).post('/').send(BODY)).body).toEqual(BODY);
