@@ -23,6 +23,8 @@ export interface IChatProject {
   access?: 'editor' | 'viewer';
   /** TENANT-ONLY: shared with the person asking and not opened since. */
   unseen?: boolean;
+  /** TENANT-ONLY: the team of the person asking that it was given to first. */
+  team?: string;
   /** TENANT-ONLY: the linked GitHub repositories, written by the Settings service alone (`schema/chatProject.ts`). */
   repositories?: Array<{
     id: string;

@@ -26,8 +26,11 @@ type Entry = {
   announce?: boolean;
 };
 
-/** A project's grants to one person: what they may do, and when the newest one that is news to them was made. */
-type Granted = { access: ChatProjectShare; news?: number };
+/**
+ * A project's grants to one person: what they may do, when the newest one that is news to them was made, and the team of theirs
+ * it was given to first, which the lists group it under.
+ */
+type Granted = { access: ChatProjectShare; news?: number; team?: string };
 
 /** The projects shared with `user`, by id: named to them, to their role or to a team they are in. */
 export async function sharedChatProjects(
@@ -95,6 +98,7 @@ async function grantedChatProjects(
   ];
   const entries = await AclEntry.find({ resourceType: ResourceType.PROJECT, $or: principals })
     .select('resourceId permBits principalType principalId createdAt announce')
+    .sort({ createdAt: 1, _id: 1 })
     .lean<Entry[]>();
   /* Nothing more is read where no grant could be news. */
   const since =
@@ -111,7 +115,10 @@ async function grantedChatProjects(
     const access = (bits & PermissionBits.EDIT) !== 0 ? 'editor' : (held?.access ?? 'viewer');
     const made = entry.createdAt?.getTime() ?? 0;
     const isNews = since != null && entry.announce === true && made >= since(entry);
-    shared.set(id, { access, news: isNews ? Math.max(made, held?.news ?? 0) : held?.news });
+    const team =
+      held?.team ??
+      (entry.principalType === PrincipalType.TEAM ? String(entry.principalId) : undefined);
+    shared.set(id, { access, team, news: isNews ? Math.max(made, held?.news ?? 0) : held?.news });
   }
   return shared;
 }

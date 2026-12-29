@@ -85,6 +85,8 @@ export type ProjectListParams = {
 export type ProjectListResponse = {
   projects: t.TChatProject[];
   nextCursor: string | null;
+  /** Product patch: some project is given to a team of the person's, so the list is grouped by whose it is. */
+  grouped?: boolean;
 };
 
 export type ProjectData = InfiniteData<ProjectListResponse>;
