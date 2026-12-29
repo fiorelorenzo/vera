@@ -1299,6 +1299,8 @@ export const AUDIT_ACTIONS = [
   'config.reloaded',
   /** Account lifecycle; `role_changed` covers IdP-driven role assignment. */
   'user.deleted',
+  /** An operator wrote other people's data out of the installation; target the account, or the installation. */
+  'user.data_exported',
   'user.role_changed',
   /** Resource ACL (sharing) changes. */
   'acl.granted',
@@ -1368,6 +1370,7 @@ export const AUDIT_ACTION_CATEGORY: Record<AuditAction, AuditCategory> = {
   'config.toggled': 'config',
   'config.reloaded': 'config',
   'user.deleted': 'user',
+  'user.data_exported': 'user',
   'user.role_changed': 'user',
   'acl.granted': 'acl',
   'acl.revoked': 'acl',

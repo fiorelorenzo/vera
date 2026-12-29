@@ -69,3 +69,10 @@ export const projectsExporters = ({ records, store }) => ({
     for (const id of store.ids()) await giveProject({ store }, id, `projects/${named.has(id) ? `${safeName(named.get(id))} (${id})` : `shared project (${id})`}`, theirs, out);
   },
 });
+
+/** The pages, as they stand, of what a team owns or everybody reads; what a person made for themselves is in their folder. @param {{ records: { forEveryone: Function }, store: { ids: Function, files: Function, read: Function } }} deps */
+export const teamProjectsExporters = ({ records, store }) => ({
+  async "team-projects"(_person, out) {
+    for (const id of await records.forEveryone(store.ids())) for (const file of await store.files(id)) await out.file(`projects/${id}/${file.path}`, (await store.read(id, file.path)).content);
+  },
+});

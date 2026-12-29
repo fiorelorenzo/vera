@@ -60,6 +60,30 @@ To prepare the target, run `install.sh --id <the copy's tenant id> [--features f
 
 **From the Settings area** the owner (`access.owner`, not just an administrator) has a Backup area: "Back up now", the folder the copies go to (any directory of the machine, written through a container that mounts it, which must be writable by uid 1000), a schedule (every day or week at a time, how many copies to keep) and the key the product holds so a scheduled copy needs nobody. The first copy makes that key (`<config home>/backup/<id>.key`, 0600) and shows it once; it is in no copy, a copy is never written where it is, and `restore --key-file` opens every copy made from the area. A restore is a command on the machine, not a button.
 
+## Exporting an installation's data
+
+`veractl export` writes everything the installation holds, or everything of one account whose access has ended, in open formats. It is run on the machine, by whoever operates it: the archive holds private chats and memory, which that person can already read, and no page of the app asks for it.
+
+```
+./deploy/install/install.sh export --out /mnt/offsite                                  # the whole installation
+./deploy/install/install.sh export --out /mnt/offsite --person ada@example.com         # one person whose access ended
+VERA_EXPORT_PASSPHRASE=... ./deploy/install/install.sh export --out /mnt/offsite --encrypt
+```
+
+The archive is a zip, mode `0600`, owned by the user the services run as (uid 1000). `index.html` comes first. `people/<address>/` holds for each person what their own export holds ([A person's own export](../administer/multi-user.md#a-persons-own-export)). `team/`, only in the export of the whole installation, holds what belongs to nobody alone: the teams and groups, the agents, chat projects and project pages a team owns or everybody reads (what a person made for themselves is in their own folder), the configuration and the history of who changed it, the team's skills and the shared memory. The configuration is the file as it is, so it can name a person's own connectors.
+
+**No password, token or key is in it.** The configuration is written with every value that could be a credential left out (headers, variables, arguments, secret fields) and every address cut to its host; `team/to-type-again.md` names what has to be typed again. What a person wrote in a chat or a file is there as they wrote it.
+
+`--encrypt` takes the passphrase from `VERA_EXPORT_PASSPHRASE`, `--passphrase-file` from a file. The file then opens with `openssl` alone; the encryption hides the content and does not prove that nobody changed it:
+
+```
+openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in <file>.zip.enc -out <file>.zip
+```
+
+The running head prepares it, in the background, one export at a time: a restart does not lose it, and running the same command again takes up one that is not finished; a finished one is made again, so what you get is never old. The command takes the archive out and removes it from the installation. It needs free disk for two copies of the data in the installation, and in `--out` for one more, two when encrypting. The 4 GB limit of a person's own export does not apply; what does not fit on the disk is left out and named in `index.html`. Each run is written in the audit log (`user.data_exported`).
+
+There is no import of it into another installation. To move an installation, use [backup and restore](#backup-and-restore).
+
 ## A database of your own for the memory
 
 By default the memory is in the Postgres inside Hindsight's container, in a volume of the machine. It can be in a PostgreSQL you run, or one a provider manages, instead: Hindsight then keeps nothing on the machine but its embedding model.

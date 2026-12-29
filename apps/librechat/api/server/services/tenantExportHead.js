@@ -650,4 +650,75 @@ const EXPORTERS = {
   },
 };
 
-module.exports = { EXPORTERS, safeName };
+/**
+ * What is the team's and nobody's own, for an installation's export: the teams and who is in them, the groups, and the agents and
+ * chat projects a team owns or everybody reads. What a person made for themselves is in their folder.
+ */
+const TEAM = async (ctx, out) => {
+  const users = new Map();
+  for await (const user of ctx.db
+    .collection(ctx.models('User'))
+    .find({}, { projection: { email: 1 } })) {
+    users.set(String(user._id), user.email);
+  }
+  const address = (id) => users.get(String(id)) ?? null;
+  const all = (collection, fields) => theirs(ctx, collection, {}, fields);
+  const home = await held(theirs(ctx, 'verateams', { kind: 'home' }, ['_id']));
+  /** A team's, or shared with anyone signed in or with the installation's own team. */
+  const forEveryone = async (resourceType) => {
+    const grants = await held(
+      theirs(
+        ctx,
+        ctx.models('AclEntry'),
+        {
+          resourceType,
+          permBits: { $bitsAllSet: 1 },
+          $or: [
+            { principalType: 'public' },
+            { principalType: 'team', principalId: { $in: home.map((team) => team._id) } },
+          ],
+        },
+        ['resourceId'],
+      ),
+    );
+    return { $or: [{ teamId: { $ne: null } }, { _id: { $in: grants.map((g) => g.resourceId) } }] };
+  };
+  await list(out, 'teams/teams.json', all('verateams', ['_id', 'name', 'closedAt', 'createdAt']));
+  await list(
+    out,
+    'teams/members.json',
+    all('veramemberships', ['teamId', 'userId', 'role', 'createdAt']),
+    ({ userId, ...row }) => ({ ...row, email: address(userId) }),
+  );
+  await list(
+    out,
+    'teams/groups.json',
+    all(ctx.models('Group'), ['name', 'description', 'memberIds']),
+    ({ memberIds, ...row }) => ({ ...row, members: (memberIds ?? []).map(address) }),
+  );
+  await list(
+    out,
+    'agents.json',
+    theirs(ctx, ctx.models('Agent'), await forEveryone('agent'), [
+      'author',
+      'teamId',
+      ...PICK.agent,
+    ]),
+    ({ author, ...row }) => ({ ...row, author: address(author) }),
+  );
+  await list(
+    out,
+    'chat projects.json',
+    theirs(ctx, ctx.models('ChatProject'), await forEveryone('project'), [
+      '_id',
+      'user',
+      'teamId',
+      'name',
+      'description',
+      'instructions',
+    ]),
+    ({ user, ...row }) => ({ ...row, owner: address(user) }),
+  );
+};
+
+module.exports = { EXPORTERS, TEAM, safeName };

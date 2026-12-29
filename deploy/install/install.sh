@@ -7,6 +7,7 @@
 #   ./install.sh [--root <dir>] restore <archive> [--passphrase-file <f> | --key-file <f>] [--force]
 #   ./install.sh [--root <dir>] coding-data [list | remove [--export <file.tar.gz> | --no-export] [--yes]]   (what the coding work of earlier releases left on disk, and its removal after an export)
 #   ./install.sh --registry <prefix> --release <version> [installer options]                       (a release: images pinned by digest)
+#   ./install.sh [--root <dir>] export --out <dir> [--person <address>] [--encrypt]                  (the installation's data, or an ended person's, in open formats)
 #   ./install.sh [--root <dir>] files migrate [--dry-run]                                           (move the files on this disk into the bucket of storage.files, docs/develop/servers/file-storage.md)
 #   ./install.sh [--root <dir>] version [--check]                                                    (what runs, and the newest release)
 #   ./install.sh [--root <dir>] update [--to <version>] [--dry-run]                                  (no downtime, goes back by itself when its own check fails)
@@ -65,10 +66,10 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-# `backup`, `restore`, `coding-data`, `version`, `update` and `rollback` run the same container as the installer, with the same mounts, and the command of that name instead of `install`.
+# `backup`, `restore`, `coding-data`, `export`, `version`, `update` and `rollback` run the same container as the installer, with the same mounts, and the command of that name instead of `install`.
 SUB="install"
 case "${1:-}" in
-  backup|restore|coding-data|files|version|update|rollback) SUB="$1"; shift ;;
+  backup|restore|coding-data|export|files|version|update|rollback) SUB="$1"; shift ;;
 esac
 [ -z "$RELEASE" ] || [ "$SUB" = "install" ] || die "--release is for an installation (an update names its release with --to)"
 [ -z "$RELEASE" ] || [ -z "$SOURCE" ] || die "--release and --source name two different sources of the images"
@@ -140,7 +141,7 @@ RUNNER_REF=""
 RUNNER_CHROME_REF=""
 INSTALL_ENV="$ROOT/admin/.config/vera/install.env"
 case "$SUB" in
-  version|update|rollback|coding-data|files)
+  version|update|rollback|coding-data|export|files)
     # An installation that exists runs these in its own services image (`veractl update` pulls the release's images itself, with the login the installer kept).
     [ -f "$INSTALL_ENV" ] || die "$SUB: no installation under $ROOT (no $INSTALL_ENV)"
     SERVICES_IMAGE="$(sed -n 's/^VERA_SERVICES_IMAGE=//p' "$INSTALL_ENV" | tail -n 1)"
@@ -291,7 +292,7 @@ if [ -t 0 ] && [ -t 1 ]; then TTY="-it"; elif [ -t 0 ]; then TTY="-i"; fi
 
 # The names of the secrets are passed through by name: the value never appears on a command line.
 PASS=""
-for name in ANTHROPIC_API_KEY MODEL_API_KEY VERA_ADMIN_PASSWORD OIDC_CLIENT_ID OIDC_CLIENT_SECRET VERA_BACKUP_PASSPHRASE VERA_REGISTRY_USER VERA_REGISTRY_TOKEN AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_REGION AWS_ENDPOINT_URL_S3; do
+for name in ANTHROPIC_API_KEY MODEL_API_KEY VERA_ADMIN_PASSWORD OIDC_CLIENT_ID OIDC_CLIENT_SECRET VERA_BACKUP_PASSPHRASE VERA_EXPORT_PASSPHRASE VERA_REGISTRY_USER VERA_REGISTRY_TOKEN AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_REGION AWS_ENDPOINT_URL_S3; do
   eval "set_p=\${$name+x}"
   [ -z "$set_p" ] || PASS="$PASS -e $name"
 done
