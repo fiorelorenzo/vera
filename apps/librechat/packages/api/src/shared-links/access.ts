@@ -7,7 +7,9 @@ import {
   tenantStorage,
   createMethods,
   installationWork,
+  newsSince,
 } from '@librechat/data-schemas';
+import type { NewsGrant } from '@librechat/data-schemas';
 import type { IUser, ShareMethods, Pass } from '@librechat/data-schemas';
 import type { Request, Response, NextFunction } from 'express';
 import type { ShareContentPreflight } from './protection';
@@ -84,6 +86,12 @@ export interface SharedWithMeDeps<TOwner extends SharedLinkOwner> {
 const shownName = (owner: SharedLinkOwner | undefined): string =>
   [owner?.name, owner?.username].find((value) => value?.trim() && !value.includes('@'))?.trim() ??
   '';
+
+/** Whether the person has the latest copy behind them: opened since, or there before they joined. */
+function hasSeen(at: Date | undefined, floor: number, updated: number): boolean {
+  const last = Math.max(at?.getTime() ?? 0, floor);
+  return last > 0 && last >= updated;
+}
 
 /** The rows whose title the view's content policy would serve. */
 async function servableTitles(
@@ -172,9 +180,35 @@ export function createSharedWithMeLister<TOwner extends SharedLinkOwner>(
           resourceId: { $in: links.map((link) => new mg.Types.ObjectId(link._id)) },
         },
       },
-      { $group: { _id: '$resourceId', grantedAt: { $max: '$grantedAt' } } },
-    ])) as { _id: unknown; grantedAt?: Date }[];
+      {
+        $group: {
+          _id: '$resourceId',
+          grantedAt: { $max: '$grantedAt' },
+          given: {
+            $push: {
+              principalType: '$principalType',
+              principalId: '$principalId',
+              createdAt: '$createdAt',
+            },
+          },
+        },
+      },
+    ])) as { _id: unknown; grantedAt?: Date; given: Array<NewsGrant & { createdAt?: Date }> }[];
     const grantedAt = new Map(grants.map((grant) => [String(grant._id), grant.grantedAt]));
+    /* Read only where a role or a team reaches the person: a link that names them is always news. */
+    const since = grants.some((grant) =>
+      grant.given.some((each) => each.principalType !== PrincipalType.USER),
+    )
+      ? await newsSince(mg, userId)
+      : null;
+    /* A link every grant of which was there before the person joined counts as opened that day. */
+    const floors = new Map(
+      grants.map(({ _id, given }) => {
+        const news =
+          since == null || given.some((each) => (each.createdAt?.getTime() ?? 0) >= since(each));
+        return [String(_id), news || since == null ? 0 : Math.max(...given.map(since))];
+      }),
+    );
 
     const chats = links
       .map((link) => {
@@ -189,7 +223,7 @@ export function createSharedWithMeLister<TOwner extends SharedLinkOwner>(
             ...(owner?.avatar ? { avatar: owner.avatar } : {}),
           },
           sharedAt: new Date(Math.max(updated, grantedAt.get(link._id)?.getTime() ?? 0)),
-          seen: link.seenAt != null && link.seenAt.getTime() >= updated,
+          seen: hasSeen(link.seenAt, floors.get(link._id) ?? 0, updated),
         };
       })
       .sort((a, b) => b.sharedAt.getTime() - a.sharedAt.getTime())

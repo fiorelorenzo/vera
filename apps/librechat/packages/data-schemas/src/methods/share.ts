@@ -12,6 +12,7 @@ import {
 import type { FilterQuery, Model } from 'mongoose';
 import type { SchemaWithMeiliMethods } from '~/models/plugins/mongoMeili';
 import type * as t from '~/types';
+import type { IChatProjectDocument } from '~/types';
 import {
   sanitizeUIResourceContent,
   stripMessageUIResourceMarkers,
@@ -920,7 +921,7 @@ export interface ListedSharedLink {
 }
 
 /** How many openings a link remembers; the oldest goes first, and only brings that person's dot back. */
-const SEEN_BY_MAX = 500;
+export const SEEN_BY_MAX = 500;
 
 export interface SharedLinkAccessRecord {
   _id: string;
@@ -950,7 +951,7 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
     viewerId: string,
   ) => Promise<ListedSharedLink[]>;
   markSharedLinkSeen: (resourceId: string, userId: string) => Promise<void>;
-  forgetSharedLinkViewer: (userId: string) => Promise<number>;
+  forgetOpenings: (userId: string) => Promise<number>;
   findOwnedSharedLink: (user: string, shareId: string) => Promise<SharedLinkAccessRecord | null>;
   clearSharedLinkLegacyVisibility: (resourceId: string) => Promise<void>;
   deleteSharedLinkById: (resourceId: string) => Promise<void>;
@@ -1121,15 +1122,14 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
    * Takes a person's openings off every link, which stays its owner's and unchanged for its readers. In no tenant's scope: an id is
    * one account's. Answers how many links held one.
    */
-  async function forgetSharedLinkViewer(userId: string): Promise<number> {
+  async function forgetOpenings(userId: string): Promise<number> {
     const SharedLink = mongoose.models.SharedLink as Model<t.ISharedLink>;
+    const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument> | undefined;
     return runAsSystem(async () => {
-      const result = await SharedLink.updateMany(
-        { 'seenBy.user': userId },
-        { $pull: { seenBy: { user: userId } } },
-        { timestamps: false },
-      );
-      return result.modifiedCount;
+      const forget = [{ 'seenBy.user': userId }, { $pull: { seenBy: { user: userId } } }] as const;
+      const links = await SharedLink.updateMany(...forget, { timestamps: false });
+      const projects = await ChatProject?.updateMany(...forget, { timestamps: false });
+      return links.modifiedCount + (projects?.modifiedCount ?? 0);
     });
   }
 
@@ -1933,7 +1933,7 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
     findSharedLinkById,
     findOpenSharedLinksAmong,
     markSharedLinkSeen,
-    forgetSharedLinkViewer,
+    forgetOpenings,
     findOwnedSharedLink,
     clearSharedLinkLegacyVisibility,
     deleteSharedLinkById,

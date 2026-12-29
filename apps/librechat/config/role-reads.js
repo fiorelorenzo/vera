@@ -108,6 +108,7 @@ const ROLE_READS = {
   'api/server/services/tenantPlanTurn.js': [['record'], 2, 0],
   'api/server/services/tenantReach.js': [['principals'], 1, 0],
   'api/server/services/tenantResume.js': [['record'], 2, 0],
+  'api/server/services/tenantShareNotify.js': [['guest'], 1, 0],
   'api/server/services/tenantVera.js': [['principals'], 2, 0],
   'api/server/services/tenantVoices.js': [['admin'], 1, 0],
   'api/strategies/jwtStrategy.js': [['writes'], 3, 0],

@@ -50,6 +50,7 @@ interface ProjectRequest extends Request {
 type ProjectHandlerDependencies = Pick<
   ChatProjectMethods,
   | 'listChatProjects'
+  | 'markChatProjectSeen'
   | 'createChatProject'
   | 'getChatProject'
   | 'updateChatProject'
@@ -198,6 +199,7 @@ export function createProjectHandlers(
   createProject: (req: ProjectRequest, res: Response) => Promise<Response>;
   assignConversationToProject: (req: ProjectRequest, res: Response) => Promise<Response>;
   getProject: (req: ProjectRequest, res: Response) => Promise<Response>;
+  markProjectSeen: (req: ProjectRequest, res: Response) => Promise<Response>;
   updateProject: (req: ProjectRequest, res: Response) => Promise<Response>;
   deleteProject: (req: ProjectRequest, res: Response) => Promise<Response>;
   listProjectFiles: (req: ProjectRequest, res: Response) => Promise<Response>;
@@ -276,6 +278,28 @@ export function createProjectHandlers(
       }
       logger.error('[projects] Error assigning conversation to project', error);
       return res.status(500).json({ error: 'Error assigning conversation to project' });
+    }
+  }
+
+  /** Its page was opened by a member: the dot of the share goes. The owner's opening is not kept. */
+  async function markProjectSeen(req: ProjectRequest, res: Response): Promise<Response> {
+    const { projectId } = req.params;
+    if (!isValidObjectIdString(projectId)) {
+      return res.status(404).json({ error: PROJECT_NOT_FOUND });
+    }
+
+    try {
+      const project = await deps.getChatProject(getUserId(req), projectId);
+      if (!project) {
+        return res.status(404).json({ error: PROJECT_NOT_FOUND });
+      }
+      if (project.access) {
+        await deps.markChatProjectSeen(getUserId(req), projectId, String(project.user));
+      }
+      return res.status(204).send();
+    } catch (error) {
+      logger.error('[projects] Error marking project opened', error);
+      return res.status(500).json({ error: 'Error marking project opened' });
     }
   }
 
@@ -541,6 +565,7 @@ export function createProjectHandlers(
     createProject,
     assignConversationToProject,
     getProject,
+    markProjectSeen,
     updateProject,
     deleteProject,
     listProjectFiles,

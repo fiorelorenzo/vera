@@ -49,6 +49,7 @@ import {
   useSetFirstQuestionAside,
   useGetStartupConfig,
   useProjectQuery,
+  useProjectOpened,
 } from '~/data-provider';
 import ProjectInstructionsDialog from './ProjectInstructionsDialog';
 import { useElementSize, useHasAccess, useLocalize, useNewConvo } from '~/hooks';
@@ -136,6 +137,7 @@ export default function ProjectWorkspace() {
   const activeProjectId = project?._id;
   /** TENANT-ONLY: a project shared with the person, whose record is its owner's alone. */
   const shared = project?.access;
+  useProjectOpened(activeProjectId, shared != null);
   /** TENANT-ONLY: whether this person may link a repository here: who edits the project, on an installation with a GitHub App. */
   const github = useGithubStatusQuery(pagesOn);
   const repositories = useProjectRepositoriesQuery(projectId, pagesOn);

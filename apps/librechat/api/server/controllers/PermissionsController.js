@@ -31,6 +31,7 @@ const {
 } = require('~/server/services/GraphApiService');
 const { rosterSearch } = require('~/server/services/tenantChatShare');
 const { teamShares, splitTeams } = require('~/server/services/tenantTeamShares');
+const { namedBefore, tellNewlyNamed } = require('~/server/services/tenantShareNotify');
 const { tenantActive, homeTeamName } = require('~/server/services/tenantAccess');
 const db = require('~/models');
 const { invalidateCodeEnvironmentConfigCache } = require('~/server/services/Config');
@@ -153,6 +154,9 @@ const updateResourcePermissions = async (req, res) => {
       });
     }
 
+    /* TENANT-ONLY: who the thing already names, read before the write: only a new name is told. */
+    const named = await namedBefore(resourceType, resourceId, updatedList);
+
     const results = await runAuditedPermissionUpdate({
       req,
       resourceType,
@@ -192,6 +196,8 @@ const updateResourcePermissions = async (req, res) => {
         logger.error('[removeRevokedAgentFromFavorites] Error cleaning up favorites', err);
       });
     }
+
+    tellNewlyNamed({ by: req.user, resourceType, resourceId, named, granted: results.granted });
 
     /** @type {TUpdateResourcePermissionsResponse} */
     /* Removals first: one that fails part way leaves the thing less open than chosen, never more. */

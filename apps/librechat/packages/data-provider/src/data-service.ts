@@ -1378,6 +1378,11 @@ export function getProjectById(projectId: string): Promise<t.TChatProject> {
   return request.get(endpoints.projectById(projectId));
 }
 
+/** A member opened a project shared with them. */
+export function markProjectSeen(projectId: string): Promise<void> {
+  return request.post(endpoints.projectSeen(projectId), {});
+}
+
 export function updateProject(payload: t.TUpdateChatProjectRequest): Promise<t.TChatProject> {
   const { projectId, ...data } = payload;
   return request.patch(endpoints.projectById(projectId), data);

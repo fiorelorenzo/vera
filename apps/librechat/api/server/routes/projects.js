@@ -25,6 +25,7 @@ function dropWhatItKept(req, res, next) {
 const handlers = createProjectHandlers(
   {
     listChatProjects: db.listChatProjects,
+    markChatProjectSeen: db.markChatProjectSeen,
     createChatProject: db.createChatProject,
     getChatProject: db.getChatProject,
     updateChatProject: db.updateChatProject,
@@ -47,6 +48,7 @@ router.get('/:projectId/files', handlers.listProjectFiles);
 router.post('/:projectId/files', configMiddleware, handlers.addProjectFile);
 router.delete('/:projectId/files/:fileId', handlers.removeProjectFile);
 router.get('/:projectId', handlers.getProject);
+router.post('/:projectId/seen', handlers.markProjectSeen);
 router.patch('/:projectId', configMiddleware, ownProjectVoice, handlers.updateProject);
 router.delete('/:projectId', dropWhatItKept, handlers.deleteProject);
 

@@ -4,6 +4,8 @@ Fai leggere o lavorare gli altri su qualcosa di tuo. Cosa puoi condividere dipen
 
 Accanto al nome di una chat, di un progetto, di un artefatto e di un agente, un pulsante dice chi lo vede: **Solo tu**, una persona, **Marta e altre 2**, un ruolo, **Tutti** o **Chiunque abbia il link**. Premilo per cambiarlo. Sul telefono, in una chat e in un artefatto si vede solo l'icona. Non cambia nulla finché non premi **Condividi** (o **Salva**); se chiudi il pannello, le scelte si perdono.
 
+Quando qualcuno condivide con te per nome un progetto o una chat ricevi una notifica, e un pallino lo segna finché non lo apri.
+
 ## Una chat
 
 1. Premi il pulsante nell'intestazione della chat, o scegli **Condividi** nel menu della chat.
