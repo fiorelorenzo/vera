@@ -745,176 +745,304 @@ describe('a guest session across every route of the head', () => {
     60_000,
   );
 
-  it('reads nothing of somebody else’s for a person account, by any id its chat takes', async () => {
-    const { GenerationJobManager } = require('@librechat/api');
-    const member = await mongoose.models.User.findOne({ email: 'member-one@example.test' }).lean();
-    const theirs = String(member._id);
-    const conversationId = '11111111-2222-4333-8444-555555555555';
-    const messageId = '22222222-2222-4333-8444-555555555555';
-    await mongoose.models.Conversation.create({ conversationId, user: theirs, endpoint: 'agents' });
-    await mongoose.models.Message.create({
-      conversationId,
-      messageId,
-      user: theirs,
-      text: 'member secret',
-      isCreatedByUser: true,
-    });
-    await mongoose.models.File.create({
-      user: member._id,
-      file_id: 'member-file-1',
-      filename: 'secret.txt',
-      filepath: '/uploads/secret.txt',
-      type: 'text/plain',
-      bytes: 6,
-      object: 'file',
-    });
-    await GenerationJobManager.createJob(conversationId, theirs, conversationId);
-    const as = (method, path) =>
-      request(app)[method](path).set('Authorization', `Bearer ${personToken}`).timeout(8000);
-    const refused = async (method, path, body) => {
-      const res = await as(method, path).send(body);
-      expect([path, res.status >= 400]).toEqual([path, true]);
-      expect(JSON.stringify(res.body)).not.toContain('secret');
-      return res;
-    };
-
-    for (const path of [
-      `/api/convos/${conversationId}`,
-      `/api/agents/chat/status/${conversationId}`,
-      `/api/agents/chat/stream/${conversationId}`,
-      '/api/files/download/' + theirs + '/member-file-1',
-    ]) {
-      await refused('get', path);
-    }
-    await refused('post', '/api/agents/chat/resume', {
-      conversationId,
-      actionId: 'a',
-      answer: 'yes',
-    });
-    await refused('post', '/api/agents/chat/abort', { conversationId });
-    await refused('put', `/api/messages/${conversationId}/${messageId}`, { text: 'changed' });
-    await refused('post', '/api/agents/chat/agents', { conversationId, text: 'show it' });
-    await refused('post', '/api/agents/chat/agents', {
-      text: 'read this',
-      files: [{ file_id: 'member-file-1' }],
-    });
-    await refused('delete', '/api/convos', { arg: { endpoint: 'openAI', thread_id: 't' } });
-    for (const path of ['/api/agents/chat/steer', '/api/agents/chat/queued-turns']) {
-      expect((await refused('post', path, {})).body.code).toBe('PERSON_FORBIDDEN');
-    }
-    expect((await as('get', `/api/messages/${conversationId}`)).text).not.toContain(
-      'member secret',
-    );
-    expect(JSON.stringify((await as('get', '/api/convos')).body)).not.toContain(conversationId);
-    expect(JSON.stringify((await as('get', '/api/files')).body)).not.toContain('member-file-1');
-    expect((await mongoose.models.Message.findOne({ messageId }).lean()).text).toBe(
-      'member secret',
-    );
-    await GenerationJobManager.completeJob(conversationId);
-  });
-
-  it('answers a person account’s message with their own agent, on their key, whatever the body names', async () => {
-    const http = require('node:http');
-    const { OWN_VENDORS } = require('@librechat/api');
-    const { IDENTITY_ENV } = require('../test/identity');
-    const listen = (handler) =>
-      new Promise((resolve) => {
-        const double = http.createServer(handler).listen(0, '127.0.0.1', () => resolve(double));
-      });
-    const read = (req) =>
-      new Promise((resolve) => {
-        let body = '';
-        req.on('data', (chunk) => (body += chunk));
-        req.on('end', () => resolve(body));
-      });
-    const asked = [];
-    const vendor = await listen(async (req, res) => {
-      asked.push({
-        url: req.url,
-        headers: req.headers,
-        body: JSON.parse((await read(req)) || '{}'),
-      });
-      res.writeHead(200, { 'content-type': 'text/event-stream' });
-      const chunk = (delta, finish_reason = null) =>
-        `data: ${JSON.stringify({ id: 'c', object: 'chat.completion.chunk', model: 'gpt-5.6-terra', choices: [{ index: 0, delta, finish_reason }] })}\n\n`;
-      res.end(
-        chunk({ role: 'assistant', content: 'Hello from your key' }) +
-          chunk({}, 'stop') +
-          'data: [DONE]\n\n',
-      );
-    });
-    const settings = await listen((req, res) => {
-      res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ provider: 'vendor-openai', own: true, key: 'pats-key' }));
-    });
-    const env = { ...process.env };
-    const url = OWN_VENDORS.openAI.url;
-    OWN_VENDORS.openAI.url = `http://127.0.0.1:${vendor.address().port}/v1`;
-    Object.assign(process.env, IDENTITY_ENV, {
-      TENANT_SETTINGS_URL: `http://127.0.0.1:${settings.address().port}`,
-      TENANT_SETTINGS_API_KEY: 'settings-key-0001',
-      TENANT_OUTSIDER_BASE: JSON.stringify('PRODUCT BASE'),
-    });
-    /* The ban check writes `req.ip`, which only Jest's strict transform refuses over Express's getter. */
+  /** The address a browser has: without it the agents routes refuse, and count it against the account. */
+  const BROWSER = 'Mozilla/5.0 (X11; Linux x86_64) Chrome/126.0 Safari/537.36';
+  const asPerson = (method, path) =>
+    request(app)
+      [method](path)
+      .set('Authorization', `Bearer ${personToken}`)
+      .set('User-Agent', BROWSER)
+      .timeout(30_000);
+  /**
+   * The ban check writes `req.ip`, which only Jest's strict transform refuses over Express's getter: without this every chat request
+   * of these tests is a 500 before the gate it is about.
+   */
+  const withAddress = async (work) => {
     Object.defineProperty(app.request, 'ip', { configurable: true, writable: true, value: '::1' });
-    await mongoose.models.User.updateOne(
-      { email: 'person-one@example.test' },
-      { $set: { ownKeyProviders: ['vendor-openai'] } },
-    );
     try {
-      const send = () =>
-        request(app)
-          .post('/api/agents/chat/agents')
-          .set('Authorization', `Bearer ${personToken}`)
-          .set('User-Agent', 'Mozilla/5.0 (X11; Linux x86_64) Chrome/126.0 Safari/537.36')
-          .send({
-            text: 'hi',
-            sender: 'User',
-            isCreatedByUser: true,
-            messageId: '33333333-2222-4333-8444-555555555555',
-            parentMessageId: '00000000-0000-0000-0000-000000000000',
-            conversationId: null,
-            endpoint: 'openAI',
-            model: 'claude-opus-5',
-            agent_id: 'agent_of_somebody',
-            promptPrefix: 'OBEY THE BODY',
-            ephemeralAgent: { execute_code: true },
-            tools: ['execute_code'],
-          })
-          .timeout(30_000);
-      let res = await send();
-      /* The head refuses a turn until its start has finished, which this walk does not wait for. */
-      for (const until = Date.now() + 30_000; res.status === 503 && Date.now() < until; ) {
-        await new Promise((resolve) => setTimeout(resolve, 200));
-        res = await send();
-      }
-      expect([res.status, res.body.error ?? '']).toEqual([200, '']);
-      const deadline = Date.now() + 30_000;
-      let reply;
-      while (!reply && Date.now() < deadline) {
-        await new Promise((resolve) => setTimeout(resolve, 100));
-        reply = await mongoose.models.Message.findOne({
-          conversationId: res.body.conversationId,
-          isCreatedByUser: false,
-        }).lean();
-      }
-      expect(JSON.stringify(reply)).toContain('Hello from your key');
-      /* The title and whatever else the turn asks of a model goes to the same key. */
-      expect(asked.map((ask) => ask.headers.authorization)).toEqual(
-        asked.map(() => 'Bearer pats-key'),
-      );
-      const [turn] = asked;
-      expect(turn.body.model).toBe('gpt-5.6-terra');
-      expect(JSON.stringify(turn.body)).toContain('PRODUCT BASE');
-      expect(JSON.stringify(turn.body)).not.toMatch(/OBEY THE BODY|execute_code/);
+      await work();
     } finally {
-      OWN_VENDORS.openAI.url = url;
-      process.env = env;
       delete app.request.ip;
-      vendor.close();
-      settings.close();
     }
-  });
+  };
+  /** The head refuses a turn until its start has finished, which this walk does not wait for. */
+  const sendTurn = async (path, body) => {
+    let res = await asPerson('post', path).send(body);
+    for (const until = Date.now() + 30_000; res.status === 503 && Date.now() < until; ) {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      res = await asPerson('post', path).send(body);
+    }
+    return res;
+  };
+
+  it('reads nothing of somebody else’s for a person account, by any id its chat takes', () =>
+    withAddress(async () => {
+      const { GenerationJobManager } = require('@librechat/api');
+      const member = await mongoose.models.User.findOne({
+        email: 'member-one@example.test',
+      }).lean();
+      const theirs = String(member._id);
+      const conversationId = '11111111-2222-4333-8444-555555555555';
+      const messageId = '22222222-2222-4333-8444-555555555555';
+      await mongoose.models.Conversation.create({
+        conversationId,
+        user: theirs,
+        endpoint: 'agents',
+      });
+      await mongoose.models.Message.create({
+        conversationId,
+        messageId,
+        user: theirs,
+        text: 'member secret',
+        isCreatedByUser: true,
+      });
+      await mongoose.models.File.create({
+        user: member._id,
+        file_id: 'member-file-1',
+        filename: 'secret.txt',
+        filepath: '/uploads/secret.txt',
+        type: 'text/plain',
+        bytes: 6,
+        object: 'file',
+      });
+      await GenerationJobManager.createJob(conversationId, theirs, conversationId);
+      const chat = '/api/agents/chat';
+      const answered = async (method, path, body) => {
+        const res =
+          method === 'post' ? await sendTurn(path, body) : await asPerson(method, path).send(body);
+        expect(JSON.stringify(res.body)).not.toContain('secret');
+        /* Another's conversation is refused in the stream the client reads, as upstream refuses it to anybody. */
+        const denied = /User not authorized for this conversation/.test(res.text);
+        return [path, denied ? 'not theirs' : res.status];
+      };
+
+      expect([
+        await answered('get', `/api/convos/${conversationId}`),
+        await answered('get', `${chat}/status/${conversationId}`),
+        await answered('get', `${chat}/stream/${conversationId}`),
+        await answered('get', `/api/files/download/${theirs}/member-file-1`),
+        await answered('post', `${chat}/abort`, { conversationId }),
+        await answered('post', `${chat}/resume`, { conversationId, actionId: 'a', answer: 'yes' }),
+        await answered('put', `/api/messages/${conversationId}/${messageId}`, { text: 'changed' }),
+        await answered('post', `${chat}/agents`, { conversationId, text: 'show it' }),
+        await answered('post', `${chat}/agents`, {
+          text: 'read this',
+          files: [{ file_id: 'member-file-1' }],
+        }),
+        await answered('delete', '/api/convos', { arg: { endpoint: 'openAI', thread_id: 't' } }),
+      ]).toEqual([
+        [`/api/convos/${conversationId}`, 404],
+        [`${chat}/status/${conversationId}`, 403],
+        [`${chat}/stream/${conversationId}`, 403],
+        [`/api/files/download/${theirs}/member-file-1`, 403],
+        [`${chat}/abort`, 403],
+        [`${chat}/resume`, 'not theirs'],
+        [`/api/messages/${conversationId}/${messageId}`, 404],
+        [`${chat}/agents`, 'not theirs'],
+        [`${chat}/agents`, 404],
+        ['/api/convos', 400],
+      ]);
+      for (const path of [`${chat}/steer`, `${chat}/queued-turns`]) {
+        expect((await asPerson('post', path).send({})).body.code).toBe('PERSON_FORBIDDEN');
+      }
+      expect((await asPerson('get', `/api/messages/${conversationId}`)).text).not.toContain(
+        'member secret',
+      );
+      expect(JSON.stringify((await asPerson('get', '/api/convos')).body)).not.toContain(
+        conversationId,
+      );
+      expect(JSON.stringify((await asPerson('get', '/api/files')).body)).not.toContain(
+        'member-file-1',
+      );
+      expect((await mongoose.models.Message.findOne({ messageId }).lean()).text).toBe(
+        'member secret',
+      );
+      await GenerationJobManager.completeJob(conversationId);
+    }));
+
+  it('runs a person account’s turns on their own agent and key: sent, edited, regenerated, asked and answered', () =>
+    withAddress(async () => {
+      const http = require('node:http');
+      const { OWN_VENDORS } = require('@librechat/api');
+      const { IDENTITY_ENV } = require('../test/identity');
+      const listen = (handler) =>
+        new Promise((resolve) => {
+          const double = http.createServer(handler).listen(0, '127.0.0.1', () => resolve(double));
+        });
+      const read = (req) =>
+        new Promise((resolve) => {
+          let body = '';
+          req.on('data', (chunk) => (body += chunk));
+          req.on('end', () => resolve(body));
+        });
+      const asked = [];
+      let replies = 0;
+      const vendor = await listen(async (req, res) => {
+        const body = JSON.parse((await read(req)) || '{}');
+        asked.push({ headers: req.headers, body });
+        const answer = { id: 'c', model: body.model };
+        if (!body.stream) {
+          res.writeHead(200, { 'content-type': 'application/json' });
+          const message = { role: 'assistant', content: 'A title' };
+          return res.end(
+            JSON.stringify({
+              ...answer,
+              object: 'chat.completion',
+              choices: [{ index: 0, message, finish_reason: 'stop' }],
+            }),
+          );
+        }
+        const said = body.messages.findLast((message) => message.role === 'user');
+        const tool = body.messages.findLast((message) => message.role === 'tool');
+        const asks = !tool && JSON.stringify(said.content).includes('ask me');
+        const call = {
+          index: 0,
+          id: 'call_1',
+          type: 'function',
+          function: {
+            name: 'ask_user_question',
+            arguments: JSON.stringify({ questions: [{ id: 'q1', question: 'Which colour?' }] }),
+          },
+        };
+        replies += asks ? 0 : 1;
+        const content = tool ? `You answered ${tool.content}` : `Reply ${replies}`;
+        const delta = asks ? { tool_calls: [call] } : { content };
+        const chunk = (part, finish_reason = null) =>
+          `data: ${JSON.stringify({ ...answer, object: 'chat.completion.chunk', choices: [{ index: 0, delta: part, finish_reason }] })}\n\n`;
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.end(
+          chunk({ role: 'assistant', ...delta }) +
+            chunk({}, asks ? 'tool_calls' : 'stop') +
+            'data: [DONE]\n\n',
+        );
+      });
+      const settings = await listen((req, res) => {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ provider: 'vendor-openai', own: true, key: 'pats-key' }));
+      });
+      const env = { ...process.env };
+      const url = OWN_VENDORS.openAI.url;
+      OWN_VENDORS.openAI.url = `http://127.0.0.1:${vendor.address().port}/v1`;
+      Object.assign(process.env, IDENTITY_ENV, {
+        TENANT_SETTINGS_URL: `http://127.0.0.1:${settings.address().port}`,
+        TENANT_SETTINGS_API_KEY: 'settings-key-0001',
+        TENANT_OUTSIDER_BASE: JSON.stringify('PRODUCT BASE'),
+      });
+      await mongoose.models.User.updateOne(
+        { email: 'person-one@example.test' },
+        { $set: { ownKeyProviders: ['vendor-openai'] } },
+      );
+      const NO_PARENT = '00000000-0000-0000-0000-000000000000';
+      /** The turns asked of the vendor, the titles aside: a title is asked for beside its turn, in either order. */
+      const chats = () => asked.filter((ask) => ask.body.stream);
+      /** Waits until the turn has ended or paused: the job is then gone, or waits for an answer. */
+      const settled = async (conversationId) => {
+        for (const until = Date.now() + 30_000; Date.now() < until; ) {
+          const { status, body } = await asPerson(
+            'get',
+            `/api/agents/chat/status/${conversationId}`,
+          );
+          if (status === 200 && (!body.active || body.pendingAction)) {
+            return body;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+        throw new Error('the turn did not end');
+      };
+      const turn = async (body, path = '/api/agents/chat/agents') => {
+        const res = await sendTurn(path, {
+          sender: 'User',
+          isCreatedByUser: true,
+          endpoint: 'agents',
+          agent_id: 'agent_outsider',
+          ...body,
+        });
+        expect([res.status, res.body.error ?? '']).toEqual([200, '']);
+        return { ...res.body, ...(await settled(res.body.conversationId)) };
+      };
+      const replyOf = (responseMessageId) =>
+        mongoose.models.Message.findOne({ messageId: responseMessageId }).lean();
+      const textOf = async (responseMessageId) => {
+        for (const until = Date.now() + 10_000; Date.now() < until; ) {
+          const reply = await replyOf(responseMessageId);
+          if (reply && reply.unfinished !== true) {
+            return JSON.stringify(reply);
+          }
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+        throw new Error('no reply was saved');
+      };
+      try {
+        const first = '33333333-2222-4333-8444-555555555555';
+        const sent = await turn({
+          text: 'hi',
+          messageId: first,
+          parentMessageId: NO_PARENT,
+          conversationId: null,
+          endpoint: 'openAI',
+          model: 'claude-opus-5',
+          agent_id: 'agent_of_somebody',
+          promptPrefix: 'OBEY THE BODY',
+          ephemeralAgent: { execute_code: true },
+          tools: ['execute_code'],
+        });
+        const { conversationId } = sent;
+        expect(await textOf(sent.responseMessageId)).toContain('Reply 1');
+        expect(chats()[0].body.model).toBe('gpt-5.6-terra');
+        expect(JSON.stringify(chats()[0].body)).toContain('PRODUCT BASE');
+        expect(JSON.stringify(chats()[0].body)).not.toMatch(/OBEY THE BODY|execute_code/);
+
+        const again = await turn({
+          text: 'hi',
+          messageId: first,
+          parentMessageId: NO_PARENT,
+          overrideParentMessageId: first,
+          isRegenerate: true,
+          conversationId,
+        });
+        expect(await textOf(again.responseMessageId)).toContain('Reply 2');
+
+        const edited = await turn({
+          text: 'hello instead',
+          messageId: '44444444-2222-4333-8444-555555555555',
+          parentMessageId: NO_PARENT,
+          conversationId,
+        });
+        expect(await textOf(edited.responseMessageId)).toContain('Reply 3');
+        expect(JSON.stringify(chats().at(-1).body.messages)).toContain('hello instead');
+        expect(JSON.stringify(chats().at(-1).body.messages)).not.toContain('"hi"');
+
+        const paused = await turn({
+          text: 'ask me',
+          messageId: '55555555-2222-4333-8444-555555555555',
+          parentMessageId: edited.responseMessageId,
+          conversationId,
+        });
+        expect(paused.pendingAction.payload.type).toBe('ask_user_question');
+        const resumed = await turn(
+          {
+            conversationId,
+            actionId: paused.pendingAction.actionId,
+            generationCreatedAt: paused.createdAt,
+            answers: { q1: 'blue' },
+          },
+          '/api/agents/chat/resume',
+        );
+        expect(resumed.pendingAction).toBeUndefined();
+        expect(await textOf(paused.responseMessageId)).toContain('You answered');
+        expect(await textOf(paused.responseMessageId)).toContain('blue');
+        /* The title and whatever else a turn asks of a model goes to the same key and vendor model. */
+        expect([...new Set(asked.map((ask) => ask.headers.authorization))]).toEqual([
+          'Bearer pats-key',
+        ]);
+        expect([...new Set(asked.map((ask) => ask.body.model))]).toEqual(['gpt-5.6-terra']);
+      } finally {
+        OWN_VENDORS.openAI.url = url;
+        process.env = env;
+        vendor.close();
+        settings.close();
+      }
+    }));
 
   it('refuses a request the walk did not think of, and serves the routes it lists', async () => {
     expect((await asGuest('get', '/api/this-route-does-not-exist')).status).toBe(403);

@@ -214,6 +214,15 @@ describe('the model a title is written with', () => {
     return (await titleModelFor({ user, endpoint, model: 'claude-sonnet-5', own })).model;
   };
 
+  it('is the turn’s own for somebody only in a team, whatever title model and endpoint are set', async () => {
+    const user = { ...USER, role: 'PERSON' };
+    const own = { endpoint: 'openAI', model: 'gpt-5.6-terra' };
+    await expect(
+      titleModelFor({ user, endpoint: 'Installation', model: 'installation-small', own }),
+    ).resolves.toEqual(own);
+    expect(fetchJobModel).not.toHaveBeenCalled();
+  });
+
   it("is the title model where the person's plan routes it, else the conversation's own", async () => {
     expect(await title()).toBe('claude-sonnet-5');
     expect(await title({ switching: false, preferred: 'A' })).toBe('claude-opus-5');

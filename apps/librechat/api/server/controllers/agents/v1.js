@@ -109,6 +109,7 @@ const { getMCPServersRegistry } = require('~/config');
 const { getLogStores } = require('~/cache');
 const { can, canUseLearnedSkills } = require('~/server/services/tenantAccess');
 const { ownSkillIds } = require('~/server/services/Skills/personal');
+const { oneBuilder, isSync, offeredTo } = require('~/server/services/tenantBuilder');
 const db = require('~/models');
 
 const systemTools = {
@@ -1964,6 +1965,9 @@ const getListAgentsHandler = async (req, res) => {
     /** Null for EDIT-scoped requests, where every matched agent is editable by definition. */
     const editableSet = editableIds ? new Set(editableIds) : null;
     const agentsWithContacts = await attachOwnerContacts(agents);
+    /* TENANT-ONLY: where there is one builder, an agent the person may open but is offered nowhere is marked
+     * (`services/tenantBuilder.js`): the client still names it where it is already used. The sync reads them all alike. */
+    const offered = oneBuilder() && !(await isSync(req)) ? offeredTo(req) : null;
 
     data.data = agentsWithContacts.map((agent) => {
       if (accessibleSkillSet) {
@@ -1974,6 +1978,9 @@ const getListAgentsHandler = async (req, res) => {
           agent.isPublic = true;
         }
         agent.isEditable = editableSet == null || editableSet.has(agent?._id?.toString());
+        if (offered && !offered(agent)) {
+          agent.notOffered = true;
+        }
         return applyCachedAvatarUrl(agent, cachedRefresh);
       } catch (err) {
         logger.warn('[/Agents] Error mapping agent %s for list response: %o', agent?.id, err);

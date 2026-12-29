@@ -183,6 +183,8 @@ export type AgentListQueryOptions<TData> = Omit<
   select?: (response: t.AgentListResponse) => TData;
   onSuccess?: (response: TData) => void;
   onSettled?: (response: TData | undefined, error: unknown) => void;
+  /** TENANT-ONLY: for what only names an agent already in use (`useAgentsMap`, a schedule's form). */
+  includeNotOffered?: boolean;
 };
 
 export type AgentCatalogQueryResult<TData> = Omit<
@@ -201,20 +203,33 @@ export const useListAgentsQuery = <TData = t.AgentListResponse>(
 ): AgentCatalogQueryResult<TData> => {
   const queryClient = useQueryClient();
   const selectResponse = config?.select;
+  const includeNotOffered = config?.includeNotOffered === true;
   const localizeVoice = useLocalizeAgent();
   const select = useCallback(
     (response: AgentListCache): TData => {
       const flattened = flattenAgentList(response);
-      const data = flattened.data?.map(localizeVoice);
+      /* TENANT-ONLY: this is where every picker and mention reads, so an agent that is offered nowhere is left out here. */
+      const offered = includeNotOffered
+        ? flattened.data
+        : flattened.data?.filter((agent) => !agent.notOffered);
+      const data = offered?.map(localizeVoice);
       const localized =
-        data && data.some((agent, index) => agent !== flattened.data[index])
+        data &&
+        (data.length !== flattened.data.length ||
+          data.some((agent, index) => agent !== flattened.data[index]))
           ? { ...flattened, data }
           : flattened;
       return selectResponse ? selectResponse(localized) : (localized as unknown as TData);
     },
-    [selectResponse, localizeVoice],
+    [selectResponse, includeNotOffered, localizeVoice],
   );
-  const { select: _select, onSuccess, onSettled, ...options } = config ?? {};
+  const {
+    select: _select,
+    includeNotOffered: _include,
+    onSuccess,
+    onSettled,
+    ...options
+  } = config ?? {};
   const query = useListAgentsInfiniteQuery(params, {
     ...options,
     onSuccess: onSuccess ? (response) => onSuccess(select(response)) : undefined,
