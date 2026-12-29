@@ -20,6 +20,7 @@ const POLL_MS = 5_000;
 
 async function main() {
   await connect();
+  require('~/db/models');
   const { findUser, recordAuditEntry } = require('~/models');
   const { isAccessEnded } = require('~/server/services/accessEnded');
   const { tenantAccess } = require('~/server/services/tenantAccess');
