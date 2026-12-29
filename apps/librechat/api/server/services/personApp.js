@@ -123,6 +123,8 @@ async function personConfig(user, anonymousInterface) {
       webSearch: false,
       runCode: false,
       feedback: false,
+      /* The context gauge reads the installation's token prices. */
+      contextUsage: false,
     },
   };
 }

@@ -305,7 +305,8 @@ const ConversationsSection = memo(() => {
                 hasNextPage={computedHasNextPage}
                 isError={isError}
                 onRetry={retryConversations}
-                chatsHeaderTrailing={chatsHeaderTrailing}
+                /* Their chats have no projects, tags or agents to be filtered by. */
+                chatsHeaderTrailing={person ? undefined : chatsHeaderTrailing}
                 accountHasProjects={scopeToUnassigned && hasProjects}
                 scrollViewport={scrollViewport}
                 scrollContent={scrollContent}

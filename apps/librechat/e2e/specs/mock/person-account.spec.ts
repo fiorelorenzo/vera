@@ -355,6 +355,11 @@ test('somebody only in a team finds their own app and no closed door', async ({
   await expect(page.getByTestId('model-chip-button')).toHaveAccessibleName(/Claude Haiku/);
   await look('a chat');
 
+  /* The open chat's own menu: export, rename and delete, and nothing the head would refuse. */
+  await page.getByRole('button', { name: 'Chat options' }).click();
+  await expect(page.getByRole('menuitem')).toHaveText(['Export', 'Rename', 'Delete']);
+  await page.keyboard.press('Escape');
+
   await page.getByTestId('convo-item').first().hover();
   await page
     .getByRole('button', { name: /Conversation Menu Options|Chat options/ })

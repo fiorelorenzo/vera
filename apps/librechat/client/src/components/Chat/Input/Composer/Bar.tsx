@@ -1,3 +1,4 @@
+import useIsPerson from '~/utils/person';
 import React, { memo, useMemo, useState, useCallback } from 'react';
 import * as Ariakit from '@ariakit/react';
 import { useElementSize } from '@librechat/chat/react';
@@ -240,6 +241,7 @@ function Bar({
   dictation,
 }: BarProps) {
   const localize = useLocalize();
+  const person = useIsPerson();
   const context = useBadgeRowContext();
   /* Latched on the palette's first open and never released: the skills catalog
      is only walked for composers whose palette was actually used, and closing
@@ -412,6 +414,7 @@ function Bar({
         <span ref={plusRef} className="shrink-0">
           <Palette
             index={index}
+            searchLabel={person ? localize('com_ui_search') : undefined}
             entries={entries}
             disabled={disabled}
             dictating={dictating}
