@@ -141,6 +141,12 @@ async function outsiderFiles(req, res, next) {
   }
   const userId = req.user.id;
   const size = req.file?.size ?? 0;
+  const discard = () =>
+    req.file?.path ? require('fs').promises.rm(req.file.path, { force: true }) : undefined;
+  /* A client that has gone already: its response will not close again, so what is set aside for it would be held until a restart. */
+  if (res.destroyed) {
+    return discard();
+  }
   arriving.set(userId, (arriving.get(userId) ?? 0) + size);
   res.once('close', () => {
     const left = arriving.get(userId) - size;
@@ -150,8 +156,6 @@ async function outsiderFiles(req, res, next) {
       arriving.delete(userId);
     }
   });
-  const discard = () =>
-    req.file?.path ? require('fs').promises.rm(req.file.path, { force: true }) : undefined;
   try {
     const held = await attachedBytes(userId);
     if (held + arriving.get(userId) > OUTSIDE_ATTACHMENT_BYTES) {
@@ -198,11 +202,19 @@ async function chooseModel(user, asked) {
   return { provider, model: vendor.models[1] };
 }
 
-/** The agent of this turn of `req.user`'s. */
-const outsiderTurnAgent = async (req) => {
+/**
+ * The agent of this turn of `req.user`'s. The model chosen is written on the request, so a pause saves it and the answer resumes on it;
+ * where their keys no longer reach it by then, the answer is refused for want of a key rather than given to another vendor.
+ */
+async function outsiderTurnAgent(req) {
   const { outsiderAgent } = require('~/server/services/ownAgents');
-  return outsiderAgent(req, await chooseModel(req.user, req.body.model));
-};
+  const chosen = await chooseModel(req.user, req.body.model);
+  if (req.resumeReplayed && req.body.model && chosen.model !== req.body.model) {
+    throw require('@librechat/api').ownKeyNeededError();
+  }
+  req.body.model = chosen.model;
+  return outsiderAgent(req, chosen);
+}
 
 module.exports = {
   outsiderTurn,

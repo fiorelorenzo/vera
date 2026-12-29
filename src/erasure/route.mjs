@@ -44,13 +44,24 @@ export const failed = (detail, count = 0) => ({ state: "failed", detail: String(
 export const kept = (detail, count = 0) => ({ state: "kept", detail, ...(count > 0 ? { count } : {}) });
 
 /**
- * The address and addresses a store may match for `identity`. Somebody outside the installation is theirs by account id alone wherever the tenant file names an address of
- * theirs: what the file keys to it (a role, a voice, a connector, a key, a push route) is the installation's, whoever signed in with it, and is neither erased nor given.
+ * The addresses of somebody outside the installation that the tenant file names (a role, a voice, a connector, a key, a push route): what the file keys to them is the
+ * installation's, whoever signed in with it. Their records (work, audit, history) are still matched by them; what the file keys is not (`asFiled`). Nothing for a member.
  */
-function matchable(tenant, { userId, outside, email, addresses }) {
-  if (!outside) return { email, addresses };
-  const named = new Set(addressSlots(tenant).map((slot) => slot.email));
-  return { email: named.has(normalizeEmail(email)) ? `${userId}@outside.invalid` : email, addresses: addresses.filter((address) => !named.has(normalizeEmail(address))) };
+function namedByFile(tenant, { outside, addresses }) {
+  if (!outside) return {};
+  const slots = new Set(addressSlots(tenant).map((slot) => slot.email));
+  const named = addresses.filter((address) => slots.has(normalizeEmail(address)));
+  return named.length > 0 ? { named } : {};
+}
+
+/** `person` as a store of the tenant file, or of what the file's entries own, may match them: without the addresses the file names. */
+export function asFiled(person) {
+  if (!person.named) return person;
+  return {
+    ...person,
+    email: person.named.includes(person.email) ? `${person.userId}@outside.invalid` : person.email,
+    addresses: person.addresses.filter((address) => !person.named.includes(address)),
+  };
 }
 
 /**
@@ -67,7 +78,7 @@ export function erasurePerson(headers, { tenant, key, secret, now }) {
   // Without the tenant file nobody knows who the owner is, and the owner is never erased.
   if (!tenant) return { ok: false, status: 503, reason: "the configuration does not load" };
   if (userId === tenant.access?.ownerUserId || email === normalizeEmail(ownerEmail(tenant))) return { ok: false, status: 403, reason: "the installation's owner is not erased" };
-  return { ok: true, person: { userId, ...matchable(tenant, { userId, outside, email, addresses }), ...(outside ? { outside } : {}), opaque: secret ? opaqueIdOf(userId, secret) : "erased-unnamed" } };
+  return { ok: true, person: { userId, email, addresses, ...(outside ? { outside } : {}), ...namedByFile(tenant, { outside, addresses }), opaque: secret ? opaqueIdOf(userId, secret) : "erased-unnamed" } };
 }
 
 /**
@@ -81,7 +92,7 @@ export function exportPerson(headers, { tenant, key, now }) {
   if (!ACCOUNT_ID.test(userId)) return { ok: false, status: 400, reason: "not an account id" };
   // Without the tenant file the services cannot tell whose a record is.
   if (!tenant) return { ok: false, status: 503, reason: "the configuration does not load" };
-  return { ok: true, person: { userId, ...matchable(tenant, { userId, outside, email, addresses }), ...(outside ? { outside } : {}) } };
+  return { ok: true, person: { userId, email, addresses, ...(outside ? { outside } : {}), ...namedByFile(tenant, { outside, addresses }) } };
 }
 
 const resumeFrom = (header) => {
