@@ -509,6 +509,7 @@ function createHeadEraser(deps) {
         (await countStore('grants')) +
         (await Group.countDocuments({ memberIds: userId })) +
         (await Links.countDocuments({ 'seenBy.user': userId })) +
+        (await modelOf('ChatProject').collection.countDocuments({ 'seenBy.user': userId })) +
         (await modelOf('AclEntry').collection.countDocuments(either(['grantedBy']))) +
         (await Guests.countDocuments({ $or: [{ userId }, { inviterId: userId }] })) +
         (await modelOf('VeraTeam').collection.countDocuments({ createdBy: userId })) +

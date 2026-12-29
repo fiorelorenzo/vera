@@ -538,7 +538,10 @@ describe('a person added by name', () => {
     const { ada, dan } = people;
     await named(dan, AccessRoleIds.PROJECT_VIEWER).expect(200);
     expect(await told()).toEqual([
-      [dan.id, { by: 'Ada', name: expect.any(String), path: `/projects/${things.project}` }],
+      [
+        dan.id,
+        { from: ada.id, by: 'Ada', name: expect.any(String), path: `/projects/${things.project}` },
+      ],
     ]);
 
     mockNotify.mockClear();

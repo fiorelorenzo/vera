@@ -11,6 +11,9 @@ const db = require('~/models');
  * did it is not told. Best effort: nothing here fails or delays the share.
  */
 
+/** The longest word the escalation service takes; a chat may be named far longer. */
+const clip = (text) => String(text ?? '').slice(0, 200);
+
 /** What a person is told of, and where a tap opens it; null for what the asker does not own. */
 const THINGS = {
   [ResourceType.PROJECT]: async (by, resourceId) => {
@@ -39,7 +42,7 @@ async function namedBefore(resourceType, resourceId, updated) {
     return new Set(
       entries
         .filter((entry) => entry.principalType === PrincipalType.USER)
-        .map((entry) => String(entry.principalId)),
+        .map((entry) => String(entry.principalId).toLowerCase()),
     );
   } catch (error) {
     logger.warn(`[share-notify] the names of ${resourceId} not read: ${error.message}`);
@@ -63,7 +66,12 @@ async function tell({ by, resourceType, resourceId, ids }) {
       .map((account) =>
         shareNotify(
           { ...account, id: String(account._id) },
-          { by: by.name || by.username || by.email, ...thing },
+          {
+            from: String(by.id),
+            by: clip(by.name || by.username || by.email),
+            name: clip(thing.name),
+            path: thing.path,
+          },
         ),
       ),
   );
@@ -76,8 +84,8 @@ function tellNewlyNamed({ by, resourceType, resourceId, named, granted }) {
   }
   const ids = granted
     .filter((principal) => principal.type === PrincipalType.USER && principal.id)
-    .map((principal) => String(principal.id))
-    .filter((id) => id !== String(by.id) && !named.has(id));
+    .map((principal) => String(principal.id).toLowerCase())
+    .filter((id) => id !== String(by.id).toLowerCase() && !named.has(id));
   if (ids.length === 0) {
     return;
   }

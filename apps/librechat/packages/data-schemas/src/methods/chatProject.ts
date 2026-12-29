@@ -534,7 +534,7 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     const sortBy = normalizeSortBy(options.sortBy);
     const sortDirection = normalizeSortDirection(options.sortDirection);
     const sortOrder: SortOrder = sortDirection === 'asc' ? 1 : -1;
-    const grants = await openChatProjects(mongoose, user);
+    const grants = await openChatProjects(mongoose, user, { news: true });
     const shared = new Map([...grants].map(([id, grant]) => [id, grant.access]));
     for (const [id, { owner }] of grants) {
       leaveOpen(passOf('project', { _id: id, user: owner }));

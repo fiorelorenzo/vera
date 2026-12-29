@@ -39,12 +39,16 @@ export async function sharedChatProjects(
   return new Map([...granted].map(([id, { access }]) => [id, access]));
 }
 
-/** The same, each with its owner: what a pass for the project is made of. */
+/**
+ * The same, each with its owner: what a pass for the project is made of. `news` says, for the list alone, when the newest grant
+ * that is news to the person was made (`tenant/newsSince.ts`): it costs reads of its own.
+ */
 export async function openChatProjects(
   mongoose: Parameters<typeof sharedChatProjects>[0],
   user: string,
+  { news = false }: { news?: boolean } = {},
 ): Promise<Map<string, Granted & { owner?: string }>> {
-  const shared = await grantedChatProjects(mongoose, user);
+  const shared = await grantedChatProjects(mongoose, user, news);
   const owners = await withoutEndedOwners(mongoose, shared);
   return new Map([...shared].map(([id, grant]) => [id, { ...grant, owner: owners.get(id) }]));
 }
@@ -67,6 +71,7 @@ export async function closedChatProjects(
 async function grantedChatProjects(
   mongoose: Parameters<typeof sharedChatProjects>[0],
   user: string,
+  news = false,
 ): Promise<Map<string, Granted>> {
   const shared = new Map<string, Granted>();
   if (!isValidObjectIdString(user)) {
@@ -92,9 +97,10 @@ async function grantedChatProjects(
     .select('resourceId permBits principalType principalId createdAt announce')
     .lean<Entry[]>();
   /* Nothing more is read where no grant could be news. */
-  const since = entries.some((entry) => entry.announce === true)
-    ? await newsSince(mongoose, user)
-    : null;
+  const since =
+    news && entries.some((entry) => entry.announce === true)
+      ? await newsSince(mongoose, user)
+      : null;
   for (const entry of entries) {
     const id = String(entry.resourceId);
     const bits = entry.permBits ?? 0;
