@@ -346,6 +346,26 @@ export default function useTenantInbox(isAuthenticated: boolean) {
       void queryClient.invalidateQueries({ queryKey: [QueryKeys.allConversations] });
     };
 
+    /** A chat that already holds what happened in it (a scheduled chat's answer): nothing to draw, so it is toasted, or read again
+     * where it is on screen. */
+    const noticed = (notice: Pick<InboxEvent, 'conversationId' | 'title' | 'preview'>) => {
+      if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+        armPermissionRequest(token);
+      }
+      if (openConversationId() === notice.conversationId) {
+        seen.report(true);
+      } else {
+        showToast({
+          message: toastLine({ ...notice, text: '' }, localize),
+          duration: 8000,
+        });
+      }
+      void queryClient.invalidateQueries({
+        queryKey: [QueryKeys.messages, notice.conversationId],
+      });
+      void queryClient.invalidateQueries({ queryKey: [QueryKeys.allConversations] });
+    };
+
     const connect = () => {
       if (closed) {
         return;
@@ -368,6 +388,19 @@ export default function useTenantInbox(isAuthenticated: boolean) {
          * here is how a silent failure survived a whole afternoon of probes. */
         if (data?.messageId) {
           handle(data);
+        }
+      });
+
+      sse.addEventListener('notice', (e: MessageEvent) => {
+        let data: InboxEvent | null = null;
+        try {
+          data = JSON.parse(e.data) as InboxEvent;
+        } catch (error) {
+          logger.error('TenantInbox', 'unparseable notice', error);
+          return;
+        }
+        if (data?.conversationId) {
+          noticed(data);
         }
       });
 

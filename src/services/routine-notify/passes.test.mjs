@@ -76,6 +76,23 @@ test("a notice with nowhere to go does not hold back the ones after it; any othe
   assert.equal((await deliver({ plan, state, send })).failed, "inbox refused the message (500)");
 });
 
+test("a push alone that every device refused is sent again, for an hour; one that reached a device or had none is not", async () => {
+  let push;
+  const send = sendFor({ say: async () => ({ push }), strings: { from: "Schedules" }, tenant: team(), userId: A });
+  const until = new Date(Date.UTC(2026, 9, 5, 10));
+  const plan = { recovered: [], messages: [{ text: null, pushOnly: true, until, conversationId: "c1", apply: (s) => s.seen.push("r1") }] };
+  const at = async (now) => deliver({ plan, state: { seen: [], disabled: [], lastOutcome: {} }, send, now });
+  push = { sent: 0, failed: ["503"] };
+  const early = await at(new Date(until.getTime() - 1));
+  assert.deepEqual([early.sent, early.state.seen], [0, []]);
+  assert.match(early.failed, /refused: 503/);
+  assert.deepEqual((await at(until)).state.seen, ["r1"], "given up, so what is behind it goes out");
+  for (const outcome of [{ sent: 1, failed: ["503"] }, { sent: 0, reason: "no subscriptions recorded" }]) {
+    push = outcome;
+    assert.equal((await at(new Date(0))).failed, null);
+  }
+});
+
 test("an erased account gets no pass and keeps no state, one whose sender was only removed keeps its own", async (t) => {
   const stateDir = mkdtempSync(join(tmpdir(), "routine-gone-"));
   t.after(() => rmSync(stateDir, { recursive: true, force: true }));

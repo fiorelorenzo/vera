@@ -69,10 +69,10 @@ test("a message past the inbox body limit is cut on a word, marked, and still fi
   assert.equal(received[0].conversationId, "conv-1");
 });
 
-test("a push with nothing written posts no message, and needs its conversation", async () => {
+test("a push with nothing written sends the head a notice to toast and no message, and needs its conversation", async () => {
   received = [];
-  const result = await say({ conversationId: "conv-1", notification: { from: "Brief", text: "Three stories" }, write: false });
-  assert.deepEqual(received, []);
+  const result = await say({ from: "Schedules", conversationId: "conv-1", notification: { from: "Brief", text: "Three stories" }, write: false });
+  assert.deepEqual(received.map(({ bytes: _bytes, ...body }) => body), [{ notice: true, conversationId: "conv-1", from: "Schedules", preview: "Brief: Three stories" }]);
   assert.equal(result.conversationId, "conv-1");
   await assert.rejects(say({ notification: { from: "Brief", text: "x" }, write: false }), /needs its conversation/);
 });

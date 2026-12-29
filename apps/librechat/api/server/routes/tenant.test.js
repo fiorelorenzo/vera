@@ -77,6 +77,26 @@ describe('POST /api/tenant/inbox, multi-sender token map', () => {
     expect(mockSaveMessage.mock.calls[0][0]).toMatchObject({ userId: 'user-b' });
   });
 
+  it('writes nothing for a notice, and tells the person’s open pages of it', async () => {
+    setTokens({ 'token-a': 'user-a' });
+    const { bus } = require('~/server/services/tenantEvents');
+    const told = jest.fn();
+    bus.once('notice', told);
+    const res = await request(app)
+      .post('/api/tenant/inbox')
+      .set('x-tenant-token', 'token-a')
+      .send({ notice: true, conversationId: 'convo-1', preview: 'Brief: Two replies' });
+    expect(res.status).toBe(202);
+    expect(mockSaveMessage).not.toHaveBeenCalled();
+    expect(told).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 'user-a',
+        conversationId: 'convo-1',
+        preview: 'Brief: Two replies',
+      }),
+    );
+  });
+
   it('writes a note that names no conversation, or one that is gone, into no conversation at all', async () => {
     setTokens({ 'token-a': 'user-a' });
     const post = (body) =>

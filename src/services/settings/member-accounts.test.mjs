@@ -207,7 +207,7 @@ test("given the permission, a member connects a calendar, schedules a chat and i
   await run(); // her first pass: it begins where the service did
   const outcome = await run();
   assert.equal(outcome.failed, null);
-  assert.deepEqual(posted.map((note) => [note.userId, note.conversationId]), [[MIA.userId, "c-mia-2"]], "a note for the failure alone, in her own chat");
+  assert.deepEqual(posted.map((each) => [each.userId, each.conversationId, each.notice === true]), [[MIA.userId, conversationId, true], [MIA.userId, "c-mia-2", false]], "a notice for the success and a note for the failure alone, in her own chats");
   assert.deepEqual(sent.map((each) => [each.to, each.payload.path]), [["https://push.example.test/mia", "/c/c-mia-1"], ["https://push.example.test/mia", "/c/c-mia-2"]], "her device and nobody else's");
   assert.match(JSON.stringify(sent[0].payload), /Morning brief/);
 });

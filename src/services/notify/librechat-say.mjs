@@ -211,8 +211,9 @@ function parseArgs(argv) {
  * `notification` (`{ from, text }`, from `notifications.mjs`) is what the system notification says when it is not the message's own
  * preview: the chat keeps the whole note, the lock screen its subject and one fact.
  *
- * `write: false` pushes `notification` for `conversationId` and writes nothing there: the chat already holds what it is about (a
- * scheduled chat's answer). The push is the one a written message would have had.
+ * `write: false` writes nothing in `conversationId`, which already holds what `notification` is about (a scheduled chat's answer):
+ * the push is the one a written message would have had, and the head shows the person's open pages the same toast. A push every
+ * device refused shows no toast, since the caller sends it again.
  *
  * Exported so the dispatch layer posts through one implementation instead of two.
  */
@@ -249,6 +250,20 @@ export async function say({ text, from, conversationId, run, push = true, userId
     }
     return { notified: true, push: outcome };
   };
+  /** The toast on the person's open pages, with no message behind it. Never fatal: the push is what carries the news. */
+  const toast = async () => {
+    try {
+      const { from: title, text: line } = words();
+      const response = await fetch(ENDPOINT, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-tenant-token": tokenFor(tenant, userId) },
+        body: JSON.stringify({ notice: true, conversationId, from, preview: `${title}: ${line}` }),
+      });
+      if (!response.ok) logPush(`no toast: the inbox answered ${response.status}`);
+    } catch (error) {
+      logPush(`no toast: ${String(error.message ?? error)}`);
+    }
+  };
   /** The push that opens `id`, under its chat's tag. */
   const pushFor = async (id) => {
     try {
@@ -267,7 +282,11 @@ export async function say({ text, from, conversationId, run, push = true, userId
       return { sent: 0, reason: String(error.message ?? error) };
     }
   };
-  if (!write) return { conversationId, push: await pushFor(conversationId) };
+  if (!write) {
+    const pushed = await pushFor(conversationId);
+    if (!(pushed.sent === 0 && pushed.failed?.length)) await toast();
+    return { conversationId, push: pushed };
+  }
   if (!conversationId) return notify();
   const token = tokenFor(tenant, userId);
   const response = await fetch(ENDPOINT, {

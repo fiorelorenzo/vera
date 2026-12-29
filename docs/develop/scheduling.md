@@ -52,7 +52,7 @@ An unseen result is a run that settled (`success`, `error`, `interrupted`) after
 
 | Outcome | Message |
 | --- | --- |
-| `success` | a push alone, which opens the run's conversation: the answer is there, so nothing is written under it. The push carries the first line of the answer (markdown stripped, at most 140 characters), or only says the run is done when the answer is a presented card. The answer is what the voice wrote after its last step (tool call); a presented card is part of it, not a step |
+| `success` | a push alone, which opens the run's conversation: the answer is there, so nothing is written under it. The person's open pages toast the same line. A push every device refused is asked again on the next polls, for an hour. A note is written only for a run that went without a connector and answered nothing, or nothing to report. It carries the first line of the answer (markdown stripped, at most 140 characters), or only says the run is done when the answer is a presented card. The answer is what the voice wrote after its last step (tool call); a presented card is part of it, not a step |
 | `success` with nothing to read (no text and no card) | nothing |
 | `success` whose answer is not saved yet | read again on the next poll, for up to an hour |
 | `success` whose first line is the quiet marker | nothing; see below |

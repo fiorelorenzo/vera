@@ -31,9 +31,12 @@ import { notificationsIn, clipLine, TEXT_MAX } from "../notify/notifications.mjs
 
 /** How many `${runId}:${status}` keys are remembered to survive the inclusive cursor. */
 export const SEEN_LIMIT = 500;
-/** How long a success waits for its answer to be saved before it counts as having answered nothing. */
+/** How long a success waits for its answer to be saved before it counts as having answered nothing, and how long a refused push is asked again. */
 export const ANSWER_WAIT_MS = 3600_000;
 const ERROR_CLIP = 240;
+
+/** The `code` of the error a sender throws for a push alone that every service it was sent to refused: nothing else says the run ended. */
+export const PUSH_REFUSED = "push-refused";
 
 /** The English phrasebook; `server.mjs` passes the tenant's (`chatStrings(locale).routine`). */
 const DEFAULT_STRINGS = chatStrings("en").routine;
@@ -128,8 +131,9 @@ export function planNotifications({ runs, disabled, names, state, resultLines = 
         key,
         conversationId: run.conversationId,
         text: null,
-        answered,
         pushOnly: answered && !isQuiet(line, strings),
+        /** A push the services refuse is asked again until then. */
+        until: new Date(new Date(run.updatedAt).getTime() + ANSWER_WAIT_MS),
         notification: words.scheduleResult({ name, line, unread }),
         apply: (s) => { s.lastOutcome[run.scheduleId] = "success"; done(s); },
       });
@@ -155,9 +159,9 @@ export function planNotifications({ runs, disabled, names, state, resultLines = 
     if (missing) {
       const found = run.conversationId != null ? resultLines?.[run.conversationId] : undefined;
       const line = typeof found === "string" && !isQuiet(found, strings) ? found : "";
-      /* A success with an answer is pushed alone; with none, the chat says nothing and gets the note. */
-      if (message.answered) message.pushOnly = true;
-      else message.text = `${message.text ?? (run.status === "success" ? strings.success(name) : strings.failed(name, errorText(run, strings)))} ${missing}.`;
+      /* A success with an answer is pushed alone. With none, or one that says there is nothing to report, the chat would read as all
+       * clear and gets the note. */
+      if (!message.pushOnly) message.text = `${message.text ?? (run.status === "success" ? strings.success(name) : strings.failed(name, errorText(run, strings)))} ${missing}.`;
       message.notification = run.status === "success"
         ? words.scheduleResult({ name, line: `${missing}. ${line}`.trim() })
         : { ...message.notification, text: clipLine(`${missing}. ${message.notification.text}`, TEXT_MAX) };
@@ -188,7 +192,7 @@ export function planNotifications({ runs, disabled, names, state, resultLines = 
  * error propagates (the caller must not keep sending into state it cannot save).
  * @returns {Promise<{ sent: number, failed: string|null, state: ReturnType<typeof emptyState> }>}
  */
-export async function deliver({ plan, state, send, persist = async () => {} }) {
+export async function deliver({ plan, state, send, persist = async () => {}, now = new Date() }) {
   const next = structuredClone(state);
   for (const id of plan.recovered) {
     next.disabled = next.disabled.filter((x) => x !== id);
@@ -200,7 +204,8 @@ export async function deliver({ plan, state, send, persist = async () => {} }) {
       try {
         await send({ text: message.text, conversationId: message.conversationId, notification: message.notification });
       } catch (error) {
-        return { sent, failed: String(error?.message ?? error), state: next };
+        // A device that refuses for an hour is not asked for ever: the messages behind it must go out.
+        if (!(error?.code === PUSH_REFUSED && now >= message.until)) return { sent, failed: String(error?.message ?? error), state: next };
       }
       sent += 1;
     }
