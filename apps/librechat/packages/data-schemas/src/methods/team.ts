@@ -104,16 +104,20 @@ export function createTeamMethods(mongoose: typeof import('mongoose')): TeamMeth
     if ((await teams().exists({ _id: teamId, kind: 'made' })) == null) {
       return;
     }
-    /* The grants first: a close that stops here leaves a team still open, which is closed again. */
     const AclEntry = mongoose.models.AclEntry as Model<IAclEntry>;
-    await installationWork('grant-change', () =>
-      AclEntry.deleteMany({
-        principalType: PrincipalType.TEAM,
-        /* `principalId` takes any type, so nothing casts it. */
-        principalId: new mongoose.Types.ObjectId(teamId),
-      }),
-    );
+    const removeGrants = () =>
+      installationWork('grant-change', () =>
+        AclEntry.deleteMany({
+          principalType: PrincipalType.TEAM,
+          /* `principalId` takes any type, so nothing casts it. */
+          principalId: new mongoose.Types.ObjectId(teamId),
+        }),
+      );
+    /* The grants first: a close that stops here leaves a team still open, which is closed again. */
+    await removeGrants();
     await teams().updateOne({ _id: teamId, kind: 'made' }, { $set: { closedAt: new Date() } });
+    /* And once more: a grant written between the two would be on a closed team, listed to nobody and counted as sharing. */
+    await removeGrants();
     await memberships().deleteMany({ teamId });
   };
 

@@ -78,7 +78,7 @@ it('removes what was granted to a team as it closes it, and nothing else', async
     resourceId: new mongoose.Types.ObjectId(),
     permBits: 1,
   });
-  /* Nothing writes a grant to a team yet: by hand. */
+  /* By hand: the writer of grants to teams is above this package. */
   await AclEntry.collection.insertMany([
     row('team', closed._id),
     row('team', closed._id),
@@ -87,7 +87,17 @@ it('removes what was granted to a team as it closes it, and nothing else', async
     row('user', closed._id),
   ]);
 
+  /* A grant written while the team is being marked closed goes too. */
+  const marking = mongoose.models.VeraTeam.updateOne.bind(mongoose.models.VeraTeam);
+  const late = jest
+    .spyOn(mongoose.models.VeraTeam, 'updateOne')
+    .mockImplementation(((...args: Parameters<typeof marking>) =>
+      AclEntry.collection
+        .insertOne(row('team', closed._id))
+        .then(() => marking(...args))) as unknown as typeof mongoose.models.VeraTeam.updateOne);
+
   await closeTeam(String(closed._id));
+  late.mockRestore();
   await closeTeam(String(home._id));
 
   const left = await AclEntry.find().lean<Array<{ principalType: string; principalId: unknown }>>();

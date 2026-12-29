@@ -15,6 +15,7 @@ const {
   maskAgentInsightsBit,
   sanitizeInsightsPermissionPrincipals,
   validateInsightsPermissionUpdates,
+  TeamShareError,
 } = require('@librechat/api');
 const {
   bulkUpdateResourcePermissions,
@@ -29,6 +30,7 @@ const {
   searchEntraIdPrincipals,
 } = require('~/server/services/GraphApiService');
 const { rosterSearch } = require('~/server/services/tenantChatShare');
+const { teamShares, splitTeams } = require('~/server/services/tenantTeamShares');
 const { tenantActive, homeTeamName } = require('~/server/services/tenantAccess');
 const db = require('~/models');
 const { invalidateCodeEnvironmentConfigCache } = require('~/server/services/Config');
@@ -76,8 +78,22 @@ const updateResourcePermissions = async (req, res) => {
     /** @type {TUpdateResourcePermissionsRequest} */
     const { updated, removed, public: isPublic, publicAccessRoleId } = req.body;
     const { id: userId } = req.user;
-    const updatedList = Array.isArray(updated) ? updated : [];
-    const removedList = Array.isArray(removed) ? removed : [];
+    /* TENANT-ONLY: what goes to or comes from a team has a writer of its own, and everything it may refuse is asked before anything is written. */
+    const [teamUpdated, updatedList] = splitTeams(updated);
+    const [teamRemoved, removedList] = splitTeams(removed);
+    const shareOf = ({ id, accessRoleId }) => ({
+      req,
+      resourceType,
+      resourceId,
+      teamId: id,
+      accessRoleId,
+    });
+    for (const principal of teamUpdated) {
+      await teamShares.checkGrant(shareOf(principal));
+    }
+    for (const principal of teamRemoved) {
+      await teamShares.checkRemoval(shareOf(principal));
+    }
     const insightsValidation = validateInsightsPermissionUpdates({
       resourceType,
       userRole: req.user.role,
@@ -178,10 +194,20 @@ const updateResourcePermissions = async (req, res) => {
     }
 
     /** @type {TUpdateResourcePermissionsResponse} */
+    /* Removals first: one that fails part way leaves the thing less open than chosen, never more. */
+    for (const principal of teamRemoved) {
+      await teamShares.removeFromTeam(shareOf(principal));
+    }
+    const granted = [];
+    for (const principal of teamUpdated) {
+      const team = await teamShares.grantToTeam(shareOf(principal));
+      granted.push({ type: PrincipalType.TEAM, ...team, accessRoleId: principal.accessRoleId });
+    }
+
     const responsePrincipals = sanitizeInsightsPermissionPrincipals({
       resourceType,
       userRole: req.user.role,
-      principals: results.granted,
+      principals: [...results.granted, ...granted],
     });
     const response = {
       message: 'Permissions updated successfully',
@@ -194,6 +220,9 @@ const updateResourcePermissions = async (req, res) => {
 
     res.status(200).json(response);
   } catch (error) {
+    if (error instanceof TeamShareError) {
+      return res.status(error.statusCode).json({ code: error.code, message: error.code });
+    }
     logger.error('Error updating resource permissions:', error);
     res.status(error.statusCode ?? 400).json({
       error: 'Failed to update permissions',
@@ -251,7 +280,8 @@ const getResourcePermissions = async (req, res) => {
           as: 'groupInfo',
         },
       },
-      // TENANT-ONLY: the team's name, for who may see this list (the route has checked)
+      // TENANT-ONLY: the team's name, for who may see this list (the route has checked). Listed with teams off too: a grant left
+      // from when they were on would open again with them, so its owner must be able to see it and take it back.
       {
         $lookup: {
           from: 'verateams',

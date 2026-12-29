@@ -157,7 +157,20 @@ A grant can name a team (`principalType: team`, `principalModel: VeraTeam`, the 
 
 A closed team gives nothing, closing one deletes its grants, and another tenant's team or membership is not seen. With the feature off nothing is read; with it on the call costs two more indexed reads (memberships, then teams). A person account gets the principal like anybody, and has no page or route that uses it yet (`personRoutes.js`).
 
-A team may stand only on a **project** and on a **shared chat**: the access list refuses it on every other kind, in the write itself (`guardTeamGrants`, on the model: a removal is always allowed), and configuration overrides and capabilities never name one. **Nothing writes a grant to a team yet**: the same guard refuses those two kinds as well until the one writer that checks who gives what to which team exists (`teamGrants.open`).
+A team may stand only on a **project** and on a **shared chat**: the access list refuses it on every other kind, in the write itself (`guardTeamGrants`, on the model: a removal is always allowed), and configuration overrides and capabilities never name one.
+
+**One writer** gives and takes back (`grantToTeam` and `removeFromTeam`, `packages/api/src/tenant/teamShares.ts`): the same guard refuses a team's grant written any other way, and lets the writer write only the one grant it names. It is reached through the permissions routes (`PUT /api/permissions/{project|sharedLink}/:id`, a principal of type `team` in `updated` or `removed`), and every other door to come calls it too.
+
+| | Who may |
+| --- | --- |
+| Give to a made team | the thing's owner who holds `sharing`, in an open team where one of their roles has `content.add` |
+| Give to the installation's own team | the thing's owner who holds `sharing`, if their account is of the installation |
+| Take back from a made team | the thing's owner, or a member whose role there has `content.take` |
+| Take back from the installation's own team | the thing's owner |
+
+Membership is read at the write, not taken from the page that offered the team. A project is given to read or to edit, a chat to read. A request that names several changes is asked about all its teams before any of it is written, and one that only takes back from teams passes no owner's gate, so a member with `content.take` is answered there. With `features.teams` off giving and a member's take-out are refused; the list of who may see a thing still names a team left from before, and its owner may still take the thing back, since that grant would open again with the feature. Both are recorded (`acl.granted`, `acl.revoked`).
+
+A project given to a made team **stays the person's**: the team holds a grant and nothing else, so the record, who manages it, erasure and ended access follow its owner as for any shared project. Making it the team's own comes later (LOR-2067, step 10).
 
 What reads it: the access list's own checks and lists (projects, shared chats, their files and copies); the two hand-built readers of projects (`methods/chatProjectSharing.ts`, `src/services/projects/records.mjs`, which the planning and Settings services use too), by the same rule; "shared" for a project, which any grant counts, so a voice's write in it stops on the approval card and no first brief is offered above a sub-project a team reads; and the list of who may see a thing, which names the team to whoever may read that list. An artifact keeps its teams in its manifest (`share.teams`), which the head reads for who opens it. The artifacts service reads it too, against the teams of the caller's identity, which carries none yet: its tools and routes answer a member as before, so a member's opening of a team's artifact is not recorded yet.
 

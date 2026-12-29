@@ -1,0 +1,507 @@
+/**
+ * TENANT-ONLY. Giving a project or a shared chat to a team and taking it back, over the permissions routes and against a real database
+ * (docs/develop/identity.md, "Teams as a principal"): who may, what is refused with nothing written, and what is recorded.
+ */
+const express = require('express');
+const request = require('supertest');
+const mongoose = require('mongoose');
+const { MongoMemoryServer } = require('mongodb-memory-server');
+const { tenantStorage, createModels } = require('@librechat/data-schemas');
+const { AccessRoleIds, ResourceType, PrincipalType } = require('librechat-data-provider');
+
+/* A database of its own on a loaded machine outlasts the default. */
+jest.setTimeout(120_000);
+
+const mockUsers = new Map();
+
+jest.mock('~/server/middleware/requireJwtAuth', () => (req, res, next) => {
+  const user = mockUsers.get(req.headers['x-user']);
+  if (!user) {
+    return res.status(401).end();
+  }
+  req.user = user;
+  require('@librechat/data-schemas').tenantStorage.run(
+    { tenantId: user.tenantId, userId: user.id },
+    next,
+  );
+});
+/* The gates against abuse, which judge the address and the browser a test request has neither of. */
+jest.mock('~/server/middleware/checkBan', () => (_req, _res, next) => next());
+jest.mock('~/server/middleware/uaParser', () => (_req, _res, next) => next());
+jest.mock('~/server/middleware/config/app', () => (req, _res, next) => {
+  req.config = {};
+  next();
+});
+jest.mock('~/server/services/Config', () => ({
+  invalidateCodeEnvironmentConfigCache: jest.fn(async () => {}),
+}));
+
+const TENANT = {
+  owner: 'root@example.com',
+  teams: { name: 'Acme' },
+  /* Dan is listed, so that a chat or a project may be shared with him by name. */
+  member: { grants: ['sharing'], members: ['dan@example.com'] },
+  roles: [
+    { name: 'quiet', admin: false, members: ['quin@example.com', 'hush@example.com'], grants: [] },
+  ],
+};
+
+let mongoServer;
+let models;
+let methods;
+let app;
+let saved;
+let people;
+let teams;
+let things;
+
+const tenant = (tenantId, run, userId) => tenantStorage.run({ tenantId, userId }, run);
+const as = (user, run) => tenant(user.tenantId, run, user.id);
+
+async function account(name, role = 'USER') {
+  const _id = new mongoose.Types.ObjectId();
+  const record = { _id, name, email: `${name.toLowerCase()}@example.com`, role, tenantId: 'alpha' };
+  await models.User.collection.insertOne(record);
+  const user = { ...record, id: _id.toString() };
+  mockUsers.set(user.id, user);
+  return user;
+}
+
+const join = (teamId, user, roles = ['member']) =>
+  models.VeraMembership.collection.insertOne({
+    teamId,
+    userId: user._id,
+    roles,
+    joinedAt: new Date(),
+    tenantId: 'alpha',
+  });
+
+async function makeTeam(name, extra = {}, tenantId = 'alpha') {
+  const _id = new mongoose.Types.ObjectId();
+  await models.VeraTeam.collection.insertOne({ _id, kind: 'made', name, tenantId, ...extra });
+  return _id;
+}
+
+async function sharedChat(owner) {
+  return as(owner, async () => {
+    const conversationId = `notes-${owner.id}`;
+    await models.Conversation.create({
+      conversationId,
+      user: owner.id,
+      title: 'Notes',
+      endpoint: 'openAI',
+    });
+    await models.Message.create({
+      conversationId,
+      user: owner.id,
+      messageId: `${conversationId}-1`,
+      parentMessageId: '00000000-0000-0000-0000-000000000000',
+      text: 'what the notes hold',
+      isCreatedByUser: true,
+    });
+    const link = await methods.createSharedLink(
+      owner.id,
+      conversationId,
+      undefined,
+      undefined,
+      false,
+      undefined,
+      new Date(Date.now() + 60_000),
+    );
+    const role = await methods.findRoleByIdentifier(AccessRoleIds.SHARED_LINK_OWNER);
+    await methods.grantPermission(
+      PrincipalType.USER,
+      owner.id,
+      ResourceType.SHARED_LINK,
+      link._id,
+      role.permBits,
+      undefined,
+      undefined,
+      role._id,
+    );
+    return link;
+  });
+}
+
+const EDIT = AccessRoleIds.PROJECT_EDITOR;
+const VIEW = AccessRoleIds.PROJECT_VIEWER;
+const toTeam = (teamId, accessRoleId) => ({
+  type: PrincipalType.TEAM,
+  id: String(teamId),
+  accessRoleId,
+});
+
+const put = (user, type, id, body) =>
+  request(app).put(`/api/permissions/${type}/${id}`).set('x-user', user.id).send(body);
+const give = (user, teamId, level = EDIT, id = things.project) =>
+  put(user, ResourceType.PROJECT, id, { updated: [toTeam(teamId, level)] });
+const takeBack = (user, teamId, type = ResourceType.PROJECT, id = things.project) =>
+  put(user, type, id, { removed: [toTeam(teamId)] });
+
+const rows = async (id = things.project) =>
+  (
+    await models.AclEntry.collection
+      .find({ resourceId: new mongoose.Types.ObjectId(String(id)) })
+      .toArray()
+  )
+    .filter((row) => row.principalType === 'team' || row.principalType === 'user')
+    .filter((row) => row.permBits != null && String(row.principalId) !== people.ada.id)
+    .map((row) => `${row.principalType} ${String(row.principalId)} ${row.permBits}`);
+const audited = async () =>
+  (await models.AuditLog.collection.find().toArray()).map(
+    (entry) => `${entry.action} ${entry.metadata.principalType} ${entry.outcome}`,
+  );
+const level = (user) =>
+  as(user, async () => (await methods.getChatProject(user.id, things.project))?.access ?? null);
+
+beforeAll(async () => {
+  /* A query that names no person or team is refused, as an installation may set it. */
+  process.env.VERA_OWNER_REFUSE = 'true';
+  saved = process.env.TENANT_ACCESS;
+  process.env.TENANT_ACCESS = JSON.stringify(TENANT);
+  mongoServer = await MongoMemoryServer.create();
+  await mongoose.connect(mongoServer.getUri());
+  models = createModels(mongoose);
+  methods = require('~/models');
+  await Promise.all(Object.values(mongoose.models).map((model) => model.init()));
+  app = express();
+  app.use(express.json());
+  app.use('/api/permissions', require('../accessPermissions'));
+});
+
+afterAll(async () => {
+  delete process.env.VERA_OWNER_REFUSE;
+  if (saved === undefined) {
+    delete process.env.TENANT_ACCESS;
+  } else {
+    process.env.TENANT_ACCESS = saved;
+  }
+  await mongoose.disconnect();
+  await mongoServer.stop();
+});
+
+beforeEach(async () => {
+  process.env.TENANT_ACCESS = JSON.stringify(TENANT);
+  await Promise.all(
+    Object.values(mongoose.connection.collections).map((each) => each.deleteMany({})),
+  );
+  mockUsers.clear();
+  await methods.seedDefaultRoles();
+  await methods.updateAccessPermissions('USER', { SHARED_LINKS: { CREATE: true, SHARE: true } });
+  await tenant('alpha', () => methods.ensureHomeTeam());
+  const home = (await models.VeraTeam.collection.findOne({ kind: 'home' }))._id;
+  people = {
+    ada: await account('Ada'),
+    bea: await account('Bea'),
+    cal: await account('Cal'),
+    dan: await account('Dan'),
+    quin: await account('Quin'),
+  };
+  teams = {
+    home,
+    made: await makeTeam('Rebase'),
+    other: await makeTeam('Others'),
+    strict: await makeTeam('Strict', { roles: [{ key: 'member', name: '', can: [] }] }),
+    closed: await makeTeam('Gone', { closedAt: new Date() }),
+    foreign: await makeTeam('Elsewhere', {}, 'beta'),
+  };
+  for (const teamId of [teams.made, teams.strict, teams.closed, teams.foreign]) {
+    await join(teamId, people.ada);
+  }
+  await join(teams.made, people.bea);
+  await join(teams.strict, people.cal);
+  const project = await as(people.ada, () =>
+    methods.createChatProject(people.ada.id, { name: 'Plan' }),
+  );
+  things = { project: String(project._id), chat: await sharedChat(people.ada) };
+});
+
+describe('giving a thing to a team', () => {
+  it('writes one grant, changes its level in place, and records each', async () => {
+    const { ada, bea } = people;
+    const first = await give(ada, teams.made, VIEW);
+    expect(first.status).toBe(200);
+    expect(first.body.results.principals).toEqual([
+      { type: 'team', id: String(teams.made), name: 'Rebase', accessRoleId: VIEW },
+    ]);
+    expect(await level(bea)).toBe('viewer');
+
+    await give(ada, teams.made, EDIT).expect(200);
+    expect(await rows()).toEqual([`team ${teams.made} 3`]);
+    expect(await level(bea)).toBe('editor');
+    expect(await audited()).toEqual(['acl.granted team success', 'acl.granted team success']);
+    await expect(
+      models.VeraTeam.db.collection('tenantsharedprojects').countDocuments({ _id: things.project }),
+    ).resolves.toBe(1);
+  });
+
+  it('lets any account of the installation give to the installation’s own team', async () => {
+    const answer = await give(people.ada, teams.home);
+    expect(answer.status).toBe(200);
+    expect(answer.body.results.principals[0].name).toBe('Acme');
+    expect(await level(people.dan)).toBe('editor');
+  });
+
+  it('gives a shared chat to read, and no other way', async () => {
+    const { ada, bea } = people;
+    const { _id } = things.chat;
+    await put(ada, ResourceType.SHARED_LINK, _id, {
+      updated: [toTeam(teams.made, EDIT)],
+    }).expect(400);
+    await put(ada, ResourceType.SHARED_LINK, _id, {
+      updated: [toTeam(teams.made, AccessRoleIds.SHARED_LINK_VIEWER)],
+    }).expect(200);
+    expect(await rows(_id)).toEqual([`team ${teams.made} 1`]);
+    const principals = await as(bea, () => methods.getUserPrincipals({ userId: bea.id }));
+    await expect(
+      as(bea, () => methods.hasPermission(principals, ResourceType.SHARED_LINK, _id, 1)),
+    ).resolves.toBe(true);
+  });
+
+  it.each([
+    ['a team they are not in', () => teams.other, 404],
+    ['a team where no role of theirs puts things in', () => teams.strict, 403],
+    ['a closed team', () => teams.closed, 404],
+    ['a team of another installation', () => teams.foreign, 404],
+    ['a team that is not there', () => new mongoose.Types.ObjectId(), 404],
+  ])('refuses %s, and writes nothing of the request', async (_what, teamId, status) => {
+    const { ada, dan } = people;
+    const answer = await put(ada, ResourceType.PROJECT, things.project, {
+      updated: [
+        { type: PrincipalType.USER, id: dan.id, accessRoleId: VIEW },
+        toTeam(teams.made, VIEW),
+        toTeam(teamId(), VIEW),
+      ],
+    });
+    expect(answer.status).toBe(status);
+    expect(await rows()).toEqual([]);
+    expect(await audited()).toEqual([]);
+  });
+
+  it('refuses whoever does not own the thing, though they are in the team', async () => {
+    const { bea } = people;
+    await give(bea, teams.made).expect(404);
+    await put(bea, ResourceType.SHARED_LINK, things.chat._id, {
+      updated: [toTeam(teams.made, AccessRoleIds.SHARED_LINK_VIEWER)],
+    }).expect(403);
+    expect(await rows()).toEqual([]);
+    expect(await rows(things.chat._id)).toEqual([]);
+  });
+
+  it('asks the writer’s own questions of whoever reaches it by another door', async () => {
+    const { teamShares } = require('~/server/services/tenantTeamShares');
+    const { quin } = people;
+    await join(teams.made, quin);
+    const theirs = await as(quin, () => methods.createChatProject(quin.id, { name: 'Mine' }));
+    const share = {
+      req: { user: quin },
+      resourceType: ResourceType.PROJECT,
+      resourceId: String(theirs._id),
+      teamId: String(teams.made),
+      accessRoleId: VIEW,
+    };
+    await expect(as(quin, () => teamShares.grantToTeam(share))).rejects.toMatchObject({
+      code: 'sharing',
+    });
+    await expect(
+      as(quin, () => teamShares.grantToTeam({ ...share, resourceType: ResourceType.AGENT })),
+    ).rejects.toMatchObject({ code: 'team_not_for_this' });
+    expect(await rows(theirs._id)).toEqual([]);
+    const own = { ...share, req: { user: people.ada }, resourceId: things.project };
+    /* A guest is in no team of the installation's, whatever it owns: asked of a writer that lets it share, since no guest may. */
+    const { createTeamShares } = require('@librechat/api');
+    const db = require('~/models');
+    const lenient = createTeamShares({
+      ...db,
+      teamsOn: () => true,
+      maySharing: () => true,
+      homeName: () => 'Acme',
+      noteSharedProject: async () => {},
+    });
+    await expect(
+      as(people.ada, () =>
+        lenient.grantToTeam({
+          ...own,
+          req: { user: { ...people.ada, role: 'GUEST' } },
+          teamId: String(teams.home),
+        }),
+      ),
+    ).rejects.toMatchObject({ code: 'not_found' });
+    /* The writer notes a shared project itself, for the door that is not the route: an erasure passes it on. */
+    await as(people.ada, () => teamShares.grantToTeam(own));
+    await expect(
+      models.VeraTeam.db.collection('tenantsharedprojects').countDocuments({ _id: things.project }),
+    ).resolves.toBe(1);
+    await models.AclEntry.collection.deleteMany({ principalType: 'team' });
+    /* Somebody else's, asked of the writer itself: the route's own gates would have answered first. */
+    const { bea } = people;
+    await expect(
+      as(bea, () =>
+        teamShares.grantToTeam({ ...share, req: { user: bea }, resourceId: things.project }),
+      ),
+    ).rejects.toMatchObject({ code: 'not_found' });
+    expect(await rows()).toEqual([]);
+  });
+
+  it('refuses a person who left the team since the page offered it', async () => {
+    const { ada } = people;
+    await models.VeraMembership.collection.deleteOne({ userId: ada._id, teamId: teams.made });
+    await give(ada, teams.made).expect(404);
+    expect(await rows()).toEqual([]);
+  });
+});
+
+describe('taking a thing back from a team', () => {
+  beforeEach(async () => {
+    await give(people.ada, teams.made).expect(200);
+    await models.AuditLog.collection.deleteMany({});
+  });
+
+  it('is the owner’s, in the team or not, and needs no sharing', async () => {
+    const { ada } = people;
+    await models.VeraMembership.collection.deleteOne({ userId: ada._id, teamId: teams.made });
+    await models.User.updateOne({ _id: ada._id }, { $set: { email: 'hush@example.com' } });
+    ada.email = 'hush@example.com';
+    await takeBack(ada, teams.made).expect(200);
+    expect(await rows()).toEqual([]);
+    expect(await audited()).toEqual(['acl.revoked team success']);
+  });
+
+  it('is a member’s who may take things out, whose chats then leave the project', async () => {
+    const { bea } = people;
+    await as(bea, () =>
+      models.Conversation.create({
+        conversationId: 'beas',
+        user: bea.id,
+        title: 'Bea',
+        endpoint: 'openAI',
+        chatProjectId: things.project,
+      }),
+    );
+    await takeBack(bea, teams.made).expect(200);
+    expect(await rows()).toEqual([]);
+    expect(await level(bea)).toBeNull();
+    for (let tries = 0; tries < 50; tries += 1) {
+      const chat = await models.Conversation.collection.findOne({ conversationId: 'beas' });
+      if (chat.chatProjectId == null) {
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    throw new Error('the chat stayed in a project its person cannot open');
+  });
+
+  it('is nobody’s else, and a member who may not take things out is told so', async () => {
+    const { cal, dan } = people;
+    await takeBack(dan, teams.made).expect(404);
+    await takeBack(cal, teams.made).expect(404);
+    await join(teams.made, cal, ['guest-role-of-nothing']);
+    await takeBack(cal, teams.made).expect(403);
+    expect(await rows()).toEqual([`team ${teams.made} 3`]);
+    expect(await audited()).toEqual([]);
+  });
+
+  it('is the owner’s alone for the installation’s own team', async () => {
+    const { ada, bea } = people;
+    await give(ada, teams.home, VIEW).expect(200);
+    await takeBack(bea, teams.home).expect(404);
+    await takeBack(ada, teams.home).expect(200);
+    expect(await rows()).toEqual([`team ${teams.made} 3`]);
+  });
+});
+
+describe('a shared chat taken back from a team', () => {
+  const chatOff = (user) => takeBack(user, teams.made, ResourceType.SHARED_LINK, things.chat._id);
+  const toChat = () =>
+    put(people.ada, ResourceType.SHARED_LINK, things.chat._id, {
+      updated: [toTeam(teams.made, AccessRoleIds.SHARED_LINK_VIEWER)],
+    }).expect(200);
+
+  beforeEach(toChat);
+
+  it('is its owner’s, and a member’s who may take things out, and nobody else’s', async () => {
+    const { ada, bea, cal, dan } = people;
+    await chatOff(dan).expect(404);
+    await chatOff(cal).expect(404);
+    expect(await rows(things.chat._id)).toEqual([`team ${teams.made} 1`]);
+
+    await chatOff(bea).expect(200);
+    expect(await rows(things.chat._id)).toEqual([]);
+
+    await toChat();
+    await chatOff(ada).expect(200);
+    expect(await rows(things.chat._id)).toEqual([]);
+  });
+});
+
+describe('a take-out that names what it may not', () => {
+  it('is nothing for a team the thing was not given to, whatever the member may do there', async () => {
+    const { bea, cal } = people;
+    await takeBack(bea, teams.made).expect(404);
+    await join(teams.other, cal);
+    await takeBack(cal, teams.other).expect(404);
+    expect(await audited()).toEqual([]);
+  });
+
+  it('removes none of several where one is refused, the owner’s with the rest', async () => {
+    const { ada, bea } = people;
+    await give(ada, teams.made).expect(200);
+    await give(ada, teams.home).expect(200);
+    const both = [`team ${teams.made} 3`, `team ${teams.home} 3`];
+
+    await put(bea, ResourceType.PROJECT, things.project, {
+      removed: [toTeam(teams.made), toTeam(teams.home)],
+    }).expect(404);
+    expect(await rows()).toEqual(both);
+
+    /* Through the owner's gates, beside a grant that is refused: nothing of the request is done. */
+    await put(ada, ResourceType.PROJECT, things.project, {
+      updated: [toTeam(teams.other, VIEW)],
+      removed: [toTeam(teams.made)],
+    }).expect(404);
+    expect(await rows()).toEqual(both);
+  });
+
+  it('takes an id written in capitals for the record it names', async () => {
+    const { ada } = people;
+    await give(ada, String(teams.made).toUpperCase(), VIEW).expect(200);
+    expect(await rows()).toEqual([`team ${teams.made} 1`]);
+    await takeBack(ada, String(teams.made).toUpperCase()).expect(200);
+    expect(await rows()).toEqual([]);
+  });
+
+  it('takes back before it gives, so a request that fails part way leaves less open', async () => {
+    const { ada } = people;
+    await give(ada, teams.made).expect(200);
+    const { teamShares } = require('~/server/services/tenantTeamShares');
+    const failing = jest
+      .spyOn(teamShares, 'grantToTeam')
+      .mockRejectedValueOnce(new Error('the database went away'));
+    await put(ada, ResourceType.PROJECT, things.project, {
+      updated: [toTeam(teams.home, VIEW)],
+      removed: [toTeam(teams.made)],
+    }).expect(400);
+    failing.mockRestore();
+    expect(await rows()).toEqual([]);
+  });
+});
+
+describe('with teams off', () => {
+  it('refuses to give and a member’s take-out, and leaves the owner the list and the way back', async () => {
+    const { ada, bea } = people;
+    await give(ada, teams.made).expect(200);
+    process.env.TENANT_ACCESS = JSON.stringify({ ...TENANT, teams: undefined });
+
+    await give(ada, teams.home).expect(404);
+    await takeBack(bea, teams.made).expect(404);
+    expect(await rows()).toEqual([`team ${teams.made} 3`]);
+    const { body } = await request(app)
+      .get(`/api/permissions/project/${things.project}`)
+      .set('x-user', ada.id)
+      .expect(200);
+    expect(body.principals.map((each) => [each.type, each.name])).toEqual([['team', 'Rebase']]);
+
+    await takeBack(ada, teams.made).expect(200);
+    expect(await rows()).toEqual([]);
+  });
+});
