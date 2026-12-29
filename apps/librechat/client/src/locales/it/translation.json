@@ -512,7 +512,7 @@
   "com_erase_no_undo": "Non si può annullare.",
   "com_erase_passed_accounts": "Un piano Claude o ChatGPT usato da altri passa al proprietario",
   "com_erase_passed_projects": "I progetti condivisi almeno una volta con i colleghi passano al proprietario, con tutto ciò che vi è scritto",
-  "com_erase_passed_shared": "Gli artefatti che altri vedono, le skill di squadra e gli agenti condivisi restano, con un autore anonimo",
+  "com_erase_passed_shared": "Gli artefatti che altri vedono, le skill del team e gli agenti condivisi restano, con un autore anonimo",
   "com_erase_passed_title": "Cosa passa ad altri",
   "com_erase_record_member": "chiesta da un amministratore",
   "com_erase_record_self": "chiesta dalla persona",
@@ -10230,5 +10230,6 @@
   "com_guide_none": "Nessuna pagina ha queste parole.",
   "com_guide_failed": "Non riesco a caricare la guida.",
   "com_guide_missing": "Questa pagina non è nella tua guida.",
-  "com_guide_first_chat": "Leggi nella guida: La prima chat"
+  "com_guide_first_chat": "Leggi nella guida: La prima chat",
+  "com_guide_source": "Dalla guida"
 }

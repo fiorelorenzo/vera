@@ -19,6 +19,7 @@ import { useRecoilState, useRecoilValue, useSetRecoilState } from 'recoil';
 import { artifactsUndocked } from '~/components/Artifacts/state';
 import { useMediaQuery } from '@librechat/client';
 import { BROWSER_BUTTON_ID, BROWSER_PANEL_ID } from '~/components/Chat/BrowserPanel/ids';
+import { guidePanelPageAtom, guidePanelPressAtom } from '~/components/Guide/state';
 import { BrowserLiveContext } from '~/components/Chat/BrowserPanel/BrowserLiveContext';
 import { TRANSITION_MS } from '~/components/UnifiedSidebar/constants';
 import { useLocalize } from '~/hooks';
@@ -29,11 +30,12 @@ import { useRightPanel } from './RightPanelContext';
 import RightPanelShell from './RightPanelShell';
 import { QUESTIONS_BUTTON_ID, QUESTIONS_PANEL_ID } from '~/components/Chat/Asks/ids';
 import { fitsBesideArtifacts, intentFromSearch, withoutDeepLink } from './rightPanelModel';
-import type { RightPanelIntent } from './rightPanelModel';
+import type { RightPanelId, RightPanelIntent } from './rightPanelModel';
 import usePresence from './usePresence';
 
 const BrowserPanelBody = lazy(() => import('~/components/Chat/BrowserPanel/BrowserPanelBody'));
 const QuestionsPanel = lazy(() => import('~/components/Chat/Asks/QuestionsPanel'));
+const GuidePanel = lazy(() => import('~/components/Guide/GuidePanel'));
 
 export default function RightPanelHost({
   newChat = false,
@@ -58,8 +60,13 @@ export default function RightPanelHost({
 
   const hasBrowser = live != null;
 
-  let current: 'browser' | 'subagent' | 'questions' | null =
-    panel === 'browser' && hasBrowser ? 'browser' : null;
+  const guidePage = useAtomValue(guidePanelPageAtom);
+  const guidePress = useAtomValue(guidePanelPressAtom);
+
+  let current: RightPanelId | null = panel === 'browser' && hasBrowser ? 'browser' : null;
+  if (panel === 'guide' && guidePage != null) {
+    current = 'guide';
+  }
   if (panel === 'questions' && !newChat) {
     current = 'questions';
   }
@@ -68,12 +75,13 @@ export default function RightPanelHost({
   }
   const { mounted, shown } = usePresence(current != null, reduced ? 0 : TRANSITION_MS);
   /* What was in the slot stays drawn while the frame leaves. */
-  const last = useRef<{ kind: 'browser' | 'subagent' | 'questions'; node: ReactNode }>({
+  const last = useRef<{ kind: RightPanelId; node: ReactNode }>({
     kind: 'browser',
     node: null,
   });
   if (current != null) {
-    last.current = { kind: current, node: current === 'subagent' ? subagent : null };
+    const pressed = current === 'guide' ? guidePress : null;
+    last.current = { kind: current, node: current === 'subagent' ? subagent : pressed };
   }
 
   /* Where the chat cannot keep its share beside both, whichever of the artifacts pane and this slot opened last stays. */
@@ -216,6 +224,12 @@ export default function RightPanelHost({
       close: localize('com_ui_question_panel_close'),
       returnFocusId: QUESTIONS_BUTTON_ID,
     },
+    guide: {
+      id: 'guide-panel',
+      title: localize('com_guide_title'),
+      close: localize('com_ui_close'),
+      returnFocusId: undefined,
+    },
   }[kind];
   return (
     <RightPanelShell
@@ -234,9 +248,9 @@ export default function RightPanelHost({
         last.current.node
       ) : (
         <Suspense fallback={<Loading label={localize('com_ui_loading')} />}>
-          {kind === 'questions' ? (
-            <QuestionsPanel />
-          ) : (
+          {kind === 'questions' && <QuestionsPanel />}
+          {kind === 'guide' && <GuidePanel />}
+          {kind === 'browser' && (
             <BrowserPanelBody intent={intent?.browser} onIntentUsed={() => setIntent(null)} />
           )}
         </Suspense>

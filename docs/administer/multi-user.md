@@ -163,13 +163,15 @@ An agent with `owner: <email>` is that person's alone: nobody else sees it in th
 
 ## Where agents are made, and what a person sees
 
-`access.agents` is `central` (default) or `personal`. With `central` the installation's agents are the only ones and are edited in Settings (Agents); nobody gets the head's agent builder, its marketplace or per-feature admin dialogs, because role permissions have one source, this file. With `personal` the roles whose `sections` hold `agents` also build their own agents beside the installation's agents. An installation agent is changed in the builder only by its author, the sync account, so an edit made there is never overwritten by the next sync. A role that grants `AGENTS.CREATE` or `MARKETPLACE.USE` under `central` is refused at load.
+There is one builder, the **Agents** page: everybody makes agents of their own there, except guests and people who are only in a team (`docs/develop/head/new-chat.md`, "Agents of a person's own"), whatever the roles' `sections` say. The installation's agents are edited in Settings (Agents). Nobody gets the head's agent builder, its marketplace or per-feature admin dialogs: its routes answer only the installation's agent sync.
 
-**With the head's `VERA_OWN_AGENTS` on there is one builder, the Agents page, and `access.agents` is ignored.** Everybody but a guest makes agents of their own there (`docs/develop/head/new-chat.md`, "Agents of a person's own"), whatever `access.agents` and the roles' `sections` say, and the old builder is closed: its routes answer only the installation's agent sync, the marketplace, its entries and the Settings choice are gone, and the `agents` section decides nothing. The line still loads; `veractl doctor` and Settings' "Is everything working?" say to remove it, together with `AGENTS.CREATE` and `MARKETPLACE.USE` of any role that names them, which the file is refused with once the line is gone. What follows about `access.agents` is how it reads with the switch off.
+One exception, for one release: after an update from a release older than 1.0.0-rc.110, agents of one's own stay off, because going back to it would switch their scheduled chats off. `veractl doctor` says so, and the next update turns them on.
+
+`access.agents` (`central` or `personal`) decides nothing. A file that holds it still loads; `veractl doctor` and Settings' "Is everything working?" say to remove the line, together with `AGENTS.CREATE` and `MARKETPLACE.USE` of any role that names them, which the file is refused with once the line is gone.
 
 Each role and `access.member` carry:
 
-- **`sections`**: the parts of Vera its people see: `agents` (only with `personal`), `skills`, `schedules` (scheduled chats), `files` (the Files page, `docs/develop/head/files.md`), `connections` (the Connections page: a person's own connectors, the ones they sign in to, their own browsers), `artifacts`, `memory`, `approvals`. Unset is every section; `[]` is chats only. The owner and the admin role see everything. Chats and the browser panel (`browser.use`) are not sections.
+- **`sections`**: the parts of Vera its people see: `agents` (the old builder's, which decides nothing now), `skills`, `schedules` (scheduled chats), `files` (the Files page, `docs/develop/head/files.md`), `connections` (the Connections page: a person's own connectors, the ones they sign in to, their own browsers), `artifacts`, `memory`, `approvals`. Unset is every section; `[]` is chats only. The owner and the admin role see everything. Chats and the browser panel (`browser.use`) are not sections.
 - **`models`**: the models, as `<provider id>/<model id>`, its people may pick besides their agent's own. Empty is the agent's own model only; the owner and the admin role may pick every model. The head answers the person's allowed models and choices in `/api/config` and enforces them at execution.
 - **`voicePicker`**: whether its people see the agent picker. Off by default for every role, so a new member can ask anything before understanding agents. With it off the person's start agent is the agent marked `softDefault` when their role holds it, else the first agent the role holds; every new chat opens on it. The server does not trust the screen: a request that starts a new conversation on any other agent is refused with 403 `tenant_voice_picker_off`, and is not moved to the default agent instead. A conversation that already exists keeps working on its own agent. A scheduled chat the head's scheduler fires keeps running on its stored agent; where one is saved, a person with the picker off may give it only their start agent. Turning the switch on brings the picker back on the next load.
 
@@ -177,7 +179,7 @@ A project and a conversation may each carry a model of their own (`modelOverride
 
 | Section | Our route that refuses (403 `SECTION_NOT_GRANTED`) |
 | --- | --- |
-| `agents` | the agent builder routes (`POST`, `PATCH`, `DELETE /api/agents`, versions, actions, avatar), with the switch off |
+| `agents` | none: the agent builder is closed to people |
 | `skills` | `/api/skills` |
 | `schedules` | `/api/schedules` |
 | `connections` | the `/api/mcp` use routes (the head always lets a role use MCP servers, because every agent's tools are MCP tools; the panel is hidden by its rail entry and refused by its routes) |
