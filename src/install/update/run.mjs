@@ -20,7 +20,7 @@ import { embeddingOf } from "../../services/memory-gate/hindsight-compose.mjs";
 import { DATABASE_ENV, databaseEnv, databaseUrlOf, locationOf, parseDatabaseUrl } from "../../services/memory-gate/hindsight-database.mjs";
 import { CLIENT_MAJOR, dumpToFileArgs, emptyDatabaseArgs, loadFileArgs, markDatabaseArgs, probeDatabaseArgs } from "../backup/outside-db.mjs";
 import { loadTenant } from "../../tenant/tenant.mjs";
-import { dropAskedCopies } from "../render-compose.mjs";
+import { KEEP_ASKED, dropAskedCopies } from "../render-compose.mjs";
 import { UPDATER_RENDER, checkRecordedDatabase, claimOf, memoryUnsettled, outsideMemory, readDatabaseMoved, readDatabaseStamp, unsettledWhy } from "./database-stamp.mjs";
 import { DOOR_PORT, DOOR_RELOAD_ARGS, HEAD_CONTAINER, HEAD_PORT, NEXT_CONTAINER, NEXT_PORT, SWITCH_CONTAINER, doorForwardsTo, endStreamsArgs, writeSwitch } from "./head-switch.mjs";
 import { checkOwnerAccount, runMigrations } from "./migrations.mjs";
@@ -181,7 +181,7 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
   };
 
   /** The render of the release being put in place. An update's may change the model Hindsight is configured with while the stamp still names the one its vectors belong to (it is the update that moves them); no other render may. */
-  const renderOwn = () => renderWith(target.images, plan.kind === "update" ? { [ALLOW_MOVE]: "1" } : {});
+  const renderOwn = () => renderWith(target.images, plan.kind === "update" ? { [ALLOW_MOVE]: "1", [KEEP_ASKED]: "1" } : {});
 
   async function waitHealthy(port, what) {
     const deadline = io.now() + opts.healthSeconds * 1000;

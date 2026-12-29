@@ -110,12 +110,14 @@ A service of the installation asks for the credentials it uses instead of being 
 - The service proves itself with a key of its own, `<state>/ask/<service>.key`, made by `render`: it is mounted with that one file and the broker with the folder.
   The key opens these two routes and no other, and no other key opens them. To replace it, write a new one into the same file.
 - A service may ask only for the names the render would otherwise copy to it (`askedRefs`, `src/secrets/asked-names.mjs`).
-- The service holds a value for 30 s with no ask, then asks again, so a changed or revoked key is seen within that with no restart. A broker that does not answer
-  leaves the held value in use for up to 60 s; with none to hold, the ask is tried again after 250 ms, 1 s and 2 s (2 s for each attempt) and then fails, saying the
-  broker does not answer. A refusal drops the held value at once.
-- Each ask is `credential.ask` in the audit chain, with the service and the name and never the value.
-- While an update is under way its render keeps the copies the containers before it still read; they are removed when it finishes. A rollback's render writes them
-  again.
+- The service holds a value for 30 s with no ask, then asks again, so a changed or revoked key is seen within that with no restart. A refusal drops the held value
+  at once. A broker that does not answer is no revocation: the held value stays in use for up to **15 minutes** from when it was last given, **which is the longest a
+  revoked or changed key can live while the broker is down**. With none to hold, the ask is tried again after 250 ms, 1 s and 2 s (2 s for each attempt) and then
+  fails, saying the broker does not answer.
+- The audit chain holds every refusal as it happens (`credential.ask`, a key that is no service's included), and what was given as one line for each service and name
+  in an hour, with the count, written when the hour ends or the broker stops (a broker that is killed loses the open hour's count). Never a value.
+- While an update is under way its render keeps the copies the containers before it still read; they are removed when it finishes. A rollback's render, and the one
+  that undoes a failed update, is the release's own: one from before writes its copies again.
 
 ## Audit
 

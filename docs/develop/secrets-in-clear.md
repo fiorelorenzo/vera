@@ -31,7 +31,7 @@ The copies under `svc/` (`SERVICE_CREDENTIALS`, `src/install/service-spec.mjs`):
 | `browser-broker`, `browser-live` | the browser master secret |
 | `websearch` | its bearer and the model relay key; its provider keys it asks the broker for (below) |
 | `memory-gate` | Hindsight's key, the gate's key, provider keys, proxy keys |
-| `skills`, `projects`, `planning`, `routine-notify`, `budget-guard` | the database password, their own bearer or inbox tokens, provider keys where they call a model |
+| `skills`, `projects`, `planning`, `routine-notify`, `budget-guard` | the database password, their own bearer or inbox tokens, provider keys where they call a model (`skills` and `projects` ask the broker for those, below) |
 | `watch`, `pages`, `artifacts`, `workspace`, `code-reader` | their own bearer and the few keys they call each other with |
 | `code` | the tracker apps' credentials, the projects' tracker tokens, the GitHub App's private key |
 | `self-monitor` | the header keys of the servers it probes |
@@ -57,8 +57,8 @@ The copies under `svc/` (`SERVICE_CREDENTIALS`, `src/install/service-spec.mjs`):
 
 With the Settings area, a service in `ASKING_SERVICES` (`src/secrets/asked-names.mjs`) is given no copy of its provider keys: it asks the secrets broker for one
 when it calls the provider, holds it in memory for a short time and writes it nowhere ([servers/secrets-broker.md](servers/secrets-broker.md), "What a service asks
-for"). Today that is `websearch`. Without the Settings area there is no broker, and the copy is written as for every other service.
+for"). Today: `websearch`, `skills` and `projects`. Without the Settings area there is no broker, and the copy is written as for every other service.
 
 ## What comes next
 
-The other services that read provider keys at each call (`memory-gate`, `skills`, `projects`, `planning`), then the rest of `svc/`.
+`memory-gate`, which reads provider keys in more places than a job for one person does, then the rest of `svc/`.

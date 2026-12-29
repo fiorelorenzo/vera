@@ -1081,12 +1081,15 @@ services:
     # the bind source is never a directory the daemon made.
     environment:
       <<: *service-env
+      VERA_ASK_KEY_FILE: /run/vera/ask.key
       VERA_IDENTITY_SIGNING_KEY_FILE: /run/vera/identity-signing.pem
       VERA_AGENTS_FILE: /run/vera/agents.json
     volumes:
       - *svc-home
       - *tenant-mount
       - ${VERA_STATE:-/nonexistent}/svc/skills/credentials:/run/vera/credentials:ro
+      # Its own key to the secrets broker, which it asks for the providers' keys when it calls them.
+      - ${VERA_STATE:-/nonexistent}/ask/skills.key:/run/vera/ask.key:ro
       # The team skills' API verifies the signed identity of the person on every call.
       - *identity-mount
       - *keyring-mount
@@ -1139,6 +1142,7 @@ services:
     command: ["node", "src/install/run-service.mjs", "projects"]
     environment:
       <<: *service-env
+      VERA_ASK_KEY_FILE: /run/vera/ask.key
       VERA_IDENTITY_SIGNING_KEY_FILE: /run/vera/identity-signing.pem
       # The voice of a project chat's agent, so that its notes run on a model the person has for that voice.
       VERA_AGENTS_FILE: /run/vera/agents.json
@@ -1146,6 +1150,8 @@ services:
       - *svc-home
       - *tenant-mount
       - ${VERA_STATE:-/nonexistent}/svc/projects/credentials:/run/vera/credentials:ro
+      # Its own key to the secrets broker, which it asks for the providers' keys when it calls them.
+      - ${VERA_STATE:-/nonexistent}/ask/projects.key:/run/vera/ask.key:ro
       - *identity-mount
       - *keyring-mount
       # This service's own key, for the work nobody is waiting for (`src/secrets/identity.mjs`, `SIGNERS`).

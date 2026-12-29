@@ -85,7 +85,10 @@ export function createBrokerServer({ broker, key, egressKey = () => "", jobsKey 
       // An asking service's key opens its own credentials and nothing else; no other key opens them.
       if (url.pathname === "/v1/credentials") {
         const asker = askKeys().find(([, own]) => brokerKeyMatches(bearer, own))?.[0];
-        if (!asked || !asker) return send(401, { code: "unauthorized", message: "unauthorized" });
+        if (!asked || !asker) {
+          asked?.refuseKey();
+          return send(401, { code: "unauthorized", message: "unauthorized" });
+        }
         if (req.method === "GET") return send(200, await asked.check(asker));
         if (req.method === "POST") return send(200, await asked.ask(asker, (await readJson(req)).name));
         return send(404, { code: "not_found", message: "not found" });

@@ -33,8 +33,10 @@ async function world(t) {
   const where = { tenantDir: fx.dir, stateDir: join(stateDir, "broker"), env };
   let server;
   let port = 0;
+  const clock = { at: Date.parse("2026-12-20T10:00:00.000Z") };
+  const asked = openAsked({ ...where, now: () => clock.at });
   const start = async () => {
-    server = createBrokerServer({ broker: openBroker(where), asked: openAsked(where), askKeys: () => readAskKeys(askKeysDir(stateDir)), key: () => brokerKey });
+    server = createBrokerServer({ broker: openBroker(where), asked, askKeys: () => readAskKeys(askKeysDir(stateDir)), key: () => brokerKey });
     await new Promise((resolve) => server.listen(port, "127.0.0.1", resolve));
     port = server.address().port;
   };
@@ -54,7 +56,7 @@ async function world(t) {
   };
   const audit = () => readFileSync(join(stateDir, "broker", "audit.jsonl"), "utf8");
   const reader = (options = {}) => createAskedReader({ service: "websearch", url: url(), keyFile: askKeyFile(stateDir, "websearch"), ...options });
-  return { stateDir, brokerKey, keyOf, credential, post, audit, reader, start, stop, env };
+  return { stateDir, brokerKey, keyOf, credential, post, audit, reader, start, stop, env, asked, clock };
 }
 
 test("a service is given its own name and nothing else, with its own key and no other", async (t) => {
@@ -67,8 +69,16 @@ test("a service is given its own name and nothing else, with its own key and no 
   assert.equal((await w.post("/v1/leases", w.keyOf("websearch"), { caller: { kind: "machine" }, secret: "x" })).status, 401, "an asking key opens no other route");
   assert.deepEqual((await w.post("/v1/credentials", w.keyOf("websearch"))).body, { service: "websearch", names: [{ name: NAME, ok: true }] });
 
-  const lines = w.audit().split("\n").filter(Boolean).map((line) => JSON.parse(line));
-  assert.deepEqual(lines.map((e) => [e.action, e.target, e.outcome, e.detail.service]), [["credential.ask", NAME, "ok", "websearch"], ["credential.ask", "MONGO_PASSWORD", "denied", "websearch"], ["credential.ask", NAME, "denied", "other"]]);
+  const lines = () => w.audit().split("\n").filter(Boolean).map((line) => JSON.parse(line)).map((e) => [e.action, e.target, e.outcome, e.detail.service, e.detail.count]);
+  const refused = [["credential.ask", "MONGO_PASSWORD", "denied", "websearch", undefined], ["credential.ask", NAME, "denied", "other", undefined], ...Array(3).fill(["credential.ask", null, "denied", undefined, undefined])];
+  assert.deepEqual(lines(), refused, "every refusal as it happens; what was given waits for the end of its hour");
+  await w.post("/v1/credentials", w.keyOf("websearch"), { name: NAME });
+  w.clock.at += 3_600_000;
+  w.asked.flush();
+  assert.deepEqual(lines(), [...refused, ["credential.ask", NAME, "ok", "websearch", 2]], "one line for the hour, with how many");
+  await w.post("/v1/credentials", w.keyOf("websearch"), { name: NAME });
+  w.asked.flush(true);
+  assert.deepEqual(lines().at(-1), ["credential.ask", NAME, "ok", "websearch", 1], "and the open hour's when the broker stops");
   assert.equal(w.audit().includes(VALUE), false, "no value is recorded");
 });
 
@@ -101,13 +111,12 @@ test("a broker restarting in the middle of a call is waited for, and one that st
   assert.deepEqual(waited, [250, 1_000]);
 
   await w.stop();
-  at = 45_000;
   waited.length = 9;
-  assert.equal(await read(NAME), VALUE, "what is held is used while its time lasts");
-  at = 61_000;
-  waited.length = 0;
-  const down = w.reader({ now: () => at, wait: async () => {}, url: "http://127.0.0.1:1" });
-  await assert.rejects(down(NAME), /websearch cannot get the credential ANTHROPIC_API_KEY: the secrets broker does not answer/);
+  at = 14 * 60_000;
+  assert.equal(await read(NAME), VALUE, "a broker that does not answer is no revocation: what is held stays for its time");
+  at = 15 * 60_000 + 1;
+  waited.length = 9;
+  await assert.rejects(read(NAME), /websearch cannot get the credential ANTHROPIC_API_KEY: the secrets broker does not answer/);
   await w.start();
 });
 

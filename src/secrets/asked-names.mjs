@@ -8,6 +8,8 @@ export const providerRefs = (tenant) => tenant.models.providers.filter((provider
 
 export const ASKING_SERVICES = {
   websearch: providerRefs,
+  skills: providerRefs,
+  projects: providerRefs,
 };
 
 export const askedRefs = (service, tenant) => (tenant.features.settings ? [...new Set(ASKING_SERVICES[service]?.(tenant) ?? [])] : []);

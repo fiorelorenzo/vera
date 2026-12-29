@@ -411,7 +411,7 @@ export function renderComposeProfile(tenant, { outDir, home, svcHome = join(dirn
     }
   }
   // While an update is under way the services of the release before still read what they will ask for: their copies stay until it has finished (`dropAskedCopies`).
-  for (const r of renderServiceCredentials(tenant, { outDir, clientsDir, services, keepAsked: env[UPDATER_RENDER] === "1", retire: [...Object.keys(SERVICES), ...Object.keys(HOSTED_CONTAINERS)] })) wrote.push(join(outDir, "svc", r.service));
+  for (const r of renderServiceCredentials(tenant, { outDir, clientsDir, services, keepAsked: env[KEEP_ASKED] === "1", retire: [...Object.keys(SERVICES), ...Object.keys(HOSTED_CONTAINERS)] })) wrote.push(join(outDir, "svc", r.service));
 
   // The door the head is reached at. A render keeps the head the switch points at (an update may have moved it to the next head) and never moves it.
   if (!preflight) writeSwitch(outDir);
@@ -510,6 +510,9 @@ export function renderServiceCredentials(tenant, { outDir, clientsDir, services,
   for (const old of retire) if (!services.includes(old)) rmSync(join(root, old), { recursive: true, force: true });
   return report;
 }
+
+/** Set on the render of an update under way, and on no other: it writes the asked copies too, for the containers of the release before. */
+export const KEEP_ASKED = "VERA_KEEP_ASKED_COPIES";
 
 /** Removes the copies of what the services now ask the broker for, once an update has put the services that ask in place. */
 export function dropAskedCopies(tenant, { outDir }) {
