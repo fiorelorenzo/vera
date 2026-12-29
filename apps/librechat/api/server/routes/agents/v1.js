@@ -4,6 +4,7 @@ const { PermissionTypes, Permissions, PermissionBits } = require('librechat-data
 const { configMiddleware, canAccessAgentResource } = require('~/server/middleware');
 const { tenantAgentBuilder, tenantVoiceReadOnly } = require('~/server/services/tenantVoices');
 const { ownAgentReadOnly } = require('~/server/services/ownAgentDoors');
+const { syncOnly, noBuilder } = require('~/server/services/tenantBuilder');
 const v1 = require('~/server/controllers/agents/v1');
 const { getRoleByName } = require('~/models');
 const actions = require('./actions');
@@ -28,14 +29,21 @@ const checkAgentCreate = generateCheckAccess({
  * TENANT-ONLY: the routes that make, open for editing or change an agent. The person needs the `agents` section
  * (never with `access.agents: central`; an administrator, the sync account's role, keeps the API), and a voice is edited only
  * by its author, the sync, so an edit made in the builder is never overwritten by the next sync. A person's own agent is
- * changed by none of them.
+ * changed by none of them. Where there is one builder (`services/tenantBuilder.js`) the sync alone passes, and copying,
+ * reverting, the version history, actions, categories and the list of tools are closed to it too.
  */
-const tenantAgentEdit = (idParam) => [
+const tenantAgentEdit = (idParam, oneBuilderGate = syncOnly) => [
   tenantAgentBuilder,
+  /* Before the gate: an agent of a person's own is answered as such, whoever the builder is closed to. */
   ownAgentReadOnly(idParam),
   configMiddleware,
+  oneBuilderGate,
   tenantVoiceReadOnly(idParam),
 ];
+
+router.use(['/actions', '/categories'], noBuilder);
+/* The calls a chat makes on its tools live under `/tools` too: only the builder's list of them is closed. */
+router.get('/tools', noBuilder);
 
 /** An action is added to an agent in the builder: the same gates, on the agent the path names. */
 router.use('/actions/:agent_id', ...tenantAgentEdit('agent_id'));
@@ -64,7 +72,8 @@ router.get('/categories', v1.getAgentCategories);
  * @param {AgentCreateParams} req.body - The agent creation parameters.
  * @returns {Agent} 201 - Success response - application/json
  */
-router.post('/', tenantAgentBuilder, checkAgentCreate, configMiddleware, v1.createAgent);
+/* The configuration first: it names the voices the sync is told by. */
+router.post('/', configMiddleware, syncOnly, tenantAgentBuilder, checkAgentCreate, v1.createAgent);
 
 /**
  * Retrieves basic agent information (VIEW permission required).
@@ -110,7 +119,7 @@ router.get(
  */
 router.get(
   '/:id/versions',
-  ...tenantAgentEdit('id'),
+  ...tenantAgentEdit('id', noBuilder),
   checkAgentAccess,
   canAccessAgentResource({
     requiredPermission: PermissionBits.EDIT,
@@ -146,7 +155,7 @@ router.patch(
  */
 router.post(
   '/:id/duplicate',
-  ...tenantAgentEdit('id'),
+  ...tenantAgentEdit('id', noBuilder),
   checkAgentCreate,
   configMiddleware,
   canAccessAgentResource({
@@ -183,7 +192,7 @@ router.delete(
  */
 router.post(
   '/:id/revert',
-  ...tenantAgentEdit('id'),
+  ...tenantAgentEdit('id', noBuilder),
   checkAgentCreate,
   configMiddleware,
   canAccessAgentResource({
@@ -200,7 +209,8 @@ router.post(
  * @param {AgentListParams} req.query - The agent list parameters for pagination and sorting.
  * @returns {AgentListResponse} 200 - success response - application/json
  */
-router.get('/', checkAgentAccess, v1.getListAgents);
+/* TENANT-ONLY: the configuration names the voices, which the list's mark is told by (`services/tenantBuilder.js`). */
+router.get('/', checkAgentAccess, configMiddleware, v1.getListAgents);
 
 /**
  * Uploads and updates an avatar for a specific agent.

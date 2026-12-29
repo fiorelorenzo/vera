@@ -450,6 +450,7 @@ export default function SettingsView() {
       onJob: setJobId,
       section,
       tab,
+      oneBuilder: startupConfig?.ownAgents === true,
     };
     // The letter mark of a connector or a site with no logo is drawn in one hue of the tenant's palette, with what is staged in it.
     const palette = currentValue(state.data.config, staged, ['brand', 'palette']) as
@@ -516,7 +517,10 @@ export default function SettingsView() {
     ...(id in PAGE_SECTION_PARTS
       ? registryTerms(PAGE_SECTION_PARTS[id as RegistryPageSection], settingsContext)
       : []),
-    ...(PERSON_TERMS[id] ?? ADMIN_TERMS[id] ?? []),
+    ...(PERSON_TERMS[id] ?? ADMIN_TERMS[id] ?? []).filter(
+      /* With one builder there is no choice of where agents are made. */
+      (key) => !startupConfig?.ownAgents || key !== 'com_tenant_settings_voices_agents_title',
+    ),
   ];
   /** The sections that answer a search, in the rail's order, and under each the labels that matched. */
   const answer = (typed: string) => {

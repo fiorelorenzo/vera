@@ -47,7 +47,7 @@ import {
   useCreateScheduleMutation,
   useUpdateScheduleMutation,
 } from '~/data-provider';
-import { scheduleMCPErrorMessage, scheduleMCPErrorOutcomes } from './errors';
+import { agentRecoveryPath, scheduleMCPErrorMessage, scheduleMCPErrorOutcomes } from './errors';
 import { useLocalize, useClockFormat, useWeekStart } from '~/hooks';
 import { useChatProjectPicker } from './useScheduleProjects';
 import ScheduleModelFields from './ScheduleModelFields';
@@ -264,18 +264,22 @@ export default function ScheduleFormPanel({
 
   const { data: agents } = useListAgentsQuery(
     { requiredPermission: PermissionBits.VIEW },
-    { select: (res) => res.data },
+    /* TENANT-ONLY: a routine already on an agent offered nowhere keeps its name here. */
+    { select: (res) => res.data, includeNotOffered: true },
   );
 
   // TENANT-ONLY: with the voice picker off the form offers the person's start voice and their own agents, not the other
-  // voices (the head refuses to save one), and never a voice's helper; a routine already on such an agent keeps showing it.
+  // voices (the head refuses to save one), never a voice's helper and never an agent offered nowhere; a routine already on such
+  // an agent keeps showing it.
   const agentItems = useMemo(
     () =>
       (agents ?? [])
         .filter(
           (agent) =>
             agent.id === schedule?.agent_id ||
-            (agent.category !== 'helper' && !hidesFavorite(startupConfig, { agentId: agent.id })),
+            (!agent.notOffered &&
+              agent.category !== 'helper' &&
+              !hidesFavorite(startupConfig, { agentId: agent.id })),
         )
         .map((agent) => ({ label: agent.name || agent.id, value: agent.id })),
     [agents, startupConfig, schedule?.agent_id],
@@ -683,7 +687,9 @@ export default function ScheduleFormPanel({
           agentNames={agentNames}
           onOpenAgent={(ownerId) => {
             onOpenChange(false);
-            navigate(`/c/new?agent_id=${encodeURIComponent(ownerId)}`);
+            navigate(
+              agentRecoveryPath(ownerId, agents?.find((agent) => agent.id === ownerId)?.notOffered),
+            );
           }}
         />
         {schedule == null && prefill == null ? (

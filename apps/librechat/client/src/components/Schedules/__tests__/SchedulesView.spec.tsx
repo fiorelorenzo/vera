@@ -1,5 +1,5 @@
 import React from 'react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { TSchedule, TScheduleRun } from 'librechat-data-provider';
 import SchedulesView from '../SchedulesView';
@@ -28,8 +28,12 @@ jest.mock('@librechat/client', () => ({
   useMediaQuery: () => false,
   useToastContext: () => ({ showToast: jest.fn() }),
 }));
+let mockAgents: Record<string, { name: string; notOffered?: boolean }> = {
+  'agent-1': { name: 'Vera' },
+  'agent-2': { name: 'Seaview' },
+};
 jest.mock('~/Providers', () => ({
-  useAgentsMapContext: () => ({ 'agent-1': { name: 'Vera' }, 'agent-2': { name: 'Seaview' } }),
+  useAgentsMapContext: () => mockAgents,
 }));
 jest.mock('../useRunSync', () => ({ __esModule: true, default: () => undefined }));
 jest.mock('../useScheduleProjects', () => ({ useChatProjectNames: () => new Map() }));
@@ -105,11 +109,17 @@ const LIST = [
   schedule({ id: 's3', name: 'Draft posts', enabled: false, disabledReason: 'too_many_failures' }),
 ];
 
+function Where() {
+  const { pathname, search } = useLocation();
+  return <pre data-testid="where">{pathname + search}</pre>;
+}
+
 const renderAt = (url: string, state?: unknown) =>
   render(
     <MemoryRouter initialEntries={[{ pathname: '/schedules', search: url, state }]}>
       <Routes>
         <Route path="/schedules" element={<SchedulesView />} />
+        <Route path="*" element={<Where />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -303,5 +313,31 @@ describe('the runs of a schedule', () => {
     fireEvent.click(screen.getByTestId('schedule-outcome-s2'));
     expect(screen.getByTestId('schedule-runs')).toBeInTheDocument();
     expect(screen.getByTestId('schedule-runs-chip-s2')).toHaveAttribute('aria-pressed', 'true');
+  });
+});
+
+describe('the way back of a schedule stopped for a sign-in', () => {
+  it.each([
+    [false, '/c/new?agent_id=agent-1'],
+    [true, '/settings?area=my-connections'],
+  ])('with the agent offered nowhere: %s, leads to %s', (notOffered, path) => {
+    mockAgents = { 'agent-1': { name: 'Vera', notOffered } };
+    mockList = {
+      schedules: [
+        schedule({
+          enabled: false,
+          disabledReason: 'mcp_reauth_required',
+          lastRun: {
+            status: 'error',
+            firedAt: '2026-12-01T08:00:00.000Z',
+            mcp: [{ server: 'gmail', status: 'mcp_reauth_required' }],
+          },
+        }),
+      ],
+      limits: { maxPerUser: 10 },
+    };
+    renderAt('');
+    fireEvent.click(screen.getByRole('button', { name: /^gmail, Vera: / }));
+    expect(screen.getByTestId('where')).toHaveTextContent(path);
   });
 });
