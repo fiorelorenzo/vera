@@ -25,6 +25,9 @@ jest.mock('~/server/services/MCP', () => ({
 jest.mock('~/models', () => ({
   findToken: async () => null,
   findPluginAuthsByKeys: async () => [],
+  getUserTeamIds: async (userId) => (userId === 'ada' ? ['red'] : []),
+  listTeamGives: async (teams) =>
+    teams.includes('red') ? [{ teamId: 'red', kind: 'connector', ref: 'crm' }] : [],
 }));
 jest.mock('~/cache', () => ({ getLogStores: () => ({ get: async () => undefined }) }));
 jest.mock('~/server/services/Config', () => ({}));
@@ -55,6 +58,23 @@ beforeEach(() => {
     url: 'https://crm.test/mcp',
     requiresOAuth: true,
   };
+});
+
+/* A scheduled chat is checked for the person as the database holds them: no request has read their teams. */
+describe('a connector only a team gives', () => {
+  beforeEach(() => mockConnections.set('crm', connection('connected')));
+
+  const access = (teams) =>
+    JSON.stringify({ member: { grants: [], connectors: ['wiki'] }, roles: [], ...teams });
+
+  it('is kept for a member of the team, and lost for anybody else and without teams', async () => {
+    process.env.TENANT_ACCESS = access({ teams: {} });
+    expect(await lostConnectors({ id: 'ada', role: 'USER' }, [{ server: 'crm' }])).toEqual([]);
+    expect(await lostConnectors({ id: 'bob', role: 'USER' }, [{ server: 'crm' }])).toHaveLength(1);
+
+    process.env.TENANT_ACCESS = access({});
+    expect(await lostConnectors({ id: 'ada', role: 'USER' }, [{ server: 'crm' }])).toHaveLength(1);
+  });
 });
 
 describe('a connector signed in to', () => {

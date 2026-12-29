@@ -30,6 +30,7 @@ const { getMCPSetupData } = require('~/server/services/MCP');
 const { fetchAgain } = require('~/server/services/relayPipe');
 const { recordCall } = require('~/server/services/machines');
 const { identityHeaders } = require('~/server/services/tenantIdentity');
+const { holdTeamConnectors } = require('~/server/services/teamConnectors');
 const { User } = require('~/db/models');
 const {
   REASONS,
@@ -126,7 +127,12 @@ async function personOf(user) {
   const found = await User.findById(user.id)
     .select('email role name username provider tenantId idOnTheSource')
     .lean();
-  return found ? { ...found, id: String(found._id) } : null;
+  if (!found) {
+    return null;
+  }
+  const person = { ...found, id: String(found._id) };
+  await holdTeamConnectors(person);
+  return person;
 }
 
 /** What the head's MCP helpers take for this person: `{ req: { user, config }, setup }`, or null when the person is gone. */

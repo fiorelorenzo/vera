@@ -140,7 +140,7 @@ export function createConnections({ current, can, change, undo, head, toolWatch 
     const email = normalizeEmail(caller?.email);
     const servers = array(cur.config?.servers);
     const mine = servers.filter((server) => isMine(server, email)).map((server) => server.name);
-    const signIns = servers.filter((server) => !ownerOf(server) && !isInstallServer(server) && signsInThemselves(server) && canReachServer(cur.tenant, { email }, server.name)).map((server) => server.name);
+    const signIns = servers.filter((server) => !ownerOf(server) && !isInstallServer(server) && signsInThemselves(server) && canReachServer(cur.tenant, { email, connectors: caller?.connectors }, server.name)).map((server) => server.name);
     const shown = new Set([...mine, ...signIns]);
     const own = servers.filter((server) => isMine(server, email));
     const refs = new Set(own.flatMap((server) => [server.auth?.ref, server.auth?.clientIdRef, server.auth?.clientSecretRef, ...Object.values(server.transport?.env ?? {})]).filter(Boolean));
@@ -190,7 +190,7 @@ export function createConnections({ current, can, change, undo, head, toolWatch 
     const email = normalizeEmail(caller?.email);
     const shared = array(cur.tenant.servers).find((server) => server.name === name && !isPersonal(server) && !isInstallServer(server));
     const manages = [CAPABILITY.write, CAPABILITY.addSupported, CAPABILITY.addCustom].some((capability) => email !== "" && can(cur.tenant, email, capability));
-    if (shared !== undefined && !manages && signsInThemselves(shared) && canReachServer(cur.tenant, { email }, name)) {
+    if (shared !== undefined && !manages && signsInThemselves(shared) && canReachServer(cur.tenant, { email, connectors: caller?.connectors }, name)) {
       const why = checkProblem(body);
       if (why) throw refuse(why, "invalid", 422);
       return { ok: true, recorded: false };

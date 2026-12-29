@@ -45,6 +45,7 @@ const {
   getMissingCustomUserVars,
 } = require('@librechat/api');
 const { canReachConnector, isServiceServer } = require('./tenantAccess');
+const { holdTeamConnectors } = require('./teamConnectors');
 const { ownVoiceOfAgent } = require('./ownVoiceIds');
 const { LEVELS } = require('./tenantAgentParts');
 
@@ -153,6 +154,8 @@ async function lostConnectors(user, connectors) {
   if (connectors.length === 0) {
     return [];
   }
+  /* A scheduled chat is checked for a person no request loaded (`lostForSchedule`). */
+  await holdTeamConnectors(user);
   const configs = await serverConfigs(user);
   const setups = {};
   const servers = [...new Set(connectors.map(({ server }) => server))];

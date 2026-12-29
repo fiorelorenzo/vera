@@ -2,7 +2,7 @@
 import { PrincipalType } from 'librechat-data-provider';
 import type { Model } from 'mongoose';
 import type { IAclEntry } from '~/types';
-import type { ITeam, ITeamMembership, TeamRole } from '~/models/team';
+import type { ITeam, ITeamMembership, TeamRole, ITeamGive, TeamGiveKind } from '~/models/team';
 import { installationWork } from '~/tenant/door';
 import { createIndexesWithRetry } from '~/utils/retry';
 
@@ -22,6 +22,11 @@ export interface TeamHandOn {
   heirId: string | null;
 }
 
+export type TeamGiveRecord = Pick<
+  ITeamGive,
+  'tenantId' | 'teamId' | 'kind' | 'ref' | 'givenBy' | 'givenAt'
+>;
+
 export interface TeamMethods {
   ensureHomeTeam: () => Promise<void>;
   findHomeTeam: () => Promise<TeamRecord | null>;
@@ -30,7 +35,15 @@ export interface TeamMethods {
   createTeam: (name: string, ownerId: string) => Promise<TeamRecord>;
   renameTeam: (teamId: string, name: string) => Promise<void>;
   setTeamRoles: (teamId: string, roles: TeamRole[]) => Promise<void>;
-  /** Removes what was granted to the team, marks it closed and removes who is in it. */
+  /** What the teams `teamIds` were given, oldest first. */
+  listTeamGives: (teamIds: string[]) => Promise<TeamGiveRecord[]>;
+  /** Everything of `kind` any team was given. */
+  listGivesOfKind: (kind: TeamGiveKind) => Promise<TeamGiveRecord[]>;
+  /** Gives `ref` to the team; false where it has it already. */
+  giveToTeam: (teamId: string, kind: TeamGiveKind, ref: string, by: string) => Promise<boolean>;
+  /** Takes `ref` back from the team; false where it had not got it. */
+  takeFromTeam: (teamId: string, kind: TeamGiveKind, ref: string) => Promise<boolean>;
+  /** Removes what was granted or given to the team, marks it closed and removes who is in it. */
   closeTeam: (teamId: string) => Promise<void>;
   listTeamMembers: (teamId: string) => Promise<MembershipRecord[]>;
   findMembershipsOfUser: (userId: string) => Promise<MembershipRecord[]>;
@@ -59,6 +72,7 @@ export interface HandOnRules {
 export function createTeamMethods(mongoose: typeof import('mongoose')): TeamMethods {
   const teams = () => mongoose.models.VeraTeam as Model<ITeam>;
   const memberships = () => mongoose.models.VeraMembership as Model<ITeamMembership>;
+  const gives = () => mongoose.models.VeraTeamGive as Model<ITeamGive>;
 
   /** The installation's own team, made once: a second start finds it, and two starting together leave one. */
   async function ensureHomeTeam(): Promise<void> {
@@ -118,8 +132,36 @@ export function createTeamMethods(mongoose: typeof import('mongoose')): TeamMeth
     await teams().updateOne({ _id: teamId, kind: 'made' }, { $set: { closedAt: new Date() } });
     /* And once more: a grant written between the two would be on a closed team, listed to nobody and counted as sharing. */
     await removeGrants();
+    await gives().deleteMany({ teamId });
     await memberships().deleteMany({ teamId });
   };
+
+  const listTeamGives: TeamMethods['listTeamGives'] = async (teamIds) =>
+    teamIds.length === 0
+      ? []
+      : gives()
+          .find({ teamId: { $in: teamIds } })
+          .sort({ givenAt: 1, _id: 1 })
+          .lean<TeamGiveRecord[]>();
+
+  /* What the installation gave, every team's: it names no team, whoever asks. */
+  const listGivesOfKind: TeamMethods['listGivesOfKind'] = (kind) =>
+    installationWork('installation-record', () => gives().find({ kind }).lean<TeamGiveRecord[]>());
+
+  const giveToTeam: TeamMethods['giveToTeam'] = async (teamId, kind, ref, by) => {
+    try {
+      await gives().create({ teamId, kind, ref, givenBy: by });
+      return true;
+    } catch (error) {
+      if ((error as { code?: number }).code !== 11000) {
+        throw error;
+      }
+      return false;
+    }
+  };
+
+  const takeFromTeam: TeamMethods['takeFromTeam'] = async (teamId, kind, ref) =>
+    (await gives().deleteOne({ teamId, kind, ref })).deletedCount > 0;
 
   const listTeamMembers: TeamMethods['listTeamMembers'] = (teamId) =>
     memberships().find({ teamId }).sort({ joinedAt: 1, _id: 1 }).lean<MembershipRecord[]>();
@@ -197,6 +239,10 @@ export function createTeamMethods(mongoose: typeof import('mongoose')): TeamMeth
     renameTeam,
     setTeamRoles,
     closeTeam,
+    listTeamGives,
+    listGivesOfKind,
+    giveToTeam,
+    takeFromTeam,
     listTeamMembers,
     findMembershipsOfUser,
     findMembership,

@@ -75,6 +75,7 @@ export * from './tenant/extraRoles';
 export * from './tenant/teams';
 export * from './tenant/teamHoldings';
 export * from './tenant/teamShares';
+export * from './tenant/teamGives';
 export * from './tenant/teamThings';
 export * from './tenant/teamInvites';
 export * from './tenant/teamInviteLimit';

@@ -52,6 +52,15 @@ const VOICE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}$/;
 /** A chat project's id, the head's own. */
 const PROJECT = /^[0-9a-f]{24}$/;
+/**
+ * `connectors`: the connectors the person's teams give them, which the head says per request (`docs/develop/identity.md`,
+ * "What a team is given"), for the audience `settings` alone; a verifier at any other ignores it. Names only, their JSON at
+ * most this long: the head refuses a give past it, so no list is ever cut.
+ */
+export const MAX_CONNECTOR_CLAIM_BYTES = 1024;
+const CONNECTOR_AUDIENCE = "settings";
+/* A connector's name is whatever the tenant file calls it, so only the list's size is held. */
+const isConnectorList = (list) => Array.isArray(list) && list.every((name) => typeof name === "string" && name !== "") && Buffer.byteLength(JSON.stringify(list)) <= MAX_CONNECTOR_CLAIM_BYTES;
 
 /** The services with MCP tools, which `doctor` probes as the owner with the operator's key. */
 const MCP_AUDIENCES = Object.freeze(["artifacts", "code", "code-read", "dispatch", "escalation", "pages", "planning", "projects", "skills", "watch", "websearch", "workspace"]);
@@ -79,20 +88,21 @@ const b64 = (value) => Buffer.from(value).toString("base64url");
 const refuse = (reason) => ({ ok: false, reason });
 
 /** The identity claims of a signed-in person, validated and normalised; throws on anything the verifier would refuse. */
-function claimsOf({ uid, email, outside, aud, voice, project, machine }, now, ttlSec) {
+function claimsOf({ uid, email, outside, aud, voice, project, machine, connectors }, now, ttlSec) {
   if (typeof uid !== "string" || !UID.test(uid)) throw new Error("an identity needs a uid of 1 to 64 letters, digits and . _ : -");
   if (typeof email !== "string" || !EMAIL.test(email.trim())) throw new Error("an identity needs an email address");
   if (!Number.isInteger(ttlSec) || ttlSec < 1 || ttlSec > maxTtlSec(aud)) throw new Error(`an identity lives 1 to ${maxTtlSec(aud)} seconds`);
   if (voice !== undefined && (typeof voice !== "string" || !VOICE.test(voice))) throw new Error("an identity's agent is 1 to 64 letters, digits and . _ -, starting with a letter or digit");
   if (project !== undefined && (typeof project !== "string" || !PROJECT.test(project))) throw new Error("an identity's project is a project id");
   if (machine !== undefined && (typeof machine !== "string" || !VOICE.test(machine))) throw new Error("an identity's machine is a paired machine's id");
+  if (connectors !== undefined && (outside || aud !== CONNECTOR_AUDIENCE || !isConnectorList(connectors))) throw new Error("an identity's connectors are a short list of names, for the settings service alone");
   const iat = Math.floor(now / 1000);
   const address = email.trim().toLowerCase();
   if (outside) {
     if (!aud || voice !== undefined || project !== undefined || machine !== undefined) throw new Error("an identity of somebody outside the installation names a service and no voice, project or machine");
     return { uid, address, iat, exp: iat + ttlSec, aud: String(aud) };
   }
-  return { uid, email: address, iat, exp: iat + ttlSec, ...(aud ? { aud: String(aud) } : {}), ...(voice ? { voice } : {}), ...(project ? { project } : {}), ...(machine ? { machine } : {}) };
+  return { uid, email: address, iat, exp: iat + ttlSec, ...(aud ? { aud: String(aud) } : {}), ...(voice ? { voice } : {}), ...(project ? { project } : {}), ...(machine ? { machine } : {}), ...(connectors?.length ? { connectors } : {}) };
 }
 
 /**
@@ -135,6 +145,8 @@ function checked(claims, { signer, tenant, now, aud, outside = false }) {
   // Only an erasure's claims carry it (`../erasure/route.mjs`): the addresses that are this account's alone.
   const { addresses } = claims;
   if (addresses !== undefined && (!Array.isArray(addresses) || addresses.length > 8 || !addresses.every((address) => typeof address === "string" && EMAIL.test(address)))) return refuse("malformed identity");
+  const connectors = claims.aud === CONNECTOR_AUDIENCE ? claims.connectors : undefined;
+  if (connectors !== undefined && (outside || !isConnectorList(connectors))) return refuse("malformed identity");
   return {
     ok: true,
     identity: {
@@ -149,6 +161,7 @@ function checked(claims, { signer, tenant, now, aud, outside = false }) {
       ...(claims.voice ? { voice: claims.voice } : {}),
       ...(claims.project ? { project: claims.project } : {}),
       ...(claims.machine ? { machine: claims.machine } : {}),
+      ...(connectors ? { connectors } : {}),
     },
   };
 }

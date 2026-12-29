@@ -565,6 +565,12 @@ const EXPORTERS = {
         'createdAt',
       ]),
     );
+    /* What they gave a team as an administrator. */
+    await list(
+      out,
+      'account/connectors given to teams.json',
+      theirs(ctx, ctx.models('VeraTeamGive'), { givenBy: ctx.userId }, ['ref', 'givenAt']),
+    );
     if (groups.length + grants.length + guests.length > 0) {
       await out.json('account/groups, grants and guests.json', {
         groups: groups.map((group) => group.name),

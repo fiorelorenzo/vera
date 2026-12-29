@@ -200,8 +200,9 @@ jest.mock('~/server/services/MCP', () => ({
   userCanUseMCPServers: mockUserCanUseMCPServers,
 }));
 /** Which connectors a person's role reaches is covered by tenantConnectors.spec.js. */
+let mockCanReach = () => true;
 jest.mock('~/server/services/tenantAccess', () => ({
-  canReachConnector: () => true,
+  canReachConnector: (user, server) => mockCanReach(user, server),
   offeredInTurn: () => true,
   isServiceServer: () => false,
   installationVoices: (modelSpecs) => modelSpecs?.list ?? [],
@@ -5939,6 +5940,25 @@ describe('ToolService - Action Capability Gating', () => {
           definitionsOnly: true,
         }),
       ).resolves.toEqual({ toolDefinitions: [] });
+    });
+
+    /* What a team gives is held on the request's person, and a subagent is judged on them: no person is read again for it. */
+    it('judges a subagent on the person of the turn, with what their teams give them', async () => {
+      const { teamConnectorsOf } = require('../teamConnectors');
+      mockCanReach = (user, server) => server !== 'crm' || teamConnectorsOf(user).has(server);
+      mockGetAgent.mockResolvedValue({ subagents: { agent_ids: ['agent_other'] } });
+      mockGetAgents.mockResolvedValue([]);
+      const child = { id: 'agent_other', tools };
+      const member = reqFor({ [Symbol.for('vera.teamConnectors')]: new Set(['crm']) });
+
+      try {
+        expect(await run(member, { agent: child })).toEqual(tools);
+        expect(await run(reqFor({}), { agent: child })).toEqual(['read_mcp_wiki']);
+        await loadAgentTools({ req: member, res: {}, agent: child, definitionsOnly: true });
+        expect(mockLoadToolDefinitions.mock.calls.at(-1)[0].tools).toEqual(tools);
+      } finally {
+        mockCanReach = () => true;
+      }
     });
 
     /*

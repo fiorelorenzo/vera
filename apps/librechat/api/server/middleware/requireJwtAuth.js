@@ -20,6 +20,7 @@ const {
 } = require('@librechat/api');
 const { getAppConfig } = require('~/server/services/Config');
 const { getUserById } = require('~/models');
+const { holdTeamConnectors } = require('~/server/services/teamConnectors');
 
 const hasPassportStrategy = (strategy) =>
   typeof passport._strategy === 'function' && passport._strategy(strategy) != null;
@@ -215,7 +216,11 @@ const requireJwtAuth = (req, res, next) => {
           if (tenantErr) {
             return next(tenantErr);
           }
-          afterTermsGate(requireJwtTermsAcceptance, refreshCloudFrontCookies)(req, res, next);
+          const proceed = () =>
+            afterTermsGate(requireJwtTermsAcceptance, refreshCloudFrontCookies)(req, res, next);
+          /* TENANT-ONLY: what the person's teams give them, inside their tenant's context. */
+          const reading = holdTeamConnectors(req.user);
+          return reading ? reading.then(proceed).catch(next) : proceed();
         });
       });
     })(req, res, next);

@@ -86,6 +86,7 @@ describe('taking it', () => {
 
   const parts = (loaded = { ok: true }, cleared = true) => {
     const calls = [];
+    const drops = [];
     const registry = {
       setYamlServerOptions: () => calls.push('options'),
       addServer: async (name) => calls.push(`add ${name}`),
@@ -96,7 +97,10 @@ describe('taking it', () => {
     };
     return {
       calls,
+      drops,
       registry,
+      dropStaleTeamConnectors: async (servers, late) =>
+        drops.push({ servers: Object.keys(servers), added: late, before: [...calls] }),
       loadCustomConfig: async () => {
         if (loaded === 'invalid') {
           throw new Error('does not validate');
@@ -128,6 +132,27 @@ describe('taking it', () => {
       'connect',
     ]);
     await expect(reload(deps)).resolves.toEqual({ applied: true, added: [] });
+  });
+
+  it('takes back what teams had of a gone connector before a new one of that name is published', async () => {
+    put(added());
+    const deps = parts();
+    await reload(deps);
+    expect(deps.drops).toEqual([
+      { servers: Object.keys(added().mcpServers), added: ['notes'], before: ['late notes'] },
+    ]);
+  });
+
+  it('judges nothing given on a file it does not take', async () => {
+    for (const [file, deps] of [
+      ['mcpServers: [', parts()],
+      [added(), parts('invalid')],
+      [{ ...BASE, interface: { modelSelect: false } }, parts()],
+    ]) {
+      put(file);
+      await reload(deps);
+      expect(deps.drops).toEqual([]);
+    }
   });
 
   it('keeps the one it has when the file does not load, and says it is invalid', async () => {
