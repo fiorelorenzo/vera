@@ -644,4 +644,51 @@ const EXPORTERS = {
   },
 };
 
-module.exports = { EXPORTERS, safeName };
+/**
+ * What is the team's and nobody's own, for an installation's export: the teams and who is in them, the groups, every agent and every
+ * chat project with its instructions. What each person made or wrote is in their folder.
+ */
+const TEAM = async (ctx, out) => {
+  const users = new Map();
+  for await (const user of ctx.db
+    .collection(ctx.models('User'))
+    .find({}, { projection: { email: 1 } })) {
+    users.set(String(user._id), user.email);
+  }
+  const address = (id) => users.get(String(id)) ?? null;
+  const all = (collection, fields) => theirs(ctx, collection, {}, fields);
+  await list(out, 'teams/teams.json', all('verateams', ['_id', 'name', 'closedAt', 'createdAt']));
+  await list(
+    out,
+    'teams/members.json',
+    all('veramemberships', ['teamId', 'userId', 'role', 'createdAt']),
+    ({ userId, ...row }) => ({ ...row, email: address(userId) }),
+  );
+  await list(
+    out,
+    'teams/groups.json',
+    all(ctx.models('Group'), ['name', 'description', 'memberIds']),
+    ({ memberIds, ...row }) => ({ ...row, members: (memberIds ?? []).map(address) }),
+  );
+  await list(
+    out,
+    'agents.json',
+    all(ctx.models('Agent'), ['author', 'teamId', ...PICK.agent]),
+    ({ author, ...row }) => ({ ...row, author: address(author) }),
+  );
+  await list(
+    out,
+    'chat projects.json',
+    all(ctx.models('ChatProject'), [
+      '_id',
+      'user',
+      'teamId',
+      'name',
+      'description',
+      'instructions',
+    ]),
+    ({ user, ...row }) => ({ ...row, owner: address(user) }),
+  );
+};
+
+module.exports = { EXPORTERS, TEAM, safeName };

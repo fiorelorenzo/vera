@@ -69,3 +69,10 @@ export const projectsExporters = ({ records, store }) => ({
     for (const id of store.ids()) await giveProject({ store }, id, `projects/${named.has(id) ? `${safeName(named.get(id))} (${id})` : `shared project (${id})`}`, theirs, out);
   },
 });
+
+/** Every project's pages as they stand, for an installation's export; a team's among them. @param {{ store: { ids: Function, files: Function, read: Function } }} deps */
+export const teamProjectsExporters = ({ store }) => ({
+  async "team-projects"(_person, out) {
+    for (const id of store.ids()) for (const file of await store.files(id)) await out.file(`projects/${id}/${file.path}`, (await store.read(id, file.path)).content);
+  },
+});

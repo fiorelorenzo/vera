@@ -288,4 +288,4 @@ async function zip(files, target) {
   await fs.promises.rename(part, target);
 }
 
-module.exports = { createStaging, readBundle, zip };
+module.exports = { MOST_FILES, createStaging, readBundle, zip };

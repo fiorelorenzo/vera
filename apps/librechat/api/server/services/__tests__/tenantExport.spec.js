@@ -12,7 +12,7 @@ const { MongoMemoryServer } = require('mongodb-memory-server');
 const { createModels, createMethods } = require('@librechat/data-schemas');
 const { createExports, KEPT_MS } = require('../tenantExport');
 const { createStaging } = require('../tenantExportBundle');
-const { EXPORTERS } = require('../tenantExportHead');
+const { EXPORTERS, TEAM } = require('../tenantExportHead');
 const { createFileReader } = require('../tenantErasureFiles');
 const { exportHeaders } = require('../tenantIdentity');
 const { IDENTITY_ENV } = require('../../../test/identity');
@@ -293,6 +293,91 @@ describe('a person’s export', () => {
       state: 'failed',
       failure: { part: 'pages', code: 'large' },
     });
+  });
+
+  it('writes an installation as a folder a person and the team’s, and one ended person alone', async () => {
+    const everybody = [
+      { userId: ADA, email: 'ada@example.com' },
+      { userId: BEA, email: 'bea@example.com' },
+    ];
+    const exports_ = make({
+      accountOf: async () => ({ email: 'ada@example.com' }),
+      accountsOf: async (subject) =>
+        everybody.filter((each) => !subject || each.userId === subject),
+      teamExporter: TEAM,
+      teamContext: () => ({
+        db: mongoose.connection.db,
+        models: (name) => mongoose.models[name]?.collection.collectionName ?? name,
+      }),
+    });
+    await mongoose.connection.collection('verateams').insertOne({ name: 'the research team' });
+    const whole = await exports_.request('installation:t', { requestedBy: ADA });
+    await exports_.run(whole.ref);
+    expect(await exports_.view('installation:t')).toMatchObject({ state: 'ready' });
+    const entries = await unzipped(path.join(root, 'exports', `${whole.ref}.zip`));
+    const names = Object.keys(entries);
+    expect(names).toContain('people/ada@example.com/account/profile.json');
+    expect(names).toContain('people/bea@example.com/pages/Notes.md');
+    expect(entries['people/bea@example.com/pages/Notes.md']).toBe(`page of ${BEA}`);
+    expect(entries['team/teams/teams.json']).toContain('the research team');
+    for (const [name, content] of Object.entries(entries)) {
+      if (name.startsWith('people/ada@example.com/')) {
+        expect(content).not.toContain('bea-');
+      }
+    }
+
+    /** Narrowed to one person it is another export, which replaces the one waiting. */
+    const one = await exports_.request('installation:t', { requestedBy: ADA, subject: BEA });
+    expect(one.ref).not.toBe(whole.ref);
+    await exports_.run(one.ref);
+    const narrowed = Object.keys(await unzipped(path.join(root, 'exports', `${one.ref}.zip`)));
+    expect(
+      narrowed.filter(
+        (name) => name !== 'index.html' && !name.startsWith('people/bea@example.com/'),
+      ),
+    ).toEqual([]);
+
+    /** Erasing somebody takes with it every export that holds them. */
+    expect(await exports_.erase(BEA)).toBe(1);
+    expect(await exports_.view('installation:t')).toEqual({ state: 'none' });
+  });
+
+  it('goes on with an installation’s where it was cut, and refuses another meanwhile', async () => {
+    let now = Date.now();
+    let cut = true;
+    const asked = [];
+    const exports_ = make({
+      now: () => now,
+      accountsOf: async () => [
+        { userId: ADA, email: 'ada@example.com' },
+        { userId: BEA, email: 'bea@example.com', role: 'PERSON' },
+      ],
+      teamExporter: async () => {},
+      teamContext: () => ({}),
+      fetchFn: async (_url, { headers }) => {
+        const { uid, address } = JSON.parse(
+          Buffer.from(headers['x-vera-identity'].split('.')[1], 'base64url'),
+        );
+        asked.push({ uid, outside: address !== undefined, team: 'x-vera-export-team' in headers });
+        return answer(headers, { cut: cut && uid === BEA });
+      },
+    });
+    const { ref } = await exports_.request('installation:t', { requestedBy: ADA });
+    await exports_.run(ref);
+    expect(await exports_.view('installation:t')).toMatchObject({ state: 'queued' });
+    expect(
+      await exports_.request('installation:t', { requestedBy: ADA, subject: BEA }),
+    ).toMatchObject({ ok: false, code: 'another_running' });
+    cut = false;
+    asked.length = 0;
+    now += 10 * 60_000;
+    await exports_.tick();
+    expect(await exports_.view('installation:t')).toMatchObject({ state: 'ready' });
+    /** Ada's part was through: it is not asked again, and Bea is asked as who she is. */
+    expect(asked.filter((each) => !each.team)).toEqual([{ uid: BEA, outside: true, team: false }]);
+    const entries = await unzipped(path.join(root, 'exports', `${ref}.zip`));
+    expect(entries['people/ada@example.com/pages/Notes.md']).toBe(`page of ${ADA}`);
+    expect(entries['people/bea@example.com/pages/Notes.md']).toBe(`page of ${BEA}`);
   });
 
   it('is removed when its days are over, and only then another may be asked', async () => {

@@ -1,15 +1,17 @@
 /**
  * TENANT-ONLY. Never goes upstream: see docs/administer/multi-user.md ("A person's own export").
  *
- * A person's own data, prepared for them in the background as one archive of open formats. The job is kept in the database, so a restart
- * does not lose it: one cut half way starts over once its lease runs out. The head writes what it keeps (`tenantExportHead.js`), each
+ * A person's own data, prepared for them in the background as one archive of open formats; and the same job made for the operator, of the
+ * whole installation or of one account whose access ended (`config/tenant-export.js`), each person in a folder of their own. The job is
+ * kept in the database, so a restart does not lose it: one cut half way goes on once its lease runs out. The head writes what it keeps (`tenantExportHead.js`), each
  * service the tenant runs sends its part, asked with an identity only the head signs for this (`tenantIdentity.exportHeaders`), and the
  * page that explains it all is written last. Which stores there are and who gives what is `TENANT_EXPORT`, which the render writes from
  * `src/erasure/registry.mjs`.
  *
  * Bounded: one export is prepared at a time in the installation, a person has one at a time, its files take at most `MAX_BYTES`
  * together, and a new one may be asked for once the last has expired (`KEPT_MS`), or an hour after one failed. The archive is offered to
- * the person alone, after a fresh proof of who they are (`routes/tenantExport.js`), and then removed.
+ * the person alone, after a fresh proof of who they are (`routes/tenantExport.js`), and then removed. The operator's is not bounded by
+ * `MAX_BYTES`, only by the disk, and no request reaches it.
  */
 const fs = require('fs');
 const http = require('node:http');
@@ -27,7 +29,7 @@ const {
 const { exportHeaders } = require('./tenantIdentity');
 const { isPerson } = require('./guestRole');
 const { tenantSchema } = require('./tenantScope');
-const { createStaging, readBundle, zip } = require('./tenantExportBundle');
+const { MOST_FILES, createStaging, readBundle, zip } = require('./tenantExportBundle');
 const { indexPage } = require('./tenantExportIndex');
 
 const KEPT_MS = 3 * 24 * 60 * 60_000;
@@ -48,6 +50,38 @@ const OPEN = ['queued', 'preparing'];
 const BUDGET_HEADER = 'x-vera-export-budget';
 /** And where it goes on from, after an answer that was lost. */
 const RESUME_HEADER = 'x-vera-export-resume';
+/** And what asks a service for what is the team's (`EXPORT_TEAM_HEADER`). */
+const TEAM_HEADER = 'x-vera-export-team';
+/** The services that hold something of the team's, and the part each gives of it. */
+const TEAM_PARTS = {
+  settings: 'configuration',
+  skills: 'team-skills',
+  'memory-gate': 'group-memory',
+  projects: 'team-projects',
+};
+
+/**
+ * One job's key: a person's own is their account id; an installation's is its tenant, so it never meets the owner's own. No request
+ * reaches an installation's: only the operator's script starts one (`config/tenant-export.js`), with the owner as `requestedBy`.
+ */
+const installationKey = (tenantId) => `installation:${tenantId ?? ''}`;
+
+/** A folder name for a person: their address, without what a path cannot hold; with their id where that changed it, so two never share one. */
+const folderOf = (email, userId) => {
+  const safe = email.replace(/[^A-Za-z0-9@._+-]/g, '_');
+  return safe === email ? safe : `${safe}-${userId}`;
+};
+
+/** `staging` with every file under `prefix`. */
+const under = (staging, prefix) => ({
+  files: staging.files,
+  left: staging.left,
+  file: (name, content) => staging.file(prefix + name, content),
+  json: (name, value) => staging.json(prefix + name, value),
+  stream: (name, readable) => staging.stream(prefix + name, readable),
+  append: (name, readable) => staging.append(prefix + name, readable),
+  skip: (name, size) => staging.skip(prefix + name, size),
+});
 
 /** An error that says which part of an export it is of, and which kind: what the person is told. */
 const failureOf = (part, code, error) =>
@@ -69,6 +103,9 @@ function exportModel() {
   const schema = tenantSchema({
     ref: { type: String, required: true, unique: true },
     userId: { type: String, required: true },
+    /** An installation's export (`userId` is then `installationKey`): who asked for it, and the one account it is narrowed to. */
+    requestedBy: { type: String },
+    subject: { type: String },
     state: {
       type: String,
       enum: ['queued', 'preparing', 'ready', 'failed', 'expired'],
@@ -222,23 +259,30 @@ function createExports(deps) {
    * The person asks for their data. One already being prepared or waiting for them is the answer; another is refused until it may be.
    * @returns {Promise<{ ok: true, ref: string } | { ok: false, status: number, code: string, next?: Date }>}
    */
-  async function request(userId) {
+  async function request(userId, of = {}) {
     if (!deps.targets()) {
       return { ok: false, status: 503, code: 'not_configured' };
     }
     await Jobs.init();
     const job = await Jobs.findOne({ userId }).lean();
     if (job) {
-      if (OPEN.includes(job.state) || (job.state === 'ready' && !expired(job))) {
+      /* One of another narrowing is another export. */
+      const same = (job.subject ?? null) === (of.subject ?? null);
+      if (same && (OPEN.includes(job.state) || (job.state === 'ready' && !expired(job)))) {
         return { ok: true, ref: job.ref };
       }
-      const next = nextOf(job);
-      if (next.getTime() > now()) {
+      if (OPEN.includes(job.state)) {
+        return { ok: false, status: 409, code: 'another_running' };
+      }
+      /* One ready for another narrowing is replaced at once. */
+      const next = same ? nextOf(job) : undefined;
+      if (next && next.getTime() > now()) {
         return { ok: false, status: 429, code: 'too_soon', next };
       }
     }
     const ref = randomUUID();
     const fresh = {
+      ...of,
       ref,
       state: 'queued',
       attempts: 0,
@@ -252,6 +296,7 @@ function createExports(deps) {
         {
           $set: fresh,
           $unset: {
+            ...(of.subject ? {} : { subject: '' }),
             readyAt: '',
             expiresAt: '',
             finishedAt: '',
@@ -273,19 +318,40 @@ function createExports(deps) {
     return { ok: true, ref: (await Jobs.findOne({ userId }, 'ref').lean()).ref };
   }
 
+  /**
+   * Who is written where: a person's own export is one section; an installation's is a folder a person and the team's (no `person`).
+   * One narrowed to a person (`subject`) is that person's folder alone.
+   */
+  async function sectionsOf(job, account) {
+    if (!job.requestedBy) {
+      return [{ key: '', prefix: '', person: await personOf(job.userId, account) }];
+    }
+    const accounts = await deps.accountsOf(job.subject);
+    const people = [];
+    for (const each of accounts) {
+      people.push({
+        key: `${each.userId}/`,
+        prefix: `people/${folderOf(each.email, each.userId)}/`,
+        person: await runAsPerson(each.userId, () => personOf(each.userId, each)),
+      });
+    }
+    return job.subject ? people : [...people, { key: 'team/', prefix: 'team/' }];
+  }
+
+  const personOf = async (userId, account) => ({
+    userId,
+    email: account.email,
+    addresses: await deps.addressesOf(userId, account.email),
+    ...(account.tenantId ? { tenantId: account.tenantId } : {}),
+    ...(isPerson(account) ? { outside: true } : {}),
+  });
+
   /** The head's part and every service's into `work`, then the page about them and the archive. */
   async function prepare(job, account, fence) {
     const targets = deps.targets();
     if (!targets) {
       throw new Error('not configured');
     }
-    const person = {
-      userId: job.userId,
-      email: account.email,
-      addresses: await deps.addressesOf(job.userId, account.email),
-      ...(account.tenantId ? { tenantId: account.tenantId } : {}),
-      ...(isPerson(account) ? { outside: true } : {}),
-    };
     const work = workOf(job.ref);
     await fs.promises.mkdir(work, { recursive: true, mode: 0o700 });
     /** What an attempt before this one got, up to the last point it could be sure of. */
@@ -305,7 +371,14 @@ function createExports(deps) {
     if (room <= 0) {
       throw new Error('not enough free disk for an export');
     }
-    const staging = createStaging(work, { limit: Math.min(limit, room), from: kept?.staging });
+    const sections = await sectionsOf(job, account);
+    const staging = createStaging(work, {
+      /** An installation holds what all its people do: the disk bounds it, and each section has a person's share of files. */
+      ...(job.requestedBy
+        ? { limit: room, most: MOST_FILES * sections.length }
+        : { limit: Math.min(limit, room) }),
+      from: kept?.staging,
+    });
     await staging.trim();
     /** Store → `done`, `nothing`, or `off` where the service that holds it does not run. */
     const parts = new Map(kept?.parts);
@@ -322,90 +395,113 @@ function createExports(deps) {
       await fs.promises.rename(`${stateFile}.part`, stateFile);
     };
 
-    const context = deps.contextOf(person);
-    for (const id of targets.stores.head.filter((each) => !done.has(each))) {
-      const exporter = deps.exporters[id];
-      if (!exporter) {
-        throw new Error(`nothing writes ${id}`);
-      }
-      await fence();
-      const before = staging.files.length;
-      await exporter(context, staging).catch((error) => {
-        const code = codeOf(error);
-        throw failureOf(id, code === 'cut' ? 'error' : code, error);
-      });
-      say(id, staging.files.length > before ? 'done' : 'nothing');
-      done.add(id);
-      await checkpoint();
-    }
-    for (const [name, ids] of Object.entries(targets.stores)) {
-      if (name === 'head' || done.has(name)) {
-        continue;
-      }
-      const url = targets.services[name];
-      if (!url) {
-        for (const id of ids.filter((each) => !parts.has(each))) {
-          say(id, 'off');
+    /** The head's stores of one section, then the services'. A team's section has its own of both. */
+    async function section({ key, prefix, person }, caller) {
+      const into = under(staging, prefix);
+      const headStores = person ? targets.stores.head : ['team'];
+      const context = person ? deps.contextOf(person) : deps.teamContext();
+      for (const id of headStores.filter((each) => !done.has(key + each))) {
+        const exporter = person ? deps.exporters[id] : deps.teamExporter;
+        if (!exporter) {
+          throw new Error(`nothing writes ${id}`);
         }
-        continue;
-      }
-      await fence();
-      const headers = sign(person);
-      if (!headers) {
-        throw new Error('the export identity cannot be signed');
-      }
-      /** The store the answer is at, for what the person is told should it stop there. */
-      let current = at[name]?.store ?? ids[0];
-      let results;
-      try {
-        const response = await fetchFn(url, {
-          headers: {
-            ...headers,
-            /** Never below nothing, which a service would take for no bound at all. */
-            [BUDGET_HEADER]: String(Math.max(0, staging.left())),
-            ...(at[name]
-              ? { [RESUME_HEADER]: Buffer.from(JSON.stringify(at[name])).toString('base64url') }
-              : {}),
-          },
+        await fence();
+        const before = staging.files.length;
+        await exporter(context, into).catch((error) => {
+          const code = codeOf(error);
+          throw failureOf(id, code === 'cut' ? 'error' : code, error);
         });
-        if (response.statusCode !== 200) {
-          response.resume();
-          throw new Error(`${name} answered ${response.statusCode}`);
-        }
-        results = await readBundle(response, staging, {
-          part: (store) => (current = store),
-          checkpoint: async (value) => {
-            at[name] = value;
-            await fence();
-            await checkpoint();
-          },
-        });
-      } catch (error) {
-        if (error.lost) {
-          throw error;
-        }
-        throw failureOf(current, codeOf(error), `${name}: ${error?.message ?? error}`);
+        say(id, staging.files.length > before ? 'done' : 'nothing');
+        done.add(key + id);
+        await checkpoint();
       }
-      for (const [id, result] of Object.entries(results)) {
-        if (result?.state !== 'done' && result?.state !== 'nothing') {
+      const stores = person
+        ? Object.entries(targets.stores).filter(([name]) => name !== 'head')
+        : Object.entries(TEAM_PARTS).map(([name, id]) => [name, [id]]);
+      for (const [name, ids] of stores) {
+        if (done.has(key + name)) {
+          continue;
+        }
+        const url = targets.services[name];
+        if (!url) {
+          for (const id of ids.filter((each) => !parts.has(each))) {
+            say(id, 'off');
+          }
+          continue;
+        }
+        await fence();
+        const headers = sign(caller);
+        if (!headers) {
+          throw new Error('the export identity cannot be signed');
+        }
+        /** The store the answer is at, for what the person is told should it stop there. */
+        let current = at[key + name]?.store ?? ids[0];
+        let results;
+        try {
+          const response = await fetchFn(url, {
+            headers: {
+              ...headers,
+              ...(person ? {} : { [TEAM_HEADER]: '1' }),
+              /** Never below nothing, which a service would take for no bound at all. */
+              [BUDGET_HEADER]: String(Math.max(0, staging.left())),
+              ...(at[key + name]
+                ? {
+                    [RESUME_HEADER]: Buffer.from(JSON.stringify(at[key + name])).toString(
+                      'base64url',
+                    ),
+                  }
+                : {}),
+            },
+          });
+          if (response.statusCode !== 200) {
+            response.resume();
+            throw new Error(`${name} answered ${response.statusCode}`);
+          }
+          results = await readBundle(response, into, {
+            part: (store) => (current = store),
+            checkpoint: async (value) => {
+              at[key + name] = value;
+              await fence();
+              await checkpoint();
+            },
+          });
+        } catch (error) {
+          if (error.lost) {
+            throw error;
+          }
+          throw failureOf(current, codeOf(error), `${name}: ${error?.message ?? error}`);
+        }
+        for (const [id, result] of Object.entries(results)) {
+          if (result?.state !== 'done' && result?.state !== 'nothing') {
+            throw failureOf(
+              id,
+              /too large/.test(result?.detail) ? 'large' : 'error',
+              `${name}: ${result?.detail ?? 'failed'}`,
+            );
+          }
+          say(id, result.state);
+        }
+        const unanswered = ids.filter((id) => !(id in results));
+        if (unanswered.length > 0) {
           throw failureOf(
-            id,
-            /too large/.test(result?.detail) ? 'large' : 'error',
-            `${name}: ${result?.detail ?? 'failed'}`,
+            unanswered[0],
+            'error',
+            `${name} did not answer for ${unanswered.join(', ')}`,
           );
         }
-        say(id, result.state);
+        done.add(key + name);
+        await checkpoint();
       }
-      const unanswered = ids.filter((id) => !(id in results));
-      if (unanswered.length > 0) {
-        throw failureOf(
-          unanswered[0],
-          'error',
-          `${name} did not answer for ${unanswered.join(', ')}`,
-        );
+    }
+
+    for (const each of sections) {
+      /** Each person's records are read as theirs, so an installation's export reaches nothing a person's own would not. */
+      if (each.person) {
+        await runAsPerson(each.person.userId, () => section(each, each.person));
+      } else {
+        const asker = await personOf(job.requestedBy, account);
+        await installationWork('export', () => section(each, asker));
       }
-      done.add(name);
-      await checkpoint();
     }
     await fence();
     await staging.front(
@@ -415,6 +511,7 @@ function createExports(deps) {
         date: new Date(now()),
         parts: [...parts].map(([id, state]) => ({ id, state })),
         withheld: targets.withheld,
+        whole: Boolean(job.requestedBy) && !job.subject,
         files: staging.files,
         skipped: staging.skipped,
         unnamed: staging.skippedCount() - staging.skipped.length,
@@ -454,8 +551,9 @@ function createExports(deps) {
       const seen = { refused: false };
       try {
         /* The bundle is built as the person it is for: whatever else it reached would be judged as their query is. */
+        const asker = job.requestedBy ?? job.userId;
         const account = await watchOwnerRefusals(seen, () =>
-          runAsPerson(job.userId, () => deps.accountOf(job.userId)),
+          runAsPerson(asker, () => deps.accountOf(asker)),
         );
         if (!account) {
           await removeFiles(ref);
@@ -463,7 +561,7 @@ function createExports(deps) {
           return;
         }
         const { skipped } = await watchOwnerRefusals(seen, () =>
-          runAsPerson(job.userId, () => prepare(job, account, fence)),
+          runAsPerson(asker, () => prepare(job, account, fence)),
         );
         /* A part that caught a refusal would leave the person's data out of the bundle without saying so. */
         if (seen.refused) {
@@ -618,19 +716,30 @@ function createExports(deps) {
       : null;
   }
 
-  /** Removes their export, job and files, for the erasure; how many there were. */
+  /** Removes one job and its files: what an operator took out of the installation is not kept in it. */
+  async function drop(ref) {
+    await removeFiles(ref);
+    await installationWork('export', () => Jobs.deleteOne({ ref }));
+  }
+
+  /** What holds something of theirs: their own, one narrowed to them, and every installation's. */
+  const holding = (userId) => ({
+    $or: [{ userId }, { subject: userId }, { requestedBy: { $exists: true }, subject: null }],
+  });
+
+  /** Removes those, job and files, for the erasure; how many there were. */
   async function erase(userId) {
-    const jobs = await runAsSystem(async () => Jobs.find({ userId }, 'ref').lean());
+    const jobs = await runAsSystem(async () => Jobs.find(holding(userId), 'ref').lean());
     for (const { ref } of jobs) {
       await removeFiles(ref);
     }
-    await runAsSystem(async () => Jobs.deleteMany({ userId }));
+    await runAsSystem(async () => Jobs.deleteMany(holding(userId)));
     return jobs.length;
   }
 
-  const count = async (userId) => runAsSystem(async () => Jobs.countDocuments({ userId }));
+  const count = async (userId) => runAsSystem(async () => Jobs.countDocuments(holding(userId)));
 
-  return { request, view, run, tick, ticket, open, erase, count };
+  return { request, view, run, tick, ticket, open, erase, count, drop };
 }
 
 let shared;
@@ -656,6 +765,30 @@ function defaultExports() {
         models: (name) => mongoose.models[name].collection.collectionName,
         files: { list: () => files.list(person.userId, person.tenantId) },
       }),
+      teamExporter: require('./tenantExportHead').TEAM,
+      teamContext: () => ({
+        db: mongoose.connection.db,
+        models: (name) => mongoose.models[name].collection.collectionName,
+      }),
+      /** Every account of the installation that is not erased, one whose access ended included; or the one asked for. */
+      accountsOf: async (subject) => {
+        return installationWork('export', async () => {
+          const users = await mongoose.models.User.find(
+            subject ? { _id: subject } : {},
+            'email tenantId role',
+          )
+            .sort({ _id: 1 })
+            .lean();
+          const people = [];
+          for (const user of users) {
+            const userId = String(user._id);
+            if (user.email && !(await records.isErased(userId))) {
+              people.push({ userId, email: user.email, tenantId: user.tenantId, role: user.role });
+            }
+          }
+          return people;
+        });
+      },
       accountOf: async (userId) => {
         const user = await mongoose.models.User.findById(userId).lean();
         if (!user || isAccessEnded(user) || (await records.isErased(userId))) {
@@ -692,6 +825,7 @@ module.exports = {
   TICKET_MS,
   createExports,
   defaultExports,
+  installationKey,
   startExportRunner,
   targetsFromEnv,
 };

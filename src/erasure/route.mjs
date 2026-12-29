@@ -34,6 +34,8 @@ export const EXPORT_AUDIENCE = "export";
 export const EXPORT_BUDGET_HEADER = "x-vera-export-budget";
 /** Where an answer that was lost stood, as the service said it (`{"at": ...}`): base64url JSON. */
 export const EXPORT_RESUME_HEADER = "x-vera-export-resume";
+/** Set where the whole installation is exported: the service gives what is the team's rather than a person's (`teamExporters`). */
+export const EXPORT_TEAM_HEADER = "x-vera-export-team";
 /** The head's account ids, which is all a person is ever erased by. */
 export const ACCOUNT_ID = /^[0-9a-f]{24}$/;
 
@@ -166,9 +168,9 @@ export async function verified(results, remaining, person) {
  *   log?: (line: object) => void, now?: () => number, key?: () => object | null, secret?: () => string | null,
  *   exporters?: Record<string, (person: object, part: object) => Promise<void>>,
  * }} options `erased` is the service's set of erased accounts (`erased.mjs`), for a service with background passes; `ended` for one that has something of a person running; `exporters` writes the
- *   service's part of a person's export, by store (`export.mjs`)
+ *   service's part of a person's export, by store (`export.mjs`), `teamExporters` what is the team's in an installation's export
  */
-export function createErasureRoute({ tenant, tenantId, erase, remaining, erased, cancel, done, ended, exporters, log = () => {}, now, key, secret }) {
+export function createErasureRoute({ tenant, tenantId, erase, remaining, erased, cancel, done, ended, exporters, teamExporters, log = () => {}, now, key, secret }) {
   // One erasure at a time in a service: two runs over the same files would each work from what the other was changing.
   let tail = Promise.resolve();
   const queued = (fn) => {
@@ -223,7 +225,7 @@ export function createErasureRoute({ tenant, tenantId, erase, remaining, erased,
       }
       const budget = Number(req.headers[EXPORT_BUDGET_HEADER] ?? Infinity);
       try {
-        await give(res, exporters, asked.person, { budget: budget >= 0 ? budget : Infinity, resume: resumeFrom(req.headers[EXPORT_RESUME_HEADER]), log });
+        await give(res, req.headers[EXPORT_TEAM_HEADER] ? (teamExporters ?? {}) : exporters, asked.person, { budget: budget >= 0 ? budget : Infinity, resume: resumeFrom(req.headers[EXPORT_RESUME_HEADER]), log });
       } catch (error) {
         log({ level: "error", msg: "export cut", error: String(error?.message ?? error).slice(0, 300) });
         res.destroy();

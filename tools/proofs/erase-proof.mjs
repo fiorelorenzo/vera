@@ -2,6 +2,7 @@
 // Erasing a person, proven on a throwaway installation in a Docker-in-Docker host: `install.sh` on the compose profile from the images of this checkout, two
 // invented people (Ada and Bea) with items in every store, made through the product's own routes where a person has one. Each first takes their own export
 // (Ada's cut half way by a restart of the head, then expired and asked again), which is unpacked with `unzip` and searched (`erase-proof/export-checks.mjs`).
+// The operator's `veractl export` of the whole installation, and of Ada once her access ended, is taken and searched the same way.
 // A project is shared and written by both, Ada's access is ended, then she is erased through the head's own route while a service is stopped, and the head and
 // Settings are restarted in the middle of it. Every file, git object, database document, search document and memory bank is then searched for Ada, and Bea's is compared. Last, an undo of
 // an older change is refused and the address is added again as a new person who sees nothing of before.
@@ -293,6 +294,53 @@ async function download(person, token, work) {
   return { fetch: ["wget", "-q", "--header", cookie, "-O", "/dev/null", url], cookie: proven.cookies.find((each) => each.startsWith("vera_export=")).slice("vera_export=".length), into };
 }
 
+/** `veractl export` as an operator runs it, and its archive unpacked on this machine. */
+async function operatorExport(label, args, work) {
+  const dir = `/root/proof/operator-${label}`;
+  await dx(["sh", "/root/install.sh", "--root", ROOT, "export", "--out", dir, ...args]);
+  const made = (await dx(["ls", "-A", dir])).stdout.split("\n").filter(Boolean);
+  if (made.length !== 1) throw new Error(`the ${label} export left ${made.length} files`);
+  const mode = (await dx(["stat", "-c", "%a", `${dir}/${made[0]}`])).stdout.trim();
+  expect(mode === "600", `the ${label} export's archive has mode ${mode}`);
+  const zip = join(work, `operator-${label}.zip`);
+  await docker(["cp", `${name}:${dir}/${made[0]}`, zip]);
+  const into = join(work, `operator-${label}`);
+  await run("unzip", ["-q", "-o", zip, "-d", into]);
+  return into;
+}
+
+/** The operator's export of everybody, or of Ada once her access ended: each person in their folder, no secret anywhere. */
+async function operatorExports(label, args, who, people, sessions) {
+  heading(`the operator's export: ${label}`);
+  const work = mkdtempSync(join(tmpdir(), `${name}-operator-`));
+  try {
+    const into = await operatorExport(label, args, work);
+    const secrets = await secretValues(sessions, people);
+    const needles = [...new Set([...secrets, ...people.flatMap((person) => [person.email, person.id]), "zzada-", "keptada-", "zzbea-", ...Object.values(EXPECTED).flat()])];
+    const hits = scanTree([into], needles);
+    const under = (prefix, needle) => hits.map((hit) => ({ path: hit.location.slice(into.length + 1), text: hit.text })).filter((hit) => hit.path.startsWith(prefix) && hit.text.includes(needle)).map((hit) => hit.path);
+    for (const person of who) {
+      const other = people.find((each) => each !== person);
+      const others = person.name === "ada" ? ["zzbea-", other.email, other.id] : ["zzada-", "keptada-", other.email, other.id];
+      failures.push(...judgeExport({ stores: STORES, text: (needle) => under(`people/${person.email}/`, needle), who: person.name, others, secrets }));
+    }
+    for (const secret of secrets) {
+      const found = under("", secret);
+      expect(found.length === 0, `the ${label} export holds a secret (${secret.slice(0, 4)}…) in ${found[0]}`);
+    }
+    const files = readdirSync(into, { recursive: true });
+    const folders = readdirSync(join(into, "people"));
+    for (const person of who) expect(folders.includes(person.email), `the ${label} export has no folder of ${person.name}`);
+    if (who.length === 1) expect(folders.length === 1 && !files.some((file) => file.startsWith("team")), `the ${label} export holds more than ${who[0].name}: ${folders.join(", ")}`);
+    else expect(["team/settings/configuration.json", "team/to-type-again.md"].every((file) => files.includes(file)), `the team's folder is not whole: ${files.filter((file) => file.startsWith("team")).slice(0, 20).join(", ")}`);
+    expect(!(await exportFiles()).some((file) => file.endsWith(".work")), `the ${label} export left its work in the installation`);
+    expect((await head("dump")).stdout.includes("user.data_exported"), `the ${label} export is not in the audit log`);
+    out(`${label}: ${files.length} entries`);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
 /** Both take their export; Ada's is cut half way by a restart of the head, expires and is asked again. Answers what to check once she is erased. */
 async function exports_(people, sessions) {
   heading("each one's export: Ada's asked twice and cut half way by a restart of the head");
@@ -439,6 +487,7 @@ async function proof() {
   await attempt("the usage guard", () => inService("vera-budget-guard", BUDGET_SCRIPT));
 
   const exported = await attempt("the exports", () => exports_(people, sessions));
+  await attempt("the operator's export of the installation", () => operatorExports("installation", [], people, people, sessions));
 
   // A change that takes Ada out of her role, made before the erasure: undoing it after would give her access back.
   const removal = await attempt("the change to undo later", async () => {
@@ -454,6 +503,8 @@ async function proof() {
     await settle(admin);
     expect((await http("GET", "/api/user", { token: sessions[ada.email].token })).status === 401, "Ada's session still opens after her access ended");
   });
+
+  await attempt("the operator's export of an ended person", () => operatorExports("ended", ["--person", ada.email], [ada], people, sessions));
 
   // Ending her access already removed her push subscription: one written after it is what the erasure itself has to take.
   await attempt("a push subscription left behind", () => head("leftover", { SEED: JSON.stringify({ id: ada.id }) }));

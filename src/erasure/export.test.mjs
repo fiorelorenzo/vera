@@ -11,8 +11,9 @@ import { IDENTITY_HEADER, signIdentity } from "../secrets/identity.mjs";
 import { testIdentity } from "../secrets/identity.fixture.mjs";
 import { readServiceIdentityKey } from "../secrets/identity-service.mjs";
 import { createArtifactStore } from "../services/artifacts/store.mjs";
-import { memoryExporters } from "../services/memory-gate/export.mjs";
+import { memoryExporters, teamMemoryExporters } from "../services/memory-gate/export.mjs";
 import { artifactsExporters } from "../services/artifacts/export.mjs";
+import { teamSettingsExporters, withoutValues } from "../services/settings/export.mjs";
 import { projectsExporters } from "../services/projects/export.mjs";
 import { createStore as createProjectStore } from "../services/projects/store.mjs";
 import { workspaceExporters } from "../services/workspace/export.mjs";
@@ -280,6 +281,25 @@ test("of the shared memory only what carries the person's account id is theirs",
   assert.doesNotMatch(Object.values(files).join("\n"), /from grace/);
 });
 
+test("an installation's export gives the shared memory whole, page by page", async (t) => {
+  const limits = [];
+  const hindsight = createServer((req, res) => {
+    const url = new URL(req.url, "http://hindsight");
+    const answer = (body) => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(body));
+    if (url.pathname.endsWith("/banks")) return answer({ banks: [{ bank_id: "team-t" }] });
+    const [offset, limit] = [Number(url.searchParams.get("offset")), Number(url.searchParams.get("limit"))];
+    const held = url.searchParams.get("type") === "world" ? 1200 : 0;
+    limits.push(limit);
+    answer({ items: Array.from({ length: Math.max(0, Math.min(limit, held - offset)) }, (_, i) => ({ id: offset + i, text: `shared ${offset + i}.` })) });
+  });
+  await new Promise((done) => hindsight.listen(0, "127.0.0.1", done));
+  t.after(() => hindsight.close());
+  const memory = { id: "t", access: {}, servers: [{ name: "team", memory: "group", identity: "team-t" }] };
+  const files = await run(t, teamMemoryExporters({ tenant: () => memory, hindsightUrl: `http://127.0.0.1:${hindsight.address().port}`, hindsightKey: "k" }), { userId: ADA });
+  assert.equal(JSON.parse(files["memory/shared memory.json"]).length, 1200);
+  assert.ok(limits.every((limit) => limit <= 500));
+});
+
 // The size an installation really has: held whole it took the gate past its heap and killed it, at every attempt.
 test("100,000 memories come page by page, and after a cut in the middle the answer goes on from where it stood", async (t) => {
   const TOTAL = 100_000;
@@ -352,4 +372,20 @@ test("a file made in memory past what a service may hold is refused with a reaso
   const { results, files } = await staged(dir, await ask({ uid: ADA, email: "ada@example.com", aud: "export" }));
   assert.match(results.huge.detail, /too large to hold/);
   assert.deepEqual(files, { "small.txt": "kept" });
+});
+
+test("the configuration goes out with no credential's value in it, and what has to be typed again is listed", async (t) => {
+  const tenant = {
+    id: "t",
+    secrets: { CRM_KEY: { type: "static", owner: "ada@example.com" } },
+    servers: [{ name: "crm", owner: "ada@example.com", transport: { url: "https://crm.example.com/mcp/zz-path-key?token=zz-query-key", headers: { Authorization: "Bearer zz-literal", "X-Ref": "${CRM_KEY}" }, env: { MODE: "zz-env-value" }, args: ["--api-key", "zz-argument"], database: "postgres://user:zz-password@db.example.com/zz-name" } }],
+    models: { providers: [{ label: "Anthropic", apiKey: "zz-api-key" }] },
+  };
+  const files = await run(t, teamSettingsExporters({ tenantNow: async () => tenant, store: { history: async () => [] } }), { userId: ADA });
+  const all = Object.values(files).join("\n");
+  assert.doesNotMatch(all, /zz-/);
+  assert.equal(withoutValues(tenant).servers[0].transport.headers["X-Ref"], "${CRM_KEY}");
+  assert.equal(withoutValues(tenant).servers[0].transport.database, "postgres://db.example.com");
+  assert.match(files["to-type-again.md"], /CRM_KEY/);
+  assert.match(files["to-type-again.md"], /Anthropic/);
 });
