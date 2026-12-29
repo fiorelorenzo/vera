@@ -16,7 +16,9 @@ jest.mock('~/models', () => ({ getFiles: (...args) => mockGetFiles(...args) }));
 const { tmpdir } = require('os');
 const { join } = require('path');
 const { existsSync, mkdtempSync, writeFileSync } = require('fs');
+const mongoose = require('mongoose');
 const express = require('express');
+const { MongoMemoryServer } = require('mongodb-memory-server');
 const request = require('supertest');
 const {
   outsiderTurn,
@@ -64,7 +66,29 @@ const BODY = {
   endpointOption: { agent: {} },
 };
 
-beforeEach(() => {
+let mongo;
+beforeAll(async () => {
+  mongo = await MongoMemoryServer.create();
+  await mongoose.connect(mongo.getUri());
+}, 60_000);
+afterAll(async () => {
+  await mongoose.disconnect();
+  await mongo.stop();
+});
+
+/** What is set aside on the account, as every head reads it. */
+const setAside = async () =>
+  (
+    await mongoose.connection
+      .collection('users')
+      .findOne({ _id: new mongoose.Types.ObjectId(sam.id) })
+  )?.uploadRoom ?? [];
+
+beforeEach(async () => {
+  await mongoose.connection.collection('users').deleteMany({});
+  await mongoose.connection
+    .collection('users')
+    .insertOne({ _id: new mongoose.Types.ObjectId(sam.id) });
   mockHoldings.mockReset();
   mockGetFiles.mockReset();
 });
@@ -153,6 +177,53 @@ it('removes a refused upload from the disk, on a full space and on a failure', a
   const failed = written(1);
   expect((await failed.send()).status).toBe(500);
   expect(existsSync(failed.path)).toBe(false);
+});
+
+it('sets nothing aside for a client that has already gone, whose response never closes again', async () => {
+  const path = join(mkdtempSync(join(tmpdir(), 'outsider-upload-')), 'file');
+  writeFileSync(path, 'x');
+  const next = jest.fn();
+  await outsiderFiles(
+    { user: sam, method: 'POST', body: {}, file: { path, size: GiB } },
+    { destroyed: true },
+    next,
+  );
+  expect(next).not.toHaveBeenCalled();
+  expect(existsSync(path)).toBe(false);
+  mockGetFiles.mockResolvedValue([]);
+  expect((await written(1).send()).status).toBe(200);
+});
+
+it('judges uploads at the same time together, whichever head takes each', async () => {
+  let answer;
+  const asked = new Promise((resolve) => (answer = resolve));
+  mockGetFiles.mockReturnValue(asked);
+  /* Each `written` is a head of its own: nothing is shared between them but the database. */
+  const both = [written(6), written(6)];
+  const sent = Promise.all(both.map((upload) => upload.send()));
+  while (mockGetFiles.mock.calls.length < 2) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  expect(await setAside()).toHaveLength(2);
+  answer([{ bytes: GiB - 10 }]);
+  const statuses = (await sent).map((res) => res.status);
+  expect(statuses).toContain(413);
+  expect(both.filter((upload) => existsSync(upload.path)).length).toBeLessThan(2);
+  /* Given back once answered. */
+  while ((await setAside()).length > 0) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+});
+
+it('stops counting a reservation no answer ended', async () => {
+  await mongoose.connection
+    .collection('users')
+    .updateOne(
+      { _id: new mongoose.Types.ObjectId(sam.id) },
+      { $set: { uploadRoom: [{ id: 'lost', bytes: GiB, at: Date.now() - 2 * 60 * 60 * 1000 }] } },
+    );
+  mockGetFiles.mockResolvedValue([]);
+  expect((await written(1).send()).status).toBe(200);
 });
 
 it('sets nothing aside for a client that has already gone, whose response never closes again', async () => {
