@@ -52,6 +52,8 @@ export type TeamDetail = {
   team: Team;
   roles: TeamRole[];
   people: TeamPerson[];
+  /** Somebody listed can open nothing and the person is not told who, so nothing is counted from the list. */
+  uncounted?: boolean;
   invitations: TeamInvite[];
   mayInvite: MayInvite;
   owns: TeamOwned[];
@@ -192,7 +194,7 @@ export function useTeamPeople(teamIds: string[]): Map<string, Set<string>> {
   });
   const people = new Map<string, Set<string>>();
   results.forEach(({ data }, index) => {
-    if (data != null && data.people.length >= data.team.people) {
+    if (data != null && data.uncounted !== true && data.people.length >= data.team.people) {
       const reached = data.people.filter((person) => person.shut !== true);
       people.set(teamIds[index], new Set(reached.map((person) => person.userId)));
     }
@@ -201,25 +203,26 @@ export function useTeamPeople(teamIds: string[]): Map<string, Set<string>> {
 }
 
 /**
- * The teams a member may take a project or a chat out of: asked only of one shared with them, and only where one of their teams
- * lets them take things out.
+ * The teams a member may take a project or a chat out of: asked only of one shared with them, once `ask` is set, and only where
+ * one of their teams lets them take things out, which `mayTake` says without asking about the thing.
  */
 export function useTakeableTeams(
   resourceType: ResourceType.PROJECT | ResourceType.SHARED_LINK,
   resourceId: string,
-  enabled: boolean,
+  ask: boolean,
 ) {
-  const teams = useTeams();
-  const mayTake = teams?.teams.some((team) => team.can.includes('content.take')) === true;
+  const list = useTeams();
+  const mayTake = list?.teams.some((team) => team.can.includes('content.take')) === true;
   const query = useQuery<{ teams: Array<{ id: string; name: string }> }>(
     [...TEAMS_KEY, 'takeable', resourceType, resourceId],
     () =>
       request.get<{ teams: Array<{ id: string; name: string }> }>(
         `${apiBaseUrl()}/api/permissions/${resourceType}/${resourceId}/teams`,
       ),
-    { enabled: enabled && mayTake, retry: false },
+    { enabled: ask && mayTake, retry: false, staleTime: STALE_MS },
   );
-  return enabled && mayTake && !query.isError ? (query.data?.teams ?? []) : [];
+  const teams = ask && mayTake && !query.isError ? (query.data?.teams ?? []) : [];
+  return { mayTake, teams, loading: ask && mayTake && query.isLoading };
 }
 
 /** What waits for the signed-in person's answer; asked only where the installation has teams. */

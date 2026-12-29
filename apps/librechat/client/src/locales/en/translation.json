@@ -48,6 +48,7 @@
   "com_audience_team_stays": "It stays yours. You can take it out, and so can those the team lets.",
   "com_audience_team_take": "Take away",
   "com_audience_team_take_body": "Whoever is in {{team}} stops seeing it, unless they have it another way.",
+  "com_audience_team_take_none": "No team to take it out of",
   "com_audience_team_take_out": "Take out of {{team}}",
   "com_audience_team_take_out_body": "It stays with who shared it. Whoever is in {{team}} stops seeing it, unless they have it another way.",
   "com_audience_team_take_title": "Take it away from {{team}}?",

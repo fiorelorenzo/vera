@@ -9,9 +9,21 @@ import SharedWithMeSection, { useSharedWithMe } from '../SharedWithMeSection';
 
 const mockStartup = { sharedLinksEnabled: true };
 
-let mockTakeable: Array<{ id: string; name: string }> = [];
+let mockTakeable: Array<{ id: string; name: string }> | null = null;
+const mockAsked = jest.fn();
 const mockTake = jest.fn();
-jest.mock('~/data-provider/Teams', () => ({ useTakeableTeams: () => mockTakeable }));
+jest.mock('~/data-provider/Teams', () => ({
+  useTakeableTeams: (_type: string, id: string, ask: boolean) => {
+    if (ask) {
+      mockAsked(id);
+    }
+    return {
+      mayTake: mockTakeable != null,
+      teams: ask ? (mockTakeable ?? []) : [],
+      loading: false,
+    };
+  },
+}));
 jest.mock('~/components/Teams/TeamTakeOut', () => ({
   __esModule: true,
   default: ({ resourceId, team }: { resourceId: string; team: { id: string } | null }) => {
@@ -76,8 +88,9 @@ function draw(chats: SharedWithMeChat[]) {
 afterEach(() => {
   list.mockReset();
   mockStartup.sharedLinksEnabled = true;
-  mockTakeable = [];
+  mockTakeable = null;
   mockTake.mockReset();
+  mockAsked.mockReset();
 });
 
 describe('SharedWithMeSection', () => {
@@ -135,7 +148,11 @@ describe('SharedWithMeSection', () => {
     cleanup();
     mockTakeable = [{ id: 'rebase', name: 'Rebase' }];
     draw([chat(2)]);
-    fireEvent.click(await screen.findByRole('button', { name: 'com_ui_more_options: Plan 2' }));
+    const more = await screen.findByRole('button', { name: 'com_ui_more_options: Plan 2' });
+    /* Nothing is asked about a row merely listed. */
+    expect(mockAsked).not.toHaveBeenCalled();
+    fireEvent.click(more);
+    expect(mockAsked).toHaveBeenCalledWith('link-2');
     fireEvent.click(
       await screen.findByRole('menuitem', { name: 'com_audience_team_take_out Rebase' }),
     );

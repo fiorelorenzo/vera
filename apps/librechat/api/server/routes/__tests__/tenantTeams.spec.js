@@ -129,6 +129,17 @@ describe('two teams', () => {
       const of = (who) => made.find((person) => person.userId === users[who].id);
       expect(of('cyn').shut).toBe(true);
       expect(of('dan').shut).toBeUndefined();
+
+      /* Somebody who may neither add nor manage is told only that nothing can be counted. */
+      const bare = await as('ada', 'post', `/${red}/roles`).send({ name: 'Readers', can: [] });
+      await as('ada', 'put', `/${red}/members/${users.dan.id}`).send({
+        roles: [bare.body.role.key],
+      });
+      const read = (await as('dan', 'get', `/${red}`)).body;
+      expect(read.uncounted).toBe(true);
+      expect(read.people.some((person) => 'shut' in person)).toBe(false);
+      await as('ada', 'put', `/${red}/members/${users.dan.id}`).send({ roles: ['administrator'] });
+      await as('ada', 'delete', `/${red}/roles/${bare.body.role.key}`);
     } finally {
       await User.updateOne({ _id: users.cyn._id }, { $unset: { accessEndedAt: 1 } });
     }

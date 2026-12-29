@@ -103,6 +103,16 @@ const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}$/;
 const idFrom = (value: string | undefined): string =>
   /^[0-9a-f]{24}$/i.test(value ?? '') ? String(value) : '0'.repeat(24);
 /* An account whose access ended is none of the installation's people any more. */
+type PersonView = {
+  userId: string;
+  name: string;
+  email: string;
+  roles: string[];
+  joinedAt: Date | null;
+  you: boolean;
+  shut?: boolean;
+};
+
 const PEOPLE_OF_HOME = {
   role: { $nin: [SystemRoles.GUEST, SystemRoles.PERSON] },
   accessEndedAt: null,
@@ -235,7 +245,8 @@ export function createTeamsHandlers(deps: TeamsDeps): TeamsHandlers {
     };
   }
 
-  async function peopleOf(user: IUser, team: TeamRecord) {
+  /** `shut` marks the members what the team is given opens nothing to: said only to whoever may add to it or manage it. */
+  async function peopleOf(user: IUser, team: TeamRecord): Promise<PersonView[]> {
     const you = userIdOf(user);
     if (team.kind === 'home') {
       const accounts = await installationWork('directory', () =>
@@ -316,10 +327,13 @@ export function createTeamsHandlers(deps: TeamsDeps): TeamsHandlers {
           })),
         )
       : [];
+    const people = await peopleOf(user, team);
+    const tells = manages || can.includes('content.add');
     return res.json({
       team: await viewOf(user, team, keys),
       roles: team.kind === 'home' ? ([] as TeamRoleView[]) : teamRolesOf(team.roles),
-      people: await peopleOf(user, team),
+      people: tells ? people : people.map(({ shut: _shut, ...person }) => person),
+      ...(!tells && people.some((person) => person.shut) ? { uncounted: true } : {}),
       invitations: manages ? await deps.invites.list(teamId) : [],
       mayInvite: manages ? deps.inviteReach(user) : 'nobody',
       owns: owned.filter((each) => each.count > 0),

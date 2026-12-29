@@ -29,7 +29,9 @@ const SharedRow = memo(({ chat, onOpen }: SharedRowProps) => {
   const sharer = useMemo(() => ({ name, username: name, avatar }) as TUser, [name, avatar]);
   const label = name ? localize('com_ui_shared_chat_by', { title, name }) : title;
   /* TENANT-ONLY: a member who may take things out of a team takes this chat out of it from its row. */
-  const takeable = useTakeableTeams(ResourceType.SHARED_LINK, chat.linkId, true);
+  /* Asked once the row's menu is reached, never for a row merely listed. */
+  const [reached, setReached] = useState(false);
+  const takeable = useTakeableTeams(ResourceType.SHARED_LINK, chat.linkId, reached);
   const [takingFrom, setTakingFrom] = useState<{ id: string; name: string } | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuId = useId();
@@ -65,7 +67,7 @@ const SharedRow = memo(({ chat, onOpen }: SharedRowProps) => {
           />
         )}
       </Link>
-      {takeable.length > 0 ? (
+      {takeable.mayTake ? (
         <>
           <DropdownPopup
             portal={true}
@@ -73,20 +75,37 @@ const SharedRow = memo(({ chat, onOpen }: SharedRowProps) => {
             unmountOnHide={true}
             menuId={menuId}
             isOpen={menuOpen}
-            setIsOpen={setMenuOpen}
+            setIsOpen={(open) => {
+              setMenuOpen(open);
+              if (open) {
+                setReached(true);
+              }
+            }}
             trigger={
               <Ariakit.MenuButton
                 aria-label={`${localize('com_ui_more_options')}: ${title}`}
+                onFocus={() => setReached(true)}
                 className="text-text-secondary hover:bg-surface-nav-hover focus-visible:ring-text-primary flex size-11 shrink-0 items-center justify-center rounded-lg outline-hidden focus-visible:ring-2 focus-visible:ring-inset md:size-9"
               >
                 <MoreHorizontal className="size-4" aria-hidden="true" />
               </Ariakit.MenuButton>
             }
-            items={takeable.map((team) => ({
-              label: localize('com_audience_team_take_out', { team: team.name }),
-              icon: <UserX className="text-text-secondary size-4" aria-hidden="true" />,
-              onClick: () => setTakingFrom(team),
-            }))}
+            items={
+              takeable.teams.length > 0
+                ? takeable.teams.map((team) => ({
+                    label: localize('com_audience_team_take_out', { team: team.name }),
+                    icon: <UserX className="text-text-secondary size-4" aria-hidden="true" />,
+                    onClick: () => setTakingFrom(team),
+                  }))
+                : [
+                    {
+                      label: localize(
+                        takeable.loading ? 'com_ui_loading' : 'com_audience_team_take_none',
+                      ),
+                      disabled: true,
+                    },
+                  ]
+            }
           />
           <TeamTakeOut
             resourceType={ResourceType.SHARED_LINK}

@@ -14,6 +14,10 @@ import { stampSeeded, withMongo } from './db';
 
 const TEAM = 'E2E Rebase';
 const PROJECT = 'E2E team project';
+/* Somebody else's, given to the team: what a member takes out of it. */
+const THEIRS = 'E2E shared project';
+const CHAT = 'E2E shared chat';
+const AUTHOR = 'team-sharing-author@example.com';
 
 async function cleanup() {
   await withMongo(async (db) => {
@@ -22,7 +26,9 @@ async function cleanup() {
     await db.collection('veramemberships').deleteMany({ teamId: { $in: ids } });
     await db.collection('aclentries').deleteMany({ principalId: { $in: ids } });
     await db.collection('verateams').deleteMany({ name: TEAM });
-    await db.collection('chatprojects').deleteMany({ name: PROJECT });
+    await db.collection('chatprojects').deleteMany({ name: { $in: [PROJECT, THEIRS] } });
+    await db.collection('sharedlinks').deleteMany({ title: CHAT });
+    await db.collection('users').deleteMany({ email: AUTHOR });
   });
 }
 
@@ -39,7 +45,15 @@ async function startHead(url: string) {
       cwd: path.resolve(__dirname, '../../..'),
       env: {
         ...process.env,
-        TENANT_ACCESS: JSON.stringify({ ...access, teams: { name: 'E2E Home' } }),
+        /* A link is served only while its author is somebody the file lets share. */
+        TENANT_ACCESS: JSON.stringify({
+          ...access,
+          roles: [
+            ...(access.roles ?? []),
+            { name: 'team-authors', members: [AUTHOR], grants: ['sharing'] },
+          ],
+          teams: { name: 'E2E Home' },
+        }),
         /* The panel on a project's page is there where a projects service is; nothing here needs its answers. */
         TENANT_PROJECTS_URL: 'http://127.0.0.1:9',
         PROJECTS_API_KEY: 'e2e-projects-key',
@@ -127,4 +141,78 @@ test('a project is given to a team and taken back after a yes', async ({ page })
   expect(await grants()).toEqual([3]);
   await page.getByTestId('project-share-take-confirm').click();
   await expect.poll(grants).toEqual([]);
+});
+
+test('a member takes a project and a chat shared with a team out of it', async ({ page }) => {
+  test.setTimeout(90_000);
+  const project = new ObjectId();
+  const link = new ObjectId();
+  await withMongo(async (db) => {
+    const author = new ObjectId();
+    const now = new Date();
+    await db.collection('users').insertOne({
+      _id: author,
+      email: AUTHOR,
+      name: 'Another author',
+      role: 'USER',
+      provider: 'local',
+      emailVerified: true,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await db.collection('chatprojects').insertOne({
+      _id: project,
+      user: String(author),
+      name: THEIRS,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await db.collection('sharedlinks').insertOne({
+      _id: link,
+      shareId: `team-sharing-${link}`,
+      conversationId: `team-sharing-${link}`,
+      user: String(author),
+      title: CHAT,
+      messages: [],
+      createdAt: now,
+      updatedAt: now,
+    });
+    for (const [resourceType, resourceId] of [
+      ['project', project],
+      ['sharedLink', link],
+    ] as const) {
+      await db.collection('aclentries').insertOne({
+        principalType: 'team',
+        principalId: teamId,
+        principalModel: 'VeraTeam',
+        resourceType,
+        resourceId,
+        permBits: 1,
+        grantedAt: now,
+      });
+    }
+    await stampSeeded(db);
+  });
+  const held = (resourceId: ObjectId) => () =>
+    withMongo((db) =>
+      db.collection('aclentries').countDocuments({ principalId: teamId, resourceId }),
+    );
+  const takeOut = page.getByRole('menuitem', { name: `Take out of ${TEAM}` });
+  const yes = page.getByRole('button', { name: 'Take away' });
+
+  await page.goto(`/projects/${project}`);
+  await expect(page.getByRole('heading', { name: new RegExp(THEIRS) })).toBeVisible();
+  await page.getByRole('button', { name: 'Project options' }).click();
+  await takeOut.click();
+  expect(await held(project)()).toBe(1);
+  await yes.click();
+  await expect.poll(held(project)).toBe(0);
+
+  await page.goto('/c/new');
+  await page.getByRole('button', { name: `More options: ${CHAT}` }).click();
+  await takeOut.click();
+  expect(await held(link)()).toBe(1);
+  await yes.click();
+  await expect.poll(held(link)).toBe(0);
+  await expect(page.getByRole('button', { name: `More options: ${CHAT}` })).toHaveCount(0);
 });

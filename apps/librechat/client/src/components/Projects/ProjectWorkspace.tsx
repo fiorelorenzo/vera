@@ -166,7 +166,7 @@ export default function ProjectWorkspace() {
       data: { updated: [], removed: grants?.principals ?? [] },
     });
   /* TENANT-ONLY: a member who may take things out of a team takes this project out of it from the menu. */
-  const takeable = useTakeableTeams(ResourceType.PROJECT, projectId, shared != null);
+  const { teams: takeable } = useTakeableTeams(ResourceType.PROJECT, projectId, shared != null);
   const [takingFrom, setTakingFrom] = useState<{ id: string; name: string } | null>(null);
   const isSmallScreen = usePagePhone();
   /** TENANT-ONLY: the question in place of the pages of a project nobody has written in yet. */
