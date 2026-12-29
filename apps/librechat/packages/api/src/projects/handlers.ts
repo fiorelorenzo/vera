@@ -51,6 +51,8 @@ type ProjectHandlerDependencies = Pick<
   ChatProjectMethods,
   | 'listChatProjects'
   | 'markChatProjectSeen'
+  | 'editSharedInstructions'
+  | 'getInstructionHistory'
   | 'createChatProject'
   | 'getChatProject'
   | 'updateChatProject'
@@ -63,6 +65,8 @@ type ProjectHandlerDependencies = Pick<
   getAvailableProjectFiles: (
     options: AvailableProjectFilesOptions,
   ) => Promise<AvailableProjectFilesResult>;
+  /** TENANT-ONLY: the names of other people's accounts, for who made a change. */
+  namesOf: (userIds: string[]) => Promise<Map<string, string>>;
 };
 
 /**
@@ -200,6 +204,8 @@ export function createProjectHandlers(
   assignConversationToProject: (req: ProjectRequest, res: Response) => Promise<Response>;
   getProject: (req: ProjectRequest, res: Response) => Promise<Response>;
   markProjectSeen: (req: ProjectRequest, res: Response) => Promise<Response>;
+  editInstructions: (req: ProjectRequest, res: Response) => Promise<Response>;
+  instructionHistory: (req: ProjectRequest, res: Response) => Promise<Response>;
   updateProject: (req: ProjectRequest, res: Response) => Promise<Response>;
   deleteProject: (req: ProjectRequest, res: Response) => Promise<Response>;
   listProjectFiles: (req: ProjectRequest, res: Response) => Promise<Response>;
@@ -220,6 +226,86 @@ export function createProjectHandlers(
     } catch (error) {
       logger.error('[projects] Error listing projects', error);
       return res.status(500).json({ error: 'Error listing projects' });
+    }
+  }
+
+  /** A change to the instructions of a team's project by whoever may edit them there: its owner or an editor. */
+  async function editInstructions(req: ProjectRequest, res: Response): Promise<Response> {
+    const { projectId } = req.params;
+    if (!isValidObjectIdString(projectId)) {
+      return res.status(404).json({ error: PROJECT_NOT_FOUND });
+    }
+    const { instructions, contextRevision } = req.body ?? {};
+    const maxLength = req.config?.projects?.maxInstructionsLength;
+    const invalid =
+      typeof instructions !== 'string'
+        ? 'instructions must be a string'
+        : instructionValidationError(instructions, maxLength);
+    if (invalid) {
+      return res.status(400).json({ error: invalid });
+    }
+    if (!Number.isInteger(contextRevision) || contextRevision < 0) {
+      return res.status(400).json({ error: 'contextRevision must be a non-negative integer' });
+    }
+
+    try {
+      const user = getUserId(req);
+      const project = await deps.getChatProject(user, projectId);
+      if (!project) {
+        return res.status(404).json({ error: PROJECT_NOT_FOUND });
+      }
+      const limits = { maxInstructionsLength: maxLength };
+      const saved = project.access
+        ? await deps.editSharedInstructions(
+            user,
+            projectId,
+            { instructions, contextRevision },
+            limits,
+          )
+        : await deps.updateChatProject(user, projectId, { instructions, contextRevision }, limits);
+      if (!saved) {
+        return res.status(403).json({ error: 'Only the owner changes these instructions' });
+      }
+      return res
+        .status(200)
+        .json(project.instructionsTeam ? { ...saved, instructionsTeam: true } : saved);
+    } catch (error) {
+      if (error instanceof Error && error.message === CHAT_PROJECT_CONFLICT) {
+        return res.status(409).json({
+          message: 'Project was changed by another session',
+          code: 'CHAT_PROJECT_CONFLICT',
+        });
+      }
+      logger.error('[projects] Error changing instructions', error);
+      return res.status(500).json({ error: 'Error changing instructions' });
+    }
+  }
+
+  /** The kept changes, newest first, for whoever may change the instructions. */
+  async function instructionHistory(req: ProjectRequest, res: Response): Promise<Response> {
+    const { projectId } = req.params;
+    if (!isValidObjectIdString(projectId)) {
+      return res.status(404).json({ error: PROJECT_NOT_FOUND });
+    }
+
+    try {
+      const user = getUserId(req);
+      const changes = await deps.getInstructionHistory(user, projectId);
+      if (!changes) {
+        return res.status(404).json({ error: PROJECT_NOT_FOUND });
+      }
+      const names = await deps.namesOf([...new Set(changes.map((change) => change.by))]);
+      return res.status(200).json({
+        history: changes.map((change) => ({
+          at: change.at,
+          by: names.get(change.by) ?? '',
+          mine: change.by === user,
+          text: change.text,
+        })),
+      });
+    } catch (error) {
+      logger.error('[projects] Error reading instruction history', error);
+      return res.status(500).json({ error: 'Error reading instruction history' });
     }
   }
 
@@ -566,6 +652,8 @@ export function createProjectHandlers(
     assignConversationToProject,
     getProject,
     markProjectSeen,
+    editInstructions,
+    instructionHistory,
     updateProject,
     deleteProject,
     listProjectFiles,

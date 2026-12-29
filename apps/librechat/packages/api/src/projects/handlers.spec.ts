@@ -33,6 +33,9 @@ function setup(overrides: Partial<Parameters<typeof createProjectHandlers>[0]> =
   const deps = {
     listChatProjects: jest.fn(),
     markChatProjectSeen: jest.fn(),
+    editSharedInstructions: jest.fn().mockResolvedValue({ _id: projectId }),
+    getInstructionHistory: jest.fn().mockResolvedValue([]),
+    namesOf: jest.fn().mockResolvedValue(new Map()),
     createChatProject: jest.fn().mockResolvedValue({ _id: projectId }),
     getChatProject: jest.fn().mockResolvedValue({ _id: projectId, file_ids: [] }),
     updateChatProject: jest.fn().mockResolvedValue({ _id: projectId }),

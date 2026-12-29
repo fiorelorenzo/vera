@@ -12,6 +12,8 @@ The line shows only where you may make a team. Once you are in a team, your team
 
 On the team's page, under **Shared**, are the projects and chats given to it, each with who shared it. Take one out from the menu beside it, where it is yours or your role allows it: it stays with whoever shared it. Your lists show each project once: under your own, under the first of your teams it was given to, or under what was shared with you.
 
+In a project given to a team, whoever can edit it can also change its **Instructions**. **Previous versions**, under the text, shows what each change replaced; **Use this text** puts it back in the field, and nothing changes until you press **Save**.
+
 ## Invite people
 
 On the team's page, under **People**, write one or more addresses, choose the role and press **Invite**. Each address answers for itself: sent, already in the team, not allowed, or no mail. An invitation is sent by mail, lasts 7 days and opens only for its own address. **Send again** sends a new one, **Cancel invitation** ends it.

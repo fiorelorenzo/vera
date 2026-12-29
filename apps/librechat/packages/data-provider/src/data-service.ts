@@ -1383,6 +1383,20 @@ export function markProjectSeen(projectId: string): Promise<void> {
   return request.post(endpoints.projectSeen(projectId), {});
 }
 
+/** A change to the instructions of a team's project, against the revision read. */
+export function editProjectInstructions(
+  projectId: string,
+  data: { instructions: string; contextRevision: number },
+): Promise<t.TChatProject> {
+  return request.put(endpoints.projectInstructions(projectId), data);
+}
+
+export function getProjectInstructionHistory(
+  projectId: string,
+): Promise<{ history: t.TInstructionChange[] }> {
+  return request.get(endpoints.projectInstructionHistory(projectId));
+}
+
 export function updateProject(payload: t.TUpdateChatProjectRequest): Promise<t.TChatProject> {
   const { projectId, ...data } = payload;
   return request.patch(endpoints.projectById(projectId), data);

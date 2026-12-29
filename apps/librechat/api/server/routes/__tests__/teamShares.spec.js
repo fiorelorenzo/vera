@@ -171,6 +171,7 @@ beforeAll(async () => {
   app = express();
   app.use(express.json());
   app.use('/api/permissions', require('../accessPermissions'));
+  app.use('/api/projects', require('../projects'));
 });
 
 afterAll(async () => {
@@ -549,6 +550,59 @@ describe('a person added by name', () => {
     await give(ada, teams.made).expect(200);
     await named(ada, AccessRoleIds.PROJECT_EDITOR);
     expect(await told()).toEqual([]);
+  });
+});
+
+describe('the instructions of a project given to a team', () => {
+  const url = () => `/api/projects/${things.project}`;
+  const read = async (user) =>
+    (await request(app).get(url()).set('x-user', user.id).expect(200)).body;
+  const write = (user, instructions, contextRevision) =>
+    request(app)
+      .put(`${url()}/instructions`)
+      .set('x-user', user.id)
+      .send({ instructions, contextRevision });
+  const history = (user) =>
+    request(app).get(`${url()}/instructions/history`).set('x-user', user.id);
+
+  it('are its editors’ to change, each change kept with who made it, against the revision read', async () => {
+    const { ada, bea, dan } = people;
+    await give(ada, teams.made, EDIT).expect(200);
+    const before = await read(bea);
+    expect(before).toMatchObject({ access: 'editor', instructionsTeam: true });
+    const revision = before.contextRevision ?? 0;
+
+    const saved = await write(bea, 'Answer in Italian.', revision).expect(200);
+    expect(saved.body).toMatchObject({ instructions: 'Answer in Italian.', access: 'editor' });
+    expect((await read(ada)).instructions).toBe('Answer in Italian.');
+    expect(await read(ada)).not.toHaveProperty('instructionHistory');
+
+    /* A second writer of the same revision is told, and changes nothing. */
+    await write(ada, 'Answer in French.', revision).expect(409);
+    await write(ada, 'Answer in French.', revision + 1).expect(200);
+
+    const kept = (await history(bea).expect(200)).body.history;
+    expect(kept.map((change) => [change.by, change.mine, change.text])).toEqual([
+      ['Ada', false, 'Answer in Italian.'],
+      ['Bea', true, before.instructions ?? ''],
+    ]);
+    await history(dan).expect(404);
+    await write(dan, 'Mine now.', revision + 2).expect(404);
+  });
+
+  it('are the owner’s alone for a viewer of the team’s, and where the project is shared by name only', async () => {
+    const { ada, bea, dan } = people;
+    await give(ada, teams.made, VIEW).expect(200);
+    expect((await read(bea)).access).toBe('viewer');
+    await write(bea, 'No.', 0).expect(403);
+    await history(bea).expect(404);
+
+    await put(ada, ResourceType.PROJECT, things.project, {
+      updated: [{ type: 'user', id: dan.id, accessRoleId: AccessRoleIds.PROJECT_EDITOR }],
+    }).expect(200);
+    await takeBack(ada, teams.made).expect(200);
+    expect(await read(dan)).not.toHaveProperty('instructionsTeam');
+    await write(dan, 'No.', (await read(dan)).contextRevision ?? 0).expect(403);
   });
 });
 

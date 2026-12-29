@@ -1129,7 +1129,13 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
       const forget = [{ 'seenBy.user': userId }, { $pull: { seenBy: { user: userId } } }] as const;
       const links = await SharedLink.updateMany(...forget, { timestamps: false });
       const projects = await ChatProject?.updateMany(...forget, { timestamps: false });
-      return links.modifiedCount + (projects?.modifiedCount ?? 0);
+      /* The change and its text stay the project's; who made it does not. */
+      const changes = await ChatProject?.updateMany(
+        { 'instructionHistory.by': userId },
+        { $set: { 'instructionHistory.$[change].by': '' } },
+        { arrayFilters: [{ 'change.by': userId }], timestamps: false },
+      );
+      return links.modifiedCount + (projects?.modifiedCount ?? 0) + (changes?.modifiedCount ?? 0);
     });
   }
 

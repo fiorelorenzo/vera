@@ -13,6 +13,7 @@ import type {
 import type { QueryClient, UseMutationResult } from '@tanstack/react-query';
 import { enqueue, updateConvoInAllQueries, invalidateConversationLists } from '~/utils';
 import { getSessionPrincipal } from '~/utils/session';
+import { instructionHistoryKey } from './queries';
 import store from '~/store';
 
 export const useCreateProjectMutation = (): UseMutationResult<
@@ -38,10 +39,34 @@ export const useUpdateProjectMutation = (): UseMutationResult<
   const queryClient = useQueryClient();
   return useMutation((payload: TUpdateChatProjectRequest) => dataService.updateProject(payload), {
     onSuccess: (project) => {
-      queryClient.setQueryData([QueryKeys.project, project._id], project);
+      /* The write answers the record alone: whether a team holds it is kept from the read. */
+      queryClient.setQueryData<TChatProject>([QueryKeys.project, project._id], (held) => ({
+        ...project,
+        ...(held?.instructionsTeam && { instructionsTeam: true }),
+      }));
       queryClient.invalidateQueries([QueryKeys.projects]);
     },
   });
+};
+
+/** A change to the instructions of a team's project, by its owner or an editor. */
+export const useEditInstructionsMutation = (): UseMutationResult<
+  TChatProject,
+  unknown,
+  { projectId: string; instructions: string; contextRevision: number },
+  unknown
+> => {
+  const queryClient = useQueryClient();
+  return useMutation(
+    ({ projectId, ...data }) => dataService.editProjectInstructions(projectId, data),
+    {
+      onSuccess: (project) => {
+        /* The history, under this key, is read again with it. */
+        queryClient.setQueryData([QueryKeys.project, project._id], project);
+        queryClient.invalidateQueries(instructionHistoryKey(project._id));
+      },
+    },
+  );
 };
 
 export const useDeleteProjectMutation = (): UseMutationResult<
