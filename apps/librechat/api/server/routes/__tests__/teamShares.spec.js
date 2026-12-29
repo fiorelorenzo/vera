@@ -1109,7 +1109,10 @@ describe('a team’s project as it changes hands, stopped at each write and run 
     });
     expect(await record()).toMatchObject({ user: people.dan.id, teamId: teams.made });
     expect(
-      await models.VeraMembership.collection.findOne({ teamId: teams.made, userId: people.ada._id }),
+      await models.VeraMembership.collection.findOne({
+        teamId: teams.made,
+        userId: people.ada._id,
+      }),
     ).toBeNull();
   });
 
@@ -1249,10 +1252,12 @@ describe('where a way out meets another, or nobody can take it', () => {
     await beas();
     await join(teams.made, dan, ['owner']);
     const real = methods.handOnTeamProjects;
-    const spy = jest.spyOn(methods, 'handOnTeamProjects').mockImplementationOnce(async (...args) => {
-      await models.VeraMembership.collection.deleteOne({ teamId: teams.made, userId: ada._id });
-      return real(...args);
-    });
+    const spy = jest
+      .spyOn(methods, 'handOnTeamProjects')
+      .mockImplementationOnce(async (...args) => {
+        await models.VeraMembership.collection.deleteOne({ teamId: teams.made, userId: ada._id });
+        return real(...args);
+      });
     await leave(people.bea).expect(204);
     spy.mockRestore();
     expect(await record()).toMatchObject({ user: dan.id, teamId: teams.made });
@@ -1261,30 +1266,33 @@ describe('where a way out meets another, or nobody can take it', () => {
   it.each([
     ['a hand-on', (dan) => methods.handOnTeamProjects(String(teams.made), people.ada.id, dan)],
     ['another close', (dan) => methods.releaseTeamProjects(String(teams.made), dan)],
-  ])('leaves the earlier instructions with the record where a close beats %s', async (_who, late) => {
-    const { ada, bea, dan } = people;
-    await give(ada, teams.made, EDIT).expect(200);
-    await models.VeraProjectVersion.collection.insertOne({
-      tenantId: 'alpha',
-      projectId: new mongoose.Types.ObjectId(things.project),
-      user: ada.id,
-      by: ada.id,
-      at: new Date(),
-      text: 'Before.',
-    });
-    const real = models.VeraProjectVersion.updateMany.bind(models.VeraProjectVersion);
-    const spy = jest
-      .spyOn(models.VeraProjectVersion, 'updateMany')
-      .mockImplementationOnce(async (...args) => {
-        await methods.releaseTeamProjects(String(teams.made), bea.id);
-        return real(...args);
+  ])(
+    'leaves the earlier instructions with the record where a close beats %s',
+    async (_who, late) => {
+      const { ada, bea, dan } = people;
+      await give(ada, teams.made, EDIT).expect(200);
+      await models.VeraProjectVersion.collection.insertOne({
+        tenantId: 'alpha',
+        projectId: new mongoose.Types.ObjectId(things.project),
+        user: ada.id,
+        by: ada.id,
+        at: new Date(),
+        text: 'Before.',
       });
-    await runAsSystem(() => late(dan.id));
-    spy.mockRestore();
-    const { user } = await record();
-    expect(user).toBe(bea.id);
-    expect((await models.VeraProjectVersion.collection.findOne()).user).toBe(user);
-  });
+      const real = models.VeraProjectVersion.updateMany.bind(models.VeraProjectVersion);
+      const spy = jest
+        .spyOn(models.VeraProjectVersion, 'updateMany')
+        .mockImplementationOnce(async (...args) => {
+          await methods.releaseTeamProjects(String(teams.made), bea.id);
+          return real(...args);
+        });
+      await runAsSystem(() => late(dan.id));
+      spy.mockRestore();
+      const { user } = await record();
+      expect(user).toBe(bea.id);
+      expect((await models.VeraProjectVersion.collection.findOne()).user).toBe(user);
+    },
+  );
 
   it('is not a person account’s to take out, though they run the team', async () => {
     const { ada, dan } = people;
@@ -1430,7 +1438,11 @@ describe('with teams off', () => {
     await give(ada, teams.made).expect(200);
     const _id = new mongoose.Types.ObjectId(things.project);
     await models.ChatProject.collection.updateOne({ _id }, { $set: { file_ids: ['ada-file'] } });
-    await models.File.collection.insertOne({ tenantId: 'alpha', file_id: 'ada-file', user: ada._id });
+    await models.File.collection.insertOne({
+      tenantId: 'alpha',
+      file_id: 'ada-file',
+      user: ada._id,
+    });
     process.env.TENANT_ACCESS = JSON.stringify({ ...TENANT, teams: undefined });
     await runAsSystem(() => methods.deleteFiles([], ada.id));
     expect((await models.ChatProject.collection.findOne({ _id })).file_ids).toEqual([]);
