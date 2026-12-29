@@ -36,6 +36,15 @@ describe('moderateText', () => {
     expect(next).toHaveBeenCalledTimes(1);
   });
 
+  it('sends nothing of somebody only in a team out on the installation’s key', async () => {
+    const next = jest.fn();
+
+    await moderateText({ user: { role: 'PERSON' }, body: { text: 'hello' } }, {}, next);
+
+    expect(axios.post).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledTimes(1);
+  });
+
   it('bounds the moderation request by the configured timeout', async () => {
     axios.post.mockResolvedValue({ data: { results: [{ flagged: false }] } });
     const next = jest.fn();
