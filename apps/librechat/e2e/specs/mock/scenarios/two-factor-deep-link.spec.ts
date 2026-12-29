@@ -94,6 +94,11 @@ async function mockChallengeAuth(page: Page) {
       await json(route, { projects: [], hasMore: false });
       return;
     }
+    if (url.includes('/api/tenant/teams')) {
+      /** What a head whose installation has no teams answers. */
+      await json(route, { code: 'not_found', message: 'not_found' }, 404);
+      return;
+    }
     if (url.includes('/api/user/settings/')) {
       await json(route, []);
       return;

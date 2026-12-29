@@ -16,6 +16,7 @@ import AudienceFooter from './AudienceFooter';
 import AudiencePanel from './AudiencePanel';
 import AudienceFold from './AudienceFold';
 import AccessChoice from './AccessChoice';
+import { isShared } from './audience';
 import useChatShare from './useChatShare';
 import GuestInvite from './GuestInvite';
 import useLang from '~/hooks/useLang';
@@ -233,8 +234,8 @@ export default function ChatShare({
             </p>
           ) : null}
 
-          {/* What "they" will read, said only where the save leaves somebody besides the person. */}
-          {anyone || chosen.length > 0 ? (
+          {/* What "they" will read, not said while the last of them is being taken away. */}
+          {anyone || chosen.length > 0 || !isShared(chat.audience) ? (
             <>
               <p data-testid="chat-share-sees" className="text-text-secondary text-xs">
                 <ChatSees
