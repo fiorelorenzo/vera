@@ -25,7 +25,8 @@
 // The manifest names the person an artifact is for (`userId`, stamped by the artifacts service from the signed identity) and,
 // once they share it, the people it is shared with (`share`: `everyone`, or the `users` named, read with the same
 // rules as the service, `src/tenant/artifact-share.mjs`). The audience is that person, then the named people, then (shared with
-// everyone) every person that has a push subscription. Each is pushed once; the ledger keeps who was pushed (`userIds`, and the
+// everyone) every person that has a push subscription. Where the installation has teams, "everyone" is the installation's own
+// team and is pushed to nobody, and no team is: the owner and those named alone are told, and what was pushed before stays. Each is pushed once; the ledger keeps who was pushed (`userIds`, and the
 // single `userId` an older ledger holds still reads). A person added later is pushed on the next pass, a person taken off the
 // share has the notification closed on the next pass while the artifact still exists, and a closed artifact closes it for every
 // person recorded, one `close` each. An artifact with no `userId` is nobody's: nothing is pushed for it, said once by its slug.

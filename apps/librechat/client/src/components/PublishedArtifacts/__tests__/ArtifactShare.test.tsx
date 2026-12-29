@@ -6,6 +6,7 @@ import ArtifactShare from '../ArtifactShare';
 import '@testing-library/jest-dom';
 
 const mockShare = jest.fn();
+const mockPublish = jest.fn();
 let mockState: Record<string, unknown>;
 let mockTeams: { teams: object[] } | undefined;
 
@@ -25,7 +26,7 @@ jest.mock('../usePublishedArtifacts', () => ({
     refetch: async () => ({ data: mockState }),
   }),
   useShareArtifact: () => ({ mutateAsync: mockShare }),
-  usePublicLink: () => ({ mutateAsync: jest.fn() }),
+  usePublicLink: () => ({ mutateAsync: mockPublish }),
   useArtifactPeople: () => ({ data: [], isLoading: false }),
 }));
 jest.mock('~/components/Sharing/AudiencePeople', () => ({
@@ -73,6 +74,7 @@ const save = () => fireEvent.click(screen.getByTestId('artifact-share-save'));
 
 beforeEach(() => {
   mockShare.mockReset().mockResolvedValue({});
+  mockPublish.mockReset().mockResolvedValue({});
   mockState = {
     everyone: false,
     people: [],
@@ -120,5 +122,16 @@ describe('the teams of an artifact', () => {
     open();
     expect(screen.getByText('com_artifacts_share_access_everyone')).toBeInTheDocument();
     expect(row('rebase')).not.toBeNull();
+  });
+
+  it('choosing the link says nothing about everyone inside, whoever changed it meanwhile', async () => {
+    open();
+    fireEvent.click(screen.getByText('com_artifacts_share_access_link'));
+    /* Given to everyone from another tab after this panel was opened. */
+    mockState = { ...mockState, everyone: true };
+    expect(screen.getByText('com_artifacts_share_access_no_link')).toBeInTheDocument();
+    save();
+    await waitFor(() => expect(mockPublish).toHaveBeenCalledWith({ enabled: true }));
+    expect(mockShare).not.toHaveBeenCalled();
   });
 });

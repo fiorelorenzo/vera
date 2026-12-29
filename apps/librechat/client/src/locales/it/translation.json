@@ -4638,6 +4638,7 @@
   "com_ui_browser_step_request_secret": "Chiesta una password",
   "com_ui_browser_step_fill_secret": "Inserita una password",
   "com_ui_browser_step_misc": "Usato {{0}}",
+  "com_artifacts_share_access_no_link": "Nessun link pubblico",
   "com_artifacts_title": "Artefatti",
   "com_artifacts_navigation": "Artefatti",
   "com_artifacts_nav_aria_one": "Artefatti, {{count}} aperto",

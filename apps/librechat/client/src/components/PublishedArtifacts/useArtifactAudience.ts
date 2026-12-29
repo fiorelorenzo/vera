@@ -27,6 +27,8 @@ export const MAX_PEOPLE = 50;
 type Draft = {
   people: PeopleChanges<ArtifactSharePerson>;
   access?: ArtifactAccess;
+  /** The link chosen where "everyone" is a row of its own: it says nothing about everyone inside. */
+  link?: boolean;
   /** Said apart from `access` where "everyone" is a row of its own, the installation's team. */
   everyone?: boolean;
   /** The teams taken away. */
@@ -62,6 +64,14 @@ function everyoneOf(held: boolean, draft: Draft): boolean {
   return draft.access === 'everyone';
 }
 
+/** The one access choice as it stands: the link chosen on its own wins over what the server holds. */
+function accessOf(held: ArtifactAccess, draft: Draft): ArtifactAccess {
+  if (draft.link === undefined) {
+    return draft.access ?? held;
+  }
+  return draft.link ? 'link' : 'people';
+}
+
 /** The changes applied to one reading of the share. */
 function chosenFrom(state: ArtifactShareState | undefined, draft: Draft) {
   const heldPeople = state?.people ?? [];
@@ -84,7 +94,7 @@ function chosenFrom(state: ArtifactShareState | undefined, draft: Draft) {
     everyone: everyoneOf(heldEveryone, draft),
     heldPeople,
     heldAccess,
-    access: draft.access ?? heldAccess,
+    access: accessOf(heldAccess, draft),
     people,
     users,
     peopleChanged:
@@ -225,13 +235,8 @@ export default function useArtifactAudience(slug: string) {
     setAccess: (next: ArtifactAccess) => setDraft((now) => ({ ...now, access: next })),
     /** For the panel with teams, where "everyone" is the installation's team's row and `access` only says whether a link is on. */
     setEveryone: (next: boolean) => setDraft((now) => ({ ...now, everyone: next })),
-    /** `access` chosen with "everyone" left as it stands. */
-    setLink: (on: boolean) =>
-      setDraft((now) => ({
-        ...now,
-        access: on ? 'link' : 'people',
-        everyone: everyoneOf(state?.everyone === true, now),
-      })),
+    /** The link alone, where "everyone" is a row: what is inside stays as the server holds it, or as the row chose it. */
+    setLink: (link: boolean) => setDraft((now) => ({ ...now, link })),
     removeTeam: (id: string) =>
       setDraft((now) => ({
         ...now,

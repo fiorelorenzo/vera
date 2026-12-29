@@ -198,7 +198,15 @@ export default function ArtifactShare({ artifact }: { artifact: PublishedArtifac
         label={localize('com_artifacts_share_access')}
         value={accessShown}
         options={[
-          { value: 'people', label: localize('com_artifacts_share_access_people') },
+          {
+            value: 'people',
+            /* With the installation's row above, this choice speaks of the link alone. */
+            label: localize(
+              home == null
+                ? 'com_artifacts_share_access_people'
+                : 'com_artifacts_share_access_no_link',
+            ),
+          },
           ...(home == null
             ? [
                 {
