@@ -10,17 +10,19 @@
 //   BROKER_KEY_FILE                            the service key callers present (default `<VERA_STATE_DIR>/broker.key`)
 //   SANDBOX_EGRESS_KEY_FILE                    the narrow key of the sandbox egress service (default `<VERA_STATE_DIR>/sandbox-egress.key`); without one the service has no way in
 //   SANDBOX_JOBS_KEY_FILE                      the key of the workspace service, which mints and ends a sandbox job's token and nothing else (default `<VERA_STATE_DIR>/sandbox-jobs.key`)
+//   VERA_ASK_KEYS_DIR                          the key of each asking service (default `<VERA_STATE_DIR>/ask`), for the credentials it asks for when it uses them
 //   BROKER_HOST, BROKER_PORT                   where to listen (default 127.0.0.1 and 8336); a host that is not loopback also needs BROKER_ALLOW_NON_LOOPBACK=1
 // Besides leases it keeps the head's Bedrock credentials fresh when the tenant gives its bedrock provider an `aws` credential: `<VERA_STATE_DIR>/broker/bedrock` (`bedrock-credentials.mjs`).
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { loadInstallEnv } from "../../tenant/install.mjs";
 import { parseTenantText } from "../../tenant/tenant.mjs";
-import { DEFAULT_BROKER_PORT, brokerKeyPathFor, readBrokerKey, sandboxEgressKeyPathFor, sandboxJobsKeyPathFor } from "../../secrets/broker-key.mjs";
+import { DEFAULT_BROKER_PORT, askKeysDirFor, brokerKeyPathFor, readBrokerKey, sandboxEgressKeyPathFor, sandboxJobsKeyPathFor } from "../../secrets/broker-key.mjs";
 import { tenantDir as servedTenantDir, tenantId as servedTenantId } from "../../tenant/tenant-dir.mjs";
 import { defaultStateDir } from "../../secrets/browser-gate-key.mjs";
 import { openAudit } from "../settings/audit.mjs";
+import { createAskedCredentials } from "./asked.mjs";
 import { createBroker } from "./leases.mjs";
 import { createBrokerServer } from "./http.mjs";
 import { openLedger } from "./ledger.mjs";
@@ -55,6 +57,21 @@ export function openBroker({ tenantDir, stateDir, auditKeyFile = join(stateDir, 
   return createBroker({ current: tenantReader(join(tenantDir, "tenant.yaml")), read: createReader({ env }), audit, ledger, now, mint: createStsMinter({ fetch, now }) });
 }
 
+/** `[service, key]` of each asking service that has one in `dir`, as the files are now. */
+export function readAskKeys(dir) {
+  let names;
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return [];
+  }
+  return names.filter((name) => name.endsWith(".key")).map((name) => [name.slice(0, -4), readBrokerKey(join(dir, name)) ?? ""]);
+}
+
+/** What the asking services ask, on the same tenant file, audit trail and vault as the leases. */
+export const openAsked = ({ tenantDir, stateDir, auditKeyFile = join(stateDir, "audit.key"), env = process.env, now = Date.now }) =>
+  createAskedCredentials({ current: tenantReader(join(tenantDir, "tenant.yaml")), audit: openAudit({ file: join(stateDir, "audit.jsonl"), keyFile: auditKeyFile, now: () => new Date(now()) }), env });
+
 /** Runs only as the entry point: importing this file (a test) starts nothing. */
 async function main() {
   loadInstallEnv();
@@ -75,7 +92,8 @@ async function main() {
   const broker = openBroker({ tenantDir, stateDir: join(stateRoot, "broker") });
   const egressKeyFile = sandboxEgressKeyPathFor();
   const jobsKeyFile = sandboxJobsKeyPathFor();
-  const server = createBrokerServer({ broker, key: () => readBrokerKey(keyFile) ?? "", egressKey: () => (egressKeyFile ? readBrokerKey(egressKeyFile) ?? "" : ""), jobsKey: () => (jobsKeyFile ? readBrokerKey(jobsKeyFile) ?? "" : ""), log });
+  const askDir = askKeysDirFor();
+  const server = createBrokerServer({ broker, asked: openAsked({ tenantDir, stateDir: join(stateRoot, "broker") }), askKeys: () => (askDir ? readAskKeys(askDir) : []), key: () => readBrokerKey(keyFile) ?? "", egressKey: () => (egressKeyFile ? readBrokerKey(egressKeyFile) ?? "" : ""), jobsKey: () => (jobsKeyFile ? readBrokerKey(jobsKeyFile) ?? "" : ""), log });
   const port = Number(process.env.BROKER_PORT ?? DEFAULT_BROKER_PORT);
   server.listen(port, host, () => log({ level: "info", msg: `secrets broker listening on http://${host}:${server.address().port}`, tenant: id }));
   // The leases that ran out are recorded as they do, not only when someone next asks.

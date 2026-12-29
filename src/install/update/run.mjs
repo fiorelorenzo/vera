@@ -19,6 +19,8 @@ import { ALLOW_MOVE, LEGACY_EMBEDDING, REEMBED_CONTAINER, embeddingMove, finishA
 import { embeddingOf } from "../../services/memory-gate/hindsight-compose.mjs";
 import { DATABASE_ENV, databaseEnv, databaseUrlOf, locationOf, parseDatabaseUrl } from "../../services/memory-gate/hindsight-database.mjs";
 import { CLIENT_MAJOR, dumpToFileArgs, emptyDatabaseArgs, loadFileArgs, markDatabaseArgs, probeDatabaseArgs } from "../backup/outside-db.mjs";
+import { loadTenant } from "../../tenant/tenant.mjs";
+import { dropAskedCopies } from "../render-compose.mjs";
 import { UPDATER_RENDER, checkRecordedDatabase, claimOf, memoryUnsettled, outsideMemory, readDatabaseMoved, readDatabaseStamp, unsettledWhy } from "./database-stamp.mjs";
 import { DOOR_PORT, DOOR_RELOAD_ARGS, HEAD_CONTAINER, HEAD_PORT, NEXT_CONTAINER, NEXT_PORT, SWITCH_CONTAINER, doorForwardsTo, endStreamsArgs, writeSwitch } from "./head-switch.mjs";
 import { checkOwnerAccount, runMigrations } from "./migrations.mjs";
@@ -942,6 +944,14 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
     },
 
     async finish() {
+      // The services that ask the broker for their keys are the ones running: the copies the render kept for the ones before them go.
+      if (plan.kind === "update") {
+        try {
+          dropAskedCopies(loadTenant(L.tenantDir), { outDir: L.state });
+        } catch (error) {
+          say(`the copies of what services now ask for were not removed (the next render does it): ${error.message}`);
+        }
+      }
       // The stamp says the vectors are the new model's only now, and before the copy that could put the old ones back is removed and before the record that says the release stays.
       commitStamp();
       await dropCopies();

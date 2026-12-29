@@ -273,7 +273,8 @@ test("rendering writes the Caddyfile for acme, nothing for no proxy, and creates
   }
 });
 
-import { renderServiceCredentials } from "./render-compose.mjs";
+import { dropAskedCopies, renderServiceCredentials, serviceInputsDigest } from "./render-compose.mjs";
+import { askedRefs } from "../secrets/asked-names.mjs";
 import { readdirSync } from "node:fs";
 
 test("each enabled service gets its own copy of its credential files, 0600 in 0700 directories, re-synchronised at every render", () => {
@@ -714,5 +715,38 @@ test("a data folder the daemon made as root is made again only when it is empty"
     assert.deepEqual([existsSync(empty), existsSync(join(full, "data.ms"))], [false, true]);
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("what a service asks the broker for is not written for it, stays through an update's render for the service before it, and moves no restart", () => {
+  const dir = mkdtempSync(join(tmpdir(), "svc-asked-"));
+  try {
+    const tenant = composeTenant({ features: "standard" });
+    tenant.features.settings = true;
+    const clients = join(dir, "creds");
+    mkdirSync(join(clients, tenant.id), { recursive: true });
+    const [name] = askedRefs("websearch", tenant);
+    const file = tenant.credentials[name];
+    for (const each of Object.values(tenant.credentials)) if (typeof each === "string") writeFileSync(join(clients, tenant.id, each), "value\n");
+    const out = join(dir, "state");
+    const copy = join(out, "svc/websearch/credentials", tenant.id, file);
+    const render = (keepAsked) => renderServiceCredentials(tenant, { outDir: out, clientsDir: clients, services: ["websearch"], keepAsked });
+    render(true);
+    assert.ok(existsSync(copy), "the release before still reads it until the update has finished");
+    render(false);
+    assert.ok(!existsSync(copy));
+    render(true);
+    dropAskedCopies(tenant, { outDir: out });
+    assert.ok(!existsSync(copy), "a finished update leaves none");
+
+    const digest = () => serviceInputsDigest("websearch", tenant, { clientsDir: clients });
+    const before = digest();
+    writeFileSync(join(clients, tenant.id, file), "rotated\n");
+    assert.equal(digest(), before, "a new value is the next ask's: nothing is started again for it");
+    tenant.features.settings = false;
+    render(false);
+    assert.ok(existsSync(copy), "with no broker the service keeps its copy");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

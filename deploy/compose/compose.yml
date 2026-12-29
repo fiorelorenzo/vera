@@ -871,10 +871,15 @@ services:
       com.vera.inputs: ${VERA_INPUTS_WEBSEARCH:-none}
     profiles: [websearch]
     command: ["node", "src/install/run-service.mjs", "websearch"]
+    environment:
+      <<: *service-env
+      VERA_ASK_KEY_FILE: /run/vera/ask.key
     volumes:
       - *svc-home
       - *tenant-mount
       - ${VERA_STATE:-/nonexistent}/svc/websearch/credentials:/run/vera/credentials:ro
+      # Its own key to the secrets broker, which it asks for the providers' keys when it calls them.
+      - ${VERA_STATE:-/nonexistent}/ask/websearch.key:/run/vera/ask.key:ro
       # The identity of the person who asked is checked here before their model and account are asked of Settings (src/providers/person-jobs.mjs).
       - *identity-mount
       - *keyring-mount
@@ -1458,10 +1463,13 @@ services:
       VERA_VAULT_KEY_FILE: /run/vera/vault/vault.key
       SANDBOX_EGRESS_KEY_FILE: /run/vera/sandbox-egress.key
       SANDBOX_JOBS_KEY_FILE: /run/vera/sandbox-jobs.key
+      VERA_ASK_KEYS_DIR: /run/vera/ask
     volumes:
       - *svc-home
       - *tenant-mount
       - *broker-key-mount
+      # The key of each service that asks for its credentials when it uses them.
+      - ${VERA_STATE:-/nonexistent}/ask:/run/vera/ask:ro
       - *sandbox-egress-key-mount
       - *sandbox-jobs-key-mount
       - ${VERA_CLIENTS_DIR:-/nonexistent}:/run/vera/credentials:ro

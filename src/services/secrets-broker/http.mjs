@@ -10,7 +10,11 @@
 //                     of its own: it is honoured only when the sandbox egress service's relay (`src/services/sandbox-egress/lease-relay.mjs`) presents it, with the egress key, in `x-vera-job-token`
 //                     and the person who owns the socket it came in on in `x-vera-person`; a token of another person, or presented alone, is a 401.
 //
+//   an asking service   presents the key that is its own (`<state>/ask/<service>.key`): the credentials it uses, one at each ask (`asked.mjs`), and no other route.
+//
 //   GET    /health                          liveness, no auth
+//   POST   /v1/credentials                  { name } (an asking service only) the value of a credential that is the service's: { name, value }
+//   GET    /v1/credentials                  (an asking service only) whether each of its names can be given, never a value
 //   POST   /v1/grants                       { caller } the keys the caller may lease: [{ name, type, note, path }], never a value
 //   POST   /v1/leases                       { caller, secret, ttlSec?, reveal?, scope? } a lease (201): { lease }; with `reveal`, also { name, type, path, value }. A key whose grant asks first is a 409 `approval_required` until
 //                                           an approval exists for it (`scope`, `host:<name>` or `repo:<owner/name>`, is what a standing approval is for)
@@ -60,9 +64,11 @@ const JOB = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const WORKSPACE_JOB = /^ws-[0-9a-f]{12}$/;
 
 /**
- * @param {{ broker: ReturnType<typeof import("./leases.mjs").createBroker>, key: () => string, egressKey?: () => string, jobsKey?: () => string, log?: (line: object) => void }} options `key`, `egressKey` and `jobsKey` are read at each call: the files may be made after the broker starts.
+ * @param {{ broker: ReturnType<typeof import("./leases.mjs").createBroker>, key: () => string, egressKey?: () => string, jobsKey?: () => string,
+ *   asked?: ReturnType<typeof import("./asked.mjs").createAskedCredentials>, askKeys?: () => [string, string][], log?: (line: object) => void }} options The keys are
+ *   read at each call: the files may be made after the broker starts, and one made again is the one that counts.
  */
-export function createBrokerServer({ broker, key, egressKey = () => "", jobsKey = () => "", log = () => {} }) {
+export function createBrokerServer({ broker, key, egressKey = () => "", jobsKey = () => "", asked, askKeys = () => [], log = () => {} }) {
   return createHttpServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     let status = 500;
@@ -76,6 +82,14 @@ export function createBrokerServer({ broker, key, egressKey = () => "", jobsKey 
       if (req.method === "GET" && url.pathname === "/health") return send(200, { ok: true });
       const auth = String(req.headers.authorization ?? "");
       const bearer = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+      // An asking service's key opens its own credentials and nothing else; no other key opens them.
+      if (url.pathname === "/v1/credentials") {
+        const asker = askKeys().find(([, own]) => brokerKeyMatches(bearer, own))?.[0];
+        if (!asked || !asker) return send(401, { code: "unauthorized", message: "unauthorized" });
+        if (req.method === "GET") return send(200, await asked.check(asker));
+        if (req.method === "POST") return send(200, await asked.ask(asker, (await readJson(req)).name));
+        return send(404, { code: "not_found", message: "not found" });
+      }
       const service = brokerKeyMatches(bearer, key());
       const egress = !service && brokerKeyMatches(bearer, egressKey());
       const minter = !service && !egress && brokerKeyMatches(bearer, jobsKey());
