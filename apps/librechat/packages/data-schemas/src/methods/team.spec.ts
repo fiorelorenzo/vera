@@ -106,3 +106,17 @@ it('removes what was granted to a team as it closes it, and nothing else', async
   );
   expect(await VeraMembership.countDocuments({ teamId: closed._id })).toBe(0);
 });
+
+it('keeps the memberships of a close that stopped before its last step, for it to be asked again', async () => {
+  const { createTeam, closeTeam, findTeam, findClosedTeam, listTeamMembers } =
+    createTeamMethods(mongoose);
+  const owner = new mongoose.Types.ObjectId().toString();
+  const id = String((await createTeam('half', owner))._id);
+  expect(await findClosedTeam(id)).toBeNull();
+  await expect(closeTeam(id, () => Promise.reject(new Error('cut')))).rejects.toThrow('cut');
+  expect(await findTeam(id)).toBeNull();
+  expect(await findClosedTeam(id)).not.toBeNull();
+  expect(await listTeamMembers(id)).toHaveLength(1);
+  await closeTeam(id);
+  expect(await listTeamMembers(id)).toHaveLength(0);
+});

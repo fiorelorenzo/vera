@@ -82,7 +82,8 @@ function onlyTakesBackFromTeams(req) {
 async function ownerNotAlone(req) {
   const { resourceType, resourceId } = req.params;
   const { updated, removed, public: isPublic } = req.body ?? {};
-  if (resourceType !== ResourceType.PROJECT || !Array.isArray(removed) || !teamsOn(req.user)) {
+  /* With teams off too: a take-out ends every other grant then as well. */
+  if (resourceType !== ResourceType.PROJECT || !Array.isArray(removed)) {
     return false;
   }
   const others =
@@ -140,15 +141,16 @@ const takeableTeams = async (req, res) => {
 };
 
 /**
- * What the owner's panel needs of the team that owns a project, finishing first a give that stopped after its grant. Nothing
- * with teams off.
+ * What the owner's panel needs of the team that owns a project. With teams on, a give that stopped after its grant is finished
+ * first; with them off only the owning team is said, and only where the list names a team at all.
  */
-async function projectTeamView(req, projectId) {
-  if (!teamsOn(req.user) || !/^[0-9a-f]{24}$/i.test(projectId)) {
+async function projectTeamView(req, projectId, namesATeam) {
+  const on = teamsOn(req.user);
+  if ((!on && !namesATeam) || !/^[0-9a-f]{24}$/i.test(projectId)) {
     return undefined;
   }
   let record = await db.projectTeam(projectId);
-  if (record && !record.teamId) {
+  if (on && record && !record.teamId) {
     const entries = await db.findEntriesByResource(
       ResourceType.PROJECT,
       new mongoose.Types.ObjectId(projectId),
@@ -167,7 +169,7 @@ async function projectTeamView(req, projectId) {
     return undefined;
   }
   if (!record.teamId) {
-    return { detaches: await db.givingDetaches(projectId) };
+    return on ? { detaches: await db.givingDetaches(projectId) } : undefined;
   }
   const team = await db.findTeam(record.teamId);
   return {
@@ -185,6 +187,7 @@ module.exports = {
   splitTeams,
   takeBackFromTeams,
   takeableTeams,
+  returnsTo,
   ownerNotAlone,
   projectTeamView,
 };

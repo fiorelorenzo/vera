@@ -43,6 +43,7 @@ export interface TeamsDeps
     TeamMethods,
     | 'findHomeTeam'
     | 'findTeam'
+    | 'findClosedTeam'
     | 'createTeam'
     | 'renameTeam'
     | 'setTeamRoles'
@@ -203,10 +204,10 @@ export function createTeamsHandlers(deps: TeamsDeps): TeamsHandlers {
     };
 
   /** The team of the request as the signed-in person holds it. */
-  async function held(req: TeamRequest) {
+  async function held(req: TeamRequest, find = deps.findTeam) {
     const user = req.user as IUser;
     const teamId = String(req.params.teamId);
-    const team = await deps.findTeam(teamId);
+    const team = await find(teamId);
     if (team == null) {
       return refuse(404, 'not_found');
     }
@@ -229,8 +230,8 @@ export function createTeamsHandlers(deps: TeamsDeps): TeamsHandlers {
   }
 
   /** A made team the person holds `permission` in; the installation's own is changed elsewhere. */
-  async function changing(req: TeamRequest, permission?: TeamPermission) {
-    const found = await held(req);
+  async function changing(req: TeamRequest, permission?: TeamPermission, find = deps.findTeam) {
+    const found = await held(req, find);
     if (found.team.kind === 'home') {
       return refuse(409, 'home_team');
     }
@@ -371,24 +372,34 @@ export function createTeamsHandlers(deps: TeamsDeps): TeamsHandlers {
   };
 
   const close: Handler = async (req, res) => {
-    const { user, team, teamId } = await changing(req, 'close');
+    /* A close that stopped after the team was closed is asked again, by whoever may close: its memberships are still there. */
+    const { user, team, teamId } = await changing(
+      req,
+      'close',
+      async (id) => (await deps.findTeam(id)) ?? deps.findClosedTeam(id),
+    );
     if (nameFrom(req.body?.name, NAME_MAX) !== team.name) {
       return refuse(400, 'name_mismatch');
     }
-    const moved: Array<{ kind: string; count: number }> = [];
-    try {
+    const counts = new Map<string, number>();
+    const move = async () => {
       for (const holding of deps.holdings) {
         const count = await holding.move(teamId, userIdOf(user));
         if (count > 0) {
-          moved.push({ kind: holding.kind, count });
+          counts.set(holding.kind, (counts.get(holding.kind) ?? 0) + count);
         }
       }
+    };
+    try {
+      await move();
+      await deps.invites.forget(teamId);
+      /* And again once it is closed: what was given while the first ran is nobody's otherwise. */
+      await deps.closeTeam(teamId, move);
     } catch (error) {
       logger.error(`[tenant/teams] what team ${teamId} owns could not be handed over`, error);
       return refuse(500, 'close_failed');
     }
-    await deps.invites.forget(teamId);
-    await deps.closeTeam(teamId);
+    const moved = [...counts].map(([kind, count]) => ({ kind, count }));
     await audit(req, 'team.closed', team, {
       moved: moved.map((each) => `${each.kind}:${each.count}`).join(),
     });

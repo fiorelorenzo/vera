@@ -212,11 +212,12 @@ const updateResourcePermissions = async (req, res) => {
     for (const principal of teamRemoved) {
       await teamShares.removeFromTeam(shareOf(principal));
     }
-    const granted = [];
-    for (const principal of teamUpdated) {
-      const team = await teamShares.grantToTeam(shareOf(principal));
-      granted.push({ type: PrincipalType.TEAM, ...team, accessRoleId: principal.accessRoleId });
-    }
+    const teams = await teamShares.grantToTeams(teamUpdated.map(shareOf));
+    const granted = teamUpdated.map(({ accessRoleId }, index) => ({
+      type: PrincipalType.TEAM,
+      ...teams[index],
+      accessRoleId,
+    }));
 
     const responsePrincipals = sanitizeInsightsPermissionPrincipals({
       resourceType,
@@ -428,7 +429,11 @@ const getResourcePermissions = async (req, res) => {
 
     /* TENANT-ONLY: which team owns a project, for its panel. */
     if (resourceType === ResourceType.PROJECT) {
-      const projectTeam = await projectTeamView(req, resourceId);
+      const projectTeam = await projectTeamView(
+        req,
+        resourceId,
+        response.principals.some((each) => each.type === PrincipalType.TEAM),
+      );
       if (projectTeam) {
         response.projectTeam = projectTeam;
       }

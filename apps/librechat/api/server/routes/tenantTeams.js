@@ -23,6 +23,7 @@ const configMiddleware = require('~/server/middleware/config/app');
 const db = require('~/models');
 
 const { handOnProjects, holdings } = require('~/server/services/tenantTeamSuccession');
+const { returnsTo } = require('~/server/services/tenantTeamShares');
 
 const router = express.Router();
 
@@ -39,6 +40,7 @@ router.use(express.json({ limit: '8kb' }));
 const handlers = createTeamsHandlers({
   findHomeTeam: db.findHomeTeam,
   findTeam: db.findTeam,
+  findClosedTeam: db.findClosedTeam,
   createTeam: db.createTeam,
   renameTeam: db.renameTeam,
   setTeamRoles: db.setTeamRoles,
@@ -66,6 +68,7 @@ const handlers = createTeamsHandlers({
   things: createTeamThings({
     mongoose,
     isOwnerServing: (ownerId, owner) => isOwnerServing(ownerId, { findOwner: async () => owner }),
+    returnsTo,
   }),
   invites: defaultTeamInvites(),
   inviteLimit: createInviteLimit(),

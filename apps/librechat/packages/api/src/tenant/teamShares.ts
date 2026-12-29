@@ -85,7 +85,11 @@ export interface TeamGrantShare extends TeamShare {
 export interface TeamShares {
   /** Throws where `grantToTeam` would refuse, writing nothing: for a request with several changes. */
   checkGrant: (share: TeamGrantShare) => Promise<void>;
-  grantToTeam: (share: TeamGrantShare) => Promise<{ id: string; name: string }>;
+  /**
+   * Writes the grants of one request, each to its team, then hands a project over once: to the first made team newly given
+   * it, after every grant, since its giver stops being its owner there.
+   */
+  grantToTeams: (shares: TeamGrantShare[]) => Promise<Array<{ id: string; name: string }>>;
   /** Throws where `removeFromTeam` would refuse, writing nothing. */
   checkRemoval: (share: TeamShare) => Promise<void>;
   /**
@@ -340,6 +344,52 @@ export function createTeamShares(deps: TeamSharesDeps): TeamShares {
     );
   }
 
+  /** One grant of one request. `takes` where the team is one a project becomes the own of. */
+  async function write(share: TeamGrantShare) {
+    const { user, userId, team } = await givable(share);
+    const { req, resourceType, resourceId, teamId, accessRoleId } = share;
+    const role = (await deps.findRoleByIdentifier(accessRoleId)) ?? notFound();
+    const previous = snapshot(await entryOf(share));
+    /* LOR-2071 asks here, before the write, where what is being given came from and whether it may go to this team: every door passes this point. */
+    await audited(
+      { req, resourceType, resourceId, teamId },
+      [
+        {
+          action: 'assigned',
+          principal: { type: PrincipalType.TEAM, id: teamId },
+          previous,
+          written: { permBits: role.permBits, roleId: String(role._id) },
+        },
+      ],
+      () =>
+        writingTeamGrant({ teamId, resourceType, resourceId }, () =>
+          deps.grantPermission(
+            PrincipalType.TEAM,
+            teamId,
+            resourceType,
+            resourceId,
+            role.permBits,
+            userId,
+            undefined,
+            role._id,
+            undefined,
+            true,
+          ),
+        ),
+    );
+    const project = resourceType === ResourceType.PROJECT;
+    if (project) {
+      await deps.noteSharedProject(resourceId);
+    }
+    return {
+      share,
+      userId,
+      fresh: previous == null,
+      takes: project && team.kind === 'made',
+      team: { id: teamId, name: team.kind === 'home' ? deps.homeName(user) : (team.name ?? '') },
+    };
+  }
+
   return {
     async takeableFrom(req, resourceType, resourceId) {
       const { user, userId } = actorOf(req);
@@ -379,53 +429,18 @@ export function createTeamShares(deps: TeamSharesDeps): TeamShares {
       await givable(canonical(share));
     },
 
-    async grantToTeam(asGiven) {
-      const share = canonical(asGiven);
-      const { user, userId, team } = await givable(share);
-      const { req, resourceType, resourceId, teamId, accessRoleId } = share;
-      const role = (await deps.findRoleByIdentifier(accessRoleId)) ?? notFound();
-      const previous = snapshot(await entryOf(share));
-      /* LOR-2071 asks here, before the write, where what is being given came from and whether it may go to this team: every door passes this point. */
-      await audited(
-        { req, resourceType, resourceId, teamId },
-        [
-          {
-            action: 'assigned',
-            principal: { type: PrincipalType.TEAM, id: teamId },
-            previous,
-            written: { permBits: role.permBits, roleId: String(role._id) },
-          },
-        ],
-        () =>
-          writingTeamGrant({ teamId, resourceType, resourceId }, () =>
-            deps.grantPermission(
-              PrincipalType.TEAM,
-              teamId,
-              resourceType,
-              resourceId,
-              role.permBits,
-              userId,
-              undefined,
-              role._id,
-              undefined,
-              true,
-            ),
-          ),
-      );
-      if (resourceType === ResourceType.PROJECT) {
-        await deps.noteSharedProject(resourceId);
-        /*
-         * A project given to a made team becomes that team's. Last, after the grant: a run that stops before it leaves a
-         * project shared with the team, which giving again finishes. The installation's own team owns nothing.
-         */
-        if (team.kind === 'made') {
-          await handOver(share, userId);
-        }
+    async grantToTeams(asGiven) {
+      const written = [];
+      for (const share of asGiven) {
+        written.push(await write(canonical(share)));
       }
-      return {
-        id: teamId,
-        name: team.kind === 'home' ? deps.homeName(user) : (team.name ?? ''),
-      };
+      /* The installation's own team owns nothing. */
+      const made = written.filter((each) => each.takes);
+      const owner = made.find((each) => each.fresh) ?? made[0];
+      if (owner != null) {
+        await handOver(owner.share, owner.userId);
+      }
+      return written.map((each) => each.team);
     },
 
     async checkRemoval(share) {

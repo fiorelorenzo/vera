@@ -72,9 +72,10 @@ const takeOut = (projectId, teamId, takerId) =>
 /**
  * Passes to another what came to a team from `userId`, who is leaving it or is being erased: to whoever runs it, in the order
  * its ownership passes (owner, administrator, a role with `settings`, longest standing), among those who can own it. With
- * nobody who can, it waits with the team for one of the others, and only with nobody left at all does it go with them.
+ * nobody who can, it waits with the team for one of the others. With nobody left at all, only an erasure (`removes`) takes it
+ * with them: after a leave or a removal it stays the team's as it was.
  */
-async function handOnProjects(teamId, userId, { erasing = beingErased } = {}) {
+async function handOnProjects(teamId, userId, { erasing = beingErased, removes = false } = {}) {
   if (!(await db.findTeamsOfProjectsFrom(userId)).includes(teamId)) {
     return 0;
   }
@@ -102,10 +103,13 @@ async function handOnProjects(teamId, userId, { erasing = beingErased } = {}) {
     .filter((member) => can.has(String(member.userId)))
     .sort((a, b) => rank(a) - rank(b));
   const heir = first ? String(first.userId) : (staying[0] ?? null);
+  if (heir == null && !removes) {
+    return 0;
+  }
   const moved = await db.handOnTeamProjects(teamId, userId, heir);
   /* The heir may have left while this was being chosen: what they were handed passes on in turn. */
   if (heir != null && (await db.findMembership(teamId, heir)) == null) {
-    await handOnProjects(teamId, heir, { erasing });
+    await handOnProjects(teamId, heir, { erasing, removes });
   }
   return moved;
 }
@@ -113,7 +117,7 @@ async function handOnProjects(teamId, userId, { erasing = beingErased } = {}) {
 /** Before the erasure takes their account: everything a team owns that came from them passes on. */
 async function handOnProjectsOf(userId, deps) {
   for (const teamId of await db.findTeamsOfProjectsFrom(userId)) {
-    await handOnProjects(teamId, userId, deps);
+    await handOnProjects(teamId, userId, { ...deps, removes: true });
   }
 }
 

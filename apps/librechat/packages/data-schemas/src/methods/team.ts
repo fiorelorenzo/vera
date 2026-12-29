@@ -27,11 +27,13 @@ export interface TeamMethods {
   findHomeTeam: () => Promise<TeamRecord | null>;
   /** An open team by id, or null. */
   findTeam: (teamId: string) => Promise<TeamRecord | null>;
+  /** A closed made team: its memberships are there only where its close has not finished. */
+  findClosedTeam: (teamId: string) => Promise<TeamRecord | null>;
   createTeam: (name: string, ownerId: string) => Promise<TeamRecord>;
   renameTeam: (teamId: string, name: string) => Promise<void>;
   setTeamRoles: (teamId: string, roles: TeamRole[]) => Promise<void>;
   /** Removes what was granted to the team, marks it closed and removes who is in it. */
-  closeTeam: (teamId: string) => Promise<void>;
+  closeTeam: (teamId: string, beforeMembersGo?: () => Promise<unknown>) => Promise<void>;
   listTeamMembers: (teamId: string) => Promise<MembershipRecord[]>;
   findMembershipsOfUser: (userId: string) => Promise<MembershipRecord[]>;
   findMembership: (teamId: string, userId: string) => Promise<MembershipRecord | null>;
@@ -102,7 +104,14 @@ export function createTeamMethods(mongoose: typeof import('mongoose')): TeamMeth
     await teams().updateOne({ _id: teamId }, { $set: { roles } });
   };
 
-  const closeTeam: TeamMethods['closeTeam'] = async (teamId) => {
+  const findClosedTeam: TeamMethods['findClosedTeam'] = async (teamId) =>
+    mongoose.isValidObjectId(teamId)
+      ? teams()
+          .findOne({ _id: teamId, kind: 'made', closedAt: { $ne: null } })
+          .lean<TeamRecord | null>()
+      : null;
+
+  const closeTeam: TeamMethods['closeTeam'] = async (teamId, beforeMembersGo) => {
     if ((await teams().exists({ _id: teamId, kind: 'made' })) == null) {
       return;
     }
@@ -120,6 +129,8 @@ export function createTeamMethods(mongoose: typeof import('mongoose')): TeamMeth
     await teams().updateOne({ _id: teamId, kind: 'made' }, { $set: { closedAt: new Date() } });
     /* And once more: a grant written between the two would be on a closed team, listed to nobody and counted as sharing. */
     await removeGrants();
+    /* Last the memberships, so that a close that stopped before them is still somebody's to ask again. */
+    await beforeMembersGo?.();
     await memberships().deleteMany({ teamId });
   };
 
@@ -199,6 +210,7 @@ export function createTeamMethods(mongoose: typeof import('mongoose')): TeamMeth
     ensureHomeTeam,
     findHomeTeam,
     findTeam,
+    findClosedTeam,
     createTeam,
     renameTeam,
     setTeamRoles,

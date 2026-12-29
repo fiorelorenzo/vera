@@ -292,8 +292,10 @@ export type TeamThing = {
   from: string;
   mine: boolean;
   mayTake: boolean;
-  /** A project the team owns: taken out, it goes back to whom it is `from`. */
+  /** A project the team owns: taken out, it stops being the team's. */
   owned?: true;
+  /** Of an owned project that may be taken out: who it would go back to, empty where no name is known. */
+  returnsTo?: string;
 };
 
 export const teamThingsKey = (teamId: string) => [...TEAMS_KEY, 'things', teamId] as const;

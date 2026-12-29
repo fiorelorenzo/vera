@@ -208,6 +208,17 @@ describe('teams in the share panel', () => {
     expect(screen.getByTestId('share-save')).toBeDisabled();
   });
 
+  it('names the first made team chosen as the one a project becomes the own of', () => {
+    mockTeams = {
+      teams: [...TEAMS, team('atlas', 'Atlas', 'made', ['content.add'], 2)],
+      mayMake: false,
+    };
+    open();
+    choose('atlas', EDIT);
+    choose('rebase', EDIT);
+    expect(screen.getByTestId('share-becomes')).toHaveTextContent('"team":"Atlas"');
+  });
+
   it('says whose an owned project stays when another team is given it', () => {
     mockData.principals = [granted(PrincipalType.TEAM, 'quiet', 'Quiet')];
     mockData.projectTeam = {

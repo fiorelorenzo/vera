@@ -200,7 +200,11 @@ describe('every query judged `role`, run by a manager the project did not come f
 
   const RUNS = {
     'packages/api/src/tenant/teamThings.ts#installationWork': async () => {
-      const list = createTeamThings({ mongoose, isOwnerServing: async () => true });
+      const list = createTeamThings({
+        mongoose,
+        isOwnerServing: async () => true,
+        returnsTo: async () => '',
+      });
       const things = await as(manager, () =>
         list({ id: manager.id, role: 'USER' }, teamId.toString(), true, async () => ({})),
       );

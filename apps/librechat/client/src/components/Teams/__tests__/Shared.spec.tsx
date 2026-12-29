@@ -7,6 +7,7 @@ import '@testing-library/jest-dom';
 
 let mockThings: TeamThing[];
 const mockTake = jest.fn();
+const mockReturnsTo = jest.fn();
 
 jest.mock('~/hooks', () => ({
   useLocalize: () => (key: string, values?: Record<string, string>) =>
@@ -17,9 +18,15 @@ jest.mock('~/data-provider/Teams', () => ({
 }));
 jest.mock('../TeamTakeOut', () => ({
   __esModule: true,
-  default: (props: { resourceType: string; resourceId: string; team: object | null }) => {
+  default: (props: {
+    resourceType: string;
+    resourceId: string;
+    team: object | null;
+    returnsTo?: string;
+  }) => {
     if (props.team != null) {
       mockTake(props.resourceType, props.resourceId);
+      mockReturnsTo(props.returnsTo);
     }
     return null;
   },
@@ -68,4 +75,12 @@ it('names what an account cannot open without linking it', () => {
   expect(screen.getByText('Site')).toBeInTheDocument();
   expect(screen.queryByRole('link')).toBeNull();
   expect(screen.queryByRole('button')).toBeNull();
+});
+
+it('asks the take-out of an owned project with who the server says it goes back to', () => {
+  mockThings = [thing({ mayTake: true, owned: true, returnsTo: 'Elio' })];
+  draw();
+  fireEvent.click(screen.getByRole('button', { name: 'com_ui_more_options: Site' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'com_audience_team_take_out Rebase' }));
+  expect(mockReturnsTo).toHaveBeenLastCalledWith('Elio');
 });
