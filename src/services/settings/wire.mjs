@@ -186,7 +186,7 @@ export async function wireSettings({ tenant, tenantDir, can, env = process.env, 
     },
   };
   const repositories = createRepositories({ tenantNow, credential, mongo, accounts: github, person, reader, audit });
-  const githubTracker = createGitHubTracker({ accounts: github, person, records: createRecords({ mongo }) });
+  const githubTracker = createGitHubTracker({ accounts: github, person, records: createRecords({ mongo, teamsOn: async () => (await tenantNow())?.features.teams === true }) });
   // What erasing a person does here (`erase.mjs`). The broker runs wherever this service does.
   const eraser = createSettingsEraser({
     settings,

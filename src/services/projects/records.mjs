@@ -28,17 +28,32 @@ const toRecord = (doc) => ({
   repositories: Array.isArray(doc.repositories) ? doc.repositories : [],
 });
 
-/** The projects shared with that person, named to them or to their role: id to whether they may edit. */
-async function sharedWith(db, userId) {
+/**
+ * The teams that account is in now, by the head's own rule (`tenant/teamsHeld.ts`): its live memberships of open teams, and the installation's own
+ * team unless it is a guest's or a person account. An account whose access ended is in none.
+ */
+async function teamsOf(db, id, account) {
+  if (!account || account.accessEndedAt != null || (account.guestExpiresAt != null && account.guestExpiresAt.getTime() <= Date.now())) return [];
+  const memberships = await db.collection("veramemberships").find({ userId: id }, { projection: { teamId: 1 } }).toArray();
+  const outsider = account.role === "GUEST" || account.role === "PERSON";
+  if (outsider && memberships.length === 0) return [];
+  const made = { _id: { $in: memberships.map((each) => each.teamId) }, closedAt: null };
+  const teams = await db.collection("verateams").find(outsider ? made : { $or: [made, { kind: "home" }] }, { projection: { _id: 1 } }).toArray();
+  return teams.map((team) => team._id);
+}
+
+/** The projects shared with that person, named to them, to their role or to a team they are in: id to whether they may edit. */
+async function sharedWith(db, userId, withTeams) {
   const shared = new Map();
   if (!OBJECT_ID.test(userId)) return shared;
   const id = new ObjectId(userId);
   // Its head role and, for a person in several of the tenant's roles, the rest, by the head's own rule (`tenant/rolesHeld.ts`): the others count only
   // beside the role they were written for, and a guest has none.
-  const account = await db.collection("users").findOne({ _id: id }, { projection: { role: 1, extraRoles: 1, extraRolesFor: 1 } });
+  const account = await db.collection("users").findOne({ _id: id }, { projection: { role: 1, extraRoles: 1, extraRolesFor: 1, accessEndedAt: 1, guestExpiresAt: 1 } });
   const beside = account?.role !== "GUEST" && account?.role !== "PERSON" && account?.extraRolesFor === account?.role ? (account?.extraRoles ?? []) : [];
   const roles = account?.role ? [account.role, ...beside] : [];
-  const principals = [{ principalType: "user", principalId: id }, ...roles.map((role) => ({ principalType: "role", principalId: role }))];
+  const teams = withTeams ? await teamsOf(db, id, account) : [];
+  const principals = [{ principalType: "user", principalId: id }, ...roles.map((role) => ({ principalType: "role", principalId: role })), ...teams.map((team) => ({ principalType: "team", principalId: team }))];
   const entries = await db.collection("aclentries").find({ resourceType: "project", $or: principals }, { projection: { resourceId: 1, permBits: 1 } }).toArray();
   for (const { resourceId, permBits = 0 } of entries) {
     if (permBits & VIEW) shared.set(String(resourceId), shared.get(String(resourceId)) || (permBits & EDIT) !== 0);
@@ -54,14 +69,16 @@ async function sharedWith(db, userId) {
 }
 
 /**
+ * `teamsOn()` says whether the tenant file has `features.teams`: without it no membership is read and no grant to a team counts.
+ *
  * `list(userId)`: the projects that person can read, by name, each saying with `access` what they may do: `owner`, `editor` or
  * `viewer`. Every rule of the service follows from this one list.
  */
-export function createRecords({ mongo }) {
+export function createRecords({ mongo, teamsOn = () => false }) {
   return {
     async list(userId) {
       const db = await mongo.db();
-      const shared = await sharedWith(db, userId);
+      const shared = await sharedWith(db, userId, await teamsOn());
       const theirs = shared.size ? { $or: [{ user: userId }, { _id: { $in: [...shared.keys()].map((id) => new ObjectId(id)) } }] } : { user: userId };
       const docs = await db.collection("chatprojects").find(theirs, { projection: FIELDS }).sort({ name: 1 }).limit(MAX_PROJECTS).toArray();
       /** Which of them anyone besides the owner reads. */

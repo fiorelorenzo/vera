@@ -70,7 +70,7 @@ const filer = createFiler({ transport, readBoard, words: (language) => chatStrin
 const store = createPlanStore({ mongo });
 const plans = createPlans({
   store,
-  records: createRecords({ mongo }),
+  records: createRecords({ mongo, teamsOn: () => tenant.features.teams === true }),
   gates,
   artifacts: tenant.features.artifacts ? artifactsIn(artifactsDirFor(tenant)) : undefined,
   turn: headTurns({ url: headUrl, key: () => token }),

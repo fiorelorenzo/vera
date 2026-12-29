@@ -143,6 +143,25 @@ A person's account has one head role in `role` and their others in `extraRoles` 
 
 `verateams` holds a team and `veramemberships` who is in it (`packages/data-schemas/src/models/team.ts`). The installation's own team is one record, made at the head's start, and nothing more: its name, roles and people are the tenant file's and the accounts, so it has no memberships and a release before loses nothing. Erasing a person removes their memberships and takes their name off what they made and whom they asked in; their export lists their teams.
 
+### Teams as a principal
+
+A grant can name a team (`principalType: team`, `principalModel: VeraTeam`, the team's id), where `features.teams` is on. `getUserPrincipals` adds one `team` principal for each team the account is in now, read on every call and never cached (`tenant/teamsHeld.ts`), so leaving and joining count at the next request:
+
+| Account | Teams it is in |
+| --- | --- |
+| Of the installation, an administrator included | the installation's own, and each open team it has a membership of |
+| Person account | each open team it has a membership of; never the installation's own |
+| Guest | the same, never the installation's own |
+| Access ended, or a guest's days run out | none |
+
+A closed team gives nothing, closing one deletes its grants, and another tenant's team or membership is not seen. With the feature off nothing is read; with it on the call costs two more indexed reads (memberships, then teams). A person account gets the principal like anybody, and has no page or route that uses it yet (`personRoutes.js`).
+
+A team may stand only on a **project** and on a **shared chat**: the access list refuses it on every other kind, in the write itself (`guardTeamGrants`, on the model: a removal is always allowed), and configuration overrides and capabilities never name one. **Nothing writes a grant to a team yet**: the same guard refuses those two kinds as well until the one writer that checks who gives what to which team exists (`teamGrants.open`).
+
+What reads it: the access list's own checks and lists (projects, shared chats, their files and copies); the two hand-built readers of projects (`methods/chatProjectSharing.ts`, `src/services/projects/records.mjs`, which the planning and Settings services use too), by the same rule; "shared" for a project, which any grant counts, so a voice's write in it stops on the approval card and no first brief is offered above a sub-project a team reads; and the list of who may see a thing, which names the team to whoever may read that list. An artifact keeps its teams in its manifest (`share.teams`), which the head reads for who opens it. The artifacts service reads it too, against the teams of the caller's identity, which carries none yet: its tools and routes answer a member as before, so a member's opening of a team's artifact is not recorded yet.
+
+**Rollback.** A release before this one never computes the principal, so a grant to a team opens nothing on it: access closes and nothing is lost. An artifact is different. Its rewrite of a share drops `teams`, and its erasure of a person **deletes** an artifact shared only with a team. Nothing writes a team to a manifest yet, so no release is asked to know it: the first release that can also list and remove an artifact's teams (step 5 of LOR-2067, the artifacts writer and panel) adds `team-shares` to `x-vera-knows` in its compose file, and `features.teams` then asks it of the release a rollback goes back to (`src/install/update/teams.mjs`).
+
 ## Queries that name no owner
 
 Before anything is refused, the head can say what would be. It is off unless `VERA_OWNER_REPORT` is set: `true` logs one warning a place (`[owner] would refuse ...`), an absolute path appends one JSON line a place to that file. A report holds the collection, the operation, the calling file and the one it was called from, why (no person named, or another one) and who asked (a signed-in person or nobody). It never holds a filter or a record, and the query runs exactly as before.
