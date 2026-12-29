@@ -740,6 +740,20 @@ test("the people directory and the voice map are rendered only with the skills f
 test("every synced agent id is rendered with none of the features that need the voice map", () => {
   const without = fixtureTenant();
   const text = renderEnv(without, { agentIds: { [without.voices[0].id]: "agent_x", gone: "agent_gone" } });
+  assert.match(text, /^VERA_OWN_AGENTS=true$/m, "people make their own agents on every installation");
+  // ... except where a rollback would go back to a release that switches their schedules off.
+  const state = mkdtempSync(join(tmpdir(), "own-agents-"));
+  const before = process.env.VERA_STATE;
+  process.env.VERA_STATE = state;
+  try {
+    mkdirSync(join(state, "update", "previous"), { recursive: true });
+    writeFileSync(join(state, "update", "previous", "release.json"), JSON.stringify({ version: "1.0.0-rc.109" }));
+    assert.doesNotMatch(renderEnv(without), /VERA_OWN_AGENTS/);
+  } finally {
+    if (before === undefined) delete process.env.VERA_STATE;
+    else process.env.VERA_STATE = before;
+    rmSync(state, { recursive: true, force: true });
+  }
   const line = text.split("\n").find((l) => l.startsWith("TENANT_SYNCED_AGENTS="));
   assert.deepEqual(JSON.parse(line.slice("TENANT_SYNCED_AGENTS='".length, -1)), ["agent_x", "agent_gone"]);
 });

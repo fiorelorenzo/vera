@@ -31,7 +31,7 @@ Non si può annullare. Salva prima ciò che vuoi tenere. Il pulsante c'è solo d
 Qualcosa passa ad altri o resta:
 
 - I progetti che hai condiviso almeno una volta con i colleghi passano al titolare, con tutto ciò che contengono.
-- Gli artefatti che altri vedono, le skill di squadra e gli agenti condivisi restano, senza il tuo nome. Un piano Claude o ChatGPT usato da altri passa al titolare.
+- Gli artefatti che altri vedono, le skill del team e gli agenti condivisi restano, senza il tuo nome. Un piano Claude o ChatGPT usato da altri passa al titolare.
 - I registri di controllo con un identificativo anonimo, i backup finché scadono e i log del server.
 - Le versioni precedenti della configurazione, tenute per annullare, che ti nominano ancora.
 - Ciò che è già uscito dall'installazione (messaggi inviati, schede del tracker), ciò che hanno scritto gli altri e ciò che hai aggiunto alla memoria condivisa.
