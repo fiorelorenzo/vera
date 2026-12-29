@@ -40,12 +40,18 @@ const jwtLogin = require('~/strategies/jwtStrategy');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
 const configMiddleware = require('~/server/middleware/config/app');
 
+/** The connectors the identity signed for `aud` names; nothing where none is signed (a person account is signed for few). */
+const named = (user, aud) => {
+  const value = signIdentity(user, { aud });
+  return value ? verifiedClaims(value).connectors : undefined;
+};
+
 /** What the turn of a request reaches, and what its identity tells the Settings service and any other. */
 const reached = (req, res) =>
   res.json({
     reaches: ['crm', 'tracker', 'wiki', 'mine'].filter((name) => canReachConnector(req.user, name)),
-    settings: verifiedClaims(signIdentity(req.user, { aud: 'settings' })).connectors,
-    watch: verifiedClaims(signIdentity(req.user, { aud: 'watch' })).connectors,
+    settings: named(req.user, 'settings'),
+    watch: named(req.user, 'watch'),
   });
 
 const RUNS = {
@@ -103,12 +109,12 @@ beforeAll(async () => {
   server = await MongoMemoryServer.create();
   await mongoose.connect(server.getUri());
   await mongoose.models.VeraTeamGive.init();
-  for (const name of ['root', 'ada', 'bob', 'cyn', 'dan']) {
+  for (const name of ['root', 'ada', 'bob', 'cyn', 'dan', 'eve']) {
     const account = await mongoose.models.User.create({
       name,
       email: `${name}@example.com`,
       provider: 'local',
-      role: 'USER',
+      role: name === 'eve' ? 'PERSON' : 'USER',
     });
     users[name] = String(account._id);
   }
@@ -122,6 +128,7 @@ beforeAll(async () => {
   await db.ensureHomeTeam();
   red = String((await db.createTeam('Red', users.ada))._id);
   blue = String((await db.createTeam('Blue', users.bob))._id);
+  await join(red, 'eve');
   await join(red, 'cyn');
   await join(red, 'dan');
   await join(blue, 'dan');
@@ -156,6 +163,13 @@ describe('giving a team a connector', () => {
     expect(await reachedBy('cyn')).toEqual(['wiki']);
     expect(await audited('team.given')).toEqual(['crm']);
     expect(await audited('team.taken')).toEqual(['crm']);
+  });
+
+  it('gives a person account in the team nothing, and lets it give nothing', async () => {
+    await give(red, 'crm');
+    expect(await reachedBy('eve')).toEqual([]);
+    expect((await give(red, 'tracker', 'eve')).status).toBe(403);
+    expect((await teams('eve', 'get', `/${red}/connectors`)).status).toBe(403);
   });
 
   it.each([
