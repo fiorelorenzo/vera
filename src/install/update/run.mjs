@@ -6,6 +6,7 @@
 // and the engine's socket mounted at the paths they have on the machine, like the installer. The steps that depend on the release (the product's files, the head's image, the render,
 // the sync, `doctor`) run in a container of the target's services image, so a rollback renders with the code of the release it goes back to.
 import { noteDesktopProblem } from "../desktop-image.mjs";
+import { KEPT_RECORD } from "./way-back.mjs";
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, statfsSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parse as parseYaml } from "yaml";
@@ -968,7 +969,8 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
       await pointBrowserAt(before.images.browser).catch(() => {});
     },
     async "render-previous"() {
-      await renderWith(before.images);
+      // `previous/` still names the release being put back: what it returns to is set aside, and the render is told, so that nothing it decides by that record flips at the next one.
+      await renderWith(before.images, { [KEPT_RECORD]: join(plan.kind === "rollback" ? p.rollbackSource : p.earlier, "release.json") });
     },
     async "restore-data"() {
       // A volume the update was putting back in its labelled copy when it failed is finished first: the services of the release put back start on it afterwards, and none may start on half of it.

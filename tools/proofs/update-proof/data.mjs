@@ -256,7 +256,8 @@ function idsOf(value, out = new Set()) {
   return out;
 }
 
-async function viewOf(session, person, agentId) {
+/** `olds`: the old chats the first reading opened, so that every later one opens the same: a chat made since can sort among the last. */
+async function viewOf(session, person, agentId, olds) {
   const view = {};
   const read = async (name, path) => {
     const r = await http(session, "GET", path).catch((error) => ({ status: 0, json: null, text: error.message }));
@@ -273,7 +274,7 @@ async function viewOf(session, person, agentId) {
   } while (cursor);
   view.convos = { status: 200, ids: convos.sort() };
   for (const [i, id] of [...person.chats, person.paused].filter(Boolean).entries()) await read(`messages ${i}`, `/api/messages/${id}`);
-  for (const id of convos.slice(-3)) await read(`old chat ${id}`, `/api/messages/${id}`);
+  for (const id of olds ?? convos.slice(-3)) await read(`old chat ${id}`, `/api/messages/${id}`);
   // A shared link shows ids made up anew at every read: what it shows is compared, not what it calls it.
   for (const [i, id] of person.shares.entries()) {
     const r = await http(session, "GET", `/api/share/${id}`);
@@ -294,11 +295,13 @@ const records = () => JSON.parse(mongo(`const out={}; db.getCollectionNames().fi
 export async function census(L, _tenant, { id: label }) {
   const seeded = JSON.parse(readFileSync(file(L, "seeded"), "utf8"));
   const agentId = JSON.parse(readFileSync(join(L.state, "agents.json"), "utf8")).chat;
+  const before = label === "before" ? null : JSON.parse(readFileSync(file(L, "before"), "utf8"));
   await sleep(5000);
   const now = { views: {}, records: records(), sealed: sealedValues(), outsider: outsiderView(seeded.outsider) };
   for (const [who, person] of Object.entries(seeded.people)) {
     const session = await sessionOf(L, who);
-    now.views[who] = await viewOf(session, person, agentId);
+    const olds = before && Object.keys(before.views[who]).filter((name) => name.startsWith("old chat ")).map((name) => name.slice("old chat ".length));
+    now.views[who] = await viewOf(session, person, agentId, olds);
   }
   const connector = seeded.people.admin.connector;
   const failed = await connectorRun(await sessionOf(L, "admin"), connector);
@@ -311,7 +314,6 @@ export async function census(L, _tenant, { id: label }) {
     await sleep(SIGN_IN_WINDOW_MS);
     return void process.stdout.write(`RESULT {"problems":[]}\n`);
   }
-  const before = JSON.parse(readFileSync(file(L, "before"), "utf8"));
   const problems = failed ? [`connector schedule: ${failed}`] : [];
   const notes = [];
   // Somebody only in a team stays one, in no role of the installation, with their team and their things, whichever release holds the installation.

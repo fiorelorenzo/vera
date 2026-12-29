@@ -12,6 +12,8 @@
 // Neither function shells out to docker, matching every other renderer here
 // (`render-librechat.mjs`): deciding to restart anything is the CLI's
 // call, not this module's.
+import { rollbackHoldsOwnAgents } from "../install/update/way-back.mjs";
+import { defaultStateDir } from "../secrets/browser-gate-key.mjs";
 import { delegatedRuns } from "../providers/model-jobs.mjs";
 import { randomBytes } from "node:crypto";
 import { readFileSync, mkdirSync, writeFileSync, existsSync, chmodSync, rmSync } from "node:fs";
@@ -201,6 +203,8 @@ function blockFlags(tenant) {
     skillsLibrary: Boolean(tenant.features?.skills),
     // The head asks the projects service for a project's pages, and offers them on its project pages, with the feature only.
     projectPages: Boolean(tenant.features?.projects),
+    // Agents of one's own, except where a rollback would go back to a release that switches their schedules off (`install/update/way-back.mjs`).
+    ownAgents: rollbackHoldsOwnAgents(process.env.VERA_STATE || defaultStateDir(tenant.id)) === null,
     // Which voice each of the head's agents is (`TENANT_VOICE_AGENTS`): a library skill reaches the voices it names, and a call to the workspace service
     // (its MCP mount and the file a `fileRefs` argument hands to another tool) is signed with the voice whose tool makes it.
     voiceAgents: Boolean(tenant.features?.skills || tenant.features?.workspace || tenant.features?.projects || tenant.features?.planning),
