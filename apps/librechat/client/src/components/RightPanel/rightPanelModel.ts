@@ -6,7 +6,7 @@
  * rules are testable without a render.
  */
 
-export type RightPanelId = 'browser' | 'subagent' | 'questions';
+export type RightPanelId = 'browser' | 'subagent' | 'questions' | 'guide';
 
 /** How the open panel sits: beside the chat, or as a bottom sheet on a phone. */
 export type RightPanelMode = 'column' | 'sheet';
@@ -25,6 +25,7 @@ export const PANEL_DEFAULT_WIDTH: Record<RightPanelId, number> = {
   browser: 440,
   subagent: 440,
   questions: 440,
+  guide: 440,
 };
 export const PANEL_MIN_WIDTH = 320;
 export const PANEL_MAX_WIDTH = 720;

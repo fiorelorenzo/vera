@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { useAtom } from 'jotai';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { BookOpen, ChevronRight, X } from 'lucide-react';
+import { BookOpen, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useGetStartupConfig } from '~/data-provider';
 import { useLocalize } from '~/hooks';
+import { cn } from '~/utils';
 import { guideSheetAtom } from './state';
-import GuideState from './GuideState';
-import GuideText from './GuideText';
+import GuideReader from './GuideReader';
 import { useGuide } from './api';
 
 /**
@@ -21,10 +21,8 @@ export default function GuideSheet() {
   const appTitle = useGetStartupConfig().data?.appTitle ?? '';
   const [sheet, setSheet] = useAtom(guideSheetAtom);
   const opener = useRef(sheet?.opener ?? null);
-  const scroller = useRef<HTMLDivElement>(null);
-  const { data, isError, isInitialLoading, refetch } = useGuide();
-  const pages = data?.pages ?? [];
-  const page = pages.find((each) => each.id === sheet?.page);
+  const page = useGuide().data?.pages.find((each) => each.id === sheet?.page);
+  const full = sheet?.full === true;
 
   /* The back button: its entry is gone from the history. */
   useEffect(() => {
@@ -37,10 +35,6 @@ export default function GuideSheet() {
     return () => window.removeEventListener('popstate', onBack);
   }, [setSheet]);
 
-  useEffect(() => {
-    scroller.current?.scrollTo?.(0, 0);
-  }, [sheet?.page]);
-
   const close = () => {
     setSheet(null);
     if (window.history.state?.guideSheet === true) {
@@ -48,8 +42,8 @@ export default function GuideSheet() {
     }
   };
   const onPage = useCallback(
-    (id: string) => setSheet({ page: id, opener: opener.current }),
-    [setSheet],
+    (id: string) => setSheet({ page: id, opener: opener.current, full }),
+    [setSheet, full],
   );
   /* The full page takes the entry the sheet added, so that back returns to where the person was. */
   const openFull = () => {
@@ -69,13 +63,18 @@ export default function GuideSheet() {
             event.preventDefault();
             opener.current?.focus({ preventScroll: true });
           }}
-          className="bg-presentation border-border-medium text-text-primary motion-safe:data-[state=open]:animate-in motion-safe:data-[state=open]:slide-in-from-bottom md:motion-safe:data-[state=open]:slide-in-from-right fixed inset-x-0 bottom-0 z-[140] flex h-[80dvh] flex-col rounded-t-2xl border-t focus-visible:outline-none md:inset-y-0 md:right-0 md:left-auto md:h-full md:w-[26rem] md:rounded-none md:border-t-0 md:border-l"
+          className={cn(
+            'bg-presentation border-border-medium text-text-primary motion-safe:data-[state=open]:animate-in motion-safe:data-[state=open]:slide-in-from-bottom md:motion-safe:data-[state=open]:slide-in-from-right fixed inset-x-0 bottom-0 z-[140] flex flex-col focus-visible:outline-none md:inset-y-0 md:right-0 md:left-auto md:h-full md:w-[26rem] md:rounded-none md:border-t-0 md:border-l',
+            full ? 'h-[var(--app-height,100dvh)]' : 'h-[80dvh] rounded-t-2xl border-t',
+          )}
         >
           {/* The sheet's grab handle, on a phone. */}
-          <div
-            aria-hidden="true"
-            className="bg-border-medium mx-auto mt-2 h-1 w-9 shrink-0 rounded-full md:hidden"
-          />
+          {full ? null : (
+            <div
+              aria-hidden="true"
+              className="bg-border-medium mx-auto mt-2 h-1 w-9 shrink-0 rounded-full md:hidden"
+            />
+          )}
           <div className="border-border-light flex min-h-14 shrink-0 items-center gap-2 border-b py-1 ps-4 pe-2">
             <BookOpen aria-hidden="true" className="text-text-secondary size-4 shrink-0" />
             <DialogPrimitive.Title className="text-text-secondary min-w-0 flex-1 truncate text-sm font-medium">
@@ -93,33 +92,7 @@ export default function GuideSheet() {
               <X className="size-5" aria-hidden="true" />
             </DialogPrimitive.Close>
           </div>
-          <div
-            ref={scroller}
-            tabIndex={0}
-            className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4"
-          >
-            {page ? (
-              <GuideText page={page} pages={pages} onPage={onPage} />
-            ) : (
-              <GuideState
-                loading={isInitialLoading}
-                failed={isError}
-                onRetry={() => void refetch()}
-              />
-            )}
-          </div>
-          {page ? (
-            <div className="border-border-light shrink-0 border-t px-2 py-1">
-              <button
-                type="button"
-                className="text-link hover:bg-surface-hover focus-visible:ring-text-primary flex min-h-11 w-full items-center justify-center gap-1 rounded-lg text-sm font-semibold focus-visible:ring-2 focus-visible:outline-none"
-                onClick={openFull}
-              >
-                {localize('com_guide_open_full')}
-                <ChevronRight aria-hidden="true" className="size-4" />
-              </button>
-            </div>
-          ) : null}
+          <GuideReader id={sheet?.page} onPage={onPage} onOpenFull={openFull} />
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
