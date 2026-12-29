@@ -313,6 +313,12 @@ const SHARED = {
     grant: 'ACL `project`',
     why: 'queried by owner or by grant',
   },
+  veraprojectversions: {
+    field: 'user',
+    holds: 'string',
+    grant: 'ACL `project`, to change it',
+    why: "an earlier text of the instructions of the owner's project; `by` names who replaced it, blanked when they are erased",
+  },
   veraplans: {
     field: 'by',
     holds: 'string',

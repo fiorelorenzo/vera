@@ -19,14 +19,14 @@ import type {
 import type { Response } from 'express';
 import type { RecordAuditEntry } from '~/admin/audit';
 import type { ServerRequest } from '~/types/http';
-import type { TeamPermission, TeamRoleView } from './teamRules';
+import type { TeamPermission, TeamRoleView } from '@librechat/data-schemas';
 import type { TeamHolding } from './teamHoldings';
 import type { ListTeamThings } from './teamThings';
 import type { ShareContentPreflight } from '~/shared-links/protection';
 import type { TeamInvites } from './teamInvites';
 import type { InviteLimit } from './teamInviteLimit';
 import { createAdminAuditEmitter } from '~/admin/audit';
-import { covers, teamPermissions, teamRolesOf, TEAM_PERMISSIONS } from './teamRules';
+import { covers, teamPermissions, teamRolesOf, TEAM_PERMISSIONS } from '@librechat/data-schemas';
 
 const NAME_MAX = 60;
 const ROLE_NAME_MAX = 40;

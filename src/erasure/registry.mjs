@@ -49,9 +49,9 @@ export const STORES = [
     collections: ["agents", "prompts", "promptgroups", "mcpservers", "mcpnames", "projects"],
   },
   {
-    id: "shared-projects", export: "the chat projects they own: name, description and instructions", by: "head", how: "pass-on",
-    holds: "projects they ever shared with colleagues (the record is the head's chat project; its pages are the projects service's); never shared ones are erased",
-    models: ["ChatProject"],
+    id: "shared-projects", export: "the chat projects they own: name, description and instructions, with the earlier texts of those", by: "head", how: "pass-on",
+    holds: "projects they ever shared with colleagues (the record is the head's chat project; its pages are the projects service's); never shared ones are erased; the earlier texts of a project's instructions go with it, and who made a change is blanked",
+    models: ["ChatProject", "VeraProjectVersion"],
     collections: ["tenantsharedprojects"],
   },
   {

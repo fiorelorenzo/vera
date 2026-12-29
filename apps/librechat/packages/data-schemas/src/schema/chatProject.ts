@@ -39,6 +39,13 @@ const chatProjectSchema: Schema<IChatProjectDocument> = new Schema<IChatProjectD
       required: true,
       index: true,
     },
+    /**
+     * TENANT-ONLY: the team that owns the project (`tenant/projectRole.ts`). `user` stays as whom it came from. Nothing writes
+     * it yet.
+     */
+    teamId: {
+      type: Schema.Types.ObjectId,
+    },
     /** TENANT-ONLY: the project this one sits under (`methods/chatProjectParent.ts`). */
     parentProjectId: {
       type: String,

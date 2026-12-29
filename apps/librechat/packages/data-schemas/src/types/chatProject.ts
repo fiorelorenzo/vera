@@ -1,5 +1,13 @@
 import type { Document, Types } from 'mongoose';
 
+/** One change of a team's project's instructions: who made it, when, and the text it replaced. */
+export interface InstructionChange {
+  /** The account id; empty once that person is erased. */
+  by: string;
+  at: Date;
+  text: string;
+}
+
 export interface IChatProject {
   _id?: Types.ObjectId;
   name: string;
@@ -25,6 +33,10 @@ export interface IChatProject {
   unseen?: boolean;
   /** TENANT-ONLY: the team of the person asking that it was given to first. */
   team?: string;
+  /** TENANT-ONLY: the team that owns the project, if one does. */
+  teamId?: Types.ObjectId | string;
+  /** TENANT-ONLY: given to a team: its editors may change the instructions, and each change is kept. */
+  instructionsTeam?: boolean;
   /** TENANT-ONLY: the linked GitHub repositories, written by the Settings service alone (`schema/chatProject.ts`). */
   repositories?: Array<{
     id: string;

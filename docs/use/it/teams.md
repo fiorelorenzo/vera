@@ -12,6 +12,8 @@ La riga compare solo dove puoi creare un team. Quando sei in un team, lì vedi i
 
 Nella pagina del team, in **Condivisi**, ci sono i progetti e le chat dati al team, ciascuno con chi l'ha condiviso. Toglilo dal menu accanto, se è tuo o se il tuo ruolo lo permette: resta di chi l'ha condiviso. Negli elenchi ogni progetto compare una volta: tra i tuoi, sotto il primo dei tuoi team a cui è stato dato, o tra quelli condivisi con te.
 
+Chi può modificare un progetto tramite un team di cui fa parte può cambiarne anche le **Istruzioni**. L'accesso in modifica dato a una persona per nome o per ruolo non basta. **Versioni precedenti**, sotto il testo, mostra cosa ha sostituito ogni modifica; **Usa questo testo** lo rimette nel campo, e non cambia nulla finché non premi **Salva**. Il proprietario può svuotare le versioni con **Cancella**.
+
 ## Invitare persone
 
 Nella pagina del team, in **Persone**, scrivi uno o più indirizzi, scegli il ruolo e premi **Invita**. Ogni indirizzo risponde per sé: inviato, già nel team, non consentito, oppure niente posta. L'invito arriva per mail, vale 7 giorni e si apre solo per il suo indirizzo. **Invia di nuovo** ne manda uno nuovo, **Annulla invito** lo chiude.
