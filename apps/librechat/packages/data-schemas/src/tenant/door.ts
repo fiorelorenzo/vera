@@ -74,8 +74,15 @@ export const SHARED_KINDS: Record<SharedKind, Kind> = {
       files: { file_id: () => undefined },
     },
   },
-  /* A member's chats and files in a shared project are their own: it brings none of its owner's. They write who opened it. */
-  project: { record: 'chatprojects', named: ['_id'], writable: ['seenBy'], brings: {} },
+  /* A member's chats and files in a shared project are their own: it brings none of its owner's. They write who opened it.
+     It brings what its instructions said before, which whoever may change the project adds to and prunes. */
+  project: {
+    record: 'chatprojects',
+    named: ['_id'],
+    writable: ['seenBy'],
+    changes: ['veraprojectversions'],
+    brings: { veraprojectversions: { projectId: (project) => project._id } },
+  },
   /* Its avatar is a field of the record. */
   agent: {
     record: 'agents',

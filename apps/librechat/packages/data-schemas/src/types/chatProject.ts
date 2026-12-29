@@ -73,6 +73,4 @@ export interface IChatProject {
 export interface IChatProjectDocument extends Omit<IChatProject, '_id'>, Document {
   /** TENANT-ONLY: each member's last opening of a project shared with them; never selected. */
   seenBy?: Array<{ user: string; at?: Date }>;
-  /** TENANT-ONLY: the last changes of the instructions; never selected. */
-  instructionHistory?: InstructionChange[];
 }

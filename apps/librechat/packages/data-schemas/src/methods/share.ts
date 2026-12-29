@@ -1130,10 +1130,9 @@ export function createShareMethods(mongoose: typeof import('mongoose')): {
       const links = await SharedLink.updateMany(...forget, { timestamps: false });
       const projects = await ChatProject?.updateMany(...forget, { timestamps: false });
       /* The change and its text stay the project's; who made it does not. */
-      const changes = await ChatProject?.updateMany(
-        { 'instructionHistory.by': userId },
-        { $set: { 'instructionHistory.$[change].by': '' } },
-        { arrayFilters: [{ 'change.by': userId }], timestamps: false },
+      const changes = await mongoose.models.VeraProjectVersion?.updateMany(
+        { by: userId },
+        { $set: { by: '' } },
       );
       return links.modifiedCount + (projects?.modifiedCount ?? 0) + (changes?.modifiedCount ?? 0);
     });

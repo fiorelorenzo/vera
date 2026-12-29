@@ -211,6 +211,7 @@ export default function ProjectInstructionsDialog({
                 projectId={project._id}
                 open={open}
                 disabled={isBusy}
+                owner={project.access == null}
                 onUse={(text) => {
                   setValue('instructions', text, { shouldDirty: true });
                   setFocus('instructions');

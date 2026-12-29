@@ -666,6 +666,11 @@ describe('the head’s own records', () => {
       parentProjectId: String(mine.insertedId),
       trackerLinks: [{ server: 'tracker', kind: 'project', id: '1', name: 'x' }],
     });
+    /* What its instructions said before: it passes with the project, without their name; their own project's goes. */
+    await mongoose.models.VeraProjectVersion.collection.insertMany([
+      { projectId: shared.insertedId, user: userId, by: userId, at: new Date(), text: 'before' },
+      { projectId: mine.insertedId, user: userId, by: userId, at: new Date(), text: 'mine' },
+    ]);
     await mongoose.models.AclEntry.collection.insertOne({
       resourceType: 'project',
       resourceId: shared.insertedId,
@@ -755,6 +760,12 @@ describe('the head’s own records', () => {
     expect(passed.user).toBe(OWNER);
     expect(passed.trackerLinks).toBeUndefined();
     expect(passed.parentProjectId).toBeUndefined();
+    const versions = await mongoose.models.VeraProjectVersion.collection
+      .find({ user: { $ne: GRACE } })
+      .toArray();
+    expect(versions.map(({ user, by, text }) => ({ user, by, text }))).toEqual([
+      { user: OWNER, by: '', text: 'before' },
+    ]);
     expect(results['shared-projects']).toEqual({ state: 'done', passedOn: 1 });
     expect(results.account.state).toBe('done');
     expect(results.chats.count).toBeGreaterThan(0);

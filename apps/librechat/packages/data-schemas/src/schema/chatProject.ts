@@ -110,22 +110,6 @@ const chatProjectSchema: Schema<IChatProjectDocument> = new Schema<IChatProjectD
       default: undefined,
       select: false,
     },
-    /**
-     * TENANT-ONLY: the last changes of the instructions of a project given to a team, newest last: who, when and the text that
-     * was there before. They reach every member's turn, so each change can be undone. Never selected.
-     */
-    instructionHistory: {
-      type: [
-        {
-          _id: false,
-          by: { type: String },
-          at: { type: Date },
-          text: { type: String, default: '' },
-        },
-      ],
-      default: undefined,
-      select: false,
-    },
     conversationCount: {
       type: Number,
       default: 0,

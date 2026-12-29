@@ -53,6 +53,7 @@ type ProjectHandlerDependencies = Pick<
   | 'markChatProjectSeen'
   | 'editSharedInstructions'
   | 'getInstructionHistory'
+  | 'clearInstructionHistory'
   | 'createChatProject'
   | 'getChatProject'
   | 'updateChatProject'
@@ -206,6 +207,7 @@ export function createProjectHandlers(
   markProjectSeen: (req: ProjectRequest, res: Response) => Promise<Response>;
   editInstructions: (req: ProjectRequest, res: Response) => Promise<Response>;
   instructionHistory: (req: ProjectRequest, res: Response) => Promise<Response>;
+  clearInstructionHistory: (req: ProjectRequest, res: Response) => Promise<Response>;
   updateProject: (req: ProjectRequest, res: Response) => Promise<Response>;
   deleteProject: (req: ProjectRequest, res: Response) => Promise<Response>;
   listProjectFiles: (req: ProjectRequest, res: Response) => Promise<Response>;
@@ -290,12 +292,14 @@ export function createProjectHandlers(
 
     try {
       const user = getUserId(req);
-      const changes = await deps.getInstructionHistory(user, projectId);
-      if (!changes) {
+      const kept = await deps.getInstructionHistory(user, projectId);
+      if (!kept) {
         return res.status(404).json({ error: PROJECT_NOT_FOUND });
       }
+      const { changes, teamHeld } = kept;
       const names = await deps.namesOf([...new Set(changes.map((change) => change.by))]);
       return res.status(200).json({
+        teamHeld,
         history: changes.map((change) => ({
           at: change.at,
           by: names.get(change.by) ?? '',
@@ -306,6 +310,22 @@ export function createProjectHandlers(
     } catch (error) {
       logger.error('[projects] Error reading instruction history', error);
       return res.status(500).json({ error: 'Error reading instruction history' });
+    }
+  }
+
+  /** The owner empties the versions of their project's instructions. */
+  async function clearInstructionHistory(req: ProjectRequest, res: Response): Promise<Response> {
+    const { projectId } = req.params;
+    if (!isValidObjectIdString(projectId)) {
+      return res.status(404).json({ error: PROJECT_NOT_FOUND });
+    }
+
+    try {
+      const cleared = await deps.clearInstructionHistory(getUserId(req), projectId);
+      return cleared ? res.status(204).end() : res.status(404).json({ error: PROJECT_NOT_FOUND });
+    } catch (error) {
+      logger.error('[projects] Error clearing instruction history', error);
+      return res.status(500).json({ error: 'Error clearing instruction history' });
     }
   }
 
@@ -654,6 +674,7 @@ export function createProjectHandlers(
     markProjectSeen,
     editInstructions,
     instructionHistory,
+    clearInstructionHistory,
     updateProject,
     deleteProject,
     listProjectFiles,

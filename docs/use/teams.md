@@ -12,7 +12,7 @@ The line shows only where you may make a team. Once you are in a team, your team
 
 On the team's page, under **Shared**, are the projects and chats given to it, each with who shared it. Take one out from the menu beside it, where it is yours or your role allows it: it stays with whoever shared it. Your lists show each project once: under your own, under the first of your teams it was given to, or under what was shared with you.
 
-In a project given to a team, whoever can edit it can also change its **Instructions**. **Previous versions**, under the text, shows what each change replaced; **Use this text** puts it back in the field, and nothing changes until you press **Save**.
+Whoever can edit a project through a team they are in can also change its **Instructions**. Edit access given to them by name or by role does not allow it. **Previous versions**, under the text, shows what each change replaced; **Use this text** puts it back in the field, and nothing changes until you press **Save**. The owner can empty the versions with **Delete**.
 
 ## Invite people
 

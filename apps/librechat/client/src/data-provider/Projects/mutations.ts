@@ -69,6 +69,18 @@ export const useEditInstructionsMutation = (): UseMutationResult<
   );
 };
 
+/** The owner empties the versions of their project's instructions. */
+export const useClearInstructionHistoryMutation = (projectId: string) => {
+  const queryClient = useQueryClient();
+  return useMutation(() => dataService.clearProjectInstructionHistory(projectId), {
+    onSuccess: () => {
+      queryClient.invalidateQueries(instructionHistoryKey(projectId));
+      /* Where no team holds the project any more, there is nothing left to show. */
+      queryClient.invalidateQueries([QueryKeys.project, projectId]);
+    },
+  });
+};
+
 export const useDeleteProjectMutation = (): UseMutationResult<
   TDeleteChatProjectResponse,
   unknown,

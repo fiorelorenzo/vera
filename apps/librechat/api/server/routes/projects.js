@@ -55,6 +55,7 @@ const handlers = createProjectHandlers(
     getAvailableProjectFiles: db.getAvailableProjectFiles,
     editSharedInstructions: db.editSharedInstructions,
     getInstructionHistory: db.getInstructionHistory,
+    clearInstructionHistory: db.clearInstructionHistory,
     namesOf,
   },
   /** TENANT-ONLY: a project's default model is refused unless the person's role lists it. */
@@ -72,6 +73,7 @@ router.get('/:projectId', handlers.getProject);
 router.post('/:projectId/seen', handlers.markProjectSeen);
 router.put('/:projectId/instructions', configMiddleware, handlers.editInstructions);
 router.get('/:projectId/instructions/history', handlers.instructionHistory);
+router.delete('/:projectId/instructions/history', handlers.clearInstructionHistory);
 router.patch('/:projectId', configMiddleware, ownProjectVoice, handlers.updateProject);
 router.delete('/:projectId', dropWhatItKept, handlers.deleteProject);
 

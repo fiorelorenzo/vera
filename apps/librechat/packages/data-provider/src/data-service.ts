@@ -1393,8 +1393,12 @@ export function editProjectInstructions(
 
 export function getProjectInstructionHistory(
   projectId: string,
-): Promise<{ history: t.TInstructionChange[] }> {
+): Promise<{ history: t.TInstructionChange[]; teamHeld: boolean }> {
   return request.get(endpoints.projectInstructionHistory(projectId));
+}
+
+export function clearProjectInstructionHistory(projectId: string): Promise<void> {
+  return request.delete(endpoints.projectInstructionHistory(projectId));
 }
 
 export function updateProject(payload: t.TUpdateChatProjectRequest): Promise<t.TChatProject> {

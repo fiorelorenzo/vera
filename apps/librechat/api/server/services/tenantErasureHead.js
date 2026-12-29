@@ -181,6 +181,11 @@ function createHeadEraser(deps) {
     await records.forgetShared(
       owned.map((project) => project._id).filter((id) => !once.has(String(id))),
     );
+    /* What the instructions of the projects that go said before goes with them. */
+    await modelOf('VeraProjectVersion').collection.deleteMany({
+      user: userId,
+      projectId: { $nin: shared },
+    });
     if (shared.length === 0) {
       return;
     }
@@ -200,6 +205,11 @@ function createHeadEraser(deps) {
       { _id: { $in: shared } },
       /** The tracker links name accounts of the person's that are erased with them. */
       { $set: { user: heir }, $unset: { trackerLinks: '' } },
+    );
+    /* What their instructions said before goes with them, to the same owner. */
+    await modelOf('VeraProjectVersion').collection.updateMany(
+      { projectId: { $in: shared } },
+      { $set: { user: heir } },
     );
     await AclEntry.collection.deleteMany({
       resourceType: 'project',
@@ -478,7 +488,9 @@ function createHeadEraser(deps) {
 
     /** Each store asked again: whatever is left, it did not say done. */
     const left = {
-      'shared-projects': await modelOf('ChatProject').collection.countDocuments({ user: userId }),
+      'shared-projects':
+        (await modelOf('ChatProject').collection.countDocuments({ user: userId })) +
+        (await modelOf('VeraProjectVersion').collection.countDocuments({ user: userId })),
       account:
         (await countStore('account')) +
         (await theirSessions(userId, addresses)).length +
@@ -509,9 +521,8 @@ function createHeadEraser(deps) {
         (await countStore('grants')) +
         (await Group.countDocuments({ memberIds: userId })) +
         (await Links.countDocuments({ 'seenBy.user': userId })) +
-        (await modelOf('ChatProject').collection.countDocuments({
-          $or: [{ 'seenBy.user': userId }, { 'instructionHistory.by': userId }],
-        })) +
+        (await modelOf('ChatProject').collection.countDocuments({ 'seenBy.user': userId })) +
+        (await modelOf('VeraProjectVersion').collection.countDocuments({ by: userId })) +
         (await modelOf('AclEntry').collection.countDocuments(either(['grantedBy']))) +
         (await Guests.countDocuments({ $or: [{ userId }, { inviterId: userId }] })) +
         (await modelOf('VeraTeam').collection.countDocuments({ createdBy: userId })) +
