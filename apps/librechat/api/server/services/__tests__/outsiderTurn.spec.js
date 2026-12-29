@@ -7,11 +7,15 @@ jest.mock('@librechat/api', () => ({
   ...jest.requireActual('@librechat/api'),
   ownKeyHoldings: (...args) => mockHoldings(...args),
 }));
+jest.mock('~/server/services/ownAgents', () => ({
+  OUTSIDER_AGENT_ID: 'agent_outsider',
+  outsiderAgent: async (_req, chosen) => chosen,
+}));
 jest.mock('~/models', () => ({ getFiles: (...args) => mockGetFiles(...args) }));
 
 const express = require('express');
 const request = require('supertest');
-const { outsiderTurn, outsiderFiles, chooseModel } = require('../outsiderTurn');
+const { outsiderTurn, outsiderFiles, outsiderTurnAgent, chooseModel } = require('../outsiderTurn');
 
 const sam = { id: '65f0c0ffee0123456789abce', role: 'PERSON' };
 
@@ -116,6 +120,24 @@ it('answers with a model of a vendor they hold a key of, whatever is named', asy
   for (const asked of ['claude-opus-5', 'gpt-4o', undefined]) {
     expect(await chooseModel(sam, asked)).toEqual({ provider: 'openAI', model: 'gpt-5.6-terra' });
   }
+});
+
+it('resumes a paused run on the model it paused on, or not at all', async () => {
+  mockHoldings.mockResolvedValue(['vendor-openai']);
+  const req = { user: sam, body: {} };
+  await outsiderTurnAgent(req);
+  /* Saved with the pause, so the answer is compared with it and put back on it. */
+  expect(req.body.model).toBe('gpt-5.6-terra');
+
+  mockHoldings.mockResolvedValue(['vendor-anthropic', 'vendor-openai']);
+  const resumed = { user: sam, body: { ...req.body }, resumeReplayed: true };
+  expect(await outsiderTurnAgent(resumed)).toEqual({
+    provider: 'openAI',
+    model: 'gpt-5.6-terra',
+  });
+
+  mockHoldings.mockResolvedValue(['vendor-anthropic']);
+  await expect(outsiderTurnAgent(resumed)).rejects.toThrow(/own_key_needed/);
 });
 
 it('says a key is needed where they hold none, one of the installation’s included', async () => {

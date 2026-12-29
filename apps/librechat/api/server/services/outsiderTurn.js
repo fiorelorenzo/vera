@@ -134,10 +134,18 @@ async function chooseModel(user, asked) {
   return { provider, model: vendor.models[1] };
 }
 
-/** The agent of this turn of `req.user`'s. */
-const outsiderTurnAgent = async (req) => {
+/**
+ * The agent of this turn of `req.user`'s. The model chosen is written on the request, so a pause saves it and the answer resumes on it;
+ * where their keys no longer reach it by then, the answer is refused for want of a key rather than given to another vendor.
+ */
+async function outsiderTurnAgent(req) {
   const { outsiderAgent } = require('~/server/services/ownAgents');
-  return outsiderAgent(req, await chooseModel(req.user, req.body.model));
-};
+  const chosen = await chooseModel(req.user, req.body.model);
+  if (req.resumeReplayed && req.body.model && chosen.model !== req.body.model) {
+    throw require('@librechat/api').ownKeyNeededError();
+  }
+  req.body.model = chosen.model;
+  return outsiderAgent(req, chosen);
+}
 
 module.exports = { outsiderTurn, outsiderFiles, outsiderDelete, outsiderTurnAgent, chooseModel };

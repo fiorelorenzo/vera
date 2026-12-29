@@ -24,7 +24,7 @@ claims: { kid, tid, uid, address, iat, exp, aud }
 - The head signs `v3` only for the audiences of `OUTSIDE_AUDIENCES` (`tenantIdentity.js`), and for an erasure and an export: `skills`, `workspace-files`, `own-keys` (their browser's list, add and remove of their keys) and `own-key` (the model client reading the key). A service that signs for work with nobody at hand passes `outside: true` to `signIdentity`. A guest is signed nothing.
 - It names no voice, project or machine, and it never travels inside a value of before.
 - The identity carries `address`, never `email`, and `callerOf` answers `{ userId, address, outside: true }`: no roster, `owner:` or grant is matched against it. An empty address holds no role (`capabilities.mjs`), so it holds no capability either. Code asks `outside === true` and infers nothing from `address`.
-- Their erasure and export are by account id. Where the tenant file names an address of theirs in any slot (`address-slots.mjs`), the stores are not given it to match (`route.mjs`): what the file keys to it is the installation's.
+- Their erasure and export reach their records (work, audit, history) by account id and by their addresses. Where the tenant file names one of those addresses in any slot (`address-slots.mjs`), what the file keys to it is the installation's: the Settings service leaves it (`asFiled`, `route.mjs`), and the erasure says `kept` (`listed_address`).
 
 ## Keys
 
