@@ -19,6 +19,7 @@
 //                      entry per store this service gives. The installation's owner is given theirs like anybody.
 import { IDENTITY_HEADER, verifyIdentity } from "../secrets/identity.mjs";
 import { readDerivationKey, readServiceIdentityKey } from "../secrets/identity-service.mjs";
+import { addressSlots } from "../tenant/address-slots.mjs";
 import { normalizeEmail, ownerEmail } from "../tenant/capabilities.mjs";
 import { opaqueIdOf } from "./forget.mjs";
 import { BUNDLE_TYPE, createBundle } from "./bundle.mjs";
@@ -43,6 +44,16 @@ export const failed = (detail, count = 0) => ({ state: "failed", detail: String(
 export const kept = (detail, count = 0) => ({ state: "kept", detail, ...(count > 0 ? { count } : {}) });
 
 /**
+ * The address and addresses a store may match for `identity`. Somebody outside the installation is theirs by account id alone wherever the tenant file names an address of
+ * theirs: what the file keys to it (a role, a voice, a connector, a key, a push route) is the installation's, whoever signed in with it, and is neither erased nor given.
+ */
+function matchable(tenant, { userId, outside, email, addresses }) {
+  if (!outside) return { email, addresses };
+  const named = new Set(addressSlots(tenant).map((slot) => slot.email));
+  return { email: named.has(normalizeEmail(email)) ? `${userId}@outside.invalid` : email, addresses: addresses.filter((address) => !named.has(normalizeEmail(address))) };
+}
+
+/**
  * The person a request asks to erase, or why nobody is.
  * @returns {{ ok: true, person: { userId: string, email: string, addresses: string[], opaque: string } } | { ok: false, status: number, reason: string }}
  *   `addresses` are the ones the head says are theirs alone: no other account holds one or held it. A store matches an address only when it is here.
@@ -56,7 +67,7 @@ export function erasurePerson(headers, { tenant, key, secret, now }) {
   // Without the tenant file nobody knows who the owner is, and the owner is never erased.
   if (!tenant) return { ok: false, status: 503, reason: "the configuration does not load" };
   if (userId === tenant.access?.ownerUserId || email === normalizeEmail(ownerEmail(tenant))) return { ok: false, status: 403, reason: "the installation's owner is not erased" };
-  return { ok: true, person: { userId, email, addresses, ...(outside ? { outside } : {}), opaque: secret ? opaqueIdOf(userId, secret) : "erased-unnamed" } };
+  return { ok: true, person: { userId, ...matchable(tenant, { userId, outside, email, addresses }), ...(outside ? { outside } : {}), opaque: secret ? opaqueIdOf(userId, secret) : "erased-unnamed" } };
 }
 
 /**
@@ -70,7 +81,7 @@ export function exportPerson(headers, { tenant, key, now }) {
   if (!ACCOUNT_ID.test(userId)) return { ok: false, status: 400, reason: "not an account id" };
   // Without the tenant file the services cannot tell whose a record is.
   if (!tenant) return { ok: false, status: 503, reason: "the configuration does not load" };
-  return { ok: true, person: { userId, email, addresses, ...(outside ? { outside } : {}) } };
+  return { ok: true, person: { userId, ...matchable(tenant, { userId, outside, email, addresses }), ...(outside ? { outside } : {}) } };
 }
 
 const resumeFrom = (header) => {
