@@ -6,6 +6,8 @@
  * (`features.face`: no `face` in the startup config means off) and the person's own (`store.showFace`, per device). Either off,
  * every surface draws what it drew before.
  */
+import { useMemo } from 'react';
+import { useAtomValue } from 'jotai';
 import { useRecoilValue } from 'recoil';
 import type { TFaceConfig } from 'librechat-data-provider';
 import type { TranslationKeys } from '~/hooks';
@@ -13,6 +15,7 @@ import { useLocalize } from '~/hooks';
 import { useGetStartupConfig } from '~/data-provider';
 import { useAgentsMapContext } from '~/Providers/AgentsMapContext';
 import { getAgentAvatarUrl, pickText } from '~/utils';
+import { pendingFacesAtom, withPendingFace } from './pending';
 import store from '~/store';
 import type { FaceExpression, FaceStyle } from './ids';
 import { lookOf, styleOf } from './look';
@@ -46,9 +49,11 @@ const LINE_OF: Partial<Record<FaceExpression, LineName>> = {
 const lineName = (expression: FaceExpression): LineName =>
   expression in LINE_KEYS ? (expression as LineName) : (LINE_OF[expression] ?? 'working');
 
-/** The tenant's face config, or undefined when the tenant has the face off. */
+/** The tenant's face config, with what a Save still unanswered changes, or undefined when the tenant has the face off. */
 export function useFaceConfig(): TFaceConfig | undefined {
-  return useGetStartupConfig().data?.face;
+  const face = useGetStartupConfig().data?.face;
+  const pending = useAtomValue(pendingFacesAtom);
+  return useMemo(() => face && pending.reduce(withPendingFace, face), [face, pending]);
 }
 
 /** The faces as this person sees them: the config when both the tenant and the person have it on, else undefined. */

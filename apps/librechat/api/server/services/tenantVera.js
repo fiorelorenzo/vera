@@ -227,8 +227,8 @@ function addAnswerNote({ req, config }) {
 }
 
 /**
- * The face sent to `user` with the first agent wearing what they chose over the installation's look, part by part. The same
- * object when they chose nothing or faces are off.
+ * The face sent to `user` with the first agent wearing what they chose over the installation's look, part by part, and those
+ * parts as `own`, so the page keeps them over a face it saves. The same object when they chose nothing or faces are off.
  * @param {{ personalization?: object } | undefined} user
  * @param {{ looks?: Record<string, { character?: string }> } | undefined} face the face cut for this person
  * @param {{ list?: unknown[] } | undefined} modelSpecs
@@ -246,7 +246,7 @@ function withPersonalLook(user, face, modelSpecs) {
   const base = LOOK_VALUES.character.includes(installed?.character)
     ? installed
     : { character: 'bob' };
-  return { ...face, looks: { ...face.looks, [root]: { ...base, ...own } } };
+  return { ...face, own, looks: { ...face.looks, [root]: { ...base, ...own } } };
 }
 
 /**

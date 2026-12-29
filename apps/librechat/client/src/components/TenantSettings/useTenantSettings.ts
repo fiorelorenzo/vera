@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiBaseUrl, request } from 'librechat-data-provider';
+import { showingFace } from './voices/pendingFace';
 import { useRefreshHead } from './refreshHead';
 import { useSecretCall } from './useSecretCall';
 import { usePersonalScope } from './personalScope';
@@ -148,13 +149,17 @@ function useRefreshApplied() {
 /**
  * Applies a change. A change may carry a credential (`credentials[].value`: a provider's key, a connector's key or an app's secret), so it is
  * sent with `useSecretCall`, not a mutation: nothing holds the request once it has answered. In the personal scope it goes to the person's own
- * route, which takes only the changes of their own connectors.
+ * route, which takes only the changes of their own connectors. A face it changes is drawn from now on (`voices/pendingFace.ts`).
  */
 export function useSaveChange() {
+  const queryClient = useQueryClient();
   const refresh = useRefreshApplied();
   const personal = usePersonalScope();
   return useSecretCall<ChangeRequest, ChangeResult>(
-    (body) => request.post(url(personal ? '/connections/changes' : '/changes'), body),
+    (body) =>
+      showingFace<ChangeResult>(queryClient, [...KEY, 'state'], body.ops, () =>
+        request.post(url(personal ? '/connections/changes' : '/changes'), body),
+      ),
     { onSuccess: refresh },
   );
 }
