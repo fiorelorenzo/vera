@@ -1,6 +1,6 @@
 # I tuoi agenti
 
-Crea un agente per una cosa che fai spesso: ha il suo nome, aspetto, istruzioni e servizi. È solo tuo. La tua installazione può tenerlo spento: in quel caso la pagina **Agenti** non mostra **Nuovo agente**.
+Crea un agente per una cosa che fai spesso: ha il suo nome, aspetto, istruzioni e servizi. È solo tuo. Gli ospiti, e chi è solo in una squadra, non hanno agenti propri. Se la pagina **Agenti** non mostra **Nuovo agente**, l'installazione lo attiva con il prossimo aggiornamento.
 
 ## Crearne uno
 

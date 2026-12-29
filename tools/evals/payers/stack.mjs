@@ -13,6 +13,7 @@ import { readSigningKey, signingKeyFile } from "../../../src/secrets/identity-ke
 import { renderLibrechat } from "../../../src/render/render-librechat.mjs";
 import { REPO_ROOT, patchLibrechatYaml, sh, waitForHealth } from "../../ci-boot.mjs";
 import { startDetStack, waitForChatReady } from "../../det-stack.mjs";
+import { SYNC_HEADERS } from "../../../src/shared/head-agents.mjs";
 
 export const PAYERS_DIR = join(REPO_ROOT, "tools", "evals", "payers");
 export const PROXY_PORT = 4411;
@@ -221,7 +222,7 @@ export async function startPayerStack({ base, apiPort, keep = false } = {}) {
     // The agents are the owner's; the members see them through their head role, as `sync-agents` shares a voice.
     for (const id of Object.values(stack.agentIds)) {
       const agent = await (await fetch(`${stack.origin}/api/agents/${id}`, { headers: stack.headers })).json();
-      const res = await fetch(`${stack.origin}/api/permissions/agent/${agent._id}`, { method: "PUT", headers: stack.headers, body: JSON.stringify({ updated: [{ type: "role", id: "USER", accessRoleId: "agent_viewer" }], removed: [], public: false }) });
+      const res = await fetch(`${stack.origin}/api/permissions/agent/${agent._id}`, { method: "PUT", headers: { ...stack.headers, ...SYNC_HEADERS }, body: JSON.stringify({ updated: [{ type: "role", id: "USER", accessRoleId: "agent_viewer" }], removed: [], public: false }) });
       if (!res.ok) throw new Error(`sharing an agent answered ${res.status}: ${(await res.text()).slice(0, 200)}`);
     }
 

@@ -2,12 +2,12 @@
 // doctor` and Settings say to remove the line, which the head's rendered environment alone switches on.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
-import { checkAccessAgents } from "../cli/lib/doctor.mjs";
+import { checkAccessAgents, checkOwnAgentsHeld } from "../cli/lib/doctor.mjs";
 import { createHealth } from "../services/settings/health.mjs";
 import { READER, can } from "../services/settings/test-support.mjs";
 import { loadTenant } from "../tenant/tenant.mjs";
@@ -74,5 +74,25 @@ test("Settings' own check carries the warning, on or off, and only with the swit
   } finally {
     on.done();
     off.done();
+  }
+});
+
+test("doctor says in one line that a rollback holds agents of one's own off, and nothing where they are on or off otherwise", () => {
+  const held = installation({ agents: "central" });
+  const on = installation({ agents: "central", env: ON });
+  try {
+    for (const r of [held, on]) {
+      mkdirSync(join(r.dir, "update", "previous"), { recursive: true });
+      writeFileSync(join(r.dir, "update", "previous", "release.json"), JSON.stringify({ version: "1.0.0-rc.109" }));
+    }
+    const row = checkOwnAgentsHeld(held.dir, {});
+    assert.equal(row.status, "warn");
+    assert.match(row.reason, /^agents of one's own are off: .*go back to 1\.0\.0-rc\.109, older than 1\.0\.0-rc\.110/);
+    assert.equal(checkOwnAgentsHeld(on.dir, {}), null);
+    rmSync(join(held.dir, "update"), { recursive: true });
+    assert.equal(checkOwnAgentsHeld(held.dir, {}), null);
+  } finally {
+    held.done();
+    on.done();
   }
 });

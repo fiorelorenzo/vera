@@ -570,6 +570,27 @@ test("a head that cannot be signalled (no pid file, no handler, the engine refus
   }
 });
 
+// What a render decides by `previous/release.json` must not flip at the next one (`way-back.mjs`).
+test("every render of an update finds the release being left in previous/, and the render of the release put back is told the record previous/ returns to", async () => {
+  const older = { version: "0.9.0", images: images("a"), overlay: "vera-librechat:older", installedAt: "2026-01-01T00:00:00Z" };
+  const w = world({ doctor: [1, 1, 1], previous: { record: older } });
+  try {
+    const seen = [];
+    const exec = w.io.exec;
+    w.io.exec = async (cmd, args, ...rest) => {
+      if (args[0] === "run" && args.includes("render")) seen.push({ left: readJson(w.p.previousRelease).version, kept: args.find((a) => a.startsWith("VERA_UPDATE_KEPT_RECORD=")) ?? null });
+      return exec(cmd, args, ...rest);
+    };
+    const result = await update(w, "u4");
+    assert.equal(result.outcome, "rolled-back");
+    assert.ok(seen.length > 1);
+    assert.deepEqual(seen.map((r) => r.left), seen.map(() => "1.0.0"));
+    assert.deepEqual(seen.map((r) => r.kept), [...seen.slice(1).map(() => null), `VERA_UPDATE_KEPT_RECORD=${join(w.p.earlier, "release.json")}`]);
+  } finally {
+    w.cleanup();
+  }
+});
+
 test("a rollback is an update to the release it replaced: the same dance, no migrations, and the release it left becomes the one to go back to", async () => {
   const w = world({ current: "1.1.0", previous: { record: { version: "1.0.0", images: images("a"), overlay: "vera-librechat:older", installedAt: "2026-01-01T00:00:00Z" } } });
   try {

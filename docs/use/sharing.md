@@ -29,7 +29,7 @@ Open **Artifacts**, pick one and press the button beside its title.
 
 ## An agent
 
-Open the agent in the builder and press the button above **Save**. Whoever uses it works with their own accounts.
+An agent you made is yours alone: it cannot be shared yet. The agents your installation gives are given to roles by an administrator.
 
 ## Someone outside
 
