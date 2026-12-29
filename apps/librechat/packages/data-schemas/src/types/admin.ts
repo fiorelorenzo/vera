@@ -1326,6 +1326,9 @@ export const AUDIT_ACTIONS = [
   'team.role_changed',
   'team.member_changed',
   'team.member_removed',
+  /** TENANT-ONLY: a connector given to a team or taken back; target as above, the thing in `metadata`. */
+  'team.given',
+  'team.taken',
   /** Reads of the audit log itself and retention purges. */
   'audit.read',
   'audit.exported',
@@ -1352,6 +1355,8 @@ export const AUDIT_ACTION_CATEGORY: Record<AuditAction, AuditCategory> = {
   'team.role_changed': 'group',
   'team.member_changed': 'group',
   'team.member_removed': 'group',
+  'team.given': 'group',
+  'team.taken': 'group',
   'group.created': 'group',
   'group.updated': 'group',
   'group.deleted': 'group',

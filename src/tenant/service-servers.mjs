@@ -83,3 +83,14 @@ export function isLocalService(server) {
   // Loopback, the container's name for the host, or a single label: a name of the installation's own network.
   return host === "[::1]" || host === "host.docker.internal" || /^127\./.test(host) || !host.includes(".");
 }
+
+/**
+ * Why a team cannot be given the server, or null when it can: `owned` (one person's), `service` (part of the installation,
+ * reached by what governs it) or `account` (it hosts an account of its own, a mailbox or a messaging one, `servers[].hosted`).
+ */
+export function notGivableReason(server) {
+  if (server?.owner) return "owned";
+  if (serviceGate(server) !== null || isBrowserMount(server?.name)) return "service";
+  if (server?.hosted !== undefined) return "account";
+  return null;
+}

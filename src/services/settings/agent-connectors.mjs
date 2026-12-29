@@ -94,7 +94,7 @@ export function agentConnectorTools(tenant, caller, body, watch = emptyWatch()) 
     if (!Array.isArray(tools)) continue;
     const server = declared.get(name);
     if (server === undefined) servers[name] = UNDECLARED;
-    else if (canReachServer(tenant, { email: caller?.email }, name)) {
+    else if (canReachServer(tenant, { email: caller?.email, connectors: caller?.connectors }, name)) {
       /* The product's line on what it is; none for a connector it does not know. */
       const about = isProductWeb(server) ? "Search the web and read pages." : entryOf(server)?.summary.en;
       servers[name] = { ...levelsOf(tenant, server, tools.filter((tool) => typeof tool?.name === "string"), watch), ...(about && { about }) };
@@ -115,7 +115,7 @@ export function agentConnectorTools(tenant, caller, body, watch = emptyWatch()) 
 export function agentConnectorCall(tenant, caller, body, watch = emptyWatch()) {
   const { server: name, tool, args, readOnly, level } = body ?? {};
   const server = (tenant.servers ?? []).find((each) => each.name === name);
-  if (server === undefined || typeof tool !== "string" || !canReachServer(tenant, { email: caller?.email }, name)) return { allowed: false };
+  if (server === undefined || typeof tool !== "string" || !canReachServer(tenant, { email: caller?.email, connectors: caller?.connectors }, name)) return { allowed: false };
   const { reads, prepares, judged } = levelsOf(tenant, server, [{ name: tool, readOnly: readOnly === true }], watch);
   const open = level === "read" ? reads : prepares;
   /* Denied, a browser's and unclassified tools are on neither list. */

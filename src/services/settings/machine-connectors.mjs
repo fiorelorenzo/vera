@@ -80,7 +80,7 @@ function onMachine(server, email, machineId) {
  */
 export function machineConnectors(tenant, caller, machineId = null) {
   const email = normalizeEmail(caller?.email);
-  return connectorsFor(tenant, email, (server) => onMachine(server, email, machineId), (server) => server.machines !== undefined);
+  return connectorsFor(tenant, email, (server) => onMachine(server, email, machineId), (server) => server.machines !== undefined, caller?.connectors);
 }
 
 /** Free SQL on somebody's system is offered to no app: by what the server is, since its tools cannot say what a statement does. */
@@ -91,18 +91,18 @@ export const isDatabaseConnector = (server) => isDatabaseServer(server) || entry
  * @param {object} tenant the loaded tenant
  * @param {{ email?: string }} caller
  */
-export const outsideConnectors = (tenant, caller) => connectorsFor(tenant, normalizeEmail(caller?.email), (server) => !isDatabaseConnector(server), (server) => server.outside !== undefined);
+export const outsideConnectors = (tenant, caller) => connectorsFor(tenant, normalizeEmail(caller?.email), (server) => !isDatabaseConnector(server), (server) => server.outside !== undefined, caller?.connectors);
 
 /**
  * The connectors `email` has, of those `wanted`. One no voice of the tenant mounts is theirs only where `unmountedToo` says so.
  * @param {(server: object) => boolean} wanted
  * @param {(server: object) => boolean} unmountedToo
  */
-function connectorsFor(tenant, email, wanted, unmountedToo) {
+function connectorsFor(tenant, email, wanted, unmountedToo, teamConnectors) {
   const voices = array(tenant?.voices).filter((voice) => voice?.id && canUseVoice(tenant, email, voice.id));
   const connectors = [];
   for (const server of array(tenant?.servers)) {
-    if (!server?.name || isOwnService(server) || isMemoryServer(server) || !canReachServer(tenant, { email }, server.name) || !wanted(server)) continue;
+    if (!server?.name || isOwnService(server) || isMemoryServer(server) || !canReachServer(tenant, { email, connectors: teamConnectors }, server.name) || !wanted(server)) continue;
     const mounting = voices
       .filter((voice) => array(voice.servers).includes(server.name))
       .map((voice) => ({

@@ -8,7 +8,7 @@
 import { normalizeEmail, sourceCannotConnect, sourceGrants } from "./capabilities.mjs";
 import { ownerUserIdOf } from "./scope.mjs";
 import { personalServer } from "./memory-bank.mjs";
-import { isDesktopService, serviceGates } from "./service-servers.mjs";
+import { isDesktopService, serviceGates, notGivableReason } from "./service-servers.mjs";
 
 /**
  * What an access says apart from who holds each role: the part a running head cannot take, having started on it beside its
@@ -50,6 +50,9 @@ export function identityServers(tenant) {
 /** `{ sections }` for a role that lists some, nothing for one that lists none (every section): an unset list is not a key. */
 const sectionsKey = (source) => (Array.isArray(source.sections) ? { sections: source.sections } : {});
 
+/** `{ <server name>: why }` of the servers a team cannot be given. */
+const notGivable = (servers) => Object.fromEntries((servers ?? []).map((server) => [server.name, notGivableReason(server)]).filter(([, why]) => why !== null));
+
 /**
  * The object, or null for a tenant with no `access` at all (the schema requires one). The head needs the owner and the roles
  * to tell the person who may open Settings from a second account somebody created by hand.
@@ -66,7 +69,7 @@ export function accessForHead(tenant) {
     // an `undefined`, and the head reads an absent `sections` as "all", the rule `capabilities.mjs` applies.
     agents: tenant.access.agents,
     // Present only where the installation has teams; its own team's name, where the file gives one.
-    ...(tenant.features?.teams === true ? { teams: { ...(tenant.access.team ? { name: tenant.access.team.name } : {}) } } : {}),
+    ...(tenant.features?.teams === true ? { teams: { ...(tenant.access.team ? { name: tenant.access.team.name } : {}), notGivable: notGivable(tenant.servers) } } : {}),
     // The models a person may pick besides their voice's own (`models`: a list of `<provider id>/<model id>`, empty = the voice's own only).
     // Whether a person sees the voice picker (`voicePicker`, off unless the role says so; the administrator role carries it too).
     // `members`, those who hold the member role beside their declared ones, only where the file names any.

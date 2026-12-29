@@ -204,6 +204,23 @@ test("a member's value is the same bytes as ever", () => {
 
 const OUTSIDE = { ...WHO, outside: true, aud: "erasure" };
 
+test("the connectors a person's teams give them are told to the settings service alone, a list never cut", () => {
+  const connectors = ["crm", "Team mail"];
+  const value = signIdentity({ ...WHO, aud: "settings", connectors }, KEYS.head, { now: NOW });
+  const read = (signed, aud) => verifyIdentity(signed, VERIFIER, { now: NOW, ...(aud && { aud }) });
+  assert.deepEqual(read(value, "settings").identity.connectors, connectors);
+
+  /* Signed for another service, the claim is no part of the identity, however it got there. */
+  const other = reclaimed(signIdentity({ ...WHO, aud: "watch" }, KEYS.head, { now: NOW }), (claims) => ({ ...claims, connectors }), KEYS.head);
+  assert.equal(read(other, "watch").ok, true);
+  assert.equal(read(other, "watch").identity.connectors, undefined);
+
+  const long = Array.from({ length: 20 }, (_, i) => `connector-${i}-${"x".repeat(48)}`);
+  for (const bad of [{ aud: "watch", connectors }, { aud: "settings", connectors: long }, { aud: "settings", connectors: [""] }])
+    assert.throws(() => signIdentity({ ...WHO, ...bad }, KEYS.head, { now: NOW }), /connectors/);
+  assert.equal(read(reclaimed(value, (claims) => ({ ...claims, connectors: long }), KEYS.head), "settings").ok, false);
+});
+
 test("somebody outside the installation is a v3 value with an address and no email, taken only by a door that serves them", () => {
   const value = signIdentity(OUTSIDE, KEYS.head, { now: NOW });
   assert.equal(value.split(".")[0], "v3");

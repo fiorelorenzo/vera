@@ -70,6 +70,39 @@ const membershipSchema: Schema<ITeamMembership> = new Schema<ITeamMembership>({
 membershipSchema.index({ tenantId: 1, teamId: 1, userId: 1 }, { unique: true });
 membershipSchema.index({ userId: 1, tenantId: 1 });
 
+/** What an administrator of the installation can give a team. */
+export const TEAM_GIVE_KINDS = ['connector'] as const;
+export type TeamGiveKind = (typeof TEAM_GIVE_KINDS)[number];
+
+/** One thing a team was given: a connector of the installation, by its name. */
+export interface ITeamGive {
+  _id: Types.ObjectId;
+  tenantId?: string;
+  teamId: Types.ObjectId;
+  kind: TeamGiveKind;
+  ref: string;
+  /** The account that gave it, or what stands for it once erased. */
+  givenBy: string;
+  givenAt: Date;
+}
+
+const giveSchema: Schema<ITeamGive> = new Schema<ITeamGive>({
+  tenantId: { type: String },
+  teamId: { type: Schema.Types.ObjectId, required: true },
+  kind: { type: String, enum: TEAM_GIVE_KINDS, required: true },
+  ref: { type: String, required: true },
+  givenBy: { type: String, required: true },
+  givenAt: { type: Date, default: Date.now },
+});
+giveSchema.index({ tenantId: 1, teamId: 1, kind: 1, ref: 1 }, { unique: true });
+
+export function createTeamGiveModel(mongoose: typeof import('mongoose')): Model<ITeamGive> {
+  applyTenantIsolation(giveSchema);
+  return (
+    (mongoose.models.VeraTeamGive as Model<ITeamGive>) ?? mongoose.model('VeraTeamGive', giveSchema)
+  );
+}
+
 export function createTeamModel(mongoose: typeof import('mongoose')): Model<ITeam> {
   applyTenantIsolation(teamSchema);
   return (mongoose.models.VeraTeam as Model<ITeam>) ?? mongoose.model('VeraTeam', teamSchema);

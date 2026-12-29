@@ -89,6 +89,24 @@ test("a server with an owner is that user's alone; a shared one follows the role
   assert.equal(canReachServer(multi, sam, "tracker"), false, "the sales role lists crm only");
 });
 
+test("what a team gives adds a shared connector a team may still be given, and nothing else", () => {
+  const tenant = {
+    ...multi,
+    features: { teams: true },
+    servers: [...multi.servers, { name: "mail", hosted: { kind: "google-workspace" } }, { name: "desktop", auth: { ref: "WORKSPACE_API_KEY" } }],
+  };
+  const given = ["tracker", "browser-owner", "mail", "desktop", "gone"];
+  const sam = callerOf(tenant, { userId: "u-sam", email: "sam@example.com", signer: "head", connectors: given });
+  assert.deepEqual(
+    given.filter((name) => canReachServer(tenant, sam, name)),
+    ["tracker"],
+    "not a connector with an owner, one with an account of its own, a service, or one the file no longer has",
+  );
+  assert.equal(canReachServer({ ...tenant, features: {} }, sam, "tracker"), false, "nothing where the installation has no teams");
+  const without = callerOf(tenant, { userId: "u-sam", email: "sam@example.com", signer: "head" });
+  assert.equal(canReachServer(tenant, without, "tracker"), false);
+});
+
 test("the owner's user id is the explicit one, else null (no inbox-sender inference); a record with no stamp is for nobody", async () => {
   const { ownerUserIdOf, recipientOf } = await import("./scope.mjs");
   assert.equal(ownerUserIdOf({ access: { ownerUserId: "u-owner" }, inbox: { senders: [{ userId: "u-other" }] } }), "u-owner");

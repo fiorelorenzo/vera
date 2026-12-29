@@ -31,6 +31,7 @@ const {
 const { createMCPServersRegistry, createMCPManager, getMCPServersRegistry } = require('~/config');
 const db = require('~/models');
 const { canReachConnector } = require('./tenantAccess');
+const { holdTeamConnectors } = require('./teamConnectors');
 const { signIdentity } = require('./tenantIdentity');
 
 /**
@@ -131,6 +132,8 @@ async function pruneKeptToolLists() {
         continue;
       }
       const user = { id: userId, email: person.email, role: person.role };
+      /* TENANT-ONLY: a list of a connector a team gives them is theirs to keep. */
+      await holdTeamConnectors(user);
       const refused = serverNames.filter((serverName) => !canReachConnector(user, serverName));
       if (refused.length > 0) {
         await lastToolLists.remove(userId, refused);

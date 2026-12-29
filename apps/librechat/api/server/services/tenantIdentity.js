@@ -5,7 +5,7 @@
  * `x-vera-identity` so they know whose call it is and in which tenant. What `src/secrets/identity.mjs`
  * verifies (a spec cross-checks the two):
  *
- *   v2.<base64url JSON {kid, tid, uid, email, iat, exp, aud?, voice?, project?, machine?}>.<base64url Ed25519(private key, "v2." + the claims part)>
+ *   v2.<base64url JSON {kid, tid, uid, email, iat, exp, aud?, voice?, project?, machine?, connectors?}>.<base64url Ed25519(private key, "v2." + the claims part)>
  *
  * A person account (role `PERSON`) is signed as `v3`, `{kid, tid, uid, address, iat, exp, aud}`, which only a door that serves
  * people outside the installation takes: for the audiences of `OUTSIDE_AUDIENCES`, and to be erased or exported.
@@ -27,6 +27,7 @@ const { createHash, createHmac, createPrivateKey, createPublicKey, sign } = requ
 const { readFileSync } = require('node:fs');
 const { isOutsider, isPerson } = require('./guestRole');
 const { isOwnVoice, ownVoiceOfAgent } = require('./ownVoiceIds');
+const { teamConnectorsOf } = require('./teamConnectors');
 
 /** The audience that erases a person (`src/erasure/route.mjs`). Only `signErasureIdentity` signs it: never `signIdentity`, so no header placeholder, tool or model reaches it. */
 const ERASURE_AUDIENCE = 'erasure';
@@ -213,6 +214,10 @@ function signIdentity(
     ...(voice ? { voice } : {}),
     ...(project ? { project } : {}),
     ...(machine ? { machine } : {}),
+    /* What their teams give them, told to the Settings service alone, which judges who reaches a connector. */
+    ...(aud === 'settings' && teamConnectorsOf(user).size > 0
+      ? { connectors: [...teamConnectorsOf(user)].sort() }
+      : {}),
   };
   return seal(claims, tenantOf(user, env), env);
 }

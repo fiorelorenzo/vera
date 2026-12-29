@@ -7,6 +7,7 @@ const mongoose = require('mongoose');
 const { getTenantId } = require('@librechat/data-schemas');
 const { tenantSchema } = require('../tenantScope');
 const { recordAuditEntry } = require('~/models');
+const { holdTeamConnectors } = require('~/server/services/teamConnectors');
 const tenantAccess = require('~/server/services/tenantAccess');
 
 /**
@@ -149,6 +150,7 @@ function functionsOf(person, config) {
  * @returns {Promise<Array<{ id: string, kind: string, name?: string, level: 'read' | 'write' | 'send' | 'open' }>>}
  */
 async function reachOf(person, config) {
+  await holdTeamConnectors(person);
   const stored = await choiceModel().findOne({ userId: person.id }, 'levels').lean();
   const mine = stored?.levels ?? {};
   const reach = [];
@@ -169,6 +171,7 @@ async function reachOf(person, config) {
 
 /** The person's switches: every function they have, the most it may be opened to and what they chose. */
 async function choicesOf(person, config) {
+  await holdTeamConnectors(person);
   const stored = await choiceModel().findOne({ userId: person.id }, 'levels').lean();
   return functionsOf(person, config).map(({ id, kind, name, most }) => ({
     id,
@@ -194,6 +197,7 @@ const auditChange = (userId, actor, levels) =>
  * level past the administrator's limit: only their own switch adds, and only what may be opened today.
  */
 async function choose(person, config, levels) {
+  await holdTeamConnectors(person);
   const have = new Map(functionsOf(person, config).map((each) => [each.id, each]));
   const fits = Object.entries(levels).every(([id, level]) => {
     const one = have.get(id);

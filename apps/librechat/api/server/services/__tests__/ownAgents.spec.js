@@ -316,6 +316,17 @@ describe('a turn of a saved agent', () => {
     expect(await documentOf(record)).toEqual(before);
   });
 
+  /* A team given a connector adds it to no agent somebody made: theirs means what it meant the day before. */
+  it('holds what it held the day before when its author’s team is given a connector', async () => {
+    await synced();
+    const record = await saved();
+    const before = await run(record);
+    /* As sign-in holds it on the person of a request (`teamConnectors.js`). */
+    const member = { ...ada, [Symbol.for('vera.teamConnectors')]: new Set(['crm']) };
+    expect((await run(record, member)).tools).toEqual(before.tools);
+    expect((await documentOf(record)).mcpServerNames).toEqual(['wiki']);
+  });
+
   it('loads at once no more than the first agent does', async () => {
     await synced();
     const agent = await run(await saved());

@@ -13,6 +13,7 @@
  */
 const { logger } = require('@librechat/data-schemas');
 const { identityHeaders } = require('~/server/services/tenantIdentity');
+const { holdTeamConnectors } = require('~/server/services/teamConnectors');
 
 const AUDIENCE = 'settings';
 const TIMEOUT_MS = 5000;
@@ -42,6 +43,8 @@ async function ask(user, path, body, timeoutMs = TIMEOUT_MS) {
   if (service === null || Date.now() - (timedOut.get(user) ?? -Infinity) < TIMEOUT_MS) {
     return null;
   }
+  /* What their teams give them is signed with them, for a person no request loaded too (a round). */
+  await holdTeamConnectors(user);
   const identity = identityHeaders(user, { aud: AUDIENCE });
   if (Object.keys(identity).length === 0) {
     return null;

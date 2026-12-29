@@ -13,12 +13,14 @@ const {
   createTeamThings,
   createInviteLimit,
   teamHoldings,
+  createTeamGives,
+  personLanguage,
 } = require('@librechat/api');
 const { isOwnerServing } = require('~/server/services/tenantChatShare');
 const { defaultTeamInvites } = require('~/server/services/tenantTeamInvites');
 const { mailOn } = require('~/server/services/tenantMail');
 const { teamsOn, mayMakeTeam, inviteReach } = require('~/server/services/tenantTeamPermissions');
-const { homeTeamName } = require('~/server/services/tenantAccess');
+const { homeTeamName, accessOf, tenantAccess } = require('~/server/services/tenantAccess');
 const { requireJwtAuth } = require('~/server/middleware');
 const configMiddleware = require('~/server/middleware/config/app');
 const db = require('~/models');
@@ -71,6 +73,24 @@ const handlers = createTeamsHandlers({
   recordAuditEntry: db.recordAuditEntry,
   auditFailClosed: process.env.AUDIT_LOG_FAIL_CLOSED === 'true',
 });
+
+/* What an administrator gives a team beyond its members' roles (`tenant/teamGives.ts`). */
+const gives = createTeamGives({
+  findTeam: db.findTeam,
+  listTeamGives: db.listTeamGives,
+  listGivenRefs: db.listGivenRefs,
+  giveToTeam: db.giveToTeam,
+  takeFromTeam: db.takeFromTeam,
+  isAdministrator: (user) => accessOf(user).kind === 'admin',
+  hasConnector: (req, name) => Object.hasOwn(req.config?.mcpConfig ?? {}, name),
+  notGivable: (user, name) => tenantAccess(user.tenantId)?.teams?.notGivable?.[name],
+  language: (req) => personLanguage(req.headers),
+  recordAuditEntry: db.recordAuditEntry,
+  auditFailClosed: process.env.AUDIT_LOG_FAIL_CLOSED === 'true',
+});
+router.get('/:teamId/connectors', gives.list);
+router.put('/:teamId/connectors/:name', configMiddleware, gives.give);
+router.delete('/:teamId/connectors/:name', gives.take);
 
 router.get('/', handlers.list);
 router.post('/', handlers.create);
