@@ -43,7 +43,8 @@
 name: vera
 
 # What this release knows of accounts, read from the copy an update keeps of the release it replaced (`src/install/update/teams.mjs`):
-# `features.teams` needs the release a rollback goes back to to know person accounts and an artifact's teams, and to give a person of a team their own Vera.
+# `features.teams` needs the release a rollback goes back to to know person accounts and an artifact's teams, and to give a person of a team their
+# own Vera (`own-vera`).
 x-vera-knows: [person-accounts, team-shares, own-vera]
 
 # The compose profile's shared service shape: see the long comment above `escalation`.

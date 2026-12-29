@@ -39,8 +39,10 @@ test("teams wait for the release a rollback goes back to to know person accounts
   }
 });
 
-test("this release says it knows what teams write", () => {
+test("this release says it knows what teams write, and that it gives a person of a team their own Vera", () => {
   assert.equal(knowsTeams(repo), true);
+  const compose = readFileSync(join(repo, "deploy/compose/compose.yml"), "utf8");
+  assert.ok(parse(compose, { merge: true })["x-vera-knows"].includes("own-vera"));
 });
 
 test("the loader and Settings refuse a tenant file that turns teams on", async () => {
