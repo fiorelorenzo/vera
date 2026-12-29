@@ -52,6 +52,7 @@ function tracker({ ended = false, denied = [], reply = answer({ issues: [] }), o
       userId === ADA
         ? { user: ADA, trackerLinks: [LINK] }
         : { user: ADA, access: 'viewer', trackerLinks: undefined },
+    getLinks: async () => [LINK],
     trackerServers: () => new Map([['linear-acme', { kind: 'linear' }]]),
     connectionOf: async () => ({
       tools: new Set([

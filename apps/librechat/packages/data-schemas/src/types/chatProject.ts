@@ -33,6 +33,8 @@ export interface IChatProject {
   unseen?: boolean;
   /** TENANT-ONLY: the team of the person asking that it was given to first. */
   team?: string;
+  /** TENANT-ONLY: the team that owns the project, if one does. */
+  teamId?: Types.ObjectId | string;
   /** TENANT-ONLY: given to a team: its editors may change the instructions, and each change is kept. */
   instructionsTeam?: boolean;
   /** TENANT-ONLY: the linked GitHub repositories, written by the Settings service alone (`schema/chatProject.ts`). */

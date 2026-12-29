@@ -137,3 +137,26 @@ test("a project a team reads is a shared one: a machine does not write in it, an
   data.chatprojects.find((doc) => doc._id === ids.view).parentProjectId = String(parent);
   assert.equal((await projects.pages(ada, String(parent))).firstBrief, false);
 });
+
+// The head's matrix (`teamShares.spec.js`, "a project a team owns"), by the service's reading of the same records.
+test("a project a team owns is its managers' and nobody's by name, the person it came from included", async () => {
+  const { data, teams, member } = installation();
+  const ours = oid();
+  data.chatprojects.push({ _id: ours, name: "Ours", user: id("bea"), teamId: teams.made, trackerLinks: [{ server: "s", kind: "k", name: "n" }], tenantId: "alpha" });
+  data.veramemberships.splice(0, data.veramemberships.length, ...[["ada", "owner"], ["bea", "member"], ["boss", "administrator"], ["lee", "member"], ["end", "owner"]].map(([name, role]) => ({ ...member(teams.made, name), roles: [role] })));
+  data.aclentries.push({ resourceType: "project", resourceId: ours, principalType: "team", principalId: teams.made, permBits: 3, tenantId: "alpha" });
+  data.aclentries.push({ resourceType: "project", resourceId: ours, principalType: "user", principalId: people.jo._id, permBits: 1, tenantId: "alpha" });
+  const records = createRecords({ mongo: database(data), teamsOn: () => true });
+  const seen = async (name) => {
+    const found = (await records.list(id(name))).find((project) => project.id === String(ours));
+    return found ? [found.access, found.trackerLinks.length] : null;
+  };
+  const expected = { ada: ["manager", 1], boss: ["manager", 1], bea: ["editor", 0], lee: ["editor", 0], jo: ["viewer", 0], hal: null, end: null, cat: null };
+  for (const [name, row] of Object.entries(expected)) assert.deepEqual(await seen(name), row, name);
+  // A team that changes what its administrators may do changes who manages.
+  data.verateams.find((team) => team._id === teams.made).roles = [{ key: "administrator", can: ["members"] }];
+  assert.deepEqual(await seen("boss"), ["editor", 0]);
+  // With teams off no grant to a team counts, and the record is still nobody's by name.
+  const off = createRecords({ mongo: database(data) });
+  assert.equal((await off.list(id("bea"))).some((project) => project.id === String(ours)), false);
+});

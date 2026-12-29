@@ -501,21 +501,25 @@ const EXPORTERS = {
     await list(
       out,
       'chat projects/projects.json',
-      theirs(ctx, ctx.models('ChatProject'), { user: eitherId(ctx) }, [
+      theirs(ctx, ctx.models('ChatProject'), { user: eitherId(ctx), teamId: null }, [
         'name',
         'description',
         'instructions',
       ]),
     );
-    /* What the instructions of their own projects said before; who else changed them is not theirs. */
+    /* What the instructions of their own projects said before; who else changed them is not theirs. A team's are the team's. */
+    const own = await held(
+      theirs(ctx, ctx.models('ChatProject'), { user: eitherId(ctx), teamId: null }, ['_id']),
+    );
     await list(
       out,
       'chat projects/instruction-versions.json',
-      theirs(ctx, ctx.models('VeraProjectVersion'), { user: eitherId(ctx) }, [
-        'projectId',
-        'at',
-        'text',
-      ]),
+      theirs(
+        ctx,
+        ctx.models('VeraProjectVersion'),
+        { user: eitherId(ctx), projectId: { $in: own.map((project) => project._id) } },
+        ['projectId', 'at', 'text'],
+      ),
     );
   },
 

@@ -528,6 +528,7 @@ function planTrackerOf() {
     offForVoice: require('~/server/services/tenantVera').offForVoice,
     contextOf,
     getProject: db.getChatProject,
+    getLinks: db.getChatProjectTrackerLinks,
     trackerServers,
     connectionOf,
     githubAvailable,
