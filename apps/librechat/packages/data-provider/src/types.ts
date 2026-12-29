@@ -433,6 +433,8 @@ export type TChatProject = {
   unseen?: boolean;
   /** Product patch: the team of the person's that it was given to, which the lists group it under. */
   team?: string;
+  /** Product patch: the team that owns it, if one does. */
+  teamId?: string;
   /** Product patch: given to a team, so its editors may change the instructions and each change is kept. */
   instructionsTeam?: boolean;
   /** Product patch: the project's default model, a `<provider id>/<model id>` reference. */

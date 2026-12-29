@@ -64,6 +64,8 @@ export interface TeamsDeps
   inviteReach: (user: IUser) => InviteReach;
   homeName: (user: IUser) => string;
   holdings: TeamHolding[];
+  /** What came to the team from somebody who is no longer in it passes to whoever runs the team. Safe to run again. */
+  handOnTeamThings: (teamId: string, userId: string) => Promise<unknown>;
   /** What a team was given, as the asker may see it (`teamThings.ts`). */
   things: ListTeamThings;
   /** The view's content policy on a chat's title, for the request: a title it refuses is not listed. */
@@ -543,6 +545,8 @@ export function createTeamsHandlers(deps: TeamsDeps): TeamsHandlers {
     }
     const target = await deps.findMembership(teamId, userId);
     if (target == null) {
+      /* A removal asked again finishes one that stopped after the membership went. */
+      await deps.handOnTeamThings(teamId, userId);
       return refuse(404, 'not_found');
     }
     if (!leaving && !covers(can, teamPermissions(team.roles, target.roles))) {
@@ -553,6 +557,7 @@ export function createTeamsHandlers(deps: TeamsDeps): TeamsHandlers {
       () => deps.removeMembership(teamId, userId),
       () => deps.restoreMembership(target),
     );
+    await deps.handOnTeamThings(teamId, userId);
     await deps.invites.forgetFrom(teamId, userId);
     await audit(req, 'team.member_removed', team, { userId, left: leaving });
     return res.status(204).end();

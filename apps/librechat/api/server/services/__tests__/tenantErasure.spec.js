@@ -594,6 +594,10 @@ describe('the head’s own records', () => {
       ownerAccountId: async () => OWNER,
       forgetOpenings: (userId) => createMethods(mongoose).forgetOpenings(userId),
       handOnTeams: (userId) => createMethods(mongoose).handOnTeamsOf(userId),
+      handOnTeamProjects: (userId) =>
+        require('~/server/services/tenantTeamSuccession').handOnProjectsOf(userId, {
+          erasing: async () => new Set(),
+        }),
       /** Stands for upstream's cascade, which its own specs cover: the account and the chat projects still under its name. */
       eraseAccount: async (userId) => {
         await mongoose.models.ChatProject.collection.deleteMany({ user: userId });

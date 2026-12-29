@@ -26,6 +26,8 @@ const teamShares = createTeamShares({
   deleteAclEntries: (...args) => db.deleteAclEntries(...args),
   getChatProject: (...args) => db.getChatProject(...args),
   findSharedLinkById: (...args) => db.findSharedLinkById(...args),
+  giveProjectToTeam: (...args) => db.giveProjectToTeam(...args),
+  takeProjectFromTeam: (...args) => db.takeProjectFromTeam(...args),
   recordAuditEntry: (...args) => db.recordAuditEntry(...args),
 });
 

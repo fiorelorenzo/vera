@@ -729,6 +729,7 @@ export default function ProjectWorkspace() {
         resourceId={projectId}
         name={project.name}
         team={takingFrom}
+        returnsTo={takingFrom != null && project?.teamId === takingFrom.id ? '' : undefined}
         onClose={() => setTakingFrom(null)}
         onDone={() => navigate('/projects')}
       />

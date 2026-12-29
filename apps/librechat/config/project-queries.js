@@ -9,10 +9,13 @@
  *   record    names records by id, or writes a new one; what may be done was decided by whoever called
  *   activity  the counters of the person's own chats, kept on the record whoever owns it
  *   marks     the person's own marks, links or deleted files, which go wherever they are
+ *   mover     gives a team a record, takes it back or passes it on, by what it says now; who may was decided by the caller, and
+ *             its spec stops it at each write and runs it again
  *   blocks    counts a team's record too, on purpose: an erasure may not say done while one still names the person
  */
 const DS = 'packages/data-schemas/src/methods';
 const METHODS = `${DS}/chatProject.ts`;
+const MOVERS = `${DS}/teamProjects.ts`;
 const RECORDS = 'src/services/projects/records.mjs';
 const LINKS = 'src/services/settings/repositories.mjs';
 
@@ -39,14 +42,23 @@ module.exports = {
   [`${METHODS}#moveUp`]: ['role', 2],
   [`${METHODS}#ids`]: ['spares', 3],
   [`${METHODS}#getChatProjectTrackerLinks`]: ['record', 1],
+  [`${MOVERS}#makeOwn`]: ['mover', 1],
+  [`${MOVERS}#remove`]: ['mover', 1],
+  [`${MOVERS}#owned`]: ['mover', 1],
+  [`${MOVERS}#giveProjectToTeam`]: ['mover', 3],
+  [`${MOVERS}#takeProjectFromTeam`]: ['mover', 1],
+  [`${MOVERS}#countTeamProjects`]: ['mover', 1],
+  [`${MOVERS}#findTeamsOfProjectsFrom`]: ['mover', 1],
+  [`${MOVERS}#handOnTeamProjects`]: ['mover', 1],
   [`${DS}/chatProjectParent.ts#assertChatProjectParent`]: ['spares', 1],
   [`${DS}/chatProjectSharing.ts#withoutEndedOwners`]: ['role', 1],
   [`${DS}/chatProjectSharing.ts#detachUnsharedChats`]: ['role', 1],
   [`${DS}/chatProjectSharing.ts#leaveUnreachableProjects`]: ['spares', 1],
   [`${DS}/conversation.ts#saveConvo`]: ['spares', 1],
   [`${DS}/conversation.ts#bulkSaveConvos`]: ['spares', 1],
-  [`${DS}/file.ts#detachFilesFromProjects`]: ['marks', 2],
-  [`${DS}/file.ts#detachAllUserFilesFromProjects`]: ['marks', 1],
+  [`${DS}/file.ts#detachFilesFromProjects`]: ['marks', 1],
+  [`${DS}/file.ts#detachFromTeamProjects`]: ['marks', 1],
+  [`${DS}/file.ts#detachAllUserFilesFromProjects`]: ['spares', 1],
   [`${DS}/share.ts#forgetOpenings`]: ['marks', 1],
   [`${RECORDS}#sharedWith`]: ['role', 1],
   [`${RECORDS}#list`]: ['role', 1],

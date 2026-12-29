@@ -1660,6 +1660,38 @@ export function createFileMethods(mongoose: typeof import('mongoose')): {
   }
 
   /**
+   * TENANT-ONLY. Takes off every team's project the ids no file record of the tenant holds any more, leaving aside the records
+   * of `going`, about to be deleted. `file_id` is not unique on its own, so an id another record still holds stays.
+   */
+  async function detachFromTeamProjects(
+    tenantId: string | null,
+    fileIds: string[],
+    going?: string,
+  ): Promise<void> {
+    const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument> | undefined;
+    if (!ChatProject || !teamsHeldOn() || fileIds.length === 0) {
+      return;
+    }
+    const File = mongoose.models.File as Model<IMongoFile>;
+    await installationWork('grant-change', async () => {
+      const held = new Set<string>(
+        await File.distinct('file_id', {
+          file_id: { $in: fileIds },
+          $and: [{ tenantId }],
+          ...(going ? { user: { $ne: going } } : {}),
+        }),
+      );
+      const gone = fileIds.filter((id) => !held.has(id));
+      if (gone.length > 0) {
+        await ChatProject.updateMany(
+          { teamId: { $ne: null }, $and: [{ tenantId }], file_ids: { $in: gone } },
+          { $pull: { file_ids: { $in: gone } }, $inc: { contextRevision: 1 } },
+        );
+      }
+    });
+  }
+
+  /**
    * Removes deleted file ids from the owner's Chat Projects so a project never
    * keeps a dangling reference, bumping the revision of every project it changes.
    */
@@ -1699,18 +1731,11 @@ export function createFileMethods(mongoose: typeof import('mongoose')): {
         ),
       );
       /* TENANT-ONLY: a team's project holds what a manager attached, under a record that is not theirs. */
-      if (teamsHeldOn()) {
-        await installationWork('grant-change', () =>
-          Promise.all(
-            [...idsByScope.values()].map(({ tenantId, fileIds }) =>
-              ChatProject.updateMany(
-                { teamId: { $ne: null }, $and: [{ tenantId }], file_ids: { $in: fileIds } },
-                drop(fileIds),
-              ),
-            ),
-          ),
-        );
-      }
+      await Promise.all(
+        [...idsByScope.values()].map(({ tenantId, fileIds }) =>
+          detachFromTeamProjects(tenantId, fileIds),
+        ),
+      );
     } catch (error) {
       logger.warn('[detachFilesFromProjects] Failed to detach deleted files from projects', error);
     }
@@ -1723,8 +1748,9 @@ export function createFileMethods(mongoose: typeof import('mongoose')): {
       return;
     }
     try {
+      /* TENANT-ONLY: a team's project is not theirs to empty: what goes of theirs leaves it by id. */
       await ChatProject.updateMany(
-        { user, 'file_ids.0': { $exists: true } },
+        { user, teamId: null, 'file_ids.0': { $exists: true } },
         { $set: { file_ids: [] }, $inc: { contextRevision: 1 } },
       );
     } catch (error) {
@@ -1822,6 +1848,20 @@ export function createFileMethods(mongoose: typeof import('mongoose')): {
       return { deletedCount: result.deletedCount, deletedFileIds, failedFileIds };
     }
     if (user) {
+      /* TENANT-ONLY: off the teams' projects first, while the records still say which ids are theirs. */
+      if (teamsHeldOn()) {
+        const theirs = await File.find({ user })
+          .select('file_id tenantId')
+          .lean<Array<Pick<IMongoFile, 'file_id' | 'tenantId'>>>();
+        for (const tenantId of new Set(theirs.map((file) => file.tenantId ?? null))) {
+          const ids = theirs.filter((file) => (file.tenantId ?? null) === tenantId);
+          await detachFromTeamProjects(
+            tenantId,
+            ids.map((file) => file.file_id),
+            user,
+          );
+        }
+      }
       const result = await File.deleteMany({ user });
       await detachAllUserFilesFromProjects(user);
       return result;

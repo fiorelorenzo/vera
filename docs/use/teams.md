@@ -10,7 +10,9 @@ The line shows only where you may make a team. Once you are in a team, your team
 
 ## What is shared with the team
 
-On the team's page, under **Shared**, are the projects and chats given to it, each with who shared it. Take one out from the menu beside it, where it is yours or your role allows it: it stays with whoever shared it. Your lists show each project once: under your own, under the first of your teams it was given to, or under what was shared with you.
+On the team's page, under **Shared**, are the projects and chats given to it, each with who shared it. Take one out from the menu beside it, where it is yours or your role allows it. Your lists show each project once: under your own, under the first of your teams it was given to, or under what was shared with you.
+
+A project given to a team you made becomes the team's. Whoever runs the team (a role that may change its settings) looks after it as an owner would, and everybody else, you included, has what the team or a grant gives them. It stays with the team if you leave it or your account is deleted. Taking it out gives it back to whoever it came from, private; closing the team gives it to whoever closes it. A chat you share, and anything given to the whole installation, stays yours. A file attached to the project is still read only by who attached it.
 
 Whoever can edit a project through a team they are in can also change its **Instructions**. Edit access given to them by name or by role does not allow it. **Previous versions**, under the text, shows what each change replaced; **Use this text** puts it back in the field, and nothing changes until you press **Save**. The owner can empty the versions with **Delete**.
 

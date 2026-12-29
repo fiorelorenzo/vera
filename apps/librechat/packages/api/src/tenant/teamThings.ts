@@ -24,6 +24,8 @@ export interface TeamThing {
   from: string;
   /** Whether it is the asker's own. */
   mine: boolean;
+  /** A project this team owns: taken out, it goes back to whom it is `from`. */
+  owned?: true;
   /** Whether the asker may take it from the team. */
   mayTake: boolean;
 }
@@ -112,8 +114,10 @@ export function createTeamThings({ mongoose, isOwnerServing }: TeamThingsDeps): 
         owner: string,
         /* What a team owns is nobody's by name. */
         mine = owner === viewer.id,
+        owned = false,
       ) =>
         things.set(id, {
+          ...(owned ? { owned: true as const } : {}),
           kind,
           id,
           name,
@@ -134,6 +138,7 @@ export function createTeamThings({ mongoose, isOwnerServing }: TeamThingsDeps): 
             `/projects/${id}`,
             owner,
             !teamOwned && owner === viewer.id,
+            String(project.teamId) === teamId,
           );
         }
       }

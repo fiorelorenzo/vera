@@ -12,7 +12,7 @@ const {
   createTeamsHandlers,
   createTeamThings,
   createInviteLimit,
-  teamHoldings,
+  createTeamHoldings,
 } = require('@librechat/api');
 const { isOwnerServing } = require('~/server/services/tenantChatShare');
 const { defaultTeamInvites } = require('~/server/services/tenantTeamInvites');
@@ -22,6 +22,8 @@ const { homeTeamName } = require('~/server/services/tenantAccess');
 const { requireJwtAuth } = require('~/server/middleware');
 const configMiddleware = require('~/server/middleware/config/app');
 const db = require('~/models');
+
+const { handOnProjects } = require('~/server/services/tenantTeamSuccession');
 
 const router = express.Router();
 
@@ -53,7 +55,8 @@ const handlers = createTeamsHandlers({
   mayMake: mayMakeTeam,
   inviteReach,
   homeName: (user) => homeTeamName(user.tenantId),
-  holdings: teamHoldings,
+  holdings: createTeamHoldings(db),
+  handOnTeamThings: (teamId, userId) => handOnProjects(teamId, userId),
   /* As the list of chats shared with a person judges a title. */
   titlePreflight: (req) =>
     createShareContentPreflight(req.config?.filters, {

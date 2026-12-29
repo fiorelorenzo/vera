@@ -53,6 +53,8 @@ export interface TeamSharesDeps
       | 'deleteAclEntries'
       | 'getChatProject'
       | 'findSharedLinkById'
+      | 'giveProjectToTeam'
+      | 'takeProjectFromTeam'
     > {
   teamsOn: (user: IUser) => boolean;
   /** Whether the account holds `sharing`. */
@@ -306,6 +308,13 @@ export function createTeamShares(deps: TeamSharesDeps): TeamShares {
       );
       if (resourceType === ResourceType.PROJECT) {
         await deps.noteSharedProject(resourceId);
+        /*
+         * A project given to a made team becomes that team's. Last, after the grant: a run that stops before it leaves a
+         * project shared with the team, which giving again finishes. The installation's own team owns nothing.
+         */
+        if (team.kind === 'made') {
+          await deps.giveProjectToTeam(resourceId, teamId);
+        }
       }
       return {
         id: teamId,
@@ -319,7 +328,7 @@ export function createTeamShares(deps: TeamSharesDeps): TeamShares {
 
     async removeFromTeam(asGiven) {
       const share = canonical(asGiven);
-      await takeable(share);
+      const { userId } = await takeable(share);
       const previous = snapshot(await entryOf(share));
       if (previous == null) {
         return;
@@ -333,12 +342,20 @@ export function createTeamShares(deps: TeamSharesDeps): TeamShares {
           previous,
           written: null,
         },
-        () =>
-          deps.deleteAclEntries({
+        async () => {
+          /*
+           * The one path by which the owning team's row goes: the record stops being the team's first, while the row
+           * still says who may ask again if this stops half way.
+           */
+          if (resourceType === ResourceType.PROJECT) {
+            await deps.takeProjectFromTeam(resourceId, teamId, userId);
+          }
+          await deps.deleteAclEntries({
             ...principalOf(teamId),
             resourceType,
             resourceId: new Types.ObjectId(resourceId),
-          }),
+          });
+        },
       );
     },
   };
