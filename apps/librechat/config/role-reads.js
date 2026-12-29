@@ -101,6 +101,7 @@ const ROLE_READS = {
   'api/server/services/quickPrompts/index.js': [['record'], 1, 0],
   'api/server/services/tenantBuilder.js': [['admin'], 1, 0],
   'api/server/services/tenantErasure.js': [['principals'], 1, 0],
+  'api/server/services/tenantExport.js': [['record'], 1, 0],
   'api/server/services/tenantGuests.js': [['guest'], 3, 0],
   'api/server/services/tenantInvites.js': [['guest', 'by-name'], 2, 1],
   'api/server/services/tenantMcpCall.js': [['record'], 1, 0],

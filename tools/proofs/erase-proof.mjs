@@ -296,7 +296,8 @@ async function download(person, token, work) {
 
 /** `veractl export` as an operator runs it, and its archive unpacked on this machine. */
 async function operatorExport(label, args, work) {
-  const dir = `/root/proof/operator-${label}`;
+  // Not under /root, which the installer's user (uid 1000) may not enter.
+  const dir = `/srv/operator-export-${label}`;
   await dx(["sh", "/root/install.sh", "--root", ROOT, "export", "--out", dir, ...args]);
   const made = (await dx(["ls", "-A", dir])).stdout.split("\n").filter(Boolean);
   if (made.length !== 1) throw new Error(`the ${label} export left ${made.length} files`);
