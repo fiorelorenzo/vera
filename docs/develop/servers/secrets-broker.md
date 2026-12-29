@@ -101,6 +101,30 @@ Two types are for a run that has to reach a cloud account or a database without 
 
 `GET /v1/access` says who held which key and when, from the broker's audit chain rather than the ledger (which forgets an ended lease after a day): one row per lease with the key, the holder (a machine or a job, and the person), when it was issued, how often it was used and when last, when and how it ended (released, revoked and by whom, expired), the scope and the approval that served it; and one row per refused ask, with its reason. It can be narrowed by `secret`, `person` (the holder) and `since`, newest first, at most 1,000 rows. It holds no value, because the chain holds none. `src/secrets/secret-access.mjs` counts the rows per key (who held it, how often) and per person (which keys), which is what the Access views draw.
 
+## What a service asks for
+
+A service of the installation asks for the credentials it uses instead of being given copies of their files (`asked.mjs`, `src/secrets/asked-reader.mjs`).
+
+- `POST /v1/credentials { name }` answers `{ name, value }`; `GET /v1/credentials` says whether each of the service's names can be given, with no value, which is
+  what `veractl doctor` asks (`asks <service>`). A name with no file at all is a provider nobody gave a key: `doctor` says it is not provided and passes. A file
+  that is there and does not open fails it.
+- The service proves itself with a key of its own, `<state>/ask/<service>.key`, made by `render`: it is mounted with that one file and the broker with the folder.
+  The key opens these two routes and no other, and no other key opens them. To replace it, write a new one into the same file, or delete it and run `veractl up`,
+  which makes one and starts the service again on it.
+- A service may ask only for the names the render would otherwise copy to it (`askedRefs`, `src/secrets/asked-names.mjs`).
+- The service holds a value for 30 s with no ask, then asks again, so a changed or revoked key is seen within that with no restart. A refusal drops the held value
+  at once. A broker that does not answer is no revocation: the held value stays in use for up to **15 minutes** from when it was last given, **which is the longest a
+  revoked or changed key can live while the broker is down**. With none to hold, the ask is tried again after 250 ms, 1 s and 2 s (2 s for each attempt) and then
+  fails, saying the broker does not answer. A job nobody is waiting for (the skills learner, project notes) then waits and is taken up again, with no try counted
+  against it. A broker that runs but answers 5xx counts as no answer too: while the tenant file does not load it answers 503, and what a service holds stays in
+  use for those 15 minutes, a revoked key included.
+- The audit chain holds (`credential.ask`) the first refusal of each service and reason as it happens, a key that is no service's included, and the others of its hour
+  as one line with their count; and what was given as one line for each service and name in an hour, with the count. The counted lines are written when the hour
+  ends or the broker stops (a broker that is killed loses the open hour's). Never a value. A refusal is answered even when its line cannot be written.
+- While an update is under way its render keeps the copies the containers before it still read; they are removed when it finishes, or when it fails so late that
+  the release stays. A rollback's render, and the one
+  that undoes a failed update, is the release's own: one from before writes its copies again.
+
 ## Audit
 
 The broker keeps an audit chain of its own (`<services' state>/broker/audit.jsonl`, keyed by `audit.key` beside it, the same chain as the Settings service's: `src/services/settings/audit.mjs`, 0600, appended only, each entry carries the MAC of the one before). Every issue (`lease.issue`), use (`lease.use`), release, revoke (`lease.revoke`, with who ended it), expiry (`lease.expire`, written by a sweep every 15 s or when the lease is next touched) and job token (`job.mint`, `job.revoke`) is an entry, a refusal too, and no answer is given if its entry cannot be written. An entry names the key (as `target`), the holder, the lease and how it ended; never the value and never a token. The Settings service writes its own `secret.read` entry for a machine's lease as before (with the lease id).
@@ -109,7 +133,7 @@ The broker keeps an audit chain of its own (`<services' state>/broker/audit.json
 
 The ledger (`<services' state>/broker/leases.json`, 0600, rewritten whole after every change) holds no value and no token: a lease is an id, its holder, its key's name and its times; a job token is kept as a SHA-256. It is read when the broker starts, so a restart of the broker (an `up` that recreates its container in the middle of a run) loses no lease and forgets no revocation. It is in the services' state, so a backup carries it (`svc-state`), and a restore brings leases that end by their clocks.
 
-The broker holds the vault key, the ring beside it (`vault-keys/`, with the wrapped keys and the wrapping key), the credentials folder and the tenant read-only (`compose.yml`; `src/cli/compose.test.mjs` pins it: it is the one service besides Settings that may open the vault). Settings still seals a value into a key's file when a person sets it (it reads none to give it on). A broker that does not answer is a 502 `SECRETS_UNAVAILABLE` for a machine and nothing else: no caller falls back to a value read elsewhere. `veractl doctor` reports a broker that is not running like any other service of the install.
+The broker holds the vault key, the ring beside it (`vault-keys/`, with the wrapped keys and the wrapping key), the credentials folder and the tenant read-only (`compose.yml`; `src/cli/compose.test.mjs` pins it: it is the one service besides Settings that may open the vault), and the folder of the asking services' keys. Settings still seals a value into a key's file when a person sets it (it reads none to give it on). A broker that does not answer is a 502 `SECRETS_UNAVAILABLE` for a machine and nothing else: no caller falls back to a value read elsewhere. `veractl doctor` reports a broker that is not running like any other service of the install.
 
 ## Using a leased key from a sandbox run: `vera-lease`
 
