@@ -23,18 +23,17 @@ function state(composeText) {
   return dir;
 }
 
-test("teams wait for the release a rollback goes back to to know person accounts and team shares", () => {
+test("teams wait for the release a rollback goes back to to know person accounts, team shares and their own Vera", () => {
   const older = state("name: vera\nservices: {}\n");
-  const half = state("name: vera\nx-vera-knows: [person-accounts]\n");
-  const knowing = state("name: vera\nx-vera-knows: [person-accounts, team-shares]\n");
+  const half = state("name: vera\nx-vera-knows: [person-accounts, team-shares]\n");
+  const knowing = state("name: vera\nx-vera-knows: [person-accounts, team-shares, own-vera]\n");
   const fresh = state();
   try {
     assert.equal(teamsRefusal(older, { ownVera: true }), TEAMS_REFUSAL);
     assert.equal(teamsRefusal(half, { ownVera: true }), TEAMS_REFUSAL);
     assert.equal(teamsRefusal(knowing, { ownVera: true }), null);
     assert.equal(teamsRefusal(fresh, { ownVera: true }), null);
-    /* and, until people of a team have a Vera of their own, everywhere */
-    assert.equal(teamsRefusal(knowing), TEAMS_REFUSAL);
+    assert.equal(teamsRefusal(knowing), null);
   } finally {
     for (const dir of [older, half, knowing, fresh]) rmSync(dir, { recursive: true, force: true });
   }
@@ -46,8 +45,10 @@ test("this release says it knows what teams write", () => {
 
 test("the loader and Settings refuse a tenant file that turns teams on", async () => {
   const dir = mkdtempSync(join(tmpdir(), "teams-tenant-"));
+  /* An installation whose rollback would land on a release that serves a person of a team nothing. */
+  const behind = state("name: vera\nx-vera-knows: [person-accounts, team-shares]\n");
   const was = process.env.VERA_STATE;
-  process.env.VERA_STATE = dir;
+  process.env.VERA_STATE = behind;
   try {
     const text = readFileSync(join(repo, "examples/tenants/example/tenant.yaml"), "utf8");
     const tenant = parse(text);
@@ -59,5 +60,6 @@ test("the loader and Settings refuse a tenant file that turns teams on", async (
     if (was === undefined) delete process.env.VERA_STATE;
     else process.env.VERA_STATE = was;
     rmSync(dir, { recursive: true, force: true });
+    rmSync(behind, { recursive: true, force: true });
   }
 });

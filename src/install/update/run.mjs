@@ -616,7 +616,7 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
       // What this run leaves to go back to: the release that runs now for an update, the recorded one for a rollback.
       const goesBackTo = plan.kind === "update" ? L.product : join(p.previousDir, "product");
       if (tenantFile()?.features?.teams === true && !knowsTeams(goesBackTo)) {
-        throw new UpdateError(`features.teams is true in tenant.yaml and the release ${plan.kind === "update" ? "that runs now, which a rollback would go back to," : "this goes back to"} does not know person accounts and artifacts shared with a team: set it to false first. Nothing was changed`, { code: "refused" });
+        throw new UpdateError(`features.teams is true in tenant.yaml and the release ${plan.kind === "update" ? "that runs now, which a rollback would go back to," : "this goes back to"} does not know person accounts and artifacts shared with a team, or gives a person of a team no Vera of their own: set it to false first. Nothing was changed`, { code: "refused" });
       }
       if (plan.kind === "update") {
         // The release that runs now may be updated to itself when its Hindsight vectors belong to another model than it renders: that update is what re-embeds them.
