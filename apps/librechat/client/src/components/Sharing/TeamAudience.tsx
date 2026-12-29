@@ -4,6 +4,7 @@ import { PrincipalType } from 'librechat-data-provider';
 import type { AccessRoleIds, TPrincipal } from 'librechat-data-provider';
 import type { Level } from './AudiencePeople';
 import { useTeams, useTeamPeople } from '~/data-provider/Teams';
+import type { Team } from '~/data-provider/Teams';
 import { LevelSelect } from './AudiencePeople';
 import TeamMark from '~/components/Teams/TeamMark';
 import { useAuthContext, useLocalize } from '~/hooks';
@@ -33,6 +34,7 @@ export default function TeamAudience({
   madeTeamStays = false,
   everyone = false,
   chat = false,
+  offers,
   onSet,
   testId,
 }: {
@@ -48,6 +50,8 @@ export default function TeamAudience({
   everyone?: boolean;
   /** A chat has its own words where the language agrees them with what is shared. */
   chat?: boolean;
+  /** Which of the person's teams may be given it here; all of them that let the person put things in, when not said. */
+  offers?: (team: Team) => boolean;
   /** `role` undefined takes the thing from the team. */
   onSet: (team: TPrincipal, role: AccessRoleIds | undefined) => void;
   testId: string;
@@ -58,7 +62,10 @@ export default function TeamAudience({
   const teams = list?.teams ?? [];
   const given = [...held, ...chosen].filter(isTeam);
   /* The installation's team takes anybody of it; a made team asks for the permission to put things in. */
-  const offered = teams.filter((team) => team.kind === 'home' || team.can.includes('content.add'));
+  const offered = teams.filter(
+    (team) =>
+      (team.kind === 'home' || team.can.includes('content.add')) && (offers?.(team) ?? true),
+  );
   const rows = new Map<string, { id: string; name: string; offered: boolean }>();
   for (const team of offered) {
     rows.set(team.id, { id: team.id, name: team.name, offered: true });
