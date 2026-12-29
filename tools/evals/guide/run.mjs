@@ -22,6 +22,7 @@ const skills = new Map(
     const body = readFileSync(join(ROOT, "skills", tree, name, "SKILL.md"), "utf8");
     const description = /^description: (.+)$/m.exec(body)[1];
     const files = new Map(guideReferences(ROOT, door).map(([file, text]) => [`skills/${name}/references/${file}`, text]));
+    files.set(`skills/${name}/SKILL.md`, body);
     return [name, { body, description, files }];
   }),
 );
@@ -38,9 +39,13 @@ ${[...skills].map(([name, { description }]) => `- ${name}: ${description}`).join
 
 function run(name, input) {
   if (name === "skill") return skills.get(input.skillName)?.body ?? `Error: no skill ${input.skillName}`;
-  for (const { files } of skills.values()) if (files.has(input.path)) return files.get(input.path);
+  const path = skillPath(input.path);
+  for (const { files } of skills.values()) if (files.has(path)) return files.get(path);
   return `Error: no file ${input.path}`;
 }
+
+/** The head takes a skill's file with or without `skills/` before it. */
+const skillPath = (path) => `skills/${String(path).replace(/^skills\//, "")}`;
 
 const titleOf = (page, language) => {
   const [door, name] = page.split("/");
@@ -64,7 +69,7 @@ try {
         role: "user",
         content: calls.map((call) => {
           const content = run(call.name, call.input);
-          const read = call.name === "read_file" && !content.startsWith("Error") ? pageOf(call.input.path) : null;
+          const read = call.name === "read_file" && !content.startsWith("Error") ? pageOf(skillPath(call.input.path)) : null;
           if (read && !opened.includes(read)) opened.push(read);
           return { type: "tool_result", tool_use_id: call.id, content };
         }),

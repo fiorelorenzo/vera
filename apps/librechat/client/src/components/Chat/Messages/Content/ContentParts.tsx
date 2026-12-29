@@ -1721,14 +1721,6 @@ const ContentParts = memo(function ContentParts(props: ContentPartsProps) {
                               resumeAuthors={props.resumeAuthors ?? messageContent.resumeAuthors}
                             />
                             <SourcesList />
-                            {!props.edit && (
-                              <GuideSources
-                                content={props.content}
-                                writing={
-                                  props.isLatestMessage === true && props.isSubmitting === true
-                                }
-                              />
-                            )}
                           </AnswerSourcesProvider>
                         </CodeSourcesProvider>
                       </ArrivalProvider>
@@ -1737,6 +1729,12 @@ const ContentParts = memo(function ContentParts(props: ContentPartsProps) {
                 </MCPAppSuppressionContext.Provider>
               )}
             </SubagentAttachmentsContext.Provider>
+            {!props.edit && (
+              <GuideSources
+                content={props.content}
+                writing={props.isLatestMessage === true && props.isSubmitting === true}
+              />
+            )}
             {/* TENANT-ONLY: the message card for calls no part holds, and for every call where columns draw the parts. */}
             {!props.edit && (
               <LooseSends

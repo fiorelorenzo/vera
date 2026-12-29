@@ -21,7 +21,8 @@ export function guidePagesRead(
       continue;
     }
     const call = part[ContentTypes.TOOL_CALL] as ReadCall | undefined;
-    if (call?.name !== 'read_file' || !call.output || call.output.startsWith('Error')) {
+    /* The head begins a file it read with its name; an error or a stopped call begins otherwise. */
+    if (call?.name !== 'read_file' || !call.output?.startsWith('File: ')) {
       continue;
     }
     const path = parseJsonField(call.args, 'path') || parseJsonField(call.args, 'file_path');

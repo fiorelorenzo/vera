@@ -11,5 +11,5 @@ test("a reference file is the page of its reader, and nothing else is a page", (
 test("right means the page was opened and named, whatever the case of the name", () => {
   const asked = { expected: "use/memory", title: "Memory" };
   assert.deepEqual(score({ ...asked, opened: ["use/memory"], answer: 'From the guide page "memory".' }), { opened: true, named: true });
-  assert.deepEqual(score({ ...asked, opened: [], answer: "Press Forget." }), { opened: false, named: false });
+  assert.deepEqual(score({ ...asked, opened: [], answer: "Your memory stays." }), { opened: false, named: false });
 });

@@ -8,5 +8,7 @@ export function pageOf(path) {
 }
 
 export function score({ expected, title, opened, answer }) {
-  return { opened: opened.includes(expected), named: answer.toLowerCase().includes(title.toLowerCase()) };
+  /* Quoted, as the skills ask: a word such as "files" is in any answer about them. */
+  const quoted = new RegExp(`["“«]${title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[.,]?["”»]`, "i");
+  return { opened: opened.includes(expected), named: quoted.test(answer) };
 }

@@ -1,10 +1,10 @@
-import { memo, useContext } from 'react';
+import { memo } from 'react';
 import { useSetAtom } from 'jotai';
 import { useSetRecoilState } from 'recoil';
 import { BookOpen, ChevronRight } from 'lucide-react';
 import type { TMessageContentParts } from 'librechat-data-provider';
 import { useOptionalRightPanel } from '~/components/RightPanel/RightPanelContext';
-import { AuthContext } from '~/hooks/AuthContext';
+import { useShareContext } from '~/Providers/ShareContext';
 import { guidePanelPageAtom, useOpenGuide } from './state';
 import { guidePagesRead } from './sources';
 import { useLocalize } from '~/hooks';
@@ -71,9 +71,9 @@ function GuideSources({
   /** The answer is still being written: the rows wait, so that nothing moves under the text. */
   writing: boolean;
 }) {
-  /* A shared chat is read without signing in, and the guide takes a session: no row there. */
-  const signedIn = useContext(AuthContext)?.isAuthenticated === true;
-  const ids = writing || !signedIn ? [] : guidePagesRead(content);
+  /* A shared copy has no place to open a page: no row there. */
+  const { isSharedConvo } = useShareContext();
+  const ids = writing || isSharedConvo === true ? [] : guidePagesRead(content);
   /* The guide is read only for an answer that used it. */
   return ids.length > 0 ? <Rows ids={ids} /> : null;
 }
