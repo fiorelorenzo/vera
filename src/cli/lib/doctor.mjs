@@ -41,6 +41,7 @@
 // outright rather than reporting the honest "nothing to check yet" a brand-new tenant needs.
 // `(a)`/`(b)` and `planFeatureChecks` stay real either way; neither ever touches the network.
 import { agentsModeAdvice, agentsModeLine, ownAgentsOn } from "../../shared/own-agents.mjs";
+import { SKIPS_OWN_SCHEDULES, rollbackHoldsOwnAgents } from "../../install/update/way-back.mjs";
 import { clientsDir as installClientsDir, subscriptionProxyPort } from "../../tenant/install.mjs";
 import { DEFAULT_SUBSCRIPTION_PROXY_PORT, ProxyError, createProxyClient, readManagementKey, subscriptionProxyUrl } from "../../providers/subscription-proxy.mjs";
 import { existsSync, readFileSync } from "node:fs";
@@ -516,6 +517,12 @@ export function checkNoStaticAwsKey(tenant) {
   return { name: "aws-static-key", status: "pass" };
 }
 
+/** Agents of one's own held back for the sake of a rollback, in one line; null where they are on, or off for any other reason. */
+export function checkOwnAgentsHeld(stateDir, env = process.env) {
+  const held = ownAgentsOn(stateDir, env) ? null : rollbackHoldsOwnAgents(stateDir, env);
+  return held && { name: "own-agents", status: "warn", reason: `agents of one's own are off: \`veractl rollback\` would go back to ${held.version ?? "a release with no version on record"}, older than ${SKIPS_OWN_SCHEDULES}, which switches their scheduled chats off; the next update turns them on` };
+}
+
 /** With one builder on the head, the `access.agents` line a tenant file still holds does nothing: said, never a failure. */
 export function checkAccessAgents(tenantDir, stateDir, env = process.env) {
   if (!ownAgentsOn(stateDir, env)) return null;
@@ -722,6 +729,7 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
   const subscriptionProxy = tenant.features.subscriptionProxy ? [offline ? skip("subscription-proxy") : await checkSubscriptionProxy(tenant, { compose, clientsDir })] : [];
   const installServers = checkInstallServers(tenant);
   const accessAgents = checkAccessAgents(resolvedTenantDir, defaultOutDir(tenant.id));
+  const ownAgents = checkOwnAgentsHeld(defaultOutDir(tenant.id));
   const sandboxImage = checkSandboxImage(tenant, installedRecord(tenant.id), installEnv.VERA_LOADED_SANDBOX_IMAGE);
   const workspaceRunTimeout = checkWorkspaceRunTimeout(tenant);
   const composeEnv = join(defaultOutDir(tenant.id), "compose.env");
@@ -734,7 +742,7 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
   // The paths a host firewall cuts, each asked from inside a container, the way an agent and Hindsight reach it.
   const paths = offline ? [{ name: "paths", status: "skipped", reason: "offline" }] : [...(await checkSocketPaths(tenant)), ...(await checkMetadataReach(tenant))];
   const anyFail = [...features, ...servers, door, apps, ...services, gates, handoffs, ...access, ...skills, ...search, ...gws, ...subscriptionProxy, ...installServers, ...paths, ...code, openid, sharepoint, openidAccounts, peopleAddresses, teamAccounts, awsStaticKey, bedrockCredential, ...bedrockModels, residency, sandboxImage, sandboxRun, desktopRun, fileStorage, ...(memoryDatabase ? [memoryDatabase] : [])].some((c) => c.status === "fail");
-  const report = { unstamped, recordOwners, accessAgents, features, servers, door: { name: tenant.domain, ...door }, apps, services, gates, handoffs, access, skills, search, gws, subscriptionProxy, installServers, paths, openid, sharepoint, openidAccounts, peopleAddresses, teamAccounts, awsStaticKey, bedrockCredential, bedrockModels, residency, sandboxImage, sandboxRun, desktopRun, workspaceRunTimeout, ownerRefusals, code, fileStorage, memoryDatabase };
+  const report = { unstamped, recordOwners, accessAgents, ownAgents, features, servers, door: { name: tenant.domain, ...door }, apps, services, gates, handoffs, access, skills, search, gws, subscriptionProxy, installServers, paths, openid, sharepoint, openidAccounts, peopleAddresses, teamAccounts, awsStaticKey, bedrockCredential, bedrockModels, residency, sandboxImage, sandboxRun, desktopRun, workspaceRunTimeout, ownerRefusals, code, fileStorage, memoryDatabase };
   if (json) {
     log(JSON.stringify(report, null, 2));
   } else {
@@ -772,6 +780,7 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
     if (memoryDatabase) log(`${memoryDatabase.name}: ${memoryDatabase.status} (${memoryDatabase.reason})`);
     log(`residency: ${residency.status}${residency.reason ? ` (${residency.reason})` : ""}`);
     if (accessAgents) log(`${accessAgents.name}: ${accessAgents.status} (${accessAgents.reason})`);
+    if (ownAgents) log(`${ownAgents.name}: ${ownAgents.status} (${ownAgents.reason})`);
   }
 
   return { report, exitCode: anyFail ? 1 : 0 };

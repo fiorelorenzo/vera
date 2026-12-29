@@ -22,7 +22,7 @@ Le password e le chiavi che una persona ha salvato qui sono chiuse con una chiav
 
 - I progetti condivisi almeno una volta con i colleghi passano al titolare, con tutto ciò che vi è scritto.
 - Un piano Claude o ChatGPT usato da altri passa al titolare.
-- Gli artefatti che altri vedono, le skill di squadra e gli agenti condivisi restano, senza il nome della persona.
+- Gli artefatti che altri vedono, le skill del team e gli agenti condivisi restano, senza il nome della persona.
 
 ## Cosa resta
 

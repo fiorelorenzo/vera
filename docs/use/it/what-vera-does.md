@@ -1,6 +1,6 @@
 # Cosa fa Vera
 
-Vera è un assistente per una persona o una piccola squadra, in una chat sul web o sul telefono. Ricorda ciò che conta, può eseguire script sui file e guidare un browser per te, e un'azione impostata per chiedere aspetta il tuo sì.
+Vera è un assistente per una persona o un piccolo team, in una chat sul web o sul telefono. Ricorda ciò che conta, può eseguire script sui file e guidare un browser per te, e un'azione impostata per chiedere aspetta il tuo sì.
 
 - **Agenti.** Un'installazione ha uno o più agenti, nel selettore della chat, ognuno con le sue istruzioni, la sua immagine e i suoi strumenti, e nient'altro. L'agente di un'identità (la tua posta, il tracker di un cliente) non raggiunge gli strumenti di un'altra, perché non gli sono mai collegati.
 - **Memoria.** Ogni persona ha un archivio di lungo periodo sul server dell'installazione, e l'installazione ne ha uno per il gruppo. Scrivere in quello di gruppo mostra prima una scheda da approvare.
