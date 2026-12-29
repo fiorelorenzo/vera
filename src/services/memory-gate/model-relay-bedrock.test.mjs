@@ -110,14 +110,16 @@ test("a wrong key, another path, a request that names no model and a stream are 
   assert.equal(aws.calls.imds.length, 0);
 });
 
-test("Bedrock's refusal is passed on as an Anthropic error with its status and wait, and a broker that has made no credentials is a 503 that names it, with no call made", async () => {
+test("Bedrock's refusal is held as a 503, and a broker that has made no credentials is a 503 that names it, with no call made", async () => {
   const role = roleOf();
   const aws = stubAws({ role, invoke: () => new Response(JSON.stringify({ message: "Too many requests, please wait" }), { status: 429, headers: { "content-type": "application/json", "retry-after": "5" } }) });
   const socket = await start({ aws, role });
   const throttled = await post(socket, "/v1/messages");
-  assert.equal(throttled.status, 429);
-  assert.deepEqual(throttled.json, { type: "error", error: { type: "rate_limit_error", message: "Bedrock answered 429: Too many requests, please wait" } });
-  assert.equal(throttled.headers["retry-after"], "5");
+  // Held, not passed on: Hindsight drops for good what a limit reaches it after its three tries.
+  assert.equal(throttled.status, 503);
+  assert.equal(throttled.json.error.type, "overloaded_error");
+  assert.equal((await post(socket, "/v1/messages")).status, 503);
+  assert.equal(aws.calls.bedrock.length, 1);
 
   const bare = stubAws({ role });
   const noCredentials = await post(await start({ aws: bare, role, empty: true }), "/v1/messages");
@@ -130,11 +132,10 @@ test("Bedrock's refusal is passed on as an Anthropic error with its status and w
   assert.ok(![noCredentials, ended].some((r) => JSON.stringify(r).includes(role.secretAccessKey)));
 });
 
-test("credentials the endpoint does not accept are Bedrock's 403 in Anthropic's shape, which Hindsight does not retry", async () => {
+test("credentials the endpoint does not accept are held, never Bedrock's 403, which Hindsight does not retry", async () => {
   const role = roleOf();
   const socket = await start({ aws: stubAws({ role: roleOf() }), role });
   const res = await post(socket, "/v1/messages");
-  assert.equal(res.status, 403);
-  assert.equal(res.json.error.type, "permission_error");
-  assert.match(res.json.error.message, /UnrecognizedClientException/);
+  assert.equal(res.status, 503);
+  assert.equal(res.json.error.type, "overloaded_error");
 });
