@@ -337,6 +337,8 @@ export interface FireResult {
     | 'user_missing'
     | 'user_deleting'
     | 'terms_not_accepted'
+    /** TENANT-ONLY: an agent of a person's own where the installation has them off. */
+    | 'own_agents_off'
     | 'permission_revoked'
     | 'project_deleted'
     | 'project_required'

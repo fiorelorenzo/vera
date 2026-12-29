@@ -3634,6 +3634,7 @@
   "com_ui_schedules_filter_active": "Attive",
   "com_ui_schedules_filter_failing": "Con errori",
   "com_ui_schedules_filter_none": "Nessuna pianificazione corrisponde a questo filtro.",
+  "com_ui_schedule_own_agents_off": "Saltata finché i tuoi agenti sono spenti. Riparte quando tornano attivi.",
   "com_ui_schedule_when": "Quando",
   "com_ui_schedule_next": "Prossima",
   "com_ui_schedule_next_none": "Non in programma",
