@@ -284,6 +284,24 @@ async function ownFavorites(req, favorites) {
 }
 
 /**
+ * What a save of `favorites` stores. With `VERA_OWN_AGENTS` off the person is not shown the pins of their own agents, so a
+ * save says nothing of them: the stored ones stay, to be there when it is on again.
+ * @param {import('express').Request} req
+ * @param {{ agentId?: string, spec?: string }[]} favorites
+ */
+async function favoritesToStore(req, favorites) {
+  const shown = await ownFavorites(req, favorites);
+  if (process.env.VERA_OWN_AGENTS === 'true') {
+    return shown;
+  }
+  const stored = (await db().getUserById(req.user.id, 'favorites'))?.favorites ?? [];
+  const unseen = stored
+    .filter((favorite) => voicesOfFavorite(favorite).length > 0)
+    .map(({ agentId, spec }) => (agentId ? { agentId } : { spec }));
+  return [...shown, ...unseen];
+}
+
+/**
  * For a project's routes: a voice of a person's own is a voice id only for a saved agent of the asker's; a draft, which may
  * be thrown away with no trace, takes no project.
  */
@@ -310,5 +328,6 @@ module.exports = {
   ownAgentReadOnly,
   ownAgentPermissions,
   ownFavorites,
+  favoritesToStore,
   ownProjectVoice,
 };

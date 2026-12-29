@@ -1343,7 +1343,7 @@ describe('the old builder, where there is one builder', () => {
     expect(ids(await listed('sync'), false)).toContain('agent_shared');
 
     delete process.env.VERA_OWN_AGENTS;
-    expect(ids(await listed('owner'), false)).toEqual([]);
+    expect(ids(await listed('owner'), false)).toEqual([mine.voice.replace('own-', 'agent_own_')]);
     process.env.VERA_OWN_AGENTS = 'true';
   });
 

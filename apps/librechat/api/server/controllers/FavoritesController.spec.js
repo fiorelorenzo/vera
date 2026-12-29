@@ -257,6 +257,24 @@ describe('FavoritesController', () => {
     });
   });
 
+  describe('with people’s own agents off', () => {
+    it('keeps the pins of their own agents that a save cannot name, and shows none', async () => {
+      const own = { agentId: `agent_own_${'a'.repeat(24)}` };
+      const model = { model: 'm', endpoint: 'e' };
+      getUserById.mockResolvedValue({ favorites: [own, { model: 'old', endpoint: 'e' }] });
+      updateUser.mockImplementation(async (_id, update) => update);
+      const res = { status: jest.fn().mockReturnThis(), json: jest.fn() };
+
+      await updateFavoritesController(
+        { user: { id: 'user-123' }, body: { favorites: [model] } },
+        res,
+      );
+
+      expect(updateUser).toHaveBeenCalledWith('user-123', { favorites: [model, own] });
+      expect(res.json).toHaveBeenCalledWith([model]);
+    });
+  });
+
   describe('getFavoritesController', () => {
     it('returns the user favorites array', async () => {
       const favorites = [{ agentId: 'a1' }, { spec: 's1' }];
