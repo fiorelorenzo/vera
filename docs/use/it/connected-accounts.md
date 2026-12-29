@@ -21,7 +21,7 @@ Con il permesso, premi **Aggiungi un connettore** e segui i passi. È solo tuo. 
 
 ## Il tuo piano Claude o ChatGPT
 
-Dove l'installazione usa i piani, gli account del tuo piano stanno in **Impostazioni**, **Account**.
+Dove l'installazione usa i piani, gli account del tuo piano stanno in **Impostazioni**, **Account**. Quando uno è scollegato o al limite, il lavoro sulle tue memorie aspetta, nulla va perso, e riprende quando l'account torna a rispondere. Vera ti avvisa una volta quando serve un nuovo accesso.
 
 ## La tua chiave API
 
