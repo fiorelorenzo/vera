@@ -12,7 +12,7 @@ const { MongoMemoryServer } = require('mongodb-memory-server');
 const { createModels, createMethods } = require('@librechat/data-schemas');
 const { createExports, KEPT_MS } = require('../tenantExport');
 const { createStaging } = require('../tenantExportBundle');
-const { EXPORTERS } = require('../tenantExportHead');
+const { EXPORTERS, TEAM } = require('../tenantExportHead');
 const { createFileReader } = require('../tenantErasureFiles');
 const { exportHeaders } = require('../tenantIdentity');
 const { IDENTITY_ENV } = require('../../../test/identity');
@@ -293,6 +293,167 @@ describe('a person’s export', () => {
       state: 'failed',
       failure: { part: 'pages', code: 'large' },
     });
+  });
+
+  it('writes an installation as a folder a person and the team’s, and one ended person alone', async () => {
+    const everybody = [
+      { userId: ADA, email: 'ada@example.com' },
+      { userId: BEA, email: 'bea@example.com' },
+    ];
+    const exports_ = make({
+      accountOf: async () => ({ email: 'ada@example.com' }),
+      accountsOf: async (subject) =>
+        everybody.filter((each) => !subject || each.userId === subject),
+      teamExporter: TEAM,
+      teamContext: () => ({
+        db: mongoose.connection.db,
+        models: (name) => mongoose.models[name]?.collection.collectionName ?? name,
+      }),
+    });
+    await mongoose.connection.collection('verateams').insertOne({ name: 'the research team' });
+    const whole = await exports_.request('installation:t', { requestedBy: ADA });
+    await exports_.run(whole.ref);
+    expect(await exports_.view('installation:t')).toMatchObject({ state: 'ready' });
+    const entries = await unzipped(path.join(root, 'exports', `${whole.ref}.zip`));
+    const names = Object.keys(entries);
+    expect(names).toContain('people/ada@example.com/account/profile.json');
+    expect(names).toContain('people/bea@example.com/pages/Notes.md');
+    expect(entries['people/bea@example.com/pages/Notes.md']).toBe(`page of ${BEA}`);
+    expect(entries['team/teams/teams.json']).toContain('the research team');
+    for (const [name, content] of Object.entries(entries)) {
+      if (name.startsWith('people/ada@example.com/')) {
+        expect(content).not.toContain('bea-');
+      }
+    }
+
+    /** Narrowed to one person it is another export, which replaces the one waiting. */
+    const one = await exports_.request('installation:t', { requestedBy: ADA, subject: BEA });
+    expect(one.ref).not.toBe(whole.ref);
+    await exports_.run(one.ref);
+    const narrowed = Object.keys(await unzipped(path.join(root, 'exports', `${one.ref}.zip`)));
+    expect(
+      narrowed.filter(
+        (name) => name !== 'index.html' && !name.startsWith('people/bea@example.com/'),
+      ),
+    ).toEqual([]);
+
+    /** Erasing somebody takes with it every export that holds them. */
+    expect(await exports_.erase(BEA)).toBe(1);
+    expect(await exports_.view('installation:t')).toEqual({ state: 'none' });
+  });
+
+  it('keeps what a person made for themselves out of the team’s folder', async () => {
+    const [own, shared, team] = [0, 1, 2].map(() => new mongoose.Types.ObjectId());
+    const [adas, beas] = [ADA, BEA].map((id) => new mongoose.Types.ObjectId(id));
+    const insert = (name, rows) => mongoose.connection.collection(name).insertMany(rows);
+    await insert('agents', [
+      { _id: own, author: adas, name: 'zz ada private agent' },
+      { _id: shared, author: beas, name: 'zz everybody agent' },
+      { _id: team, author: beas, name: 'zz team agent', teamId: 'x' },
+    ]);
+    await insert('chatprojects', [
+      { user: ADA, name: 'zz ada private project', instructions: 'mine' },
+      { user: BEA, name: 'zz bea private project' },
+      { user: BEA, name: 'zz team project', teamId: 'x' },
+    ]);
+    await insert('aclentries', [
+      { resourceType: 'agent', resourceId: shared, principalType: 'public', permBits: 1 },
+      { resourceType: 'agent', resourceId: own, principalType: 'user', permBits: 15 },
+    ]);
+    const exports_ = make({
+      targets: () => ({
+        ...TARGETS,
+        stores: { ...TARGETS.stores, head: [...TARGETS.stores.head, 'shared-projects'] },
+      }),
+      accountsOf: async () => [
+        { userId: ADA, email: 'ada@example.com' },
+        { userId: BEA, email: 'bea@example.com' },
+      ],
+      teamExporter: TEAM,
+      teamContext: () => ({
+        db: mongoose.connection.db,
+        models: (name) => mongoose.models[name].collection.collectionName,
+      }),
+    });
+    const { ref } = await exports_.request('installation:t', { requestedBy: ADA });
+    await exports_.run(ref);
+    const entries = await unzipped(path.join(root, 'exports', `${ref}.zip`));
+    const under = (prefix) =>
+      Object.entries(entries)
+        .filter(([name]) => name.startsWith(prefix))
+        .map(([, content]) => content)
+        .join('\n');
+    expect(under('team/')).toContain('zz everybody agent');
+    expect(under('team/')).toContain('zz team agent');
+    expect(under('team/')).toContain('zz team project');
+    expect(under('team/')).not.toContain('private');
+    expect(under('people/ada@example.com/')).toContain('zz ada private agent');
+    expect(under('people/ada@example.com/')).toContain('zz ada private project');
+    expect(under('people/bea@example.com/')).toContain('zz bea private project');
+
+    /** One asked again once it waits is made anew: what waits may be days old. */
+    expect((await exports_.request('installation:t', { requestedBy: ADA })).ref).not.toBe(ref);
+  });
+
+  it('gives a start the other one’s scope never, when two come at once', async () => {
+    const exports_ = make();
+    const both = () =>
+      Promise.all([
+        exports_.request('installation:t', { requestedBy: ADA }),
+        exports_.request('installation:t', { requestedBy: ADA, subject: BEA }),
+      ]);
+    const check = async () => {
+      const [whole, one] = await both();
+      expect([whole.ok, one.ok].filter(Boolean)).toHaveLength(1);
+      const job = await mongoose.models.TenantExport.findOne({ userId: 'installation:t' }).lean();
+      expect((whole.ok ? whole : one).ref).toBe(job.ref);
+      expect(job.subject).toBe(whole.ok ? undefined : BEA);
+    };
+    await check();
+    /** And over one that waits. */
+    await mongoose.models.TenantExport.updateOne(
+      { userId: 'installation:t' },
+      { state: 'ready', expiresAt: new Date(Date.now() + 1000) },
+    );
+    await check();
+  });
+
+  it('goes on with an installation’s where it was cut, and refuses another meanwhile', async () => {
+    let now = Date.now();
+    let cut = true;
+    const asked = [];
+    const exports_ = make({
+      now: () => now,
+      accountsOf: async () => [
+        { userId: ADA, email: 'ada@example.com' },
+        { userId: BEA, email: 'bea@example.com', role: 'PERSON' },
+      ],
+      teamExporter: async () => {},
+      teamContext: () => ({}),
+      fetchFn: async (_url, { headers }) => {
+        const { uid, address } = JSON.parse(
+          Buffer.from(headers['x-vera-identity'].split('.')[1], 'base64url'),
+        );
+        asked.push({ uid, outside: address !== undefined, team: 'x-vera-export-team' in headers });
+        return answer(headers, { cut: cut && uid === BEA });
+      },
+    });
+    const { ref } = await exports_.request('installation:t', { requestedBy: ADA });
+    await exports_.run(ref);
+    expect(await exports_.view('installation:t')).toMatchObject({ state: 'queued' });
+    expect(
+      await exports_.request('installation:t', { requestedBy: ADA, subject: BEA }),
+    ).toMatchObject({ ok: false, code: 'another_running' });
+    cut = false;
+    asked.length = 0;
+    now += 10 * 60_000;
+    await exports_.tick();
+    expect(await exports_.view('installation:t')).toMatchObject({ state: 'ready' });
+    /** Ada's part was through: it is not asked again, and Bea is asked as who she is. */
+    expect(asked.filter((each) => !each.team)).toEqual([{ uid: BEA, outside: true, team: false }]);
+    const entries = await unzipped(path.join(root, 'exports', `${ref}.zip`));
+    expect(entries['people/ada@example.com/pages/Notes.md']).toBe(`page of ${ADA}`);
+    expect(entries['people/bea@example.com/pages/Notes.md']).toBe(`page of ${BEA}`);
   });
 
   it('is removed when its days are over, and only then another may be asked', async () => {

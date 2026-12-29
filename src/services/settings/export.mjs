@@ -109,3 +109,53 @@ export function settingsExporters({ accounts, browsers, repositories = null, pla
       : {}),
   };
 }
+
+const SECRET_KEY = /(token|secret|password|passwd|credential|api[-_]?key|authorization|cookie)/i;
+/** Under these, any text may be a credential: a header, a variable, a query or an argument of a command. */
+const SECRET_PARENT = /^(headers|env|query|args|command)$/i;
+/** A value that only names a credential (`${NAME}`), which is no value. */
+const placeholder = (text) => /^(Bearer |Basic )?\$\{[A-Za-z0-9_:-]+\}$/.test(text);
+const ADDRESS = /^[a-z][a-z0-9+.-]*:\/\//i;
+
+/** Scheme and host of an address of any kind: a key is often part of the user, the path or the query. */
+function hostOf(address) {
+  try {
+    const { protocol, host } = new URL(address);
+    return `${protocol}//${host}`;
+  } catch {
+    return "(left out)";
+  }
+}
+
+/** The configuration with nothing in it that could be a credential's value: what sits where one may be and is no placeholder is left out, and an address is cut to its host. */
+export function withoutValues(value, key = "", under = false) {
+  const inside = under || SECRET_PARENT.test(key);
+  if (Array.isArray(value)) return value.map((each) => withoutValues(each, key, inside));
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([name, each]) => [name, withoutValues(each, name, inside)]));
+  if (typeof value !== "string") return value;
+  if ((under || SECRET_KEY.test(key)) && !placeholder(value)) return "(left out)";
+  return ADDRESS.test(value) ? hostOf(value) : value;
+}
+
+/** How many changes of the settings' history are given, the newest first. */
+const MOST_CHANGES = 10_000;
+
+/**
+ * The installation's configuration, who changed it and when, and what has to be typed again where it is imported.
+ * @param {{ tenantNow: () => Promise<object | null>, store: { history: Function } }} deps
+ */
+export const teamSettingsExporters = ({ tenantNow, store }) => ({
+  async configuration(_person, out) {
+    const tenant = await tenantNow();
+    if (tenant === null) throw new Error("the configuration does not load");
+    await out.json("settings/configuration.json", withoutValues(tenant));
+    const changes = (await store.history({ limit: MOST_CHANGES })).map(({ at, author, subject, fields }) => ({ at, by: author?.email ?? null, what: subject, fields }));
+    await out.json("settings/history.json", changes);
+    const names = [
+      ...Object.entries(tenant.secrets ?? {}).map(([name, secret]) => `- key \`${name}\`${secret?.owner ? ` of ${secret.owner}` : ""}`),
+      ...(tenant.models?.providers ?? []).map((provider) => `- the sign-in or key of the model provider "${provider.label ?? provider.id}"`),
+      ...(tenant.servers ?? []).filter((server) => server.owner || server.hosted).map((server) => `- sign in again to the connector "${server.title ?? server.name}"${server.owner ? ` of ${server.owner}` : ""}`),
+    ];
+    await out.file("to-type-again.md", `# To type again\n\nNo password, token or key is in this export. These are asked for again where it is imported.\n\n${[...names, "- every person's password, passkeys and second factor", "- browser profiles' sign-ins and paired machines"].join("\n")}\n`);
+  },
+});

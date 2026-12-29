@@ -32,7 +32,7 @@ import { parse as parseYaml } from "yaml";
 import { createSettingsEraser } from "./erase.mjs";
 import { desktopStatus } from "./desktop-status.mjs";
 import { workspaceDirFor } from "../../tenant/workspace-dir.mjs";
-import { settingsExporters } from "./export.mjs";
+import { settingsExporters, teamSettingsExporters } from "./export.mjs";
 import { createErasedEntries } from "./erased-entries.mjs";
 import { createBrokerClient } from "../../secrets/broker-client.mjs";
 import { installContext } from "../../install/backup/context.mjs";
@@ -208,5 +208,6 @@ export async function wireSettings({ tenant, tenantDir, can, env = process.env, 
     env,
   });
   const exporters = settingsExporters({ accounts, browsers: settings.browsers, repositories, plans: createPlanStore({ mongo }), tenantNow, dataDir: env.VERA_DATA ?? defaultDataDir(tenant) });
-  return { settings, accounts, backups, updates, linkedAccounts, googleAccounts, health, github, repositories, githubTracker, store, audit, jobs, where, stateRoot, eraser, close, exporters, outsideRetry };
+  const teamExporters = teamSettingsExporters({ tenantNow, store });
+  return { teamExporters, settings, accounts, backups, updates, linkedAccounts, googleAccounts, health, github, repositories, githubTracker, store, audit, jobs, where, stateRoot, eraser, close, exporters, outsideRetry };
 }
