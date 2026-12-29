@@ -171,6 +171,7 @@ beforeAll(async () => {
   app = express();
   app.use(express.json());
   app.use('/api/permissions', require('../accessPermissions'));
+  app.use('/api/projects', require('../projects'));
 });
 
 afterAll(async () => {
@@ -549,6 +550,129 @@ describe('a person added by name', () => {
     await give(ada, teams.made).expect(200);
     await named(ada, AccessRoleIds.PROJECT_EDITOR);
     expect(await told()).toEqual([]);
+  });
+});
+
+describe('the instructions of a project given to a team', () => {
+  const url = () => `/api/projects/${things.project}`;
+  const read = async (user) =>
+    (await request(app).get(url()).set('x-user', user.id).expect(200)).body;
+  const write = (user, instructions, contextRevision) =>
+    request(app)
+      .put(`${url()}/instructions`)
+      .set('x-user', user.id)
+      .send({ instructions, contextRevision });
+  const history = (user) =>
+    request(app).get(`${url()}/instructions/history`).set('x-user', user.id);
+
+  it('are its editors’ to change, each change kept with who made it, against the revision read', async () => {
+    const { ada, bea, dan } = people;
+    await give(ada, teams.made, EDIT).expect(200);
+    const before = await read(bea);
+    expect(before).toMatchObject({ access: 'editor', instructionsTeam: true });
+    const revision = before.contextRevision ?? 0;
+
+    const saved = await write(bea, 'Answer in Italian.', revision).expect(200);
+    expect(saved.body).toMatchObject({ instructions: 'Answer in Italian.', access: 'editor' });
+    expect((await read(ada)).instructions).toBe('Answer in Italian.');
+    /* A second writer of the same revision is told, and changes nothing. */
+    await write(ada, 'Answer in French.', revision).expect(409);
+    await write(ada, 'Answer in French.', revision + 1).expect(200);
+
+    /* The project keeps the revision alone: nothing of what it said before. */
+    const record = await mongoose.models.ChatProject.collection.findOne({
+      _id: new mongoose.Types.ObjectId(things.project),
+    });
+    expect(JSON.stringify(record)).not.toContain('Answer in Italian.');
+
+    const kept = (await history(bea).expect(200)).body.history;
+    expect(kept.map((change) => [change.by, change.mine, change.text])).toEqual([
+      ['Ada', false, 'Answer in Italian.'],
+      ['Bea', true, before.instructions ?? ''],
+    ]);
+    await history(dan).expect(404);
+    await write(dan, 'Mine now.', revision + 2).expect(404);
+  });
+
+  it('keep the last ten changes, which go with the project', async () => {
+    const { ada, bea } = people;
+    await give(ada, teams.made, EDIT).expect(200);
+    const start = (await read(bea)).contextRevision ?? 0;
+    for (let turn = 0; turn < 12; turn++) {
+      await write(turn % 2 ? ada : bea, `Version ${turn}`, start + turn).expect(200);
+    }
+
+    const kept = (await history(bea).expect(200)).body.history;
+    expect(kept.map((change) => change.text)).toEqual(
+      Array.from({ length: 10 }, (_, index) => `Version ${10 - index}`),
+    );
+    const rows = () => mongoose.models.VeraProjectVersion.collection.countDocuments();
+    expect(await rows()).toBe(10);
+
+    await request(app).delete(url()).set('x-user', ada.id).expect(200);
+    expect(await rows()).toBe(0);
+  });
+
+  it('are not an editor’s by name, whatever their team may see, and their versions stay the owner’s', async () => {
+    const { ada, bea, dan } = people;
+    await give(ada, teams.made, VIEW).expect(200);
+    /* An editor by name, who is in the team that only reads. */
+    await mongoose.models.VeraMembership.collection.insertOne({
+      tenantId: ada.tenantId,
+      teamId: new mongoose.Types.ObjectId(teams.made),
+      userId: new mongoose.Types.ObjectId(dan.id),
+      roles: ['member'],
+    });
+    await put(ada, ResourceType.PROJECT, things.project, {
+      updated: [{ type: 'user', id: dan.id, accessRoleId: AccessRoleIds.PROJECT_EDITOR }],
+    }).expect(200);
+    const held = await read(dan);
+    expect(held.access).toBe('editor');
+    expect(held).not.toHaveProperty('instructionsTeam');
+    await write(dan, 'No.', held.contextRevision ?? 0).expect(403);
+
+    await write(ada, 'Mine.', held.contextRevision ?? 0).expect(200);
+    await history(dan).expect(404);
+    const clear = (user) =>
+      request(app).delete(`${url()}/instructions/history`).set('x-user', user.id);
+    await clear(dan).expect(404);
+    await clear(bea).expect(404);
+    /* The last team goes: the versions stay, for the owner alone. */
+    await takeBack(ada, teams.made).expect(200);
+    expect((await history(ada).expect(200)).body).toMatchObject({ teamHeld: false });
+    expect((await history(ada).expect(200)).body.history).toHaveLength(1);
+    await clear(ada).expect(204);
+    expect((await read(ada)).instructions).toBe('Mine.');
+    expect((await history(ada).expect(200)).body.history).toEqual([]);
+  });
+
+  it('answer a conflict to the owner’s old write over a revision that moved, writing nothing', async () => {
+    const { ada, bea } = people;
+    await give(ada, teams.made, EDIT).expect(200);
+    const revision = (await read(ada)).contextRevision ?? 0;
+    await write(bea, 'Theirs.', revision).expect(200);
+    await request(app)
+      .patch(url())
+      .set('x-user', ada.id)
+      .send({ name: 'Renamed', instructions: 'Stale.', contextRevision: revision })
+      .expect(409);
+    expect(await read(ada)).toMatchObject({ instructions: 'Theirs.', name: 'Plan' });
+    expect((await history(ada).expect(200)).body.history).toHaveLength(1);
+  });
+
+  it('are the owner’s alone for a viewer of the team’s, and where the project is shared by name only', async () => {
+    const { ada, bea, dan } = people;
+    await give(ada, teams.made, VIEW).expect(200);
+    expect((await read(bea)).access).toBe('viewer');
+    await write(bea, 'No.', 0).expect(403);
+    await history(bea).expect(404);
+
+    await put(ada, ResourceType.PROJECT, things.project, {
+      updated: [{ type: 'user', id: dan.id, accessRoleId: AccessRoleIds.PROJECT_EDITOR }],
+    }).expect(200);
+    await takeBack(ada, teams.made).expect(200);
+    expect(await read(dan)).not.toHaveProperty('instructionsTeam');
+    await write(dan, 'No.', (await read(dan)).contextRevision ?? 0).expect(403);
   });
 });
 

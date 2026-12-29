@@ -137,6 +137,8 @@ export default function ProjectWorkspace() {
   const activeProjectId = project?._id;
   /** TENANT-ONLY: a project shared with the person, whose record is its owner's alone. */
   const shared = project?.access;
+  /** TENANT-ONLY: the owner's to change; in a project given to a team, its editors' too. */
+  const mayInstruct = !shared || (shared === 'editor' && project?.instructionsTeam === true);
   useProjectOpened(activeProjectId, shared != null);
   /** TENANT-ONLY: whether this person may link a repository here: who edits the project, on an installation with a GitHub App. */
   const github = useGithubStatusQuery(pagesOn);
@@ -406,17 +408,19 @@ export default function ProjectWorkspace() {
             }
           />
         </div>
-        <Button
-          ref={instructionsButtonRef}
-          type="button"
-          variant="ghost"
-          size="sm"
-          aria-label={localize('com_ui_project_edit_instructions')}
-          onClick={() => setIsInstructionsOpen(true)}
-        >
-          <Pencil className="size-4" aria-hidden="true" />
-          {localize('com_ui_edit')}
-        </Button>
+        {mayInstruct ? (
+          <Button
+            ref={instructionsButtonRef}
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-label={localize('com_ui_project_edit_instructions')}
+            onClick={() => setIsInstructionsOpen(true)}
+          >
+            <Pencil className="size-4" aria-hidden="true" />
+            {localize('com_ui_edit')}
+          </Button>
+        ) : null}
       </div>
       <div
         role="region"
@@ -557,7 +561,7 @@ export default function ProjectWorkspace() {
                   key={project._id}
                   projectId={project._id}
                   initialPath={firstPage}
-                  onInstructions={shared ? undefined : () => setIsInstructionsOpen(true)}
+                  onInstructions={mayInstruct ? () => setIsInstructionsOpen(true) : undefined}
                 />
               </div>
               {filesSection != null && <div className="h-56 shrink-0">{filesSection}</div>}
@@ -770,7 +774,7 @@ export default function ProjectWorkspace() {
                       key={project._id}
                       projectId={project._id}
                       stacked
-                      onInstructions={shared ? undefined : () => setIsInstructionsOpen(true)}
+                      onInstructions={mayInstruct ? () => setIsInstructionsOpen(true) : undefined}
                     />
                   }
                   work={

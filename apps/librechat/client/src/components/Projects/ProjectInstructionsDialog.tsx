@@ -15,9 +15,15 @@ import {
 } from '@librechat/client';
 import type { TChatProject } from 'librechat-data-provider';
 import type { RefObject } from 'react';
-import { useUpdateProjectMutation, useGetStartupConfig } from '~/data-provider';
+import {
+  useUpdateProjectMutation,
+  useEditInstructionsMutation,
+  useGetStartupConfig,
+} from '~/data-provider';
+import ProjectInstructionHistory from './ProjectInstructionHistory';
 import { NotificationSeverity } from '~/common';
 import { useLocalize } from '~/hooks';
+import { cn } from '~/utils';
 
 type ProjectInstructionsDialogProps = {
   open: boolean;
@@ -50,15 +56,16 @@ export default function ProjectInstructionsDialog({
     startupConfig?.projects?.maxInstructionsLength ?? MAX_CHAT_PROJECT_INSTRUCTIONS_LENGTH;
   const queryClient = useQueryClient();
   const updateProject = useUpdateProjectMutation();
+  const editShared = useEditInstructionsMutation();
   const { showToast } = useToastContext();
   const dialogSessionRef = useRef(0);
   const wasOpenRef = useRef(open);
   const keepDraftRef = useRef(false);
-  const { register, handleSubmit, reset, watch, setFocus } = useForm<InstructionsForm>({
+  const { register, handleSubmit, reset, watch, setFocus, setValue } = useForm<InstructionsForm>({
     defaultValues: { instructions: project.instructions ?? '' },
   });
   const instructions = watch('instructions');
-  const isBusy = updateProject.isLoading;
+  const isBusy = updateProject.isLoading || editShared.isLoading;
   useEffect(() => {
     if (open && !wasOpenRef.current) {
       dialogSessionRef.current += 1;
@@ -78,40 +85,40 @@ export default function ProjectInstructionsDialog({
     }
 
     const submittedSession = dialogSessionRef.current;
-    updateProject.mutate(
-      {
-        projectId: project._id,
-        instructions: value.trim(),
-        contextRevision: project.contextRevision,
+    const change = {
+      projectId: project._id,
+      instructions: value.trim(),
+      contextRevision: project.contextRevision ?? 0,
+    };
+    /* TENANT-ONLY: an editor of a team's project writes the instructions alone, never the record. */
+    const mutation = project.access ? editShared : updateProject;
+    mutation.mutate(change, {
+      onSuccess: () => {
+        if (dialogSessionRef.current === submittedSession) {
+          onOpenChange(false);
+        }
       },
-      {
-        onSuccess: () => {
-          if (dialogSessionRef.current === submittedSession) {
-            onOpenChange(false);
-          }
-        },
-        onError: (error) => {
-          if (isProjectConflict(error)) {
-            keepDraftRef.current = true;
-            void queryClient.invalidateQueries({
-              queryKey: [QueryKeys.project, project._id],
-              refetchType: 'all',
-            });
-            showToast({
-              message: localize('com_ui_project_conflict_error'),
-              severity: NotificationSeverity.ERROR,
-              showIcon: true,
-            });
-            return;
-          }
+      onError: (error) => {
+        if (isProjectConflict(error)) {
+          keepDraftRef.current = true;
+          void queryClient.invalidateQueries({
+            queryKey: [QueryKeys.project, project._id],
+            refetchType: 'all',
+          });
           showToast({
-            message: localize('com_ui_project_instructions_error'),
+            message: localize('com_ui_project_conflict_error'),
             severity: NotificationSeverity.ERROR,
             showIcon: true,
           });
-        },
+          return;
+        }
+        showToast({
+          message: localize('com_ui_project_instructions_error'),
+          severity: NotificationSeverity.ERROR,
+          showIcon: true,
+        });
       },
-    );
+    });
   };
 
   const handleOpenChange = (nextOpen: boolean) => {
@@ -182,7 +189,13 @@ export default function ProjectInstructionsDialog({
                 maxLength={instructionsLimit}
                 aria-describedby={`${formId}-instructions-help`}
                 variant="document"
-                className="h-[clamp(12rem,50dvh,32rem)] wrap-anywhere"
+                /* TENANT-ONLY: shorter where the previous versions sit under it, so Save stays on a phone's screen. */
+                className={cn(
+                  'wrap-anywhere',
+                  project.instructionsTeam
+                    ? 'h-[clamp(8rem,26dvh,20rem)]'
+                    : 'h-[clamp(12rem,50dvh,32rem)]',
+                )}
                 readOnly={isBusy}
                 {...register('instructions')}
               />
@@ -193,6 +206,18 @@ export default function ProjectInstructionsDialog({
                 {instructions.length}/{instructionsLimit}
               </p>
             </div>
+            {project.instructionsTeam ? (
+              <ProjectInstructionHistory
+                projectId={project._id}
+                open={open}
+                disabled={isBusy}
+                owner={project.access == null}
+                onUse={(text) => {
+                  setValue('instructions', text, { shouldDirty: true });
+                  setFocus('instructions');
+                }}
+              />
+            ) : null}
           </form>
         }
         buttons={

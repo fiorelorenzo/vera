@@ -135,3 +135,14 @@ export function useProjectOpened(projectId: string | null | undefined, shared: b
     );
   }, [client, projectId, shared]);
 }
+
+export const instructionHistoryKey = (projectId: string) =>
+  [QueryKeys.project, projectId, 'instruction-history'] as const;
+
+/** The kept changes of a team's project's instructions, read only while they are asked for. */
+export const useInstructionHistory = (projectId: string, enabled: boolean) =>
+  useQuery(
+    instructionHistoryKey(projectId),
+    () => dataService.getProjectInstructionHistory(projectId),
+    { enabled, staleTime: 0 },
+  );

@@ -507,6 +507,16 @@ const EXPORTERS = {
         'instructions',
       ]),
     );
+    /* What the instructions of their own projects said before; who else changed them is not theirs. */
+    await list(
+      out,
+      'chat projects/instruction-versions.json',
+      theirs(ctx, ctx.models('VeraProjectVersion'), { user: eitherId(ctx) }, [
+        'projectId',
+        'at',
+        'text',
+      ]),
+    );
   },
 
   async grants(ctx, out) {
