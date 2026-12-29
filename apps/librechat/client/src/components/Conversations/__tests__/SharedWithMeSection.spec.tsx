@@ -3,11 +3,24 @@ import '@testing-library/jest-dom';
 import { dataService } from 'librechat-data-provider';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { SharedWithMeChat } from 'librechat-data-provider';
 import SharedWithMeSection, { useSharedWithMe } from '../SharedWithMeSection';
 
 const mockStartup = { sharedLinksEnabled: true };
+
+let mockTakeable: Array<{ id: string; name: string }> = [];
+const mockTake = jest.fn();
+jest.mock('~/data-provider/Teams', () => ({ useTakeableTeams: () => mockTakeable }));
+jest.mock('~/components/Teams/TeamTakeOut', () => ({
+  __esModule: true,
+  default: ({ resourceId, team }: { resourceId: string; team: { id: string } | null }) => {
+    if (team != null) {
+      mockTake(resourceId, team.id);
+    }
+    return null;
+  },
+}));
 
 jest.mock('librechat-data-provider', () => {
   const actual = jest.requireActual('librechat-data-provider');
@@ -30,6 +43,7 @@ const chat = (n: number, seen = false): SharedWithMeChat => ({
   title: `Plan ${n}`,
   sharedBy: { name: 'Ada' },
   sharedAt: '2026-12-27T10:00:00.000Z',
+  linkId: `link-${n}`,
   seen,
 });
 
@@ -62,6 +76,8 @@ function draw(chats: SharedWithMeChat[]) {
 afterEach(() => {
   list.mockReset();
   mockStartup.sharedLinksEnabled = true;
+  mockTakeable = [];
+  mockTake.mockReset();
 });
 
 describe('SharedWithMeSection', () => {
@@ -109,5 +125,21 @@ describe('SharedWithMeSection', () => {
     expect(screen.getAllByRole('link')).toHaveLength(12);
     fireEvent.click(screen.getByRole('button', { name: 'com_ui_show_less' }));
     expect(screen.getAllByRole('link')).toHaveLength(5);
+  });
+
+  it('offers a member the take-out of a chat from its row, and nothing where no team lets them', async () => {
+    draw([chat(1)]);
+    await screen.findByRole('link', { name: /Plan 1/ });
+    expect(screen.queryByRole('button', { name: /com_ui_more_options/ })).not.toBeInTheDocument();
+
+    cleanup();
+    mockTakeable = [{ id: 'rebase', name: 'Rebase' }];
+    draw([chat(2)]);
+    fireEvent.click(await screen.findByRole('button', { name: 'com_ui_more_options: Plan 2' }));
+    fireEvent.click(
+      await screen.findByRole('menuitem', { name: 'com_audience_team_take_out Rebase' }),
+    );
+
+    expect(mockTake).toHaveBeenCalledWith('link-2', 'rebase');
   });
 });

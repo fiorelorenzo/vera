@@ -6,7 +6,7 @@
  * screen (`components/Boot/useFirstBatch`).
  */
 import { useCallback } from 'react';
-import { apiBaseUrl, request } from 'librechat-data-provider';
+import { apiBaseUrl, request, ResourceType } from 'librechat-data-provider';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 
 export type TeamRole = { key: string; name: string | null; builtIn: boolean; can: string[] };
@@ -194,15 +194,22 @@ export function useTeamPeople(teamIds: string[]): Map<string, Set<string>> {
   return people;
 }
 
-/** The teams a member may take a project out of: asked only of a project shared with them, where they are in teams at all. */
-export function useTakeableTeams(projectId: string, enabled: boolean) {
+/**
+ * The teams a member may take a project or a chat out of: asked only of one shared with them, and only where one of their teams
+ * lets them take things out.
+ */
+export function useTakeableTeams(
+  resourceType: ResourceType.PROJECT | ResourceType.SHARED_LINK,
+  resourceId: string,
+  enabled: boolean,
+) {
   const teams = useTeams();
   const mayTake = teams?.teams.some((team) => team.can.includes('content.take')) === true;
   const query = useQuery<{ teams: Array<{ id: string; name: string }> }>(
-    [...TEAMS_KEY, 'takeable', projectId],
+    [...TEAMS_KEY, 'takeable', resourceType, resourceId],
     () =>
       request.get<{ teams: Array<{ id: string; name: string }> }>(
-        `${apiBaseUrl()}/api/permissions/project/${projectId}/teams`,
+        `${apiBaseUrl()}/api/permissions/${resourceType}/${resourceId}/teams`,
       ),
     { enabled: enabled && mayTake, retry: false },
   );

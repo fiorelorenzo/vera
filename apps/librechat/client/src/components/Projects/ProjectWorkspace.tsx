@@ -54,7 +54,7 @@ import ProjectInstructionsDialog from './ProjectInstructionsDialog';
 import { useElementSize, useHasAccess, useLocalize, useNewConvo } from '~/hooks';
 import useAskInProject from '~/hooks/useAskInProject';
 import ProjectAudience from './ProjectAudience';
-import ProjectTakeOut from './ProjectTakeOut';
+import TeamTakeOut from '~/components/Teams/TeamTakeOut';
 import { useTakeableTeams } from '~/data-provider/Teams';
 import { cn } from '~/utils';
 import useDocumentDirection from '~/hooks/useDocumentDirection';
@@ -166,7 +166,7 @@ export default function ProjectWorkspace() {
       data: { updated: [], removed: grants?.principals ?? [] },
     });
   /* TENANT-ONLY: a member who may take things out of a team takes this project out of it from the menu. */
-  const takeable = useTakeableTeams(projectId, shared != null);
+  const takeable = useTakeableTeams(ResourceType.PROJECT, projectId, shared != null);
   const [takingFrom, setTakingFrom] = useState<{ id: string; name: string } | null>(null);
   const isSmallScreen = usePagePhone();
   /** TENANT-ONLY: the question in place of the pages of a project nobody has written in yet. */
@@ -718,8 +718,9 @@ export default function ProjectWorkspace() {
           onOpenChange={closeLinking}
         />
       ) : null}
-      <ProjectTakeOut
-        projectId={projectId}
+      <TeamTakeOut
+        resourceType={ResourceType.PROJECT}
+        resourceId={projectId}
         team={takingFrom}
         onClose={() => setTakingFrom(null)}
         onDone={() => navigate('/projects')}

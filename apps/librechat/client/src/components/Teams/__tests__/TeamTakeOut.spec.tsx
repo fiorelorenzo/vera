@@ -1,7 +1,8 @@
 /** TENANT-ONLY: a member takes a project out of one of their teams, after a yes. */
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import ProjectTakeOut from '../ProjectTakeOut';
+import { ResourceType } from 'librechat-data-provider';
+import TeamTakeOut from '../TeamTakeOut';
 import '@testing-library/jest-dom';
 
 const mockUpdate = jest.fn();
@@ -14,13 +15,14 @@ jest.mock('@librechat/client', () => ({
   useToastContext: () => ({ showToast: jest.fn() }),
 }));
 
-it('writes nothing until the yes, then takes the team’s grant alone and leaves the project', async () => {
+it('writes nothing until the yes, then takes the team’s grant alone', async () => {
   mockUpdate.mockResolvedValue({});
   const onDone = jest.fn();
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <ProjectTakeOut
-        projectId="p1"
+      <TeamTakeOut
+        resourceType={ResourceType.PROJECT}
+        resourceId="p1"
         team={{ id: 'rebase', name: 'Rebase' }}
         onClose={jest.fn()}
         onDone={onDone}

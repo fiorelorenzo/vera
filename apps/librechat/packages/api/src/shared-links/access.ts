@@ -61,6 +61,8 @@ export interface SharedLinkOwner {
 /** One chat shared with a person: enough for a row, and nothing of the chat beside its title. */
 export interface SharedWithMeChat {
   shareId: string;
+  /** The link's own id, which its grants name: what a member takes out of a team. */
+  linkId: string;
   title: string;
   sharedBy: { name: string; avatar?: string };
   /** The later of the copy's last update and of the grant that reaches this person. */
@@ -180,6 +182,7 @@ export function createSharedWithMeLister<TOwner extends SharedLinkOwner>(
         const updated = link.updatedAt?.getTime() ?? 0;
         return {
           shareId: link.shareId as string,
+          linkId: String(link._id),
           title: link.title ?? '',
           sharedBy: {
             name: shownName(owner),

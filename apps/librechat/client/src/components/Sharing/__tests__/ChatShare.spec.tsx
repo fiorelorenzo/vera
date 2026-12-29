@@ -284,6 +284,9 @@ describe('ChatShare', () => {
 
   it('says what the people it is shared with will see, and that the files stay out unless ticked', async () => {
     renderDialog();
+    /* Said only once somebody besides the person would read it. */
+    expect(screen.queryByTestId('chat-share-sees')).toBeNull();
+    fireEvent.click(screen.getByLabelText('pick-bob'));
     const sees = screen.getByTestId('chat-share-sees');
 
     await waitFor(() => expect(sees).toHaveTextContent('com_chat_share_preview_messages'));

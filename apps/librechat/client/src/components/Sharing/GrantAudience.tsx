@@ -242,9 +242,13 @@ export default function GrantAudience({
         </div>
       ) : null}
 
-      <p data-testid={`${testId}-sees`} className="text-text-secondary text-xs">
-        {sees}
-      </p>
+      {/* What "they" will find, said only where the save leaves somebody besides the person. */}
+      {isPublic ||
+      allShares.some((share) => !(share.type === PrincipalType.USER && share.id === user?.id)) ? (
+        <p data-testid={`${testId}-sees`} className="text-text-secondary text-xs">
+          {sees}
+        </p>
+      ) : null}
 
       {isAdmin ? (
         <AudienceFold>

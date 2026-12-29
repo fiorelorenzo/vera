@@ -221,17 +221,22 @@ export default function ChatShare({
             </p>
           ) : null}
 
-          <p data-testid="chat-share-sees" className="text-text-secondary text-xs">
-            <ChatSees
-              preview={chat.preview}
-              loading={chat.previewLoading}
-              filesIncluded={chat.files}
-            />
-          </p>
-          {chat.preview.code ? (
-            <p data-testid="chat-share-preview-code" className="text-text-secondary text-xs">
-              {localize('com_chat_share_preview_code')}
-            </p>
+          {/* What "they" will read, said only where the save leaves somebody besides the person. */}
+          {anyone || chosen.length > 0 ? (
+            <>
+              <p data-testid="chat-share-sees" className="text-text-secondary text-xs">
+                <ChatSees
+                  preview={chat.preview}
+                  loading={chat.previewLoading}
+                  filesIncluded={chat.files}
+                />
+              </p>
+              {chat.preview.code ? (
+                <p data-testid="chat-share-preview-code" className="text-text-secondary text-xs">
+                  {localize('com_chat_share_preview_code')}
+                </p>
+              ) : null}
+            </>
           ) : null}
 
           {chat.expired ? expiry : null}

@@ -504,6 +504,17 @@ describe('what a member is offered to take out', () => {
     expect(await offered(bea)).toEqual([{ id: String(teams.made), name: 'Rebase' }]);
     expect(await offered(cal)).toEqual([]);
     expect(await offered(dan)).toEqual([]);
+
+    await put(ada, ResourceType.SHARED_LINK, things.chat._id, {
+      updated: [
+        { type: 'team', id: String(teams.made), accessRoleId: AccessRoleIds.SHARED_LINK_VIEWER },
+      ],
+    }).expect(200);
+    const chat = await request(app)
+      .get(`/api/permissions/sharedLink/${things.chat._id}/teams`)
+      .set('x-user', bea.id)
+      .expect(200);
+    expect(chat.body.teams).toEqual([{ id: String(teams.made), name: 'Rebase' }]);
   });
 });
 

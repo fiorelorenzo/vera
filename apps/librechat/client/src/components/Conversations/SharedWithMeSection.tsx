@@ -1,12 +1,15 @@
-import { memo, useCallback, useMemo, useState } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { memo, useCallback, useId, useMemo, useState } from 'react';
+import * as Ariakit from '@ariakit/react';
+import { ChevronDown, MoreHorizontal, UserX } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { QueryKeys } from 'librechat-data-provider';
-import { Avatar, Button, buttonVariants } from '@librechat/client';
+import { QueryKeys, ResourceType } from 'librechat-data-provider';
+import { Avatar, Button, DropdownPopup, buttonVariants } from '@librechat/client';
 import type { SharedWithMeChat, SharedWithMeChatsResponse, TUser } from 'librechat-data-provider';
 import type { MouseEvent } from 'react';
 import { useGetStartupConfig, useSharedWithMeChatsQuery } from '~/data-provider';
+import TeamTakeOut from '~/components/Teams/TeamTakeOut';
+import { useTakeableTeams } from '~/data-provider/Teams';
 import { useLocalize, useLocalStorage } from '~/hooks';
 import { Collapse } from '~/components/ui';
 import { cn } from '~/utils';
@@ -25,17 +28,22 @@ const SharedRow = memo(({ chat, onOpen }: SharedRowProps) => {
   const { name, avatar } = chat.sharedBy;
   const sharer = useMemo(() => ({ name, username: name, avatar }) as TUser, [name, avatar]);
   const label = name ? localize('com_ui_shared_chat_by', { title, name }) : title;
+  /* TENANT-ONLY: a member who may take things out of a team takes this chat out of it from its row. */
+  const takeable = useTakeableTeams(ResourceType.SHARED_LINK, chat.linkId, true);
+  const [takingFrom, setTakingFrom] = useState<{ id: string; name: string } | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuId = useId();
 
   /* Not an `li`: the app's styles draw a link inside one as a link in running text (`mobile.css`, `li a`). */
   return (
-    <div role="listitem">
+    <div role="listitem" className="flex items-center gap-1">
       <Link
         to={`/share/${chat.shareId}`}
         onClick={(event) => onOpen(event, chat.shareId)}
         title={label}
         aria-label={chat.seen ? label : `${label}, ${localize('com_ui_unread')}`}
         data-testid="shared-chat-row"
-        className="text-text-primary hover:bg-surface-nav-hover focus-visible:ring-text-primary flex h-12 w-full min-w-0 items-center gap-2 rounded-lg ps-1 pe-2 no-underline outline-hidden focus-visible:ring-2 focus-visible:ring-inset md:h-9"
+        className="text-text-primary hover:bg-surface-nav-hover focus-visible:ring-text-primary flex h-12 min-w-0 flex-1 items-center gap-2 rounded-lg ps-1 pe-2 no-underline outline-hidden focus-visible:ring-2 focus-visible:ring-inset md:h-9"
       >
         {/* The desktop column is narrow: the picture names the sharer there, and the title has the width. */}
         <span aria-hidden="true" title={name || undefined} className="flex shrink-0">
@@ -57,6 +65,37 @@ const SharedRow = memo(({ chat, onOpen }: SharedRowProps) => {
           />
         )}
       </Link>
+      {takeable.length > 0 ? (
+        <>
+          <DropdownPopup
+            portal={true}
+            focusLoop={true}
+            unmountOnHide={true}
+            menuId={menuId}
+            isOpen={menuOpen}
+            setIsOpen={setMenuOpen}
+            trigger={
+              <Ariakit.MenuButton
+                aria-label={`${localize('com_ui_more_options')}: ${title}`}
+                className="text-text-secondary hover:bg-surface-nav-hover focus-visible:ring-text-primary flex size-11 shrink-0 items-center justify-center rounded-lg outline-hidden focus-visible:ring-2 focus-visible:ring-inset md:size-9"
+              >
+                <MoreHorizontal className="size-4" aria-hidden="true" />
+              </Ariakit.MenuButton>
+            }
+            items={takeable.map((team) => ({
+              label: localize('com_audience_team_take_out', { team: team.name }),
+              icon: <UserX className="text-text-secondary size-4" aria-hidden="true" />,
+              onClick: () => setTakingFrom(team),
+            }))}
+          />
+          <TeamTakeOut
+            resourceType={ResourceType.SHARED_LINK}
+            resourceId={chat.linkId}
+            team={takingFrom}
+            onClose={() => setTakingFrom(null)}
+          />
+        </>
+      ) : null}
     </div>
   );
 });
