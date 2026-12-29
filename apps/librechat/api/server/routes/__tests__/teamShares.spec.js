@@ -942,6 +942,12 @@ describe('a team’s project as it changes hands, stopped at each write and run 
     return found;
   }
 
+  /*
+   * A chat a stopped run left filed where its person cannot open it is taken out at their next list, which is also what keeps
+   * the chat filed here from depending on when the detach of an earlier permissions write ran.
+   */
+  const listed = () => as(people.dan, () => methods.listChatProjects(people.dan.id));
+
   /**
    * `arrange` seeds and answers `run`, the change as whoever asked for it would ask again, and `names`. Every cut followed by a
    * second run must leave what one clean run leaves.
@@ -950,6 +956,7 @@ describe('a team’s project as it changes hands, stopped at each write and run 
     await seed();
     const clean = await arrange();
     const writes = await cut(Infinity, clean.run);
+    await listed();
     const wanted = await state(clean.names);
     expect(writes).toBeGreaterThan(0);
     for (let at = 1; at <= writes; at++) {
@@ -958,6 +965,7 @@ describe('a team’s project as it changes hands, stopped at each write and run 
       await cut(at, again.run);
       /* Asked again, as whoever asked would; a change already made may be answered as any other ask of theirs. */
       await again.run().catch(() => undefined);
+      await listed();
       expect([at, await state(again.names)]).toEqual([at, wanted]);
     }
     return writes;
@@ -1092,6 +1100,8 @@ describe('a team’s project as it changes hands, stopped at each write and run 
     await survivesEveryCut(async () => {
       const known = await theTeams();
       await join(teams.made, people.dan, ['owner']);
+      /* No chat here: the one filed is its own person's who closes, and the other movers hold what becomes of it. */
+      await models.Conversation.collection.deleteMany({});
       return {
         names: known,
         run: () =>
