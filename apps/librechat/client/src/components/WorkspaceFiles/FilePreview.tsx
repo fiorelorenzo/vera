@@ -309,7 +309,7 @@ export default function FilePreview({
   entry: WorkspaceEntry;
   onClose: () => void;
   onDownload: () => void;
-  onMove: () => void;
+  onMove?: () => void;
   onDelete: () => void;
 }) {
   const agentName = useFolderNames();
@@ -359,9 +359,15 @@ export default function FilePreview({
       actions={
         <>
           {action('download', Download, localize('com_ui_download'), onDownload)}
-          {action('move', FolderInput, localize('com_workspace_move'), onMove)}
+          {onMove ? action('move', FolderInput, localize('com_workspace_move'), onMove) : null}
           {/* On a phone the three words do not fit one line: the bin says the third. */}
-          {action('delete', Trash2, localize('com_workspace_delete'), onDelete, 'max-sm:sr-only')}
+          {action(
+            'delete',
+            Trash2,
+            localize(onMove ? 'com_workspace_delete' : 'com_ui_delete'),
+            onDelete,
+            'max-sm:sr-only',
+          )}
         </>
       }
     >

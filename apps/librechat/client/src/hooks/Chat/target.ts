@@ -1,3 +1,4 @@
+import useIsPerson from '~/utils/person';
 import { useEffect, useMemo, useCallback, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useGetEndpointModelsQuery, useUserKeyQuery } from 'librechat-data-provider/react-query';
@@ -105,7 +106,8 @@ export default function useTarget(
     agentsMap?.[agentId]?.notOffered === true;
   const needsAgent = isAgent && (!agentId || notOffered);
   const needsAssistant = isAssistant && !assistantId;
-  const needsModel = !!endpoint && !isSavedAgent && !isAssistant && !conversation?.model;
+  const person = useIsPerson();
+  const needsModel = !person && !!endpoint && !isSavedAgent && !isAssistant && !conversation?.model;
   const agents = useListAgentsQuery(viewAgents, { enabled: needsAgent });
   const assistants = useListAssistantsQuery(endpoint as AssistantsEndpoint, undefined, {
     enabled: needsAssistant && assistantEnabled,
@@ -160,6 +162,8 @@ export default function useTarget(
 
   let targetReady = !!conversation?.model && (!isAgent || !!agentId);
   if (isSavedAgent) targetReady = agent.data != null && !agent.isError;
+  /* TENANT-ONLY: their own agent has no record to read: the head compiles it for each turn. */
+  if (person) targetReady = !!agentId;
   if (isAssistant) targetReady = assistantDetailsReady && assistant.data != null;
   const empty =
     (needsModel && models.isSuccess && !defaultModel) ||

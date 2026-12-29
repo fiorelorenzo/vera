@@ -1,3 +1,4 @@
+import useIsPerson from '~/utils/person';
 import { useMemo, useCallback } from 'react';
 import { EModelEndpoint } from 'librechat-data-provider';
 import { useUserKeyQuery, useUpdateUserKeysMutation } from 'librechat-data-provider/react-query';
@@ -15,7 +16,9 @@ const useUserKey = (endpoint: string) => {
   }
 
   const updateKey = useUpdateUserKeysMutation();
-  const checkUserKey = useUserKeyQuery(keyName);
+  /* TENANT-ONLY: the keys of the installation's endpoints are not what somebody only in a team keeps. */
+  const person = useIsPerson();
+  const checkUserKey = useUserKeyQuery(person ? '' : keyName);
 
   const getExpiry = useCallback(() => {
     if (checkUserKey.data) {

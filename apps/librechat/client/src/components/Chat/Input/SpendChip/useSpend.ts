@@ -6,6 +6,7 @@
  * moves them. Nothing is decided here: the cost is the Usage API's figure for this conversation (`docs/develop/usage.md`) and the account is the
  * pool's own pick (`GET /api/tenant/accounts/next`, docs/operate/subscription-proxy.md).
  */
+import useIsPerson from '~/utils/person';
 import { useEffect, useMemo, useRef } from 'react';
 import { Constants } from 'librechat-data-provider';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -35,7 +36,9 @@ export function useConversationSpend(
   isSubmitting: boolean,
 ) {
   const queryClient = useQueryClient();
-  const scoped = hasCostScope(conversationId);
+  /* TENANT-ONLY: not asked for somebody only in a team. */
+  const person = useIsPerson();
+  const scoped = !person && hasCostScope(conversationId);
   const id = scoped ? conversationId : '';
   const { data: fresh, isError } = useQuery<ConversationCostAnswer>(
     [...COST_KEY, id],

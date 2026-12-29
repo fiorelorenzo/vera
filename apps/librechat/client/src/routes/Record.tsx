@@ -2,6 +2,7 @@ import { useRecoilValue } from 'recoil';
 import { useMatch } from 'react-router-dom';
 import { Constants } from 'librechat-data-provider';
 import { useGetConvoIdQuery, usePrefetchConversationMessages } from '~/data-provider';
+import useLeftRoute from '~/hooks/Chat/useLeftRoute';
 import { useAuthContext } from '~/hooks';
 import store from '~/store';
 
@@ -11,12 +12,14 @@ export default function ChatRecord() {
   const id = match?.params.conversationId ?? '';
   const currentId = useRecoilValue(store.conversationIdByIndex(0));
   const { isAuthenticated } = useAuthContext();
+  const left = useLeftRoute(id, currentId);
   const enabled =
     isAuthenticated &&
     !!id &&
     id !== Constants.NEW_CONVO &&
     id !== Constants.SEARCH &&
-    currentId !== id;
+    currentId !== id &&
+    !left;
   useGetConvoIdQuery(id, { enabled });
   usePrefetchConversationMessages(id, enabled);
   return null;

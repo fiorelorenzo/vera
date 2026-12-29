@@ -3,6 +3,7 @@
  * thread mounts, when a run ends (a send may have failed) and when the window comes back (a card answered on the phone).
  * Outside the provider (a shared link, a panel that draws messages on their own) there are none.
  */
+import useIsPerson from '~/utils/person';
 import { createContext, useContext, useEffect, useMemo, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -23,7 +24,9 @@ export function DecisionsProvider({
   isSubmitting?: boolean;
   children: ReactNode;
 }): ReactNode {
-  const enabled = conversationId != null && conversationId !== Constants.NEW_CONVO;
+  /* TENANT-ONLY: not asked for somebody only in a team. */
+  const person = useIsPerson();
+  const enabled = !person && conversationId != null && conversationId !== Constants.NEW_CONVO;
   const { data, refetch } = useQuery({
     queryKey: [QueryKeys.approvalDecisions, conversationId],
     queryFn: () => dataService.getApprovalDecisions(conversationId as string),

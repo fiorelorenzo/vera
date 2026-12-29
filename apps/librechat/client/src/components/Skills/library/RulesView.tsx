@@ -16,7 +16,7 @@ import { LibraryNotice } from './LibraryNotice';
 import { RULE_FILES } from './model';
 import type { RuleFile } from './model';
 
-const FILE_TAB: Record<RuleFile, TranslationKeys> = {
+export const FILE_TAB: Record<RuleFile, TranslationKeys> = {
   profile: 'com_skills_rules_tab_profile',
   rules: 'com_skills_rules_tab_rules',
   writing: 'com_skills_rules_tab_writing',
@@ -24,7 +24,7 @@ const FILE_TAB: Record<RuleFile, TranslationKeys> = {
 
 type TabSpec = { id: string; label: string; badge?: number };
 
-function Tabs({
+export function Tabs({
   label,
   tabs,
   value,

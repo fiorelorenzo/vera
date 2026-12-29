@@ -11,6 +11,7 @@ import useFirstBatch from './useFirstBatch';
 import { hasBootCopy } from './bootCopy';
 import BootScreen from './BootScreen';
 import store from '~/store';
+import { isPersonUser } from '~/utils/person';
 
 /** The skeleton of a session that is not confirmed yet. It too has an end. */
 export function BootWaiting() {
@@ -48,7 +49,9 @@ export default function BootGate({ onReady }: { onReady: () => void }) {
 
   const config = useGetStartupConfig();
   const endpoints = useGetEndpointsQuery();
-  const userRole = useGetRole(SystemRoles.USER, { enabled: !!user?.role });
+  const userRole = useGetRole(isPersonUser(user) ? SystemRoles.PERSON : SystemRoles.USER, {
+    enabled: !!user?.role,
+  });
   const rolesReady =
     roles?.[SystemRoles.USER] != null &&
     (!user?.role || isSystemRoleName(user.role) || roles[user.role] != null);

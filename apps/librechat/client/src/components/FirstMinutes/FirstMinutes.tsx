@@ -5,6 +5,7 @@
  * is made, so every screen can be skipped; the screen a person is at is in the address and on their record, so a reload and a
  * second device stay where they were. A screen with nothing to offer this person is not one of theirs, and the count follows.
  */
+import useIsPerson from '~/utils/person';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, X } from 'lucide-react';
 import { Button, useToastContext } from '@librechat/client';
@@ -85,7 +86,9 @@ export default function FirstMinutes() {
   const status = useFirstMinutesQuery(isAuthenticated);
   const startup = useGetStartupConfig();
   const vera = useVeraQuery(isAuthenticated);
-  const help = useHelp(isAuthenticated);
+  /* TENANT-ONLY: somebody only in a team chooses how their Vera looks and answers; no connector is theirs and nothing is pushed. */
+  const person = useIsPerson();
+  const help = useHelp(isAuthenticated && !person);
   const { faceStyle, starting, look } = useVeraFace(vera.data);
   const { save, flush } = useVeraSave({
     onSaved: () => undefined,
@@ -115,14 +118,15 @@ export default function FirstMinutes() {
   const screens = FIRST_MINUTES_STEPS.filter((each) => {
     if (each === 'look') return look != null;
     if (each === 'answer') return vera.data != null;
-    if (each === 'tools') return help.rows.length > 0 || params.has('add');
-    return true;
+    if (each === 'tools') return !person && (help.rows.length > 0 || params.has('add'));
+    return !person;
   });
   /* The address names the screen; without one, the screen on their record, or the next after it that they have. */
   const from = saved == null ? 0 : FIRST_MINUTES_STEPS.indexOf(saved);
   const current: FirstMinutesStep =
     screens.find((each) => each === step) ??
     screens.find((each) => FIRST_MINUTES_STEPS.indexOf(each) >= from) ??
+    screens[screens.length - 1] ??
     'notify';
   const index = screens.indexOf(current);
   const shown = !loading && saved != null && !modelFirst;

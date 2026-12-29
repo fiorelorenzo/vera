@@ -4,6 +4,8 @@ import ConnectionsSection from '~/components/Connections';
 import type { TranslationKeys } from '~/hooks';
 import WhoIsInPage from '~/components/WhoIsIn/WhoIsInPage';
 import RegistrySection from './RegistrySection';
+import useIsPerson from '~/utils/person';
+import OwnModels from './OwnModels';
 import MyModels from './MyModels';
 
 /** What decides whether a person is offered a section: what the head answered for them (`/api/config`), never a guess. */
@@ -14,6 +16,8 @@ export type PersonAccess = {
   memoryBrowserEnabled: boolean;
   /** Apps outside Vera may be let in here (`features.outside`). */
   outsideEnabled: boolean;
+  /** Somebody who is only in a team: their models are their keys, and memory has its page alone. */
+  person?: boolean;
   sees: (section: 'connections' | 'memory') => boolean;
 };
 
@@ -22,6 +26,8 @@ export type PersonArea = {
   icon: LucideIcon;
   title: TranslationKeys;
   text: TranslationKeys;
+  /** What somebody only in a team finds in it, where that is less than a member does. */
+  personText?: TranslationKeys;
   /** A section of tables takes the room the page gives; a form is 720 px (the frame's two kinds). */
   wide?: boolean;
   offered: (access: PersonAccess) => boolean;
@@ -29,6 +35,7 @@ export type PersonArea = {
 };
 
 const Account = () => <RegistrySection section="account" />;
+const Models = () => (useIsPerson() ? <OwnModels /> : <MyModels />);
 const Device = () => <RegistrySection section="device" />;
 const Data = () => <RegistrySection section="data" />;
 const Memory = () => <RegistrySection section="memory" />;
@@ -44,6 +51,7 @@ export const PERSON_AREAS: PersonArea[] = [
     icon: UserRound,
     title: 'com_settings_person_account',
     text: 'com_settings_person_account_text',
+    personText: 'com_person_account_text',
     offered: () => true,
     View: Account,
   },
@@ -52,15 +60,17 @@ export const PERSON_AREAS: PersonArea[] = [
     icon: Cpu,
     title: 'com_settings_person_models',
     text: 'com_settings_person_models_text',
+    personText: 'com_person_models_text',
     wide: true,
     offered: ({ settingsEnabled }) => settingsEnabled,
-    View: MyModels,
+    View: Models,
   },
   {
     id: 'device',
     icon: Monitor,
     title: 'com_settings_person_device',
     text: 'com_settings_person_device_text',
+    personText: 'com_person_device_text',
     offered: () => true,
     View: Device,
   },
@@ -87,7 +97,8 @@ export const PERSON_AREAS: PersonArea[] = [
     icon: Brain,
     title: 'com_settings_person_memory',
     text: 'com_settings_person_memory_text',
-    offered: ({ memoryBrowserEnabled, sees }) => memoryBrowserEnabled && sees('memory'),
+    offered: ({ memoryBrowserEnabled, sees, person }) =>
+      !person && memoryBrowserEnabled && sees('memory'),
     View: Memory,
   },
   {
@@ -95,6 +106,7 @@ export const PERSON_AREAS: PersonArea[] = [
     icon: Database,
     title: 'com_settings_person_data',
     text: 'com_settings_person_data_text',
+    personText: 'com_person_data_text',
     offered: () => true,
     View: Data,
   },

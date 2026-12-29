@@ -4,7 +4,8 @@ import { SettingsTabValues } from 'librechat-data-provider';
 import PageTabs, { pageTabPanelId } from '~/components/PageShell/PageTabs';
 import { useSettingsContext } from '~/components/Nav/Settings/context';
 import Content from '~/components/Nav/Settings/Content';
-import { PAGE_SECTION_PARTS, TABS } from '~/components/Nav/Settings/types';
+import { isOffered, PAGE_SECTION_PARTS, TABS } from '~/components/Nav/Settings/types';
+import { registry } from '~/components/Nav/Settings/registry';
 import type { RegistryPageSection, SettingsTab } from '~/components/Nav/Settings/types';
 import { useLocalize } from '~/hooks';
 import type { TranslationKeys } from '~/hooks';
@@ -23,6 +24,13 @@ const TEXT: Record<RegistryPageSection, TranslationKeys> = {
   device: 'com_settings_person_device_text',
   memory: 'com_settings_person_memory_text',
   data: 'com_settings_person_data_text',
+};
+
+/** TENANT-ONLY: what somebody only in a team finds in a section, which is less. */
+const PERSON_TEXT: Partial<Record<RegistryPageSection, TranslationKeys>> = {
+  account: 'com_person_account_text',
+  device: 'com_person_device_text',
+  data: 'com_person_data_text',
 };
 
 /**
@@ -60,7 +68,10 @@ function DeviceTabs() {
   const ctx = useSettingsContext();
   const offered = TABS.filter(
     (tab) =>
-      PAGE_SECTION_PARTS.device.some((part) => part.tab === tab.id) && (!tab.show || tab.show(ctx)),
+      PAGE_SECTION_PARTS.device.some((part) => part.tab === tab.id) &&
+      (!tab.show || tab.show(ctx)) &&
+      /* A tab with nothing to offer this person is none of theirs. */
+      registry.some((entry) => entry.tab === tab.id && isOffered(entry, ctx)),
   );
   const [asked, setAsked] = useState<SettingsTab>(SettingsTabValues.GENERAL);
   const active = offered.find((tab) => tab.id === asked)?.id ?? offered[0].id;
@@ -105,13 +116,14 @@ export default function RegistrySection({
     <div data-testid={`person-${section}`}>
       <AreaIntro
         title={localize(TITLE[section])}
-        text={localize(TEXT[section])}
+        text={localize((ctx.person ? PERSON_TEXT[section] : undefined) ?? TEXT[section])}
         action={section === 'device' ? <DeviceLabel /> : undefined}
       />
       <p className="text-text-secondary mb-5 text-xs" data-testid="person-saves">
         {localize(SAVES[section])}
       </p>
-      {section === 'account' ? <DeviceReach /> : null}
+      {/* TENANT-ONLY: somebody only in a team is pushed nothing. */}
+      {section === 'account' && !ctx.person ? <DeviceReach /> : null}
       {section === 'device' ? (
         <DeviceTabs />
       ) : (

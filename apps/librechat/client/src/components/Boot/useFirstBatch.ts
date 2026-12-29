@@ -1,3 +1,4 @@
+import useIsPerson from '~/utils/person';
 import { useCallback, useSyncExternalStore } from 'react';
 import {
   QueryKeys,
@@ -76,7 +77,9 @@ export default function useFirstBatch(
   const [voicesIn, voicesFailed, chatFailed, pending, promptsIn, ownVoice] = [
     ...useSyncExternalStore(subscribe, snapshot),
   ].map((flag) => flag === '1');
-  const noVoices = endpoints != null && !endpoints[EModelEndpoint.agents];
+  /* TENANT-ONLY: somebody only in a team has no list of agents to wait for. */
+  const person = useIsPerson();
+  const noVoices = person || (endpoints != null && !endpoints[EModelEndpoint.agents]);
   const notAVoice = chat != null && !isAgentsEndpoint(chat.endpoint);
   return {
     voicesReady: noVoices || voicesIn || notAVoice || ownVoice,
