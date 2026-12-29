@@ -50,7 +50,9 @@ let mockCanWrite = true;
 let mockList: { schedules: TSchedule[]; limits: { maxPerUser: number } } | undefined;
 let mockRuns: { runs: TScheduleRun[]; seenAt?: string } | undefined;
 const mockMarkSeen = jest.fn();
+let mockOwnAgents = false;
 jest.mock('~/data-provider', () => ({
+  useGetStartupConfig: () => ({ data: { ownAgents: mockOwnAgents } }),
   useSchedulesQuery: () => ({
     data: mockList,
     dataUpdatedAt: 1,
@@ -341,3 +343,20 @@ describe('the way back of a schedule stopped for a sign-in', () => {
     expect(screen.getByTestId('where')).toHaveTextContent(path);
   });
 });
+
+it.each([
+  [false, 1],
+  [true, 0],
+])(
+  'with agents of one’s own on: %s, says of a schedule on one that it is skipped %i times',
+  (on, said) => {
+    mockOwnAgents = on;
+    mockList = {
+      schedules: [schedule({ agent_id: `agent_own_${'a'.repeat(24)}` }), schedule({ id: 's2' })],
+      limits: { maxPerUser: 10 },
+    };
+    renderAt('');
+    expect(screen.queryAllByText(/^Skipped while agents of your own are off/)).toHaveLength(said);
+    mockOwnAgents = false;
+  },
+);

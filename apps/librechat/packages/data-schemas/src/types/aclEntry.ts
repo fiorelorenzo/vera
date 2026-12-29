@@ -24,6 +24,8 @@ export type AclEntry = {
   grantedAt?: Date;
   /** Optional expiration date for permissions tied to expiring resources */
   expiredAt?: Date;
+  /** TENANT-ONLY: given since shares of a project show a dot. */
+  announce?: boolean;
   tenantId?: string;
 };
 

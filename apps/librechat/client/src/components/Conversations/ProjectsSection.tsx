@@ -305,7 +305,9 @@ const ProjectItem = memo(
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => setExpanded((prev) => !prev)}
             aria-expanded={expanded}
-            aria-label={project.name}
+            aria-label={
+              project.unseen ? `${project.name}, ${localize('com_ui_unread')}` : project.name
+            }
             className="focus-visible:ring-text-primary flex w-full max-w-full min-w-0 flex-1 items-center gap-2 rounded-lg py-1.5 ps-1.5 pe-16 text-start outline-hidden focus-visible:ring-2 focus-visible:ring-inset"
           >
             <ChevronRight
@@ -317,6 +319,13 @@ const ProjectItem = memo(
             />
             <Folder className="text-text-secondary h-4 w-4 shrink-0" aria-hidden="true" />
             <span className="max-w-full min-w-0 truncate wrap-anywhere">{project.name}</span>
+            {project.unseen ? (
+              <span
+                aria-hidden="true"
+                data-testid="project-unseen-dot"
+                className="bg-status-info size-2 shrink-0 rounded-full"
+              />
+            ) : null}
           </button>
           <div
             /* The 4px between the two controls, and from the row's trailing edge,
@@ -387,6 +396,7 @@ const ProjectItem = memo(
   (prevProps, nextProps) =>
     prevProps.project._id === nextProps.project._id &&
     prevProps.project.name === nextProps.project.name &&
+    prevProps.project.unseen === nextProps.project.unseen &&
     prevProps.project.description === nextProps.project.description &&
     prevProps.project.conversationCount === nextProps.project.conversationCount &&
     prevProps.project.updatedAt === nextProps.project.updatedAt &&

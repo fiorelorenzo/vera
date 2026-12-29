@@ -16,7 +16,7 @@
 // `mounts` serves more MCP servers beside the first, each on a path of its own behind the same bearer: `{ "<path>": { serverName, tools, call } }`.
 import { createServer } from "node:http";
 import { timingSafeEqual } from "node:crypto";
-import { PROBE } from "../../secrets/identity.mjs";
+import { OUTSIDE_TOOL_REFUSAL, PROBE, isOutsideIdentity } from "../../secrets/identity.mjs";
 import { TEMPORARY_REFUSAL, takeTemporary } from "../../shared/temporary-chat.mjs";
 
 const PROTOCOL_VERSION = "2025-06-18";
@@ -46,6 +46,8 @@ export function createRpcHandler({ serverName, tools, call, probes = [], tempora
     if (method === "notifications/initialized") return { notification: true };
     if (method === "tools/list") return { body: rpcResult(id, { tools }) };
     if (method === "tools/call") {
+      // No MCP door is open to somebody outside (their doors are HTTP routes), whether or not a tool reads who asks.
+      if (isOutsideIdentity(headers)) return { body: rpcResult(id, { content: [{ type: "text", text: OUTSIDE_TOOL_REFUSAL }], isError: true }) };
       const temporary = takeTemporary(params);
       if (temporary && temporaryReads && !temporaryReads.includes(params?.name)) {
         return { body: rpcResult(id, { content: [{ type: "text", text: TEMPORARY_REFUSAL }], isError: true }) };

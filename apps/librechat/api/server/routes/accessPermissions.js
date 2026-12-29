@@ -34,6 +34,7 @@ const { tenantActive, requireSharing } = require('~/server/services/tenantAccess
 const { ownAgentPermissions } = require('~/server/services/ownAgentDoors');
 const { syncOnly } = require('~/server/services/tenantBuilder');
 const { guardSharedLinkAccess, isProjectRevocation } = require('~/server/services/tenantChatShare');
+const { takeBackFromTeams, takeableTeams } = require('~/server/services/tenantTeamShares');
 const db = require('~/models');
 const { findMCPServerByObjectId, getSkillById } = db;
 
@@ -250,6 +251,9 @@ router.get(
   getResourcePermissions,
 );
 
+/* TENANT-ONLY: for a member, who may not read who else has a thing: which of their own teams hold it and let them take it out. */
+router.get('/:resourceType/:resourceId/teams', takeableTeams);
+
 /**
  * PUT /api/permissions/{resourceType}/{resourceId}
  * Bulk update permissions for a specific resource
@@ -258,6 +262,8 @@ router.get(
  */
 router.put(
   '/:resourceType/:resourceId',
+  /* TENANT-ONLY: taking a thing back from a team asks its writer alone, so a member who may take things out passes no owner's gate. */
+  takeBackFromTeams(detachChatsAfterwards),
   refusePersonalSkillSharing,
   ownAgentPermissions,
   oneBuilderSharing,

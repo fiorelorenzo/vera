@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { parse, stringify } from "yaml";
 import { prepareChange } from "../../services/settings/changes.mjs";
 import { loadTenant } from "../../tenant/tenant.mjs";
-import { TEAMS_REFUSAL, knowsPersonAccounts, teamsRefusal } from "./teams.mjs";
+import { TEAMS_REFUSAL, knowsTeams, teamsRefusal } from "./teams.mjs";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 
@@ -23,23 +23,25 @@ function state(composeText) {
   return dir;
 }
 
-test("teams wait for the release a rollback goes back to to know person accounts", () => {
+test("teams wait for the release a rollback goes back to to know person accounts and team shares", () => {
   const older = state("name: vera\nservices: {}\n");
-  const knowing = state("name: vera\nx-vera-knows: [person-accounts]\n");
+  const half = state("name: vera\nx-vera-knows: [person-accounts]\n");
+  const knowing = state("name: vera\nx-vera-knows: [person-accounts, team-shares]\n");
   const fresh = state();
   try {
     assert.equal(teamsRefusal(older, { ownVera: true }), TEAMS_REFUSAL);
+    assert.equal(teamsRefusal(half, { ownVera: true }), TEAMS_REFUSAL);
     assert.equal(teamsRefusal(knowing, { ownVera: true }), null);
     assert.equal(teamsRefusal(fresh, { ownVera: true }), null);
     /* and, until people of a team have a Vera of their own, everywhere */
     assert.equal(teamsRefusal(knowing), TEAMS_REFUSAL);
   } finally {
-    for (const dir of [older, knowing, fresh]) rmSync(dir, { recursive: true, force: true });
+    for (const dir of [older, half, knowing, fresh]) rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test("this release says it knows person accounts", () => {
-  assert.equal(knowsPersonAccounts(repo), true);
+test("this release says it knows what teams write", () => {
+  assert.equal(knowsTeams(repo), true);
 });
 
 test("the loader and Settings refuse a tenant file that turns teams on", async () => {

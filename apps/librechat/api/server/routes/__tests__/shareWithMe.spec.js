@@ -185,6 +185,25 @@ beforeEach(async () => {
 });
 
 describe('the chats shared with a person', () => {
+  it('shows a newcomer what a role was given before they joined as already seen', async () => {
+    const { ada, bea } = people;
+    const link = await share(ada, 'Handbook');
+    await tenant('alpha', () => grant(link, PrincipalType.ROLE, 'support'));
+    const seen = async () => (await listFor(bea)).find((chat) => chat.title === 'Handbook').seen;
+    expect(await seen()).toBe(false);
+
+    const users = mongoose.connection.db.collection('users');
+    const _id = new mongoose.Types.ObjectId(bea.id);
+    const { createdAt } = await users.findOne({ _id });
+    await users.updateOne({ _id }, { $set: { createdAt: new Date(Date.now() + 60_000) } });
+    try {
+      /* Joined after it was given, and after the copy was last updated. */
+      expect(await seen()).toBe(true);
+    } finally {
+      await users.updateOne({ _id }, { $set: { createdAt } });
+    }
+  });
+
   it('lists one granted by name, with who shared it and never their address', async () => {
     const { ada, bea, cal } = people;
     const link = await share(ada, 'Quarter plan');
@@ -193,6 +212,7 @@ describe('the chats shared with a person', () => {
     expect(await listFor(bea)).toEqual([
       {
         shareId: link.shareId,
+        linkId: String(link._id),
         title: 'Quarter plan',
         sharedBy: { name: 'Ada' },
         sharedAt: expect.any(String),
@@ -441,7 +461,7 @@ describe('the chats shared with a person', () => {
     await open(bea, link);
     await open(cal, link);
 
-    expect(await methods.forgetSharedLinkViewer(bea.id)).toBe(1);
+    expect(await methods.forgetOpenings(bea.id)).toBe(1);
 
     expect((await listFor(bea))[0].seen).toBe(false);
     expect((await listFor(cal))[0].seen).toBe(true);

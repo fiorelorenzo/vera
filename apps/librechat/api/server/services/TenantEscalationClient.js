@@ -202,6 +202,16 @@ async function machineNotify(user, notification) {
   }
 }
 
+/** A person was added by name to a project or a chat: told as that person, `{ by, name, path }`. */
+async function shareNotify(user, notification) {
+  try {
+    return await post(user, '/head/notify/share', notification);
+  } catch (error) {
+    logger.warn(`[TenantEscalationClient] /head/notify/share failed: ${error.message}`);
+    return null;
+  }
+}
+
 /** Where the person's yes to a machine's use of a key that asks first stands: `{ status, body: { ok, status, id } }`. */
 async function machineLease(user, request) {
   try {
@@ -316,6 +326,7 @@ module.exports = {
   machineAskClose,
   machineLease,
   machineNotify,
+  shareNotify,
   screenStatus,
   screenDone,
   screenFit,

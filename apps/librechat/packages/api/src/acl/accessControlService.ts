@@ -751,7 +751,6 @@ export class AccessControlService {
             [PrincipalType.USER]: PrincipalModel.USER,
             [PrincipalType.GROUP]: PrincipalModel.GROUP,
             [PrincipalType.ROLE]: PrincipalModel.ROLE,
-            [PrincipalType.TEAM]: PrincipalModel.TEAM,
           };
           const update = {
             $set: {

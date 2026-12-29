@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { serveMcp } from "./mcp-http.mjs";
+import { createRpcHandler, serveMcp } from "./mcp-http.mjs";
 
 /** A server with one slow tool; `ended` resolves with how each call ended. */
 async function serve(t, { steps = 2, signed } = {}) {
@@ -42,6 +42,15 @@ async function serve(t, { steps = 2, signed } = {}) {
 
 const call = (id, args = {}, progressToken) => ({ id, method: "tools/call", params: { name: "slow", arguments: args, ...(progressToken === undefined ? {} : { _meta: { progressToken } }) } });
 const events = (text) => text.split("\n").filter((line) => line.startsWith("data: ")).map((line) => JSON.parse(line.slice(6)));
+
+test("no tool runs for somebody outside the installation, whether or not it reads who asks", async (t) => {
+  let ran = 0;
+  const rpc = createRpcHandler({ serverName: "s", tools: [], call: async () => ((ran += 1), { text: "done" }) });
+  const call = async (identity) => (await rpc({ id: 1, method: "tools/call", params: { name: "anything" } }, { "x-vera-identity": identity })).body.result;
+  assert.equal((await call("v3.claims.signature")).isError, true);
+  assert.equal(ran, 0);
+  assert.equal((await call("v2.claims.signature")).isError, false);
+});
 
 test("a call with a progress token is answered as a stream of its progress and then its result; without one, as JSON", async (t) => {
   const { post } = await serve(t);

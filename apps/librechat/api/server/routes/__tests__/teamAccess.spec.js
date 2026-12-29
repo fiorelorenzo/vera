@@ -15,6 +15,9 @@ const { MongoMemoryServer } = require('mongodb-memory-server');
 const { tenantStorage, createModels, isSharedChatProject } = require('@librechat/data-schemas');
 const { AccessRoleIds, ResourceType, PrincipalType } = require('librechat-data-provider');
 
+/* A database of its own on a loaded machine outlasts the default. */
+jest.setTimeout(180_000);
+
 const mockUsers = new Map();
 const mockSignIn = (req, next) => {
   const user = mockUsers.get(req.headers['x-user']);
@@ -273,6 +276,8 @@ const TEAM_ONLY = {
 const GUEST_MEMBER = { ...TEAM_ONLY, opensTeamChat: true };
 
 beforeAll(async () => {
+  /* A query that names no person or team is refused, as an installation may set it. */
+  process.env.VERA_OWNER_REFUSE = 'true';
   saved = {
     JWT_SECRET: process.env.JWT_SECRET,
     TENANT_ACCESS: process.env.TENANT_ACCESS,
@@ -296,6 +301,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  delete process.env.VERA_OWNER_REFUSE;
   for (const [name, value] of Object.entries(saved)) {
     if (value === undefined) {
       delete process.env[name];

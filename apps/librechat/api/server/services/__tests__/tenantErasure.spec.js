@@ -592,7 +592,7 @@ describe('the head’s own records', () => {
       exports: { erase: async () => 0, count: async () => 0 },
       decrypt: (value) => value,
       ownerAccountId: async () => OWNER,
-      forgetSharedLinkViewer: (userId) => createMethods(mongoose).forgetSharedLinkViewer(userId),
+      forgetOpenings: (userId) => createMethods(mongoose).forgetOpenings(userId),
       handOnTeams: (userId) => createMethods(mongoose).handOnTeamsOf(userId),
       /** Stands for upstream's cascade, which its own specs cover: the account and the chat projects still under its name. */
       eraseAccount: async (userId) => {
@@ -794,7 +794,7 @@ describe('the head’s own records', () => {
       seenBy: [{ user: ADA, at: new Date() }],
     });
 
-    const results = await eraser({ forgetSharedLinkViewer: async () => 0 })(person());
+    const results = await eraser({ forgetOpenings: async () => 0 })(person());
 
     expect(results.grants).toMatchObject({ state: 'failed', detail: 'remaining' });
   });

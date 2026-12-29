@@ -123,7 +123,7 @@ export function useAgentCopyQuery(id: string | null) {
  */
 export type AskedConnectors = Record<
   string,
-  { level: AgentLevel | null; words: string; needsWrite?: boolean }
+  { level: AgentLevel | null; words: string; needsWrite?: boolean; toRead?: boolean }
 >;
 
 /** A sheet prepared from one sentence; `failed` where it could not be, and holds the sentence as its instructions. */

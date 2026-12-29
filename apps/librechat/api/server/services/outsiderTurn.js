@@ -43,6 +43,8 @@ const TURN_FIELDS = [
   'answers',
 ];
 const FILE_FIELDS = ['file_id', 'filename', 'filepath', 'type', 'width', 'height', 'bytes'];
+/** How much their attachments may hold together: a stranger to the installation, on its disk. */
+const OUTSIDE_ATTACHMENT_BYTES = 1024 ** 3;
 /** What an upload or a removal of theirs keeps: never an agent, an assistant or a tool resource to put the file in. */
 const UPLOAD_FIELDS = ['file_id', 'temp_file_id', 'width', 'height', 'files'];
 
@@ -91,15 +93,81 @@ async function outsiderTurn(req, res, next) {
   }
 }
 
-/** Rebuilds the body of their upload or removal of a file: an attachment of a message, and nothing else. */
-function outsiderFiles(req, _res, next) {
+/** What the multipart wrapping of one upload may weigh besides the file: a length past the space by more than this cannot fit. */
+const UPLOAD_WRAPPING_BYTES = 64 * 1024;
+/** By account: the bytes of uploads written and not yet answered, which the database may not count yet. */
+const arriving = new Map();
+
+/** The bytes `userId`'s attachments hold. */
+async function attachedBytes(userId) {
+  const files = (await require('~/models').getFiles({ user: userId }, null, { bytes: 1 })) ?? [];
+  return files.reduce((sum, file) => sum + (file.bytes ?? 0), 0);
+}
+
+const noRoom = (res) =>
+  res
+    .status(413)
+    .json({ message: 'Your attached files fill your space. Delete a chat’s files first.' });
+
+/** Ahead of the upload's own reader: refuses one of theirs that cannot fit before its bytes reach the disk. */
+async function outsiderRoom(req, res, next) {
+  if (!isPerson(req.user)) {
+    return next();
+  }
+  try {
+    const length = Number(req.headers['content-length']) || 0;
+    const held = await attachedBytes(req.user.id);
+    const least = Math.max(0, length - UPLOAD_WRAPPING_BYTES);
+    return held >= OUTSIDE_ATTACHMENT_BYTES || held + least > OUTSIDE_ATTACHMENT_BYTES
+      ? noRoom(res)
+      : next();
+  } catch (error) {
+    return next(error);
+  }
+}
+
+/**
+ * Rebuilds the body of their upload or removal of a file: an attachment of a message, and nothing else. An upload is on the disk by
+ * now: its size is set aside before what they hold is read, so uploads at once are judged together, and one refused is removed.
+ */
+async function outsiderFiles(req, res, next) {
   if (!isPerson(req.user)) {
     return next();
   }
   const body = pick(req.body, UPLOAD_FIELDS);
-  req.body =
-    req.method === 'POST' ? { ...body, endpoint: AGENTS_ENDPOINT, message_file: 'true' } : body;
-  return next();
+  if (req.method !== 'POST') {
+    req.body = body;
+    return next();
+  }
+  const userId = req.user.id;
+  const size = req.file?.size ?? 0;
+  const discard = () =>
+    req.file?.path ? require('fs').promises.rm(req.file.path, { force: true }) : undefined;
+  /* A client that has gone already: its response will not close again, so what is set aside for it would be held until a restart. */
+  if (res.destroyed) {
+    return discard();
+  }
+  arriving.set(userId, (arriving.get(userId) ?? 0) + size);
+  res.once('close', () => {
+    const left = arriving.get(userId) - size;
+    if (left > 0) {
+      arriving.set(userId, left);
+    } else {
+      arriving.delete(userId);
+    }
+  });
+  try {
+    const held = await attachedBytes(userId);
+    if (held + arriving.get(userId) > OUTSIDE_ATTACHMENT_BYTES) {
+      await discard();
+      return noRoom(res);
+    }
+    req.body = { ...body, endpoint: AGENTS_ENDPOINT, message_file: 'true' };
+    return next();
+  } catch (error) {
+    await discard();
+    return next(error);
+  }
 }
 
 /** Their removal of a conversation names one of theirs and nothing else: no endpoint, and no thread of the installation's assistants. */
@@ -148,4 +216,11 @@ async function outsiderTurnAgent(req) {
   return outsiderAgent(req, chosen);
 }
 
-module.exports = { outsiderTurn, outsiderFiles, outsiderDelete, outsiderTurnAgent, chooseModel };
+module.exports = {
+  outsiderTurn,
+  outsiderRoom,
+  outsiderFiles,
+  outsiderDelete,
+  outsiderTurnAgent,
+  chooseModel,
+};

@@ -636,10 +636,11 @@ export function createArtifactStore({ dir, retentionDays = 14, linkDays = 90, ma
   }
 
   /**
-   * Replace who the artifact is shared with, wholesale: `{ everyone?: boolean, users?: string[] }` (omitted means false and none).
-   * Owner only. The owner's own id is dropped from `users`; sharing with nobody removes the `share` field, so a private artifact has
+   * Replace who the artifact is shared with, wholesale: `{ everyone?: boolean, users?: string[], teams?: string[] }` (`everyone` and `users`
+   * omitted mean false and none). Owner only. The owner's own id is dropped from `users`; sharing with nobody removes the `share` field, so a private artifact has
    * none. Readers whose share was taken back lose their `seenBy` record, so the cap is not eaten by people who can no longer open it.
-   * The teams it is shared with are not this call's to say: they stay, and with them every mark, since who is in one is not known here.
+   * `teams` names the teams that keep it, out of those it has: a team can be taken away here and not given, and omitted they all stay.
+   * While one stays, so does every mark, since who is in it is not known here.
    * Resolves the owner's view.
    */
   function share(slug, input, caller) {
@@ -647,13 +648,18 @@ export function createArtifactStore({ dir, retentionDays = 14, linkDays = 90, ma
     if (input.everyone !== undefined && typeof input.everyone !== "boolean") throw fail(400, "invalid_field", "everyone must be true or false");
     if (input.users !== undefined && !Array.isArray(input.users)) throw fail(400, "invalid_field", "users must be an array of user ids");
     const given = input.users ?? [];
+    const keeps = input.teams;
+    if (keeps !== undefined && (!Array.isArray(keeps) || keeps.some((id) => typeof id !== "string"))) throw fail(400, "invalid_field", "teams must be an array of team ids");
     for (const id of given) if (typeof id !== "string" || !USER_ID.test(id)) throw fail(400, "invalid_field", `every user id must match ${USER_ID.source}`);
     const everyone = input.everyone === true;
     return mutate(slug, caller, "share it", (manifest) => {
       const owners = new Set([typeof manifest.userId === "string" ? manifest.userId : null, typeof caller?.userId === "string" ? caller.userId : null]);
       const users = [...new Set(given)].filter((id) => !owners.has(id));
       if (users.length > SHARE_MAX_USERS) throw fail(400, "invalid_field", `at most ${SHARE_MAX_USERS} people: ${users.length} were given`);
-      const teams = readShare(manifest.share)?.teams;
+      const held = readShare(manifest.share)?.teams ?? [];
+      if (keeps?.some((id) => !held.includes(id))) throw fail(400, "invalid_field", "a team can only be taken away");
+      const left = keeps === undefined ? held : held.filter((id) => keeps.includes(id));
+      const teams = left.length ? left : undefined;
       if (everyone || users.length || teams) manifest.share = { everyone, users, ...(teams ? { teams } : {}) };
       else delete manifest.share;
       if (manifest.seenBy && typeof manifest.seenBy === "object" && !everyone && !teams) {

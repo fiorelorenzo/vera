@@ -71,6 +71,7 @@ import { chatRules } from "../../services/settings/connector-catalog/chat.mjs";
 import { checkOpenHandoffs } from "./doctor-handoffs.mjs";
 import { checkAccess } from "./doctor-access.mjs";
 import { checkPeopleAddresses } from "./doctor-people.mjs";
+import { checkTeamAccounts } from "./doctor-team-accounts.mjs";
 import { checkRecordOwners } from "./doctor-owners.mjs";
 import { serverProbeHeaders } from "./probe-headers.mjs";
 import { checkSandboxRun } from "./doctor-sandbox.mjs";
@@ -702,6 +703,7 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
   const sharepoint = offline ? skip("sharepoint") : await checkSharePoint(tenant);
   const openidAccounts = offline ? skip("openid-accounts") : await checkLocalAccounts(tenant);
   const peopleAddresses = offline ? skip("people-addresses") : await checkPeopleAddresses(tenant, { clientsDir });
+  const teamAccounts = offline ? skip("team-accounts") : await checkTeamAccounts(tenant, { clientsDir });
 
   const installEnv = { ...process.env };
   loadInstallEnv(installEnv);
@@ -731,8 +733,8 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
   const bedrockModels = await checkBedrockAnswers(tenant, { offline });
   // The paths a host firewall cuts, each asked from inside a container, the way an agent and Hindsight reach it.
   const paths = offline ? [{ name: "paths", status: "skipped", reason: "offline" }] : [...(await checkSocketPaths(tenant)), ...(await checkMetadataReach(tenant))];
-  const anyFail = [...features, ...servers, door, apps, ...services, gates, handoffs, ...access, ...skills, ...search, ...gws, ...subscriptionProxy, ...installServers, ...paths, ...code, openid, sharepoint, openidAccounts, peopleAddresses, awsStaticKey, bedrockCredential, ...bedrockModels, residency, sandboxImage, sandboxRun, desktopRun, fileStorage, ...(memoryDatabase ? [memoryDatabase] : [])].some((c) => c.status === "fail");
-  const report = { unstamped, recordOwners, accessAgents, features, servers, door: { name: tenant.domain, ...door }, apps, services, gates, handoffs, access, skills, search, gws, subscriptionProxy, installServers, paths, openid, sharepoint, openidAccounts, peopleAddresses, awsStaticKey, bedrockCredential, bedrockModels, residency, sandboxImage, sandboxRun, desktopRun, workspaceRunTimeout, ownerRefusals, code, fileStorage, memoryDatabase };
+  const anyFail = [...features, ...servers, door, apps, ...services, gates, handoffs, ...access, ...skills, ...search, ...gws, ...subscriptionProxy, ...installServers, ...paths, ...code, openid, sharepoint, openidAccounts, peopleAddresses, teamAccounts, awsStaticKey, bedrockCredential, ...bedrockModels, residency, sandboxImage, sandboxRun, desktopRun, fileStorage, ...(memoryDatabase ? [memoryDatabase] : [])].some((c) => c.status === "fail");
+  const report = { unstamped, recordOwners, accessAgents, features, servers, door: { name: tenant.domain, ...door }, apps, services, gates, handoffs, access, skills, search, gws, subscriptionProxy, installServers, paths, openid, sharepoint, openidAccounts, peopleAddresses, teamAccounts, awsStaticKey, bedrockCredential, bedrockModels, residency, sandboxImage, sandboxRun, desktopRun, workspaceRunTimeout, ownerRefusals, code, fileStorage, memoryDatabase };
   if (json) {
     log(JSON.stringify(report, null, 2));
   } else {
@@ -755,6 +757,7 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
     log(`sharepoint: ${sharepoint.status}${sharepoint.reason ? ` (${sharepoint.reason})` : ""}`);
     log(`openid-accounts: ${openidAccounts.status}${openidAccounts.reason ? ` (${openidAccounts.reason})` : ""}`);
     log(`people-addresses: ${peopleAddresses.status}${peopleAddresses.reason ? ` (${peopleAddresses.reason})` : ""}`);
+    log(`team-accounts: ${teamAccounts.status}${teamAccounts.reason ? ` (${teamAccounts.reason})` : ""}`);
     log(`sandbox-image: ${sandboxImage.status}${sandboxImage.reason ? ` (${sandboxImage.reason})` : ""}`);
     log(`sandbox-run: ${sandboxRun.status}${sandboxRun.reason ? ` (${sandboxRun.reason})` : ""}`);
     if (tenant.features.desktop) log(`desktop-run: ${desktopRun.status}${desktopRun.reason ? ` (${desktopRun.reason})` : ""}`);

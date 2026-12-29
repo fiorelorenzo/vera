@@ -98,6 +98,8 @@ export type ArtifactSharePerson = { id: string; name: string; email: string; gue
 export type ArtifactShareState = {
   everyone: boolean;
   people: ArtifactSharePerson[];
+  /** The teams it is shared with: the owner can take one away. */
+  teams?: Array<{ id: string; name: string }>;
   publicPath: string | null;
   /** While the link is on: when it stops opening (`null` with no end of its own), and when the artifact itself goes. */
   publicExpiresAt?: string | null;

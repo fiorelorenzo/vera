@@ -66,6 +66,14 @@ const aclEntrySchema: Schema<IAclEntry> = new Schema<IAclEntry>(
     expiredAt: {
       type: Date,
     },
+    /**
+     * TENANT-ONLY: set on every grant made since a new share of a project shows a dot (`tenant/newsSince.ts`): a grant from before
+     * carries nothing, so no share that was already there lights up at the update. A change of level keeps the grant and its date.
+     */
+    announce: {
+      type: Boolean,
+      default: true,
+    },
     tenantId: {
       type: String,
       index: true,

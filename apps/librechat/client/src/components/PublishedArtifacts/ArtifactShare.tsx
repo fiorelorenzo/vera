@@ -1,7 +1,12 @@
 import { useState } from 'react';
+import { AccessRoleIds } from 'librechat-data-provider';
 import type { ArtifactSharePerson, PublishedArtifactTicket } from './types';
 import { OwnerRow, PersonRow, RemoveButton } from '~/components/Sharing/AudiencePeople';
-import useArtifactAudience, { MAX_PEOPLE, personPrincipal } from './useArtifactAudience';
+import useArtifactAudience, {
+  MAX_PEOPLE,
+  personPrincipal,
+  teamPrincipal,
+} from './useArtifactAudience';
 import PeoplePickerSearchItem from '~/components/Sharing/PeoplePicker/PeoplePickerSearchItem';
 import { SearchPicker } from '~/components/Sharing/PeoplePicker/SearchPicker';
 import AudienceFooter from '~/components/Sharing/AudienceFooter';
@@ -11,11 +16,18 @@ import AccessChoice from '~/components/Sharing/AccessChoice';
 import GuestInvite from '~/components/Sharing/GuestInvite';
 import LinkExpiry from '~/components/Sharing/LinkExpiry';
 import { isShared } from '~/components/Sharing/audience';
+import TeamAudience, { takenTeams, useTakeBackConfirm } from '~/components/Sharing/TeamAudience';
 import { useArtifactPeople } from './usePublishedArtifacts';
+import { useTeams } from '~/data-provider/Teams';
 import { useLocalize } from '~/hooks';
 
 /** How long a page's public link lasts when made or renewed: the artifacts service's `linkDays`. */
 const PAGE_LINK_DAYS = 90;
+
+/** An artifact is only ever read. */
+const TEAM_LEVELS = [
+  { id: AccessRoleIds.SHARED_LINK_VIEWER, label: 'com_audience_level_read' as const },
+];
 
 /** Who sees one artifact besides its owner, and the panel that changes it: the owner's button beside its title. */
 export default function ArtifactShare({ artifact }: { artifact: PublishedArtifactTicket }) {
@@ -26,6 +38,35 @@ export default function ArtifactShare({ artifact }: { artifact: PublishedArtifac
   const share = useArtifactAudience(artifact.slug);
   const { state, access, people, busy } = share;
   const chosenIds = new Set(people.map((person) => person.id));
+  /* TENANT-ONLY: with teams, "everyone" is the row of the installation's own, and the choice below is only about the link. */
+  const home = useTeams()?.teams.find((team) => team.kind === 'home');
+  const principalsOf = (teams: typeof share.teams, everyone: boolean, named: typeof people) => [
+    ...teams.map(teamPrincipal),
+    ...(home != null && everyone ? [teamPrincipal(home)] : []),
+    ...named.map(personPrincipal),
+  ];
+  const held = principalsOf(share.heldTeams, share.heldEveryone, share.heldPeople);
+  const chosen = principalsOf(share.teams, share.everyone, people);
+  const takeBack = useTakeBackConfirm({
+    taken: takenTeams(held, chosen),
+    draft: JSON.stringify([chosen.map((each) => each.id), access, share.everyone]),
+    save: () => void share.save(),
+    testId: 'artifact-share',
+  });
+  const setTeam = (team: { id?: string }, read: boolean) => {
+    const id = String(team.id);
+    if (id === home?.id) {
+      share.setEveryone(read);
+    } else if (read) {
+      share.restoreTeam(id);
+    } else {
+      share.removeTeam(id);
+    }
+  };
+  let accessShown = access;
+  if (home != null && access === 'everyone') {
+    accessShown = 'people';
+  }
 
   const toggle = (next: boolean) => {
     if (next) {
@@ -37,6 +78,7 @@ export default function ArtifactShare({ artifact }: { artifact: PublishedArtifac
       }
       setQuery('');
       share.reset();
+      takeBack.cancel();
     }
     setOpen(next);
   };
@@ -72,15 +114,18 @@ export default function ArtifactShare({ artifact }: { artifact: PublishedArtifac
       compact
       onRetryRead={share.retryRead}
       footer={
-        <AudienceFooter
-          testId="artifact-share"
-          copyUrl={share.copyUrl}
-          shared={isShared(share.audience)}
-          disabled={share.fetching || share.retryRead != null || !share.changed}
-          busy={busy}
-          error={share.failed ? localize('com_artifacts_share_error') : null}
-          onSubmit={share.save}
-        />
+        takeBack.confirm ?? (
+          <AudienceFooter
+            testId="artifact-share"
+            copyUrl={share.copyUrl}
+            shared={isShared(share.audience)}
+            disabled={share.fetching || share.retryRead != null || !share.changed}
+            busy={busy}
+            error={share.failed ? localize('com_artifacts_share_error') : null}
+            onSubmit={takeBack.press}
+            focus={takeBack.returnTo}
+          />
+        )
       }
     >
       <ul
@@ -106,6 +151,18 @@ export default function ArtifactShare({ artifact }: { artifact: PublishedArtifac
           </PersonRow>
         ))}
       </ul>
+
+      <TeamAudience
+        held={held}
+        chosen={chosen}
+        levels={TEAM_LEVELS}
+        /* Nothing gives a page to a made team yet: only the installation's own is offered beside those that have it. */
+        offers={(team) => team.kind === 'home'}
+        disabled={busy}
+        everyone={access === 'link'}
+        onSet={(team, role) => setTeam(team, role != null)}
+        testId="artifact-share"
+      />
 
       <SearchPicker
         options={(found.data ?? [])
@@ -139,14 +196,29 @@ export default function ArtifactShare({ artifact }: { artifact: PublishedArtifac
 
       <AccessChoice
         label={localize('com_artifacts_share_access')}
-        value={access}
+        value={accessShown}
         options={[
-          { value: 'people', label: localize('com_artifacts_share_access_people') },
-          { value: 'everyone', label: localize('com_artifacts_share_access_everyone') },
+          {
+            value: 'people',
+            /* With the installation's row above, this choice speaks of the link alone. */
+            label: localize(
+              home == null
+                ? 'com_artifacts_share_access_people'
+                : 'com_artifacts_share_access_no_link',
+            ),
+          },
+          ...(home == null
+            ? [
+                {
+                  value: 'everyone' as const,
+                  label: localize('com_artifacts_share_access_everyone'),
+                },
+              ]
+            : []),
           { value: 'link', label: localize('com_artifacts_share_access_link') },
         ]}
         disabled={busy}
-        onChange={share.setAccess}
+        onChange={(next) => (home == null ? share.setAccess(next) : share.setLink(next === 'link'))}
         testId="artifact-share-access"
       />
 

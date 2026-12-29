@@ -110,6 +110,7 @@ export function LevelSelect({
   disabled,
   onChange,
   onRemove,
+  none = false,
   testId,
 }: {
   levels: Level[];
@@ -118,13 +119,19 @@ export function LevelSelect({
   disabled: boolean;
   onChange: (role: AccessRoleIds) => void;
   onRemove?: () => void;
+  /** For a row that stays listed without access (a team): "No access" is one of its values. */
+  none?: boolean;
   testId: string;
 }) {
   const localize = useLocalize();
   const current = levels.find((level) => level.id === value);
+  let shown: string | null = current ? localize(current.label) : null;
+  if (none && value == null) {
+    shown = localize('com_audience_level_none');
+  }
   return (
     <Select
-      value={value ?? ''}
+      value={value ?? (none ? REMOVE : '')}
       disabled={disabled}
       onValueChange={(next) => (next === REMOVE ? onRemove?.() : onChange(next as AccessRoleIds))}
     >
@@ -133,15 +140,20 @@ export function LevelSelect({
         data-testid={testId}
         className="h-9 w-auto shrink-0 max-md:h-11"
       >
-        <SelectValue>{current ? localize(current.label) : null}</SelectValue>
+        <SelectValue>{shown}</SelectValue>
       </SelectTrigger>
       <SelectContent>
+        {none ? (
+          <SelectItem value={REMOVE} data-testid={`${testId}-none`}>
+            {localize('com_audience_level_none')}
+          </SelectItem>
+        ) : null}
         {levels.map((level) => (
           <SelectItem key={level.id} value={level.id} data-testid={`${testId}-${level.id}`}>
             {localize(level.label)}
           </SelectItem>
         ))}
-        {onRemove != null ? (
+        {onRemove != null && !none ? (
           <>
             <SelectSeparator />
             <SelectItem value={REMOVE} data-testid={`${testId}-remove`}>
