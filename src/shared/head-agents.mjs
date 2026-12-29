@@ -2,6 +2,12 @@
 // ones people made for themselves (`agent_own_`) included, so one page may hold none of the voices.
 
 /**
+ * What every script that reads or writes agents for the installation sends: where the head has one builder, the old one answers
+ * these requests alone, on the sync account (`apps/librechat/api/server/services/tenantBuilder.js`).
+ */
+export const SYNC_HEADERS = Object.freeze({ "x-vera-sync": "1" });
+
+/**
  * @param {{ base: string, headers: Record<string, string>, query?: string, fetchImpl?: typeof fetch }} args `query` narrows the list (`&category=...`)
  * @returns {Promise<object[]>}
  */

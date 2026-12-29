@@ -9,9 +9,12 @@ jest.mock('@librechat/api', () => ({
 }));
 jest.mock('~/models', () => ({ getFiles: (...args) => mockGetFiles(...args) }));
 
+const { tmpdir } = require('os');
+const { join } = require('path');
+const { existsSync, mkdtempSync, writeFileSync } = require('fs');
 const express = require('express');
 const request = require('supertest');
-const { outsiderTurn, outsiderFiles, chooseModel } = require('../outsiderTurn');
+const { outsiderTurn, outsiderRoom, outsiderFiles, chooseModel } = require('../outsiderTurn');
 
 const sam = { id: '65f0c0ffee0123456789abce', role: 'PERSON' };
 
@@ -64,6 +67,24 @@ it('keeps the words, the place and the model asked for, and puts their own agent
   });
 });
 
+it('keeps, on an answer to a paused turn, what the head put back from the pause', async () => {
+  /* As `createChatResumeContext` leaves the request: the run's fields replaced by the saved ones. */
+  const restored = express.Router().use((req, _res, next) => {
+    req.resumeReplayed = true;
+    next();
+  }, outsiderTurn);
+  const { body } = await request(app(restored, sam))
+    .post('/')
+    .send({ conversationId: 'c1', actionId: 'a1', codeEnvironmentMode: 'without_attached' });
+  expect(body).toEqual({
+    conversationId: 'c1',
+    actionId: 'a1',
+    codeEnvironmentMode: 'without_attached',
+    endpoint: 'agents',
+    agent_id: 'agent_outsider',
+  });
+});
+
 it('takes a file of theirs as the database holds it, and none of anybody else’s', async () => {
   const mine = { file_id: 'f1', filepath: '/mine', type: 'image/png' };
   mockGetFiles.mockResolvedValueOnce([mine]);
@@ -84,14 +105,56 @@ it('puts no upload of theirs in an agent, an assistant or a tool', async () => {
   expect(body).toEqual({ file_id: 'f1', endpoint: 'agents', message_file: 'true' });
 });
 
-it('takes no more uploads once what they hold fills their space', async () => {
-  mockGetFiles.mockResolvedValue([{ bytes: 1024 ** 3 - 1 }]);
-  expect((await request(app(outsiderFiles, sam)).post('/').send({})).status).toBe(200);
-  mockGetFiles.mockResolvedValue([{ bytes: 1024 ** 3 - 1 }, { bytes: 1 }]);
-  expect((await request(app(outsiderFiles, sam)).post('/').send({})).status).toBe(413);
+const GiB = 1024 ** 3;
+
+/** An upload of `sizes` bytes as the reader before the guard leaves it: written, and named on the request. */
+const written = (size) => {
+  const path = join(mkdtempSync(join(tmpdir(), 'outsider-upload-')), 'file');
+  writeFileSync(path, 'x');
+  const server = express.Router().use((req, _res, next) => {
+    req.file = { path, size };
+    next();
+  }, outsiderFiles);
+  return { path, send: () => request(app(server, sam)).post('/').send({}) };
+};
+
+it('refuses before it is written what cannot fit, and leaves removal open', async () => {
+  mockGetFiles.mockResolvedValue([{ bytes: GiB - 100 * 1024 }]);
+  const room = () => request(app(outsiderRoom, sam)).post('/');
+  expect((await room().send('x'.repeat(50 * 1024))).status).toBe(200);
+  expect((await room().send('x'.repeat(200 * 1024))).status).toBe(413);
   expect(mockGetFiles).toHaveBeenLastCalledWith({ user: sam.id }, null, { bytes: 1 });
-  /* Removing what they hold is how they make room. */
+  mockGetFiles.mockResolvedValue([{ bytes: GiB }]);
   expect((await request(app(outsiderFiles, sam)).delete('/').send({})).status).toBe(200);
+});
+
+it('removes a refused upload from the disk, on a full space and on a failure', async () => {
+  mockGetFiles.mockResolvedValue([{ bytes: GiB - 10 }]);
+  const fits = written(10);
+  expect((await fits.send()).status).toBe(200);
+  expect(existsSync(fits.path)).toBe(true);
+  const over = written(11);
+  expect((await over.send()).status).toBe(413);
+  expect(existsSync(over.path)).toBe(false);
+  mockGetFiles.mockRejectedValue(new Error('no database'));
+  const failed = written(1);
+  expect((await failed.send()).status).toBe(500);
+  expect(existsSync(failed.path)).toBe(false);
+});
+
+it('judges uploads at the same time together', async () => {
+  let answer;
+  const asked = new Promise((resolve) => (answer = resolve));
+  mockGetFiles.mockReturnValue(asked);
+  const both = [written(6), written(6)];
+  const sent = Promise.all(both.map((upload) => upload.send()));
+  while (mockGetFiles.mock.calls.length < 2) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  answer([{ bytes: GiB - 10 }]);
+  const statuses = (await sent).map((res) => res.status);
+  expect(statuses).toContain(413);
+  expect(both.filter((upload) => existsSync(upload.path)).length).toBeLessThan(2);
 });
 
 it('leaves a member’s request as it came', async () => {

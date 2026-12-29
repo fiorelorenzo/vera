@@ -736,6 +736,14 @@ test("the people directory and the voice map are rendered only with the skills f
   assert.doesNotMatch(text, /\{\{(?!VERA_USER_BANK)/);
 });
 
+// The head lists an agent as a person's own old one only where it was told every id the sync keeps, whatever features are on.
+test("every synced agent id is rendered with none of the features that need the voice map", () => {
+  const without = fixtureTenant();
+  const text = renderEnv(without, { agentIds: { [without.voices[0].id]: "agent_x", gone: "agent_gone" } });
+  const line = text.split("\n").find((l) => l.startsWith("TENANT_SYNCED_AGENTS="));
+  assert.deepEqual(JSON.parse(line.slice("TENANT_SYNCED_AGENTS='".length, -1)), ["agent_x", "agent_gone"]);
+});
+
 // The workspace: the head reads a voice's file at the service's own address for a `fileRefs` argument, and needs the voice map to sign it for the right voice
 // even where the skills feature is off.
 test("the workspace address and the voice map are rendered with features.workspace, and not without it", () => {

@@ -16,6 +16,8 @@ let mockStartup: Record<string, unknown> = { interface: {} };
 jest.mock('~/data-provider', () => ({
   useGetStartupConfig: () => ({ data: mockStartup }),
 }));
+let mockAgents: Record<string, object> | undefined;
+jest.mock('~/Providers/AgentsMapContext', () => ({ useAgentsMapContext: () => mockAgents }));
 jest.mock('../useSchedulesEntry', () => ({ useSchedulesEnabled: () => mockEnabled }));
 
 function Landing() {
@@ -43,6 +45,7 @@ beforeEach(() => {
   mockEnabled = true;
   mockCanCreate = true;
   mockStartup = { interface: {} };
+  mockAgents = undefined;
 });
 
 describe('Rendi ricorrente', () => {
@@ -54,6 +57,19 @@ describe('Rendi ricorrente', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Make recurring' }));
     expect(JSON.parse(screen.getByTestId('landing').textContent ?? '')).toEqual({
       prefill: { prompt: 'Summarise the digital health news.', agent_id: 'agent-9' },
+    });
+  });
+
+  it('does not carry an agent offered nowhere', () => {
+    mockStartup = {
+      interface: {},
+      modelSpecs: { list: [{ name: 'start', default: true, preset: { agent_id: 'agent-start' } }] },
+    };
+    mockAgents = { 'agent-old': { notOffered: true } };
+    renderButton('Summarise', { endpoint: 'agents', agent_id: 'agent-old' });
+    fireEvent.click(screen.getByRole('button', { name: 'Make recurring' }));
+    expect(JSON.parse(screen.getByTestId('landing').textContent ?? '')).toEqual({
+      prefill: { prompt: 'Summarise', agent_id: 'agent-start' },
     });
   });
 

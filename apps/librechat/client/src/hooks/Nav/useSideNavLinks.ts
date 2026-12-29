@@ -20,6 +20,7 @@ import type { TInterfaceConfig, TEndpointsConfig } from 'librechat-data-provider
 import type { NavLink } from '~/common';
 import { useAgentCapabilities, useGetAgentsConfig, useHasAccess } from '~/hooks';
 import useTenantSections from '~/hooks/Nav/useTenantSections';
+import { useGetStartupConfig } from '~/data-provider';
 import useBookmarksAccess from '~/hooks/Chat/useBookmarksAccess';
 import { PromptsAccordion } from '~/components/Prompts';
 import { SkillsAccordion } from '~/components/Skills';
@@ -71,6 +72,7 @@ export default function useSideNavLinks({
   });
   /** Product patch: the server's answer for the sections of the rail this person's role lists. */
   const { sees } = useTenantSections();
+  const { data: startupConfig } = useGetStartupConfig();
 
   const { agentsConfig } = useGetAgentsConfig({ endpointsConfig });
   const { skillsEnabled } = useAgentCapabilities(agentsConfig?.capabilities);
@@ -79,6 +81,8 @@ export default function useSideNavLinks({
     const links: NavLink[] = [];
 
     if (
+      /* TENANT-ONLY: with one builder, the Agents page, the old one is in no rail. */
+      !startupConfig?.ownAgents &&
       sees('agents') &&
       endpointsConfig?.[EModelEndpoint.agents] &&
       hasAccessToAgents &&
@@ -177,6 +181,7 @@ export default function useSideNavLinks({
     return links;
   }, [
     sees,
+    startupConfig?.ownAgents,
     endpoint,
     endpointsConfig,
     keyProvided,

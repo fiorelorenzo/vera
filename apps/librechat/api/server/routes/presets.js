@@ -9,6 +9,7 @@ const {
 } = require('@librechat/api');
 const { getPresets, savePreset, deletePresets } = require('~/models');
 const { requireJwtAuth, configMiddleware } = require('~/server/middleware');
+const { onlyOffered } = require('~/server/services/tenantBuilder');
 
 const router = express.Router();
 const filterPresetContent = createContentFilter({
@@ -20,7 +21,9 @@ const filterPresetContent = createContentFilter({
 router.use(requireJwtAuth);
 
 router.get('/', configMiddleware, async (req, res) => {
-  const presets = projectStoredPresets(await getPresets(req.user.id), req.config?.filters);
+  /* TENANT-ONLY: a preset of an agent of the old builder the person is no longer offered is not offered either. */
+  const stored = await onlyOffered(req, await getPresets(req.user.id), (preset) => preset.agent_id);
+  const presets = projectStoredPresets(stored, req.config?.filters);
   res.status(200).json(presets);
 });
 

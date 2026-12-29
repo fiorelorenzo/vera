@@ -1213,6 +1213,15 @@ describe('Error — agent provider guidance', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('does not point to the old builder where there is one builder', () => {
+    const before = mockStartupData;
+    mockStartupData = { ...before, ownAgents: true } as typeof mockStartupData;
+    renderError(payload, agentRow, { agents: { [opsAgent.id]: opsAgent } });
+
+    expect(screen.getByText(catalog.com_error_invalid_agent_provider_admin)).toBeInTheDocument();
+    mockStartupData = before;
+  });
+
   it("sends an administrator to the builder for an agent outside the reader's grants", () => {
     renderError(payload, agentRow, {
       agents: { [opsAgent.id]: { ...opsAgent, isEditable: false } },

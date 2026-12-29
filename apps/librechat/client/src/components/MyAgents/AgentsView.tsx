@@ -18,6 +18,7 @@ import type { OwnAgent } from '~/data-provider';
 import { useGetStartupConfig, useOwnAgentsQuery, useVeraQuery } from '~/data-provider';
 import { CopyAgentPane, EditAgentPane, NewAgentPane } from './OwnAgentPanes';
 import NewAgentStart from './NewAgentStart';
+import OldAgents from './OldAgents';
 import PageShell, { usePagePhone } from '~/components/PageShell/PageShell';
 import { isOwnVoice, ownAgentId, ownVoiceId, recordIdOfVoice } from '~/utils/ownAgents';
 import { keepSheet, keptSheet, sheetKey } from './sheetStorage';
@@ -64,6 +65,7 @@ export default function AgentsView() {
     .sort((a, b) => a.label.localeCompare(b.label))
     .map((spec) => ({ spec }));
   const records = making ? (mine.data?.agents ?? []) : [];
+  const old = (making && mine.data?.old) || [];
   const own: Entry[] = records.map((record) => {
     const name = ownVoiceId(record.id);
     const listed = specs.find((spec) => spec.name === name);
@@ -237,6 +239,8 @@ export default function AgentsView() {
           </Link>
           {others.length > 0 ? groupName(localize('com_own_agents_others')) : null}
           {others.map(row)}
+          {old.length > 0 ? groupName(localize('com_own_agents_old_title')) : null}
+          <OldAgents agents={old} />
         </>
       ) : (
         agents.map(row)
@@ -255,12 +259,17 @@ export default function AgentsView() {
   } else if (adding) {
     sheet = from ? <CopyAgentPane key={from} from={from} agents={records} /> : <NewAgentPane />;
   } else if (chosen?.own) {
-    const saved = (location.state as { saved?: { id: string; dropped: string[] } } | null)?.saved;
+    const saved = (
+      location.state as { saved?: { id: string; dropped: string[]; from?: string } } | null
+    )?.saved;
     sheet = (
       <EditAgentPane
         key={chosen.own.id}
         agent={chosen.own}
         justSaved={saved?.id === chosen.own.id ? saved : undefined}
+        madeFrom={
+          saved?.id === chosen.own.id ? old.find((agent) => agent.id === saved.from) : undefined
+        }
       />
     );
   } else if (chosen && chosen.spec === root && vera.data) {
@@ -291,14 +300,14 @@ export default function AgentsView() {
   } else if (phone && editing) {
     body = <div className="flex min-h-0 flex-1">{sheet}</div>;
   } else if (phone) {
-    body = (
-      <div className="min-h-0 flex-1 overflow-y-auto p-4">
-        {sheet ?? (
-          <>
-            {list}
-            {teams}
-          </>
-        )}
+    body = sheet ? (
+      <div className="min-h-0 flex-1 overflow-y-auto p-4">{sheet}</div>
+    ) : (
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="p-4">
+          {list}
+          {teams}
+        </div>
       </div>
     );
   } else {

@@ -2,8 +2,9 @@ import React from 'react';
 import { RecoilRoot } from 'recoil';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { EModelEndpoint, QueryKeys, dataService } from 'librechat-data-provider';
+import { EModelEndpoint, PermissionBits, QueryKeys, dataService } from 'librechat-data-provider';
 import { activateCatalog, resetCatalogWarmup } from '~/hooks/useCatalogWarmup';
+import { useListAgentsQuery } from '~/data-provider';
 import useAgentsMap from '../useAgentsMap';
 
 /** `dataService` methods are non-configurable, so the HTTP boundary is mocked
@@ -64,6 +65,34 @@ describe('useAgentsMap', () => {
     rerender();
 
     expect(result.current).toBe(first);
+  });
+
+  it('names an agent offered nowhere, which the list the pickers read leaves out', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData([QueryKeys.endpoints], { [EModelEndpoint.agents]: {} });
+    (dataService.listAgents as jest.Mock).mockResolvedValue({
+      object: 'list',
+      data: [
+        { id: 'agent_old', name: 'Ledger', notOffered: true },
+        { id: 'agent_1', name: 'Agent One' },
+      ],
+      has_more: false,
+    });
+    const { result } = renderHook(
+      () => ({
+        map: useAgentsMap({ isAuthenticated: true }),
+        picker: useListAgentsQuery({ requiredPermission: PermissionBits.VIEW }),
+      }),
+      {
+        wrapper: ({ children }: { children: React.ReactNode }) => (
+          <QueryClientProvider client={client}>
+            <RecoilRoot>{children}</RecoilRoot>
+          </QueryClientProvider>
+        ),
+      },
+    );
+    await waitFor(() => expect(result.current.map?.agent_old?.name).toBe('Ledger'));
+    expect(result.current.picker.data?.data.map((agent) => agent.id)).toEqual(['agent_1']);
   });
 
   it('waits for idle before warming the root map', async () => {

@@ -5,6 +5,7 @@ import {
   dataService,
   QueryKeys,
   defaultOrderQuery,
+  Constants,
   PermissionBits,
   isAgentsEndpoint,
   isEphemeralAgentId,
@@ -20,6 +21,8 @@ import {
   useListAgentsQuery,
   useListAssistantsQuery,
 } from '~/data-provider';
+import { useAgentsMapContext } from '~/Providers/AgentsMapContext';
+import { isOwnAgentId } from '~/utils/ownAgents';
 import { assistantKey } from './ask/guards';
 
 const viewAgents = { requiredPermission: PermissionBits.VIEW };
@@ -35,7 +38,10 @@ export function targetIdentity(conversation: TConversation | null | undefined): 
   ]);
 }
 
-/** Resolves the active target. Discovery may fill a missing choice, never replace one. */
+/**
+ * Resolves the active target. Discovery may fill a missing choice, never replace one. TENANT-ONLY: save that a new chat on an
+ * agent offered nowhere (`notOffered`), remembered or kept from the chat before, has no choice at all.
+ */
 export default function useTarget(
   conversation: TConversation | null,
   setConversation: Dispatch<SetStateAction<TConversation | null>>,
@@ -92,7 +98,12 @@ export default function useTarget(
       notifyOnChangeProps: 'all',
     },
   );
-  const needsAgent = isAgent && !agentId;
+  const agentsMap = useAgentsMapContext();
+  const notOffered =
+    conversation?.conversationId === Constants.NEW_CONVO &&
+    !!agentId &&
+    agentsMap?.[agentId]?.notOffered === true;
+  const needsAgent = isAgent && (!agentId || notOffered);
   const needsAssistant = isAssistant && !assistantId;
   const needsModel = !!endpoint && !isSavedAgent && !isAssistant && !conversation?.model;
   const agents = useListAgentsQuery(viewAgents, { enabled: needsAgent });
@@ -103,7 +114,20 @@ export default function useTarget(
     enabled: needsModel && !needsAgent && !!endpoints.data?.[endpoint],
   });
   const identity = targetIdentity(conversation);
-  const defaultAgent = needsAgent ? agents.data?.data[0]?.id : undefined;
+  /* In place of an agent offered nowhere comes the one a new chat starts on, so not before the config names it. */
+  const awaitsConfig = notOffered && !config;
+  const listed = needsAgent && !awaitsConfig ? agents.data?.data : undefined;
+  let fallback = listed?.[0];
+  if (notOffered) {
+    const specs = config?.modelSpecs?.list;
+    const start = (specs?.find((spec) => spec.default) ?? specs?.find((spec) => spec.softDefault))
+      ?.preset.agent_id;
+    /* The start voice, else an agent of the installation's: never one of the person's own, never a helper. */
+    fallback =
+      listed?.find((each) => each.id === start) ??
+      listed?.find((each) => !isOwnAgentId(each.id) && each.category !== 'helper');
+  }
+  const defaultAgent = fallback?.id;
   const assistantDetailsReady =
     assistantEnabled &&
     !assistant.isError &&
@@ -139,7 +163,7 @@ export default function useTarget(
   if (isAssistant) targetReady = assistantDetailsReady && assistant.data != null;
   const empty =
     (needsModel && models.isSuccess && !defaultModel) ||
-    (needsAgent && agents.isSuccess && !defaultAgent) ||
+    (needsAgent && !awaitsConfig && agents.isSuccess && !defaultAgent) ||
     (assistantEnabled &&
       needsAssistant &&
       assistants.isSuccess &&

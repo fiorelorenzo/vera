@@ -1,4 +1,4 @@
-import type { TStartupConfig } from 'librechat-data-provider';
+import type { TStartupConfig, TAgentsMap } from 'librechat-data-provider';
 import type { Favorite } from '~/store/favorites';
 import { isOwnVoice } from '~/utils/ownAgents';
 
@@ -8,11 +8,17 @@ import { isOwnVoice } from '~/utils/ownAgents';
  * start a new chat on that voice, which the head refuses. A favourite is a voice when its `spec` names one of the config's specs,
  * or its `agentId` is one of their agents. This only decides what is drawn: the stored favourites and their positions are never
  * touched, so turning the picker back on restores them.
+ *
+ * Nor is a favourite of an agent the head marks `notOffered` (one of the old builder, with one builder), picker on or off.
  */
 export function hidesFavorite(
   startupConfig: Pick<TStartupConfig, 'voicePicker' | 'modelSpecs'> | undefined,
   favorite: Pick<Favorite, 'spec' | 'agentId'>,
+  agentsMap?: TAgentsMap,
 ): boolean {
+  if (favorite.agentId && agentsMap?.[favorite.agentId]?.notOffered) {
+    return true;
+  }
   if (startupConfig?.voicePicker !== false) {
     return false;
   }
