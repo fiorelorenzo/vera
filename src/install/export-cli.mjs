@@ -33,7 +33,7 @@ export async function encryptFile(from, to, passphrase) {
 /** Runs `fn` with `files` removed however it ends, an interrupt included: a half-written copy of private data is left nowhere. */
 async function removing(files, exit, fn) {
   const remove = () => files.forEach((file) => rmSync(file, { force: true }));
-  const signals = { SIGINT: 130, SIGTERM: 143 };
+  const signals = { SIGHUP: 129, SIGINT: 130, SIGTERM: 143 };
   const handlers = Object.entries(signals).map(([signal, code]) => [signal, () => (remove(), exit(code))]);
   for (const [signal, handler] of handlers) process.once(signal, handler);
   try {

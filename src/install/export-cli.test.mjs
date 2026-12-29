@@ -50,13 +50,15 @@ test("a run that fails or is interrupted leaves no copy behind, in the clear or 
   assert.equal(await runExportCommand(["--out", out, "--encrypt"], { env, exec: during(() => Promise.reject(new Error("no space"))), log: () => {} }), 1);
   assert.deepEqual(readdirSync(out), []);
 
-  const exits = [];
-  let left;
-  const interrupted = during(() => {
-    process.emit("SIGINT");
-    left = readdirSync(out);
-    throw new Error("the process would be gone");
-  });
-  await runExportCommand(["--out", out], { exec: interrupted, exit: (code) => exits.push(code), log: () => {} });
-  assert.deepEqual([exits, left], [[130], []]);
+  for (const [signal, code] of [["SIGHUP", 129], ["SIGINT", 130], ["SIGTERM", 143]]) {
+    const exits = [];
+    let left;
+    const interrupted = during(() => {
+      process.emit(signal);
+      left = readdirSync(out);
+      throw new Error("the process would be gone");
+    });
+    await runExportCommand(["--out", out], { exec: interrupted, exit: (status) => exits.push(status), log: () => {} });
+    assert.deepEqual([exits, left], [[code], []], signal);
+  }
 });
