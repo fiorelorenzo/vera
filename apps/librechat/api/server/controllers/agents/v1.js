@@ -110,6 +110,7 @@ const { getLogStores } = require('~/cache');
 const { can, canUseLearnedSkills } = require('~/server/services/tenantAccess');
 const { ownSkillIds } = require('~/server/services/Skills/personal');
 const { oneBuilder, isSync, offeredTo } = require('~/server/services/tenantBuilder');
+const { isOwnAgentId } = require('~/server/services/ownAgents');
 const db = require('~/models');
 
 const systemTools = {
@@ -1965,9 +1966,13 @@ const getListAgentsHandler = async (req, res) => {
     /** Null for EDIT-scoped requests, where every matched agent is editable by definition. */
     const editableSet = editableIds ? new Set(editableIds) : null;
     const agentsWithContacts = await attachOwnerContacts(agents);
-    /* TENANT-ONLY: where there is one builder, an agent the person may open but is offered nowhere is marked
-     * (`services/tenantBuilder.js`): the client still names it where it is already used. The sync reads them all alike. */
-    const offered = oneBuilder() && !(await isSync(req)) ? offeredTo(req) : null;
+    /* TENANT-ONLY: an agent the person may open but is offered nowhere is marked, so the client still names it where it is
+     * already used. With one builder that is one of the old builder's (`services/tenantBuilder.js`), and the sync reads them
+     * all alike; without, one of their own made while the installation had them on. */
+    let offered = (agent) => !isOwnAgentId(agent.id);
+    if (oneBuilder()) {
+      offered = (await isSync(req)) ? null : offeredTo(req);
+    }
 
     data.data = agentsWithContacts.map((agent) => {
       if (accessibleSkillSet) {

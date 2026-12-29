@@ -213,6 +213,12 @@ No question is asked and none reaches the phone: the asking tool is not given, a
 
 **Rules** (`api/server/services/tenantOwnAgents.js`): only ids the head knows are kept; a connector the person does not reach now is dropped and named in the answer, at a change and again at the save, but one a saved agent already has stays with it until the person takes it off, giving nothing while lost; names are trimmed, one line, and equal to the name of no agent the person can talk to (their own, the installation's in any language, one shared with them), ignoring case and spaces (checked for a new agent or a changed name: one it already has stays its own). A person has at most 20 agents, each at most 30 connectors, 40 characters of name, 160 of description and 8000 of instructions.
 
+### Switching it off again
+
+With `VERA_OWN_AGENTS` off, or on a release from before it, nothing of a person's own agents is changed or shown to anybody else, and no turn runs on one: their chats are read and not continued (`own_agent_gone`), their pins are not drawn and projects bound to one have no agent. Their scheduled chats are skipped, each occurrence, without a failed run; a pin survives a save of the other pins, and the agent is listed to its author only marked `notOffered`. Switched on again, all of it is as it was.
+
+A release from before the switch that knows these records (`v1.0.0-rc.109`) refuses the same turns, but does not skip: a scheduled chat on one fails each time it is due and is switched off after repeated failures, to be switched on again by hand, and a pin is dropped when the person pins or reorders anything else.
+
 ### One builder
 
 With `VERA_OWN_AGENTS` on, the Agents page is the only place an agent is made. LibreChat's builder stays in the tree, hidden, so that an upstream merge stays a merge (`api/server/services/tenantBuilder.js`):
