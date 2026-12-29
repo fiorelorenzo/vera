@@ -92,6 +92,7 @@ jest.mock('~/hooks', () => ({
 }));
 jest.mock('~/Providers', () => ({
   ToolCallsMapProvider: ({ children }: { children: React.ReactNode }) => children,
+  useAgentsMapContext: () => ({}),
   useChatContext: () => ({ conversation: mockConversation, newConversation: mockNewConversation }),
   useChatFormContext: () => ({
     setValue: () => {},
