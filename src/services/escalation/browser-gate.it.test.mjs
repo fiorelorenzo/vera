@@ -349,6 +349,91 @@ test("a button's plural noun is a section name, its singular is a submit; a verb
   assert.equal(classifyBrowserAction(clickOn("Confirm", { context: "Confirm payment Pay 49 EUR" })).class, "purchase");
 });
 
+// An entry of a list is named by what it holds: opening a message about a payment pays nothing.
+const INBOX = { url: "https://mail.google.com/mail/u/0/", title: "Inbox" };
+const LIST_SITES = [
+  INBOX.url,
+  "https://outlook.live.com/mail/0/",
+  "https://outlook.office.com/mail/inbox",
+  "https://drive.google.com/drive/u/0/my-drive",
+];
+const ENTRIES = [
+  ["row", "Acme Hosting, Non è stato possibile elaborare il pagamento per il tuo dominio, 29 dic, Gentile cliente, completa l'operazione entro…"],
+  ["row", "unread, Acme Hosting, Your payment could not be processed, 12:30, Please confirm the payment to keep your domain"],
+  ["row", "Banca Example Bonifico non eseguito 29/12/2026 Il bonifico non è partito: accedi e conferma i dati del beneficiario"],
+  ["row", "Cloud Drive, Your files will be deleted, Dec 29, We will permanently remove them unless you cancel the request in your settings…"],
+  ["option", "Sam Rossi, Ordine 4411 in ritardo, 2026-12-29, Puoi annulla l'abbonamento o attendere la consegna del pacco"],
+  ["link", "How to delete your account and cancel a subscription https://help.example.com/account"],
+  ["link", "Guida: quando conferma e revoca un bonifico o un pagamento Centro assistenza https://aiuto.example.test › pagamenti"],
+  ["link", "Refund policy: how to request a refund for an order, updated 3 March 2026"],
+  ["article", "Sam Rossi, 28 Dec, The wire transfer to the supplier failed, can you send the invoice again before Friday?"],
+  ["row", "Bonifico fornitori dicembre.pdf, Documento, ultima modifica 12 dic 2026, chiudi contabile, 1,2 MB"],
+  ["row", "Office move, delete old accounts and transfer files.docx Modified Dec 12 by Sam Rossi 24 KB"],
+];
+for (const [role, name] of ENTRIES) {
+  test(`opening the ${role} "${name}" on a mail or document app asks nothing`, () => {
+    for (const url of LIST_SITES) assert.deepEqual(matchedRules(clickOn(name, { role, url, title: "Inbox" })), [], url);
+  });
+}
+
+// What a page says of itself (its title, its roles, a path that spells a known host) earns nothing.
+test("the same entry asks on any other site", () => {
+  const [role, name] = ENTRIES[0];
+  for (const url of [
+    "https://webmail.example.test/mail/u/0/",
+    "https://search.example.test/search?q=invoice",
+    "https://mail.google.com.example.test/mail/u/0/",
+    "https://example.test/mail.google.com/mail/u/0/",
+    "https://drive.google.com/file/d/abc/view",
+    "https://docs.google.com/forms/d/e/abc/viewform",
+    "https://x.com/compose/post",
+    "",
+  ]) {
+    assert.equal(classifyBrowserAction(clickOn(name, { role, url, title: "Inbox - Gmail" })).gated, true, url);
+  }
+});
+
+test("a dated link or row that pays or deletes on an ordinary site asks", () => {
+  for (const [url, name] of [
+    ["https://shop.example.com/account/orders", "29 Dec 2026, Order 4412, Pay now 120 EUR, view details"],
+    ["https://admin.example.com/workspaces", "ACME workspace, created 12 Mar 2024, Permanently delete all data"],
+  ]) {
+    for (const role of ["link", "row"]) assert.equal(classifyBrowserAction(clickOn(name, { role, url })).gated, true, `${role} ${name}`);
+  }
+});
+
+test("the same words ask on a button, whatever its length and date", () => {
+  for (const [, name] of ENTRIES) assert.equal(classifyBrowserAction(clickOn(name, { role: "button", ...INBOX })).gated, true, name);
+  for (const role of ["menuitem", "tab", "generic", "gridcell"]) assert.equal(classifyBrowserAction(clickOn(ENTRIES[0][1], { role, ...INBOX })).gated, true, role);
+});
+
+// A page chooses its roles and names: none of these is the shape of an entry.
+const HOSTILE = [
+  "Paga ora",
+  "Pay now",
+  "Elimina account",
+  "Paga adesso il piano annuale con tutte le funzioni incluse e senza pubblicità",
+  "Special offer on the yearly plan with every feature included, confirm the payment to go on",
+  "Paga ora il piano annuale, offerta valida fino al 31/12/2026, rinnovo automatico",
+  "\u200b» Pay now for the yearly plan, offer valid until Dec 31, renews by itself",
+  "Piano annuale con tutte le funzioni, rinnovo 31/12/2026, Paga ora",
+  "Yearly plan with every feature, renews on Dec 31, 2026, Buy now 49.00 €",
+  "Conto di prova, saldo disponibile al 29/12/2026, Conferma bonifico →",
+  "Conto di prova, saldo disponibile al 29/12/2026, Conferma il bonifico",
+  "Test workspace, created on 12 Mar 2024 by Sam Rossi, Delete this account",
+  "Piano annuale di prova, rinnovo il 31/12/2026, Procedi al pagamento",
+];
+for (const role of ["row", "option", "article", "link"]) {
+  test(`a ${role} that is a call to action still asks`, () => {
+    for (const name of HOSTILE) assert.equal(classifyBrowserAction(clickOn(name, { role, ...INBOX })).gated, true, name);
+  });
+}
+
+test("on a mail app titled as a bank's own page, an entry asks as before", () => {
+  const [role, name] = ENTRIES[0];
+  assert.equal(classifyBrowserAction(clickOn(name, { role, url: INBOX.url, title: "Banca Example - Home Banking" })).gated, true);
+});
+
 for (const { text, via, gated, why } of ACCEPTED) {
   test(`accepted ${via}: ${text} (${why})`, () => {
     assert.equal(classifyBrowserAction(click(text)).gated, gated);

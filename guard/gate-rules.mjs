@@ -223,11 +223,6 @@ export function createLabelCache({ perPage = 4, maxSnapshots = 12, maxEntries = 
       const hit = byUid.get(String(uid));
       return hit ? { role: hit.role, name: hit.name, context: hit.context } : undefined;
     },
-    /** The page of the newest snapshot of the tab `pageId` (of any tab when the call names none). */
-    page(pageId) {
-      const page = newest(pageId)?.page;
-      return page ? { title: page.title, url: page.url } : null;
-    },
     /** The names on the newest snapshot of the tab, in the order shown: where a total is read from. */
     texts(pageId) {
       return (newest(pageId)?.uids ?? []).map((u) => byUid.get(u)?.name).filter(Boolean);
@@ -335,18 +330,30 @@ export function enterOf(tool, argObject) {
 }
 
 /**
+ * The address and title of the tab a call acts on, from the debugging port's listing of the open pages: the tab `tab` where it
+ * was told apart, else what every open page agrees on. An empty address where that cannot be told (the port did not answer, the
+ * tab is gone, several could be it): `judgeCall` takes such a page for one that moves money. Nothing a tool's text says is read:
+ * a page writes its title and names raw into a tree, and can spell any address there.
+ */
+export function pageOnPort(pages, tab) {
+  const mine = tab === undefined ? pages : pages.filter((p) => p.id === tab);
+  const one = mine.length > 0 && mine.every((p) => p.url === mine[0].url) ? mine[0] : null;
+  return { url: String(one?.url ?? ""), title: String(one?.title ?? "") };
+}
+
+/**
  * What the guard knows of the element(s) a call acts on, from a label cache: `{elements, page, snapshotted, buttons}`, where an
  * element the cache does not hold is `{uid, found: false}` and `buttons` (the newest snapshot's buttons) is only given to a call
  * that submits. This is the part of the facts the shim posts and the service reads back.
  */
-export function targetFor(argObject, cache, tool = "") {
+export function targetFor(argObject, cache, tool = "", page = null) {
   const pageId = Number.isInteger(argObject?.pageId) ? argObject.pageId : undefined;
   return {
     elements: uidsOf(argObject).map((uid) => {
       const hit = cache?.get(uid);
       return hit ? { uid, found: true, ...hit } : { uid, found: false };
     }),
-    page: cache?.page?.(pageId) ?? null,
+    page,
     snapshotted: cache?.snapshotted?.() === true,
     ...(isSubmitCall(tool, argObject) ? { buttons: cache?.submitButtons?.(pageId) ?? [] } : {}),
     // Read from the whole call, not from the arguments as posted, which are cut.
@@ -456,6 +463,27 @@ const SECTION_NOUN = /^(pagamenti|payments|abbonament[oi]|subscriptions?|bonific
 const HISTORY_LABEL = /^(cronologia|storico|elenco|lista|archivio|registro|history|list\s+of|receipts?|ricevut[ae]|past)\b|\b(history|cronologia|storico|receipts?|ricevut[ae])$/i;
 const SINGULAR_MONEY = /^(pagamento|payment|bonifico|ordine|order|acquisto|purchase)$/i;
 
+// An entry of a list (a message, a search result, a document) is named by its contents: who, about what, when, how it begins.
+// Money and deletion words there say what it is ABOUT, and clicking it opens it. A page chooses its roles and names, so the
+// shape is not enough: only on a known mail or document site (host and path, never what the page says of itself), and there
+// only one of these roles, a long name, a time, a date or a result's address in it, and no call to action at either end.
+// Names are cut at `MAX_NAME`, so the far end of a long one is unread: tolerated on those sites alone.
+const DOCUMENT_APP = /^drive\.google\.com\/drive(\/|$)/i;
+const ENTRY_ROLES = new Set(["row", "option", "article", "link"]);
+const ENTRY_MIN_NAME = 40;
+const MONTH = "(?:jan(?:uary)?|feb(?:ruary|braio)?|mar(?:ch|zo)?|apr(?:il|ile)?|may|june?|july?|aug(?:ust)?|sep(?:t|tember)?|oct(?:ober)?|nov(?:ember|embre)?|dec(?:ember)?|gen(?:naio)?|mag(?:gio)?|giu(?:gno)?|lug(?:lio)?|ago(?:sto)?|set(?:tembre)?|ott(?:obre)?|dic(?:embre)?)";
+const ENTRY_STAMP = new RegExp(
+  `\\b(?:[01]?\\d|2[0-3]):[0-5]\\d\\b|\\b\\d{1,2}([/.-])\\d{1,2}\\1(?:\\d{4}|\\d{2})\\b|\\b\\d{4}-\\d{2}-\\d{2}\\b|\\b\\d{1,2}\\s+${MONTH}\\b|\\b${MONTH}\\.?\\s+\\d{1,2}\\b|https?://\\S|\\S\\s›\\s+\\S`,
+  "i",
+);
+const OPENS_WITH_ACTION = new RegExp(`^[^\\p{L}]*(?:${ACTION_WORDING.source})`, "iu");
+// The verb, at most one word after it (behind any determiners), and then only amounts and punctuation: "Paga ora",
+// "Delete this account", "Conferma il bonifico 49,00 €".
+const DETERMINER = "(?:(?:the|this|that|these|a|an|my|your|our|all|every|to|il|lo|la|i|gli|le|un|uno|una|al|allo|alla|ai|agli|alle|con|mio|mia|tuo|tua|questo|questa|questi|queste|tutto|tutti|tutte|tutta)\\s+|(?:l|un|all|dell|quest)'\\s*)";
+const CLOSES_WITH_ACTION = new RegExp(`(?:${ACTION_WORDING.source})(?:\\s+${DETERMINER}*\\p{L}+)?(?:\\s*(?:[€$£]|EUR|USD|GBP|CHF|\\d[\\d.,]*(?![\\d.,])))*[^\\p{L}\\d]*$`, "iu");
+const isListEntry = (role, name) => ENTRY_ROLES.has(role) && name.length >= ENTRY_MIN_NAME && ENTRY_STAMP.test(name)
+  && !OPENS_WITH_ACTION.test(name) && !CLOSES_WITH_ACTION.test(name);
+
 // A page whose address is itself a place where something irreversible is confirmed. Matched on the path only: the host
 // is no evidence (`billing-cost.console.alibabacloud.com` is where invoices are READ), and the old `\b` after a slash
 // matched the `//` of the scheme.
@@ -559,36 +587,42 @@ export function judgeCall(facts, { classes, money = [] }) {
   const elements = Array.isArray(target.elements) ? target.elements : [];
   const pageText = typoApostrophe(`${target.page?.title ?? ""} ${target.page?.url ?? ""}`);
 
-  // The page the call acts on, as its newest snapshot shows it.
+  // The page the call acts on, as the debugging port lists it (`pageOnPort`). One it could not name may be where money moves.
+  const unaddressed = Boolean(target.page) && !target.page.url;
   const onActionPage = Boolean(target.page?.url) && isActionPage(target.page.url);
   // A bank's own "Conferma" sits on a path that says nothing, so a money page counts as much as an action path.
-  const onMoneyPage = Boolean(target.page) && isMoneyPage(target.page.url, target.page.title, money);
+  const onMoneyPage = unaddressed || (Boolean(target.page) && isMoneyPage(target.page.url, target.page.title, money));
   const site = siteOf(target.page?.url);
+  // `MAIL_APP` also names a social compose page, which is no mailbox.
+  const onListSite = (MAIL_APP.test(site) && !SOCIAL.test(site)) || DOCUMENT_APP.test(site);
 
   // What clicking, or pressing Enter on, this element would do, from its role, its name and the dialog or form it sits in.
   const judgeElement = (e) => {
     const name = typoApostrophe(e.name);
     const context = typoApostrophe(e.context);
     const whole = name.trim().replace(/[.:!]+$/, "");
-    const button = String(e.role).toLowerCase() === "button";
+    const role = String(e.role).toLowerCase();
+    const button = role === "button";
+    const plain = name.replace(BIDI, "").trim();
+    // Anywhere else, and on a money page, every name is read.
+    const opensAnEntry = tool === "click" && onListSite && !onMoneyPage && isListEntry(role, plain);
     if (button && SINGULAR_MONEY.test(whole)) hit("label:money-noun", /bonific/i.test(whole) ? "payoutOrBank" : "purchase");
     const section = button ? SECTION_NOUN.test(whole) || HISTORY_LABEL.test(whole) : true;
-    if (!section || ACTION_WORDING.test(name)) classHits(name);
+    if (!opensAnEntry && (!section || ACTION_WORDING.test(name))) classHits(name);
     // The dialog or form an element sits in says what it is for, by its verbs: a dialog called "Pagamenti" says nothing.
     if (!BACK_OUT.test(name.trim()) && ACTION_WORDING.test(context)) classHits(context);
-    const plain = name.replace(BIDI, "").trim();
     const hint = SHORTCUT_HINT.exec(plain)?.[0] ?? "";
     const verb = plain.slice(0, plain.length - hint.length).replace(/[.!]+$/, "");
     if ((SEND_LABEL.test(verb) || (button && /^posta$/i.test(verb)))
-      && (SENDS_ON_ENTER.test(hint) || COMPOSE.test(`${pageText} ${context}`) || (!REPLY.test(verb) && (isMessagePage(target.page?.url) || SOCIAL.test(site))))) hit("label:send", "sendOnBehalf");
-    if (onMoneyPage && COMMIT_ROLES.has(String(e.role).toLowerCase()) && !BACK_OUT.test(name.trim()) && COMMIT_VERB.test(name)) hit("label:commit-on-action-page", "moneyActionPage");
+      && (SENDS_ON_ENTER.test(hint) || COMPOSE.test(`${pageText} ${context}`) || (!REPLY.test(verb) && (unaddressed || isMessagePage(target.page?.url) || SOCIAL.test(site))))) hit("label:send", "sendOnBehalf");
+    if (onMoneyPage && COMMIT_ROLES.has(role) && !BACK_OUT.test(name.trim()) && COMMIT_VERB.test(name)) hit("label:commit-on-action-page", "moneyActionPage");
   };
   // Enter, or a line break typed, in a message box sends: in a chat it does, in a mail it takes Ctrl or ⌘.
   if (target.enter && !target.enter.shift && (tool === "press_key" || tool === "type_text")) {
     const box = target.focus;
     const chat = CHAT_APP.test(site);
     const writes = box ? box.role === "textbox" && !SEARCH_NAME.test(box.name) && !LOGIN_NAME.test(box.name) : chat;
-    if (writes && !target.login && (chat || CHAT_BOX.test(box?.name ?? "") || (SOCIAL.test(site) && COMMENT_BOX.test(box?.name ?? ""))
+    if (writes && !target.login && (chat || unaddressed || CHAT_BOX.test(box?.name ?? "") || (SOCIAL.test(site) && COMMENT_BOX.test(box?.name ?? ""))
       || (target.enter.mod && (isMessagePage(target.page?.url) || SOCIAL.test(site) || COMPOSE.test(`${pageText} ${box?.context ?? ""}`))))) {
       hit("key:enter-in-message", "sendOnBehalf");
     }
@@ -602,7 +636,9 @@ export function judgeCall(facts, { classes, money = [] }) {
     // and an Enter or a space whose possible buttons the guard knows is judged through them below.
     const commitsNothing = (tool === "handle_dialog" && parsed?.action === "dismiss")
       || (tool === "press_key" && (!isSubmitCall(tool, parsed) || (Array.isArray(target.buttons) && target.buttons.length > 0)));
-    if (elements.length === 0 && !commitsNothing && onActionPage) hit("page:action-path", "moneyActionPage");
+    // On a page the port could not name, only what commits without naming an element: a key, a dialog's yes.
+    const mayPay = onActionPage || (unaddressed && (tool === "press_key" || tool === "handle_dialog"));
+    if (elements.length === 0 && !commitsNothing && mayPay) hit("page:action-path", "moneyActionPage");
     // Enter and space press the focused button, and nothing names it: any button of the newest snapshot that would pay, send or
     // delete is the one it may be.
     if (isSubmitCall(tool, parsed) && Array.isArray(target.buttons)) for (const b of target.buttons) judgeElement(b);

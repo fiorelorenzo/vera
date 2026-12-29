@@ -41,7 +41,7 @@ import { screenshotArgs, fitScreenshotForModel } from "./model-screenshot.mjs";
 import { PAGE_MUTATING_TOOLS, SECRET_TOOL } from "./gated-tools.mjs";
 import { HANDOFF_IDENTITY_META, HANDOFF_TOOL_NAMES, handoffTools, createHandoffClient, childEnv } from "./handoff-tools.mjs";
 import { WORKSPACE_TOOL_NAMES, WORKSPACE_ENV, IDENTITY_META, workspaceTools, createWorkspaceClient } from "./workspace-tools.mjs";
-import { judgeCall, parseSnapshot, splitSnapshot, hasSnapshotLines, createLabelCache, targetFor, uidsOf, enterOf, isCodeHost, isMessagePage, isMoneyPage, isSubmitCall } from "./gate-rules.mjs";
+import { judgeCall, parseSnapshot, splitSnapshot, hasSnapshotLines, createLabelCache, targetFor, uidsOf, enterOf, isCodeHost, isMessagePage, isMoneyPage, isSubmitCall, pageOnPort } from "./gate-rules.mjs";
 import { readScript, SCRIPT_REFUSAL_HINT } from "./script-reader.mjs";
 import { reading, requestOf, LONG_READING, READING_HELP, READING_PROPERTIES } from "./long-reading.mjs";
 import { randomBytes } from "node:crypto";
@@ -138,17 +138,6 @@ async function fetchTargets(timeoutMs) {
   return list.filter((t) => ["page", "service_worker", "shared_worker"].includes(t.type) && typeof t.id === "string" && typeof t.url === "string").map((t) => ({ id: t.id, type: t.type, url: t.url, title: t.title }));
 }
 
-async function openPages() {
-  try {
-    const r = await fetch(`${CDP_URL}/json/list`, { headers: cdpReadHeaders(), signal: AbortSignal.timeout(3000) });
-    const list = await r.json();
-    return list.filter((t) => t.type === "page").map((t) => ({ url: t.url, title: t.title }));
-  } catch {
-    // Chrome unreachable means the call is about to fail on its own; do not invent a refusal.
-    return [];
-  }
-}
-
 // The pages the browser itself lists on its debugging port: what exists and at which address, in a form no
 // page and no tool argument can format. The typed-password tools trust this, not the MCP's text, for which tabs there are.
 // A port that did not answer is not asked again for a few seconds by callers that can do without it. A read that decides
@@ -184,14 +173,25 @@ async function cdpTargets({ force = false } = {}) {
 let policy = null;
 const labels = createLabelCache();
 const folded = (text) => String(text ?? "").replace(/[\u2018\u2019\u02bc]/g, "'");
-// `listed` is a listing of the debugging port the caller already holds, so one action reads it once.
+// What a call is judged by. `listed` is a listing of the debugging port the caller already holds, so one action reads it once.
+// The page it acts on is the port's, read now: no tool's text supplies it (`pageOnPort`).
 async function facts(tool, args, listed) {
-  return {
-    pages: listed ? listed.filter(isPageTarget).map(({ url, title }) => ({ url, title })) : await openPages(),
-    tool,
-    args: JSON.stringify(args ?? {}).slice(0, 2000),
-    target: targetFor(args, labels, tool),
-  };
+  const judged = LOOKS.has(tool);
+  const pageId = Number.isInteger(args?.pageId) ? args.pageId : undefined;
+  // Which tab the number names is the browser server's to say: asked once per tab.
+  const tab = judged && pageId !== undefined ? await tabFor(pageId) : undefined;
+  const pages = (listed ?? (await cdpTargets({ force: true })) ?? []).filter(isPageTarget);
+  let page = null;
+  if (judged) {
+    page = pageOnPort(pages, tab);
+    // No number, two tabs at one address, or a tab the port no longer lists: the server's list, confirmed by the port.
+    if (!page.url && pages.length > 0) {
+      tabOf.delete(pageId);
+      const found = await targetPage(pageId);
+      if (found) page = { url: found.url, title: found.title };
+    }
+  }
+  return { pages: pages.map(({ url, title }) => ({ url, title })), tool, args: JSON.stringify(args ?? {}).slice(0, 2000), target: targetFor(args, labels, tool, page) };
 }
 async function loadPolicy() {
   if (policy) return policy;
@@ -207,11 +207,10 @@ async function loadPolicy() {
   }
   return policy;
 }
-async function candidate(tool, args, listed) {
+async function candidate(f) {
   // A script is never asked about: whether it may run is decided here (`scriptRefusal`).
-  if (tool === "evaluate_script") return false;
+  if (f.tool === "evaluate_script") return false;
   if (!(await loadPolicy())) return true;
-  const f = await facts(tool, args, listed);
   return judgeCall({ ...f, args: folded(f.args) }, policy).length > 0;
 }
 
@@ -254,8 +253,8 @@ async function scriptRefusal(name, args) {
   return read.ok ? null : refused(read.why);
 }
 
-async function clear(tool, args, listed) {
-  const f = await facts(tool, args, listed);
+async function clear(args, f) {
+  const { tool } = f;
   const body = JSON.stringify({ tool, args: args ?? {}, pages: f.pages, target: f.target, cdpPort: CDP_PORT, initiator: INITIATOR, runId: RUN_ID });
   const r = await fetch(GATE_URL, {
     method: "POST",
@@ -309,6 +308,8 @@ async function noteSnapshot(text, pageId) {
   const snap = parseSnapshot(text);
   if (snap.page && Number.isInteger(pageId)) snap.page.pageId = pageId;
   labels.add(snap);
+  // The service finds this tab's address on the port by its id there, for the head's hook.
+  if (Number.isInteger(pageId)) await tabFor(pageId);
   await postSnapshot(snap);
 }
 
@@ -354,16 +355,12 @@ async function answerGone(id, name, args, uid, { waited = false } = {}) {
 // Nothing is asked for lack of information. A call on an element the shim holds no label for, and every key that could
 // press or send, is looked at first: a fresh snapshot, taken by code (a uid names the same element across snapshots), and
 // then judged like any other. An element that is still not there cannot be judged and is not acted on: its uid is what
-// `lookFirst` answers. An open dialog blocks a snapshot, so for an accept the tab's address is what is read.
+// `lookFirst` answers. An open dialog blocks a snapshot: a dialog accept is judged by the tab's address alone.
 const LOOKS = new Set(["click", "drag", "upload_file", "fill", "fill_form", "press_key", "type_text", "handle_dialog"]);
 const ACTS_ON_ELEMENT = new Set(["click", "drag", "upload_file"]);
 async function lookFirst(name, args) {
   if (!LOOKS.has(name)) return null;
   const pageId = Number.isInteger(args?.pageId) ? args.pageId : undefined;
-  if (name === "handle_dialog") {
-    if (args?.action !== "dismiss") await notePage(pageId);
-    return null;
-  }
   const unknown = () => sawTree && uidsOf(args).some((uid) => !labels.get(uid));
   if (!unknown() && !isSubmitCall(name, args) && !enterOf(name, args)) return null;
   try {
@@ -375,16 +372,8 @@ async function lookFirst(name, args) {
   }
   return ACTS_ON_ELEMENT.has(name) && unknown() ? uidsOf(args).find((uid) => !labels.get(uid)) : null;
 }
-// The tab's address and title alone, held and posted like a snapshot with nothing in it.
-async function notePage(pageId) {
-  const page = await targetPage(pageId);
-  if (!page) return;
-  const snap = { page: { title: page.title, url: page.url, ...(pageId !== undefined ? { pageId } : {}) }, contexts: [""], scopes: [[-1, "root"]], entries: [], ambiguous: [] };
-  labels.add(snap);
-  await postSnapshot(snap);
-}
 async function postSnapshot(snap) {
-  for (const part of splitSnapshot(snap)) await postLabels({ snapshot: part });
+  for (const part of splitSnapshot(snap)) await postLabels({ snapshot: part, tabs: [...tabOf].slice(-200) });
 }
 // Forget what the service holds for this profile and tell it everything this shim holds.
 async function repostLabels() {
@@ -800,7 +789,7 @@ async function secretFillRun(id, requestId, rec) {
   // The gate: a mutating browser call, classified against the page it lands on and logged.
   let verdict;
   try {
-    verdict = await clear("fill_secret", { requestId });
+    verdict = await clear({ requestId }, await facts("fill_secret", { requestId }));
   } catch (err) {
     verdict = { approved: false, gated: true, class: "gateUnreachable", reason: err.message };
   }
@@ -2049,11 +2038,12 @@ onLines(process.stdin, (line) => {
     }
     let verdict;
     try {
-      if (!(await candidate(name, msg.params.arguments, listed))) {
+      const f = await facts(name, msg.params.arguments, listed);
+      if (!(await candidate(f))) {
         release();
         return;
       }
-      verdict = await clear(name, msg.params.arguments, listed);
+      verdict = await clear(msg.params.arguments, f);
     } catch (err) {
       verdict = { approved: false, gated: true, class: "gateUnreachable", reason: err.message };
     }
