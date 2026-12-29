@@ -3,7 +3,7 @@
 // needs a release that can be rolled back from safely: the one `veractl rollback` would go back to, as an update recorded it under `<state>/update/previous/`, has to
 // know both too. A release says so in its compose file (`x-vera-knows`), which an update copies into that record, whichever
 // release's updater ran. It also waits for people of a team to have a Vera of their own (LOR-2099): until then `OWN_VERA` refuses it everywhere.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { defaultStateDir } from "../../secrets/browser-gate-key.mjs";
 import { updatePaths } from "./state.mjs";
@@ -37,5 +37,32 @@ export function teamsRefusal(state, { ownVera = OWN_VERA } = {}) {
   return ownVera && rollbackKnows ? null : TEAMS_REFUSAL;
 }
 
-/** The sentence that refuses the parsed tenant file `tenant` on this installation, or null: what the loader and Settings ask. */
-export const teamsRefusalOf = (tenant) => (tenant.features.teams ? teamsRefusal(process.env.VERA_STATE || defaultStateDir(tenant.id)) : null);
+const everOn = (state) => join(state, "teams-were-on");
+
+/**
+ * Whether teams were ever on here. What they wrote stays after they are switched off, a project a team owns included, so a release
+ * to go back to has to know it from then on.
+ */
+export const teamsWereOn = (state) => existsSync(everOn(state));
+
+/** Keeps that teams are on, for as long as the installation's state is kept. A state no one can write to here is marked by the next run of the updater. */
+export function markTeamsOn(state) {
+  try {
+    mkdirSync(state, { recursive: true });
+    writeFileSync(everOn(state), "", { flag: "a" });
+  } catch {
+    /* read-only here */
+  }
+}
+
+/**
+ * The sentence that refuses the parsed tenant file `tenant` on this installation, or null: what the loader and Settings ask.
+ * @param {{ ownVera?: boolean }} [product] what a spec replaces
+ */
+export function teamsRefusalOf(tenant, product) {
+  if (!tenant.features.teams) return null;
+  const state = process.env.VERA_STATE || defaultStateDir(tenant.id);
+  const refusal = teamsRefusal(state, product);
+  if (refusal === null) markTeamsOn(state);
+  return refusal;
+}

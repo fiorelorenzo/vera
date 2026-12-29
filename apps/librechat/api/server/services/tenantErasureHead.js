@@ -158,6 +158,21 @@ function createHeadEraser(deps) {
     (await collection.deleteMany(filter)).deletedCount ?? 0;
 
   /**
+   * What the instructions of their projects said before, where the project goes: all of theirs but those of `kept` and of a
+   * team, so that a version whose project is already gone goes too.
+   */
+  async function forgetVersions(userId, kept) {
+    const teamOwned = await modelOf('ChatProject').collection.distinct('_id', {
+      user: userId,
+      teamId: { $ne: null },
+    });
+    await modelOf('VeraProjectVersion').collection.deleteMany({
+      user: userId,
+      projectId: { $nin: [...kept, ...teamOwned] },
+    });
+  }
+
+  /**
    * Their chat projects that were ever shared pass to the owner, so the cascade, which deletes every project of theirs, leaves them.
    * Which ones is written in the tally before they move: afterwards nothing says they were theirs.
    * @returns {Promise<void>}
@@ -169,6 +184,7 @@ function createHeadEraser(deps) {
       .find({ user: userId, teamId: null }, { projection: { _id: 1 } })
       .toArray();
     if (owned.length === 0) {
+      await forgetVersions(userId, []);
       return;
     }
     const granted = await AclEntry.collection.distinct('resourceId', {
@@ -181,15 +197,7 @@ function createHeadEraser(deps) {
     await records.forgetShared(
       owned.map((project) => project._id).filter((id) => !once.has(String(id))),
     );
-    /* What the instructions of the projects that go said before goes with them. */
-    await modelOf('VeraProjectVersion').collection.deleteMany({
-      user: userId,
-      projectId: {
-        $in: owned
-          .map((project) => project._id)
-          .filter((id) => !shared.some((each) => each.equals(id))),
-      },
-    });
+    await forgetVersions(userId, shared);
     if (shared.length === 0) {
       return;
     }

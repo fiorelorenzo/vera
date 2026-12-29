@@ -17,6 +17,7 @@ const RECORDS = 'src/services/projects/records.mjs';
 const LINKS = 'src/services/settings/repositories.mjs';
 
 module.exports = {
+  'api/server/services/tenantErasureHead.js#forgetVersions': ['spares', 1],
   'api/server/services/tenantErasureHead.js#passOnProjects': ['spares', 3],
   'api/server/services/tenantErasureHead.js#made': ['blocks', 2],
   'api/server/services/tenantExportHead.js#shared-projects': ['spares', 2],
@@ -36,14 +37,15 @@ module.exports = {
   [`${METHODS}#unbindChatProjectsVoice`]: ['spares', 1],
   [`${METHODS}#deleteChatProject`]: ['role', 1],
   [`${METHODS}#moveUp`]: ['role', 2],
-  [`${METHODS}#ids`]: ['spares', 2],
+  [`${METHODS}#ids`]: ['spares', 3],
+  [`${METHODS}#getChatProjectTrackerLinks`]: ['record', 1],
   [`${DS}/chatProjectParent.ts#assertChatProjectParent`]: ['spares', 1],
   [`${DS}/chatProjectSharing.ts#withoutEndedOwners`]: ['role', 1],
   [`${DS}/chatProjectSharing.ts#detachUnsharedChats`]: ['role', 1],
   [`${DS}/chatProjectSharing.ts#leaveUnreachableProjects`]: ['spares', 1],
   [`${DS}/conversation.ts#saveConvo`]: ['spares', 1],
   [`${DS}/conversation.ts#bulkSaveConvos`]: ['spares', 1],
-  [`${DS}/file.ts#detachFilesFromProjects`]: ['marks', 1],
+  [`${DS}/file.ts#detachFilesFromProjects`]: ['marks', 2],
   [`${DS}/file.ts#detachAllUserFilesFromProjects`]: ['marks', 1],
   [`${DS}/share.ts#forgetOpenings`]: ['marks', 1],
   [`${RECORDS}#sharedWith`]: ['role', 1],

@@ -57,6 +57,9 @@ export function createProjects({ store, records, tenant = () => null, frame = ()
     return reached;
   }
 
+  /** Whether the person does an owner's things with it: its owner, or a manager of the team that owns it. */
+  const runs = (project) => project.access === "owner" || project.access === "manager";
+
   /** The record of a project the caller reaches, or `not_found`. The person's frame is theirs alone, no voice's and no machine's. */
   async function open(caller, id) {
     if (id === FRAME && !caller.voice && !caller.machine) return { id: `${FRAME}-${caller.userId}`, name: FRAME, description: "", instructions: "", parentId: null, voice: null, userId: caller.userId };
@@ -108,7 +111,7 @@ export function createProjects({ store, records, tenant = () => null, frame = ()
    * get it with no card), and the brief untouched. The offer alone writes nothing (`armedFirstBrief`).
    */
   async function firstBriefOpen(project) {
-    if (project.access !== "owner" || !(project.firstBriefUntil > now()) || proposals?.firstBriefSpent(project.id)) return false;
+    if (!runs(project) || !(project.firstBriefUntil > now()) || proposals?.firstBriefSpent(project.id)) return false;
     if ((await records.list(project.userId)).some((child) => child.parentId === project.id && child.shared)) return false;
     return briefUntouched(project.id);
   }
@@ -139,7 +142,7 @@ export function createProjects({ store, records, tenant = () => null, frame = ()
   /** The owner put the question aside: the offer is over for good. */
   async function putFirstBriefAside(caller, id) {
     const project = await open(caller, id);
-    if (project.access !== "owner") throw new ProjectError("forbidden", "only the project's owner puts its first question aside");
+    if (!runs(project)) throw new ProjectError("forbidden", "only the project's owner puts its first question aside");
     proposals?.spendFirstBrief(project.id);
   }
 

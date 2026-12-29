@@ -17,7 +17,8 @@ const toRecord = (doc) => ({
   name: doc.name ?? "",
   description: doc.description ?? "",
   instructions: doc.instructions ?? "",
-  parentId: typeof doc.parentProjectId === "string" && OBJECT_ID.test(doc.parentProjectId) ? doc.parentProjectId : null,
+  // A team's project sits in nobody's tree: the parent it had is the private one of whoever it came from.
+  parentId: !doc.teamId && typeof doc.parentProjectId === "string" && OBJECT_ID.test(doc.parentProjectId) ? doc.parentProjectId : null,
   voice: typeof doc.voice === "string" && doc.voice !== "" ? doc.voice : null,
   // Set by the head where the person made it (`schema/chatProject.ts`): until then its first brief may be written unasked.
   firstBriefUntil: doc.firstBriefUntil instanceof Date ? doc.firstBriefUntil.getTime() : 0,

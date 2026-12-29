@@ -187,14 +187,12 @@ router.get(
       return;
     }
     const { setup, trackers } = await trackersOf(req);
-    /** A member's copy of the record holds no link: they are read from the owner's, and shown by what the member reaches. */
-    const record = project.access
-      ? await db.getChatProject(project.user, req.params.projectId)
-      : project;
+    /** A member's copy of the record holds no link: they are read from the record, and shown by what the member reaches. */
+    const linked = project.access
+      ? await db.getChatProjectTrackerLinks(req.user.id, req.params.projectId)
+      : (project.trackerLinks ?? []);
     const links = await Promise.all(
-      (record?.trackerLinks ?? []).map((link) =>
-        workOf(req, setup, trackers, link, project.access != null),
-      ),
+      linked.map((link) => workOf(req, setup, trackers, link, project.access != null)),
     );
     res.json({
       links,
