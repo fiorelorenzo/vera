@@ -12,6 +12,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { createJobLedger } from "../../providers/job-ledger.mjs";
 import { createPersonJobs } from "../../providers/person-jobs.mjs";
+import { askingReader } from "../../secrets/asked-reader.mjs";
 import { loadTenant } from "../../tenant/tenant.mjs";
 import { fileSettings } from "../../tenant/settings-reader.mjs";
 import { installationFrame } from "./frame.mjs";
@@ -78,7 +79,7 @@ const agentsFile = process.env.VERA_AGENTS_FILE ?? join(homedir(), ".local", "st
 const erased = erasedSet({ file: join(stateDir, "erased-accounts.json"), key: () => readDerivationKey(tenant()?.id) });
 let pass = null;
 if (tenant()?.models?.services?.skills?.model) {
-  const jobs = createPersonJobs({ tenant, aud: "projects", bearer: () => token, ledger: createJobLedger({ token: () => token, log }) });
+  const jobs = createPersonJobs({ tenant, aud: "projects", bearer: () => token, ledger: createJobLedger({ token: () => token, log }), readCredentialFor: askingReader("projects") });
   const modelFor = async ({ userId, chat }) =>
     jobs.open({ job: "skills", person: await personOf(mongo, userId), voice: chatVoice(agentsFile, chat.agent_id), chat: chat.modelOverride, projectId: String(chat.chatProjectId), background: true });
   pass = createPass({ mongo, records, store, proposals, modelFor, statePath: join(stateDir, "pass.json"), log, gone: (userId) => erased.has(userId) });

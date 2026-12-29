@@ -19,6 +19,7 @@ import { loadTenant } from "../../tenant/tenant.mjs";
 import { fileSettings } from "../../tenant/settings-reader.mjs";
 import { createJobLedger } from "../../providers/job-ledger.mjs";
 import { createPersonJobs } from "../../providers/person-jobs.mjs";
+import { askingReader } from "../../secrets/asked-reader.mjs";
 import { resolveCredentialPath } from "../../render/render-env.mjs";
 import { clientsDir, tenantDirFor } from "../../tenant/install.mjs";
 import { skillsDirFor } from "../../tenant/skills-dir.mjs";
@@ -76,7 +77,7 @@ const settings = fileSettings(() => tenantDirFor(tenantId));
 const currentTenant = () => settings.current() ?? tenant;
 // The learner runs each pass on the `skills` job's model for the person whose conversation or library it is, on their own account
 // (`providers/person-jobs.mjs`); nobody waits for it, so it is held while their plan is nearly used up. No learner model listed, no learner.
-const jobs = createPersonJobs({ tenant: currentTenant, aud: "skills", bearer: () => token, ledger: createJobLedger({ token: () => token, log }) });
+const jobs = createPersonJobs({ tenant: currentTenant, aud: "skills", bearer: () => token, ledger: createJobLedger({ token: () => token, log }), readCredentialFor: askingReader("skills") });
 const modelFor = tenant.models.services.skills?.model
   ? async ({ key, voice, chat }) => jobs.open({ job: "skills", person: await personOf(mongo, key), voice, chat, background: true })
   : null;

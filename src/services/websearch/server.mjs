@@ -40,6 +40,7 @@ import { clientsDir } from "../../tenant/install.mjs";
 import { serverTokenFile, tenantDir } from "../../tenant/tenant-dir.mjs";
 import { loadTenant } from "../../tenant/tenant.mjs";
 import { credentialReader } from "../../secrets/credential-reader.mjs";
+import { askingReader } from "../../secrets/asked-reader.mjs";
 import { OUTSIDE_TOOL_REFUSAL, isOutsideIdentity } from "../../secrets/identity.mjs";
 import { readServiceKey } from "../../secrets/service-key.mjs";
 import { createJobLedger } from "../../providers/job-ledger.mjs";
@@ -118,7 +119,8 @@ const TOOLS = [
 const tenantNow = () => loadTenant(tenantDir());
 const serviceKey = (tenant) => credentialReader(tenant)("WEBSEARCH_API_KEY");
 const ledger = createJobLedger({ token: () => serviceKey(tenantNow()), log: (event) => process.stderr.write(`[websearch] ${JSON.stringify(event)}\n`) });
-const jobs = createPersonJobs({ tenant: tenantNow, aud: "websearch", bearer: serviceKey, ledger });
+// The providers' keys are asked of the secrets broker when a call is made, where one runs; no copy of them is on this service's disk.
+const jobs = createPersonJobs({ tenant: tenantNow, aud: "websearch", bearer: serviceKey, ledger, readCredentialFor: askingReader("websearch") });
 const webSearch = createWebSearch({ jobs });
 const webResearch = createWebResearch({ tenant: tenantNow, jobs });
 
