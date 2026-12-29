@@ -214,6 +214,7 @@ const ROLE_READS = {
   'packages/data-schemas/src/methods/user.ts': [['record'], 1, 0],
   'packages/data-schemas/src/methods/userGroup.ts': [['sum', 'admin', 'record'], 4, 0],
   'packages/data-schemas/src/tenant/rolesHeld.ts': [['sum'], 3, 0],
+  'packages/data-schemas/src/tenant/teamsHeld.ts': [['guest'], 1, 0],
 };
 
 module.exports = { REASONS, ROLE_READS };

@@ -29,7 +29,7 @@ const {
   searchEntraIdPrincipals,
 } = require('~/server/services/GraphApiService');
 const { rosterSearch } = require('~/server/services/tenantChatShare');
-const { tenantActive } = require('~/server/services/tenantAccess');
+const { tenantActive, homeTeamName } = require('~/server/services/tenantAccess');
 const db = require('~/models');
 const { invalidateCodeEnvironmentConfigCache } = require('~/server/services/Config');
 
@@ -251,6 +251,15 @@ const getResourcePermissions = async (req, res) => {
           as: 'groupInfo',
         },
       },
+      // TENANT-ONLY: the team's name, for who may see this list (the route has checked)
+      {
+        $lookup: {
+          from: 'verateams',
+          localField: 'principalId',
+          foreignField: '_id',
+          as: 'teamInfo',
+        },
+      },
       // Project final structure
       {
         $project: {
@@ -259,6 +268,7 @@ const getResourcePermissions = async (req, res) => {
           accessRoleId: { $arrayElemAt: ['$role.accessRoleId', 0] },
           userInfo: { $arrayElemAt: ['$userInfo', 0] },
           groupInfo: { $arrayElemAt: ['$groupInfo', 0] },
+          teamInfo: { $arrayElemAt: ['$teamInfo', 0] },
           permBits: 1,
         },
       },
@@ -314,6 +324,21 @@ const getResourcePermissions = async (req, res) => {
             requesterRole: req.user.role,
             permBits: result.permBits,
           }),
+        });
+      } else if (
+        result.principalType === PrincipalType.TEAM &&
+        result.teamInfo &&
+        !result.teamInfo.closedAt &&
+        matchesCurrentTenant(result.teamInfo, tenantId)
+      ) {
+        principals.push({
+          type: PrincipalType.TEAM,
+          id: result.teamInfo._id.toString(),
+          name:
+            result.teamInfo.kind === 'home'
+              ? homeTeamName(req.user.tenantId)
+              : result.teamInfo.name,
+          accessRoleId: result.accessRoleId,
         });
       } else if (result.principalType === PrincipalType.ROLE) {
         principals.push({

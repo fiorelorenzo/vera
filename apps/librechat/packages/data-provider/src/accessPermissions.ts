@@ -18,6 +18,8 @@ export enum PrincipalType {
   GROUP = 'group',
   PUBLIC = 'public',
   ROLE = 'role',
+  /** Product patch: a team of the installation, held from its live memberships. Only a project and a shared link may name it. */
+  TEAM = 'team',
 }
 
 /**
@@ -27,6 +29,7 @@ export enum PrincipalModel {
   USER = 'User',
   GROUP = 'Group',
   ROLE = 'Role',
+  TEAM = 'VeraTeam',
 }
 
 /**
