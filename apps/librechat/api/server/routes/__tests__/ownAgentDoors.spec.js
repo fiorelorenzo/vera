@@ -588,6 +588,12 @@ const DOORS = [
     owner: 200,
   },
   {
+    door: 'the teams that hold it',
+    route: 'permissions GET /:resourceType/:resourceId/teams',
+    ask: (who, { _id }) => who.get(`/permissions/agent/${_id}/teams`),
+    owner: 200,
+  },
+  {
     door: 'bind a new project to its voice',
     route: 'projects POST /',
     ask: (who, { voice }) => who.post('/projects', { name: `Project ${newId()}`, voice }),
