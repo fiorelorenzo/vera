@@ -42,6 +42,13 @@ jest.mock('~/data-provider/Teams', () => ({
   useTeamPeople: () => new Map(),
   useTakeableTeams: () => [],
 }));
+/** A team's level as the DOM has a select, so that it is chosen as a person chooses it. */
+jest.mock('../AudiencePeople', () => ({
+  ...jest.requireActual('../AudiencePeople'),
+  LevelSelect: ({ testId, onRemove }: { testId: string; onRemove: () => void }) => (
+    <button type="button" data-testid={testId} onClick={onRemove} />
+  ),
+}));
 jest.mock('librechat-data-provider/react-query', () => ({
   useGetSharedLinkQuery: (_id: string, options: Record<string, unknown>) => {
     mockPermissionOptions('link', options);
@@ -297,6 +304,29 @@ describe('ChatShare', () => {
 
     fireEvent.click(screen.getByTestId('chat-share-files'));
     expect(sees).toHaveTextContent('com_chat_share_preview_files_in');
+  });
+
+  it('drops the question about a team once who else sees the chat is edited under it', () => {
+    mockStartup = { ...mockStartup, sharedLinksPublic: true };
+    mockShare = { success: true, shareId: 'share-1', _id: 'link-1', snapshotFiles: false };
+    mockPrincipals = [
+      OWNER,
+      {
+        type: PrincipalType.TEAM,
+        id: 'rebase',
+        name: 'Rebase',
+        accessRoleId: AccessRoleIds.SHARED_LINK_VIEWER,
+      },
+    ];
+    renderDialog();
+    fireEvent.click(screen.getByLabelText('com_chat_share_access_public'));
+    fireEvent.click(screen.getByTestId('chat-share-team-level-rebase'));
+    fireEvent.click(screen.getByTestId('chat-share-save'));
+    expect(screen.getByTestId('chat-share-take')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText('com_chat_share_access_people'));
+    expect(screen.queryByTestId('chat-share-take')).toBeNull();
+    expect(mockPermissions).not.toHaveBeenCalled();
   });
 
   it('writes nothing before Share is pressed, and drops the choices when closed', () => {

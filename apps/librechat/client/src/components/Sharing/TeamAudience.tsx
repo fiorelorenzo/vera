@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@librechat/client';
 import { PrincipalType } from 'librechat-data-provider';
 import type { AccessRoleIds, TPrincipal } from 'librechat-data-provider';
@@ -32,6 +32,7 @@ export default function TeamAudience({
   disabled,
   madeTeamStays = false,
   everyone = false,
+  chat = false,
   onSet,
   testId,
 }: {
@@ -45,6 +46,8 @@ export default function TeamAudience({
   madeTeamStays?: boolean;
   /** Everyone has it, so no count of people says anything. */
   everyone?: boolean;
+  /** A chat has its own words where the language agrees them with what is shared. */
+  chat?: boolean;
   /** `role` undefined takes the thing from the team. */
   onSet: (team: TPrincipal, role: AccessRoleIds | undefined) => void;
   testId: string;
@@ -104,14 +107,24 @@ export default function TeamAudience({
   for (const person of removed) {
     const team = reachedBy(String(person.id));
     if (team != null) {
-      stays.push(localize('com_audience_still_through', { name: person.name, team: nameOf(team) }));
+      stays.push(
+        localize(chat ? 'com_audience_chat_still_through' : 'com_audience_still_through', {
+          name: person.name,
+          team: nameOf(team),
+        }),
+      );
     }
   }
   for (const team of taken) {
     for (const person of named) {
       const id = String(person.id);
       if (people.get(String(team.id))?.has(id) && reachedBy(id) == null) {
-        stays.push(localize('com_audience_still_without', { name: person.name, team: team.name }));
+        stays.push(
+          localize(chat ? 'com_audience_chat_still_without' : 'com_audience_still_without', {
+            name: person.name,
+            team: team.name,
+          }),
+        );
       }
     }
   }
@@ -147,7 +160,16 @@ export default function TeamAudience({
               </span>
               <LevelSelect
                 none
-                levels={row.offered ? levels : levels.filter((level) => level.id === value)}
+                /* By the level the server holds, so that "No access" chosen here can be taken back. */
+                levels={
+                  row.offered
+                    ? levels
+                    : levels.filter(
+                        (level) =>
+                          level.id ===
+                          held.find((each) => isTeam(each) && each.id === row.id)?.accessRoleId,
+                      )
+                }
                 value={value}
                 label={localize('com_audience_level', { name: row.name })}
                 disabled={disabled}
@@ -171,7 +193,7 @@ export default function TeamAudience({
       </ul>
       {count ? (
         <p data-testid={`${testId}-seen-by`} className="text-text-secondary text-xs">
-          {localize('com_audience_seen_by', { count })}
+          {localize(chat ? 'com_audience_chat_seen_by' : 'com_audience_seen_by', { count })}
         </p>
       ) : null}
       {stays.slice(0, LINES).map((line) => (
@@ -190,51 +212,97 @@ export default function TeamAudience({
 
 /**
  * The yes asked before a save takes a thing from a team, in the panel itself: a dialog over it would close it and drop what was
- * chosen. `ask(save)` saves at once where nothing is taken from a team.
+ * chosen. It stands only while what was asked about is still what a save would do: any edit drops it, and the yes runs the save
+ * of the render it is pressed in. `press` saves at once where nothing is taken from a team.
  */
-export function useTakeBackConfirm(taken: TPrincipal[], testId: string) {
+export function useTakeBackConfirm({
+  taken,
+  draft,
+  save,
+  chat = false,
+  testId,
+}: {
+  taken: TPrincipal[];
+  /** Everything the save would send, as text. */
+  draft: string;
+  save: () => void;
+  chat?: boolean;
+  testId: string;
+}) {
   const localize = useLocalize();
-  const [pending, setPending] = useState<(() => void) | null>(null);
-  const team = taken.map((share) => share.name).join(', ');
-  const ask = (save: () => void) => {
+  const titleId = useId();
+  const bodyId = useId();
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const [asked, setAsked] = useState<string | null>(null);
+  /* Which of the footer's buttons takes the focus once the question has gone. */
+  const [returnTo, setReturnTo] = useState<'save' | 'copy'>();
+  const now = `${taken.map((share) => share.id).join()}|${draft}`;
+  if (asked != null && asked !== now) {
+    setAsked(null);
+  }
+  const shown = asked === now && taken.length > 0;
+  useEffect(() => {
+    if (shown) {
+      cancelRef.current?.focus();
+    }
+  }, [shown]);
+
+  const press = () => {
+    setReturnTo(undefined);
     if (taken.length === 0) {
       save();
       return;
     }
-    setPending(() => save);
+    setAsked(now);
   };
-  const confirm =
-    pending != null && taken.length > 0 ? (
-      <div role="group" data-testid={`${testId}-take`} className="flex flex-col gap-2">
-        <p className="text-text-primary text-sm font-medium">
-          {localize('com_audience_team_take_title', { team })}
-        </p>
-        <p className="text-text-secondary text-xs">
-          {localize('com_audience_team_take_body', { team })}
-        </p>
-        <div className="flex justify-end gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            className="min-h-11"
-            onClick={() => setPending(null)}
-          >
-            {localize('com_ui_cancel')}
-          </Button>
-          <Button
-            type="button"
-            variant="destructive"
-            className="min-h-11"
-            data-testid={`${testId}-take-confirm`}
-            onClick={() => {
-              setPending(null);
-              pending();
-            }}
-          >
-            {localize('com_audience_team_take')}
-          </Button>
-        </div>
+  const close = (focus?: 'save' | 'copy') => {
+    setAsked(null);
+    setReturnTo(focus);
+  };
+  const team = taken.map((share) => share.name).join(', ');
+  const confirm = shown ? (
+    <div
+      role="group"
+      aria-labelledby={titleId}
+      aria-describedby={bodyId}
+      data-testid={`${testId}-take`}
+      className="flex flex-col gap-2"
+    >
+      <p id={titleId} className="text-text-primary text-sm font-medium">
+        {localize(chat ? 'com_audience_chat_team_take_title' : 'com_audience_team_take_title', {
+          team,
+        })}
+      </p>
+      <p id={bodyId} className="text-text-secondary text-xs">
+        {localize(chat ? 'com_audience_chat_team_take_body' : 'com_audience_team_take_body', {
+          team,
+        })}
+      </p>
+      <div className="flex justify-end gap-2">
+        <Button
+          ref={cancelRef}
+          type="button"
+          variant="outline"
+          className="min-h-11"
+          onClick={() => close('save')}
+        >
+          {localize('com_ui_cancel')}
+        </Button>
+        <Button
+          type="button"
+          variant="destructive"
+          className="min-h-11"
+          data-testid={`${testId}-take-confirm`}
+          onClick={() => {
+            /* Save is disabled once nothing is left to send; Copy link stays. */
+            close('copy');
+            save();
+          }}
+        >
+          {localize('com_audience_team_take')}
+        </Button>
       </div>
-    ) : null;
-  return { ask, confirm, cancel: () => setPending(null) };
+    </div>
+  ) : null;
+  return { press, confirm, returnTo, cancel: () => close() };
 }

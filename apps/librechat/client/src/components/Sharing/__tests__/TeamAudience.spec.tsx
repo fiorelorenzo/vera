@@ -197,6 +197,48 @@ describe('teams in the share panel', () => {
     });
   });
 
+  it('saves what is on screen at the yes, and drops the question on any edit after Save', async () => {
+    mockData.principals = [
+      granted(PrincipalType.TEAM, 'home', 'Acme'),
+      granted(PrincipalType.TEAM, 'rebase', 'Rebase'),
+    ];
+    open();
+    choose('home', 'remove');
+    save();
+    expect(screen.getByTestId('share-take')).toHaveAccessibleName(/com_audience_team_take_title/);
+    expect(screen.getByText('com_ui_cancel')).toHaveFocus();
+
+    /* One team restored and another taken: the question asked about the first is gone. */
+    choose('home', VIEW);
+    choose('rebase', 'remove');
+    expect(screen.queryByTestId('share-take')).toBeNull();
+
+    /* And back to what was asked about: it comes back with a new Save only. */
+    choose('rebase', VIEW);
+    choose('home', 'remove');
+    expect(screen.queryByTestId('share-take')).toBeNull();
+
+    save();
+    fireEvent.click(screen.getByText('com_ui_cancel'));
+    expect(screen.getByTestId('share-save')).toHaveFocus();
+    expect(mockSend).not.toHaveBeenCalled();
+
+    save();
+    fireEvent.click(screen.getByTestId('share-take-confirm'));
+    await waitFor(() => expect(mockSend).toHaveBeenCalledTimes(1));
+    expect(mockSend.mock.calls[0][0].data.removed).toEqual([
+      expect.objectContaining({ type: 'team', id: 'home' }),
+    ]);
+  });
+
+  it('keeps “No access” reversible for a team the person may no longer put things in', () => {
+    mockData.principals = [granted(PrincipalType.TEAM, 'quiet', 'Quiet')];
+    open();
+    choose('quiet', 'remove');
+    choose('quiet', VIEW);
+    expect(level('quiet')).toHaveValue(VIEW);
+  });
+
   it('lets a team that already has it lose it, though the person may no longer put things there', () => {
     mockData.principals = [granted(PrincipalType.TEAM, 'quiet', 'Quiet')];
     open();

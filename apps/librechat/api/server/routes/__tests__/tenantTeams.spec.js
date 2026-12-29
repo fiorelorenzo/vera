@@ -116,6 +116,24 @@ describe('two teams', () => {
     ]);
   });
 
+  it('leaves an ended account out of the installation’s people and marks it shut in a made team', async () => {
+    const home = (await as('ada', 'get', '')).body.teams[0].id;
+    const before = (await as('ada', 'get', `/${home}`)).body;
+    const User = mongoose.models.User;
+    await User.updateOne({ _id: users.cyn._id }, { $set: { accessEndedAt: new Date() } });
+    try {
+      const after = (await as('ada', 'get', `/${home}`)).body;
+      expect(after.team.people).toBe(before.team.people - 1);
+      expect(after.people.map((person) => person.userId)).not.toContain(users.cyn.id);
+      const made = (await as('ada', 'get', `/${red}`)).body.people;
+      const of = (who) => made.find((person) => person.userId === users[who].id);
+      expect(of('cyn').shut).toBe(true);
+      expect(of('dan').shut).toBeUndefined();
+    } finally {
+      await User.updateOne({ _id: users.cyn._id }, { $unset: { accessEndedAt: 1 } });
+    }
+  });
+
   it('lets nobody give, change or take away a permission they lack', async () => {
     expect((await as('cyn', 'patch', `/${red}`).send({ name: 'x' })).status).toBe(403);
     const up = await as('dan', 'put', `/${red}/members/${users.cyn.id}`).send({ roles: ['owner'] });

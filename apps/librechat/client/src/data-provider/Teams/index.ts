@@ -29,6 +29,8 @@ export type TeamPerson = {
   roles: string[];
   joinedAt: string | null;
   you: boolean;
+  /** What the team is given opens nothing to this account (access ended, a person account). */
+  shut?: boolean;
 };
 
 export type TeamInvite = {
@@ -175,7 +177,10 @@ export function useTeam(teamId: string) {
   });
 }
 
-/** Who is in each of `teamIds`, as far as the person may read it: absent while unread and for a team they are not in. */
+/**
+ * Who each of `teamIds` opens a thing to, as far as the person may read it: absent while unread, for a team they are not in, and
+ * where the list read is shorter than the team, which nothing can be counted from.
+ */
 export function useTeamPeople(teamIds: string[]): Map<string, Set<string>> {
   const results = useQueries({
     queries: teamIds.map((teamId) => ({
@@ -187,8 +192,9 @@ export function useTeamPeople(teamIds: string[]): Map<string, Set<string>> {
   });
   const people = new Map<string, Set<string>>();
   results.forEach(({ data }, index) => {
-    if (data != null) {
-      people.set(teamIds[index], new Set(data.people.map((person) => person.userId)));
+    if (data != null && data.people.length >= data.team.people) {
+      const reached = data.people.filter((person) => person.shut !== true);
+      people.set(teamIds[index], new Set(reached.map((person) => person.userId)));
     }
   });
   return people;

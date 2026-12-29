@@ -67,7 +67,16 @@ export default function GrantAudience({
   const { config, allShares, isPublic, publicRole } = draft;
   /* TENANT-ONLY: teams have rows of their own, on a project alone among what this panel serves. */
   const takesTeams = resourceType === ResourceType.PROJECT;
-  const takeBack = useTakeBackConfirm(takenTeams(draft.currentShares, allShares), testId);
+  const takeBack = useTakeBackConfirm({
+    taken: takenTeams(draft.currentShares, allShares),
+    draft: JSON.stringify([
+      allShares.map((share) => [share.type, share.id, share.accessRoleId, share.viewInsights]),
+      isPublic,
+      publicRole,
+    ]),
+    save: () => void submit(),
+    testId,
+  });
 
   if (!resourceDbId || !config || !(canManagePrincipals || canSharePublic)) {
     return null;
@@ -146,7 +155,8 @@ export default function GrantAudience({
             disabled={loading || readFailed || draft.isFetchingPermissions || !draft.canSave}
             busy={busy}
             error={error}
-            onSubmit={() => takeBack.ask(() => void submit())}
+            onSubmit={takeBack.press}
+            focus={takeBack.returnTo}
           />
         )
       }

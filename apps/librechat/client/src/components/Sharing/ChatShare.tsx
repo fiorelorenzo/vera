@@ -57,7 +57,17 @@ export default function ChatShare({
   );
   const chat = useChatShare(conversationId, open);
   const { busy, chosen, anyone } = chat;
-  const takeBack = useTakeBackConfirm(takenTeams(chat.held, chosen), 'chat-share');
+  const takeBack = useTakeBackConfirm({
+    taken: takenTeams(chat.held, chosen),
+    draft: JSON.stringify([
+      chosen.map((principal) => [principal.type, principal.id, principal.accessRoleId]),
+      anyone,
+      chat.files,
+    ]),
+    save: () => void chat.save(),
+    chat: true,
+    testId: 'chat-share',
+  });
 
   useEffect(() => () => setOpenFor(null), [setOpenFor]);
 
@@ -135,7 +145,8 @@ export default function ChatShare({
             disabled={!chat.canSave}
             busy={busy}
             error={chat.error}
-            onSubmit={() => takeBack.ask(() => void chat.save())}
+            onSubmit={takeBack.press}
+            focus={takeBack.returnTo}
           />
         )
       }
@@ -179,6 +190,7 @@ export default function ChatShare({
             levels={TEAM_LEVELS}
             disabled={busy}
             everyone={anyone}
+            chat
             onSet={(team, role) =>
               role == null ? chat.removePerson(principalKey(team)) : chat.add([team])
             }

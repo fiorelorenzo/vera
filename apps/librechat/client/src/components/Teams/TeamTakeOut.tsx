@@ -60,7 +60,14 @@ export default function TeamTakeOut({
       destructive
       testId="team-take-out"
     >
-      <p>{localize('com_audience_team_take_out_body', { team: team.name })}</p>
+      <p>
+        {localize(
+          resourceType === ResourceType.PROJECT
+            ? 'com_audience_team_take_out_body'
+            : 'com_audience_chat_team_take_out_body',
+          { team: team.name },
+        )}
+      </p>
     </ConfirmDialog>
   );
 }
