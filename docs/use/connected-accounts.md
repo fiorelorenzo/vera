@@ -21,7 +21,7 @@ With the permission, press **Add a connector** and follow the steps. It is yours
 
 ## Claude or ChatGPT plan
 
-Where the installation uses plans, your own plan accounts are in **Settings**, **Account**.
+Where the installation uses plans, your own plan accounts are in **Settings**, **Account**. When one is signed out or at its limit, the work on your memories waits, nothing is lost, and it goes on once the account answers again. Vera tells you once when it needs a new sign-in.
 
 ## Your own API key
 
