@@ -64,6 +64,7 @@ import ApprovalProvider from './ApprovalContext';
 import { AnswerSourcesProvider, SourcesList } from '~/components/Web/AnswerSources';
 import { CodeSourcesProvider } from './CodeSources';
 import Sources from '~/components/Web/Sources';
+import GuideSources from '~/components/Guide/GuideSources';
 import { collectToolResultCards } from './ToolResultCards';
 import { BrowserSessionsProvider } from './ToolResultCards/BrowserSessions';
 import { browserCallIds } from './ToolResultCards/browserSessions';
@@ -1720,6 +1721,14 @@ const ContentParts = memo(function ContentParts(props: ContentPartsProps) {
                               resumeAuthors={props.resumeAuthors ?? messageContent.resumeAuthors}
                             />
                             <SourcesList />
+                            {!props.edit && (
+                              <GuideSources
+                                content={props.content}
+                                writing={
+                                  props.isLatestMessage === true && props.isSubmitting === true
+                                }
+                              />
+                            )}
                           </AnswerSourcesProvider>
                         </CodeSourcesProvider>
                       </ArrivalProvider>
