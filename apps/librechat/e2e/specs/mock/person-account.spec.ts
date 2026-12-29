@@ -261,7 +261,8 @@ test('somebody only in a team finds their own app and no closed door', async ({
   request,
   baseURL,
 }) => {
-  test.setTimeout(180_000);
+  /* Every page of theirs one after another, each given its moment to ask. */
+  test.setTimeout(420_000);
   await makePerson(request);
   const context = await browser.newContext({ storageState: { cookies: [], origins: [] }, baseURL });
   const page = await context.newPage();
