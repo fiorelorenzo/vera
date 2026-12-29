@@ -12,6 +12,8 @@ import { probeHealthcheck } from "./mcp-probe.mjs";
 import { serverProbeHeaders } from "./probe-headers.mjs";
 
 const NAME = "team-accounts";
+/** `dispatch` is no service of this release: what it answers is its own affair. */
+const NOT_OURS = new Set(["dispatch"]);
 /** Nobody's id and address: the probe reads nothing whatever a server answers. */
 const NOBODY = { uid: "0".repeat(24), email: "doctor@outside.invalid" };
 
@@ -27,7 +29,7 @@ async function answering(tenant, { clientsDir, probe, headers, timeoutMs }) {
   let asked = 0;
   for (const server of tenant.servers ?? []) {
     const aud = audiences[server.name];
-    if (!aud || server.auth?.kind !== "header" || !server.healthcheck || server.transport?.kind !== "streamable-http") continue;
+    if (!aud || NOT_OURS.has(aud) || server.auth?.kind !== "header" || !server.healthcheck || server.transport?.kind !== "streamable-http") continue;
     const prepared = headers({ server, tenant, clientsDir });
     if (prepared.error) continue;
     const call = (headers) => probe({ url: server.transport.url, headers, healthcheck: server.healthcheck, timeoutMs });
