@@ -153,6 +153,9 @@ a call to action (`Paga ora ...`, `..., Conferma il bonifico`). Everything else 
 pages included, since a page writes its own names. On those apps an imperative in the middle of an entry, or past the 160
 characters a name is cut at, is not read.
 
+**The address of a page** is read from the root line of its tree, only as the last thing on it: the browser server writes a title
+raw, so a title can spell a `url="..."` of its own. A call on an element is judged on the page of the snapshot that named it.
+
 **Labels.** The shim reads every successful result of a tool that can carry a tree (`take_snapshot`, `wait_for`, which always
 returns one, and the input and page tools when they are called with `includeSnapshot`; not `evaluate_script`, the console or the
 network, whose text a page writes) into a cache keyed by the FULL uid (`uid=<snapshot>_<node> <role> "<name>"`, every role, with the

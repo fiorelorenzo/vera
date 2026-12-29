@@ -65,6 +65,20 @@ function splitNameAndTail(rest) {
   return last > 0 ? { name: r.slice(1, last), tail: r.slice(last + 1) } : { name: r.slice(1), tail: "" };
 }
 
+// A tree's root line as chrome-devtools-mcp prints it (the version `deploy/browser-container/package.json` pins):
+// `RootWebArea "<title>" [states] url="<address>"`. The title is written raw, quotes and all, so it can spell a `url="..."` of
+// its own. The address is the last thing on the line, and the browser writes it with no quote or space in it: nothing else is
+// read as one, and a line of another shape has none.
+const ROOT_ADDRESS = / url="([^"\s]*)"(?: \[selected in the DevTools Elements panel\])?$/;
+/** The address of the page a tree is of, from its root line, or "". */
+export const rootAddress = (line) => ROOT_ADDRESS.exec(line)?.[1] ?? "";
+
+function rootPage(rest) {
+  const address = ROOT_ADDRESS.exec(rest);
+  const title = /^"([\s\S]*)"(?: [A-Za-z][\w-]*)*$/.exec(address ? rest.slice(0, address.index) : rest)?.[1] ?? "";
+  return { title: title.slice(0, MAX_NAME), url: address?.[1].slice(0, 500) ?? "" };
+}
+
 /**
  * Reads the text of a tool result (`uid=<snapshot>_<node> <role> "<name>"` lines, indented by depth) into the form the shim
  * posts to the service: the page it shows, for each element its role, its name and the name (and heading) of the dialog or form
@@ -89,7 +103,7 @@ export function parseSnapshot(text) {
     const indent = pad.length;
     if (rows.has(uid)) dupes.add(uid);
     if (role === "rootwebarea" && !out.page) {
-      out.page = { title: name.slice(0, MAX_NAME), url: /\burl="([^"]*)"/.exec(tail)?.[1]?.slice(0, 500) ?? "" };
+      out.page = rootPage(rest ?? "");
     }
     while (stack.length && stack.at(-1).indent >= indent) stack.pop();
     const container = [...stack].reverse().find((f) => f.context) ?? null;
@@ -228,6 +242,13 @@ export function createLabelCache({ perPage = 4, maxSnapshots = 12, maxEntries = 
       const page = newest(pageId)?.page;
       return page ? { title: page.title, url: page.url } : null;
     },
+    /** The page of the snapshot that named `uid`: undefined for a uid not held, null where that snapshot said none. */
+    pageOf(uid) {
+      const hit = byUid.get(String(uid));
+      if (!hit) return undefined;
+      const page = hit.snap.page;
+      return page ? { title: page.title, url: page.url } : null;
+    },
     /** The names on the newest snapshot of the tab, in the order shown: where a total is read from. */
     texts(pageId) {
       return (newest(pageId)?.uids ?? []).map((u) => byUid.get(u)?.name).filter(Boolean);
@@ -341,12 +362,15 @@ export function enterOf(tool, argObject) {
  */
 export function targetFor(argObject, cache, tool = "") {
   const pageId = Number.isInteger(argObject?.pageId) ? argObject.pageId : undefined;
+  const uids = uidsOf(argObject);
+  // An element is judged on the page of the snapshot that named it, not on what its tab, or another, showed since.
+  const own = uids.map((uid) => cache?.pageOf?.(uid)).find((page) => page !== undefined);
   return {
-    elements: uidsOf(argObject).map((uid) => {
+    elements: uids.map((uid) => {
       const hit = cache?.get(uid);
       return hit ? { uid, found: true, ...hit } : { uid, found: false };
     }),
-    page: cache?.page?.(pageId) ?? null,
+    page: own !== undefined ? own : cache?.page?.(pageId) ?? null,
     snapshotted: cache?.snapshotted?.() === true,
     ...(isSubmitCall(tool, argObject) ? { buttons: cache?.submitButtons?.(pageId) ?? [] } : {}),
     // Read from the whole call, not from the arguments as posted, which are cut.

@@ -6,6 +6,8 @@
 // and escapes nothing, so a name or a value with a line break runs over several lines: a line that does not begin like a record
 // goes on the one before. A record whose quotes cannot be told apart from its attributes is left exactly as the server wrote it.
 
+import { rootAddress } from "./gate-rules.mjs";
+
 const HEADING = "## Latest page snapshot";
 // What a shortened reading says of itself, above the tree.
 const TEXT_LINES = "A line with no role is text.";
@@ -207,7 +209,7 @@ function shorten(list, inTime) {
   const first = list[0];
   let site = null;
   if (first.role === "RootWebArea") {
-    const url = /(?:^| )url="([^"]*)"/.exec(first.tail)?.[1];
+    const url = rootAddress(first.rest);
     try {
       const at = url && new URL(url);
       if (at && at.protocol.startsWith("http")) site = { origin: at.origin, page: url.split("#")[0] };
@@ -242,7 +244,8 @@ function shorten(list, inTime) {
     if (record.name !== null) {
       let tail = record.tail;
       if (record !== first && tail.includes('url="')) {
-        tail = tail.replace(/(^| )url="([^"]*)"/, (whole, space, url) => {
+        // The last one: a description, written raw before it, can spell another.
+        tail = tail.replace(/(^| )url="([^"]*)"(?![\s\S]* url=")/, (whole, space, url) => {
           const short = shortAddress(url, site);
           if (short === url) return whole;
           cut = true;
