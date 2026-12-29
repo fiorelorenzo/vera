@@ -1,3 +1,4 @@
+import useIsPerson from '~/utils/person';
 import { useEffect, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { dataService, MutationKeys, QueryKeys } from 'librechat-data-provider';
@@ -87,6 +88,8 @@ export function useAgentQueuedTurns(
   expectsReceipts = false,
 ) {
   const queryClient = useQueryClient();
+  /* TENANT-ONLY: not asked for somebody only in a team. */
+  const person = useIsPerson();
   const transport = useChatTransport();
   const knownIds = [...new Set(clientRequestIds)].sort();
   const knownIdsSignature = knownIds.join('\u0000');
@@ -94,7 +97,7 @@ export function useAgentQueuedTurns(
   const query = useQuery({
     queryKey: agentQueuedTurnsQueryKey(conversationId),
     queryFn: () => transport.listQueued(conversationId, knownIds),
-    enabled: enabled && conversationId.length > 0,
+    enabled: enabled && !person && conversationId.length > 0,
     staleTime: 1_000,
     /** A stopped indeterminate row can receive exact proof at any time. Its
      * cache may still be inside `staleTime`, so mount/focus must bypass the

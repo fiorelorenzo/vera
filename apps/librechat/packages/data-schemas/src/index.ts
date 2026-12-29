@@ -208,6 +208,8 @@ export {
   installationWork,
   askingOwner,
 } from './tenant/door';
+export * from './tenant/teamRules';
+export * from './tenant/projectRole';
 export type { Pass, Opened, SharedKind, InstallationReason } from './tenant/door';
 /* TENANT-ONLY: the refusing of a query that names no owner. */
 export {

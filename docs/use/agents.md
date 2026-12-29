@@ -1,6 +1,6 @@
 # Your own agents
 
-Make an agent for one thing you do often: it has its own name, look, instructions and services. It is yours alone. Your installation may have this switched off: then the **Agents** page shows no **New agent**.
+Make an agent for one thing you do often: it has its own name, look, instructions and services. It is yours alone. Guests, and people who are only in a team, have no agents of their own. If the **Agents** page shows no **New agent**, your installation turns this on with its next update.
 
 ## Make one
 

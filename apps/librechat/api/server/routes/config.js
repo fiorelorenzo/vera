@@ -68,7 +68,8 @@ const { isWorkspaceFilesConfigured } = require('~/server/services/workspaceFiles
 const { isQuickPromptsEnabled } = require('~/server/services/quickPrompts/config');
 const { liveTenantFace, liveIcons } = require('~/server/services/tenantFace');
 const { withPersonalLook } = require('~/server/services/tenantVera');
-const { isOutsider } = require('~/server/services/guestRole');
+const { isOutsider, isPerson } = require('~/server/services/guestRole');
+const { personConfig } = require('~/server/services/personApp');
 const { mailResetOn } = require('~/server/middleware/tenantMailReset');
 
 const router = express.Router();
@@ -395,6 +396,8 @@ async function buildAnonymousPayload(preLoginPayload) {
 /** TENANT-ONLY: the anonymous configuration and the fields the account's own pages draw from, and no other. */
 async function buildOutsiderPayload(user, preLoginPayload) {
   const anonymous = await buildAnonymousPayload(preLoginPayload);
+  /* A person account has an app of its own to draw; a guest has its page alone. */
+  const person = isPerson(user) ? await personConfig(user, anonymous.interface) : {};
   const account = buildPostLoginPayload(await resolvePreLoginAppConfig(getAppConfig));
   return {
     ...anonymous,
@@ -411,6 +414,7 @@ async function buildOutsiderPayload(user, preLoginPayload) {
     sections: sectionsOf(user),
     cannotConnect: [],
     canShareChats: false,
+    ...person,
   };
 }
 

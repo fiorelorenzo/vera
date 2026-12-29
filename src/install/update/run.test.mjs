@@ -478,7 +478,7 @@ test("an update is refused while teams are on and the release it would leave to 
     writeFileSync(join(w.L.tenantDir, "tenant.yaml"), "id: t\nfeatures:\n  teams: true\n");
     const result = await runUpdate({ layout: w.L, plan: { id: "u-teams", kind: "update", target: target("1.1.0"), options: FAST }, io: w.io });
     assert.equal(result.outcome, "failed");
-    assert.match(result.message, /features\.teams is true .* does not know person accounts and artifacts shared with a team.*Nothing was changed/);
+    assert.match(result.message, /features\.teams is true .* does not know person accounts, artifacts shared with a team and projects a team owns.*Nothing was changed/);
     assert.equal(w.calls.filter((l) => /compose|run /.test(l)).length, 0, "no container was touched");
   } finally {
     w.cleanup();
@@ -567,6 +567,45 @@ test("a head that cannot be signalled (no pid file, no handler, the engine refus
     } finally {
       w.cleanup();
     }
+  }
+});
+
+// What a render decides by `previous/release.json` must not flip at the next one (`way-back.mjs`).
+test("every render of an update finds the release being left in previous/, and the render of the release put back is told the record previous/ returns to", async () => {
+  const older = { version: "0.9.0", images: images("a"), overlay: "vera-librechat:older", installedAt: "2026-01-01T00:00:00Z" };
+  const w = world({ doctor: [1, 1, 1], previous: { record: older } });
+  try {
+    const seen = [];
+    const exec = w.io.exec;
+    w.io.exec = async (cmd, args, ...rest) => {
+      if (args[0] === "run" && args.includes("render")) seen.push({ left: readJson(w.p.previousRelease).version, kept: args.find((a) => a.startsWith("VERA_UPDATE_KEPT_RECORD=")) ?? null });
+      return exec(cmd, args, ...rest);
+    };
+    const result = await update(w, "u4");
+    assert.equal(result.outcome, "rolled-back");
+    assert.ok(seen.length > 1);
+    assert.deepEqual(seen.map((r) => r.left), seen.map(() => "1.0.0"));
+    assert.deepEqual(seen.map((r) => r.kept), [...seen.slice(1).map(() => null), `VERA_UPDATE_KEPT_RECORD=${join(w.p.earlier, "release.json")}`]);
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("the undo of a rollback tells the render the record previous/ returns to", async () => {
+  const w = world({ current: "1.1.0", doctor: [1, 1, 1], previous: { record: { version: "1.0.0", images: images("a"), overlay: "vera-librechat:older", installedAt: "2026-01-01T00:00:00Z" } } });
+  try {
+    const kept = [];
+    const exec = w.io.exec;
+    w.io.exec = async (cmd, args, ...rest) => {
+      if (args[0] === "run" && args.includes("render")) kept.push(args.find((a) => a.startsWith("VERA_UPDATE_KEPT_RECORD=")) ?? null);
+      return exec(cmd, args, ...rest);
+    };
+    const result = await runUpdate({ layout: w.L, plan: { id: "r3", kind: "rollback", target: { version: "1.0.0", images: images("a") }, options: FAST }, io: w.io });
+    assert.equal(result.outcome, "rolled-back");
+    assert.equal(kept.at(-1), `VERA_UPDATE_KEPT_RECORD=${join(w.p.rollbackSource, "release.json")}`);
+    assert.equal(readJson(w.p.previousRelease).version, "1.0.0");
+  } finally {
+    w.cleanup();
   }
 });
 

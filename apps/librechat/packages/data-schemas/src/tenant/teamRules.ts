@@ -5,7 +5,7 @@
  * may add its own, and change what the administrator and member roles may (never the owner's). Roles add: a person holding
  * several holds the union.
  */
-import type { TeamRole } from '@librechat/data-schemas';
+import type { TeamRole } from '~/models/team';
 
 export const TEAM_PERMISSIONS = [
   'content.add',

@@ -14,7 +14,7 @@ const express = require('express');
 const { logger } = require('@librechat/data-schemas');
 const { requireJwtAuth } = require('~/server/middleware');
 const configMiddleware = require('~/server/middleware/config/app');
-const { isGuest } = require('~/server/services/guestRole');
+const { isGuest, isPerson } = require('~/server/services/guestRole');
 const { can } = require('~/server/services/tenantAccess');
 const { STEPS, canAnswer } = require('~/server/services/firstMinutes');
 const { setUserFirstMinutes } = require('~/models');
@@ -32,7 +32,8 @@ router.use(requireJwtAuth, (req, res, next) =>
 
 router.get('/', configMiddleware, async (req, res) => {
   const step = req.user.personalization?.firstMinutes ?? null;
-  if (step === null) {
+  /* Somebody only in a team brings their own key, which the chat asks them for: nothing to wait on. */
+  if (step === null || isPerson(req.user)) {
     return res.json({ step, ready: true, admin: false });
   }
   try {

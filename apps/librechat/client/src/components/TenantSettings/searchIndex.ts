@@ -1,6 +1,7 @@
 import { TABS } from '~/components/Nav/Settings/types';
 import { registry } from '~/components/Nav/Settings/registry';
 import type { RegistryPart, SettingsContextValue } from '~/components/Nav/Settings/types';
+import { isOffered } from '~/components/Nav/Settings/types';
 import type { TranslationKeys } from '~/hooks';
 import { FEATURE_GROUPS } from './areas/Features';
 
@@ -142,7 +143,7 @@ export function registryTerms(parts: RegistryPart[], ctx: SettingsContextValue):
     for (const section of tab.sections) {
       if (part.sections && !part.sections.includes(section.id)) continue;
       const entries = registry.filter(
-        (e) => e.tab === part.tab && e.section === section.id && (!e.show || e.show(ctx)),
+        (e) => e.tab === part.tab && e.section === section.id && isOffered(e, ctx),
       );
       if (entries.length === 0) continue;
       keys.push(section.labelKey, ...entries.map((e) => e.labelKey));

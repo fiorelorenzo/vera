@@ -82,8 +82,10 @@ export function createTeamThings({ mongoose, isOwnerServing }: TeamThingsDeps): 
         entries.filter((entry) => entry.resourceType === type).map((entry) => entry.resourceId);
       const [projects, links] = await Promise.all([
         ChatProject.find({ _id: { $in: idsOf(ResourceType.PROJECT) } })
-          .select('name user')
-          .lean<Array<{ _id: Types.ObjectId; name: string; user: string }>>(),
+          .select('name user teamId')
+          .lean<
+            Array<{ _id: Types.ObjectId; name: string; user: string; teamId?: Types.ObjectId }>
+          >(),
         methods.findOpenSharedLinksAmong(idsOf(ResourceType.SHARED_LINK), ''),
       ]);
       const ownerIds = [
@@ -108,6 +110,8 @@ export function createTeamThings({ mongoose, isOwnerServing }: TeamThingsDeps): 
         name: string,
         path: string,
         owner: string,
+        /* What a team owns is nobody's by name. */
+        mine = owner === viewer.id,
       ) =>
         things.set(id, {
           kind,
@@ -115,14 +119,22 @@ export function createTeamThings({ mongoose, isOwnerServing }: TeamThingsDeps): 
           name,
           ...(opens[kind] ? { path } : {}),
           from: shownName(owners.get(owner)),
-          mine: owner === viewer.id,
-          mayTake: !person && !guest && (takes || owner === viewer.id),
+          mine,
+          mayTake: !person && !guest && (takes || mine),
         });
       for (const project of projects) {
         const owner = String(project.user);
-        if (owners.get(owner)?.accessEndedAt == null) {
+        const teamOwned = project.teamId != null;
+        if (teamOwned || owners.get(owner)?.accessEndedAt == null) {
           const id = String(project._id);
-          add('project', id, project.name, `/projects/${id}`, owner);
+          add(
+            'project',
+            id,
+            project.name,
+            `/projects/${id}`,
+            owner,
+            !teamOwned && owner === viewer.id,
+          );
         }
       }
       await Promise.all(

@@ -28,6 +28,8 @@ const TENANT = { access: { owner: "ada@example.com" }, roles: [{ name: "team", m
 const matches = (doc, filter) =>
   Object.entries(filter).every(([key, wanted]) => {
     if (key === "$or") return wanted.some((one) => matches(doc, one));
+    // As MongoDB reads it: `null` matches a field that is not there.
+    if (wanted === null) return doc[key] == null;
     if (wanted?.$in) return wanted.$in.some((one) => String(one) === String(doc[key]));
     return String(doc[key]) === String(wanted);
   });

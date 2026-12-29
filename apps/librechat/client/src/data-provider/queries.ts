@@ -1,3 +1,4 @@
+import useIsPerson from '~/utils/person';
 import { useRef } from 'react';
 import { useQuery, useQueries, useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -42,12 +43,14 @@ import {
 export const useGetPresetsQuery = (
   config?: UseQueryOptions<TPreset[]>,
 ): QueryObserverResult<TPreset[], unknown> => {
+  const person = useIsPerson();
   return useQuery<TPreset[]>([QueryKeys.presets], () => dataService.getPresets(), {
     staleTime: 1000 * 10,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
     refetchOnMount: false,
     ...config,
+    ...(person && { enabled: false }),
   });
 };
 

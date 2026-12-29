@@ -45,7 +45,7 @@ name: vera
 # What this release knows of accounts, read from the copy an update keeps of the release it replaced (`src/install/update/teams.mjs`):
 # `features.teams` needs the release a rollback goes back to to know person accounts and an artifact's teams. `own-vera`: this release gives a
 # person of a team their own Vera, which a later one asks of the release it can be rolled back to.
-x-vera-knows: [person-accounts, team-shares, own-vera]
+x-vera-knows: [person-accounts, team-shares, team-projects, own-vera]
 
 # The compose profile's shared service shape: see the long comment above `escalation`.
 # Every default below is what an inactive profile parses with; a tenant on the compose profile gets the real values
@@ -872,10 +872,15 @@ services:
       com.vera.inputs: ${VERA_INPUTS_WEBSEARCH:-none}
     profiles: [websearch]
     command: ["node", "src/install/run-service.mjs", "websearch"]
+    environment:
+      <<: *service-env
+      VERA_ASK_KEY_FILE: /run/vera/ask.key
     volumes:
       - *svc-home
       - *tenant-mount
       - ${VERA_STATE:-/nonexistent}/svc/websearch/credentials:/run/vera/credentials:ro
+      # Its own key to the secrets broker, which it asks for the providers' keys when it calls them.
+      - ${VERA_STATE:-/nonexistent}/ask/websearch.key:/run/vera/ask.key:ro
       # The identity of the person who asked is checked here before their model and account are asked of Settings (src/providers/person-jobs.mjs).
       - *identity-mount
       - *keyring-mount
@@ -1077,12 +1082,15 @@ services:
     # the bind source is never a directory the daemon made.
     environment:
       <<: *service-env
+      VERA_ASK_KEY_FILE: /run/vera/ask.key
       VERA_IDENTITY_SIGNING_KEY_FILE: /run/vera/identity-signing.pem
       VERA_AGENTS_FILE: /run/vera/agents.json
     volumes:
       - *svc-home
       - *tenant-mount
       - ${VERA_STATE:-/nonexistent}/svc/skills/credentials:/run/vera/credentials:ro
+      # Its own key to the secrets broker, which it asks for the providers' keys when it calls them.
+      - ${VERA_STATE:-/nonexistent}/ask/skills.key:/run/vera/ask.key:ro
       # The team skills' API verifies the signed identity of the person on every call.
       - *identity-mount
       - *keyring-mount
@@ -1135,6 +1143,7 @@ services:
     command: ["node", "src/install/run-service.mjs", "projects"]
     environment:
       <<: *service-env
+      VERA_ASK_KEY_FILE: /run/vera/ask.key
       VERA_IDENTITY_SIGNING_KEY_FILE: /run/vera/identity-signing.pem
       # The voice of a project chat's agent, so that its notes run on a model the person has for that voice.
       VERA_AGENTS_FILE: /run/vera/agents.json
@@ -1142,6 +1151,8 @@ services:
       - *svc-home
       - *tenant-mount
       - ${VERA_STATE:-/nonexistent}/svc/projects/credentials:/run/vera/credentials:ro
+      # Its own key to the secrets broker, which it asks for the providers' keys when it calls them.
+      - ${VERA_STATE:-/nonexistent}/ask/projects.key:/run/vera/ask.key:ro
       - *identity-mount
       - *keyring-mount
       # This service's own key, for the work nobody is waiting for (`src/secrets/identity.mjs`, `SIGNERS`).
@@ -1459,10 +1470,13 @@ services:
       VERA_VAULT_KEY_FILE: /run/vera/vault/vault.key
       SANDBOX_EGRESS_KEY_FILE: /run/vera/sandbox-egress.key
       SANDBOX_JOBS_KEY_FILE: /run/vera/sandbox-jobs.key
+      VERA_ASK_KEYS_DIR: /run/vera/ask
     volumes:
       - *svc-home
       - *tenant-mount
       - *broker-key-mount
+      # The key of each service that asks for its credentials when it uses them.
+      - ${VERA_STATE:-/nonexistent}/ask:/run/vera/ask:ro
       - *sandbox-egress-key-mount
       - *sandbox-jobs-key-mount
       - ${VERA_CLIENTS_DIR:-/nonexistent}:/run/vera/credentials:ro

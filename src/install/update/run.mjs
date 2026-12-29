@@ -6,6 +6,7 @@
 // and the engine's socket mounted at the paths they have on the machine, like the installer. The steps that depend on the release (the product's files, the head's image, the render,
 // the sync, `doctor`) run in a container of the target's services image, so a rollback renders with the code of the release it goes back to.
 import { noteDesktopProblem } from "../desktop-image.mjs";
+import { KEPT_RECORD } from "./way-back.mjs";
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, statfsSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parse as parseYaml } from "yaml";
@@ -19,6 +20,8 @@ import { ALLOW_MOVE, LEGACY_EMBEDDING, REEMBED_CONTAINER, embeddingMove, finishA
 import { embeddingOf } from "../../services/memory-gate/hindsight-compose.mjs";
 import { DATABASE_ENV, databaseEnv, databaseUrlOf, locationOf, parseDatabaseUrl } from "../../services/memory-gate/hindsight-database.mjs";
 import { CLIENT_MAJOR, dumpToFileArgs, emptyDatabaseArgs, loadFileArgs, markDatabaseArgs, probeDatabaseArgs } from "../backup/outside-db.mjs";
+import { loadTenant } from "../../tenant/tenant.mjs";
+import { KEEP_ASKED, dropAskedCopies } from "../render-compose.mjs";
 import { UPDATER_RENDER, checkRecordedDatabase, claimOf, memoryUnsettled, outsideMemory, readDatabaseMoved, readDatabaseStamp, unsettledWhy } from "./database-stamp.mjs";
 import { DOOR_PORT, DOOR_RELOAD_ARGS, HEAD_CONTAINER, HEAD_PORT, NEXT_CONTAINER, NEXT_PORT, SWITCH_CONTAINER, doorForwardsTo, endStreamsArgs, writeSwitch } from "./head-switch.mjs";
 import { checkOwnerAccount, runMigrations } from "./migrations.mjs";
@@ -30,7 +33,7 @@ import { DOOR_SERVICE, checkVerdict, drained, establishedOn, failureKeepsRelease
 import { installationPulls, updateRefusal } from "./release.mjs";
 import { holdMaintenance } from "../../shared/maintenance.mjs";
 import { retiredProblems } from "../../tenant/retired-fields.mjs";
-import { knowsTeams } from "./teams.mjs";
+import { knowsTeams, markTeamsOn, teamsWereOn } from "./teams.mjs";
 import { appendLog, backupRunning, memoryBusy, currentRecord, previousRecord, readJson, restoreSnapshot, snapshot, updatePaths, writeJson } from "./state.mjs";
 
 /** The longest one request to the browser broker waits for its answer (ms), under the five minutes after which the engine's `fetch` gives up on a silent connection. */
@@ -179,7 +182,7 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
   };
 
   /** The render of the release being put in place. An update's may change the model Hindsight is configured with while the stamp still names the one its vectors belong to (it is the update that moves them); no other render may. */
-  const renderOwn = () => renderWith(target.images, plan.kind === "update" ? { [ALLOW_MOVE]: "1" } : {});
+  const renderOwn = () => renderWith(target.images, plan.kind === "update" ? { [ALLOW_MOVE]: "1", [KEEP_ASKED]: "1" } : {});
 
   async function waitHealthy(port, what) {
     const deadline = io.now() + opts.healthSeconds * 1000;
@@ -615,8 +618,10 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
       if (unsettled) throw new UpdateError(`${unsettledWhy(unsettled)}. Nothing was changed`, { code: "refused" });
       // What this run leaves to go back to: the release that runs now for an update, the recorded one for a rollback.
       const goesBackTo = plan.kind === "update" ? L.product : join(p.previousDir, "product");
-      if (tenantFile()?.features?.teams === true && !knowsTeams(goesBackTo)) {
-        throw new UpdateError(`features.teams is true in tenant.yaml and the release ${plan.kind === "update" ? "that runs now, which a rollback would go back to," : "this goes back to"} does not know person accounts and artifacts shared with a team: set it to false first. Nothing was changed`, { code: "refused" });
+      const teamsOn = tenantFile()?.features?.teams === true;
+      if (teamsOn) markTeamsOn(L.state);
+      if ((teamsOn || teamsWereOn(L.state)) && !knowsTeams(goesBackTo)) {
+        throw new UpdateError(`features.teams ${teamsOn ? "is true in tenant.yaml" : "was on here, and what teams own is still here,"} and the release ${plan.kind === "update" ? "that runs now, which a rollback would go back to," : "this goes back to"} does not know person accounts, artifacts shared with a team and projects a team owns${teamsOn ? ": set it to false first" : ""}. Nothing was changed`, { code: "refused" });
       }
       if (plan.kind === "update") {
         // The release that runs now may be updated to itself when its Hindsight vectors belong to another model than it renders: that update is what re-embeds them.
@@ -940,6 +945,7 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
     },
 
     async finish() {
+      dropKeptCopies();
       // The stamp says the vectors are the new model's only now, and before the copy that could put the old ones back is removed and before the record that says the release stays.
       commitStamp();
       await dropCopies();
@@ -963,7 +969,8 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
       await pointBrowserAt(before.images.browser).catch(() => {});
     },
     async "render-previous"() {
-      await renderWith(before.images);
+      // `previous/` still names the release being put back: what it returns to is set aside, and the render is told, so that nothing it decides by that record flips at the next one.
+      await renderWith(before.images, { [KEPT_RECORD]: join(plan.kind === "rollback" ? p.rollbackSource : p.earlier, "release.json") });
     },
     async "restore-data"() {
       // A volume the update was putting back in its labelled copy when it failed is finished first: the services of the release put back start on it afterwards, and none may start on half of it.
@@ -1018,6 +1025,16 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
     },
   };
 
+  /** Once the release's services are the ones running, they ask the broker for their keys: the copies the render kept for the ones before them go. */
+  function dropKeptCopies() {
+    if (plan.kind !== "update") return;
+    try {
+      dropAskedCopies(loadTenant(L.tenantDir), { outDir: L.state });
+    } catch (error) {
+      say(`the copies of what services now ask for were not removed (the next render does it): ${error.message}`);
+    }
+  }
+
   // ---- the run ----------------------------------------------------------------------------------------------------------------
   let at = "resolve";
   const finished = () => new Date(io.now()).toISOString();
@@ -1046,6 +1063,7 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
         stampFailure = `; the stamp of Hindsight's embedding model could not be written (${stampErr.message}): until it is, a render by hand is refused`;
         say(`the stamp could not be written: ${stampErr.message}`);
       }
+      dropKeptCopies();
       writeJson(p.release, recordOf());
       await dropCopies().catch(() => {});
       write({ outcome: "failed", message: `${message}${stampFailure}`, finishedAt: finished() });

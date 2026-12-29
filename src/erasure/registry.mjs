@@ -49,9 +49,9 @@ export const STORES = [
     collections: ["agents", "prompts", "promptgroups", "mcpservers", "mcpnames", "projects"],
   },
   {
-    id: "shared-projects", export: "the chat projects they own: name, description and instructions", by: "head", how: "pass-on",
-    holds: "projects they ever shared with colleagues (the record is the head's chat project; its pages are the projects service's); never shared ones are erased",
-    models: ["ChatProject"],
+    id: "shared-projects", export: "the chat projects they own: name, description and instructions, with the earlier texts of those", by: "head", how: "pass-on",
+    holds: "projects they ever shared with colleagues (the record is the head's chat project; its pages are the projects service's); never shared ones are erased; the earlier texts of a project's instructions go with it, and who made a change is blanked",
+    models: ["ChatProject", "VeraProjectVersion"],
     collections: ["tenantsharedprojects"],
   },
   {
@@ -131,7 +131,7 @@ export const STORES = [
     models: ["Role", "AccessRole", "AgentCategory", "Banner", "AgentChannel", "ChannelScope", "ResponseScope", "MCPName", "ResourceLock", "OpenIDRefreshFlight", "SkillSyncCredential", "SkillSyncStatus", "SlackInstallGeneration", "SlackRoute", "SlackWorkspace", "TenantErasure", "TenantOutsideKeys"],
     collections: ["tenanterasedaccounts", "tenanterasurelocks", "tenantexportlocks", "keyv", "librechatCredentialMetadata", "__transaction_test__"],
     services: ["docker-guard-sandbox", "docker-guard-settings", "docker-guard-monitor", "self-monitor"],
-    state: ["state.json", "artifacts-operator.token", "erased-accounts.json", "erased-entries.json", "held-addresses.json", "erasure-kept.json", "research-relay-spend.json", "agents.json", "audit.key", "broker.key", "browser-gate.key", "sandbox-egress.key", "sandbox-jobs.key", "code-check.key", "keyring.json", "credentials.json", "compose.env", "config.json", "maintenance", "model-catalog.json", "model-tests.json", "outside-digests.json", "preflight-", "self-monitor", "status.json", "tool-costs.json", "tool-watch", "tool-watch.json", "tool-words.cases.json", "tokenizer.json", "tokenizer_config.json", "special_tokens_map.json"],
+    state: ["state.json", "artifacts-operator.token", "erased-accounts.json", "erased-entries.json", "held-addresses.json", "erasure-kept.json", "research-relay-spend.json", "agents.json", "audit.key", "broker.key", "browser-gate.key", "sandbox-egress.key", "sandbox-jobs.key", "ask", "code-check.key", "keyring.json", "credentials.json", "compose.env", "config.json", "maintenance", "model-catalog.json", "model-tests.json", "outside-digests.json", "preflight-", "self-monitor", "status.json", "tool-costs.json", "tool-watch", "tool-watch.json", "tool-words.cases.json", "tokenizer.json", "tokenizer_config.json", "special_tokens_map.json"],
   },
 ];
 

@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback, startTransition } from 'react';
 import { useRecoilValue } from 'recoil';
-import { Navigate, Outlet } from 'react-router-dom';
+import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useMediaQuery } from '@librechat/client';
 import {
   useFileMap,
@@ -60,6 +60,7 @@ import ChatRecord from './Record';
 /** TENANT-ONLY (components/Guide): a page of the guide opened over where the person is. */
 import GuideSheetHost from '~/components/Guide/GuideSheetHost';
 import store from '~/store';
+import useIsPerson, { PERSON_PAGES } from '~/utils/person';
 /** TENANT-ONLY (see hooks/useTenantInbox.ts). Must never reach a pr/* branch. */
 import useTenantInbox from '~/hooks/useTenantInbox';
 /** TENANT-ONLY (see hooks/useKeyboardInset.ts). Must never reach a pr/* branch. */
@@ -148,6 +149,8 @@ function RootLayout() {
     [setSidebarExpanded],
   );
   const { isAuthenticated, logout, user } = useAuthContext();
+  const person = useIsPerson();
+  const { pathname } = useLocation();
   /** Releases feature-catalog queries after first paint on browser idle. */
   useCatalogWarmup(isAuthenticated);
 
@@ -163,7 +166,7 @@ function RootLayout() {
 
   useHealthCheck(isAuthenticated);
   /** Out-of-band messages from the dispatch layer, rendered as they arrive. */
-  useTenantInbox(isAuthenticated);
+  useTenantInbox(isAuthenticated && !person);
   /** The keyboard of a phone must never cover the composer. */
   useKeyboardInset();
   useDeepLinkRedirect(isAuthenticated);
@@ -218,6 +221,11 @@ function RootLayout() {
 
   if (firstMinutesDue) {
     return <Navigate to="/welcome" replace={true} />;
+  }
+
+  /* TENANT-ONLY: somebody only in a team has their own pages; the installation's are not drawn, so nothing of them is asked. */
+  if (person && !PERSON_PAGES.test(pathname)) {
+    return <Navigate to="/c/new" replace={true} />;
   }
 
   return (

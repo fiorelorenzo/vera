@@ -83,6 +83,7 @@ const SCOPED = [
   'users',
   // Vera's own models
   'veramemberships',
+  'veraprojectversions',
   'verateams',
   'tenantaccessendeds',
   'tenantaddresschanges',
@@ -174,6 +175,7 @@ const REMADE = {
 const KEPT = {
   accessroles: 'sharing entries point at the record by its id',
   veramemberships: 'who is in a team, which a person joined',
+  veraprojectversions: 'what the instructions of a project said before, which can be put back',
   verateams: 'a team, which its memberships point at by its id',
   agentqueuedturns: 'messages a person queued',
   agents: 'an agent a person made',

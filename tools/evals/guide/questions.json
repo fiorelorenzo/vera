@@ -1,0 +1,12 @@
+[
+  { "language": "en", "page": "use/memory", "question": "How do I make you forget something you remembered about me?" },
+  { "language": "it", "page": "use/asking-and-approving", "question": "Come faccio a cambiare una mail prima che tu la mandi?" },
+  { "language": "it", "page": "use/connected-accounts", "question": "Come collego la mia casella di posta?" },
+  { "language": "en", "page": "use/phone-and-notifications", "question": "How do I get you on my phone, with notifications?" },
+  { "language": "it", "page": "use/schedules-and-watches", "question": "Puoi controllare ogni mattina se il prezzo di una pagina è sceso? Come si fa?" },
+  { "language": "en", "page": "use/your-settings", "question": "Where do I change the language and switch to dark mode?" },
+  { "language": "it", "page": "use/browsers-and-passwords", "question": "Un sito mi chiede la password mentre navighi: la scrivo in chat?" },
+  { "language": "en", "page": "use/files", "question": "I deleted a file you made for me by mistake. Can I get it back?" },
+  { "language": "it", "page": "use/your-data", "question": "Come elimino il mio account?" },
+  { "language": "en", "page": "administer/people-and-roles", "question": "How do I add a colleague to this installation?" }
+]

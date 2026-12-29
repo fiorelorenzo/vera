@@ -25,7 +25,7 @@ import type { RecordAuditEntry } from '~/admin/audit';
 import type { PermissionChange } from '~/acl/types';
 import type { ServerRequest } from '~/types/http';
 import { runAuditedPermissionUpdate } from '~/acl/audit';
-import { teamPermissions } from './teamRules';
+import { teamPermissions } from '@librechat/data-schemas';
 
 /** The roles each kind of thing may be given to a team with; a kind with none cannot be given to one. */
 const LEVELS: Partial<Record<ResourceType, readonly AccessRoleIds[]>> = {

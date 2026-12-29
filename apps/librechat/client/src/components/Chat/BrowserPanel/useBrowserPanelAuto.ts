@@ -49,8 +49,8 @@ export default function useBrowserPanelAuto(): void {
   /** A subagent's thread the person is reading holds the slot: the header's browser button says what the browser is doing. */
   const reading = useAtomValue(activeSubagentPanel)?.host === 'conversation';
   const open = panel === 'browser';
-  /** The questions the person opened hold the slot as a subagent's thread does: the browser does not take it from under them. */
-  const answering = panel === 'questions';
+  /** The questions or a page of the guide the person opened hold the slot as a subagent's thread does: the browser does not take it from under them. */
+  const answering = panel === 'questions' || panel === 'guide';
   /** The turn the person closed the panel in, by conversation; nothing opens it again until that one's next turn. */
   const held = useRef<TurnMarks>(new Map());
   /** The turn the panel was already brought forward in for a drive, by conversation. */

@@ -1,18 +1,22 @@
 // The stack of the payer scenarios: the deterministic tier's head and doubles (`tools/det-stack.mjs`) with `features.settings` and
-// `features.subscriptionProxy` on, plus the services that spend for a person (Settings, skills, projects, websearch), the proxy double
-// and one idle container the runner acts from. All of them share the api container's network namespace, so every address is loopback
-// and nothing is published for them.
+// `features.subscriptionProxy` on, plus the services that spend for a person (Settings, skills, projects, websearch), the secrets broker the
+// last three ask for the providers' keys, the proxy double and one idle container the runner acts from. All of them share the api
+// container's network namespace, so every address is loopback and nothing is published for them.
 import { randomBytes } from "node:crypto";
 import { chmodSync, cpSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { stringify as stringifyYaml } from "yaml";
 import { resolveCredentialPath, credentialRootFor, CREDENTIAL_ENV_ALIASES } from "../../../src/render/render-env.mjs";
+import { ASK_KEY_FILE_ENV } from "../../../src/secrets/asked-reader.mjs";
+import { ASKING_SERVICES } from "../../../src/secrets/asked-names.mjs";
+import { ASK_KEYS_DIR_ENV, BROKER_KEY_FILE_ENV, askKeyFile, askKeysDir, brokerKeyFile, ensureAskKey, ensureBrokerKey } from "../../../src/secrets/broker-key.mjs";
 import { API_KEY_FILE, MANAGEMENT_KEY_FILE, accountPrefix, poolNote } from "../../../src/providers/subscription-proxy.mjs";
 import { MEMORY_GATE_KEY_FILE } from "../../../src/services/memory-gate/gate-key.mjs";
 import { readSigningKey, signingKeyFile } from "../../../src/secrets/identity-key.mjs";
 import { renderLibrechat } from "../../../src/render/render-librechat.mjs";
 import { REPO_ROOT, patchLibrechatYaml, sh, waitForHealth } from "../../ci-boot.mjs";
 import { startDetStack, waitForChatReady } from "../../det-stack.mjs";
+import { SYNC_HEADERS } from "../../../src/shared/head-agents.mjs";
 
 export const PAYERS_DIR = join(REPO_ROOT, "tools", "evals", "payers");
 export const PROXY_PORT = 4411;
@@ -36,7 +40,7 @@ export const ACCOUNTS = [
 
 const IN = "/run/vera";
 /** The containers this stack adds: their own names, so none merges with a service of `compose.yml`. */
-export const SERVICES = ["payers-tools", "payers-front", "payers-proxy", "payers-settings", "payers-skills", "payers-projects", "payers-websearch"];
+export const SERVICES = ["payers-tools", "payers-front", "payers-proxy", "payers-settings", "payers-broker", "payers-skills", "payers-projects", "payers-websearch"];
 
 /** The compose file layered on the boot's and the double's: the services the jobs are done by. */
 export function payersOverlay({ project, runDir, tenantDir, clientsDir, uid, keys, tools, settingsPort }) {
@@ -76,6 +80,8 @@ export function payersOverlay({ project, runDir, tenantDir, clientsDir, uid, key
       `${join(runDir, "payers")}:${IN}`,
     ],
   });
+  // A service that asks the broker for keys is mounted with its own key to it, as in `compose.yml`.
+  const spender = (name, env = {}) => node(`payers-${name}`, `/repo/src/services/${name}/server.mjs`, ["--tenant", "evalpayers"], { ...(Object.hasOwn(ASKING_SERVICES, name) && { [ASK_KEY_FILE_ENV]: askKeyFile(IN, name) }), ...env });
   const services = {
     // The double's fixtures for these scenarios, and the head's background timers shortened (`fast-ticks.mjs`).
     aimock: { command: ["--config", "aimock.payers.json"] },
@@ -120,9 +126,10 @@ export function payersOverlay({ project, runDir, tenantDir, clientsDir, uid, key
       SETTINGS_URL: `http://127.0.0.1:${behind}`,
     }),
     "payers-settings": node("payers-settings", "/repo/src/services/settings/service.mjs", ["--tenant", "evalpayers"], { SETTINGS_PORT: String(behind) }),
-    "payers-skills": node("payers-skills", "/repo/src/services/skills/server.mjs", ["--tenant", "evalpayers"]),
-    "payers-projects": node("payers-projects", "/repo/src/services/projects/server.mjs", ["--tenant", "evalpayers"], { NODE_OPTIONS: "--import=/repo/tools/evals/payers/fast-ticks.mjs", PAYERS_TICKS: "120000" }),
-    "payers-websearch": node("payers-websearch", "/repo/src/services/websearch/server.mjs", ["--tenant", "evalpayers"]),
+    "payers-broker": node("payers-broker", "/repo/src/services/secrets-broker/service.mjs", ["--tenant", "evalpayers"], { [BROKER_KEY_FILE_ENV]: brokerKeyFile(IN), [ASK_KEYS_DIR_ENV]: askKeysDir(IN) }),
+    "payers-skills": spender("skills"),
+    "payers-projects": spender("projects", { NODE_OPTIONS: "--import=/repo/tools/evals/payers/fast-ticks.mjs", PAYERS_TICKS: "120000" }),
+    "payers-websearch": spender("websearch"),
   };
   return stringifyYaml({ services });
 }
@@ -131,6 +138,9 @@ export function payersOverlay({ project, runDir, tenantDir, clientsDir, uid, key
 function prepare({ runDir, clientsDir, tenant, identityDir }) {
   const dir = join(runDir, "payers");
   for (const sub of ["config", "state"]) mkdirSync(join(dir, sub), { recursive: true });
+  // The broker's keys, which `veractl render` makes on an installation.
+  ensureBrokerKey(dir);
+  for (const service of Object.keys(ASKING_SERVICES)) ensureAskKey(dir, service);
   const identity = randomBytes(32).toString("hex");
   writeFileSync(join(dir, "identity.key"), `${identity}\n`, { mode: 0o600 });
   chmodSync(join(dir, "identity.key"), 0o600);
@@ -221,7 +231,7 @@ export async function startPayerStack({ base, apiPort, keep = false } = {}) {
     // The agents are the owner's; the members see them through their head role, as `sync-agents` shares a voice.
     for (const id of Object.values(stack.agentIds)) {
       const agent = await (await fetch(`${stack.origin}/api/agents/${id}`, { headers: stack.headers })).json();
-      const res = await fetch(`${stack.origin}/api/permissions/agent/${agent._id}`, { method: "PUT", headers: stack.headers, body: JSON.stringify({ updated: [{ type: "role", id: "USER", accessRoleId: "agent_viewer" }], removed: [], public: false }) });
+      const res = await fetch(`${stack.origin}/api/permissions/agent/${agent._id}`, { method: "PUT", headers: { ...stack.headers, ...SYNC_HEADERS }, body: JSON.stringify({ updated: [{ type: "role", id: "USER", accessRoleId: "agent_viewer" }], removed: [], public: false }) });
       if (!res.ok) throw new Error(`sharing an agent answered ${res.status}: ${(await res.text()).slice(0, 200)}`);
     }
 

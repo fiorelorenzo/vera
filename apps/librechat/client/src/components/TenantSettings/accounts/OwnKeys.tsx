@@ -1,3 +1,4 @@
+import useIsPerson from '~/utils/person';
 import { useId } from 'react';
 import { CircleCheck, KeyRound, OctagonAlert, Trash2 } from 'lucide-react';
 import { Button, Input } from '@librechat/client';
@@ -91,6 +92,7 @@ export function KeyRow({
 export function RemoveKeyDialog({ own, onClose }: { own: OwnKey; onClose: () => void }) {
   const t = useLocalize();
   const remove = useRemoveKey();
+  const person = useIsPerson();
   const name = t('com_ui_accounts_key_name', { provider: own.label });
   return (
     <StepDialog
@@ -120,7 +122,7 @@ export function RemoveKeyDialog({ own, onClose }: { own: OwnKey; onClose: () => 
     >
       <ul className="list-disc space-y-1 pl-5 text-sm">
         <li>{t('com_ui_accounts_key_remove_what')}</li>
-        <li>{t('com_ui_accounts_key_remove_then')}</li>
+        <li>{t(person ? 'com_person_key_remove_then' : 'com_ui_accounts_key_remove_then')}</li>
       </ul>
       {remove.error ? (
         <Callout tone="error">

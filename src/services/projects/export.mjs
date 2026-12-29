@@ -63,7 +63,7 @@ export const projectsExporters = ({ records, store }) => ({
   async projects({ userId, addresses }, out) {
     const theirs = new Set([userId, ...addresses].map(lower));
     // A project's name is its owner's: one they only wrote in is told apart by its id.
-    const named = new Map((await records.list(userId)).filter((record) => record.userId === userId).map((record) => [record.id, record.name]));
+    const named = new Map((await records.list(userId)).filter((record) => record.userId === userId && !record.teamId).map((record) => [record.id, record.name]));
     named.set(`frame-${userId}`, "starting pages");
     // Every repository: one they wrote in and can no longer open still holds what they wrote.
     for (const id of store.ids()) await giveProject({ store }, id, `projects/${named.has(id) ? `${safeName(named.get(id))} (${id})` : `shared project (${id})`}`, theirs, out);

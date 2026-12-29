@@ -12,6 +12,8 @@ La riga compare solo dove puoi creare un team. Quando sei in un team, lì vedi i
 
 Nella pagina del team, in **Condivisi**, ci sono i progetti e le chat dati al team, ciascuno con chi l'ha condiviso. Toglilo dal menu accanto, se è tuo o se il tuo ruolo lo permette: resta di chi l'ha condiviso. Negli elenchi ogni progetto compare una volta: tra i tuoi, sotto il primo dei tuoi team a cui è stato dato, o tra quelli condivisi con te.
 
+Chi può modificare un progetto tramite un team di cui fa parte può cambiarne anche le **Istruzioni**. L'accesso in modifica dato a una persona per nome o per ruolo non basta. **Versioni precedenti**, sotto il testo, mostra cosa ha sostituito ogni modifica; **Usa questo testo** lo rimette nel campo, e non cambia nulla finché non premi **Salva**. Il proprietario può svuotare le versioni con **Cancella**.
+
 ## Invitare persone
 
 Nella pagina del team, in **Persone**, scrivi uno o più indirizzi, scegli il ruolo e premi **Invita**. Ogni indirizzo risponde per sé: inviato, già nel team, non consentito, oppure niente posta. L'invito arriva per mail, vale 7 giorni e si apre solo per il suo indirizzo. **Invia di nuovo** ne manda uno nuovo, **Annulla invito** lo chiude.
@@ -19,6 +21,14 @@ Nella pagina del team, in **Persone**, scrivi uno o più indirizzi, scegli il ru
 Dove puoi invitare solo chi ha già un account, la pagina dice che riceve l'invito se ne ha uno. Non dice mai se ce l'ha.
 
 Gli inviti tutti insieme sono limitati. Dopo un'attesa breve la pagina continua da sola; dopo una lunga si ferma, lascia nel campo gli indirizzi non inviati e dice quando riprovare.
+
+## Se sei solo in un team
+
+Puoi far parte di un team senza essere una delle persone dell'installazione. Accedi alla tua Vera: dentro non c'è niente dell'installazione.
+
+- **La tua chiave.** Il tuo agente risponde con una tua chiave di Anthropic, OpenAI o Google. Finché non ne aggiungi una, al posto del campo dei messaggi trovi un avviso con **Aggiungi la tua chiave**. Quando ce l'hai, il modello si sceglie accanto al campo dei messaggi.
+- **Cosa hai:** le tue chat, i tuoi file (una cartella: carica, scarica, elimina; un file eliminato non torna), la tua memoria (leggere e togliere quello che è stato ricordato), **Regole sempre attive** (chi sei e come risponderti), le tue impostazioni (chiavi, secondo fattore, passkey, copia dei tuoi dati, eliminazione dell'account) e i tuoi team.
+- **Cosa non hai:** altri agenti, connettori, il browser, la ricerca sul web, progetti, artefatti, chat programmate e condivisione.
 
 ## Rispondere a un invito
 

@@ -101,6 +101,7 @@ export function RightPanelProvider({ children }: { children: ReactNode }) {
     browser: readWidth(localStorage, 'browser'),
     subagent: readWidth(localStorage, 'subagent'),
     questions: readWidth(localStorage, 'questions'),
+    guide: readWidth(localStorage, 'guide'),
   }));
 
   const setWidth = useCallback((panel: RightPanelId, next: number) => {

@@ -63,6 +63,30 @@ async function ownFiles(named, userId) {
   return found.length === ids.length ? found.map((file) => pick(file, FILE_FIELDS)) : null;
 }
 
+/**
+ * The model their picker chose for the chat: the one the chat keeps (`modelOverride`), or, for a chat not yet saved, the one the
+ * composer sends, which is then kept with it. Only a model of a vendor they hold a key of counts.
+ */
+async function chosenModel(req, body) {
+  const { conversationId } = body;
+  const isNew = typeof conversationId !== 'string' || conversationId === 'new';
+  const ref = isNew
+    ? req.body?.modelOverride
+    : (await require('~/models').getConvo(req.user.id, conversationId))?.modelOverride;
+  if (!ref) {
+    return;
+  }
+  const { personModelOf } = require('~/server/services/personApp');
+  const model = await personModelOf(req.user.id, ref);
+  if (model === undefined) {
+    return;
+  }
+  body.model = model;
+  if (isNew) {
+    body.modelOverride = ref;
+  }
+}
+
 /** Rebuilds the body of a chat request of somebody only in a team; anybody else's passes untouched. */
 async function outsiderTurn(req, res, next) {
   if (!isPerson(req.user)) {
@@ -85,6 +109,7 @@ async function outsiderTurn(req, res, next) {
         return res.status(404).json({ error: 'File not found' });
       }
     }
+    await chosenModel(req, body);
     const { OUTSIDER_AGENT_ID } = require('~/server/services/ownAgents');
     req.body = { ...body, endpoint: AGENTS_ENDPOINT, agent_id: OUTSIDER_AGENT_ID };
     return next();
@@ -95,8 +120,32 @@ async function outsiderTurn(req, res, next) {
 
 /** What the multipart wrapping of one upload may weigh besides the file: a length past the space by more than this cannot fit. */
 const UPLOAD_WRAPPING_BYTES = 64 * 1024;
-/** By account: the bytes of uploads written and not yet answered, which the database may not count yet. */
-const arriving = new Map();
+/** How long an upload's reservation counts when no answer ends it: a head that stopped in the middle of one. */
+const RESERVATION_MS = 60 * 60 * 1000;
+
+/**
+ * Sets `size` bytes of `userId`'s space aside for an upload that is written and not yet answered, which the files may not count yet.
+ * It is kept on the account's own document, so every head judges it, and leaves with the account. Answers what is set aside with it,
+ * and how to give it back.
+ */
+async function reserveRoom(userId, size) {
+  const mongoose = require('mongoose');
+  const users = mongoose.connection.collection('users');
+  const account = { _id: new mongoose.Types.ObjectId(userId) };
+  const id = require('crypto').randomUUID();
+  const at = Date.now();
+  /* Two plain updates, since not every database the head runs on takes a pipeline; the second sets aside and reads at once. */
+  await users.updateOne(account, { $pull: { uploadRoom: { at: { $lte: at - RESERVATION_MS } } } });
+  const after = await users.findOneAndUpdate(
+    account,
+    { $push: { uploadRoom: { id, bytes: size, at } } },
+    { returnDocument: 'after', projection: { uploadRoom: 1 } },
+  );
+  return {
+    reserved: (after?.uploadRoom ?? []).reduce((sum, entry) => sum + entry.bytes, 0),
+    release: () => users.updateOne(account, { $pull: { uploadRoom: { id } } }),
+  };
+}
 
 /** The bytes `userId`'s attachments hold. */
 async function attachedBytes(userId) {
@@ -147,18 +196,23 @@ async function outsiderFiles(req, res, next) {
   if (res.destroyed) {
     return discard();
   }
-  arriving.set(userId, (arriving.get(userId) ?? 0) + size);
+  const room = reserveRoom(userId, size);
+  /* Registered before anything is awaited, so an answer that ends early still gives the space back. */
   res.once('close', () => {
-    const left = arriving.get(userId) - size;
-    if (left > 0) {
-      arriving.set(userId, left);
-    } else {
-      arriving.delete(userId);
-    }
+    room
+      .then(({ release }) => release())
+      .catch((error) =>
+        require('@librechat/data-schemas').logger.warn(
+          '[outsider] upload space not given back',
+          error,
+        ),
+      );
   });
   try {
+    /* Set aside first, read second: an upload not in the sum was answered before, so its file is recorded. */
+    const { reserved } = await room;
     const held = await attachedBytes(userId);
-    if (held + arriving.get(userId) > OUTSIDE_ATTACHMENT_BYTES) {
+    if (held + reserved > OUTSIDE_ATTACHMENT_BYTES) {
       await discard();
       return noRoom(res);
     }

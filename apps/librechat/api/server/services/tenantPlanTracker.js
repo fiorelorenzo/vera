@@ -359,8 +359,8 @@ function createPlanTracker(deps) {
       return page(context, request);
     }
     const member = record.access != null;
-    const owned = member ? await deps.getProject(record.user, project) : record;
-    const links = owned?.trackerLinks ?? [];
+    /* A member's copy of the record holds no link. */
+    const links = (member ? await deps.getLinks(userId, project) : record.trackerLinks) ?? [];
     if (op === 'links') {
       return {
         status: 200,

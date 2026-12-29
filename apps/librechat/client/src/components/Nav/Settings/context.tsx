@@ -1,3 +1,4 @@
+import useIsPerson from '~/utils/person';
 import { useMemo } from 'react';
 import { useRecoilValue } from 'recoil';
 import {
@@ -24,6 +25,7 @@ function browserHasSpeechRecognition(): boolean {
 
 export function useSettingsContext(): SettingsContextValue {
   const { user } = useAuthContext();
+  const person = useIsPerson();
   const { data: startupConfig } = useGetStartupConfig();
   const { agentsConfig } = useGetAgentsConfig();
   const pullRequestConnection = usePullRequestConnectionStatus();
@@ -119,6 +121,7 @@ export function useSettingsContext(): SettingsContextValue {
       replyNotificationsAllowed,
       replyNotificationSoundAllowed,
       analyticsConfigured,
+      person,
     }),
     [
       balanceEnabled,
@@ -150,6 +153,7 @@ export function useSettingsContext(): SettingsContextValue {
       replyNotificationsAllowed,
       replyNotificationSoundAllowed,
       analyticsConfigured,
+      person,
     ],
   );
 }

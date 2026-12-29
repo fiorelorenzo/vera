@@ -29,9 +29,9 @@ The copies under `svc/` (`SERVICE_CREDENTIALS`, `src/install/service-spec.mjs`):
 | --- | --- |
 | `escalation` | its dispatch bearer, inbox tokens, provider keys, the browser master secret |
 | `browser-broker`, `browser-live` | the browser master secret |
-| `websearch` | its bearer, provider keys, the model relay key |
+| `websearch` | its bearer and the model relay key; its provider keys it asks the broker for (below) |
 | `memory-gate` | Hindsight's key, the gate's key, provider keys, proxy keys |
-| `skills`, `projects`, `planning`, `routine-notify`, `budget-guard` | the database password, their own bearer or inbox tokens, provider keys where they call a model |
+| `skills`, `projects`, `planning`, `routine-notify`, `budget-guard` | the database password, their own bearer or inbox tokens, provider keys where they call a model (`skills` and `projects` ask the broker for those, below) |
 | `watch`, `pages`, `artifacts`, `workspace`, `code-reader` | their own bearer and the few keys they call each other with |
 | `code` | the tracker apps' credentials, the projects' tracker tokens, the GitHub App's private key |
 | `self-monitor` | the header keys of the servers it probes |
@@ -53,10 +53,12 @@ The copies under `svc/` (`SERVICE_CREDENTIALS`, `src/install/service-spec.mjs`):
 - **Browser profiles**: cookies and logins in each profile's volume, as Chrome writes them.
 - **Hosted accounts**: Google sign-in stores, WhatsApp and Telegram sessions, the subscription proxy's accounts.
 
+## Asked when used
+
+With the Settings area, a service in `ASKING_SERVICES` (`src/secrets/asked-names.mjs`) is given no copy of its provider keys: it asks the secrets broker for one
+when it calls the provider, holds it in memory for a short time and writes it nowhere ([servers/secrets-broker.md](servers/secrets-broker.md), "What a service asks
+for"). Today: `websearch`, `skills` and `projects`. Without the Settings area there is no broker, and the copy is written as for every other service.
+
 ## What comes next
 
-A service asks for a value when it uses it instead of being given a file. It is not a change of one service alone yet: a service that opened its own envelope
-would need the whole credentials folder and the wrapping key mounted, which is more than the copy it holds today. The secrets broker is where asking
-belongs (it already opens values for a lease, [servers/secrets-broker.md](servers/secrets-broker.md)), with a route per service limited to the names
-`SERVICE_CREDENTIALS` lists for it. The order that shrinks the most first: the services that read provider keys at each call (`websearch`, `memory-gate`, `skills`,
-`projects`, `planning`); then the rest of `svc/`.
+`memory-gate`, which reads provider keys in more places than a job for one person does, then the rest of `svc/`.

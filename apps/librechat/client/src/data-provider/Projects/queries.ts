@@ -1,3 +1,4 @@
+import useIsPerson from '~/utils/person';
 import { useContext, useEffect } from 'react';
 import { dataService, QueryKeys } from 'librechat-data-provider';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -22,6 +23,8 @@ export const useProjectsInfiniteQuery = (
   params: ProjectListParams = {},
   config?: UseInfiniteQueryOptions<ProjectListResponse, unknown>,
 ) => {
+  /* TENANT-ONLY: not asked for somebody only in a team. */
+  const person = useIsPerson();
   const { sortBy, sortDirection, search, limit } = params;
 
   return useInfiniteQuery<ProjectListResponse>({
@@ -39,6 +42,7 @@ export const useProjectsInfiniteQuery = (
     staleTime: 5 * 60 * 1000,
     cacheTime: 30 * 60 * 1000,
     ...config,
+    ...(person && { enabled: false }),
   });
 };
 
@@ -135,3 +139,14 @@ export function useProjectOpened(projectId: string | null | undefined, shared: b
     );
   }, [client, projectId, shared]);
 }
+
+export const instructionHistoryKey = (projectId: string) =>
+  [QueryKeys.project, projectId, 'instruction-history'] as const;
+
+/** The kept changes of a team's project's instructions, read only while they are asked for. */
+export const useInstructionHistory = (projectId: string, enabled: boolean) =>
+  useQuery(
+    instructionHistoryKey(projectId),
+    () => dataService.getProjectInstructionHistory(projectId),
+    { enabled, staleTime: 0 },
+  );

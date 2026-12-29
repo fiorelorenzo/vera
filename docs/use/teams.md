@@ -12,6 +12,8 @@ The line shows only where you may make a team. Once you are in a team, your team
 
 On the team's page, under **Shared**, are the projects and chats given to it, each with who shared it. Take one out from the menu beside it, where it is yours or your role allows it: it stays with whoever shared it. Your lists show each project once: under your own, under the first of your teams it was given to, or under what was shared with you.
 
+Whoever can edit a project through a team they are in can also change its **Instructions**. Edit access given to them by name or by role does not allow it. **Previous versions**, under the text, shows what each change replaced; **Use this text** puts it back in the field, and nothing changes until you press **Save**. The owner can empty the versions with **Delete**.
+
 ## Invite people
 
 On the team's page, under **People**, write one or more addresses, choose the role and press **Invite**. Each address answers for itself: sent, already in the team, not allowed, or no mail. An invitation is sent by mail, lasts 7 days and opens only for its own address. **Send again** sends a new one, **Cancel invitation** ends it.
@@ -19,6 +21,14 @@ On the team's page, under **People**, write one or more addresses, choose the ro
 Where you may invite only people who have an account, the page says that they get the invitation if they have one. It never says whether they do.
 
 Inviting many at once is limited. After a short wait the page goes on by itself; after a long one it stops, keeps the addresses not sent in the field and says when to try again.
+
+## If you are only in a team
+
+You may be in a team without being one of the people the installation belongs to. You sign in to your own Vera: nothing of the installation's is in it.
+
+- **Your key.** Your agent answers on a key of your own, from Anthropic, OpenAI or Google. Until you add one, a message stands where you would write, with **Add your key**. Once you have one, the model is chosen beside the message field.
+- **What you have:** your chats, your files (one folder: upload, download, delete; a deleted file is gone), your memory (read and remove what was remembered), **Always-on rules** (who you are and how to answer you), your settings (keys, second factor, passkeys, taking a copy of your data, deleting your account) and your teams.
+- **What you do not have:** other agents, connectors, the browser, web search, projects, artifacts, scheduled chats and sharing.
 
 ## Answer an invitation
 

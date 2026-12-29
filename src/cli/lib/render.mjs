@@ -17,7 +17,7 @@ import { skillTreesRoot } from "../../tenant/skill-trees.mjs";
 import { writeGuide } from "../../services/skills/guide.mjs";
 import { artifactsDirFor } from "../../tenant/artifacts-dir.mjs";
 import { bedrockCredentialRef, bedrockCredentialsDir } from "../../secrets/bedrock-credentials.mjs";
-import { composeProfileLines, renderComposeProfile } from "../../install/render-compose.mjs";
+import { composeProfileLines, ensureAskKeys, renderComposeProfile } from "../../install/render-compose.mjs";
 import { serviceValues } from "../../install/service-spec.mjs";
 import { assertPasskeyDomain, rememberPasskeyDomain } from "../../install/passkey-domain.mjs";
 import { hostedProfiles } from "../../tenant/hosted-servers.mjs";
@@ -254,6 +254,7 @@ export async function runRender({ repoRoot, tenant: tenantId, target = "all", ou
     if (!preflight) wrote.push(...renderHosted(tenant, { outDir, data, clientsDir }));
     const home = homedir();
     const where = { home, tenantDir: resolvedTenantDir, clientsDir, installEnv: installEnvFile() };
+    if (!preflight) ensureAskKeys(tenant, { outDir });
     const stack = composeProfileLines(tenant, { ...where, env: process.env, values: serviceValues(tenant, where), outDir, data });
     wrote.push(...renderComposeProfile(tenant, { outDir, home, svcHome: stack.svcHome, data, pushState, clientsDir, services: stack.services, preflight }));
     const composeEnv = composeEnvContent(tenant, { outDir, repoRoot, image, data, pushState, stack });

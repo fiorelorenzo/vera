@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ServiceUnavailableError } from "../../providers/service-subscription.mjs";
 import { createLearner } from "./learner.mjs";
 import { findIdleConversations } from "./transcript.mjs";
 import { createStore, learnerActor, personActor } from "./store.mjs";
@@ -254,6 +255,35 @@ test("a reflection that cannot be paid for waits with the reason in the log, wit
     assert.deepEqual(asked.at(-1), { key: OWNER, voice: "chat", chat: undefined });
     assert.deepEqual(r.learner.state.waiting, {});
     assert.equal((await r.learner.tick()).reflected, 0);
+  } finally {
+    r.done();
+  }
+});
+
+test("a secrets broker that does not answer costs a reflection neither a try nor a slot of the day, at the look and when asked for", async () => {
+  let unanswered = true;
+  let complete;
+  const r = await rig({
+    script: [reply(use("finish", { learned: false, summary: "nothing" }))],
+    // As `askingReader` fails a call made while the secrets broker is away.
+    modelFor: async () => ({
+      call: async (args) => {
+        if (unanswered) throw new ServiceUnavailableError("the secrets broker does not answer", "secrets_broker_unanswered");
+        return complete(args);
+      },
+    }),
+  });
+  complete = r.complete;
+  try {
+    for (let i = 0; i < 4; i += 1) assert.equal((await r.learner.tick()).reflected, 0);
+    assert.match((await r.learner.reflect({ conversationId: "conv-1", force: true })).skipped, /^it waits: the secrets broker does not answer/);
+    assert.equal(r.learner.state.failures["conv-1"], undefined);
+    assert.equal(r.learner.state.reflectionsToday, 0);
+    assert.deepEqual(r.log().map((entry) => [entry.kind, entry.reason]), [["waiting", "secrets_broker_unanswered"]]);
+
+    unanswered = false;
+    assert.equal((await r.learner.tick()).reflected, 1);
+    assert.deepEqual(r.learner.state.waiting, {});
   } finally {
     r.done();
   }

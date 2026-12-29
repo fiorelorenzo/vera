@@ -82,7 +82,8 @@ function iconOf(name: string): LucideIcon {
 
 export type EntryHandlers = {
   onDownload: (path: string) => void;
-  onMove: (path: string, entry: WorkspaceEntry) => void;
+  /** Absent where there is nowhere to move to: somebody only in a team has one folder. */
+  onMove?: (path: string, entry: WorkspaceEntry) => void;
   onDelete: (path: string, entry: WorkspaceEntry) => void;
 };
 
@@ -129,16 +130,21 @@ function EntryMenu({
           },
         ]
       : []),
-    {
-      id: 'move',
-      icon: FolderInput,
-      label: localize('com_workspace_move'),
-      onSelect: () => onMove(path, entry),
-    },
+    ...(onMove
+      ? [
+          {
+            id: 'move',
+            icon: FolderInput,
+            label: localize('com_workspace_move'),
+            onSelect: () => onMove(path, entry),
+          },
+        ]
+      : []),
     {
       id: 'delete',
       icon: Trash2,
-      label: localize('com_workspace_delete'),
+      /* With nowhere to move to there is no bin either: the delete is for good. */
+      label: localize(onMove ? 'com_workspace_delete' : 'com_ui_delete'),
       destructive: true,
       onSelect: () => onDelete(path, entry),
     },

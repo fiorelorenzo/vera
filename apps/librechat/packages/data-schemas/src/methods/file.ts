@@ -28,7 +28,8 @@ import { tenantSafeBulkWrite } from '~/utils/tenantBulkWrite';
 import { readResponseArtifactCatalog } from './artifacts';
 import { fileContentUpdate } from './fileContent';
 import { escapeRegExp } from '~/utils/string';
-import { askingOwner } from '~/tenant/door';
+import { askingOwner, installationWork } from '~/tenant/door';
+import { teamsHeldOn } from '~/tenant/teamsHeld';
 import logger from '../config/winston';
 
 /** A loaded file record, named by the fields that identify it: `file_id` is not unique alone. */
@@ -1685,14 +1686,31 @@ export function createFileMethods(mongoose: typeof import('mongoose')): {
       }
     }
     try {
+      const drop = (fileIds: string[]) => ({
+        $pull: { file_ids: { $in: fileIds } },
+        $inc: { contextRevision: 1 },
+      });
       await Promise.all(
         [...idsByScope.values()].map(({ user, tenantId, fileIds }) =>
           ChatProject.updateMany(
             { user, $and: [{ tenantId }], file_ids: { $in: fileIds } },
-            { $pull: { file_ids: { $in: fileIds } }, $inc: { contextRevision: 1 } },
+            drop(fileIds),
           ),
         ),
       );
+      /* TENANT-ONLY: a team's project holds what a manager attached, under a record that is not theirs. */
+      if (teamsHeldOn()) {
+        await installationWork('grant-change', () =>
+          Promise.all(
+            [...idsByScope.values()].map(({ tenantId, fileIds }) =>
+              ChatProject.updateMany(
+                { teamId: { $ne: null }, $and: [{ tenantId }], file_ids: { $in: fileIds } },
+                drop(fileIds),
+              ),
+            ),
+          ),
+        );
+      }
     } catch (error) {
       logger.warn('[detachFilesFromProjects] Failed to detach deleted files from projects', error);
     }

@@ -3,6 +3,7 @@
  */
 const mockHoldings = jest.fn();
 const mockGetFiles = jest.fn();
+const mockGetConvo = jest.fn();
 jest.mock('@librechat/api', () => ({
   ...jest.requireActual('@librechat/api'),
   ownKeyHoldings: (...args) => mockHoldings(...args),
@@ -11,12 +12,17 @@ jest.mock('~/server/services/ownAgents', () => ({
   OUTSIDER_AGENT_ID: 'agent_outsider',
   outsiderAgent: async (_req, chosen) => chosen,
 }));
-jest.mock('~/models', () => ({ getFiles: (...args) => mockGetFiles(...args) }));
+jest.mock('~/models', () => ({
+  getFiles: (...args) => mockGetFiles(...args),
+  getConvo: (...args) => mockGetConvo(...args),
+}));
 
 const { tmpdir } = require('os');
 const { join } = require('path');
 const { existsSync, mkdtempSync, writeFileSync } = require('fs');
+const mongoose = require('mongoose');
 const express = require('express');
+const { MongoMemoryServer } = require('mongodb-memory-server');
 const request = require('supertest');
 const {
   outsiderTurn,
@@ -64,9 +70,32 @@ const BODY = {
   endpointOption: { agent: {} },
 };
 
-beforeEach(() => {
+let mongo;
+beforeAll(async () => {
+  mongo = await MongoMemoryServer.create();
+  await mongoose.connect(mongo.getUri());
+}, 60_000);
+afterAll(async () => {
+  await mongoose.disconnect();
+  await mongo.stop();
+});
+
+/** What is set aside on the account, as every head reads it. */
+const setAside = async () =>
+  (
+    await mongoose.connection
+      .collection('users')
+      .findOne({ _id: new mongoose.Types.ObjectId(sam.id) })
+  )?.uploadRoom ?? [];
+
+beforeEach(async () => {
+  await mongoose.connection.collection('users').deleteMany({});
+  await mongoose.connection
+    .collection('users')
+    .insertOne({ _id: new mongoose.Types.ObjectId(sam.id) });
   mockHoldings.mockReset();
   mockGetFiles.mockReset();
+  mockGetConvo.mockReset();
 });
 
 it('keeps the words, the place and the model asked for, and puts their own agent on it', async () => {
@@ -170,19 +199,36 @@ it('sets nothing aside for a client that has already gone, whose response never 
   expect((await written(1).send()).status).toBe(200);
 });
 
-it('judges uploads at the same time together', async () => {
+it('judges uploads at the same time together, whichever head takes each', async () => {
   let answer;
   const asked = new Promise((resolve) => (answer = resolve));
   mockGetFiles.mockReturnValue(asked);
+  /* Each `written` is a head of its own: nothing is shared between them but the database. */
   const both = [written(6), written(6)];
   const sent = Promise.all(both.map((upload) => upload.send()));
   while (mockGetFiles.mock.calls.length < 2) {
     await new Promise((resolve) => setImmediate(resolve));
   }
+  expect(await setAside()).toHaveLength(2);
   answer([{ bytes: GiB - 10 }]);
   const statuses = (await sent).map((res) => res.status);
   expect(statuses).toContain(413);
   expect(both.filter((upload) => existsSync(upload.path)).length).toBeLessThan(2);
+  /* Given back once answered. */
+  while ((await setAside()).length > 0) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+});
+
+it('stops counting a reservation no answer ended', async () => {
+  await mongoose.connection
+    .collection('users')
+    .updateOne(
+      { _id: new mongoose.Types.ObjectId(sam.id) },
+      { $set: { uploadRoom: [{ id: 'lost', bytes: GiB, at: Date.now() - 2 * 60 * 60 * 1000 }] } },
+    );
+  mockGetFiles.mockResolvedValue([]);
+  expect((await written(1).send()).status).toBe(200);
 });
 
 it('leaves a member’s request as it came', async () => {
@@ -225,4 +271,33 @@ it('says a key is needed where they hold none, one of the installation’s inclu
   await expect(chooseModel(sam, 'claude-opus-5')).rejects.toMatchObject({
     message: expect.stringContaining('own_key_needed'),
   });
+});
+
+it('runs the model the picker chose, kept with a new chat and read from a saved one, only among their keys', async () => {
+  mockHoldings.mockResolvedValue(['vendor-anthropic']);
+  const turn = async (body) => (await request(app(outsiderTurn, sam)).post('/').send(body)).body;
+  const haiku = 'vendor-anthropic/claude-haiku-4-5';
+
+  expect(await turn({ text: 't', modelOverride: haiku })).toMatchObject({
+    model: 'claude-haiku-4-5',
+    modelOverride: haiku,
+  });
+
+  /* A saved chat keeps its own choice; the body has no say and nothing is written back. */
+  mockGetConvo.mockResolvedValue({ modelOverride: haiku });
+  const saved = await turn({
+    text: 't',
+    conversationId: 'c1',
+    modelOverride: 'vendor-anthropic/claude-opus-5',
+  });
+  expect(saved.model).toBe('claude-haiku-4-5');
+  expect(saved).not.toHaveProperty('modelOverride');
+  expect(mockGetConvo).toHaveBeenCalledWith(sam.id, 'c1');
+
+  /* A vendor they hold no key of, or a model of none, is not theirs to pick. */
+  for (const other of ['vendor-openai/gpt-5.6', 'vendor-anthropic/gpt-4o', 'anthropic/x']) {
+    const refused = await turn({ text: 't', modelOverride: other });
+    expect(refused).not.toHaveProperty('model');
+    expect(refused).not.toHaveProperty('modelOverride');
+  }
 });

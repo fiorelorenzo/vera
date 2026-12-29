@@ -195,6 +195,7 @@ export async function seed(L) {
     }
     log(`${who} holds ${mongo(history(userId, who === "admin" ? 600 : 150, 40))} messages`);
   }
+  seeded.outsider = seedOutsider(seeded.people.second.userId);
   const sealed = sealedValues([["admin", admin], ["second", second]].map(([who, session]) => ({ userId: seeded.people[who].userId, email: session.email ?? session.user.email })));
   const owners = Object.values(sealed).map((value) => value.owner);
   for (const wanted of [null, admin.email ?? admin.user.email, SECOND.email]) if (!owners.includes(wanted)) throw new Error(`no sealed value of ${wanted ?? "the installation"} was found: ${Object.keys(sealed).join(", ")}`);
@@ -202,6 +203,47 @@ export async function seed(L) {
   writeFileSync(file(L, "seeded"), JSON.stringify(seeded));
   log(`made through the API: ${seeded.api.join(", ")}; written straight into the database: ${seeded.direct.join(", ") || "nothing"}`);
   process.stdout.write(`RESULT ${JSON.stringify({ api: seeded.api.length, direct: seeded.direct })}\n`);
+}
+
+/** Somebody only in a team, as an invitation into one leaves them, with a made team and their things on the disk (LOR-2099). */
+const OUTSIDER = { email: "outsider@example.test", password: "proof-outside-person-password-1", name: "Outsider" };
+
+/** A file of theirs in the head's uploads and, where the installation runs a workspace, one in their folder there: the paths, each inside its container. */
+const theirFiles = (userId) => {
+  const running = docker(["ps", "--format", "{{.Names}}"]).split("\n");
+  return [
+    ["vera-librechat", `/app/uploads/${userId}/proof-outsider.txt`],
+    ...(running.includes("vera-workspace") ? [["vera-workspace", `/run/vera/workspace/people/u-${userId}/files/main/proof.txt`]] : []),
+  ];
+};
+
+/**
+ * Written straight in: teams cannot be turned on until a release after the one that declares their Vera, so no release the proof runs will make any of this. What is
+ * proven is that an update, the way back and the update again leave it as it was.
+ */
+function seedOutsider(colleagueId) {
+  docker(["exec", "-i", "vera-librechat", "npm", "run", "--silent", "create-user", "--", OUTSIDER.email, OUTSIDER.name, "outsider", "--email-verified=true"], `${OUTSIDER.password}\n`);
+  const userId = mongo(`const user=db.users.findOne({email:${JSON.stringify(OUTSIDER.email)}}); db.users.updateOne({_id:user._id},{$set:{role:'PERSON'}}); const tenant=user.tenantId?{tenantId:user.tenantId}:{};
+    const team=db.verateams.insertOne({...tenant,kind:'made',name:'Proof team',roles:[{key:'owner',name:'Owner',can:[]},{key:'member',name:'Member',can:[]}],createdBy:String(user._id),createdAt:new Date(),updatedAt:new Date()}).insertedId;
+    db.veramemberships.insertMany([{...tenant,teamId:team,userId:user._id,roles:['owner'],joinedAt:new Date()},{...tenant,teamId:team,userId:ObjectId(${JSON.stringify(colleagueId)}),roles:['member'],joinedAt:new Date()}]);
+    print(String(user._id))`);
+  mongo(history(userId, 2, 4));
+  for (const [container, path] of theirFiles(userId)) docker(["exec", "-i", container, "sh", "-c", `mkdir -p "$(dirname ${path})" && cat > ${path}`], `a file of somebody only in a team\n`);
+  mongo(`db.files.insertOne({file_id:'proof-outsider-file',user:ObjectId(${JSON.stringify(userId)}),filename:'proof-outsider.txt',filepath:'/uploads/${userId}/proof-outsider.txt',type:'text/plain',bytes:34,source:'local',object:'file',usage:0,createdAt:new Date(),updatedAt:new Date()})`);
+  return userId;
+}
+
+/** What is there of them: their role, their teams, their chats, their file record and the bytes of their files. */
+function outsiderView(userId) {
+  const kept = JSON.parse(mongo(`const id=ObjectId(${JSON.stringify(userId)}); print(JSON.stringify({
+    role: db.users.findOne({_id:id})?.role ?? null,
+    teams: db.veramemberships.find({userId:id}).toArray().map(m=>{const t=db.verateams.findOne({_id:m.teamId}); return t ? t.name+':'+m.roles.join('+')+':'+db.veramemberships.countDocuments({teamId:m.teamId}) : 'gone'}).sort(),
+    chats: db.conversations.find({user:${JSON.stringify(userId)}}).toArray().map(c=>c.conversationId).sort(),
+    messages: db.messages.countDocuments({user:${JSON.stringify(userId)}}),
+    files: db.files.find({user:id}).toArray().map(f=>f.file_id).sort(),
+  }))`));
+  const onDisk = theirFiles(userId).map(([container, path]) => docker(["exec", container, "sh", "-c", `sha256sum ${path} 2>/dev/null || echo gone`]).split(" ")[0].trim());
+  return { ...kept, onDisk };
 }
 
 const IDS = ["conversationId", "messageId", "file_id", "shareId", "_id", "id"];
@@ -214,7 +256,8 @@ function idsOf(value, out = new Set()) {
   return out;
 }
 
-async function viewOf(session, person, agentId) {
+/** `olds`: the old chats the first reading opened, so that every later one opens the same: a chat made since can sort among the last. */
+async function viewOf(session, person, agentId, olds) {
   const view = {};
   const read = async (name, path) => {
     const r = await http(session, "GET", path).catch((error) => ({ status: 0, json: null, text: error.message }));
@@ -231,7 +274,7 @@ async function viewOf(session, person, agentId) {
   } while (cursor);
   view.convos = { status: 200, ids: convos.sort() };
   for (const [i, id] of [...person.chats, person.paused].filter(Boolean).entries()) await read(`messages ${i}`, `/api/messages/${id}`);
-  for (const id of convos.slice(-3)) await read(`old chat ${id}`, `/api/messages/${id}`);
+  for (const id of olds ?? convos.slice(-3)) await read(`old chat ${id}`, `/api/messages/${id}`);
   // A shared link shows ids made up anew at every read: what it shows is compared, not what it calls it.
   for (const [i, id] of person.shares.entries()) {
     const r = await http(session, "GET", `/api/share/${id}`);
@@ -252,11 +295,13 @@ const records = () => JSON.parse(mongo(`const out={}; db.getCollectionNames().fi
 export async function census(L, _tenant, { id: label }) {
   const seeded = JSON.parse(readFileSync(file(L, "seeded"), "utf8"));
   const agentId = JSON.parse(readFileSync(join(L.state, "agents.json"), "utf8")).chat;
+  const before = label === "before" ? null : JSON.parse(readFileSync(file(L, "before"), "utf8"));
   await sleep(5000);
-  const now = { views: {}, records: records(), sealed: sealedValues() };
+  const now = { views: {}, records: records(), sealed: sealedValues(), outsider: outsiderView(seeded.outsider) };
   for (const [who, person] of Object.entries(seeded.people)) {
     const session = await sessionOf(L, who);
-    now.views[who] = await viewOf(session, person, agentId);
+    const olds = before && Object.keys(before.views[who]).filter((name) => name.startsWith("old chat ")).map((name) => name.slice("old chat ".length));
+    now.views[who] = await viewOf(session, person, agentId, olds);
   }
   const connector = seeded.people.admin.connector;
   const failed = await connectorRun(await sessionOf(L, "admin"), connector);
@@ -269,9 +314,16 @@ export async function census(L, _tenant, { id: label }) {
     await sleep(SIGN_IN_WINDOW_MS);
     return void process.stdout.write(`RESULT {"problems":[]}\n`);
   }
-  const before = JSON.parse(readFileSync(file(L, "before"), "utf8"));
   const problems = failed ? [`connector schedule: ${failed}`] : [];
   const notes = [];
+  // Somebody only in a team stays one, in no role of the installation, with their team and their things, whichever release holds the installation.
+  for (const [what, was] of Object.entries(before.outsider)) {
+    const is = now.outsider[what];
+    if (JSON.stringify(is) !== JSON.stringify(was)) problems.push(`somebody only in a team: ${what} is ${JSON.stringify(is)}, was ${JSON.stringify(was)}`);
+  }
+  // And still signs in, as themselves.
+  const theirs = await login(OUTSIDER.email, OUTSIDER.password).catch((error) => ({ error: error.message }));
+  if (theirs.error || theirs.user?.role !== "PERSON") problems.push(`somebody only in a team: ${theirs.error ?? `signs in with the role ${theirs.user?.role}`}`);
   for (const [who, view] of Object.entries(before.views)) {
     for (const [name, was] of Object.entries(view)) {
       const is = now.views[who][name] ?? { status: 0, ids: [] };

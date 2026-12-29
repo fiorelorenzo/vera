@@ -1,3 +1,4 @@
+import useIsPerson from '~/utils/person';
 import { useMemo } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Constants, MutationKeys, QueryKeys, dataService } from 'librechat-data-provider';
@@ -54,6 +55,8 @@ export const useParentSubagentsQuery = (
   config?: UseQueryOptions<ParentSubagentIndex>,
   isSubmitting = false,
 ) => {
+  /* TENANT-ONLY: not asked for somebody only in a team. */
+  const person = useIsPerson();
   const readinessKey = `${parentConversationId}\u0000${isSubmitting}`;
   const readiness = useMemo(
     () => ({ key: readinessKey, deadline: Date.now() + CHILD_READY_POLL_WINDOW_MS }),
@@ -80,6 +83,7 @@ export const useParentSubagentsQuery = (
         ),
       refetchIntervalInBackground: false,
       ...config,
+      ...(person && { enabled: false }),
     },
   );
 };
