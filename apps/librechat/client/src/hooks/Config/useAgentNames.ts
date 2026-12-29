@@ -3,6 +3,7 @@
  * change to a page): the label of its spec in the person's list, which the head has already given the names of their own
  * agents and of the first one. Two agents with one name are told apart; an id with no agent any more stays readable.
  */
+import useIsPerson from '~/utils/person';
 import { useCallback, useMemo } from 'react';
 import type { TModelSpec } from 'librechat-data-provider';
 import type { TranslationKeys } from '~/hooks';
@@ -56,13 +57,18 @@ export default function useAgentNames(
 ): (id: string) => string {
   const specs = useGetStartupConfig().data?.modelSpecs?.list;
   const localize = useLocalize();
+  /* Somebody only in a team has one folder of files, `main`, which is no agent's: it reads by what it is. */
+  const person = useIsPerson();
   const key = ids.join('\n');
   const names = useMemo(
     () => agentNames(specs ?? [], key === '' ? [] : key.split('\n'), localize, goneOwn),
     [specs, key, localize, goneOwn],
   );
   return useCallback(
-    (id: string) => names.get(id) ?? (isOwnVoice(id) ? localize(goneOwn) : id),
-    [names, localize, goneOwn],
+    (id: string) =>
+      person && id === 'main'
+        ? localize('com_person_files_folder')
+        : (names.get(id) ?? (isOwnVoice(id) ? localize(goneOwn) : id)),
+    [names, person, localize, goneOwn],
   );
 }

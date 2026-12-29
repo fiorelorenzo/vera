@@ -1,3 +1,4 @@
+import useIsPerson from '~/utils/person';
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { useRecoilValue } from 'recoil';
 import { useToastContext } from '@librechat/client';
@@ -57,6 +58,8 @@ export default function useChatOptions({
   readOnly?: boolean;
 }): UseChatOptionsResult {
   const localize = useLocalize();
+  /* TENANT-ONLY: somebody only in a team may export, rename and delete a chat; the rest is not served to them. */
+  const person = useIsPerson();
   const navigate = useNavigate();
   const { showToast } = useToastContext();
   const { announcePolite } = useLiveAnnouncer();
@@ -173,7 +176,7 @@ export default function useChatOptions({
     conversationId,
     chatProjectId,
     /** The header omits this whole group for a conversation that is not saved yet. */
-    enabled: isMenuOpen && exportShare.show && !readOnly && !isTemporary,
+    enabled: !person && isMenuOpen && exportShare.show && !readOnly && !isTemporary,
     onAssigned: (projectId) => mirrorToOpenChat({ chatProjectId: projectId }),
   });
 
@@ -202,7 +205,7 @@ export default function useChatOptions({
 
   /** A temporary chat is excluded from the history, pinned, archived and project lists, so
    *  organizing it would report success and show nowhere. */
-  const canOrganize = !isTemporary;
+  const canOrganize = !person && !isTemporary;
 
   const items: t.MenuItemProps[] = [
     ...exportShare.items,
@@ -228,6 +231,7 @@ export default function useChatOptions({
     { ...projectItem, show: canOrganize },
     {
       label: localize('com_ui_duplicate'),
+      show: !person,
       onClick: () => duplicateMutation.mutate({ conversationId }),
       icon: <CopyPlus className={iconClass} aria-hidden="true" />,
     },

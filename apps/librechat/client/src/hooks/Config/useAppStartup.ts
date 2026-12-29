@@ -1,3 +1,4 @@
+import useIsPerson from '~/utils/person';
 import { useEffect } from 'react';
 import { useRecoilState } from 'recoil';
 import { installCloudFrontImageRetry } from '@librechat/client';
@@ -29,7 +30,9 @@ export default function useAppStartup({
     permission: Permissions.USE,
   });
 
-  useSpeechSettingsInit(!!user);
+  /* TENANT-ONLY: speech is the installation's, which somebody only in a team is not offered. */
+  const person = useIsPerson();
+  useSpeechSettingsInit(!!user && !person);
   /** Server metadata may warm after first paint because it powers lightweight
    * navigation affordances. Tool discovery stays owned by visible MCP consumers. */
   const mcpServersReady = useCatalogReady('mcpServers');

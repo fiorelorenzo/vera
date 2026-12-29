@@ -22,6 +22,14 @@ Where you may invite only people who have an account, the page says that they ge
 
 Inviting many at once is limited. After a short wait the page goes on by itself; after a long one it stops, keeps the addresses not sent in the field and says when to try again.
 
+## If you are only in a team
+
+You may be in a team without being one of the people the installation belongs to. You sign in to your own Vera: nothing of the installation's is in it.
+
+- **Your key.** Your agent answers on a key of your own, from Anthropic, OpenAI or Google. Until you add one, a message stands where you would write, with **Add your key**. Once you have one, the model is chosen beside the message field.
+- **What you have:** your chats, your files (one folder: upload, download, delete; a deleted file is gone), your memory (read and remove what was remembered), **Always-on rules** (who you are and how to answer you), your settings (keys, second factor, passkeys, taking a copy of your data, deleting your account) and your teams.
+- **What you do not have:** other agents, connectors, the browser, web search, projects, artifacts, scheduled chats and sharing.
+
 ## Answer an invitation
 
 - **You have no account:** the link in the mail asks for your name and a password, then you meet your Vera. Above the button it says what the team will see of you and what stays yours.

@@ -1,3 +1,4 @@
+import useIsPerson from '~/utils/person';
 import { memo, useRef, useMemo, useEffect, useState, Suspense, useCallback } from 'react';
 import { useRecoilValue, useSetRecoilState } from 'recoil';
 import { useWatch } from 'react-hook-form';
@@ -378,7 +379,9 @@ const ChatForm = memo(function ChatForm({
     publishComposerRestore(restoreReclaimedSteer);
     return () => publishComposerRestore(null);
   }, [publishComposerRestore, restoreReclaimedSteer]);
+  const pageQueueOnly = useIsPerson();
   const steering = useSteering({
+    pageQueueOnly,
     discardFiles,
     consumeDraft,
     addedConversation: addedConvo,
@@ -483,7 +486,9 @@ const ChatForm = memo(function ChatForm({
     permission: Permissions.USE,
   });
   const slashCommandEnabled = useRecoilValue(store.slashCommand);
-  const atCommandEnabled = useRecoilValue(store.atCommand);
+  /* TENANT-ONLY: nobody only in a team has another agent to mention. */
+  const person = useIsPerson();
+  const atCommandEnabled = useRecoilValue(store.atCommand) && !person;
   const idleActions = useMemo(
     () => ({
       prompts: hasPromptsAccess && slashCommandEnabled,

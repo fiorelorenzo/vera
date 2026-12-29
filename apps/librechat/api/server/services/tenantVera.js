@@ -27,6 +27,7 @@ const {
 } = require('./tenantAccess');
 const { keepReachableMcpTools, mountedServers } = require('./mcpToolHold');
 const { buildMcpKeyServers } = require('./mcpKeyServers');
+const { isPerson } = require('./guestRole');
 const {
   WOMEN,
   ANSWER_LINES,
@@ -235,7 +236,9 @@ function addAnswerNote({ req, config }) {
 function withPersonalLook(user, face, modelSpecs) {
   const root = rootSpec(modelSpecs)?.name;
   const own = known(user?.personalization?.vera?.look, LOOK_VALUES);
-  if (!face || !root || Object.keys(own).length === 0 || !canUseVoice(user, root)) {
+  /* A person account holds no voice of the installation: the one it dresses is the product's (`personApp.js`). */
+  const theirs = isPerson(user) || canUseVoice(user, root);
+  if (!face || !root || Object.keys(own).length === 0 || !theirs) {
     return face;
   }
   const installed = face.looks?.[root];

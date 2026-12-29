@@ -1,7 +1,9 @@
 import { useCallback } from 'react';
+import { getDefaultStore } from 'jotai';
 import { useQueryClient } from '@tanstack/react-query';
 import { QueryKeys } from 'librechat-data-provider';
 import type { QueryClient } from '@tanstack/react-query';
+import { personAtom } from '~/utils/person';
 
 /**
  * TENANT-ONLY. What the head serves from the tenant's state and the client keeps until it is told otherwise: the startup
@@ -24,7 +26,12 @@ const HEAD_KEYS = [
  * old one when the chat mounts again.
  */
 export const refreshHead = (client: QueryClient) =>
-  Promise.all(HEAD_KEYS.map((key) => client.invalidateQueries([...key], { refetchType: 'all' })));
+  Promise.all(
+    /* Somebody only in a team has no models or agents to list, and a refetch would ask even where a query is off. */
+    (getDefaultStore().get(personAtom) ? HEAD_KEYS.slice(0, 2) : HEAD_KEYS).map((key) =>
+      client.invalidateQueries([...key], { refetchType: 'all' }),
+    ),
+  );
 
 /** `refreshHead` bound to the page's query client: called after a change of an account or a grant, and when a Settings job ends. */
 export function useRefreshHead() {

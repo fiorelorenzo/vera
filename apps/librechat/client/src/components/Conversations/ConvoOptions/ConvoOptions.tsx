@@ -1,3 +1,4 @@
+import useIsPerson from '~/utils/person';
 import { useState, useId, useRef, memo, useMemo, useCallback } from 'react';
 import * as Ariakit from '@ariakit/react';
 import { DropdownPopup, Spinner } from '@librechat/client';
@@ -58,6 +59,8 @@ function ConvoOptions({
 }) {
   const localize = useLocalize();
   const isSmallScreen = useDrawerViewport();
+  /* TENANT-ONLY: somebody only in a team may rename and delete a chat, and nothing else of this menu is served to them. */
+  const person = useIsPerson();
 
   const menuId = useId();
   const menuButtonRef = useRef<HTMLButtonElement>(null);
@@ -68,7 +71,8 @@ function ConvoOptions({
      same element across the row's hover. What the menu does is kept off it until the menu is
      first used: opened, shift-held for the quick actions, or asked to delete. From then on it
      stays, because a request it started has to land in the handlers that made it. */
-  const showQuickActions = isShiftHeld && isActiveConvo && !isPopoverActive && !showDeleteDialog;
+  const showQuickActions =
+    !person && isShiftHeld && isActiveConvo && !isPopoverActive && !showDeleteDialog;
   const [armed, setArmed] = useState(false);
   if (!armed && (isPopoverActive || showDeleteDialog || showQuickActions)) {
     setArmed(true);
@@ -104,6 +108,7 @@ function ConvoOptions({
     () => [
       {
         label: localize(isPinned ? 'com_ui_unpin' : 'com_ui_pin'),
+        show: !person,
         onClick: handlePinClick,
         hideOnClick: false,
         icon: isPinLoading ? (
@@ -117,7 +122,7 @@ function ConvoOptions({
         onClick: handleMarkUnreadClick,
         /* The conversation on screen is definitionally read: its own seen triggers would
            clear the flag the moment it is set. */
-        show: !isActiveConvo && !isUnseen,
+        show: !person && !isActiveConvo && !isUnseen,
         icon: <Mail className="icon-sm text-text-primary me-2" aria-hidden="true" />,
       },
       {
@@ -128,6 +133,7 @@ function ConvoOptions({
       },
       {
         label: localize(isArchived ? 'com_ui_unarchive' : 'com_ui_archive'),
+        show: !person,
         onClick: handleArchiveClick,
         hideOnClick: false,
         icon: renderArchiveIcon(isArchiveLoading, isArchived, 'icon-sm me-2 text-text-primary'),
@@ -158,6 +164,7 @@ function ConvoOptions({
       handlePinClick,
       handleMarkUnreadClick,
       handleArchiveClick,
+      person,
     ],
   );
 

@@ -27,6 +27,7 @@ export function TextEditor({
   historyFile,
   directory,
   hint,
+  history = true,
 }: {
   /** What this text is, for the editor's name. */
   label: string;
@@ -41,6 +42,8 @@ export function TextEditor({
   historyFile: string;
   directory: Directory;
   hint: string;
+  /** False for somebody only in a team, whom the head tells no history of their files. */
+  history?: boolean;
 }) {
   const localize = useLocalize();
   const id = useId();
@@ -61,7 +64,7 @@ export function TextEditor({
     setEditing(false);
   };
   const save = useSaveText();
-  const log = useHistory({ file: historyFile, limit: HISTORY_ROWS });
+  const log = useHistory({ file: historyFile, limit: HISTORY_ROWS }, history);
   const entries = log.data?.entries ?? [];
 
   if (loading) {
@@ -167,12 +170,14 @@ export function TextEditor({
           </Button>
         </div>
       ) : null}
-      <section aria-label={localize('com_skills_history_title')} className="mt-2">
-        <h2 className="text-text-secondary mb-1 text-xs font-semibold tracking-wide uppercase">
-          {localize('com_skills_history_title')}
-        </h2>
-        <HistoryList entries={entries} directory={directory} />
-      </section>
+      {history ? (
+        <section aria-label={localize('com_skills_history_title')} className="mt-2">
+          <h2 className="text-text-secondary mb-1 text-xs font-semibold tracking-wide uppercase">
+            {localize('com_skills_history_title')}
+          </h2>
+          <HistoryList entries={entries} directory={directory} />
+        </section>
+      ) : null}
     </div>
   );
 }

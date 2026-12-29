@@ -5,6 +5,7 @@
  * (`GET /api/tenant/usage/windows`). Both are the head's own routes; which rows a person gets is decided there, never by what is
  * asked here (`scope=all` is only honoured for an administrator).
  */
+import useIsPerson from '~/utils/person';
 import { useQuery } from '@tanstack/react-query';
 import { apiBaseUrl, request } from 'librechat-data-provider';
 import type { UsageGroupBy, UsageReport, WindowsAnswer } from './model';
@@ -32,9 +33,11 @@ export function useUsageReport(args: {
 }
 
 export function useUsageWindows(scope: 'own' | 'all') {
+  /* TENANT-ONLY: somebody only in a team holds keys alone, which have no windows. */
+  const person = useIsPerson();
   return useQuery<WindowsAnswer>(
     ['tenant-usage-windows', scope],
     () => request.get(url('/windows', { scope })),
-    { retry: false, staleTime: 60_000, refetchOnWindowFocus: true },
+    { enabled: !person, retry: false, staleTime: 60_000, refetchOnWindowFocus: true },
   );
 }

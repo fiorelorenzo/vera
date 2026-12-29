@@ -8,6 +8,7 @@ import {
   FolderOpen,
   ListOrdered,
   MessagesSquare,
+  ScrollText,
   Settings,
   Shapes,
   UserRound,
@@ -28,6 +29,8 @@ import useTenantSections from '~/hooks/Nav/useTenantSections';
 import { getRoutePanelLinks } from './routePanels';
 import { useAuthContext, useLocalize } from '~/hooks';
 import store from '~/store';
+import { RULES_PATH } from '~/components/Skills/library/model';
+import useIsPerson from '~/utils/person';
 
 const defaultInterface = getConfigDefaults().interface;
 
@@ -36,6 +39,8 @@ export default function useUnifiedSidebarLinks() {
   const localize = useLocalize();
   const location = useLocation();
   const { user } = useAuthContext();
+  /** TENANT-ONLY: somebody only in a team has their profile and rules in the rail, and no page of agents. */
+  const person = useIsPerson();
   /** Selector instead of the full conversation atom: the links only depend on
    * the endpoint, so parameter edits and other conversation writes stay out. */
   const endpoint = useRecoilValue(store.conversationEndpointByIndex(0)) ?? undefined;
@@ -59,7 +64,7 @@ export default function useUnifiedSidebarLinks() {
   const filesEnabled = startupConfig?.workspaceFilesEnabled === true && sees('files');
   const approvalsEnabled = sees('approvals');
   /** TENANT-ONLY: the agents page, where the installation has agents to talk to (the rail is never a guest's). */
-  const agentsEnabled = (startupConfig?.modelSpecs?.list?.length ?? 0) > 0;
+  const agentsEnabled = !person && (startupConfig?.modelSpecs?.list?.length ?? 0) > 0;
   /** Product patch: Vera Code's queue, only with `features.code` on and for who has cards there or may see them. */
   const codeQueueShown = useQueueEntry() || location.pathname === '/code';
   const codeEnabled = startupConfig?.codeEnabled === true;
@@ -84,7 +89,9 @@ export default function useUnifiedSidebarLinks() {
     [endpointsConfig, endpoint],
   );
 
-  const { data: keyExpiry = { expiresAt: undefined } } = useUserKeyQuery(endpoint ?? '');
+  const { data: keyExpiry = { expiresAt: undefined } } = useUserKeyQuery(
+    person ? '' : (endpoint ?? ''),
+  );
 
   const keyProvided = useMemo(
     () => (userProvidesKey ? !!(keyExpiry.expiresAt ?? '') : true),
@@ -160,6 +167,22 @@ export default function useUnifiedSidebarLinks() {
             onClick: () => {
               if (!location.pathname.startsWith('/files')) {
                 navigate('/files');
+              }
+            },
+          },
+        ]
+      : [];
+
+    const rulesLink: NavLink[] = person
+      ? [
+          {
+            title: 'com_person_rules',
+            label: '',
+            icon: ScrollText,
+            id: 'my-rules',
+            onClick: () => {
+              if (location.pathname !== RULES_PATH) {
+                navigate(RULES_PATH);
               }
             },
           },
@@ -287,12 +310,14 @@ export default function useUnifiedSidebarLinks() {
       conversationLink,
       ...sideNavLinks,
       ...agentsLink,
+      ...rulesLink,
       ...filesLink,
       ...artifactsLink,
       ...pageLinks,
       ...adminLinks,
     ];
   }, [
+    person,
     agentsEnabled,
     artifactsEnabled,
     filesEnabled,

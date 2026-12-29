@@ -2,11 +2,13 @@ import { useEffect } from 'react';
 import { useSetRecoilState } from 'recoil';
 import { useGetSearchEnabledQuery } from '~/data-provider';
 import { logger } from '~/utils';
+import useIsPerson from '~/utils/person';
 import store from '~/store';
 
 export default function useSearchEnabled(isAuthenticated: boolean) {
   const setSearch = useSetRecoilState(store.search);
-  const searchEnabledQuery = useGetSearchEnabledQuery({ enabled: isAuthenticated });
+  const person = useIsPerson();
+  const searchEnabledQuery = useGetSearchEnabledQuery({ enabled: isAuthenticated && !person });
 
   useEffect(() => {
     if (searchEnabledQuery.data === true) {
