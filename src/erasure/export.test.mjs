@@ -203,7 +203,7 @@ test("a project a team owns is in the team's folder and not in the folder of who
       { _id: new ObjectId(theirs), user: GRACE, teamId: new ObjectId() },
     ],
   };
-  const matches = (row, filter) => Object.entries(filter).every(([key, wanted]) => (wanted?.$in ? wanted.$in.some((one) => String(one) === String(row[key])) : wanted && "$ne" in wanted ? row[key] != null : String(row[key]) === String(wanted)));
+  const matches = (row, filter) => Object.entries(filter).every(([key, wanted]) => (wanted?.$in ? wanted.$in.some((one) => String(one) === String(row[key])) : typeof wanted === "object" && "$ne" in wanted ? row[key] != null : String(row[key]) === String(wanted)));
   const read = createRecords({ mongo: { db: async () => ({ collection: (name) => ({ find: (filter) => ({ toArray: async () => (data[name] ?? []).filter((row) => matches(row, filter)) }) }) }) } });
   const records = { list: async () => [], teamsOwnedFrom: read.teamsOwnedFrom };
 
