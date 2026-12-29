@@ -207,14 +207,14 @@ test("an open billing tab does not make anything a candidate on another page, an
     await call(10, "list_console_messages", { sees: 'uid=1_0 RootWebArea "Inbox" url="https://example.test/inbox"\n  uid=1_1 searchbox "Search" focusable focused' });
     await call(4, "press_key", { key: "Enter" });
     assert.deepEqual(seen.filter((s) => s.url.endsWith("/browser-gate")).map((s) => s.body.tool), []);
-  }, { pages: [{ url: "https://example.test/checkout", title: "Checkout" }, { url: "https://dashboard.stripe.com/payments", title: "Payments" }] });
-  // The page acted on is itself where a payment is confirmed, and its snapshot says so: asked.
+  }, { pages: [{ url: "https://example.test/inbox", title: "Inbox" }, { url: "https://example.test/checkout", title: "Checkout" }, { url: "https://dashboard.stripe.com/payments", title: "Payments" }] });
+  // The page acted on is itself where a payment is confirmed, and the debugging port says so: asked.
   await withShim(t, { BROWSER_INITIATOR: "person" }, async ({ call, seen, answers }) => {
     answers.policy = browserPolicy();
     await call(10, "list_console_messages", { sees: 'uid=1_0 RootWebArea "Checkout" url="https://example.test/checkout"' });
     await call(1, "press_key", { key: "Enter" });
     assert.deepEqual(seen.filter((s) => s.url.endsWith("/browser-gate")).map((s) => s.body.tool), ["press_key"]);
-  });
+  }, { pages: [{ url: "https://example.test/checkout", title: "Checkout" }] });
 });
 
 test("typing a card number is a candidate and a search is not", async (t) => {

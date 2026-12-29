@@ -17,7 +17,7 @@ import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { detectChallenge } from "./challenge-detect.mjs";
-import { hasSnapshotLines, rootAddress } from "./gate-rules.mjs";
+import { hasSnapshotLines } from "./gate-rules.mjs";
 import { WORKSPACE_ENV } from "./workspace-tools.mjs";
 import { childEnv } from "./handoff-tools.mjs";
 import { onLines } from "./lines.mjs";
@@ -69,11 +69,8 @@ export function bounded(tree) {
   return `${shown}\n[left out: the last ${rest.split("\n").length - 1} lines (${rest.length} characters) of this page were not read.]`;
 }
 
-/** The address a tree says it is of, from its first line. */
-const treeAddress = (tree) => {
-  const first = tree.split("\n", 1)[0];
-  return /^uid=\d+_\d+ RootWebArea /.test(first) ? rootAddress(first) : "";
-};
+/** The address a tree says it is of: the last `url` of its first line, since a title can hold anything before it. */
+const treeAddress = (tree) => /^uid=\d+_\d+ RootWebArea .* url="([^"]*)"/.exec(tree)?.[1];
 const withoutHash = (url) => {
   try {
     const u = new URL(url);

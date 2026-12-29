@@ -30,7 +30,7 @@ import { callHash, createCallBinding } from "./call-binding.mjs";
 import { createDecisionLog } from "./decision-log.mjs";
 import { CHALLENGE_SIGNALS } from "../../../guard/challenge-detect.mjs";
 import { GATED_TOOLS, isBrowserMount } from "../../../guard/gated-tools.mjs";
-import { amountOf, createLabelCache, targetFor, uidsOf } from "../../../guard/gate-rules.mjs";
+import { amountOf, createLabelCache, pageOnPort, targetFor, uidsOf } from "../../../guard/gate-rules.mjs";
 
 const hostOf = (url) => {
   try {
@@ -96,7 +96,7 @@ function hostFor(tool, argObject, origin) {
  * @param {(f: {tool: string, args: string, target: object}) => string[]} deps.matchedRules - the named rules that match a call
  * @param {{ append: (row: object) => string }} [deps.audit] - the decision log (`decision-log.mjs`); `append` throws when the row was not written
  * @param {ReturnType<typeof createCallBinding>} [deps.binding]
- * @param {(cdpPort: number) => Promise<Array<{url: string, title?: string}>>} [deps.listPages] - the pages the profile has open, as the shim reads them (`/json/list`, type `page`)
+ * @param {(cdpPort: number) => Promise<Array<{id?: string, url: string, title?: string}>>} [deps.listPages] - the pages the profile has open, as the shim reads them (`/json/list`, type `page`)
  * @param {(payload: {from: string, text: string, conversationId: string, url: string, tag: string}) => Promise<unknown>} [deps.push] - one Web Push, routed by presence (`pushToSubscribers`)
  * @param {(tags: string[]) => Promise<unknown>} [deps.close] - closes the push of a question that was answered, on every device (`closeNotifications`)
  * @param {() => string} [deps.locale] - the language the push is written in
@@ -168,6 +168,8 @@ export function createBrowserGateRoute({
     }
     return cache;
   };
+  // Which tab of the debugging port each page number of a profile's browser server is, as its shim told it.
+  const tabs = new WeakMap();
 
   // The shim's report: a tree it returned (`{cdpPort, snapshot}`, in pieces when it is large, `continued` ones added to the
   // last), or its own start or a repost (`{cdpPort, reset: true}`: a new shim has a new uid counter, so nothing held for the
@@ -177,7 +179,11 @@ export function createBrowserGateRoute({
     if (!Number.isInteger(port) || port < 1 || port > 65535) return { ok: false };
     if (payload?.reset === true) {
       labelsFor(port).reset();
+      tabs.delete(labelsFor(port));
       return { ok: true };
+    }
+    if (Array.isArray(payload?.tabs)) {
+      tabs.set(labelsFor(port), new Map(payload.tabs.slice(-200).filter((t) => Array.isArray(t) && Number.isInteger(t[0]) && typeof t[1] === "string").map(([pageId, id]) => [pageId, id.slice(0, 80)])));
     }
     return { ok: labelsFor(port).add(payload?.snapshot) };
   }
@@ -326,14 +332,16 @@ export function createBrowserGateRoute({
 
     const work = (async () => {
       if (!GATED_TOOLS.has(tool)) return { decision: "allow" };
-      const pages = await listPages(port).catch((err) => {
-        // Chrome unreachable means the call is about to fail on its own; the shim reads the pages
-        // again and refuses a gated call it holds no approval for.
+      const open = await listPages(port).catch((err) => {
+        // Nothing names the page then, so it is judged as one that moves money.
         log(`browser gate: preflight could not list the pages on ${port} (${err.message})`);
         return [];
       });
+      const pages = open.map(({ url, title }) => ({ url, title }));
       const args = JSON.stringify(argObject).slice(0, 2000);
-      const facts = { tool, args, target: targetFor(argObject, labelsFor(port), tool) };
+      // The page the call acts on is the port's, read now: never what a tree said (`pageOnPort`).
+      const at = pageOnPort(open, tabs.get(labelsFor(port))?.get(argObject.pageId));
+      const facts = { tool, args, target: targetFor(argObject, labelsFor(port), tool, at) };
       // Where the keyboard is after this call, for an Enter that follows it (`submitButtons`): the facts above were read before it.
       if (tool === "click" || tool === "fill" || tool === "fill_form") labelsFor(port).touch(uidsOf(argObject));
       const verdict = classify(facts);
@@ -620,7 +628,7 @@ export function makeListPages({ authFor, fetchImpl = fetch }) {
     const res = await fetchImpl(`http://127.0.0.1:${cdpPort}/json/list`, { ...(authorization ? { headers: { authorization } } : {}), signal: AbortSignal.timeout(3000) });
     if (!res.ok) throw new Error(`the open pages of ${cdpPort} were refused: ${res.status}`);
     const list = await res.json();
-    return list.filter((t) => t.type === "page").map((t) => ({ url: t.url, title: t.title }));
+    return list.filter((t) => t.type === "page").map((t) => ({ ...(t.id ? { id: t.id } : {}), url: t.url, title: t.title }));
   };
 }
 const defaultListPages = makeListPages({

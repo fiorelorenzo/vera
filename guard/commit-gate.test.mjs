@@ -22,8 +22,9 @@ function page(id, path, lines) {
 function judge(snapshot, tool, args, { urls } = {}) {
   const cache = createLabelCache();
   cache.add(parseSnapshot(snapshot));
-  const page = cache.page();
-  const facts = { tool, args: JSON.stringify(args), surface: "", pageUrls: urls ?? [page.url], target: targetFor(args, cache, tool) };
+  // The address the debugging port would list for this tab.
+  const { page } = parseSnapshot(snapshot);
+  const facts = { tool, args: JSON.stringify(args), surface: "", pageUrls: urls ?? [page.url], target: targetFor(args, cache, tool, page) };
   return judgeCall(facts, RULES).map((h) => [h.rule, h.class]);
 }
 
@@ -77,7 +78,7 @@ test("the same label on a page that is not an action page does not ask, and read
   const cache = createLabelCache();
   cache.add(inbox);
   const args = { uid: "40_1" };
-  assert.deepEqual(judgeCall({ tool: "click", args: JSON.stringify(args), pageUrls: ["https://bank.example.test/home"], target: targetFor(args, cache, "click") }, RULES), []);
+  assert.deepEqual(judgeCall({ tool: "click", args: JSON.stringify(args), pageUrls: ["https://bank.example.test/home"], target: targetFor(args, cache, "click", inbox.page) }, RULES), []);
   const confirm = page(21, "conferma.do", ['61 button "CONFERMA"']);
   assert.deepEqual(judge(confirm, "navigate_page", { type: "url", url: `${BASE}/esito.do` }), []);
   assert.deepEqual(judge(confirm, "take_snapshot", {}), []);

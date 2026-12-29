@@ -65,20 +65,6 @@ function splitNameAndTail(rest) {
   return last > 0 ? { name: r.slice(1, last), tail: r.slice(last + 1) } : { name: r.slice(1), tail: "" };
 }
 
-// A tree's root line as chrome-devtools-mcp prints it (the version `deploy/browser-container/package.json` pins):
-// `RootWebArea "<title>" [states] url="<address>"`. The title is written raw, quotes and all, so it can spell a `url="..."` of
-// its own. The address is the last thing on the line, and the browser writes it with no quote or space in it: nothing else is
-// read as one, and a line of another shape has none.
-const ROOT_ADDRESS = / url="([^"\s]*)"(?: \[selected in the DevTools Elements panel\])?$/;
-/** The address of the page a tree is of, from its root line, or "". */
-export const rootAddress = (line) => ROOT_ADDRESS.exec(line)?.[1] ?? "";
-
-function rootPage(rest) {
-  const address = ROOT_ADDRESS.exec(rest);
-  const title = /^"([\s\S]*)"(?: [A-Za-z][\w-]*)*$/.exec(address ? rest.slice(0, address.index) : rest)?.[1] ?? "";
-  return { title: title.slice(0, MAX_NAME), url: address?.[1].slice(0, 500) ?? "" };
-}
-
 /**
  * Reads the text of a tool result (`uid=<snapshot>_<node> <role> "<name>"` lines, indented by depth) into the form the shim
  * posts to the service: the page it shows, for each element its role, its name and the name (and heading) of the dialog or form
@@ -103,7 +89,7 @@ export function parseSnapshot(text) {
     const indent = pad.length;
     if (rows.has(uid)) dupes.add(uid);
     if (role === "rootwebarea" && !out.page) {
-      out.page = rootPage(rest ?? "");
+      out.page = { title: name.slice(0, MAX_NAME), url: /\burl="([^"]*)"/.exec(tail)?.[1]?.slice(0, 500) ?? "" };
     }
     while (stack.length && stack.at(-1).indent >= indent) stack.pop();
     const container = [...stack].reverse().find((f) => f.context) ?? null;
@@ -237,18 +223,6 @@ export function createLabelCache({ perPage = 4, maxSnapshots = 12, maxEntries = 
       const hit = byUid.get(String(uid));
       return hit ? { role: hit.role, name: hit.name, context: hit.context } : undefined;
     },
-    /** The page of the newest snapshot of the tab `pageId` (of any tab when the call names none). */
-    page(pageId) {
-      const page = newest(pageId)?.page;
-      return page ? { title: page.title, url: page.url } : null;
-    },
-    /** The page of the snapshot that named `uid`: undefined for a uid not held, null where that snapshot said none. */
-    pageOf(uid) {
-      const hit = byUid.get(String(uid));
-      if (!hit) return undefined;
-      const page = hit.snap.page;
-      return page ? { title: page.title, url: page.url } : null;
-    },
     /** The names on the newest snapshot of the tab, in the order shown: where a total is read from. */
     texts(pageId) {
       return (newest(pageId)?.uids ?? []).map((u) => byUid.get(u)?.name).filter(Boolean);
@@ -356,21 +330,30 @@ export function enterOf(tool, argObject) {
 }
 
 /**
+ * The address and title of the tab a call acts on, from the debugging port's listing of the open pages: the tab `tab` where it
+ * was told apart, else what every open page agrees on. An empty address where that cannot be told (the port did not answer, the
+ * tab is gone, several could be it): `judgeCall` takes such a page for one that moves money. Nothing a tool's text says is read:
+ * a page writes its title and names raw into a tree, and can spell any address there.
+ */
+export function pageOnPort(pages, tab) {
+  const mine = tab === undefined ? pages : pages.filter((p) => p.id === tab);
+  const one = mine.length > 0 && mine.every((p) => p.url === mine[0].url) ? mine[0] : null;
+  return { url: String(one?.url ?? ""), title: String(one?.title ?? "") };
+}
+
+/**
  * What the guard knows of the element(s) a call acts on, from a label cache: `{elements, page, snapshotted, buttons}`, where an
  * element the cache does not hold is `{uid, found: false}` and `buttons` (the newest snapshot's buttons) is only given to a call
  * that submits. This is the part of the facts the shim posts and the service reads back.
  */
-export function targetFor(argObject, cache, tool = "") {
+export function targetFor(argObject, cache, tool = "", page = null) {
   const pageId = Number.isInteger(argObject?.pageId) ? argObject.pageId : undefined;
-  const uids = uidsOf(argObject);
-  // An element is judged on the page of the snapshot that named it, not on what its tab, or another, showed since.
-  const own = uids.map((uid) => cache?.pageOf?.(uid)).find((page) => page !== undefined);
   return {
-    elements: uids.map((uid) => {
+    elements: uidsOf(argObject).map((uid) => {
       const hit = cache?.get(uid);
       return hit ? { uid, found: true, ...hit } : { uid, found: false };
     }),
-    page: own !== undefined ? own : cache?.page?.(pageId) ?? null,
+    page,
     snapshotted: cache?.snapshotted?.() === true,
     ...(isSubmitCall(tool, argObject) ? { buttons: cache?.submitButtons?.(pageId) ?? [] } : {}),
     // Read from the whole call, not from the arguments as posted, which are cut.
@@ -604,10 +587,11 @@ export function judgeCall(facts, { classes, money = [] }) {
   const elements = Array.isArray(target.elements) ? target.elements : [];
   const pageText = typoApostrophe(`${target.page?.title ?? ""} ${target.page?.url ?? ""}`);
 
-  // The page the call acts on, as its newest snapshot shows it.
+  // The page the call acts on, as the debugging port lists it (`pageOnPort`). One it could not name may be where money moves.
+  const unaddressed = Boolean(target.page) && !target.page.url;
   const onActionPage = Boolean(target.page?.url) && isActionPage(target.page.url);
   // A bank's own "Conferma" sits on a path that says nothing, so a money page counts as much as an action path.
-  const onMoneyPage = Boolean(target.page) && isMoneyPage(target.page.url, target.page.title, money);
+  const onMoneyPage = unaddressed || (Boolean(target.page) && isMoneyPage(target.page.url, target.page.title, money));
   const site = siteOf(target.page?.url);
   // `MAIL_APP` also names a social compose page, which is no mailbox.
   const onListSite = (MAIL_APP.test(site) && !SOCIAL.test(site)) || DOCUMENT_APP.test(site);
@@ -630,7 +614,7 @@ export function judgeCall(facts, { classes, money = [] }) {
     const hint = SHORTCUT_HINT.exec(plain)?.[0] ?? "";
     const verb = plain.slice(0, plain.length - hint.length).replace(/[.!]+$/, "");
     if ((SEND_LABEL.test(verb) || (button && /^posta$/i.test(verb)))
-      && (SENDS_ON_ENTER.test(hint) || COMPOSE.test(`${pageText} ${context}`) || (!REPLY.test(verb) && (isMessagePage(target.page?.url) || SOCIAL.test(site))))) hit("label:send", "sendOnBehalf");
+      && (SENDS_ON_ENTER.test(hint) || COMPOSE.test(`${pageText} ${context}`) || (!REPLY.test(verb) && (unaddressed || isMessagePage(target.page?.url) || SOCIAL.test(site))))) hit("label:send", "sendOnBehalf");
     if (onMoneyPage && COMMIT_ROLES.has(role) && !BACK_OUT.test(name.trim()) && COMMIT_VERB.test(name)) hit("label:commit-on-action-page", "moneyActionPage");
   };
   // Enter, or a line break typed, in a message box sends: in a chat it does, in a mail it takes Ctrl or ⌘.
@@ -638,7 +622,7 @@ export function judgeCall(facts, { classes, money = [] }) {
     const box = target.focus;
     const chat = CHAT_APP.test(site);
     const writes = box ? box.role === "textbox" && !SEARCH_NAME.test(box.name) && !LOGIN_NAME.test(box.name) : chat;
-    if (writes && !target.login && (chat || CHAT_BOX.test(box?.name ?? "") || (SOCIAL.test(site) && COMMENT_BOX.test(box?.name ?? ""))
+    if (writes && !target.login && (chat || unaddressed || CHAT_BOX.test(box?.name ?? "") || (SOCIAL.test(site) && COMMENT_BOX.test(box?.name ?? ""))
       || (target.enter.mod && (isMessagePage(target.page?.url) || SOCIAL.test(site) || COMPOSE.test(`${pageText} ${box?.context ?? ""}`))))) {
       hit("key:enter-in-message", "sendOnBehalf");
     }
@@ -652,7 +636,9 @@ export function judgeCall(facts, { classes, money = [] }) {
     // and an Enter or a space whose possible buttons the guard knows is judged through them below.
     const commitsNothing = (tool === "handle_dialog" && parsed?.action === "dismiss")
       || (tool === "press_key" && (!isSubmitCall(tool, parsed) || (Array.isArray(target.buttons) && target.buttons.length > 0)));
-    if (elements.length === 0 && !commitsNothing && onActionPage) hit("page:action-path", "moneyActionPage");
+    // On a page the port could not name, only what commits without naming an element: a key, a dialog's yes.
+    const mayPay = onActionPage || (unaddressed && (tool === "press_key" || tool === "handle_dialog"));
+    if (elements.length === 0 && !commitsNothing && mayPay) hit("page:action-path", "moneyActionPage");
     // Enter and space press the focused button, and nothing names it: any button of the newest snapshot that would pay, send or
     // delete is the one it may be.
     if (isSubmitCall(tool, parsed) && Array.isArray(target.buttons)) for (const b of target.buttons) judgeElement(b);

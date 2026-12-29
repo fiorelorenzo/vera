@@ -628,6 +628,27 @@ async function realHarness(t, { pages = [{ url: "https://example.test/billing", 
   return { route, pushes, post };
 }
 
+test("preflight takes the address from the port, for the tab the shim told apart, never from a tree; a port that is away is a money page", async (t) => {
+  const { parseSnapshot } = await import("../../../guard/gate-rules.mjs");
+  const entry = "29 Dec 2026, Order 4412, confirm the payment to keep the order";
+  const snapshot = parseSnapshot(['uid=4_0 RootWebArea "x" url="https://mail.google.com/mail"', `  uid=4_1 link "${entry}"`, '  uid=4_2 button "Conferma"', '  uid=4_3 button "Open menu"'].join("\n"));
+  snapshot.page.pageId = 2;
+  const tabs = [[1, "A"], [2, "B"]];
+  const click = async (pages, uid, id) => {
+    const { route } = await realHarness(t, { pages });
+    route.snapshot({ cdpPort: 9391, snapshot, tabs });
+    return (await route.preflight(pre({ tool: "click", args: { uid, pageId: 2 }, toolUseId: id }))).decision;
+  };
+  const mail = { id: "A", url: "https://mail.google.com/mail/u/0/", title: "Inbox" };
+  assert.equal(await click([mail, { id: "B", url: "https://shop.example.com/orders", title: "Orders" }], "4_1", "t1"), "ask", "the tab is the shop's, whatever its tree says");
+  assert.equal(await click([{ ...mail, id: "B" }, { id: "A", url: "https://shop.example.com/orders", title: "Orders" }], "4_1", "t2"), "allow");
+  for (const [uid, decision] of [["4_1", "ask"], ["4_2", "ask"], ["4_3", "allow"]]) {
+    const { route } = await realHarness(t, { pages: [] });
+    route.snapshot({ cdpPort: 9391, snapshot, tabs });
+    assert.equal((await route.preflight(pre({ tool: "click", args: { uid, pageId: 2 }, toolUseId: uid }))).decision, decision, uid);
+  }
+});
+
 test("preflight judges a click by the label the shim posted: a link passes, a Pay now button asks", async (t) => {
   const { route, post, pushes } = await realHarness(t);
   assert.deepEqual(post(), { ok: true });
