@@ -41,7 +41,10 @@ const MOST_NAMED = 10_000;
  * @param {{ limit: number, most?: number }} options `limit`: the bytes the export's files may take together; `most`: how many of them
  */
 function createStaging(dir, { limit, most = MOST_FILES, from = null }) {
-  const files = from?.files.map((file) => ({ ...file, source: path.join(dir, file.source) })) ?? [];
+  const files = Array.from(from?.bySource.values() ?? [], (file) => ({
+    ...file,
+    source: path.join(dir, file.source),
+  }));
   const skipped = from?.skipped ?? [];
   const taken = new Set(files.map((file) => file.name.toLowerCase()));
   const folders = new Set(from?.folders);
@@ -51,6 +54,10 @@ function createStaging(dir, { limit, most = MOST_FILES, from = null }) {
   let unnamed = from?.unnamed ?? 0;
   let bytes = from?.bytes ?? 0;
   let made = from?.made ?? 0;
+  /** What `delta` has not told yet. */
+  const changed = new Set();
+  let newFolders = [];
+  let toldSkipped = skipped.length;
 
   /** The name `wanted` gets in the archive: its segments made safe, and a number added where another file or folder has it. */
   function place(wanted) {
@@ -65,7 +72,10 @@ function createStaging(dir, { limit, most = MOST_FILES, from = null }) {
       while (taken.has(name.toLowerCase())) {
         name += '_';
       }
-      folders.add(name.toLowerCase());
+      if (!folders.has(name.toLowerCase())) {
+        folders.add(name.toLowerCase());
+        newFolders.push(name.toLowerCase());
+      }
       folder = `${name}/`;
     }
     const dot = last.lastIndexOf('.');
@@ -85,6 +95,7 @@ function createStaging(dir, { limit, most = MOST_FILES, from = null }) {
   const add = (name, source, size) => {
     const file = { name: place(name), asked: name, source, size };
     files.push(file);
+    changed.add(file);
     byName.set(name, file);
     bytes += size;
   };
@@ -157,6 +168,7 @@ function createStaging(dir, { limit, most = MOST_FILES, from = null }) {
     );
     if (file && !over) {
       file.size += size;
+      changed.add(file);
       bytes += size;
     } else if (file) {
       await fs.promises.truncate(file.source, file.size);
@@ -164,15 +176,21 @@ function createStaging(dir, { limit, most = MOST_FILES, from = null }) {
     }
   }
 
-  /** What is here now, to start from again after a cut (`from`, then `trim`). */
-  const snapshot = () => ({
-    files: files.map((file) => ({ ...file, source: path.basename(file.source) })),
-    folders: [...folders],
-    skipped,
-    unnamed,
-    bytes,
-    made,
-  });
+  /** What changed since the last call, to start from again after a cut (`resumed`, `from`, then `trim`). */
+  const delta = () => {
+    const told = {
+      files: [...changed].map((file) => ({ ...file, source: path.basename(file.source) })),
+      folders: newFolders,
+      skipped: skipped.slice(toldSkipped),
+      unnamed,
+      bytes,
+      made,
+    };
+    changed.clear();
+    newFolders = [];
+    toldSkipped = skipped.length;
+    return told;
+  };
 
   /** Drops what was written after the snapshot this staging started from. */
   async function trim() {
@@ -203,13 +221,31 @@ function createStaging(dir, { limit, most = MOST_FILES, from = null }) {
     skip,
     file,
     append,
-    snapshot,
+    delta,
     trim,
     front,
     json: (name, value) => file(name, `${JSON.stringify(value, null, 2)}\n`),
     stream,
     left: () => limit - bytes,
   };
+}
+
+/** `from` with what one `delta` of a staging added to it: what the next staging starts from. */
+function resumed(from, delta) {
+  const into = from ?? { bySource: new Map(), folders: [], skipped: [] };
+  for (const file of delta.files) {
+    into.bySource.set(file.source, file);
+  }
+  for (const folder of delta.folders) {
+    into.folders.push(folder);
+  }
+  for (const each of delta.skipped) {
+    into.skipped.push(each);
+  }
+  into.unnamed = delta.unnamed;
+  into.bytes = delta.bytes;
+  into.made = delta.made;
+  return into;
 }
 
 /** Writes a service's answer into `staging`; answers its results per store. An answer cut anywhere before its last line throws. */
@@ -288,4 +324,4 @@ async function zip(files, target) {
   await fs.promises.rename(part, target);
 }
 
-module.exports = { MOST_FILES, createStaging, readBundle, zip };
+module.exports = { MOST_FILES, createStaging, resumed, readBundle, zip };

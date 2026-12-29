@@ -342,6 +342,82 @@ describe('a person’s export', () => {
     expect(await exports_.view('installation:t')).toEqual({ state: 'none' });
   });
 
+  it('keeps what a person made for themselves out of the team’s folder', async () => {
+    const [own, shared, team] = [0, 1, 2].map(() => new mongoose.Types.ObjectId());
+    const [adas, beas] = [ADA, BEA].map((id) => new mongoose.Types.ObjectId(id));
+    const insert = (name, rows) => mongoose.connection.collection(name).insertMany(rows);
+    await insert('agents', [
+      { _id: own, author: adas, name: 'zz ada private agent' },
+      { _id: shared, author: beas, name: 'zz everybody agent' },
+      { _id: team, author: beas, name: 'zz team agent', teamId: 'x' },
+    ]);
+    await insert('chatprojects', [
+      { user: ADA, name: 'zz ada private project', instructions: 'mine' },
+      { user: BEA, name: 'zz bea private project' },
+      { user: BEA, name: 'zz team project', teamId: 'x' },
+    ]);
+    await insert('aclentries', [
+      { resourceType: 'agent', resourceId: shared, principalType: 'public', permBits: 1 },
+      { resourceType: 'agent', resourceId: own, principalType: 'user', permBits: 15 },
+    ]);
+    const exports_ = make({
+      targets: () => ({
+        ...TARGETS,
+        stores: { ...TARGETS.stores, head: [...TARGETS.stores.head, 'shared-projects'] },
+      }),
+      accountsOf: async () => [
+        { userId: ADA, email: 'ada@example.com' },
+        { userId: BEA, email: 'bea@example.com' },
+      ],
+      teamExporter: TEAM,
+      teamContext: () => ({
+        db: mongoose.connection.db,
+        models: (name) => mongoose.models[name].collection.collectionName,
+      }),
+    });
+    const { ref } = await exports_.request('installation:t', { requestedBy: ADA });
+    await exports_.run(ref);
+    const entries = await unzipped(path.join(root, 'exports', `${ref}.zip`));
+    const under = (prefix) =>
+      Object.entries(entries)
+        .filter(([name]) => name.startsWith(prefix))
+        .map(([, content]) => content)
+        .join('\n');
+    expect(under('team/')).toContain('zz everybody agent');
+    expect(under('team/')).toContain('zz team agent');
+    expect(under('team/')).toContain('zz team project');
+    expect(under('team/')).not.toContain('private');
+    expect(under('people/ada@example.com/')).toContain('zz ada private agent');
+    expect(under('people/ada@example.com/')).toContain('zz ada private project');
+    expect(under('people/bea@example.com/')).toContain('zz bea private project');
+
+    /** One asked again once it waits is made anew: what waits may be days old. */
+    expect((await exports_.request('installation:t', { requestedBy: ADA })).ref).not.toBe(ref);
+  });
+
+  it('gives a start the other one’s scope never, when two come at once', async () => {
+    const exports_ = make();
+    const both = () =>
+      Promise.all([
+        exports_.request('installation:t', { requestedBy: ADA }),
+        exports_.request('installation:t', { requestedBy: ADA, subject: BEA }),
+      ]);
+    const check = async () => {
+      const [whole, one] = await both();
+      expect([whole.ok, one.ok].filter(Boolean)).toHaveLength(1);
+      const job = await mongoose.models.TenantExport.findOne({ userId: 'installation:t' }).lean();
+      expect((whole.ok ? whole : one).ref).toBe(job.ref);
+      expect(job.subject).toBe(whole.ok ? undefined : BEA);
+    };
+    await check();
+    /** And over one that waits. */
+    await mongoose.models.TenantExport.updateOne(
+      { userId: 'installation:t' },
+      { state: 'ready', expiresAt: new Date(Date.now() + 1000) },
+    );
+    await check();
+  });
+
   it('goes on with an installation’s where it was cut, and refuses another meanwhile', async () => {
     let now = Date.now();
     let cut = true;

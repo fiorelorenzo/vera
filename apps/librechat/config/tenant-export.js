@@ -49,6 +49,18 @@ async function main() {
     subject = String(user._id);
   }
 
+  /* No export without its line: it is written before one is asked for, and nothing is asked for where it cannot be. */
+  await recordAuditEntry(
+    {
+      action: 'user.data_exported',
+      actor: { type: 'system', name: 'veractl export' },
+      target: subject
+        ? { type: 'user', id: subject, name: person }
+        : { type: 'tenant', name: 'the whole installation' },
+      tenantId: installationTenantId(),
+    },
+    { failClosed: true },
+  );
   const key = installationKey(installationTenantId());
   const asked = await exports_.request(key, {
     requestedBy: String(owner._id),
@@ -61,14 +73,6 @@ async function main() {
         : asked.code,
     );
   }
-  await recordAuditEntry({
-    action: 'user.data_exported',
-    actor: { type: 'system', name: 'veractl export' },
-    target: subject
-      ? { type: 'user', id: subject, name: person }
-      : { type: 'tenant', name: 'the whole installation' },
-    tenantId: installationTenantId(),
-  });
 
   const until = Date.now() + WAIT_MS;
   for (;;) {

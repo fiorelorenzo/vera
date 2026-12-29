@@ -37,3 +37,26 @@ test("asked to encrypt, what is written opens with openssl and nothing is left i
   const plain = execFileSync("openssl", ["enc", "-d", "-aes-256-cbc", "-pbkdf2", "-iter", "600000", "-md", "sha256", "-in", join(out, name), "-pass", "pass:a long passphrase"]);
   assert.equal(plain.toString(), "the archive");
 });
+
+test("a run that fails or is interrupted leaves no copy behind, in the clear or half encrypted", async (t) => {
+  const out = mkdtempSync(join(tmpdir(), "export-cli-"));
+  t.after(() => rmSync(out, { recursive: true, force: true }));
+  const env = { [PASSPHRASE_ENV]: "a long passphrase" };
+  const during = (end) => async (cmd, args) => {
+    if (args[0] !== "cp") return head([])(cmd, args);
+    writeFileSync(args[2], "half of the archive");
+    return end();
+  };
+  assert.equal(await runExportCommand(["--out", out, "--encrypt"], { env, exec: during(() => Promise.reject(new Error("no space"))), log: () => {} }), 1);
+  assert.deepEqual(readdirSync(out), []);
+
+  const exits = [];
+  let left;
+  const interrupted = during(() => {
+    process.emit("SIGINT");
+    left = readdirSync(out);
+    throw new Error("the process would be gone");
+  });
+  await runExportCommand(["--out", out], { exec: interrupted, exit: (code) => exits.push(code), log: () => {} });
+  assert.deepEqual([exits, left], [[130], []]);
+});

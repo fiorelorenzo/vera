@@ -645,8 +645,8 @@ const EXPORTERS = {
 };
 
 /**
- * What is the team's and nobody's own, for an installation's export: the teams and who is in them, the groups, every agent and every
- * chat project with its instructions. What each person made or wrote is in their folder.
+ * What is the team's and nobody's own, for an installation's export: the teams and who is in them, the groups, and the agents and
+ * chat projects a team owns or everybody reads. What a person made for themselves is in their folder.
  */
 const TEAM = async (ctx, out) => {
   const users = new Map();
@@ -657,6 +657,26 @@ const TEAM = async (ctx, out) => {
   }
   const address = (id) => users.get(String(id)) ?? null;
   const all = (collection, fields) => theirs(ctx, collection, {}, fields);
+  const home = await held(theirs(ctx, 'verateams', { kind: 'home' }, ['_id']));
+  /** A team's, or shared with anyone signed in or with the installation's own team. */
+  const forEveryone = async (resourceType) => {
+    const grants = await held(
+      theirs(
+        ctx,
+        ctx.models('AclEntry'),
+        {
+          resourceType,
+          permBits: { $bitsAllSet: 1 },
+          $or: [
+            { principalType: 'public' },
+            { principalType: 'team', principalId: { $in: home.map((team) => team._id) } },
+          ],
+        },
+        ['resourceId'],
+      ),
+    );
+    return { $or: [{ teamId: { $ne: null } }, { _id: { $in: grants.map((g) => g.resourceId) } }] };
+  };
   await list(out, 'teams/teams.json', all('verateams', ['_id', 'name', 'closedAt', 'createdAt']));
   await list(
     out,
@@ -673,13 +693,17 @@ const TEAM = async (ctx, out) => {
   await list(
     out,
     'agents.json',
-    all(ctx.models('Agent'), ['author', 'teamId', ...PICK.agent]),
+    theirs(ctx, ctx.models('Agent'), await forEveryone('agent'), [
+      'author',
+      'teamId',
+      ...PICK.agent,
+    ]),
     ({ author, ...row }) => ({ ...row, author: address(author) }),
   );
   await list(
     out,
     'chat projects.json',
-    all(ctx.models('ChatProject'), [
+    theirs(ctx, ctx.models('ChatProject'), await forEveryone('project'), [
       '_id',
       'user',
       'teamId',

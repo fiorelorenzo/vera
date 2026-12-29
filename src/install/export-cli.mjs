@@ -2,7 +2,7 @@
 // and memory, which whoever operates the machine can already read; the app has no way to ask for it. The work is the head's (`config/tenant-export.js`);
 // this command takes the archive out, keeps it readable to nobody else (0600) and, when asked, encrypts it so that `openssl` alone opens it.
 import { createCipheriv, pbkdf2Sync, randomBytes } from "node:crypto";
-import { createReadStream, createWriteStream, mkdirSync, readFileSync } from "node:fs";
+import { createReadStream, createWriteStream, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { chmod, rename, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
@@ -25,9 +25,23 @@ export async function encryptFile(from, to, passphrase) {
   const salt = randomBytes(8);
   const made = pbkdf2Sync(passphrase, salt, ITERATIONS, 48, "sha256");
   const cipher = createCipheriv("aes-256-cbc", made.subarray(0, 32), made.subarray(32));
-  const out = createWriteStream(to, { mode: 0o600, flags: "wx" });
+  const out = createWriteStream(to, { mode: 0o600 });
   out.write(Buffer.concat([Buffer.from("Salted__"), salt]));
   await pipeline(createReadStream(from), cipher, out);
+}
+
+/** Runs `fn` with `files` removed however it ends, an interrupt included: a half-written copy of private data is left nowhere. */
+async function removing(files, exit, fn) {
+  const remove = () => files.forEach((file) => rmSync(file, { force: true }));
+  const signals = { SIGINT: 130, SIGTERM: 143 };
+  const handlers = Object.entries(signals).map(([signal, code]) => [signal, () => (remove(), exit(code))]);
+  for (const [signal, handler] of handlers) process.once(signal, handler);
+  try {
+    return await fn();
+  } finally {
+    remove();
+    for (const [signal, handler] of handlers) process.removeListener(signal, handler);
+  }
 }
 
 const headRun = async (exec, args) => {
@@ -39,9 +53,9 @@ const headRun = async (exec, args) => {
 
 /**
  * @param {string[]} argv - the arguments after `export`.
- * @param {{ env?: NodeJS.ProcessEnv, log?: (line: string) => void, exec?: typeof realExec, now?: () => Date }} [deps]
+ * @param {{ env?: NodeJS.ProcessEnv, log?: (line: string) => void, exec?: typeof realExec, now?: () => Date, exit?: (code: number) => void }} [deps]
  */
-export async function runExportCommand(argv, { env = process.env, log = console.log, exec = realExec, now = () => new Date() } = {}) {
+export async function runExportCommand(argv, { env = process.env, log = console.log, exec = realExec, now = () => new Date(), exit = (code) => process.exit(code) } = {}) {
   try {
     const { values } = parseArgs({ args: argv, options: { person: { type: "string" }, out: { type: "string" }, encrypt: { type: "boolean" }, "passphrase-file": { type: "string" }, root: { type: "string" }, help: { type: "boolean" } } });
     if (values.help) {
@@ -59,16 +73,16 @@ export async function runExportCommand(argv, { env = process.env, log = console.
     log("preparing the export: the head works, which can take a while");
     const made = await headRun(exec, values.person ? ["--person", values.person] : []);
     const name = `vera-${values.person ? "person" : "installation"}-${now().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.zip`;
-    const taken = join(out, `${name}.part`);
     const final = join(out, passphrase ? `${name}.enc` : name);
-    try {
+    const taken = join(out, `${name}.part`);
+    const sealed = `${final}.part`;
+    /* Both are named apart from the finished file, which appears only whole. */
+    await removing(passphrase ? [taken, sealed] : [taken], exit, async () => {
       await exec("docker", ["cp", `${HEAD_CONTAINER}:${made.file}`, taken], {});
       await chmod(taken, 0o600);
-      if (passphrase) await encryptFile(taken, final, passphrase);
-      else await rename(taken, final);
-    } finally {
-      await rm(taken, { force: true });
-    }
+      if (passphrase) await encryptFile(taken, sealed, passphrase);
+      await rename(passphrase ? sealed : taken, final);
+    });
     await headRun(exec, ["--drop", made.ref]);
     log(`written: ${final}`);
     if (made.skipped) log(`${made.skipped} files did not fit under the export's limits; index.html names them`);

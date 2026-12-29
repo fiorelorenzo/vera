@@ -70,7 +70,7 @@ To prepare the target, run `install.sh --id <the copy's tenant id> [--features f
 VERA_EXPORT_PASSPHRASE=... ./deploy/install/install.sh export --out /mnt/offsite --encrypt
 ```
 
-The archive is a zip, mode `0600`, owned by the user the services run as (uid 1000). `index.html` comes first. `people/<address>/` holds for each person what their own export holds ([A person's own export](../administer/multi-user.md#a-persons-own-export)). `team/`, only in the export of the whole installation, holds the teams, groups, agents and chat projects, the configuration and the history of who changed it, the team's skills, the shared memory and the project pages as they stand.
+The archive is a zip, mode `0600`, owned by the user the services run as (uid 1000). `index.html` comes first. `people/<address>/` holds for each person what their own export holds ([A person's own export](../administer/multi-user.md#a-persons-own-export)). `team/`, only in the export of the whole installation, holds what belongs to nobody alone: the teams and groups, the agents, chat projects and project pages a team owns or everybody reads (what a person made for themselves is in their own folder), the configuration and the history of who changed it, the team's skills and the shared memory. The configuration is the file as it is, so it can name a person's own connectors.
 
 **No password, token or key is in it.** The configuration is written with every value that could be a credential left out (headers, variables, arguments, secret fields) and every address cut to its host; `team/to-type-again.md` names what has to be typed again. What a person wrote in a chat or a file is there as they wrote it.
 
@@ -80,7 +80,7 @@ The archive is a zip, mode `0600`, owned by the user the services run as (uid 10
 openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in <file>.zip.enc -out <file>.zip
 ```
 
-The running head prepares it, in the background, one export at a time: a restart does not lose it, and running the same command again takes it up and collects it. The command takes the archive out and removes it from the installation. It needs free disk for two copies of the data in the installation, and in `--out` for one more, two when encrypting. The 4 GB limit of a person's own export does not apply; what does not fit on the disk is left out and named in `index.html`. Each run is written in the audit log (`user.data_exported`).
+The running head prepares it, in the background, one export at a time: a restart does not lose it, and running the same command again takes up one that is not finished; a finished one is made again, so what you get is never old. The command takes the archive out and removes it from the installation. It needs free disk for two copies of the data in the installation, and in `--out` for one more, two when encrypting. The 4 GB limit of a person's own export does not apply; what does not fit on the disk is left out and named in `index.html`. Each run is written in the audit log (`user.data_exported`).
 
 There is no import of it into another installation. To move an installation, use [backup and restore](#backup-and-restore).
 

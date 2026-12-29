@@ -14,7 +14,9 @@ import { createArtifactStore } from "../services/artifacts/store.mjs";
 import { memoryExporters, teamMemoryExporters } from "../services/memory-gate/export.mjs";
 import { artifactsExporters } from "../services/artifacts/export.mjs";
 import { teamSettingsExporters, withoutValues } from "../services/settings/export.mjs";
-import { projectsExporters } from "../services/projects/export.mjs";
+import { projectsExporters, teamProjectsExporters } from "../services/projects/export.mjs";
+import { ObjectId } from "mongodb";
+import { createRecords } from "../services/projects/records.mjs";
 import { createStore as createProjectStore } from "../services/projects/store.mjs";
 import { workspaceExporters } from "../services/workspace/export.mjs";
 import { createDrafts } from "../services/workspace/desktop-drafts.mjs";
@@ -24,7 +26,7 @@ import { needsProc } from "../../deploy/test-sandbox/prerequisites.mjs";
 
 const NO_PROC = needsProc();
 
-const { createStaging, readBundle } = createRequire(import.meta.url)("../../apps/librechat/api/server/services/tenantExportBundle.js");
+const { createStaging, resumed, readBundle } = createRequire(import.meta.url)("../../apps/librechat/api/server/services/tenantExportBundle.js");
 const ADA = "a".repeat(24);
 const OWNER = "f".repeat(24);
 const tenant = { id: "t", access: { owner: "owner@example.com", ownerUserId: OWNER } };
@@ -187,6 +189,26 @@ test("of a project page somebody else wrote too, only the lines a person added a
   assert.equal(Object.keys(quoted).some((name) => name.includes("/history/Plan ")), true);
 });
 
+test("the team's folder holds a team's and everybody's project pages, never one a person made for themselves", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "export-team-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const store = createProjectStore({ root });
+  const [own, team, everybody, home, withOne] = ["1", "2", "3", "4", "5"].map((c) => c.repeat(24));
+  for (const [id, text] of [[own, "ada's own"], [team, "the team's"], [everybody, "for everybody"], [home, "for the installation"], [withOne, "bea's, shown to ada"], [`frame-${ADA}`, "ada's starting page"]]) await store.write(id, [{ path: "status.md", content: `${text}\n` }], { kind: "person", email: "ada@example.com" });
+  const doc = (id, more) => ({ _id: new ObjectId(id), user: ADA, ...more });
+  const grant = (id, principalType, principalId) => ({ resourceType: "project", resourceId: new ObjectId(id), principalType, principalId, permBits: 1 });
+  const house = new ObjectId();
+  const data = {
+    chatprojects: [doc(own), doc(team, { teamId: new ObjectId() }), doc(everybody), doc(home), doc(withOne)],
+    verateams: [{ _id: house, kind: "home" }],
+    aclentries: [grant(everybody, "public"), grant(home, "team", house), grant(withOne, "user", new ObjectId(ADA))],
+  };
+  const matches = (row, filter) => Object.entries(filter).every(([key, wanted]) => (key === "$or" ? wanted.some((one) => matches(row, one)) : wanted?.$in ? wanted.$in.some((one) => String(one) === String(row[key])) : String(row[key]) === String(wanted)));
+  const records = createRecords({ mongo: { db: async () => ({ collection: (name) => ({ find: (filter) => ({ toArray: async () => data[name].filter((row) => matches(row, filter)) }) }) }) } });
+  const files = await run(t, teamProjectsExporters({ records, store }), { userId: ADA });
+  assert.deepEqual(Object.keys(files).sort(), [team, everybody, home].map((id) => `projects/${id}/status.md`));
+});
+
 test("an artifact shared with a person is its owner's, and theirs says who it is shared with only as a number, with no public link's secret", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "export-artifacts-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -336,7 +358,7 @@ test("100,000 memories come page by page, and after a cut in the middle the answ
       state.results = await readBundle(response.body, staging, {
         checkpoint: (value) => {
           state.at = value;
-          state.kept = structuredClone(staging.snapshot());
+          state.kept = resumed(state.kept, structuredClone(staging.delta()));
         },
       });
     } catch (error) {

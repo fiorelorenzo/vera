@@ -29,7 +29,7 @@ const {
 const { exportHeaders } = require('./tenantIdentity');
 const { isPerson } = require('./guestRole');
 const { tenantSchema } = require('./tenantScope');
-const { MOST_FILES, createStaging, readBundle, zip } = require('./tenantExportBundle');
+const { MOST_FILES, createStaging, resumed, readBundle, zip } = require('./tenantExportBundle');
 const { indexPage } = require('./tenantExportIndex');
 
 const KEPT_MS = 3 * 24 * 60 * 60_000;
@@ -157,6 +157,28 @@ function send(url, { headers }) {
   });
 }
 
+/** The state the lines of `file` add up to, or null. A line half written by a run that stopped is cut off. */
+async function keptOf(file) {
+  const text = await fs.promises.readFile(file, 'utf8').catch((error) => {
+    if (error.code === 'ENOENT') {
+      return '';
+    }
+    throw error;
+  });
+  const whole = text.slice(0, text.lastIndexOf('\n') + 1);
+  if (whole.length < text.length) {
+    await fs.promises.truncate(file, Buffer.byteLength(whole));
+  }
+  let kept = null;
+  for (const line of whole.split('\n')) {
+    if (line !== '') {
+      const { staging, ...rest } = JSON.parse(line);
+      kept = { ...rest, staging: resumed(kept?.staging, staging) };
+    }
+  }
+  return kept;
+}
+
 const hashOf = (ticket) => createHash('sha256').update(ticket).digest('hex');
 const gone = (file) => fs.promises.rm(file, { recursive: true, force: true });
 
@@ -268,7 +290,9 @@ function createExports(deps) {
     if (job) {
       /* One of another narrowing is another export. */
       const same = (job.subject ?? null) === (of.subject ?? null);
-      if (same && (OPEN.includes(job.state) || (job.state === 'ready' && !expired(job)))) {
+      /* An operator's is made anew unless one is still being made: what waits from before may be days old. */
+      const waiting = job.state === 'ready' && !expired(job) && !of.requestedBy;
+      if (same && (OPEN.includes(job.state) || waiting)) {
         return { ok: true, ref: job.ref };
       }
       if (OPEN.includes(job.state)) {
@@ -315,7 +339,12 @@ function createExports(deps) {
         }
       });
     }
-    return { ok: true, ref: (await Jobs.findOne({ userId }, 'ref').lean()).ref };
+    /* Another may have asked at the same moment and won: what it asked for is not handed out as this one. */
+    const made = await Jobs.findOne({ userId }, 'ref subject').lean();
+    if ((made.subject ?? null) !== (of.subject ?? null)) {
+      return { ok: false, status: 409, code: 'another_running' };
+    }
+    return { ok: true, ref: made.ref };
   }
 
   /**
@@ -354,14 +383,9 @@ function createExports(deps) {
     }
     const work = workOf(job.ref);
     await fs.promises.mkdir(work, { recursive: true, mode: 0o700 });
-    /** What an attempt before this one got, up to the last point it could be sure of. */
-    const stateFile = path.join(work, 'state.json');
-    const kept = await fs.promises.readFile(stateFile, 'utf8').then(JSON.parse, (error) => {
-      if (error.code === 'ENOENT') {
-        return null;
-      }
-      throw error;
-    });
+    /** What attempts before this one got, up to the last point they could be sure of: a line a checkpoint. */
+    const stateFile = path.join(work, 'state.jsonl');
+    const kept = await keptOf(stateFile);
     /** An archive half packed by an attempt before this one is made again. */
     await gone(`${archiveOf(job.ref)}.part`);
     /** The files are kept twice for a moment, staged and packed, and the disk is never filled. */
@@ -386,14 +410,13 @@ function createExports(deps) {
     /** The head's stores and the services that are through, and where each other service's answer stands. */
     const done = new Set(kept?.done);
     const at = { ...kept?.at };
-    const checkpoint = async () => {
-      await fs.promises.writeFile(
-        `${stateFile}.part`,
-        JSON.stringify({ parts: [...parts], done: [...done], at, staging: staging.snapshot() }),
+    /* Only what is new since the last one is written: the files of an installation are too many to write again each time. */
+    const checkpoint = () =>
+      fs.promises.appendFile(
+        stateFile,
+        `${JSON.stringify({ parts: [...parts], done: [...done], at, staging: staging.delta() })}\n`,
         { mode: 0o600 },
       );
-      await fs.promises.rename(`${stateFile}.part`, stateFile);
-    };
 
     /** The head's stores of one section, then the services'. A team's section has its own of both. */
     async function section({ key, prefix, person }, caller) {

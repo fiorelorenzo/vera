@@ -121,6 +121,16 @@ export function createRecords({ mongo, teamsOn = () => false }) {
         return { ...record, ...(access === "owner" || access === "manager" ? {} : { trackerLinks: [] }), access };
       });
     },
+    /** Which of these ids are projects a team owns, or that are shared with everybody: with anyone signed in, or with the installation's own team. */
+    async forEveryone(ids) {
+      const asked = ids.filter((id) => OBJECT_ID.test(id)).map((id) => new ObjectId(id));
+      const db = await mongo.db();
+      const home = (await db.collection("verateams").find({ kind: "home" }, { projection: { _id: 1 } }).toArray()).map((team) => team._id);
+      const grants = await db.collection("aclentries").find({ resourceType: "project", resourceId: { $in: asked }, $or: [{ principalType: "public" }, { principalType: "team", principalId: { $in: home } }] }, { projection: { resourceId: 1, permBits: 1 } }).toArray();
+      const everybodys = new Set(grants.filter((grant) => grant.permBits & VIEW).map((grant) => String(grant.resourceId)));
+      const docs = await db.collection("chatprojects").find({ _id: { $in: asked } }, { projection: { teamId: 1 } }).toArray();
+      return docs.filter((doc) => doc.teamId || everybodys.has(String(doc._id))).map((doc) => String(doc._id));
+    },
     /** The first thing that person said in their chat, when the chat began and where it is filed; null where there is none. */
     async opening(userId, conversationId) {
       const db = await mongo.db();
