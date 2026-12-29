@@ -19,7 +19,7 @@ import {
   logger,
   clearMessagesCache,
 } from '~/utils';
-import { isOwnAgentId, isOwnVoice } from '~/utils/ownAgents';
+import { firstSpec, isOwnAgentId, isOwnVoice } from '~/utils/ownAgents';
 import {
   usePrefetchConversationMessages,
   useGetConvoIdQuery,
@@ -93,6 +93,9 @@ export default function ChatRoute() {
   const { newConversation } = useNewConvo();
   /** TENANT-ONLY (components/Boot): the new chat was set up from the device's copy of the config, until the fresh one answers. */
   const setUpFromCopy = useRef<{ spec: string; setup: string } | null>(null);
+  /** TENANT-ONLY: the spec of a link the config was asked for again, and the one it has answered for. */
+  const rereading = useRef<string>();
+  const [reread, setReread] = useState<string>();
   const jotaiStore = useStore();
   const { showToast } = useToastContext();
   const localize = useLocalize();
@@ -240,9 +243,31 @@ export default function ChatRoute() {
     if (startupConfig?.voicePicker === false && !isOwnVoice(queryParams.spec)) {
       delete queryParams.spec;
     }
+    /* TENANT-ONLY: a link to an agent of one's own that is not here opens a new chat with the first agent, and says so. */
+    const specList = startupConfig?.modelSpecs?.list ?? [];
+    const notHere =
+      isNewConvo &&
+      isOwnVoice(queryParams.spec) &&
+      !specList.some((spec) => spec.name === queryParams.spec);
+    /* The config in hand may be from before the agent was made: it is read once more before saying so. */
+    const asked = queryParams.spec;
+    if (notHere && reread !== asked) {
+      if (rereading.current !== asked) {
+        rereading.current = asked;
+        void startupQuery.refetch().finally(() => setReread(asked));
+      }
+      return;
+    }
+    const instead = notHere ? firstSpec(specList) : undefined;
+    if (notHere) {
+      delete queryParams.spec;
+    }
     const querySettings = processValidSettings(queryParams);
 
     const getNewConvoPreset = () => {
+      if (instead) {
+        return getModelSpecPreset(instead);
+      }
       /** A spec named in the URL is an explicit selection: it must resolve to its own
        * full preset, or stale last-selection state (endpoint/agent) fills the gaps.
        * Names absent from the client config (e.g. `showInMenu: false`) stay in the
@@ -285,6 +310,23 @@ export default function ChatRoute() {
       }
 
       hasSetConversation.current = true;
+      if (notHere) {
+        /* The address still names it, and the composer would set the chat up on it again (`useQueryParams`). */
+        setSearchParams(
+          (params) => {
+            const next = new URLSearchParams(params);
+            next.delete('spec');
+            return next;
+          },
+          { replace: true },
+        );
+      }
+      if (instead) {
+        showToast({
+          message: localize('com_own_agents_new_chat_instead', { name: instead.label }),
+          severity: NotificationSeverity.INFO,
+        });
+      }
     } else if (initialConvoQuery.data && endpointsQuery.data) {
       logger.log('conversation', 'ChatRoute initialConvoQuery', initialConvoQuery.data);
       newConversation({
@@ -338,6 +380,7 @@ export default function ChatRoute() {
     queryClient,
     conversation?.chatProjectId,
     conversation?.conversationId,
+    reread,
     offeredNowhere,
   ]);
 
