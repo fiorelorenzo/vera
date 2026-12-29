@@ -29,7 +29,7 @@ async function answeredFromGuide(page: Page, label: string) {
             id: 'call_guide',
             name: 'read_file',
             args: JSON.stringify({ path: 'skills/how-vera-works/references/en-memory.md' }),
-            output: 'File: skills/how-vera-works/references/en-memory.md\n\n1\t# Memory',
+            output: 'File: skills/how-vera-works/references/en-memory.md\n\n1 | # Memory',
             progress: 1,
             type: 'tool_call',
           },

@@ -14,6 +14,9 @@ export const guideSheetAtom = atom<GuideSheetState>(null);
 /** The page the right panel shows, beside the chat. */
 export const guidePanelPageAtom = atom<string | null>(null);
 
+/** Counts the rows pressed under answers, so that the panel gives the focus back to the last one. */
+export const guidePanelPressAtom = atom(0);
+
 /**
  * Opens a page over the current one. The address does not change, so nothing on the page is lost; one history entry is added,
  * a copy of the current one, so that the back button closes the page instead of leaving (`GuideSheet`).

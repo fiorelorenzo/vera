@@ -19,7 +19,7 @@ import { useRecoilState, useRecoilValue, useSetRecoilState } from 'recoil';
 import { artifactsUndocked } from '~/components/Artifacts/state';
 import { useMediaQuery } from '@librechat/client';
 import { BROWSER_BUTTON_ID, BROWSER_PANEL_ID } from '~/components/Chat/BrowserPanel/ids';
-import { guidePanelPageAtom } from '~/components/Guide/state';
+import { guidePanelPageAtom, guidePanelPressAtom } from '~/components/Guide/state';
 import { BrowserLiveContext } from '~/components/Chat/BrowserPanel/BrowserLiveContext';
 import { TRANSITION_MS } from '~/components/UnifiedSidebar/constants';
 import { useLocalize } from '~/hooks';
@@ -61,6 +61,7 @@ export default function RightPanelHost({
   const hasBrowser = live != null;
 
   const guidePage = useAtomValue(guidePanelPageAtom);
+  const guidePress = useAtomValue(guidePanelPressAtom);
 
   let current: RightPanelId | null = panel === 'browser' && hasBrowser ? 'browser' : null;
   if (panel === 'guide' && guidePage != null) {
@@ -79,7 +80,8 @@ export default function RightPanelHost({
     node: null,
   });
   if (current != null) {
-    last.current = { kind: current, node: current === 'subagent' ? subagent : null };
+    const pressed = current === 'guide' ? guidePress : null;
+    last.current = { kind: current, node: current === 'subagent' ? subagent : pressed };
   }
 
   /* Where the chat cannot keep its share beside both, whichever of the artifacts pane and this slot opened last stays. */

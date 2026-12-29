@@ -5,7 +5,7 @@ import { BookOpen, ChevronRight } from 'lucide-react';
 import type { TMessageContentParts } from 'librechat-data-provider';
 import { useOptionalRightPanel } from '~/components/RightPanel/RightPanelContext';
 import { useShareContext } from '~/Providers/ShareContext';
-import { guidePanelPageAtom, useOpenGuide } from './state';
+import { guidePanelPageAtom, guidePanelPressAtom, useOpenGuide } from './state';
 import { guidePagesRead } from './sources';
 import { useLocalize } from '~/hooks';
 import { useGuide } from './api';
@@ -16,6 +16,7 @@ function Rows({ ids }: { ids: string[] }) {
   const panel = useOptionalRightPanel();
   const setPanel = useSetRecoilState(store.rightPanel);
   const setPanelPage = useSetAtom(guidePanelPageAtom);
+  const countPress = useSetAtom(guidePanelPressAtom);
   const openSheet = useOpenGuide();
   const pages = useGuide().data?.pages ?? [];
   /* A page this person cannot read is not offered. */
@@ -28,6 +29,7 @@ function Rows({ ids }: { ids: string[] }) {
   const open = (id: string, opener: HTMLElement) => {
     if (panel?.mode === 'column') {
       setPanelPage(id);
+      countPress((count) => count + 1);
       setPanel('guide');
       return;
     }

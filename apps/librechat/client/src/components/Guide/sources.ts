@@ -4,7 +4,10 @@ import type { TMessageContentParts } from 'librechat-data-provider';
 
 /** TENANT-ONLY. A page of the guide as the product's two skills carry it (`src/services/skills/guide.mjs`). */
 const REFERENCE =
-  /(?:^|\/)(how-vera-works|administering-vera)\/references\/(?:en|it)-([a-z0-9-]+)\.md$/;
+  /^(?:skills\/)?(how-vera-works|administering-vera)\/references\/(?:en|it)-([a-z0-9-]+)\.md$/;
+
+/** The head begins a file it read with its name, then the lines numbered. An error, a stopped call or a range past the end has no numbered line. */
+const RETURNED_LINE = /^File: .*\n\n *\d+ \| /;
 
 type ReadCall = { name?: string; args?: string | Record<string, unknown>; output?: string };
 
@@ -21,8 +24,8 @@ export function guidePagesRead(
       continue;
     }
     const call = part[ContentTypes.TOOL_CALL] as ReadCall | undefined;
-    /* The head begins a file it read with its name; an error or a stopped call begins otherwise. */
-    if (call?.name !== 'read_file' || !call.output?.startsWith('File: ')) {
+    /* A read of only part of the page counts: the answer did come from it. */
+    if (call?.name !== 'read_file' || !RETURNED_LINE.test(call.output ?? '')) {
       continue;
     }
     const path = parseJsonField(call.args, 'path') || parseJsonField(call.args, 'file_path');
