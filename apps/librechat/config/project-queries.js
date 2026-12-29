@@ -66,7 +66,7 @@ module.exports = {
   [`${DS}/share.ts#forgetOpenings`]: ['marks', 1],
   [`${RECORDS}#sharedWith`]: ['role', 1],
   [`${RECORDS}#list`]: ['role', 1],
-  [`${RECORDS}#diesWith`]: ['record', 1],
+  [`${RECORDS}#diesWith`]: ['record', 2],
   [`${RECORDS}#gone`]: ['record', 1],
   [`${LINKS}#check`]: ['record', 2],
   [`${LINKS}#forgetPerson`]: ['marks', 1],

@@ -130,10 +130,9 @@ export function createRecords({ mongo, teamsOn = () => false }) {
     async diesWith(userId) {
       if (!OBJECT_ID.test(userId)) return [];
       const db = await mongo.db();
-      const projects = db.collection("chatprojects");
       const memberships = db.collection("veramemberships");
       const [theirs, held] = await Promise.all([
-        projects.find({ user: userId, teamId: { $ne: null } }, { projection: { teamId: 1 } }).toArray(),
+        db.collection("chatprojects").find({ user: userId, teamId: { $ne: null } }, { projection: { teamId: 1 } }).toArray(),
         memberships.find({ userId: new ObjectId(userId) }, { projection: { teamId: 1, roles: 1 } }).toArray(),
       ]);
       const owned = new Map(held.filter((each) => each.roles?.includes("owner")).map((each) => [String(each.teamId), each.teamId]));
@@ -145,7 +144,7 @@ export function createRecords({ mongo, teamsOn = () => false }) {
         const erasing = accounts.length ? await db.collection("tenanterasures").find({ userId: { $in: accounts.map((each) => String(each._id)) }, state: { $in: ["running", "waiting"] }, released: { $ne: true } }, { projection: { userId: 1 } }).toArray() : [];
         const going = new Set(erasing.map((each) => String(each.userId)));
         if (!accounts.every((each) => going.has(String(each._id)))) continue;
-        const dying = owned.has(key) ? await projects.find({ teamId }, { projection: { _id: 1 } }).toArray() : theirs.filter((each) => String(each.teamId) === key);
+        const dying = owned.has(key) ? await db.collection("chatprojects").find({ teamId }, { projection: { _id: 1 } }).toArray() : theirs.filter((each) => String(each.teamId) === key);
         gone.push(...dying.map((each) => String(each._id)));
       }
       return gone;
