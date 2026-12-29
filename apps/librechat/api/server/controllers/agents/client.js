@@ -296,7 +296,7 @@ const {
 const { resolveConfigServers, getAccessibleMcpServerNames } = require('~/server/services/MCP');
 const { getMCPServerTools } = require('~/server/services/Config');
 const { questionsFor } = require('~/server/services/approvalQuestions');
-const { lostMetadata, noteUnasked } = require('~/server/services/ownAgentLevels');
+const { lostMetadata, ranMetadata, noteUnasked } = require('~/server/services/ownAgentLevels');
 const { textWriterFor } = require('~/server/services/textWriter');
 const { secondReadFor } = require('~/server/services/secondRead');
 const { withoutModelOverride } = require('~/server/services/tenantModel');
@@ -480,6 +480,19 @@ function askNoter(client) {
     client.guardAsks ??= new Map();
     client.guardAsks.set(toolCallId, ask);
   };
+}
+
+/** TENANT-ONLY: on the job too, so that a stopped answer says what a person's own agent ran with (`ownAgentLevels.js`). */
+async function keepOwnConnectors(client) {
+  const ran = ranMetadata(client.options.req);
+  const streamId = client.options.req?._resumableStreamId;
+  const createdAt = client.jobCreatedAt;
+  if (!ran || !streamId || createdAt == null) {
+    return;
+  }
+  await GenerationJobManager.saveOwnConnectors(streamId, JSON.stringify(ran), createdAt).catch(
+    (error) => logger.warn('[AgentClient] Failed to keep what the agent ran with', error),
+  );
 }
 
 /** TENANT-ONLY: keeps the person's line of a call of an own agent that could not be checked (`ownAgentLevels.js`). */
@@ -4119,6 +4132,11 @@ class AgentClient extends BaseClient {
     if (lostConnectors) {
       metadata.lostConnectors = lostConnectors;
     }
+    /** TENANT-ONLY: what a person's own agent ran with, so the next turn can say what they changed (the same section). */
+    const ownConnectors = ranMetadata(this.options?.req);
+    if (ownConnectors) {
+      metadata.ownConnectors = ownConnectors;
+    }
     /** TENANT-ONLY: which model wrote the text of which call (`[{ toolCallId, model }]`, docs/develop/head/approvals.md, "Text in your name"). */
     const writing = this.textWriter?.models();
     if (writing?.length) {
@@ -5165,6 +5183,7 @@ class AgentClient extends BaseClient {
     /** The inherited state is on the job before any abortable setup begins; a
      * publish already started while loading history is simply awaited. */
     await this.publishRunContextMeta?.();
+    await keepOwnConnectors(this); // TENANT-ONLY
     /** @type {Partial<GraphRunnableConfig>} */
     let config;
     /** @type {ReturnType<createRun>} */
@@ -6116,6 +6135,7 @@ class AgentClient extends BaseClient {
     /** The seeded state is on the job before the run is rebuilt, so a Stop
      * during rebuild still persists it onto the stopped response. */
     await this.publishRunContextMeta?.();
+    await keepOwnConnectors(this); // TENANT-ONLY
     /** @type {Partial<GraphRunnableConfig>} */
     let config;
     /** @type {ReturnType<createRun>} */

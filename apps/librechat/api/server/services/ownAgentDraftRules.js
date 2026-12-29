@@ -75,6 +75,7 @@ const SYSTEM = [
   'connectors: only those the sentence asks for. For each one:',
   '- "words": the words of the sentence that ask for it, copied exactly as written, as few as say it. If no words of the sentence ask for it, leave the connector out.',
   '- "level": one of its "levels". "write" only if the sentence asks to act where others see it (send, reply, publish, delete, create); then "words" begins with that verb. Otherwise "prepare" where the sentence asks to prepare or draft, else "read".',
+  'A connector the sentence asks for is listed even where none of its "levels" is as low as that, as with one that offers only "write" for a sentence that only asks to read: give it the level the sentence asks for. It stays off until the person switches it on, so "instructions" must hold with it off and promise nothing it cannot do until then: say what to do with it once it is switched on. Where a connector offers no "prepare" and the sentence asks to prepare or draft, do not tell the agent to save drafts in it: tell it to write the draft in the chat.',
   'With a vague sentence, still give a name and instructions, and list no connector.',
 ].join('\n');
 
@@ -402,7 +403,8 @@ function shortened(words) {
 /**
  * The connectors the answer asks for that the sentence asks for, each at a level it offers, and in `asked` the words that ask.
  * Where code kept one below "write", or off, for want of a verb that asks to act, its entry says `needsWrite` (with a null
- * `level` where it is off), so that the person can turn it on; never where the sentence denies a verb that acts.
+ * `level` where it is off), so that the person can turn it on; never where the sentence denies a verb that acts, except for
+ * one that offers "write" alone. `toRead` marks that one where only reading was asked.
  */
 function connectorsOf(answer, sentence, offered) {
   const given = new Map();
@@ -444,13 +446,18 @@ function connectorsOf(answer, sentence, offered) {
     if (level) {
       given.set(connector.id, { server: connector.id, level });
     }
+    /* Where "write" is all there is, a denial of acting does not make the person's request go away: it is said. */
+    const onlyWrite = !level && connector.levels.length === 1;
     const needsWrite =
-      level !== 'write' && (asksWrite || !level) && connector.levels.includes('write') && !forbids;
+      level !== 'write' &&
+      connector.levels.includes('write') &&
+      (forbids ? onlyWrite : asksWrite || !level);
     if (level || (needsWrite && !asked[connector.id])) {
       asked[connector.id] = {
         level: level ?? null,
         words: shortened(sentence.slice(at.from, at.to)),
         ...(needsWrite && { needsWrite }),
+        ...(needsWrite && onlyWrite && wanted === 'read' && { toRead: true }),
       };
     }
   }

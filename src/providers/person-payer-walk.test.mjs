@@ -27,7 +27,7 @@ const KNOWN = {
   "providers/provider-gateway.mjs": [2, "the client itself, given its key by the caller"],
   "services/memory-gate/conflicts-dry-run.mjs": [1, OPERATOR],
   "services/memory-gate/memory-model.mjs": [1, "the installation's archives alone: a person's goes through the payer, which makes a person account's wait"],
-  "services/memory-gate/model-relay.mjs": [14, "the payer settles a person's bank first, and a person account's waits"],
+  "services/memory-gate/model-relay.mjs": [16, "the payer settles a person's bank first, and a person account's waits; the try of a held account is on what that call was paid with"],
   "services/memory-gate/server.mjs": [1, PERSON_JOBS],
   "services/projects/server.mjs": [1, PERSON_JOBS],
   "services/settings/model-test.mjs": [1, "an administrator's test of the installation's provider: no route of it takes a person account"],

@@ -12,6 +12,7 @@
  * the installation's while it is theirs, else the best they have, so a person with any single plan never has to choose. With no Settings
  * service, or no answer, the run keeps the model it has, or the installation's (on a plan only where `planServes`).
  */
+const { isPerson } = require('./guestRole');
 const { accountPrefixes } = require('@librechat/api');
 const { Constants } = require('librechat-data-provider');
 const { fetchChoices, fetchJobModel, keepRoute, settingsConfigured } = require('./tenantChoices');
@@ -157,6 +158,10 @@ async function titleTarget(user, chat) {
  * @returns {Promise<{ endpoint: string, model: string }>}
  */
 async function titleModelFor({ user, endpoint, model, own, moved }) {
+  /* Somebody only in a team is titled on the turn's own model: their key pays no other, and no title model of the installation is theirs. */
+  if (isPerson(user)) {
+    return own;
+  }
   if (user != null && settingsConfigured()) {
     const theirs = await titleTarget(
       user,
