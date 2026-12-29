@@ -226,7 +226,8 @@ function DesktopNote(p: AreaProps) {
 export default function Features(p: AreaProps) {
   const localize = useLocalize();
   const nodes = p.schema.properties?.features?.properties ?? {};
-  const isOn = (id: string) => currentValue(p.state.config, p.staged, ['features', id]) === true;
+  const isOn = (id: string) =>
+    (currentValue(p.state.config, p.staged, ['features', id]) ?? nodes[id]?.default) === true;
   const name = (id: string) => localize(`com_tenant_settings_feat_${id}` as TranslationKeys);
   const others = Object.entries(nodes).filter(
     ([id, node]) => !KNOWN.has(id) && node['x-vera']?.editable !== false && node.type === 'boolean',
