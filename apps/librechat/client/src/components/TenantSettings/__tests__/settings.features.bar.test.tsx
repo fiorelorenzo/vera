@@ -41,7 +41,15 @@ const schema: SchemaNode = {
   properties: {
     features: {
       type: 'object',
-      properties: { browser: node('render'), memory: node('render'), initiative: node('live') },
+      properties: {
+        browser: node('render'),
+        memory: node('render'),
+        initiative: node('live'),
+        helper: node('render', {
+          default: true,
+          'x-vera': { label: { en: 'Browser helper' }, restart: 'render' },
+        }),
+      },
     },
     initiative: {
       type: 'object',
@@ -151,5 +159,17 @@ describe('the initiative switch', () => {
     expect(screen.getByRole('switch', { name: 'Initiative' }).closest('li')).toContainElement(
       screen.getByTestId('initiative-settings'),
     );
+  });
+});
+
+describe('a feature the file says nothing of', () => {
+  it('is drawn as its default, and one press turns it off', () => {
+    render(<Shell />);
+    const helper = screen.getByRole('switch', { name: 'Browser helper' });
+    expect(helper).toBeChecked();
+    expect(screen.getByRole('switch', { name: /^Initiative/ })).not.toBeChecked();
+    fireEvent.click(helper);
+    expect(helper).not.toBeChecked();
+    expect(screen.getByTestId('save-bar-restart')).toBeInTheDocument();
   });
 });

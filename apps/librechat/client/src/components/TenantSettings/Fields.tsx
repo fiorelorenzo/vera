@@ -58,7 +58,8 @@ export function Field({ id, node, path, config, staged, lang, onChange, label, d
         <Switch
           aria-labelledby={labelId}
           disabled={disabled}
-          checked={value === true}
+          /* Nothing written in the file is what the schema gives, which is not always off. */
+          checked={(value ?? node?.default) === true}
           onCheckedChange={(next) => onChange(path, next)}
         />
       </div>
