@@ -43,6 +43,8 @@ const TURN_FIELDS = [
   'answers',
 ];
 const FILE_FIELDS = ['file_id', 'filename', 'filepath', 'type', 'width', 'height', 'bytes'];
+/** How much their attachments may hold together: a stranger to the installation, on its disk. */
+const OUTSIDE_ATTACHMENT_BYTES = 1024 ** 3;
 /** What an upload or a removal of theirs keeps: never an agent, an assistant or a tool resource to put the file in. */
 const UPLOAD_FIELDS = ['file_id', 'temp_file_id', 'width', 'height', 'files'];
 
@@ -83,14 +85,29 @@ async function outsiderTurn(req, res, next) {
 }
 
 /** Rebuilds the body of their upload or removal of a file: an attachment of a message, and nothing else. */
-function outsiderFiles(req, _res, next) {
+async function outsiderFiles(req, res, next) {
   if (!isPerson(req.user)) {
     return next();
   }
   const body = pick(req.body, UPLOAD_FIELDS);
-  req.body =
-    req.method === 'POST' ? { ...body, endpoint: AGENTS_ENDPOINT, message_file: 'true' } : body;
-  return next();
+  if (req.method !== 'POST') {
+    req.body = body;
+    return next();
+  }
+  try {
+    /* What is already held, not this file: one upload, as large as any upload may be, can pass the line. */
+    const held =
+      (await require('~/models').getFiles({ user: req.user.id }, null, { bytes: 1 })) ?? [];
+    if (held.reduce((sum, file) => sum + (file.bytes ?? 0), 0) >= OUTSIDE_ATTACHMENT_BYTES) {
+      return res
+        .status(413)
+        .json({ message: 'Your attached files fill your space. Delete a chat’s files first.' });
+    }
+    req.body = { ...body, endpoint: AGENTS_ENDPOINT, message_file: 'true' };
+    return next();
+  } catch (error) {
+    return next(error);
+  }
 }
 
 /** Their removal of a conversation names one of theirs and nothing else: no endpoint, and no thread of the installation's assistants. */

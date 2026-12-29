@@ -62,6 +62,10 @@ const AGENT_NAME = /^[a-z0-9-]{1,32}$/;
 const RUN_HEADER = "x-vera-run";
 const RUN_ID = /^[A-Za-z0-9._-]{1,64}$/;
 
+/** How many times a day somebody outside the installation writes their rules files. */
+export const OUTSIDE_WRITES_A_DAY = 100;
+const DAY_MS = 86_400_000;
+
 /**
  * Who writes: a dispatched run (`x-vera-run`: the same person's library, the actor `run`, one daily budget for all that person's runs), the person, or, when the head names a machine (`x-vera-machine`, which only the head's machine relay sets, after it
  * checked the machine's key, and which the head never forwards from a caller), the coding agent of that machine
@@ -92,7 +96,18 @@ function actorOf(headers, key) {
  * }} deps
  * @returns {(req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) => Promise<boolean>} serves a request under `/v1/library/` (true) or leaves it (false)
  */
-export function createLibraryRoutes({ store, authorize, authorizeAnyone = authorize, usage = null, log = () => {}, repoRoot = PRODUCT_REPO_ROOT }) {
+export function createLibraryRoutes({ store, authorize, authorizeAnyone = authorize, usage = null, log = () => {}, repoRoot = PRODUCT_REPO_ROOT, now = Date.now }) {
+  /*
+   * When somebody outside the installation last wrote a rules file: each write is a commit they keep in the installation's history.
+   * Kept in memory, so a restart forgets it.
+   */
+  const outsideWrites = new Map();
+  const spendOutsideWrite = (key) => {
+    const since = now() - DAY_MS;
+    const recent = (outsideWrites.get(key) ?? []).filter((at) => at > since);
+    if (recent.length >= OUTSIDE_WRITES_A_DAY) throw new HttpError(429, `you have changed your files ${OUTSIDE_WRITES_A_DAY} times in the last day: try again tomorrow`, "rate_limited");
+    outsideWrites.set(key, [...recent, now()]);
+  };
   /** As `authorize` for a member; somebody outside the installation passes on who they are, whatever `capability` asks of a member. */
   const ownFiles = (headers, capability) => {
     const anyone = authorizeAnyone(headers);
@@ -280,7 +295,8 @@ export function createLibraryRoutes({ store, authorize, authorizeAnyone = author
       }
       if (seg[0] === "rules" && seg.length === 2 && req.method === "PUT") {
         if (!RULE_FILES.includes(seg[1])) throw new HttpError(404, "no such rules file", "not_found");
-        const { lib, actor } = person(WRITE, ownFiles);
+        const { lib, actor, key } = person(WRITE, ownFiles);
+        if (actor.outside) spendOutsideWrite(key);
         const body = await readJson(req);
         if (typeof body.text !== "string") throw new HttpError(400, "text is required");
         return send(200, { ok: true, ...(await lib.rules.write(seg[1], body.text, actor, { why: asText(body.why, "why") })) });

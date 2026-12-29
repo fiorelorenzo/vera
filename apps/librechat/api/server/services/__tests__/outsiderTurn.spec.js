@@ -77,10 +77,21 @@ it('takes a file of theirs as the database holds it, and none of anybody else’
 });
 
 it('puts no upload of theirs in an agent, an assistant or a tool', async () => {
+  mockGetFiles.mockResolvedValue([]);
   const { body } = await request(app(outsiderFiles, sam))
     .post('/')
     .send({ file_id: 'f1', agent_id: 'agent_x', tool_resource: 'file_search', assistant_id: 'a' });
   expect(body).toEqual({ file_id: 'f1', endpoint: 'agents', message_file: 'true' });
+});
+
+it('takes no more uploads once what they hold fills their space', async () => {
+  mockGetFiles.mockResolvedValue([{ bytes: 1024 ** 3 - 1 }]);
+  expect((await request(app(outsiderFiles, sam)).post('/').send({})).status).toBe(200);
+  mockGetFiles.mockResolvedValue([{ bytes: 1024 ** 3 - 1 }, { bytes: 1 }]);
+  expect((await request(app(outsiderFiles, sam)).post('/').send({})).status).toBe(413);
+  expect(mockGetFiles).toHaveBeenLastCalledWith({ user: sam.id }, null, { bytes: 1 });
+  /* Removing what they hold is how they make room. */
+  expect((await request(app(outsiderFiles, sam)).delete('/').send({})).status).toBe(200);
 });
 
 it('leaves a member’s request as it came', async () => {
