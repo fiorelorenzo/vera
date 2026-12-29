@@ -1909,6 +1909,14 @@ describe('GET /api/config for several people', () => {
       for (const spec of specs.list.filter((spec) => spec.name !== 'vera')) {
         expect(JSON.stringify(sent)).not.toContain(`"${spec.name}"`);
       }
+
+      const chooser = {
+        ...person('owner@example.com'),
+        role: 'PERSON',
+        personalization: { vera: { look: { character: 'nora', color: 'plum' } } },
+      };
+      const dressed = (await request(createApp(chooser)).get('/api/config')).body;
+      expect(dressed.face.looks).toEqual({ vera: { character: 'nora', color: 'plum' } });
     } finally {
       delete process.env.TENANT_FACE;
     }
