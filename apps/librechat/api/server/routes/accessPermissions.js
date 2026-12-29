@@ -34,6 +34,7 @@ const { tenantActive, requireSharing } = require('~/server/services/tenantAccess
 const { ownAgentPermissions } = require('~/server/services/ownAgentDoors');
 const { syncOnly } = require('~/server/services/tenantBuilder');
 const { guardSharedLinkAccess, isProjectRevocation } = require('~/server/services/tenantChatShare');
+const { takeBackFromTeams } = require('~/server/services/tenantTeamShares');
 const db = require('~/models');
 const { findMCPServerByObjectId, getSkillById } = db;
 
@@ -258,6 +259,8 @@ router.get(
  */
 router.put(
   '/:resourceType/:resourceId',
+  /* TENANT-ONLY: taking a thing back from a team asks its writer alone, so a member who may take things out passes no owner's gate. */
+  takeBackFromTeams(detachChatsAfterwards),
   refusePersonalSkillSharing,
   ownAgentPermissions,
   oneBuilderSharing,

@@ -6,6 +6,7 @@
  * installation is in it, never a guest or a person account. An account whose access ended is in no team, and a closed team gives
  * nothing. With `features.teams` off nothing is read at all.
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { PrincipalType, ResourceType, isOutsiderRole } from 'librechat-data-provider';
 import type { ClientSession, Model, Query, Schema, Types } from 'mongoose';
 import type { ITeam, ITeamMembership } from '~/models/team';
@@ -82,14 +83,26 @@ export async function teamIdsOf(
   });
 }
 
-/**
- * Whether anything may write a grant to a team. Closed until the one writer that checks who gives what to which team exists: that
- * change opens it here.
- */
-export const teamGrants = { open: false };
-
 /** The only records a team may be granted: every other reader of the grants knows no team. */
 const TEAM_KINDS: ReadonlySet<string> = new Set([ResourceType.PROJECT, ResourceType.SHARED_LINK]);
+
+/** One grant of one record to one team. */
+export interface TeamGrant {
+  teamId: string;
+  resourceType: string;
+  resourceId: string;
+}
+
+const writing = new AsyncLocalStorage<TeamGrant>();
+
+/**
+ * Lets `write` write the one grant it names. For the one writer of grants to teams alone (`packages/api`, `tenant/teamShares.ts`),
+ * which checks who gives what to which team: every other write of such a grant is refused.
+ */
+export function writingTeamGrant<T>(grant: TeamGrant, write: () => PromiseLike<T>): Promise<T> {
+  /* Awaited inside: a query runs when it is awaited, not when it is made. */
+  return writing.run(grant, async () => await write());
+}
 
 type Fields = Record<string, unknown>;
 
@@ -101,8 +114,14 @@ function refuseTeamGrant(written: Fields | null | undefined): void {
   if (!TEAM_KINDS.has(kind)) {
     throw new Error(`A team cannot be granted a ${kind}`);
   }
-  if (!teamGrants.open) {
-    throw new Error('Nothing can be granted to a team yet');
+  const grant = writing.getStore();
+  if (
+    grant == null ||
+    grant.resourceType !== kind ||
+    grant.teamId !== String(written.principalId) ||
+    grant.resourceId !== String(written.resourceId)
+  ) {
+    throw new Error('A grant to a team is written by its one writer alone');
   }
 }
 

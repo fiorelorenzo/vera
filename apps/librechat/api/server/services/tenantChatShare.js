@@ -188,6 +188,10 @@ function createGuardSharedLinkAccess({ findUsers, findLink, claimGuests = async 
     const updated = Array.isArray(req.body?.updated) ? req.body.updated : [];
     const roles = sharableRoleNames();
     for (const principal of updated) {
+      /* A grant to a team is judged, and written, by its one writer (`tenantTeamShares.js`). */
+      if (principal?.type === PrincipalType.TEAM) {
+        continue;
+      }
       const viewer = project
         ? principal?.accessRoleId === AccessRoleIds.PROJECT_VIEWER ||
           principal?.accessRoleId === AccessRoleIds.PROJECT_EDITOR
