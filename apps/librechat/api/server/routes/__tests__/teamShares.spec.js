@@ -26,6 +26,10 @@ jest.mock('~/server/middleware/requireJwtAuth', () => (req, res, next) => {
   );
 });
 /* The gates against abuse, which judge the address and the browser a test request has neither of. */
+const mockNotify = jest.fn(async () => null);
+jest.mock('~/server/services/TenantEscalationClient', () => ({
+  shareNotify: (...args) => mockNotify(...args),
+}));
 jest.mock('~/server/middleware/checkBan', () => (_req, _res, next) => next());
 jest.mock('~/server/middleware/uaParser', () => (_req, _res, next) => next());
 jest.mock('~/server/middleware/config/app', () => (req, _res, next) => {
@@ -483,6 +487,68 @@ describe('a take-out that names what it may not', () => {
     }).expect(400);
     failing.mockRestore();
     expect(await rows()).toEqual([]);
+  });
+});
+
+describe('what a member is offered to take out', () => {
+  const offered = async (user) =>
+    (
+      await request(app)
+        .get(`/api/permissions/project/${things.project}/teams`)
+        .set('x-user', user.id)
+        .expect(200)
+    ).body.teams;
+
+  it('is their own teams that hold the thing and let them, and nothing to anybody else', async () => {
+    const { ada, bea, cal, dan } = people;
+    await give(ada, teams.made).expect(200);
+    await give(ada, teams.home).expect(200);
+    await join(teams.made, cal, ['a-role-of-nothing']);
+
+    expect(await offered(bea)).toEqual([{ id: String(teams.made), name: 'Rebase' }]);
+    expect(await offered(cal)).toEqual([]);
+    expect(await offered(dan)).toEqual([]);
+
+    await put(ada, ResourceType.SHARED_LINK, things.chat._id, {
+      updated: [
+        { type: 'team', id: String(teams.made), accessRoleId: AccessRoleIds.SHARED_LINK_VIEWER },
+      ],
+    }).expect(200);
+    const chat = await request(app)
+      .get(`/api/permissions/sharedLink/${things.chat._id}/teams`)
+      .set('x-user', bea.id)
+      .expect(200);
+    expect(chat.body.teams).toEqual([{ id: String(teams.made), name: 'Rebase' }]);
+  });
+});
+
+describe('a person added by name', () => {
+  const named = (user, level) =>
+    put(people.ada, ResourceType.PROJECT, things.project, {
+      updated: [{ type: 'user', id: user.id, accessRoleId: level }],
+    });
+  /** What is told goes out after the answer. */
+  const told = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    return mockNotify.mock.calls.map(([user, push]) => [user.id, push]);
+  };
+  beforeEach(() => mockNotify.mockClear());
+
+  it('is told once, with who and the thing’s name alone; not for a level change, a team or themselves', async () => {
+    const { ada, dan } = people;
+    await named(dan, AccessRoleIds.PROJECT_VIEWER).expect(200);
+    expect(await told()).toEqual([
+      [
+        dan.id,
+        { from: ada.id, by: 'Ada', name: expect.any(String), path: `/projects/${things.project}` },
+      ],
+    ]);
+
+    mockNotify.mockClear();
+    await named(dan, AccessRoleIds.PROJECT_EDITOR).expect(200);
+    await give(ada, teams.made).expect(200);
+    await named(ada, AccessRoleIds.PROJECT_EDITOR);
+    expect(await told()).toEqual([]);
   });
 });
 

@@ -477,6 +477,22 @@ describe('sharing an artifact', () => {
       expect(serviceCalls).toEqual([]);
     });
 
+    it('passes on the teams that keep it, and only as team ids', async () => {
+      publish('mine-one');
+      const kept = 'c'.repeat(24);
+      for (const teams of ['rebase', [{ id: kept }], ['not a team']]) {
+        expect((await put('mine-one', { teams })).status).toBe(400);
+      }
+      expect(serviceCalls).toEqual([]);
+
+      await put('mine-one', { users: [], teams: [kept] }).expect(200);
+      await put('mine-one', { users: [] }).expect(200);
+      expect(serviceCalls.map((call) => call.body)).toEqual([
+        { everyone: false, users: [], teams: [kept] },
+        { everyone: false, users: [] },
+      ]);
+    });
+
     describe('guests from outside', () => {
       const GWEN = { id: 'uGwen', email: 'gwen@outside.test', name: 'Gwen', role: 'GUEST' };
       beforeEach(() => {

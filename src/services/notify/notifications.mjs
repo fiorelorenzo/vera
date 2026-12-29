@@ -97,6 +97,9 @@ export function notificationsIn(locale) {
     /** A connected machine's use of a key that asks first. */
     machineKey: ({ machine, secret, minutes }) => notification(titled(s.machine.key, machine), s.machine.lease(secret, Math.max(1, Math.round(minutes)))),
 
+    /** A project or a chat shared with the person by name: the title is its name, the words say who. */
+    shared: ({ by, name }) => notification(name, s.shared(clipLine(by, TEXT_MAX - s.shared("").length))),
+
     /** What a connected machine tells: it finished, or it has a problem. */
     machineNews: ({ machine, problem = false, title }) => notification(titled(problem ? s.machine.problem : s.machine.done, machine), sentence(title)),
 

@@ -136,7 +136,12 @@ export function useArtifactShare(slug: string, enabled: boolean) {
  */
 export function useShareArtifact(slug: string) {
   const queryClient = useQueryClient();
-  return useMutation<ArtifactShareState, unknown, { everyone: boolean; users: string[] }>({
+  return useMutation<
+    ArtifactShareState,
+    unknown,
+    /* `teams`: those that keep it; omitted they all do. */
+    { everyone: boolean; users: string[]; teams?: string[] }
+  >({
     mutationFn: (next) =>
       request.post(
         `${apiBaseUrl()}/api/artifacts/items/${encodeURIComponent(slug)}/share`,

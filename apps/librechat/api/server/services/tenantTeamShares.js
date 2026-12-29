@@ -19,6 +19,7 @@ const teamShares = createTeamShares({
   noteSharedProject: (projectId) => rememberShared([projectId]),
   findTeam: (...args) => db.findTeam(...args),
   findMembership: (...args) => db.findMembership(...args),
+  findMembershipsOfUser: (...args) => db.findMembershipsOfUser(...args),
   findRoleByIdentifier: (...args) => db.findRoleByIdentifier(...args),
   findEntriesByPrincipalsAndResource: (...args) => db.findEntriesByPrincipalsAndResource(...args),
   grantPermission: (...args) => db.grantPermission(...args),
@@ -81,4 +82,15 @@ const takeBackFromTeams = (afterwards) => async (req, res, next) => {
   }
 };
 
-module.exports = { teamShares, splitTeams, takeBackFromTeams };
+/** `GET /api/permissions/:resourceType/:resourceId/teams`: the teams the asker may take this thing out of. */
+const takeableTeams = async (req, res) => {
+  try {
+    const { resourceType, resourceId } = req.params;
+    return res.json({ teams: await teamShares.takeableFrom(req, resourceType, resourceId) });
+  } catch (error) {
+    logger.error(`[permissions] the teams of a member not read: ${error.message}`);
+    return res.status(500).json({ error: 'Failed to read the teams' });
+  }
+};
+
+module.exports = { teamShares, splitTeams, takeBackFromTeams, takeableTeams };

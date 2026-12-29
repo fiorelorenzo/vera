@@ -91,6 +91,16 @@ function ProjectCard({
         </span>
         <span className="text-text-primary mt-2.5 line-clamp-2 max-w-full min-w-0 text-sm font-semibold tracking-tight wrap-anywhere md:line-clamp-1">
           {project.name}
+          {project.unseen ? (
+            <>
+              <span
+                aria-hidden="true"
+                data-testid="project-unseen-dot"
+                className="bg-status-info ms-2 inline-block size-2 rounded-full align-middle"
+              />
+              <span className="sr-only">, {localize('com_ui_unread')}</span>
+            </>
+          ) : null}
         </span>
         {project.description ? (
           <span className="text-text-secondary mt-1 line-clamp-2 max-w-full min-w-0 text-sm leading-relaxed text-pretty wrap-anywhere">

@@ -16,6 +16,7 @@ jest.mock('~/hooks', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const it = require('~/locales/it/translation.json') as Record<string, string>;
   return {
+    useAuthContext: () => ({ user: { id: 'u-owner' } }),
     useLocalize: () => (key: string, values?: Record<string, string | number>) => {
       const table = (globalThis as { __lang?: string }).__lang === 'it' ? it : en;
       const plural = `${key}_${values?.count === 1 ? 'one' : 'other'}`;
@@ -27,6 +28,11 @@ jest.mock('~/hooks', () => {
   };
 });
 jest.mock('~/components/Chat/Menus/OpenSidebar', () => () => null);
+/* An installation without teams, which is every one today. */
+jest.mock('~/data-provider/Teams', () => ({
+  useTeams: () => undefined,
+  useTeamPeople: () => new Map(),
+}));
 jest.mock('~/hooks/Input', () => ({ useDebounce: (value: string) => value }));
 /** The share dialog's guest invitation reads the head's startup configuration: here the person may invite none, unless a test says so. */
 let mockStartup: Record<string, unknown> = {};

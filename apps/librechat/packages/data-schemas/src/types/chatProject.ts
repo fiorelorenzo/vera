@@ -21,6 +21,8 @@ export interface IChatProject {
   /** TENANT-ONLY: the tracker projects whose open work the project shows. */
   /** TENANT-ONLY: set on a read of a project shared with the reader, never stored. */
   access?: 'editor' | 'viewer';
+  /** TENANT-ONLY: shared with the person asking and not opened since. */
+  unseen?: boolean;
   /** TENANT-ONLY: the linked GitHub repositories, written by the Settings service alone (`schema/chatProject.ts`). */
   repositories?: Array<{
     id: string;
@@ -56,4 +58,7 @@ export interface IChatProject {
   tenantId?: string;
 }
 
-export interface IChatProjectDocument extends Omit<IChatProject, '_id'>, Document {}
+export interface IChatProjectDocument extends Omit<IChatProject, '_id'>, Document {
+  /** TENANT-ONLY: each member's last opening of a project shared with them; never selected. */
+  seenBy?: Array<{ user: string; at?: Date }>;
+}

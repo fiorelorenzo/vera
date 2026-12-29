@@ -11,6 +11,7 @@
 //   /c/new?browser=<profile>&ask=<gateId>    ... on that pending question (a password request, a browser question)
 //   /c/new?ask=<gateId>                      a pending question that is neither a run's nor a profile's
 //   /artifacts/<slug>                        an artifact
+//   /projects/<id>, /share/<shareId>         what somebody was added to by name
 //   /settings?area=features                  the installation's check (what stopped working, and when it works again)
 //   /memory?view=maintenance                 the Memory page's Maintenance tab (the weekly digest of open questions and automatic changes)
 //   /settings?area=connectors                the connectors, when one's maker changed its tools

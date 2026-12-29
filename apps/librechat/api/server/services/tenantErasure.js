@@ -958,7 +958,7 @@ function defaultErasures() {
         revokeConnectorTokens,
         forgetPushState: (userId) => require('../routes/tenant').forgetUserPushState(userId),
         redactAudit: (person) => require('~/models').redactAuditPerson(person),
-        forgetSharedLinkViewer: (userId) => require('~/models').forgetSharedLinkViewer(userId),
+        forgetOpenings: (userId) => require('~/models').forgetOpenings(userId),
         handOnTeams: (userId) => require('./tenantTeamSuccession').handOnTeams(userId),
         search: createSearchEraser(),
         files: createFileEraser({ folders: { images: paths.imageOutput, uploads: paths.uploads } }),

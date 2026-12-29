@@ -34,6 +34,11 @@ jest.mock('~/hooks', () => ({
     };
   },
 }));
+jest.mock('~/data-provider/Teams', () => ({
+  useTeams: () => undefined,
+  useTeamPeople: () => new Map(),
+  useTakeableTeams: () => [],
+}));
 jest.mock('~/data-provider', () => ({ useGetStartupConfig: () => ({ data: {} }) }));
 jest.mock('@librechat/client', () => ({
   ...jest.requireActual('@librechat/client'),

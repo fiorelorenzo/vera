@@ -162,6 +162,28 @@ describe('/api/artifacts', () => {
       ]);
     });
 
+    it('show an artifact published before the reader joined as already seen, unless it names them', async () => {
+      const reader = { ...SESSION, id: 'uNew', email: 'new@example.com', createdAt: '2026-10-20' };
+      publish(root, 'for-all', { userId: 'uOld', share: { everyone: true, users: [] } });
+      publish(root, 'named-me', {
+        userId: 'uOld',
+        createdAt: '2026-10-19T07:00:00Z',
+        share: { everyone: true, users: ['uNew'] },
+      });
+      publish(root, 'later', {
+        userId: 'uOld',
+        createdAt: '2026-10-21T07:00:00Z',
+        share: { everyone: true, users: [] },
+      });
+      mockUser = reader;
+      const res = await request(app).get('/api/artifacts/items');
+      expect(Object.fromEntries(res.body.items.map((i) => [i.slug, i.seen]))).toEqual({
+        'for-all': true,
+        'named-me': false,
+        later: false,
+      });
+    });
+
     it('serve a thumbnail as a PNG that is nothing else', async () => {
       publish(root, 'good-one');
       fs.writeFileSync(path.join(root, 'good-one', 'thumb.png'), PNG);
