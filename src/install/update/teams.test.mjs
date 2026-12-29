@@ -42,19 +42,22 @@ function state(composeText) {
 test("teams wait for the release a rollback goes back to to know person accounts and team shares", () => {
   const older = state("name: vera\nservices: {}\n");
   const half = state("name: vera\nx-vera-knows: [person-accounts]\n");
+  /* It writes `teamId` and has none of what moves it: a team it closes leaves projects nobody can open. */
+  const readers = state("name: vera\nx-vera-knows: [person-accounts, team-shares, team-projects]\n");
   const knowing = state(
-    "name: vera\nx-vera-knows: [person-accounts, team-shares, team-projects]\n",
+    "name: vera\nx-vera-knows: [person-accounts, team-shares, team-projects, team-owns]\n",
   );
   const fresh = state();
   try {
     assert.equal(teamsRefusal(older, { ownVera: true }), TEAMS_REFUSAL);
     assert.equal(teamsRefusal(half, { ownVera: true }), TEAMS_REFUSAL);
+    assert.equal(teamsRefusal(readers, { ownVera: true }), TEAMS_REFUSAL);
     assert.equal(teamsRefusal(knowing, { ownVera: true }), null);
     assert.equal(teamsRefusal(fresh, { ownVera: true }), null);
     /* and, until people of a team have a Vera of their own, everywhere */
     assert.equal(teamsRefusal(knowing), TEAMS_REFUSAL);
   } finally {
-    for (const dir of [older, half, knowing, fresh])
+    for (const dir of [older, half, readers, knowing, fresh])
       rmSync(dir, { recursive: true, force: true });
   }
 });

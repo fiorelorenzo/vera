@@ -10,7 +10,9 @@ La riga compare solo dove puoi creare un team. Quando sei in un team, lì vedi i
 
 ## Cosa è condiviso con il team
 
-Nella pagina del team, in **Condivisi**, ci sono i progetti e le chat dati al team, ciascuno con chi l'ha condiviso. Toglilo dal menu accanto, se è tuo o se il tuo ruolo lo permette: resta di chi l'ha condiviso. Negli elenchi ogni progetto compare una volta: tra i tuoi, sotto il primo dei tuoi team a cui è stato dato, o tra quelli condivisi con te.
+Nella pagina del team, in **Condivisi**, ci sono i progetti e le chat dati al team, ciascuno con chi l'ha condiviso. Toglilo dal menu accanto, se è tuo o se il tuo ruolo lo permette. Negli elenchi ogni progetto compare una volta: tra i tuoi, sotto il primo dei tuoi team a cui è stato dato, o tra quelli condivisi con te.
+
+Un progetto dato a un team che è stato creato diventa del team. Chi lo gestisce (un ruolo che può cambiarne le impostazioni) se ne occupa come un proprietario, e tutti gli altri, tu compreso, hanno ciò che il team o una condivisione concede. Resta al team se ne esci o se il tuo account viene cancellato, e se ne va con il team solo quando viene cancellata la sua ultima persona. Toglierlo chiude ogni condivisione e lo restituisce, privato, a chi l'aveva portato se è ancora nel team, altrimenti a chi lo toglie; fallo da solo, prima di ogni altra modifica a chi lo vede. Chiudere il team lo dà a chi lo chiude. Quando lo dai, i collegamenti al tracker e i sotto-progetti si staccano. Se l'installazione spegne i team, il progetto torna tuo finché non li riaccende. Una chat condivisa, e ciò che è dato a tutta l'installazione, resta tuo. Un file allegato al progetto lo legge ancora solo chi l'ha allegato.
 
 Chi può modificare un progetto tramite un team di cui fa parte può cambiarne anche le **Istruzioni**. L'accesso in modifica dato a una persona per nome o per ruolo non basta. **Versioni precedenti**, sotto il testo, mostra cosa ha sostituito ogni modifica; **Usa questo testo** lo rimette nel campo, e non cambia nulla finché non premi **Salva**. Il proprietario può svuotare le versioni con **Cancella**.
 

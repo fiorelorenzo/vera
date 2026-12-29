@@ -10,6 +10,10 @@ const mockRights = { people: true, everyone: false };
 let mockData: { principals: TPrincipal[]; public: boolean } | undefined;
 let mockReadError: Error | null = null;
 
+jest.mock('@tanstack/react-query', () => ({
+  ...jest.requireActual('@tanstack/react-query'),
+  useQueryClient: () => ({ invalidateQueries: jest.fn() }),
+}));
 jest.mock('~/hooks', () => ({
   useLocalize: () => (key: string, options?: Record<string, unknown>) =>
     options == null ? key : `${key} ${JSON.stringify(options)}`,

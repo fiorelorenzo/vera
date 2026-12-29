@@ -6,12 +6,16 @@ import { TEAMS_KEY } from '~/data-provider/Teams';
 import ConfirmDialog from './ConfirmDialog';
 import { useLocalize } from '~/hooks';
 
-/** The yes before a member takes a project or a chat out of one of their teams; it stays with whoever shared it. */
+/**
+ * The yes before a member takes a project or a chat out of one of their teams. It stays with whoever shared it; a project the
+ * team owns goes back to whom it came from.
+ */
 export default function TeamTakeOut({
   resourceType,
   resourceId,
   name,
   team,
+  returnsTo,
   onClose,
   onDone,
 }: {
@@ -21,6 +25,8 @@ export default function TeamTakeOut({
   name: string;
   /** The team it is taken out of; null while nothing is asked. */
   team: { id: string; name: string } | null;
+  /** Set where the team owns it: who it goes back to, empty where their name is not known here. */
+  returnsTo?: string;
   onClose: () => void;
   /** Once it is out, for a page the person may not reach any more. */
   onDone?: () => void;
@@ -52,6 +58,20 @@ export default function TeamTakeOut({
     onClose();
     onDone?.();
   };
+  let body = localize(
+    resourceType === ResourceType.PROJECT
+      ? 'com_audience_team_take_out_body'
+      : 'com_audience_chat_team_take_out_body',
+    { team: team.name },
+  );
+  if (returnsTo != null) {
+    body = localize(
+      returnsTo === ''
+        ? 'com_audience_team_take_out_owned'
+        : 'com_audience_team_take_out_owned_named',
+      { name: returnsTo },
+    );
+  }
   return (
     <ConfirmDialog
       open
@@ -63,14 +83,7 @@ export default function TeamTakeOut({
       destructive
       testId="team-take-out"
     >
-      <p>
-        {localize(
-          resourceType === ResourceType.PROJECT
-            ? 'com_audience_team_take_out_body'
-            : 'com_audience_chat_team_take_out_body',
-          { team: team.name },
-        )}
-      </p>
+      <p>{body}</p>
     </ConfirmDialog>
   );
 }

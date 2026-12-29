@@ -6,6 +6,7 @@ const express = require('express');
 const request = require('supertest');
 const mongoose = require('mongoose');
 const { MongoMemoryServer } = require('mongodb-memory-server');
+const { createTeamHoldings } = require('@librechat/api');
 const { runAsSystem, tenantStorage, createModels } = require('@librechat/data-schemas');
 const { AccessRoleIds, ResourceType, PrincipalType } = require('librechat-data-provider');
 
@@ -27,6 +28,19 @@ jest.mock('~/server/middleware/requireJwtAuth', () => (req, res, next) => {
 });
 /* The gates against abuse, which judge the address and the browser a test request has neither of. */
 const mockNotify = jest.fn(async () => null);
+/* What the team routes reach beyond the database: no mail, and nobody being erased unless a test says who. */
+const mockGoing = new Set();
+jest.mock('~/server/services/tenantMail', () => ({
+  ...jest.requireActual('~/server/services/tenantMail'),
+  mailOn: () => false,
+}));
+jest.mock('~/server/services/tenantAccountMail', () => ({
+  defaultAccountMail: () => ({ teamHandedOn: async () => {} }),
+}));
+jest.mock('~/server/services/tenantErasure', () => ({
+  isErasingAddress: async (email) => mockGoing.has(email),
+  erasingAddresses: async () => mockGoing,
+}));
 jest.mock('~/server/services/TenantEscalationClient', () => ({
   shareNotify: (...args) => mockNotify(...args),
 }));
@@ -172,6 +186,7 @@ beforeAll(async () => {
   app.use(express.json());
   app.use('/api/permissions', require('../accessPermissions'));
   app.use('/api/projects', require('../projects'));
+  app.use('/api/tenant/teams', require('../tenantTeams'));
 });
 
 afterAll(async () => {
@@ -185,12 +200,13 @@ afterAll(async () => {
   await mongoServer.stop();
 });
 
-beforeEach(async () => {
+async function seed() {
   process.env.TENANT_ACCESS = JSON.stringify(TENANT);
   await Promise.all(
     Object.values(mongoose.connection.collections).map((each) => each.deleteMany({})),
   );
   mockUsers.clear();
+  mockGoing.clear();
   await methods.seedDefaultRoles();
   await methods.updateAccessPermissions('USER', { SHARED_LINKS: { CREATE: true, SHARE: true } });
   await tenant('alpha', () => methods.ensureHomeTeam());
@@ -210,7 +226,9 @@ beforeEach(async () => {
     closed: await makeTeam('Gone', { closedAt: new Date() }),
     foreign: await makeTeam('Elsewhere', {}, 'beta'),
   };
-  for (const teamId of [teams.made, teams.strict, teams.closed, teams.foreign]) {
+  /* Ada runs the made team: a project given to it is the team's, and hers to run as its owner. */
+  await join(teams.made, people.ada, ['owner']);
+  for (const teamId of [teams.strict, teams.closed, teams.foreign]) {
     await join(teamId, people.ada);
   }
   await join(teams.made, people.bea);
@@ -219,7 +237,9 @@ beforeEach(async () => {
     methods.createChatProject(people.ada.id, { name: 'Plan' }),
   );
   things = { project: String(project._id), chat: await sharedChat(people.ada) };
-});
+}
+
+beforeEach(seed);
 
 describe('giving a thing to a team', () => {
   it('writes one grant, changes its level in place, and records each', async () => {
@@ -305,11 +325,11 @@ describe('giving a thing to a team', () => {
       teamId: String(teams.made),
       accessRoleId: VIEW,
     };
-    await expect(as(quin, () => teamShares.grantToTeam(share))).rejects.toMatchObject({
+    await expect(as(quin, () => teamShares.grantToTeams([share]))).rejects.toMatchObject({
       code: 'sharing',
     });
     await expect(
-      as(quin, () => teamShares.grantToTeam({ ...share, resourceType: ResourceType.AGENT })),
+      as(quin, () => teamShares.grantToTeams([{ ...share, resourceType: ResourceType.AGENT }])),
     ).rejects.toMatchObject({ code: 'team_not_for_this' });
     expect(await rows(theirs._id)).toEqual([]);
     const own = { ...share, req: { user: people.ada }, resourceId: things.project };
@@ -325,15 +345,13 @@ describe('giving a thing to a team', () => {
     });
     await expect(
       as(people.ada, () =>
-        lenient.grantToTeam({
-          ...own,
-          req: { user: { ...people.ada, role: 'GUEST' } },
-          teamId: String(teams.home),
-        }),
+        lenient.grantToTeams([
+          { ...own, req: { user: { ...people.ada, role: 'GUEST' } }, teamId: String(teams.home) },
+        ]),
       ),
     ).rejects.toMatchObject({ code: 'not_found' });
     /* The writer notes a shared project itself, for the door that is not the route: an erasure passes it on. */
-    await as(people.ada, () => teamShares.grantToTeam(own));
+    await as(people.ada, () => teamShares.grantToTeams([own]));
     await expect(
       models.VeraTeam.db.collection('tenantsharedprojects').countDocuments({ _id: things.project }),
     ).resolves.toBe(1);
@@ -342,7 +360,7 @@ describe('giving a thing to a team', () => {
     const { bea } = people;
     await expect(
       as(bea, () =>
-        teamShares.grantToTeam({ ...share, req: { user: bea }, resourceId: things.project }),
+        teamShares.grantToTeams([{ ...share, req: { user: bea }, resourceId: things.project }]),
       ),
     ).rejects.toMatchObject({ code: 'not_found' });
     expect(await rows()).toEqual([]);
@@ -362,14 +380,17 @@ describe('taking a thing back from a team', () => {
     await models.AuditLog.collection.deleteMany({});
   });
 
-  it('is the owner’s, in the team or not, and needs no sharing', async () => {
+  it('is the owner’s for a chat, in the team or not, and needs no sharing', async () => {
     const { ada } = people;
+    const { _id } = things.chat;
+    await put(ada, ResourceType.SHARED_LINK, _id, {
+      updated: [toTeam(teams.made, AccessRoleIds.SHARED_LINK_VIEWER)],
+    }).expect(200);
     await models.VeraMembership.collection.deleteOne({ userId: ada._id, teamId: teams.made });
     await models.User.updateOne({ _id: ada._id }, { $set: { email: 'hush@example.com' } });
     ada.email = 'hush@example.com';
-    await takeBack(ada, teams.made).expect(200);
-    expect(await rows()).toEqual([]);
-    expect(await audited()).toEqual(['acl.revoked team success']);
+    await takeBack(ada, teams.made, ResourceType.SHARED_LINK, _id).expect(200);
+    expect(await rows(_id)).toEqual([]);
   });
 
   it('is a member’s who may take things out, whose chats then leave the project', async () => {
@@ -477,14 +498,14 @@ describe('a take-out that names what it may not', () => {
 
   it('takes back before it gives, so a request that fails part way leaves less open', async () => {
     const { ada } = people;
-    await give(ada, teams.made).expect(200);
+    await give(ada, teams.home).expect(200);
     const { teamShares } = require('~/server/services/tenantTeamShares');
     const failing = jest
-      .spyOn(teamShares, 'grantToTeam')
+      .spyOn(teamShares, 'grantToTeams')
       .mockRejectedValueOnce(new Error('the database went away'));
     await put(ada, ResourceType.PROJECT, things.project, {
-      updated: [toTeam(teams.home, VIEW)],
-      removed: [toTeam(teams.made)],
+      updated: [toTeam(teams.made, VIEW)],
+      removed: [toTeam(teams.home)],
     }).expect(400);
     failing.mockRestore();
     expect(await rows()).toEqual([]);
@@ -506,7 +527,9 @@ describe('what a member is offered to take out', () => {
     await give(ada, teams.home).expect(200);
     await join(teams.made, cal, ['a-role-of-nothing']);
 
-    expect(await offered(bea)).toEqual([{ id: String(teams.made), name: 'Rebase' }]);
+    expect(await offered(bea)).toEqual([
+      { id: String(teams.made), name: 'Rebase', returnsTo: 'Ada' },
+    ]);
     expect(await offered(cal)).toEqual([]);
     expect(await offered(dan)).toEqual([]);
 
@@ -671,12 +694,17 @@ describe('the instructions of a project given to a team', () => {
       updated: [{ type: 'user', id: dan.id, accessRoleId: AccessRoleIds.PROJECT_EDITOR }],
     }).expect(200);
     await takeBack(ada, teams.made).expect(200);
+    /* Taken out of the team that owns it, it is private again: the named editor went with the team. */
+    await request(app).get(url()).set('x-user', dan.id).expect(404);
+    await put(ada, ResourceType.PROJECT, things.project, {
+      updated: [{ type: 'user', id: dan.id, accessRoleId: AccessRoleIds.PROJECT_EDITOR }],
+    }).expect(200);
     expect(await read(dan)).not.toHaveProperty('instructionsTeam');
     await write(dan, 'No.', (await read(dan)).contextRevision ?? 0).expect(403);
   });
 });
 
-describe('a project a team owns (`teamId`, which nothing writes yet)', () => {
+describe('who may do what with a project a team owns', () => {
   const url = () => `/api/projects/${things.project}`;
   const projectId = () => new mongoose.Types.ObjectId(things.project);
   const status = async (user, method, path = '', body) =>
@@ -817,22 +845,731 @@ describe('a project a team owns (`teamId`, which nothing writes yet)', () => {
   });
 });
 
-describe('with teams off', () => {
-  it('refuses to give and a member’s take-out, and leaves the owner the list and the way back', async () => {
-    const { ada, bea } = people;
-    await give(ada, teams.made).expect(200);
-    process.env.TENANT_ACCESS = JSON.stringify({ ...TENANT, teams: undefined });
+describe('a team’s project as it changes hands, stopped at each write and run again', () => {
+  const WATCHED = new Set([
+    'chatprojects',
+    'veraprojectversions',
+    'aclentries',
+    'conversations',
+    'verateams',
+    'veramemberships',
+    'verateamgives',
+    'files',
+  ]);
+  const WRITES = [
+    'insertOne',
+    'insertMany',
+    'updateOne',
+    'updateMany',
+    'deleteOne',
+    'deleteMany',
+    'findOneAndUpdate',
+    'findOneAndDelete',
+    'replaceOne',
+    'bulkWrite',
+  ];
+  /* What says when, or names a record the seed made again: nothing a mover decides. */
+  const UNSAID = new Set([
+    'createdAt',
+    'updatedAt',
+    'grantedAt',
+    'at',
+    '__v',
+    'contextRevision',
+    'roleId',
+    'joinedAt',
+    'closedAt',
+    'givenAt',
+  ]);
+  const succession = () => require('~/server/services/tenantTeamSuccession');
+  const nobodyElse = { erasing: async () => new Set() };
+  const projects = () => models.ChatProject.collection;
+  const oid = (id) => new mongoose.Types.ObjectId(id);
+  const record = (id = things.project) => projects().findOne({ _id: oid(id) });
 
-    await give(ada, teams.home).expect(404);
-    await takeBack(bea, teams.made).expect(404);
+  /** Runs `run`, its `at`th write to what a mover touches failing, and answers how many writes it came to. */
+  async function cut(at, run) {
+    let count = 0;
+    const prototype = mongoose.mongo.Collection.prototype;
+    const spies = WRITES.map((operation) => {
+      const real = prototype[operation];
+      return jest.spyOn(prototype, operation).mockImplementation(function (...args) {
+        if (WATCHED.has(this.collectionName) && ++count === at) {
+          return Promise.reject(new Error('cut'));
+        }
+        return real.apply(this, args);
+      });
+    });
+    try {
+      await run();
+    } catch (error) {
+      if (at === Infinity) {
+        throw error;
+      }
+    } finally {
+      spies.forEach((spy) => spy.mockRestore());
+    }
+    return count;
+  }
+
+  /** What is there, with every seeded id by its name and nothing that says when. */
+  async function state(names) {
+    const found = {};
+    const only = {
+      aclentries: { resourceType: 'project' },
+      conversations: { conversationId: 'filed' },
+    };
+    const inOrder = (row) => Object.fromEntries(Object.entries(row).sort());
+    for (const name of WATCHED) {
+      const rows = await mongoose.connection
+        .collection(name)
+        .find(only[name] ?? {})
+        .toArray();
+      found[name] = rows
+        .map((row) =>
+          JSON.stringify(
+            inOrder(
+              Object.fromEntries(
+                Object.entries(row).filter(
+                  ([key]) => !UNSAID.has(key) && (name === 'chatprojects' || key !== '_id'),
+                ),
+              ),
+            ),
+            (_key, value) =>
+              typeof value === 'string' && names.has(value) ? names.get(value) : value,
+          ),
+        )
+        .sort();
+    }
+    return found;
+  }
+
+  /*
+   * A chat a stopped run left filed where its person cannot open it is taken out at their next list, which is also what keeps
+   * the chat filed here from depending on when the detach of an earlier permissions write ran.
+   */
+  const listed = () => as(people.dan, () => methods.listChatProjects(people.dan.id));
+
+  /**
+   * `arrange` seeds and answers `run`, the change as whoever asked for it would ask again, and `names`. Every cut followed by a
+   * second run must leave what one clean run leaves.
+   */
+  async function survivesEveryCut(arrange) {
+    await seed();
+    const clean = await arrange();
+    const writes = await cut(Infinity, clean.run);
+    await listed();
+    const wanted = await state(clean.names);
+    expect(writes).toBeGreaterThan(0);
+    for (let at = 1; at <= writes; at++) {
+      await seed();
+      const again = await arrange();
+      await cut(at, again.run);
+      /* Asked again, as whoever asked would; a change already made may be answered as any other ask of theirs. */
+      await again.run().catch(() => undefined);
+      await listed();
+      expect([at, await state(again.names)]).toEqual([at, wanted]);
+    }
+    return writes;
+  }
+
+  const names = (extra = {}) =>
+    new Map(
+      Object.entries({
+        ...Object.fromEntries(Object.entries(people).map(([name, user]) => [name, user.id])),
+        ...Object.fromEntries(Object.entries(teams).map(([name, id]) => [name, String(id)])),
+        project: things.project,
+        ...extra,
+      }).map(([name, id]) => [id, name]),
+    );
+
+  /** Ada's project under a parent of hers, with a child, a tracker link, a named reader and an earlier instruction. */
+  async function ofAda() {
+    const { ada, dan } = people;
+    const parent = await as(ada, () => methods.createChatProject(ada.id, { name: 'Parent' }));
+    const child = await as(ada, () => methods.createChatProject(ada.id, { name: 'Child' }));
+    await projects().updateOne(
+      { _id: oid(things.project) },
+      {
+        $set: {
+          parentProjectId: String(parent._id),
+          trackerLinks: [{ server: 's', kind: 'linear', id: '1', name: 'Hers' }],
+          file_ids: ['ada-file'],
+        },
+      },
+    );
+    await projects().updateOne({ _id: child._id }, { $set: { parentProjectId: things.project } });
+    await models.Conversation.collection.insertOne({
+      tenantId: 'alpha',
+      conversationId: 'filed',
+      user: dan.id,
+      chatProjectId: things.project,
+    });
+    await models.VeraProjectVersion.collection.insertOne({
+      tenantId: 'alpha',
+      projectId: oid(things.project),
+      user: ada.id,
+      by: ada.id,
+      at: new Date(),
+      text: 'Before.',
+    });
+    await put(ada, ResourceType.PROJECT, things.project, {
+      updated: [{ type: 'user', id: dan.id, accessRoleId: VIEW }],
+    }).expect(200);
+    return names({ parent: String(parent._id), child: String(child._id) });
+  }
+
+  /** The same project once it is the team's. */
+  async function theTeams() {
+    const known = await ofAda();
+    await give(people.ada, teams.made, EDIT).expect(200);
+    return known;
+  }
+
+  const ask = (response) =>
+    response.then((answer) => {
+      if (answer.status !== 200) {
+        throw new Error(`answered ${answer.status}`);
+      }
+    });
+
+  it('gives a project to a made team: the team’s, out of its person’s tree, without their links', async () => {
+    await survivesEveryCut(async () => ({
+      names: await ofAda(),
+      run: () => ask(give(people.ada, teams.made, EDIT)),
+    }));
+    const given = await record();
+    expect(given).toMatchObject({ teamId: teams.made, user: people.ada.id });
+    expect(given).not.toHaveProperty('parentProjectId');
+    expect(given).not.toHaveProperty('trackerLinks');
+    expect(await projects().countDocuments({ parentProjectId: { $exists: true, $ne: null } })).toBe(
+      0,
+    );
+  });
+
+  it('gives nothing away for the installation’s own team', async () => {
+    await give(people.ada, teams.home).expect(200);
+    expect(await record()).not.toHaveProperty('teamId');
+  });
+
+  it('takes it out by a member: private again to whom it came from', async () => {
+    await survivesEveryCut(async () => ({
+      names: await theTeams(),
+      run: () => ask(takeBack(people.bea, teams.made)),
+    }));
+    expect(await record()).toMatchObject({ user: people.ada.id });
+    expect(await record()).not.toHaveProperty('teamId');
+    expect(await rows()).toEqual([]);
+  });
+
+  it('closes its team: private to whoever closes it', async () => {
+    await survivesEveryCut(async () => ({
+      names: await theTeams(),
+      run: () =>
+        as(people.bea, async () => {
+          const [holding] = createTeamHoldings(methods);
+          await holding.move(String(teams.made), people.bea.id);
+          await methods.closeTeam(String(teams.made));
+        }),
+    }));
+    expect(await record()).toMatchObject({ user: people.bea.id });
+    expect(await record()).not.toHaveProperty('teamId');
+    expect(await rows()).toEqual([]);
+    expect((await models.VeraProjectVersion.collection.findOne()).user).toBe(people.bea.id);
+  });
+
+  it('passes to whoever runs the team when whom it came from leaves', async () => {
+    await survivesEveryCut(async () => {
+      const known = await theTeams();
+      await join(teams.made, people.dan, ['owner']);
+      await models.VeraMembership.collection.deleteOne({
+        teamId: teams.made,
+        userId: people.ada._id,
+      });
+      return {
+        names: known,
+        run: () =>
+          runAsSystem(() =>
+            succession().handOnProjects(String(teams.made), people.ada.id, nobodyElse),
+          ),
+      };
+    });
+    expect(await record()).toMatchObject({ user: people.dan.id, teamId: teams.made });
+    expect((await models.VeraProjectVersion.collection.findOne()).user).toBe(people.dan.id);
+  });
+
+  it('closes its team by the route: the closer’s, asked again wherever it stops', async () => {
+    await survivesEveryCut(async () => {
+      const known = await theTeams();
+      await join(teams.made, people.dan, ['owner']);
+      /* No chat here: the one filed is its own person's who closes, and the other movers hold what becomes of it. */
+      await models.Conversation.collection.deleteMany({});
+      await tenant('alpha', () =>
+        methods.giveToTeam(String(teams.made), 'connector', 'tracker', people.ada.id),
+      );
+      return {
+        names: known,
+        run: () =>
+          ask(
+            request(app)
+              .post(`/api/tenant/teams/${teams.made}/close`)
+              .set('x-user', people.dan.id)
+              .send({ name: 'Rebase' }),
+          ),
+      };
+    });
+    expect(await record()).toMatchObject({ user: people.dan.id });
+    expect(await record()).not.toHaveProperty('teamId');
+    expect(await models.VeraMembership.collection.countDocuments({ teamId: teams.made })).toBe(0);
+    expect(await models.VeraTeamGive.collection.countDocuments()).toBe(0);
+    expect(await methods.findTeam(String(teams.made))).toBeNull();
+  });
+
+  it('passes on as its person leaves by the team’s own route', async () => {
+    await survivesEveryCut(async () => {
+      const known = await theTeams();
+      await join(teams.made, people.dan, ['owner']);
+      return {
+        names: known,
+        /* Asked by them again after a stop: once they are out, the route answers as for anybody not in the team. */
+        run: async () => {
+          const { status } = await request(app)
+            .delete(`/api/tenant/teams/${teams.made}/members/${people.ada.id}`)
+            .set('x-user', people.ada.id);
+          if (status !== 204) {
+            throw new Error(`answered ${status}`);
+          }
+        },
+      };
+    });
+    expect(await record()).toMatchObject({ user: people.dan.id, teamId: teams.made });
+    expect(
+      await models.VeraMembership.collection.findOne({
+        teamId: teams.made,
+        userId: people.ada._id,
+      }),
+    ).toBeNull();
+  });
+
+  it('passes on before its person is erased', async () => {
+    await survivesEveryCut(async () => {
+      const known = await theTeams();
+      return {
+        names: known,
+        run: () => runAsSystem(() => succession().handOnProjectsOf(people.ada.id, nobodyElse)),
+      };
+    });
+    expect(await record()).toMatchObject({ user: people.bea.id });
+  });
+
+  it('loses the files of an account deleted, and keeps an id another record still holds', async () => {
+    await survivesEveryCut(async () => {
+      const known = await theTeams();
+      await projects().updateOne(
+        { _id: oid(things.project) },
+        { $set: { file_ids: ['ada-file', 'both'] } },
+      );
+      await models.File.collection.insertMany(
+        [
+          [people.ada._id, 'ada-file'],
+          [people.ada._id, 'both'],
+          [people.bea._id, 'both'],
+        ].map(([user, file_id]) => ({ tenantId: 'alpha', file_id, user })),
+      );
+      return {
+        names: known,
+        run: () => runAsSystem(() => methods.deleteFiles([], people.ada.id)),
+      };
+    });
+    expect(await record()).toMatchObject({ file_ids: ['both'] });
+  });
+
+  it('goes with its person where nobody is left in the team, never to another', async () => {
+    await survivesEveryCut(async () => {
+      const known = await theTeams();
+      await models.VeraMembership.collection.deleteMany({
+        teamId: teams.made,
+        userId: { $ne: people.ada._id },
+      });
+      return {
+        names: known,
+        run: () => runAsSystem(() => succession().handOnProjectsOf(people.ada.id, nobodyElse)),
+      };
+    });
+    expect(await record()).toBeNull();
+    expect(await models.VeraProjectVersion.collection.countDocuments()).toBe(0);
+  });
+});
+
+describe('where a way out meets another, or nobody can take it', () => {
+  const record = () =>
+    models.ChatProject.collection.findOne({ _id: new mongoose.Types.ObjectId(things.project) });
+  const succession = () => require('~/server/services/tenantTeamSuccession');
+  const leave = (user, teamId = teams.made, who = user) =>
+    request(app).delete(`/api/tenant/teams/${teamId}/members/${who.id}`).set('x-user', user.id);
+  const end = (user) =>
+    models.User.collection.updateOne({ _id: user._id }, { $set: { accessEndedAt: new Date() } });
+  /* The erasure's own two steps: the projects, then the ownership of the teams. */
+  const erased = (user) => {
+    mockGoing.add(user.email);
+    return runAsSystem(async () => {
+      await succession().handOnProjectsOf(user.id);
+      await succession().handOnTeams(user.id);
+    });
+  };
+
+  /** Bea's project in the made team, which Ada owns. */
+  async function beas() {
+    const { bea } = people;
+    await models.ChatProject.collection.updateOne(
+      { _id: new mongoose.Types.ObjectId(things.project) },
+      { $set: { user: bea.id } },
+    );
+    await give(bea, teams.made, EDIT).expect(200);
+  }
+
+  it('passes on what came from a person as they leave by the route, asked again after a stop', async () => {
+    const { ada, bea } = people;
+    await beas();
+    const stop = jest.spyOn(methods, 'handOnTeamProjects').mockRejectedValueOnce(new Error('cut'));
+    await leave(bea).expect(500);
+    stop.mockRestore();
+    /* Still a member, so that asking again is theirs to do. */
+    await leave(bea).expect(204);
+    expect(await record()).toMatchObject({ user: ada.id, teamId: teams.made });
+  });
+
+  it('keeps the last owner and what came from them where they are', async () => {
+    const { ada } = people;
+    await give(ada, teams.made).expect(200);
+    await leave(ada).expect(409);
+    expect(await record()).toMatchObject({ user: ada.id });
+  });
+
+  it('leaves the record with somebody in the team when two leave at once', async () => {
+    const { ada, bea, dan } = people;
+    await beas();
+    await join(teams.made, dan, ['administrator']);
+    await Promise.all([leave(bea).expect(204), leave(dan).expect(204)]);
+    expect(await record()).toMatchObject({ user: ada.id, teamId: teams.made });
+  });
+
+  it('waits with the team where its last people are only ended, private to none of them', async () => {
+    const { ada, bea } = people;
+    await give(ada, teams.made, EDIT).expect(200);
+    await end(bea);
+    await erased(ada);
+    expect(await record()).toMatchObject({ user: bea.id, teamId: teams.made });
+    expect(await models.VeraTeam.collection.findOne({ _id: teams.made })).not.toHaveProperty(
+      'closedAt',
+    );
+  });
+
+  it('goes with a team that dies with its last person, whoever else is being erased', async () => {
+    const { ada, bea } = people;
+    await give(ada, teams.made, EDIT).expect(200);
+    mockGoing.add(bea.email);
+    await erased(ada);
+    expect(await record()).toBeNull();
+  });
+
+  it('returns a project only to whom is in the team still, and else to the taker', async () => {
+    const { ada, bea } = people;
+    await beas();
+    await models.VeraMembership.collection.deleteOne({ teamId: teams.made, userId: bea._id });
+    await takeBack(ada, teams.made).expect(200);
+    expect(await record()).toMatchObject({ user: ada.id });
+    expect(await record()).not.toHaveProperty('teamId');
+  });
+
+  it('passes on again what it handed to somebody who left while they were being chosen', async () => {
+    const { ada, dan } = people;
+    await beas();
+    await join(teams.made, dan, ['owner']);
+    const real = methods.handOnTeamProjects;
+    const spy = jest
+      .spyOn(methods, 'handOnTeamProjects')
+      .mockImplementationOnce(async (...args) => {
+        await models.VeraMembership.collection.deleteOne({ teamId: teams.made, userId: ada._id });
+        return real(...args);
+      });
+    await leave(people.bea).expect(204);
+    spy.mockRestore();
+    expect(await record()).toMatchObject({ user: dan.id, teamId: teams.made });
+  });
+
+  it.each([
+    ['a hand-on', (dan) => methods.handOnTeamProjects(String(teams.made), people.ada.id, dan)],
+    ['another close', (dan) => methods.releaseTeamProjects(String(teams.made), dan)],
+  ])(
+    'leaves the earlier instructions with the record where a close beats %s',
+    async (_who, late) => {
+      const { ada, bea, dan } = people;
+      await give(ada, teams.made, EDIT).expect(200);
+      await models.VeraProjectVersion.collection.insertOne({
+        tenantId: 'alpha',
+        projectId: new mongoose.Types.ObjectId(things.project),
+        user: ada.id,
+        by: ada.id,
+        at: new Date(),
+        text: 'Before.',
+      });
+      const real = models.VeraProjectVersion.updateMany.bind(models.VeraProjectVersion);
+      const spy = jest
+        .spyOn(models.VeraProjectVersion, 'updateMany')
+        .mockImplementationOnce(async (...args) => {
+          await methods.releaseTeamProjects(String(teams.made), bea.id);
+          return real(...args);
+        });
+      await runAsSystem(() => late(dan.id));
+      spy.mockRestore();
+      const { user } = await record();
+      expect(user).toBe(bea.id);
+      expect((await models.VeraProjectVersion.collection.findOne()).user).toBe(user);
+    },
+  );
+
+  it('is not a person account’s to take out, though they run the team', async () => {
+    const { ada, dan } = people;
+    await give(ada, teams.made, EDIT).expect(200);
+    await join(teams.made, dan, ['owner']);
+    dan.role = 'PERSON';
+    await takeBack(dan, teams.made).expect(404);
+    const { body } = await request(app)
+      .get(`/api/permissions/project/${things.project}/teams`)
+      .set('x-user', dan.id)
+      .expect(200);
+    expect(body.teams).toEqual([]);
+    expect(await record()).toMatchObject({ user: ada.id, teamId: teams.made });
+  });
+
+  it('removes nothing where somebody leaves and nobody is left to take it on', async () => {
+    const { ada, bea } = people;
+    await beas();
+    await models.VeraMembership.collection.updateOne(
+      { teamId: teams.made, userId: bea._id },
+      { $set: { roles: ['owner'] } },
+    );
+    mockGoing.add(ada.email);
+    await leave(bea).expect(204);
+    expect(await record()).toMatchObject({ user: bea.id, teamId: teams.made });
     expect(await rows()).toEqual([`team ${teams.made} 3`]);
+  });
+
+  it('hands over what was given while its team was closing', async () => {
+    const { ada, bea } = people;
+    await models.ChatProject.collection.updateOne(
+      { _id: new mongoose.Types.ObjectId(things.project) },
+      { $set: { user: bea.id } },
+    );
+    const real = methods.releaseTeamProjects;
+    const spy = jest
+      .spyOn(methods, 'releaseTeamProjects')
+      .mockImplementationOnce(async (...args) => {
+        const moved = await real(...args);
+        await give(bea, teams.made, EDIT).expect(200);
+        return moved;
+      });
+    await request(app)
+      .post(`/api/tenant/teams/${teams.made}/close`)
+      .set('x-user', ada.id)
+      .send({ name: 'Rebase' })
+      .expect(200);
+    spy.mockRestore();
+    expect(await record()).toMatchObject({ user: ada.id });
+    expect(await record()).not.toHaveProperty('teamId');
+    expect(await rows()).toEqual([]);
+  });
+
+  it('gives a project to two teams in one save, the first made one becoming its owner', async () => {
+    const { bea } = people;
+    await join(teams.other, bea);
+    await models.ChatProject.collection.updateOne(
+      { _id: new mongoose.Types.ObjectId(things.project) },
+      { $set: { user: bea.id } },
+    );
+    await put(bea, ResourceType.PROJECT, things.project, {
+      updated: [toTeam(teams.home, VIEW), toTeam(teams.made, EDIT), toTeam(teams.other, VIEW)],
+    }).expect(200);
+    expect(await record()).toMatchObject({ teamId: teams.made, user: bea.id });
+    expect(await rows()).toEqual([
+      `team ${teams.home} 1`,
+      `team ${teams.made} 3`,
+      `team ${teams.other} 1`,
+    ]);
+  });
+
+  it('records every grant a take-out ends, not the team’s alone', async () => {
+    const { ada, dan } = people;
+    await give(ada, teams.made, EDIT).expect(200);
+    await put(ada, ResourceType.PROJECT, things.project, {
+      updated: [{ type: 'user', id: dan.id, accessRoleId: VIEW }],
+    }).expect(200);
+    await takeBack(ada, teams.made).expect(200);
+    expect((await audited()).filter((each) => each.startsWith('acl.revoked')).sort()).toEqual([
+      'acl.revoked team success',
+      'acl.revoked user success',
+    ]);
+  });
+
+  it('refuses the owning team’s removal together with anything else, writing nothing', async () => {
+    const { ada, dan } = people;
+    await give(ada, teams.made, EDIT).expect(200);
+    const answer = await put(ada, ResourceType.PROJECT, things.project, {
+      removed: [toTeam(teams.made)],
+      updated: [{ type: 'user', id: dan.id, accessRoleId: VIEW }],
+    }).expect(400);
+    expect(answer.body.code).toBe('team_one_step');
+    expect(await record()).toMatchObject({ teamId: teams.made });
+    expect(await rows()).toEqual([`team ${teams.made} 3`]);
+  });
+
+  it.each([
+    [
+      'the team is closed',
+      () =>
+        models.VeraTeam.collection.updateOne(
+          { _id: teams.made },
+          { $set: { closedAt: new Date() } },
+        ),
+    ],
+    [
+      'the giver is removed',
+      () =>
+        models.VeraMembership.collection.deleteOne({ teamId: teams.made, userId: people.ada._id }),
+    ],
+    [
+      'the grant is taken back',
+      () => models.AclEntry.collection.deleteMany({ principalType: 'team' }),
+    ],
+  ])('undoes a give when %s while it runs', async (_when, happens) => {
+    const give$ = methods.giveProjectToTeam;
+    const spy = jest.spyOn(methods, 'giveProjectToTeam').mockImplementationOnce(async (...args) => {
+      await happens();
+      return give$(...args);
+    });
+    await give(people.ada, teams.made, EDIT).expect(409);
+    spy.mockRestore();
+    expect(await record()).not.toHaveProperty('teamId');
+    expect(await record()).toMatchObject({ user: people.ada.id });
+    expect(await rows()).toEqual([]);
+  });
+
+  it('records what a give that undoes itself ends of the grants that were there', async () => {
+    const { ada, dan } = people;
+    await put(ada, ResourceType.PROJECT, things.project, {
+      updated: [{ type: 'user', id: dan.id, accessRoleId: VIEW }],
+    }).expect(200);
+    const real = methods.giveProjectToTeam;
+    const spy = jest.spyOn(methods, 'giveProjectToTeam').mockImplementationOnce(async (...args) => {
+      await models.VeraMembership.collection.deleteOne({ teamId: teams.made, userId: ada._id });
+      return real(...args);
+    });
+    await give(ada, teams.made, EDIT).expect(409);
+    spy.mockRestore();
+    expect((await audited()).filter((each) => each.startsWith('acl.revoked')).sort()).toEqual([
+      'acl.revoked team success',
+      'acl.revoked user success',
+    ]);
+  });
+
+  it('does not give again what a take-out stopped after the record left, at the owner’s next read', async () => {
+    const { ada, bea } = people;
+    await give(ada, teams.made, EDIT).expect(200);
+    const stop = jest.spyOn(methods, 'deleteAclEntries').mockRejectedValueOnce(new Error('cut'));
+    await takeBack(bea, teams.made).expect(500);
+    stop.mockRestore();
     const { body } = await request(app)
       .get(`/api/permissions/project/${things.project}`)
       .set('x-user', ada.id)
       .expect(200);
-    expect(body.principals.map((each) => [each.type, each.name])).toEqual([['team', 'Rebase']]);
+    expect(await record()).not.toHaveProperty('teamId');
+    expect(body.projectTeam).toEqual({ detaches: false });
+  });
 
-    await takeBack(ada, teams.made).expect(200);
+  it('finishes a give that stopped after its grant at the owner’s next read, and says whose it is', async () => {
+    const { ada } = people;
+    const spy = jest.spyOn(methods, 'giveProjectToTeam').mockRejectedValueOnce(new Error('cut'));
+    await give(ada, teams.made, EDIT).expect(400);
+    spy.mockRestore();
+    expect(await record()).not.toHaveProperty('teamId');
+    const { body } = await request(app)
+      .get(`/api/permissions/project/${things.project}`)
+      .set('x-user', ada.id)
+      .expect(200);
+    expect(await record()).toMatchObject({ teamId: teams.made });
+    expect(body.projectTeam).toEqual({
+      owning: { id: String(teams.made), name: 'Rebase', returnsTo: 'Ada' },
+      detaches: false,
+    });
+  });
+});
+
+describe('with teams off', () => {
+  it('refuses to give and a member’s take-out, and leaves the owner the list and the way back', async () => {
+    const { ada, bea } = people;
+    await give(ada, teams.home).expect(200);
+    process.env.TENANT_ACCESS = JSON.stringify({ ...TENANT, teams: undefined });
+
+    await give(ada, teams.made).expect(404);
+    await takeBack(bea, teams.home).expect(404);
+    expect(await rows()).toEqual([`team ${teams.home} 3`]);
+    const { body } = await request(app)
+      .get(`/api/permissions/project/${things.project}`)
+      .set('x-user', ada.id)
+      .expect(200);
+    expect(body.principals.map((each) => [each.type, each.name])).toEqual([['team', 'Vera']]);
+
+    await takeBack(ada, teams.home).expect(200);
     expect(await rows()).toEqual([]);
+  });
+
+  it('still names the owning team, and keeps its removal a step of its own', async () => {
+    const { ada, dan } = people;
+    await give(ada, teams.made, EDIT).expect(200);
+    process.env.TENANT_ACCESS = JSON.stringify({ ...TENANT, teams: undefined });
+    const { body } = await request(app)
+      .get(`/api/permissions/project/${things.project}`)
+      .set('x-user', ada.id)
+      .expect(200);
+    expect(body.projectTeam).toEqual({
+      owning: { id: String(teams.made), name: 'Rebase', returnsTo: 'Ada' },
+      detaches: false,
+    });
+    const answer = await put(ada, ResourceType.PROJECT, things.project, {
+      removed: [toTeam(teams.made)],
+      updated: [{ type: 'user', id: dan.id, accessRoleId: VIEW }],
+    }).expect(400);
+    expect(answer.body.code).toBe('team_one_step');
+    expect(await rows()).toEqual([`team ${teams.made} 3`]);
+  });
+
+  it('still takes a deleted account’s files off a team’s project', async () => {
+    const { ada } = people;
+    await give(ada, teams.made).expect(200);
+    const _id = new mongoose.Types.ObjectId(things.project);
+    await models.ChatProject.collection.updateOne({ _id }, { $set: { file_ids: ['ada-file'] } });
+    await models.File.collection.insertOne({
+      tenantId: 'alpha',
+      file_id: 'ada-file',
+      user: ada._id,
+    });
+    process.env.TENANT_ACCESS = JSON.stringify({ ...TENANT, teams: undefined });
+    await runAsSystem(() => methods.deleteFiles([], ada.id));
+    expect((await models.ChatProject.collection.findOne({ _id })).file_ids).toEqual([]);
+  });
+
+  it('leaves a project a team owns to its maker, as before they gave it, and the team’s again after', async () => {
+    const { ada, bea } = people;
+    await give(ada, teams.made).expect(200);
+    process.env.TENANT_ACCESS = JSON.stringify({ ...TENANT, teams: undefined });
+    const url = `/api/projects/${things.project}`;
+    await request(app).patch(url).set('x-user', ada.id).send({ name: 'Mine again' }).expect(200);
+    const listed = await request(app).get('/api/projects').set('x-user', ada.id);
+    expect(listed.body.projects.map((each) => each.name)).toEqual(['Mine again']);
+    await request(app).get(url).set('x-user', bea.id).expect(404);
+    process.env.TENANT_ACCESS = JSON.stringify(TENANT);
+    const again = await request(app).get(url).set('x-user', ada.id).expect(200);
+    expect(again.body).toMatchObject({ name: 'Mine again', teamId: String(teams.made) });
   });
 });

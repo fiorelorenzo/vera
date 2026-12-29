@@ -260,7 +260,9 @@ export async function installPlan(ctx, { docker, visible }) {
 export function adminStatePaths(stateDir) {
   const wanted = ["agents.json", "helper-agents.json", "browser-gate.key", "broker.key", "sandbox-egress.key", "sandbox-jobs.key", "settings", "pages", "watch", "skills",
     // The domain passkeys were made on (`passkey-domain.mjs`): without it a restore onto another domain passes the render's refusal.
-    "passkeys-domain"];
+    "passkeys-domain",
+    // Teams were on (`update/teams.mjs`): what they own is in the database a restore brings back, whatever the tenant file says now.
+    "teams-were-on"];
   const found = existsSync(stateDir) ? readdirSync(stateDir).filter((n) => /^routine-notify.*\.json$/.test(n)) : [];
   return [...wanted, ...found];
 }

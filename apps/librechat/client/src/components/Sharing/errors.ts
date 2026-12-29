@@ -6,6 +6,8 @@ const PERMISSION_ERROR_KEYS: Record<string, TranslationKeys> = {
   PERMISSION_AUDIT_UNAVAILABLE: 'com_ui_permissions_audit_unavailable',
   PRINCIPAL_PREPARATION_FAILED: 'com_ui_permissions_principal_preparation_failed',
   DIRECTORY_VERIFICATION_UNAVAILABLE: 'com_ui_permissions_directory_verification_unavailable',
+  team_one_step: 'com_audience_team_one_step_refused',
+  team_changed: 'com_audience_team_changed',
 };
 
 /** The localized message for a failed permission update, from the stable code the API returns. */

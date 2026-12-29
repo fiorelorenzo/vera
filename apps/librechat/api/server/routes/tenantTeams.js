@@ -12,7 +12,6 @@ const {
   createTeamsHandlers,
   createTeamThings,
   createInviteLimit,
-  teamHoldings,
   createTeamGives,
   personLanguage,
 } = require('@librechat/api');
@@ -25,6 +24,9 @@ const { requireJwtAuth } = require('~/server/middleware');
 const configMiddleware = require('~/server/middleware/config/app');
 const { getAppConfig } = require('~/server/services/Config');
 const db = require('~/models');
+
+const { handOnProjects, holdings } = require('~/server/services/tenantTeamSuccession');
+const { returnsTo } = require('~/server/services/tenantTeamShares');
 
 const router = express.Router();
 
@@ -41,6 +43,7 @@ router.use(express.json({ limit: '8kb' }));
 const handlers = createTeamsHandlers({
   findHomeTeam: db.findHomeTeam,
   findTeam: db.findTeam,
+  findClosedTeam: db.findClosedTeam,
   createTeam: db.createTeam,
   renameTeam: db.renameTeam,
   setTeamRoles: db.setTeamRoles,
@@ -56,7 +59,8 @@ const handlers = createTeamsHandlers({
   mayMake: mayMakeTeam,
   inviteReach,
   homeName: (user) => homeTeamName(user.tenantId),
-  holdings: teamHoldings,
+  holdings: holdings(),
+  handOnTeamThings: (teamId, userId) => handOnProjects(teamId, userId),
   /* As the list of chats shared with a person judges a title. */
   titlePreflight: (req) =>
     createShareContentPreflight(req.config?.filters, {
@@ -67,6 +71,7 @@ const handlers = createTeamsHandlers({
   things: createTeamThings({
     mongoose,
     isOwnerServing: (ownerId, owner) => isOwnerServing(ownerId, { findOwner: async () => owner }),
+    returnsTo,
   }),
   invites: defaultTeamInvites(),
   inviteLimit: createInviteLimit(),

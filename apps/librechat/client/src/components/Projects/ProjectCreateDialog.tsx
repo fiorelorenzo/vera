@@ -253,7 +253,7 @@ export default function ProjectCreateDialog({
             chosen={picked}
             levels={levelsOf(config)}
             disabled={busy}
-            madeTeamStays
+            project={{ detaches: false }}
             onSet={setTeam}
             testId="project-create"
           />

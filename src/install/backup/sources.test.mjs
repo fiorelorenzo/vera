@@ -297,6 +297,7 @@ test("a backup carries neither the coding work's run records nor the sealed GitH
 
 test("a backup carries the domain passkeys were made on, so a restore onto another one is still refused", () => {
   assert.ok(adminStatePaths("/nowhere").includes(basename(passkeyDomainFile("/nowhere"))));
+  assert.ok(adminStatePaths("/nowhere").includes("teams-were-on"));
 });
 
 test("a memory in an outside database is dumped from there, running Hindsight or not, with its place and mark; none is taken half put back, or without the file that names it", async () => {

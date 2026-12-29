@@ -48,6 +48,12 @@ export function setTeamsSwitch(on: (tenantId?: string) => boolean): void {
 /** Whether the tenant of this call has teams. */
 export const teamsHeldOn = (): boolean => teamsSwitch(getTenantId());
 
+/**
+ * The part of a filter by `user` that leaves out what a team owns. Nothing with teams off: what a team owns is then its maker's
+ * again, as before they gave it, since no team can be asked. A cascade that deletes says `teamId: null` itself, on or off.
+ */
+export const heldByNoTeam = (): { teamId?: null } => (teamsHeldOn() ? { teamId: null } : {});
+
 /** The ids of the teams `account` (the account `userId` names) is in now: two indexed reads at most. */
 export async function teamIdsOf(
   mongoose: typeof import('mongoose'),
@@ -96,8 +102,9 @@ export interface TeamGrant {
 const writing = new AsyncLocalStorage<TeamGrant>();
 
 /**
- * Lets `write` write the one grant it names. For the one writer of grants to teams alone (`packages/api`, `tenant/teamShares.ts`),
- * which checks who gives what to which team: every other write of such a grant is refused.
+ * Lets `write` write the one grant it names. For the one writer of grants to teams (`packages/api`, `tenant/teamShares.ts`), which
+ * checks who gives what to which team, and for the mark a take-out leaves on the row it is about to remove
+ * (`methods/teamProjects.ts`): every other write of such a grant is refused.
  */
 export function writingTeamGrant<T>(grant: TeamGrant, write: () => PromiseLike<T>): Promise<T> {
   /* Awaited inside: a query runs when it is awaited, not when it is made. */

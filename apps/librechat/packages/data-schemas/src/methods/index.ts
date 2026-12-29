@@ -22,6 +22,7 @@ import type { ClearFileCodeEnvRefsParams } from '~/types/file';
 import type { FileStorageMethods } from './fileStorage';
 import { createToolApprovalGrantMethods } from './toolApprovalGrant';
 import { createTeamMethods, type TeamMethods } from './team'; // TENANT-ONLY
+import { createTeamProjectMethods, type TeamProjectMethods } from './teamProjects'; // TENANT-ONLY
 import { createScheduleMCPConsentStorage } from './scheduleConsent';
 export { createScheduleMCPConsentStorage } from './scheduleConsent';
 export type { ScheduleMCPConsentStorage, ScheduleConsentSnapshot } from './scheduleConsent';
@@ -339,6 +340,7 @@ export type AllMethods = PermissionPrincipalStorage &
   SubagentContentMethods &
   ToolApprovalGrantStorage &
   TeamMethods & // TENANT-ONLY
+  TeamProjectMethods & // TENANT-ONLY
   UserMethods &
   SessionMethods &
   TokenMethods &
@@ -597,6 +599,7 @@ export function createMethods(
     }),
     ...createToolApprovalGrantMethods(mongoose),
     ...createTeamMethods(mongoose), // TENANT-ONLY
+    ...createTeamProjectMethods(mongoose), // TENANT-ONLY
     ...createSessionMethods(mongoose),
     ...createTokenMethods(mongoose),
     ...createTokenListMethods(mongoose),

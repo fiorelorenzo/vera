@@ -33,7 +33,7 @@ import { DOOR_SERVICE, checkVerdict, drained, establishedOn, failureKeepsRelease
 import { installationPulls, updateRefusal } from "./release.mjs";
 import { holdMaintenance } from "../../shared/maintenance.mjs";
 import { retiredProblems } from "../../tenant/retired-fields.mjs";
-import { knowsTeams, markTeamsOn, teamsWereOn } from "./teams.mjs";
+import { knowsTeams, markTeamsOn, teamsRefusal, teamsWereOn } from "./teams.mjs";
 import { appendLog, backupRunning, memoryBusy, currentRecord, previousRecord, readJson, restoreSnapshot, snapshot, updatePaths, writeJson } from "./state.mjs";
 
 /** The longest one request to the browser broker waits for its answer (ms), under the five minutes after which the engine's `fetch` gives up on a silent connection. */
@@ -619,7 +619,8 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
       // What this run leaves to go back to: the release that runs now for an update, the recorded one for a rollback.
       const goesBackTo = plan.kind === "update" ? L.product : join(p.previousDir, "product");
       const teamsOn = tenantFile()?.features?.teams === true;
-      if (teamsOn) markTeamsOn(L.state);
+      // Only where they can be on: a `true` the tenant file is refused for wrote nothing.
+      if (teamsOn && teamsRefusal(L.state) === null) markTeamsOn(L.state);
       if ((teamsOn || teamsWereOn(L.state)) && !knowsTeams(goesBackTo)) {
         throw new UpdateError(`features.teams ${teamsOn ? "is true in tenant.yaml" : "was on here, and what teams own is still here,"} and the release ${plan.kind === "update" ? "that runs now, which a rollback would go back to," : "this goes back to"} does not know person accounts, artifacts shared with a team and projects a team owns${teamsOn ? ": set it to false first" : ""}. Nothing was changed`, { code: "refused" });
       }

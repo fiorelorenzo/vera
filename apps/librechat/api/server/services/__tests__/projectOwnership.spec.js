@@ -28,7 +28,7 @@ const SOURCES = [
 
 /** A call on the model, the collection or what stands for them. */
 const QUERY =
-  /(?:\bChatProject\b\??|modelOf\('ChatProject'\)|models\.ChatProject\??|collection\((?:"|')chatprojects(?:"|')\)|\(await projects\(\)\))\s*(?:\.collection\s*)?\??\.(?:find|findOne|findById|exists|countDocuments|distinct|aggregate|create|insertOne|insertMany|updateOne|updateMany|replaceOne|deleteOne|deleteMany|bulkWrite|findOneAndUpdate|findOneAndDelete|findByIdAndUpdate|findByIdAndDelete)\b|ctx\s*\.models\('ChatProject'\)/g;
+  /(?:\bChatProject\b\??|modelOf\('ChatProject'\)|models\.ChatProject\??|collection\((?:"|')chatprojects(?:"|')\)|\(await projects\(\)\)|\bprojects\(\))\s*(?:\.collection\s*)?\??\.(?:find|findOne|findById|exists|countDocuments|distinct|aggregate|create|insertOne|insertMany|updateOne|updateMany|replaceOne|deleteOne|deleteMany|bulkWrite|findOneAndUpdate|findOneAndDelete|findByIdAndUpdate|findByIdAndDelete)\b|ctx\s*\.models\('ChatProject'\)/g;
 /** The function a call stands in: the nearest one opened above it. `said` is its text up to and a little past each call. */
 const OPENS =
   /^(?: {0,4})(?:export )?(?:async )?(?:function (\w+)|(?:async )?'?([\w-]+)'?\([^;]*\)? *\{?$|const (\w+) = (?:async )?\()/;
@@ -85,7 +85,7 @@ describe('every query of chat projects', () => {
     );
     expect(counts).toEqual(counted);
     for (const [kind] of Object.values(JUDGED)) {
-      expect(['role', 'spares', 'record', 'activity', 'marks', 'blocks']).toContain(kind);
+      expect(['role', 'spares', 'record', 'activity', 'marks', 'blocks', 'mover']).toContain(kind);
     }
   });
 
@@ -93,7 +93,7 @@ describe('every query of chat projects', () => {
     const silent = Object.entries(JUDGED)
       .filter(([, [kind]]) => kind === 'spares')
       .map(([key]) => key)
-      .filter((key) => !found[key]?.some((said) => said.includes('teamId')));
+      .filter((key) => !found[key]?.some((said) => /teamId|heldByNoTeam/.test(said)));
     expect(silent).toEqual([]);
   });
 });
@@ -200,7 +200,11 @@ describe('every query judged `role`, run by a manager the project did not come f
 
   const RUNS = {
     'packages/api/src/tenant/teamThings.ts#installationWork': async () => {
-      const list = createTeamThings({ mongoose, isOwnerServing: async () => true });
+      const list = createTeamThings({
+        mongoose,
+        isOwnerServing: async () => true,
+        returnsTo: async () => '',
+      });
       const things = await as(manager, () =>
         list({ id: manager.id, role: 'USER' }, teamId.toString(), true, async () => ({})),
       );

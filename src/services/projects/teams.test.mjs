@@ -158,5 +158,34 @@ test("a project a team owns is its managers' and nobody's by name, the person it
   assert.deepEqual(await seen("boss"), ["editor", 0]);
   // With teams off no grant to a team counts, and the record is still nobody's by name.
   const off = createRecords({ mongo: database(data) });
-  assert.equal((await off.list(id("bea"))).some((project) => project.id === String(ours)), false);
+  assert.equal((await off.list(id("bea"))).find((project) => project.id === String(ours)).access, "owner");
+  assert.equal((await off.list(id("ada"))).some((project) => project.id === String(ours)), false);
+});
+
+test("a team's project dies with whom it came from only where no other person of the team stays", async () => {
+  const { data, teams, member } = installation();
+  const ours = oid();
+  data.chatprojects.push({ _id: ours, name: "Ours", user: id("bea"), teamId: teams.made, tenantId: "alpha" });
+  data.veramemberships.splice(0, data.veramemberships.length, member(teams.made, "bea"), member(teams.made, "lee"));
+  data.tenanterasures = [];
+  const records = createRecords({ mongo: database(data) });
+  assert.deepEqual(await records.diesWith(id("bea")), []);
+  data.tenanterasures.push({ userId: id("lee"), state: "waiting", tenantId: "alpha" });
+  assert.deepEqual(await records.diesWith(id("bea")), [String(ours)]);
+  data.tenanterasures.length = 0;
+  data.veramemberships.pop();
+  assert.deepEqual(await records.diesWith(id("bea")), [String(ours)]);
+});
+
+test("a team that closes with whom owns it takes every project's pages, the others' too", async () => {
+  const { data, teams, member } = installation();
+  const [hers, theirs] = [oid(), oid()];
+  data.chatprojects.push({ _id: hers, name: "Hers", user: id("bea"), teamId: teams.made, tenantId: "alpha" });
+  data.chatprojects.push({ _id: theirs, name: "Theirs", user: id("lee"), teamId: teams.made, tenantId: "alpha" });
+  data.veramemberships.splice(0, data.veramemberships.length, { ...member(teams.made, "bea"), roles: ["owner"] }, { ...member(teams.made, "lee"), roles: ["member"] });
+  data.tenanterasures = [{ userId: id("bea"), state: "running", tenantId: "alpha" }, { userId: id("lee"), state: "waiting", tenantId: "alpha" }];
+  const records = createRecords({ mongo: database(data) });
+  assert.deepEqual((await records.diesWith(id("bea"))).sort(), [String(hers), String(theirs)].sort());
+  // Who does not own it takes their own alone: it is the owner's erasure that closes the team.
+  assert.deepEqual(await records.diesWith(id("lee")), [String(theirs)]);
 });

@@ -24,6 +24,10 @@ export interface TeamThing {
   from: string;
   /** Whether it is the asker's own. */
   mine: boolean;
+  /** A project this team owns: taken out, it stops being the team's. */
+  owned?: true;
+  /** Of an owned project the asker may take out: the name of who it would go back to, empty where none is known. */
+  returnsTo?: string;
   /** Whether the asker may take it from the team. */
   mayTake: boolean;
 }
@@ -32,6 +36,8 @@ export interface TeamThingsDeps {
   mongoose: typeof import('mongoose');
   /** The view's own question about the owner of a shared chat. */
   isOwnerServing: (ownerId: string, owner: IUser | null) => Promise<boolean>;
+  /** The name of who an owned project goes back to, were `takerId` to take it out of the team now. */
+  returnsTo: (projectId: string, teamId: string, takerId: string) => Promise<string>;
 }
 
 export type ListTeamThings = (
@@ -61,7 +67,11 @@ async function served(title: string, shareId: string, preflight?: ShareContentPr
   }
 }
 
-export function createTeamThings({ mongoose, isOwnerServing }: TeamThingsDeps): ListTeamThings {
+export function createTeamThings({
+  mongoose,
+  isOwnerServing,
+  returnsTo,
+}: TeamThingsDeps): ListTeamThings {
   const methods = createMethods(mongoose);
 
   return (viewer, teamId, takes, preflight) =>
@@ -112,8 +122,10 @@ export function createTeamThings({ mongoose, isOwnerServing }: TeamThingsDeps): 
         owner: string,
         /* What a team owns is nobody's by name. */
         mine = owner === viewer.id,
+        owned = false,
       ) =>
         things.set(id, {
+          ...(owned ? { owned: true as const } : {}),
           kind,
           id,
           name,
@@ -134,6 +146,7 @@ export function createTeamThings({ mongoose, isOwnerServing }: TeamThingsDeps): 
             `/projects/${id}`,
             owner,
             !teamOwned && owner === viewer.id,
+            String(project.teamId) === teamId,
           );
         }
       }
@@ -148,6 +161,13 @@ export function createTeamThings({ mongoose, isOwnerServing }: TeamThingsDeps): 
             add('chat', link._id, link.title ?? '', `/share/${link.shareId}`, owner);
           }
         }),
+      );
+      await Promise.all(
+        [...things.values()]
+          .filter((thing) => thing.owned && thing.mayTake)
+          .map(async (thing) => {
+            thing.returnsTo = await returnsTo(thing.id, teamId, viewer.id);
+          }),
       );
       /* In the order the team was given them, the newest first. */
       return entries.flatMap((entry) => things.get(String(entry.resourceId)) ?? []);

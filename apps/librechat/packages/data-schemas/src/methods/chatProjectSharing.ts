@@ -11,7 +11,13 @@ import type { IAclEntry, IChatProjectDocument, IConversation, IUser } from '~/ty
 import { isValidObjectIdString } from '~/utils/objectId';
 import { installationWork } from '~/tenant/door';
 import { rolesHeld, EXTRA_ROLE_FIELDS, type RoleAccount } from '~/tenant/rolesHeld';
-import { teamIdsOf, teamsHeldOn, TEAM_ACCOUNT_FIELDS, type TeamAccount } from '~/tenant/teamsHeld';
+import {
+  teamIdsOf,
+  teamsHeldOn,
+  heldByNoTeam,
+  TEAM_ACCOUNT_FIELDS,
+  type TeamAccount,
+} from '~/tenant/teamsHeld';
 import { newsSince } from '~/tenant/newsSince';
 
 /** What someone who is not the owner may do with a project. */
@@ -150,7 +156,7 @@ async function withoutEndedOwners(
   for (const project of owned) {
     const owner = String(project.user);
     /* What a team owns keeps opening whoever it came from. */
-    if (ended.has(owner) && project.teamId == null) {
+    if (ended.has(owner) && (project.teamId == null || !teamsHeldOn())) {
       shared.delete(String(project._id));
     } else {
       owners.set(String(project._id), owner);
@@ -208,7 +214,7 @@ export async function detachUnsharedChats(
     const filed = await Conversation.distinct('user', { chatProjectId: projectId });
     for (const user of filed.map(String)) {
       if (
-        (user === project?.user && project.teamId == null) ||
+        (user === project?.user && (project.teamId == null || !teamsHeldOn())) ||
         (await sharedChatProjects(mongoose, user)).has(projectId)
       ) {
         continue;
@@ -244,7 +250,7 @@ export async function leaveUnreachableProjects(
     return;
   }
   const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument>;
-  const own = await ChatProject.find({ user, teamId: null, _id: { $in: others } })
+  const own = await ChatProject.find({ user, ...heldByNoTeam(), _id: { $in: others } })
     .select('_id')
     .lean<Array<{ _id: unknown }>>();
   const owned = new Set(own.map((project) => String(project._id)));

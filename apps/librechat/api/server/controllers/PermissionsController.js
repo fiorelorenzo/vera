@@ -30,7 +30,12 @@ const {
   searchEntraIdPrincipals,
 } = require('~/server/services/GraphApiService');
 const { rosterSearch } = require('~/server/services/tenantChatShare');
-const { teamShares, splitTeams } = require('~/server/services/tenantTeamShares');
+const {
+  teamShares,
+  splitTeams,
+  projectTeamView,
+  ownerNotAlone,
+} = require('~/server/services/tenantTeamShares');
 const { namedBefore, tellNewlyNamed } = require('~/server/services/tenantShareNotify');
 const { tenantActive, homeTeamName } = require('~/server/services/tenantAccess');
 const db = require('~/models');
@@ -94,6 +99,9 @@ const updateResourcePermissions = async (req, res) => {
     }
     for (const principal of teamRemoved) {
       await teamShares.checkRemoval(shareOf(principal));
+    }
+    if (await ownerNotAlone(req)) {
+      return res.status(400).json({ code: 'team_one_step', message: 'team_one_step' });
     }
     const insightsValidation = validateInsightsPermissionUpdates({
       resourceType,
@@ -204,11 +212,12 @@ const updateResourcePermissions = async (req, res) => {
     for (const principal of teamRemoved) {
       await teamShares.removeFromTeam(shareOf(principal));
     }
-    const granted = [];
-    for (const principal of teamUpdated) {
-      const team = await teamShares.grantToTeam(shareOf(principal));
-      granted.push({ type: PrincipalType.TEAM, ...team, accessRoleId: principal.accessRoleId });
-    }
+    const teams = await teamShares.grantToTeams(teamUpdated.map(shareOf));
+    const granted = teamUpdated.map(({ accessRoleId }, index) => ({
+      type: PrincipalType.TEAM,
+      ...teams[index],
+      accessRoleId,
+    }));
 
     const responsePrincipals = sanitizeInsightsPermissionPrincipals({
       resourceType,
@@ -417,6 +426,18 @@ const getResourcePermissions = async (req, res) => {
         publicAccessRoleId: publicPermission.publicAccessRoleId,
       }),
     };
+
+    /* TENANT-ONLY: which team owns a project, for its panel. */
+    if (resourceType === ResourceType.PROJECT) {
+      const projectTeam = await projectTeamView(
+        req,
+        resourceId,
+        response.principals.some((each) => each.type === PrincipalType.TEAM),
+      );
+      if (projectTeam) {
+        response.projectTeam = projectTeam;
+      }
+    }
 
     res.status(200).json(response);
   } catch (error) {

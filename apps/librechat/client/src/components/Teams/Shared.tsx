@@ -120,6 +120,7 @@ export default function Shared({ team }: { team: Team }) {
         resourceId={taking?.id ?? ''}
         name={taking?.name || localize('com_ui_untitled')}
         team={taking == null ? null : { id: team.id, name: team.name }}
+        returnsTo={taking?.returnsTo}
         onClose={() => setTaking(null)}
         onDone={() => void query.refetch()}
       />

@@ -58,15 +58,17 @@ async function giveProject({ store }, id, folder, theirs, out) {
   for (const [path, text] of added) await out.file(`${folder}/your lines in shared pages/${path}`, text);
 }
 
-/** @param {{ records: { list: Function }, store: { ids: Function, versions: Function, files: Function, read: Function, blobAt: Function, addedLines: Function } }} deps */
+/** @param {{ records: { list: Function, teamsOwnedFrom: Function }, store: { ids: Function, versions: Function, files: Function, read: Function, blobAt: Function, addedLines: Function } }} deps */
 export const projectsExporters = ({ records, store }) => ({
   async projects({ userId, addresses }, out) {
     const theirs = new Set([userId, ...addresses].map(lower));
     // A project's name is its owner's: one they only wrote in is told apart by its id.
-    const named = new Map((await records.list(userId)).filter((record) => record.userId === userId && !record.teamId).map((record) => [record.id, record.name]));
+    const named = new Map((await records.list(userId)).filter((record) => record.userId === userId).map((record) => [record.id, record.name]));
     named.set(`frame-${userId}`, "starting pages");
-    // Every repository: one they wrote in and can no longer open still holds what they wrote.
-    for (const id of store.ids()) await giveProject({ store }, id, `projects/${named.has(id) ? `${safeName(named.get(id))} (${id})` : `shared project (${id})`}`, theirs, out);
+    // What they gave a team is the team's, and goes in its folder whole.
+    const given = new Set(await records.teamsOwnedFrom(userId));
+    // Every other repository: one they wrote in and can no longer open still holds what they wrote.
+    for (const id of store.ids().filter((each) => !given.has(each))) await giveProject({ store }, id, `projects/${named.has(id) ? `${safeName(named.get(id))} (${id})` : `shared project (${id})`}`, theirs, out);
   },
 });
 

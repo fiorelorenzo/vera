@@ -13,7 +13,9 @@ async function theirsOf({ records, store }, person) {
   const alone = [];
   for (const record of theirs.filter((each) => !each.everShared)) ((await store.writtenByOthers(record.id, person)) ? written : alone).push(record.id);
   if (written.length > 0) await records.rememberShared(written);
-  return { alone: [...alone, `frame-${person.userId}`], passedOn: theirs.length - alone.length };
+  /* A team's, with nobody else left to run it: it goes with them, as the head removes its record. */
+  const dying = await records.diesWith(person.userId);
+  return { alone: [...alone, ...dying, `frame-${person.userId}`], passedOn: theirs.length - alone.length };
 }
 
 /** The repositories of `store` that hold versions of this person's and of nobody else. */

@@ -189,6 +189,36 @@ describe('two teams', () => {
     }
   });
 
+  it('says who a project the team owns goes back to: its maker while they may have it, else who asks', async () => {
+    const { ChatProject, AclEntry, User } = mongoose.models;
+    const project = await ChatProject.create({
+      name: 'Owned',
+      user: users.cyn.id,
+      teamId: new mongoose.Types.ObjectId(red),
+    });
+    await AclEntry.collection.insertOne({
+      principalType: 'team',
+      principalModel: 'VeraTeam',
+      principalId: new mongoose.Types.ObjectId(red),
+      resourceType: 'project',
+      resourceId: project._id,
+      permBits: 1,
+    });
+    const listed = async () =>
+      (await as('ada', 'get', `/${red}/things`)).body.things.find(
+        (thing) => thing.id === String(project._id),
+      );
+    try {
+      expect(await listed()).toMatchObject({ owned: true, from: 'cyn', returnsTo: 'cyn' });
+      await User.updateOne({ _id: users.cyn._id }, { $set: { accessEndedAt: new Date() } });
+      expect(await listed()).toMatchObject({ owned: true, from: 'cyn', returnsTo: 'ada' });
+    } finally {
+      await User.updateOne({ _id: users.cyn._id }, { $unset: { accessEndedAt: 1 } });
+      await AclEntry.deleteMany({ principalId: red });
+      await ChatProject.deleteOne({ _id: project._id });
+    }
+  });
+
   it('lets nobody give, change or take away a permission they lack', async () => {
     expect((await as('cyn', 'patch', `/${red}`).send({ name: 'x' })).status).toBe(403);
     const up = await as('dan', 'put', `/${red}/members/${users.cyn.id}`).send({ roles: ['owner'] });

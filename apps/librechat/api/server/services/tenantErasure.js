@@ -960,6 +960,7 @@ function defaultErasures() {
         redactAudit: (person) => require('~/models').redactAuditPerson(person),
         forgetOpenings: (userId) => require('~/models').forgetOpenings(userId),
         handOnTeams: (userId) => require('./tenantTeamSuccession').handOnTeams(userId),
+        handOnTeamProjects: (userId) => require('./tenantTeamSuccession').handOnProjectsOf(userId),
         search: createSearchEraser(),
         files: createFileEraser({ folders: { images: paths.imageOutput, uploads: paths.uploads } }),
         exports: require('./tenantExport').defaultExports(),

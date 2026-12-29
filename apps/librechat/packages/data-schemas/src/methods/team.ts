@@ -32,6 +32,8 @@ export interface TeamMethods {
   findHomeTeam: () => Promise<TeamRecord | null>;
   /** An open team by id, or null. */
   findTeam: (teamId: string) => Promise<TeamRecord | null>;
+  /** A closed made team: its memberships are there only where its close has not finished. */
+  findClosedTeam: (teamId: string) => Promise<TeamRecord | null>;
   createTeam: (name: string, ownerId: string) => Promise<TeamRecord>;
   renameTeam: (teamId: string, name: string) => Promise<void>;
   setTeamRoles: (teamId: string, roles: TeamRole[]) => Promise<void>;
@@ -43,8 +45,11 @@ export interface TeamMethods {
   giveToTeam: (teamId: string, kind: TeamGiveKind, ref: string, by: string) => Promise<boolean>;
   /** Takes `ref` back from the team; false where it had not got it. */
   takeFromTeam: (teamId: string, kind: TeamGiveKind, ref: string) => Promise<boolean>;
-  /** Removes what was granted or given to the team, marks it closed and removes who is in it. */
-  closeTeam: (teamId: string) => Promise<void>;
+  /**
+   * Removes what was granted or given to the team, marks it closed and removes who is in it, `beforeMembersGo` run just ahead
+   * of that last step.
+   */
+  closeTeam: (teamId: string, beforeMembersGo?: () => Promise<unknown>) => Promise<void>;
   listTeamMembers: (teamId: string) => Promise<MembershipRecord[]>;
   findMembershipsOfUser: (userId: string) => Promise<MembershipRecord[]>;
   findMembership: (teamId: string, userId: string) => Promise<MembershipRecord | null>;
@@ -65,6 +70,8 @@ export interface TeamMethods {
 export interface HandOnRules {
   /** Those of `userIds` who can own a team: an account that ended, a guest's or one being erased cannot. */
   eligible?: (userIds: string[]) => Promise<string[]>;
+  /** Whether a team nobody can own now stays all the same, for the others in it. */
+  keeps?: (userIds: string[]) => Promise<boolean>;
   /** Run before a team nobody can own is closed. */
   closing?: (teamId: string) => Promise<unknown>;
 }
@@ -114,7 +121,14 @@ export function createTeamMethods(mongoose: typeof import('mongoose')): TeamMeth
     await teams().updateOne({ _id: teamId }, { $set: { roles } });
   };
 
-  const closeTeam: TeamMethods['closeTeam'] = async (teamId) => {
+  const findClosedTeam: TeamMethods['findClosedTeam'] = async (teamId) =>
+    mongoose.isValidObjectId(teamId)
+      ? teams()
+          .findOne({ _id: teamId, kind: 'made', closedAt: { $ne: null } })
+          .lean<TeamRecord | null>()
+      : null;
+
+  const closeTeam: TeamMethods['closeTeam'] = async (teamId, beforeMembersGo) => {
     if ((await teams().exists({ _id: teamId, kind: 'made' })) == null) {
       return;
     }
@@ -133,6 +147,8 @@ export function createTeamMethods(mongoose: typeof import('mongoose')): TeamMeth
     /* And once more: a grant written between the two would be on a closed team, listed to nobody and counted as sharing. */
     await removeGrants();
     await gives().deleteMany({ teamId });
+    /* Last the memberships, so that a close that stopped before them is still somebody's to ask again. */
+    await beforeMembersGo?.();
     await memberships().deleteMany({ teamId });
   };
 
@@ -208,6 +224,7 @@ export function createTeamMethods(mongoose: typeof import('mongoose')): TeamMeth
       let others = (await listTeamMembers(teamId)).filter(
         (member) => String(member.userId) !== userId,
       );
+      const rest = others.map((member) => String(member.userId));
       if (rules.eligible) {
         const able = new Set(await rules.eligible(others.map((member) => String(member.userId))));
         others = others.filter((member) => able.has(String(member.userId)));
@@ -217,6 +234,9 @@ export function createTeamMethods(mongoose: typeof import('mongoose')): TeamMeth
       }
       const heir = others.find((member) => member.roles.includes('administrator')) ?? others[0];
       if (heir == null) {
+        if (await rules.keeps?.(rest)) {
+          continue;
+        }
         await rules.closing?.(teamId);
         await closeTeam(teamId);
       } else {
@@ -235,6 +255,7 @@ export function createTeamMethods(mongoose: typeof import('mongoose')): TeamMeth
     ensureHomeTeam,
     findHomeTeam,
     findTeam,
+    findClosedTeam,
     createTeam,
     renameTeam,
     setTeamRoles,

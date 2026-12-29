@@ -289,4 +289,5 @@ export type {
   TeamMethods,
   HandOnRules,
 } from './methods/team'; // TENANT-ONLY
+export type { TeamProjectMethods, MayReturn } from './methods/teamProjects'; // TENANT-ONLY
 export type { TeamRole } from './models/team'; // TENANT-ONLY

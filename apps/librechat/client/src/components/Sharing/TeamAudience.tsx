@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@librechat/client';
-import { PrincipalType } from 'librechat-data-provider';
-import type { AccessRoleIds, TPrincipal } from 'librechat-data-provider';
+import { PrincipalType, AccessRoleIds } from 'librechat-data-provider';
+import type { TPrincipal } from 'librechat-data-provider';
 import type { Level } from './AudiencePeople';
 import { useTeams, useTeamPeople } from '~/data-provider/Teams';
 import type { Team } from '~/data-provider/Teams';
@@ -31,7 +31,7 @@ export default function TeamAudience({
   chosen,
   levels,
   disabled,
-  madeTeamStays = false,
+  project,
   everyone = false,
   chat = false,
   offers,
@@ -44,8 +44,9 @@ export default function TeamAudience({
   chosen: TPrincipal[];
   levels: Level[];
   disabled: boolean;
-  /** Say that a project given to a made team stays the person's. */
-  madeTeamStays?: boolean;
+
+  /** Set for a project: the team that owns it already, and whether giving it detaches anything. */
+  project?: { owning?: { id: string; name: string }; detaches: boolean };
   /** Everyone has it, so no count of people says anything. */
   everyone?: boolean;
   /** A chat has its own words where the language agrees them with what is shared. */
@@ -135,7 +136,35 @@ export default function TeamAudience({
       }
     }
   }
-  const made = selected.some((id) => teams.some((team) => team.id === id && team.kind === 'made'));
+  /* What the save would do to who owns a project, each line said only where it is so. */
+  const owns: Array<{ key: string; text: string }> = [];
+  const added = selected.filter(
+    (id) =>
+      !held.some((share) => isTeam(share) && share.id === id) &&
+      teams.some((team) => team.id === id && team.kind === 'made'),
+  );
+  if (project?.owning != null && added.some((id) => id !== project.owning?.id)) {
+    owns.push({
+      key: 'owned',
+      text: localize('com_audience_team_still_owned', { team: project.owning.name }),
+    });
+  }
+  if (project != null && project.owning == null && added.length > 0) {
+    owns.push({
+      key: 'becomes',
+      text: localize('com_audience_team_becomes', { team: nameOf(added[0]) }),
+    });
+    const runs = teams.find((team) => team.id === added[0])?.can.includes('settings') === true;
+    const mayEdit = chosen.some(
+      (share) => isTeam(share) && share.accessRoleId === AccessRoleIds.PROJECT_EDITOR,
+    );
+    if (!runs && !mayEdit) {
+      owns.push({ key: 'read', text: localize('com_audience_team_only_read') });
+    }
+    if (project.detaches) {
+      owns.push({ key: 'detaches', text: localize('com_audience_team_detaches') });
+    }
+  }
 
   return (
     <div className="flex flex-col gap-1">
@@ -203,16 +232,23 @@ export default function TeamAudience({
           {localize(chat ? 'com_audience_chat_seen_by' : 'com_audience_seen_by', { count })}
         </p>
       ) : null}
-      {stays.slice(0, LINES).map((line) => (
-        <p key={line} data-testid={`${testId}-still`} className="text-text-secondary text-xs">
-          {line}
+      {/* Out of the team that owns it nobody keeps it, so nobody "still sees it". */}
+      {taken.some((share) => share.id === project?.owning?.id)
+        ? null
+        : stays.slice(0, LINES).map((line) => (
+            <p key={line} data-testid={`${testId}-still`} className="text-text-secondary text-xs">
+              {line}
+            </p>
+          ))}
+      {owns.map((line) => (
+        <p
+          key={line.key}
+          data-testid={`${testId}-${line.key}`}
+          className="text-text-secondary text-xs"
+        >
+          {line.text}
         </p>
       ))}
-      {madeTeamStays && made ? (
-        <p data-testid={`${testId}-stays`} className="text-text-secondary text-xs">
-          {localize('com_audience_team_stays')}
-        </p>
-      ) : null}
     </div>
   );
 }
@@ -227,9 +263,12 @@ export function useTakeBackConfirm({
   draft,
   save,
   chat = false,
+  returnsTo,
   testId,
 }: {
   taken: TPrincipal[];
+  /** Set where one of them owns what is being taken: who it goes back to, empty where no name is known. */
+  returnsTo?: string;
   /** Everything the save would send, as text. */
   draft: string;
   save: () => void;
@@ -267,6 +306,15 @@ export function useTakeBackConfirm({
     setReturnTo(focus);
   };
   const team = taken.map((share) => share.name).join(', ');
+  let body = localize(chat ? 'com_audience_chat_team_take_body' : 'com_audience_team_take_body', {
+    team,
+  });
+  if (returnsTo != null) {
+    body =
+      returnsTo === ''
+        ? localize('com_audience_team_take_out_owned')
+        : localize('com_audience_team_take_out_owned_named', { name: returnsTo });
+  }
   const confirm = shown ? (
     <div
       role="group"
@@ -281,9 +329,7 @@ export function useTakeBackConfirm({
         })}
       </p>
       <p id={bodyId} className="text-text-secondary text-xs">
-        {localize(chat ? 'com_audience_chat_team_take_body' : 'com_audience_team_take_body', {
-          team,
-        })}
+        {body}
       </p>
       <div className="flex justify-end gap-2">
         <Button

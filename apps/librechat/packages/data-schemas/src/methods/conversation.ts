@@ -70,6 +70,7 @@ import { runAfterTransaction } from '~/utils/postCommit';
 import { isValidObjectIdString } from '~/utils/objectId';
 import { decrementTagCounts } from './conversationTag';
 import { deleteChatMatters } from './matter';
+import { heldByNoTeam } from '~/tenant/teamsHeld';
 import logger from '~/config/winston';
 
 const ACTOR_CHECKPOINT_FIELDS = [
@@ -2532,7 +2533,7 @@ export function createConversationMethods(
           const project = await ChatProject.exists({
             _id: new mongoose.Types.ObjectId(candidate),
             user: userId,
-            teamId: null,
+            ...heldByNoTeam(),
           }).session(deps?.saveSession ?? null);
           /** TENANT-ONLY: or a project shared with them. */
           if (project != null || (await sharedChatProjects(mongoose, userId)).has(candidate)) {
@@ -3510,7 +3511,7 @@ export function createConversationMethods(
           $or: [...candidatePairs.values()].map(({ user, projectId }) => ({
             _id: new mongoose.Types.ObjectId(projectId),
             user,
-            teamId: null,
+            ...heldByNoTeam(),
           })),
         })
           .select('_id user')

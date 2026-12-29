@@ -43,6 +43,7 @@ export interface TeamsDeps
     TeamMethods,
     | 'findHomeTeam'
     | 'findTeam'
+    | 'findClosedTeam'
     | 'createTeam'
     | 'renameTeam'
     | 'setTeamRoles'
@@ -64,6 +65,8 @@ export interface TeamsDeps
   inviteReach: (user: IUser) => InviteReach;
   homeName: (user: IUser) => string;
   holdings: TeamHolding[];
+  /** What came to the team from somebody who is no longer in it passes to whoever runs the team. Safe to run again. */
+  handOnTeamThings: (teamId: string, userId: string) => Promise<unknown>;
   /** What a team was given, as the asker may see it (`teamThings.ts`). */
   things: ListTeamThings;
   /** The view's content policy on a chat's title, for the request: a title it refuses is not listed. */
@@ -201,10 +204,10 @@ export function createTeamsHandlers(deps: TeamsDeps): TeamsHandlers {
     };
 
   /** The team of the request as the signed-in person holds it. */
-  async function held(req: TeamRequest) {
+  async function held(req: TeamRequest, find = deps.findTeam) {
     const user = req.user as IUser;
     const teamId = String(req.params.teamId);
-    const team = await deps.findTeam(teamId);
+    const team = await find(teamId);
     if (team == null) {
       return refuse(404, 'not_found');
     }
@@ -227,8 +230,8 @@ export function createTeamsHandlers(deps: TeamsDeps): TeamsHandlers {
   }
 
   /** A made team the person holds `permission` in; the installation's own is changed elsewhere. */
-  async function changing(req: TeamRequest, permission?: TeamPermission) {
-    const found = await held(req);
+  async function changing(req: TeamRequest, permission?: TeamPermission, find = deps.findTeam) {
+    const found = await held(req, find);
     if (found.team.kind === 'home') {
       return refuse(409, 'home_team');
     }
@@ -369,24 +372,34 @@ export function createTeamsHandlers(deps: TeamsDeps): TeamsHandlers {
   };
 
   const close: Handler = async (req, res) => {
-    const { user, team, teamId } = await changing(req, 'close');
+    /* A close that stopped after the team was closed is asked again, by whoever may close: its memberships are still there. */
+    const { user, team, teamId } = await changing(
+      req,
+      'close',
+      async (id) => (await deps.findTeam(id)) ?? deps.findClosedTeam(id),
+    );
     if (nameFrom(req.body?.name, NAME_MAX) !== team.name) {
       return refuse(400, 'name_mismatch');
     }
-    const moved: Array<{ kind: string; count: number }> = [];
-    try {
+    const counts = new Map<string, number>();
+    const move = async () => {
       for (const holding of deps.holdings) {
         const count = await holding.move(teamId, userIdOf(user));
         if (count > 0) {
-          moved.push({ kind: holding.kind, count });
+          counts.set(holding.kind, (counts.get(holding.kind) ?? 0) + count);
         }
       }
+    };
+    try {
+      await move();
+      await deps.invites.forget(teamId);
+      /* And again once it is closed: what was given while the first ran is nobody's otherwise. */
+      await deps.closeTeam(teamId, move);
     } catch (error) {
       logger.error(`[tenant/teams] what team ${teamId} owns could not be handed over`, error);
       return refuse(500, 'close_failed');
     }
-    await deps.invites.forget(teamId);
-    await deps.closeTeam(teamId);
+    const moved = [...counts].map(([kind, count]) => ({ kind, count }));
     await audit(req, 'team.closed', team, {
       moved: moved.map((each) => `${each.kind}:${each.count}`).join(),
     });
@@ -543,16 +556,38 @@ export function createTeamsHandlers(deps: TeamsDeps): TeamsHandlers {
     }
     const target = await deps.findMembership(teamId, userId);
     if (target == null) {
+      /* A removal asked again finishes one that stopped after the membership went. */
+      await deps.handOnTeamThings(teamId, userId);
       return refuse(404, 'not_found');
     }
     if (!leaving && !covers(can, teamPermissions(team.roles, target.roles))) {
       return refuse(403, 'beyond_own');
     }
+    /* Asked before anything moves: the last owner stays, and so does what came from them. */
+    if (owns(target)) {
+      const others = (await deps.listTeamMembers(teamId)).filter(
+        (member) => String(member.userId) !== userId,
+      );
+      if (!others.some(owns)) {
+        return refuse(409, 'last_owner');
+      }
+    }
+    /*
+     * What came from them passes on while they are still in the team, so that a removal which stops here is asked again by
+     * the same person, their own leaving included.
+     */
+    await deps.handOnTeamThings(teamId, userId);
     await keepingAnOwner(
       teamId,
       () => deps.removeMembership(teamId, userId),
       () => deps.restoreMembership(target),
     );
+    /* And once more for what was handed to them meanwhile: best effort, since a take-out never returns to a leaver. */
+    await deps
+      .handOnTeamThings(teamId, userId)
+      .catch((error) =>
+        logger.error(`[tenant/teams] not handed on after leaving ${teamId}`, error),
+      );
     await deps.invites.forgetFrom(teamId, userId);
     await audit(req, 'team.member_removed', team, { userId, left: leaving });
     return res.status(204).end();

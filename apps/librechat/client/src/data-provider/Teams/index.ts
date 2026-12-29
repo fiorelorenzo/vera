@@ -206,6 +206,9 @@ export function useTeamPeople(teamIds: string[]): Map<string, Set<string>> {
  * The teams a member may take a project or a chat out of: asked only of one shared with them, once `ask` is set, and only where
  * one of their teams lets them take things out, which `mayTake` says without asking about the thing.
  */
+/** A team the person may take a thing out of; `returnsTo` where that team owns it: who it goes back to. */
+export type TakeableTeam = { id: string; name: string; returnsTo?: string };
+
 export function useTakeableTeams(
   resourceType: ResourceType.PROJECT | ResourceType.SHARED_LINK,
   resourceId: string,
@@ -213,10 +216,10 @@ export function useTakeableTeams(
 ) {
   const list = useTeams();
   const mayTake = list?.teams.some((team) => team.can.includes('content.take')) === true;
-  const query = useQuery<{ teams: Array<{ id: string; name: string }> }>(
+  const query = useQuery<{ teams: TakeableTeam[] }>(
     [...TEAMS_KEY, 'takeable', resourceType, resourceId],
     () =>
-      request.get<{ teams: Array<{ id: string; name: string }> }>(
+      request.get<{ teams: TakeableTeam[] }>(
         `${apiBaseUrl()}/api/permissions/${resourceType}/${resourceId}/teams`,
       ),
     { enabled: ask && mayTake, retry: false, staleTime: STALE_MS },
@@ -289,6 +292,10 @@ export type TeamThing = {
   from: string;
   mine: boolean;
   mayTake: boolean;
+  /** A project the team owns: taken out, it stops being the team's. */
+  owned?: true;
+  /** Of an owned project that may be taken out: who it would go back to, empty where no name is known. */
+  returnsTo?: string;
 };
 
 export const teamThingsKey = (teamId: string) => [...TEAMS_KEY, 'things', teamId] as const;

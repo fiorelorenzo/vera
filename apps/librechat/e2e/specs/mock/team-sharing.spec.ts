@@ -127,12 +127,31 @@ test('a project is given to a team and taken back after a yes', async ({ page })
   const level = page.getByTestId(`project-share-team-level-${teamId}`);
   await level.click();
   await page.getByRole('option', { name: 'Can edit' }).click();
-  await expect(page.getByTestId('project-share-stays')).toHaveText(
-    'It stays yours. You can take it out, and so can those the team lets.',
+  await expect(page.getByTestId('project-share-becomes')).toHaveText(
+    `It becomes ${TEAM}'s. If you leave, it stays there.`,
   );
   await page.getByTestId('project-share-save').click();
   await expect.poll(grants).toEqual([3]);
   await expect(page.getByTestId('audience-button')).toContainText(TEAM);
+
+  /* Without the grant to share there is no panel: "Stop sharing" in the menu asks what taking it out asks, before it writes. */
+  await page.route('**/api/roles/*', async (route) => {
+    const response = await route.fetch();
+    const role = await response.json();
+    if (role.permissions?.SHARED_LINKS) {
+      role.permissions.SHARED_LINKS.CREATE = false;
+    }
+    await route.fulfill({ response, json: role });
+  });
+  await page.reload();
+  await page.getByRole('button', { name: 'Project options' }).click();
+  await page.getByRole('menuitem', { name: 'Stop sharing' }).click();
+  await expect(page.getByTestId('team-take-out')).toContainText('Nobody else will see it.');
+  expect(await grants()).toEqual([3]);
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await page.unroute('**/api/roles/*');
+  await page.reload();
+  await page.getByTestId('audience-button').click();
 
   await level.click();
   await page.getByRole('option', { name: 'No access' }).click();

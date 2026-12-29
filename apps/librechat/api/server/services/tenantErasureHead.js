@@ -139,6 +139,7 @@ function names(value, wanted) {
  *   decrypt: (value: string) => string,
  *   forgetOpenings: (userId: string) => Promise<number>,
  *   handOnTeams: (userId: string) => Promise<unknown>,
+ *   handOnTeamProjects: (userId: string) => Promise<unknown>,
  * }} deps `eraseAccount` runs the upstream cascade and answers whether there was an account; `revokeConnectorTokens` answers how many
  *   providers would not take a revocation and how many grants were left because another person uses them
  */
@@ -404,6 +405,8 @@ function createHeadEraser(deps) {
     await keepTally();
 
     const results = {};
+    /* What a team owns leaves their hands first, while their account and their files still say what is theirs. */
+    await deps.handOnTeamProjects(userId);
     await passOnProjects(userId, tally, keepTally);
     results['shared-projects'] = done(0, tally.shared?.length ?? 0);
     /** Before the cascade: while the rows are there, a failure here is found again. */
