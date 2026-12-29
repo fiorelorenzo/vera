@@ -20,7 +20,7 @@ Vale entro pochi secondi, senza riavvii. Spostare qualcuno in un altro ruolo, o 
 
 ## Chi crea gli agenti
 
-Tutti, tranne gli ospiti e chi è solo in una squadra, possono creare [i propri agenti](../../use/it/agents.md). Subito dopo un aggiornamento da una versione molto vecchia non ci sono ancora; arrivano con l'aggiornamento successivo. Li creano dalla pagina **Agenti**. Non lo decide nessun permesso né **Cosa vedono in Vera**, e ogni agente è solo di chi l'ha fatto: nemmeno tu lo puoi aprire. Il vecchio editor degli agenti è chiuso, e **Dove si creano gli agenti** non c'è più nelle Impostazioni. Quello che le persone avevano creato con il vecchio editor continua a funzionare dove già lo usano, e la pagina Agenti propone a ognuno di portare i propri. Se `tenant.yaml` contiene ancora `access.agents`, le Impostazioni ti dicono di togliere la riga.
+Tutti, tranne gli ospiti e chi è solo in un team, possono creare [i propri agenti](../../use/it/agents.md). Subito dopo un aggiornamento da una versione molto vecchia non ci sono ancora; arrivano con l'aggiornamento successivo. Li creano dalla pagina **Agenti**. Non lo decide nessun permesso né **Cosa vedono in Vera**, e ogni agente è solo di chi l'ha fatto: nemmeno tu lo puoi aprire. Il vecchio editor degli agenti è chiuso, e **Dove si creano gli agenti** non c'è più nelle Impostazioni. Quello che le persone avevano creato con il vecchio editor continua a funzionare dove già lo usano, e la pagina Agenti propone a ognuno di portare i propri. Se `tenant.yaml` contiene ancora `access.agents`, le Impostazioni ti dicono di togliere la riga.
 
 ## Cambiare o chiudere l'accesso
 

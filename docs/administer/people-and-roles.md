@@ -20,7 +20,7 @@ It takes effect within a few seconds, with nothing restarted. Moving somebody to
 
 ## Who makes agents
 
-Everybody but a guest, and somebody who is only in a team, can make [agents of their own](../use/agents.md). Right after an update from a much older release they are not offered yet; the next update brings them. They make them on the **Agents** page. No permission and nothing under **What they see in Vera** decides it, and each agent is its person's alone: you cannot open it either. The older agent builder is closed, and **Where agents are made** is gone from Settings. What people had made with it keeps working where they already use it, and the Agents page offers each of them to bring theirs over. If `tenant.yaml` still says `access.agents`, Settings tells you to remove the line.
+Everybody can make [agents of their own](../use/agents.md), except guests and people who are only in a team. Right after an update from a much older release they are not offered yet; the next update brings them. They make them on the **Agents** page. No permission and nothing under **What they see in Vera** decides it, and each agent is its person's alone: you cannot open it either. The older agent builder is closed, and **Where agents are made** is gone from Settings. What people had made with it keeps working where they already use it, and the Agents page offers each of them to bring theirs over. If `tenant.yaml` still says `access.agents`, Settings tells you to remove the line.
 
 ## Change or end access
 

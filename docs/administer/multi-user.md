@@ -163,7 +163,7 @@ An agent with `owner: <email>` is that person's alone: nobody else sees it in th
 
 ## Where agents are made, and what a person sees
 
-There is one builder, the **Agents** page: everybody but a guest, and somebody who is only in a team, makes agents of their own there (`docs/develop/head/new-chat.md`, "Agents of a person's own"), whatever the roles' `sections` say. The installation's agents are edited in Settings (Agents). Nobody gets the head's agent builder, its marketplace or per-feature admin dialogs: its routes answer only the installation's agent sync.
+There is one builder, the **Agents** page: everybody makes agents of their own there, except guests and people who are only in a team (`docs/develop/head/new-chat.md`, "Agents of a person's own"), whatever the roles' `sections` say. The installation's agents are edited in Settings (Agents). Nobody gets the head's agent builder, its marketplace or per-feature admin dialogs: its routes answer only the installation's agent sync.
 
 One exception, for one release: after an update from a release older than 1.0.0-rc.110, agents of one's own stay off, because going back to it would switch their scheduled chats off. `veractl doctor` says so, and the next update turns them on.
 
