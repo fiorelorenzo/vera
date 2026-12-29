@@ -56,8 +56,9 @@ const rightPanel = atom<RightPanelId | null>({
           announcedAutoChanges -= 1;
           return;
         }
-        /* The questions are a visit, not a way of working: they leave what is remembered of the browser panel alone. */
-        if (next === 'questions' || previous === 'questions') {
+        /* The questions and a page of the guide are a visit, not a way of working: they leave what is remembered of the
+           browser panel alone. */
+        if ([next, previous].some((id) => id === 'questions' || id === 'guide')) {
           return;
         }
         try {

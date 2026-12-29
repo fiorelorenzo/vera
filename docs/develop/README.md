@@ -8,6 +8,7 @@ Start with [AGENTS.md](../../AGENTS.md) (what the repository is, its layout, the
 - [Decisions](decisions.md)
 - [Evals: what a page reading must still answer](evals-browser-reading.md)
 - [Evals: the model double](evals-model-double.md)
+- [Evals: questions about how Vera works](evals-guide.md)
 - [Evals: replaying past plans](evals-planning-replay.md)
 - [The LibreChat fork](fork.md)
 - [The signed identity](identity.md)
