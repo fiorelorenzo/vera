@@ -2,9 +2,12 @@ import { renderHook } from '@testing-library/react';
 import useSideNavLinks from '../useSideNavLinks';
 
 let mockSections: string[] | undefined;
+let mockOneBuilder = false;
 
 jest.mock('~/data-provider', () => ({
-  useGetStartupConfig: () => ({ data: { sections: mockSections } }),
+  useGetStartupConfig: () => ({
+    data: { sections: mockSections, ...(mockOneBuilder && { ownAgents: true }) },
+  }),
 }));
 jest.mock('@librechat/client', () => ({
   MCPIcon: () => null,
@@ -76,6 +79,15 @@ describe('useSideNavLinks and the role’s sections', () => {
       mockSections = sections;
       expect(rail()).not.toContain('mcp-builder');
     }
+  });
+
+  it('draws the old builder nowhere where there is one builder, whatever the role lists', () => {
+    mockOneBuilder = true;
+    for (const sections of [undefined, ['agents'], ['agents', 'skills']]) {
+      mockSections = sections;
+      expect(rail()).not.toContain('agents');
+    }
+    mockOneBuilder = false;
   });
 
   it('offers the builder only to a role that lists agents', () => {

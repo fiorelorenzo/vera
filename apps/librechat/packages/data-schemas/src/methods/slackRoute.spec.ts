@@ -28,7 +28,7 @@ describe('workspace routing and live channel authority', () => {
   let dispatch: SlackDispatchStorage;
   let sequence = 0;
   const scoped = <T>(fn: () => Promise<T>, tenantId = 'org-a') =>
-    tenantStorage.run({ tenantId }, fn);
+    tenantStorage.run({ tenantId, installation: 'timed-job' }, fn);
   const appCredentials = {
     appId: 'A123',
     clientId: '123.456',

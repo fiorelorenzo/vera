@@ -10,6 +10,7 @@ import { IDENTITY_HEADER, signIdentity } from "../../secrets/identity.mjs";
 import { serviceAccess } from "../../tenant/service-access.mjs";
 import { createArtifactStore } from "./store.mjs";
 import { createArtifactsServer } from "./http.mjs";
+import { artifactsExporters } from "./export.mjs";
 import { writeTenant } from "../../shared/multi-user.fixture.mjs";
 import { createArtifactsWatch } from "../escalation/artifacts-watch.mjs";
 import { notificationsIn } from "../notify/notifications.mjs";
@@ -612,4 +613,40 @@ test("a request in a guest's name that the head did not sign is a 401, an artifa
     }
     assert.equal((await s.tool(who, "get_artifact", { slug: "a-share" })).isError, true);
   }
+});
+
+// Nothing writes `teams` yet: the manifest is edited as the writer of a later change will leave it.
+const TEAM = "c".repeat(24);
+const manifestOf = (s, slug) => JSON.parse(readFileSync(join(s.root, slug, "artifact.json"), "utf8"));
+const teamShared = async (s, slug, users = []) => {
+  await s.rest(A, "POST", "/artifacts", body(slug));
+  writeFileSync(join(s.root, slug, "artifact.json"), JSON.stringify({ ...manifestOf(s, slug), share: { everyone: false, users, teams: [TEAM, "not a team"] } }));
+};
+
+test("an artifact shared with a team is read by who carries it, and a rewrite of the share keeps the team and the readers' marks", async (t) => {
+  const s = await start(t);
+  await teamShared(s, "team-page", ["uB"]);
+  const reader = { userId: "uC", teams: [TEAM] };
+  assert.equal((await s.store.get("team-page", {}, reader)).role, "reader");
+  await s.store.seen("team-page", reader);
+  await assert.rejects(s.store.get("team-page", {}, { userId: "uC", teams: ["d".repeat(24)] }), /no such artifact/);
+  // No identity carries a team yet: over HTTP and MCP a member is answered as before.
+  assert.equal((await s.rest(idHeader("uC", "c@example.com"), "GET", "/artifacts/team-page")).status, 404);
+
+  // The owner stops sharing with every person, by the calls there are: the team and its readers' marks stay.
+  assert.equal((await s.rest(A, "POST", "/artifacts/team-page/share", { users: [] })).status, 200);
+  assert.deepEqual(manifestOf(s, "team-page").share, { everyone: false, users: [], teams: [TEAM] });
+  assert.ok(manifestOf(s, "team-page").seenBy.uC);
+  assert.equal(JSON.parse((await s.tool(A, "list_artifacts")).text).items[0].shared, true);
+});
+
+test("erasing a person passes on an artifact shared with a team only, and their export says the team", async (t) => {
+  const s = await start(t);
+  await teamShared(s, "team-only");
+  const exported = [];
+  await artifactsExporters({ store: s.store }).artifacts({ userId: "uA" }, { json: async (path, value) => exported.push(value), copy: async () => {} });
+  assert.deepEqual([exported[0].sharedWith, exported[0].sharedWithTeams], [0, [TEAM]]);
+
+  assert.deepEqual(await s.store.erase("uA", "uOwner"), { removed: 0, passedOn: 1, unnamed: 0 });
+  assert.deepEqual([manifestOf(s, "team-only").userId, manifestOf(s, "team-only").share], ["uOwner", { everyone: false, users: [], teams: [TEAM] }]);
 });

@@ -1141,30 +1141,32 @@ describe('createOpenIDUser', () => {
   });
 
   it("applies the recovered tenant account's email-domain policy", async () => {
-    await tenantStorage.run({ tenantId }, () =>
+    await tenantStorage.run({ tenantId, installation: 'timed-job' }, () =>
       User.create({ email, provider: 'openid', openidId, openidIssuer: issuer }),
     );
     configsFor(appConfigWith(), appConfigWith(undefined, ['other.example']));
 
-    const login = tenantStorage.run({ tenantId }, () => firstLogin());
+    const login = tenantStorage.run({ tenantId, installation: 'timed-job' }, () => firstLogin());
 
     await expect(login).rejects.toThrow('Email domain not allowed');
     expect(getAppConfig).toHaveBeenCalledWith(expect.objectContaining({ tenantId }));
   });
 
   it("continues when only the recovered tenant account's config sets a start balance", async () => {
-    await tenantStorage.run({ tenantId }, () =>
+    await tenantStorage.run({ tenantId, installation: 'timed-job' }, () =>
       User.create({ email, provider: 'openid', openidId, openidIssuer: issuer }),
     );
     configsFor(appConfigWith(), appConfigWith({ enabled: true, startBalance: 500 }));
 
-    const login = await tenantStorage.run({ tenantId }, () => firstLogin());
+    const login = await tenantStorage.run({ tenantId, installation: 'timed-job' }, () =>
+      firstLogin(),
+    );
 
     expect(login.user).toEqual(expect.objectContaining({ openidId, tenantId }));
   });
 
   it('holds the recovered login on the start balance new users are created with', async () => {
-    await tenantStorage.run({ tenantId }, () =>
+    await tenantStorage.run({ tenantId, installation: 'timed-job' }, () =>
       User.create({ email, provider: 'openid', openidId, openidIssuer: issuer }),
     );
     configsFor(
@@ -1172,19 +1174,21 @@ describe('createOpenIDUser', () => {
       appConfigWith({ enabled: false, startBalance: 0 }),
     );
 
-    const login = tenantStorage.run({ tenantId }, () => firstLogin());
+    const login = tenantStorage.run({ tenantId, installation: 'timed-job' }, () => firstLogin());
 
     await expect(login).rejects.toThrow(ErrorTypes.AUTH_FAILED);
   });
 
   it("continues under the recovered tenant account's config when its policy admits the email", async () => {
-    await tenantStorage.run({ tenantId }, () =>
+    await tenantStorage.run({ tenantId, installation: 'timed-job' }, () =>
       User.create({ email, provider: 'openid', openidId, openidIssuer: issuer }),
     );
     const tenantConfig = appConfigWith(undefined, ['example.com']);
     configsFor(appConfigWith(), tenantConfig);
 
-    const login = await tenantStorage.run({ tenantId }, () => firstLogin());
+    const login = await tenantStorage.run({ tenantId, installation: 'timed-job' }, () =>
+      firstLogin(),
+    );
 
     expect(login.appConfig).toBe(tenantConfig);
     expect(login.user).toEqual(expect.objectContaining({ openidId, tenantId }));

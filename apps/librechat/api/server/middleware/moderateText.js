@@ -11,9 +11,11 @@ const {
 } = require('@librechat/api');
 const { ErrorTypes } = require('librechat-data-provider');
 const denyRequest = require('./denyRequest');
+const { isPerson } = require('~/server/services/guestRole');
 
 async function moderateText(req, res, next) {
-  if (!isEnabled(process.env.OPENAI_MODERATION)) {
+  /* TENANT-ONLY: the words of somebody only in a team, a stranger to the installation, are not sent out on the installation's key. */
+  if (!isEnabled(process.env.OPENAI_MODERATION) || isPerson(req.user)) {
     return next();
   }
   try {

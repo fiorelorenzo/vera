@@ -22,7 +22,8 @@ import { createAgentRunEnvelope } from '../envelope';
 let mongo: MongoMemoryReplSet;
 let storage: ResponseStorage;
 const owner = { userId: 'owner', tenantId: 'tenant-a' };
-const scope = <T>(work: () => Promise<T>) => tenantStorage.run({ tenantId: owner.tenantId }, work);
+const scope = <T>(work: () => Promise<T>) =>
+  tenantStorage.run({ tenantId: owner.tenantId, installation: 'timed-job' }, work);
 const envelope = (payload: Partial<ResponsesRunEnvelope['payload']> = {}) =>
   createAgentRunEnvelope({
     protocol: 'responses',

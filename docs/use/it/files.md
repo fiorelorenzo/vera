@@ -17,3 +17,5 @@ Ogni agente ha una sua cartella, dove Vera salva ciò che produce e ciò che le 
 - Per mandare un file in chat, chiedilo a Vera. Per lavorare su un file allegato a una chat, chiedile prima di salvarlo.
 
 Alcuni tipi di file non hanno anteprima: scaricali.
+
+Se l'amministratore ha acceso le scrivanie e il tuo ruolo può usarne una, puoi chiedere a un agente di lavorare su un file in LibreOffice. Il file nella tua cartella cambia solo se hai chiesto di modificare quello: altrimenti il risultato è un file nuovo lì accanto. Quello che è stato salvato nella scrivania e non ricopiato ti viene riproposto per un giorno.

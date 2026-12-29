@@ -44,6 +44,7 @@ const own = [requireJwtAuth, configured];
 const json = express.json({ limit: '8kb' });
 const deps = {
   findUsers: (...args) => db.findUsers(...args),
+  findTeam: (...args) => db.findTeam(...args),
   searchPrincipals: (...args) => db.searchPrincipals(...args),
   canSee,
   userType: PrincipalType.USER,

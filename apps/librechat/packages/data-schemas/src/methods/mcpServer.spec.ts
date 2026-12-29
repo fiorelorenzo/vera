@@ -903,7 +903,8 @@ test.each(['single', 'bulk'])(
 describe('tenant-scoped durable name reservations', () => {
   const config: MCPOptions = { type: 'sse', url: 'https://example.com/mcp', title: 'Shared' };
   const author = new mongoose.Types.ObjectId();
-  const run = <T>(tenantId: string, fn: () => Promise<T>) => tenantStorage.run({ tenantId }, fn);
+  const run = <T>(tenantId: string, fn: () => Promise<T>) =>
+    tenantStorage.run({ tenantId, installation: 'timed-job' }, fn);
 
   it('persists tenant identity and permits the same title in two tenants', async () => {
     const a = await run('a', async () => methods.createMCPServer({ config, author }));

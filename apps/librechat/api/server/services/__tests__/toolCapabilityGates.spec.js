@@ -67,6 +67,8 @@ const CLASSIFIED = {
   /** Config normalization only: strips stale `tool_options` when the capability
    *  is off. Execution is gated by the loaders, so this needs no grant. */
   'api/server/controllers/agents/v1.js': 1,
+  /** Names, to the author of an old agent, the files for code that a copy of it does not get. Nothing runs. */
+  'api/server/services/ownAgentOld.js': 1,
 };
 
 /** @returns {string[]} repo-relative files under `dir`, excluding tests. */

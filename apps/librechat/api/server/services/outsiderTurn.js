@@ -91,7 +91,16 @@ async function outsiderTurn(req, res, next) {
     return next();
   }
   try {
-    const body = pick(req.body, TURN_FIELDS);
+    /*
+     * On the answer to a paused turn the run's own fields have just been put back from what the head saved at the pause
+     * (`req.resumeReplayed`; one it did not save is deleted), and the run is compared with them: those stay.
+     */
+    const body = pick(
+      req.body,
+      req.resumeReplayed
+        ? [...TURN_FIELDS, ...require('@librechat/api').RESUME_CONTEXT_KEYS]
+        : TURN_FIELDS,
+    );
     if (body.files !== undefined) {
       body.files = await ownFiles(body.files, req.user.id);
       if (body.files === null) {

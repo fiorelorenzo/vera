@@ -71,6 +71,7 @@ const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
 const { overrideRefusal } = require('~/server/services/tenantModel');
 const { trackStream } = require('~/server/services/tenantStreams');
 const { importConversations } = require('~/server/utils/import');
+const keepContext = require('~/server/middleware/keepContext');
 const { getAppConfig } = require('~/server/services/Config');
 const subagentThreadTaskStore = require('~/server/services/Endpoints/agents/subagentThreadStore');
 const {
@@ -788,11 +789,13 @@ const { importIpLimiter, importUserLimiter } = createImportLimiters();
 /** Fork and duplicate share one rate-limit budget (same "clone" operation class) */
 const { forkIpLimiter, forkUserLimiter } = createForkLimiters();
 const importMaxFileSize = resolveImportMaxFileSize();
-const upload = multer({
-  storage,
-  fileFilter: importFileFilter,
-  limits: { fileSize: importMaxFileSize },
-});
+const upload = keepContext(
+  multer({
+    storage,
+    fileFilter: importFileFilter,
+    limits: { fileSize: importMaxFileSize },
+  }),
+);
 const uploadSingle = upload.single('file');
 
 function handleUpload(req, res, next) {

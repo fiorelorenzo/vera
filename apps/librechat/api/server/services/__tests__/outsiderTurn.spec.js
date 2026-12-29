@@ -69,6 +69,24 @@ it('keeps the words, the place and the model asked for, and puts their own agent
   });
 });
 
+it('keeps, on an answer to a paused turn, what the head put back from the pause', async () => {
+  /* As `createChatResumeContext` leaves the request: the run's fields replaced by the saved ones. */
+  const restored = express.Router().use((req, _res, next) => {
+    req.resumeReplayed = true;
+    next();
+  }, outsiderTurn);
+  const { body } = await request(app(restored, sam))
+    .post('/')
+    .send({ conversationId: 'c1', actionId: 'a1', codeEnvironmentMode: 'without_attached' });
+  expect(body).toEqual({
+    conversationId: 'c1',
+    actionId: 'a1',
+    codeEnvironmentMode: 'without_attached',
+    endpoint: 'agents',
+    agent_id: 'agent_outsider',
+  });
+});
+
 it('takes a file of theirs as the database holds it, and none of anybody else’s', async () => {
   const mine = { file_id: 'f1', filepath: '/mine', type: 'image/png' };
   mockGetFiles.mockResolvedValueOnce([mine]);

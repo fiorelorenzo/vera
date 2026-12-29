@@ -21,7 +21,7 @@ Con il permesso, premi **Aggiungi un connettore** e segui i passi. È solo tuo. 
 
 ## Il tuo piano Claude o ChatGPT
 
-Dove l'installazione usa i piani, gli account del tuo piano stanno in **Impostazioni**, **Account**.
+Dove l'installazione usa i piani, gli account del tuo piano stanno in **Impostazioni**, **Account**. Quando uno è scollegato o al limite, il lavoro sulle tue memorie aspetta, nulla va perso, e riprende quando l'account torna a rispondere. Vera ti avvisa una volta quando serve un nuovo accesso.
 
 ## La tua chiave API
 
@@ -30,7 +30,7 @@ Se paghi un fornitore di modelli a consumo, puoi aggiungere la tua chiave.
 1. Apri **Impostazioni**, poi **Account**, e premi **Aggiungi account**.
 2. Scegli la **Chiave API** del tuo fornitore, incolla la chiave e premi **Controlla e salva**. Vera la prova con una piccola chiamata.
 
-Da quel momento le tue chat sui modelli di quel fornitore spendono la tua chiave, e nessun altro la vede o la usa. Se il fornitore la rifiuta o non ha più credito, Vera lo dice e non usa la chiave di qualcun altro. Se il permesso viene tolto, quelle chat sono rifiutate finché non rimuovi la chiave.
+Da quel momento le tue chat sui modelli di quel fornitore spendono la tua chiave, e nessun altro la vede o la usa. Se il fornitore la rifiuta o non ha più credito, Vera lo dice e non usa la chiave di qualcun altro. Se il permesso viene tolto, quelle chat sono rifiutate finché non rimuovi la chiave. Anche il lavoro sulle tue memorie aspetta, nulla va perso, e Vera te lo dice una volta con una notifica.
 
 ## Toglierlo
 

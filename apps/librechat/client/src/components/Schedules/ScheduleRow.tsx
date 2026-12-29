@@ -12,7 +12,9 @@ import { getMessageTimestamp } from '~/utils';
 import ScheduleMCPRecovery from './ScheduleMCPRecovery';
 import Consent from './Consent';
 import { describeCadence, formatRunInstant } from './cadence';
-import { scheduleDisabledMCPLabel } from './errors';
+import { agentRecoveryPath, scheduleDisabledMCPLabel } from './errors';
+import { useGetStartupConfig } from '~/data-provider';
+import { isOwnAgentId } from '~/utils/ownAgents';
 import { DISABLED_LOOK, DISABLED_REASON_LABELS, RUN_LOOK } from './status';
 import useScheduleActions from './useScheduleActions';
 
@@ -65,6 +67,10 @@ export default function ScheduleRow({
   const hour12 = useClockFormat();
   const weekStartsOn = useWeekStart();
   const agentsMap = useAgentsMapContext();
+  const { data: startupConfig } = useGetStartupConfig();
+  /* TENANT-ONLY: the head skips a schedule on an agent of one's own while the installation has those off. */
+  const skipped =
+    startupConfig != null && startupConfig.ownAgents !== true && isOwnAgentId(schedule.agent_id);
   const actions = useScheduleActions(schedule);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [consentOpen, setConsentOpen] = useState(false);
@@ -135,7 +141,9 @@ export default function ScheduleRow({
             outcomes={actions.mcpOutcomes}
             fallbackAgentId={schedule.agent_id}
             agentNames={{ [schedule.agent_id]: voice }}
-            onOpenAgent={(ownerId) => navigate(`/c/new?agent_id=${encodeURIComponent(ownerId)}`)}
+            onOpenAgent={(ownerId) =>
+              navigate(agentRecoveryPath(ownerId, agentsMap?.[ownerId]?.notOffered))
+            }
           />
         ) : undefined
       }
@@ -211,6 +219,11 @@ export default function ScheduleRow({
               {localize('com_ui_schedule_never_run')}
             </span>
           )}
+          {skipped ? (
+            <span className="text-status-warning text-xs">
+              {localize('com_ui_schedule_own_agents_off')}
+            </span>
+          ) : null}
           {disabledLabel != null ? (
             <StatusBadge
               {...DISABLED_LOOK}

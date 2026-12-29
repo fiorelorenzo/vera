@@ -1,1 +1,1 @@
-export { default } from './AgentsView';
+export { default } from './AgentsRoute';

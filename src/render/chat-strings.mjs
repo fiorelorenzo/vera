@@ -191,6 +191,10 @@ const STRINGS = {
         },
       },
       memory: { title: (count) => `${count} ${count === 1 ? "question" : "questions"} about memory`, text: "Facts that contradict each other." },
+      ownKey: {
+        auth: { title: (provider) => `${provider} key refused`, text: "Your memories wait. Add the key again in Settings, Models." },
+        no_credit: { title: (provider) => `${provider} key has no credit`, text: "Your memories wait. Add credit, or remove the key in Settings, Models." },
+      },
     },
     // The artifacts tools' preview of what was published (`artifacts/tools.mjs`).
     artifact: { answered: "Questions answered" },
@@ -771,6 +775,10 @@ const STRINGS = {
         },
       },
       memory: { title: (count) => `${count} ${count === 1 ? "domanda" : "domande"} sulla memoria`, text: "Informazioni che si contraddicono." },
+      ownKey: {
+        auth: { title: (provider) => `Chiave ${provider} rifiutata`, text: "Le tue memorie aspettano. Reinseriscila in Impostazioni, Modelli." },
+        no_credit: { title: (provider) => `Chiave ${provider} senza credito`, text: "Le tue memorie aspettano. Ricarica, o toglila in Impostazioni, Modelli." },
+      },
     },
     artifact: { answered: "Domande risposte" },
     handoffClosed: (profile, resolution, assistantWaits = false) =>

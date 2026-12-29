@@ -20,7 +20,8 @@ let storage: ReturnType<typeof createChannelFeedbackStorage>;
 const tenantId = 'feedback-fence-tenant';
 const userId = new mongoose.Types.ObjectId().toString();
 const otherUserId = new mongoose.Types.ObjectId().toString();
-const scope = <T>(work: () => Promise<T>) => tenantStorage.run({ tenantId }, work);
+const scope = <T>(work: () => Promise<T>) =>
+  tenantStorage.run({ tenantId, installation: 'timed-job' }, work);
 const mapping: ChannelReplyMapping = {
   tenantId,
   channelId: 'channel',
@@ -344,7 +345,7 @@ it('rolls back a projection whose retained message expires before transaction co
   }));
 
 it('supports the default application tenant while keeping explicit private partitions', async () =>
-  tenantStorage.run({ tenantId: undefined }, async () => {
+  tenantStorage.run({ tenantId: undefined, installation: 'timed-job' }, async () => {
     const defaultUserId = new mongoose.Types.ObjectId().toString();
     await mongoose.models.User.create({
       _id: defaultUserId,
@@ -378,7 +379,9 @@ it('supports the default application tenant while keeping explicit private parti
 it('propagates database outages and rejects foreign tenant context without claiming absence', () =>
   scope(async () => {
     await expect(
-      tenantStorage.run({ tenantId: 'other' }, () => storage.putChannelReply(mapping)),
+      tenantStorage.run({ tenantId: 'other', installation: 'timed-job' }, () =>
+        storage.putChannelReply(mapping),
+      ),
     ).rejects.toThrow('authenticated scope');
     const outage = jest.spyOn(mongoose.models.Message, 'findOne').mockImplementationOnce(() => {
       throw new Error('message store unavailable');

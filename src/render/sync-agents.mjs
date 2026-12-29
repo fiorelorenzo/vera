@@ -53,7 +53,7 @@ import { readTeamSkillScopes, skillIdsByVoice } from "../tenant/skills-scope.mjs
 import { headSkillScopes } from "../tenant/skill-trees.mjs";
 import { ALL_TOOLS_PIN, isOpenEnded, isOthersConnector, isPinnedPersonal } from "../shared/open-ended-server.mjs";
 import { BROWSER_UA, headSession, headSessionFile } from "../tenant/head-session.mjs";
-import { headAgents } from "../shared/head-agents.mjs";
+import { headAgents, SYNC_HEADERS } from "../shared/head-agents.mjs";
 import { toolReader } from "../tenant/head-tools.mjs";
 import { clientsDir } from "../tenant/install.mjs";
 import { isOutsideServer, probeServer, readOutages, writeOutages } from "../cli/lib/outside-servers.mjs";
@@ -432,6 +432,7 @@ const H = {
   authorization: `Bearer ${token}`,
   "content-type": "application/json",
   "user-agent": BROWSER_UA,
+  ...SYNC_HEADERS,
 };
 
 // The schemas, read from the servers themselves, because only their real size can price the
@@ -489,7 +490,7 @@ async function ensureAvatar(agent, voice, headers, force) {
   fd.append("agent_id", agent.id);
   const r = await fetch(`${BASE}/api/files/images/agents/${agent.id}/avatar`, {
     method: "POST",
-    headers: { authorization: headers.authorization, "user-agent": headers["user-agent"] },
+    headers: { authorization: headers.authorization, "user-agent": headers["user-agent"], ...SYNC_HEADERS },
     body: fd,
   });
   if (!r.ok) throw new Error(`avatar ${voice.id}: ${r.status} ${(await r.text()).slice(0, 200)}`);

@@ -120,7 +120,7 @@ const { isPerson } = require('~/server/services/guestRole');
 const { resolveTurnModel, addModelNote } = require('~/server/services/tenantModel');
 const { scheduledAgent } = require('~/server/services/tenantScheduleModel');
 const { addOtherVoicesNote } = require('~/server/services/tenantOtherVoices');
-const { delegatedAgent } = require('~/server/services/tenantDelegatedModel');
+const { delegatedAgent, helperInTurn } = require('~/server/services/tenantDelegatedModel');
 const { summarizationFor } = require('~/server/services/tenantJobModel');
 const { getLinkedInstructionsResolver } = require('./linkedInstructions');
 const subagentThreadTaskStore = require('./subagentThreadStore');
@@ -1215,7 +1215,7 @@ const initializeClientWithProvider = async ({
       new Set(
         Array.isArray(agent.subagents?.agent_ids)
           ? agent.subagents.agent_ids.filter(
-              (id) => typeof id === 'string' && id && id !== agent.id,
+              (id) => typeof id === 'string' && id && id !== agent.id && helperInTurn(req, id),
             )
           : [],
       ),

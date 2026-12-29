@@ -13,7 +13,8 @@ import { createModels } from '~/models';
 let mongo: MongoMemoryReplSet;
 let creatorId: string;
 const tenantId = 'channel-authority-test';
-const scope = <T>(work: () => Promise<T>) => tenantStorage.run({ tenantId }, work);
+const scope = <T>(work: () => Promise<T>) =>
+  tenantStorage.run({ tenantId, installation: 'timed-job' }, work);
 const channels = () => createAgentChannelMethods(mongoose);
 const identities = () => createChannelIdentityStorage(mongoose);
 const runs = () => createChannelRunStorage(mongoose);

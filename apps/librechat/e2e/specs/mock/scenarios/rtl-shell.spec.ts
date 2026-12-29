@@ -12,7 +12,7 @@ import {
 /**
  * In a right-to-left locale the app shell mirrors: the sidebar and the mobile drawer sit on the
  * right, the drawer slides in from the right and a swipe follows the finger, the resize handle
- * sits on the sidebar's left edge and grows it toward the left, submenus and rail tooltips open
+ * sits on the sidebar's left edge and grows it toward the left, rail tooltips open
  * toward the content, and the artifacts panel lands on the inline end while its handle still
  * follows the pointer.
  *
@@ -239,30 +239,6 @@ test.describe('desktop', () => {
     const after = await box(sidebar);
     expect(after.width - before.width).toBeLessThanOrEqual(65);
     expect(Math.round(after.x + after.width)).toBe(DESKTOP.width);
-  });
-
-  test('account menu submenus open toward the content and by the left arrow in RTL @scenario:rtl-account-submenu-opens-toward-the-content', async ({
-    page,
-  }) => {
-    await useArabic(page, true);
-    await openRtl(page);
-
-    await (await firstVisible(page.getByTestId('nav-user'))).click();
-    const menu = page.getByRole('menu').first();
-    await expect(menu).toBeVisible();
-    const help = menu.locator('[role="menuitem"][aria-haspopup]').first();
-    await expect(help).toBeVisible();
-
-    await help.focus();
-    await page.keyboard.press('ArrowLeft');
-    const submenu = page.getByRole('menu').nth(1);
-    await expect(submenu).toBeVisible();
-    await expect(help).toHaveAttribute('aria-expanded', 'true');
-
-    const helpBox = await box(help);
-    const submenuBox = await box(submenu);
-    /** Toward the content is leftward in RTL, where the sidebar is on the right. */
-    expect(submenuBox.x + submenuBox.width).toBeLessThanOrEqual(helpBox.x + 8);
   });
 
   test('collapsed rail tooltips open toward the content in RTL @scenario:rtl-rail-tooltips-open-toward-the-content', async ({

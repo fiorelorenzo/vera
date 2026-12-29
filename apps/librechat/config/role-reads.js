@@ -93,11 +93,13 @@ const ROLE_READS = {
   'api/server/services/outside/programKeys.js': [['principals'], 1, 0],
   'api/server/services/ownAgentDoors.js': [['admin'], 1, 0],
   'api/server/services/ownAgentLevels.js': [['principals'], 2, 0],
+  'api/server/services/ownAgentOld.js': [['principals'], 1, 0],
   'api/server/services/ownAgents.js': [['principals'], 1, 0],
   'api/server/services/publishedArtifactAnswers.js': [['not-head'], 2, 0],
   'api/server/services/publishedArtifactShare.js': [['guest', 'not-head'], 2, 0],
   'api/server/services/publishedArtifacts.js': [['not-head'], 1, 0],
   'api/server/services/quickPrompts/index.js': [['record'], 1, 0],
+  'api/server/services/tenantBuilder.js': [['admin'], 1, 0],
   'api/server/services/tenantErasure.js': [['principals'], 1, 0],
   'api/server/services/tenantGuests.js': [['guest'], 3, 0],
   'api/server/services/tenantInvites.js': [['guest', 'by-name'], 2, 1],
@@ -198,6 +200,7 @@ const ROLE_READS = {
   'packages/api/src/skills/management.ts': [['principals'], 1, 0],
   'packages/api/src/tenant/extraRoles.ts': [['by-name', 'writes', 'guest'], 7, 1],
   'packages/api/src/tenant/roleSum.ts': [['sum'], 2, 3],
+  'packages/api/src/tenant/teamShares.ts': [['guest'], 1, 0],
   'packages/api/src/tenant/teamInvites.ts': [['guest'], 2, 0],
   'packages/api/src/tenant/teams.ts': [['guest'], 3, 0],
   'packages/api/src/tools/pictures/tool.ts': [['guest'], 1, 0],
@@ -212,6 +215,7 @@ const ROLE_READS = {
   'packages/data-schemas/src/methods/user.ts': [['record'], 1, 0],
   'packages/data-schemas/src/methods/userGroup.ts': [['sum', 'admin', 'record'], 4, 0],
   'packages/data-schemas/src/tenant/rolesHeld.ts': [['sum'], 3, 0],
+  'packages/data-schemas/src/tenant/teamsHeld.ts': [['guest'], 1, 0],
 };
 
 module.exports = { REASONS, ROLE_READS };

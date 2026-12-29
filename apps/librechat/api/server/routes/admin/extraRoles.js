@@ -9,6 +9,7 @@ const { createExtraRolesHandlers } = require('@librechat/api');
 const { SystemCapabilities } = require('@librechat/data-schemas');
 const { requireCapability } = require('~/server/middleware/roles/capabilities');
 const { requireJwtAuth } = require('~/server/middleware');
+const asAdministration = require('~/server/middleware/asAdministration');
 const db = require('~/models');
 
 const router = express.Router();
@@ -22,7 +23,7 @@ const handlers = createExtraRolesHandlers({
   auditFailClosed: process.env.AUDIT_LOG_FAIL_CLOSED === 'true',
 });
 
-router.use(requireJwtAuth, requireCapability(SystemCapabilities.ACCESS_ADMIN));
+router.use(requireJwtAuth, requireCapability(SystemCapabilities.ACCESS_ADMIN), asAdministration);
 
 router.get('/', requireCapability(SystemCapabilities.READ_ROLES), handlers.list);
 router.put('/:userId', requireCapability(SystemCapabilities.MANAGE_ROLES), handlers.set);

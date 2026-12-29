@@ -41,8 +41,14 @@ const PEOPLE = {
   ada: { userId: "a".repeat(24), email: ANN.email },
   grace: { userId: "b".repeat(24), email: DAN.email },
   eve: { userId: "c".repeat(24), email: "eve@example.com" },
+  kim: { userId: "d".repeat(24), email: "kim@example.com" },
 };
-const BANK = { ada: `vera-${PEOPLE.ada.userId}`, grace: `vera-${PEOPLE.grace.userId}`, eve: `vera-${PEOPLE.eve.userId}`, team: "vera-team" };
+const BANK = { ada: `vera-${PEOPLE.ada.userId}`, grace: `vera-${PEOPLE.grace.userId}`, eve: `vera-${PEOPLE.eve.userId}`, kim: `vera-${PEOPLE.kim.userId}`, team: "vera-team" };
+// The clock of the relay and the payer. It runs late by all but forty seconds of their quarter of an hour, so Hindsight, told to come back then, does in forty seconds;
+// and it is put forward a quarter of an hour where a step needs their holds to be over.
+const QUARTER_MS = 15 * 60_000;
+let skew = -(QUARTER_MS - 40_000);
+const soon = () => Date.now() + skew;
 
 const docker = (...args) => execFileSync("docker", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -142,9 +148,16 @@ async function main() {
   const paidBy = { [accountPrefixOf(ada)]: "ada", [accountPrefixOf(grace)]: "grace", [accountPrefixOf(memory)]: "memory role" };
 
   const calls = [];
+  // Accounts (by prefix) and keys a provider answers with a status of its own.
+  const refusing = new Map();
   const models = await listen(async (req, res) => {
     const body = await bodyOf(req);
     const [prefix] = body.model.split("/");
+    const status = refusing.get(prefix) ?? refusing.get(req.headers["x-api-key"]);
+    if (status) {
+      calls.push({ path: req.url, paidBy: "refused", model: body.model, at: Date.now() });
+      return reply(res, status, { type: "error", error: { type: "authentication_error", message: "refused" } });
+    }
     calls.push({ path: req.url, paidBy: paidBy[prefix] ?? "nobody", model: body.model, at: Date.now() });
     reply(res, 200, answerOf(req.url, body));
   });
@@ -176,7 +189,14 @@ async function main() {
   const env = { HOME: clients, VERA_CLIENTS_DIR: clients, VERA_SUBSCRIPTION_PROXY_PORT: String(models.port) };
   const ledger = createJobLedger({ token: () => GATE_KEY, url: `http://127.0.0.1:${head.port}` });
   const jobs = createPersonJobs({ tenant: () => tenant, aud: "memory", bearer: () => GATE_KEY, ledger, verifier, signer: () => KEYS.signer("memory"), env });
-  const payer = createMemoryPayer({ tenant: () => tenant, jobs, people: createHeadPeople({ token: () => GATE_KEY, url: `http://127.0.0.1:${head.port}` }) });
+  // Kim pays with a key of her own: only what Settings answers about it is stood in for.
+  let kimKey = "kim-key-one";
+  const told = [];
+  const settled = jobs.settle.bind(jobs);
+  const withKim = { ...jobs, settle: (request) => (request.person.userId === PEOPLE.kim.userId
+    ? Promise.resolve({ tenant, userId: PEOPLE.kim.userId, provider: { id: "anthropic", kind: "anthropic", label: "Anthropic", baseURL: `http://127.0.0.1:${models.port}` }, modelId: "claude-haiku-4-5", accounts: [], ownKey: async () => kimKey })
+    : settled(request)) };
+  const payer = createMemoryPayer({ tenant: () => tenant, jobs: withKim, now: soon, people: createHeadPeople({ token: () => GATE_KEY, url: `http://127.0.0.1:${head.port}` }), notice: { refused: async ({ userId, reason }) => void told.push(`${userId === PEOPLE.kim.userId ? "kim" : userId} ${reason}`), works: () => {} } });
   const subscription = createServiceSubscription({ tenant, serviceId: "memory", clientsDir: () => clients, port: r.proxy.port, identityKey: () => IDENTITY_KEY });
   const sockets = join(work, "sockets");
   mkdirSync(sockets);
@@ -188,13 +208,15 @@ async function main() {
     accounts: () => subscription.accounts("claude"),
     proxyUrl: `http://127.0.0.1:${models.port}`,
     payer,
+    now: soon,
     record: ({ model, usage, accountId, userId, provider = tenant.models.providers[0] }) => ledger.record({ job: "memory", userId, providerId: provider.id, providerKind: provider.kind, model, accountId, usage }),
   });
   cleanups.push(() => relay.close());
 
   // Hindsight as compose runs it, but for the address of the relay, the embedding model (the image's own, so nothing is downloaded) and no volume.
   const compose = parse(readFileSync(join(repo, "deploy/compose/compose.yml"), "utf8"), { merge: true });
-  const environment = { ...compose.services.hindsight.environment, HINDSIGHT_API_LLM_REQUEST_RELAY: `http://${FORWARDER}:8334` };
+  // Hindsight's own retries are a minute apart: thirty seconds here, past the twenty its extension keeps an answer, so three of them would be over within a step.
+  const environment = { ...compose.services.hindsight.environment, HINDSIGHT_API_LLM_REQUEST_RELAY: `http://${FORWARDER}:8334`, HINDSIGHT_API_WORKER_TASK_RETRY_BACKOFF_SECONDS: "30" };
   const rendered = hindsightEnv(tenant, { read: () => HINDSIGHT_KEY })
     .split("\n")
     .filter((line) => !EMBEDDING_KEYS.includes(line.split("=")[0]))
@@ -305,6 +327,34 @@ except urllib.error.HTTPError as error:
   check(unasked.length > 0 && unasked.every((each) => !each.retry_count) && calls.length === downFrom, "grace: held while the relay is away, nothing sent anywhere");
   docker("start", FORWARDER);
   check((await idle(BANK.grace, 150)).length === 0 && JSON.stringify(paid(downFrom)) === JSON.stringify(["grace /v1/chat/completions"]), "grace: it ran on her account once the relay was back");
+
+  process.stdout.write("An account or a key that stops answering: the work waits and goes on by itself\n");
+  await api("PUT", `/${BANK.kim}`, {});
+  const marked = (file, status) => Object.assign(r.proxy.credentials.get(file), status ? { status: "error", status_message: status } : { status: undefined, status_message: undefined });
+  const steps = [
+    ["ada's plan account signed out (401, and listed so by the proxy)", BANK.ada, () => { refusing.set(accountPrefixOf(ada), 401); marked(ada, "unauthorized"); }, () => { refusing.clear(); marked(ada); }],
+    ["the installation's account blocked (403, still listed as working)", BANK.team, () => refusing.set(accountPrefixOf(memory), 403), () => refusing.clear()],
+    ["grace's account at its limit (429)", BANK.grace, () => refusing.set(accountPrefixOf(grace), 429), () => refusing.clear()],
+    ["kim's own key refused (401), then replaced", BANK.kim, () => refusing.set("kim-key-one", 401), () => { kimKey = "kim-key-two"; }],
+  ];
+  for (const [index, [what, bank, stop, back]] of steps.entries()) {
+    stop();
+    // The account listing and the settled answer are held for half a minute.
+    await sleep(31_000);
+    const before = await facts(bank);
+    await retain(bank, `Note ${10 + index}: the Alpha project keeps its logs for ${index + 1} weeks.`);
+    await sleep(100_000);
+    const during = await operations(bank);
+    const waiting = during.filter((each) => each.status === "pending" || each.status === "processing");
+    check(waiting.length > 0 && during.every((each) => each.status !== "failed") && waiting.every((each) => (each.retry_count ?? 0) <= 1),
+      `${what}: kept after 100 s, ${waiting.length} pending, retries spent ${Math.max(0, ...waiting.map((each) => each.retry_count ?? 0))}`);
+    back();
+    skew += QUARTER_MS;
+    const left = await idle(bank, 200);
+    check(left.length === 0 && (await operations(bank)).every((each) => each.status !== "failed") && (await facts(bank)) > before, `${what}: it ran once it answered again and the fact is kept`);
+    skew -= QUARTER_MS;
+  }
+  check(told.join() === "kim auth", `kim was told once (${told.join()}); a plan's sign-in is the usage alerts' to tell`);
 
   process.stdout.write("The check doctor runs\n");
   let said = "";

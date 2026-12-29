@@ -50,6 +50,8 @@ const BY_MAX = 60;
 /** A head user id as the identity helper accepts one, and how many people one artifact is shared with by name. */
 const USER_ID = /^[A-Za-z0-9._:-]{1,64}$/;
 const SHARE_MAX_USERS = 50;
+const TEAM_ID = /^[0-9a-f]{24}$/;
+const SHARE_MAX_TEAMS = 20;
 /** A public link's secret as the service mints it (`src/services/artifacts/store.mjs`, `PUBLIC_TOKEN`): anything else stored is not a link. */
 const PUBLIC_TOKEN = /^[A-Za-z0-9_-]{32}$/;
 const SEEN_TIMEOUT_MS = 3000;
@@ -192,7 +194,7 @@ async function readRawManifest(slug) {
 
 /**
  * Who an artifact is shared with, as the manifest's `share` says (`src/tenant/artifact-share.mjs` is the same rule): `{ everyone,
- * users }`, or `null` when it is private. Anything stored that is not that shape is read as private, never trusted.
+ * users, teams? }`, or `null` when it is private. Anything stored that is not that shape is read as private, never trusted.
  */
 function readShare(stored) {
   if (stored == null || typeof stored !== 'object' || Array.isArray(stored)) {
@@ -207,30 +209,50 @@ function readShare(stored) {
       break;
     }
   }
+  const teams = [
+    ...new Set(
+      (Array.isArray(stored.teams) ? stored.teams : []).filter(
+        (id) => typeof id === 'string' && TEAM_ID.test(id),
+      ),
+    ),
+  ].slice(0, SHARE_MAX_TEAMS);
   const everyone = stored.everyone === true;
-  return everyone || users.length > 0 ? { everyone, users } : null;
+  return everyone || users.length > 0 || teams.length > 0
+    ? { everyone, users, ...(teams.length > 0 && { teams }) }
+    : null;
 }
 
 /**
  * What `user` is to the artifact whose manifest is `raw`: `'owner'` (the person it was published for; an unstamped one is
- * nobody's), `'reader'` (it is shared with everyone, or with them by name: read only; "everyone" is the installation's people, never a
- * guest, which reads only what names it), or `null` (it is none of theirs, and then it
+ * nobody's), `'reader'` (it is shared with everyone, with them by name or with one of `teams`, the teams they are in: read only;
+ * "everyone" is the installation's people, never a guest, which reads only what names it), or `null` (it is none of theirs, and then it
  * does not exist for them). With the tenant layer off every person is the owner, as for every other record.
  */
-function roleOf(raw, user) {
+function roleOf(raw, user, teams = []) {
   if (ownsRecord(user, typeof raw?.userId === 'string' ? raw.userId : undefined)) {
     return 'owner';
   }
   const share = readShare(raw?.share);
   const uid = String(user?.id ?? user?._id ?? '');
   const everyone = share?.everyone === true && !isOutsider(user);
-  return share != null && (everyone || (uid !== '' && share.users.includes(uid))) ? 'reader' : null;
+  const named = uid !== '' && share?.users.includes(uid);
+  const teamed = share?.teams?.some((id) => teams.includes(id));
+  return share != null && (everyone || named || teamed) ? 'reader' : null;
+}
+
+/** The teams `user` is in, read at most once, and only when a manifest asked about names a team. */
+function teamsReader(user) {
+  let held;
+  return (raw) =>
+    readShare(raw.share)?.teams == null
+      ? []
+      : (held ??= require('~/models').getUserTeamIds(String(user?.id ?? user?._id ?? '')));
 }
 
 /** Whether the artifact `slug` may be read by `user`: theirs, or shared with them. An unreadable manifest is nobody's. */
 async function canRead(slug, user) {
   const raw = await readRawManifest(slug);
-  return raw != null && roleOf(raw, user) != null;
+  return raw != null && roleOf(raw, user, await teamsReader(user)(raw)) != null;
 }
 
 /** Whether a manifest's public link is past its own end; one with none never is. */
@@ -322,7 +344,7 @@ function readQuestions(stored) {
  * One artifact's manifest as the page shows it, or `null` when it is not a published artifact or is not `user`'s. The
  * stamp is never part of the answer.
  */
-async function readManifest(slug, user) {
+async function readManifest(slug, user, teamsOf = teamsReader(user)) {
   const dir = await artifactDir(slug);
   if (dir == null) {
     return null;
@@ -331,7 +353,7 @@ async function readManifest(slug, user) {
   if (raw == null) {
     return null;
   }
-  const role = roleOf(raw, user);
+  const role = roleOf(raw, user, await teamsOf(raw));
   if (role == null) {
     return null;
   }
@@ -492,11 +514,12 @@ async function listArtifacts(user) {
   } catch {
     return { items: [], count: 0, ...retention() };
   }
+  const teamsOf = teamsReader(user);
   const found = await Promise.all(
     names
       .filter((name) => SLUG.test(name))
       .map(async (slug) => {
-        const manifest = await readManifest(slug, user);
+        const manifest = await readManifest(slug, user, teamsOf);
         if (manifest == null) {
           return null;
         }
@@ -509,7 +532,9 @@ async function listArtifacts(user) {
         const { questions: _asked, share, publicToken: _secret, ...summary } = manifest;
         return {
           ...summary,
-          ...(share == null ? {} : { shared: share.everyone || share.users.length > 0 }),
+          ...(share == null
+            ? {}
+            : { shared: share.everyone || share.users.length > 0 || share.teams != null }),
           hasThumb: thumb != null,
         };
       }),

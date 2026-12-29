@@ -4,6 +4,7 @@ const {
   createMethods,
   createToolFavoriteMethods,
   createPostgresFavoriteBackend,
+  setTeamsSwitch,
 } = require('@librechat/data-schemas');
 const {
   matchModelName,
@@ -24,6 +25,14 @@ const favorites = createFavoriteRuntime(
   process.env,
   createPostgresFavoriteBackend,
 );
+
+/* TENANT-ONLY: whether a tenant has teams, by the access it has now, which the database is the source of for some (data-schemas `tenant/teamsHeld.ts`). */
+setTeamsSwitch((tenantId) => {
+  if (!process.env.TENANT_ACCESS) {
+    return false;
+  }
+  return require('~/server/services/tenantAccess').tenantAccess(tenantId)?.teams !== undefined;
+});
 
 const methods = createMethods(mongoose, {
   toolFavorites: favorites.methods,

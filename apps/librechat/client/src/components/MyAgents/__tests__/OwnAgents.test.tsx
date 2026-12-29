@@ -9,7 +9,8 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RecoilRoot } from 'recoil';
 import type { ConnectorOption, OwnAgent } from '~/data-provider';
-import AgentsView from '../AgentsView';
+import { OWN_AGENTS_KEY } from '~/data-provider/OwnAgents';
+import AgentsRoute from '../AgentsRoute';
 
 const mockGet = jest.fn();
 const mockPost = jest.fn();
@@ -95,7 +96,11 @@ const record = (extra: object = {}): OwnAgent => ({
   ...extra,
 });
 
-let server: { agents: OwnAgent[]; connectors: ConnectorOption[] };
+let server: {
+  agents: OwnAgent[];
+  connectors: ConnectorOption[];
+  old?: { id: string; name: string; byRole?: boolean; others?: number }[];
+};
 
 /** The head: one draft, published by a save. */
 function head() {
@@ -116,7 +121,7 @@ function head() {
         },
       };
     }
-    return JSON.parse(JSON.stringify({ agents: server.agents }));
+    return JSON.parse(JSON.stringify({ agents: server.agents, old: server.old }));
   });
   mockPost.mockImplementation(async (url: string, body: Record<string, string>) => {
     if (url.endsWith('/draft/save')) {
@@ -125,7 +130,15 @@ function head() {
       return { agent, dropped: [] };
     }
     if (body.from) {
-      return { draft: record({ name: 'Ledger 2' }), dropped: [] };
+      return String(body.from).startsWith('agent_')
+        ? {
+            draft: record({ name: 'Ledger', connectors: [{ server: 'crm', level: 'read' }] }),
+            dropped: [],
+            without: ['files'],
+            unchecked: [],
+            asking: ['crm'],
+          }
+        : { draft: record({ name: 'Ledger 2' }), dropped: [] };
     }
     draft = {};
     return { draft: { id: 'dr1' }, dropped: [] };
@@ -163,15 +176,17 @@ function Where() {
   return <output data-testid="where">{location.pathname + location.search}</output>;
 }
 
-function open(path = '/agents') {
-  const client = new QueryClient({ logger: { log() {}, warn() {}, error() {} } });
+function open(
+  path = '/agents',
+  client = new QueryClient({ logger: { log() {}, warn() {}, error() {} } }),
+) {
   const invalidate = jest.spyOn(client, 'invalidateQueries');
   const view = render(
     <RecoilRoot>
       <QueryClientProvider client={client}>
         <MemoryRouter initialEntries={[path]}>
           <Routes>
-            <Route path="/agents/:voiceId?" element={<AgentsView />} />
+            <Route path="/agents/:voiceId?" element={<AgentsRoute />} />
             <Route path="/c/new" element={null} />
           </Routes>
           <Where />
@@ -294,7 +309,8 @@ it('lists forty services off, each level explained in its menu and why one is no
       levels: [],
       missing: { read: 'new_code', prepare: 'new_code', write: 'new_code' },
     }),
-    ...Array.from({ length: 37 }, (_, n) => connector(`s${n}`)),
+    connector('posta', { levels: ['read', 'write'], missing: { prepare: 'drafts_untold' } }),
+    ...Array.from({ length: 36 }, (_, n) => connector(`s${n}`)),
   ];
   open('/agents/new?sheet=1');
   await sheet();
@@ -331,6 +347,32 @@ it('lists forty services off, each level explained in its menu and why one is no
   expect(odd).toHaveAttribute('aria-disabled', 'true');
   expect(odd).toHaveTextContent('com_own_agents_unavailable');
   expect(screen.queryByText('new_code')).toBeNull();
+
+  fireEvent.click(levelOf('POSTA'));
+  expect(await screen.findByText('com_own_agents_why_drafts_untold')).toBeInTheDocument();
+});
+
+it('says an agent that is not theirs is not here, with the way to the list, and shows no other sheet', async () => {
+  server.agents = [record()];
+  open(`/agents/own-${'c'.repeat(24)}`);
+  const notHere = await screen.findByTestId('agent-not-here');
+  expect(notHere).toHaveTextContent('com_own_agents_not_here');
+  expect(screen.queryByTestId('vera-sheet')).toBeNull();
+  expect(screen.queryByTestId('own-agent-sheet')).toBeNull();
+  fireEvent.click(within(notHere).getByRole('link', { name: 'com_own_agents_see_list' }));
+  await screen.findByTestId('vera-sheet');
+  expect(where()).toBe('/agents');
+});
+
+it('says nothing of an agent the list it holds lacks while the list is being read again', async () => {
+  server.agents = [record()];
+  const client = new QueryClient({ logger: { log() {}, warn() {}, error() {} } });
+  /* A list read before the agent was made, on another device. */
+  client.setQueryData(OWN_AGENTS_KEY, { agents: [] });
+  open(`/agents/own-${ID}`, client);
+  expect(screen.queryByTestId('agent-not-here')).toBeNull();
+  await sheet();
+  expect(screen.queryByTestId('agent-not-here')).toBeNull();
 });
 
 it('saves what was chosen, says it can be talked to now and starts that chat', async () => {
@@ -620,4 +662,33 @@ it('keeps the sheet from being saved while a trial message is on its way', async
   expect(create()).toBeDisabled();
   act(() => mockTrial.mock.lastCall[0].onBusy(false));
   expect(create()).toBeEnabled();
+});
+
+it('lists an agent of the old builder, fills a new sheet from it, and offers to delete it once saved', async () => {
+  server.connectors = [connector('crm')];
+  server.old = [{ id: 'agent_ledger', name: 'Ledger' }];
+  open();
+  fireEvent.click(await screen.findByRole('button', { name: 'com_own_agents_old_bring' }));
+  expect(where()).toBe('/agents/new?from=agent_ledger');
+  expect(await screen.findByText(/com_own_agents_old_without/)).toBeInTheDocument();
+  expect(await screen.findByText('com_own_agents_old_asks')).toBeInTheDocument();
+  expect(mockPost).toHaveBeenCalledWith(expect.stringMatching(/\/draft$/), {
+    from: 'agent_ledger',
+  });
+  expect(mockDelete).not.toHaveBeenCalled();
+  fireEvent.click(create());
+  expect(await screen.findByText(/com_own_agents_old_offer/)).toBeInTheDocument();
+});
+
+it('says who else loses an old agent, and offers no delete of one a role uses', async () => {
+  server.old = [
+    { id: 'agent_ledger', name: 'Ledger', others: 2 },
+    { id: 'agent_team', name: 'Team', byRole: true },
+  ];
+  open();
+  await screen.findByText('com_own_agents_old_shared_role');
+  expect(screen.queryByRole('button', { name: 'com_own_agents_old_menu Team' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'com_own_agents_old_menu Ledger' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'com_ui_delete' }));
+  expect(await screen.findByText('com_own_agents_old_delete_others 2')).toBeInTheDocument();
 });

@@ -44,7 +44,13 @@ export default function AgentTools({
   onChange,
   error,
   asked,
+  unchecked,
+  asking,
 }: {
+  /** Services left off because nobody could say what they do. */
+  unchecked?: string[];
+  /** Services where something that only reads asks first. */
+  asking?: string[];
   /** The services the person reaches; undefined while they are read. */
   options: ConnectorOption[] | undefined;
   failed: boolean;
@@ -135,6 +141,16 @@ export default function AgentTools({
               <Logo logo={{ kind: 'connector', name: server }} name={label} hue={server} />
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-medium break-words">{label}</span>
+                {unchecked?.includes(server) ? (
+                  <span className="text-status-warning block text-xs">
+                    {localize('com_own_agents_old_unchecked')}
+                  </span>
+                ) : null}
+                {asking?.includes(server) ? (
+                  <span className="text-status-warning block text-xs">
+                    {localize('com_own_agents_old_asks')}
+                  </span>
+                ) : null}
                 <span id={whoseId} className="text-text-secondary block text-xs">
                   {localize(mine ? 'com_own_agents_whose_mine' : 'com_own_agents_whose_shared')}
                 </span>
@@ -142,7 +158,13 @@ export default function AgentTools({
                   <span id={askedId} className="text-text-secondary block text-xs break-words">
                     {localize('com_own_agents_said', { words })}
                     {needsWrite ? (
-                      <span className="block">{localize('com_own_agents_needs_write')}</span>
+                      <span className="block">
+                        {localize(
+                          asked?.[server]?.toRead
+                            ? 'com_own_agents_needs_write_to_read'
+                            : 'com_own_agents_needs_write',
+                        )}
+                      </span>
                     ) : null}
                   </span>
                 ) : null}

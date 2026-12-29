@@ -27,6 +27,7 @@ export const REASONS: Partial<Record<string, TranslationKeys>> = {
   everything_asks: 'com_own_agents_why_everything_asks',
   nothing_prepares: 'com_own_agents_why_nothing_prepares',
   same_as_read: 'com_own_agents_why_same_as_read',
+  drafts_untold: 'com_own_agents_why_drafts_untold',
   same_as_write: 'com_own_agents_why_same_as_write',
   browser: 'com_own_agents_why_browser',
   all_denied: 'com_own_agents_why_all_denied',

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { context, ROOT_CONTEXT } from '@opentelemetry/api';
-import { logger, runAsSystem } from '@librechat/data-schemas';
+import { logger, runAsSystem, isOwnerRefusal } from '@librechat/data-schemas';
 import type { AgentTriggerExecutionResult } from './host';
 import { createAgentTriggerBatchEnvelope } from './batch';
 import { AgentTriggerDispatchError } from './dispatch';
@@ -526,13 +526,17 @@ export function createAgentTriggerDeliveryEngine(
           error instanceof AgentTriggerDeliveryDeferredError ||
           deletionCancelled ||
           deletionRejected ||
-          runtimeNotReady
+          runtimeNotReady ||
+          /* A refused query is the installation's fault: the delivery waits, and keeps its attempts. */
+          isOwnerRefusal(error)
         ) {
           let delayMs = DEFAULT_DEFER_MS;
           if (error instanceof AgentTriggerDeliveryDeferredError) {
             delayMs = error.delayMs;
           } else if (runtimeNotReady) {
             delayMs = readinessDeferMs(error, attemptedAt);
+          } else if (isOwnerRefusal(error)) {
+            delayMs = retryCapMs;
           }
           const availableAt = new Date(attemptedAt.getTime() + delayMs);
           noteEligibleAt(availableAt);

@@ -53,7 +53,7 @@ async function rpc(url, headers, body, sessionId, { timeoutMs = PROBE_TIMEOUT_MS
  *
  * @returns {Promise<{ ok: true, isError: boolean, text: string | undefined } | { ok: false, reason: string }>} `ok: false` is a failure of the exchange, `isError` the server's own refusal.
  */
-export async function callTool({ url, headers, tool, args, timeoutMs }) {
+export async function callTool({ url, headers, tool, args, meta, timeoutMs }) {
   let hello;
   try {
     hello = await rpc(url, headers, {
@@ -75,7 +75,7 @@ export async function callTool({ url, headers, tool, args, timeoutMs }) {
 
   let call;
   try {
-    call = await rpc(url, headers, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: tool, arguments: args } }, hello.sessionId, { timeoutMs });
+    call = await rpc(url, headers, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: tool, arguments: args, ...(meta ? { _meta: meta } : {}) } }, hello.sessionId, { timeoutMs });
   } catch (err) {
     return { ok: false, reason: `tools/call: ${err.message}`, status: err.status, unanswered: err.unanswered };
   }

@@ -1,5 +1,6 @@
 jest.mock('@librechat/data-schemas', () => ({
   createPostgresFavoriteBackend: jest.fn(),
+  setTeamsSwitch: jest.fn(),
   createMethods: jest.fn((_mongoose, deps) => ({ ...deps.toolFavorites })),
   createToolFavoriteMethods: jest.fn(() => ({
     getToolFavorites: jest.fn().mockResolvedValue([]),

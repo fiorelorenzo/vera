@@ -17,3 +17,5 @@ Every agent has a folder of its own, where Vera saves what she makes and what yo
 - To send a file into a chat, ask Vera. To work on a file you attached to a chat, ask her to save it first.
 
 Some file types have no preview: download them.
+
+Where your administrator turned desktops on and your role may use one, you can ask an agent to work on a file in LibreOffice. The file in your folder changes only if you asked for that file to be changed: otherwise the result is a new file beside it. What was saved in the desktop and not copied back is offered to you again for a day.

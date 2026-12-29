@@ -24,6 +24,7 @@ claims: { kid, tid, uid, address, iat, exp, aud }
 - The head signs `v3` only for the audiences of `OUTSIDE_AUDIENCES` (`tenantIdentity.js`), and for an erasure and an export: `skills`, `workspace-files`, `own-keys` (their browser's list, add and remove of their keys) and `own-key` (the model client reading the key). A service that signs for work with nobody at hand passes `outside: true` to `signIdentity`. A guest is signed nothing.
 - It names no voice, project or machine, and it never travels inside a value of before.
 - The identity carries `address`, never `email`, and `callerOf` answers `{ userId, address, outside: true }`: no roster, `owner:` or grant is matched against it. An empty address holds no role (`capabilities.mjs`), so it holds no capability either. Code asks `outside === true` and infers nothing from `address`.
+- Their erasure and export are by account id. Where the tenant file names an address of theirs in any slot (`address-slots.mjs`), the stores are not given it to match (`route.mjs`): what the file keys to it is the installation's.
 
 ## Keys
 
@@ -143,6 +144,38 @@ A person's account has one head role in `role` and their others in `extraRoles` 
 
 `verateams` holds a team and `veramemberships` who is in it (`packages/data-schemas/src/models/team.ts`). The installation's own team is one record, made at the head's start, and nothing more: its name, roles and people are the tenant file's and the accounts, so it has no memberships and a release before loses nothing. Erasing a person removes their memberships and takes their name off what they made and whom they asked in; their export lists their teams.
 
+### Teams as a principal
+
+A grant can name a team (`principalType: team`, `principalModel: VeraTeam`, the team's id), where `features.teams` is on. `getUserPrincipals` adds one `team` principal for each team the account is in now, read on every call and never cached (`tenant/teamsHeld.ts`), so leaving and joining count at the next request:
+
+| Account | Teams it is in |
+| --- | --- |
+| Of the installation, an administrator included | the installation's own, and each open team it has a membership of |
+| Person account | each open team it has a membership of; never the installation's own |
+| Guest | the same, never the installation's own |
+| Access ended, or a guest's days run out | none |
+
+A closed team gives nothing, closing one deletes its grants, and another tenant's team or membership is not seen. With the feature off nothing is read; with it on the call costs two more indexed reads (memberships, then teams). A person account gets the principal like anybody, and has no page or route that uses it yet (`personRoutes.js`).
+
+A team may stand only on a **project** and on a **shared chat**: the access list refuses it on every other kind, in the write itself (`guardTeamGrants`, on the model: a removal is always allowed), and configuration overrides and capabilities never name one.
+
+**One writer** gives and takes back (`grantToTeam` and `removeFromTeam`, `packages/api/src/tenant/teamShares.ts`): the same guard refuses a team's grant written any other way, and lets the writer write only the one grant it names. It is reached through the permissions routes (`PUT /api/permissions/{project|sharedLink}/:id`, a principal of type `team` in `updated` or `removed`), and every other door to come calls it too.
+
+| | Who may |
+| --- | --- |
+| Give to a made team | the thing's owner who holds `sharing`, in an open team where one of their roles has `content.add` |
+| Give to the installation's own team | the thing's owner who holds `sharing`, if their account is of the installation |
+| Take back from a made team | the thing's owner, or a member whose role there has `content.take` |
+| Take back from the installation's own team | the thing's owner |
+
+Membership is read at the write, not taken from the page that offered the team. A project is given to read or to edit, a chat to read. A request that names several changes is asked about all its teams before any of it is written, and one that only takes back from teams passes no owner's gate, so a member with `content.take` is answered there. With `features.teams` off giving and a member's take-out are refused; the list of who may see a thing still names a team left from before, and its owner may still take the thing back, since that grant would open again with the feature. Both are recorded (`acl.granted`, `acl.revoked`).
+
+A project given to a made team **stays the person's**: the team holds a grant and nothing else, so the record, who manages it, erasure and ended access follow its owner as for any shared project. Making it the team's own comes later (LOR-2067, step 10).
+
+What reads it: the access list's own checks and lists (projects, shared chats, their files and copies); the two hand-built readers of projects (`methods/chatProjectSharing.ts`, `src/services/projects/records.mjs`, which the planning and Settings services use too), by the same rule; "shared" for a project, which any grant counts, so a voice's write in it stops on the approval card and no first brief is offered above a sub-project a team reads; and the list of who may see a thing, which names the team to whoever may read that list. An artifact keeps its teams in its manifest (`share.teams`), which the head reads for who opens it. The artifacts service reads it too, against the teams of the caller's identity, which carries none yet: its tools and routes answer a member as before, so a member's opening of a team's artifact is not recorded yet.
+
+**Rollback.** A release before this one never computes the principal, so a grant to a team opens nothing on it: access closes and nothing is lost. An artifact is different. Its rewrite of a share drops `teams`, and its erasure of a person **deletes** an artifact shared only with a team. Nothing writes a team to a manifest yet, so no release is asked to know it: the first release that can also list and remove an artifact's teams (step 5 of LOR-2067, the artifacts writer and panel) adds `team-shares` to `x-vera-knows` in its compose file, and `features.teams` then asks it of the release a rollback goes back to (`src/install/update/teams.mjs`).
+
 ## Queries that name no owner
 
 Before anything is refused, the head can say what would be. It is off unless `VERA_OWNER_REPORT` is set: `true` logs one warning a place (`[owner] would refuse ...`), an absolute path appends one JSON line a place to that file. A report holds the collection, the operation, the calling file and the one it was called from, why (no person named, or another one) and who asked (a signed-in person or nobody). It never holds a filter or a record, and the query runs exactly as before.
@@ -154,18 +187,22 @@ It covers the person and shared collections kept by a model or by `tenantCollect
 - **Only the head is covered.** The services that read the database with their own drivers (skills, planning, projects, routine notify, Settings, the spend ledger) report nothing.
 - **Silence means nothing ran.** A path nobody used while it was on is never listed.
 - **Another person** is only told apart where the owner is an account id and somebody is signed in. Another person's email or owner hash goes unsaid, and so do the encrypted collections.
-- **Named work and open records are not said.** The installation's own work (`installationWork`, `runAsSystem`) and a query that asks only for records a grant opened to the person asking (see below) are left out; a change to an open record only where the grant was to change it. A `save()` is never left out for that.
+- **Named work and open records are not said.** The installation's own work (`installationWork`, `runAsSystem`) and a query that asks only for records a grant opened to the person asking (see below) are left out; a change to an open record only where the grant was to change it.
 - **Exceptions are wide.** `OWNER_EXCEPTIONS` (`packages/data-schemas/src/tenant/owner.ts`) skips all of `aclentries`.
 - A native query written without the wrapper, a model's own `bulkWrite`, a `$lookup` or `$unionWith` into another collection, an owner an update or a replacement removes, and an upsert written as a pipeline are not judged. A team's records (`verateams`, `veramemberships`) name their team, or the person a membership is about; which teams the asking person is in is not known where the query runs, so another team's id is not told apart. The query a `populate` makes may name no file.
 
-### Refusing them (designed, not built)
+### Refusing them
 
-The next step refuses what the report lists. It is off until a line of its own in `install.env` turns it on, and turning it on turns the report on too, so every refusal is also a line there with its place.
+`VERA_OWNER_REFUSE=true` in `install.env` ([running](../operate/running.md#refusing-queries-that-name-no-owner)) refuses what the report lists. It is off unless set, and turns the report on too, so every refused place is also a line there, marked `refused`.
 
-- **What is refused** is exactly what the report says today: the same judge, the same exceptions, work named as the installation's and records a grant opened still pass. A refused query never runs, so nothing is half written by it; what the same request wrote before it stays.
-- **What a person sees** is an error, never an empty list or "not found", which would read as their data being gone. The request answers `500` with the code `OWNER_UNNAMED`, and the screen says: "Vera stopped this to keep each person's data apart. Nothing of yours was lost. Tell whoever runs Vera." An answer being streamed ends with the same words. A schedule or another job with nobody at hand records its run as failed with them, and is tried again as any failed run is.
-- **What the administrator sees** is the line in `owner-report.jsonl`, the same sentence in the head's log with the collection and the calling file, never a filter or a record, and `veractl doctor` saying that refusals happened since the last start.
-- **How it is turned back**: remove the line, or set it to `false`, and run `veractl up`. Nothing stored differs between refusing and not, so there is nothing to repair, and `veractl rollback` to a release from before works as for any other.
+- **What is refused** is exactly what the report says: the same judge, the same exceptions; work named as the installation's and records a grant opened still pass. It applies wherever the query is in a tenant, which on an installation is every query that runs. A refused query throws `OwnerRefusedError` (the collection, the operation, the place) before it runs, so nothing is half written by it; what the same request wrote before it stays.
+- **What a person sees** on a request still being answered is an error: a request in which anything was refused is answered `500` with the code `OWNER_UNNAMED`, whatever its handler made of the error (`middleware/ownerRefusal.ts`), and the app shows: "Vera stopped this to keep each person's data apart. Nothing of yours was lost. Tell whoever runs Vera."
+- **It is not always seen.** Work that goes on after its request was answered, a chat's reply among it, only logs what it caught: the reply can miss history or memory, or not be saved. A redirect or an empty `204` is not rewritten either. The log and the report line are then the only signs.
+- **What can be left half done**: an operation of several writes stops at the refused one, and what it wrote before stays. A schedule's run, an export and a trigger's delivery that are refused do not use up their attempts, so none is disabled or given up for it: they wait, and go on once the query is fixed or refusing is off.
+- **What the administrator sees** is the line in `owner-report.jsonl`, an error in the head's log each time with the collection and the calling file, never a filter or a record, and `veractl doctor` warning that queries were refused.
+- **How it is turned back**: remove the line, or set it to `false`, and run `veractl up`. No migration ran and nothing is stored differently, so `veractl rollback` works as for any other release. It does not finish what a refusal stopped: check the places in the report, the chats with a question and no saved answer, failed exports and erasures (an erasure is asked again from the People page), and, once the places are fixed, move `owner-report.jsonl` aside so `veractl doctor` stops warning.
+
+`packages/data-schemas/src/tenant/ownerRefusal.spec.ts` asks every collection that has an owner for another person's record with the owner taken out of the query. What the report does not see (above) is not refused either.
 
 It becomes the default only after the report has stayed empty, apart from the places with a written reason, in the full suites and for some days on a real installation.
 

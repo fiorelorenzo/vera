@@ -61,7 +61,7 @@ const encodedPath = (path) => path.split("/").map(encodeURIComponent).join("/");
  * @param {() => number} [deps.now]
  */
 export function createRepositories({ tenantNow, credential, mongo, accounts, person, reader = { forget: async () => {} }, audit, fetch: send = fetch, now = Date.now }) {
-  const records = createRecords({ mongo });
+  const records = createRecords({ mongo, teamsOn: async () => (await tenantNow())?.features.teams === true });
   const github = accounts.github;
   /** `<project>/<link>/<linked at>` to the last look that found it readable. */
   const looked = new Map();

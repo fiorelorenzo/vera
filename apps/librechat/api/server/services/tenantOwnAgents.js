@@ -306,8 +306,8 @@ async function changeDraft(user, body, named) {
 }
 
 /**
- * The names of the agents `user` can talk to that are no record of theirs: the installation's voices, in every language, and
- * the agents shared with them.
+ * The names of the agents `user` can talk to that they did not make: the installation's voices, in every language, and the
+ * agents shared with them. One they made with the old builder is not counted, so that bringing it over keeps its name.
  */
 async function otherNames(user, config) {
   const { getTenantTexts } = require('@librechat/api');
@@ -321,14 +321,25 @@ async function otherNames(user, config) {
     resourceType: ResourceType.AGENT,
     requiredPermissions: PermissionBits.VIEW,
   });
-  const documents = ids.length ? await db.getAgents({ _id: { $in: ids } }, { id: 1, name: 1 }) : [];
+  const documents = ids.length
+    ? await db.getAgents({ _id: { $in: ids } }, { id: 1, name: 1, author: 1 })
+    : [];
   return [
     ...specs.filter((spec) => !isOwnVoice(spec.name)).flatMap((spec) => voiceLabels(spec, texts)),
     ...documents
-      .filter(({ id }) => !ownAgents.isOwnAgentId(id))
+      .filter(({ id, author }) => !ownAgents.isOwnAgentId(id) && String(author) !== user.id)
       .map((document) => document.name ?? ''),
   ];
 }
+
+/** `name`, or the first `<name> <n>` where `taken` already holds it. */
+const freeName = (name, taken) =>
+  taken.some((other) => personAgentNameKey(other) === personAgentNameKey(name))
+    ? copyName(
+        name,
+        taken.map((other) => ({ name: other })),
+      )
+    : name;
 
 /** Every name a new agent of `user`'s should not repeat: their own agents' and the others they can talk to, each once. */
 async function takenNames(user, config) {
@@ -521,6 +532,7 @@ module.exports = {
   takenNames,
   assertRoom,
   copyName,
+  freeName,
   optionsFor,
   listAgents,
   makeDraft,

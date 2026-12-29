@@ -68,8 +68,14 @@ export default function useScheduleActions(schedule: TSchedule) {
       onError: (error) => {
         const outcomes = scheduleMCPErrorOutcomes(error);
         setImmediate(outcomes.length > 0 ? { outcomes, lastRunKey } : null);
+        /* TENANT-ONLY */
+        const off =
+          (error as { response?: { data?: { skipped?: string } } } | undefined)?.response?.data
+            ?.skipped === 'own_agents_off';
         showToast({
-          message: scheduleMCPErrorMessage(error, localize) ?? localize('com_toast_error'),
+          message: off
+            ? localize('com_ui_schedule_own_agents_off')
+            : (scheduleMCPErrorMessage(error, localize) ?? localize('com_toast_error')),
           status: 'error',
         });
       },

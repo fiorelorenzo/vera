@@ -9,8 +9,9 @@
 import { lookup } from "node:dns/promises";
 import { BlockedTargetError, parseTarget, resolvePublic } from "../websearch/url-guard.mjs";
 import { parse as parseYaml } from "yaml";
-import { OIDC_CREDENTIAL_REFS, OIDC_SESSION_SECRET_REF, codeReaderServer, isCodeReaderService, parseTenantText } from "../../tenant/tenant.mjs";
+import { OIDC_CREDENTIAL_REFS, OIDC_SESSION_SECRET_REF, codeReaderServer, desktopServer, isCodeReaderService, parseTenantText } from "../../tenant/tenant.mjs";
 import { FILES_CREDENTIAL_REFS, fileCredentialRefs } from "../../tenant/file-storage.mjs";
+import { isDesktopService } from "../../tenant/service-servers.mjs";
 import { KIND_SPEC, credentialOf } from "../../providers/model-providers.mjs";
 import { contrastRatio } from "../../render/brand/contrast.mjs";
 import { svgProblem } from "../../render/brand/svg-safety.mjs";
@@ -179,8 +180,9 @@ async function connectorProblems(before, after, resolve, replaced = new Set(), c
   for (const server of after.servers ?? []) {
     const prior = priorServers.get(server.name);
     if (prior && JSON.stringify(prior) === JSON.stringify(server)) continue;
-    // The code reader's entry is the product's own, there because its feature is on and not because anybody added it.
+    // The code reader's and the desktop's entries are the product's own, there because its feature is on and not because anybody added it.
     if (isCodeReaderService(server) && JSON.stringify(server) === JSON.stringify(codeReaderServer(after))) continue;
+    if (isDesktopService(server) && JSON.stringify(server) === JSON.stringify(desktopServer(after))) continue;
     // Which machines receive a connector, and how far it may be opened outside Vera, say nothing of where it is or how it signs in, so they may change on one the head could not add:
     // one on the installation's own address, which reaches no machine until the file names it, web search, or a process.
     const unscoped = ({ machines: _machines, outside: _outside, ...rest }) => JSON.stringify(rest);
@@ -247,6 +249,8 @@ async function connectorProblems(before, after, resolve, replaced = new Set(), c
     problems.push(...credentialRefProblems(server, prior, after, managed, at));
   }
   for (const [name, prior] of priorServers) {
+    // Gone with its feature, as it came.
+    if (!next.has(name) && isDesktopService(prior) && JSON.stringify(prior) === JSON.stringify(desktopServer(before))) continue;
     if (!next.has(name) && (isOwnServer(prior) || name === "websearch" || isBrowserMount(name))) problems.push({ path: "servers", message: `servers: "${name}" is run by the installation and cannot be removed from the head` });
   }
   return { problems, needsCredentials };

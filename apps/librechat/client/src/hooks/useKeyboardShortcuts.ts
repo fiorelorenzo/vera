@@ -891,7 +891,15 @@ export function useShortcutActions(): ShortcutAction[] {
   );
 
   const handleOpenAssistants = useCallback(() => handleOpenPanel('assistants'), [handleOpenPanel]);
-  const handleOpenAgents = useCallback(() => handleOpenPanel('agents'), [handleOpenPanel]);
+  /** TENANT-ONLY: with one builder the shortcut opens the Agents page, not the old builder's panel. */
+  const oneBuilder = startupConfig?.ownAgents === true;
+  const handleOpenAgents = useCallback(() => {
+    if (!oneBuilder) {
+      return handleOpenPanel('agents');
+    }
+    navigate('/agents');
+    return true;
+  }, [oneBuilder, handleOpenPanel, navigate]);
   const handleOpenPrompts = useCallback(() => handleOpenPanel('prompts'), [handleOpenPanel]);
   const handleOpenMemories = useCallback(() => handleOpenPanel('memories'), [handleOpenPanel]);
   const handleOpenParameters = useCallback(() => handleOpenPanel('parameters'), [handleOpenPanel]);

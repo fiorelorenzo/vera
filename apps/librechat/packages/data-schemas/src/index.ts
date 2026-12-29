@@ -15,6 +15,7 @@ export { APPROVAL_LEDGER_STATES } from './types/approvalDecision';
 /* TENANT-ONLY */
 export { ChatProjectParentError, MAX_CHAT_PROJECT_DEPTH } from './methods/chatProjectParent';
 export { rolesHeld, EXTRA_ROLE_FIELDS, type RoleAccount } from './tenant/rolesHeld';
+export { setTeamsSwitch, teamsHeldOn, writingTeamGrant, type TeamGrant } from './tenant/teamsHeld';
 export { projectMemoryTag, cleanMemoryTags } from './methods/chatProjectMemory';
 export {
   sharedChatProjects,
@@ -207,6 +208,14 @@ export {
   askingOwner,
 } from './tenant/door';
 export type { Pass, Opened, SharedKind, InstallationReason } from './tenant/door';
+/* TENANT-ONLY: the refusing of a query that names no owner. */
+export {
+  OWNER_REFUSAL,
+  OwnerRefusedError,
+  isOwnerRefusalOn,
+  watchOwnerRefusals,
+  isOwnerRefusal,
+} from './tenant/ownerReport';
 /* TENANT-ONLY: the door to the agents of people's own. */
 export { writingOwnAgents, closeOwnAgents, OwnAgentDoorError } from './tenant/ownAgentDoor';
 /* TENANT-ONLY: the one tenant a head serves where no signed-in account says, and the rule for native queries. */

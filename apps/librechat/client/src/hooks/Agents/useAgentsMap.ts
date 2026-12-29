@@ -33,6 +33,8 @@ export default function useAgentsMap({
     { requiredPermission: PermissionBits.VIEW },
     {
       select: selectAgents,
+      /* TENANT-ONLY: the map names what is already in use, so it holds the agents offered nowhere too. */
+      includeNotOffered: true,
       enabled: isAuthenticated && (enabled ?? ready),
     },
   );

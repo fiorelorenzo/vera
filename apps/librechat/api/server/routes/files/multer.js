@@ -13,6 +13,8 @@ const {
 } = require('librechat-data-provider');
 const { getAppConfig } = require('~/server/services/Config');
 
+const keepContext = require('~/server/middleware/keepContext');
+
 const createStorage = ({ uniqueTempPath = false } = {}) =>
   multer.diskStorage({
     destination: function (req, file, cb) {
@@ -138,11 +140,13 @@ const createMulterInstance = async (options = {}) => {
     : await getAppConfig();
   const fileConfig = mergeFileConfig(options.fileConfig ?? appConfig?.fileConfig);
   const fileFilter = createFileFilter(fileConfig, resolveEndpoint);
-  return multer({
-    storage: uniqueTempPath ? createStorage({ uniqueTempPath: true }) : storage,
-    fileFilter,
-    limits: { fileSize: fileConfig.serverFileSizeLimit },
-  });
+  return keepContext(
+    multer({
+      storage: uniqueTempPath ? createStorage({ uniqueTempPath: true }) : storage,
+      fileFilter,
+      limits: { fileSize: fileConfig.serverFileSizeLimit },
+    }),
+  );
 };
 
 module.exports = {

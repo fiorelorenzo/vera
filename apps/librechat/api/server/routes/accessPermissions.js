@@ -32,7 +32,9 @@ const {
 const { checkPeoplePickerAccess } = require('~/server/middleware/checkPeoplePickerAccess');
 const { tenantActive, requireSharing } = require('~/server/services/tenantAccess');
 const { ownAgentPermissions } = require('~/server/services/ownAgentDoors');
+const { syncOnly } = require('~/server/services/tenantBuilder');
 const { guardSharedLinkAccess, isProjectRevocation } = require('~/server/services/tenantChatShare');
+const { takeBackFromTeams } = require('~/server/services/tenantTeamShares');
 const db = require('~/models');
 const { findMCPServerByObjectId, getSkillById } = db;
 
@@ -59,6 +61,12 @@ router.get('/search-principals', requireSharing, checkPeoplePickerAccess, search
  * Get available roles for a resource type
  */
 router.get('/:resourceType/roles', getResourceRoles);
+
+/** TENANT-ONLY: where there is one builder only the agent sync says who has an agent of the old one. */
+const forAgents = (gate) => (req, res, next) =>
+  req.params.resourceType === ResourceType.AGENT ? gate(req, res, next) : next();
+/* The configuration first: it names the voices the sync is told by. */
+const oneBuilderSharing = [forAgents(configMiddleware), forAgents(syncOnly)];
 
 /** TENANT-ONLY: who reads a project is its owner's choice alone; anyone else's ask is about a project that does not exist. */
 const ownsProject = async (req, res, next) => {
@@ -251,8 +259,11 @@ router.get(
  */
 router.put(
   '/:resourceType/:resourceId',
+  /* TENANT-ONLY: taking a thing back from a team asks its writer alone, so a member who may take things out passes no owner's gate. */
+  takeBackFromTeams(detachChatsAfterwards),
   refusePersonalSkillSharing,
   ownAgentPermissions,
+  oneBuilderSharing,
   checkResourcePermissionAccess(PermissionBits.SHARE),
   checkShareAccessUnlessAgentAdmin,
   checkSharePublicAccess,

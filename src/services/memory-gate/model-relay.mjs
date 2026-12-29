@@ -13,13 +13,14 @@
 //   Hindsight --(its own key, a bare model id)--> relay --(the proxy's client key, model `<prefix>/<model id>`)--> subscription proxy
 //
 // Hindsight holds neither the proxy's client key nor a prefix nor another provider's key, and cannot name another account or model: the model is the one settled here, whatever
-// the request names. When an account answers with a limit or a signed-out error the next one is tried, as the provider client does. Nothing of the proxy's management API is
+// the request names. When an account answers with a limit or a signed-out error the next one is tried, as the provider client does; when none answers, the work is held
+// (`holdFor`), since Hindsight drops for good what such a refusal reaches it. Nothing of the proxy's management API is
 // served. The `x-vera-*` headers stay here: only the headers a model reads are forwarded.
 import { createServer, request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { JobWaitingError } from "../../providers/person-jobs.mjs";
-import { ANTHROPIC_API_URL, GOOGLE_API_URL, OPENAI_API_URL } from "../../providers/provider-client.mjs";
+import { ANTHROPIC_API_URL, GOOGLE_API_URL, keyRefusalOf, OPENAI_API_URL, ProviderCallError } from "../../providers/provider-client.mjs";
 import { ServiceUnavailableError } from "../../providers/service-subscription.mjs";
 import { formatOf } from "./payer.mjs";
 import { listenOnSocket } from "./socket-listener.mjs";
@@ -41,8 +42,25 @@ const RETRY_UNANSWERED_MS = 60_000;
 const RETRY_WAITING_MS = 15 * 60_000;
 const UNANSWERED = ["head_unavailable", "settings_unavailable", "proxy_unreachable"];
 
-/** What an account answering with one of these is passed over for the next one (a window used up, a signed-out account). */
-const NEXT_ACCOUNT_STATUSES = [401, 403, 429];
+/** The answers that are about the request itself, which Hindsight is given as they are. */
+const REQUEST_FAULTS = [400, 413, 422];
+/** Words that make one of those about the account all the same. */
+const ACCOUNT_WORDS = /invalid[_ ]grant|credit balance|insufficient[_ ](quota|balance)/i;
+/** Who the installation's own calls are held for, beside people's ids. */
+const INSTALLATION = "installation";
+
+/**
+ * How long work waits after an account or its provider answered `status` with `words`, or null where the request itself is at fault. Hindsight
+ * drops for good what reaches it as a 401 or 403, and after three tries anything else, a limit and an outage included.
+ */
+export function holdFor(status, words, retryAfter) {
+  if (REQUEST_FAULTS.includes(status) && !ACCOUNT_WORDS.test(words)) return null;
+  if (status === 429) {
+    const seconds = Number(retryAfter) || Number(/"reset_seconds"\s*:\s*(\d+)/.exec(words)?.[1]);
+    return seconds > 0 ? Math.max(seconds * 1000, RETRY_UNANSWERED_MS) : RETRY_WAITING_MS;
+  }
+  return status >= 500 ? RETRY_UNANSWERED_MS : RETRY_WAITING_MS;
+}
 const MAX_BODY = 10 * 1024 * 1024;
 
 const digest = (value) => createHash("sha256").update(String(value)).digest();
@@ -89,6 +107,33 @@ function post({ url, auth, headers, json }) {
     req.on("error", reject);
     req.end(body);
   });
+}
+
+/** The smallest request on `path` that shows whether what a held call used answers again. */
+const smallest = (path, model) => (path === "/v1/responses" ? { model, input: "ok", max_output_tokens: 16 } : { model, max_tokens: 1, messages: [{ role: "user", content: "ok" }] });
+
+/** One try of `send`: null when it answered, or says the request is at fault, else how long to wait. */
+async function tried(send) {
+  try {
+    const answer = await send();
+    if (answer.statusCode < 400) {
+      answer.resume();
+      return null;
+    }
+    return holdFor(answer.statusCode, await wordsOf(answer), answer.headers["retry-after"]);
+  } catch {
+    return RETRY_UNANSWERED_MS;
+  }
+}
+
+/** A refusal's text. */
+async function wordsOf(answer) {
+  let text = "";
+  for await (const chunk of answer) {
+    text += chunk;
+    if (text.length > MAX_BODY) break;
+  }
+  return text;
 }
 
 /** Where a provider paid with a key is called, and how it takes the key. `base` is each one's own API unless the provider names another. */
@@ -159,10 +204,18 @@ function counted(answer, record, row) {
 }
 
 /** Hindsight's call as the relay answers it from Bedrock: the status and body of Bedrock's answer (an error in Anthropic's shape), the way the proxy's are passed on. */
-async function answerFromBedrock(res, { bedrock, json, headers, record, row }) {
+async function answerFromBedrock(res, { bedrock, json, headers, record, row, hold }) {
   // Hindsight's Anthropic provider asks for a whole message (`messages.create` with no `stream`, Hindsight 1.2.1); a stream would need Bedrock's event stream decoded and is refused rather than answered with a whole body.
   if (json.stream === true) return sendError(res, 400, "memory model relay: the memory model on Bedrock is asked for whole messages, not a stream", "invalid_request_error");
   const { status, json: answer, retryAfter } = await bedrock({ body: json, headers });
+  const held = status >= 400 ? holdFor(status, JSON.stringify(answer), retryAfter) : null;
+  // Bedrock's answer is the relay's own words about it (`bedrock-invoke.mjs`), with no key in them: they stay, so the log says why.
+  if (held !== null) {
+    return hold(held, async () => {
+      const again = await bedrock({ body: smallest("/v1/messages", json.model), headers });
+      return again.status < 400 ? null : holdFor(again.status, JSON.stringify(again.json), again.retryAfter);
+    }, answer.error?.message);
+  }
   const usage = status < 300 ? usageOf(JSON.stringify(answer)) : null;
   if (usage) void record({ ...row, usage });
   res.writeHead(status, { "content-type": "application/json", ...(retryAfter ? { "retry-after": retryAfter } : {}) });
@@ -178,22 +231,40 @@ function passOn(res, answer, record, row) {
   answer.pipe(res);
 }
 
-/** Sends the call with each of `list`'s accounts in turn until one is not at a limit or signed out. */
-async function answerFromPlan(res, { proxyUrl, service, clientKey, list, path, headers, json, record, row }) {
-  const auth = service === "claude" ? { "x-api-key": clientKey } : { authorization: `Bearer ${clientKey}` };
-  let answer = null;
-  let accountId;
-  for (const [index, { id, prefix }] of list.entries()) {
-    accountId = id;
+/** Sends the call with each of `list`'s accounts in turn until one answers; where none does for a reason of its own, the work is held. */
+async function answerFromPlan(res, { proxyUrl, service, clientKey, list, again = async () => ({ list, clientKey }), path, headers, json, record, row, hold }) {
+  const send = (key, prefix, body) => post({ url: `${proxyUrl}${path}`, auth: service === "claude" ? { "x-api-key": key } : { authorization: `Bearer ${key}` }, headers, json: { ...body, model: `${prefix}/${json.model}` } });
+  /** Whether one of the accounts answers by now, on a call of one token. */
+  const probe = async () => {
+    let waits = RETRY_WAITING_MS;
     try {
-      answer = await post({ url: `${proxyUrl}${path}`, auth, headers, json: { ...json, model: `${prefix}/${json.model}` } });
-    } catch {
-      return sendError(res, 502, "memory model relay: the subscription proxy did not answer", "api_error");
+      const fresh = await again();
+      for (const { prefix } of fresh.list) {
+        waits = await tried(() => send(fresh.clientKey, prefix, smallest(path, json.model)));
+        if (waits === null) return null;
+      }
+    } catch (err) {
+      if (!(err instanceof ServiceUnavailableError)) throw err;
     }
-    if (!NEXT_ACCOUNT_STATUSES.includes(answer.statusCode) || index === list.length - 1) break;
-    answer.resume();
+    return waits;
+  };
+  let held = null;
+  for (const { id, prefix } of list) {
+    let answer;
+    try {
+      answer = await send(clientKey, prefix, json);
+    } catch {
+      return hold(RETRY_UNANSWERED_MS, probe);
+    }
+    if (answer.statusCode < 400) return passOn(res, answer, record, { ...row, accountId: id });
+    const words = await wordsOf(answer);
+    held = holdFor(answer.statusCode, words, answer.headers["retry-after"]);
+    if (held === null) {
+      res.writeHead(answer.statusCode, { "content-type": answer.headers["content-type"] ?? "application/json" });
+      return res.end(words);
+    }
   }
-  return passOn(res, answer, record, { ...row, accountId });
+  return hold(held ?? RETRY_WAITING_MS, probe);
 }
 
 /**
@@ -214,10 +285,49 @@ async function answerFromPlan(res, { proxyUrl, service, clientKey, list, path, h
  * @param {() => number} [deps.now]
  */
 export function createRelayHandler({ plan = null, key, apiKey, accounts, proxyUrl, bedrock, payer = null, readKey, bedrockFor, record = async () => {}, now = Date.now }) {
+  /**
+   * Whose work waits after their account or key stopped answering: `{ until, probe }`. Past `until` the relay tries it itself before Hindsight
+   * is told to go on, so an account that is still out costs the work none of Hindsight's tries.
+   */
+  const holds = new Map();
+  const isHeld = (who) => holds.get(who)?.until > now();
+  const WAITS_ON_ACCOUNT = "memory model relay: the account that pays is not answering, the work waits";
+  /** What answers a call that is now held: Hindsight tries it again, asks who pays, and is told to wait. */
+  const holding = (res, who) => (ms, probe, said = WAITS_ON_ACCOUNT) => {
+    holds.set(who, { until: now() + ms, probe });
+    return sendError(res, 503, said, "overloaded_error");
+  };
+
+  /** Throws the wait of work whose account is held, or, on the installation's plan, has no account that works. */
+  async function assertAnswering(who) {
+    if (who === INSTALLATION && (plan === "claude" || plan === "codex")) {
+      try {
+        await accounts();
+      } catch (err) {
+        if (!(err instanceof ServiceUnavailableError)) throw err;
+        throw new JobWaitingError(err.code === "proxy_down" ? "proxy_unreachable" : "account_unavailable");
+      }
+    }
+    const held = holds.get(who);
+    if (held === undefined) return;
+    if (held.until <= now()) {
+      // Held again while it is tried, so calls arriving together try it once.
+      held.until = now() + RETRY_UNANSWERED_MS;
+      const ms = await held.probe();
+      if (ms === null) {
+        holds.delete(who);
+        return;
+      }
+      held.until = now() + ms;
+    }
+    throw new JobWaitingError("account_unavailable", { resetsAt: new Date(held.until).toISOString() });
+  }
+
   /** What the extension is told to do with a call on `bank`. */
   async function payerOf(bank, background) {
     try {
       const settled = await payer.settle(bank, { background });
+      await assertAnswering(settled.installation ? INSTALLATION : settled.userId);
       return settled.installation ? { payer: "installation" } : { payer: "person", format: formatOf(settled.provider), model: settled.modelId };
     } catch (err) {
       if (!(err instanceof JobWaitingError)) throw err;
@@ -242,12 +352,14 @@ export function createRelayHandler({ plan = null, key, apiKey, accounts, proxyUr
       return sendError(res, 503, "memory model relay: who pays for this archive changed while the call was on its way", "overloaded_error");
     }
     const { provider, modelId, userId } = settled;
+    if (isHeld(userId)) return sendError(res, 503, WAITS_ON_ACCOUNT, "overloaded_error");
+    const hold = holding(res, userId);
     const row = { model: modelId, userId, provider };
     const call = { ...json, model: modelId };
     if (provider.kind === "subscription") {
-      return answerFromPlan(res, { proxyUrl: settled.subscription.url, service: provider.service, clientKey: settled.subscription.apiKey(), list: settled.accounts, path, headers: req.headers, json: call, record, row });
+      return answerFromPlan(res, { proxyUrl: settled.subscription.url, service: provider.service, clientKey: settled.subscription.apiKey(), list: settled.accounts, again: async () => ({ list: settled.accounts, clientKey: settled.subscription.apiKey() }), path, headers: req.headers, json: call, record, row, hold });
     }
-    if (provider.kind === "bedrock") return answerFromBedrock(res, { bedrock: bedrockFor(provider, modelId), json: call, headers: req.headers, record, row });
+    if (provider.kind === "bedrock") return answerFromBedrock(res, { bedrock: bedrockFor(provider, modelId), json: call, headers: req.headers, record, row, hold });
     let personKey;
     try {
       personKey = settled.ownKey ? await settled.ownKey() : null;
@@ -256,16 +368,28 @@ export function createRelayHandler({ plan = null, key, apiKey, accounts, proxyUr
       throw err;
     }
     const { url, auth } = keyEndpoint(provider, personKey ?? readKey(provider));
+    const probe = () => tried(() => post({ url, auth, headers: req.headers, json: smallest(path, modelId) }));
     let answer;
     try {
       answer = await post({ url, auth, headers: req.headers, json: call });
     } catch {
-      return sendError(res, 502, `memory model relay: the provider "${provider.id}" did not answer`, "api_error");
+      return hold(RETRY_UNANSWERED_MS, probe);
     }
-    // A refusal of the person's own key may repeat part of it: its words stop here.
+    // A refusal of the person's own key may repeat part of it: its words are read for their kind and stop here.
     if (personKey !== null && answer.statusCode >= 400) {
-      answer.resume();
-      return sendError(res, answer.statusCode, `memory model relay: the provider refused the call on the person's own API key`, "api_error");
+      const words = await wordsOf(answer);
+      const reason = keyRefusalOf(new ProviderCallError(provider, words, answer.statusCode));
+      if (reason === null) {
+        const held = holdFor(answer.statusCode, words, answer.headers["retry-after"]);
+        return held === null ? sendError(res, answer.statusCode, `memory model relay: the provider refused the call on the person's own API key`, "api_error") : hold(held, probe);
+      }
+      // Hindsight drops for good what a 401 or 403 reaches it, and a 402 after three tries: it is told to try again, and then, asked who pays, that the work waits.
+      await payer.refused(settled, personKey, reason);
+      return sendError(res, 503, "memory model relay: the person's own API key was refused, the work waits", "overloaded_error");
+    }
+    if (answer.statusCode >= 400) {
+      const held = holdFor(answer.statusCode, await wordsOf(answer), answer.headers["retry-after"]);
+      return held === null ? sendError(res, answer.statusCode, `memory model relay: the provider "${provider.id}" refused the request`, "invalid_request_error") : hold(held, probe);
     }
     // What their own key paid is theirs in the ledger, not the installation's.
     return passOn(res, answer, record, personKey === null ? row : { ...row, ownKey: true });
@@ -290,7 +414,9 @@ export function createRelayHandler({ plan = null, key, apiKey, accounts, proxyUr
     }
     if (!json || typeof json !== "object" || typeof json.model !== "string" || json.model === "") return sendError(res, 400, "memory model relay: the request names no model", "invalid_request_error");
     if (personal) return answerPerson(req, res, path, json);
-    if (plan === "bedrock") return answerFromBedrock(res, { bedrock, json, headers: req.headers, record, row: { model: json.model } });
+    if (isHeld(INSTALLATION)) return sendError(res, 503, WAITS_ON_ACCOUNT, "overloaded_error");
+    const hold = holding(res, INSTALLATION);
+    if (plan === "bedrock") return answerFromBedrock(res, { bedrock, json, headers: req.headers, record, row: { model: json.model }, hold });
     let list;
     let client;
     try {
@@ -300,7 +426,7 @@ export function createRelayHandler({ plan = null, key, apiKey, accounts, proxyUr
       if (err instanceof ServiceUnavailableError) return sendError(res, 503, err.message, "overloaded_error");
       throw err;
     }
-    return answerFromPlan(res, { proxyUrl, service: plan, clientKey: client, list, path, headers: req.headers, json, record, row: { model: json.model } });
+    return answerFromPlan(res, { proxyUrl, service: plan, clientKey: client, list, again: async () => ({ list: await accounts(), clientKey: apiKey() }), path, headers: req.headers, json, record, row: { model: json.model }, hold });
   };
 }
 /**

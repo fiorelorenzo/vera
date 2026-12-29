@@ -1143,6 +1143,37 @@ describe('AgentClient - interrupt discovery persistence', () => {
     await GenerationJobManager.destroy();
   });
 
+  it('keeps what a person’s own agent ran with for an answer that is stopped', async () => {
+    const streamId = 'own-agent-stopped';
+    const job = await GenerationJobManager.createJob(streamId, 'user-123', streamId);
+    const req = {
+      user: { id: 'user-123' },
+      headers: {},
+      body: {},
+      config: {},
+      _resumableStreamId: streamId,
+    };
+    const { noteChanged } = require('~/server/services/ownAgentLevels');
+    await noteChanged(req, 'agent_own_x', [{ server: 'crm', level: 'write' }], []);
+    const client = new AgentClient({
+      req,
+      res: {},
+      agent: { id: 'agent_own_x', endpoint: EModelEndpoint.openAI, model_parameters: {} },
+      contentParts: [],
+      collectedUsage: [],
+      artifactPromises: [],
+    });
+    client.jobCreatedAt = job.createdAt;
+
+    await client.chatCompletion({ payload: [] });
+    const stopped = await GenerationJobManager.abortJob(streamId);
+
+    const { buildAbortedResponseMetadata } = require('@librechat/api');
+    expect(buildAbortedResponseMetadata(stopped.jobData).ownConnectors).toEqual({
+      agent_own_x: [{ server: 'crm', level: 'write' }],
+    });
+  });
+
   it('stages an event-actor interrupt until its signed suspension is durable', async () => {
     const streamId = 'conversation-event-actor-staged-pause';
     const job = await GenerationJobManager.createJob(streamId, 'user-123', streamId);
@@ -12550,6 +12581,24 @@ describe('the answer of a turn that went without a connector', () => {
     expect(client.buildResponseMetadata().lostConnectors).toEqual({
       servers: ['crm'],
       notices: ['CRM is no longer available. Scout goes on without it.'],
+    });
+  });
+
+  it('carries what a person’s own agent ran with, for the next turn to compare', async () => {
+    const req = { user: { id: 'user-123' }, headers: {}, body: {}, config: {} };
+    const { noteChanged } = require('~/server/services/ownAgentLevels');
+    await noteChanged(req, 'agent_own_x', [{ server: 'crm', level: 'read' }], []);
+    const client = new AgentClient({
+      req,
+      res: {},
+      agent: { id: 'agent_own_x', endpoint: EModelEndpoint.openAI, model_parameters: {} },
+      contentParts: [],
+      collectedUsage: [],
+      artifactPromises: [],
+    });
+
+    expect(client.buildResponseMetadata().ownConnectors).toEqual({
+      agent_own_x: [{ server: 'crm', level: 'read' }],
     });
   });
 });

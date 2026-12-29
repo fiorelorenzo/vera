@@ -87,8 +87,6 @@ const RULES = [
   // What may be opened outside Vera and for how long; a level once set is never unset (`outside.mjs`).
   ["outside", CAPABILITY.write],
   ["features.settings", null],
-  // Experimental, with nothing a person can do with it yet: the operator writes it in the tenant file.
-  ["features.desktop", null],
   // Who may sign in: a write capability here, and the owner's alone besides (`sign-in.mjs`, `guard`). The method and the provider stay a command's.
   ["auth.allowedDomains", CAPABILITY.write],
   ["auth.joinPolicy", CAPABILITY.write],
