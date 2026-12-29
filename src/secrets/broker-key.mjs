@@ -76,6 +76,17 @@ export function sandboxJobsKeyPathFor(env = process.env) {
   return env.VERA_STATE_DIR ? sandboxJobsKeyFile(env.VERA_STATE_DIR) : null;
 }
 
+/**
+ * The key each asking service proves itself with to the broker (`<state>/ask/<service>.key`), one of its own: it gets that service's names and nothing else
+ * (`services/secrets-broker/asked.mjs`). The service is mounted with its one file, the broker with the folder.
+ */
+export const ASK_KEYS_DIR_ENV = "VERA_ASK_KEYS_DIR";
+export const askKeysDir = (stateDir) => join(stateDir, "ask");
+export const askKeyFile = (stateDir, service) => join(askKeysDir(stateDir), `${service}.key`);
+export const ensureAskKey = (stateDir, service) => ensureKeyFile(askKeysDir(stateDir), askKeyFile(stateDir, service));
+/** The folder the broker reads them in: `VERA_ASK_KEYS_DIR`, else `<VERA_STATE_DIR>/ask`. */
+export const askKeysDirFor = (env = process.env) => env[ASK_KEYS_DIR_ENV] || (env.VERA_STATE_DIR ? askKeysDir(env.VERA_STATE_DIR) : null);
+
 /** Whether `presented` is `expected`, in constant time (both are reduced to a digest of one length first). */
 export function brokerKeyMatches(presented, expected) {
   if (typeof presented !== "string" || typeof expected !== "string" || expected.length < 32) return false;

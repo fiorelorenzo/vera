@@ -3,6 +3,7 @@
 // the `meilisearch` service the flag turns on is what the feature promises - a profile, no published
 // port, and a real master key rather than a hardcoded one - so a future edit to the compose file
 // that quietly drops one of those trips a test, not a live surprise.
+import { ASKING_SERVICES } from "../secrets/asked-names.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -309,10 +310,17 @@ test("the secrets broker is the one service besides settings that opens the vaul
       "${VERA_STATE:-/nonexistent}/broker.key:/run/vera/broker.key:ro",
       "${VERA_STATE:-/nonexistent}/sandbox-egress.key:/run/vera/sandbox-egress.key:ro",
       "${VERA_STATE:-/nonexistent}/sandbox-jobs.key:/run/vera/sandbox-jobs.key:ro",
+      "${VERA_STATE:-/nonexistent}/ask:/run/vera/ask:ro",
       "${VERA_SVC_HOME:-/nonexistent}:${VERA_SVC_HOME:-/nonexistent}",
       "${VERA_TENANT_DIR:-/nonexistent}:/run/vera/tenant:ro",
     ].sort(),
   );
+  // Each service that asks for its credentials has a key of its own, and is given that one file and no other's; only the broker sees the folder.
+  for (const service of Object.keys(ASKING_SERVICES)) {
+    assert.deepEqual(Object.keys(SERVICES).filter((n) => compose.services[n].volumes.map(String).some((v) => v.includes(`/ask/${service}.key:`))), [service]);
+    assert.equal(compose.services[service].environment.VERA_ASK_KEY_FILE, "/run/vera/ask.key");
+  }
+  assert.deepEqual(Object.keys(SERVICES).filter((n) => compose.services[n].volumes.map(String).some((v) => v.startsWith("${VERA_STATE:-/nonexistent}/ask:"))), ["secrets-broker"]);
   assert.equal(compose.services["secrets-broker"].environment.VERA_VAULT_KEY_FILE, "/run/vera/vault/vault.key");
   // The vault's own key is the broker's and settings' alone; the broker's service key is mounted read-only into the service that asks it and nowhere else.
   const has = (name, needle) => compose.services[name].volumes.map(String).some((v) => v.includes(needle));

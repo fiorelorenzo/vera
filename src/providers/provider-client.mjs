@@ -421,7 +421,7 @@ const NEXT_ACCOUNT_STATUSES = [401, 403, 429];
 /**
  * @param {object} deps
  * @param {{ id: string, kind: string, service?: string, baseURL?: string, credential: string | null }} deps.provider - a registry provider with `credential` already resolved to the NAME of its entry in `credentials` (`credentialOf`).
- * @param {(name: string) => string} deps.readCredential - the value of credential `name`, trimmed; throws a readable error naming the file when it cannot be read.
+ * @param {(name: string) => string | Promise<string>} deps.readCredential - the value of credential `name`, trimmed; throws a readable error naming the file when it cannot be read.
  * @param {typeof fetch} [deps.fetchImpl] - read off the global at call time when absent, so a test can replace `globalThis.fetch`.
  * @param {{ dir?: string, now?: () => number, cache?: Map<string, object>, imdsUrl?: string }} [deps.aws] - a `bedrock` provider's credentials: with a `provider.credential`, the short-lived ones the secrets broker keeps in `dir`; with none, the instance role. A test gives its own directory, clock, cache and metadata address.
  * @param {{ url: string, apiKey: () => string, prefixes: (plan: string) => Promise<string[]> }} [deps.subscription] - a `subscription` provider's way in (`createServiceSubscription`): the proxy's address and client key and the prefixes of the accounts given to the calling service. Absent, a subscription provider is unreachable.
@@ -546,7 +546,7 @@ export function createProviderClient({ provider, readCredential, fetchImpl, subs
     }
 
     if (provider.kind !== "subscription") {
-      const key = readCredential(provider.credential);
+      const key = await readCredential(provider.credential);
       const once = () => attempt(completionLimit.has(model) ? { ...request, limitField: "max_completion_tokens" } : request, { key, secrets: [key] });
       try {
         return await once();
