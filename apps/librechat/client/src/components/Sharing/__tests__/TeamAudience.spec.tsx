@@ -6,6 +6,7 @@ import GrantAudience from '../GrantAudience';
 import '@testing-library/jest-dom';
 
 const mockSend = jest.fn();
+const mockInvalidate = jest.fn();
 let mockData: {
   principals: TPrincipal[];
   public: boolean;
@@ -16,7 +17,7 @@ let mockPeople: Map<string, Set<string>>;
 
 jest.mock('@tanstack/react-query', () => ({
   ...jest.requireActual('@tanstack/react-query'),
-  useQueryClient: () => ({ invalidateQueries: jest.fn() }),
+  useQueryClient: () => ({ invalidateQueries: mockInvalidate }),
 }));
 jest.mock('~/hooks', () => ({
   useLocalize: () => (key: string, options?: Record<string, unknown>) =>
@@ -133,6 +134,7 @@ const save = () => fireEvent.click(screen.getByTestId('share-save'));
 
 beforeEach(() => {
   mockSend.mockReset().mockResolvedValue({});
+  mockInvalidate.mockReset();
   mockData = { principals: [], public: false };
   mockTeams = { teams: TEAMS, mayMake: false };
   mockPeople = new Map([
@@ -170,6 +172,8 @@ describe('teams in the share panel', () => {
       updated: [expect.objectContaining({ type: 'team', id: 'rebase', accessRoleId: EDIT })],
       removed: [],
     });
+    /* The page reads the project again: its giver may no longer do what an owner does. */
+    await waitFor(() => expect(mockInvalidate).toHaveBeenCalledWith(['project', 'p1']));
   });
 
   it('says what giving takes from the giver only where it does', () => {

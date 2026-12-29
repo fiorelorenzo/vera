@@ -10,6 +10,7 @@ import type { Model, Types } from 'mongoose';
 import type { IAclEntry, IChatProjectDocument, IConversation } from '~/types';
 import type { IProjectVersion } from '~/models/projectVersion';
 import { detachUnsharedChats, unshareChatProjects } from './chatProjectSharing';
+import { writingTeamGrant } from '~/tenant/teamsHeld';
 import { installationWork } from '~/tenant/door';
 
 export interface TeamProjectMethods {
@@ -68,23 +69,43 @@ export function createTeamProjectMethods(mongoose: typeof import('mongoose')): T
       ],
     });
 
-  /** From a team's to `user`'s own: the others' grants, then the versions, and last the record, which the next run finds. */
-  async function makeOwn({ _id, user: from }: Held, teamId: string, user: string) {
-    await unshareBut(_id, teamId);
-    if (user !== from) {
-      await versions().updateMany({ projectId: _id }, { $set: { user } });
-    }
-    await projects().updateOne(
-      { _id, teamId: ofTeam(teamId) },
-      { $set: { user }, $unset: { teamId: '' } },
-    );
-  }
-
   /** Another mover took the record first: its versions go where it went. */
   async function followRecord(projectId: Types.ObjectId) {
     const now = await projects().findById(projectId).select('user').lean<Held>();
     if (now) {
       await versions().updateMany({ projectId }, { $set: { user: now.user } });
+    }
+  }
+
+  /**
+   * From a team's to `user`'s own: the others' grants, then the versions, and last the record, which the next run finds. The
+   * team's row stays for the caller to remove, naming no grantor from the first write on, so that no read takes a take-out
+   * that stopped before that for a give still to finish.
+   */
+  async function makeOwn({ _id, user: from }: Held, teamId: string, user: string) {
+    await writingTeamGrant(
+      { teamId, resourceType: ResourceType.PROJECT, resourceId: _id.toString() },
+      () =>
+        acl().updateOne(
+          {
+            resourceType: ResourceType.PROJECT,
+            resourceId: _id,
+            principalType: PrincipalType.TEAM,
+            principalId: ofTeam(teamId),
+          },
+          { $unset: { grantedBy: '' } },
+        ),
+    );
+    await unshareBut(_id, teamId);
+    if (user !== from) {
+      await versions().updateMany({ projectId: _id }, { $set: { user } });
+    }
+    const moved = await projects().updateOne(
+      { _id, teamId: ofTeam(teamId) },
+      { $set: { user }, $unset: { teamId: '' } },
+    );
+    if (moved.matchedCount === 0) {
+      await followRecord(_id);
     }
   }
 

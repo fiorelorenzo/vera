@@ -424,6 +424,19 @@ test("a project others wrote in is kept and remembered as shared, though nothing
   assert.match(gitLog(join(dir, "repos", WRITTEN)), /a colleague's/);
 });
 
+test("project pages: a team's project that dies with them goes, whoever else wrote in it", async (t) => {
+  const dir = temp(t);
+  const store = createProjectStore({ root: join(dir, "repos") });
+  const TEAMS = "6".repeat(24);
+  await store.write(TEAMS, [{ path: "status.md", content: "hers\n" }], { kind: "person", email: ada.email });
+  await store.write(TEAMS, [{ path: "people.md", content: "a colleague's\n" }], { kind: "person", email: "nada@example.com" });
+  const records = { diesWith: async (userId) => (userId === ADA ? [TEAMS] : []), list: async () => [{ id: TEAMS, userId: ADA, teamId: "7".repeat(24), shared: true, everShared: true }] };
+
+  const result = await eraseProjectsPerson({ records, store, proposals: createProposals({ root: join(dir, "proposals") }), pass: null, chatsOf: async () => [] }, ada);
+  assert.equal(result.projects.state, "done");
+  assert.deepEqual(store.ids(), []);
+});
+
 test("project pages set aside: one only they wrote in goes at once, another keeps the text and loses their name", async (t) => {
   const dir = temp(t);
   const [ALONE, WRITTEN] = ["6".repeat(24), "7".repeat(24)];

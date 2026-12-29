@@ -89,8 +89,8 @@ export interface TeamShares {
   /** Throws where `removeFromTeam` would refuse, writing nothing. */
   checkRemoval: (share: TeamShare) => Promise<void>;
   /**
-   * Finishes a give that stopped after its grant: the project becomes the made team's that holds it, `userId` being its
-   * owner and in that team. Nothing where there is none to finish.
+   * Finishes a give that stopped after its grant: the project becomes the made team's that holds it, the asker being its
+   * owner, in that team and the one who gave it. Nothing where there is none to finish.
    */
   finishGive: (share: TeamShare) => Promise<void>;
   removeFromTeam: (share: TeamShare) => Promise<void>;
@@ -142,24 +142,20 @@ export function createTeamShares(deps: TeamSharesDeps): TeamShares {
    * The project becomes the team's, then what let it is read again: a team closed, a giver removed or the grant taken back
    * while this ran undoes it, as taking it out would.
    */
-  async function handOver({ resourceId, teamId }: TeamShare, userId: string) {
+  async function handOver(share: TeamShare, userId: string) {
+    const { resourceId, teamId } = share;
     if (!(await deps.giveProjectToTeam(resourceId, teamId))) {
       return;
     }
     const [team, membership, entry] = await Promise.all([
       deps.findTeam(teamId),
       deps.findMembership(teamId, userId),
-      entryOf({ resourceType: ResourceType.PROJECT, resourceId, teamId } as TeamShare),
+      entryOf(share),
     ]);
     if (team != null && membership != null && entry != null) {
       return;
     }
-    await deps.takeProjectFromTeam(resourceId, teamId, userId);
-    await deps.deleteAclEntries({
-      ...principalOf(teamId),
-      resourceType: ResourceType.PROJECT,
-      resourceId: new Types.ObjectId(resourceId),
-    });
+    await takeBack(share, userId);
     return refuse(409, 'team_changed');
   }
 
@@ -224,6 +220,13 @@ export function createTeamShares(deps: TeamSharesDeps): TeamShares {
   /** Whether the actor may take this thing back from the team. */
   async function takeable(share: TeamShare) {
     const { user, userId } = asked(share);
+    /* A guest or a person account never ends up with a project that was not theirs, managing its team or not. */
+    if (share.resourceType === ResourceType.PROJECT && isOutsiderRole(user.role)) {
+      const record = await deps.projectTeam(share.resourceId);
+      if (record != null && record.user !== userId) {
+        return notFound();
+      }
+    }
     if (await isOwner(userId, share.resourceType, share.resourceId)) {
       return { user, userId };
     }
@@ -233,10 +236,6 @@ export function createTeamShares(deps: TeamSharesDeps): TeamShares {
     }
     const team = await deps.findTeam(share.teamId);
     if (team == null || team.kind !== 'made') {
-      return notFound();
-    }
-    /* A guest or a person account never ends up with a team's project. */
-    if (share.resourceType === ResourceType.PROJECT && isOutsiderRole(user.role)) {
       return notFound();
     }
     const may = await allows(team, userId, 'content.take');
@@ -286,10 +285,69 @@ export function createTeamShares(deps: TeamSharesDeps): TeamShares {
   const snapshot = (entry: { permBits?: number; roleId?: unknown } | null) =>
     entry == null ? null : { permBits: entry.permBits ?? 0, roleId: String(entry.roleId ?? '') };
 
+  /**
+   * The team's grant goes, recorded. Out of the team that owns it a project loses every other grant too, so each one is
+   * recorded with the team's own.
+   */
+  async function takeBack(share: TeamShare, userId: string) {
+    const { resourceType, resourceId, teamId } = share;
+    const previous = snapshot(await entryOf(share));
+    const owning =
+      resourceType === ResourceType.PROJECT &&
+      (await deps.projectTeam(resourceId))?.teamId === teamId;
+    const dropped = owning
+      ? (await deps.findEntriesByResource(resourceType, new Types.ObjectId(resourceId))).filter(
+          (entry) => String(entry.principalId) !== teamId,
+        )
+      : [];
+    const removed = (
+      type: PrincipalType,
+      id: string | null,
+      held: PermissionChange['previous'],
+    ): PermissionChange => ({
+      action: 'removed',
+      principal: { type, id },
+      previous: held,
+      written: null,
+    });
+    await audited(
+      share,
+      [
+        /* A give that undoes itself may find the team's row gone already. */
+        ...(previous == null ? [] : [removed(PrincipalType.TEAM, teamId, previous)]),
+        ...dropped.map((entry) =>
+          removed(
+            entry.principalType as PrincipalType,
+            entry.principalId == null ? null : String(entry.principalId),
+            snapshot(entry),
+          ),
+        ),
+      ],
+      async () => {
+        /*
+         * The one path by which the owning team's row goes: the record stops being the team's first, while the row
+         * still says who may ask again if this stops half way.
+         */
+        if (owning) {
+          await deps.takeProjectFromTeam(resourceId, teamId, userId);
+        }
+        await deps.deleteAclEntries({
+          ...principalOf(teamId),
+          resourceType,
+          resourceId: new Types.ObjectId(resourceId),
+        });
+      },
+    );
+  }
+
   return {
     async takeableFrom(req, resourceType, resourceId) {
       const { user, userId } = actorOf(req);
       if (!deps.teamsOn(user) || LEVELS[resourceType] == null || !isId(resourceId)) {
+        return [];
+      }
+      /* What `takeable` would refuse them is not offered. */
+      if (resourceType === ResourceType.PROJECT && isOutsiderRole(user.role)) {
         return [];
       }
       const found = await Promise.all(
@@ -380,72 +438,30 @@ export function createTeamShares(deps: TeamSharesDeps): TeamShares {
       if (!deps.teamsOn(user)) {
         return;
       }
-      const [team, membership, record] = await Promise.all([
+      const [team, membership, record, entry] = await Promise.all([
         deps.findTeam(share.teamId),
         deps.findMembership(share.teamId, userId),
         deps.projectTeam(share.resourceId),
+        entryOf(share),
       ]);
-      if (team?.kind === 'made' && membership != null && record?.teamId === null) {
-        if (record.user === userId) {
-          await handOver(share, userId);
-        }
+      if (
+        team?.kind === 'made' &&
+        membership != null &&
+        record?.teamId === null &&
+        record.user === userId &&
+        /* A take-out that stopped before the grant went left it naming nobody (`methods/teamProjects.ts`). */
+        String(entry?.grantedBy) === userId
+      ) {
+        await handOver(share, userId);
       }
     },
 
     async removeFromTeam(asGiven) {
       const share = canonical(asGiven);
       const { userId } = await takeable(share);
-      const previous = snapshot(await entryOf(share));
-      if (previous == null) {
-        return;
+      if ((await entryOf(share)) != null) {
+        await takeBack(share, userId);
       }
-      const { resourceType, resourceId, teamId } = share;
-      /*
-       * Taking a project out of the team that owns it ends every other grant of it too, so each one is recorded with the
-       * team's own.
-       */
-      const owning =
-        resourceType === ResourceType.PROJECT &&
-        (await deps.projectTeam(resourceId))?.teamId === teamId;
-      const dropped = owning
-        ? (await deps.findEntriesByResource(resourceType, new Types.ObjectId(resourceId))).filter(
-            (entry) => String(entry.principalId) !== teamId,
-          )
-        : [];
-      await audited(
-        share,
-        [
-          {
-            action: 'removed' as const,
-            principal: { type: PrincipalType.TEAM, id: teamId },
-            previous,
-            written: null,
-          },
-          ...dropped.map((entry) => ({
-            action: 'removed' as const,
-            principal: {
-              type: entry.principalType as PrincipalType,
-              id: entry.principalId == null ? null : String(entry.principalId),
-            },
-            previous: snapshot(entry),
-            written: null,
-          })),
-        ],
-        async () => {
-          /*
-           * The one path by which the owning team's row goes: the record stops being the team's first, while the row
-           * still says who may ask again if this stops half way.
-           */
-          if (owning) {
-            await deps.takeProjectFromTeam(resourceId, teamId, userId);
-          }
-          await deps.deleteAclEntries({
-            ...principalOf(teamId),
-            resourceType,
-            resourceId: new Types.ObjectId(resourceId),
-          });
-        },
-      );
     },
   };
 }

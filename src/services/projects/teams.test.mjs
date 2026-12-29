@@ -177,3 +177,15 @@ test("a team's project dies with whom it came from only where no other person of
   assert.deepEqual(await records.diesWith(id("bea")), [String(ours)]);
 });
 
+test("a team that closes with whom owns it takes every project's pages, the others' too", async () => {
+  const { data, teams, member } = installation();
+  const [hers, theirs] = [oid(), oid()];
+  data.chatprojects.push({ _id: hers, name: "Hers", user: id("bea"), teamId: teams.made, tenantId: "alpha" });
+  data.chatprojects.push({ _id: theirs, name: "Theirs", user: id("lee"), teamId: teams.made, tenantId: "alpha" });
+  data.veramemberships.splice(0, data.veramemberships.length, { ...member(teams.made, "bea"), roles: ["owner"] }, { ...member(teams.made, "lee"), roles: ["member"] });
+  data.tenanterasures = [{ userId: id("bea"), state: "running", tenantId: "alpha" }, { userId: id("lee"), state: "waiting", tenantId: "alpha" }];
+  const records = createRecords({ mongo: database(data) });
+  assert.deepEqual((await records.diesWith(id("bea"))).sort(), [String(hers), String(theirs)].sort());
+  // Who does not own it takes their own alone: it is the owner's erasure that closes the team.
+  assert.deepEqual(await records.diesWith(id("lee")), [String(theirs)]);
+});
