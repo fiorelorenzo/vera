@@ -28,6 +28,7 @@ import { sendingProject } from '~/components/Projects/firstSteps';
 import ProjectBadge from '~/components/Projects/ProjectBadge';
 import { OwnerTextProvider } from './Messages/PrivateText';
 import { TargetContext } from '~/Providers/TargetContext';
+import useLeftRoute from '~/hooks/Chat/useLeftRoute';
 import useTarget from '~/hooks/Chat/target';
 import { useAddedResponse } from '~/hooks';
 import Presentation from './Presentation';
@@ -271,7 +272,11 @@ function ChatViewPane({
 
 function ChatView(props: ChatViewProps) {
   const { index = 0, historyReady = true } = props;
-  const { conversationId } = useParams();
+  const { conversationId: routed } = useParams();
+  const held = useRecoilValue(store.conversationIdByIndex(index));
+  const left = useLeftRoute(routed, held);
+  /* TENANT-ONLY: a pane gone to a new chat ahead of the address, as after a delete, is read as the new chat it holds. */
+  const conversationId = left && held === Constants.NEW_CONVO ? held : routed;
 
   return (
     <ChatSessionProvider index={index} conversationId={conversationId} historyReady={historyReady}>

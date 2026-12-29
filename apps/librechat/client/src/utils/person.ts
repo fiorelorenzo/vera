@@ -7,6 +7,9 @@
 import { atom, useAtomValue, useStore } from 'jotai';
 import { SystemRoles } from 'librechat-data-provider';
 
+/** The one agent of somebody only in a team: no list holds it and no document stands behind it (`services/ownAgents.js`). */
+export const OUTSIDER_AGENT_ID = 'agent_outsider';
+
 export const isPersonUser = (user: { role?: string } | null | undefined): boolean =>
   user?.role === SystemRoles.PERSON;
 

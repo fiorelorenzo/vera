@@ -1,10 +1,9 @@
 /**
  * TENANT-ONLY: somebody who is only in a team (`PERSON`) walks their app (`docs/develop/head/new-chat.md`, "Somebody who is only
- * in a team"). Every request the app makes is on the head's list for them (`middleware/personRoutes.js`) and none answers 403 or
- * 404, and nothing on screen names a voice or a model of the installation. The mock head mounts no Settings, workspace, memory or
+ * in a team"). Every request the app makes is on the head's list for them (`middleware/personRoutes.js`) and nothing the head
+ * answers fails, and nothing on screen names a voice or a model of the installation. The mock head mounts no Settings, workspace, memory or
  * skills service, so what those answer is answered here; the list is checked for those addresses too.
  */
-import fs from 'fs';
 import type { APIRequestContext, Page } from '@playwright/test';
 import type { User } from '../../types';
 import { PERSON_ROUTES } from '../../../api/server/middleware/personRoutes';
@@ -185,8 +184,8 @@ async function serve(page: Page) {
   });
 }
 
-/** Every `/api` request the page makes, and what is wrong with any of them. */
-function watch(page: Page): string[] {
+/** Every request the page makes of the head, and what is wrong with any of them. */
+function watch(page: Page, origin: string): string[] {
   const wrong: string[] = [];
   page.on('request', (request) => {
     const { pathname } = new URL(request.url());
@@ -195,11 +194,16 @@ function watch(page: Page): string[] {
     if (theirs && pathname.startsWith('/api/') && !allowed(request.method(), pathname)) {
       wrong.push(`not on the list: ${request.method()} ${pathname}`);
     }
+    /* What is sent during an answer waits in the page: no steering and no queue of the server's, with a session or without. */
+    if (/\/(?:steer|queued-turns)(?:\/|$)/.test(pathname)) {
+      wrong.push(`asked: ${request.method()} ${pathname}`);
+    }
   });
   page.on('response', (response) => {
-    const { pathname } = new URL(response.url());
-    /* Whatever the app asks and the head refuses or fails on, with a session or without. */
-    if (pathname.startsWith('/api/') && response.status() >= 400) {
+    const url = new URL(response.url());
+    const { pathname } = url;
+    /* Whatever the app asks and the head refuses or fails on, a picture or a script too, with a session or without. */
+    if (url.origin === origin && response.status() >= 400) {
       wrong.push(`${response.status()}: ${response.request().method()} ${pathname}`);
     }
   });
@@ -267,32 +271,15 @@ test('somebody only in a team finds their own app and no closed door', async ({
   await makePerson(request);
   const context = await browser.newContext({ storageState: { cookies: [], origins: [] }, baseURL });
   const page = await context.newPage();
-  const wrong = watch(page);
-  if (process.env.PERSON_WALK_LOG) {
-    const log = process.env.PERSON_WALK_LOG;
-    fs.writeFileSync(log, '');
-    page.on(
-      'request',
-      (r) =>
-        r.url().includes('/api/') &&
-        fs.appendFileSync(
-          log,
-          `${r.method()} ${new URL(r.url()).pathname} ${new URL(page.url()).pathname}\n`,
-        ),
-    );
-    page.on(
-      'response',
-      (r) =>
-        [403, 404].includes(r.status()) &&
-        fs.appendFileSync(log, `!! ${r.status()} ${new URL(r.url()).pathname}\n`),
-    );
-  }
+  /* A control that is not there fails at once, not when the whole walk runs out of time. */
+  page.setDefaultTimeout(30_000);
+  const wrong = watch(page, new URL(baseURL!).origin);
   await serve(page);
   const shown: string[] = [];
   const look = async (where: string) => {
     /* The app polls, so the network is never idle: what a page asks as it opens has gone by now. */
     await page.waitForTimeout(1500);
-    const text = await page.locator('body').innerText();
+    const text = `${await page.title()}\n${await page.locator('body').innerText()}`;
     const named = INSTALLATION.exec(text);
     if (named) {
       shown.push(
@@ -344,6 +331,46 @@ test('somebody only in a team finds their own app and no closed door', async ({
   await page.getByRole('menuitemradio', { name: /Claude Opus 5/ }).click();
   await page.keyboard.press('/');
   await look('new chat');
+  await page.keyboard.press('Escape');
+
+  /*
+   * No vendor answers here, so a run is a double that starts and never says a word: the head's own answers to the rest of what
+   * the app asks around it are still read. `turns` is what was asked to be answered.
+   */
+  const turns: string[] = [];
+  await page.route('**/api/agents/chat/**', async (route) => {
+    const request = route.request();
+    const { pathname } = new URL(request.url());
+    if (pathname.startsWith('/api/agents/chat/stream/')) {
+      return new Promise<void>(() => undefined);
+    }
+    if (pathname === '/api/agents/chat/abort') {
+      return route.fulfill({ json: { success: true } });
+    }
+    if (request.method() === 'POST') {
+      turns.push(request.postDataJSON().text);
+      return route.fulfill({
+        json: {
+          streamId: CONVERSATION,
+          conversationId: CONVERSATION,
+          generationCreatedAt: Date.now(),
+          status: 'started',
+        },
+      });
+    }
+    return route.fallback();
+  });
+  const stop = page.getByTestId('stop-generation-button');
+
+  /* The first message of a new chat, stopped before a word came. */
+  await page.goto('/c/new');
+  await composer.fill('Hello');
+  await composer.press('Enter');
+  await expect(stop).toBeVisible();
+  await look('first message');
+  await stop.click();
+  await expect(stop).toHaveCount(0);
+  await look('first message stopped');
 
   await page.goto(`/c/${CONVERSATION}`);
   await expect(page.getByText('On the last Friday of the month.')).toBeVisible();
@@ -357,31 +384,18 @@ test('somebody only in a team finds their own app and no closed door', async ({
   await expect(page.getByTestId('model-chip-button')).toHaveAccessibleName(/Claude Haiku/);
   await look('a chat');
 
-  /* A message, another while the first is being answered, and stop. No vendor answers here, so the run is a double
-   * that never ends; what the app asks around it is still held to the list and to the head's answers. */
-  await page.route('**/api/agents/chat/**', async (route) => {
-    const { pathname } = new URL(route.request().url());
-    if (pathname.startsWith('/api/agents/chat/stream/')) {
-      return new Promise<void>(() => undefined);
-    }
-    if (pathname === '/api/agents/chat/abort') {
-      return route.fulfill({ json: { success: true } });
-    }
-    if (route.request().method() === 'POST') {
-      return route.fulfill({
-        json: { streamId: CONVERSATION, conversationId: CONVERSATION, status: 'started' },
-      });
-    }
-    return route.fallback();
-  });
-  const composer = page.getByRole('textbox', { name: 'Message input' });
+  /* A message, another while the first is being answered, and stop. */
   await composer.fill('And November?');
   await composer.press('Enter');
-  await expect(page.getByTestId('stop-generation-button')).toBeVisible();
+  await expect(stop).toBeVisible();
   await composer.fill('December too.');
   await composer.press('Enter');
+  await expect(composer).toHaveValue('');
+  await expect(page.getByText('December too.')).toBeVisible();
+  expect(turns).toEqual(['Hello', 'And November?']);
   await look('sent during an answer');
-  await page.getByTestId('stop-generation-button').click();
+  await stop.click();
+  await expect(stop).toHaveCount(0);
   await look('stopped');
   await page.unroute('**/api/agents/chat/**');
 
@@ -389,11 +403,20 @@ test('somebody only in a team finds their own app and no closed door', async ({
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Attach and tools' }).click();
   await page.getByText('From Local Computer').click();
-  await (await chooser).setFiles({
+  const uploaded = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' &&
+      new URL(response.url()).pathname.startsWith('/api/files'),
+  );
+  await (
+    await chooser
+  ).setFiles({
     name: 'note.txt',
     mimeType: 'text/plain',
     buffer: Buffer.from('October is billed on the last Friday.'),
   });
+  expect((await uploaded).ok()).toBeTruthy();
+  await expect(page.getByText('note.txt')).toBeVisible();
   await look('attached');
 
   /* The open chat's own menu: export, rename and delete, and nothing the head would refuse. */
@@ -409,23 +432,30 @@ test('somebody only in a team finds their own app and no closed door', async ({
   await look('chat menu');
   await page.keyboard.press('Escape');
 
-  /* Exported, renamed and deleted from that menu. */
+  /* Exported, renamed and deleted from that menu. An item that opens a dialog leaves its menu open behind it, so each
+   * starts from the chat opened anew. */
   const options = page.getByRole('button', { name: 'Chat options' });
-  await page.goto(`/c/${CONVERSATION}`);
-  await options.click();
-  await page.getByRole('menuitem', { name: 'Export' }).click();
+  const dialogBox = page.getByRole('dialog');
+  const pick = async (item: string) => {
+    await page.goto(`/c/${CONVERSATION}`);
+    await expect(page.getByText('On the last Friday of the month.')).toBeVisible();
+    await options.click();
+    await page.getByRole('menuitem', { name: item }).click();
+  };
+  await pick('Export');
   const download = page.waitForEvent('download');
-  await page.getByRole('dialog').getByRole('button', { name: 'Export' }).click();
+  await dialogBox.getByRole('button', { name: 'Export' }).click();
   await download;
-  await page.keyboard.press('Escape');
-  await options.click();
-  await page.getByRole('menuitem', { name: 'Rename' }).click();
-  await page.getByRole('dialog').getByRole('textbox').fill('November invoices');
-  await page.getByRole('dialog').getByRole('textbox').press('Enter');
+  await look('exported');
+  await pick('Rename');
+  await dialogBox.getByRole('textbox').fill('November invoices');
+  await dialogBox.getByRole('textbox').press('Enter');
   await look('renamed');
-  await options.click();
-  await page.getByRole('menuitem', { name: 'Delete' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+  await pick('Delete');
+  await expect(dialogBox).toContainText('November invoices');
+  await dialogBox.getByRole('button', { name: 'Delete' }).click();
+  await expect(page).toHaveURL(/\/c\/new/);
+  await expect(page.getByTestId('convo-item')).toHaveCount(0);
   await look('deleted');
 
   await page.getByTestId('nav-user').click();
@@ -433,6 +463,17 @@ test('somebody only in a team finds their own app and no closed door', async ({
   await page.getByRole('menuitem', { name: 'Keyboard shortcuts' }).click();
   await look('shortcuts');
   await page.keyboard.press('Escape');
+
+  /* Every entry of the rail, as it is pressed. */
+  const rail = page.getByRole('complementary', { name: 'Control Panel' });
+  await page.goto('/c/new');
+  const entries = ['Chat History', 'My rules', 'Files', 'Memory', 'Settings'];
+  /* The collapse of the sidebar first and the account's menu last: between them, these entries and no other. */
+  await expect(rail.getByRole('button')).toHaveCount(entries.length + 2);
+  for (const entry of [...entries.slice(1), entries[0]]) {
+    await rail.getByRole('button', { name: entry, exact: true }).click();
+    await look(`rail: ${entry}`);
+  }
 
   for (const [path, seen] of [
     ['/files', 'quote-october.txt'],

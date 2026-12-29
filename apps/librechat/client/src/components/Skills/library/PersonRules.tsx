@@ -38,10 +38,7 @@ export default function PersonRules() {
     return <Callout tone="error">{localize('com_skills_rules_unavailable')}</Callout>;
   }
   return (
-    <article
-      className="flex min-w-0 flex-col gap-3"
-      aria-label={localize('com_person_rules')}
-    >
+    <article className="flex min-w-0 flex-col gap-3" aria-label={localize('com_person_rules')}>
       <p className="text-text-secondary text-sm">{localize('com_person_rules_who_reads')}</p>
       <Tabs
         label={localize('com_person_rules')}

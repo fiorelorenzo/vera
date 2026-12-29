@@ -50,7 +50,9 @@ export function MyFilesModal({
         className="text-text-primary w-11/12 shadow-2xl"
       >
         <OGDialogHeader>
-          <OGDialogTitle>{localize(person ? 'com_person_attachments' : 'com_nav_my_files')}</OGDialogTitle>
+          <OGDialogTitle>
+            {localize(person ? 'com_person_attachments' : 'com_nav_my_files')}
+          </OGDialogTitle>
         </OGDialogHeader>
         <DataTable columns={columns} data={files} />
       </OGDialogContent>
