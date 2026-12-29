@@ -3,6 +3,7 @@ import { MongoMemoryServer } from 'mongodb-memory-server';
 import { PrincipalType, ResourceType } from 'librechat-data-provider';
 import type { IAclEntry, IConversation, IUser } from '~/types';
 import { createChatProjectMethods, type ChatProjectMethods } from './chatProject';
+import { createShareMethods } from './share';
 import { closedChatProjects, detachUnsharedChats } from './chatProjectSharing';
 import { createModels } from '~/models';
 
@@ -165,4 +166,69 @@ it('takes a chat out of a project its person no longer reaches when they list th
 
   const Conversation = mongoose.models.Conversation as mongoose.Model<IConversation>;
   expect(await Conversation.exists({ user: moved, chatProjectId: id })).toBeNull();
+});
+
+/** What a member's list says of a project: `true` while its share is news to them. */
+const dot = async (user: string, id: string) =>
+  (await methods.listChatProjects(user)).projects.find((each) => String(each._id) === id)?.unseen ??
+  false;
+
+it('dots a project newly shared by name until the member opens it, moving nothing and telling nobody', async () => {
+  const [lead, member, other] = [await account(), await account(), await account()];
+  const project = await methods.createChatProject(lead, { name: 'Dotted' });
+  const id = String(project._id);
+  await grant(id, member, 1);
+  await grant(id, other, 1);
+  expect(await dot(member, id)).toBe(true);
+  expect(await dot(lead, id)).toBe(false);
+
+  const before = await methods.getChatProject(lead, id);
+  await methods.markChatProjectSeen(member, id, lead);
+  await methods.markChatProjectSeen(member, id, lead);
+  expect(await dot(member, id)).toBe(false);
+  expect(await dot(other, id)).toBe(true);
+
+  const after = await methods.getChatProject(lead, id);
+  expect(after?.updatedAt).toEqual(before?.updatedAt);
+  expect(after).not.toHaveProperty('seenBy');
+  expect((await methods.listChatProjects(other)).projects[0]).not.toHaveProperty('seenBy');
+
+  const stored = async () =>
+    (await mongoose.connection.db!.collection('chatprojects').findOne({ _id: project._id }))!
+      .seenBy;
+  expect(await stored()).toEqual([{ user: member, at: expect.any(Date) }]);
+  await createShareMethods(mongoose).forgetOpenings(member);
+  expect(await stored()).toEqual([]);
+});
+
+it('leaves undotted what was shared before the release, and what a role was given before the person joined', async () => {
+  const lead = await account();
+  const project = await methods.createChatProject(lead, { name: 'Already there' });
+  const id = String(project._id);
+  const early = await account();
+  await grant(id, early, 1);
+  /* As a grant from before the release stands: it carries no mark. */
+  await mongoose.connection
+    .db!.collection('aclentries')
+    .updateMany({ resourceId: project._id }, { $unset: { announce: '' } });
+  expect(await dot(early, id)).toBe(false);
+
+  const AclEntry = mongoose.models.AclEntry as mongoose.Model<IAclEntry>;
+  await AclEntry.create({
+    resourceType: ResourceType.PROJECT,
+    resourceId: project._id,
+    principalType: PrincipalType.ROLE,
+    principalModel: 'Role',
+    principalId: 'USER',
+    permBits: 1,
+  });
+  const newcomer = await account();
+  await mongoose.connection
+    .db!.collection('users')
+    .updateOne(
+      { _id: new mongoose.Types.ObjectId(newcomer) },
+      { $set: { createdAt: new Date(Date.now() + 60_000) } },
+    );
+  expect(await dot(early, id)).toBe(true);
+  expect(await dot(newcomer, id)).toBe(false);
 });

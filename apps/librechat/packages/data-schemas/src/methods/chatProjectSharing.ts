@@ -12,30 +12,41 @@ import { isValidObjectIdString } from '~/utils/objectId';
 import { installationWork } from '~/tenant/door';
 import { rolesHeld, EXTRA_ROLE_FIELDS, type RoleAccount } from '~/tenant/rolesHeld';
 import { teamIdsOf, teamsHeldOn, TEAM_ACCOUNT_FIELDS, type TeamAccount } from '~/tenant/teamsHeld';
+import { newsSince } from '~/tenant/newsSince';
 
 /** What someone who is not the owner may do with a project. */
 export type ChatProjectShare = 'editor' | 'viewer';
 
-type Entry = { resourceId: Types.ObjectId; permBits?: number };
+type Entry = {
+  resourceId: Types.ObjectId;
+  permBits?: number;
+  principalType: string;
+  principalId?: unknown;
+  createdAt?: Date;
+  announce?: boolean;
+};
+
+/** A project's grants to one person: what they may do, and when the newest one that is news to them was made. */
+type Granted = { access: ChatProjectShare; news?: number };
 
 /** The projects shared with `user`, by id: named to them, to their role or to a team they are in. */
 export async function sharedChatProjects(
   mongoose: typeof import('mongoose'),
   user: string,
 ): Promise<Map<string, ChatProjectShare>> {
-  const shared = await grantedChatProjects(mongoose, user);
-  await withoutEndedOwners(mongoose, shared);
-  return shared;
+  const granted = await grantedChatProjects(mongoose, user);
+  await withoutEndedOwners(mongoose, granted);
+  return new Map([...granted].map(([id, { access }]) => [id, access]));
 }
 
 /** The same, each with its owner: what a pass for the project is made of. */
 export async function openChatProjects(
   mongoose: Parameters<typeof sharedChatProjects>[0],
   user: string,
-): Promise<Map<string, { access: ChatProjectShare; owner?: string }>> {
+): Promise<Map<string, Granted & { owner?: string }>> {
   const shared = await grantedChatProjects(mongoose, user);
   const owners = await withoutEndedOwners(mongoose, shared);
-  return new Map([...shared].map(([id, access]) => [id, { access, owner: owners.get(id) }]));
+  return new Map([...shared].map(([id, grant]) => [id, { ...grant, owner: owners.get(id) }]));
 }
 
 /**
@@ -56,8 +67,8 @@ export async function closedChatProjects(
 async function grantedChatProjects(
   mongoose: Parameters<typeof sharedChatProjects>[0],
   user: string,
-): Promise<Map<string, ChatProjectShare>> {
-  const shared = new Map<string, ChatProjectShare>();
+): Promise<Map<string, Granted>> {
+  const shared = new Map<string, Granted>();
   if (!isValidObjectIdString(user)) {
     return shared;
   }
@@ -78,19 +89,23 @@ async function grantedChatProjects(
     ...teamIds.map((teamId) => ({ principalType: PrincipalType.TEAM, principalId: teamId })),
   ];
   const entries = await AclEntry.find({ resourceType: ResourceType.PROJECT, $or: principals })
-    .select('resourceId permBits')
+    .select('resourceId permBits principalType principalId createdAt announce')
     .lean<Entry[]>();
+  /* Nothing more is read where no grant could be news. */
+  const since = entries.some((entry) => entry.announce === true)
+    ? await newsSince(mongoose, user)
+    : null;
   for (const entry of entries) {
     const id = String(entry.resourceId);
     const bits = entry.permBits ?? 0;
     if ((bits & PermissionBits.VIEW) === 0) {
       continue;
     }
-    if ((bits & PermissionBits.EDIT) !== 0) {
-      shared.set(id, 'editor');
-    } else if (!shared.has(id)) {
-      shared.set(id, 'viewer');
-    }
+    const held = shared.get(id);
+    const access = (bits & PermissionBits.EDIT) !== 0 ? 'editor' : (held?.access ?? 'viewer');
+    const made = entry.createdAt?.getTime() ?? 0;
+    const isNews = since != null && entry.announce === true && made >= since(entry);
+    shared.set(id, { access, news: isNews ? Math.max(made, held?.news ?? 0) : held?.news });
   }
   return shared;
 }
@@ -101,7 +116,7 @@ async function grantedChatProjects(
  */
 async function withoutEndedOwners(
   mongoose: Parameters<typeof sharedChatProjects>[0],
-  shared: Map<string, ChatProjectShare>,
+  shared: Map<string, unknown>,
 ): Promise<Map<string, string>> {
   if (shared.size === 0) {
     return new Map();

@@ -421,6 +421,8 @@ export type TChatProject = {
   conversationCount: number;
   lastConversationAt?: string | null;
   lastConversationId?: string | null;
+  /** Product patch: shared with the person and not opened since. */
+  unseen?: boolean;
   /** Product patch: the project's default model, a `<provider id>/<model id>` reference. */
   modelOverride?: string | null;
   /** Product patch: the project this one sits under. */

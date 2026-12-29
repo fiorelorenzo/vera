@@ -101,6 +101,15 @@ const chatProjectSchema: Schema<IChatProjectDocument> = new Schema<IChatProjectD
     firstBriefUntil: {
       type: Date,
     },
+    /**
+     * TENANT-ONLY: when each member it is shared with last opened it, for the dot on a new share. Never selected: it goes to
+     * nobody's browser and into nobody's export.
+     */
+    seenBy: {
+      type: [{ _id: false, user: { type: String, required: true }, at: { type: Date } }],
+      default: undefined,
+      select: false,
+    },
     conversationCount: {
       type: Number,
       default: 0,

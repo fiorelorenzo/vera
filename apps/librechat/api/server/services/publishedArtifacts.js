@@ -340,6 +340,22 @@ function readQuestions(stored) {
   return out;
 }
 
+/** Whether `user` has opened it: the owner's mark, or the reader's own. */
+const openedBy = (raw, user, role) =>
+  Number.isFinite(
+    Date.parse(role === 'owner' ? raw.seenAt : raw.seenBy?.[String(user?.id ?? user?._id ?? '')]),
+  );
+
+/**
+ * Not news to a reader: it reaches them as one of everybody and was published before their account was made. What names them is
+ * news whenever it was published.
+ */
+const thereBefore = (raw, user, role, createdMs) => {
+  const joined = new Date(user?.createdAt ?? 0).getTime();
+  const named = readShare(raw.share)?.users.includes(String(user?.id ?? user?._id ?? ''));
+  return role !== 'owner' && !named && createdMs < joined;
+};
+
 /**
  * One artifact's manifest as the page shows it, or `null` when it is not a published artifact or is not `user`'s. The
  * stamp is never part of the answer.
@@ -386,9 +402,7 @@ async function readManifest(slug, user, teamsOf = teamsReader(user)) {
      * Whether this person has opened it: the service writes `seenAt` the first time the owner does and `seenBy[<their id>]` the
      * first time a reader does. A replaced artifact starts unseen.
      */
-    seen: Number.isFinite(
-      Date.parse(role === 'owner' ? raw.seenAt : raw.seenBy?.[String(user?.id ?? user?._id ?? '')]),
-    ),
+    seen: openedBy(raw, user, role) || thereBefore(raw, user, role, createdMs),
     /** `owner` answers and shares; `reader` sees it, its questions and their answers, read only. */
     role,
     /** Who else sees it: only the owner is told. */

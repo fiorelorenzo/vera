@@ -137,7 +137,7 @@ function names(value, wanted) {
  *   files: { erase: Function, count: Function },
  *   exports: { erase: (userId: string) => Promise<number>, count: (userId: string) => Promise<number> },
  *   decrypt: (value: string) => string,
- *   forgetSharedLinkViewer: (userId: string) => Promise<number>,
+ *   forgetOpenings: (userId: string) => Promise<number>,
  *   handOnTeams: (userId: string) => Promise<unknown>,
  * }} deps `eraseAccount` runs the upstream cascade and answers whether there was an account; `revokeConnectorTokens` answers how many
  *   providers would not take a revocation and how many grants were left because another person uses them
@@ -443,7 +443,7 @@ function createHeadEraser(deps) {
       $unset: { grantedBy: '' },
     });
     /** When they opened what a colleague shared with them, kept on the colleague's link, which stays. */
-    await removed('openings', await deps.forgetSharedLinkViewer(userId));
+    await removed('openings', await deps.forgetOpenings(userId));
     const Links = modelOf('SharedLink').collection;
     const Guests = raw('tenantguests');
     /* Invitations they sent into a team stop with them. */

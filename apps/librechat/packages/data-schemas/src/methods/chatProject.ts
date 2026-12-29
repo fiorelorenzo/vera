@@ -17,6 +17,7 @@ export type ChatProjectSortBy = 'name' | 'createdAt' | 'lastConversationAt';
 export type ChatProjectSortDirection = 'asc' | 'desc';
 import { assertChatProjectParent, oneMoveAtATime } from './chatProjectParent';
 import { cleanMemoryTags, projectMemoryTag } from './chatProjectMemory';
+import { SEEN_BY_MAX } from './share';
 import {
   openChatProjects,
   unshareChatProjects,
@@ -85,6 +86,7 @@ export interface ChatProjectMethods {
     limits?: Partial<ChatProjectLimits>,
   ): Promise<IChatProject>;
   getChatProject(user: string, projectId: string): Promise<IChatProject | null>;
+  markChatProjectSeen: (user: string, projectId: string, owner: string) => Promise<void>;
   listChatProjects(
     user: string,
     options?: ListChatProjectsOptions,
@@ -130,7 +132,7 @@ type ProjectStatsSnapshot = Pick<
   IChatProject,
   'conversationCount' | 'lastConversationAt' | 'lastConversationId'
 >;
-type ProjectLean = IChatProject & { _id: Types.ObjectId };
+type ProjectLean = IChatProject & { _id: Types.ObjectId; opened?: Array<{ at?: Date }> };
 
 const VALID_SORT_FIELDS = new Set<ChatProjectSortBy>(['name', 'createdAt', 'lastConversationAt']);
 const PROJECT_STATS_REFRESH_MAX_ATTEMPTS = 8;
@@ -498,6 +500,31 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     }).lean<IChatProject>();
   }
 
+  /** A member opened the project: its dot goes. Kept on the record, moving neither it nor its date. */
+  async function markChatProjectSeen(
+    user: string,
+    projectId: string,
+    owner: string,
+  ): Promise<void> {
+    const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument>;
+    await readThrough(passOf('project', { _id: projectId, user: owner }), async () => {
+      const at = new Date();
+      const again = await ChatProject.updateOne(
+        { _id: projectId, 'seenBy.user': user },
+        { $set: { 'seenBy.$.at': at } },
+        { timestamps: false },
+      );
+      if (again.matchedCount > 0) {
+        return;
+      }
+      await ChatProject.updateOne(
+        { _id: projectId, 'seenBy.user': { $ne: user } },
+        { $push: { seenBy: { $each: [{ user, at }], $slice: -SEEN_BY_MAX } } },
+        { timestamps: false },
+      );
+    });
+  }
+
   async function listChatProjects(
     user: string,
     options: ListChatProjectsOptions = {},
@@ -575,6 +602,10 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
           contextRevision: 1,
           hasInstructions: { $ne: [{ $ifNull: ['$instructions', ''] }, ''] },
           fileCount: { $size: { $ifNull: ['$file_ids', []] } },
+          /* The asker's own opening alone. */
+          opened: {
+            $filter: { input: { $ifNull: ['$seenBy', []] }, cond: { $eq: ['$$this.user', user] } },
+          },
         },
       },
     ]);
@@ -589,8 +620,14 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     }
 
     for (const project of projects) {
+      const opened = project.opened?.[0]?.at?.getTime() ?? 0;
+      delete project.opened;
       if (project.user !== user) {
         project.access = shared.get(String(project._id));
+        const news = grants.get(String(project._id))?.news;
+        if (news != null && news > opened) {
+          project.unseen = true;
+        }
         Object.assign(project, await ownActivity(user, project));
       }
     }
@@ -970,6 +1007,7 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
         : createChatProject(user, input, limits),
     getChatProject,
     listChatProjects,
+    markChatProjectSeen,
     updateChatProject: (user, projectId, input, limits) =>
       input.parentProjectId
         ? oneMoveAtATime(user, () => updateChatProject(user, projectId, input, limits))
