@@ -114,6 +114,7 @@ jest.mock('~/store', () => ({
   __esModule: true,
   default: {
     centerFormOnLanding: {},
+    conversationIdByIndex: () => ({}),
   },
 }));
 
