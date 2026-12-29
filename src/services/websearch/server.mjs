@@ -40,6 +40,7 @@ import { clientsDir } from "../../tenant/install.mjs";
 import { serverTokenFile, tenantDir } from "../../tenant/tenant-dir.mjs";
 import { loadTenant } from "../../tenant/tenant.mjs";
 import { credentialReader } from "../../secrets/credential-reader.mjs";
+import { OUTSIDE_TOOL_REFUSAL, isOutsideIdentity } from "../../secrets/identity.mjs";
 import { readServiceKey } from "../../secrets/service-key.mjs";
 import { createJobLedger } from "../../providers/job-ledger.mjs";
 import { createPersonJobs } from "../../providers/person-jobs.mjs";
@@ -122,6 +123,8 @@ const webSearch = createWebSearch({ jobs });
 const webResearch = createWebResearch({ tenant: tenantNow, jobs });
 
 async function callTool(name, args, headers) {
+  // `web_fetch` reads no identity, and is no more theirs than the rest.
+  if (isOutsideIdentity(headers)) return { isError: true, text: OUTSIDE_TOOL_REFUSAL };
   if (name === "web_search") {
     const query = String(args?.query ?? "").trim();
     if (!query) return { isError: true, text: "query is required" };

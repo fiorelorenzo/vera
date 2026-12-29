@@ -4,6 +4,7 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { safeName } from "../../erasure/bundle.mjs";
 import { erasureTargets } from "../../erasure/registry.mjs";
+import { asFiled } from "../../erasure/route.mjs";
 import { ROLE_MEMBER, normalizeEmail } from "../../tenant/capabilities.mjs";
 import { hostedOf } from "../../tenant/hosted-servers.mjs";
 
@@ -52,12 +53,14 @@ export function settingsExporters({ accounts, browsers, repositories = null, pla
   const owned = (person, list) => (list ?? []).filter((each) => person.addresses.includes(normalizeEmail(each.owner)));
 
   return {
-    async browsers(person, out) {
+    async browsers(whole, out) {
+      const person = asFiled(whole);
       const profiles = await browsers.listPerson(person.addresses);
       if (profiles.length > 0) await out.json("settings/browser profiles.json", profiles);
     },
 
-    async "linked-accounts"(person, out) {
+    async "linked-accounts"(whole, out) {
+      const person = asFiled(whole);
       const tenant = await loaded();
       const messaging = ["openwa", "telegram"].flatMap((kind) => owned(person, hostedOf(tenant, kind)).map((server) => ({ kind: kind === "openwa" ? "whatsapp" : kind, name: server.hosted.account ?? server.name })));
       const google = [
@@ -72,7 +75,8 @@ export function settingsExporters({ accounts, browsers, repositories = null, pla
       if (messaging.length + google.length + theirPlans.length + keys.length + github.linked.length > 0 || github.login || preference) await out.json("settings/linked accounts.json", linked);
     },
 
-    async connectors(person, out) {
+    async connectors(whole, out) {
+      const person = asFiled(whole);
       const tenant = await loaded();
       const connectors = owned(person, tenant.servers).map((server) => ({ name: server.name, title: server.title ?? null, address: originOf(server.transport?.url) }));
       const voices = owned(person, tenant.voices).map((voice) => ({ id: voice.id, name: voice.name ?? voice.title ?? null }));
@@ -80,7 +84,8 @@ export function settingsExporters({ accounts, browsers, repositories = null, pla
       if (connectors.length + voices.length + keys.length > 0) await out.json("settings/connectors and voices.json", { connectors, voices, keys });
     },
 
-    async roster(person, out) {
+    async roster(whole, out) {
+      const person = asFiled(whole);
       const tenant = await loaded();
       const mine = (value) => person.addresses.includes(normalizeEmail(value));
       const entries = {

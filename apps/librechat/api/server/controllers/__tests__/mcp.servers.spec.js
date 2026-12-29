@@ -16,6 +16,8 @@ jest.mock('@librechat/data-schemas', () => ({
 /** Which connectors a person's role reaches is covered by tenantConnectors.spec.js. */
 jest.mock('~/server/services/tenantAccess', () => ({
   reachableServers: (_user, configs) => configs,
+  /* Asked for whether there are teams, where `TENANT_ACCESS` is set (the mock e2e runs this suite so). */
+  tenantAccess: () => null,
 }));
 
 jest.mock('~/server/services/GraphApiService', () => ({

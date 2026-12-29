@@ -16,7 +16,7 @@ import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 import { countTree, fieldReplacer, opaqueAddress, redactText, redactTree } from "../../erasure/forget.mjs";
 import { ERASURE_SERVICES, erasureTargets, storesOf } from "../../erasure/registry.mjs";
-import { failed, kept, outcome } from "../../erasure/route.mjs";
+import { asFiled, failed, kept, outcome } from "../../erasure/route.mjs";
 import { countPersonKeys, destroyPersonKeys, personKeyIds } from "../../secrets/holder-keys.mjs";
 import { secretFilePath } from "../../secrets/secret-files.mjs";
 import { writeFileAtomic } from "../../secrets/vault.mjs";
@@ -307,14 +307,16 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
   }
 
   async function erase(person) {
+    // What the file keys to an address it names stays the installation's (`asFiled`); the records below are matched by all of theirs.
+    const filed = asFiled(person);
     // First: from here no change may add somebody by an address of theirs.
-    erasedEntries.hold(person);
+    erasedEntries.hold(filed);
     const tenant = await tenantNow();
     if (tenant === null) return Object.fromEntries(storesOf("settings").map((id) => [id, failed("no_config")]));
     const results = eraseOff(tenant, person);
     let ready = true;
     try {
-      const done = await eraseAccounts(tenant, person);
+      const done = await eraseAccounts(tenant, filed);
       // Access that stays at the provider is not "done": another connection here uses the same account.
       results["linked-accounts"] = done.unrevoked ? kept("not_revoked", done.count) : done.sharedGrant ? kept("shared_provider", done.count) : outcome(done.count);
     } catch (error) {
@@ -322,7 +324,7 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
       ready = false;
     }
     try {
-      results.browsers = outcome(await settings.browsers.erasePerson(person.addresses));
+      results.browsers = outcome(await settings.browsers.erasePerson(filed.addresses));
     } catch (error) {
       results.browsers = failed(words(error));
       ready = false;
@@ -334,7 +336,7 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
     const later = ["connectors", "roster", "records", "sealing-keys"];
     if (!ready) return { ...results, ...Object.fromEntries(later.map((id) => [id, failed(waiting)])) };
     try {
-      const done = await eraseConfiguration(person);
+      const done = await eraseConfiguration(filed);
       // Who sent which Google client file (`client-uploads.mjs`), unless the address is still somebody else's.
       if (!(await namedBySharedAddress(person))) settings.clientUploads?.forgetAddresses(person.addresses);
       results.connectors = outcome(done.connectors);
@@ -344,7 +346,7 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
     }
     try {
       // Before the records: from here an undo of an older change may not put their entries back.
-      await settings.exclusive(async () => erasedEntries.add(person, await store.head()));
+      await settings.exclusive(async () => erasedEntries.add(filed, await store.head()));
       results.records = outcome(await eraseRecords(person));
       audit.record({ actor: ERASER, action: "access.erase", target: person.opaque, outcome: "ok", detail: { history: "kept" } });
     } catch (error) {
@@ -354,12 +356,14 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
     if (["linked-accounts", "browsers", "connectors", "roster", "records"].some((id) => results[id].state === "failed")) results["sealing-keys"] = failed("waits_config");
     else {
       try {
-        results["sealing-keys"] = outcome((await destroyKey(person)).holders.length);
+        results["sealing-keys"] = outcome((await destroyKey(filed)).holders.length);
       } catch (error) {
         results["sealing-keys"] = failed(words(error));
       }
     }
-    if (await namedBySharedAddress(person)) for (const id of ["linked-accounts", "browsers", "connectors", "roster"]) if (results[id].state !== "failed") results[id] = kept("shared_address", results[id].count);
+    // Said wherever the file may still key something to an address of theirs that nothing here matched.
+    const why = person.named ? "listed_address" : (await namedBySharedAddress(person)) ? "shared_address" : null;
+    if (why) for (const id of ["linked-accounts", "browsers", "connectors", "roster"]) if (results[id].state !== "failed") results[id] = kept(why, results[id].count);
     return results;
   }
 
@@ -380,20 +384,21 @@ export function createSettingsEraser({ settings, accounts, linkedAccounts, store
 
   /** What is still there of them, asked of each place again. */
   async function remaining(person) {
+    const filed = asFiled(person);
     const config = await configNow();
-    const left = eraseConfigOps(config, person.addresses);
+    const left = eraseConfigOps(config, filed.addresses);
     const homes = [...(removedHomes.get(person.userId) ?? [])].filter((home) => existsSync(home)).length;
     // The broker counts by forgetting again; one that cannot (its own chain does not verify) has not been verified, and that is something left.
     const broken = broker ? await broker.forget({ addresses: person.addresses, userId: person.userId, opaque: person.opaque }).catch(() => ({ records: 0, entries: 1 })) : { records: 0, entries: 0 };
     return {
       // Plans are erased from here only where planning is off (`eraseOff`), and are then asked about here too.
       ...(plans ? { plans: (await plans.find({ by: person.userId }, { all: true })).length } : {}),
-      "linked-accounts": homes + teamTokens(person).theirs.length + (await accounts.countPerson(person)) + (repositories ? await repositories.countPerson(person.userId) : 0),
-      browsers: await settings.browsers.countPerson(person.addresses),
+      "linked-accounts": homes + teamTokens(filed).theirs.length + (await accounts.countPerson(filed)) + (repositories ? await repositories.countPerson(person.userId) : 0),
+      browsers: await settings.browsers.countPerson(filed.addresses),
       connectors: left.ops.length,
       roster: left.ops.length,
       records: countTree(stateDir, { ...person, sentences: sentencesOf(person) }) + redactText(join(stateDir, "jobs"), person, { ...PRINTED, write: false }) + broken.records + broken.entries,
-      "sealing-keys": countPersonKeys(context().tenantId, person, { env }),
+      "sealing-keys": countPersonKeys(context().tenantId, filed, { env }),
     };
   }
 

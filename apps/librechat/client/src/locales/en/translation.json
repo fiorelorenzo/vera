@@ -72,6 +72,7 @@
   "com_erase_detail_cleanup_running": "A memory cleanup is running. It is tried again.",
   "com_erase_detail_history": "Earlier versions are kept so changes can be undone. They still name them; an undo cannot give their access back.",
   "com_erase_detail_lockout": "The account could not be locked yet. It is tried again.",
+  "com_erase_detail_listed_address": "The installation's settings name this address, so what they give to it was left.",
   "com_erase_detail_no_answer": "It did not say what it did. It is asked again.",
   "com_erase_detail_no_config": "The configuration does not load. It is tried again.",
   "com_erase_detail_not_configured": "This installation is not set up to erase people.",

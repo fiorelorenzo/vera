@@ -16,7 +16,7 @@ const files = require('./files');
 const images = require('./images');
 const avatar = require('./avatar');
 const speech = require('./speech');
-const { outsiderFiles } = require('~/server/services/outsiderTurn');
+const { outsiderRoom, outsiderFiles } = require('~/server/services/outsiderTurn');
 
 const initialize = async () => {
   const router = express.Router();
@@ -57,6 +57,8 @@ const initialize = async () => {
     });
   });
 
+  /** TENANT-ONLY: what cannot fit the space of somebody only in a team is refused before it is written. */
+  router.post(['/', '/images'], outsiderRoom);
   router.post('/', upload.single('file'), restoreTenantContextFromReq);
   router.post('/images', upload.single('file'), restoreTenantContextFromReq);
   router.post('/images/avatar', upload.single('file'), restoreTenantContextFromReq);

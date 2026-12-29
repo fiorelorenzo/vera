@@ -142,6 +142,7 @@ const DETAILS = [
   'cleanup_running',
   'history',
   'lockout',
+  'listed_address',
   'no_answer',
   'no_config',
   'not_configured',
