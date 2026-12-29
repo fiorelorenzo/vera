@@ -468,8 +468,8 @@ test('somebody only in a team finds their own app and no closed door', async ({
   const rail = page.getByRole('complementary', { name: 'Control Panel' });
   await page.goto('/c/new');
   const entries = ['Chat History', 'My rules', 'Files', 'Memory', 'Settings'];
-  /* The collapse of the sidebar first and the account's menu last: between them, these entries and no other. */
-  await expect(rail.getByRole('button')).toHaveCount(entries.length + 2);
+  /* These entries and no other: the open panel beside them has buttons of its own, which are not the rail's. */
+  await expect(rail.locator('button[data-testid^="nav-panel-"]')).toHaveCount(entries.length);
   for (const entry of [...entries.slice(1), entries[0]]) {
     await rail.getByRole('button', { name: entry, exact: true }).click();
     await look(`rail: ${entry}`);
