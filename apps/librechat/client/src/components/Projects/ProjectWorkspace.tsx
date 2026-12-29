@@ -56,7 +56,7 @@ import { useElementSize, useHasAccess, useLocalize, useNewConvo } from '~/hooks'
 import useAskInProject from '~/hooks/useAskInProject';
 import ProjectAudience from './ProjectAudience';
 import TeamTakeOut from '~/components/Teams/TeamTakeOut';
-import { useTakeableTeams } from '~/data-provider/Teams';
+import { useTakeableTeams, type TakeableTeam } from '~/data-provider/Teams';
 import { cn } from '~/utils';
 import useDocumentDirection from '~/hooks/useDocumentDirection';
 import { Loading } from '~/components/Loading';
@@ -163,15 +163,21 @@ export default function ProjectWorkspace() {
     retry: false,
   });
   const revoke = useUpdateResourcePermissionsMutation();
-  const stopSharing = () =>
+  /* TENANT-ONLY: out of the team that owns it the project is private again, so that is asked first, in the same words. */
+  const stopSharing = () => {
+    if (grants?.projectTeam?.owning) {
+      setTakingFrom(grants.projectTeam.owning);
+      return;
+    }
     revoke.mutate({
       resourceType: ResourceType.PROJECT,
       resourceId: projectId,
       data: { updated: [], removed: grants?.principals ?? [] },
     });
+  };
   /* TENANT-ONLY: a member who may take things out of a team takes this project out of it from the menu. */
   const { teams: takeable } = useTakeableTeams(ResourceType.PROJECT, projectId, shared != null);
-  const [takingFrom, setTakingFrom] = useState<{ id: string; name: string } | null>(null);
+  const [takingFrom, setTakingFrom] = useState<TakeableTeam | null>(null);
   const isSmallScreen = usePagePhone();
   /** TENANT-ONLY: the question in place of the pages of a project nobody has written in yet. */
   const listing = useProjectPagesQuery(projectId).data;
@@ -729,7 +735,7 @@ export default function ProjectWorkspace() {
         resourceId={projectId}
         name={project.name}
         team={takingFrom}
-        returnsTo={takingFrom != null && project?.teamId === takingFrom.id ? '' : undefined}
+        returnsTo={takingFrom?.returnsTo}
         onClose={() => setTakingFrom(null)}
         onDone={() => navigate('/projects')}
       />

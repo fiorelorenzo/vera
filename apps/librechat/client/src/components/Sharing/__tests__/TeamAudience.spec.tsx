@@ -6,10 +6,18 @@ import GrantAudience from '../GrantAudience';
 import '@testing-library/jest-dom';
 
 const mockSend = jest.fn();
-let mockData: { principals: TPrincipal[]; public: boolean };
+let mockData: {
+  principals: TPrincipal[];
+  public: boolean;
+  projectTeam?: { owning?: { id: string; name: string; returnsTo: string }; detaches: boolean };
+};
 let mockTeams: { teams: object[]; mayMake: boolean } | undefined;
 let mockPeople: Map<string, Set<string>>;
 
+jest.mock('@tanstack/react-query', () => ({
+  ...jest.requireActual('@tanstack/react-query'),
+  useQueryClient: () => ({ invalidateQueries: jest.fn() }),
+}));
 jest.mock('~/hooks', () => ({
   useLocalize: () => (key: string, options?: Record<string, unknown>) =>
     options == null ? key : `${key} ${JSON.stringify(options)}`,
@@ -148,17 +156,64 @@ describe('teams in the share panel', () => {
     expect(level('quiet')).toBeNull();
   });
 
-  it('gives a team a level, says who will see it and that it stays the person’s', async () => {
+  it('gives a team a level, says who will see it and that it becomes the team’s', async () => {
     open();
     choose('rebase', EDIT);
     expect(screen.getByTestId('share-seen-by')).toHaveTextContent('"count":2');
-    expect(screen.getByTestId('share-stays')).toHaveTextContent('com_audience_team_stays');
+    expect(screen.getByTestId('share-becomes')).toHaveTextContent('com_audience_team_becomes');
+    /* An editor's grant, and nothing to detach. */
+    expect(screen.queryByTestId('share-read')).toBeNull();
+    expect(screen.queryByTestId('share-detaches')).toBeNull();
     save();
     await waitFor(() => expect(mockSend).toHaveBeenCalledTimes(1));
     expect(mockSend.mock.calls[0][0].data).toEqual({
       updated: [expect.objectContaining({ type: 'team', id: 'rebase', accessRoleId: EDIT })],
       removed: [],
     });
+  });
+
+  it('says what giving takes from the giver only where it does', () => {
+    mockData.projectTeam = { detaches: true };
+    open();
+    choose('rebase', VIEW);
+    expect(screen.getByTestId('share-read')).toHaveTextContent('com_audience_team_only_read');
+    expect(screen.getByTestId('share-detaches')).toBeInTheDocument();
+    choose('rebase', 'remove');
+    choose('home', EDIT);
+    expect(screen.queryByTestId('share-becomes')).toBeNull();
+  });
+
+  it('asks in its own words before taking it from the team that owns it, alone in its save', () => {
+    mockData.principals = [
+      granted(PrincipalType.USER, 'sara', 'Sara'),
+      granted(PrincipalType.TEAM, 'rebase', 'Rebase'),
+    ];
+    mockData.projectTeam = {
+      owning: { id: 'rebase', name: 'Rebase', returnsTo: 'Noa' },
+      detaches: false,
+    };
+    open();
+    choose('rebase', 'remove');
+    expect(screen.queryByTestId('share-still')).toBeNull();
+    save();
+    expect(screen.getByTestId('share-take')).toHaveTextContent(
+      'com_audience_team_take_out_owned_named {"name":"Noa"}',
+    );
+    fireEvent.change(screen.getByTestId('share-level-user-sara'), { target: { value: 'remove' } });
+    expect(screen.getByTestId('share-two-steps')).toHaveTextContent('com_audience_team_one_step');
+    expect(screen.getByTestId('share-save')).toBeDisabled();
+  });
+
+  it('says whose an owned project stays when another team is given it', () => {
+    mockData.principals = [granted(PrincipalType.TEAM, 'quiet', 'Quiet')];
+    mockData.projectTeam = {
+      owning: { id: 'quiet', name: 'Quiet', returnsTo: 'Noa' },
+      detaches: false,
+    };
+    open();
+    choose('rebase', EDIT);
+    expect(screen.getByTestId('share-owned')).toHaveTextContent('"team":"Quiet"');
+    expect(screen.queryByTestId('share-becomes')).toBeNull();
   });
 
   it('says who still sees it through a team once taken off by name', () => {

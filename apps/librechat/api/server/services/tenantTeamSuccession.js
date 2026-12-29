@@ -33,10 +33,46 @@ async function ableAmong(userIds, erasing) {
   );
 }
 
+/** Those of `userIds` whose account is there and is not being erased: who a team waits for, able to own it or not. */
+async function stayingAmong(userIds, erasing) {
+  const [accounts, going] = await Promise.all([
+    installationWork('directory', () => db.findUsers({ _id: { $in: userIds } }, 'email')),
+    erasing(),
+  ]);
+  const staying = new Set(
+    accounts
+      .filter((account) => !going.has(account.email?.toLowerCase()))
+      .map((account) => String(account._id)),
+  );
+  return userIds.filter((id) => staying.has(id));
+}
+
 /**
- * Passes to another what came to a team from `userId`, who is no longer in it or is being erased: to whoever runs it, in the
- * order its ownership passes (owner, administrator, a role with `settings`, longest standing), else to anybody left in it,
- * and with nobody left the project goes with them.
+ * Whether a project leaving `teamId` may be `userId`'s own again: they are in it still, and their account can own it (not
+ * ended, not being erased, not a guest's or a person account).
+ */
+const mayReturnTo =
+  (teamId, { erasing = beingErased } = {}) =>
+  async (userId) =>
+    (await db.findMembership(teamId, userId)) != null &&
+    (await ableAmong([userId], erasing)).length > 0;
+
+/** What a team's holdings are, with this head's judgement of who may have a thing back. */
+const holdings = (rules) =>
+  createTeamHoldings({
+    countTeamProjects: db.countTeamProjects,
+    releaseTeamProjects: (teamId, toUserId) =>
+      db.releaseTeamProjects(teamId, toUserId, mayReturnTo(teamId, rules)),
+  });
+
+/** Takes a project out of the team that owns it: private to whom it came from where they may have it, else to the taker. */
+const takeOut = (projectId, teamId, takerId) =>
+  db.takeProjectFromTeam(projectId, teamId, takerId, mayReturnTo(teamId));
+
+/**
+ * Passes to another what came to a team from `userId`, who is leaving it or is being erased: to whoever runs it, in the order
+ * its ownership passes (owner, administrator, a role with `settings`, longest standing), among those who can own it. With
+ * nobody who can, it waits with the team for one of the others, and only with nobody left at all does it go with them.
  */
 async function handOnProjects(teamId, userId, { erasing = beingErased } = {}) {
   if (!(await db.findTeamsOfProjectsFrom(userId)).includes(teamId)) {
@@ -45,12 +81,11 @@ async function handOnProjects(teamId, userId, { erasing = beingErased } = {}) {
   const others = (await db.listTeamMembers(teamId)).filter(
     (member) => String(member.userId) !== userId,
   );
-  const [team, able] = await Promise.all([
+  const ids = others.map((member) => String(member.userId));
+  const [team, able, staying] = await Promise.all([
     db.findTeam(teamId),
-    ableAmong(
-      others.map((member) => String(member.userId)),
-      erasing,
-    ),
+    ableAmong(ids, erasing),
+    stayingAmong(ids, erasing),
   ]);
   const can = new Set(able.map((account) => String(account._id)));
   const rank = (member) => {
@@ -62,10 +97,17 @@ async function handOnProjects(teamId, userId, { erasing = beingErased } = {}) {
     }
     return teamPermissions(team?.roles, member.roles).includes('settings') ? 2 : 3;
   };
-  const usable = others.filter((member) => can.has(String(member.userId)));
   /* Sorted by joining already, and the sort keeps that within a rank. */
-  const [heir] = [...(usable.length > 0 ? usable : others)].sort((a, b) => rank(a) - rank(b));
-  return db.handOnTeamProjects(teamId, userId, heir ? String(heir.userId) : null);
+  const [first] = others
+    .filter((member) => can.has(String(member.userId)))
+    .sort((a, b) => rank(a) - rank(b));
+  const heir = first ? String(first.userId) : (staying[0] ?? null);
+  const moved = await db.handOnTeamProjects(teamId, userId, heir);
+  /* The heir may have left while this was being chosen: what they were handed passes on in turn. */
+  if (heir != null && (await db.findMembership(teamId, heir)) == null) {
+    await handOnProjects(teamId, heir, { erasing });
+  }
+  return moved;
 }
 
 /** Before the erasure takes their account: everything a team owns that came from them passes on. */
@@ -89,9 +131,11 @@ async function handOnTeams(userId, { erasing = beingErased, mail = accountMail }
       }
       return able.map((account) => String(account._id));
     },
+    /* People whose access only ended may come back: the team and what it owns wait for them. */
+    keeps: async (userIds) => (await stayingAmong(userIds, erasing)).length > 0,
     closing: async (teamId) => {
-      for (const holding of createTeamHoldings(db)) {
-        await holding.move(teamId, null, userId);
+      for (const holding of holdings({ erasing })) {
+        await holding.move(teamId, null);
       }
     },
   });
@@ -104,4 +148,11 @@ async function handOnTeams(userId, { erasing = beingErased, mail = accountMail }
   return handed;
 }
 
-module.exports = { handOnTeams, handOnProjects, handOnProjectsOf };
+module.exports = {
+  handOnTeams,
+  handOnProjects,
+  handOnProjectsOf,
+  takeOut,
+  holdings,
+  mayReturnTo,
+};

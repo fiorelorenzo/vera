@@ -49,8 +49,8 @@ async function teamsOf(db, id, account) {
  * The head's `projectRoleOf` (`tenant/projectRole.ts`), kept in step by the matrix both are held to. A project is its `userId`'s until a team
  * owns it; then the team's managers do what an owner does, and everybody else has what the grants give them.
  */
-export function projectRoleOf(userId, record, { grant = null, manages = false } = {}) {
-  if (!record.teamId) return record.userId === userId ? "owner" : grant;
+export function projectRoleOf(userId, record, { grant = null, manages = false, teamsOn = true } = {}) {
+  if (!record.teamId || !teamsOn) return record.userId === userId ? "owner" : grant;
   return manages ? "manager" : grant;
 }
 
@@ -104,8 +104,10 @@ export function createRecords({ mongo, teamsOn = () => false }) {
   return {
     async list(userId) {
       const db = await mongo.db();
-      const { shared, teams } = await sharedWith(db, userId, await teamsOn());
-      const own = { user: userId, teamId: null };
+      const on = await teamsOn();
+      const { shared, teams } = await sharedWith(db, userId, on);
+      // With teams off what a team owns is its maker's again, as before they gave it.
+      const own = on ? { user: userId, teamId: null } : { user: userId };
       const theirs = shared.size ? { $or: [own, { _id: { $in: [...shared.keys()].map((id) => new ObjectId(id)) } }] } : own;
       const docs = await db.collection("chatprojects").find(theirs, { projection: FIELDS }).sort({ name: 1 }).limit(MAX_PROJECTS).toArray();
       /** Which of them anyone besides the owner reads. */
@@ -116,10 +118,28 @@ export function createRecords({ mongo, teamsOn = () => false }) {
       return docs.map((doc) => {
         const record = { ...toRecord(doc), shared: granted.has(String(doc._id)), everShared: granted.has(String(doc._id)) || once.has(String(doc._id)) };
         const grant = shared.has(record.id) ? (shared.get(record.id) ? "editor" : "viewer") : null;
-        const access = projectRoleOf(userId, record, { grant, manages: managed.has(record.teamId) });
+        const access = projectRoleOf(userId, record, { grant, manages: managed.has(record.teamId), teamsOn: on });
         // The names of the owner's tracker projects are not for a member's chats: they read the open work with their own connectors.
         return { ...record, ...(access === "owner" || access === "manager" ? {} : { trackerLinks: [] }), access };
       });
+    },
+    /**
+     * The projects a team owns that came from `userId` where no other person of that team stays: the head removes them with
+     * the person, so their pages go too. Read with teams off as with them on.
+     */
+    async diesWith(userId) {
+      if (!OBJECT_ID.test(userId)) return [];
+      const db = await mongo.db();
+      const owned = await db.collection("chatprojects").find({ user: userId, teamId: { $ne: null } }, { projection: { teamId: 1 } }).toArray();
+      const gone = [];
+      for (const project of owned) {
+        const others = (await db.collection("veramemberships").find({ teamId: project.teamId }, { projection: { userId: 1 } }).toArray()).map((each) => each.userId).filter((each) => String(each) !== userId);
+        const accounts = others.length ? await db.collection("users").find({ _id: { $in: others } }, { projection: { _id: 1 } }).toArray() : [];
+        const erasing = accounts.length ? await db.collection("tenanterasures").find({ userId: { $in: accounts.map((each) => String(each._id)) }, state: { $in: ["running", "waiting"] }, released: { $ne: true } }, { projection: { userId: 1 } }).toArray() : [];
+        const going = new Set(erasing.map((each) => String(each.userId)));
+        if (accounts.every((each) => going.has(String(each._id)))) gone.push(String(project._id));
+      }
+      return gone;
     },
     /** The first thing that person said in their chat, when the chat began and where it is filed; null where there is none. */
     async opening(userId, conversationId) {

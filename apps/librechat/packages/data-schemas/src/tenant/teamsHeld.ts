@@ -48,6 +48,12 @@ export function setTeamsSwitch(on: (tenantId?: string) => boolean): void {
 /** Whether the tenant of this call has teams. */
 export const teamsHeldOn = (): boolean => teamsSwitch(getTenantId());
 
+/**
+ * The part of a filter by `user` that leaves out what a team owns. Nothing with teams off: what a team owns is then its maker's
+ * again, as before they gave it, since no team can be asked. A cascade that deletes says `teamId: null` itself, on or off.
+ */
+export const heldByNoTeam = (): { teamId?: null } => (teamsHeldOn() ? { teamId: null } : {});
+
 /** The ids of the teams `account` (the account `userId` names) is in now: two indexed reads at most. */
 export async function teamIdsOf(
   mongoose: typeof import('mongoose'),

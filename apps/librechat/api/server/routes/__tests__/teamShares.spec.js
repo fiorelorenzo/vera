@@ -28,6 +28,19 @@ jest.mock('~/server/middleware/requireJwtAuth', () => (req, res, next) => {
 });
 /* The gates against abuse, which judge the address and the browser a test request has neither of. */
 const mockNotify = jest.fn(async () => null);
+/* What the team routes reach beyond the database: no mail, and nobody being erased unless a test says who. */
+const mockGoing = new Set();
+jest.mock('~/server/services/tenantMail', () => ({
+  ...jest.requireActual('~/server/services/tenantMail'),
+  mailOn: () => false,
+}));
+jest.mock('~/server/services/tenantAccountMail', () => ({
+  defaultAccountMail: () => ({ teamHandedOn: async () => {} }),
+}));
+jest.mock('~/server/services/tenantErasure', () => ({
+  isErasingAddress: async (email) => mockGoing.has(email),
+  erasingAddresses: async () => mockGoing,
+}));
 jest.mock('~/server/services/TenantEscalationClient', () => ({
   shareNotify: (...args) => mockNotify(...args),
 }));
@@ -173,6 +186,7 @@ beforeAll(async () => {
   app.use(express.json());
   app.use('/api/permissions', require('../accessPermissions'));
   app.use('/api/projects', require('../projects'));
+  app.use('/api/tenant/teams', require('../tenantTeams'));
 });
 
 afterAll(async () => {
@@ -192,6 +206,7 @@ async function seed() {
     Object.values(mongoose.connection.collections).map((each) => each.deleteMany({})),
   );
   mockUsers.clear();
+  mockGoing.clear();
   await methods.seedDefaultRoles();
   await methods.updateAccessPermissions('USER', { SHARED_LINKS: { CREATE: true, SHARE: true } });
   await tenant('alpha', () => methods.ensureHomeTeam());
@@ -485,14 +500,14 @@ describe('a take-out that names what it may not', () => {
 
   it('takes back before it gives, so a request that fails part way leaves less open', async () => {
     const { ada } = people;
-    await give(ada, teams.made).expect(200);
+    await give(ada, teams.home).expect(200);
     const { teamShares } = require('~/server/services/tenantTeamShares');
     const failing = jest
       .spyOn(teamShares, 'grantToTeam')
       .mockRejectedValueOnce(new Error('the database went away'));
     await put(ada, ResourceType.PROJECT, things.project, {
-      updated: [toTeam(teams.home, VIEW)],
-      removed: [toTeam(teams.made)],
+      updated: [toTeam(teams.made, VIEW)],
+      removed: [toTeam(teams.home)],
     }).expect(400);
     failing.mockRestore();
     expect(await rows()).toEqual([]);
@@ -514,7 +529,9 @@ describe('what a member is offered to take out', () => {
     await give(ada, teams.home).expect(200);
     await join(teams.made, cal, ['a-role-of-nothing']);
 
-    expect(await offered(bea)).toEqual([{ id: String(teams.made), name: 'Rebase' }]);
+    expect(await offered(bea)).toEqual([
+      { id: String(teams.made), name: 'Rebase', returnsTo: 'Ada' },
+    ]);
     expect(await offered(cal)).toEqual([]);
     expect(await offered(dan)).toEqual([]);
 
@@ -831,7 +848,15 @@ describe('who may do what with a project a team owns', () => {
 });
 
 describe('a team’s project as it changes hands, stopped at each write and run again', () => {
-  const WATCHED = new Set(['chatprojects', 'veraprojectversions', 'aclentries', 'conversations']);
+  const WATCHED = new Set([
+    'chatprojects',
+    'veraprojectversions',
+    'aclentries',
+    'conversations',
+    'verateams',
+    'veramemberships',
+    'files',
+  ]);
   const WRITES = [
     'insertOne',
     'insertMany',
@@ -853,6 +878,8 @@ describe('a team’s project as it changes hands, stopped at each write and run 
     '__v',
     'contextRevision',
     'roleId',
+    'joinedAt',
+    'closedAt',
   ]);
   const succession = () => require('~/server/services/tenantTeamSuccession');
   const nobodyElse = { erasing: async () => new Set() };
@@ -942,7 +969,7 @@ describe('a team’s project as it changes hands, stopped at each write and run 
     new Map(
       Object.entries({
         ...Object.fromEntries(Object.entries(people).map(([name, user]) => [name, user.id])),
-        made: String(teams.made),
+        ...Object.fromEntries(Object.entries(teams).map(([name, id]) => [name, String(id)])),
         project: things.project,
         ...extra,
       }).map(([name, id]) => [id, name]),
@@ -1113,6 +1140,161 @@ describe('a team’s project as it changes hands, stopped at each write and run 
   });
 });
 
+describe('where a way out meets another, or nobody can take it', () => {
+  const record = () =>
+    models.ChatProject.collection.findOne({ _id: new mongoose.Types.ObjectId(things.project) });
+  const succession = () => require('~/server/services/tenantTeamSuccession');
+  const leave = (user, teamId = teams.made, who = user) =>
+    request(app).delete(`/api/tenant/teams/${teamId}/members/${who.id}`).set('x-user', user.id);
+  const end = (user) =>
+    models.User.collection.updateOne({ _id: user._id }, { $set: { accessEndedAt: new Date() } });
+  /* The erasure's own two steps: the projects, then the ownership of the teams. */
+  const erased = (user) => {
+    mockGoing.add(user.email);
+    return runAsSystem(async () => {
+      await succession().handOnProjectsOf(user.id);
+      await succession().handOnTeams(user.id);
+    });
+  };
+
+  /** Bea's project in the made team, which Ada owns. */
+  async function beas() {
+    const { bea } = people;
+    await models.ChatProject.collection.updateOne(
+      { _id: new mongoose.Types.ObjectId(things.project) },
+      { $set: { user: bea.id } },
+    );
+    await give(bea, teams.made, EDIT).expect(200);
+  }
+
+  it('passes on what came from a person as they leave by the route, asked again after a stop', async () => {
+    const { ada, bea } = people;
+    await beas();
+    const stop = jest.spyOn(methods, 'handOnTeamProjects').mockRejectedValueOnce(new Error('cut'));
+    await leave(bea).expect(500);
+    stop.mockRestore();
+    /* Still a member, so that asking again is theirs to do. */
+    await leave(bea).expect(204);
+    expect(await record()).toMatchObject({ user: ada.id, teamId: teams.made });
+  });
+
+  it('keeps the last owner and what came from them where they are', async () => {
+    const { ada } = people;
+    await give(ada, teams.made).expect(200);
+    await leave(ada).expect(409);
+    expect(await record()).toMatchObject({ user: ada.id });
+  });
+
+  it('leaves the record with somebody in the team when two leave at once', async () => {
+    const { ada, bea, dan } = people;
+    await beas();
+    await join(teams.made, dan, ['administrator']);
+    await Promise.all([leave(bea).expect(204), leave(dan).expect(204)]);
+    expect(await record()).toMatchObject({ user: ada.id, teamId: teams.made });
+  });
+
+  it('waits with the team where its last people are only ended, private to none of them', async () => {
+    const { ada, bea } = people;
+    await give(ada, teams.made, EDIT).expect(200);
+    await end(bea);
+    await erased(ada);
+    expect(await record()).toMatchObject({ user: bea.id, teamId: teams.made });
+    expect(await models.VeraTeam.collection.findOne({ _id: teams.made })).not.toHaveProperty(
+      'closedAt',
+    );
+  });
+
+  it('goes with a team that dies with its last person, whoever else is being erased', async () => {
+    const { ada, bea } = people;
+    await give(ada, teams.made, EDIT).expect(200);
+    mockGoing.add(bea.email);
+    await erased(ada);
+    expect(await record()).toBeNull();
+  });
+
+  it('returns a project only to whom is in the team still, and else to the taker', async () => {
+    const { ada, bea } = people;
+    await beas();
+    await models.VeraMembership.collection.deleteOne({ teamId: teams.made, userId: bea._id });
+    await takeBack(ada, teams.made).expect(200);
+    expect(await record()).toMatchObject({ user: ada.id });
+    expect(await record()).not.toHaveProperty('teamId');
+  });
+
+  it('records every grant a take-out ends, not the team’s alone', async () => {
+    const { ada, dan } = people;
+    await give(ada, teams.made, EDIT).expect(200);
+    await put(ada, ResourceType.PROJECT, things.project, {
+      updated: [{ type: 'user', id: dan.id, accessRoleId: VIEW }],
+    }).expect(200);
+    await takeBack(ada, teams.made).expect(200);
+    expect((await audited()).filter((each) => each.startsWith('acl.revoked')).sort()).toEqual([
+      'acl.revoked team success',
+      'acl.revoked user success',
+    ]);
+  });
+
+  it('refuses the owning team’s removal together with anything else, writing nothing', async () => {
+    const { ada, dan } = people;
+    await give(ada, teams.made, EDIT).expect(200);
+    const answer = await put(ada, ResourceType.PROJECT, things.project, {
+      removed: [toTeam(teams.made)],
+      updated: [{ type: 'user', id: dan.id, accessRoleId: VIEW }],
+    }).expect(400);
+    expect(answer.body.code).toBe('team_one_step');
+    expect(await record()).toMatchObject({ teamId: teams.made });
+    expect(await rows()).toEqual([`team ${teams.made} 3`]);
+  });
+
+  it.each([
+    [
+      'the team is closed',
+      () =>
+        models.VeraTeam.collection.updateOne(
+          { _id: teams.made },
+          { $set: { closedAt: new Date() } },
+        ),
+    ],
+    [
+      'the giver is removed',
+      () =>
+        models.VeraMembership.collection.deleteOne({ teamId: teams.made, userId: people.ada._id }),
+    ],
+    [
+      'the grant is taken back',
+      () => models.AclEntry.collection.deleteMany({ principalType: 'team' }),
+    ],
+  ])('undoes a give when %s while it runs', async (_when, happens) => {
+    const give$ = methods.giveProjectToTeam;
+    const spy = jest.spyOn(methods, 'giveProjectToTeam').mockImplementationOnce(async (...args) => {
+      await happens();
+      return give$(...args);
+    });
+    await give(people.ada, teams.made, EDIT).expect(409);
+    spy.mockRestore();
+    expect(await record()).not.toHaveProperty('teamId');
+    expect(await record()).toMatchObject({ user: people.ada.id });
+    expect(await rows()).toEqual([]);
+  });
+
+  it('finishes a give that stopped after its grant at the owner’s next read, and says whose it is', async () => {
+    const { ada } = people;
+    const spy = jest.spyOn(methods, 'giveProjectToTeam').mockRejectedValueOnce(new Error('cut'));
+    await give(ada, teams.made, EDIT).expect(400);
+    spy.mockRestore();
+    expect(await record()).not.toHaveProperty('teamId');
+    const { body } = await request(app)
+      .get(`/api/permissions/project/${things.project}`)
+      .set('x-user', ada.id)
+      .expect(200);
+    expect(await record()).toMatchObject({ teamId: teams.made });
+    expect(body.projectTeam).toEqual({
+      owning: { id: String(teams.made), name: 'Rebase', returnsTo: 'Ada' },
+      detaches: false,
+    });
+  });
+});
+
 describe('with teams off', () => {
   it('refuses to give and a member’s take-out, and leaves the owner the list and the way back', async () => {
     const { ada, bea } = people;
@@ -1132,12 +1314,17 @@ describe('with teams off', () => {
     expect(await rows()).toEqual([]);
   });
 
-  it('leaves a project a team owns closed to everybody, and as it was for when teams are on again', async () => {
-    const { ada } = people;
+  it('leaves a project a team owns to its maker, as before they gave it, and the team’s again after', async () => {
+    const { ada, bea } = people;
     await give(ada, teams.made).expect(200);
     process.env.TENANT_ACCESS = JSON.stringify({ ...TENANT, teams: undefined });
-    await request(app).get(`/api/projects/${things.project}`).set('x-user', ada.id).expect(404);
+    const url = `/api/projects/${things.project}`;
+    await request(app).patch(url).set('x-user', ada.id).send({ name: 'Mine again' }).expect(200);
+    const listed = await request(app).get('/api/projects').set('x-user', ada.id);
+    expect(listed.body.projects.map((each) => each.name)).toEqual(['Mine again']);
+    await request(app).get(url).set('x-user', bea.id).expect(404);
     process.env.TENANT_ACCESS = JSON.stringify(TENANT);
-    await request(app).get(`/api/projects/${things.project}`).set('x-user', ada.id).expect(200);
+    const again = await request(app).get(url).set('x-user', ada.id).expect(200);
+    expect(again.body).toMatchObject({ name: 'Mine again', teamId: String(teams.made) });
   });
 });

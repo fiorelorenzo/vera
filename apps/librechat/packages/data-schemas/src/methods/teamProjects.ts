@@ -7,35 +7,46 @@
  */
 import { PrincipalType, ResourceType } from 'librechat-data-provider';
 import type { Model, Types } from 'mongoose';
-import type { IAclEntry, IChatProjectDocument, IConversation, IUser } from '~/types';
+import type { IAclEntry, IChatProjectDocument, IConversation } from '~/types';
 import type { IProjectVersion } from '~/models/projectVersion';
 import { detachUnsharedChats, unshareChatProjects } from './chatProjectSharing';
-import { isValidObjectIdString } from '~/utils/objectId';
 import { installationWork } from '~/tenant/door';
 
 export interface TeamProjectMethods {
   /** The project becomes the team's; false where it already belongs to one. Written after the team's grant. */
   giveProjectToTeam: (projectId: string, teamId: string) => Promise<boolean>;
   /**
-   * The project stops being the team's and is private to whom it came from, or to `takerId` where that account is gone or
-   * ended. The team's own grant stays: the caller removes it afterwards, which leaves a project shared as any other is.
+   * The project stops being the team's and is private to whom it came from where `mayReturn` says so, else to `takerId`. The
+   * team's own grant stays: the caller removes it afterwards, which leaves a project shared as any other is.
    */
-  takeProjectFromTeam: (projectId: string, teamId: string, takerId: string) => Promise<void>;
+  takeProjectFromTeam: (
+    projectId: string,
+    teamId: string,
+    takerId: string,
+    mayReturn: MayReturn,
+  ) => Promise<void>;
+  /** Whose the project is and which team owns it; null where there is none. */
+  projectTeam: (projectId: string) => Promise<{ user: string; teamId: string | null } | null>;
+  /** Whether giving the project would detach something: tracker links, a parent or sub-projects. */
+  givingDetaches: (projectId: string) => Promise<boolean>;
   countTeamProjects: (teamId: string) => Promise<number>;
   /**
    * Gives up everything the team owns, as it closes. To `toUserId`, private. With nobody closing it (`null`: its last person
-   * is being erased, `goneId`), each goes back to whom it came from, and one that came from them goes with them.
+   * is being erased), each goes back to whom it came from where `mayReturn` says so, and else goes with the team.
    */
   releaseTeamProjects: (
     teamId: string,
     toUserId: string | null,
-    goneId?: string,
+    mayReturn?: MayReturn,
   ) => Promise<number>;
   /** The teams that own a project `userId` is the `user` of. */
   findTeamsOfProjectsFrom: (userId: string) => Promise<string[]>;
   /** What came from `userId` in the team passes to `heirId`; with no heir it goes with them. */
   handOnTeamProjects: (teamId: string, userId: string, heirId: string | null) => Promise<number>;
 }
+
+/** The head's judgement of whether an account may have a project that leaves a team as its own again. */
+export type MayReturn = (userId: string) => Promise<boolean>;
 
 type Held = { _id: Types.ObjectId; user: string };
 
@@ -67,6 +78,14 @@ export function createTeamProjectMethods(mongoose: typeof import('mongoose')): T
       { _id, teamId: ofTeam(teamId) },
       { $set: { user }, $unset: { teamId: '' } },
     );
+  }
+
+  /** Another mover took the record first: its versions go where it went. */
+  async function followRecord(projectId: Types.ObjectId) {
+    const now = await projects().findById(projectId).select('user').lean<Held>();
+    if (now) {
+      await versions().updateMany({ projectId }, { $set: { user: now.user } });
+    }
   }
 
   /** Gone with whom it came from, the record last. */
@@ -109,7 +128,12 @@ export function createTeamProjectMethods(mongoose: typeof import('mongoose')): T
     });
   }
 
-  function takeProjectFromTeam(projectId: string, teamId: string, takerId: string) {
+  function takeProjectFromTeam(
+    projectId: string,
+    teamId: string,
+    takerId: string,
+    mayReturn: MayReturn,
+  ) {
     return across(async () => {
       const project = await projects()
         .findOne({ _id: projectId, teamId: ofTeam(teamId) })
@@ -118,13 +142,36 @@ export function createTeamProjectMethods(mongoose: typeof import('mongoose')): T
       if (!project) {
         return;
       }
-      const User = mongoose.models.User as Model<IUser>;
-      const from = isValidObjectIdString(project.user)
-        ? await User.findById(project.user).select('accessEndedAt').lean<IUser>()
-        : null;
-      const user = from && from.accessEndedAt == null ? project.user : takerId;
-      await makeOwn(project, teamId, user);
+      await makeOwn(project, teamId, (await mayReturn(project.user)) ? project.user : takerId);
+      /* A second run finds no team's record here: whoever lists their projects next repairs a chat this left filed. */
       await detachUnsharedChats(mongoose, projectId);
+    });
+  }
+
+  function projectTeam(projectId: string) {
+    return across(async () => {
+      const project = await projects()
+        .findById(projectId)
+        .select('user teamId')
+        .lean<{ user: string; teamId?: Types.ObjectId }>();
+      return project
+        ? { user: String(project.user), teamId: project.teamId ? String(project.teamId) : null }
+        : null;
+    });
+  }
+
+  function givingDetaches(projectId: string) {
+    return across(async () => {
+      const project = await projects()
+        .findById(projectId)
+        .select('user parentProjectId trackerLinks')
+        .lean<{ user: string; parentProjectId?: string; trackerLinks?: unknown[] }>();
+      return (
+        project != null &&
+        (Boolean(project.parentProjectId) ||
+          (project.trackerLinks?.length ?? 0) > 0 ||
+          (await projects().exists({ user: project.user, parentProjectId: projectId })) != null)
+      );
     });
   }
 
@@ -132,20 +179,11 @@ export function createTeamProjectMethods(mongoose: typeof import('mongoose')): T
     return across(() => projects().countDocuments({ teamId: ofTeam(teamId) }));
   }
 
-  function releaseTeamProjects(teamId: string, toUserId: string | null, goneId?: string) {
+  function releaseTeamProjects(teamId: string, toUserId: string | null, mayReturn?: MayReturn) {
     return across(async () => {
       const held = await owned({ teamId: ofTeam(teamId) });
-      const User = mongoose.models.User as Model<IUser>;
       for (const project of held) {
-        let user = toUserId;
-        if (
-          user == null &&
-          project.user !== goneId &&
-          isValidObjectIdString(project.user) &&
-          (await User.exists({ _id: project.user })) != null
-        ) {
-          user = project.user;
-        }
+        const user = toUserId ?? ((await mayReturn?.(project.user)) ? project.user : null);
         if (user == null) {
           await remove(project);
         } else {
@@ -172,10 +210,13 @@ export function createTeamProjectMethods(mongoose: typeof import('mongoose')): T
           continue;
         }
         await versions().updateMany({ projectId: project._id }, { $set: { user: heirId } });
-        await projects().updateOne(
+        const passed = await projects().updateOne(
           { _id: project._id, user: userId, teamId: ofTeam(teamId) },
           { $set: { user: heirId } },
         );
+        if (passed.matchedCount === 0) {
+          await followRecord(project._id);
+        }
       }
       return held.length;
     });
@@ -184,6 +225,8 @@ export function createTeamProjectMethods(mongoose: typeof import('mongoose')): T
   return {
     giveProjectToTeam,
     takeProjectFromTeam,
+    projectTeam,
+    givingDetaches,
     countTeamProjects,
     releaseTeamProjects,
     findTeamsOfProjectsFrom,

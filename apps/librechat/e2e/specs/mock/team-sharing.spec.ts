@@ -127,8 +127,8 @@ test('a project is given to a team and taken back after a yes', async ({ page })
   const level = page.getByTestId(`project-share-team-level-${teamId}`);
   await level.click();
   await page.getByRole('option', { name: 'Can edit' }).click();
-  await expect(page.getByTestId('project-share-stays')).toHaveText(
-    'It stays yours. You can take it out, and so can those the team lets.',
+  await expect(page.getByTestId('project-share-becomes')).toHaveText(
+    `It becomes ${TEAM}'s. If you leave, it stays there.`,
   );
   await page.getByTestId('project-share-save').click();
   await expect.poll(grants).toEqual([3]);

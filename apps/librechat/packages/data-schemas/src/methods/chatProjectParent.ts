@@ -3,6 +3,7 @@
  * chats wherever it sits, since both are keyed by its own id; what is refused is a parent that is not the person's, a cycle and a
  * tree deeper than `MAX_CHAT_PROJECT_DEPTH`.
  */
+import { heldByNoTeam } from '~/tenant/teamsHeld';
 import type { Model } from 'mongoose';
 import type { IChatProject, IChatProjectDocument } from '~/types';
 
@@ -40,7 +41,7 @@ export async function assertChatProjectParent(
   parentId: string,
   projectId?: string,
 ): Promise<void> {
-  const rows = await ChatProject.find({ user, teamId: null })
+  const rows = await ChatProject.find({ user, ...heldByNoTeam() })
     .select('_id parentProjectId')
     .lean<Link[]>();
   const parents = new Map(rows.map((row) => [String(row._id), row.parentProjectId ?? null]));

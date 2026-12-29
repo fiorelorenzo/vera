@@ -69,7 +69,7 @@ export default function TeamTakeOut({
       returnsTo === ''
         ? 'com_audience_team_take_out_owned'
         : 'com_audience_team_take_out_owned_named',
-      { team: team.name, name: returnsTo },
+      { name: returnsTo },
     );
   }
   return (

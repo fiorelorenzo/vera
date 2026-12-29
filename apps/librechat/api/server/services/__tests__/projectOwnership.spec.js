@@ -93,7 +93,7 @@ describe('every query of chat projects', () => {
     const silent = Object.entries(JUDGED)
       .filter(([, [kind]]) => kind === 'spares')
       .map(([key]) => key)
-      .filter((key) => !found[key]?.some((said) => said.includes('teamId')));
+      .filter((key) => !found[key]?.some((said) => /teamId|heldByNoTeam/.test(said)));
     expect(silent).toEqual([]);
   });
 });

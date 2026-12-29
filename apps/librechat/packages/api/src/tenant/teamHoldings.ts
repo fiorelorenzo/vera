@@ -12,10 +12,10 @@ export interface TeamHolding {
   count: (teamId: string) => Promise<number>;
   /**
    * Gives everything of the team to the account closing it, private to them, and returns how many it moved. With nobody
-   * closing it (`null`: its last person, `goneId`, is being erased) nothing passes to another person. Run before the team is
+   * closing it (`null`: its last person is being erased) nothing passes to another person. Run before the team is
    * marked closed, and again by the next try when any mover failed, so it moves only what is still the team's.
    */
-  move: (teamId: string, toUserId: string | null, goneId?: string) => Promise<number>;
+  move: (teamId: string, toUserId: string | null) => Promise<number>;
 }
 
 export function createTeamHoldings(
@@ -25,7 +25,7 @@ export function createTeamHoldings(
     {
       kind: 'project',
       count: (teamId) => deps.countTeamProjects(teamId),
-      move: (teamId, toUserId, goneId) => deps.releaseTeamProjects(teamId, toUserId, goneId),
+      move: (teamId, toUserId) => deps.releaseTeamProjects(teamId, toUserId),
     },
   ];
 }

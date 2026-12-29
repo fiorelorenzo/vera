@@ -4,7 +4,7 @@
  * What a person is to a chat project: the one rule, which the head's methods read, and the projects service keeps its own
  * copy of (`src/services/projects/records.mjs`). A project is its `user`'s until a team owns it (`teamId`). Then nobody owns it
  * by name, the person it came from included: the team's managers do what an owner does, and everybody else has what the
- * grants give them.
+ * grants give them. With teams off no team runs anything, and the project is its `user`'s as before it was given.
  */
 import type { Model } from 'mongoose';
 import type { ITeam, ITeamMembership } from '~/models/team';
@@ -19,7 +19,7 @@ export function projectRoleOf(
   project: { user?: unknown; teamId?: unknown },
   held: { grant?: 'editor' | 'viewer'; manages?: boolean } = {},
 ): ProjectRole | null {
-  if (project.teamId == null) {
+  if (project.teamId == null || !teamsHeldOn()) {
     return String(project.user) === user ? 'owner' : (held.grant ?? null);
   }
   return held.manages ? 'manager' : (held.grant ?? null);

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Alert, Checkbox, useToastContext } from '@librechat/client';
-import { PrincipalType, ResourceType, SystemRoles } from 'librechat-data-provider';
+import { useQueryClient } from '@tanstack/react-query';
+import { PrincipalType, QueryKeys, ResourceType, SystemRoles } from 'librechat-data-provider';
 import type { AccessRoleIds, TPrincipal } from 'librechat-data-provider';
 import type { ReactNode } from 'react';
 import {
@@ -15,7 +16,7 @@ import UnifiedPeopleSearch from './PeoplePicker/UnifiedPeopleSearch';
 import PeoplePickerAdminSettings from './PeoplePickerAdminSettings';
 import { UNKNOWN_AUDIENCE, audienceOf, isShared } from './audience';
 import { permissionErrorKey } from './errors';
-import { principalKey } from './shareChanges';
+import { computeShareChanges, principalKey } from './shareChanges';
 import usePrincipalName from './usePrincipalName';
 import useGrantDraft from './useGrantDraft';
 import AudienceFooter from './AudienceFooter';
@@ -67,8 +68,21 @@ export default function GrantAudience({
   const { config, allShares, isPublic, publicRole } = draft;
   /* TENANT-ONLY: teams have rows of their own, on a project alone among what this panel serves. */
   const takesTeams = resourceType === ResourceType.PROJECT;
+  const taken = takenTeams(draft.currentShares, allShares);
+  /* TENANT-ONLY: the team that owns the project, and whether this save would take it out of it. */
+  const projectTeam = draft.permissionsData?.projectTeam;
+  const leavesOwner = taken.some((share) => share.id === projectTeam?.owning?.id);
+  const changes = computeShareChanges(draft.currentShares, allShares);
+  /* That take-out is a save of its own: with anything else it is refused. */
+  const twoSteps =
+    leavesOwner &&
+    (changes.updated.length > 0 ||
+      changes.removed.length > 1 ||
+      isPublic !== draft.currentIsPublic);
+  const queryClient = useQueryClient();
   const takeBack = useTakeBackConfirm({
-    taken: takenTeams(draft.currentShares, allShares),
+    returnsTo: leavesOwner ? projectTeam?.owning?.returnsTo : undefined,
+    taken,
     draft: JSON.stringify([
       allShares.map((share) => [share.type, share.id, share.accessRoleId, share.viewInsights]),
       isPublic,
@@ -115,6 +129,11 @@ export default function GrantAudience({
     setError(null);
     try {
       if (await draft.save()) {
+        /* Giving a project away changes what its giver may do with it: the page reads it again. */
+        if (takesTeams) {
+          void queryClient.invalidateQueries([QueryKeys.project, resourceDbId]);
+          void queryClient.invalidateQueries([QueryKeys.projects]);
+        }
         showToast({ message: localize('com_ui_permissions_updated_success'), status: 'success' });
       }
     } catch (failure) {
@@ -152,7 +171,9 @@ export default function GrantAudience({
             testId={testId}
             copyUrl={copyUrl}
             shared={isShared(audience)}
-            disabled={loading || readFailed || draft.isFetchingPermissions || !draft.canSave}
+            disabled={
+              loading || readFailed || draft.isFetchingPermissions || !draft.canSave || twoSteps
+            }
             busy={busy}
             error={error}
             onSubmit={takeBack.press}
@@ -215,10 +236,19 @@ export default function GrantAudience({
           levels={levels}
           disabled={busy || loading}
           everyone={isPublic}
-          madeTeamStays
+          project={projectTeam ?? { detaches: false }}
           onSet={setTeam}
           testId={testId}
         />
+      ) : null}
+      {twoSteps ? (
+        <p
+          role="status"
+          data-testid={`${testId}-two-steps`}
+          className="text-text-secondary text-xs"
+        >
+          {localize('com_audience_team_one_step', { team: projectTeam?.owning?.name ?? '' })}
+        </p>
       ) : null}
 
       {canSharePublic ? (

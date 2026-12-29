@@ -854,6 +854,133 @@ describe('the head’s own records', () => {
     expect(resumed).toEqual(clean);
   });
 
+  it('leaves a team’s project the same whichever write of a whole erasure fails', async () => {
+    const GRACE = 'b'.repeat(24);
+    const teamId = new mongoose.Types.ObjectId('1'.repeat(24));
+    const projectId = new mongoose.Types.ObjectId('2'.repeat(24));
+    const WATCHED = new Set([
+      'chatprojects',
+      'veraprojectversions',
+      'aclentries',
+      'verateams',
+      'veramemberships',
+    ]);
+    const succession = require('~/server/services/tenantTeamSuccession');
+    const nobodyElse = {
+      erasing: async () => new Set(),
+      mail: () => ({ teamHandedOn: async () => {} }),
+    };
+    const run = (tally) =>
+      eraser({
+        handOnTeams: (userId) => succession.handOnTeams(userId, nobodyElse),
+        handOnTeamProjects: (userId) => succession.handOnProjectsOf(userId, nobodyElse),
+      })({ ...person(), tally });
+
+    async function arrange() {
+      await mongoose.connection.db.dropDatabase();
+      await seed(ADA, 'ada@example.com');
+      await models.User.collection.insertOne({
+        _id: new mongoose.Types.ObjectId(GRACE),
+        email: 'grace@example.com',
+      });
+      await models.VeraTeam.collection.insertOne({ _id: teamId, kind: 'made', createdBy: ADA });
+      await models.VeraMembership.collection.insertMany([
+        { teamId, userId: new mongoose.Types.ObjectId(ADA), roles: ['owner'] },
+        { teamId, userId: new mongoose.Types.ObjectId(GRACE), roles: ['member'] },
+      ]);
+      await models.ChatProject.collection.insertOne({
+        _id: projectId,
+        name: 'Team',
+        user: ADA,
+        teamId,
+      });
+      await models.VeraProjectVersion.collection.insertOne({
+        projectId,
+        user: ADA,
+        by: ADA,
+        text: 'before',
+      });
+      await models.AclEntry.collection.insertOne({
+        resourceType: 'project',
+        resourceId: projectId,
+        principalType: 'team',
+        principalId: teamId,
+        permBits: 3,
+      });
+    }
+
+    /* What the team has after, and whether anything still names them. */
+    const state = async () => {
+      const project = await models.ChatProject.collection.findOne(
+        { _id: projectId },
+        { projection: { _id: 0, user: 1, teamId: 1 } },
+      );
+      const versions = await models.VeraProjectVersion.collection.find({ projectId }).toArray();
+      const members = await models.VeraMembership.collection.find({ teamId }).toArray();
+      return {
+        project: project && { user: project.user, team: String(project.teamId) },
+        versions: versions.map(({ user, by, text }) => ({ user, by, text })),
+        members: members.map(({ userId, roles }) => [String(userId), [...roles].sort()]),
+        grants: await models.AclEntry.collection.countDocuments({ resourceId: projectId }),
+      };
+    };
+
+    /** Runs the erasure with its `at`th write to what the team holds failing; answers how many such writes it came to. */
+    async function cut(at, tally) {
+      let count = 0;
+      const prototype = mongoose.mongo.Collection.prototype;
+      const writes = [
+        'insertOne',
+        'updateOne',
+        'updateMany',
+        'deleteOne',
+        'deleteMany',
+        'findOneAndUpdate',
+        'findOneAndDelete',
+        'bulkWrite',
+      ];
+      const spies = writes.map((operation) => {
+        const real = prototype[operation];
+        return jest.spyOn(prototype, operation).mockImplementation(function (...args) {
+          if (WATCHED.has(this.collectionName) && ++count === at) {
+            return Promise.reject(new Error('cut'));
+          }
+          return real.apply(this, args);
+        });
+      });
+      try {
+        await run(tally);
+      } catch (error) {
+        if (at === Infinity) {
+          throw error;
+        }
+      } finally {
+        spies.forEach((spy) => spy.mockRestore());
+      }
+      return count;
+    }
+
+    push.mockReturnValue(0);
+    await arrange();
+    /* Counted from the erasure alone: what `arrange` wrote is behind it. */
+    const total = await cut(Infinity, {});
+    const wanted = await state();
+    expect(wanted).toEqual({
+      project: { user: GRACE, team: String(teamId) },
+      versions: [{ user: GRACE, by: '', text: 'before' }],
+      members: [[GRACE, ['member', 'owner']]],
+      grants: 1,
+    });
+    for (let at = 1; at <= total; at++) {
+      await arrange();
+      const tally = {};
+      await cut(at, tally);
+      await run(tally);
+      expect([at, await state()]).toEqual([at, wanted]);
+    }
+    push.mockReturnValue(1);
+  }, 240_000);
+
   it.each([
     ['', true],
     [' and no other project of theirs', false],

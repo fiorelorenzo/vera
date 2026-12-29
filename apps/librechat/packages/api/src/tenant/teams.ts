@@ -552,12 +552,31 @@ export function createTeamsHandlers(deps: TeamsDeps): TeamsHandlers {
     if (!leaving && !covers(can, teamPermissions(team.roles, target.roles))) {
       return refuse(403, 'beyond_own');
     }
+    /* Asked before anything moves: the last owner stays, and so does what came from them. */
+    if (owns(target)) {
+      const others = (await deps.listTeamMembers(teamId)).filter(
+        (member) => String(member.userId) !== userId,
+      );
+      if (!others.some(owns)) {
+        return refuse(409, 'last_owner');
+      }
+    }
+    /*
+     * What came from them passes on while they are still in the team, so that a removal which stops here is asked again by
+     * the same person, their own leaving included.
+     */
+    await deps.handOnTeamThings(teamId, userId);
     await keepingAnOwner(
       teamId,
       () => deps.removeMembership(teamId, userId),
       () => deps.restoreMembership(target),
     );
-    await deps.handOnTeamThings(teamId, userId);
+    /* And once more for what was handed to them meanwhile: best effort, since a take-out never returns to a leaver. */
+    await deps
+      .handOnTeamThings(teamId, userId)
+      .catch((error) =>
+        logger.error(`[tenant/teams] not handed on after leaving ${teamId}`, error),
+      );
     await deps.invites.forgetFrom(teamId, userId);
     await audit(req, 'team.member_removed', team, { userId, left: leaving });
     return res.status(204).end();

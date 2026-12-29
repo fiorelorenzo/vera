@@ -218,6 +218,13 @@ export const getResourcePermissionsResponseSchema = z.object({
   principals: z.array(principalSchema),
   public: z.boolean(),
   publicAccessRoleId: z.nativeEnum(AccessRoleIds).optional(),
+  /* TENANT-ONLY: of a project, where the installation has teams: the team that owns it, or what giving it would detach. */
+  projectTeam: z
+    .object({
+      owning: z.object({ id: z.string(), name: z.string(), returnsTo: z.string() }).optional(),
+      detaches: z.boolean(),
+    })
+    .optional(),
 });
 
 /**

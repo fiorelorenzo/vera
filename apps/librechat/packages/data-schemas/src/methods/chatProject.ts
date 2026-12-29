@@ -31,7 +31,7 @@ import {
 import { permissionBitSupersets } from './aclEntry';
 import { cleanMemoryTags, projectMemoryTag } from './chatProjectMemory';
 import { SEEN_BY_MAX } from './share';
-import { teamsHeldOn, teamIdsOf, TEAM_ACCOUNT_FIELDS } from '~/tenant/teamsHeld';
+import { teamsHeldOn, heldByNoTeam, teamIdsOf, TEAM_ACCOUNT_FIELDS } from '~/tenant/teamsHeld';
 import { managedTeamIds, projectRoleOf } from '~/tenant/projectRole';
 import type { TeamAccount } from '~/tenant/teamsHeld';
 import type { IProjectVersion } from '~/models/projectVersion';
@@ -780,7 +780,7 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
       _id: new mongoose.Types.ObjectId(projectId),
       user,
     }).lean<IChatProject>();
-    return record?.teamId == null ? record : null;
+    return record?.teamId == null || !teamsHeldOn() ? record : null;
   }
 
   /**
@@ -849,10 +849,10 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     }
     const filters: FilterQuery<IChatProjectDocument>[] = [
       shared.size === 0
-        ? { user, teamId: null }
+        ? { user, ...heldByNoTeam() }
         : {
             $or: [
-              { user, teamId: null },
+              { user, ...heldByNoTeam() },
               { _id: { $in: [...shared.keys()].map((id) => new mongoose.Types.ObjectId(id)) } },
             ],
           },
@@ -983,6 +983,7 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     }
     const owner = managed ? String(managed.user) : user;
     const teamId = managed?.teamId ?? null;
+    const pinned = teamsHeldOn() ? { teamId } : {};
     /* Where it sits is in its `user`'s own tree, which a team's project is no part of. */
     if (teamId != null && input.parentProjectId !== undefined) {
       throw new ChatProjectParentError('not_found');
@@ -1058,7 +1059,7 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
       update.parentProjectId = input.parentProjectId;
     }
 
-    const ownerFilter = { _id: new mongoose.Types.ObjectId(projectId), user: owner, teamId };
+    const ownerFilter = { _id: new mongoose.Types.ObjectId(projectId), user: owner, ...pinned };
     const expected = input.contextRevision;
     const hasExpected = typeof expected === 'number' && Number.isInteger(expected);
     const filter = hasExpected ? { ...ownerFilter, contextRevision: expected } : ownerFilter;
@@ -1252,7 +1253,7 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
       {
         _id: new mongoose.Types.ObjectId(projectId),
         user: managed ? String(managed.user) : user,
-        teamId: managed?.teamId ?? null,
+        ...(teamsHeldOn() ? { teamId: managed?.teamId ?? null } : {}),
         file_ids: fileId,
       },
       { $pull: { file_ids: fileId }, $inc: { contextRevision: 1 } },
@@ -1284,7 +1285,7 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     const projectFilter = {
       _id: new mongoose.Types.ObjectId(projectId),
       user: owner,
-      teamId: managed?.teamId ?? null,
+      ...(teamsHeldOn() ? { teamId: managed?.teamId ?? null } : {}),
     };
     const project = await ChatProject.findOne(projectFilter)
       .select('_id parentProjectId')
@@ -1296,7 +1297,7 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     /** TENANT-ONLY: its sub-projects move up to where it sat, keeping their pages and chats. */
     const moveUp = () =>
       ChatProject.updateMany(
-        { user: owner, parentProjectId: projectId, teamId: null },
+        { user: owner, parentProjectId: projectId, ...heldByNoTeam() },
         project.parentProjectId
           ? { $set: { parentProjectId: project.parentProjectId } }
           : { $unset: { parentProjectId: '' } },

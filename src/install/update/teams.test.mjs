@@ -43,7 +43,7 @@ test("teams wait for the release a rollback goes back to to know person accounts
   const older = state("name: vera\nservices: {}\n");
   const half = state("name: vera\nx-vera-knows: [person-accounts]\n");
   const knowing = state(
-    "name: vera\nx-vera-knows: [person-accounts, team-shares, team-projects]\n",
+    "name: vera\nx-vera-knows: [person-accounts, team-shares, team-projects, team-owns]\n",
   );
   const fresh = state();
   try {

@@ -201,7 +201,7 @@ const ROLE_READS = {
   'packages/api/src/skills/management.ts': [['principals'], 1, 0],
   'packages/api/src/tenant/extraRoles.ts': [['by-name', 'writes', 'guest'], 7, 1],
   'packages/api/src/tenant/roleSum.ts': [['sum'], 2, 3],
-  'packages/api/src/tenant/teamShares.ts': [['guest'], 1, 0],
+  'packages/api/src/tenant/teamShares.ts': [['guest'], 2, 0],
   'packages/api/src/tenant/teamInvites.ts': [['guest'], 2, 0],
   'packages/api/src/tenant/teamThings.ts': [['guest'], 2, 0],
   'packages/api/src/tenant/teams.ts': [['guest'], 5, 0],

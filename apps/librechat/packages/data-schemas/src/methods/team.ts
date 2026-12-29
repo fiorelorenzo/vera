@@ -52,6 +52,8 @@ export interface TeamMethods {
 export interface HandOnRules {
   /** Those of `userIds` who can own a team: an account that ended, a guest's or one being erased cannot. */
   eligible?: (userIds: string[]) => Promise<string[]>;
+  /** Whether a team nobody can own now stays all the same, for the others in it. */
+  keeps?: (userIds: string[]) => Promise<boolean>;
   /** Run before a team nobody can own is closed. */
   closing?: (teamId: string) => Promise<unknown>;
 }
@@ -166,6 +168,7 @@ export function createTeamMethods(mongoose: typeof import('mongoose')): TeamMeth
       let others = (await listTeamMembers(teamId)).filter(
         (member) => String(member.userId) !== userId,
       );
+      const rest = others.map((member) => String(member.userId));
       if (rules.eligible) {
         const able = new Set(await rules.eligible(others.map((member) => String(member.userId))));
         others = others.filter((member) => able.has(String(member.userId)));
@@ -175,6 +178,9 @@ export function createTeamMethods(mongoose: typeof import('mongoose')): TeamMeth
       }
       const heir = others.find((member) => member.roles.includes('administrator')) ?? others[0];
       if (heir == null) {
+        if (await rules.keeps?.(rest)) {
+          continue;
+        }
         await rules.closing?.(teamId);
         await closeTeam(teamId);
       } else {

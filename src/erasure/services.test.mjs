@@ -391,7 +391,7 @@ test("project pages: one never shared goes, one ever shared stays with their ver
   await write(SHARED, "rewritten by a colleague\n", "nada@example.com", first.files[0].version);
   await write(THEIRS, `theirs, mentioning ${ada.email}\n`, "nada@example.com");
   // SHARED is no longer shared: its readers lost their grants, as when an ended account's are inert, but the record says it once was.
-  const records = { list: async () => [{ id: MINE, userId: ADA, shared: false, everShared: false }, { id: SHARED, userId: ADA, shared: false, everShared: true }, { id: THEIRS, userId: GRACE, shared: false, everShared: false }] };
+  const records = { diesWith: async () => [], list: async () => [{ id: MINE, userId: ADA, shared: false, everShared: false }, { id: SHARED, userId: ADA, shared: false, everShared: true }, { id: THEIRS, userId: GRACE, shared: false, everShared: false }] };
   const theirs = gitLog(join(dir, "repos", THEIRS));
 
   const result = await eraseProjectsPerson({ records, store, proposals, pass: null, chatsOf: async () => [] }, ada);
@@ -415,7 +415,7 @@ test("a project others wrote in is kept and remembered as shared, though nothing
   await store.write(WRITTEN, [{ path: "status.md", content: "hers\n" }], person(ada.email));
   await store.write(WRITTEN, [{ path: "people.md", content: "a colleague's\n" }], person("nada@example.com"));
   const remembered = [];
-  const records = { list: async () => [ALONE, WRITTEN].map((id) => ({ id, userId: ADA, shared: false, everShared: remembered.includes(id) })), rememberShared: async (ids) => remembered.push(...ids) };
+  const records = { diesWith: async () => [], list: async () => [ALONE, WRITTEN].map((id) => ({ id, userId: ADA, shared: false, everShared: remembered.includes(id) })), rememberShared: async (ids) => remembered.push(...ids) };
 
   const result = await eraseProjectsPerson({ records, store, proposals: createProposals({ root: join(dir, "proposals") }), pass: null, chatsOf: async () => [] }, ada);
   assert.deepEqual(remembered, [WRITTEN]);
@@ -436,7 +436,7 @@ test("project pages set aside: one only they wrote in goes at once, another keep
   await store.write(WRITTEN, [{ path: "people.md", content: "a colleague's\n" }], person("nada@example.com"));
   assert.equal((await removed.sweep([ALONE, WRITTEN])).moved, 2);
 
-  const deps = { records: { list: async () => [] }, store, proposals, removed, pass: null, chatsOf: async () => [] };
+  const deps = { records: { diesWith: async () => [], list: async () => [] }, store, proposals, removed, pass: null, chatsOf: async () => [] };
   assert.equal((await eraseProjectsPerson(deps, ada)).projects.state, "done");
   assert.deepEqual([removed.store.ids(), removed.ids()], [[WRITTEN], [WRITTEN]]);
   assert.doesNotMatch(gitLog(join(dir, "removed", "repos", WRITTEN)), /<ada@example\.com>/);
