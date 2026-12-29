@@ -1,3 +1,4 @@
+import useIsPerson from '~/utils/person';
 import { useContext } from 'react';
 import { dataService, QueryKeys } from 'librechat-data-provider';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
@@ -21,6 +22,8 @@ export const useProjectsInfiniteQuery = (
   params: ProjectListParams = {},
   config?: UseInfiniteQueryOptions<ProjectListResponse, unknown>,
 ) => {
+  /* TENANT-ONLY: not asked for somebody only in a team. */
+  const person = useIsPerson();
   const { sortBy, sortDirection, search, limit } = params;
 
   return useInfiniteQuery<ProjectListResponse>({
@@ -38,6 +41,7 @@ export const useProjectsInfiniteQuery = (
     staleTime: 5 * 60 * 1000,
     cacheTime: 30 * 60 * 1000,
     ...config,
+    ...(person && { enabled: false }),
   });
 };
 

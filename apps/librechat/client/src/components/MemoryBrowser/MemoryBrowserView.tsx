@@ -1,3 +1,4 @@
+import useIsPerson from '~/utils/person';
 import GuideHelp from '~/components/Guide/GuideHelp';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAtom } from 'jotai';
@@ -88,16 +89,16 @@ export default function MemoryBrowserView() {
    * The team archive has no catalogue of themes, so it is the list alone. The tab on show is kept in the address.
    */
   const asked = params.get('view');
+  /* TENANT-ONLY: somebody only in a team has the list alone: no map, no questions and no pause are served to them. */
+  const person = useIsPerson();
+  const hasMap = archive === 'mine' && !person;
   const questions = useMemoryQuestions(archive);
   /** The Maintenance tab is there wherever the gate answers the questions: always for a person's own archive, the group's for administrators. */
   const hasMaintenance = !questions.unavailable;
   let view: MemoryView = 'list';
   if (asked === 'maintenance' && hasMaintenance) {
     view = 'maintenance';
-  } else if (
-    archive === 'mine' &&
-    (asked === 'map' || asked === 'list' ? asked === 'map' : !phone)
-  ) {
+  } else if (hasMap && (asked === 'map' || asked === 'list' ? asked === 'map' : !phone)) {
     view = 'map';
   }
   const chooseView = (next: MemoryView) =>
@@ -252,11 +253,11 @@ export default function MemoryBrowserView() {
   };
   /** Mappa first on a desktop, Elenco first on a phone: the tab that opens first is the one that comes first. The team archive has no map. */
   let contentTabs: PageTab<MemoryView>[] = [listTab];
-  if (archive === 'mine') {
+  if (hasMap) {
     contentTabs = phone ? [listTab, mapTab] : [mapTab, listTab];
   }
   const viewTabs = hasMaintenance ? [...contentTabs, maintenanceTab] : contentTabs;
-  const showTabs = archive === 'mine' || hasMaintenance;
+  const showTabs = hasMap || hasMaintenance;
   const tabs = showTabs ? (
     <PageTabs
       tabs={viewTabs}
@@ -511,7 +512,9 @@ export default function MemoryBrowserView() {
       actions={
         <>
           {/* The switch is the person's own: the group's bank, or one still shown while theirs loads, is not named beside it. */}
-          <MemoryPause bank={archive === 'mine' && !isPreviousData ? first?.bank : null} />
+          {person ? null : (
+            <MemoryPause bank={archive === 'mine' && !isPreviousData ? first?.bank : null} />
+          )}
           {hasGroup ? (
             <select
               aria-label={localize('com_memory_archive_label')}

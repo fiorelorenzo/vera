@@ -1838,10 +1838,7 @@ describe('GET /api/config for several people', () => {
     }
   });
 
-  it.each([
-    ['GUEST', ['artifacts']],
-    ['PERSON', []],
-  ])(
+  it.each([['GUEST', ['artifacts']]])(
     'tells a %s account what a signed-out caller is told and what its own pages draw from, and nothing else',
     async (role, sections) => {
       process.env.TENANT_ACCESS = JSON.stringify({ ...access, adminRole: 'Bosses' });
@@ -1881,6 +1878,41 @@ describe('GET /api/config for several people', () => {
       }
     },
   );
+
+  it('tells a PERSON account of its own app, with nothing of the installation in it', async () => {
+    process.env.TENANT_ACCESS = JSON.stringify({ ...access, adminRole: 'Bosses' });
+    process.env.TENANT_FACE = JSON.stringify({
+      default: 'it',
+      looks: { boss: { character: 'nora' } },
+    });
+    mockGetAppConfig.mockResolvedValue({ ...baseAppConfig, modelSpecs: specs });
+    try {
+      /* an address the file lists, so only the role keeps the installation's from them */
+      const sent = (
+        await request(createApp({ ...person('owner@example.com'), role: 'PERSON' })).get(
+          '/api/config',
+        )
+      ).body;
+      expect(sent.modelSpecs.list.map((spec) => [spec.name, spec.preset.agent_id])).toEqual([
+        ['vera', 'agent_outsider'],
+      ]);
+      expect(sent.face.looks).toEqual({ vera: { character: 'bob' } });
+      expect(sent).toMatchObject({
+        appTitle: 'Vera',
+        sections: ['files', 'memory'],
+        modelChoices: [],
+        sharedLinksEnabled: false,
+        cannotConnect: [],
+        canShareChats: false,
+      });
+      expect(Object.values(sent.settingsAccess)).not.toContain(true);
+      for (const spec of specs.list.filter((spec) => spec.name !== 'vera')) {
+        expect(JSON.stringify(sent)).not.toContain(`"${spec.name}"`);
+      }
+    } finally {
+      delete process.env.TENANT_FACE;
+    }
+  });
 
   it('tells each person whether their role may share a chat, and how long a link stays open', async () => {
     process.env.TENANT_ACCESS = JSON.stringify({

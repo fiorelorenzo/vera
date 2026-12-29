@@ -33,6 +33,7 @@ import { useAddedResponse } from '~/hooks';
 import Presentation from './Presentation';
 import WelcomeBackdrop from './Backdrop';
 import GoneAgent from '~/components/MyAgents/GoneAgent';
+import KeyNeeded from '~/components/Person/KeyNeeded';
 import ChatForm from './Input/ChatForm';
 import { TraceSurface } from './Trace';
 import AskHost from './AskHost';
@@ -221,20 +222,22 @@ function ChatViewPane({
                                   />
                                   <BrowserStrip />
                                   {/* TENANT-ONLY: a chat of a deleted agent of the person's own has no composer. */}
-                                  <GoneAgent conversation={chat.conversation}>
-                                    <ChatForm
-                                      index={index}
-                                      routePending={routePending}
-                                      placeholder={placeholder}
-                                      project={project}
-                                      isLandingPage={isLanding}
-                                      enterToSend={enterToSend}
-                                      autoSendText={autoSendText}
-                                      speechSettingsInitialized={speechSettingsInitialized}
-                                      footerBelow={footerBelow}
-                                      centerFormOnLanding={centerFormOnLanding}
-                                    />
-                                  </GoneAgent>
+                                  <KeyNeeded>
+                                    <GoneAgent conversation={chat.conversation}>
+                                      <ChatForm
+                                        index={index}
+                                        routePending={routePending}
+                                        placeholder={placeholder}
+                                        project={project}
+                                        isLandingPage={isLanding}
+                                        enterToSend={enterToSend}
+                                        autoSendText={autoSendText}
+                                        speechSettingsInitialized={speechSettingsInitialized}
+                                        footerBelow={footerBelow}
+                                        centerFormOnLanding={centerFormOnLanding}
+                                      />
+                                    </GoneAgent>
+                                  </KeyNeeded>
                                 </div>
                               )}
                               /* Under rows that wait (`Initiative`) the composer stays on screen, however many there are. */

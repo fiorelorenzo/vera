@@ -3,11 +3,15 @@
  */
 const mockHoldings = jest.fn();
 const mockGetFiles = jest.fn();
+const mockGetConvo = jest.fn();
 jest.mock('@librechat/api', () => ({
   ...jest.requireActual('@librechat/api'),
   ownKeyHoldings: (...args) => mockHoldings(...args),
 }));
-jest.mock('~/models', () => ({ getFiles: (...args) => mockGetFiles(...args) }));
+jest.mock('~/models', () => ({
+  getFiles: (...args) => mockGetFiles(...args),
+  getConvo: (...args) => mockGetConvo(...args),
+}));
 
 const express = require('express');
 const request = require('supertest');
@@ -51,6 +55,7 @@ const BODY = {
 beforeEach(() => {
   mockHoldings.mockReset();
   mockGetFiles.mockReset();
+  mockGetConvo.mockReset();
 });
 
 it('keeps the words, the place and the model asked for, and puts their own agent on it', async () => {
@@ -105,4 +110,33 @@ it('says a key is needed where they hold none, one of the installation’s inclu
   await expect(chooseModel(sam, 'claude-opus-5')).rejects.toMatchObject({
     message: expect.stringContaining('own_key_needed'),
   });
+});
+
+it('runs the model the picker chose, kept with a new chat and read from a saved one, only among their keys', async () => {
+  mockHoldings.mockResolvedValue(['vendor-anthropic']);
+  const turn = async (body) => (await request(app(outsiderTurn, sam)).post('/').send(body)).body;
+  const haiku = 'vendor-anthropic/claude-haiku-4-5';
+
+  expect(await turn({ text: 't', modelOverride: haiku })).toMatchObject({
+    model: 'claude-haiku-4-5',
+    modelOverride: haiku,
+  });
+
+  /* A saved chat keeps its own choice; the body has no say and nothing is written back. */
+  mockGetConvo.mockResolvedValue({ modelOverride: haiku });
+  const saved = await turn({
+    text: 't',
+    conversationId: 'c1',
+    modelOverride: 'vendor-anthropic/claude-opus-5',
+  });
+  expect(saved.model).toBe('claude-haiku-4-5');
+  expect(saved).not.toHaveProperty('modelOverride');
+  expect(mockGetConvo).toHaveBeenCalledWith(sam.id, 'c1');
+
+  /* A vendor they hold no key of, or a model of none, is not theirs to pick. */
+  for (const other of ['vendor-openai/gpt-5.6', 'vendor-anthropic/gpt-4o', 'anthropic/x']) {
+    const refused = await turn({ text: 't', modelOverride: other });
+    expect(refused).not.toHaveProperty('model');
+    expect(refused).not.toHaveProperty('modelOverride');
+  }
 });

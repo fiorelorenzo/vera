@@ -1,3 +1,4 @@
+import useIsPerson from '~/utils/person';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { dataService, MutationKeys, QueryKeys } from 'librechat-data-provider';
 import type { QueryClient, UseQueryOptions } from '@tanstack/react-query';
@@ -49,6 +50,8 @@ const agentIdSet = (favorites: FavoritesState | undefined) =>
 export const useGetFavoritesQuery = (
   config?: Omit<UseQueryOptions<FavoritesState, Error>, 'queryKey' | 'queryFn'>,
 ) => {
+  /* TENANT-ONLY: not asked for somebody only in a team. */
+  const person = useIsPerson();
   /* Membership that never refreshed would let a second tab prune the saved
    * position of a favorite the first tab had added, and the pruning gate can
    * only wait for a fetch that actually happens. */
@@ -60,6 +63,7 @@ export const useGetFavoritesQuery = (
     {
       ...reconcile,
       ...config,
+      ...(person && { enabled: false }),
     },
   );
 };
@@ -133,6 +137,8 @@ export const useUpdateFavoritesMutation = () => {
 export const useGetPinnedOrderQuery = (
   config?: Omit<UseQueryOptions<string[], Error>, 'queryKey' | 'queryFn'>,
 ) => {
+  /* TENANT-ONLY: not asked for somebody only in a team. */
+  const person = useIsPerson();
   /* This order is one shared per-user record, so a second tab that never
    * refetched would both show a stale arrangement and, on its next reorder,
    * post a full array that undoes whatever the other tab saved. */
@@ -141,6 +147,7 @@ export const useGetPinnedOrderQuery = (
   return useQuery<string[], Error>([QueryKeys.pinnedOrder], () => dataService.getPinnedOrder(), {
     ...reconcile,
     ...config,
+    ...(person && { enabled: false }),
     onSuccess: (order) => {
       /* Completion timestamps cannot date a server snapshot. Discard reads
        * that overlapped this order and start membership reconciliation after
@@ -250,6 +257,8 @@ export const useUpdatePinnedOrderMutation = () => {
 export const useGetToolFavoritesQuery = (
   config?: Omit<UseQueryOptions<TToolFavorite[], Error>, 'queryKey' | 'queryFn'>,
 ) => {
+  /* TENANT-ONLY: not asked for somebody only in a team. */
+  const person = useIsPerson();
   return useQuery<TToolFavorite[], Error>(
     [QueryKeys.toolFavorites],
     () => dataService.getToolFavorites(),
@@ -258,6 +267,7 @@ export const useGetToolFavoritesQuery = (
       refetchOnReconnect: false,
       refetchOnMount: false,
       ...config,
+      ...(person && { enabled: false }),
     },
   );
 };

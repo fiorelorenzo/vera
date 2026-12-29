@@ -1,3 +1,4 @@
+import useIsPerson from '~/utils/person';
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { useRecoilState } from 'recoil';
 import { useToastContext } from '@librechat/client';
@@ -36,7 +37,9 @@ const useSpeechToTextBrowser = (
 ) => {
   const localize = useLocalize();
   const { showToast } = useToastContext();
-  const { data: speechConfig } = useGetCustomConfigSpeechQuery({ enabled: true });
+  /* TENANT-ONLY: speech is the installation's, which somebody only in a team is not asked about. */
+  const person = useIsPerson();
+  const { data: speechConfig } = useGetCustomConfigSpeechQuery({ enabled: !person });
   const sttExternal = Boolean(speechConfig?.sttExternal);
 
   const lastTranscript = useRef<string | null>(null);

@@ -9,7 +9,7 @@ import {
 } from 'react';
 import debounce from 'lodash/debounce';
 import { useQueryClient } from '@tanstack/react-query';
-import { getDefaultStore } from 'jotai';
+import { getDefaultStore, useSetAtom } from 'jotai';
 import { useNavigate } from 'react-router-dom';
 import { useRecoilState, useSetRecoilState } from 'recoil';
 import {
@@ -55,6 +55,7 @@ import { resetFacetsAtom } from '~/components/Conversations/facets';
 import { clearBootCopy, ownerOf, restoreBootCopy } from '~/components/Boot/bootCopy';
 import useTimeout from './useTimeout';
 import store from '~/store';
+import { isPersonUser, personAtom } from '~/utils/person';
 
 const AuthContext = (import.meta.hot?.data?.__AuthContext ??
   createContext<TAuthContext | undefined>(undefined)) as React.Context<TAuthContext | undefined>;
@@ -95,9 +96,11 @@ const getLoginErrorText = (error: TResError): string | undefined => {
 
 const useAuthRoles = (isAuthenticated: boolean, userRoleName: string) => {
   const isCustomRole = isAuthenticated && !!userRoleName && !isSystemRoleName(userRoleName);
-  const { data: userRole = null } = useGetRole(SystemRoles.USER, {
-    enabled: !!(isAuthenticated && userRoleName),
-  });
+  /* TENANT-ONLY: somebody only in a team may read their own role alone, which then stands where the everyone's one does. */
+  const { data: userRole = null } = useGetRole(
+    userRoleName === SystemRoles.PERSON ? SystemRoles.PERSON : SystemRoles.USER,
+    { enabled: !!(isAuthenticated && userRoleName) },
+  );
   const { data: adminRole = null } = useGetRole(SystemRoles.ADMIN, {
     enabled: isAuthenticated && userRoleName === SystemRoles.ADMIN,
   });
@@ -128,6 +131,7 @@ const AuthContextProvider = ({
   const isExternalRedirectRef = useRef(false);
   const prerenderRefreshDeferredRef = useRef(false);
   const [user, setUser] = useRecoilState(store.user);
+  const setPerson = useSetAtom(personAtom);
   const logoutRedirectRef = useRef<string | undefined>(undefined);
   const [token, setToken] = useState<string | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
@@ -153,6 +157,7 @@ const AuthContextProvider = ({
         if (isAuthenticated && owner != null) {
           restoreBootCopy(queryClient, owner);
         }
+        setPerson(isPersonUser(user));
         setUser(user);
         setToken(token);
         setTokenHeader(token);
@@ -196,7 +201,7 @@ const AuthContextProvider = ({
 
         navigate(finalRedirect, { replace: true });
       }, 50),
-    [navigate, queryClient, setUser, setQueriesEnabled],
+    [navigate, queryClient, setPerson, setUser, setQueriesEnabled],
   );
   const setErrorAfterTimeout = useCallback(
     (error: string | number | boolean | null) => setError(error as string | undefined),
@@ -300,6 +305,7 @@ const AuthContextProvider = ({
       /** The enrollment credential has done its job; do not leave it live in the tab. */
       clearTwoFactorSetupToken();
       restoreBootCopy(queryClient, ownerOf(authenticatedUser) ?? authenticatedUser.id);
+      setPerson(isPersonUser(authenticatedUser));
       setUser(authenticatedUser);
       setToken(authenticatedToken);
       setTokenHeader(authenticatedToken);
@@ -311,7 +317,7 @@ const AuthContextProvider = ({
       setPullRequestSessionOwner(authenticatedUser.id);
       navigate(redirect, { replace: true });
     },
-    [navigate, queryClient, setQueriesEnabled, setUser],
+    [navigate, queryClient, setQueriesEnabled, setPerson, setUser],
   );
 
   /**
@@ -324,10 +330,11 @@ const AuthContextProvider = ({
    */
   const clearAuthenticationForRedirect = useCallback(() => {
     endSessionClientState();
+    setPerson(false);
     setUser(undefined);
     setToken(undefined);
     setIsAuthenticated(false);
-  }, [setUser]);
+  }, [setPerson, setUser]);
 
   const userQuery = useGetUserQuery({ enabled: !!(token ?? '') });
 
@@ -511,6 +518,8 @@ const AuthContextProvider = ({
         [SystemRoles.USER]: userRole,
         [SystemRoles.ADMIN]: adminRole,
         ...(isCustomRole && customRole ? { [userRoleName]: customRole } : {}),
+        /* TENANT-ONLY: what a page reads under their own role's name. */
+        ...(userRoleName === SystemRoles.PERSON ? { [SystemRoles.PERSON]: userRole } : {}),
       },
       isAuthenticated,
       isAuthReady,

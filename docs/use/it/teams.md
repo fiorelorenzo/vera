@@ -16,6 +16,14 @@ Dove puoi invitare solo chi ha già un account, la pagina dice che riceve l'invi
 
 Gli inviti tutti insieme sono limitati. Dopo un'attesa breve la pagina continua da sola; dopo una lunga si ferma, lascia nel campo gli indirizzi non inviati e dice quando riprovare.
 
+## Se sei solo in un team
+
+Puoi far parte di un team senza essere una delle persone dell'installazione. Accedi alla tua Vera: dentro non c'è niente dell'installazione.
+
+- **La tua chiave.** Il tuo agente risponde con una tua chiave di Anthropic, OpenAI o Google. Finché non ne aggiungi una, al posto del campo dei messaggi trovi un avviso con **Aggiungi la tua chiave**. Quando ce l'hai, il modello si sceglie accanto al campo dei messaggi.
+- **Cosa hai:** le tue chat, i tuoi file (una cartella: carica, scarica, elimina; un file eliminato non torna), la tua memoria (leggere e togliere quello che è stato ricordato), **Regole sempre attive** (chi sei e come risponderti), le tue impostazioni (chiavi, secondo fattore, passkey, copia dei tuoi dati, eliminazione dell'account) e i tuoi team.
+- **Cosa non hai:** altri agenti, connettori, il browser, la ricerca sul web, progetti, artefatti, chat programmate e condivisione.
+
 ## Rispondere a un invito
 
 - **Non hai un account:** il link nella mail ti chiede nome e password, poi conosci la tua Vera. Sopra il pulsante dice cosa vedrà il team di te e cosa resta solo tuo.

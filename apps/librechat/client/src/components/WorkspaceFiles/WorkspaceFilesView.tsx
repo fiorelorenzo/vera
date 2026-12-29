@@ -1,8 +1,10 @@
+import { OGDialog, OGDialogTemplate } from '@librechat/client';
+import useIsPerson from '~/utils/person';
 import GuideHelp from '~/components/Guide/GuideHelp';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ArrowLeft, Folder, FolderOpen, Trash2 } from 'lucide-react';
-import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Button } from '@librechat/client';
 import { PageShell } from '~/components/PageShell';
 import useAgentNames from '~/hooks/Config/useAgentNames';
@@ -37,11 +39,16 @@ const addressOf = (folder: string, file: string | null): string =>
     ? folderUrl(folder)
     : `${folderUrl(folder)}?open=${encodeURIComponent(parentOf(file) === folder ? nameOf(file) : file)}`;
 
+/** The one folder somebody only in a team has (the workspace service's `main`). */
+export const PERSON_FOLDER = 'main';
+
 type Notice = { text: string; undo?: { id: string; voice: string } };
 
 /** An empty workspace and an empty folder, each in its own words. */
 function Empty({ top, children }: { top: boolean; children?: ReactNode }) {
   const localize = useLocalize();
+  const person = useIsPerson();
+  const body = person ? 'com_person_files_empty' : 'com_workspace_empty_body';
   const Icon = top ? Folder : FolderOpen;
   return (
     <div
@@ -55,7 +62,7 @@ function Empty({ top, children }: { top: boolean; children?: ReactNode }) {
         {localize(top ? 'com_workspace_top_empty_title' : 'com_workspace_empty_title')}
       </h2>
       <p className="text-text-secondary mt-1 max-w-sm text-sm text-pretty">
-        {localize(top ? 'com_workspace_top_empty_body' : 'com_workspace_empty_body')}
+        {localize(top ? 'com_workspace_top_empty_body' : body)}
       </p>
       {children}
     </div>
@@ -116,8 +123,10 @@ export default function WorkspaceFilesView() {
   const location = useLocation();
   const [search, setSearch] = useSearchParams();
   const splat = useParams()['*'] ?? '';
+  /* TENANT-ONLY: somebody only in a team has one folder of files, with nowhere to move one and no bin to take one back from. */
+  const person = useIsPerson();
   const folder = useMemo(() => splat.split('/').filter(Boolean).join('/'), [splat]);
-  const trashView = search.get('view') === 'trash';
+  const trashView = !person && search.get('view') === 'trash';
   const openName = search.get('open');
   /* A name alone is a file of the current folder; a path, which always has a voice before it, is the file wherever the person has gone since. */
   const openPath =
@@ -161,6 +170,7 @@ export default function WorkspaceFilesView() {
   const remove = useDeleteEntry();
   const restore = useRestoreItem();
   const [moving, setMoving] = useState<{ path: string; entry: WorkspaceEntry } | null>(null);
+  const [doomed, setDoomed] = useState<{ path: string; entry: WorkspaceEntry } | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const voices = useMemo(
     () =>
@@ -253,30 +263,36 @@ export default function WorkspaceFilesView() {
     }
   };
 
+  const removeEntry = (path: string, entry: WorkspaceEntry) =>
+    remove.mutate(
+      { path },
+      {
+        onSuccess: (result) => {
+          leave(path);
+          setNotice({
+            text: localize('com_workspace_deleted', { name: entry.name }),
+            ...(person ? {} : { undo: { id: result.trashId, voice: path.split('/')[0] } }),
+          });
+        },
+        onError: () => setNotice({ text: localize('com_workspace_delete_failed') }),
+      },
+    );
+
   const handlers = {
     onDownload: (path: string) => {
       downloadFile(path).catch(() =>
         setNotice({ text: localize('com_workspace_download_failed') }),
       );
     },
-    onMove: (path: string, entry: WorkspaceEntry) => {
-      move.reset();
-      setMoving({ path, entry });
-    },
-    onDelete: (path: string, entry: WorkspaceEntry) =>
-      remove.mutate(
-        { path },
-        {
-          onSuccess: (result) => {
-            leave(path);
-            setNotice({
-              text: localize('com_workspace_deleted', { name: entry.name }),
-              undo: { id: result.trashId, voice: path.split('/')[0] },
-            });
-          },
-          onError: () => setNotice({ text: localize('com_workspace_delete_failed') }),
+    onMove: person
+      ? undefined
+      : (path: string, entry: WorkspaceEntry) => {
+          move.reset();
+          setMoving({ path, entry });
         },
-      ),
+    /* With no undo, the person is asked first. */
+    onDelete: (path: string, entry: WorkspaceEntry) =>
+      person ? setDoomed({ path, entry }) : removeEntry(path, entry),
   };
 
   const undo = () => {
@@ -327,7 +343,7 @@ export default function WorkspaceFilesView() {
         entry={selected}
         onClose={closePreview}
         onDownload={() => handlers.onDownload(openPath)}
-        onMove={() => handlers.onMove(openPath, selected)}
+        onMove={handlers.onMove ? () => handlers.onMove?.(openPath, selected) : undefined}
         onDelete={() => handlers.onDelete(openPath, selected)}
       />
     );
@@ -444,18 +460,26 @@ export default function WorkspaceFilesView() {
       {folder === '' ? null : (
         <UploadButton folder={folder} onDone={(text) => setNotice({ text })} />
       )}
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        data-testid="files-open-trash"
-        onClick={() => setView('trash')}
-      >
-        <Trash2 aria-hidden="true" className="h-4 w-4" />
-        <span className="max-sm:sr-only">{localize('com_workspace_trash')}</span>
-      </Button>
+      {person ? null : (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          data-testid="files-open-trash"
+          onClick={() => setView('trash')}
+        >
+          <Trash2 aria-hidden="true" className="h-4 w-4" />
+          <span className="max-sm:sr-only">{localize('com_workspace_trash')}</span>
+        </Button>
+      )}
     </div>
   );
+
+  if (person && folder === '') {
+    return (
+      <Navigate to={{ pathname: folderUrl(PERSON_FOLDER), search: location.search }} replace />
+    );
+  }
 
   return (
     <PageShell
@@ -497,6 +521,24 @@ export default function WorkspaceFilesView() {
             )
           }
         />
+      ) : null}
+      {doomed ? (
+        <OGDialog open onOpenChange={(open) => !open && setDoomed(null)}>
+          <OGDialogTemplate
+            title={localize('com_person_files_delete_title')}
+            main={
+              <p className="text-sm [overflow-wrap:anywhere]">
+                {localize('com_person_files_delete_text', { name: doomed.entry.name })}
+              </p>
+            }
+            selection={{
+              selectHandler: () => removeEntry(doomed.path, doomed.entry),
+              selectClasses:
+                'bg-surface-destructive hover:bg-surface-destructive-hover text-text-on-status',
+              selectText: localize('com_ui_delete'),
+            }}
+          />
+        </OGDialog>
       ) : null}
       {notice ? (
         <NoticeBar notice={notice} busy={restore.isLoading} onUndo={undo} onDone={dismissNotice} />

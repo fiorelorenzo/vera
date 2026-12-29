@@ -1,3 +1,4 @@
+import useIsPerson from '~/utils/person';
 import { useState, memo, useRef } from 'react';
 import { useSetAtom } from 'jotai';
 import { useNavigate } from 'react-router-dom';
@@ -29,6 +30,8 @@ function AccountSettings({ collapsed = false }: { collapsed?: boolean }) {
   const lang = useLang();
   const { user, isAuthenticated, logout } = useAuthContext();
   const { data: startupConfig } = useGetStartupConfig();
+  /* TENANT-ONLY: no guide, no help address of the installation and no archive for somebody only in a team. */
+  const person = useIsPerson();
   const { privacyPolicyUrl, termsOfServiceUrl } = policyUrls(startupConfig);
   const helpAndFaqURL = startupConfig?.helpAndFaqURL;
   /** `/` is how an installation says it wants no link of its own. */
@@ -92,15 +95,17 @@ function AccountSettings({ collapsed = false }: { collapsed?: boolean }) {
           </>
         )}
         {/* TENANT-ONLY: the product's own guide. An installation's `helpUrl` stays as a row of its own. */}
-        <Menu.MenuItem
-          onClick={() => navigate('/guide')}
-          className="select-item text-sm"
-          data-testid="nav-guide"
-        >
-          <BookOpen className="icon-md" aria-hidden="true" />
-          {localize('com_guide_title')}
-        </Menu.MenuItem>
-        {hasHelpFaq && (
+        {!person && (
+          <Menu.MenuItem
+            onClick={() => navigate('/guide')}
+            className="select-item text-sm"
+            data-testid="nav-guide"
+          >
+            <BookOpen className="icon-md" aria-hidden="true" />
+            {localize('com_guide_title')}
+          </Menu.MenuItem>
+        )}
+        {hasHelpFaq && !person && (
           <Menu.MenuItem
             onClick={() => openInNewTab(helpAndFaqURL)}
             className="select-item text-sm"
@@ -131,10 +136,12 @@ function AccountSettings({ collapsed = false }: { collapsed?: boolean }) {
             {localize('com_ui_privacy_policy')}
           </Menu.MenuItem>
         )}
-        <Menu.MenuItem onClick={() => setShowArchived(true)} className="select-item text-sm">
-          <Archive className="icon-md" aria-hidden="true" />
-          {localize('com_nav_archived_chats')}
-        </Menu.MenuItem>
+        {!person && (
+          <Menu.MenuItem onClick={() => setShowArchived(true)} className="select-item text-sm">
+            <Archive className="icon-md" aria-hidden="true" />
+            {localize('com_nav_archived_chats')}
+          </Menu.MenuItem>
+        )}
 
         <Menu.MenuItem
           onClick={() => {

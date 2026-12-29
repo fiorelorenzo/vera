@@ -1,3 +1,4 @@
+import useIsPerson from '~/utils/person';
 import { useCallback, useEffect, useState, useMemo, memo, useRef } from 'react';
 import { useAtomValue } from 'jotai';
 import { useRecoilValue } from 'recoil';
@@ -29,6 +30,7 @@ import SharedWithMeSection, {
   useSharedWithMe,
 } from '~/components/Conversations/SharedWithMeSection';
 import ProjectsSection from '~/components/Conversations/ProjectsSection';
+import TeamsNearby from '~/components/Teams/TeamsNearby';
 import ChatFilterMenu from '~/components/Conversations/ChatFilterMenu';
 import PinnedSection from '~/components/Conversations/PinnedSection';
 import ProjectNamesProvider from '~/Providers/ProjectNamesContext';
@@ -47,6 +49,8 @@ const ConversationsSection = memo(() => {
   const isSmallScreen = useDrawerViewport();
   const { setSidebarOpen } = useSidebarToggle();
   const { isAuthenticated } = useAuthContext();
+  /* TENANT-ONLY: somebody only in a team has their chats alone: no projects and no pins are served to them. */
+  const person = useIsPerson();
   useTitleGeneration(isAuthenticated);
 
   const [isChatsExpanded, setIsChatsExpanded] = useLocalStorage('chatsExpanded', true);
@@ -74,7 +78,8 @@ const ConversationsSection = memo(() => {
   /** Only a loaded, empty project list proves the account has nothing yet. While the
    *  projects are loading or failed to load, an empty Chats list claims no more than
    *  that nothing sits outside a project. */
-  const hasProjects = !projectsLoaded || (projectsData?.pages[0]?.projects?.length ?? 0) > 0;
+  const hasProjects =
+    !person && (!projectsLoaded || (projectsData?.pages[0]?.projects?.length ?? 0) > 0);
   /** By default each project chat shows only under its project. Turning the preference on
    *  lists it under Chats too, badged with its folder, for users who look for recent work
    *  there first. Search and the archived view stay whole either way: both are places the user
@@ -156,7 +161,11 @@ const ConversationsSection = memo(() => {
   const { isFetched: jobsIn } = useActiveJobs(isAuthenticated);
   const shared = useSharedWithMe(isAuthenticated);
   const listsIn =
-    (projectsLoaded || projectsFailed) && !isPinnedFetching && !isLoading && jobsIn && shared.isIn;
+    (person || projectsLoaded || projectsFailed) &&
+    !isPinnedFetching &&
+    !isLoading &&
+    jobsIn &&
+    shared.isIn;
   const [listsShown, setListsShown] = useState(listsIn);
   if (listsIn && !listsShown) {
     setListsShown(true);
@@ -261,10 +270,14 @@ const ConversationsSection = memo(() => {
               ref={setScrollContent}
               className={cn('flex min-h-full flex-col', !listsShown && !listsLate && 'invisible')}
             >
-              {!search.query && (
+              {!search.query && !person && (
                 <ProjectsSection toggleNav={toggleNav} isAuthenticated={isAuthenticated} />
               )}
-              {!search.query && (
+              {/* Their teams, which otherwise stand under the projects. */}
+              {!search.query && person && (
+                <TeamsNearby onNavigate={toggleNav} className="mt-1 px-2" />
+              )}
+              {!search.query && !person && (
                 <PinnedSection
                   conversations={pinnedConversations}
                   toggleNav={toggleNav}

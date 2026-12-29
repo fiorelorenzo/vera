@@ -85,6 +85,7 @@ const assistantClients = {
 };
 
 const { outsiderDelete } = require('~/server/services/outsiderTurn'); // TENANT-ONLY
+const { isPerson } = require('~/server/services/guestRole'); // TENANT-ONLY
 
 const router = express.Router();
 const archiveAllHandler = createArchiveAllHandler({ archiveAllConvos: db.archiveAllConvos });
@@ -744,8 +745,12 @@ router.put('/:conversationId/model-override', async (req, res) => {
   }
   const ref = modelOverride === null ? null : modelOverride.trim();
   if (ref !== null) {
-    const refusal = await overrideRefusal(req.user, ref, req);
-    if (refusal != null) {
+    /* Somebody only in a team picks among the models of their own keys, never the installation's registry. */
+    const refusal = isPerson(req.user)
+      ? (await require('~/server/services/personApp').personModelOf(req.user.id, ref)) ===
+          undefined && 'this model is not one of yours'
+      : await overrideRefusal(req.user, ref, req);
+    if (refusal) {
       return res.status(403).json({ error: 'model_not_allowed', message: refusal });
     }
   }

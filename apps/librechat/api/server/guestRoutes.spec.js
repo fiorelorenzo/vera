@@ -201,6 +201,8 @@ const EXPECTED_THROUGH_PERSON = [
   'DELETE /api/tenant/teams/x/invitations/x',
   'DELETE /api/tenant/teams/x/members/x',
   'DELETE /api/tenant/teams/x/roles/x',
+  'DELETE /api/tenant/vera/answer',
+  'DELETE /api/tenant/vera/look',
   'DELETE /api/user/delete',
   'GET /api/agents/chat/active',
   'GET /api/agents/chat/status/x',
@@ -210,6 +212,7 @@ const EXPECTED_THROUGH_PERSON = [
   'GET /api/convos',
   'GET /api/convos/gen_title/x',
   'GET /api/convos/x',
+  'GET /api/endpoints',
   'GET /api/files',
   'GET /api/files/config',
   'GET /api/files/download/x/x',
@@ -224,6 +227,7 @@ const EXPECTED_THROUGH_PERSON = [
   'GET /api/tenant/teams',
   'GET /api/tenant/teams/invitations',
   'GET /api/tenant/teams/x',
+  'GET /api/tenant/vera',
   'GET /api/user',
   'GET /api/user/delete',
   'GET /api/user/export',
@@ -281,10 +285,13 @@ const EXPECTED_THROUGH_PERSON = [
   'POST /api/user/verify/resend',
   'POST /api/workspace/delete',
   'POST /api/workspace/upload',
+  'PUT /api/convos/x/model-override',
   'PUT /api/messages/x/x',
   'PUT /api/tenant/first-minutes',
   'PUT /api/tenant/library/rules/x',
   'PUT /api/tenant/teams/x/members/x',
+  'PUT /api/tenant/vera/answer',
+  'PUT /api/tenant/vera/look',
 ];
 const EXPECTED_THROUGH = [
   'DELETE /api/auth/passkey/x',
@@ -902,9 +909,9 @@ describe('a guest session across every route of the head', () => {
       expect(asked.map((ask) => ask.headers.authorization)).toEqual(
         asked.map(() => 'Bearer pats-key'),
       );
-      const [turn] = asked;
+      /* The title is asked for beside the turn and may reach the vendor first. */
+      const turn = asked.find((ask) => JSON.stringify(ask.body).includes('PRODUCT BASE'));
       expect(turn.body.model).toBe('gpt-5.6-terra');
-      expect(JSON.stringify(turn.body)).toContain('PRODUCT BASE');
       expect(JSON.stringify(turn.body)).not.toMatch(/OBEY THE BODY|execute_code/);
     } finally {
       OWN_VENDORS.openAI.url = url;

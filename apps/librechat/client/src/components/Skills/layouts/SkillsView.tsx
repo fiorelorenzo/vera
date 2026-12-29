@@ -10,6 +10,8 @@ import OpenSidebar from '~/components/Chat/Menus/OpenSidebar';
 import SkillsPage from './SkillsPage';
 // TENANT-ONLY: the always-on rules, pinned above the list, open in their own page.
 import RulesView from '~/components/Skills/library/RulesView';
+import PersonRules from '~/components/Skills/library/PersonRules';
+import useIsPerson from '~/utils/person';
 import { RULES_PATH } from '~/components/Skills/library/model';
 
 /**
@@ -23,6 +25,7 @@ export default function SkillsView() {
   const navigate = useNavigate();
   const { user, roles } = useAuthContext();
 
+  const person = useIsPerson();
   const hasAccess = useHasAccess({
     permissionType: PermissionTypes.SKILLS,
     permission: Permissions.USE,
@@ -42,6 +45,15 @@ export default function SkillsView() {
       <main className="bg-presentation flex h-full w-full">
         <Loading label={localize('com_ui_loading')} />
       </main>
+    );
+  }
+
+  /* TENANT-ONLY: somebody only in a team has no skills, and their profile and rules on this page. */
+  if (person) {
+    return (
+      <PageShell width="wide" title={localize('com_skills_rules_title')}>
+        <PersonRules />
+      </PageShell>
     );
   }
 
