@@ -47,7 +47,7 @@ import { ensureServiceKey } from "../secrets/service-key.mjs";
 import { ensureCodeKey } from "../services/code/key.mjs";
 import { CHECK_KEY_FILE } from "../shared/code-check.mjs";
 import { MODEL_RELAY_KEY_FILE } from "../services/websearch/model-relay.mjs";
-import { askKeysDir, ensureAskKey, ensureBrokerKey, ensureSandboxEgressKey, ensureSandboxJobsKey } from "../secrets/broker-key.mjs";
+import { askKeyFile, askKeysDir, ensureAskKey, ensureBrokerKey, ensureSandboxEgressKey, ensureSandboxJobsKey, readBrokerKey } from "../secrets/broker-key.mjs";
 import { loadInstallEnv, settingsSource } from "../tenant/install.mjs";
 
 /**
@@ -74,11 +74,13 @@ export function gwsAccountsDigest(tenant, { clientsDir }) {
  * It names nothing secret (a SHA-256 cut to 16 hex characters). A service carries it as a label (compose.yml), so a credential replaced or a block changed makes the next `up -d` start exactly the
  * services that read it, and a file the service is not given moves nothing of its. What a service asks the broker for is not among them: a new value is its next ask's.
  */
-export function serviceInputsDigest(name, tenant, { clientsDir, configDir }) {
+export function serviceInputsDigest(name, tenant, { clientsDir, configDir, outDir }) {
   const hash = createHash("sha256");
   const keys = configDir ? identityStamp(name, tenant.id, configDir) : "";
   if (keys) hash.update(`identity\0${keys}\0`);
   const asked = askedRefs(name, tenant);
+  // The service's key to the broker is a file mounted by itself: one made again is a new file, which only a container started again reads.
+  if (asked.length && outDir) hash.update(`ask\0${readBrokerKey(askKeyFile(outDir, name)) ?? "\0missing"}\0`);
   for (const { file, ref, target } of credentialEntriesOf(name, tenant)) {
     if (asked.includes(ref)) continue;
     let content;
@@ -266,7 +268,7 @@ export function composeProfileLines(tenant, { home, tenantDir, clientsDir, env, 
   const routes = routesDigest(tenant);
   if (routes) lines.push(`${routes.variable}=${routes.digest}`);
   // Vera Code leaves no trace in an installation that does not have it on, not even this line.
-  for (const name of INPUT_SERVICES) if ((name !== "code" || tenant.features.code) && (name !== "projects" || tenant.features.projects) && (name !== "code-reader" || tenant.features.codeReader) && (name !== "planning" || tenant.features.planning)) lines.push(`${inputsVarOf(name)}=${serviceInputsDigest(name, tenant, { clientsDir, configDir: configHome(env, home) })}`);
+  for (const name of INPUT_SERVICES) if ((name !== "code" || tenant.features.code) && (name !== "projects" || tenant.features.projects) && (name !== "code-reader" || tenant.features.codeReader) && (name !== "planning" || tenant.features.planning)) lines.push(`${inputsVarOf(name)}=${serviceInputsDigest(name, tenant, { clientsDir, configDir: configHome(env, home), outDir })}`);
   // The head has no row among the services: its label carries the key it signs with, so a key made again rolls it (`cli/lib/up.mjs`).
   lines.push(`${inputsVarOf("api")}=${serviceInputsDigest("api", tenant, { clientsDir, configDir: configHome(env, home) })}`);
   const profiles = [...profilesFor(tenant, values), "head-switch"];
@@ -509,6 +511,11 @@ export function renderServiceCredentials(tenant, { outDir, clientsDir, services,
   // A service that is no longer enabled keeps nothing; a directory nobody named is not this function's to remove.
   for (const old of retire) if (!services.includes(old)) rmSync(join(root, old), { recursive: true, force: true });
   return report;
+}
+
+/** The key of each service that asks, made before the digests of what the services start on are taken (`composeProfileLines`), or the next `up` would start them all again. */
+export function ensureAskKeys(tenant, { outDir }) {
+  for (const service of Object.keys(ASKING_SERVICES)) if (askedRefs(service, tenant).length) ensureAskKey(outDir, service);
 }
 
 /** Set on the render of an update under way, and on no other: it writes the asked copies too, for the containers of the release before. */

@@ -69,8 +69,8 @@ export function readAskKeys(dir) {
 }
 
 /** What the asking services ask, on the same tenant file, audit trail and vault as the leases. */
-export const openAsked = ({ tenantDir, stateDir, auditKeyFile = join(stateDir, "audit.key"), env = process.env, now = Date.now }) =>
-  createAskedCredentials({ current: tenantReader(join(tenantDir, "tenant.yaml")), audit: openAudit({ file: join(stateDir, "audit.jsonl"), keyFile: auditKeyFile, now: () => new Date(now()) }), env, now });
+export const openAsked = ({ tenantDir, stateDir, auditKeyFile = join(stateDir, "audit.key"), env = process.env, now = Date.now, log }) =>
+  createAskedCredentials({ current: tenantReader(join(tenantDir, "tenant.yaml")), audit: openAudit({ file: join(stateDir, "audit.jsonl"), keyFile: auditKeyFile, now: () => new Date(now()) }), env, now, log });
 
 /** Runs only as the entry point: importing this file (a test) starts nothing. */
 async function main() {
@@ -93,7 +93,7 @@ async function main() {
   const egressKeyFile = sandboxEgressKeyPathFor();
   const jobsKeyFile = sandboxJobsKeyPathFor();
   const askDir = askKeysDirFor();
-  const asked = openAsked({ tenantDir, stateDir: join(stateRoot, "broker") });
+  const asked = openAsked({ tenantDir, stateDir: join(stateRoot, "broker"), log });
   const server = createBrokerServer({ broker, asked, askKeys: () => (askDir ? readAskKeys(askDir) : []), key: () => readBrokerKey(keyFile) ?? "", egressKey: () => (egressKeyFile ? readBrokerKey(egressKeyFile) ?? "" : ""), jobsKey: () => (jobsKeyFile ? readBrokerKey(jobsKeyFile) ?? "" : ""), log });
   const port = Number(process.env.BROKER_PORT ?? DEFAULT_BROKER_PORT);
   server.listen(port, host, () => log({ level: "info", msg: `secrets broker listening on http://${host}:${server.address().port}`, tenant: id }));

@@ -273,7 +273,8 @@ test("rendering writes the Caddyfile for acme, nothing for no proxy, and creates
   }
 });
 
-import { dropAskedCopies, renderServiceCredentials, serviceInputsDigest } from "./render-compose.mjs";
+import { askKeyFile } from "../secrets/broker-key.mjs";
+import { dropAskedCopies, ensureAskKeys, renderServiceCredentials, serviceInputsDigest } from "./render-compose.mjs";
 import { askedRefs } from "../secrets/asked-names.mjs";
 import { readdirSync } from "node:fs";
 
@@ -739,10 +740,14 @@ test("what a service asks the broker for is not written for it, stays through an
     dropAskedCopies(tenant, { outDir: out });
     assert.ok(!existsSync(copy), "a finished update leaves none");
 
-    const digest = () => serviceInputsDigest("websearch", tenant, { clientsDir: clients });
+    const digest = () => serviceInputsDigest("websearch", tenant, { clientsDir: clients, outDir: out });
+    ensureAskKeys(tenant, { outDir: out });
     const before = digest();
     writeFileSync(join(clients, tenant.id, file), "rotated\n");
     assert.equal(digest(), before, "a new value is the next ask's: nothing is started again for it");
+    rmSync(askKeyFile(out, "websearch"));
+    ensureAskKeys(tenant, { outDir: out });
+    assert.notEqual(digest(), before, "a key to the broker made again is a new file, which only a container started again reads");
     tenant.features.settings = false;
     render(false);
     assert.ok(existsSync(copy), "with no broker the service keeps its copy");

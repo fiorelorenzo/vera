@@ -17,6 +17,7 @@ import { BLOCK_CHARS, memoryTag } from "./context.mjs";
 import { installationFrame } from "./frame.mjs";
 import { createHttp } from "./http.mjs";
 import { createProjects } from "./projects.mjs";
+import { ServiceUnavailableError } from "../../providers/service-subscription.mjs";
 import { createPass } from "./pass.mjs";
 import { createProposals } from "./proposals.mjs";
 import { createStore } from "./store.mjs";
@@ -514,11 +515,18 @@ test("notes on a chat whose person cannot pay yet wait, are written once they ca
   const cursor = (rows) => ({ sort: () => cursor(rows), toArray: async () => rows });
   const mongo = { db: async () => ({ collection: (name) => ({ find: (filter) => (name !== "tenantoutsideasks" && filters.push(filter), cursor(name === "tenantoutsideasks" ? [] : name === "messages" ? messages : [chat])) }) }) };
   let held = true;
+  let unanswered = false;
   const asked = [];
   const modelFor = async ({ userId }) => {
     asked.push(userId);
     if (held) throw Object.assign(new Error("above 80% of its window"), { name: "JobWaitingError", reason: "window" });
-    return { call: async () => ({ content: [{ type: "text", text: JSON.stringify([{ page: "decisions.md", entry: "The pilot ships on Friday", quote: "We decided to ship the pilot on Friday." }]) }] }) };
+    return {
+      call: async () => {
+        // As `askingReader` fails a call made while the secrets broker is away.
+        if (unanswered) throw new ServiceUnavailableError("the secrets broker does not answer", "secrets_broker_unanswered");
+        return { content: [{ type: "text", text: JSON.stringify([{ page: "decisions.md", entry: "The pilot ships on Friday", quote: "We decided to ship the pilot on Friday." }]) }] };
+      },
+    };
   };
   const pass = createPass({ mongo, records: { list: async () => records }, store, proposals, modelFor, statePath: join(dir, "pass.json"), now: () => clock });
   assert.deepEqual(await pass.tick(), { added: 0 });
@@ -527,9 +535,17 @@ test("notes on a chat whose person cannot pay yet wait, are written once they ca
   // A week on, past the lookback: the query still names the chat, and its message is still read.
   clock = new Date("2026-01-12T11:00:00Z");
   held = false;
+  // Longer than the tries a failing chat is given: what it is paid with cannot be had, so none is counted.
+  unanswered = true;
+  for (let look = 0; look < 4; look += 1) {
+    assert.deepEqual(await pass.tick(), { added: 0 });
+    clock = new Date(clock.getTime() + 2 * 3_600_000);
+  }
+  assert.deepEqual(pass.waiting().map((entry) => entry.reason), ["secrets_broker_unanswered"]);
+  unanswered = false;
   assert.deepEqual(await pass.tick(), { added: 1 });
   assert.deepEqual(filters.at(-2).$and[0].$or[1].conversationId, { $in: ["c1"] });
-  assert.deepEqual(asked, ["uAda", "uAda"]);
+  assert.deepEqual(asked, Array(6).fill("uAda"));
   assert.deepEqual(pass.waiting(), []);
 });
 

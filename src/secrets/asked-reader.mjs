@@ -3,9 +3,10 @@
 //   - for `freshMs` the held value is used with no ask; after that the broker is asked again, so a changed or revoked key is seen within it;
 //   - a broker that does not answer (down, restarting) is no revocation: the held value stays in use until `holdMs` after it was last given, which is the longest a
 //     revoked key can live with the broker down. It is not asked again for `freshMs`, so a broker that hangs does not slow every call. With nothing to hold the ask
-//     is tried again after each of `delays` and then fails, saying so;
+//     is tried again after each of `delays` and then fails, saying so: a `ServiceUnavailableError`, which a job nobody is waiting for holds on until it can be asked;
 //   - a broker that refuses (the name is not this service's, its key is not accepted, the value is gone) lets go of what was held at once.
 import { readFileSync } from "node:fs";
+import { ServiceUnavailableError } from "../providers/service-subscription.mjs";
 import { brokerUrlFor } from "./broker-key.mjs";
 import { askedRefs } from "./asked-names.mjs";
 import { credentialReader } from "./credential-reader.mjs";
@@ -18,7 +19,8 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * @param {{ service: string, env?: NodeJS.ProcessEnv, url?: string, keyFile?: string, fetchFn?: typeof fetch, now?: () => number, wait?: (ms: number) => Promise<unknown>,
- *   freshMs?: number, holdMs?: number, timeoutMs?: number, delays?: number[] }} options `keyFile` is read at each ask, so a key made again is used with no restart.
+ *   freshMs?: number, holdMs?: number, timeoutMs?: number, delays?: number[] }} options `keyFile` is read at each ask, so a key written into it is used with no restart. (One
+ *   deleted and made again is a new file, which a container mounted with the old one does not see: the render's inputs digest has `up` start it again.)
  * @returns {(name: string) => Promise<string>} the value of the credential `name`
  */
 export function createAskedReader({ service, env = process.env, url = brokerUrlFor(env), keyFile = env[ASK_KEY_FILE_ENV], fetchFn = fetch, now = Date.now, wait = sleep, freshMs = 30_000, holdMs = 15 * 60_000, timeoutMs = 2_000, delays = [250, 1_000, 2_000] }) {
@@ -61,7 +63,8 @@ export function createAskedReader({ service, env = process.env, url = brokerUrlF
         }
         if (!(error instanceof Unanswered) || attempt >= delays.length) {
           held.delete(name);
-          throw new Error(`${service} cannot get the credential ${name}: ${error.message}`);
+          const message = `${service} cannot get the credential ${name}: ${error.message}`;
+          throw error instanceof Unanswered ? new ServiceUnavailableError(message, "secrets_broker_unanswered") : new Error(message);
         }
         await wait(delays[attempt]);
       }

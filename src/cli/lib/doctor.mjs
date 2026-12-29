@@ -386,8 +386,11 @@ export async function checkAskedCredentials(tenant, { running, stateDir = defaul
     } catch (e) {
       return fail(`cannot ask: the secrets broker does not answer (${e.message})`);
     }
-    const unreadable = body.names.filter((entry) => !entry.ok).map((entry) => entry.name);
-    return unreadable.length ? fail(`the secrets broker cannot read ${unreadable.join(", ")}`) : { name, status: "pass", reason: `asks the secrets broker for ${body.names.length} credential(s)` };
+    // A provider nobody gave a key is not a fault of the installation: said, and passed.
+    const unreadable = body.names.filter((entry) => !entry.ok && entry.provided !== false).map((entry) => entry.name);
+    if (unreadable.length) return fail(`the secrets broker cannot read ${unreadable.join(", ")}`);
+    const absent = body.names.filter((entry) => entry.provided === false).map((entry) => entry.name);
+    return { name, status: "pass", reason: `asks the secrets broker for ${body.names.length} credential(s)${absent.length ? `; not provided: ${absent.join(", ")}` : ""}` };
   }));
 }
 

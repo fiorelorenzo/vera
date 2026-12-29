@@ -1,9 +1,10 @@
 // A service asking the broker for a credential when it uses it: its own names and no other, proven with its own key; a value changed or removed is seen at the next
-// ask; a broker that restarts in the middle of a call is waited for, briefly; every ask is in the audit trail by name and never by value.
+// ask; a broker that restarts in the middle of a call is waited for, briefly; asks are in the audit trail by name and never by value, refusals without growing it at will.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { checkAskedCredentials } from "../../cli/lib/doctor.mjs";
 import { createAskedReader } from "../../secrets/asked-reader.mjs";
 import { askKeyFile, askKeysDir, ensureAskKey, ensureBrokerKey } from "../../secrets/broker-key.mjs";
 import { resolveCredentialPath } from "../../render/render-env.mjs";
@@ -56,7 +57,7 @@ async function world(t) {
   };
   const audit = () => readFileSync(join(stateDir, "broker", "audit.jsonl"), "utf8");
   const reader = (options = {}) => createAskedReader({ service: "websearch", url: url(), keyFile: askKeyFile(stateDir, "websearch"), ...options });
-  return { stateDir, brokerKey, keyOf, credential, post, audit, reader, start, stop, env, asked, clock };
+  return { stateDir, brokerKey, keyOf, tenant, credential, url, post, audit, reader, start, stop, env, asked, clock };
 }
 
 test("a service is given its own name and nothing else, with its own key and no other", async (t) => {
@@ -66,20 +67,43 @@ test("a service is given its own name and nothing else, with its own key and no 
   assert.deepEqual([foreign.status, foreign.body.code], [403, "forbidden"]);
   assert.equal((await w.post("/v1/credentials", w.keyOf("other"), { name: NAME })).status, 403, "another service's key asks for that service's names");
   for (const key of ["", "a".repeat(64), w.brokerKey]) assert.equal((await w.post("/v1/credentials", key, { name: NAME })).status, 401);
+  for (const name of ["NOT_ONE", "NOR_ANOTHER"]) assert.equal((await w.post("/v1/credentials", w.keyOf("websearch"), { name })).status, 403);
   assert.equal((await w.post("/v1/leases", w.keyOf("websearch"), { caller: { kind: "machine" }, secret: "x" })).status, 401, "an asking key opens no other route");
   assert.deepEqual((await w.post("/v1/credentials", w.keyOf("websearch"))).body, { service: "websearch", names: [{ name: NAME, ok: true }] });
 
   const lines = () => w.audit().split("\n").filter(Boolean).map((line) => JSON.parse(line)).map((e) => [e.action, e.target, e.outcome, e.detail.service, e.detail.count]);
-  const refused = [["credential.ask", "MONGO_PASSWORD", "denied", "websearch", undefined], ["credential.ask", NAME, "denied", "other", undefined], ...Array(3).fill(["credential.ask", null, "denied", undefined, undefined])];
-  assert.deepEqual(lines(), refused, "every refusal as it happens; what was given waits for the end of its hour");
+  const refused = [["credential.ask", "MONGO_PASSWORD", "denied", "websearch", undefined], ["credential.ask", NAME, "denied", "other", undefined], ["credential.ask", null, "denied", undefined, undefined]];
+  assert.deepEqual(lines(), refused, "the first refusal of each service and reason as it happens, however many follow; what was given waits for the end of its hour");
   await w.post("/v1/credentials", w.keyOf("websearch"), { name: NAME });
   w.clock.at += 3_600_000;
   w.asked.flush();
-  assert.deepEqual(lines(), [...refused, ["credential.ask", NAME, "ok", "websearch", 2]], "one line for the hour, with how many");
+  const counted = [["credential.ask", null, "denied", "websearch", 2], ["credential.ask", null, "denied", undefined, 2]];
+  assert.deepEqual(lines(), [...refused, ["credential.ask", NAME, "ok", "websearch", 2], ...counted], "one line for the hour, with how many");
   await w.post("/v1/credentials", w.keyOf("websearch"), { name: NAME });
   w.asked.flush(true);
   assert.deepEqual(lines().at(-1), ["credential.ask", NAME, "ok", "websearch", 1], "and the open hour's when the broker stops");
   assert.equal(w.audit().includes(VALUE), false, "no value is recorded");
+});
+
+test("a name that is not a string is refused and written, and a refusal is answered even when the trail cannot be written", async (t) => {
+  const w = await world(t);
+  const odd = await w.post("/v1/credentials", w.keyOf("websearch"), { name: { toString: 1 } });
+  assert.deepEqual([odd.status, odd.body.code], [400, "invalid"]);
+  assert.equal(JSON.parse(w.audit().trim()).detail.reason, "the name is not a string");
+  const file = join(w.stateDir, "broker", "audit.jsonl");
+  rmSync(file);
+  mkdirSync(file);
+  assert.equal((await w.post("/v1/credentials", w.keyOf("websearch"), { name: "MONGO_PASSWORD" })).status, 403);
+  assert.equal((await w.post("/v1/credentials", "a".repeat(64), { name: NAME })).status, 401);
+});
+
+test("doctor passes a provider nobody gave a key and fails one whose file does not open", async (t) => {
+  const w = await world(t);
+  const row = async () => (await checkAskedCredentials(w.tenant, { running: ["websearch"], stateDir: w.stateDir, url: w.url() }))[0];
+  rmSync(w.credential);
+  assert.deepEqual(await row(), { name: "websearch", status: "pass", reason: `asks the secrets broker for 1 credential(s); not provided: ${NAME}` });
+  mkdirSync(w.credential);
+  assert.deepEqual(await row(), { name: "websearch", status: "fail", reason: `the secrets broker cannot read ${NAME}` });
 });
 
 test("a key made again counts at once, the service's and the credential's", async (t) => {
@@ -116,7 +140,7 @@ test("a broker restarting in the middle of a call is waited for, and one that st
   assert.equal(await read(NAME), VALUE, "a broker that does not answer is no revocation: what is held stays for its time");
   at = 15 * 60_000 + 1;
   waited.length = 9;
-  await assert.rejects(read(NAME), /websearch cannot get the credential ANTHROPIC_API_KEY: the secrets broker does not answer/);
+  await assert.rejects(read(NAME), { name: "ServiceUnavailableError", message: /websearch cannot get the credential ANTHROPIC_API_KEY: the secrets broker does not answer/ });
   await w.start();
 });
 

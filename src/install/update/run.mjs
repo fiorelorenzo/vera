@@ -944,14 +944,7 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
     },
 
     async finish() {
-      // The services that ask the broker for their keys are the ones running: the copies the render kept for the ones before them go.
-      if (plan.kind === "update") {
-        try {
-          dropAskedCopies(loadTenant(L.tenantDir), { outDir: L.state });
-        } catch (error) {
-          say(`the copies of what services now ask for were not removed (the next render does it): ${error.message}`);
-        }
-      }
+      dropKeptCopies();
       // The stamp says the vectors are the new model's only now, and before the copy that could put the old ones back is removed and before the record that says the release stays.
       commitStamp();
       await dropCopies();
@@ -1030,6 +1023,16 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
     },
   };
 
+  /** Once the release's services are the ones running, they ask the broker for their keys: the copies the render kept for the ones before them go. */
+  function dropKeptCopies() {
+    if (plan.kind !== "update") return;
+    try {
+      dropAskedCopies(loadTenant(L.tenantDir), { outDir: L.state });
+    } catch (error) {
+      say(`the copies of what services now ask for were not removed (the next render does it): ${error.message}`);
+    }
+  }
+
   // ---- the run ----------------------------------------------------------------------------------------------------------------
   let at = "resolve";
   const finished = () => new Date(io.now()).toISOString();
@@ -1058,6 +1061,7 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
         stampFailure = `; the stamp of Hindsight's embedding model could not be written (${stampErr.message}): until it is, a render by hand is refused`;
         say(`the stamp could not be written: ${stampErr.message}`);
       }
+      dropKeptCopies();
       writeJson(p.release, recordOf());
       await dropCopies().catch(() => {});
       write({ outcome: "failed", message: `${message}${stampFailure}`, finishedAt: finished() });
