@@ -20,6 +20,8 @@ import { ALLOW_MOVE, LEGACY_EMBEDDING, REEMBED_CONTAINER, embeddingMove, finishA
 import { embeddingOf } from "../../services/memory-gate/hindsight-compose.mjs";
 import { DATABASE_ENV, databaseEnv, databaseUrlOf, locationOf, parseDatabaseUrl } from "../../services/memory-gate/hindsight-database.mjs";
 import { CLIENT_MAJOR, dumpToFileArgs, emptyDatabaseArgs, loadFileArgs, markDatabaseArgs, probeDatabaseArgs } from "../backup/outside-db.mjs";
+import { loadTenant } from "../../tenant/tenant.mjs";
+import { KEEP_ASKED, dropAskedCopies } from "../render-compose.mjs";
 import { UPDATER_RENDER, checkRecordedDatabase, claimOf, memoryUnsettled, outsideMemory, readDatabaseMoved, readDatabaseStamp, unsettledWhy } from "./database-stamp.mjs";
 import { DOOR_PORT, DOOR_RELOAD_ARGS, HEAD_CONTAINER, HEAD_PORT, NEXT_CONTAINER, NEXT_PORT, SWITCH_CONTAINER, doorForwardsTo, endStreamsArgs, writeSwitch } from "./head-switch.mjs";
 import { checkOwnerAccount, runMigrations } from "./migrations.mjs";
@@ -180,7 +182,7 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
   };
 
   /** The render of the release being put in place. An update's may change the model Hindsight is configured with while the stamp still names the one its vectors belong to (it is the update that moves them); no other render may. */
-  const renderOwn = () => renderWith(target.images, plan.kind === "update" ? { [ALLOW_MOVE]: "1" } : {});
+  const renderOwn = () => renderWith(target.images, plan.kind === "update" ? { [ALLOW_MOVE]: "1", [KEEP_ASKED]: "1" } : {});
 
   async function waitHealthy(port, what) {
     const deadline = io.now() + opts.healthSeconds * 1000;
@@ -944,6 +946,7 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
     },
 
     async finish() {
+      dropKeptCopies();
       // The stamp says the vectors are the new model's only now, and before the copy that could put the old ones back is removed and before the record that says the release stays.
       commitStamp();
       await dropCopies();
@@ -1023,6 +1026,16 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
     },
   };
 
+  /** Once the release's services are the ones running, they ask the broker for their keys: the copies the render kept for the ones before them go. */
+  function dropKeptCopies() {
+    if (plan.kind !== "update") return;
+    try {
+      dropAskedCopies(loadTenant(L.tenantDir), { outDir: L.state });
+    } catch (error) {
+      say(`the copies of what services now ask for were not removed (the next render does it): ${error.message}`);
+    }
+  }
+
   // ---- the run ----------------------------------------------------------------------------------------------------------------
   let at = "resolve";
   const finished = () => new Date(io.now()).toISOString();
@@ -1051,6 +1064,7 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
         stampFailure = `; the stamp of Hindsight's embedding model could not be written (${stampErr.message}): until it is, a render by hand is refused`;
         say(`the stamp could not be written: ${stampErr.message}`);
       }
+      dropKeptCopies();
       writeJson(p.release, recordOf());
       await dropCopies().catch(() => {});
       write({ outcome: "failed", message: `${message}${stampFailure}`, finishedAt: finished() });

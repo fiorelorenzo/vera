@@ -60,7 +60,7 @@ export const INSTALLATION = {
   outside: { files: [], why: "it is at outside services" },
   "their-machines": { files: [], why: "it is on machines of theirs" },
   plumbing: {
-    files: ["state.json", "artifacts-operator.token", "erased-accounts.json", "erased-entries.json", "held-addresses.json", "erasure-kept.json", "research-relay-spend.json", "agents.json", "audit.key", "broker.key", "browser-gate.key", "sandbox-egress.key", "sandbox-jobs.key", "code-check.key", "keyring.json", "credentials.json", "compose.env", "config.json", "maintenance", "model-catalog.json", "model-tests.json", "outside-digests.json", "preflight-", "rekey.json", "self-monitor", "status.json", "tool-costs.json", "tool-watch", "tool-watch.json", "tool-words.cases.json", "tokenizer.json", "tokenizer_config.json", "special_tokens_map.json"],
+    files: ["state.json", "artifacts-operator.token", "erased-accounts.json", "erased-entries.json", "held-addresses.json", "erasure-kept.json", "research-relay-spend.json", "agents.json", "audit.key", "broker.key", "browser-gate.key", "sandbox-egress.key", "sandbox-jobs.key", "ask", "code-check.key", "keyring.json", "credentials.json", "compose.env", "config.json", "maintenance", "model-catalog.json", "model-tests.json", "outside-digests.json", "preflight-", "rekey.json", "self-monitor", "status.json", "tool-costs.json", "tool-watch", "tool-watch.json", "tool-words.cases.json", "tokenizer.json", "tokenizer_config.json", "special_tokens_map.json"],
     why: "configuration and working files of the installation",
   },
 };

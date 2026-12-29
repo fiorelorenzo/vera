@@ -40,6 +40,8 @@
 // up, a domain that does not resolve): without it, every one of those five real checks fails
 // outright rather than reporting the honest "nothing to check yet" a brand-new tenant needs.
 // `(a)`/`(b)` and `planFeatureChecks` stay real either way; neither ever touches the network.
+import { ASKING_SERVICES, askedRefs } from "../../secrets/asked-names.mjs";
+import { askKeyFile, brokerUrlFor, readBrokerKey } from "../../secrets/broker-key.mjs";
 import { agentsModeAdvice, agentsModeLine, ownAgentsOn } from "../../shared/own-agents.mjs";
 import { SKIPS_OWN_SCHEDULES, rollbackHoldsOwnAgents } from "../../install/update/way-back.mjs";
 import { clientsDir as installClientsDir, subscriptionProxyPort } from "../../tenant/install.mjs";
@@ -365,6 +367,32 @@ export async function checkEscalationGates(tenant, fetchFn = fetch, port = Numbe
   if (stuck.length === 0) return { name, status: "pass" };
   const first = stuck[0];
   return { name, status: "fail", reason: `${stuck.length} gate(s) could not be delivered to his phone, oldest since ${first.since}: ${first.error}` };
+}
+
+/**
+ * Whether each service that asks the secrets broker for its credentials can: the broker is asked, with that service's own key, whether it would give each name.
+ * One row for each such service the installation runs. No value is asked for. `running` is the list of services the installation runs.
+ */
+export async function checkAskedCredentials(tenant, { running, stateDir = defaultOutDir(tenant.id), url = brokerUrlFor(), fetchFn = fetch } = {}) {
+  const services = Object.keys(ASKING_SERVICES).filter((service) => running.includes(service) && askedRefs(service, tenant).length > 0);
+  return Promise.all(services.map(async (name) => {
+    const fail = (reason) => ({ name, status: "fail", reason });
+    const key = readBrokerKey(askKeyFile(stateDir, name));
+    if (key === null) return fail("has no key to the secrets broker: `veractl up` makes it");
+    let body;
+    try {
+      const res = await fetchFn(`${url}/v1/credentials`, { headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(5000) });
+      if (!res.ok) return fail(res.status === 401 ? "the secrets broker does not accept its key" : `the secrets broker answered ${res.status}`);
+      body = await res.json();
+    } catch (e) {
+      return fail(`cannot ask: the secrets broker does not answer (${e.message})`);
+    }
+    // A provider nobody gave a key is not a fault of the installation: said, and passed.
+    const unreadable = body.names.filter((entry) => !entry.ok && entry.provided !== false).map((entry) => entry.name);
+    if (unreadable.length) return fail(`the secrets broker cannot read ${unreadable.join(", ")}`);
+    const absent = body.names.filter((entry) => entry.provided === false).map((entry) => entry.name);
+    return { name, status: "pass", reason: `asks the secrets broker for ${body.names.length} credential(s)${absent.length ? `; not provided: ${absent.join(", ")}` : ""}` };
+  }));
 }
 
 /** `skills` service being active does not prove that every voice's agent carries a skill scope. `/status` answers that, to the same
@@ -706,6 +734,7 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
   // Its own key, like `search`: the service being active proves nothing about whether
   // its repo pushes or whether every voice's agent carries a skill scope.
   const skills = tenant.features.skills ? [offline ? skip("skills") : await checkSkills(tenant, { clientsDir })] : [];
+  const asking = offline ? [] : await checkAskedCredentials(tenant, { running: expectedServices(tenant, where) });
   const openid = offline ? skip("openid") : await checkOpenIdConfig(tenant);
   const sharepoint = offline ? skip("sharepoint") : await checkSharePoint(tenant);
   const openidAccounts = offline ? skip("openid-accounts") : await checkLocalAccounts(tenant);
@@ -741,8 +770,8 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
   const bedrockModels = await checkBedrockAnswers(tenant, { offline });
   // The paths a host firewall cuts, each asked from inside a container, the way an agent and Hindsight reach it.
   const paths = offline ? [{ name: "paths", status: "skipped", reason: "offline" }] : [...(await checkSocketPaths(tenant)), ...(await checkMetadataReach(tenant))];
-  const anyFail = [...features, ...servers, door, apps, ...services, gates, handoffs, ...access, ...skills, ...search, ...gws, ...subscriptionProxy, ...installServers, ...paths, ...code, openid, sharepoint, openidAccounts, peopleAddresses, teamAccounts, awsStaticKey, bedrockCredential, ...bedrockModels, residency, sandboxImage, sandboxRun, desktopRun, fileStorage, ...(memoryDatabase ? [memoryDatabase] : [])].some((c) => c.status === "fail");
-  const report = { unstamped, recordOwners, accessAgents, ownAgents, features, servers, door: { name: tenant.domain, ...door }, apps, services, gates, handoffs, access, skills, search, gws, subscriptionProxy, installServers, paths, openid, sharepoint, openidAccounts, peopleAddresses, teamAccounts, awsStaticKey, bedrockCredential, bedrockModels, residency, sandboxImage, sandboxRun, desktopRun, workspaceRunTimeout, ownerRefusals, code, fileStorage, memoryDatabase };
+  const anyFail = [...features, ...servers, door, apps, ...services, gates, handoffs, ...access, ...skills, ...asking, ...search, ...gws, ...subscriptionProxy, ...installServers, ...paths, ...code, openid, sharepoint, openidAccounts, peopleAddresses, teamAccounts, awsStaticKey, bedrockCredential, ...bedrockModels, residency, sandboxImage, sandboxRun, desktopRun, fileStorage, ...(memoryDatabase ? [memoryDatabase] : [])].some((c) => c.status === "fail");
+  const report = { unstamped, recordOwners, accessAgents, ownAgents, features, servers, door: { name: tenant.domain, ...door }, apps, services, gates, handoffs, access, skills, asking, search, gws, subscriptionProxy, installServers, paths, openid, sharepoint, openidAccounts, peopleAddresses, teamAccounts, awsStaticKey, bedrockCredential, bedrockModels, residency, sandboxImage, sandboxRun, desktopRun, workspaceRunTimeout, ownerRefusals, code, fileStorage, memoryDatabase };
   if (json) {
     log(JSON.stringify(report, null, 2));
   } else {
@@ -755,6 +784,7 @@ export async function runDoctor({ repoRoot, tenant: tenantId, compose: composeAr
     log(`handoffs ${handoffs.name}: ${handoffs.status}${handoffs.reason ? ` (${handoffs.reason})` : ""}`);
     for (const a of access) log(`access ${a.name}: ${a.status}${a.reason ? ` (${a.reason})` : ""}`);
     for (const s of skills) log(`skills ${s.name}: ${s.status}${s.reason ? ` (${s.reason})` : ""}`);
+    for (const a of asking) log(`asks ${a.name}: ${a.status}${a.reason ? ` (${a.reason})` : ""}`);
     for (const c of code) log(`code ${c.name}: ${c.status}${c.reason ? ` (${c.reason})` : ""}`);
     for (const s of search) log(`search ${s.name}: ${s.status}${s.reason ? ` (${s.reason})` : ""}`);
     for (const g of gws) log(`gws ${g.name}: ${g.status}${g.reason ? ` (${g.reason})` : ""}`);
