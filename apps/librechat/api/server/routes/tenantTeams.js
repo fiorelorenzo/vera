@@ -23,6 +23,7 @@ const { teamsOn, mayMakeTeam, inviteReach } = require('~/server/services/tenantT
 const { homeTeamName, accessOf, tenantAccess } = require('~/server/services/tenantAccess');
 const { requireJwtAuth } = require('~/server/middleware');
 const configMiddleware = require('~/server/middleware/config/app');
+const { getAppConfig } = require('~/server/services/Config');
 const db = require('~/models');
 
 const router = express.Router();
@@ -78,18 +79,20 @@ const handlers = createTeamsHandlers({
 const gives = createTeamGives({
   findTeam: db.findTeam,
   listTeamGives: db.listTeamGives,
-  listGivenRefs: db.listGivenRefs,
+  listGivesOfKind: db.listGivesOfKind,
   giveToTeam: db.giveToTeam,
   takeFromTeam: db.takeFromTeam,
   isAdministrator: (user) => accessOf(user).kind === 'admin',
-  hasConnector: (req, name) => Object.hasOwn(req.config?.mcpConfig ?? {}, name),
+  /* The connectors of the configuration itself, which is what a load judges what was given by (`dropStaleTeamConnectors`). */
+  hasConnector: async (name) =>
+    Object.hasOwn((await getAppConfig({ baseOnly: true })).mcpConfig ?? {}, name),
   notGivable: (user, name) => tenantAccess(user.tenantId)?.teams?.notGivable?.[name],
   language: (req) => personLanguage(req.headers),
   recordAuditEntry: db.recordAuditEntry,
   auditFailClosed: process.env.AUDIT_LOG_FAIL_CLOSED === 'true',
 });
 router.get('/:teamId/connectors', gives.list);
-router.put('/:teamId/connectors/:name', configMiddleware, gives.give);
+router.put('/:teamId/connectors/:name', gives.give);
 router.delete('/:teamId/connectors/:name', gives.take);
 
 router.get('/', handlers.list);

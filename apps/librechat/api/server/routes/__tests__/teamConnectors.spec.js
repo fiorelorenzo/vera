@@ -1,7 +1,8 @@
 /**
  * TENANT-ONLY: a connector an administrator gives a team, over the routes, and what each request of its members then reaches.
  * The sign-in, the config middleware and the reach rule are the real ones: a scheduled run, an event's turn and a queued message
- * are the head asking itself with the trigger's bearer, a resumed turn is the person's own request.
+ * are the head asking itself with the trigger's bearer, a resumed turn is the person's own request. Queries that name no owner
+ * are refused (`VERA_OWNER_REFUSE`), as an installation may set it, so the accounts are of a tenant, where that bites.
  */
 const express = require('express');
 const request = require('supertest');
@@ -29,8 +30,13 @@ const ACCESS = {
   roles: [],
 };
 
+const originalEnv = { ...process.env };
+/* Read once, when the first model is made. */
+process.env.VERA_OWNER_REFUSE = 'true';
+
 /* Loaded before any hook: compiling the built packages for the first time, on a busy machine, takes longer than a hook's time. */
-require('@librechat/data-schemas').createModels(mongoose);
+const { createModels, tenantStorage } = require('@librechat/data-schemas');
+createModels(mongoose);
 const db = require('~/models');
 const { generateAgentTriggerToken } = require('@librechat/api');
 const { canReachConnector } = require('~/server/services/tenantAccess');
@@ -39,6 +45,7 @@ const { IDENTITY_ENV, verifiedClaims } = require('../../../test/identity');
 const jwtLogin = require('~/strategies/jwtStrategy');
 const requireJwtAuth = require('~/server/middleware/requireJwtAuth');
 const configMiddleware = require('~/server/middleware/config/app');
+const { dropStaleTeamConnectors } = require('~/server/services/teamConnectors');
 
 /** The connectors the identity signed for `aud` names; nothing where none is signed (a person account is signed for few). */
 const named = (user, aud) => {
@@ -61,10 +68,13 @@ const RUNS = {
   'a turn resumed after an approval': { path: '/api/agents/chat/resume', token: 'session' },
 };
 
+/** The tenant of `IDENTITY_ENV`, and what is written by no request: in it, as the head's own work is. */
+const TENANT = 'acme';
+const inTenant = (run) => tenantStorage.run({ tenantId: TENANT }, async () => await run());
+
 let server;
 let app;
 const users = {};
-const originalEnv = { ...process.env };
 
 const bearer = (who) => `Bearer ${jwt.sign({ id: users[who] }, process.env.JWT_SECRET)}`;
 
@@ -87,9 +97,13 @@ const give = (team, name, who = 'root') => teams(who, 'put', `/${team}/connector
 const take = (team, name, who = 'root') => teams(who, 'delete', `/${team}/connectors/${name}`);
 
 const join = (teamId, who) =>
-  mongoose.models.VeraMembership.create({ teamId, userId: users[who], roles: ['member'] });
+  inTenant(() =>
+    mongoose.models.VeraMembership.create({ teamId, userId: users[who], roles: ['member'] }),
+  );
 const leave = (teamId, who) =>
-  mongoose.models.VeraMembership.deleteOne({ teamId, userId: users[who] });
+  inTenant(() => mongoose.models.VeraMembership.deleteOne({ teamId, userId: users[who] }));
+const newTeam = async (name, owner) =>
+  String((await inTenant(() => db.createTeam(name, users[owner])))._id);
 
 const audited = async (action) =>
   (await mongoose.models.AuditLog.find({ action }).lean()).map((entry) => entry.metadata.ref);
@@ -114,6 +128,7 @@ beforeAll(async () => {
       name,
       email: `${name}@example.com`,
       provider: 'local',
+      tenantId: TENANT,
       role: name === 'eve' ? 'PERSON' : 'USER',
     });
     users[name] = String(account._id);
@@ -125,9 +140,9 @@ beforeAll(async () => {
     app.post(path, requireJwtAuth, configMiddleware, reached);
   }
   app.use('/teams', require('../tenantTeams'));
-  await db.ensureHomeTeam();
-  red = String((await db.createTeam('Red', users.ada))._id);
-  blue = String((await db.createTeam('Blue', users.bob))._id);
+  await inTenant(() => db.ensureHomeTeam());
+  red = await newTeam('Red', 'ada');
+  blue = await newTeam('Blue', 'bob');
   await join(red, 'eve');
   await join(red, 'cyn');
   await join(red, 'dan');
@@ -207,13 +222,79 @@ describe('giving a team a connector', () => {
   });
 
   it('is gone with the team that closes', async () => {
-    const green = String((await db.createTeam('Green', users.ada))._id);
+    const green = await newTeam('Green', 'ada');
     await join(green, 'bob');
     await give(green, 'crm');
     expect(await reachedBy('bob')).toEqual(['crm', 'wiki']);
-    await db.closeTeam(green);
+    await inTenant(() => db.closeTeam(green));
     expect(await db.listTeamGives([green])).toEqual([]);
     expect(await reachedBy('bob')).toEqual(['wiki']);
+  });
+});
+
+describe('a connector that is gone when the head loads its configuration', () => {
+  /** The system's entries, which are written without being waited for. */
+  const takenBySystem = async (count) => {
+    const find = () =>
+      mongoose.models.AuditLog.find({ action: 'team.taken', 'actor.type': 'system' }).lean();
+    let entries = await find();
+    for (let i = 0; i < 200 && entries.length < count; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      entries = await find();
+    }
+    return entries.map((entry) => entry.metadata.ref);
+  };
+
+  /* As a live reload calls it, from a request of nobody in the installation's tenant. */
+  const load = (...args) => inTenant(() => dropStaleTeamConnectors(...args));
+
+  beforeEach(async () => {
+    await give(red, 'crm');
+    await give(blue, 'tracker');
+  });
+
+  it('is taken back from the teams, so that a later one of its name reaches nobody by itself', async () => {
+    const { tracker: _gone, ...rest } = mockServers;
+    await load(rest);
+    expect(await takenBySystem(1)).toEqual(['tracker']);
+    /* A connector of that name again. */
+    await load(mockServers);
+    expect(await reachedBy('bob')).toEqual(['wiki']);
+    expect(await reachedBy('dan')).toEqual(['crm', 'wiki']);
+  });
+
+  it('is so for one added under that name by a live reload, before it is published', async () => {
+    await load(mockServers, ['tracker']);
+    expect(await takenBySystem(1)).toEqual(['tracker']);
+    expect(await reachedBy('dan')).toEqual(['crm', 'wiki']);
+  });
+
+  it('is so for one that may no longer be given', async () => {
+    process.env.TENANT_ACCESS = JSON.stringify({
+      ...ACCESS,
+      teams: { ...ACCESS.teams, notGivable: { ...ACCESS.teams.notGivable, crm: 'owned' } },
+    });
+    try {
+      await load(mockServers);
+    } finally {
+      process.env.TENANT_ACCESS = JSON.stringify(ACCESS);
+    }
+    expect(await takenBySystem(1)).toEqual(['crm']);
+    expect(await reachedBy('dan')).toEqual(['tracker', 'wiki']);
+  });
+
+  it('is not judged on a configuration that did not load or has no connectors, nor without teams', async () => {
+    await load(undefined);
+    await load({});
+    const { teams: _teams, ...without } = ACCESS;
+    process.env.TENANT_ACCESS = JSON.stringify(without);
+    try {
+      await load({ wiki: {} });
+    } finally {
+      process.env.TENANT_ACCESS = JSON.stringify(ACCESS);
+    }
+    expect(await reachedBy('dan')).toEqual(['crm', 'tracker', 'wiki']);
+    expect(await audited('team.taken')).toEqual([]);
   });
 });
 

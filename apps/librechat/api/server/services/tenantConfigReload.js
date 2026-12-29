@@ -104,6 +104,7 @@ const head = () => ({
   ...require('@librechat/api'),
   ...require('~/server/services/Config'),
   ...require('~/config'),
+  ...require('~/server/services/teamConnectors'),
 });
 
 /** An app connector on this machine: a service of the product, which applying a change may have restarted. */
@@ -222,6 +223,8 @@ async function apply(digest, parts) {
   );
   /* Before they are published: a turn that read its rules earlier asks before using one. */
   deps.noteLateServers(added);
+  /* Before too: what a team was given under the name of one added now, left from before, reaches nobody. */
+  await deps.dropStaleTeamConnectors(next.mcpServers, added);
   const report = await deps.reloadConfigCaches();
   if (report.loaded?.ok !== true) {
     return { applied: false, invalid: true, reason: 'the configuration does not load' };

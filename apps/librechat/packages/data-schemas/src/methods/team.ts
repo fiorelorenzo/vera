@@ -22,7 +22,10 @@ export interface TeamHandOn {
   heirId: string | null;
 }
 
-export type TeamGiveRecord = Pick<ITeamGive, 'teamId' | 'kind' | 'ref' | 'givenBy' | 'givenAt'>;
+export type TeamGiveRecord = Pick<
+  ITeamGive,
+  'tenantId' | 'teamId' | 'kind' | 'ref' | 'givenBy' | 'givenAt'
+>;
 
 export interface TeamMethods {
   ensureHomeTeam: () => Promise<void>;
@@ -34,8 +37,8 @@ export interface TeamMethods {
   setTeamRoles: (teamId: string, roles: TeamRole[]) => Promise<void>;
   /** What the teams `teamIds` were given, oldest first. */
   listTeamGives: (teamIds: string[]) => Promise<TeamGiveRecord[]>;
-  /** Every `ref` of `kind` some team was given, once each. */
-  listGivenRefs: (kind: TeamGiveKind) => Promise<string[]>;
+  /** Everything of `kind` any team was given. */
+  listGivesOfKind: (kind: TeamGiveKind) => Promise<TeamGiveRecord[]>;
   /** Gives `ref` to the team; false where it has it already. */
   giveToTeam: (teamId: string, kind: TeamGiveKind, ref: string, by: string) => Promise<boolean>;
   /** Takes `ref` back from the team; false where it had not got it. */
@@ -141,10 +144,9 @@ export function createTeamMethods(mongoose: typeof import('mongoose')): TeamMeth
           .sort({ givenAt: 1, _id: 1 })
           .lean<TeamGiveRecord[]>();
 
-  const listGivenRefs: TeamMethods['listGivenRefs'] = async (kind) =>
-    (await gives().find({ kind }).select('ref').lean<Array<{ ref: string }>>())
-      .map(({ ref }) => ref)
-      .filter((ref, index, all) => all.indexOf(ref) === index);
+  /* What the installation gave, every team's: it names no team, whoever asks. */
+  const listGivesOfKind: TeamMethods['listGivesOfKind'] = (kind) =>
+    installationWork('installation-record', () => gives().find({ kind }).lean<TeamGiveRecord[]>());
 
   const giveToTeam: TeamMethods['giveToTeam'] = async (teamId, kind, ref, by) => {
     try {
@@ -238,7 +240,7 @@ export function createTeamMethods(mongoose: typeof import('mongoose')): TeamMeth
     setTeamRoles,
     closeTeam,
     listTeamGives,
-    listGivenRefs,
+    listGivesOfKind,
     giveToTeam,
     takeFromTeam,
     listTeamMembers,

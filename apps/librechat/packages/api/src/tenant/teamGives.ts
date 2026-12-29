@@ -3,14 +3,15 @@
  *
  * The one writer of what a team is given beyond its members' roles: a connector of the installation. Only an administrator of
  * the installation gives one or takes it back, so making a team never widens what anybody reaches, and both are audited.
- * A connector that acts with one person's account, a service of the installation and one that is not there cannot be given.
+ * A connector that acts with one person's account, a service of the installation and one that is not there cannot be given,
+ * and what was given of one that became so is taken back as the head loads its configuration (`dropGives`).
  */
 import { logger } from '@librechat/data-schemas';
 import type { IUser, TeamMethods } from '@librechat/data-schemas';
 import type { Response } from 'express';
 import type { RecordAuditEntry } from '~/admin/audit';
 import type { ServerRequest } from '~/types/http';
-import { createAdminAuditEmitter } from '~/admin/audit';
+import { createAdminAuditEmitter, recordSystemAuditEntry } from '~/admin/audit';
 
 /**
  * How long the names of every connector given to the installation's teams may be together, as JSON: the signed identity names
@@ -56,11 +57,11 @@ type Code = keyof typeof TEXTS;
 export interface TeamGivesDeps
   extends Pick<
     TeamMethods,
-    'findTeam' | 'listTeamGives' | 'listGivenRefs' | 'giveToTeam' | 'takeFromTeam'
+    'findTeam' | 'listTeamGives' | 'listGivesOfKind' | 'giveToTeam' | 'takeFromTeam'
   > {
   isAdministrator: (user: IUser) => boolean;
-  /** Whether the installation has a connector of this name. */
-  hasConnector: (req: ServerRequest, name: string) => boolean;
+  /** Whether the installation's configuration has a connector of this name. */
+  hasConnector: (name: string) => Promise<boolean>;
   notGivable: (user: IUser, name: string) => NotGivable | undefined;
   language: (req: ServerRequest) => 'en' | 'it';
   recordAuditEntry?: RecordAuditEntry;
@@ -86,6 +87,40 @@ class Refusal extends Error {
 
 const overBound = (names: string[]): boolean =>
   Buffer.byteLength(JSON.stringify(names)) > MAX_GIVEN_CONNECTOR_BYTES;
+
+export interface DropGivesDeps
+  extends Pick<TeamMethods, 'findTeam' | 'listGivesOfKind' | 'takeFromTeam'> {
+  recordAuditEntry?: RecordAuditEntry;
+}
+
+/**
+ * Takes back every gift of a connector `givable` does not answer for, so that a later connector of the same name reaches
+ * nobody by itself. Each is recorded as the installation's own act. The caller judges on a configuration that loaded.
+ */
+export async function dropGives(
+  deps: DropGivesDeps,
+  givable: (name: string) => boolean,
+): Promise<void> {
+  for (const { tenantId, teamId, ref } of await deps.listGivesOfKind('connector')) {
+    const id = String(teamId);
+    if (givable(ref) || !(await deps.takeFromTeam(id, 'connector', ref))) {
+      continue;
+    }
+    const team = await deps.findTeam(id);
+    await recordSystemAuditEntry(
+      deps.recordAuditEntry,
+      {
+        action: 'team.taken',
+        severity: 'warning',
+        actor: { type: 'system', name: 'configuration load' },
+        target: { type: 'group', id, name: team?.name ?? '' },
+        metadata: { kind: 'connector', ref },
+        tenantId,
+      },
+      '[tenant/team-gives]',
+    );
+  }
+}
 
 export function createTeamGives(deps: TeamGivesDeps): TeamGivesHandlers {
   const emit = createAdminAuditEmitter({
@@ -124,6 +159,10 @@ export function createTeamGives(deps: TeamGivesDeps): TeamGivesHandlers {
     return { user, team, teamId: String(team._id), name: name ?? '' };
   }
 
+  const givenNames = async (): Promise<string[]> => [
+    ...new Set((await deps.listGivesOfKind('connector')).map(({ ref }) => ref)),
+  ];
+
   const audit = (
     req: ServerRequest,
     action: 'team.given' | 'team.taken',
@@ -148,19 +187,19 @@ export function createTeamGives(deps: TeamGivesDeps): TeamGivesHandlers {
 
     give: handle(async (req, res) => {
       const { user, team, teamId, name } = await asked(req);
-      if (!deps.hasConnector(req, name)) {
+      if (!(await deps.hasConnector(name))) {
         throw new Refusal(404, 'unknown_connector');
       }
       const reason = deps.notGivable(user, name);
       if (reason !== undefined) {
         throw new Refusal(409, reason);
       }
-      if (overBound([...new Set([...(await deps.listGivenRefs('connector')), name])])) {
+      if (overBound([...new Set([...(await givenNames()), name])])) {
         throw new Refusal(409, 'too_many');
       }
       if (await deps.giveToTeam(teamId, 'connector', name, String(user._id ?? user.id))) {
         /* Two giving at once: whichever finds the bound passed takes its own back. */
-        if (overBound(await deps.listGivenRefs('connector'))) {
+        if (overBound(await givenNames())) {
           await deps.takeFromTeam(teamId, 'connector', name);
           throw new Refusal(409, 'too_many');
         }

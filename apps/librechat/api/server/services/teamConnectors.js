@@ -42,4 +42,41 @@ async function read(user, userId) {
   }
 }
 
-module.exports = { teamConnectorsOf, holdTeamConnectors };
+/**
+ * Takes back, as the head loads its configuration (its start, a live reload), what a team was given for a connector that is
+ * gone or may no longer be given (`dropGives`). Judged only on a configuration with connectors, and only with teams on.
+ * @param {Record<string, unknown> | undefined} servers the connectors of the configuration that loaded, by name
+ * @param {string[]} [added] those a live reload is about to add: nothing can have been given of them
+ */
+async function dropStaleTeamConnectors(servers, added = []) {
+  if (!servers || Object.keys(servers).length === 0 || !process.env.TENANT_ACCESS) {
+    return;
+  }
+  try {
+    const teams = require('./tenantAccess').tenantAccess()?.teams;
+    if (!teams) {
+      return;
+    }
+    const { dropGives } = require('@librechat/api');
+    const db = require('~/models');
+    await dropGives(
+      {
+        findTeam: db.findTeam,
+        listGivesOfKind: db.listGivesOfKind,
+        takeFromTeam: db.takeFromTeam,
+        recordAuditEntry: db.recordAuditEntry,
+      },
+      (name) =>
+        Object.hasOwn(servers, name) &&
+        !added.includes(name) &&
+        !Object.hasOwn(teams.notGivable ?? {}, name),
+    );
+  } catch (error) {
+    const { logger } = require('@librechat/data-schemas');
+    logger.error(
+      `[team connectors] what is gone could not be taken back: ${error?.message ?? error}`,
+    );
+  }
+}
+
+module.exports = { teamConnectorsOf, holdTeamConnectors, dropStaleTeamConnectors };
