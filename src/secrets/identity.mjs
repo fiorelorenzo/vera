@@ -30,6 +30,10 @@ export const IDENTITY_HEADER = "x-vera-identity";
 export const IDENTITY_VERSION = "v2";
 /** The version of a value for somebody outside the installation. */
 export const OUTSIDE_VERSION = "v3";
+/** What a tool call carrying an identity of somebody outside is answered. */
+export const OUTSIDE_TOOL_REFUSAL = "somebody outside the installation has no tools here";
+/** Whether a request carries an identity of somebody outside the installation, read before it is verified: only to refuse it, which a forged one deserves too. */
+export const isOutsideIdentity = (headers) => String(headers?.[IDENTITY_HEADER] ?? "").startsWith(`${OUTSIDE_VERSION}.`);
 /** What a service that is never given the old secret says of a value of before while an update's window is open: the head has not moved yet. */
 export const UPDATE_RUNNING = "an update is running, try again in a few minutes";
 /** The head signs a fresh value per request; five minutes is the ceiling a verifier accepts for one. */
