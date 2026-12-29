@@ -7,7 +7,8 @@ const systemGrantSchema: Schema<ISystemGrant> = new Schema<ISystemGrant>(
   {
     principalType: {
       type: String,
-      enum: Object.values(PrincipalType),
+      /* TENANT-ONLY: a team holds no capability. */
+      enum: Object.values(PrincipalType).filter((type) => type !== PrincipalType.TEAM),
       required: true,
     },
     principalId: {

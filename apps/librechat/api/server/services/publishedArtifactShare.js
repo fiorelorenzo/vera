@@ -1,5 +1,6 @@
 const { SLUG, readManifest } = require('./publishedArtifacts');
 const { callService, refusal, READ_ONLY } = require('./publishedArtifactAnswers');
+const { homeTeamName } = require('./tenantAccess');
 
 /**
  * Product patch: who an artifact is shared with (docs/develop/head/artifacts.md, "The artifacts page").
@@ -63,16 +64,31 @@ async function ownedArtifact(slug, user) {
   return manifest.role === 'owner' ? { manifest } : { refused: READ_ONLY };
 }
 
-/** `{ everyone, people }`: who the owner has shared `slug` with, by name. */
-async function getShare(slug, user, { findUsers }) {
+/** The open teams among `ids`, named: the installation's own by the name the tenant file gives it. */
+async function teamsByIds(ids, user, { findTeam }) {
+  const teams = await Promise.all(ids.map((id) => findTeam(id)));
+  return teams.filter(Boolean).map((team) => ({
+    id: String(team._id),
+    name: team.kind === 'home' ? homeTeamName(user.tenantId) : (team.name ?? ''),
+  }));
+}
+
+/** `{ everyone, people, teams? }`: who the owner has shared `slug` with, by name. */
+async function getShare(slug, user, { findUsers, findTeam }) {
   const { manifest, refused } = await ownedArtifact(slug, user);
   if (refused) {
     return refused;
   }
   const people = await peopleByIds(manifest.share.users, { findUsers });
+  const { everyone, teams } = manifest.share;
   return {
     status: 200,
-    body: { everyone: manifest.share.everyone, people, ...publicLinkOf(manifest) },
+    body: {
+      everyone,
+      people,
+      ...(teams && { teams: await teamsByIds(teams, user, { findTeam }) }),
+      ...publicLinkOf(manifest),
+    },
   };
 }
 
@@ -139,7 +155,12 @@ async function closeArtifact(slug, user) {
  * `getShare` does. The owner is never in the list, an id that is not an account of this head is a 400, and the service has the
  * last word on who may do this at all.
  */
-async function shareArtifact(slug, body, user, { findUsers, claimGuests = async () => false }) {
+async function shareArtifact(
+  slug,
+  body,
+  user,
+  { findUsers, findTeam, claimGuests = async () => false },
+) {
   const { refused } = await ownedArtifact(slug, user);
   if (refused) {
     return refused;
@@ -169,10 +190,17 @@ async function shareArtifact(slug, body, user, { findUsers, claimGuests = async 
   if (result.status < 200 || result.status >= 300) {
     return refusal(result);
   }
+  /* The teams it is shared with are kept by the service whatever this call says: they are named as `getShare` does. */
   const after = await readManifest(slug, user);
+  const teams = after?.share?.teams;
   return {
     status: 200,
-    body: { everyone, people, ...publicLinkOf(after) },
+    body: {
+      everyone,
+      people,
+      ...(teams && { teams: await teamsByIds(teams, user, { findTeam }) }),
+      ...publicLinkOf(after),
+    },
   };
 }
 

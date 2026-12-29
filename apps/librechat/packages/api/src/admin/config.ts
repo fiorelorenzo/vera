@@ -1049,6 +1049,9 @@ function principalModel(type: PrincipalType): PrincipalModel {
       return PrincipalModel.ROLE;
     case PrincipalType.PUBLIC:
       return PrincipalModel.ROLE;
+    /* TENANT-ONLY: never a config's principal (`CONFIG_PRINCIPAL_TYPES`). */
+    case PrincipalType.TEAM:
+      return PrincipalModel.TEAM;
     default: {
       const _exhaustive: never = type;
       logger.warn(`[adminConfig] Unmapped PrincipalType: ${String(_exhaustive)}`);

@@ -27,7 +27,7 @@ import { mkdtempSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
-import { SEEN_BY_MAX, SHARE_MAX_USERS, USER_ID, readShare, sharedWith } from "../../tenant/artifact-share.mjs";
+import { SEEN_BY_MAX, SHARE_MAX_USERS, USER_ID, readShare, sharedWith, sharedWithTeam } from "../../tenant/artifact-share.mjs";
 import { ownedBy } from "../../tenant/scope.mjs";
 
 /** A public link's secret: 24 random bytes, base64url (32 characters, 192 bits). What the head compares a request's against, so a stored value of any other shape is never a link. */
@@ -313,11 +313,11 @@ export function createArtifactStore({ dir, retentionDays = 14, linkDays = 90, ma
 
   /**
    * How `caller` stands to a manifest: "owner" (the person it belongs to, or the in-process caller that names none), "reader" (it is
-   * shared with everyone, or with this person's user id) or null (no access: "not found"). The one rule every call below goes by.
+   * shared with everyone, with this person's user id or with a team of theirs, `caller.teams`, which no identity carries yet) or null (no access: "not found"). The one rule every call below goes by.
    */
   function roleOf(m, caller) {
     if (caller === undefined || access.owns(m, caller)) return "owner";
-    if (m.share?.everyone || sharedWith(m.share, caller?.userId)) return "reader";
+    if (m.share?.everyone || sharedWith(m.share, caller?.userId) || sharedWithTeam(m.share, caller?.teams)) return "reader";
     return null;
   }
 
@@ -639,6 +639,7 @@ export function createArtifactStore({ dir, retentionDays = 14, linkDays = 90, ma
    * Replace who the artifact is shared with, wholesale: `{ everyone?: boolean, users?: string[] }` (omitted means false and none).
    * Owner only. The owner's own id is dropped from `users`; sharing with nobody removes the `share` field, so a private artifact has
    * none. Readers whose share was taken back lose their `seenBy` record, so the cap is not eaten by people who can no longer open it.
+   * The teams it is shared with are not this call's to say: they stay, and with them every mark, since who is in one is not known here.
    * Resolves the owner's view.
    */
   function share(slug, input, caller) {
@@ -652,9 +653,10 @@ export function createArtifactStore({ dir, retentionDays = 14, linkDays = 90, ma
       const owners = new Set([typeof manifest.userId === "string" ? manifest.userId : null, typeof caller?.userId === "string" ? caller.userId : null]);
       const users = [...new Set(given)].filter((id) => !owners.has(id));
       if (users.length > SHARE_MAX_USERS) throw fail(400, "invalid_field", `at most ${SHARE_MAX_USERS} people: ${users.length} were given`);
-      if (everyone || users.length) manifest.share = { everyone, users };
+      const teams = readShare(manifest.share)?.teams;
+      if (everyone || users.length || teams) manifest.share = { everyone, users, ...(teams ? { teams } : {}) };
       else delete manifest.share;
-      if (manifest.seenBy && typeof manifest.seenBy === "object" && !everyone) {
+      if (manifest.seenBy && typeof manifest.seenBy === "object" && !everyone && !teams) {
         const kept = Object.entries(manifest.seenBy).filter(([id]) => users.includes(id));
         if (kept.length) manifest.seenBy = Object.fromEntries(kept);
         else delete manifest.seenBy;
@@ -706,7 +708,8 @@ export function createArtifactStore({ dir, retentionDays = 14, linkDays = 90, ma
         const shared = readShare(manifest.share);
         const users = (shared?.users ?? []).filter((id) => id !== userId);
         const theirs = manifest.userId === userId;
-        if (theirs && !shared?.everyone && users.length === 0) {
+        const teams = shared?.teams;
+        if (theirs && !shared?.everyone && users.length === 0 && !teams) {
           await fs.rm(d, { recursive: true, force: true });
           await records?.settle(slug, { action: "cancel" });
           result.removed += 1;
@@ -715,7 +718,7 @@ export function createArtifactStore({ dir, retentionDays = 14, linkDays = 90, ma
         const listed = shared !== null && users.length !== shared.users.length;
         const opened = manifest.seenBy?.[userId] !== undefined;
         if (!theirs && !listed && !opened) continue;
-        if (shared?.everyone || users.length) manifest.share = { everyone: shared.everyone, users };
+        if (shared?.everyone || users.length || teams) manifest.share = { everyone: shared.everyone, users, ...(teams ? { teams } : {}) };
         else delete manifest.share;
         if (opened) delete manifest.seenBy[userId];
         if (theirs) {

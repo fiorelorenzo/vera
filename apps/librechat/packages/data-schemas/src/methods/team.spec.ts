@@ -63,3 +63,36 @@ it('hands a team its last owner leaves behind to the longest-standing administra
   expect(await findTeam(alone)).toBeNull();
   expect(closed).toEqual([alone]);
 });
+
+it('removes what was granted to a team as it closes it, and nothing else', async () => {
+  const { createTeam, closeTeam, ensureHomeTeam, findHomeTeam } = createTeamMethods(mongoose);
+  const owner = new mongoose.Types.ObjectId().toString();
+  const [closed, kept] = [await createTeam('closed', owner), await createTeam('kept', owner)];
+  await ensureHomeTeam();
+  const home = (await findHomeTeam())!;
+  const { AclEntry, VeraMembership } = mongoose.models;
+  const row = (principalType: string, principalId: unknown) => ({
+    principalType,
+    principalId,
+    resourceType: 'project',
+    resourceId: new mongoose.Types.ObjectId(),
+    permBits: 1,
+  });
+  /* Nothing writes a grant to a team yet: by hand. */
+  await AclEntry.collection.insertMany([
+    row('team', closed._id),
+    row('team', closed._id),
+    row('team', kept._id),
+    row('team', home._id),
+    row('user', closed._id),
+  ]);
+
+  await closeTeam(String(closed._id));
+  await closeTeam(String(home._id));
+
+  const left = await AclEntry.find().lean<Array<{ principalType: string; principalId: unknown }>>();
+  expect(left.map((each) => `${each.principalType} ${String(each.principalId)}`).sort()).toEqual(
+    [`team ${String(kept._id)}`, `team ${String(home._id)}`, `user ${String(closed._id)}`].sort(),
+  );
+  expect(await VeraMembership.countDocuments({ teamId: closed._id })).toBe(0);
+});
