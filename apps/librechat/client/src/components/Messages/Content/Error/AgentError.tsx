@@ -4,6 +4,7 @@ import type { ErrorRendererProps } from './parts';
 import type { TranslationKeys } from '~/hooks';
 import { ErrorActions, ErrorBody, getProviderName, readString, useErrorEndpoint } from './parts';
 import { useHasAccess, useLocalize } from '~/hooks';
+import { useGetStartupConfig } from '~/data-provider';
 import { AuthContext } from '~/hooks/AuthContext';
 
 export default function AgentError({ json, message }: ErrorRendererProps) {
@@ -30,8 +31,14 @@ export default function AgentError({ json, message }: ErrorRendererProps) {
    * search results, so editability is never claimed without the map identifying the agent.
    */
   const agentsConfig = endpointsConfig?.[EModelEndpoint.agents];
+  /* TENANT-ONLY: with one builder, the Agents page, the old one is offered nowhere. */
+  const oneBuilder = useGetStartupConfig().data?.ownAgents === true;
   const builderAvailable =
-    agentsConfig != null && agentsConfig.disableBuilder !== true && canUseAgents && canCreateAgents;
+    !oneBuilder &&
+    agentsConfig != null &&
+    agentsConfig.disableBuilder !== true &&
+    canUseAgents &&
+    canCreateAgents;
   const canEdit =
     agent != null &&
     builderAvailable &&

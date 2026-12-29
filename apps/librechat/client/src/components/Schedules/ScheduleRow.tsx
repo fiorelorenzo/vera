@@ -12,7 +12,7 @@ import { getMessageTimestamp } from '~/utils';
 import ScheduleMCPRecovery from './ScheduleMCPRecovery';
 import Consent from './Consent';
 import { describeCadence, formatRunInstant } from './cadence';
-import { scheduleDisabledMCPLabel } from './errors';
+import { agentRecoveryPath, scheduleDisabledMCPLabel } from './errors';
 import { DISABLED_LOOK, DISABLED_REASON_LABELS, RUN_LOOK } from './status';
 import useScheduleActions from './useScheduleActions';
 
@@ -135,7 +135,9 @@ export default function ScheduleRow({
             outcomes={actions.mcpOutcomes}
             fallbackAgentId={schedule.agent_id}
             agentNames={{ [schedule.agent_id]: voice }}
-            onOpenAgent={(ownerId) => navigate(`/c/new?agent_id=${encodeURIComponent(ownerId)}`)}
+            onOpenAgent={(ownerId) =>
+              navigate(agentRecoveryPath(ownerId, agentsMap?.[ownerId]?.notOffered))
+            }
           />
         ) : undefined
       }

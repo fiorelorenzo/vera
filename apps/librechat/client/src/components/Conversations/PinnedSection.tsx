@@ -28,6 +28,7 @@ import {
 import useFavoritesData from '~/components/Nav/Favorites/useFavoritesData';
 import FavoriteItem from '~/components/Nav/Favorites/FavoriteItem';
 import { hidesFavorite } from '~/components/Nav/Favorites/voiceFavorites';
+import { useAgentsMapContext } from '~/Providers/AgentsMapContext';
 import { useLocalize, useLocalStorage } from '~/hooks';
 import { getSpecAgentAvatarURL, cn } from '~/utils';
 import { NotificationSeverity } from '~/common';
@@ -318,9 +319,10 @@ const PinnedSection = ({
   const { data: activeJobsData } = useActiveJobs();
   const favoritesData = useFavoritesData();
   const { data: startupConfig } = useGetStartupConfig();
-  /** Favourites hidden for the voice picker being off: while any is hidden the stored order is merged, never pruned, so their positions stay. */
+  const agentsMap = useAgentsMapContext();
+  /** Favourites hidden (`hidesFavorite`): while any is hidden the stored order is merged, never pruned, so their positions stay. */
   const hiddenFavorites = favoritesData.favorites.some((favorite) =>
-    hidesFavorite(startupConfig, favorite),
+    hidesFavorite(startupConfig, favorite, agentsMap),
   );
   /* Gated on success, not on the fetch having been attempted: a failed GET
    * still reports as fetched while leaving the order undefined, and merging
@@ -399,8 +401,8 @@ const PinnedSection = ({
     const entries: PinnedEntry[] = [];
     const seen = new Set<string>();
     for (const favorite of favoritesData.favorites) {
-      // With the voice picker off a favourite of another voice is not drawn (it stays stored, with its position).
-      if (hidesFavorite(startupConfig, favorite)) {
+      // A favourite that would start a chat the person is not offered is not drawn (it stays stored, with its position).
+      if (hidesFavorite(startupConfig, favorite, agentsMap)) {
         continue;
       }
       const key = favoriteEntryKey(favorite);
@@ -423,7 +425,7 @@ const PinnedSection = ({
       entries.push({ key, kind: 'convo', conversationId });
     }
     return entries;
-  }, [favoritesData.favorites, conversations, startupConfig]);
+  }, [favoritesData.favorites, conversations, startupConfig, agentsMap]);
 
   /** Stored keys order the entries they still resolve to; the rest append in
    *  natural order, so a stale order never hides an item. Kinds stay grouped —

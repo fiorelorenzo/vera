@@ -8,12 +8,13 @@ import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Copy, Trash2 } from 'lucide-react';
 import { Button } from '@librechat/client';
-import type { OwnAgent } from '~/data-provider';
+import type { OldAgent, OwnAgent } from '~/data-provider';
 import AgentSheet, { EMPTY_FIELDS, fieldsOf } from './AgentSheet';
 import { keptSheet, sheetKey, trialKey } from './sheetStorage';
 import { useAgentCopyQuery } from '~/data-provider';
 import { useAuthContext, useLocalize } from '~/hooks';
 import DeleteAgentDialog from './DeleteAgentDialog';
+import { OldAgentOffer } from './OldAgents';
 import { Loading } from '~/components/Loading';
 
 export function NewAgentPane() {
@@ -32,7 +33,7 @@ export function CopyAgentPane({ from, agents }: { from: string; agents: OwnAgent
   const copy = useAgentCopyQuery(kept ? null : from);
 
   if (kept) {
-    return <AgentSheet storageKey={key} initial={EMPTY_FIELDS} />;
+    return <AgentSheet storageKey={key} initial={EMPTY_FIELDS} filledFrom={from} />;
   }
   if (copy.data) {
     const source = agents.find((agent) => agent.id === from);
@@ -40,6 +41,10 @@ export function CopyAgentPane({ from, agents }: { from: string; agents: OwnAgent
       <AgentSheet
         storageKey={key}
         initial={fieldsOf(copy.data.draft)}
+        filledFrom={from}
+        without={copy.data.without}
+        unchecked={copy.data.unchecked}
+        asking={copy.data.asking}
         notCopied={copy.data.dropped.map(
           (server) => source?.lost?.find((each) => each.server === server)?.label ?? server,
         )}
@@ -73,9 +78,12 @@ export function CopyAgentPane({ from, agents }: { from: string; agents: OwnAgent
 export function EditAgentPane({
   agent,
   justSaved,
+  madeFrom,
 }: {
   agent: OwnAgent;
   justSaved?: { dropped: string[] };
+  /** The old builder's agent this one was just made from, still there. */
+  madeFrom?: OldAgent;
 }) {
   const localize = useLocalize();
   const navigate = useNavigate();
@@ -92,6 +100,7 @@ export function EditAgentPane({
         agent={agent}
         initial={fieldsOf(agent)}
         justSaved={justSaved}
+        savedExtra={madeFrom && <OldAgentOffer agent={madeFrom} />}
         menuRef={trigger}
         menuItems={[
           {

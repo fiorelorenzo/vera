@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'jotai';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRecoilCallback } from 'recoil';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { Button, useToastContext } from '@librechat/client';
 import { Constants, isForcedTemporaryRetention } from 'librechat-data-provider';
 import { submissionByIndex } from '@librechat/chat/react';
@@ -19,7 +19,7 @@ import {
   logger,
   clearMessagesCache,
 } from '~/utils';
-import { isOwnVoice } from '~/utils/ownAgents';
+import { isOwnAgentId, isOwnVoice } from '~/utils/ownAgents';
 import {
   usePrefetchConversationMessages,
   useGetConvoIdQuery,
@@ -29,7 +29,7 @@ import {
   useProjectQuery,
 } from '~/data-provider';
 import { useIdChangeEffect, useAppStartup, useNewConvo, useLocalize } from '~/hooks';
-import { ToolCallsMapProvider } from '~/Providers';
+import { ToolCallsMapProvider, useAgentsMapContext } from '~/Providers';
 import ChatView from '~/components/Chat/ChatView';
 import { mainTextareaId, NotificationSeverity } from '~/common';
 import useAuthRedirect from './useAuthRedirect';
@@ -63,6 +63,13 @@ export default function ChatRoute() {
   );
   const index = 0;
   const [searchParams, setSearchParams] = useSearchParams();
+  const agentsMap = useAgentsMapContext();
+  /* TENANT-ONLY: the agent a link asked for, kept while the address is consumed before the list of agents has arrived. */
+  const inAddress = searchParams.get('agent_id');
+  const [linked, setLinked] = useState(inAddress);
+  if (inAddress != null && inAddress !== linked) {
+    setLinked(inAddress);
+  }
   const { conversationId = '' } = useParams();
   const projectIdParam = searchParams.get('projectId');
   const chatProjectId = isValidChatProjectId(projectIdParam) ? projectIdParam : null;
@@ -167,6 +174,17 @@ export default function ChatRoute() {
     }
   }, [conversationId, isTemporaryChat, setIsTemporary, forceTemporaryChat]);
 
+  /* TENANT-ONLY: with one builder, an old address of an agent the person is no longer offered leads to the Agents page. The
+   * list of agents is the head's answer to which they are (`agentsMap`), so nothing is said before it arrives. */
+  const offeredNowhere =
+    startupConfig?.ownAgents === true &&
+    conversationId === Constants.NEW_CONVO &&
+    linked?.startsWith('agent_') === true &&
+    !isOwnAgentId(linked) &&
+    (inAddress === linked || conversation?.agent_id === linked) &&
+    agentsMap != null &&
+    (!agentsMap[linked] || agentsMap[linked]?.notOffered === true);
+
   /** This effect is mainly for the first conversation state change on first load of the page.
    *  Adjusting this may have unintended consequences on the conversation state.
    */
@@ -202,7 +220,8 @@ export default function ChatRoute() {
         (!hasSetConversation.current || newConvoNeedsInit || defaultMoved || routeState.pending)) ??
       false;
     // Configuration and permissions resolve independently of discovery.
-    if (!shouldSetConvo) {
+    /* TENANT-ONLY: setting a chat up writes the address, which would take the redirect back. */
+    if (!shouldSetConvo || offeredNowhere) {
       return;
     }
 
@@ -319,6 +338,7 @@ export default function ChatRoute() {
     queryClient,
     conversation?.chatProjectId,
     conversation?.conversationId,
+    offeredNowhere,
   ]);
 
   if (!isAuthenticated) {
@@ -332,6 +352,10 @@ export default function ChatRoute() {
   // if conversationId is null
   if (!conversationId) {
     return null;
+  }
+
+  if (offeredNowhere) {
+    return <Navigate to="/agents" replace />;
   }
 
   const routeFailure =

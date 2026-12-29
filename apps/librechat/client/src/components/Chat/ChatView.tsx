@@ -127,7 +127,14 @@ function ChatViewPane({
   const agentsMap = useAgentsMapContext();
   const assistantsMap = useAssistantsMapContext();
   const selectedAgents = useMemo(
-    () => (target.agent ? { ...agentsMap, [target.agent.id]: target.agent } : agentsMap),
+    () =>
+      target.agent
+        ? {
+            ...agentsMap,
+            /* TENANT-ONLY: what the list says of it (`notOffered`) is not in the agent read by id. */
+            [target.agent.id]: { ...agentsMap?.[target.agent.id], ...target.agent },
+          }
+        : agentsMap,
     [agentsMap, target.agent],
   );
   const selectedAssistants = useMemo(

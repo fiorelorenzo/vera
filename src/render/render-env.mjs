@@ -289,6 +289,10 @@ const voiceAgentsValue = (tenant, agentIds) => {
   return `'${JSON.stringify(byAgent).replaceAll("'", "\\u0027")}'`;
 };
 
+/** `TENANT_SYNCED_AGENTS`: every agent id the sync keeps (`agents.json`), removed voices' too, which the head never takes for a person's own. */
+const syncedAgentsValue = (agentIds) =>
+  `'${JSON.stringify(Object.values(agentIds ?? {}).filter((agent) => typeof agent === "string" && agent)).replaceAll("'", "\\u0027")}'`;
+
 /** `TENANT_HELPER_JOBS`: `{ "<helper agent id>": "browser" | "reading" | "desktop" }`, the job of each helper agent, which the Settings service answers a model for. */
 const helperJobsOf = (tenant, agentIds) =>
   Object.fromEntries(
@@ -459,6 +463,7 @@ function templateValues(tenant, { agentIds = {} } = {}) {
     // Only read inside the `skillsLibrary` block: the people directory of the skills service's working copy, and the voice each agent is.
     peopleSkillsDir: PEOPLE_SKILLS_MOUNT,
     voiceAgentsJson: voiceAgentsValue(tenant, agentIds),
+    syncedAgentsJson: syncedAgentsValue(agentIds),
     firstVoice: lendingVoice(tenant)?.id ?? "",
     projectsVoice: reachingVoice(tenant)?.id ?? "",
     skillsUrl: `http://127.0.0.1:${tenant.skills?.port ?? 8323}`,

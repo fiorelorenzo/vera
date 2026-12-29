@@ -189,7 +189,7 @@ access:
   owner: owner@example.com        # required: an administrator, and the person older records belong to
   ownerUserId: 64f0c0ffee0000000000abcd   # the owner's id in the head; the installer writes it once the first admin exists
   sessionDays: 90                 # days a person stays signed in (the refresh token's lifetime), 1 to 365; unset is 90
-  agents: central                 # central | personal
+  agents: central                 # central | personal; ignored with the head's VERA_OWN_AGENTS on: remove it
   ownAccounts: by-permission      # machines, plans and GitHub need their permission too (`veractl install` writes it)
   member: { grants: [], voices: ["*"], connectors: ["*"] }   # what everyone in no declared role may do
 roles:
@@ -199,6 +199,8 @@ roles:
     voices: [support]
     connectors: [crm]
 ```
+
+**`access.agents` and one builder.** With the head's `VERA_OWN_AGENTS` on, everybody makes agents on the Agents page and `access.agents` decides nothing: the file still loads with `central` or `personal`, and `veractl doctor` and Settings say to remove the line. Before removing it from a `personal` file, take `AGENTS.CREATE` and `MARKETPLACE.USE` out of the roles that name them: without the line the file is `central`, which refuses both. The agents people made with the old builder keep working where they are used, and the Agents page offers to bring them over (`docs/develop/head/new-chat.md`, "Agents made with the old builder").
 
 This is the model of who may do what; [multi-user.md](../administer/multi-user.md) explains it in full: grants (`settings.read`, `settings.write`, `credentials.write`, `users.manage`, `browser.use`, `outside.connect`, `skills.create`, `connectors.add_supported`, `connectors.add_custom`, `browsers.add`, `secrets.write`, `sharing`, `sharing.guests`, and the `accounts.*` of [connecting one's own accounts](../administer/multi-user.md#connecting-ones-own-accounts)), `sections`, `voicePicker`, `models`, and what the loader refuses. `roles[].capabilities` and `roles[].system` carry the head's own per-feature and admin permissions (validated against the head's lists); a role holds exactly what it names. A role name must not be `user`, `admin`, `members` or `permissions`, and one person holds exactly one role. At most one role is `admin: true`, and it carries no grants of its own.
 

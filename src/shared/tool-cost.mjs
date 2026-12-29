@@ -42,7 +42,7 @@ import { ownerUserIdOf } from "../tenant/scope.mjs";
 import { loadTenant } from "../tenant/tenant.mjs";
 import { BANK_PLACEHOLDER, bankFor, personalServer, userKeyOf } from "../tenant/memory-bank.mjs";
 import { contractOf } from "../tenant/tool-contracts.mjs";
-import { headAgents } from "./head-agents.mjs";
+import { headAgents, SYNC_HEADERS } from "./head-agents.mjs";
 
 // The rendered config (`veractl render`'s `librechat.yaml` in the tenant's state dir, or
 // `LIBRECHAT_CONFIG`), resolved when a function needs it so importing this module needs no tenant.
@@ -353,7 +353,7 @@ async function appHeaders() {
   const { token } = await headSession({ base: BASE, email, password, file: headSessionFile(loginFile) });
   // LibreChat's `uaParser` middleware answers `Illegal request` to anything without a
   // browser user-agent, so a script has to look like one.
-  cachedHeaders = { authorization: `Bearer ${token}`, "user-agent": BROWSER_UA };
+  cachedHeaders = { authorization: `Bearer ${token}`, "user-agent": BROWSER_UA, ...SYNC_HEADERS };
   return cachedHeaders;
 }
 

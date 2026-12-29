@@ -12,8 +12,21 @@ export default function InstallationCheck({ lang }: { lang: string }) {
   const localize = useLocalize();
   const health = useHealth();
   const data = health.data;
+  /* A line of the file that does nothing is said whether or not the check that runs every minute is on. */
+  const warnings = (data?.warnings ?? []).map(({ code, roles }) => (
+    <Callout key={code} tone="warn" role="status" className="mt-2">
+      <p>{localize('com_tenant_settings_health_access_agents')}</p>
+      {roles.length > 0 ? (
+        <p className="mt-1">
+          {localize('com_tenant_settings_health_access_agents_roles', { roles: roles.join(', ') })}
+        </p>
+      ) : null}
+    </Callout>
+  ));
   if (!data || !data.enabled) {
-    return null;
+    return warnings.length > 0 ? (
+      <Block title={localize('com_tenant_settings_health_title')}>{warnings}</Block>
+    ) : null;
   }
   const broken = data.checks.filter((check) => check.status === 'broken');
   const checkedAt = data.checkedAt
@@ -48,6 +61,7 @@ export default function InstallationCheck({ lang }: { lang: string }) {
             </p>
           </Callout>
         )}
+        {warnings}
         {data.stale && data.checkedAt !== null ? (
           <Callout tone="warn" role="status" className="mt-2">
             {localize('com_tenant_settings_health_stale')}
