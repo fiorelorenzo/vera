@@ -30,6 +30,7 @@ const STRINGS = {
       temporary: "Temporary chat",
       waitingQuestion: "A question is waiting.",
       question: "A question for you",
+      shared: (by) => `${by} shared this with you.`,
       reply: { ready: "The reply is ready.", interrupted: "Answer interrupted. Run it again." },
       approval: { of: (what) => `To approve: ${what}.`, bare: "An action waits for your approval." },
       confirm: {
@@ -614,6 +615,7 @@ const STRINGS = {
       temporary: "Chat temporanea",
       waitingQuestion: "C'è una domanda in attesa.",
       question: "Una domanda per te",
+      shared: (by) => `${by} ha condiviso con te.`,
       reply: { ready: "La risposta è pronta.", interrupted: "Risposta interrotta. Da rilanciare." },
       approval: { of: (what) => `Da approvare: ${what}.`, bare: "Un'azione aspetta la tua approvazione." },
       confirm: {

@@ -59,6 +59,7 @@ import { decideGate } from "./approval-decisions.mjs";
 import { createMachineAsks } from "./machine-ask.mjs";
 import { typedSecrets } from "../../secrets/secret-schema.mjs";
 import { createMachineNotify } from "./machine-notify.mjs";
+import { createShareNotify } from "./share-notify.mjs";
 import { deliverNotices } from "./notices.mjs";
 import { browserControl, profileForCdpPort } from "./handoff-control.mjs";
 import { createScreenRoute } from "./screen-route.mjs";
@@ -261,6 +262,8 @@ const machineAsks = createMachineAsks({
 
 // A connected machine's notifications to its person.
 const machineNotify = createMachineNotify({ push: pushToEveryDevice, words: () => notificationsIn(tenantLocale()) });
+// A person added by name to a project or a shared chat.
+const shareNotify = createShareNotify({ push: pushToEveryDevice, words: () => notificationsIn(tenantLocale()) });
 
 // The questions the head answers in its own cards: a password request, and a gate of the store.
 const headAsks = createHeadAsks({
@@ -660,6 +663,8 @@ const server = createServer(async (req, res) => {
     "/head/ask/machine/close": [machineAsks.close, undefined],
     "/head/lease/machine": [machineAsks.lease, undefined],
     "/head/notify/machine": [machineNotify.send, undefined],
+    // The person told is the one added: no capability (`share-notify.mjs`).
+    "/head/notify/share": [shareNotify.send, undefined],
   };
   const [headRoute, headCapability] = headRoutes[req.url] ?? [];
   if (headRoute && req.method === "POST") {
