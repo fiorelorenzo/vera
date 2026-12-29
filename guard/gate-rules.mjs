@@ -456,6 +456,22 @@ const SECTION_NOUN = /^(pagamenti|payments|abbonament[oi]|subscriptions?|bonific
 const HISTORY_LABEL = /^(cronologia|storico|elenco|lista|archivio|registro|history|list\s+of|receipts?|ricevut[ae]|past)\b|\b(history|cronologia|storico|receipts?|ricevut[ae])$/i;
 const SINGULAR_MONEY = /^(pagamento|payment|bonifico|ordine|order|acquisto|purchase)$/i;
 
+// An entry of a list (a message, a search result, a document) is named by its contents: who, about what, when, how it begins.
+// Money and deletion words there say what it is ABOUT, and clicking it opens it. The page chooses roles and names, so the shape
+// is narrow: one of these roles, a long name, a time, a date or a result's address in it, and no call to action at either end.
+const ENTRY_ROLES = new Set(["row", "option", "article", "link"]);
+const ENTRY_MIN_NAME = 40;
+const MONTH = "(?:jan(?:uary)?|feb(?:ruary|braio)?|mar(?:ch|zo)?|apr(?:il|ile)?|may|june?|july?|aug(?:ust)?|sep(?:t|tember)?|oct(?:ober)?|nov(?:ember|embre)?|dec(?:ember)?|gen(?:naio)?|mag(?:gio)?|giu(?:gno)?|lug(?:lio)?|ago(?:sto)?|set(?:tembre)?|ott(?:obre)?|dic(?:embre)?)";
+const ENTRY_STAMP = new RegExp(
+  `\\b(?:[01]?\\d|2[0-3]):[0-5]\\d\\b|\\b\\d{1,2}([/.-])\\d{1,2}\\1(?:\\d{4}|\\d{2})\\b|\\b\\d{4}-\\d{2}-\\d{2}\\b|\\b\\d{1,2}\\s+${MONTH}\\b|\\b${MONTH}\\.?\\s+\\d{1,2}\\b|https?://\\S|\\S\\s›\\s+\\S`,
+  "i",
+);
+const OPENS_WITH_ACTION = new RegExp(`^[^\\p{L}]*(?:${ACTION_WORDING.source})`, "iu");
+// The verb, at most one word after it, and then only amounts and punctuation: "Paga ora", "Conferma bonifico 49,00 €".
+const CLOSES_WITH_ACTION = new RegExp(`(?:${ACTION_WORDING.source})(?:\\s+\\p{L}+)?(?:\\s*(?:[€$£]|EUR|USD|GBP|CHF|\\d[\\d.,]*(?![\\d.,])))*[^\\p{L}\\d]*$`, "iu");
+const isListEntry = (role, name) => ENTRY_ROLES.has(role) && name.length >= ENTRY_MIN_NAME && ENTRY_STAMP.test(name)
+  && !OPENS_WITH_ACTION.test(name) && !CLOSES_WITH_ACTION.test(name);
+
 // A page whose address is itself a place where something irreversible is confirmed. Matched on the path only: the host
 // is no evidence (`billing-cost.console.alibabacloud.com` is where invoices are READ), and the old `\b` after a slash
 // matched the `//` of the scheme.
@@ -570,18 +586,21 @@ export function judgeCall(facts, { classes, money = [] }) {
     const name = typoApostrophe(e.name);
     const context = typoApostrophe(e.context);
     const whole = name.trim().replace(/[.:!]+$/, "");
-    const button = String(e.role).toLowerCase() === "button";
+    const role = String(e.role).toLowerCase();
+    const button = role === "button";
+    const plain = name.replace(BIDI, "").trim();
+    // Only on a page known not to move money: there every name is read.
+    const opensAnEntry = tool === "click" && Boolean(target.page?.url) && !onMoneyPage && isListEntry(role, plain);
     if (button && SINGULAR_MONEY.test(whole)) hit("label:money-noun", /bonific/i.test(whole) ? "payoutOrBank" : "purchase");
     const section = button ? SECTION_NOUN.test(whole) || HISTORY_LABEL.test(whole) : true;
-    if (!section || ACTION_WORDING.test(name)) classHits(name);
+    if (!opensAnEntry && (!section || ACTION_WORDING.test(name))) classHits(name);
     // The dialog or form an element sits in says what it is for, by its verbs: a dialog called "Pagamenti" says nothing.
     if (!BACK_OUT.test(name.trim()) && ACTION_WORDING.test(context)) classHits(context);
-    const plain = name.replace(BIDI, "").trim();
     const hint = SHORTCUT_HINT.exec(plain)?.[0] ?? "";
     const verb = plain.slice(0, plain.length - hint.length).replace(/[.!]+$/, "");
     if ((SEND_LABEL.test(verb) || (button && /^posta$/i.test(verb)))
       && (SENDS_ON_ENTER.test(hint) || COMPOSE.test(`${pageText} ${context}`) || (!REPLY.test(verb) && (isMessagePage(target.page?.url) || SOCIAL.test(site))))) hit("label:send", "sendOnBehalf");
-    if (onMoneyPage && COMMIT_ROLES.has(String(e.role).toLowerCase()) && !BACK_OUT.test(name.trim()) && COMMIT_VERB.test(name)) hit("label:commit-on-action-page", "moneyActionPage");
+    if (onMoneyPage && COMMIT_ROLES.has(role) && !BACK_OUT.test(name.trim()) && COMMIT_VERB.test(name)) hit("label:commit-on-action-page", "moneyActionPage");
   };
   // Enter, or a line break typed, in a message box sends: in a chat it does, in a mail it takes Ctrl or ⌘.
   if (target.enter && !target.enter.shift && (tool === "press_key" || tool === "type_text")) {
