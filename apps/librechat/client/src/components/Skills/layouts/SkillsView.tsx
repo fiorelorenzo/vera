@@ -51,7 +51,7 @@ export default function SkillsView() {
   /* TENANT-ONLY: somebody only in a team has no skills, and their profile and rules on this page. */
   if (person) {
     return (
-      <PageShell width="wide" title={localize('com_skills_rules_title')}>
+      <PageShell width="wide" title={localize('com_person_rules')}>
         <PersonRules />
       </PageShell>
     );
