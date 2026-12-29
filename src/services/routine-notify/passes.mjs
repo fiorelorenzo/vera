@@ -6,6 +6,7 @@
 import { readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { NO_DEVICE } from "../../shared/push-tags.mjs";
+import { PUSH_REFUSED } from "./notify.mjs";
 
 /** A user id goes into a file name: the head's ids are hex object ids; anything that is not plainly safe is refused. */
 const FILE_SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -48,13 +49,17 @@ export async function forgetGone({ stateDir, passes, exists }) {
 }
 
 /**
- * The sender of one pass: posts a message to `userId` alone, through that user's own sender. A notice that belongs to no conversation and has no device to
- * reach counts as handled: there is nowhere to put it, and the notices behind it must still go out.
+ * The sender of one pass: posts a message to `userId` alone, through that user's own sender; one with no `text` is pushed and not written. A notice that belongs to no conversation and has no device to
+ * reach counts as handled: there is nowhere to put it, and the notices behind it must still go out. A push with nothing written that every device
+ * refused throws `PUSH_REFUSED`, to be sent again.
  */
 export function sendFor({ say, strings, tenant, userId, log = () => {} }) {
   return async ({ text, conversationId, notification }) => {
     try {
-      return await say({ text, from: strings.from, conversationId, userId, notification }, { tenant });
+      const result = await say({ text, from: strings.from, conversationId, userId, notification, write: text != null }, { tenant });
+      const push = result?.push;
+      if (text == null && push?.sent === 0 && push.failed?.length) throw Object.assign(new Error(`the push was refused: ${push.failed.join(", ")}`), { code: PUSH_REFUSED });
+      return result;
     } catch (error) {
       if (error?.code !== NO_DEVICE) throw error;
       log({ level: "warn", msg: "notice dropped: no conversation and no device to notify", user: userId, error: String(error.message) });

@@ -286,8 +286,6 @@ const STRINGS = {
       // The first line of an answer that says a scheduled run has nothing to report: the notifier stays silent for it.
       quiet: "Nothing to report",
       success: (name) => `Scheduled run "${name}" is done.`,
-      // The same note with the first line of the answer, which is what the phone shows.
-      successLine: (name, line) => `${name}: ${line}`,
       failed: (name, error) => `Scheduled run "${name}" failed${error ? `: ${error.replace(/[.\s]+$/, "")}` : ""}. I will not repeat this until it works again or is switched off.`,
       approval: (name) => `Scheduled run "${name}" is waiting for your approval. It expires after 24 hours.`,
       interrupted: (name, error) => `Scheduled run "${name}" stopped without a result${error ? `: ${error}` : "."}`,
@@ -852,7 +850,6 @@ const STRINGS = {
       unnamed: "pianificazione senza nome",
       quiet: "Niente da segnalare",
       success: (name) => `L'esecuzione pianificata "${name}" è completata.`,
-      successLine: (name, line) => `${name}: ${line}`,
       failed: (name, error) => `L'esecuzione pianificata "${name}" è fallita${error ? `: ${error.replace(/[.\s]+$/, "")}` : ""}. Non lo ripeto finché non torna a funzionare o viene disattivata.`,
       approval: (name) => `L'esecuzione pianificata "${name}" aspetta la tua approvazione. Scade dopo 24 ore.`,
       interrupted: (name, error) => `L'esecuzione pianificata "${name}" si è fermata senza risultato${error ? `: ${error}` : "."}`,

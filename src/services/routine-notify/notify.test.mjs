@@ -18,11 +18,9 @@ async function runPlan(args) {
   return { ...result, sent };
 }
 
-test("a success posts into the run's own conversation", async () => {
-  const { sent } = await runPlan({ runs: [run("r1", "s1", "success", 1)] });
-  assert.equal(sent.length, 1);
-  assert.equal(sent[0].conversationId, "c-r1");
-  assert.match(sent[0].text, /Morning brief/);
+test("a success with an answer in its chat is pushed to that chat and writes nothing there", async () => {
+  const { sent } = await runPlan({ runs: [run("r1", "s1", "success", 1)], resultLines: { "c-r1": "Three stories" } });
+  assert.deepEqual(sent, [{ text: null, conversationId: "c-r1", notification: { from: "Morning brief", text: "Three stories" } }]);
 });
 
 test("a success says the first line of what came out when its chat has one, and only that run's", async () => {
@@ -30,9 +28,7 @@ test("a success says the first line of what came out when its chat has one, and 
     runs: [run("r1", "s1", "success", 1), run("r2", "s2", "success", 2)],
     resultLines: { "c-r1": "Three relevant stories on digital health", "c-r2": "" },
   });
-  assert.equal(sent[0].text, "Morning brief: Three relevant stories on digital health");
-  assert.equal(sent[0].conversationId, "c-r1");
-  assert.match(sent[1].text, /Inbox sweep.*is done/);
+  assert.deepEqual(sent.map((m) => [m.text, m.conversationId]), [[null, "c-r1"], [null, "c-r2"]]);
   assert.deepEqual(sent.map((m) => m.notification), [
     { from: "Morning brief", text: "Three relevant stories on digital health" },
     { from: "Inbox sweep", text: "The result is a card." },
@@ -282,19 +278,18 @@ test("the tenant's phrasebook decides the language of every message, switch-off 
     runs: [run("r1", "s1", "success", 1), run("r2", "s2", "requires_action", 2)],
     disabled: [{ id: "s2", name: "Inbox sweep", disabledReason: "mcp_reauth_required" }],
   };
-  const en = (await runPlan({ ...args, strings: chatStrings("en-US").routine })).sent.map((m) => m.text);
-  const it = (await runPlan({ ...args, strings: chatStrings("it-IT").routine })).sent.map((m) => m.text);
+  const written = async (strings) => (await runPlan({ ...args, strings })).sent.map((m) => m.text).filter(Boolean);
+  const en = await written(chatStrings("en-US").routine);
+  const it = await written(chatStrings("it-IT").routine);
   assert.deepEqual(en, [
-    'Scheduled run "Morning brief" is done.',
     'Scheduled run "Inbox sweep" is waiting for your approval. It expires after 24 hours.',
     'Schedule "Inbox sweep" is switched off because a tool it uses needs you to sign in again. Switch it back on from the schedules page when it is fixed.',
   ]);
   assert.deepEqual(it, [
-    'L\'esecuzione pianificata "Morning brief" è completata.',
     'L\'esecuzione pianificata "Inbox sweep" aspetta la tua approvazione. Scade dopo 24 ore.',
     'La pianificazione "Inbox sweep" è disattivata perché uno strumento che usa richiede un nuovo accesso. Riattivala dalla pagina delle pianificazioni quando è risolto.',
   ]);
-  const unnamed = await runPlan({ names: {}, runs: [run("r3", "zz", "success", 3)], strings: chatStrings("it").routine });
+  const unnamed = await runPlan({ names: {}, runs: [run("r3", "zz", "requires_action", 3)], strings: chatStrings("it").routine });
   assert.match(unnamed.sent[0].text, /pianificazione senza nome/);
 });
 
@@ -317,8 +312,8 @@ test("tick passes the phrasebook it is given down to the plan", async () => {
   const sent = [];
   const send = async (m) => { sent.push(m); };
   await tick({ store: fakeStore(), send, statePath, now: () => T(10) });
-  await tick({ store: fakeStore({ runs: [run("r1", "s1", "success", 20)] }), send, statePath, now: () => T(30), strings: chatStrings("it").routine });
-  assert.match(sent[0].text, /è completata/);
+  await tick({ store: fakeStore({ runs: [run("r1", "s1", "interrupted", 20)] }), send, statePath, now: () => T(30), strings: chatStrings("it").routine });
+  assert.match(sent[0].text, /senza risultato/);
 });
 
 test("one finished run and one failed run each produce exactly one push that opens their own conversation", async () => {
@@ -337,7 +332,7 @@ test("one finished run and one failed run each produce exactly one push that ope
 
   await tick({ store, send, statePath, now: () => T(30) });
   assert.deepEqual(posted.map((p) => p.conversationId), ["conv-ok", "conv-bad"]);
-  assert.match(posted[0].text, /Morning brief" is done/);
+  assert.equal(posted[0].text, null);
   assert.match(posted[1].text, /Inbox sweep" failed: Scheduled agent runs/);
 
   // The cursor is inclusive and the head touches `updatedAt` again when the schedule-side bookkeeping lands:
@@ -374,7 +369,7 @@ test("tick: the first line of each success to announce is read once, and a read 
     now: () => T(30),
   });
   assert.deepEqual(asked, [["c-r1"]], "only a success is asked about");
-  assert.match(sent[0].text, /Morning brief: Done: three items/);
+  assert.deepEqual(sent[0].notification, { from: "Morning brief", text: "Done: three items" });
 
   const statePath2 = join(dir, "state2.json");
   await tick({ store: base, send: async () => {}, statePath: statePath2, now: () => T(10) });
@@ -388,7 +383,7 @@ test("tick: the first line of each success to announce is read once, and a read 
     log: (e) => warned.push(e),
   });
   assert.equal(sent2.length, 1);
-  assert.match(sent2[0].text, /is done/);
+  assert.deepEqual([sent2[0].text, sent2[0].conversationId], [null, "c-r3"]);
   assert.ok(warned.some((e) => e.level === "warn" && /first line/.test(e.msg)));
 });
 
@@ -421,6 +416,14 @@ test("a run that waited for a connector that never answered is said by the conne
   const { messages } = planNotifications({ runs, disabled: [], names: { s1: "Morning brief" }, state: emptyState() });
   assert.match(messages[0].text, /mail did not answer/);
   assert.doesNotMatch(messages[0].text, /mcp_unavailable/);
+});
+
+test("a run that went without a connector writes a note only where its chat holds no answer", () => {
+  const runs = [{ _id: "r11", scheduleId: "s1", status: "success", conversationId: "c1", unanswered: ["mail"], updatedAt: T(1) }];
+  const noteWith = (line) => planNotifications({ runs, disabled: [], names: { s1: "Evening check" }, state: emptyState(), resultLines: { c1: line } }).messages[0];
+  assert.deepEqual([noteWith("Two replies").text, noteWith("Two replies").pushOnly], [null, true]);
+  assert.match(noteWith(null).text, /mail did not answer\./);
+  assert.match(noteWith("Nothing to report").text, /mail did not answer\./);
 });
 
 test("a run that went without a connector says so, even where its answer says there is nothing to report", () => {

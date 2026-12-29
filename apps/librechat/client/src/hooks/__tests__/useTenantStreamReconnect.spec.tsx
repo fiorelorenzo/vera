@@ -52,7 +52,10 @@ jest.mock('sse.js', () => ({
     return MockStream;
   },
 }));
-jest.mock('@librechat/client', () => ({ useToastContext: () => ({ showToast: jest.fn() }) }));
+const mockShowToast = jest.fn();
+jest.mock('@librechat/client', () => ({
+  useToastContext: () => ({ showToast: mockShowToast }),
+}));
 jest.mock('react-router-dom', () => ({ useLocation: () => ({ pathname: '/c/new' }) }));
 /** Both ways in: the inbox reads the helper, other readers the context itself. Not the real module: it imports half the app. */
 jest.mock('~/hooks/AuthContext', () => {
@@ -100,6 +103,26 @@ describe('the inbox stream', () => {
 
     unmount();
     expect(inbox()[1].closed).toBe(true);
+  });
+
+  it('toasts a notice about a chat that is not on screen, and reads that chat again', () => {
+    const queryClient = new QueryClient();
+    const read = jest.spyOn(queryClient, 'invalidateQueries');
+    const { unmount } = renderHook(() => useTenantInbox(true), {
+      wrapper: ({ children }: { children: React.ReactNode }) => (
+        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      ),
+    });
+    act(() =>
+      inbox()[0].fire('notice', {
+        data: JSON.stringify({ conversationId: 'c1', title: null, preview: 'Brief: Two replies' }),
+      }),
+    );
+    expect(mockShowToast).toHaveBeenCalledWith(
+      expect.objectContaining({ message: expect.stringContaining('Brief: Two replies') }),
+    );
+    expect(read).toHaveBeenCalledWith({ queryKey: ['messages', 'c1'] });
+    unmount();
   });
 
   it('opens it once, not twice, after an error, which sse.js follows with the close', () => {

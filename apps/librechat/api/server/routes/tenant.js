@@ -352,8 +352,10 @@ router.post('/inbox', express.json({ limit: '256kb' }), async (req, res) => {
     return;
   }
 
+  /** A notice writes nothing: the conversation already holds what it is about, and the open pages only toast its preview. */
+  const notice = req.body?.notice === true;
   const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
-  if (!text) {
+  if (!notice && !text) {
     return res.status(400).json({ error: 'text is required' });
   }
   const from =
@@ -368,8 +370,21 @@ router.post('/inbox', express.json({ limit: '256kb' }), async (req, res) => {
       typeof req.body?.conversationId === 'string' ? req.body.conversationId : null;
     /** Only the conversation the note names: with none, or one that is gone, nothing is written
      * anywhere else, and the sender notifies the person itself (`librechat-say.mjs`). */
-    if (!conversationId || !(await db.getConvo(userId, conversationId))) {
+    const convo = conversationId ? await db.getConvo(userId, conversationId) : null;
+    if (!convo) {
       return res.status(404).json({ error: 'no conversation to post into' });
+    }
+
+    if (notice) {
+      bus.emit('notice', {
+        at: Date.now(),
+        userId,
+        from,
+        conversationId,
+        title: convo.title ?? null,
+        preview,
+      });
+      return res.status(202).json({ conversationId });
     }
 
     const messageId = randomUUID();
@@ -622,6 +637,14 @@ router.get('/inbox/stream', requireJwtAuth, (req, res) => {
   };
   bus.on('reply', onReply);
 
+  /** Something in a chat is worth a toast, with no message written (a scheduled chat that succeeded). Not replayed on reconnect. */
+  const onNotice = ({ userId: theirs, ...notice }) => {
+    if (theirs === userId) {
+      write(notice, 'notice');
+    }
+  };
+  bus.on('notice', onNotice);
+
   const beat = setInterval(() => {
     if (!res.writableEnded) {
       res.write(': keepalive\n\n');
@@ -638,6 +661,7 @@ router.get('/inbox/stream', requireJwtAuth, (req, res) => {
     bus.off('message', onMessage);
     bus.off('resume', onResume);
     bus.off('reply', onReply);
+    bus.off('notice', onNotice);
   };
   trackStream(res, () => {
     cleanup();

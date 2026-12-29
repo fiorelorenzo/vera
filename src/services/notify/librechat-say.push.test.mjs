@@ -54,6 +54,14 @@ function recorder(overrides = {}) {
   };
 }
 
+test("a push with nothing written opens its conversation under the chat's tag, once per device", async () => {
+  const { say } = await import("./librechat-say.mjs");
+  const sent = [];
+  const send = async (subscription, message) => { sent.push([subscription.endpoint, message.tag, message.path, message.text]); return { ok: true, gone: false, status: 201, detail: "" }; };
+  await say({ conversationId: "c1", userId: ME, notification: { from: "Brief", text: "Three stories" }, write: false }, { now: NOW, send });
+  assert.deepEqual(sent, subs.map((s) => [s.endpoint, "chat-c1", "/c/c1", "Three stories"]));
+});
+
 test("an active desktop keeps the phone quiet now and schedules it behind the delay", async () => {
   setPresence({ mac: { kind: "desktop", active: true, at: NOW - 5_000, userId: ME } });
   const r = recorder();
