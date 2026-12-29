@@ -34,9 +34,12 @@ export function createStore({ mongo, ownerUserId }) {
       const rows = await db
         .collection("schedules")
         .find({ user: owner, enabled: false, deleting: { $ne: true }, disabledReason: { $exists: true, $ne: null } })
-        .project({ id: 1, name: 1, disabledReason: 1 })
+        .project({ id: 1, name: 1, disabledReason: 1, agent_id: 1, ownerDeletedAgent: 1 })
         .toArray();
-      return rows.map((r) => ({ id: r.id, name: r.name, disabledReason: r.disabledReason }));
+      // One the owner switched off by deleting its agent is no news to them. Once on another agent, it is told of as any.
+      return rows
+        .filter((r) => !(r.disabledReason === "agent_deleted" && r.ownerDeletedAgent === r.agent_id))
+        .map((r) => ({ id: r.id, name: r.name, disabledReason: r.disabledReason }));
     },
     /**
      * The first line of the newest answer each of these conversations holds, by conversation id; `""` for an answer that is only a card, `false`

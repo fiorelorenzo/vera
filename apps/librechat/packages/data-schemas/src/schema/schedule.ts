@@ -142,6 +142,10 @@ const scheduleSchema: Schema<IScheduleDocument> = new Schema(
         'project_required',
       ],
     },
+    /** The agent whose deletion by the schedule's owner switched it off; the notifier says nothing of that one. */
+    ownerDeletedAgent: {
+      type: String,
+    },
     nextRunAt: {
       type: Date,
     },

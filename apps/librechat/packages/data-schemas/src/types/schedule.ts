@@ -30,6 +30,8 @@ export interface ISchedule {
   cron?: string;
   enabled: boolean;
   disabledReason?: ScheduleDisabledReason;
+  /** The agent whose deletion by the owner switched the schedule off. */
+  ownerDeletedAgent?: string;
   nextRunAt?: Date;
   leaseUntil?: Date;
   leaseBy?: string;

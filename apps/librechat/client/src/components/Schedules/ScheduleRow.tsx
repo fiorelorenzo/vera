@@ -78,7 +78,12 @@ export default function ScheduleRow({
   const canInspectConsent = consentEnabled || schedule.hasMCPConsent === true;
   const next = useNextRun(schedule);
 
-  const voice = agentsMap?.[schedule.agent_id]?.name || schedule.agent_id;
+  /* An agent the loaded map does not hold is named in words, never by its id; nothing is claimed while it loads. */
+  const gone =
+    schedule.disabledReason === 'agent_deleted' || isOwnAgentId(schedule.agent_id)
+      ? 'com_ui_schedule_voice_deleted'
+      : 'com_ui_schedule_voice_unavailable';
+  const voice = agentsMap == null ? '' : agentsMap[schedule.agent_id]?.name || localize(gone);
   const lastRun = schedule.lastRun != null ? RUN_LOOK[schedule.lastRun.status] : null;
   const disabledLabel =
     schedule.disabledReason != null

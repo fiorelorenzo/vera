@@ -154,6 +154,8 @@ async function deleteOld(user, id) {
     const { AgentRefusal } = require('./tenantOwnAgents');
     throw new AgentRefusal(403, 'shared_with_role', 'an administrator removes the share first');
   }
+  /* Before the agent, which is all that answers a second ask after a failure. */
+  await db().disableSchedulesOfAgent(user.id, agent.id);
   await db().deleteAgent({ id: agent.id, author: user.id });
 }
 

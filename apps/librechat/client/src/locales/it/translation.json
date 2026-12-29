@@ -3732,6 +3732,8 @@
   "com_ui_schedule_runs_weekly": "Si esegue ogni settimana il {{days}} alle {{time}}",
   "com_ui_schedule_target_new_chat": "Ogni esecuzione avvia una nuova chat con questo agente",
   "com_ui_schedule_voice": "Agente",
+  "com_ui_schedule_voice_deleted": "Agente eliminato",
+  "com_ui_schedule_voice_unavailable": "Agente non disponibile",
   "com_ui_schedule_select_voice": "Scegli un agente",
   "com_ui_schedule_search_model": "Cerca un modello",
   "com_ui_schedule_search_voice": "Cerca agenti per nome",

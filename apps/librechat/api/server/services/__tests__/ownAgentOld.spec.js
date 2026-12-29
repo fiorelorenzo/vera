@@ -339,6 +339,7 @@ test('brings one over under its own name, and with the switch off what was is as
   await collection('Schedule').insertOne({
     user: ada._id,
     agent_id: 'agent_ledger',
+    enabled: true,
     updatedAt: at,
   });
   const snapshot = async () =>
@@ -355,7 +356,10 @@ test('brings one over under its own name, and with the switch off what was is as
   });
   expect((await db.listPersonAgents(ada.id)).map((record) => record.name)).toEqual(['Ledger']);
   expect(JSON.stringify(await collection('Agent').findOne({ id: 'agent_ledger' }))).toBe(agent);
-  await as(ada, () => old.deleteOld(ada, 'agent_ledger'));
-  delete process.env.VERA_OWN_AGENTS;
   expect(await snapshot()).toBe(before);
+  await as(ada, () => old.deleteOld(ada, 'agent_ledger'));
+  expect(await collection('Schedule').findOne({ agent_id: 'agent_ledger' })).toMatchObject({
+    enabled: false,
+    disabledReason: 'agent_deleted',
+  });
 });
