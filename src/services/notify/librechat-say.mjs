@@ -211,12 +211,16 @@ function parseArgs(argv) {
  * `notification` (`{ from, text }`, from `notifications.mjs`) is what the system notification says when it is not the message's own
  * preview: the chat keeps the whole note, the lock screen its subject and one fact.
  *
+ * `write: false` pushes `notification` for `conversationId` and writes nothing there: the chat already holds what it is about (a
+ * scheduled chat's answer). The push is the one a written message would have had.
+ *
  * Exported so the dispatch layer posts through one implementation instead of two.
  */
-export async function say({ text, from, conversationId, run, push = true, userId, preview: given, notification } = {}, pushDeps = {}) {
+export async function say({ text, from, conversationId, run, push = true, userId, preview: given, notification, write = true } = {}, pushDeps = {}) {
   const tenant = routingTenant(pushDeps);
   const full = String(text ?? "").trim();
-  if (!full) throw new Error("say: a message needs text");
+  if (write && !full) throw new Error("say: a message needs text");
+  if (!write && !(conversationId && notification)) throw new Error("say: a push with nothing written needs its conversation and its words");
   /** The chat message keeps its markdown; every plain-text surface (the toast, the system
    * notification) is given this one reduction instead of reducing it on its own. */
   const preview = typeof given === "string" && given.trim() ? given.trim() : plainPreview(full);
@@ -245,6 +249,25 @@ export async function say({ text, from, conversationId, run, push = true, userId
     }
     return { notified: true, push: outcome };
   };
+  /** The push that opens `id`, under its chat's tag. */
+  const pushFor = async (id) => {
+    try {
+      return await pushToSubscribers({
+        ...words(),
+        conversationId: id,
+        path: appPath({ conversationId: id }),
+        /** One notification per conversation, the newest replacing the older (a run's own words:
+         * one per run), so a handled one can be closed on every device by this name. */
+        tag: run && isTag(runTag(run)) ? runTag(run) : chatTag(id),
+      }, { ...pushDeps, tenant, userId });
+    } catch (error) {
+      /** A push that cannot be built (an id that is no tag) must not make a posted message look like
+       * a failed write, as a dead push endpoint does not. */
+      logPush(`push not sent: ${String(error.message ?? error)}`);
+      return { sent: 0, reason: String(error.message ?? error) };
+    }
+  };
+  if (!write) return { conversationId, push: await pushFor(conversationId) };
   if (!conversationId) return notify();
   const token = tokenFor(tenant, userId);
   const response = await fetch(ENDPOINT, {
@@ -261,23 +284,7 @@ export async function say({ text, from, conversationId, run, push = true, userId
     throw new Error(`inbox refused the message (${response.status}): ${payload.slice(0, 200)}`);
   }
   const result = JSON.parse(payload);
-  if (push) {
-    try {
-      result.push = await pushToSubscribers({
-        ...words(),
-        conversationId: result.conversationId,
-        path: appPath({ conversationId: result.conversationId }),
-        /** One notification per conversation, the newest replacing the older (a run's own words:
-         * one per run), so a handled one can be closed on every device by this name. */
-        tag: run && isTag(runTag(run)) ? runTag(run) : chatTag(result.conversationId),
-      }, { ...pushDeps, tenant, userId });
-    } catch (error) {
-      /** The message is durable: a push that cannot be built (an id that is no tag) must not make a
-       * posted message look like a failed write, as a dead push endpoint does not. */
-      logPush(`push not sent: ${String(error.message ?? error)}`);
-      result.push = { sent: 0, reason: String(error.message ?? error) };
-    }
-  }
+  if (push) result.push = await pushFor(result.conversationId);
   return result;
 }
 

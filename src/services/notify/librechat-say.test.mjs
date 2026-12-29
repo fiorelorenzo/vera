@@ -69,6 +69,14 @@ test("a message past the inbox body limit is cut on a word, marked, and still fi
   assert.equal(received[0].conversationId, "conv-1");
 });
 
+test("a push with nothing written posts no message, and needs its conversation", async () => {
+  received = [];
+  const result = await say({ conversationId: "conv-1", notification: { from: "Brief", text: "Three stories" }, write: false });
+  assert.deepEqual(received, []);
+  assert.equal(result.conversationId, "conv-1");
+  await assert.rejects(say({ notification: { from: "Brief", text: "x" }, write: false }), /needs its conversation/);
+});
+
 test("pushTitle: the persona's name, else the phrasebook's word in the tenant's language, else English", async () => {
   const { pushTitle } = await import("./librechat-say.mjs");
   assert.equal(pushTitle({ persona: { name: "Aria" }, locale: "it-IT" }), "Aria");

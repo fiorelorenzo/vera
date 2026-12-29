@@ -51,7 +51,7 @@ async function readResultLines(store, runs, state, log) {
 /**
  * @param {object} args
  * @param {{ runsSince: (cursor: Date) => Promise<any[]>, disabledSchedules: () => Promise<any[]>, scheduleNames: (ids: string[]) => Promise<Record<string,string>> }} args.store
- * @param {(m: {text: string, conversationId?: string}) => Promise<unknown>} args.send
+ * @param {(m: {text: string|null, conversationId?: string, notification?: {from: string, text: string}}) => Promise<unknown>} args.send
  * @param {string} args.statePath
  * @param {() => Date} [args.now]
  * @param {(event: object) => void} [args.log]

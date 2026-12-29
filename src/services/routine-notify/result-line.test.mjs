@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { firstLineOf, presentsCard, saysSomething, RESULT_LINE_MAX } from "./result-line.mjs";
 import { emptyState, planNotifications } from "./notify.mjs";
 import { chatStrings } from "../../render/chat-strings.mjs";
+import { notificationsIn } from "../notify/notifications.mjs";
 
 const parts = (...texts) => ({
   content: texts.map((text) => ({ type: "text", text })),
@@ -39,7 +40,7 @@ test("the model's own thinking is never the line", () => {
 const text = (value) => ({ type: "text", text: value });
 const call = (name) => ({ type: "tool_call", tool_call: { name, args: "{}" } });
 
-/** The notification of one successful run whose answer is `content`; null when nothing is sent. */
+/** What the phone shows of one successful run whose answer is `content`; null when nothing is sent. */
 function noteOf(...content) {
   const line = firstLineOf({ content }) ?? (presentsCard({ content }) ? "" : saysSomething({ content }) ? false : null);
   const [message] = planNotifications({
@@ -50,7 +51,7 @@ function noteOf(...content) {
     resultLines: { c1: line },
     strings: chatStrings("it").routine,
   }).messages;
-  return message.text;
+  return message.pushOnly ? message.notification.text : null;
 }
 
 test("the answer is read after its last step: the sentence before the first one is neither the marker's place nor the line sent", () => {
@@ -62,14 +63,14 @@ test("the answer is read after its last step: the sentence before the first one 
 
 test("an answer with no steps is read whole; a run that wrote only before its last step is still said done, one that wrote nothing is not", () => {
   assert.equal(noteOf(text("Niente da segnalare")), null);
-  assert.equal(noteOf(text("Niente da segnalare"), call("search_mcp_mail")), chatStrings("it").routine.success("Evening check"));
+  assert.equal(noteOf(text("Niente da segnalare"), call("search_mcp_mail")), notificationsIn("en").scheduleResult({ name: "Evening check", unread: true }).text);
   assert.equal(noteOf(call("search_mcp_mail")), null);
 });
 
 test("a presented card is part of the answer: the text before it is the line, a card with none only says the run is done", () => {
   const steps = [text("Controllo."), call("search_mcp_mail")];
   assert.match(noteOf(...steps, text("Due cose da vedere:"), call("present")), /Due cose da vedere/);
-  assert.equal(noteOf(...steps, call("present")), chatStrings("it").routine.success("Evening check"));
+  assert.equal(noteOf(...steps, call("present")), notificationsIn("en").scheduleResult({ name: "Evening check", line: "" }).text);
 });
 
 test("a long line is cut at a word with an ellipsis, inside the limit", () => {

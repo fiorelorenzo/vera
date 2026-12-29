@@ -9,8 +9,8 @@
 //
 // What gets a message, and why. Each carries the two words of its notification (`services/notify/notifications.mjs`): the
 // schedule's name and one fact.
-//   success          one short note, in the run's own conversation, so the push opens the result. It carries the first line of the
-//                    answer, which is what the phone shows, or says it is done when the answer is a card.
+//   success          a push alone, which opens the run's own conversation: the answer is already there, so nothing is written under
+//                    it. It carries the first line of the answer, or says it is done when the answer is a card.
 //                    A check with nothing to say sends nothing and is recorded as handled: an answer with no line and no card, or
 //                    one whose first line is exactly the locale's `quiet` marker.
 //   error            ONE message for the first failure after a success (or after a schedule was
@@ -78,8 +78,9 @@ export function emptyState() {
  *   only a card, `false` for one that wrote only before its last step, null for one with nothing to read; a chat with no entry has no saved answer yet. Null when the answers could not be read: each success then says it is done.
  * @param {typeof DEFAULT_STRINGS} [args.strings] `chatStrings(locale).routine`
  * @param {ReturnType<typeof notificationsIn>} [args.words] the notifications in the tenant's language
- * @returns {{ messages: Array<{key: string, text: string|null, notification?: {from: string, text: string}, conversationId?: string, apply: (state: ReturnType<typeof emptyState>) => void}> }}
- *   `apply` records one message as delivered. The caller applies them in order and stops at the
+ * @returns {{ messages: Array<{key: string, text: string|null, pushOnly?: boolean, notification?: {from: string, text: string}, conversationId?: string, apply: (state: ReturnType<typeof emptyState>) => void}> }}
+ *   `text` is written into the chat and pushed; `pushOnly` pushes `notification` and writes nothing; with neither, the run is only
+ *   recorded. `apply` records one message as delivered. The caller applies them in order and stops at the
  *   first send that fails, so an undelivered message is planned again on the next tick.
  */
 export function planNotifications({ runs, disabled, names, state, resultLines = {}, strings = DEFAULT_STRINGS, words = notificationsIn("en"), now = new Date() }) {
@@ -121,11 +122,14 @@ export function planNotifications({ runs, disabled, names, state, resultLines = 
       /** Something to read that is not the result's own line (`false`) is said like an answer that could not be read: it is in the chat. */
       const unread = resultLines === null || found === false;
       const line = found === false ? undefined : found;
-      const nothing = !unread && (line === undefined || line === null);
+      /** There is an answer in the chat for the push to open. */
+      const answered = run.conversationId != null && (unread || (line !== undefined && line !== null));
       messages.push({
         key,
         conversationId: run.conversationId,
-        text: nothing || isQuiet(line, strings) ? null : line ? strings.successLine(name, line) : strings.success(name),
+        text: null,
+        answered,
+        pushOnly: answered && !isQuiet(line, strings),
         notification: words.scheduleResult({ name, line, unread }),
         apply: (s) => { s.lastOutcome[run.scheduleId] = "success"; done(s); },
       });
@@ -151,7 +155,9 @@ export function planNotifications({ runs, disabled, names, state, resultLines = 
     if (missing) {
       const found = run.conversationId != null ? resultLines?.[run.conversationId] : undefined;
       const line = typeof found === "string" && !isQuiet(found, strings) ? found : "";
-      message.text = `${message.text ?? (run.status === "success" ? strings.success(name) : strings.failed(name, errorText(run, strings)))} ${missing}.`;
+      /* A success with an answer is pushed alone; with none, the chat says nothing and gets the note. */
+      if (message.answered) message.pushOnly = true;
+      else message.text = `${message.text ?? (run.status === "success" ? strings.success(name) : strings.failed(name, errorText(run, strings)))} ${missing}.`;
       message.notification = run.status === "success"
         ? words.scheduleResult({ name, line: `${missing}. ${line}`.trim() })
         : { ...message.notification, text: clipLine(`${missing}. ${message.notification.text}`, TEXT_MAX) };
@@ -176,7 +182,7 @@ export function planNotifications({ runs, disabled, names, state, resultLines = 
 /**
  * Applies the plan: sends each message with text, in order, records it, and stops at the first
  * send that throws (nothing after it is recorded, so it is planned again next tick). Silent
- * messages (`text: null`, a repeated failure) are recorded without a send.
+ * messages (no `text` and no `pushOnly`: a repeated failure, a quiet success) are recorded without a send.
  *
  * `persist(state)` is awaited after each recorded message; if it throws, delivery stops and the
  * error propagates (the caller must not keep sending into state it cannot save).
@@ -190,7 +196,7 @@ export async function deliver({ plan, state, send, persist = async () => {} }) {
   }
   let sent = 0;
   for (const message of plan.messages) {
-    if (message.text != null) {
+    if (message.text != null || message.pushOnly) {
       try {
         await send({ text: message.text, conversationId: message.conversationId, notification: message.notification });
       } catch (error) {
