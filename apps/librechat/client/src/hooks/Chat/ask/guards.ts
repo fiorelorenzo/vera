@@ -8,6 +8,7 @@ import {
 } from 'librechat-data-provider';
 import type { TConversation, TEndpointsConfig, Agent, Assistant } from 'librechat-data-provider';
 import type { QueryClient } from '@tanstack/react-query';
+import { OUTSIDER_AGENT_ID } from '~/utils/person';
 
 export { isHistoryRevalidating } from '@librechat/chat/react';
 
@@ -39,6 +40,8 @@ export function isTargetReady(
     const id = conversation?.agent_id;
     if (!id) return false;
     if (isEphemeralAgentId(id)) return !!conversation?.model;
+    /* TENANT-ONLY: the agent of somebody only in a team has no record to read: the head compiles it for each turn. */
+    if (id === OUTSIDER_AGENT_ID) return true;
     const agent = queryClient.getQueryState<Agent>([QueryKeys.agent, id]);
     return agent?.status === 'success' && agent.data?.id === id;
   }

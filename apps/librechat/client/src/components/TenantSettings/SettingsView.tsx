@@ -1,3 +1,4 @@
+import useIsPerson from '~/utils/person';
 import { useState } from 'react';
 import {
   Archive,
@@ -310,7 +311,9 @@ export default function SettingsView() {
   const { sees } = useTenantSections();
   const settingsContext = useSettingsContext();
   const [query, setQuery] = useState('');
-  const enabled = startupConfig?.settingsEnabled === true;
+  /* TENANT-ONLY: somebody only in a team has their own sections alone, and no word of the installation's settings is asked. */
+  const person = useIsPerson();
+  const enabled = startupConfig?.settingsEnabled === true && !person;
   const state = useSettingsState(enabled);
   /**
    * The team's skills are an area only where the skills service is configured, and Backup and Updates only where the service
@@ -351,14 +354,16 @@ export default function SettingsView() {
   const [note, setNote] = useState('');
   const [jobId, setJobId] = useState<string | null>(null);
 
-  const own: PersonArea[] = PERSON_AREAS.filter((a) =>
+  const offered: PersonArea[] = PERSON_AREAS.filter((a) =>
     a.offered({
-      settingsEnabled: enabled,
+      settingsEnabled: startupConfig?.settingsEnabled === true,
+      person,
       memoryBrowserEnabled: startupConfig?.memoryBrowserEnabled === true,
       outsideEnabled: startupConfig?.outsideEnabled === true,
       sees,
     }),
   );
+  const own = person ? offered.map((a) => ({ ...a, text: a.personText ?? a.text })) : offered;
   const { id: askedId, section, tab } = areaFor(params.get('area'));
   const knownOwn = own.find((a) => a.id === askedId);
   const knownAdmin = knownOwn ? undefined : areas.find((a) => a.id === askedId);

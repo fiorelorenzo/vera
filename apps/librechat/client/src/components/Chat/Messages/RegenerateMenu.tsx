@@ -19,6 +19,7 @@ import { answerModelRef } from './answerModel';
 import useVoiceSpecs from '~/hooks/Input/useVoiceSpecs';
 import { cn, getSpecAgentAvatarURL } from '~/utils';
 import { useLocalize } from '~/hooks';
+import useIsPerson from '~/utils/person';
 
 /**
  * The chevron beside Regenerate: `Rigenera con` lists the installation's voices by their marks and the models the person may
@@ -46,6 +47,8 @@ export default function RegenerateMenu({
   const { data: endpointsConfig } = useGetEndpointsQuery();
   const agentsMap = useAgentsMapContext();
   const menu = Ariakit.useMenuStore({ focusLoop: true, placement: 'top-start' });
+  /* TENANT-ONLY: the turn of somebody only in a team is rebuilt by the head, which takes no other model for one answer. */
+  const person = useIsPerson();
 
   const agentVoices = useMemo(
     () => voices.filter((spec) => spec.preset?.agent_id != null),
@@ -56,7 +59,7 @@ export default function RegenerateMenu({
   const modelRef = answerModelRef(message);
   const showAccountHeadings = groups.length > 1;
 
-  if (!offersVoices && !offersModels) {
+  if (person || (!offersVoices && !offersModels)) {
     return null;
   }
 

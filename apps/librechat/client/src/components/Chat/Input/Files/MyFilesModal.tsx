@@ -1,3 +1,4 @@
+import useIsPerson from '~/utils/person';
 import { useCallback, useRef } from 'react';
 import { FileSources, FileContext } from 'librechat-data-provider';
 import { OGDialog, OGDialogContent, OGDialogHeader, OGDialogTitle } from '@librechat/client';
@@ -16,6 +17,7 @@ export function MyFilesModal({
   triggerRef?: React.RefObject<HTMLElement | null>;
 }) {
   const localize = useLocalize();
+  const person = useIsPerson();
   const returnFocusRef = useRef<HTMLElement | null>(null);
 
   const captureReturnFocus = useCallback(() => {
@@ -43,12 +45,14 @@ export function MyFilesModal({
   return (
     <OGDialog open={open} onOpenChange={onOpenChange} triggerRef={returnFocusRef}>
       <OGDialogContent
-        title={localize('com_nav_my_files')}
+        title={localize(person ? 'com_person_attachments' : 'com_nav_my_files')}
         onOpenAutoFocus={captureReturnFocus}
         className="text-text-primary w-11/12 shadow-2xl"
       >
         <OGDialogHeader>
-          <OGDialogTitle>{localize('com_nav_my_files')}</OGDialogTitle>
+          <OGDialogTitle>
+            {localize(person ? 'com_person_attachments' : 'com_nav_my_files')}
+          </OGDialogTitle>
         </OGDialogHeader>
         <DataTable columns={columns} data={files} />
       </OGDialogContent>

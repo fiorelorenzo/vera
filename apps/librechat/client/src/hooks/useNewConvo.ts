@@ -1,3 +1,4 @@
+import useIsPerson from '~/utils/person';
 import { useCallback, useMemo } from 'react';
 import { useAtom, useSetAtom } from 'jotai';
 import { useQueryClient } from '@tanstack/react-query';
@@ -131,10 +132,13 @@ const useNewConvo = (index = 0) => {
   const { data: endpointsConfig = {} as TEndpointsConfig } = useGetEndpointsQuery();
   const queryClient = useQueryClient();
 
-  const hasAgentAccess = useHasAccess({
+  const agentsGranted = useHasAccess({
     permissionType: PermissionTypes.AGENTS,
     permission: Permissions.USE,
   });
+  /* TENANT-ONLY: somebody only in a team holds no permission, and their own agent is the one thing a chat of theirs runs. */
+  const person = useIsPerson();
+  const hasAgentAccess = agentsGranted || person;
 
   const { pauseGlobalAudio } = usePauseGlobalAudio(index);
   const { saveDrafts } = useChatSettings();

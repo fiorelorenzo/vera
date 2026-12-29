@@ -1,3 +1,4 @@
+import useIsPerson from '~/utils/person';
 import { useMemo } from 'react';
 import type { ReactNode } from 'react';
 import { PanelLeftClose } from 'lucide-react';
@@ -79,8 +80,9 @@ export function MemoryColumn({
 }) {
   const localize = useLocalize();
   const lang = useRecoilValue(store.lang);
-  /** The team archive has no map. */
-  const mapped = archive === 'mine';
+  /** The team archive has no map, and somebody only in a team is served none. */
+  const person = useIsPerson();
+  const mapped = archive === 'mine' && !person;
   const query = useMapLayout(mapped);
   const layout = mapped ? query.data?.layout : undefined;
   const lines = useMemo(() => projectLines(layout, tags), [layout, tags]);

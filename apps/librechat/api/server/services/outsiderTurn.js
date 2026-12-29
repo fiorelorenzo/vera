@@ -63,6 +63,30 @@ async function ownFiles(named, userId) {
   return found.length === ids.length ? found.map((file) => pick(file, FILE_FIELDS)) : null;
 }
 
+/**
+ * The model their picker chose for the chat: the one the chat keeps (`modelOverride`), or, for a chat not yet saved, the one the
+ * composer sends, which is then kept with it. Only a model of a vendor they hold a key of counts.
+ */
+async function chosenModel(req, body) {
+  const { conversationId } = body;
+  const isNew = typeof conversationId !== 'string' || conversationId === 'new';
+  const ref = isNew
+    ? req.body?.modelOverride
+    : (await require('~/models').getConvo(req.user.id, conversationId))?.modelOverride;
+  if (!ref) {
+    return;
+  }
+  const { personModelOf } = require('~/server/services/personApp');
+  const model = await personModelOf(req.user.id, ref);
+  if (model === undefined) {
+    return;
+  }
+  body.model = model;
+  if (isNew) {
+    body.modelOverride = ref;
+  }
+}
+
 /** Rebuilds the body of a chat request of somebody only in a team; anybody else's passes untouched. */
 async function outsiderTurn(req, res, next) {
   if (!isPerson(req.user)) {
@@ -85,6 +109,7 @@ async function outsiderTurn(req, res, next) {
         return res.status(404).json({ error: 'File not found' });
       }
     }
+    await chosenModel(req, body);
     const { OUTSIDER_AGENT_ID } = require('~/server/services/ownAgents');
     req.body = { ...body, endpoint: AGENTS_ENDPOINT, agent_id: OUTSIDER_AGENT_ID };
     return next();

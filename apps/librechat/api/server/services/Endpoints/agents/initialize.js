@@ -732,8 +732,9 @@ const initializeClientWithProvider = async ({
 
   /** TENANT-ONLY: the model of this turn, by conversation, then project, then the voice's own, and only one the
    *  person's role lists; the voice's stored agent is never touched, this is a per-run copy. */
+  /* Somebody only in a team: `outsiderTurn` chose the model, and left the one a new chat keeps in the body. */
   const modelChoice = isPerson(req.user)
-    ? { agent: storedPrimaryAgent }
+    ? { agent: storedPrimaryAgent, persist: req.body.modelOverride }
     : await resolveTurnModel({
         req,
         endpointOption,

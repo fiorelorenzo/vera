@@ -1,3 +1,4 @@
+import useIsPerson from '~/utils/person';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiBaseUrl, request } from 'librechat-data-provider';
 import type { MemoryArchive, PauseStatus, QuestionAnswer, QuestionsPage } from './types';
@@ -25,8 +26,11 @@ const retryFailed = (count: number, error: unknown) => {
  * administrator: the tab is not drawn then, and nothing is said about it.
  */
 export function useMemoryQuestions(archive: MemoryArchive) {
+  /* TENANT-ONLY: no question is served to somebody only in a team. */
+  const enabled = !useIsPerson();
   const query = useInfiniteQuery<QuestionsPage>({
     queryKey: [...QUESTIONS_KEY, archive],
+    enabled,
     queryFn: ({ pageParam }) =>
       request.get<QuestionsPage>(
         `${BASE}/questions?archive=${archive}&limit=${QUESTIONS_PAGE}&offset=${(pageParam as number | undefined) ?? 0}`,
@@ -50,7 +54,7 @@ export function useMemoryQuestions(archive: MemoryArchive) {
     settled: first?.settled ?? [],
     settledCount: first?.settledCount ?? 0,
     dismissedCount: first?.dismissedCount ?? 0,
-    unavailable: query.isError && (status === 403 || status === 404),
+    unavailable: !enabled || (query.isError && (status === 403 || status === 404)),
   };
 }
 

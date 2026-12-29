@@ -188,6 +188,8 @@ export interface ComposerPaletteProps {
   entries: readonly PaletteEntryView[];
   /** The composer box the popover anchors to, so it matches its width. */
   anchorRef: React.RefObject<HTMLElement | null>;
+  /** TENANT-ONLY: what the search field reads where there is nothing but attaching to find. */
+  searchLabel?: string;
 }
 
 /**
@@ -224,6 +226,7 @@ function Palette({
   canAttach,
   entries,
   anchorRef,
+  searchLabel,
 }: ComposerPaletteProps): React.JSX.Element {
   const localize = useLocalize();
   const { renderPaletteList, usePaletteSources } = useComposerHost();
@@ -1368,8 +1371,8 @@ function Palette({
                     : undefined
                 }
                 aria-describedby={helpId}
-                aria-label={localize('com_ui_composer_palette_search')}
-                placeholder={localize('com_ui_composer_palette_search')}
+                aria-label={searchLabel ?? localize('com_ui_composer_palette_search')}
+                placeholder={searchLabel ?? localize('com_ui_composer_palette_search')}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 onKeyDown={handleKeyDown}

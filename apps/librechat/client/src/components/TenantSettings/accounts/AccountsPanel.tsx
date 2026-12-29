@@ -1,3 +1,4 @@
+import useIsPerson from '~/utils/person';
 import { useMemo, useState } from 'react';
 import { Plus, UserRoundCheck } from 'lucide-react';
 import { Button, EmptyState } from '@librechat/client';
@@ -34,6 +35,8 @@ export function useOfferedServices(): Service[] {
 export default function AccountsPanel({ lang }: { lang?: string }) {
   const t = useLocalize();
   const accounts = useAccounts();
+  /* TENANT-ONLY: somebody only in a team has keys alone, and no role that gives them anything else. */
+  const person = useIsPerson();
   const allowed = useAccountAllowed('plan');
   const noPermission = useNoPermissionText();
   const offered = useOfferedServices();
@@ -75,7 +78,7 @@ export default function AccountsPanel({ lang }: { lang?: string }) {
   const add = (
     <Button type="button" className="min-h-11" disabled={!canAdd} onClick={() => setAdding({})}>
       <Plus aria-hidden="true" className="mr-2 h-4 w-4" />
-      {t('com_ui_accounts_add')}
+      {t(person ? 'com_person_key_add' : 'com_ui_accounts_add')}
     </Button>
   );
 
@@ -93,8 +96,8 @@ export default function AccountsPanel({ lang }: { lang?: string }) {
       {list.length === 0 && mine.length === 0 ? (
         <EmptyState
           icon={UserRoundCheck}
-          title={t('com_ui_accounts_empty_title')}
-          description={t('com_ui_accounts_empty')}
+          title={t(person ? 'com_person_keys_empty_title' : 'com_ui_accounts_empty_title')}
+          description={t(person ? 'com_person_keys_empty' : 'com_ui_accounts_empty')}
           action={add}
         />
       ) : (

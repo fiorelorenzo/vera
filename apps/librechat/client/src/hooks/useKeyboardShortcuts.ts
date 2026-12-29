@@ -1,3 +1,4 @@
+import useIsPerson from '~/utils/person';
 import { useCallback, useEffect, useMemo } from 'react';
 import { useSetAtom } from 'jotai';
 import copy from 'copy-to-clipboard';
@@ -316,6 +317,35 @@ export type ShortcutAction = ShortcutDefinition & {
 };
 
 const shortcutActionIds = Object.keys(shortcutDefinitions) as ShortcutActionId[];
+
+/** TENANT-ONLY: the shortcuts of what somebody only in a team has; every other one opens or acts on the installation's. */
+const PERSON_SHORTCUTS: ReadonlySet<ShortcutActionId> = new Set([
+  'showShortcuts',
+  'newChat',
+  'focusChat',
+  'copyLastResponse',
+  'uploadFile',
+  'toggleSidebar',
+  'openSettings',
+  'stopGenerating',
+  'regenerateResponse',
+  'editLastMessage',
+  'copyLastCode',
+  'scrollToTop',
+  'scrollToBottom',
+  'deleteConversation',
+  'submitMessage',
+  'continueResponse',
+  'openFiles',
+]);
+
+function useShortcutIds(): ShortcutActionId[] {
+  const person = useIsPerson();
+  return useMemo(
+    () => (person ? shortcutActionIds.filter((id) => PERSON_SHORTCUTS.has(id)) : shortcutActionIds),
+    [person],
+  );
+}
 
 function getMainScrollContainer(): Element | null {
   const end = document.getElementById('messages-end');
@@ -955,14 +985,15 @@ export function useShortcutActions(): ShortcutAction[] {
     ],
   );
 
+  const ids = useShortcutIds();
   return useMemo(
     () =>
-      shortcutActionIds.map((id) => ({
+      ids.map((id) => ({
         id,
         ...shortcutDefinitions[id],
         run: handlers[id],
       })),
-    [handlers],
+    [handlers, ids],
   );
 }
 
@@ -1009,10 +1040,11 @@ export function useShortcutBindings(): {
   const [overrides, setOverrides] = useRecoilState(store.customShortcuts);
 
   const resolvedBindings = useMemo(() => resolveShortcutBindings(overrides), [overrides]);
+  const ids = useShortcutIds();
 
   const bindings = useMemo<ShortcutBindingInfo[]>(
     () =>
-      shortcutActionIds.map((id) => {
+      ids.map((id) => {
         const def = shortcutDefinitions[id];
         const override = overrides[id];
         const binding = resolvedBindings.get(id) ?? null;
@@ -1024,7 +1056,7 @@ export function useShortcutBindings(): {
           labelKey: def.labelKey,
         };
       }),
-    [overrides, resolvedBindings],
+    [ids, overrides, resolvedBindings],
   );
 
   const bindingMap = useMemo<Map<string, ShortcutActionId>>(() => {
