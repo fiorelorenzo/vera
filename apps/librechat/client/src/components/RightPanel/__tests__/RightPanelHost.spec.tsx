@@ -5,6 +5,7 @@ import { RecoilRoot, useRecoilState, useRecoilValue } from 'recoil';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { BrowserLiveContext } from '~/components/Chat/BrowserPanel/BrowserLiveContext';
 import type { BrowserLiveValue } from '~/components/Chat/BrowserPanel/BrowserLiveContext';
+import GuideSources from '~/components/Guide/GuideSources';
 import store from '~/store';
 import { RightPanelProvider } from '../RightPanelContext';
 import RightPanelHost from '../RightPanelHost';
@@ -44,6 +45,33 @@ jest.mock('~/components/Chat/Asks/QuestionsPanel', () => ({
     return <div data-testid="questions-body" />;
   },
 }));
+
+jest.mock('~/components/Guide/GuidePanel', () => ({
+  __esModule: true,
+  default: () => <div data-testid="guide-body" />,
+}));
+jest.mock('~/components/Guide/api', () => ({
+  useGuide: () => ({
+    data: {
+      pages: [
+        { id: 'use/memory', title: 'Memory' },
+        { id: 'use/files', title: 'Files' },
+      ],
+    },
+  }),
+}));
+
+const readOf = (page: string) =>
+  [
+    {
+      type: 'tool_call',
+      tool_call: {
+        name: 'read_file',
+        args: JSON.stringify({ path: `skills/how-vera-works/references/en-${page}.md` }),
+        output: 'File: a.md\n\n1 | # Page',
+      },
+    },
+  ] as never;
 
 const live = { state: null } as unknown as BrowserLiveValue;
 
@@ -153,6 +181,27 @@ describe('one panel at a time', () => {
     const body = await screen.findByTestId('browser-body');
     fireEvent.keyDown(body, { key: 'Escape' });
     await waitFor(() => expect(slot()).toBeNull());
+  });
+
+  it('gives the focus back to the row of the guide pressed last', async () => {
+    mount('/c/new', {
+      extra: (
+        <>
+          <GuideSources content={readOf('memory')} writing={false} />
+          <GuideSources content={readOf('files')} writing={false} />
+        </>
+      ),
+    });
+    const [first, second] = screen.getAllByTestId('guide-source');
+    for (const row of [first, second]) {
+      row.focus();
+      fireEvent.click(row);
+      await screen.findByTestId('guide-body');
+    }
+    second.blur();
+    fireEvent.keyDown(screen.getByTestId('guide-body'), { key: 'Escape' });
+    await waitFor(() => expect(slot()).toBeNull());
+    expect(document.activeElement).toBe(second);
   });
 
   it('does not close on Escape while the screen view has focus', async () => {

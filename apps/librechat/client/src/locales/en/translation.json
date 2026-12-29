@@ -10166,5 +10166,6 @@
   "com_guide_none": "No page has these words.",
   "com_guide_failed": "The guide could not be loaded.",
   "com_guide_missing": "This page is not in your guide.",
-  "com_guide_first_chat": "Read in the guide: Your first chat"
+  "com_guide_first_chat": "Read in the guide: Your first chat",
+  "com_guide_source": "From the guide"
 }
