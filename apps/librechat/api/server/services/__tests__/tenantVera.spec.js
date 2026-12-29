@@ -189,6 +189,11 @@ describe('the look', () => {
       vera: { character: 'nora', color: 'plum', accessory: 'flower' },
       clienti: { character: 'fox' },
     });
+    /* The page puts these over a face it saves. */
+    expect(withPersonalLook(ada, face, modelSpecs).own).toEqual({
+      character: 'nora',
+      color: 'plum',
+    });
     expect(withPersonalLook(bea, face, modelSpecs)).toBe(face);
     expect(face.looks.vera).toEqual({ character: 'bob', accessory: 'flower' });
   });

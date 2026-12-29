@@ -4073,6 +4073,8 @@ export type TFaceConfig = {
   words?: Partial<Record<string, TTenantTextMap>>;
   style?: string;
   looks?: Partial<Record<string, TFaceLook>>;
+  /** What this person chose for their first agent, already in its `looks` over the installation's. */
+  own?: Partial<TFaceLook>;
 };
 
 /** One voice's character. The head draws only the ids it knows, and ignores a colour or an accessory it does not. */
