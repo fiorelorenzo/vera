@@ -967,7 +967,7 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
     },
     async "render-previous"() {
       // `previous/` still names the release being put back: what it returns to is set aside, and the render is told, so that nothing it decides by that record flips at the next one.
-      await renderWith(before.images, plan.kind === "update" ? { [KEPT_RECORD]: join(p.earlier, "release.json") } : {});
+      await renderWith(before.images, { [KEPT_RECORD]: join(plan.kind === "rollback" ? p.rollbackSource : p.earlier, "release.json") });
     },
     async "restore-data"() {
       // A volume the update was putting back in its labelled copy when it failed is finished first: the services of the release put back start on it afterwards, and none may start on half of it.

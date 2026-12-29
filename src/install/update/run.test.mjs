@@ -591,6 +591,24 @@ test("every render of an update finds the release being left in previous/, and t
   }
 });
 
+test("the undo of a rollback tells the render the record previous/ returns to", async () => {
+  const w = world({ current: "1.1.0", doctor: [1, 1, 1], previous: { record: { version: "1.0.0", images: images("a"), overlay: "vera-librechat:older", installedAt: "2026-01-01T00:00:00Z" } } });
+  try {
+    const kept = [];
+    const exec = w.io.exec;
+    w.io.exec = async (cmd, args, ...rest) => {
+      if (args[0] === "run" && args.includes("render")) kept.push(args.find((a) => a.startsWith("VERA_UPDATE_KEPT_RECORD=")) ?? null);
+      return exec(cmd, args, ...rest);
+    };
+    const result = await runUpdate({ layout: w.L, plan: { id: "r3", kind: "rollback", target: { version: "1.0.0", images: images("a") }, options: FAST }, io: w.io });
+    assert.equal(result.outcome, "rolled-back");
+    assert.equal(kept.at(-1), `VERA_UPDATE_KEPT_RECORD=${join(w.p.rollbackSource, "release.json")}`);
+    assert.equal(readJson(w.p.previousRelease).version, "1.0.0");
+  } finally {
+    w.cleanup();
+  }
+});
+
 test("a rollback is an update to the release it replaced: the same dance, no migrations, and the release it left becomes the one to go back to", async () => {
   const w = world({ current: "1.1.0", previous: { record: { version: "1.0.0", images: images("a"), overlay: "vera-librechat:older", installedAt: "2026-01-01T00:00:00Z" } } });
   try {

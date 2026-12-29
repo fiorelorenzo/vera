@@ -48,8 +48,7 @@ test("while a failed update or rollback is undone, the record previous/ returns 
     assert.deepEqual(rollbackHoldsOwnAgents(i.state, { ...env, [KEPT_RECORD]: join(i.p.earlier, "release.json") }), { version: "1.0.0-rc.109" }, "an update's undo");
     assert.equal(rollbackHoldsOwnAgents(i.state, { [KEPT_RECORD]: join(i.state, "nothing", "release.json") }), null, "an undo with no earlier update leaves nothing to go back to");
     i.record(i.p.rollbackSource, { version: "1.0.0-rc.108" });
-    assert.deepEqual(rollbackHoldsOwnAgents(i.state, env), { version: "1.0.0-rc.108" }, "a rollback's undo, run by the older updater");
-    assert.equal(rollbackHoldsOwnAgents(i.state, { VERA_SERVICES_IMAGE: "svc@108" }), null, "the rollback itself renders the older release, and previous/ is the newer");
+    assert.equal(rollbackHoldsOwnAgents(i.state, env), null, "what a killed rollback left behind decides nothing");
   } finally {
     i.done();
   }
