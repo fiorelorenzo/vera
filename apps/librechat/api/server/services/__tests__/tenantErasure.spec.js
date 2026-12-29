@@ -850,6 +850,42 @@ describe('the head’s own records', () => {
     expect(resumed).toEqual(clean);
   });
 
+  it.each([
+    ['', true],
+    [' and no other project of theirs', false],
+  ])(
+    'passes the versions on with a project%s in a run cut between the two',
+    async (_with, others) => {
+      const versions = () => mongoose.models.VeraProjectVersion.collection;
+      const projects = mongoose.models.ChatProject.collection;
+      await seed(ADA, 'ada@example.com');
+      if (!others) {
+        await projects.deleteMany({ user: ADA, name: 'mine' });
+        await versions().deleteMany({ text: 'mine' });
+      }
+      /* The write that moves the projects fails once: the versions have already moved. */
+      const move = projects.updateMany.bind(projects);
+      const cut = jest.spyOn(projects, 'updateMany').mockImplementation(async (filter, update) => {
+        if (update.$set?.user) {
+          cut.mockImplementation(move);
+          throw new Error('cut');
+        }
+        return move(filter, update);
+      });
+      const tally = {};
+      const run = () => eraser()({ ...person(), tally });
+      await expect(run()).rejects.toThrow('cut');
+      expect((await run())['shared-projects']).toMatchObject({ state: 'done' });
+      cut.mockRestore();
+
+      const kept = await versions()
+        .find({ text: 'before', user: { $ne: 'b'.repeat(24) } })
+        .toArray();
+      expect(kept.map(({ user, by }) => ({ user, by }))).toEqual([{ user: OWNER, by: '' }]);
+      expect(await versions().countDocuments({ user: ADA })).toBe(0);
+    },
+  );
+
   it('removes the files under their tenant in a run taken up after the account row is gone', async () => {
     await seed(ADA, 'ada@example.com');
     await models.User.collection.updateOne(

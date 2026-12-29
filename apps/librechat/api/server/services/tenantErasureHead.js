@@ -197,6 +197,14 @@ function createHeadEraser(deps) {
     await keepTally();
     const kept = new Set(shared.map(String));
     const orphaned = owned.map((project) => String(project._id)).filter((id) => !kept.has(id));
+    /*
+     * What their instructions said before goes to the same owner, and first: a run cut here finds the projects still theirs
+     * and does both again, where one that had moved the projects would find nothing to move the versions by.
+     */
+    await modelOf('VeraProjectVersion').collection.updateMany(
+      { projectId: { $in: shared } },
+      { $set: { user: heir } },
+    );
     await ChatProject.collection.updateMany(
       { _id: { $in: shared }, parentProjectId: { $in: orphaned } },
       { $unset: { parentProjectId: '' } },
@@ -205,11 +213,6 @@ function createHeadEraser(deps) {
       { _id: { $in: shared } },
       /** The tracker links name accounts of the person's that are erased with them. */
       { $set: { user: heir }, $unset: { trackerLinks: '' } },
-    );
-    /* What their instructions said before goes with them, to the same owner. */
-    await modelOf('VeraProjectVersion').collection.updateMany(
-      { projectId: { $in: shared } },
-      { $set: { user: heir } },
     );
     await AclEntry.collection.deleteMany({
       resourceType: 'project',

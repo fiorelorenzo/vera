@@ -24,6 +24,7 @@ import logger from '~/config/winston';
 export type ChatProjectSortBy = 'name' | 'createdAt' | 'lastConversationAt';
 export type ChatProjectSortDirection = 'asc' | 'desc';
 import { assertChatProjectParent, oneMoveAtATime } from './chatProjectParent';
+import { permissionBitSupersets } from './aclEntry';
 import { cleanMemoryTags, projectMemoryTag } from './chatProjectMemory';
 import { SEEN_BY_MAX } from './share';
 import { teamsHeldOn, teamIdsOf, TEAM_ACCOUNT_FIELDS } from '~/tenant/teamsHeld';
@@ -496,19 +497,31 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     const version = await runAsPerson(owner, () =>
       versions().create({ ...project, by, at: new Date(), text }),
     );
-    const changed = await write();
+    const takeBack = () => versions().deleteOne({ ...project, _id: version._id });
+    let changed: T | null;
+    try {
+      changed = await write();
+    } catch (error) {
+      await takeBack();
+      throw error;
+    }
     if (changed == null) {
-      await versions().deleteOne({ ...project, _id: version._id });
+      await takeBack();
       return null;
     }
-    const older = await versions()
-      .find(project)
-      .sort({ at: -1, _id: -1 })
-      .skip(INSTRUCTION_HISTORY_MAX)
-      .select('_id')
-      .lean<Array<Pick<IProjectVersion, '_id'>>>();
-    if (older.length > 0) {
-      await versions().deleteMany({ ...project, _id: { $in: older.map((each) => each._id) } });
+    /* The change is made: a trim that fails leaves one version more, which the next change removes. */
+    try {
+      const older = await versions()
+        .find(project)
+        .sort({ at: -1, _id: -1 })
+        .skip(INSTRUCTION_HISTORY_MAX)
+        .select('_id')
+        .lean<Array<Pick<IProjectVersion, '_id'>>>();
+      if (older.length > 0) {
+        await versions().deleteMany({ ...project, _id: { $in: older.map((each) => each._id) } });
+      }
+    } catch (error) {
+      logger.warn('[chatProject] Could not trim the instruction versions', error);
     }
     return changed;
   }
@@ -534,7 +547,7 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
       resourceId: new mongoose.Types.ObjectId(projectId),
       principalType: PrincipalType.TEAM,
       principalId: { $in: teams },
-      permBits: { $bitsAllSet: PermissionBits.EDIT },
+      permBits: { $in: permissionBitSupersets(PermissionBits.EDIT) },
     });
     return held == null ? null : { owner };
   }
