@@ -8,6 +8,7 @@ jest.mock('~/hooks', () => ({
   useClockFormat: () => true,
   useWeekStart: () => 0,
 }));
+jest.mock('~/data-provider', () => ({ useGetStartupConfig: () => ({ data: undefined }) }));
 jest.mock('~/Providers', () => ({ useAgentsMapContext: () => ({ root: { name: 'Root' } }) }));
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en-US' } }),
