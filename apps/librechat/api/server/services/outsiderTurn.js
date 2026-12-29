@@ -109,15 +109,11 @@ async function reserveRoom(userId, size) {
   const account = { _id: new mongoose.Types.ObjectId(userId) };
   const id = require('crypto').randomUUID();
   const at = Date.now();
-  const stillOpen = {
-    $filter: {
-      input: { $ifNull: ['$uploadRoom', []] },
-      cond: { $gt: ['$$this.at', at - RESERVATION_MS] },
-    },
-  };
+  /* Two plain updates, since not every database the head runs on takes a pipeline; the second sets aside and reads at once. */
+  await users.updateOne(account, { $pull: { uploadRoom: { at: { $lte: at - RESERVATION_MS } } } });
   const after = await users.findOneAndUpdate(
     account,
-    [{ $set: { uploadRoom: { $concatArrays: [stillOpen, [{ id, bytes: size, at }]] } } }],
+    { $push: { uploadRoom: { id, bytes: size, at } } },
     { returnDocument: 'after', projection: { uploadRoom: 1 } },
   );
   return {
