@@ -137,7 +137,7 @@ function names(value, wanted) {
  *   files: { erase: Function, count: Function },
  *   exports: { erase: (userId: string) => Promise<number>, count: (userId: string) => Promise<number> },
  *   decrypt: (value: string) => string,
- *   forgetSharedLinkViewer: (userId: string) => Promise<number>,
+ *   forgetOpenings: (userId: string) => Promise<number>,
  *   handOnTeams: (userId: string) => Promise<unknown>,
  * }} deps `eraseAccount` runs the upstream cascade and answers whether there was an account; `revokeConnectorTokens` answers how many
  *   providers would not take a revocation and how many grants were left because another person uses them
@@ -158,6 +158,21 @@ function createHeadEraser(deps) {
     (await collection.deleteMany(filter)).deletedCount ?? 0;
 
   /**
+   * What the instructions of their projects said before, where the project goes: all of theirs but those of `kept` and of a
+   * team, so that a version whose project is already gone goes too.
+   */
+  async function forgetVersions(userId, kept) {
+    const teamOwned = await modelOf('ChatProject').collection.distinct('_id', {
+      user: userId,
+      teamId: { $ne: null },
+    });
+    await modelOf('VeraProjectVersion').collection.deleteMany({
+      user: userId,
+      projectId: { $nin: [...kept, ...teamOwned] },
+    });
+  }
+
+  /**
    * Their chat projects that were ever shared pass to the owner, so the cascade, which deletes every project of theirs, leaves them.
    * Which ones is written in the tally before they move: afterwards nothing says they were theirs.
    * @returns {Promise<void>}
@@ -166,9 +181,10 @@ function createHeadEraser(deps) {
     const ChatProject = modelOf('ChatProject');
     const AclEntry = modelOf('AclEntry');
     const owned = await ChatProject.collection
-      .find({ user: userId }, { projection: { _id: 1 } })
+      .find({ user: userId, teamId: null }, { projection: { _id: 1 } })
       .toArray();
     if (owned.length === 0) {
+      await forgetVersions(userId, []);
       return;
     }
     const granted = await AclEntry.collection.distinct('resourceId', {
@@ -181,6 +197,7 @@ function createHeadEraser(deps) {
     await records.forgetShared(
       owned.map((project) => project._id).filter((id) => !once.has(String(id))),
     );
+    await forgetVersions(userId, shared);
     if (shared.length === 0) {
       return;
     }
@@ -192,6 +209,14 @@ function createHeadEraser(deps) {
     await keepTally();
     const kept = new Set(shared.map(String));
     const orphaned = owned.map((project) => String(project._id)).filter((id) => !kept.has(id));
+    /*
+     * What their instructions said before goes to the same owner, and first: a run cut here finds the projects still theirs
+     * and does both again, where one that had moved the projects would find nothing to move the versions by.
+     */
+    await modelOf('VeraProjectVersion').collection.updateMany(
+      { projectId: { $in: shared } },
+      { $set: { user: heir } },
+    );
     await ChatProject.collection.updateMany(
       { _id: { $in: shared }, parentProjectId: { $in: orphaned } },
       { $unset: { parentProjectId: '' } },
@@ -443,7 +468,7 @@ function createHeadEraser(deps) {
       $unset: { grantedBy: '' },
     });
     /** When they opened what a colleague shared with them, kept on the colleague's link, which stays. */
-    await removed('openings', await deps.forgetSharedLinkViewer(userId));
+    await removed('openings', await deps.forgetOpenings(userId));
     const Links = modelOf('SharedLink').collection;
     const Guests = raw('tenantguests');
     /* Invitations they sent into a team stop with them. */
@@ -478,7 +503,9 @@ function createHeadEraser(deps) {
 
     /** Each store asked again: whatever is left, it did not say done. */
     const left = {
-      'shared-projects': await modelOf('ChatProject').collection.countDocuments({ user: userId }),
+      'shared-projects':
+        (await modelOf('ChatProject').collection.countDocuments({ user: userId })) +
+        (await modelOf('VeraProjectVersion').collection.countDocuments({ user: userId })),
       account:
         (await countStore('account')) +
         (await theirSessions(userId, addresses)).length +
@@ -509,6 +536,8 @@ function createHeadEraser(deps) {
         (await countStore('grants')) +
         (await Group.countDocuments({ memberIds: userId })) +
         (await Links.countDocuments({ 'seenBy.user': userId })) +
+        (await modelOf('ChatProject').collection.countDocuments({ 'seenBy.user': userId })) +
+        (await modelOf('VeraProjectVersion').collection.countDocuments({ by: userId })) +
         (await modelOf('AclEntry').collection.countDocuments(either(['grantedBy']))) +
         (await Guests.countDocuments({ $or: [{ userId }, { inviterId: userId }] })) +
         (await modelOf('VeraTeam').collection.countDocuments({ createdBy: userId })) +

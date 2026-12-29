@@ -1003,6 +1003,33 @@ describe('the person’s switches', () => {
   });
 });
 
+describe('a token held by an account that is only in a team', () => {
+  it('answers no call, lists no tool and lets no app in again, whatever it held before', async () => {
+    const who = await connect();
+    await open(everything);
+    expect((await call(who, 'recall', { query: 'x' })).result.isError).toBeFalsy();
+    /* The account is in no role of the installation from here: a token made before is all an app of theirs can hold. */
+    await models.User.updateOne({ _id: users.ada._id }, { role: 'PERSON' });
+    const before = asked.length;
+    for (const [method, params] of [
+      ['tools/list'],
+      ['tools/call', { name: 'recall', arguments: { query: 'x' } }],
+    ]) {
+      const response = await post(
+        who.token,
+        { jsonrpc: '2.0', id: 1, method, params },
+        { 'mcp-protocol-version': '2025-11-25' },
+      );
+      expect([401, 403]).toContain(response.status);
+    }
+    /* Nothing was asked of any service on their behalf. */
+    expect(asked.length).toBe(before);
+    expect((await switches(users.ada)).status).toBe(403);
+    const { mayLetIn } = require('~/server/services/outside/access');
+    expect(await mayLetIn({ id: String(users.ada._id), role: 'PERSON' })).toBe(false);
+  });
+});
+
 describe('what no answer carries', () => {
   const DATA = [...MEMORY, ...SKILLS, ...PROJECTS];
   const ARGS = {

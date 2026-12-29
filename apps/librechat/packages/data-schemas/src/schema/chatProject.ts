@@ -39,6 +39,13 @@ const chatProjectSchema: Schema<IChatProjectDocument> = new Schema<IChatProjectD
       required: true,
       index: true,
     },
+    /**
+     * TENANT-ONLY: the team that owns the project (`tenant/projectRole.ts`). `user` stays as whom it came from. Nothing writes
+     * it yet.
+     */
+    teamId: {
+      type: Schema.Types.ObjectId,
+    },
     /** TENANT-ONLY: the project this one sits under (`methods/chatProjectParent.ts`). */
     parentProjectId: {
       type: String,
@@ -100,6 +107,15 @@ const chatProjectSchema: Schema<IChatProjectDocument> = new Schema<IChatProjectD
      */
     firstBriefUntil: {
       type: Date,
+    },
+    /**
+     * TENANT-ONLY: when each member it is shared with last opened it, for the dot on a new share. Never selected: it goes to
+     * nobody's browser and into nobody's export.
+     */
+    seenBy: {
+      type: [{ _id: false, user: { type: String, required: true }, at: { type: Date } }],
+      default: undefined,
+      select: false,
     },
     conversationCount: {
       type: Number,

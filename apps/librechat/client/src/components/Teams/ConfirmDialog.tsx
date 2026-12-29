@@ -57,7 +57,7 @@ export default function ConfirmDialog({
         className="flex max-h-[85dvh] w-11/12 max-w-md flex-col gap-3 overflow-y-auto"
       >
         <OGDialogHeader>
-          <OGDialogTitle className="[overflow-wrap:anywhere]">{title}</OGDialogTitle>
+          <OGDialogTitle className="mx-8 [overflow-wrap:anywhere]">{title}</OGDialogTitle>
         </OGDialogHeader>
         <form
           className="flex flex-col gap-3"

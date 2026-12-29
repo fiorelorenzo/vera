@@ -72,10 +72,10 @@ export * from './html';
 export * from './tenant/texts';
 export * from './tenant/roleSum';
 export * from './tenant/extraRoles';
-export * from './tenant/teamRules';
 export * from './tenant/teams';
 export * from './tenant/teamHoldings';
 export * from './tenant/teamShares';
+export * from './tenant/teamThings';
 export * from './tenant/teamInvites';
 export * from './tenant/teamInviteLimit';
 /* OAuth */

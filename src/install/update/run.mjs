@@ -31,7 +31,7 @@ import { DOOR_SERVICE, checkVerdict, drained, establishedOn, failureKeepsRelease
 import { installationPulls, updateRefusal } from "./release.mjs";
 import { holdMaintenance } from "../../shared/maintenance.mjs";
 import { retiredProblems } from "../../tenant/retired-fields.mjs";
-import { knowsPersonAccounts } from "./teams.mjs";
+import { knowsTeams, markTeamsOn, teamsWereOn } from "./teams.mjs";
 import { appendLog, backupRunning, memoryBusy, currentRecord, previousRecord, readJson, restoreSnapshot, snapshot, updatePaths, writeJson } from "./state.mjs";
 
 /** The longest one request to the browser broker waits for its answer (ms), under the five minutes after which the engine's `fetch` gives up on a silent connection. */
@@ -616,8 +616,10 @@ export async function runUpdate({ layout: L, plan, io, env = {}, migrations }) {
       if (unsettled) throw new UpdateError(`${unsettledWhy(unsettled)}. Nothing was changed`, { code: "refused" });
       // What this run leaves to go back to: the release that runs now for an update, the recorded one for a rollback.
       const goesBackTo = plan.kind === "update" ? L.product : join(p.previousDir, "product");
-      if (tenantFile()?.features?.teams === true && !knowsPersonAccounts(goesBackTo)) {
-        throw new UpdateError(`features.teams is true in tenant.yaml and the release ${plan.kind === "update" ? "that runs now, which a rollback would go back to," : "this goes back to"} does not know person accounts: set it to false first. Nothing was changed`, { code: "refused" });
+      const teamsOn = tenantFile()?.features?.teams === true;
+      if (teamsOn) markTeamsOn(L.state);
+      if ((teamsOn || teamsWereOn(L.state)) && !knowsTeams(goesBackTo)) {
+        throw new UpdateError(`features.teams ${teamsOn ? "is true in tenant.yaml" : "was on here, and what teams own is still here,"} and the release ${plan.kind === "update" ? "that runs now, which a rollback would go back to," : "this goes back to"} does not know person accounts, artifacts shared with a team and projects a team owns${teamsOn ? ": set it to false first" : ""}. Nothing was changed`, { code: "refused" });
       }
       if (plan.kind === "update") {
         // The release that runs now may be updated to itself when its Hindsight vectors belong to another model than it renders: that update is what re-embeds them.

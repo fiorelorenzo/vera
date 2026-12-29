@@ -34,6 +34,8 @@ const holds = (values, wanted) => {
       throw new Error(`mongo fixture: ${op} is not one it knows`);
     });
   }
+  // As the database: a field that is missing equals null.
+  if (wanted === null) return values.some((value) => value === undefined || value === null);
   return values.some((value) => same(value, wanted));
 };
 

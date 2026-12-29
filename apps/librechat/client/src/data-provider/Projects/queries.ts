@@ -1,6 +1,7 @@
-import { useContext } from 'react';
+import { useContext, useEffect } from 'react';
 import { dataService, QueryKeys } from 'librechat-data-provider';
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { InfiniteData } from '@tanstack/react-query';
 import type {
   ProjectAvailableFilesParams,
   ProjectAvailableFilesResponse,
@@ -104,3 +105,44 @@ export const useProjectAvailableFilesInfiniteQuery = (
     ...config,
   });
 };
+
+/**
+ * A member opening a project shared with them: the server keeps when, and the dot goes from every list already read. A mark that
+ * fails leaves it, to be tried at the next opening.
+ */
+export function useProjectOpened(projectId: string | null | undefined, shared: boolean) {
+  const client = useQueryClient();
+  useEffect(() => {
+    if (!shared || !projectId) {
+      return;
+    }
+    dataService.markProjectSeen(projectId).then(
+      () =>
+        client.setQueriesData<InfiniteData<ProjectListResponse>>(
+          [QueryKeys.projects],
+          (held) =>
+            held && {
+              ...held,
+              pages: held.pages.map((page) => ({
+                ...page,
+                projects: page.projects.map((project) =>
+                  project._id === projectId ? { ...project, unseen: false } : project,
+                ),
+              })),
+            },
+        ),
+      () => undefined,
+    );
+  }, [client, projectId, shared]);
+}
+
+export const instructionHistoryKey = (projectId: string) =>
+  [QueryKeys.project, projectId, 'instruction-history'] as const;
+
+/** The kept changes of a team's project's instructions, read only while they are asked for. */
+export const useInstructionHistory = (projectId: string, enabled: boolean) =>
+  useQuery(
+    instructionHistoryKey(projectId),
+    () => dataService.getProjectInstructionHistory(projectId),
+    { enabled, staleTime: 0 },
+  );

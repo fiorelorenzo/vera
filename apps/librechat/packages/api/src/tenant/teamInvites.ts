@@ -13,7 +13,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { SystemRoles } from 'librechat-data-provider';
 import { logger, installationWork } from '@librechat/data-schemas';
 import type { IUser, TeamMethods, TeamRecord } from '@librechat/data-schemas';
-import { covers, teamPermissions, teamRolesOf } from './teamRules';
+import { covers, teamPermissions, teamRolesOf } from '@librechat/data-schemas';
 
 /** The `Token` type of a team invitation. */
 export const TEAM_INVITE_TYPE = 'tenant_team';

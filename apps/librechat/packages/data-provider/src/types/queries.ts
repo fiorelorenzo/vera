@@ -85,6 +85,8 @@ export type ProjectListParams = {
 export type ProjectListResponse = {
   projects: t.TChatProject[];
   nextCursor: string | null;
+  /** Product patch: some project is given to a team of the person's, so the list is grouped by whose it is. */
+  grouped?: boolean;
 };
 
 export type ProjectData = InfiniteData<ProjectListResponse>;
@@ -187,6 +189,8 @@ export interface SharedLinksResponse {
 /** A chat shared with the signed-in person by name or through their role. */
 export interface SharedWithMeChat {
   shareId: string;
+  /** The link's own id, which its grants name. */
+  linkId: string;
   title: string;
   sharedBy: { name: string; avatar?: string };
   /** When it was shared with them or last updated, whichever is later. */

@@ -1,12 +1,18 @@
 # Teams
 
-A team is a group of people who work together. It is there where the installation has teams on: without that, nothing in the app speaks of teams. What a team shares (projects, artifacts, agents) is not part of this yet.
+A team is a group of people who work together. It is there where the installation has teams on: without that, nothing in the app speaks of teams. A project or a chat can be given to it from the button that says who sees it; artifacts and agents are not part of this yet.
 
 ## Make a team
 
 Press **Create a team** under your projects in the chat column, or under your own things on the **Projects**, **Agents** and **Artifacts** pages. The share panel offers it too when something of yours is shared with two or more people. Give the team a name: you are its **Owner** and its page opens.
 
 The line shows only where you may make a team. Once you are in a team, your teams are listed there by name, and the name opens the team's page.
+
+## What is shared with the team
+
+On the team's page, under **Shared**, are the projects and chats given to it, each with who shared it. Take one out from the menu beside it, where it is yours or your role allows it: it stays with whoever shared it. Your lists show each project once: under your own, under the first of your teams it was given to, or under what was shared with you.
+
+Whoever can edit a project through a team they are in can also change its **Instructions**. Edit access given to them by name or by role does not allow it. **Previous versions**, under the text, shows what each change replaced; **Use this text** puts it back in the field, and nothing changes until you press **Save**. The owner can empty the versions with **Delete**.
 
 ## Invite people
 

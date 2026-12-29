@@ -12,30 +12,48 @@ import { isValidObjectIdString } from '~/utils/objectId';
 import { installationWork } from '~/tenant/door';
 import { rolesHeld, EXTRA_ROLE_FIELDS, type RoleAccount } from '~/tenant/rolesHeld';
 import { teamIdsOf, teamsHeldOn, TEAM_ACCOUNT_FIELDS, type TeamAccount } from '~/tenant/teamsHeld';
+import { newsSince } from '~/tenant/newsSince';
 
 /** What someone who is not the owner may do with a project. */
 export type ChatProjectShare = 'editor' | 'viewer';
 
-type Entry = { resourceId: Types.ObjectId; permBits?: number };
+type Entry = {
+  resourceId: Types.ObjectId;
+  permBits?: number;
+  principalType: string;
+  principalId?: unknown;
+  createdAt?: Date;
+  announce?: boolean;
+};
+
+/**
+ * A project's grants to one person: what they may do, when the newest one that is news to them was made, and the team of theirs
+ * it was given to first, which the lists group it under.
+ */
+type Granted = { access: ChatProjectShare; news?: number; team?: string };
 
 /** The projects shared with `user`, by id: named to them, to their role or to a team they are in. */
 export async function sharedChatProjects(
   mongoose: typeof import('mongoose'),
   user: string,
 ): Promise<Map<string, ChatProjectShare>> {
-  const shared = await grantedChatProjects(mongoose, user);
-  await withoutEndedOwners(mongoose, shared);
-  return shared;
+  const granted = await grantedChatProjects(mongoose, user);
+  await withoutEndedOwners(mongoose, granted);
+  return new Map([...granted].map(([id, { access }]) => [id, access]));
 }
 
-/** The same, each with its owner: what a pass for the project is made of. */
+/**
+ * The same, each with its owner: what a pass for the project is made of. `news` says, for the list alone, when the newest grant
+ * that is news to the person was made (`tenant/newsSince.ts`): it costs reads of its own.
+ */
 export async function openChatProjects(
   mongoose: Parameters<typeof sharedChatProjects>[0],
   user: string,
-): Promise<Map<string, { access: ChatProjectShare; owner?: string }>> {
-  const shared = await grantedChatProjects(mongoose, user);
+  { news = false }: { news?: boolean } = {},
+): Promise<Map<string, Granted & { owner?: string }>> {
+  const shared = await grantedChatProjects(mongoose, user, news);
   const owners = await withoutEndedOwners(mongoose, shared);
-  return new Map([...shared].map(([id, access]) => [id, { access, owner: owners.get(id) }]));
+  return new Map([...shared].map(([id, grant]) => [id, { ...grant, owner: owners.get(id) }]));
 }
 
 /**
@@ -56,8 +74,9 @@ export async function closedChatProjects(
 async function grantedChatProjects(
   mongoose: Parameters<typeof sharedChatProjects>[0],
   user: string,
-): Promise<Map<string, ChatProjectShare>> {
-  const shared = new Map<string, ChatProjectShare>();
+  news = false,
+): Promise<Map<string, Granted>> {
+  const shared = new Map<string, Granted>();
   if (!isValidObjectIdString(user)) {
     return shared;
   }
@@ -78,19 +97,28 @@ async function grantedChatProjects(
     ...teamIds.map((teamId) => ({ principalType: PrincipalType.TEAM, principalId: teamId })),
   ];
   const entries = await AclEntry.find({ resourceType: ResourceType.PROJECT, $or: principals })
-    .select('resourceId permBits')
+    .select('resourceId permBits principalType principalId createdAt announce')
+    .sort({ createdAt: 1, _id: 1 })
     .lean<Entry[]>();
+  /* Nothing more is read where no grant could be news. */
+  const since =
+    news && entries.some((entry) => entry.announce === true)
+      ? await newsSince(mongoose, user)
+      : null;
   for (const entry of entries) {
     const id = String(entry.resourceId);
     const bits = entry.permBits ?? 0;
     if ((bits & PermissionBits.VIEW) === 0) {
       continue;
     }
-    if ((bits & PermissionBits.EDIT) !== 0) {
-      shared.set(id, 'editor');
-    } else if (!shared.has(id)) {
-      shared.set(id, 'viewer');
-    }
+    const held = shared.get(id);
+    const access = (bits & PermissionBits.EDIT) !== 0 ? 'editor' : (held?.access ?? 'viewer');
+    const made = entry.createdAt?.getTime() ?? 0;
+    const isNews = since != null && entry.announce === true && made >= since(entry);
+    const team =
+      held?.team ??
+      (entry.principalType === PrincipalType.TEAM ? String(entry.principalId) : undefined);
+    shared.set(id, { access, team, news: isNews ? Math.max(made, held?.news ?? 0) : held?.news });
   }
   return shared;
 }
@@ -101,7 +129,7 @@ async function grantedChatProjects(
  */
 async function withoutEndedOwners(
   mongoose: Parameters<typeof sharedChatProjects>[0],
-  shared: Map<string, ChatProjectShare>,
+  shared: Map<string, unknown>,
 ): Promise<Map<string, string>> {
   if (shared.size === 0) {
     return new Map();
@@ -110,8 +138,8 @@ async function withoutEndedOwners(
   const User = mongoose.models.User as Model<IUser>;
   const [owned, ended] = await installationWork('grant-check', async () => {
     const projects = await ChatProject.find({ _id: { $in: [...shared.keys()] } })
-      .select('user')
-      .lean<Array<{ _id: Types.ObjectId; user: string }>>();
+      .select('user teamId')
+      .lean<Array<{ _id: Types.ObjectId; user: string; teamId?: Types.ObjectId }>>();
     const owners = projects.map((project) => String(project.user)).filter(isValidObjectIdString);
     const gone = await User.find({ _id: { $in: owners }, accessEndedAt: { $ne: null } })
       .select('_id')
@@ -121,7 +149,8 @@ async function withoutEndedOwners(
   const owners = new Map<string, string>();
   for (const project of owned) {
     const owner = String(project.user);
-    if (ended.has(owner)) {
+    /* What a team owns keeps opening whoever it came from. */
+    if (ended.has(owner) && project.teamId == null) {
       shared.delete(String(project._id));
     } else {
       owners.set(String(project._id), owner);
@@ -173,10 +202,15 @@ export async function detachUnsharedChats(
   const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument>;
   const Conversation = mongoose.models.Conversation as Model<IConversation>;
   await installationWork('grant-change', async () => {
-    const project = await ChatProject.findById(projectId).select('user').lean<{ user: string }>();
+    const project = await ChatProject.findById(projectId)
+      .select('user teamId')
+      .lean<{ user: string; teamId?: unknown }>();
     const filed = await Conversation.distinct('user', { chatProjectId: projectId });
     for (const user of filed.map(String)) {
-      if (user === project?.user || (await sharedChatProjects(mongoose, user)).has(projectId)) {
+      if (
+        (user === project?.user && project.teamId == null) ||
+        (await sharedChatProjects(mongoose, user)).has(projectId)
+      ) {
         continue;
       }
       await Conversation.updateMany(
@@ -210,7 +244,7 @@ export async function leaveUnreachableProjects(
     return;
   }
   const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument>;
-  const own = await ChatProject.find({ user, _id: { $in: others } })
+  const own = await ChatProject.find({ user, teamId: null, _id: { $in: others } })
     .select('_id')
     .lean<Array<{ _id: unknown }>>();
   const owned = new Set(own.map((project) => String(project._id)));

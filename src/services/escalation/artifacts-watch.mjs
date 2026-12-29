@@ -25,7 +25,8 @@
 // The manifest names the person an artifact is for (`userId`, stamped by the artifacts service from the signed identity) and,
 // once they share it, the people it is shared with (`share`: `everyone`, or the `users` named, read with the same
 // rules as the service, `src/tenant/artifact-share.mjs`). The audience is that person, then the named people, then (shared with
-// everyone) every person that has a push subscription. Each is pushed once; the ledger keeps who was pushed (`userIds`, and the
+// everyone) every person that has a push subscription. Where the installation has teams, "everyone" is the installation's own
+// team and is pushed to nobody, and no team is: the owner and those named alone are told, and what was pushed before stays. Each is pushed once; the ledger keeps who was pushed (`userIds`, and the
 // single `userId` an older ledger holds still reads). A person added later is pushed on the next pass, a person taken off the
 // share has the notification closed on the next pass while the artifact still exists, and a closed artifact closes it for every
 // person recorded, one `close` each. An artifact with no `userId` is nobody's: nothing is pushed for it, said once by its slug.
@@ -174,6 +175,7 @@ const tagFor = (rec, slug, who) => rec.tags?.[String(who)] ?? artifactTag(slug);
  * @param {(payload: object, opts: { userId: string }) => Promise<{ sent?: number, escalation?: object, reason?: string, failed?: string[] }>} deps.push `pushToSubscribers`; `userId` is the person this push is for (its owner or someone it is shared with)
  * @param {(tags: string[], opts: { userId: string }) => Promise<unknown>} [deps.close] `closeNotifications({ tags, userId })`, for artifacts that were closed or no longer shared with a person (one call per person)
  * @param {() => string[]} [deps.subscribers] the user ids that have a push subscription, who an artifact shared with everyone goes to
+ * @param {() => boolean} [deps.teamsOn] whether the installation has teams: "everyone" is then the installation's own team, and a share with a team pushes nobody
  * @param {() => ReturnType<typeof import("../notify/notifications.mjs").notificationsIn>} deps.words the notifications in the tenant's language
  * @param {() => number} [deps.now]
  * @param {number} [deps.startedAt] when this watcher began; the age rule counts back from it
@@ -181,7 +183,7 @@ const tagFor = (rec, slug, who) => rec.tags?.[String(who)] ?? artifactTag(slug);
  * @param {(tag: string) => boolean} [deps.standing] whether the notification under a tag is still on a device (`notificationStanding`)
  * @param {(line: string) => void} [deps.log]
  */
-export function createArtifactsWatch({ dir, statePath, push, close = async () => {}, subscribers = () => [], gone: erased = () => false, words, now = Date.now, startedAt = now(), groupMs = GROUP_MS, standing = () => true, log = () => {} }) {
+export function createArtifactsWatch({ dir, statePath, push, close = async () => {}, subscribers = () => [], teamsOn = () => false, gone: erased = () => false, words, now = Date.now, startedAt = now(), groupMs = GROUP_MS, standing = () => true, log = () => {} }) {
   const state = loadState(statePath, log);
   const complained = new Set();
   /** When each person's push for an artifact was first tried here: a late share is retried for `RETRY_MS` from then, not from the artifact's creation. */
@@ -257,10 +259,12 @@ export function createArtifactsWatch({ dir, statePath, push, close = async () =>
         continue;
       }
       if (!isTag(artifactTag(m.slug))) continue;
-      const audience = audienceOf(m);
+      const readers = audienceOf(m);
+      /* With teams, "everyone" is a team like the others: it is told of nothing, and what was once pushed to somebody stays. */
+      const audience = m.share?.everyone && teamsOn() ? readers.filter((who) => who === m.userId || m.share.users?.includes(who)) : readers;
       const had = fresh ? [] : recipients(known);
       const gaveUp = new Set(fresh ? [] : (known.gaveUp ?? []).filter((id) => audience.includes(id)));
-      work.push({ m, fresh, known, audience, had, delivered: [...had], gaveUp, tags: fresh ? {} : { ...known.tags } });
+      work.push({ m, fresh, known, readers, audience, had, delivered: [...had], gaveUp, tags: fresh ? {} : { ...known.tags } });
     }
 
     const news = work.filter((item) => item.fresh);
@@ -304,11 +308,11 @@ export function createArtifactsWatch({ dir, statePath, push, close = async () =>
     const stillTold = (tag, who, gone) =>
       Object.entries(state.pushed).some(([slug, rec]) => rec.outcome === "sent" && !rec.closedAt && present.has(slug) && !gone.has(slug) && tagFor(rec, slug, who) === tag && recipients(rec).includes(who));
 
-    for (const { m, fresh, known, audience, had, delivered, gaveUp, tags } of work) {
+    for (const { m, fresh, known, readers, audience, had, delivered, gaveUp, tags } of work) {
       if (fresh && held) continue;
       /** A person the artifact is no longer shared with (or everyone turned off) has its notification taken off their devices while it still exists. */
       for (const who of had) {
-        if (audience.includes(who)) continue;
+        if (readers.includes(who)) continue;
         try {
           const tag = tagFor(known, m.slug, who);
           if (!stillTold(tag, who, new Set([m.slug]))) await close([tag], { userId: who });

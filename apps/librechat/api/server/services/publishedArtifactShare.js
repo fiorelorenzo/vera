@@ -150,8 +150,12 @@ async function closeArtifact(slug, user) {
   return { status: 200, body: { closed: true } };
 }
 
+/** A team's id, as a manifest names it. */
+const TEAM_ID = /^[0-9a-f]{24}$/;
+
 /**
- * Replaces the share of `slug` with `{ everyone, users }` from the body (nothing else in it is read), and answers the new share as
+ * Replaces the share of `slug` with `{ everyone, users, teams? }` from the body (nothing else in it is read; `teams` names those that
+ * keep it, which the service holds to the ones it has), and answers the new share as
  * `getShare` does. The owner is never in the list, an id that is not an account of this head is a 400, and the service has the
  * last word on who may do this at all.
  */
@@ -173,6 +177,13 @@ async function shareArtifact(
   if (!asked.every((id) => typeof id === 'string' && USER_ID.test(id))) {
     return invalid('INVALID_SHARE');
   }
+  const keeps = body?.teams;
+  if (
+    keeps !== undefined &&
+    !(Array.isArray(keeps) && keeps.every((id) => typeof id === 'string' && TEAM_ID.test(id)))
+  ) {
+    return invalid('INVALID_SHARE');
+  }
   const users = [...new Set(asked)].filter((id) => id !== idOf(user));
   const people = await peopleByIds(users, { findUsers });
   if (people.length !== users.length) {
@@ -186,11 +197,16 @@ async function shareArtifact(
   ) {
     return invalid('UNKNOWN_PERSON');
   }
-  const result = await callService(slug, 'share', { everyone, users }, user);
+  const result = await callService(
+    slug,
+    'share',
+    { everyone, users, ...(keeps !== undefined && { teams: keeps }) },
+    user,
+  );
   if (result.status < 200 || result.status >= 300) {
     return refusal(result);
   }
-  /* The teams it is shared with are kept by the service whatever this call says: they are named as `getShare` does. */
+  /* The teams that keep it are named as `getShare` does. */
   const after = await readManifest(slug, user);
   const teams = after?.share?.teams;
   return {

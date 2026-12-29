@@ -49,11 +49,14 @@ import {
   useSetFirstQuestionAside,
   useGetStartupConfig,
   useProjectQuery,
+  useProjectOpened,
 } from '~/data-provider';
 import ProjectInstructionsDialog from './ProjectInstructionsDialog';
 import { useElementSize, useHasAccess, useLocalize, useNewConvo } from '~/hooks';
 import useAskInProject from '~/hooks/useAskInProject';
 import ProjectAudience from './ProjectAudience';
+import TeamTakeOut from '~/components/Teams/TeamTakeOut';
+import { useTakeableTeams } from '~/data-provider/Teams';
 import { cn } from '~/utils';
 import useDocumentDirection from '~/hooks/useDocumentDirection';
 import { Loading } from '~/components/Loading';
@@ -134,6 +137,9 @@ export default function ProjectWorkspace() {
   const activeProjectId = project?._id;
   /** TENANT-ONLY: a project shared with the person, whose record is its owner's alone. */
   const shared = project?.access;
+  /** TENANT-ONLY: the owner's to change; in a project given to a team, its editors' too. */
+  const mayInstruct = !shared || (shared === 'editor' && project?.instructionsTeam === true);
+  useProjectOpened(activeProjectId, shared != null);
   /** TENANT-ONLY: whether this person may link a repository here: who edits the project, on an installation with a GitHub App. */
   const github = useGithubStatusQuery(pagesOn);
   const repositories = useProjectRepositoriesQuery(projectId, pagesOn);
@@ -163,6 +169,9 @@ export default function ProjectWorkspace() {
       resourceId: projectId,
       data: { updated: [], removed: grants?.principals ?? [] },
     });
+  /* TENANT-ONLY: a member who may take things out of a team takes this project out of it from the menu. */
+  const { teams: takeable } = useTakeableTeams(ResourceType.PROJECT, projectId, shared != null);
+  const [takingFrom, setTakingFrom] = useState<{ id: string; name: string } | null>(null);
   const isSmallScreen = usePagePhone();
   /** TENANT-ONLY: the question in place of the pages of a project nobody has written in yet. */
   const listing = useProjectPagesQuery(projectId).data;
@@ -399,17 +408,19 @@ export default function ProjectWorkspace() {
             }
           />
         </div>
-        <Button
-          ref={instructionsButtonRef}
-          type="button"
-          variant="ghost"
-          size="sm"
-          aria-label={localize('com_ui_project_edit_instructions')}
-          onClick={() => setIsInstructionsOpen(true)}
-        >
-          <Pencil className="size-4" aria-hidden="true" />
-          {localize('com_ui_edit')}
-        </Button>
+        {mayInstruct ? (
+          <Button
+            ref={instructionsButtonRef}
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-label={localize('com_ui_project_edit_instructions')}
+            onClick={() => setIsInstructionsOpen(true)}
+          >
+            <Pencil className="size-4" aria-hidden="true" />
+            {localize('com_ui_edit')}
+          </Button>
+        ) : null}
       </div>
       <div
         role="region"
@@ -550,7 +561,7 @@ export default function ProjectWorkspace() {
                   key={project._id}
                   projectId={project._id}
                   initialPath={firstPage}
-                  onInstructions={shared ? undefined : () => setIsInstructionsOpen(true)}
+                  onInstructions={mayInstruct ? () => setIsInstructionsOpen(true) : undefined}
                 />
               </div>
               {filesSection != null && <div className="h-56 shrink-0">{filesSection}</div>}
@@ -657,7 +668,7 @@ export default function ProjectWorkspace() {
                 aria-label={localize('com_ui_project_options')}
                 className={cn(
                   'aria-expanded:bg-surface-hover shrink-0',
-                  shared && !mayLinkCode && 'hidden',
+                  shared && !mayLinkCode && takeable.length === 0 && 'hidden',
                 )}
                 render={<Button type="button" variant="outline" size="icon" />}
               >
@@ -674,6 +685,11 @@ export default function ProjectWorkspace() {
                     },
                   ]
                 : []),
+              ...takeable.map((team) => ({
+                label: localize('com_audience_team_take_out', { team: team.name }),
+                icon: <UserX className="text-text-secondary size-4" aria-hidden="true" />,
+                onClick: () => setTakingFrom(team),
+              })),
               ...(!shared && !maySharePermission && (grants?.principals.length ?? 0) > 0
                 ? [
                     {
@@ -708,6 +724,14 @@ export default function ProjectWorkspace() {
           onOpenChange={closeLinking}
         />
       ) : null}
+      <TeamTakeOut
+        resourceType={ResourceType.PROJECT}
+        resourceId={projectId}
+        name={project.name}
+        team={takingFrom}
+        onClose={() => setTakingFrom(null)}
+        onDone={() => navigate('/projects')}
+      />
       <ProjectDeleteDialog
         open={isDeleteOpen}
         onOpenChange={setIsDeleteOpen}
@@ -750,7 +774,7 @@ export default function ProjectWorkspace() {
                       key={project._id}
                       projectId={project._id}
                       stacked
-                      onInstructions={shared ? undefined : () => setIsInstructionsOpen(true)}
+                      onInstructions={mayInstruct ? () => setIsInstructionsOpen(true) : undefined}
                     />
                   }
                   work={

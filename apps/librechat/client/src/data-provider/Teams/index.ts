@@ -6,8 +6,8 @@
  * screen (`components/Boot/useFirstBatch`).
  */
 import { useCallback } from 'react';
-import { apiBaseUrl, request } from 'librechat-data-provider';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { apiBaseUrl, request, ResourceType } from 'librechat-data-provider';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 
 export type TeamRole = { key: string; name: string | null; builtIn: boolean; can: string[] };
 
@@ -29,6 +29,8 @@ export type TeamPerson = {
   roles: string[];
   joinedAt: string | null;
   you: boolean;
+  /** What the team is given opens nothing to this account (access ended, a person account). */
+  shut?: boolean;
 };
 
 export type TeamInvite = {
@@ -50,6 +52,8 @@ export type TeamDetail = {
   team: Team;
   roles: TeamRole[];
   people: TeamPerson[];
+  /** Somebody listed can open nothing and the person is not told who, so nothing is counted from the list. */
+  uncounted?: boolean;
   invitations: TeamInvite[];
   mayInvite: MayInvite;
   owns: TeamOwned[];
@@ -167,10 +171,58 @@ export function useTeamsOff(): boolean {
   return useTeamsQuery().data === null;
 }
 
+const readTeam = (teamId: string) => request.get<TeamDetail>(url(`/${teamId}`));
+
 export function useTeam(teamId: string) {
-  return useQuery<TeamDetail>(teamKey(teamId), () => request.get<TeamDetail>(url(`/${teamId}`)), {
+  return useQuery<TeamDetail>(teamKey(teamId), () => readTeam(teamId), {
     retry: false,
   });
+}
+
+/**
+ * Who each of `teamIds` opens a thing to, as far as the person may read it: absent while unread, for a team they are not in, and
+ * where the list read is shorter than the team, which nothing can be counted from.
+ */
+export function useTeamPeople(teamIds: string[]): Map<string, Set<string>> {
+  const results = useQueries({
+    queries: teamIds.map((teamId) => ({
+      queryKey: teamKey(teamId),
+      queryFn: () => readTeam(teamId),
+      staleTime: STALE_MS,
+      retry: false,
+    })),
+  });
+  const people = new Map<string, Set<string>>();
+  results.forEach(({ data }, index) => {
+    if (data != null && data.uncounted !== true && data.people.length >= data.team.people) {
+      const reached = data.people.filter((person) => person.shut !== true);
+      people.set(teamIds[index], new Set(reached.map((person) => person.userId)));
+    }
+  });
+  return people;
+}
+
+/**
+ * The teams a member may take a project or a chat out of: asked only of one shared with them, once `ask` is set, and only where
+ * one of their teams lets them take things out, which `mayTake` says without asking about the thing.
+ */
+export function useTakeableTeams(
+  resourceType: ResourceType.PROJECT | ResourceType.SHARED_LINK,
+  resourceId: string,
+  ask: boolean,
+) {
+  const list = useTeams();
+  const mayTake = list?.teams.some((team) => team.can.includes('content.take')) === true;
+  const query = useQuery<{ teams: Array<{ id: string; name: string }> }>(
+    [...TEAMS_KEY, 'takeable', resourceType, resourceId],
+    () =>
+      request.get<{ teams: Array<{ id: string; name: string }> }>(
+        `${apiBaseUrl()}/api/permissions/${resourceType}/${resourceId}/teams`,
+      ),
+    { enabled: ask && mayTake, retry: false, staleTime: STALE_MS },
+  );
+  const teams = ask && mayTake && !query.isError ? (query.data?.teams ?? []) : [];
+  return { mayTake, teams, loading: ask && mayTake && query.isLoading };
 }
 
 /** What waits for the signed-in person's answer; asked only where the installation has teams. */
@@ -224,5 +276,27 @@ export function useForgetTeam() {
       void client.invalidateQueries({ queryKey: TEAMS_KEY, exact: true });
     },
     [client],
+  );
+}
+
+/** One thing a team was given, as its page lists it. */
+export type TeamThing = {
+  kind: 'project' | 'chat';
+  id: string;
+  name: string;
+  /** Absent for an account that cannot open it. */
+  path?: string;
+  from: string;
+  mine: boolean;
+  mayTake: boolean;
+};
+
+export const teamThingsKey = (teamId: string) => [...TEAMS_KEY, 'things', teamId] as const;
+
+export function useTeamThings(teamId: string) {
+  return useQuery<TeamThing[]>(
+    teamThingsKey(teamId),
+    async () => (await request.get<{ things: TeamThing[] }>(url(`/${teamId}/things`))).things,
+    { retry: false },
   );
 }

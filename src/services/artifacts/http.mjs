@@ -11,7 +11,7 @@
 //           POST /artifacts/:id/posted   the answers were posted into the conversation `{ messageId? }`, idempotent
 //           POST /artifacts/sweep      delete the old ones (the caller's own)
 //           POST /artifacts/:id/public the public view-only link `{ enabled: boolean, expires?: boolean }`, the owner only
-//           POST /artifacts/:id/share  who else may read it `{ everyone?: boolean, users?: string[] }`, the owner only; replaces the share
+//           POST /artifacts/:id/share  who else may read it `{ everyone?: boolean, users?: string[], teams?: string[] }`, the owner only; replaces the share (`teams`: those of its own that keep it)
 //   MCP     POST /mcp                  streamable HTTP, the four tools
 //   GET /health                        `{ ok: true }`, no key: is something listening here
 //
@@ -255,7 +255,7 @@ export function createArtifactsServer({ store, key, operatorKey = () => null, ma
         const body = await json(req, res);
         if (body === undefined) return undefined;
         // Only these two fields: the owner is whoever the signed identity names, never a `userId` in the body.
-        return send(res, 200, withUrl(await store.share(id, { everyone: body.everyone, users: body.users }, caller)));
+        return send(res, 200, withUrl(await store.share(id, { everyone: body.everyone, users: body.users, teams: body.teams }, caller)));
       }
     }
     return await problem(req, res, 404, "not_found", "no such route");

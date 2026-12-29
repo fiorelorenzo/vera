@@ -640,6 +640,22 @@ test("an artifact shared with a team is read by who carries it, and a rewrite of
   assert.equal(JSON.parse((await s.tool(A, "list_artifacts")).text).items[0].shared, true);
 });
 
+test("the owner takes a team away, and cannot give one here", async (t) => {
+  const s = await start(t);
+  await teamShared(s, "team-off", ["uB"]);
+  await s.store.seen("team-off", { userId: "uC", teams: [TEAM] });
+  const given = await s.rest(A, "POST", "/artifacts/team-off/share", { users: ["uB"], teams: [TEAM, "d".repeat(24)] });
+  assert.equal(given.status, 400);
+  assert.deepEqual(manifestOf(s, "team-off").share.teams, [TEAM, "not a team"]);
+  assert.equal((await s.rest(A, "POST", "/artifacts/team-off/share", { users: ["uB"], teams: "none" })).status, 400);
+
+  assert.equal((await s.rest(A, "POST", "/artifacts/team-off/share", { users: ["uB"], teams: [] })).status, 200);
+  assert.deepEqual(manifestOf(s, "team-off").share, { everyone: false, users: ["uB"] });
+  // Nobody is left who read it through the team, so their mark goes with it.
+  assert.equal(manifestOf(s, "team-off").seenBy, undefined);
+  await assert.rejects(s.store.get("team-off", {}, { userId: "uC", teams: [TEAM] }), /no such artifact/);
+});
+
 test("erasing a person passes on an artifact shared with a team only, and their export says the team", async (t) => {
   const s = await start(t);
   await teamShared(s, "team-only");

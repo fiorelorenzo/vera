@@ -85,7 +85,10 @@ function createMachineProjects(authenticate) {
   async function projectNamed(userId, name, instructions) {
     const db = require('~/models');
     const { projects } = await db.listChatProjects(userId, { search: name, limit: 100 });
-    const own = projects.find((project) => !project.access && project.name === name);
+    /* A team's project is nobody's own, a manager's included. */
+    const own = projects.find(
+      (project) => !project.access && !project.teamId && project.name === name,
+    );
     if (own) {
       return { id: String(own._id), set: false };
     }

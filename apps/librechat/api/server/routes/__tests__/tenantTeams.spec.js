@@ -116,6 +116,79 @@ describe('two teams', () => {
     ]);
   });
 
+  it('leaves an ended account out of the installation’s people and marks it shut in a made team', async () => {
+    const home = (await as('ada', 'get', '')).body.teams[0].id;
+    const before = (await as('ada', 'get', `/${home}`)).body;
+    const User = mongoose.models.User;
+    await User.updateOne({ _id: users.cyn._id }, { $set: { accessEndedAt: new Date() } });
+    try {
+      const after = (await as('ada', 'get', `/${home}`)).body;
+      expect(after.team.people).toBe(before.team.people - 1);
+      expect(after.people.map((person) => person.userId)).not.toContain(users.cyn.id);
+      const made = (await as('ada', 'get', `/${red}`)).body.people;
+      const of = (who) => made.find((person) => person.userId === users[who].id);
+      expect(of('cyn').shut).toBe(true);
+      expect(of('dan').shut).toBeUndefined();
+
+      /* Somebody who may neither add nor manage is told only that nothing can be counted. */
+      const bare = await as('ada', 'post', `/${red}/roles`).send({ name: 'Readers', can: [] });
+      await as('ada', 'put', `/${red}/members/${users.dan.id}`).send({
+        roles: [bare.body.role.key],
+      });
+      const read = (await as('dan', 'get', `/${red}`)).body;
+      expect(read.uncounted).toBe(true);
+      expect(read.people.some((person) => 'shut' in person)).toBe(false);
+      await as('ada', 'put', `/${red}/members/${users.dan.id}`).send({ roles: ['administrator'] });
+      await as('ada', 'delete', `/${red}/roles/${bare.body.role.key}`);
+    } finally {
+      await User.updateOne({ _id: users.cyn._id }, { $unset: { accessEndedAt: 1 } });
+    }
+  });
+
+  it('lists what a team was given to its members alone, with who may take it out', async () => {
+    const { ChatProject, AclEntry, User } = mongoose.models;
+    const project = await ChatProject.create({ name: 'Site', user: users.cyn.id });
+    const gone = await ChatProject.create({ name: 'Closed for now', user: users.eve.id });
+    for (const record of [project, gone]) {
+      /* As the one writer leaves it: the model refuses a team's grant written any other way. */
+      await AclEntry.collection.insertOne({
+        principalType: 'team',
+        principalModel: 'VeraTeam',
+        principalId: new mongoose.Types.ObjectId(red),
+        resourceType: 'project',
+        resourceId: record._id,
+        permBits: 1,
+      });
+    }
+    await User.updateOne({ _id: users.eve._id }, { $set: { accessEndedAt: new Date() } });
+    const listed = async (who) => (await as(who, 'get', `/${red}/things`)).body.things;
+    try {
+      const row = {
+        kind: 'project',
+        id: String(project._id),
+        name: 'Site',
+        path: `/projects/${project._id}`,
+        from: 'cyn',
+      };
+      /* Ada holds `content.take` as the team's owner; Cyn has it as a member, and the project is hers besides. */
+      expect(await listed('ada')).toEqual([{ ...row, mine: false, mayTake: true }]);
+      expect(await listed('cyn')).toEqual([{ ...row, mine: true, mayTake: true }]);
+      expect((await as('bob', 'get', `/${red}/things`)).status).toBe(404);
+
+      /* A person account in the team is told the name, with nothing to open and nothing to take out. */
+      await join(red, 'eve', ['member']);
+      await User.updateOne({ _id: users.eve._id }, { $unset: { accessEndedAt: 1 } });
+      const { path: _path, ...unopened } = row;
+      expect((await listed('eve')).filter((thing) => thing.id === row.id)).toEqual([
+        { ...unopened, mine: false, mayTake: false },
+      ]);
+      await mongoose.models.VeraMembership.deleteOne({ teamId: red, userId: users.eve.id });
+    } finally {
+      await User.updateOne({ _id: users.eve._id }, { $unset: { accessEndedAt: 1 } });
+      await AclEntry.deleteMany({ principalId: red });
+    }
+  });
+
   it('lets nobody give, change or take away a permission they lack', async () => {
     expect((await as('cyn', 'patch', `/${red}`).send({ name: 'x' })).status).toBe(403);
     const up = await as('dan', 'put', `/${red}/members/${users.cyn.id}`).send({ roles: ['owner'] });

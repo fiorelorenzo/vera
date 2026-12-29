@@ -312,6 +312,7 @@ export default function useChatShare(conversationId: string, open: boolean) {
     expired,
     shared: linked && (held.length > 0 || heldPublic),
     copyUrl: linked ? buildShareLinkUrl(shareId) : null,
+    held,
     chosen,
     anyone,
     heldPublic,

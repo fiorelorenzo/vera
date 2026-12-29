@@ -19,12 +19,14 @@ import type {
 import type { Response } from 'express';
 import type { RecordAuditEntry } from '~/admin/audit';
 import type { ServerRequest } from '~/types/http';
-import type { TeamPermission, TeamRoleView } from './teamRules';
+import type { TeamPermission, TeamRoleView } from '@librechat/data-schemas';
 import type { TeamHolding } from './teamHoldings';
+import type { ListTeamThings } from './teamThings';
+import type { ShareContentPreflight } from '~/shared-links/protection';
 import type { TeamInvites } from './teamInvites';
 import type { InviteLimit } from './teamInviteLimit';
 import { createAdminAuditEmitter } from '~/admin/audit';
-import { covers, teamPermissions, teamRolesOf, TEAM_PERMISSIONS } from './teamRules';
+import { covers, teamPermissions, teamRolesOf, TEAM_PERMISSIONS } from '@librechat/data-schemas';
 
 const NAME_MAX = 60;
 const ROLE_NAME_MAX = 40;
@@ -62,6 +64,10 @@ export interface TeamsDeps
   inviteReach: (user: IUser) => InviteReach;
   homeName: (user: IUser) => string;
   holdings: TeamHolding[];
+  /** What a team was given, as the asker may see it (`teamThings.ts`). */
+  things: ListTeamThings;
+  /** The view's content policy on a chat's title, for the request: a title it refuses is not listed. */
+  titlePreflight: (req: ServerRequest) => ShareContentPreflight | undefined;
   invites: TeamInvites;
   inviteLimit: InviteLimit;
   mailOn: () => boolean;
@@ -102,7 +108,26 @@ const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}$/;
 /** An id of a row, else one of nothing, so a malformed one is answered like a missing one. */
 const idFrom = (value: string | undefined): string =>
   /^[0-9a-f]{24}$/i.test(value ?? '') ? String(value) : '0'.repeat(24);
-const PEOPLE_OF_HOME = { role: { $nin: [SystemRoles.GUEST, SystemRoles.PERSON] } };
+/* An account whose access ended is none of the installation's people any more. */
+type PersonView = {
+  userId: string;
+  name: string;
+  email: string;
+  roles: string[];
+  joinedAt: Date | null;
+  you: boolean;
+  shut?: boolean;
+};
+
+const PEOPLE_OF_HOME = {
+  role: { $nin: [SystemRoles.GUEST, SystemRoles.PERSON] },
+  accessEndedAt: null,
+};
+/** Whether what a team is given opens nothing to this account: access ended, a guest's days run out, or a person account. */
+const opensNothing = (account: IUser): boolean =>
+  account.accessEndedAt != null ||
+  account.role === SystemRoles.PERSON ||
+  (account.guestExpiresAt != null && account.guestExpiresAt.getTime() <= Date.now());
 const userIdOf = (user: IUser): string => String(user._id ?? user.id);
 const owns = (member: MembershipRecord): boolean => member.roles.includes('owner');
 
@@ -125,6 +150,7 @@ export type TeamsHandlers = Record<
   | 'list'
   | 'create'
   | 'read'
+  | 'things'
   | 'rename'
   | 'close'
   | 'addRole'
@@ -226,7 +252,8 @@ export function createTeamsHandlers(deps: TeamsDeps): TeamsHandlers {
     };
   }
 
-  async function peopleOf(user: IUser, team: TeamRecord) {
+  /** `shut` marks the members what the team is given opens nothing to: said only to whoever may add to it or manage it. */
+  async function peopleOf(user: IUser, team: TeamRecord): Promise<PersonView[]> {
     const you = userIdOf(user);
     if (team.kind === 'home') {
       const accounts = await installationWork('directory', () =>
@@ -246,17 +273,25 @@ export function createTeamsHandlers(deps: TeamsDeps): TeamsHandlers {
     }
     const members = await deps.listTeamMembers(String(team._id));
     const accounts = await installationWork('directory', () =>
-      deps.findUsers({ _id: { $in: members.map((member) => member.userId) } }, 'name email'),
+      deps.findUsers(
+        { _id: { $in: members.map((member) => member.userId) } },
+        'name email role accessEndedAt guestExpiresAt',
+      ),
     );
     const byId = new Map(accounts.map((account) => [userIdOf(account), account]));
-    return members.map((member) => ({
-      userId: String(member.userId),
-      name: byId.get(String(member.userId))?.name ?? '',
-      email: byId.get(String(member.userId))?.email ?? '',
-      roles: member.roles,
-      joinedAt: member.joinedAt,
-      you: String(member.userId) === you,
-    }));
+    return members.map((member) => {
+      const account = byId.get(String(member.userId));
+      return {
+        userId: String(member.userId),
+        name: account?.name ?? '',
+        email: account?.email ?? '',
+        roles: member.roles,
+        joinedAt: member.joinedAt,
+        you: String(member.userId) === you,
+        /* Still a member, so that the team's page can remove them; never counted among who sees a thing. */
+        ...(account == null || opensNothing(account) ? { shut: true } : {}),
+      };
+    });
   }
 
   const list: Handler = async (req, res) => {
@@ -299,13 +334,29 @@ export function createTeamsHandlers(deps: TeamsDeps): TeamsHandlers {
           })),
         )
       : [];
+    const people = await peopleOf(user, team);
+    const tells = manages || can.includes('content.add');
     return res.json({
       team: await viewOf(user, team, keys),
       roles: team.kind === 'home' ? ([] as TeamRoleView[]) : teamRolesOf(team.roles),
-      people: await peopleOf(user, team),
+      people: tells ? people : people.map(({ shut: _shut, ...person }) => person),
+      ...(!tells && people.some((person) => person.shut) ? { uncounted: true } : {}),
       invitations: manages ? await deps.invites.list(teamId) : [],
       mayInvite: manages ? deps.inviteReach(user) : 'nobody',
       owns: owned.filter((each) => each.count > 0),
+    });
+  };
+
+  /** What the team was given: to its members alone, as `held` judges. */
+  const things: Handler = async (req, res) => {
+    const { user, teamId, can } = await held(req);
+    return res.json({
+      things: await deps.things(
+        { id: userIdOf(user), role: user.role },
+        teamId,
+        can.includes('content.take'),
+        deps.titlePreflight(req),
+      ),
     });
   };
 
@@ -567,6 +618,7 @@ export function createTeamsHandlers(deps: TeamsDeps): TeamsHandlers {
   };
 
   return {
+    things: handle(things),
     invite: handle(invite),
     cancelInvite: handle(cancelInvite),
     myInvites: handle(myInvites),

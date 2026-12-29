@@ -4,6 +4,8 @@ Let others read or work on something of yours. What you can share depends on you
 
 Beside the name of a chat, a project, an artifact and an agent, one button says who sees it: **Only you**, a person, **Marta and 2 others**, a role, **Everyone** or **Anyone with the link**. Press it to change that. On a phone, a chat and an artifact show its icon alone. Nothing changes until you press **Share** (or **Save**); close the panel to drop what you chose.
 
+When somebody shares a project or a chat with you by name you get a notification, and a dot marks it until you open it.
+
 ## A chat
 
 1. Press the button in the chat's header, or choose **Share** in the chat menu.

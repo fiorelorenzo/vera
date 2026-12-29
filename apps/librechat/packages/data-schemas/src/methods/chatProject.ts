@@ -6,8 +6,16 @@ import {
   MAX_CHAT_PROJECT_DESCRIPTION_LENGTH,
 } from 'librechat-data-provider';
 import type { FilterQuery, Model, SortOrder, Types } from 'mongoose';
+import { PermissionBits, PrincipalType, ResourceType } from 'librechat-data-provider';
 import type { TChatProjectsConfig } from 'librechat-data-provider';
-import type { IChatProject, IChatProjectDocument, IConversation, IMongoFile } from '~/types';
+import type {
+  IAclEntry,
+  InstructionChange,
+  IChatProject,
+  IChatProjectDocument,
+  IConversation,
+  IMongoFile,
+} from '~/types';
 import { buildRetentionVisibilityFilter } from '~/utils/retention';
 import { isValidObjectIdString } from '~/utils/objectId';
 import { escapeRegExp } from '~/utils/string';
@@ -15,14 +23,24 @@ import logger from '~/config/winston';
 
 export type ChatProjectSortBy = 'name' | 'createdAt' | 'lastConversationAt';
 export type ChatProjectSortDirection = 'asc' | 'desc';
-import { assertChatProjectParent, oneMoveAtATime } from './chatProjectParent';
+import {
+  assertChatProjectParent,
+  ChatProjectParentError,
+  oneMoveAtATime,
+} from './chatProjectParent';
+import { permissionBitSupersets } from './aclEntry';
 import { cleanMemoryTags, projectMemoryTag } from './chatProjectMemory';
+import { SEEN_BY_MAX } from './share';
+import { teamsHeldOn, teamIdsOf, TEAM_ACCOUNT_FIELDS } from '~/tenant/teamsHeld';
+import { managedTeamIds, projectRoleOf } from '~/tenant/projectRole';
+import type { TeamAccount } from '~/tenant/teamsHeld';
+import type { IProjectVersion } from '~/models/projectVersion';
 import {
   openChatProjects,
   unshareChatProjects,
   leaveUnreachableProjects,
 } from './chatProjectSharing';
-import { passOf, readThrough, leaveOpen, installationWork } from '~/tenant/door';
+import { passOf, readThrough, leaveOpen, runAsPerson, installationWork } from '~/tenant/door';
 
 export type CreateChatProjectInput = {
   name: string;
@@ -65,6 +83,8 @@ export type ListChatProjectsOptions = {
 export type ListChatProjectsResult = {
   projects: IChatProject[];
   nextCursor: string | null;
+  /** TENANT-ONLY: some project of the person's is given to a team of theirs, on this page or not: the list is grouped. */
+  grouped?: boolean;
 };
 
 export type DeleteChatProjectResult = {
@@ -85,6 +105,22 @@ export interface ChatProjectMethods {
     limits?: Partial<ChatProjectLimits>,
   ): Promise<IChatProject>;
   getChatProject(user: string, projectId: string): Promise<IChatProject | null>;
+  markChatProjectSeen: (user: string, projectId: string, owner: string) => Promise<void>;
+  getChatProjectTrackerLinks: (
+    user: string,
+    projectId: string,
+  ) => Promise<NonNullable<IChatProject['trackerLinks']>>;
+  editSharedInstructions: (
+    user: string,
+    projectId: string,
+    input: { instructions: string; contextRevision: number },
+    limits?: Partial<ChatProjectLimits>,
+  ) => Promise<IChatProject | null>;
+  getInstructionHistory: (
+    user: string,
+    projectId: string,
+  ) => Promise<{ changes: InstructionChange[]; teamHeld: boolean } | null>;
+  clearInstructionHistory: (user: string, projectId: string) => Promise<boolean>;
   listChatProjects(
     user: string,
     options?: ListChatProjectsOptions,
@@ -130,10 +166,12 @@ type ProjectStatsSnapshot = Pick<
   IChatProject,
   'conversationCount' | 'lastConversationAt' | 'lastConversationId'
 >;
-type ProjectLean = IChatProject & { _id: Types.ObjectId };
+type ProjectLean = IChatProject & { _id: Types.ObjectId; opened?: Array<{ at?: Date }> };
 
 const VALID_SORT_FIELDS = new Set<ChatProjectSortBy>(['name', 'createdAt', 'lastConversationAt']);
 const PROJECT_STATS_REFRESH_MAX_ATTEMPTS = 8;
+/** How many changes of a team's project's instructions are kept. */
+const INSTRUCTION_HISTORY_MAX = 10;
 
 const resolveChatProjectLimits = (limits?: Partial<ChatProjectLimits>): ChatProjectLimits => ({
   maxFiles: limits?.maxFiles ?? MAX_CHAT_PROJECT_FILES,
@@ -438,10 +476,148 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
   }
 
   /** TENANT-ONLY: the project as its readers have it: the owner's own, or one shared with them, which then says how (`access`). */
+  /** Whether a team holds the project, where the installation has teams. */
+  async function isTeamProject(projectId: string): Promise<boolean> {
+    if (!teamsHeldOn()) {
+      return false;
+    }
+    const AclEntry = mongoose.models.AclEntry as Model<IAclEntry>;
+    return (
+      (await AclEntry.exists({
+        resourceType: ResourceType.PROJECT,
+        resourceId: new mongoose.Types.ObjectId(projectId),
+        principalType: PrincipalType.TEAM,
+      })) != null
+    );
+  }
+
+  const versions = () => mongoose.models.VeraProjectVersion as Model<IProjectVersion>;
+
+  /**
+   * A write of a team's project's instructions, with the text it replaces kept: recorded first, so no change goes without
+   * it, and taken back when the write finds nothing to change. The newest `INSTRUCTION_HISTORY_MAX` of a project stay.
+   */
+  async function keepingVersion<T>(
+    { projectId, owner, by, text }: { projectId: string; owner: string; by: string; text: string },
+    write: () => Promise<T | null>,
+  ): Promise<T | null> {
+    const project = { projectId: new mongoose.Types.ObjectId(projectId), user: owner };
+    /* The record is the project's owner's, whoever makes the change, once their grant was found: an insert runs as them. */
+    const version = await runAsPerson(owner, () =>
+      versions().create({ ...project, by, at: new Date(), text }),
+    );
+    const takeBack = () => versions().deleteOne({ ...project, _id: version._id });
+    let changed: T | null;
+    try {
+      changed = await write();
+    } catch (error) {
+      await takeBack();
+      throw error;
+    }
+    if (changed == null) {
+      await takeBack();
+      return null;
+    }
+    /* The change is made: a trim that fails leaves one version more, which the next change removes. */
+    try {
+      const older = await versions()
+        .find(project)
+        .sort({ at: -1, _id: -1 })
+        .skip(INSTRUCTION_HISTORY_MAX)
+        .select('_id')
+        .lean<Array<Pick<IProjectVersion, '_id'>>>();
+      if (older.length > 0) {
+        await versions().deleteMany({ ...project, _id: { $in: older.map((each) => each._id) } });
+      }
+    } catch (error) {
+      logger.warn('[chatProject] Could not trim the instruction versions', error);
+    }
+    return changed;
+  }
+
+  /**
+   * Whose the project is, where `user`, who does not own it, may change its instructions: only through a team they are in now
+   * that holds it with edit. A grant by name or by role never gives this, whatever else is granted.
+   */
+  async function instructorOf(user: string, projectId: string): Promise<{ owner: string } | null> {
+    const owner = (await openChatProjects(mongoose, user)).get(projectId)?.owner;
+    if (!owner || !teamsHeldOn()) {
+      return null;
+    }
+    const User = mongoose.models.User as Model<TeamAccount>;
+    const account = await User.findById(user).select(TEAM_ACCOUNT_FIELDS).lean<TeamAccount>();
+    const teams = await teamIdsOf(mongoose, user, account);
+    if (teams.length === 0) {
+      return null;
+    }
+    const AclEntry = mongoose.models.AclEntry as Model<IAclEntry>;
+    const held = await AclEntry.exists({
+      resourceType: ResourceType.PROJECT,
+      resourceId: new mongoose.Types.ObjectId(projectId),
+      principalType: PrincipalType.TEAM,
+      principalId: { $in: teams },
+      permBits: { $in: permissionBitSupersets(PermissionBits.EDIT) },
+    });
+    return held == null ? null : { owner };
+  }
+
+  /** Whether the owner has versions to see: a team holds the project, or one did and left some. */
+  async function hasHistory(user: string, projectId: string): Promise<boolean> {
+    if (!teamsHeldOn()) {
+      return false;
+    }
+    return (
+      (await isTeamProject(projectId)) ||
+      (await versions().exists({
+        projectId: new mongoose.Types.ObjectId(projectId),
+        user,
+      })) != null
+    );
+  }
+
+  /** Whether `user` manages the team that owns this record; nothing is read for a record no team owns. */
+  const managesRecord = async (user: string, record: IChatProject): Promise<boolean> =>
+    record.teamId != null && (await managedTeamIds(mongoose, user)).has(String(record.teamId));
+
+  /**
+   * The record `user` may do an owner's things to: their own, or one a team they manage owns, then left open to them for it.
+   * A record a team owns is never its `user`'s by name, so every filter made from the answer pins `teamId` too.
+   */
+  async function getManagedChatProject(
+    user: string,
+    projectId: string,
+  ): Promise<IChatProject | null> {
+    const own = await getOwnedChatProject(user, projectId);
+    if (own || !teamsHeldOn() || !isValidObjectIdString(projectId)) {
+      return own;
+    }
+    const owner = (await openChatProjects(mongoose, user)).get(projectId)?.owner;
+    if (!owner) {
+      return null;
+    }
+    const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument>;
+    const pass = passOf('project', { _id: projectId, user: owner });
+    const record = await readThrough(pass, () =>
+      ChatProject.findById(projectId).lean<IChatProject>(),
+    );
+    if (!record || !(await managesRecord(user, record))) {
+      return null;
+    }
+    leaveOpen(pass, PermissionBits.EDIT | PermissionBits.DELETE);
+    return record;
+  }
+
+  /** A record written for somebody it did not come from: the activity on it is `user`'s own, never the other person's. */
+  async function asManaged(user: string, record: IChatProject | null) {
+    return record == null || record.user === user
+      ? record
+      : { ...record, ...(await ownActivity(user, record)) };
+  }
+
   async function getChatProject(user: string, projectId: string): Promise<IChatProject | null> {
     const own = await getOwnedChatProject(user, projectId);
     if (own) {
-      return own;
+      return (await hasHistory(user, projectId)) ? { ...own, instructionsTeam: true } : own;
     }
     const grant = (await openChatProjects(mongoose, user)).get(projectId);
     if (!grant) {
@@ -456,11 +632,119 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     if (!project) {
       return null;
     }
+    const manages = await managesRecord(user, project);
+    const role = projectRoleOf(user, project, { grant: access, manages });
+    if (!role) {
+      return null;
+    }
     /* A chat turn of a member reads the record again (its plan, its context). */
     leaveOpen(pass);
+    /* A manager is answered as an owner is, with no `access`; the activity is their own all the same. */
+    /* A team's project sits in nobody's tree. */
+    if (project.teamId != null) {
+      delete project.parentProjectId;
+    }
+    if (role === 'manager') {
+      return {
+        ...project,
+        ...(await ownActivity(user, project)),
+        ...((await hasHistory(String(project.user), projectId)) ? { instructionsTeam: true } : {}),
+      } as IChatProject;
+    }
     /** The owner's activity, older tags, tracker links and first question are theirs: a member gets their own activity alone. */
     const { trackerLinks: _links, firstBriefUntil: _until, ...record } = project;
-    return { ...record, ...(await ownActivity(user, project)), access } as IChatProject;
+    return {
+      ...record,
+      ...(await ownActivity(user, project)),
+      access: role,
+      ...((await instructorOf(user, projectId)) ? { instructionsTeam: true } : {}),
+    } as IChatProject;
+  }
+
+  /** An editor's change to the instructions of a team's project, against the revision they read. */
+  async function editSharedInstructions(
+    user: string,
+    projectId: string,
+    input: { instructions: string; contextRevision: number },
+    limits?: Partial<ChatProjectLimits>,
+  ): Promise<IChatProject | null> {
+    const grant = await instructorOf(user, projectId);
+    if (!grant) {
+      return null;
+    }
+    const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument>;
+    /* The record is another person's: the grant to edit it was just found. */
+    leaveOpen(passOf('project', { _id: projectId, user: grant.owner }), PermissionBits.EDIT);
+    const filter = { _id: new mongoose.Types.ObjectId(projectId), user: grant.owner };
+    const before = await ChatProject.findOne(filter)
+      .select('instructions contextRevision')
+      .lean<IChatProject>();
+    if (!before) {
+      return null;
+    }
+    const instructions = validateProjectInstructions(input.instructions, limits);
+    if ((before.contextRevision ?? 0) !== input.contextRevision) {
+      throw new Error(CHAT_PROJECT_CONFLICT);
+    }
+    if ((before.instructions ?? '') !== instructions) {
+      const change = {
+        projectId,
+        owner: grant.owner,
+        by: user,
+        text: before.instructions ?? '',
+      };
+      const changed = await keepingVersion(change, async () => {
+        const result = await ChatProject.updateOne(
+          { ...filter, contextRevision: before.contextRevision },
+          { $set: { instructions }, $inc: { contextRevision: 1 } },
+          { runValidators: true },
+        );
+        return result.matchedCount === 0 ? null : result;
+      });
+      if (!changed) {
+        throw new Error(CHAT_PROJECT_CONFLICT);
+      }
+    }
+    return getChatProject(user, projectId);
+  }
+
+  /**
+   * The kept changes of a project's instructions, newest first, and whether a team holds it; null for whoever may not change
+   * the instructions.
+   */
+  async function getInstructionHistory(
+    user: string,
+    projectId: string,
+  ): Promise<{ changes: InstructionChange[]; teamHeld: boolean } | null> {
+    const own = await getManagedChatProject(user, projectId);
+    const owner = own ? String(own.user) : (await instructorOf(user, projectId))?.owner;
+    if (!owner) {
+      return null;
+    }
+    const kept = await readThrough(passOf('project', { _id: projectId, user: owner }), () =>
+      versions()
+        .find({ projectId: new mongoose.Types.ObjectId(projectId), user: owner })
+        .sort({ at: -1, _id: -1 })
+        .limit(INSTRUCTION_HISTORY_MAX)
+        .lean<IProjectVersion[]>(),
+    );
+    return {
+      changes: kept.map(({ by, at, text }) => ({ by, at, text })),
+      teamHeld: await isTeamProject(projectId),
+    };
+  }
+
+  /** Empties the versions of a project, nothing else; false for anybody but its owner or manager. */
+  async function clearInstructionHistory(user: string, projectId: string): Promise<boolean> {
+    const record = await getManagedChatProject(user, projectId);
+    if (!record) {
+      return false;
+    }
+    await versions().deleteMany({
+      projectId: new mongoose.Types.ObjectId(projectId),
+      user: String(record.user),
+    });
+    return true;
   }
 
   /** What a member's copy of a record says of its chats: their own, never the owner's. */
@@ -492,10 +776,61 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     }
 
     const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument>;
-    return await ChatProject.findOne({
+    const record = await ChatProject.findOne({
       _id: new mongoose.Types.ObjectId(projectId),
       user,
     }).lean<IChatProject>();
+    return record?.teamId == null ? record : null;
+  }
+
+  /**
+   * The tracker links on the record, for whoever reads the project: a member's copy of it carries none, and they read each
+   * one's work with their own connectors. Read from the record itself, whoever it came from.
+   */
+  async function getChatProjectTrackerLinks(
+    user: string,
+    projectId: string,
+  ): Promise<NonNullable<IChatProject['trackerLinks']>> {
+    const own = await getOwnedChatProject(user, projectId);
+    if (own) {
+      return own.trackerLinks ?? [];
+    }
+    const owner = isValidObjectIdString(projectId)
+      ? (await openChatProjects(mongoose, user)).get(projectId)?.owner
+      : undefined;
+    if (!owner) {
+      return [];
+    }
+    const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument>;
+    const record = await readThrough(passOf('project', { _id: projectId, user: owner }), () =>
+      ChatProject.findById(projectId).select('trackerLinks').lean<IChatProject>(),
+    );
+    return record?.trackerLinks ?? [];
+  }
+
+  /** A member opened the project: its dot goes. Kept on the record, moving neither it nor its date. */
+  async function markChatProjectSeen(
+    user: string,
+    projectId: string,
+    owner: string,
+  ): Promise<void> {
+    const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument>;
+    await readThrough(passOf('project', { _id: projectId, user: owner }), async () => {
+      const at = new Date();
+      const again = await ChatProject.updateOne(
+        { _id: projectId, 'seenBy.user': user },
+        { $set: { 'seenBy.$.at': at } },
+        { timestamps: false },
+      );
+      if (again.matchedCount > 0) {
+        return;
+      }
+      await ChatProject.updateOne(
+        { _id: projectId, 'seenBy.user': { $ne: user } },
+        { $push: { seenBy: { $each: [{ user, at }], $slice: -SEEN_BY_MAX } } },
+        { timestamps: false },
+      );
+    });
   }
 
   async function listChatProjects(
@@ -507,17 +842,17 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     const sortBy = normalizeSortBy(options.sortBy);
     const sortDirection = normalizeSortDirection(options.sortDirection);
     const sortOrder: SortOrder = sortDirection === 'asc' ? 1 : -1;
-    const grants = await openChatProjects(mongoose, user);
+    const grants = await openChatProjects(mongoose, user, { news: true });
     const shared = new Map([...grants].map(([id, grant]) => [id, grant.access]));
     for (const [id, { owner }] of grants) {
       leaveOpen(passOf('project', { _id: id, user: owner }));
     }
     const filters: FilterQuery<IChatProjectDocument>[] = [
       shared.size === 0
-        ? { user }
+        ? { user, teamId: null }
         : {
             $or: [
-              { user },
+              { user, teamId: null },
               { _id: { $in: [...shared.keys()].map((id) => new mongoose.Types.ObjectId(id)) } },
             ],
           },
@@ -564,6 +899,7 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
           name: 1,
           description: 1,
           user: 1,
+          teamId: 1,
           tenantId: 1,
           parentProjectId: 1,
           voice: 1,
@@ -575,6 +911,10 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
           contextRevision: 1,
           hasInstructions: { $ne: [{ $ifNull: ['$instructions', ''] }, ''] },
           fileCount: { $size: { $ifNull: ['$file_ids', []] } },
+          /* The asker's own opening alone. */
+          opened: {
+            $filter: { input: { $ifNull: ['$seenBy', []] }, cond: { $eq: ['$$this.user', user] } },
+          },
         },
       },
     ]);
@@ -588,16 +928,42 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
       }
     }
 
+    /* Read only where the page holds a record a team owns. */
+    const managedTeams = projects.some((project) => project.teamId != null)
+      ? await managedTeamIds(mongoose, user)
+      : undefined;
     for (const project of projects) {
-      if (project.user !== user) {
-        project.access = shared.get(String(project._id));
+      const opened = project.opened?.[0]?.at?.getTime() ?? 0;
+      delete project.opened;
+      /* The person's own project given to a team of theirs is listed under it too. */
+      const team = grants.get(String(project._id))?.team;
+      if (team != null) {
+        project.team = team;
+      }
+      const role = projectRoleOf(user, project, {
+        grant: shared.get(String(project._id)),
+        manages: project.teamId != null && managedTeams?.has(String(project.teamId)),
+      });
+      if (project.teamId != null) {
+        delete project.parentProjectId;
+      }
+      if (role !== 'owner') {
+        if (role !== 'manager') {
+          project.access = shared.get(String(project._id));
+        }
+        const news = grants.get(String(project._id))?.news;
+        /* Whoever runs it has no dot: nothing marks it opened for them. */
+        if (role !== 'manager' && news != null && news > opened) {
+          project.unseen = true;
+        }
         Object.assign(project, await ownActivity(user, project));
       }
     }
     if (!options.cursor && !options.search?.trim()) {
       await leaveUnreachableProjects(mongoose, user, shared);
     }
-    return { projects, nextCursor };
+    const grouped = [...grants.values()].some((grant) => grant.team != null);
+    return { projects, nextCursor, ...(grouped ? { grouped } : {}) };
   }
 
   async function updateChatProject(
@@ -608,6 +974,18 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
   ): Promise<IChatProject | null> {
     if (!isValidObjectIdString(projectId)) {
       return null;
+    }
+
+    /* With teams off nothing is read first: the filter itself keeps a team's record from its `user`. */
+    const managed = teamsHeldOn() ? await getManagedChatProject(user, projectId) : undefined;
+    if (managed === null) {
+      return null;
+    }
+    const owner = managed ? String(managed.user) : user;
+    const teamId = managed?.teamId ?? null;
+    /* Where it sits is in its `user`'s own tree, which a team's project is no part of. */
+    if (teamId != null && input.parentProjectId !== undefined) {
+      throw new ChatProjectParentError('not_found');
     }
 
     const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument>;
@@ -657,7 +1035,7 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     }
     if (update.name !== undefined) {
       /** A renamed project keeps what its old name tagged. */
-      const before = await getOwnedChatProject(user, projectId);
+      const before = await getManagedChatProject(user, projectId);
       if (
         before &&
         projectMemoryTag(before.name, projectId) !== projectMemoryTag(update.name, projectId)
@@ -680,7 +1058,7 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
       update.parentProjectId = input.parentProjectId;
     }
 
-    const ownerFilter = { _id: new mongoose.Types.ObjectId(projectId), user };
+    const ownerFilter = { _id: new mongoose.Types.ObjectId(projectId), user: owner, teamId };
     const expected = input.contextRevision;
     const hasExpected = typeof expected === 'number' && Number.isInteger(expected);
     const filter = hasExpected ? { ...ownerFilter, contextRevision: expected } : ownerFilter;
@@ -688,7 +1066,7 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
       if (!hasExpected) {
         return null;
       }
-      const current = await getOwnedChatProject(user, projectId);
+      const current = await getManagedChatProject(user, projectId);
       if (current) {
         throw new Error(CHAT_PROJECT_CONFLICT);
       }
@@ -696,28 +1074,47 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     };
     if (input.instructions !== undefined) {
       const instructions = validateProjectInstructions(input.instructions, limits);
-      const changed = await ChatProject.findOneAndUpdate(
-        {
-          ...filter,
-          instructions: instructions === '' ? { $nin: ['', null] } : { $ne: instructions },
-        },
-        {
-          $set: { ...update, instructions },
-          $inc: { contextRevision: 1 },
-          ...(Object.keys(unset).length > 0 ? { $unset: unset } : {}),
-        },
-        { new: true, runValidators: true },
-      ).lean<IChatProject>();
+      /* A team's project keeps what a change replaces: read first, and written only over what was read. */
+      const before = (await isTeamProject(projectId))
+        ? await getManagedChatProject(user, projectId)
+        : null;
+      if (before && hasExpected && (before.contextRevision ?? 0) !== expected) {
+        throw new Error(CHAT_PROJECT_CONFLICT);
+      }
+      const write = () =>
+        ChatProject.findOneAndUpdate(
+          {
+            ...filter,
+            ...(before && !hasExpected ? { contextRevision: before.contextRevision } : {}),
+            instructions: instructions === '' ? { $nin: ['', null] } : { $ne: instructions },
+          },
+          {
+            $set: { ...update, instructions },
+            $inc: { contextRevision: 1 },
+            ...(Object.keys(unset).length > 0 ? { $unset: unset } : {}),
+          },
+          { new: true, runValidators: true },
+        ).lean<IChatProject>();
+      const changed = before
+        ? await keepingVersion(
+            { projectId, owner, by: user, text: before.instructions ?? '' },
+            async () => await write(),
+          )
+        : await write();
       if (changed) {
-        return changed;
+        return asManaged(user, changed);
+      }
+      /* The text this write was made over changed under it: nothing is written, the rest of the request neither. */
+      if (before && (before.instructions ?? '') !== instructions) {
+        throw new Error(CHAT_PROJECT_CONFLICT);
       }
     }
     if (Object.keys(update).length === 0 && Object.keys(unset).length === 0) {
-      const current = await getOwnedChatProject(user, projectId);
+      const current = await getManagedChatProject(user, projectId);
       if (current && hasExpected && current.contextRevision !== expected) {
         throw new Error(CHAT_PROJECT_CONFLICT);
       }
-      return current;
+      return asManaged(user, current);
     }
     const saved = await ChatProject.findOneAndUpdate(
       filter,
@@ -729,7 +1126,7 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
       },
       { new: true, runValidators: true },
     ).lean<IChatProject>();
-    return saved ?? (await conflictOrNull());
+    return saved ? asManaged(user, saved) : conflictOrNull();
   }
 
   async function addChatProjectFile(
@@ -739,13 +1136,19 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     limits?: Partial<ChatProjectLimits>,
   ): Promise<IChatProject | null> {
     const { maxFiles } = resolveChatProjectLimits(limits);
-    const project = await getOwnedChatProject(user, projectId);
+    const project = await getManagedChatProject(user, projectId);
     if (!project) {
       return null;
     }
     if (!fileId || typeof fileId !== 'string' || fileId.length > 128) {
       throw new Error('Project file unavailable');
     }
+    /* The record's own filter, never the asking person's name: a team's record is a manager's to write. */
+    const record = {
+      _id: project._id,
+      user: String(project.user),
+      teamId: project.teamId ?? null,
+    };
     const alreadyAttached = project.file_ids?.includes(fileId) === true;
     if (!alreadyAttached && (project.file_ids?.length ?? 0) >= maxFiles) {
       throw new Error('Project file limit reached');
@@ -799,7 +1202,7 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
         return attached;
       }
       await ChatProject.updateOne(
-        { _id: project._id, user, file_ids: fileId },
+        { ...record, file_ids: fileId },
         { $pull: { file_ids: fileId }, $inc: { contextRevision: 1 } },
       );
       throw new Error('Project file unavailable');
@@ -807,8 +1210,7 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     try {
       const updated = await ChatProject.findOneAndUpdate(
         {
-          _id: project._id,
-          user,
+          ...record,
           file_ids: { $ne: fileId },
           [`file_ids.${maxFiles - 1}`]: { $exists: false },
         },
@@ -816,11 +1218,11 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
         { new: true, runValidators: true },
       ).lean<IChatProject>();
       if (updated) {
-        return await dropIfFileDeleted(updated);
+        return await asManaged(user, await dropIfFileDeleted(updated));
       }
-      const current = await getOwnedChatProject(user, projectId);
+      const current = await getManagedChatProject(user, projectId);
       if (current?.file_ids?.includes(fileId)) {
-        return current;
+        return asManaged(user, current);
       }
       await restoreTemporaryHold();
       if (!current) {
@@ -841,18 +1243,27 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     if (!isValidObjectIdString(projectId)) {
       return null;
     }
+    const managed = teamsHeldOn() ? await getManagedChatProject(user, projectId) : undefined;
+    if (managed === null) {
+      return null;
+    }
     const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument>;
     const project = await ChatProject.findOneAndUpdate(
-      { _id: new mongoose.Types.ObjectId(projectId), user, file_ids: fileId },
+      {
+        _id: new mongoose.Types.ObjectId(projectId),
+        user: managed ? String(managed.user) : user,
+        teamId: managed?.teamId ?? null,
+        file_ids: fileId,
+      },
       { $pull: { file_ids: fileId }, $inc: { contextRevision: 1 } },
       { new: true },
     ).lean<IChatProject>();
-    return project ?? getOwnedChatProject(user, projectId);
+    return asManaged(user, project ?? (await getManagedChatProject(user, projectId)));
   }
 
   async function unbindChatProjectsVoice(user: string, voice: string): Promise<void> {
     const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument>;
-    await ChatProject.updateMany({ user, voice }, { $unset: { voice: 1 } });
+    await ChatProject.updateMany({ user, voice, teamId: null }, { $unset: { voice: 1 } });
   }
 
   async function deleteChatProject(
@@ -863,9 +1274,18 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
       return { deletedCount: 0, modifiedCount: 0 };
     }
 
+    const managed = teamsHeldOn() ? await getManagedChatProject(user, projectId) : undefined;
+    if (managed === null) {
+      return { deletedCount: 0, modifiedCount: 0 };
+    }
+    const owner = managed ? String(managed.user) : user;
     const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument>;
     const Conversation = mongoose.models.Conversation as Model<IConversation>;
-    const projectFilter = { _id: new mongoose.Types.ObjectId(projectId), user };
+    const projectFilter = {
+      _id: new mongoose.Types.ObjectId(projectId),
+      user: owner,
+      teamId: managed?.teamId ?? null,
+    };
     const project = await ChatProject.findOne(projectFilter)
       .select('_id parentProjectId')
       .lean<IChatProject>();
@@ -874,18 +1294,22 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     }
 
     /** TENANT-ONLY: its sub-projects move up to where it sat, keeping their pages and chats. */
-    await ChatProject.updateMany(
-      { user, parentProjectId: projectId },
-      project.parentProjectId
-        ? { $set: { parentProjectId: project.parentProjectId } }
-        : { $unset: { parentProjectId: '' } },
-    );
+    const moveUp = () =>
+      ChatProject.updateMany(
+        { user: owner, parentProjectId: projectId, teamId: null },
+        project.parentProjectId
+          ? { $set: { parentProjectId: project.parentProjectId } }
+          : { $unset: { parentProjectId: '' } },
+      );
+    /* Records of another person's tree, for a manager: moved as theirs. */
+    await (owner === user ? moveUp() : runAsPerson(owner, moveUp));
 
     await unshareChatProjects(mongoose, [projectId]);
     /** The chats of whoever it was shared with leave it too. */
     const conversationResult = await installationWork('grant-change', () =>
       Conversation.updateMany({ chatProjectId: projectId }, { $unset: { chatProjectId: '' } }),
     );
+    await versions().deleteMany({ projectId: projectFilter._id, user: owner });
     const deleteResult = await ChatProject.deleteOne(projectFilter);
 
     return {
@@ -899,7 +1323,7 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     const ChatProject = mongoose.models.ChatProject as Model<IChatProjectDocument>;
     const Conversation = mongoose.models.Conversation as Model<IConversation>;
     const ids = (
-      await ChatProject.find({ user }).select('_id').lean<Array<{ _id: unknown }>>()
+      await ChatProject.find({ user, teamId: null }).select('_id').lean<Array<{ _id: unknown }>>()
     ).map((project) => String(project._id));
     if (ids.length > 0) {
       await unshareChatProjects(mongoose, ids);
@@ -908,7 +1332,11 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
         { $unset: { chatProjectId: '' } },
       );
     }
-    const result = await ChatProject.deleteMany({ user });
+    /* What a team owns stays, with what its instructions said before. */
+    /* All of theirs but a team's: one whose project a racing delete already took is in no list of ids. */
+    const teamOwned = await ChatProject.find({ user, teamId: { $ne: null } }).distinct('_id');
+    await versions().deleteMany({ user, projectId: { $nin: teamOwned } });
+    const result = await ChatProject.deleteMany({ user, teamId: null });
     return result.deletedCount ?? 0;
   }
 
@@ -970,6 +1398,11 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
         : createChatProject(user, input, limits),
     getChatProject,
     listChatProjects,
+    markChatProjectSeen,
+    getChatProjectTrackerLinks,
+    editSharedInstructions,
+    getInstructionHistory,
+    clearInstructionHistory,
     updateChatProject: (user, projectId, input, limits) =>
       input.parentProjectId
         ? oneMoveAtATime(user, () => updateChatProject(user, projectId, input, limits))

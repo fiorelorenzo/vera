@@ -8,6 +8,8 @@ import ProjectInstructionsDialog from './ProjectInstructionsDialog';
 const mockMutate = jest.fn();
 const mockInvalidateQueries = jest.fn();
 const mockShowToast = jest.fn();
+const mockShared = jest.fn();
+const mockClear = jest.fn();
 
 jest.mock('@tanstack/react-query', () => ({
   useQueryClient: () => ({ invalidateQueries: mockInvalidateQueries }),
@@ -84,6 +86,21 @@ jest.mock('~/data-provider', () => {
       return { mutate, isLoading };
     },
     useGetStartupConfig: () => ({ data: undefined }),
+    /* TENANT-ONLY: an editor of a team's project writes through its own mutation, over the history of the changes. */
+    useEditInstructionsMutation: () => ({ mutate: mockShared, isLoading: false }),
+    useClearInstructionHistoryMutation: () => ({
+      mutate: mockClear,
+      isLoading: false,
+      isError: false,
+    }),
+    useInstructionHistory: () => ({
+      data: {
+        history: [{ at: '2026-12-01T10:00:00Z', by: 'Noa', mine: false, text: 'Be formal.' }],
+        teamHeld: true,
+      },
+      isLoading: false,
+      isError: false,
+    }),
   };
 });
 
@@ -202,5 +219,53 @@ describe('ProjectInstructionsDialog', () => {
     await act(async () => pendingCallbacks?.onSuccess());
 
     expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it('writes an editor’s change to a team’s project as instructions alone, from a previous version', async () => {
+    render(
+      <ProjectInstructionsDialog
+        open
+        onOpenChange={jest.fn()}
+        project={{ ...project, access: 'editor', instructionsTeam: true }}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /com_ui_project_instruction_history/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_project_instruction_use' }));
+    const textarea = screen.getByRole('textbox', { name: 'Workspace instructions' });
+    expect(textarea).toHaveValue('Be formal.');
+    /* Nothing is written until it is saved. */
+    expect(mockShared).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mockShared).toHaveBeenCalledTimes(1));
+    expect(mockShared.mock.calls[0][0]).toEqual({
+      projectId: 'project-1',
+      instructions: 'Be formal.',
+      contextRevision: 3,
+    });
+    expect(mockMutate).not.toHaveBeenCalled();
+  });
+
+  it('lets the owner empty the versions after asking, and nobody else', () => {
+    const open = (access?: 'editor') => (
+      <ProjectInstructionsDialog
+        open
+        onOpenChange={jest.fn()}
+        project={{ ...project, access, instructionsTeam: true }}
+      />
+    );
+    const shared = render(open('editor'));
+    fireEvent.click(screen.getByRole('button', { name: /com_ui_project_instruction_history/ }));
+    expect(screen.queryByRole('button', { name: 'com_ui_project_instruction_clear' })).toBeNull();
+    shared.unmount();
+
+    render(open());
+    fireEvent.click(screen.getByRole('button', { name: /com_ui_project_instruction_history/ }));
+    expect(screen.getByText('com_ui_project_instruction_readers')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_project_instruction_clear' }));
+    expect(mockClear).not.toHaveBeenCalled();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'com_ui_project_instruction_clear_confirm' }),
+    );
+    expect(mockClear).toHaveBeenCalledTimes(1);
   });
 });

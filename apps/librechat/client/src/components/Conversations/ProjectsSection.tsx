@@ -1,4 +1,4 @@
-import { memo, useCallback, useId, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, useCallback, useId, useMemo, useRef, useState } from 'react';
 import { useDrop } from 'react-dnd';
 import { useRecoilValue } from 'recoil';
 import * as Ariakit from '@ariakit/react';
@@ -40,6 +40,7 @@ import {
 import ProjectCreateDialog from '~/components/Projects/ProjectCreateDialog';
 import ProjectDeleteDialog from '~/components/Projects/ProjectDeleteDialog';
 import ProjectEditDialog from '~/components/Projects/ProjectEditDialog';
+import useProjectGroups, { ProjectGroupHeading } from '~/components/Projects/useProjectGroups';
 import TeamsNearby from '~/components/Teams/TeamsNearby';
 import { useLocalize, useLocalStorage, useNewConvo } from '~/hooks';
 import { clearMessagesCache, cn, rowActionClasses } from '~/utils';
@@ -305,7 +306,9 @@ const ProjectItem = memo(
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => setExpanded((prev) => !prev)}
             aria-expanded={expanded}
-            aria-label={project.name}
+            aria-label={
+              project.unseen ? `${project.name}, ${localize('com_ui_unread')}` : project.name
+            }
             className="focus-visible:ring-text-primary flex w-full max-w-full min-w-0 flex-1 items-center gap-2 rounded-lg py-1.5 ps-1.5 pe-16 text-start outline-hidden focus-visible:ring-2 focus-visible:ring-inset"
           >
             <ChevronRight
@@ -317,6 +320,13 @@ const ProjectItem = memo(
             />
             <Folder className="text-text-secondary h-4 w-4 shrink-0" aria-hidden="true" />
             <span className="max-w-full min-w-0 truncate wrap-anywhere">{project.name}</span>
+            {project.unseen ? (
+              <span
+                aria-hidden="true"
+                data-testid="project-unseen-dot"
+                className="bg-status-info size-2 shrink-0 rounded-full"
+              />
+            ) : null}
           </button>
           <div
             /* The 4px between the two controls, and from the row's trailing edge,
@@ -387,6 +397,8 @@ const ProjectItem = memo(
   (prevProps, nextProps) =>
     prevProps.project._id === nextProps.project._id &&
     prevProps.project.name === nextProps.project.name &&
+    prevProps.project.unseen === nextProps.project.unseen &&
+    prevProps.project.team === nextProps.project.team &&
     prevProps.project.description === nextProps.project.description &&
     prevProps.project.conversationCount === nextProps.project.conversationCount &&
     prevProps.project.updatedAt === nextProps.project.updatedAt &&
@@ -422,6 +434,11 @@ const ProjectsSection = ({ toggleNav, isAuthenticated }: ProjectsSectionProps) =
 
   const projects = useMemo(() => data?.pages.flatMap((page) => page.projects) ?? [], [data?.pages]);
   const hasMore = (data?.pages[data.pages.length - 1]?.nextCursor ?? null) != null;
+  const groups = useProjectGroups(
+    projects,
+    data?.pages[0]?.grouped === true,
+    'com_ui_projects_yours',
+  );
 
   const openProjects = useCallback(() => {
     navigate('/projects');
@@ -456,14 +473,23 @@ const ProjectsSection = ({ toggleNav, isAuthenticated }: ProjectsSectionProps) =
 
     return (
       <ul className="m-0 flex list-none flex-col gap-1 p-0">
-        {projects.map((project) => (
-          <ProjectItem
-            key={project._id}
-            project={project}
-            toggleNav={toggleNav}
-            defaultExpanded={project._id === highlightedProjectId}
-            isActive={project._id === highlightedProjectId}
-          />
+        {groups.map((group) => (
+          <Fragment key={group.key}>
+            {group.label != null ? (
+              <li className="list-none pt-1">
+                <ProjectGroupHeading group={group} onNavigate={toggleNav} className="px-1.5" />
+              </li>
+            ) : null}
+            {group.projects.map((project) => (
+              <ProjectItem
+                key={project._id}
+                project={project}
+                toggleNav={toggleNav}
+                defaultExpanded={project._id === highlightedProjectId}
+                isActive={project._id === highlightedProjectId}
+              />
+            ))}
+          </Fragment>
         ))}
         {hasMore && (
           <li className="list-none">

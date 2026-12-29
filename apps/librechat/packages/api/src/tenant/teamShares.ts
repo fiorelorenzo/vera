@@ -25,7 +25,7 @@ import type { RecordAuditEntry } from '~/admin/audit';
 import type { PermissionChange } from '~/acl/types';
 import type { ServerRequest } from '~/types/http';
 import { runAuditedPermissionUpdate } from '~/acl/audit';
-import { teamPermissions } from './teamRules';
+import { teamPermissions } from '@librechat/data-schemas';
 
 /** The roles each kind of thing may be given to a team with; a kind with none cannot be given to one. */
 const LEVELS: Partial<Record<ResourceType, readonly AccessRoleIds[]>> = {
@@ -44,7 +44,7 @@ export class TeamShareError extends Error {
 }
 
 export interface TeamSharesDeps
-  extends Pick<TeamMethods, 'findTeam' | 'findMembership'>,
+  extends Pick<TeamMethods, 'findTeam' | 'findMembership' | 'findMembershipsOfUser'>,
     Pick<
       AllMethods,
       | 'findRoleByIdentifier'
@@ -82,6 +82,15 @@ export interface TeamShares {
   /** Throws where `removeFromTeam` would refuse, writing nothing. */
   checkRemoval: (share: TeamShare) => Promise<void>;
   removeFromTeam: (share: TeamShare) => Promise<void>;
+  /**
+   * The made teams the thing was given to where the asker may take things out: what a member's page offers them. Nothing about any
+   * other team, and nothing at all to somebody in none.
+   */
+  takeableFrom: (
+    req: ServerRequest,
+    resourceType: ResourceType,
+    resourceId: string,
+  ) => Promise<Array<{ id: string; name: string }>>;
 }
 
 const refuse = (status: number, code: string): never => {
@@ -237,6 +246,29 @@ export function createTeamShares(deps: TeamSharesDeps): TeamShares {
     entry == null ? null : { permBits: entry.permBits ?? 0, roleId: String(entry.roleId ?? '') };
 
   return {
+    async takeableFrom(req, resourceType, resourceId) {
+      const { user, userId } = actorOf(req);
+      if (!deps.teamsOn(user) || LEVELS[resourceType] == null || !isId(resourceId)) {
+        return [];
+      }
+      const found = await Promise.all(
+        (await deps.findMembershipsOfUser(userId)).map(async (membership) => {
+          const teamId = String(membership.teamId);
+          const team = await deps.findTeam(teamId);
+          if (
+            team == null ||
+            !teamPermissions(team.roles, membership.roles).includes('content.take') ||
+            (await entryOf({ req, resourceType, resourceId: resourceId.toLowerCase(), teamId })) ==
+              null
+          ) {
+            return null;
+          }
+          return { id: teamId, name: team.name ?? '' };
+        }),
+      );
+      return found.filter((team) => team != null);
+    },
+
     async checkGrant(share) {
       await givable(canonical(share));
     },

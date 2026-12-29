@@ -1,9 +1,10 @@
 import { useEffect } from 'react';
 import { useRecoilState } from 'recoil';
 import { Button, Label, Switch } from '@librechat/client';
-import { PrincipalType } from 'librechat-data-provider';
+import { AccessRoleIds, PrincipalType } from 'librechat-data-provider';
 import type { TPrincipal } from 'librechat-data-provider';
 import { OwnerRow, PersonRow, RemoveButton } from './AudiencePeople';
+import TeamAudience, { isTeam, takenTeams, useTakeBackConfirm } from './TeamAudience';
 import { useAuthContext, useLocalize } from '~/hooks';
 import { ChatExcerpts, ChatSees } from './ChatPreview';
 import { useGetStartupConfig } from '~/data-provider';
@@ -15,12 +16,18 @@ import AudienceFooter from './AudienceFooter';
 import AudiencePanel from './AudiencePanel';
 import AudienceFold from './AudienceFold';
 import AccessChoice from './AccessChoice';
+import { isShared } from './audience';
 import useChatShare from './useChatShare';
 import GuestInvite from './GuestInvite';
 import useLang from '~/hooks/useLang';
 import { useGuests } from './useGuests';
 import { formatDay } from '~/utils/format';
 import LinkExpiry from './LinkExpiry';
+
+/** A chat is only ever read. */
+const TEAM_LEVELS = [
+  { id: AccessRoleIds.SHARED_LINK_VIEWER, label: 'com_audience_level_read' as const },
+];
 
 const PEOPLE = [PrincipalType.USER, PrincipalType.ROLE] as Array<
   PrincipalType.USER | PrincipalType.ROLE
@@ -51,6 +58,17 @@ export default function ChatShare({
   );
   const chat = useChatShare(conversationId, open);
   const { busy, chosen, anyone } = chat;
+  const takeBack = useTakeBackConfirm({
+    taken: takenTeams(chat.held, chosen),
+    draft: JSON.stringify([
+      chosen.map((principal) => [principal.type, principal.id, principal.accessRoleId]),
+      anyone,
+      chat.files,
+    ]),
+    save: () => void chat.save(),
+    chat: true,
+    testId: 'chat-share',
+  });
 
   useEffect(() => () => setOpenFor(null), [setOpenFor]);
 
@@ -61,6 +79,7 @@ export default function ChatShare({
         return;
       }
       chat.reset();
+      takeBack.cancel();
     }
     setOpenFor(next ? conversationId : null);
   };
@@ -119,15 +138,18 @@ export default function ChatShare({
       compact
       onRetryRead={chat.retryRead}
       footer={
-        <AudienceFooter
-          testId="chat-share"
-          copyUrl={chat.copyUrl}
-          shared={chat.shared}
-          disabled={!chat.canSave}
-          busy={busy}
-          error={chat.error}
-          onSubmit={chat.save}
-        />
+        takeBack.confirm ?? (
+          <AudienceFooter
+            testId="chat-share"
+            copyUrl={chat.copyUrl}
+            shared={chat.shared}
+            disabled={!chat.canSave}
+            busy={busy}
+            error={chat.error}
+            onSubmit={takeBack.press}
+            focus={takeBack.returnTo}
+          />
+        )
       }
     >
       {chat.grantsUnknown ? (
@@ -140,26 +162,41 @@ export default function ChatShare({
             className="flex flex-col"
           >
             <OwnerRow testId="chat-share-owner" />
-            {chosen.map((principal) => {
-              const key = principalKey(principal);
-              const name = principalName(principal);
-              return (
-                <PersonRow
-                  key={key}
-                  principal={principal}
-                  name={name}
-                  detail={detailOf(principal)}
-                  testId={`chat-share-person-${key}`}
-                >
-                  <RemoveButton
+            {chosen
+              .filter((principal) => !isTeam(principal))
+              .map((principal) => {
+                const key = principalKey(principal);
+                const name = principalName(principal);
+                return (
+                  <PersonRow
+                    key={key}
+                    principal={principal}
                     name={name}
-                    disabled={busy}
-                    onRemove={() => chat.removePerson(key)}
-                  />
-                </PersonRow>
-              );
-            })}
+                    detail={detailOf(principal)}
+                    testId={`chat-share-person-${key}`}
+                  >
+                    <RemoveButton
+                      name={name}
+                      disabled={busy}
+                      onRemove={() => chat.removePerson(key)}
+                    />
+                  </PersonRow>
+                );
+              })}
           </ul>
+
+          <TeamAudience
+            held={chat.held}
+            chosen={chosen}
+            levels={TEAM_LEVELS}
+            disabled={busy}
+            everyone={anyone}
+            chat
+            onSet={(team, role) =>
+              role == null ? chat.removePerson(principalKey(team)) : chat.add([team])
+            }
+            testId="chat-share"
+          />
 
           <UnifiedPeopleSearch
             onAddPeople={chat.add}
@@ -197,17 +234,22 @@ export default function ChatShare({
             </p>
           ) : null}
 
-          <p data-testid="chat-share-sees" className="text-text-secondary text-xs">
-            <ChatSees
-              preview={chat.preview}
-              loading={chat.previewLoading}
-              filesIncluded={chat.files}
-            />
-          </p>
-          {chat.preview.code ? (
-            <p data-testid="chat-share-preview-code" className="text-text-secondary text-xs">
-              {localize('com_chat_share_preview_code')}
-            </p>
+          {/* What "they" will read, not said while the last of them is being taken away. */}
+          {anyone || chosen.length > 0 || !isShared(chat.audience) ? (
+            <>
+              <p data-testid="chat-share-sees" className="text-text-secondary text-xs">
+                <ChatSees
+                  preview={chat.preview}
+                  loading={chat.previewLoading}
+                  filesIncluded={chat.files}
+                />
+              </p>
+              {chat.preview.code ? (
+                <p data-testid="chat-share-preview-code" className="text-text-secondary text-xs">
+                  {localize('com_chat_share_preview_code')}
+                </p>
+              ) : null}
+            </>
           ) : null}
 
           {chat.expired ? expiry : null}

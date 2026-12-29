@@ -25,6 +25,8 @@ const FIRST = 'agent_e2e_old_first';
 const BASE = 'agent_e2e_old_base';
 const OLD = 'agent_e2e_old_ledger';
 const NAME = 'Old ledger';
+/** This spec's row: other specs of the shard leave old agents of the same person. */
+const oldRow = (page: Page) => page.getByTestId('old-agent').filter({ hasText: NAME });
 const chatId = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
 
 async function cleanup() {
@@ -204,7 +206,7 @@ async function picture(page: Page, out: string) {
   ]) {
     await page.setViewportSize({ width, height });
     await page.goto('/agents');
-    await expect(page.getByTestId('old-agent')).toBeVisible();
+    await expect(oldRow(page)).toBeVisible();
     await page.screenshot({ path: `${out}/list-${width}.png` });
     await page.getByRole('button', { name: `Altro per ${NAME}` }).click();
     await page.getByRole('menuitem', { name: 'Elimina' }).click();
@@ -278,7 +280,7 @@ test('an agent of the old builder is read where it is, brought over and deleted'
   }
 
   await page.goto('/agents');
-  await page.getByRole('button', { name: 'Bring it here' }).click();
+  await oldRow(page).getByRole('button', { name: 'Bring it here' }).click();
   await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue(NAME);
   await page.getByRole('button', { name: 'Create agent' }).click();
   await expect(page).toHaveURL(/\/agents\/own-[0-9a-f]{24}$/);
@@ -294,7 +296,7 @@ test('an agent of the old builder is read where it is, brought over and deleted'
   const question = page.getByRole('dialog');
   await expect(question.getByText('1 other person uses it and loses it too.')).toBeVisible();
   await question.getByRole('button', { name: 'Delete' }).click();
-  await expect(page.getByTestId('old-agent')).toHaveCount(0);
+  await expect(oldRow(page)).toHaveCount(0);
   await expect(page.getByRole('link', { name: new RegExp(NAME) })).toBeVisible();
 
   await page.goto(`/c/${chatId(1)}`);

@@ -97,9 +97,14 @@ const SYSTEM = {
 /** The same for the driver: it applies neither the tenant nor a pass, so each names its records itself. */
 const NATIVE = {
   'api/server/index.js': ['installation-record', 1],
+  'api/server/services/outsiderTurn.js': [
+    'installation-record',
+    1,
+    'the upload space of the account, by its id',
+  ],
   'api/server/services/quickPrompts/store.js': ['maintenance', 1, 'its index'],
   'api/server/services/tenantErasure.js': ['erasure', 1, 'the lease'],
-  'api/server/services/tenantErasureHead.js': ['erasure', 17, 'by the erased account'],
+  'api/server/services/tenantErasureHead.js': ['erasure', 23, 'by the erased account'],
   'api/server/services/tenantErasureRecords.js': ['erasure', 2],
   'api/server/services/tenantErasureSearch.js': ['erasure', 1],
   'api/server/services/tenantExport.js': ['export', 2, 'the lease, and the database of the export'],

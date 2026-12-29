@@ -6,7 +6,7 @@ const express = require('express');
 const request = require('supertest');
 const mongoose = require('mongoose');
 const { MongoMemoryServer } = require('mongodb-memory-server');
-const { tenantStorage, createModels } = require('@librechat/data-schemas');
+const { runAsSystem, tenantStorage, createModels } = require('@librechat/data-schemas');
 const { AccessRoleIds, ResourceType, PrincipalType } = require('librechat-data-provider');
 
 /* A database of its own on a loaded machine outlasts the default. */
@@ -26,6 +26,10 @@ jest.mock('~/server/middleware/requireJwtAuth', () => (req, res, next) => {
   );
 });
 /* The gates against abuse, which judge the address and the browser a test request has neither of. */
+const mockNotify = jest.fn(async () => null);
+jest.mock('~/server/services/TenantEscalationClient', () => ({
+  shareNotify: (...args) => mockNotify(...args),
+}));
 jest.mock('~/server/middleware/checkBan', () => (_req, _res, next) => next());
 jest.mock('~/server/middleware/uaParser', () => (_req, _res, next) => next());
 jest.mock('~/server/middleware/config/app', () => (req, _res, next) => {
@@ -167,6 +171,7 @@ beforeAll(async () => {
   app = express();
   app.use(express.json());
   app.use('/api/permissions', require('../accessPermissions'));
+  app.use('/api/projects', require('../projects'));
 });
 
 afterAll(async () => {
@@ -483,6 +488,332 @@ describe('a take-out that names what it may not', () => {
     }).expect(400);
     failing.mockRestore();
     expect(await rows()).toEqual([]);
+  });
+});
+
+describe('what a member is offered to take out', () => {
+  const offered = async (user) =>
+    (
+      await request(app)
+        .get(`/api/permissions/project/${things.project}/teams`)
+        .set('x-user', user.id)
+        .expect(200)
+    ).body.teams;
+
+  it('is their own teams that hold the thing and let them, and nothing to anybody else', async () => {
+    const { ada, bea, cal, dan } = people;
+    await give(ada, teams.made).expect(200);
+    await give(ada, teams.home).expect(200);
+    await join(teams.made, cal, ['a-role-of-nothing']);
+
+    expect(await offered(bea)).toEqual([{ id: String(teams.made), name: 'Rebase' }]);
+    expect(await offered(cal)).toEqual([]);
+    expect(await offered(dan)).toEqual([]);
+
+    await put(ada, ResourceType.SHARED_LINK, things.chat._id, {
+      updated: [
+        { type: 'team', id: String(teams.made), accessRoleId: AccessRoleIds.SHARED_LINK_VIEWER },
+      ],
+    }).expect(200);
+    const chat = await request(app)
+      .get(`/api/permissions/sharedLink/${things.chat._id}/teams`)
+      .set('x-user', bea.id)
+      .expect(200);
+    expect(chat.body.teams).toEqual([{ id: String(teams.made), name: 'Rebase' }]);
+  });
+});
+
+describe('a person added by name', () => {
+  const named = (user, level) =>
+    put(people.ada, ResourceType.PROJECT, things.project, {
+      updated: [{ type: 'user', id: user.id, accessRoleId: level }],
+    });
+  /** What is told goes out after the answer. */
+  const told = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    return mockNotify.mock.calls.map(([user, push]) => [user.id, push]);
+  };
+  beforeEach(() => mockNotify.mockClear());
+
+  it('is told once, with who and the thing’s name alone; not for a level change, a team or themselves', async () => {
+    const { ada, dan } = people;
+    await named(dan, AccessRoleIds.PROJECT_VIEWER).expect(200);
+    expect(await told()).toEqual([
+      [
+        dan.id,
+        { from: ada.id, by: 'Ada', name: expect.any(String), path: `/projects/${things.project}` },
+      ],
+    ]);
+
+    mockNotify.mockClear();
+    await named(dan, AccessRoleIds.PROJECT_EDITOR).expect(200);
+    await give(ada, teams.made).expect(200);
+    await named(ada, AccessRoleIds.PROJECT_EDITOR);
+    expect(await told()).toEqual([]);
+  });
+});
+
+describe('the instructions of a project given to a team', () => {
+  const url = () => `/api/projects/${things.project}`;
+  const read = async (user) =>
+    (await request(app).get(url()).set('x-user', user.id).expect(200)).body;
+  const write = (user, instructions, contextRevision) =>
+    request(app)
+      .put(`${url()}/instructions`)
+      .set('x-user', user.id)
+      .send({ instructions, contextRevision });
+  const history = (user) =>
+    request(app).get(`${url()}/instructions/history`).set('x-user', user.id);
+
+  it('are its editors’ to change, each change kept with who made it, against the revision read', async () => {
+    const { ada, bea, dan } = people;
+    await give(ada, teams.made, EDIT).expect(200);
+    const before = await read(bea);
+    expect(before).toMatchObject({ access: 'editor', instructionsTeam: true });
+    const revision = before.contextRevision ?? 0;
+
+    const saved = await write(bea, 'Answer in Italian.', revision).expect(200);
+    expect(saved.body).toMatchObject({ instructions: 'Answer in Italian.', access: 'editor' });
+    expect((await read(ada)).instructions).toBe('Answer in Italian.');
+    /* A second writer of the same revision is told, and changes nothing. */
+    await write(ada, 'Answer in French.', revision).expect(409);
+    await write(ada, 'Answer in French.', revision + 1).expect(200);
+
+    /* The project keeps the revision alone: nothing of what it said before. */
+    const record = await mongoose.models.ChatProject.collection.findOne({
+      _id: new mongoose.Types.ObjectId(things.project),
+    });
+    expect(JSON.stringify(record)).not.toContain('Answer in Italian.');
+
+    const kept = (await history(bea).expect(200)).body.history;
+    expect(kept.map((change) => [change.by, change.mine, change.text])).toEqual([
+      ['Ada', false, 'Answer in Italian.'],
+      ['Bea', true, before.instructions ?? ''],
+    ]);
+    await history(dan).expect(404);
+    await write(dan, 'Mine now.', revision + 2).expect(404);
+  });
+
+  it('keep the last ten changes, which go with the project', async () => {
+    const { ada, bea } = people;
+    await give(ada, teams.made, EDIT).expect(200);
+    const start = (await read(bea)).contextRevision ?? 0;
+    for (let turn = 0; turn < 12; turn++) {
+      await write(turn % 2 ? ada : bea, `Version ${turn}`, start + turn).expect(200);
+    }
+
+    const kept = (await history(bea).expect(200)).body.history;
+    expect(kept.map((change) => change.text)).toEqual(
+      Array.from({ length: 10 }, (_, index) => `Version ${10 - index}`),
+    );
+    const rows = () => mongoose.models.VeraProjectVersion.collection.countDocuments();
+    expect(await rows()).toBe(10);
+
+    await request(app).delete(url()).set('x-user', ada.id).expect(200);
+    expect(await rows()).toBe(0);
+  });
+
+  it('are not an editor’s by name, whatever their team may see, and their versions stay the owner’s', async () => {
+    const { ada, bea, dan } = people;
+    await give(ada, teams.made, VIEW).expect(200);
+    /* An editor by name, who is in the team that only reads. */
+    await mongoose.models.VeraMembership.collection.insertOne({
+      tenantId: ada.tenantId,
+      teamId: new mongoose.Types.ObjectId(teams.made),
+      userId: new mongoose.Types.ObjectId(dan.id),
+      roles: ['member'],
+    });
+    await put(ada, ResourceType.PROJECT, things.project, {
+      updated: [{ type: 'user', id: dan.id, accessRoleId: AccessRoleIds.PROJECT_EDITOR }],
+    }).expect(200);
+    const held = await read(dan);
+    expect(held.access).toBe('editor');
+    expect(held).not.toHaveProperty('instructionsTeam');
+    await write(dan, 'No.', held.contextRevision ?? 0).expect(403);
+
+    await write(ada, 'Mine.', held.contextRevision ?? 0).expect(200);
+    await history(dan).expect(404);
+    const clear = (user) =>
+      request(app).delete(`${url()}/instructions/history`).set('x-user', user.id);
+    await clear(dan).expect(404);
+    await clear(bea).expect(404);
+    /* The last team goes: the versions stay, for the owner alone. */
+    await takeBack(ada, teams.made).expect(200);
+    expect((await history(ada).expect(200)).body).toMatchObject({ teamHeld: false });
+    expect((await history(ada).expect(200)).body.history).toHaveLength(1);
+    await clear(ada).expect(204);
+    expect((await read(ada)).instructions).toBe('Mine.');
+    expect((await history(ada).expect(200)).body.history).toEqual([]);
+  });
+
+  it('answer a conflict to the owner’s old write over a revision that moved, writing nothing', async () => {
+    const { ada, bea } = people;
+    await give(ada, teams.made, EDIT).expect(200);
+    const revision = (await read(ada)).contextRevision ?? 0;
+    await write(bea, 'Theirs.', revision).expect(200);
+    await request(app)
+      .patch(url())
+      .set('x-user', ada.id)
+      .send({ name: 'Renamed', instructions: 'Stale.', contextRevision: revision })
+      .expect(409);
+    expect(await read(ada)).toMatchObject({ instructions: 'Theirs.', name: 'Plan' });
+    expect((await history(ada).expect(200)).body.history).toHaveLength(1);
+  });
+
+  it('are the owner’s alone for a viewer of the team’s, and where the project is shared by name only', async () => {
+    const { ada, bea, dan } = people;
+    await give(ada, teams.made, VIEW).expect(200);
+    expect((await read(bea)).access).toBe('viewer');
+    await write(bea, 'No.', 0).expect(403);
+    await history(bea).expect(404);
+
+    await put(ada, ResourceType.PROJECT, things.project, {
+      updated: [{ type: 'user', id: dan.id, accessRoleId: AccessRoleIds.PROJECT_EDITOR }],
+    }).expect(200);
+    await takeBack(ada, teams.made).expect(200);
+    expect(await read(dan)).not.toHaveProperty('instructionsTeam');
+    await write(dan, 'No.', (await read(dan)).contextRevision ?? 0).expect(403);
+  });
+});
+
+describe('a project a team owns (`teamId`, which nothing writes yet)', () => {
+  const url = () => `/api/projects/${things.project}`;
+  const projectId = () => new mongoose.Types.ObjectId(things.project);
+  const status = async (user, method, path = '', body) =>
+    (await request(app)[method](`${url()}${path}`).set('x-user', user.id).send(body)).status;
+  const record = () => models.ChatProject.collection.findOne({ _id: projectId() });
+
+  const granted = (principalType, principalId, permBits) => ({
+    principalType,
+    principalId,
+    resourceType: 'project',
+    resourceId: projectId(),
+    permBits,
+    tenantId: 'alpha',
+  });
+  /* The grants the record is seeded with, which a delete takes away. */
+  let grants;
+
+  /* Ada manages the team; the project came from Bea, a member of it; Dan is named to read it; Cal left; Eve's access ended. */
+  async function owned() {
+    const { ada, bea, cal, dan, quin } = people;
+    const eve = await account('Eve');
+    await models.VeraMembership.collection.updateOne(
+      { teamId: teams.made, userId: ada._id },
+      { $set: { roles: ['owner'] } },
+    );
+    await join(teams.made, eve, ['owner']);
+    await models.User.collection.updateOne(
+      { _id: eve._id },
+      { $set: { accessEndedAt: new Date() } },
+    );
+    await join(teams.made, cal);
+    await models.VeraMembership.collection.deleteOne({ teamId: teams.made, userId: cal._id });
+    await models.ChatProject.collection.updateOne(
+      { _id: projectId() },
+      { $set: { user: bea.id, teamId: teams.made, instructions: 'Ours.' } },
+    );
+    grants = () =>
+      models.AclEntry.collection.insertMany([
+        granted('team', teams.made, 3),
+        granted('user', dan._id, 1),
+      ]);
+    await grants();
+    return { manager: ada, from: bea, viewer: dan, leaver: cal, outsider: quin, ended: eve };
+  }
+
+  /* Each verb on the record as it was seeded, so that one actor's change is not the next one's answer. */
+  const VERBS = {
+    open: (user) => status(user, 'get'),
+    rename: (user) => status(user, 'patch', '', { name: 'Renamed' }),
+    instruct: async (user) =>
+      status(user, 'put', '/instructions', {
+        instructions: `By ${user.name}.`,
+        contextRevision: (await record()).contextRevision ?? 0,
+      }),
+    history: (user) => status(user, 'get', '/instructions/history'),
+    clear: (user) => status(user, 'delete', '/instructions/history'),
+    share: async (user) =>
+      (await request(app).get(`/api/permissions/project/${things.project}`).set('x-user', user.id))
+        .status,
+    delete: async (user) => {
+      const before = await record();
+      const answer = await status(user, 'delete');
+      const gone = (await record()) == null;
+      if (gone) {
+        await models.ChatProject.collection.insertOne(before);
+        await grants();
+      }
+      return `${answer}${gone ? ' gone' : ''}`;
+    },
+  };
+
+  it('is the manager’s to run and nobody’s by name, the person it came from included', async () => {
+    const actors = await owned();
+    const table = {};
+    for (const [name, user] of Object.entries(actors)) {
+      table[name] = {};
+      for (const [verb, run] of Object.entries(VERBS)) {
+        table[name][verb] = await run(user);
+      }
+    }
+    const none = {
+      open: 404,
+      rename: 404,
+      instruct: 404,
+      history: 404,
+      clear: 404,
+      share: 404,
+      delete: expect.stringMatching(/^\d+$/),
+    };
+    expect(table).toEqual({
+      manager: {
+        open: 200,
+        rename: 200,
+        instruct: 200,
+        history: 200,
+        clear: 204,
+        share: 200,
+        delete: '200 gone',
+      },
+      from: { ...none, open: 200, instruct: 200, history: 200 },
+      viewer: { ...none, open: 200, instruct: 403 },
+      leaver: none,
+      outsider: none,
+      ended: none,
+    });
+  });
+
+  it('is listed by what each is to it, and no other person’s activity comes with it', async () => {
+    const actors = await owned();
+    await models.ChatProject.collection.updateOne(
+      { _id: projectId() },
+      { $set: { conversationCount: 7 } },
+    );
+    const listed = {};
+    for (const [name, user] of Object.entries(actors)) {
+      const answer = await request(app).get('/api/projects').set('x-user', user.id);
+      const found = answer.body.projects.find((each) => each._id === things.project);
+      listed[name] = found ? [found.access ?? 'manages', found.conversationCount] : null;
+    }
+    expect(listed).toEqual({
+      manager: ['manages', 0],
+      /* The record's own count is their chats'. */
+      from: ['editor', 0],
+      viewer: ['viewer', 0],
+      leaver: null,
+      outsider: null,
+      ended: null,
+    });
+  });
+
+  it('stays through the erasure of the account’s own projects, with its grants', async () => {
+    const { from } = await owned();
+    const kept = await as(from, () => methods.createChatProject(from.id, { name: 'Private' }));
+    await runAsSystem(() => methods.deleteUserChatProjects(from.id));
+    expect(await record()).toMatchObject({ user: from.id, teamId: teams.made });
+    expect(await rows()).not.toEqual([]);
+    expect(await models.ChatProject.collection.countDocuments({ _id: kept._id })).toBe(0);
   });
 });
 

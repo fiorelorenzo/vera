@@ -256,6 +256,9 @@ export const projects = (params: q.ProjectListParams = {}) => {
 };
 
 export const projectById = (id: string) => `${projectsRoot}/${encodeURIComponent(id)}`;
+export const projectSeen = (id: string) => `${projectById(id)}/seen`;
+export const projectInstructions = (id: string) => `${projectById(id)}/instructions`;
+export const projectInstructionHistory = (id: string) => `${projectInstructions(id)}/history`;
 
 export const projectFiles = (projectId: string) => `${projectById(projectId)}/files`;
 export const projectAvailableFiles = (

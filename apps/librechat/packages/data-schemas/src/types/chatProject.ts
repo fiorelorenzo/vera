@@ -1,5 +1,13 @@
 import type { Document, Types } from 'mongoose';
 
+/** One change of a team's project's instructions: who made it, when, and the text it replaced. */
+export interface InstructionChange {
+  /** The account id; empty once that person is erased. */
+  by: string;
+  at: Date;
+  text: string;
+}
+
 export interface IChatProject {
   _id?: Types.ObjectId;
   name: string;
@@ -21,6 +29,14 @@ export interface IChatProject {
   /** TENANT-ONLY: the tracker projects whose open work the project shows. */
   /** TENANT-ONLY: set on a read of a project shared with the reader, never stored. */
   access?: 'editor' | 'viewer';
+  /** TENANT-ONLY: shared with the person asking and not opened since. */
+  unseen?: boolean;
+  /** TENANT-ONLY: the team of the person asking that it was given to first. */
+  team?: string;
+  /** TENANT-ONLY: the team that owns the project, if one does. */
+  teamId?: Types.ObjectId | string;
+  /** TENANT-ONLY: given to a team: its editors may change the instructions, and each change is kept. */
+  instructionsTeam?: boolean;
   /** TENANT-ONLY: the linked GitHub repositories, written by the Settings service alone (`schema/chatProject.ts`). */
   repositories?: Array<{
     id: string;
@@ -56,4 +72,7 @@ export interface IChatProject {
   tenantId?: string;
 }
 
-export interface IChatProjectDocument extends Omit<IChatProject, '_id'>, Document {}
+export interface IChatProjectDocument extends Omit<IChatProject, '_id'>, Document {
+  /** TENANT-ONLY: each member's last opening of a project shared with them; never selected. */
+  seenBy?: Array<{ user: string; at?: Date }>;
+}

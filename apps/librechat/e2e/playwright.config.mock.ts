@@ -170,6 +170,16 @@ const ownAgentsURL = (() => {
   return url.origin;
 })();
 
+/**
+ * TENANT-ONLY: the installation has teams for `team-sharing.spec.ts` alone, which starts a head of its own at this address.
+ */
+const TEAMS_SPEC = /team-sharing\.spec\.ts$/;
+const teamsURL = (() => {
+  const url = new URL(baseURL);
+  url.port = process.env.E2E_TEAMS_PORT ?? String(Number(url.port || 80) + 200);
+  return url.origin;
+})();
+
 const vanillaOverrides = {
   /* TENANT-ONLY: strict, as an installation runs the head; a spec that writes the database itself stamps what it wrote (`db.ts`). */
   TENANT_ISOLATION_STRICT: 'true',
@@ -631,7 +641,7 @@ export default defineConfig({
   projects: [
     {
       name: chromiumChannel ?? 'chromium',
-      testIgnore: OWN_AGENTS_SPEC,
+      testIgnore: [OWN_AGENTS_SPEC, TEAMS_SPEC],
       use: {
         ...devices['Desktop Chrome'],
         ...(chromiumChannel ? { channel: chromiumChannel } : {}),
@@ -648,6 +658,15 @@ export default defineConfig({
               ...devices['Desktop Chrome'],
               ...(chromiumChannel ? { channel: chromiumChannel } : {}),
               baseURL: ownAgentsURL,
+            },
+          },
+          {
+            name: 'teams',
+            testMatch: TEAMS_SPEC,
+            use: {
+              ...devices['Desktop Chrome'],
+              ...(chromiumChannel ? { channel: chromiumChannel } : {}),
+              baseURL: teamsURL,
             },
           },
         ]),

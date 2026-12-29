@@ -353,7 +353,7 @@ test("with several users the push and the close go to the person the manifest na
 });
 
 // The audience of an artifact is its owner, the people it is shared with, and, shared with everyone, every subscriber.
-function sharing(b, { subscribers = () => [], now = () => START, push } = {}) {
+function sharing(b, { subscribers = () => [], teamsOn = () => false, now = () => START, push } = {}) {
   const pushes = [];
   const closes = [];
   const w = createArtifactsWatch({
@@ -364,6 +364,7 @@ function sharing(b, { subscribers = () => [], now = () => START, push } = {}) {
     words,
     groupMs: 0,
     subscribers,
+    teamsOn,
     push: push ?? (async (payload, opts) => { pushes.push([payload.tag, payload.path, opts.userId]); return { sent: 1 }; }),
     close: async (tags, opts) => { closes.push([tags, opts.userId]); },
   });
@@ -430,6 +431,25 @@ test("shared with everyone it is pushed to each subscriber, and turning that off
     await w.tick();
     assert.deepEqual(closes.map((c) => c[1]).sort(), ["u-kim", "u-lee"]);
     assert.deepEqual(w.state.pushed["for-all"].userIds, ["u-sam"]);
+  } finally {
+    b.done();
+  }
+});
+
+test("with teams, shared with everyone it tells the owner and those named, and takes back nothing already pushed", async () => {
+  const b = box();
+  try {
+    publish(b.dir, "for-all", { userId: "u-sam", share: { everyone: true, users: [] } });
+    let teams = false;
+    const subscribers = () => ["u-sam", "u-kim", "u-lee"];
+    const { w, pushes, closes } = sharing(b, { subscribers, teamsOn: () => teams });
+    await w.tick();
+    assert.equal(pushes.length, 3);
+    teams = true;
+    publish(b.dir, "later", { userId: "u-sam", share: { everyone: true, users: ["u-lee"] } });
+    await w.tick();
+    assert.deepEqual(pushes.slice(3).map((p) => p[2]).sort(), ["u-lee", "u-sam"]);
+    assert.deepEqual(closes, [], "what everyone was told stays on their devices");
   } finally {
     b.done();
   }

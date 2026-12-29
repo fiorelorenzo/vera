@@ -55,6 +55,7 @@ jest.mock('~/models', () => ({
       ? { ...project, trackerLinks: undefined, access: 'viewer' }
       : null;
   },
+  getChatProjectTrackerLinks: async (_userId, id) => mockProjects.get(id)?.trackerLinks ?? [],
   updateChatProject: async (_userId, id, update) => Object.assign(mockProjects.get(id), update),
 }));
 
