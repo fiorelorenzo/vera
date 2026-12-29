@@ -45,6 +45,9 @@ async function read(user, userId) {
 /**
  * Takes back, as the head loads its configuration (its start, a live reload), what a team was given for a connector that is
  * gone or may no longer be given (`dropGives`). Judged only on a configuration with connectors, and only with teams on.
+ *
+ * The head an update checks beside the serving one (`api-next` in compose.yml, the one started with its scheduler off) takes
+ * nothing back: what it loaded may never serve. The serving head does, when it is recreated after the switch.
  * @param {Record<string, unknown> | undefined} servers the connectors of the configuration that loaded, by name
  * @param {string[]} [added] those a live reload is about to add: nothing can have been given of them
  */
@@ -53,23 +56,27 @@ async function dropStaleTeamConnectors(servers, added = []) {
     return;
   }
   try {
-    const teams = require('./tenantAccess').tenantAccess()?.teams;
-    if (!teams) {
+    const { dropGives, isEnabled } = require('@librechat/api');
+    /* Named: at a start this is work of no tenant, and where the database is the source of the settings it would get none. */
+    const teams = require('./tenantAccess').tenantAccess(process.env.VERA_TENANT_ID)?.teams;
+    if (!teams || isEnabled(process.env.SCHEDULES_DISABLED)) {
       return;
     }
-    const { dropGives } = require('@librechat/api');
+    const { runAsInstallation } = require('@librechat/data-schemas');
     const db = require('~/models');
-    await dropGives(
-      {
-        findTeam: db.findTeam,
-        listGivesOfKind: db.listGivesOfKind,
-        takeFromTeam: db.takeFromTeam,
-        recordAuditEntry: db.recordAuditEntry,
-      },
-      (name) =>
-        Object.hasOwn(servers, name) &&
-        !added.includes(name) &&
-        !Object.hasOwn(teams.notGivable ?? {}, name),
+    await runAsInstallation(() =>
+      dropGives(
+        {
+          findTeam: db.findTeam,
+          listGivesOfKind: db.listGivesOfKind,
+          takeFromTeam: db.takeFromTeam,
+          recordAuditEntry: db.recordAuditEntry,
+        },
+        (name) =>
+          Object.hasOwn(servers, name) &&
+          !added.includes(name) &&
+          !Object.hasOwn(teams.notGivable ?? {}, name),
+      ),
     );
   } catch (error) {
     const { logger } = require('@librechat/data-schemas');

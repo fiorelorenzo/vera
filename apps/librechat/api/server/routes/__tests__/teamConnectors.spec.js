@@ -35,7 +35,7 @@ const originalEnv = { ...process.env };
 process.env.VERA_OWNER_REFUSE = 'true';
 
 /* Loaded before any hook: compiling the built packages for the first time, on a busy machine, takes longer than a hook's time. */
-const { createModels, tenantStorage } = require('@librechat/data-schemas');
+const { createModels, tenantStorage, runAsSystem } = require('@librechat/data-schemas');
 createModels(mongoose);
 const db = require('~/models');
 const { generateAgentTriggerToken } = require('@librechat/api');
@@ -281,6 +281,30 @@ describe('a connector that is gone when the head loads its configuration', () =>
     }
     expect(await takenBySystem(1)).toEqual(['crm']);
     expect(await reachedBy('dan')).toEqual(['tracker', 'wiki']);
+  });
+
+  it('is judged by the installation’s own settings at a start, where the database is their source too', async () => {
+    const { tracker: _gone, ...rest } = mockServers;
+    process.env.VERA_SETTINGS_SOURCE = 'database';
+    try {
+      /* As a start calls it (`index.js`, `initializeMCPs`): work of no tenant. */
+      await runAsSystem(() => dropStaleTeamConnectors(rest));
+    } finally {
+      delete process.env.VERA_SETTINGS_SOURCE;
+    }
+    expect(await takenBySystem(1)).toEqual(['tracker']);
+  });
+
+  it('is left alone by the head an update checks beside the serving one', async () => {
+    /* What `api-next` is started with (compose.yml). */
+    process.env.SCHEDULES_DISABLED = 'true';
+    try {
+      await load({ wiki: {} });
+    } finally {
+      delete process.env.SCHEDULES_DISABLED;
+    }
+    expect(await reachedBy('dan')).toEqual(['crm', 'tracker', 'wiki']);
+    expect(await audited('team.taken')).toEqual([]);
   });
 
   it('is not judged on a configuration that did not load or has no connectors, nor without teams', async () => {
