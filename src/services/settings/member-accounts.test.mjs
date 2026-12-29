@@ -157,13 +157,13 @@ test("given the permission, a member connects a calendar, schedules a chat and i
   assert.equal(canUseConnector(after, MIA.email, "gws-mia"), true);
   assert.equal(canUseConnector(after, OWNER.email, "gws-mia"), false, "the same voice, another person speaking: not theirs to use");
 
-  // A scheduled chat of hers ran. The notifier, started before she was invited, finds her by it.
+  // A scheduled chat of hers ran, then failed. The notifier, started before she was invited, finds her by it.
   const conversationId = "c-mia-1";
   const started = new Date(Date.UTC(2026, 11, 26, 8, 0));
   const mongo = headDatabase({
     users: [{ _id: MIA.userId }],
     schedules: [{ id: "s1", user: MIA.userId, name: "Morning brief" }],
-    runs: [{ _id: "r1", user: MIA.userId, scheduleId: "s1", status: "success", conversationId, updatedAt: new Date(started.getTime() + 60_000) }],
+    runs: [{ _id: "r1", user: MIA.userId, scheduleId: "s1", status: "success", conversationId, updatedAt: new Date(started.getTime() + 60_000) }, { _id: "r2", user: MIA.userId, scheduleId: "s1", status: "error", error: "boom", conversationId: "c-mia-2", updatedAt: new Date(started.getTime() + 120_000) }],
     messages: [{ user: MIA.userId, conversationId, isCreatedByUser: false, text: "Two meetings today.", content: [{ type: "text", text: "Two meetings today." }] }],
   });
 
@@ -187,7 +187,7 @@ test("given the permission, a member connects a calendar, schedules a chat and i
       if (!publicKeys.has(claims.svc) || !verify(null, Buffer.from(`${version}.${part}`), publicKeys.get(claims.svc), Buffer.from(signature, "base64url"))) return res.writeHead(401).end();
       assert.ok(claims.exp - claims.iat <= 300, "a token lives minutes");
       posted.push({ userId: claims.uid, ...JSON.parse(body) });
-      res.writeHead(201, { "content-type": "application/json" }).end(JSON.stringify({ conversationId }));
+      res.writeHead(201, { "content-type": "application/json" }).end(JSON.stringify({ conversationId: JSON.parse(body).conversationId }));
     });
   });
   await new Promise((resolve) => inbox.listen(0, "127.0.0.1", resolve));
@@ -207,8 +207,8 @@ test("given the permission, a member connects a calendar, schedules a chat and i
   await run(); // her first pass: it begins where the service did
   const outcome = await run();
   assert.equal(outcome.failed, null);
-  assert.deepEqual(posted.map((note) => [note.userId, note.conversationId]), [[MIA.userId, conversationId]], "one note, in her own chat");
-  assert.deepEqual(sent.map((each) => each.to), ["https://push.example.test/mia"], "her device and nobody else's");
+  assert.deepEqual(posted.map((note) => [note.userId, note.conversationId]), [[MIA.userId, "c-mia-2"]], "a note for the failure alone, in her own chat");
+  assert.deepEqual(sent.map((each) => [each.to, each.payload.path]), [["https://push.example.test/mia", "/c/c-mia-1"], ["https://push.example.test/mia", "/c/c-mia-2"]], "her device and nobody else's");
   assert.match(JSON.stringify(sent[0].payload), /Morning brief/);
 });
 
