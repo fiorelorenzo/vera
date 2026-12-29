@@ -31,7 +31,7 @@ Apri **Artefatti**, scegline uno e premi il pulsante accanto al titolo.
 
 ## Un agente
 
-Apri l'agente nell'editor e premi il pulsante sopra **Salva**. Chi lo usa lavora con i propri account.
+Un agente che hai creato è solo tuo: per ora non si può condividere. Gli agenti che dà l'installazione li assegna ai ruoli un amministratore.
 
 ## Qualcuno di fuori
 

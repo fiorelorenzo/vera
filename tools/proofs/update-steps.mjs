@@ -72,7 +72,7 @@ async function vendorTools(L) {
   const session = await signIn(L);
   const agents = {};
   for (const [voice, id] of Object.entries(JSON.parse(readFileSync(join(L.state, "agents.json"), "utf8")))) {
-    const res = await fetch(`${HEAD}/api/agents/${id}/expanded`, { headers: session.headers });
+    const res = await fetch(`${HEAD}/api/agents/${id}/expanded`, { headers: { ...session.headers, "x-vera-sync": "1" } }); // the agent sync's own header: the image's src may predate its constant
     if (!res.ok) throw new Error(`agent ${voice}: ${res.status}`);
     const tools = ((await res.json()).tools ?? []).filter((key) => key.endsWith("_mcp_vendor"));
     if (tools.length) agents[voice] = tools;
