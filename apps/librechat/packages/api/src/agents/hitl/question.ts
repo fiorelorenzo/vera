@@ -74,8 +74,15 @@ const revealed = (mark: string): string =>
 const oneLine = (value: string): string =>
   value.replace(CONTROL, ' ').replace(FORMAT, revealed).replace(/\s+/g, ' ').trim();
 
+/** The ellipsis takes the place of the marks the cut falls after, so that nothing reads `.…`. */
 const cut = (value: string, max: number): string =>
-  value.length > max ? `${value.slice(0, max - 1).trimEnd()}…` : value;
+  value.length > max ? `${value.slice(0, max - 1).replace(/[\s.…,;:]+$/, '')}…` : value;
+
+/** `value` as a sentence: a full stop, unless it already ends with a mark. */
+const ended = (value: string): string => {
+  const bare = value.replace(/[\s,;:]+$/, '');
+  return /[.?!…]["'”’»)\]]?$/.test(bare) ? bare : `${bare}.`;
+};
 
 /** Arguments that hold names and places, where a long run of letters is a path or a title. */
 const PATH_KEY = /(path|name|file|folder|title|slug|dir)/i;
@@ -772,7 +779,7 @@ function plainWords(call: Call, description: string | undefined): Words {
   }
   return {
     ask: `${say.use(title, server)}${subject === '' ? '' : say.about(subject)}?`,
-    line: given === '' ? say.unknown : `${given}. ${say.unknown}`,
+    line: given === '' ? say.unknown : `${ended(given)} ${say.unknown}`,
     yes: order,
     done: `${say.done}: ${title}${say.on(server)}`,
   };
@@ -786,7 +793,8 @@ function readableArguments(call: Call): string {
       /* A word of three letters says something; a code like "x7" does not. */
       return !/\p{L}{3}/u.test(value) || readsAsId(value)
         ? ''
-        : `${call.labelOf(key)}: ${cut(value, SHORT_MAX * 2)}`;
+        : /* The values are joined by commas: a stop of one's own would stand before the next. */
+          `${call.labelOf(key)}: ${cut(value, SHORT_MAX * 2).replace(/[.,;:]+$/, '')}`;
     })
     .filter(Boolean)
     .slice(0, 3)
