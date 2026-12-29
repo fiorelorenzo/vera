@@ -323,7 +323,9 @@ async function operatorExports(label, args, who, people, sessions) {
     for (const person of who) {
       const other = people.find((each) => each !== person);
       const others = person.name === "ada" ? ["zzbea-", other.email, other.id] : ["zzada-", "keptada-", other.email, other.id];
-      failures.push(...judgeExport({ stores: STORES, text: (needle) => under(`people/${person.email}/`, needle), who: person.name, others, secrets }));
+      // One whose access ended is in no role any more, so their export names none.
+      const stores = label === "ended" ? STORES.filter((store) => store.id !== "roster") : STORES;
+      failures.push(...judgeExport({ stores, text: (needle) => under(`people/${person.email}/`, needle), who: person.name, others, secrets }));
     }
     for (const secret of secrets) {
       const found = under("", secret);
