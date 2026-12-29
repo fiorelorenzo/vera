@@ -112,7 +112,7 @@ beforeEach(async () => {
     serverOwners: {},
   });
   await Promise.all(
-    ['PersonAgent', 'Agent', 'AclEntry', 'User'].map((name) =>
+    ['PersonAgent', 'Agent', 'AclEntry', 'User', 'Schedule'].map((name) =>
       mongoose.models[name].deleteMany({}),
     ),
   );
