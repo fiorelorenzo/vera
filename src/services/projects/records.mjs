@@ -149,6 +149,12 @@ export function createRecords({ mongo, teamsOn = () => false }) {
       }
       return gone;
     },
+    /** The projects a team owns that came from `userId`: the team's in an export, and no part of theirs. */
+    async teamsOwnedFrom(userId) {
+      if (!OBJECT_ID.test(userId)) return [];
+      const db = await mongo.db();
+      return (await db.collection("chatprojects").find({ user: userId, teamId: { $ne: null } }, { projection: { _id: 1 } }).toArray()).map((doc) => String(doc._id));
+    },
     /** Which of these ids are projects a team owns, or that are shared with everybody: with anyone signed in, or with the installation's own team. */
     async forEveryone(ids) {
       const asked = ids.filter((id) => OBJECT_ID.test(id)).map((id) => new ObjectId(id));

@@ -24,6 +24,8 @@ module.exports = {
   'api/server/services/tenantErasureHead.js#passOnProjects': ['spares', 3],
   'api/server/services/tenantErasureHead.js#made': ['blocks', 2],
   'api/server/services/tenantExportHead.js#shared-projects': ['spares', 2],
+  /* The team's folder of an installation's export: what a team owns or everybody reads, by `teamId` or by the grants' ids. */
+  'api/server/services/tenantExportHead.js#theirs': ['record', 1],
   'packages/api/src/tenant/teamThings.ts#installationWork': ['role', 1],
   [`${METHODS}#refreshChatProjectStatsForUser`]: ['activity', 2],
   [`${METHODS}#updateChatProjectLastConversationForUser`]: ['activity', 2],
@@ -68,6 +70,8 @@ module.exports = {
   [`${RECORDS}#list`]: ['role', 1],
   [`${RECORDS}#diesWith`]: ['record', 2],
   [`${RECORDS}#gone`]: ['record', 1],
+  [`${RECORDS}#teamsOwnedFrom`]: ['record', 1],
+  [`${RECORDS}#forEveryone`]: ['record', 1],
   [`${LINKS}#check`]: ['record', 2],
   [`${LINKS}#forgetPerson`]: ['marks', 1],
   [`${LINKS}#countPerson`]: ['marks', 1],

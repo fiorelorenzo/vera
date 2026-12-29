@@ -853,6 +853,7 @@ describe('a team’s project as it changes hands, stopped at each write and run 
     'conversations',
     'verateams',
     'veramemberships',
+    'verateamgives',
     'files',
   ]);
   const WRITES = [
@@ -878,6 +879,7 @@ describe('a team’s project as it changes hands, stopped at each write and run 
     'roleId',
     'joinedAt',
     'closedAt',
+    'givenAt',
   ]);
   const succession = () => require('~/server/services/tenantTeamSuccession');
   const nobodyElse = { erasing: async () => new Set() };
@@ -1102,6 +1104,9 @@ describe('a team’s project as it changes hands, stopped at each write and run 
       await join(teams.made, people.dan, ['owner']);
       /* No chat here: the one filed is its own person's who closes, and the other movers hold what becomes of it. */
       await models.Conversation.collection.deleteMany({});
+      await tenant('alpha', () =>
+        methods.giveToTeam(String(teams.made), 'connector', 'tracker', people.ada.id),
+      );
       return {
         names: known,
         run: () =>
@@ -1116,6 +1121,7 @@ describe('a team’s project as it changes hands, stopped at each write and run 
     expect(await record()).toMatchObject({ user: people.dan.id });
     expect(await record()).not.toHaveProperty('teamId');
     expect(await models.VeraMembership.collection.countDocuments({ teamId: teams.made })).toBe(0);
+    expect(await models.VeraTeamGive.collection.countDocuments()).toBe(0);
     expect(await methods.findTeam(String(teams.made))).toBeNull();
   });
 

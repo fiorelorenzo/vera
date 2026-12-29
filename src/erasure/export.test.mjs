@@ -160,7 +160,7 @@ test("of a project page somebody else wrote too, only the lines a person added a
   await store.write(id, [{ path: "both.md", content: "grace wrote this\nada added this\n", base: await base("both.md") }], person("ada@example.com"));
   await store.write(id, [{ path: "own.md", content: "one\n" }], { kind: "voice", voice: "chat", email: "ada@example.com" });
   await store.write(id, [{ path: "own.md", content: "two\n", base: await base("own.md") }], person("ada@example.com"));
-  const records = { list: async () => [{ id, userId: ADA, name: "Team: plan" }] };
+  const records = { list: async () => [{ id, userId: ADA, name: "Team: plan" }], teamsOwnedFrom: async () => [] };
 
   const files = await run(t, projectsExporters({ records, store }), { userId: ADA, addresses: ["ada@example.com"] });
   const folder = `projects/Team plan (${id})`;
@@ -187,6 +187,30 @@ test("of a project page somebody else wrote too, only the lines a person added a
   assert.doesNotMatch(all, /figures of the quarter|Ann 5550|Notes /);
   assert.equal(Object.keys(quoted).filter((name) => /Plan .Q4.\.md/.test(name) && name.includes("/pages/")).length, 1);
   assert.equal(Object.keys(quoted).some((name) => name.includes("/history/Plan ")), true);
+});
+
+test("a project a team owns is in the team's folder and not in the folder of whom it came from, who keeps what they wrote in others'", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "export-given-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const store = createProjectStore({ root });
+  const [given, kept, theirs] = ["1", "2", "3"].map((c) => c.repeat(24));
+  for (const id of [given, kept, theirs]) await store.write(id, [{ path: "status.md", content: `ada in ${id[0]}\n` }], { kind: "person", email: "ada@example.com" });
+  const GRACE = "b".repeat(24);
+  const data = {
+    chatprojects: [
+      { _id: new ObjectId(given), user: ADA, teamId: new ObjectId() },
+      { _id: new ObjectId(kept), user: ADA },
+      { _id: new ObjectId(theirs), user: GRACE, teamId: new ObjectId() },
+    ],
+  };
+  const matches = (row, filter) => Object.entries(filter).every(([key, wanted]) => (wanted?.$in ? wanted.$in.some((one) => String(one) === String(row[key])) : wanted && "$ne" in wanted ? row[key] != null : String(row[key]) === String(wanted)));
+  const read = createRecords({ mongo: { db: async () => ({ collection: (name) => ({ find: (filter) => ({ toArray: async () => (data[name] ?? []).filter((row) => matches(row, filter)) }) }) }) } });
+  const records = { list: async () => [], teamsOwnedFrom: read.teamsOwnedFrom };
+
+  const files = await run(t, projectsExporters({ records, store }), { userId: ADA, addresses: ["ada@example.com"] });
+  const folders = [...new Set(Object.keys(files).map((name) => name.split("/")[1]))].sort();
+  assert.deepEqual(folders, [`shared project (${kept})`, `shared project (${theirs})`]);
+  assert.equal(Object.values(files).join("").includes(`ada in 1`), false);
 });
 
 test("the team's folder holds a team's and everybody's project pages, never one a person made for themselves", async (t) => {

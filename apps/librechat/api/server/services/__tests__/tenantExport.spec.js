@@ -386,6 +386,7 @@ describe('a person’s export', () => {
     expect(under('team/')).toContain('zz everybody agent');
     expect(under('team/')).toContain('zz team agent');
     expect(under('team/')).toContain('zz team project');
+    expect(under('people/bea@example.com/')).not.toContain('zz team project');
     expect(under('team/')).not.toContain('private');
     expect(under('people/ada@example.com/')).toContain('zz ada private agent');
     expect(under('people/ada@example.com/')).toContain('zz ada private project');
