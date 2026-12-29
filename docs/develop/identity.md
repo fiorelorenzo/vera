@@ -192,6 +192,8 @@ Some connectors cannot be given (`notGivableReason`, `src/tenant/service-servers
 
 A connector added to a team is not added to any agent a person made. Their agent holds the connectors its record lists, as before, until its author adds one. An agent of the installation that already mounts the connector offers it to the team's members, the first agent included.
 
+A release before this one never reads `verateamgives`: rolled back to it, what a team was given gives nothing, and an erasure it runs leaves the administrator's id in those records.
+
 ## Queries that name no owner
 
 Before anything is refused, the head can say what would be. It is off unless `VERA_OWNER_REPORT` is set: `true` logs one warning a place (`[owner] would refuse ...`), an absolute path appends one JSON line a place to that file. A report holds the collection, the operation, the calling file and the one it was called from, why (no person named, or another one) and who asked (a signed-in person or nobody). It never holds a filter or a record, and the query runs exactly as before.
