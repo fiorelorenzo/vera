@@ -423,6 +423,8 @@ export type TChatProject = {
   lastConversationId?: string | null;
   /** Product patch: shared with the person and not opened since. */
   unseen?: boolean;
+  /** Product patch: the team of the person's that it was given to, which the lists group it under. */
+  team?: string;
   /** Product patch: the project's default model, a `<provider id>/<model id>` reference. */
   modelOverride?: string | null;
   /** Product patch: the project this one sits under. */

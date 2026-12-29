@@ -21,8 +21,9 @@ import { roleName } from './model';
 import Settings from './Settings';
 import TeamMark from './TeamMark';
 import People from './People';
+import Shared from './Shared';
 
-type Tab = 'people' | 'settings';
+type Tab = 'people' | 'shared' | 'settings';
 const TAB_IDS = 'team';
 
 function Notice({ title, children }: { title: string; children: ReactNode }) {
@@ -37,7 +38,8 @@ function Team({ detail }: { detail: TeamDetail }) {
   const localize = useLocalize();
   const [params, setParams] = useSearchParams();
   const { data: startup } = useGetStartupConfig();
-  const tab: Tab = params.get('tab') === 'settings' ? 'settings' : 'people';
+  const asked = params.get('tab');
+  const tab: Tab = asked === 'shared' || asked === 'settings' ? asked : 'people';
   const { team, roles, people } = detail;
   const home = team.kind === 'home';
   /* Held here, so what a sending answered and left in the field survives a look at the other tab. */
@@ -80,6 +82,7 @@ function Team({ detail }: { detail: TeamDetail }) {
         onChange={(next) => setParams(next === 'people' ? {} : { tab: next }, { replace: true })}
         tabs={[
           { id: 'people', label: localize('com_teams_tab_people') },
+          { id: 'shared', label: localize('com_teams_tab_shared') },
           { id: 'settings', label: localize('com_teams_tab_settings') },
         ]}
       />
@@ -98,7 +101,9 @@ function Team({ detail }: { detail: TeamDetail }) {
         id={pageTabPanelId(TAB_IDS, tab)}
         aria-labelledby={pageTabId(TAB_IDS, tab)}
       >
-        {tab === 'people' ? <People detail={detail} batch={batch} /> : <Settings detail={detail} />}
+        {tab === 'people' ? <People detail={detail} batch={batch} /> : null}
+        {tab === 'shared' ? <Shared team={team} /> : null}
+        {tab === 'settings' ? <Settings detail={detail} /> : null}
       </div>
     </PageShell>
   );

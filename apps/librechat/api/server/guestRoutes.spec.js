@@ -225,6 +225,7 @@ const EXPECTED_THROUGH_PERSON = [
   'GET /api/tenant/teams',
   'GET /api/tenant/teams/invitations',
   'GET /api/tenant/teams/x',
+  'GET /api/tenant/teams/x/things',
   'GET /api/user',
   'GET /api/user/delete',
   'GET /api/user/export',

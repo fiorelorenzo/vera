@@ -66,6 +66,8 @@ export type ListChatProjectsOptions = {
 export type ListChatProjectsResult = {
   projects: IChatProject[];
   nextCursor: string | null;
+  /** TENANT-ONLY: some project of the person's is given to a team of theirs, on this page or not: the list is grouped. */
+  grouped?: boolean;
 };
 
 export type DeleteChatProjectResult = {
@@ -622,6 +624,11 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     for (const project of projects) {
       const opened = project.opened?.[0]?.at?.getTime() ?? 0;
       delete project.opened;
+      /* The person's own project given to a team of theirs is listed under it too. */
+      const team = grants.get(String(project._id))?.team;
+      if (team != null) {
+        project.team = team;
+      }
       if (project.user !== user) {
         project.access = shared.get(String(project._id));
         const news = grants.get(String(project._id))?.news;
@@ -634,7 +641,8 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     if (!options.cursor && !options.search?.trim()) {
       await leaveUnreachableProjects(mongoose, user, shared);
     }
-    return { projects, nextCursor };
+    const grouped = [...grants.values()].some((grant) => grant.team != null);
+    return { projects, nextCursor, ...(grouped ? { grouped } : {}) };
   }
 
   async function updateChatProject(
