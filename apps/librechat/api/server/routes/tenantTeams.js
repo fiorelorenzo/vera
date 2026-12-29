@@ -5,7 +5,14 @@
  * `features.teams`. Who may make a team or invite is `services/tenantTeamPermissions.js`.
  */
 const express = require('express');
-const { createTeamsHandlers, createInviteLimit, teamHoldings } = require('@librechat/api');
+const mongoose = require('mongoose');
+const {
+  createTeamsHandlers,
+  createTeamThings,
+  createInviteLimit,
+  teamHoldings,
+} = require('@librechat/api');
+const { isOwnerServing } = require('~/server/services/tenantChatShare');
 const { defaultTeamInvites } = require('~/server/services/tenantTeamInvites');
 const { mailOn } = require('~/server/services/tenantMail');
 const { teamsOn, mayMakeTeam, inviteReach } = require('~/server/services/tenantTeamPermissions');
@@ -44,6 +51,10 @@ const handlers = createTeamsHandlers({
   inviteReach,
   homeName: (user) => homeTeamName(user.tenantId),
   holdings: teamHoldings,
+  things: createTeamThings({
+    mongoose,
+    isOwnerServing: (ownerId, owner) => isOwnerServing(ownerId, { findOwner: async () => owner }),
+  }),
   invites: defaultTeamInvites(),
   inviteLimit: createInviteLimit(),
   mailOn,
@@ -60,6 +71,7 @@ router.post('/invitations/:invitationId/decline', handlers.decline);
 router.post('/:teamId/invitations', handlers.invite);
 router.delete('/:teamId/invitations/:invitationId', handlers.cancelInvite);
 router.get('/:teamId', handlers.read);
+router.get('/:teamId/things', handlers.things);
 router.patch('/:teamId', handlers.rename);
 router.post('/:teamId/close', handlers.close);
 router.post('/:teamId/roles', handlers.addRole);

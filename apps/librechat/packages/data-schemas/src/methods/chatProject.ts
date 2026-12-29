@@ -622,6 +622,11 @@ export function createChatProjectMethods(mongoose: typeof import('mongoose')): C
     for (const project of projects) {
       const opened = project.opened?.[0]?.at?.getTime() ?? 0;
       delete project.opened;
+      /* The person's own project given to a team of theirs is listed under it too. */
+      const team = grants.get(String(project._id))?.team;
+      if (team != null) {
+        project.team = team;
+      }
       if (project.user !== user) {
         project.access = shared.get(String(project._id));
         const news = grants.get(String(project._id))?.news;

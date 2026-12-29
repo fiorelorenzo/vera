@@ -21,6 +21,7 @@ import type { RecordAuditEntry } from '~/admin/audit';
 import type { ServerRequest } from '~/types/http';
 import type { TeamPermission, TeamRoleView } from './teamRules';
 import type { TeamHolding } from './teamHoldings';
+import type { ListTeamThings } from './teamThings';
 import type { TeamInvites } from './teamInvites';
 import type { InviteLimit } from './teamInviteLimit';
 import { createAdminAuditEmitter } from '~/admin/audit';
@@ -62,6 +63,8 @@ export interface TeamsDeps
   inviteReach: (user: IUser) => InviteReach;
   homeName: (user: IUser) => string;
   holdings: TeamHolding[];
+  /** What a team was given, as the asker may see it (`teamThings.ts`). */
+  things: ListTeamThings;
   invites: TeamInvites;
   inviteLimit: InviteLimit;
   mailOn: () => boolean;
@@ -144,6 +147,7 @@ export type TeamsHandlers = Record<
   | 'list'
   | 'create'
   | 'read'
+  | 'things'
   | 'rename'
   | 'close'
   | 'addRole'
@@ -337,6 +341,14 @@ export function createTeamsHandlers(deps: TeamsDeps): TeamsHandlers {
       invitations: manages ? await deps.invites.list(teamId) : [],
       mayInvite: manages ? deps.inviteReach(user) : 'nobody',
       owns: owned.filter((each) => each.count > 0),
+    });
+  };
+
+  /** What the team was given: to its members alone, as `held` judges. */
+  const things: Handler = async (req, res) => {
+    const { user, teamId, can } = await held(req);
+    return res.json({
+      things: await deps.things(userIdOf(user), teamId, can.includes('content.take')),
     });
   };
 
@@ -598,6 +610,7 @@ export function createTeamsHandlers(deps: TeamsDeps): TeamsHandlers {
   };
 
   return {
+    things: handle(things),
     invite: handle(invite),
     cancelInvite: handle(cancelInvite),
     myInvites: handle(myInvites),

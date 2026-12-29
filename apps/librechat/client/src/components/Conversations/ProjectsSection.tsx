@@ -1,4 +1,4 @@
-import { memo, useCallback, useId, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, useCallback, useId, useMemo, useRef, useState } from 'react';
 import { useDrop } from 'react-dnd';
 import { useRecoilValue } from 'recoil';
 import * as Ariakit from '@ariakit/react';
@@ -40,6 +40,7 @@ import {
 import ProjectCreateDialog from '~/components/Projects/ProjectCreateDialog';
 import ProjectDeleteDialog from '~/components/Projects/ProjectDeleteDialog';
 import ProjectEditDialog from '~/components/Projects/ProjectEditDialog';
+import useProjectGroups, { ProjectGroupHeading } from '~/components/Projects/useProjectGroups';
 import TeamsNearby from '~/components/Teams/TeamsNearby';
 import { useLocalize, useLocalStorage, useNewConvo } from '~/hooks';
 import { clearMessagesCache, cn, rowActionClasses } from '~/utils';
@@ -397,6 +398,7 @@ const ProjectItem = memo(
     prevProps.project._id === nextProps.project._id &&
     prevProps.project.name === nextProps.project.name &&
     prevProps.project.unseen === nextProps.project.unseen &&
+    prevProps.project.team === nextProps.project.team &&
     prevProps.project.description === nextProps.project.description &&
     prevProps.project.conversationCount === nextProps.project.conversationCount &&
     prevProps.project.updatedAt === nextProps.project.updatedAt &&
@@ -432,6 +434,7 @@ const ProjectsSection = ({ toggleNav, isAuthenticated }: ProjectsSectionProps) =
 
   const projects = useMemo(() => data?.pages.flatMap((page) => page.projects) ?? [], [data?.pages]);
   const hasMore = (data?.pages[data.pages.length - 1]?.nextCursor ?? null) != null;
+  const groups = useProjectGroups(projects);
 
   const openProjects = useCallback(() => {
     navigate('/projects');
@@ -466,14 +469,23 @@ const ProjectsSection = ({ toggleNav, isAuthenticated }: ProjectsSectionProps) =
 
     return (
       <ul className="m-0 flex list-none flex-col gap-1 p-0">
-        {projects.map((project) => (
-          <ProjectItem
-            key={project._id}
-            project={project}
-            toggleNav={toggleNav}
-            defaultExpanded={project._id === highlightedProjectId}
-            isActive={project._id === highlightedProjectId}
-          />
+        {groups.map((group) => (
+          <Fragment key={group.key}>
+            {group.label != null ? (
+              <li className="list-none pt-1">
+                <ProjectGroupHeading group={group} onNavigate={toggleNav} className="px-1.5" />
+              </li>
+            ) : null}
+            {group.projects.map((project) => (
+              <ProjectItem
+                key={project._id}
+                project={project}
+                toggleNav={toggleNav}
+                defaultExpanded={project._id === highlightedProjectId}
+                isActive={project._id === highlightedProjectId}
+              />
+            ))}
+          </Fragment>
         ))}
         {hasMore && (
           <li className="list-none">

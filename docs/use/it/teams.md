@@ -1,12 +1,16 @@
 # Team
 
-Un team è un gruppo di persone che lavorano insieme. Ci sono dove l'installazione ha i team attivi: senza, nell'app non se ne parla. Quello che un team condivide (progetti, artefatti, agenti) non è ancora compreso.
+Un team è un gruppo di persone che lavorano insieme. Ci sono dove l'installazione ha i team attivi: senza, nell'app non se ne parla. Un progetto o una chat si possono dare a un team dal pulsante che dice chi li vede; artefatti e agenti non sono ancora compresi.
 
 ## Creare un team
 
 Premi **Crea un team** sotto i tuoi progetti nella colonna delle chat, oppure sotto le tue cose nelle pagine **Progetti**, **Agenti** e **Artefatti**. Lo propone anche il pannello di condivisione quando una cosa tua è condivisa con due o più persone. Dai un nome al team: ne sei **Proprietario** e si apre la sua pagina.
 
 La riga compare solo dove puoi creare un team. Quando sei in un team, lì vedi i tuoi team per nome, e il nome apre la pagina del team.
+
+## Cosa è condiviso con il team
+
+Nella pagina del team, in **Condivisi**, ci sono i progetti e le chat dati al team, ciascuno con chi l'ha condiviso. Toglilo con il pulsante accanto, se è tuo o se il tuo ruolo lo permette: resta di chi l'ha condiviso. I tuoi progetti sono elencati tra i tuoi, sotto ogni team a cui sono dati, e tra quelli condivisi con te.
 
 ## Invitare persone
 

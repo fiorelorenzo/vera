@@ -145,6 +145,41 @@ describe('two teams', () => {
     }
   });
 
+  it('lists what a team was given to its members alone, with who may take it out', async () => {
+    const { ChatProject, AclEntry, User } = mongoose.models;
+    const project = await ChatProject.create({ name: 'Site', user: users.cyn.id });
+    const gone = await ChatProject.create({ name: 'Closed for now', user: users.eve.id });
+    for (const record of [project, gone]) {
+      /* As the one writer leaves it: the model refuses a team's grant written any other way. */
+      await AclEntry.collection.insertOne({
+        principalType: 'team',
+        principalModel: 'VeraTeam',
+        principalId: new mongoose.Types.ObjectId(red),
+        resourceType: 'project',
+        resourceId: record._id,
+        permBits: 1,
+      });
+    }
+    await User.updateOne({ _id: users.eve._id }, { $set: { accessEndedAt: new Date() } });
+    const listed = async (who) => (await as(who, 'get', `/${red}/things`)).body.things;
+    try {
+      const row = {
+        kind: 'project',
+        id: String(project._id),
+        name: 'Site',
+        path: `/projects/${project._id}`,
+        from: 'cyn',
+      };
+      /* Ada holds `content.take` as the team's owner; Cyn has it as a member, and the project is hers besides. */
+      expect(await listed('ada')).toEqual([{ ...row, mine: false, mayTake: true }]);
+      expect(await listed('cyn')).toEqual([{ ...row, mine: true, mayTake: true }]);
+      expect((await as('bob', 'get', `/${red}/things`)).status).toBe(404);
+    } finally {
+      await User.updateOne({ _id: users.eve._id }, { $unset: { accessEndedAt: 1 } });
+      await AclEntry.deleteMany({ principalId: red });
+    }
+  });
+
   it('lets nobody give, change or take away a permission they lack', async () => {
     expect((await as('cyn', 'patch', `/${red}`).send({ name: 'x' })).status).toBe(403);
     const up = await as('dan', 'put', `/${red}/members/${users.cyn.id}`).send({ roles: ['owner'] });
