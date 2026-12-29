@@ -110,6 +110,7 @@ const SharedRow = memo(({ chat, onOpen }: SharedRowProps) => {
           <TeamTakeOut
             resourceType={ResourceType.SHARED_LINK}
             resourceId={chat.linkId}
+            name={title}
             team={takingFrom}
             onClose={() => setTakingFrom(null)}
           />

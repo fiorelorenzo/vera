@@ -7,6 +7,7 @@ import type { TChatProject } from 'librechat-data-provider';
 import type { ProjectSort } from './ProjectsSortMenu';
 import type { MenuItemProps } from '~/common';
 import { useGetStartupConfig, useProjectsInfiniteQuery } from '~/data-provider';
+import useProjectGroups, { ProjectGroupHeading } from './useProjectGroups';
 import ProjectCreateDialog from './ProjectCreateDialog';
 import ProjectDeleteDialog from './ProjectDeleteDialog';
 import ProjectEditDialog from './ProjectEditDialog';
@@ -189,6 +190,8 @@ export default function ProjectsView() {
     });
 
   const projects = useMemo(() => data?.pages.flatMap((page) => page.projects) ?? [], [data?.pages]);
+  const grouped = data?.pages[0]?.grouped === true;
+  const groups = useProjectGroups(projects, grouped, 'com_ui_your_projects');
 
   useEffect(() => {
     if (searchParams.get('new') === '1') {
@@ -258,22 +261,30 @@ export default function ProjectsView() {
       }
     >
       <div className="flex flex-1 flex-col">
-        <FilterInput
-          inputId="projects-search"
-          type="text"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          label={localize('com_ui_search_projects')}
-          containerClassName="w-full min-w-0 md:max-w-md"
-        />
-        <div className="mt-6 flex min-h-8 items-center justify-between gap-3">
-          <h2 className="text-text-primary text-sm font-medium">
-            {localize('com_ui_your_projects')}
-          </h2>
-          {!isLoading && projects.length > 0 ? (
+        {/** TENANT-ONLY: grouped, each group is titled, so the list has one line of search and order and no title of its own. */}
+        <div className="flex items-center justify-between gap-3">
+          <FilterInput
+            inputId="projects-search"
+            type="text"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            label={localize('com_ui_search_projects')}
+            containerClassName="w-full min-w-0 md:max-w-md"
+          />
+          {grouped && !isLoading && projects.length > 0 ? (
             <ProjectsSortMenu sortBy={sortBy} onSortChange={setSortBy} />
           ) : null}
         </div>
+        {grouped ? null : (
+          <div className="mt-6 flex min-h-8 items-center justify-between gap-3">
+            <h2 className="text-text-primary text-sm font-medium">
+              {localize('com_ui_your_projects')}
+            </h2>
+            {!isLoading && projects.length > 0 ? (
+              <ProjectsSortMenu sortBy={sortBy} onSortChange={setSortBy} />
+            ) : null}
+          </div>
+        )}
 
         <ProjectCreateDialog
           open={isCreating}
@@ -284,13 +295,22 @@ export default function ProjectsView() {
         <div className="mt-4 flex flex-1 flex-col">
           {isLoading && <Loading label={localize('com_ui_loading')} />}
           {!isLoading && projects.length > 0 && (
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-3">
-              {projects.map((project) => (
-                <ProjectCard
-                  key={project._id}
-                  project={project}
-                  onOpen={(projectId) => navigate(`/projects/${projectId}`)}
-                />
+            <div className="flex flex-col gap-6">
+              {groups.map((group) => (
+                <section key={group.key} aria-label={group.label}>
+                  {group.label != null ? (
+                    <ProjectGroupHeading group={group} className="mb-2" />
+                  ) : null}
+                  <div className="grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-3">
+                    {group.projects.map((project) => (
+                      <ProjectCard
+                        key={project._id}
+                        project={project}
+                        onOpen={(projectId) => navigate(`/projects/${projectId}`)}
+                      />
+                    ))}
+                  </div>
+                </section>
               ))}
             </div>
           )}

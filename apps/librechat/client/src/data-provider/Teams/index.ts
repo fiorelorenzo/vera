@@ -278,3 +278,25 @@ export function useForgetTeam() {
     [client],
   );
 }
+
+/** One thing a team was given, as its page lists it. */
+export type TeamThing = {
+  kind: 'project' | 'chat';
+  id: string;
+  name: string;
+  /** Absent for an account that cannot open it. */
+  path?: string;
+  from: string;
+  mine: boolean;
+  mayTake: boolean;
+};
+
+export const teamThingsKey = (teamId: string) => [...TEAMS_KEY, 'things', teamId] as const;
+
+export function useTeamThings(teamId: string) {
+  return useQuery<TeamThing[]>(
+    teamThingsKey(teamId),
+    async () => (await request.get<{ things: TeamThing[] }>(url(`/${teamId}/things`))).things,
+    { retry: false },
+  );
+}

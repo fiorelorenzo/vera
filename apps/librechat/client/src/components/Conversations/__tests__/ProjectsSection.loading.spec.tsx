@@ -20,6 +20,7 @@ jest.mock('../dnd', () => ({
   useAssignDroppedConversation: () => jest.fn(),
   useEffectiveProjectId: () => null,
 }));
+jest.mock('~/data-provider/Teams', () => ({ useTeams: () => undefined }));
 jest.mock('~/data-provider', () => ({
   useProjectsInfiniteQuery: () => ({ data: undefined, isLoading: true }),
   useActiveJobs: () => ({ data: undefined }),

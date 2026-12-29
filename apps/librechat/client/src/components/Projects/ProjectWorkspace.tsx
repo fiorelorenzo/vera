@@ -723,6 +723,7 @@ export default function ProjectWorkspace() {
       <TeamTakeOut
         resourceType={ResourceType.PROJECT}
         resourceId={projectId}
+        name={project.name}
         team={takingFrom}
         onClose={() => setTakingFrom(null)}
         onDone={() => navigate('/projects')}
