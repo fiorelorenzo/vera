@@ -51,7 +51,8 @@ it('lists each thing with whose it is, and offers the take-out only where the pe
   expect(screen.getByText('com_teams_shared_chat · com_teams_shared_mine')).toBeVisible();
   expect(screen.getAllByRole('button')).toHaveLength(1);
 
-  fireEvent.click(screen.getByRole('button', { name: 'com_teams_shared_take_named Plan Rebase' }));
+  fireEvent.click(screen.getByRole('button', { name: 'com_ui_more_options: Plan' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'com_audience_team_take_out Rebase' }));
   expect(mockTake).toHaveBeenCalledWith('sharedLink', 'c1');
 });
 
@@ -59,4 +60,12 @@ it('says when nothing is shared with the team', () => {
   mockThings = [];
   draw();
   expect(screen.getByText('com_teams_shared_empty Rebase')).toBeInTheDocument();
+});
+
+it('names what an account cannot open without linking it', () => {
+  mockThings = [thing({ path: undefined })];
+  draw();
+  expect(screen.getByText('Site')).toBeInTheDocument();
+  expect(screen.queryByRole('link')).toBeNull();
+  expect(screen.queryByRole('button')).toBeNull();
 });

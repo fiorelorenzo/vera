@@ -10,7 +10,7 @@ La riga compare solo dove puoi creare un team. Quando sei in un team, lì vedi i
 
 ## Cosa è condiviso con il team
 
-Nella pagina del team, in **Condivisi**, ci sono i progetti e le chat dati al team, ciascuno con chi l'ha condiviso. Toglilo con il pulsante accanto, se è tuo o se il tuo ruolo lo permette: resta di chi l'ha condiviso. I tuoi progetti sono elencati tra i tuoi, sotto ogni team a cui sono dati, e tra quelli condivisi con te.
+Nella pagina del team, in **Condivisi**, ci sono i progetti e le chat dati al team, ciascuno con chi l'ha condiviso. Toglilo dal menu accanto, se è tuo o se il tuo ruolo lo permette: resta di chi l'ha condiviso. Negli elenchi ogni progetto compare una volta: tra i tuoi, sotto il primo dei tuoi team a cui è stato dato, o tra quelli condivisi con te.
 
 ## Invitare persone
 

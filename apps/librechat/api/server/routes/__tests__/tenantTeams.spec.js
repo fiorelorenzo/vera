@@ -174,6 +174,15 @@ describe('two teams', () => {
       expect(await listed('ada')).toEqual([{ ...row, mine: false, mayTake: true }]);
       expect(await listed('cyn')).toEqual([{ ...row, mine: true, mayTake: true }]);
       expect((await as('bob', 'get', `/${red}/things`)).status).toBe(404);
+
+      /* A person account in the team is told the name, with nothing to open and nothing to take out. */
+      await join(red, 'eve', ['member']);
+      await User.updateOne({ _id: users.eve._id }, { $unset: { accessEndedAt: 1 } });
+      const { path: _path, ...unopened } = row;
+      expect((await listed('eve')).filter((thing) => thing.id === row.id)).toEqual([
+        { ...unopened, mine: false, mayTake: false },
+      ]);
+      await mongoose.models.VeraMembership.deleteOne({ teamId: red, userId: users.eve.id });
     } finally {
       await User.updateOne({ _id: users.eve._id }, { $unset: { accessEndedAt: 1 } });
       await AclEntry.deleteMany({ principalId: red });

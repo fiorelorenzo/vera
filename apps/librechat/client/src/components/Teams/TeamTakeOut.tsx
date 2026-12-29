@@ -10,12 +10,15 @@ import { useLocalize } from '~/hooks';
 export default function TeamTakeOut({
   resourceType,
   resourceId,
+  name,
   team,
   onClose,
   onDone,
 }: {
   resourceType: ResourceType.PROJECT | ResourceType.SHARED_LINK;
   resourceId: string;
+  /** The thing's name, which the question says. */
+  name: string;
   /** The team it is taken out of; null while nothing is asked. */
   team: { id: string; name: string } | null;
   onClose: () => void;
@@ -53,7 +56,7 @@ export default function TeamTakeOut({
     <ConfirmDialog
       open
       onClose={onClose}
-      title={localize('com_audience_team_take_out', { team: team.name })}
+      title={localize('com_audience_team_take_out_named', { name, team: team.name })}
       confirmLabel={localize('com_audience_team_take')}
       onConfirm={() => void take()}
       busy={update.isLoading}

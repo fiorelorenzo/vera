@@ -1,13 +1,46 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
+import * as Ariakit from '@ariakit/react';
 import { Link } from 'react-router-dom';
-import { Folder, MessageSquare, UserX } from 'lucide-react';
-import { Button } from '@librechat/client';
+import { Folder, MessageSquare, MoreHorizontal, UserX } from 'lucide-react';
+import { Button, DropdownPopup } from '@librechat/client';
 import { ResourceType } from 'librechat-data-provider';
 import type { Team, TeamThing } from '~/data-provider/Teams';
 import { useTeamThings } from '~/data-provider/Teams';
 import { Loading } from '~/components/Loading';
 import { useLocalize } from '~/hooks';
 import TeamTakeOut from './TeamTakeOut';
+
+/** The row's menu: what may be done with a thing from the team's page. */
+function RowMenu({ thing, team, onTake }: { thing: TeamThing; team: Team; onTake: () => void }) {
+  const localize = useLocalize();
+  const [open, setOpen] = useState(false);
+  const menuId = useId();
+  return (
+    <DropdownPopup
+      portal={true}
+      focusLoop={true}
+      unmountOnHide={true}
+      menuId={menuId}
+      isOpen={open}
+      setIsOpen={setOpen}
+      trigger={
+        <Ariakit.MenuButton
+          aria-label={`${localize('com_ui_more_options')}: ${thing.name}`}
+          className="text-text-secondary hover:bg-surface-hover focus-visible:ring-text-primary flex size-9 shrink-0 items-center justify-center rounded-lg outline-hidden focus-visible:ring-2 focus-visible:ring-inset max-md:size-11"
+        >
+          <MoreHorizontal className="size-4" aria-hidden="true" />
+        </Ariakit.MenuButton>
+      }
+      items={[
+        {
+          label: localize('com_audience_team_take_out', { team: team.name }),
+          icon: <UserX className="text-text-secondary size-4" aria-hidden="true" />,
+          onClick: onTake,
+        },
+      ]}
+    />
+  );
+}
 
 /** What the team was given: its projects and chats, each opening where it lives, with the take-out for whoever may. */
 export default function Shared({ team }: { team: Team }) {
@@ -59,30 +92,24 @@ export default function Shared({ team }: { team: Team }) {
             >
               <Icon className="text-text-secondary size-4 shrink-0" aria-hidden="true" />
               <span className="min-w-0 flex-1">
-                <Link
-                  to={thing.path}
-                  className="text-text-primary block truncate text-sm font-medium no-underline hover:underline"
-                >
-                  {thing.name || localize('com_ui_untitled')}
-                </Link>
+                {thing.path != null ? (
+                  <Link
+                    to={thing.path}
+                    className="text-text-primary block truncate text-sm font-medium no-underline hover:underline"
+                  >
+                    {thing.name || localize('com_ui_untitled')}
+                  </Link>
+                ) : (
+                  <span className="text-text-primary block truncate text-sm font-medium">
+                    {thing.name || localize('com_ui_untitled')}
+                  </span>
+                )}
                 <span className="text-text-secondary block truncate text-xs">
                   {[kind, from].filter(Boolean).join(' · ')}
                 </span>
               </span>
               {thing.mayTake ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="size-9 shrink-0 max-md:size-11"
-                  aria-label={localize('com_teams_shared_take_named', {
-                    name: thing.name,
-                    team: team.name,
-                  })}
-                  onClick={() => setTaking(thing)}
-                >
-                  <UserX className="size-4" aria-hidden="true" />
-                </Button>
+                <RowMenu thing={thing} team={team} onTake={() => setTaking(thing)} />
               ) : null}
             </li>
           );
@@ -91,6 +118,7 @@ export default function Shared({ team }: { team: Team }) {
       <TeamTakeOut
         resourceType={taking?.kind === 'chat' ? ResourceType.SHARED_LINK : ResourceType.PROJECT}
         resourceId={taking?.id ?? ''}
+        name={taking?.name || localize('com_ui_untitled')}
         team={taking == null ? null : { id: team.id, name: team.name }}
         onClose={() => setTaking(null)}
         onDone={() => void query.refetch()}

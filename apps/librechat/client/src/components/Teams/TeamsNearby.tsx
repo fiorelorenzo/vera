@@ -70,7 +70,7 @@ export default function TeamsNearby({
               <Link
                 key={team.id}
                 to={`/teams/${team.id}`}
-                onClick={onNavigate}
+                onClick={() => onNavigate?.()}
                 aria-current={current ? 'page' : undefined}
                 className={cn(
                   'text-text-primary flex min-h-9 items-center gap-2 rounded-lg px-2 text-sm max-md:min-h-11',
@@ -85,7 +85,11 @@ export default function TeamsNearby({
           })}
         </nav>
       )}
-      <CreateTeamDialog open={creating} onOpenChange={setCreating} onCreated={onNavigate} />
+      <CreateTeamDialog
+        open={creating}
+        onOpenChange={setCreating}
+        onCreated={() => onNavigate?.()}
+      />
     </div>
   );
 }

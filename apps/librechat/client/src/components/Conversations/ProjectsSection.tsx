@@ -434,7 +434,11 @@ const ProjectsSection = ({ toggleNav, isAuthenticated }: ProjectsSectionProps) =
 
   const projects = useMemo(() => data?.pages.flatMap((page) => page.projects) ?? [], [data?.pages]);
   const hasMore = (data?.pages[data.pages.length - 1]?.nextCursor ?? null) != null;
-  const groups = useProjectGroups(projects);
+  const groups = useProjectGroups(
+    projects,
+    data?.pages[0]?.grouped === true,
+    'com_ui_projects_yours',
+  );
 
   const openProjects = useCallback(() => {
     navigate('/projects');

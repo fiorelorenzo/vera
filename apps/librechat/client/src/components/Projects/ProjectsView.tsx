@@ -190,8 +190,8 @@ export default function ProjectsView() {
     });
 
   const projects = useMemo(() => data?.pages.flatMap((page) => page.projects) ?? [], [data?.pages]);
-  const groups = useProjectGroups(projects);
-  const grouped = groups[0]?.label != null;
+  const grouped = data?.pages[0]?.grouped === true;
+  const groups = useProjectGroups(projects, grouped, 'com_ui_your_projects');
 
   useEffect(() => {
     if (searchParams.get('new') === '1') {
@@ -261,23 +261,30 @@ export default function ProjectsView() {
       }
     >
       <div className="flex flex-1 flex-col">
-        <FilterInput
-          inputId="projects-search"
-          type="text"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          label={localize('com_ui_search_projects')}
-          containerClassName="w-full min-w-0 md:max-w-md"
-        />
-        <div className="mt-6 flex min-h-8 items-center justify-between gap-3 [&>:last-child]:ms-auto">
-          {/** TENANT-ONLY: where the list is grouped, each group has its own heading. */}
-          <h2 className={cn('text-text-primary text-sm font-medium', grouped && 'sr-only')}>
-            {localize('com_ui_your_projects')}
-          </h2>
-          {!isLoading && projects.length > 0 ? (
+        {/** TENANT-ONLY: grouped, each group is titled, so the list has one line of search and order and no title of its own. */}
+        <div className="flex items-center justify-between gap-3">
+          <FilterInput
+            inputId="projects-search"
+            type="text"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            label={localize('com_ui_search_projects')}
+            containerClassName="w-full min-w-0 md:max-w-md"
+          />
+          {grouped && !isLoading && projects.length > 0 ? (
             <ProjectsSortMenu sortBy={sortBy} onSortChange={setSortBy} />
           ) : null}
         </div>
+        {grouped ? null : (
+          <div className="mt-6 flex min-h-8 items-center justify-between gap-3">
+            <h2 className="text-text-primary text-sm font-medium">
+              {localize('com_ui_your_projects')}
+            </h2>
+            {!isLoading && projects.length > 0 ? (
+              <ProjectsSortMenu sortBy={sortBy} onSortChange={setSortBy} />
+            ) : null}
+          </div>
+        )}
 
         <ProjectCreateDialog
           open={isCreating}

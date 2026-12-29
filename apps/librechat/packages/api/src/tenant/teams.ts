@@ -22,6 +22,7 @@ import type { ServerRequest } from '~/types/http';
 import type { TeamPermission, TeamRoleView } from './teamRules';
 import type { TeamHolding } from './teamHoldings';
 import type { ListTeamThings } from './teamThings';
+import type { ShareContentPreflight } from '~/shared-links/protection';
 import type { TeamInvites } from './teamInvites';
 import type { InviteLimit } from './teamInviteLimit';
 import { createAdminAuditEmitter } from '~/admin/audit';
@@ -65,6 +66,8 @@ export interface TeamsDeps
   holdings: TeamHolding[];
   /** What a team was given, as the asker may see it (`teamThings.ts`). */
   things: ListTeamThings;
+  /** The view's content policy on a chat's title, for the request: a title it refuses is not listed. */
+  titlePreflight: (req: ServerRequest) => ShareContentPreflight | undefined;
   invites: TeamInvites;
   inviteLimit: InviteLimit;
   mailOn: () => boolean;
@@ -348,7 +351,12 @@ export function createTeamsHandlers(deps: TeamsDeps): TeamsHandlers {
   const things: Handler = async (req, res) => {
     const { user, teamId, can } = await held(req);
     return res.json({
-      things: await deps.things(userIdOf(user), teamId, can.includes('content.take')),
+      things: await deps.things(
+        { id: userIdOf(user), role: user.role },
+        teamId,
+        can.includes('content.take'),
+        deps.titlePreflight(req),
+      ),
     });
   };
 

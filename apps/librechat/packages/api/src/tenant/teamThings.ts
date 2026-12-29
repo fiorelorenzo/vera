@@ -5,10 +5,12 @@
  * now is listed: not a project whose owner's access ended, nor a link that is past its end or whose owner is no longer served.
  * The caller has already judged that the person asking is in the team.
  */
-import { PrincipalType, ResourceType } from 'librechat-data-provider';
+import { PrincipalType, ResourceType, SystemRoles } from 'librechat-data-provider';
 import { createMethods, installationWork } from '@librechat/data-schemas';
 import type { IAclEntry, IChatProjectDocument, IUser } from '@librechat/data-schemas';
 import type { Model, Types } from 'mongoose';
+import type { ShareContentPreflight } from '~/shared-links/protection';
+import { isContentFilterError } from '~/middleware/contentFilter';
 
 /** One thing a team was given. */
 export interface TeamThing {
@@ -16,8 +18,8 @@ export interface TeamThing {
   /** The record's own id, which its grants name. */
   id: string;
   name: string;
-  /** Where it opens in the app. */
-  path: string;
+  /** Where it opens in the app; absent for an account that cannot open it. */
+  path?: string;
   /** Whose it is, by name; empty for an account with none. */
   from: string;
   /** Whether it is the asker's own. */
@@ -33,10 +35,12 @@ export interface TeamThingsDeps {
 }
 
 export type ListTeamThings = (
-  viewerId: string,
+  viewer: { id: string; role?: string },
   teamId: string,
   /** The asker's role in the team lets them take things out, whoever's they are. */
   takes: boolean,
+  /** The view's own content policy on a chat's title, as the other lists apply it. */
+  preflight?: ShareContentPreflight,
 ) => Promise<TeamThing[]>;
 
 /** A name to show, never an address: an account with no name of its own is often named by one. */
@@ -44,10 +48,23 @@ const shownName = (owner: IUser | undefined): string =>
   [owner?.name, owner?.username].find((value) => value?.trim() && !value.includes('@'))?.trim() ??
   '';
 
+/** Whether the view would serve this title; a failure that is not the policy's refusal fails the read. */
+async function served(title: string, shareId: string, preflight?: ShareContentPreflight) {
+  try {
+    await preflight?.({ title, messages: [], shareId });
+    return true;
+  } catch (error) {
+    if (isContentFilterError(error)) {
+      return false;
+    }
+    throw error;
+  }
+}
+
 export function createTeamThings({ mongoose, isOwnerServing }: TeamThingsDeps): ListTeamThings {
   const methods = createMethods(mongoose);
 
-  return (viewerId, teamId, takes) =>
+  return (viewer, teamId, takes, preflight) =>
     /* Records of other people, which the team's grant opens to its members: read as the grant check does. */
     installationWork('grant-check', async () => {
       const AclEntry = mongoose.models.AclEntry as Model<IAclEntry>;
@@ -80,6 +97,10 @@ export function createTeamThings({ mongoose, isOwnerServing }: TeamThingsDeps): 
         ).map((owner) => [String(owner._id), owner]),
       );
 
+      /* A person account opens neither kind and writes no grant; a guest opens a shared chat and nothing else. */
+      const person = viewer.role === SystemRoles.PERSON;
+      const guest = viewer.role === SystemRoles.GUEST;
+      const opens = { project: !person && !guest, chat: !person };
       const things = new Map<string, TeamThing>();
       const add = (
         kind: TeamThing['kind'],
@@ -92,10 +113,10 @@ export function createTeamThings({ mongoose, isOwnerServing }: TeamThingsDeps): 
           kind,
           id,
           name,
-          path,
+          ...(opens[kind] ? { path } : {}),
           from: shownName(owners.get(owner)),
-          mine: owner === viewerId,
-          mayTake: takes || owner === viewerId,
+          mine: owner === viewer.id,
+          mayTake: !person && !guest && (takes || owner === viewer.id),
         });
       for (const project of projects) {
         const owner = String(project.user);
@@ -107,7 +128,11 @@ export function createTeamThings({ mongoose, isOwnerServing }: TeamThingsDeps): 
       await Promise.all(
         links.map(async (link) => {
           const owner = String(link.user ?? '');
-          if (link.shareId && (await isOwnerServing(owner, owners.get(owner) ?? null))) {
+          if (
+            link.shareId &&
+            (await isOwnerServing(owner, owners.get(owner) ?? null)) &&
+            (await served(link.title ?? '', link.shareId, preflight))
+          ) {
             add('chat', link._id, link.title ?? '', `/share/${link.shareId}`, owner);
           }
         }),

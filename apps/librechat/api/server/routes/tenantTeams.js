@@ -7,6 +7,8 @@
 const express = require('express');
 const mongoose = require('mongoose');
 const {
+  createShareContentPreflight,
+  reportLocatorTraversalFailure,
   createTeamsHandlers,
   createTeamThings,
   createInviteLimit,
@@ -18,6 +20,7 @@ const { mailOn } = require('~/server/services/tenantMail');
 const { teamsOn, mayMakeTeam, inviteReach } = require('~/server/services/tenantTeamPermissions');
 const { homeTeamName } = require('~/server/services/tenantAccess');
 const { requireJwtAuth } = require('~/server/middleware');
+const configMiddleware = require('~/server/middleware/config/app');
 const db = require('~/models');
 
 const router = express.Router();
@@ -51,6 +54,13 @@ const handlers = createTeamsHandlers({
   inviteReach,
   homeName: (user) => homeTeamName(user.tenantId),
   holdings: teamHoldings,
+  /* As the list of chats shared with a person judges a title. */
+  titlePreflight: (req) =>
+    createShareContentPreflight(req.config?.filters, {
+      onTraversalFailure: reportLocatorTraversalFailure,
+      sharedFileMetadata: true,
+      legacyPii: req.config?.messageFilter?.pii,
+    }),
   things: createTeamThings({
     mongoose,
     isOwnerServing: (ownerId, owner) => isOwnerServing(ownerId, { findOwner: async () => owner }),
@@ -71,7 +81,7 @@ router.post('/invitations/:invitationId/decline', handlers.decline);
 router.post('/:teamId/invitations', handlers.invite);
 router.delete('/:teamId/invitations/:invitationId', handlers.cancelInvite);
 router.get('/:teamId', handlers.read);
-router.get('/:teamId/things', handlers.things);
+router.get('/:teamId/things', configMiddleware, handlers.things);
 router.patch('/:teamId', handlers.rename);
 router.post('/:teamId/close', handlers.close);
 router.post('/:teamId/roles', handlers.addRole);

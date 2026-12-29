@@ -284,7 +284,8 @@ export type TeamThing = {
   kind: 'project' | 'chat';
   id: string;
   name: string;
-  path: string;
+  /** Absent for an account that cannot open it. */
+  path?: string;
   from: string;
   mine: boolean;
   mayTake: boolean;

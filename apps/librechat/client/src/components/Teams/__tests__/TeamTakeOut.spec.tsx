@@ -23,6 +23,7 @@ it('writes nothing until the yes, then takes the team’s grant alone', async ()
       <TeamTakeOut
         resourceType={ResourceType.PROJECT}
         resourceId="p1"
+        name="Site"
         team={{ id: 'rebase', name: 'Rebase' }}
         onClose={jest.fn()}
         onDone={onDone}

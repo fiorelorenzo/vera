@@ -17,22 +17,28 @@ export type ProjectGroup = {
 
 /**
  * TENANT-ONLY: projects under whose they are: the person's own, then each of their teams with what was given to it, then what was
- * shared with them by name or role. Where no listed project is given to a team of theirs, one group with no heading: the list as
- * it was.
+ * shared with them by name or role. Each project appears once. `grouped` is the server's word that some project of the person is
+ * given to a team, loaded or not, so that loading more never changes how the list is laid out; without it, one group with no
+ * heading: the list as it was.
  */
-export default function useProjectGroups(projects: TChatProject[]): ProjectGroup[] {
+export default function useProjectGroups(
+  projects: TChatProject[],
+  grouped: boolean,
+  /** What the person's own are called where the list stands. */
+  yours: 'com_ui_your_projects' | 'com_ui_projects_yours',
+): ProjectGroup[] {
   const localize = useLocalize();
   const teams = useTeams()?.teams;
   return useMemo(() => {
     const names = new Map(teams?.map((team) => [team.id, team.name]));
     const teamOf = (project: TChatProject) =>
       project.team != null && names.has(project.team) ? project.team : undefined;
-    if (!projects.some((project) => teamOf(project) != null)) {
+    if (!grouped || names.size === 0) {
       return [{ key: 'all', projects }];
     }
     const mine: ProjectGroup = {
       key: 'mine',
-      label: localize('com_ui_projects_mine'),
+      label: localize(yours),
       projects: [],
     };
     const shared: ProjectGroup = {
@@ -52,7 +58,7 @@ export default function useProjectGroups(projects: TChatProject[]): ProjectGroup
       }
     }
     return [mine, ...given.values(), shared].filter((group) => group.projects.length > 0);
-  }, [projects, teams, localize]);
+  }, [projects, grouped, yours, teams, localize]);
 }
 
 export function ProjectGroupHeading({
@@ -70,7 +76,7 @@ export function ProjectGroupHeading({
       {group.teamId != null ? (
         <Link
           to={`/teams/${group.teamId}?tab=shared`}
-          onClick={onNavigate}
+          onClick={() => onNavigate?.()}
           className="focus-visible:ring-text-primary flex min-w-0 items-center gap-2 rounded-md no-underline outline-hidden hover:underline focus-visible:ring-2 max-md:min-h-11"
         >
           <TeamMark name={group.label ?? ''} className="size-5" />

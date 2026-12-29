@@ -10,7 +10,7 @@ The line shows only where you may make a team. Once you are in a team, your team
 
 ## What is shared with the team
 
-On the team's page, under **Shared**, are the projects and chats given to it, each with who shared it. Take one out with the button beside it, where it is yours or your role allows it: it stays with whoever shared it. Your projects are listed under your own, under each team they were given to, and under what was shared with you.
+On the team's page, under **Shared**, are the projects and chats given to it, each with who shared it. Take one out from the menu beside it, where it is yours or your role allows it: it stays with whoever shared it. Your lists show each project once: under your own, under the first of your teams it was given to, or under what was shared with you.
 
 ## Invite people
 
