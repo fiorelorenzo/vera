@@ -518,6 +518,8 @@ async function deleteAgent(user, id) {
     await dropDraft(user, draft);
   }
   await ownAgents.removeDocument(user, id);
+  /* Its scheduled chats go off now; before the record, so a failure is asked again. */
+  await db.disableSchedulesOfAgent(user.id, ownAgents.ownAgentId(id));
   /* A project bound to its voice is bound to none once it is gone; before the record, so a failure is asked again. */
   await db.unbindChatProjectsVoice(user.id, ownAgents.ownVoiceId(id));
   if (!(await db.deletePersonAgent(user.id, id))) {

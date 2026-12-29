@@ -242,6 +242,7 @@ export type ScheduleMethods = {
     expectedNextRunAt?: Date | null,
     expectedClaimToken?: string,
   ) => Promise<boolean>;
+  disableSchedulesOfAgent: (userId: string | Types.ObjectId, agentId: string) => Promise<void>;
   disableSchedule: (
     id: string,
     reason: ScheduleDisabledReason,
@@ -877,6 +878,20 @@ export function createScheduleMethods(mongoose: typeof import('mongoose')): Sche
       $set: { enabled: false, disabledReason: reason },
       $unset: { leaseUntil: 1, leaseBy: 1 },
     });
+  }
+
+  /** An agent its owner deletes takes their schedules off with it, not at the next fire. Idempotent. */
+  async function disableSchedulesOfAgent(
+    userId: string | Types.ObjectId,
+    agentId: string,
+  ): Promise<void> {
+    await Schedule().updateMany(
+      { user: userId, agent_id: agentId },
+      {
+        $set: { enabled: false, disabledReason: 'agent_deleted' },
+        $unset: { leaseUntil: 1, leaseBy: 1 },
+      },
+    );
   }
 
   /**
@@ -2430,6 +2445,7 @@ export function createScheduleMethods(mongoose: typeof import('mongoose')): Sche
     revalidateClaim,
     advanceSchedule,
     disableSchedule,
+    disableSchedulesOfAgent,
     insertScheduleRun,
     reserveStartedRun,
     getCapacityOccupancy,

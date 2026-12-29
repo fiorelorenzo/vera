@@ -179,11 +179,13 @@ export const discardOwnTrial = (draft: string): Promise<{ ok: boolean }> =>
 
 /**
  * Reads again everything that lists the person's agents: their records, the specs of the config (the picker, projects) and
- * the agents catalog (schedules, mentions), so one just saved can be talked to at once.
+ * the agents catalog (schedules, mentions), so one just saved can be talked to at once; and the scheduled chats, which a deletion
+ * turns off.
  */
 export const refreshOwnAgents = (client: QueryClient): Promise<unknown> =>
   Promise.all([
     client.invalidateQueries(OWN_AGENTS_KEY, { exact: true }),
     client.invalidateQueries([QueryKeys.startupConfig]),
     client.invalidateQueries([QueryKeys.agents]),
+    client.invalidateQueries([QueryKeys.schedules]),
   ]);

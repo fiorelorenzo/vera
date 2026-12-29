@@ -12,6 +12,8 @@ Un agente esegue un prompt a orari fissi e lascia il risultato in una chat.
 
 Un'esecuzione che aspetta il tuo sì lo attende nella sua chat.
 
+Se elimini un tuo agente, le sue chat pianificate si disattivano e l'elenco le mostra come **Agente eliminato**.
+
 Un'esecuzione non aspetta un servizio gestito da altri. Se uno non risponde, va avanti senza, e la risposta dice che cosa manca quando il compito ne aveva bisogno. La notifica dice sempre quale non ha risposto. Se la pianificazione riguarda proprio quel servizio (lo nominano il suo nome o il suo prompt), o non risponde nessun servizio, l'esecuzione aspetta qualche minuto e poi dice perché non è partita. **Esegui ora** lo dice subito. Un servizio che rifiuta la sua chiave è un errore, e l'esecuzione lo dice.
 
 ## Il controllo di una pagina

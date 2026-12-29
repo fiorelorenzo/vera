@@ -4518,6 +4518,8 @@
   "com_ui_schedule_runs_weekly": "Runs weekly on {{days}} at {{time}}",
   "com_ui_schedule_target_new_chat": "Each run starts a new chat with this agent",
   "com_ui_schedule_voice": "Agent",
+  "com_ui_schedule_voice_deleted": "Deleted agent",
+  "com_ui_schedule_voice_unavailable": "Unavailable agent",
   "com_ui_schedule_select_voice": "Choose an agent",
   "com_ui_schedule_search_model": "Search models",
   "com_ui_schedule_search_voice": "Search agents by name",

@@ -158,6 +158,23 @@ describe('the schedules table', () => {
     );
   });
 
+  it('names an agent that is gone in words, never by its id', () => {
+    mockList = {
+      schedules: [
+        schedule({ id: 's4', name: 'Left behind', agent_id: 'agent_own_0123' }),
+        schedule({ id: 's5', name: 'Withdrawn', agent_id: 'agent_9' }),
+      ],
+      limits: { maxPerUser: 10 },
+    };
+    renderAt('');
+    const own = within(screen.getByTestId('schedule-row-s4'));
+    expect(own.getByText('Deleted agent')).toBeInTheDocument();
+    expect(own.queryByText('agent_own_0123')).toBeNull();
+    const other = within(screen.getByTestId('schedule-row-s5'));
+    expect(other.getByText('Unavailable agent')).toBeInTheDocument();
+    expect(other.queryByText('agent_9')).toBeNull();
+  });
+
   it('shows the next run as a time with how far away it is, and nothing for a schedule that is off', () => {
     renderAt('');
     expect(

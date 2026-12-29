@@ -237,6 +237,50 @@ describe('the document a saved agent is written as', () => {
   });
 });
 
+describe('the scheduled chats of a deleted agent', () => {
+  const scheduled = (agentId, user = ada) =>
+    mongoose.models.Schedule.create({
+      id: `sched_${new mongoose.Types.ObjectId()}`,
+      user: user.id,
+      name: 'Press review',
+      prompt: 'Summarise the news',
+      agent_id: agentId,
+      cadence: { frequency: 'daily', hour: 8, minute: 0 },
+      timezone: 'Europe/Rome',
+      enabled: true,
+      slot: 0,
+    });
+  const states = async (...schedules) =>
+    Promise.all(
+      schedules.map(async (each) => {
+        const found = await mongoose.models.Schedule.findById(each._id).lean();
+        return [found.enabled, found.disabledReason];
+      }),
+    );
+
+  it('are off as soon as it is gone, and no other schedule is touched', async () => {
+    await synced();
+    const record = await saved();
+    const its = await scheduled(`agent_own_${record.id}`);
+    const other = await scheduled('agent_first', bea);
+    await agents.deleteAgent(ada, record.id);
+    expect(await states(its, other)).toEqual([
+      [false, 'agent_deleted'],
+      [true, undefined],
+    ]);
+  });
+
+  it('are off after a deletion asked again when turning them off failed', async () => {
+    await synced();
+    const record = await saved();
+    const its = await scheduled(`agent_own_${record.id}`);
+    jest.spyOn(db, 'disableSchedulesOfAgent').mockRejectedValueOnce(new Error('down'));
+    await expect(agents.deleteAgent(ada, record.id)).rejects.toThrow('down');
+    await agents.deleteAgent(ada, record.id);
+    expect(await states(its)).toEqual([[false, 'agent_deleted']]);
+  });
+});
+
 describe('a write that fails half way', () => {
   it('leaves a record the next listing writes the document of', async () => {
     await synced();
