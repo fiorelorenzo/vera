@@ -379,7 +379,9 @@ const ChatForm = memo(function ChatForm({
     publishComposerRestore(restoreReclaimedSteer);
     return () => publishComposerRestore(null);
   }, [publishComposerRestore, restoreReclaimedSteer]);
+  const pageQueueOnly = useIsPerson();
   const steering = useSteering({
+    pageQueueOnly,
     discardFiles,
     consumeDraft,
     addedConversation: addedConvo,

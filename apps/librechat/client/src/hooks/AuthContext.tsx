@@ -441,6 +441,8 @@ const AuthContextProvider = ({
       return;
     }
     if (userQuery.data) {
+      /* Somebody who joins a team, or an installation, while the app is open. */
+      setPerson(isPersonUser(userQuery.data));
       setUser(userQuery.data);
     } else if (userQuery.isError) {
       endSessionClientState();

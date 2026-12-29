@@ -176,7 +176,7 @@ export default function useUnifiedSidebarLinks() {
     const rulesLink: NavLink[] = person
       ? [
           {
-            title: 'com_skills_rules_title',
+            title: 'com_person_rules',
             label: '',
             icon: ScrollText,
             id: 'my-rules',

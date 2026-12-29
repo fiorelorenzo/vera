@@ -40,11 +40,11 @@ export default function PersonRules() {
   return (
     <article
       className="flex min-w-0 flex-col gap-3"
-      aria-label={localize('com_skills_rules_title')}
+      aria-label={localize('com_person_rules')}
     >
       <p className="text-text-secondary text-sm">{localize('com_person_rules_who_reads')}</p>
       <Tabs
-        label={localize('com_skills_rules_title')}
+        label={localize('com_person_rules')}
         tabs={RULE_FILES.map((id) => ({ id, label: localize(FILE_TAB[id]) }))}
         value={file}
         onChange={(id) => setFile(id as RuleFile)}

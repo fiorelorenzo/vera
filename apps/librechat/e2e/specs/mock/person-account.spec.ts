@@ -198,7 +198,8 @@ function watch(page: Page): string[] {
   });
   page.on('response', (response) => {
     const { pathname } = new URL(response.url());
-    if (pathname.startsWith('/api/') && [403, 404].includes(response.status())) {
+    /* Whatever the app asks and the head refuses or fails on, with a session or without. */
+    if (pathname.startsWith('/api/') && response.status() >= 400) {
       wrong.push(`${response.status()}: ${response.request().method()} ${pathname}`);
     }
   });
@@ -356,6 +357,45 @@ test('somebody only in a team finds their own app and no closed door', async ({
   await expect(page.getByTestId('model-chip-button')).toHaveAccessibleName(/Claude Haiku/);
   await look('a chat');
 
+  /* A message, another while the first is being answered, and stop. No vendor answers here, so the run is a double
+   * that never ends; what the app asks around it is still held to the list and to the head's answers. */
+  await page.route('**/api/agents/chat/**', async (route) => {
+    const { pathname } = new URL(route.request().url());
+    if (pathname.startsWith('/api/agents/chat/stream/')) {
+      return new Promise<void>(() => undefined);
+    }
+    if (pathname === '/api/agents/chat/abort') {
+      return route.fulfill({ json: { success: true } });
+    }
+    if (route.request().method() === 'POST') {
+      return route.fulfill({
+        json: { streamId: CONVERSATION, conversationId: CONVERSATION, status: 'started' },
+      });
+    }
+    return route.fallback();
+  });
+  const composer = page.getByRole('textbox', { name: 'Message input' });
+  await composer.fill('And November?');
+  await composer.press('Enter');
+  await expect(page.getByTestId('stop-generation-button')).toBeVisible();
+  await composer.fill('December too.');
+  await composer.press('Enter');
+  await look('sent during an answer');
+  await page.getByTestId('stop-generation-button').click();
+  await look('stopped');
+  await page.unroute('**/api/agents/chat/**');
+
+  /* A file attached to the chat. */
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Attach and tools' }).click();
+  await page.getByText('From Local Computer').click();
+  await (await chooser).setFiles({
+    name: 'note.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('October is billed on the last Friday.'),
+  });
+  await look('attached');
+
   /* The open chat's own menu: export, rename and delete, and nothing the head would refuse. */
   await page.getByRole('button', { name: 'Chat options' }).click();
   await expect(page.getByRole('menuitem')).toHaveText(['Export', 'Rename', 'Delete']);
@@ -368,6 +408,25 @@ test('somebody only in a team finds their own app and no closed door', async ({
     .click();
   await look('chat menu');
   await page.keyboard.press('Escape');
+
+  /* Exported, renamed and deleted from that menu. */
+  const options = page.getByRole('button', { name: 'Chat options' });
+  await page.goto(`/c/${CONVERSATION}`);
+  await options.click();
+  await page.getByRole('menuitem', { name: 'Export' }).click();
+  const download = page.waitForEvent('download');
+  await page.getByRole('dialog').getByRole('button', { name: 'Export' }).click();
+  await download;
+  await page.keyboard.press('Escape');
+  await options.click();
+  await page.getByRole('menuitem', { name: 'Rename' }).click();
+  await page.getByRole('dialog').getByRole('textbox').fill('November invoices');
+  await page.getByRole('dialog').getByRole('textbox').press('Enter');
+  await look('renamed');
+  await options.click();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+  await look('deleted');
 
   await page.getByTestId('nav-user').click();
   await look('account menu');

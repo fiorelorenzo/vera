@@ -155,7 +155,7 @@ function AccountSettings({ collapsed = false }: { collapsed?: boolean }) {
           data-testid="nav-files"
         >
           <Files className="icon-md" aria-hidden="true" />
-          {localize('com_nav_my_files')}
+          {localize(person ? 'com_person_attachments' : 'com_nav_my_files')}
         </Menu.MenuItem>
         <Menu.MenuItem
           onClick={() => navigate('/settings')}
