@@ -20,6 +20,8 @@ const { logger } = require('@librechat/data-schemas');
 const { requireJwtAuth } = require('~/server/middleware');
 const configMiddleware = require('~/server/middleware/config/app');
 const { liveTenantFace } = require('~/server/services/tenantFace');
+const { isPerson } = require('~/server/services/guestRole');
+const { VOICE, PERSON_SPECS, personFace } = require('~/server/services/personApp');
 const { canUseVoice } = require('~/server/services/tenantAccess');
 const {
   LOOK_VALUES,
@@ -42,6 +44,11 @@ router.use(requireJwtAuth, configMiddleware, express.json({ limit: '1kb' }));
 
 /** Only a person who may use the first agent has a version of it: `req.vera`. A guest may use none. */
 router.use((req, res, next) => {
+  /* Somebody only in a team has their own, in the product's face; no service of the installation is hers (`personApp.js`). */
+  if (isPerson(req.user)) {
+    req.vera = { name: VOICE, agentId: PERSON_SPECS.list[0].preset.agent_id, person: true };
+    return next();
+  }
   const spec = rootSpec(req.config?.modelSpecs);
   if (!spec?.preset?.agent_id || !canUseVoice(req.user, spec.name)) {
     return res.status(404).json({ error: 'there is no first agent for you here' });
@@ -58,8 +65,8 @@ const failed = (res, error) => {
 router.get('/', async (req, res) => {
   try {
     const [face, services] = await Promise.all([
-      liveTenantFace(req.user),
-      servicesFor(req, req.vera.agentId),
+      req.vera.person ? personFace(req.user) : liveTenantFace(req.user),
+      req.vera.person ? [] : servicesFor(req, req.vera.agentId),
     ]);
     const { look, answer, off } = choicesOf(req.user);
     return res.json({

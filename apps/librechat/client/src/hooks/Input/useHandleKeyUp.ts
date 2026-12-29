@@ -1,3 +1,4 @@
+import useIsPerson from '~/utils/person';
 import { useCallback, useEffect, useMemo } from 'react';
 import { useSetAtom } from 'jotai';
 import { useSetRecoilState, useRecoilValue } from 'recoil';
@@ -79,7 +80,9 @@ const useHandleKeyUp = ({
   const setShowPromptsPopover = useSetRecoilState(store.showPromptsPopoverFamily(index));
   const setShowSkillsPopover = useSetAtom(showSkillsPopoverFamily(index));
 
-  const atCommandEnabled = useRecoilValue(store.atCommand);
+  /* TENANT-ONLY: `@` picks another agent or model for a message, which somebody only in a team has not. */
+  const person = useIsPerson();
+  const atCommandEnabled = useRecoilValue(store.atCommand) && !person;
   const plusCommandEnabled = useRecoilValue(store.plusCommand);
   const slashCommandEnabled = useRecoilValue(store.slashCommand);
   const dollarCommandEnabled = useRecoilValue(store.dollarCommand);

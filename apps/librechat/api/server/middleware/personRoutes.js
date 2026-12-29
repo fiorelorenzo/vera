@@ -57,6 +57,8 @@ const PERSON_ROUTES = [
   ['POST', '/api/user/export/ticket'],
   ['GET', '/api/user/export/file'],
   ['GET', '/api/roles/PERSON'],
+  /* the one endpoint the app draws their chat on (`controllers/EndpointController.js`) */
+  ['GET', '/api/endpoints'],
   /* their own keys of the product's vendors: listed, added and removed (`routes/tenantAccounts.js` forwards nothing else for them) */
   ['GET', '/api/tenant/accounts'],
   ['POST', '/api/tenant/accounts/keys'],
@@ -89,6 +91,8 @@ const PERSON_ROUTES = [
   ['GET', '/api/convos/:a'],
   ['GET', '/api/convos/gen_title/:a'],
   ['POST', '/api/convos/update'],
+  /* the model their picker keeps with a chat, checked against their own keys */
+  ['PUT', '/api/convos/:a/model-override'],
   ['DELETE', '/api/convos'],
   ['GET', '/api/messages/:a'],
   ['PUT', '/api/messages/:a/:b'],
@@ -100,6 +104,12 @@ const PERSON_ROUTES = [
   ['GET', '/api/files/:a/preview'],
   ['GET', '/api/files/download/:a/:b'],
   ['*', '/api/tenant/first-minutes'],
+  /* how their Vera looks and answers (`routes/tenantVera.js`): no service of the installation is listed or switched */
+  ['GET', '/api/tenant/vera'],
+  ['PUT', '/api/tenant/vera/look'],
+  ['PUT', '/api/tenant/vera/answer'],
+  ['DELETE', '/api/tenant/vera/look'],
+  ['DELETE', '/api/tenant/vera/answer'],
   /* the teams they are in: each call is judged by their place in the team (`routes/tenantTeams.js`) */
   ['*', '/api/tenant/teams'],
   ['*', '/api/tenant/teams/:a'],

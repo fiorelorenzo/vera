@@ -1,3 +1,4 @@
+import useIsPerson from '~/utils/person';
 import { useRef, useMemo, useEffect, useCallback } from 'react';
 import { useRecoilValue } from 'recoil';
 import { QueryKeys, dataService, EModelEndpoint, PermissionBits } from 'librechat-data-provider';
@@ -202,6 +203,8 @@ export const useListAgentsQuery = <TData = t.AgentListResponse>(
   config?: AgentListQueryOptions<TData>,
 ): AgentCatalogQueryResult<TData> => {
   const queryClient = useQueryClient();
+  /* TENANT-ONLY: somebody only in a team has no list of agents and no stored agent to read. */
+  const person = useIsPerson();
   const selectResponse = config?.select;
   const includeNotOffered = config?.includeNotOffered === true;
   const localizeVoice = useLocalizeAgent();
@@ -232,6 +235,7 @@ export const useListAgentsQuery = <TData = t.AgentListResponse>(
   } = config ?? {};
   const query = useListAgentsInfiniteQuery(params, {
     ...options,
+    ...(person && { enabled: false }),
     onSuccess: onSuccess ? (response) => onSuccess(select(response)) : undefined,
     onSettled: onSettled
       ? (response, error) => onSettled(response ? select(response) : undefined, error)
@@ -277,7 +281,8 @@ export const useGetAgentByIdQuery = (
   config?: UseQueryOptions<t.Agent>,
   options?: { localize?: boolean },
 ): QueryObserverResult<t.Agent> => {
-  const isValidAgentId = !!agent_id && !isEphemeralAgent(agent_id);
+  const person = useIsPerson();
+  const isValidAgentId = !person && !!agent_id && !isEphemeralAgent(agent_id);
   const localizeVoice = useLocalizeAgent();
   const userSelect = config?.select;
   const localize = options?.localize !== false;

@@ -1,3 +1,4 @@
+import useIsPerson from '~/utils/person';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Constants, MutationKeys, QueryKeys, dataService } from 'librechat-data-provider';
@@ -38,6 +39,8 @@ export const useBackgroundTasksQuery = (
   config?: UseQueryOptions<BackgroundTaskIndex>,
   isSubmitting = false,
 ) => {
+  /* TENANT-ONLY: not asked for somebody only in a team. */
+  const person = useIsPerson();
   const previous = useRef({ conversationId, isSubmitting });
   const [discoveryDeadline, setDiscoveryDeadline] = useState(0);
   const query = useQuery<BackgroundTaskIndex>(
@@ -54,6 +57,7 @@ export const useBackgroundTasksQuery = (
         backgroundTasksRefetchInterval(index, isSubmitting, discoveryDeadline),
       refetchIntervalInBackground: false,
       ...config,
+      ...(person && { enabled: false }),
     },
   );
 

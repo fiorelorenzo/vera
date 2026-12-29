@@ -1,3 +1,4 @@
+import useIsPerson from '~/utils/person';
 import { useQuery } from '@tanstack/react-query';
 import { Constants, QueryKeys, dataService } from 'librechat-data-provider';
 import type { QueryObserverResult, UseQueryOptions } from '@tanstack/react-query';
@@ -7,6 +8,8 @@ export const useVerifyAgentToolAuth = (
   params: t.VerifyToolAuthParams,
   config?: UseQueryOptions<t.VerifyToolAuthResponse>,
 ): QueryObserverResult<t.VerifyToolAuthResponse> => {
+  /* TENANT-ONLY: not asked for somebody only in a team. */
+  const person = useIsPerson();
   return useQuery<t.VerifyToolAuthResponse>(
     [QueryKeys.toolAuth, params.toolId],
     () => dataService.getVerifyAgentToolAuth(params),
@@ -15,6 +18,7 @@ export const useVerifyAgentToolAuth = (
       refetchOnReconnect: false,
       refetchOnMount: false,
       ...config,
+      ...(person && { enabled: false }),
     },
   );
 };
@@ -23,6 +27,8 @@ export const useGetToolCalls = <TData = t.ToolCallResults>(
   params: t.GetToolCallParams,
   config?: UseQueryOptions<t.ToolCallResults, unknown, TData>,
 ): QueryObserverResult<TData, unknown> => {
+  /* TENANT-ONLY: not asked for somebody only in a team. */
+  const person = useIsPerson();
   const { conversationId = '' } = params;
   return useQuery<t.ToolCallResults, unknown, TData>(
     [QueryKeys.toolCalls, conversationId],
@@ -37,6 +43,7 @@ export const useGetToolCalls = <TData = t.ToolCallResults>(
         conversationId !== Constants.PENDING_CONVO &&
         conversationId !== Constants.SEARCH,
       ...config,
+      ...(person && { enabled: false }),
     },
   );
 };

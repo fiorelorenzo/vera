@@ -35,6 +35,7 @@ import { useOptionalMessagesOperations } from './MessagesViewContext';
 import { PrivateText } from '~/components/Chat/Messages/PrivateText';
 import { FLAT_THREAD } from '~/components/Chat/Messages/Thread/flag';
 import MessageAudio from '~/components/Chat/Messages/MessageAudio';
+import useIsPerson from '~/utils/person';
 import { useAssistantsMapContext } from './AssistantsMapContext';
 import AnswerModelName from '~/components/Chat/Messages/ui/AnswerModelName';
 import { renderBrowserReturned, renderUnfinishedNotice } from './hostSlots';
@@ -70,7 +71,9 @@ function useAppForkPreferences(): ForkPreferences {
 
 /** The events ride on the mutation's own callbacks, not `mutate`'s, so the fork still opens and
  *  reports when the row that started it unmounted before the server answered. */
-function useAppForkConversation(): ForkConversation {
+function useAppForkConversation(): ForkConversation | null {
+  /* TENANT-ONLY: a chat of somebody only in a team is not forked. */
+  const person = useIsPerson();
   const { navigateToConvo } = useNavigateToConvo();
   const events = useRef<ForkEvents | null>(null);
   const { mutate } = useForkConvoMutation({
@@ -80,13 +83,14 @@ function useAppForkConversation(): ForkConversation {
     },
     onError: (error) => events.current?.onError(error),
   });
-  return useCallback<ForkConversation>(
+  const fork = useCallback<ForkConversation>(
     (request, next) => {
       events.current = next;
       mutate(request);
     },
     [mutate],
   );
+  return person ? null : fork;
 }
 
 function useAppMessageCopy({ message, searchResults, variant }: MessageCopyInput): MessageCopy {
@@ -133,7 +137,9 @@ function useAppHasPendingTurn(conversationId: string): boolean {
 /** Read-aloud follows the viewer's text-to-speech setting; off, the row draws no control. */
 function AppMessageAudio(props: MessageAudioProps) {
   const textToSpeech = useRecoilValue<boolean>(store.textToSpeech);
-  if (!textToSpeech) {
+  /* TENANT-ONLY: the head reads nothing aloud for somebody only in a team. */
+  const person = useIsPerson();
+  if (!textToSpeech || person) {
     return null;
   }
   return <MessageAudio {...props} />;

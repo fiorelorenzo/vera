@@ -44,6 +44,8 @@ export type SectionId =
   | 'about';
 
 export interface SettingsContextValue {
+  /** TENANT-ONLY: somebody only in a team, who is offered the entries of `PERSON_SETTINGS` alone. */
+  person?: boolean;
   balanceEnabled: boolean;
   hasAnyPersonalizationFeature: boolean;
   hasMemoryOptOut: boolean;
@@ -227,3 +229,54 @@ export const PAGE_SECTION_PARTS: Record<RegistryPageSection, RegistryPart[]> = {
   memory: [{ tab: SettingsTabValues.DATA, sections: ['memory'] }],
   data: [{ tab: SettingsTabValues.DATA, sections: ['data', 'danger'] }],
 };
+
+/**
+ * TENANT-ONLY: the entries somebody only in a team has: what is kept in this browser, and their own account. Every other one
+ * reads or writes something of the installation's, which the head refuses them.
+ */
+const PERSON_SETTINGS: ReadonlySet<string> = new Set([
+  'theme',
+  'language',
+  'fontSize',
+  'uiScale',
+  'chatDirection',
+  'clockFormat',
+  'weekStart',
+  'maximizeChatSpace',
+  'centerFormOnLanding',
+  'showScrollButton',
+  'mobileDrawerStrip',
+  'chatTitleInTab',
+  'unseenTabBadge',
+  'replyNotifications',
+  'replyNotificationSound',
+  'keepScreenAwake',
+  'showFace',
+  'enterToSend',
+  'saveDrafts',
+  'clientImageResize',
+  'pasteLongTextAsFile',
+  'enableUserMsgMarkdown',
+  'collapseLongUserMessages',
+  'usernameDisplay',
+  'latexParsing',
+  'showThinking',
+  'smoothStreaming',
+  'copyRichText',
+  'autoExpandTools',
+  'newChatSwitchToHistory',
+  'autoScroll',
+  'analyticsConsent',
+  'changeEmail',
+  'twoFactor',
+  'backupCodes',
+  'passkeys',
+  'dataExport',
+  'deleteCache',
+  'deleteAccount',
+  'about',
+]);
+
+/** Whether `entry` is drawn and found by a search for this person. */
+export const isOffered = (entry: SettingEntry, ctx: SettingsContextValue): boolean =>
+  (ctx.person !== true || PERSON_SETTINGS.has(entry.id)) && (!entry.show || entry.show(ctx));

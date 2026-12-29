@@ -1,3 +1,4 @@
+import useIsPerson from '~/utils/person';
 import { QueryKeys, dataService } from 'librechat-data-provider';
 import { useQuery, useMutation, useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import type {
@@ -141,6 +142,8 @@ export const useGetSkillFileContentQuery = (
 export const useGetSkillStatesQuery = (
   config?: Omit<UseQueryOptions<TSkillStatesResponse, Error>, 'queryKey' | 'queryFn'>,
 ) => {
+  /* TENANT-ONLY: not asked for somebody only in a team. */
+  const person = useIsPerson();
   return useQuery<TSkillStatesResponse, Error>(
     [QueryKeys.skillStates],
     () => dataService.getSkillStates(),
@@ -149,6 +152,7 @@ export const useGetSkillStatesQuery = (
       refetchOnReconnect: false,
       refetchOnMount: false,
       ...config,
+      ...(person && { enabled: false }),
     },
   );
 };

@@ -1,3 +1,4 @@
+import useIsPerson from '~/utils/person';
 import { CircleHelp } from 'lucide-react';
 import { GUIDE_PLACES } from './places';
 import type { GuidePlace } from './places';
@@ -9,6 +10,11 @@ import { cn } from '~/utils';
 export default function GuideHelp({ place, className }: { place: GuidePlace; className?: string }) {
   const localize = useLocalize();
   const open = useOpenGuide();
+  /* The guide is about the installation's assistant and pages: somebody only in a team is not led to it. */
+  const person = useIsPerson();
+  if (person) {
+    return null;
+  }
   return (
     <button
       type="button"

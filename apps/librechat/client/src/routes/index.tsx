@@ -29,11 +29,13 @@ import ChatRoute from './ChatRoute';
 import ConnectionsRedirect from './ConnectionsRedirect';
 import Root from './Root';
 import { GuestArtifact, GuestGuard, GuestHome, GuestLogin, GuestShell } from '~/components/Guest';
+import PersonTitle from './PersonTitle';
 
 const AuthLayout = () => (
   <AuthContextProvider>
     <WithRum>
       <Outlet />
+      <PersonTitle />
     </WithRum>
   </AuthContextProvider>
 );

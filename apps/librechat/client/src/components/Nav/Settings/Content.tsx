@@ -1,12 +1,8 @@
-import type { RegistryPart, SettingsContextValue, SettingEntry } from './types';
+import type { RegistryPart, SettingsContextValue } from './types';
 import { useLocalize } from '~/hooks';
 import { registry } from './registry';
 import Section from './Section';
-import { TABS } from './types';
-
-function visible(entry: SettingEntry, ctx: SettingsContextValue): boolean {
-  return !entry.show || entry.show(ctx);
-}
+import { isOffered, TABS } from './types';
 
 /** The blocks a section of Impostazioni draws from the registry: each part's blocks in the tab's order, a block only when something in it shows. */
 export default function Content({
@@ -28,7 +24,7 @@ export default function Content({
           .filter((section) => !part.sections || part.sections.includes(section.id))
           .map((section) => {
             const entries = registry.filter(
-              (e) => e.tab === part.tab && e.section === section.id && visible(e, ctx),
+              (e) => e.tab === part.tab && e.section === section.id && isOffered(e, ctx),
             );
             if (entries.length === 0) {
               return null;

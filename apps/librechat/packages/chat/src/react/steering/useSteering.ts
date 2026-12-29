@@ -47,6 +47,8 @@ import useQueuedSend from './send';
 import useQueueRows from './rows';
 
 export interface UseSteeringParams<File extends ComposerFile = ComposerFile> {
+  /** TENANT-ONLY: whoever is served neither steering nor the server's queue: what waits, waits in the page. */
+  pageQueueOnly?: boolean;
   /** Consume the actual storage key selected by the composer’s autosave owner. */
   consumeDraft: () => void;
   index: number;
@@ -161,6 +163,7 @@ export default function useSteering<File extends ComposerFile = ComposerFile>({
   filesLoading = false,
   sendNow,
   stopGenerating,
+  pageQueueOnly = false,
 }: UseSteeringParams<File>): SteeringControls {
   const composerDisabledRef = useRef(composerDisabled);
   composerDisabledRef.current = composerDisabled;
@@ -180,7 +183,7 @@ export default function useSteering<File extends ComposerFile = ComposerFile>({
   const steerable = !isAssistantsEndpoint(endpoint);
   const hasRealConvoId =
     conversationId != null && conversationId !== '' && conversationId !== Constants.NEW_CONVO;
-  const serverQueueEnabled = isAgentsEndpoint(endpoint) && hasRealConvoId;
+  const serverQueueEnabled = !pageQueueOnly && isAgentsEndpoint(endpoint) && hasRealConvoId;
   /** v1 gates the during-run UI to the primary composer, like the HITL popover. */
   const enabled = steerable && index === 0;
   const queueKey = hasRealConvoId ? conversationId : Constants.NEW_CONVO;
@@ -246,7 +249,7 @@ export default function useSteering<File extends ComposerFile = ComposerFile>({
    * instead of looking as though the action disappeared. */
   const pausedOnApproval =
     enabled && isSubmitting ? answerModeActive || liveTail?.paused === true : false;
-  const canSteer = hasRealConvoId && canControlGeneration && !pausedOnApproval;
+  const canSteer = !pageQueueOnly && hasRealConvoId && canControlGeneration && !pausedOnApproval;
   const canSendQueuedNow = (!isSubmitting && !revealPending) || (duringRunActive && canSteer);
 
   /** A live steer cannot change the provider request already in flight.
