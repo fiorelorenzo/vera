@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useToastContext } from '@librechat/client';
-import { apiBaseUrl, PrincipalType } from 'librechat-data-provider';
+import { AccessRoleIds, apiBaseUrl, PrincipalType } from 'librechat-data-provider';
 import type { TPrincipal } from 'librechat-data-provider';
 import type { ArtifactSharePerson, ArtifactShareState } from './types';
 import { useArtifactShare, usePublicLink, useShareArtifact } from './usePublishedArtifacts';
@@ -24,7 +24,16 @@ export type ArtifactAccess = 'people' | 'everyone' | 'link';
 export const MAX_PEOPLE = 50;
 
 /** What was changed and not saved; an absent choice is what the server holds. */
-type Draft = { people: PeopleChanges<ArtifactSharePerson>; access?: ArtifactAccess };
+type Draft = {
+  people: PeopleChanges<ArtifactSharePerson>;
+  access?: ArtifactAccess;
+  /** The link chosen where "everyone" is a row of its own: it says nothing about everyone inside. */
+  link?: boolean;
+  /** Said apart from `access` where "everyone" is a row of its own, the installation's team. */
+  everyone?: boolean;
+  /** The teams taken away. */
+  removedTeams?: string[];
+};
 
 const UNTOUCHED: Draft = { people: NO_PEOPLE_CHANGES };
 
@@ -37,6 +46,32 @@ export const personPrincipal = (person: ArtifactSharePerson): TPrincipal => ({
   email: person.email,
 });
 
+export const teamPrincipal = (team: { id: string; name: string }): TPrincipal => ({
+  type: PrincipalType.TEAM,
+  id: team.id,
+  name: team.name,
+  accessRoleId: AccessRoleIds.SHARED_LINK_VIEWER,
+});
+
+/** What "everyone inside" becomes: said for itself, else by the access chosen; "anyone with the link" leaves it as it was. */
+function everyoneOf(held: boolean, draft: Draft): boolean {
+  if (draft.everyone !== undefined) {
+    return draft.everyone;
+  }
+  if (draft.access === undefined || draft.access === 'link') {
+    return held;
+  }
+  return draft.access === 'everyone';
+}
+
+/** The one access choice as it stands: the link chosen on its own wins over what the server holds. */
+function accessOf(held: ArtifactAccess, draft: Draft): ArtifactAccess {
+  if (draft.link === undefined) {
+    return draft.access ?? held;
+  }
+  return draft.link ? 'link' : 'people';
+}
+
 /** The changes applied to one reading of the share. */
 function chosenFrom(state: ArtifactShareState | undefined, draft: Draft) {
   const heldPeople = state?.people ?? [];
@@ -48,10 +83,18 @@ function chosenFrom(state: ArtifactShareState | undefined, draft: Draft) {
   }
   const people = applyPeopleChanges(heldPeople, draft.people, idOf);
   const users = people.map(idOf);
+  const heldTeams = state?.teams ?? [];
+  const teams = heldTeams.filter((team) => !draft.removedTeams?.includes(team.id));
+  const heldEveryone = state?.everyone === true;
   return {
+    heldTeams,
+    teams,
+    teamsChanged: teams.length !== heldTeams.length,
+    heldEveryone,
+    everyone: everyoneOf(heldEveryone, draft),
     heldPeople,
     heldAccess,
-    access: draft.access ?? heldAccess,
+    access: accessOf(heldAccess, draft),
     people,
     users,
     peopleChanged:
@@ -76,11 +119,26 @@ export default function useArtifactAudience(slug: string) {
 
   const state = held.data;
   const publicPath = state?.publicPath ?? null;
-  const { heldPeople, heldAccess, access, people, peopleChanged } = chosenFrom(state, draft);
-  const changed = access !== heldAccess || peopleChanged;
+  const {
+    heldPeople,
+    heldAccess,
+    access,
+    people,
+    peopleChanged,
+    heldTeams,
+    teams,
+    teamsChanged,
+    heldEveryone,
+    everyone,
+  } = chosenFrom(state, draft);
+  const changed =
+    peopleChanged ||
+    teamsChanged ||
+    everyone !== heldEveryone ||
+    (access === 'link') !== (heldAccess === 'link');
 
   let audience: Audience = audienceOf({
-    people: heldPeople.map(personPrincipal),
+    people: [...heldTeams.map(teamPrincipal), ...heldPeople.map(personPrincipal)],
     everyone: state?.everyone === true,
     link: publicPath != null && !isExpired(state?.publicExpiresAt),
   });
@@ -119,13 +177,15 @@ export default function useArtifactAudience(slug: string) {
         throw new Error('the share could not be read');
       }
       const next = chosenFrom(latest, sent);
-      /* "Anyone with the link" says nothing about everyone inside, which stays as it was. */
-      const everyone = next.access === 'link' ? latest.everyone : next.access === 'everyone';
       if (next.heldAccess === 'link' && next.access !== 'link') {
         await publish.mutateAsync({ enabled: false });
       }
-      if (everyone !== latest.everyone || next.peopleChanged) {
-        await share.mutateAsync({ everyone, users: next.users });
+      if (next.everyone !== latest.everyone || next.peopleChanged || next.teamsChanged) {
+        await share.mutateAsync({
+          everyone: next.everyone,
+          users: next.users,
+          ...(next.teamsChanged && { teams: next.teams.map((team) => team.id) }),
+        });
       }
       if (next.heldAccess !== 'link' && next.access === 'link') {
         await publish.mutateAsync({ enabled: true });
@@ -138,6 +198,11 @@ export default function useArtifactAudience(slug: string) {
     state,
     access,
     people,
+    heldPeople,
+    heldTeams,
+    teams,
+    heldEveryone,
+    everyone,
     changed,
     /** At the cap: nobody else can be added until somebody is taken off. */
     full: people.length >= MAX_PEOPLE,
@@ -168,6 +233,20 @@ export default function useArtifactAudience(slug: string) {
     remove: (id: string) =>
       setDraft((now) => ({ ...now, people: removePerson(now.people, heldPeople, id, idOf) })),
     setAccess: (next: ArtifactAccess) => setDraft((now) => ({ ...now, access: next })),
+    /** For the panel with teams, where "everyone" is the installation's team's row and `access` only says whether a link is on. */
+    setEveryone: (next: boolean) => setDraft((now) => ({ ...now, everyone: next })),
+    /** The link alone, where "everyone" is a row: what is inside stays as the server holds it, or as the row chose it. */
+    setLink: (link: boolean) => setDraft((now) => ({ ...now, link })),
+    removeTeam: (id: string) =>
+      setDraft((now) => ({
+        ...now,
+        removedTeams: [...new Set([...(now.removedTeams ?? []), id])],
+      })),
+    restoreTeam: (id: string) =>
+      setDraft((now) => ({
+        ...now,
+        removedTeams: now.removedTeams?.filter((each) => each !== id),
+      })),
     /** Renews the public link or removes its end, at once: it changes when it stops, not who it is for. */
     setExpiry: (expires: boolean) =>
       void attempt(() => publish.mutateAsync({ enabled: true, expires })),

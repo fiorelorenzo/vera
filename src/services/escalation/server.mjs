@@ -945,6 +945,7 @@ if (tenantFeature("artifacts")) {
     standing: notificationStanding,
     // An artifact shared with everyone goes to every person that has a device, read from the file `pushToSubscribers` reads.
     subscribers: subscriberIds,
+    teamsOn: () => tenantFeature("teams"),
     words: () => notificationsIn(tenantLocale()),
     log,
   });

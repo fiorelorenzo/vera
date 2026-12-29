@@ -246,7 +246,9 @@ There is no MCP tool for it: an agent must not widen who sees something.
 **The panel** (the button beside the title) has one access choice: the people list (the owner first), the search under it, then
 "General access", one choice of three: "Only people added" (`everyone: false`, public link off), "Everyone in Vera"
 (`everyone: true`, public link off) and "Anyone with the link" (the public link on; `everyone` and `users` are left as they are, since
-the link adds no one to a list). Leaving "Anyone with the link" turns the link off first. One "Copy link" button in the footer copies
+the link adds no one to a list). Where the installation has teams, "everyone" is the row of the installation's own team, the teams
+the artifact already has are rows the owner can take away, and the choice speaks of the link alone ("No public link" or "Anyone
+with the link"). Leaving "Anyone with the link" turns the link off first. One "Copy link" button in the footer copies
 the address that works for the current choice: the public address when public, otherwise the artifact's address in the app
 (`<origin>/artifacts/<slug>`). Nothing is saved until Share or Save is pressed; closing the panel drops what was chosen.
 
@@ -369,7 +371,9 @@ one of them is gone.
 
 - **The audience** is the artifact's person (the manifest's `userId`, none is the owner), then `share.users`, then, when `share.everyone`
   is set, every person that has a push subscription (the file `pushToSubscribers` reads, `subscriberIds` in `src/services/notify/librechat-say.mjs`). Each
-  one is pushed to under their own id with the chat's routing. One artifact alone has the tag `artifact-<slug>` and the path `/artifacts/<slug>`.
+  one is pushed to under their own id with the chat's routing. Where the installation has teams (`features.teams`), "everyone" is the
+  installation's own team and is pushed to nobody, like a share with any team: the owner and `share.users` alone are told, and what
+  was pushed before stays. One artifact alone has the tag `artifact-<slug>` and the path `/artifacts/<slug>`.
 - **The ledger** (`artifacts-pushed.json`) keeps who was pushed, `userIds` per artifact . A person is pushed once: a person added to the share later is pushed on the next pass (about every 15
   seconds), and one already pushed never again. A push that reached nobody is retried for ten minutes, counted from the artifact's
   creation for its first audience and from the first try for a person added later.
