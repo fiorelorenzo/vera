@@ -92,7 +92,12 @@ test("somebody outside the installation has one folder, and reaches nothing outs
   assert.equal((await api.post("delete", { path: "chat/left.txt" }, who)).status, 400);
   for (const [route, body] of [["move", { from: "main/note.txt", to: "chat/note.txt" }], ["restore", { id: "x", voice: "chat" }]]) assert.equal((await api.post(route, body, who)).status, 403, route);
   assert.equal((await api.get("trash", who)).status, 403);
-  assert.equal((await api.post("delete", { path: "main/note.txt" }, who)).status, 200);
+  const gone = await (await api.post("delete", { path: "main/note.txt" }, who)).json();
+  /* At once: a trash they can neither list nor empty would fill the disk past their quota. */
+  assert.equal(gone.trashId, undefined);
+  assert.deepEqual(await api.workspace.trash({ userId: "uO" }), { ok: true, items: [] });
+  assert.equal((await upload("main/note.txt")).status, 200);
+  assert.equal((await api.workspace.usage({ userId: "uO", outside: true })).quotaBytes, 1024 ** 3);
   assert.equal(api.read("uO", "chat", "left.txt").toString(), "from before");
 });
 
