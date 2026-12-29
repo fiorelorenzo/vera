@@ -13,7 +13,7 @@ import { IDENTITY_HEADER, SIGNERS, signIdentity } from "./identity.mjs";
 import { KEYRING_FILE_ENV, keyringFile, readKeyring } from "./identity-key.mjs";
 import { createAuthorizer, readServiceIdentityKey } from "./identity-service.mjs";
 import { sharedIdentity, testIdentity } from "./identity.fixture.mjs";
-import { erasurePerson, exportPerson } from "../erasure/route.mjs";
+import { asFiled, erasurePerson, exportPerson } from "../erasure/route.mjs";
 import { createPersonJobs } from "../providers/person-jobs.mjs";
 import { loadAccess } from "../services/settings/access.mjs";
 import { REPOSITORY_CALLERS, SERVICE_CALLERS } from "../services/settings/http.mjs";
@@ -136,15 +136,16 @@ test("the owner's address erases nobody, whatever account is signed with it", ()
   }
 });
 
-test("an address the file names is not somebody outside's: their erasure and export match none of what the file keys to it", () => {
+test("an address the file names still finds somebody outside's records, and nothing of what the file keys to it", () => {
   const { email: listed } = addressSlots(tenant).find((slot) => slot.email !== tenant.access.owner);
   const asked = (read, aud, email, outside) => read(header(signIdentity({ aud, uid: "c".repeat(24), email, outside }, keys.head)), { tenant, key: readServiceIdentityKey(TENANT), secret: keys.shared }).person;
   for (const [read, aud] of [[erasurePerson, "erasure"], [exportPerson, "export"]]) {
     const named = asked(read, aud, listed, true);
-    assert.deepEqual([named.addresses, named.email], [[], `${"c".repeat(24)}@outside.invalid`], aud);
-    assert.deepEqual(asked(read, aud, "sam@elsewhere.example", true).addresses, ["sam@elsewhere.example"], aud);
+    assert.deepEqual([named.addresses, asFiled(named).addresses], [[listed], []], aud);
+    assert.equal(asFiled(named).email, `${"c".repeat(24)}@outside.invalid`, aud);
+    assert.deepEqual(asFiled(asked(read, aud, "sam@elsewhere.example", true)).addresses, ["sam@elsewhere.example"], aud);
     // A member is matched by their address as before.
-    assert.deepEqual(asked(read, aud, listed, false).addresses, [listed], aud);
+    assert.deepEqual(asFiled(asked(read, aud, listed, false)).addresses, [listed], aud);
   }
 });
 

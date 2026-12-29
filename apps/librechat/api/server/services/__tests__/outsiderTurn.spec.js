@@ -8,6 +8,10 @@ jest.mock('@librechat/api', () => ({
   ...jest.requireActual('@librechat/api'),
   ownKeyHoldings: (...args) => mockHoldings(...args),
 }));
+jest.mock('~/server/services/ownAgents', () => ({
+  OUTSIDER_AGENT_ID: 'agent_outsider',
+  outsiderAgent: async (_req, chosen) => chosen,
+}));
 jest.mock('~/models', () => ({
   getFiles: (...args) => mockGetFiles(...args),
   getConvo: (...args) => mockGetConvo(...args),
@@ -18,7 +22,16 @@ const { join } = require('path');
 const { existsSync, mkdtempSync, writeFileSync } = require('fs');
 const express = require('express');
 const request = require('supertest');
-const { outsiderTurn, outsiderRoom, outsiderFiles, chooseModel } = require('../outsiderTurn');
+const {
+  outsiderTurn,
+  outsiderRoom,
+  outsiderFiles,
+  outsiderTurnAgent,
+  chooseModel,
+} = require('../outsiderTurn');
+
+/* The guard requires the library when a turn runs: loaded here, so its first load is inside no test's time. */
+require('@librechat/api');
 
 const sam = { id: '65f0c0ffee0123456789abce', role: 'PERSON' };
 
@@ -147,6 +160,21 @@ it('removes a refused upload from the disk, on a full space and on a failure', a
   expect(existsSync(failed.path)).toBe(false);
 });
 
+it('sets nothing aside for a client that has already gone, whose response never closes again', async () => {
+  const path = join(mkdtempSync(join(tmpdir(), 'outsider-upload-')), 'file');
+  writeFileSync(path, 'x');
+  const next = jest.fn();
+  await outsiderFiles(
+    { user: sam, method: 'POST', body: {}, file: { path, size: GiB } },
+    { destroyed: true },
+    next,
+  );
+  expect(next).not.toHaveBeenCalled();
+  expect(existsSync(path)).toBe(false);
+  mockGetFiles.mockResolvedValue([]);
+  expect((await written(1).send()).status).toBe(200);
+});
+
 it('judges uploads at the same time together', async () => {
   let answer;
   const asked = new Promise((resolve) => (answer = resolve));
@@ -177,6 +205,24 @@ it('answers with a model of a vendor they hold a key of, whatever is named', asy
   for (const asked of ['claude-opus-5', 'gpt-4o', undefined]) {
     expect(await chooseModel(sam, asked)).toEqual({ provider: 'openAI', model: 'gpt-5.6-terra' });
   }
+});
+
+it('resumes a paused run on the model it paused on, or not at all', async () => {
+  mockHoldings.mockResolvedValue(['vendor-openai']);
+  const req = { user: sam, body: {} };
+  await outsiderTurnAgent(req);
+  /* Saved with the pause, so the answer is compared with it and put back on it. */
+  expect(req.body.model).toBe('gpt-5.6-terra');
+
+  mockHoldings.mockResolvedValue(['vendor-anthropic', 'vendor-openai']);
+  const resumed = { user: sam, body: { ...req.body }, resumeReplayed: true };
+  expect(await outsiderTurnAgent(resumed)).toEqual({
+    provider: 'openAI',
+    model: 'gpt-5.6-terra',
+  });
+
+  mockHoldings.mockResolvedValue(['vendor-anthropic']);
+  await expect(outsiderTurnAgent(resumed)).rejects.toThrow(/own_key_needed/);
 });
 
 it('says a key is needed where they hold none, one of the installation’s included', async () => {

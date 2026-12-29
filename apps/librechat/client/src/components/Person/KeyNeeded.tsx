@@ -12,12 +12,11 @@ import { Callout } from '~/components/TenantSettings/ui';
 import useIsPerson from '~/utils/person';
 import { useLocalize } from '~/hooks';
 
-export default function KeyNeeded({ children }: { children: ReactNode }) {
+function ComposerOrKey({ children }: { children: ReactNode }) {
   const localize = useLocalize();
-  const person = useIsPerson();
   const { data } = useGetStartupConfig();
   /* Only once the head has said which keys they hold: the composer is never taken away on a guess. */
-  if (!person || data?.modelChoices == null || data.modelChoices.length > 0) {
+  if (data?.modelChoices == null || data.modelChoices.length > 0) {
     return <>{children}</>;
   }
   return (
@@ -31,4 +30,8 @@ export default function KeyNeeded({ children }: { children: ReactNode }) {
       </Button>
     </div>
   );
+}
+
+export default function KeyNeeded({ children }: { children: ReactNode }) {
+  return useIsPerson() ? <ComposerOrKey>{children}</ComposerOrKey> : <>{children}</>;
 }
