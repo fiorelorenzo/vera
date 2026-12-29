@@ -146,11 +146,12 @@ post in their name, rotating a key and switching a service to live. The gate rea
 
 **Entries of a list.** A message, a search result or a document is named by what it holds, so "your payment could not be
 processed" is what the entry is about, not what the click does. A click skips the six classes on the name when all of this holds:
-the role is `row`, `option`, `article` or `link`; the name is at least 40 characters; it carries a time, a date or a result's
-address; it neither opens nor closes with a call to action (`Paga ora ...`, `..., Conferma bonifico`); and the page is known and is
-not a money or action page. Buttons, short links, the words of the dialog around the entry and every money page are judged as
-before. A page writes its own names, so one could dress a paying link as a dated entry, as it could already call its button
-`Avanti`.
+the page is a known mail or document app, by the host and path of its address (the mail apps of the send rules, such as Gmail and
+Outlook on the web, and Google Drive under `/drive`) and not a money or action page; the role is `row`, `option`, `article` or
+`link`; the name is at least 40 characters; it carries a time, a date or a result's address; and it neither opens nor closes with
+a call to action (`Paga ora ...`, `..., Conferma il bonifico`). Everything else is judged as before, self-hosted mail and search
+pages included, since a page writes its own names. On those apps an imperative in the middle of an entry, or past the 160
+characters a name is cut at, is not read.
 
 **Labels.** The shim reads every successful result of a tool that can carry a tree (`take_snapshot`, `wait_for`, which always
 returns one, and the input and page tools when they are called with `includeSnapshot`; not `evaluate_script`, the console or the

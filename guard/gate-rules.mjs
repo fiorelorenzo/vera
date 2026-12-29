@@ -457,8 +457,11 @@ const HISTORY_LABEL = /^(cronologia|storico|elenco|lista|archivio|registro|histo
 const SINGULAR_MONEY = /^(pagamento|payment|bonifico|ordine|order|acquisto|purchase)$/i;
 
 // An entry of a list (a message, a search result, a document) is named by its contents: who, about what, when, how it begins.
-// Money and deletion words there say what it is ABOUT, and clicking it opens it. The page chooses roles and names, so the shape
-// is narrow: one of these roles, a long name, a time, a date or a result's address in it, and no call to action at either end.
+// Money and deletion words there say what it is ABOUT, and clicking it opens it. A page chooses its roles and names, so the
+// shape is not enough: only on a known mail or document site (host and path, never what the page says of itself), and there
+// only one of these roles, a long name, a time, a date or a result's address in it, and no call to action at either end.
+// Names are cut at `MAX_NAME`, so the far end of a long one is unread: tolerated on those sites alone.
+const DOCUMENT_APP = /^drive\.google\.com\/drive(\/|$)/i;
 const ENTRY_ROLES = new Set(["row", "option", "article", "link"]);
 const ENTRY_MIN_NAME = 40;
 const MONTH = "(?:jan(?:uary)?|feb(?:ruary|braio)?|mar(?:ch|zo)?|apr(?:il|ile)?|may|june?|july?|aug(?:ust)?|sep(?:t|tember)?|oct(?:ober)?|nov(?:ember|embre)?|dec(?:ember)?|gen(?:naio)?|mag(?:gio)?|giu(?:gno)?|lug(?:lio)?|ago(?:sto)?|set(?:tembre)?|ott(?:obre)?|dic(?:embre)?)";
@@ -467,8 +470,10 @@ const ENTRY_STAMP = new RegExp(
   "i",
 );
 const OPENS_WITH_ACTION = new RegExp(`^[^\\p{L}]*(?:${ACTION_WORDING.source})`, "iu");
-// The verb, at most one word after it, and then only amounts and punctuation: "Paga ora", "Conferma bonifico 49,00 €".
-const CLOSES_WITH_ACTION = new RegExp(`(?:${ACTION_WORDING.source})(?:\\s+\\p{L}+)?(?:\\s*(?:[€$£]|EUR|USD|GBP|CHF|\\d[\\d.,]*(?![\\d.,])))*[^\\p{L}\\d]*$`, "iu");
+// The verb, at most one word after it (behind any determiners), and then only amounts and punctuation: "Paga ora",
+// "Delete this account", "Conferma il bonifico 49,00 €".
+const DETERMINER = "(?:(?:the|this|that|these|a|an|my|your|our|all|every|to|il|lo|la|i|gli|le|un|uno|una|al|allo|alla|ai|agli|alle|con|mio|mia|tuo|tua|questo|questa|questi|queste|tutto|tutti|tutte|tutta)\\s+|(?:l|un|all|dell|quest)'\\s*)";
+const CLOSES_WITH_ACTION = new RegExp(`(?:${ACTION_WORDING.source})(?:\\s+${DETERMINER}*\\p{L}+)?(?:\\s*(?:[€$£]|EUR|USD|GBP|CHF|\\d[\\d.,]*(?![\\d.,])))*[^\\p{L}\\d]*$`, "iu");
 const isListEntry = (role, name) => ENTRY_ROLES.has(role) && name.length >= ENTRY_MIN_NAME && ENTRY_STAMP.test(name)
   && !OPENS_WITH_ACTION.test(name) && !CLOSES_WITH_ACTION.test(name);
 
@@ -580,6 +585,8 @@ export function judgeCall(facts, { classes, money = [] }) {
   // A bank's own "Conferma" sits on a path that says nothing, so a money page counts as much as an action path.
   const onMoneyPage = Boolean(target.page) && isMoneyPage(target.page.url, target.page.title, money);
   const site = siteOf(target.page?.url);
+  // `MAIL_APP` also names a social compose page, which is no mailbox.
+  const onListSite = (MAIL_APP.test(site) && !SOCIAL.test(site)) || DOCUMENT_APP.test(site);
 
   // What clicking, or pressing Enter on, this element would do, from its role, its name and the dialog or form it sits in.
   const judgeElement = (e) => {
@@ -589,8 +596,8 @@ export function judgeCall(facts, { classes, money = [] }) {
     const role = String(e.role).toLowerCase();
     const button = role === "button";
     const plain = name.replace(BIDI, "").trim();
-    // Only on a page known not to move money: there every name is read.
-    const opensAnEntry = tool === "click" && Boolean(target.page?.url) && !onMoneyPage && isListEntry(role, plain);
+    // Anywhere else, and on a money page, every name is read.
+    const opensAnEntry = tool === "click" && onListSite && !onMoneyPage && isListEntry(role, plain);
     if (button && SINGULAR_MONEY.test(whole)) hit("label:money-noun", /bonific/i.test(whole) ? "payoutOrBank" : "purchase");
     const section = button ? SECTION_NOUN.test(whole) || HISTORY_LABEL.test(whole) : true;
     if (!opensAnEntry && (!section || ACTION_WORDING.test(name))) classHits(name);
