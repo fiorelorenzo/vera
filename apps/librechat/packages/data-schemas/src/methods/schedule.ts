@@ -880,15 +880,19 @@ export function createScheduleMethods(mongoose: typeof import('mongoose')): Sche
     });
   }
 
-  /** An agent its owner deletes takes their schedules off with it, not at the next fire. Idempotent. */
+  /**
+   * An agent its owner deletes takes their schedules that are on off with it, not at the next fire; a paused or already-off one
+   * keeps what it says. `ownerDeletedAgent` marks the switch-off as the owner's own doing, which nothing notifies them of.
+   * Idempotent.
+   */
   async function disableSchedulesOfAgent(
     userId: string | Types.ObjectId,
     agentId: string,
   ): Promise<void> {
     await Schedule().updateMany(
-      { user: userId, agent_id: agentId },
+      { user: userId, agent_id: agentId, enabled: true },
       {
-        $set: { enabled: false, disabledReason: 'agent_deleted' },
+        $set: { enabled: false, disabledReason: 'agent_deleted', ownerDeletedAgent: agentId },
         $unset: { leaseUntil: 1, leaseBy: 1 },
       },
     );

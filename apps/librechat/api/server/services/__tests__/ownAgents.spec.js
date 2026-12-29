@@ -238,7 +238,7 @@ describe('the document a saved agent is written as', () => {
 });
 
 describe('the scheduled chats of a deleted agent', () => {
-  const scheduled = (agentId, user = ada) =>
+  const scheduled = (agentId, user = ada, more = {}) =>
     mongoose.models.Schedule.create({
       id: `sched_${new mongoose.Types.ObjectId()}`,
       user: user.id,
@@ -249,6 +249,7 @@ describe('the scheduled chats of a deleted agent', () => {
       timezone: 'Europe/Rome',
       enabled: true,
       slot: 0,
+      ...more,
     });
   const states = async (...schedules) =>
     Promise.all(
@@ -263,10 +264,12 @@ describe('the scheduled chats of a deleted agent', () => {
     const record = await saved();
     const its = await scheduled(`agent_own_${record.id}`);
     const other = await scheduled('agent_first', bea);
+    const paused = await scheduled(`agent_own_${record.id}`, ada, { enabled: false, slot: 1 });
     await agents.deleteAgent(ada, record.id);
-    expect(await states(its, other)).toEqual([
+    expect(await states(its, other, paused)).toEqual([
       [false, 'agent_deleted'],
       [true, undefined],
+      [false, undefined],
     ]);
   });
 

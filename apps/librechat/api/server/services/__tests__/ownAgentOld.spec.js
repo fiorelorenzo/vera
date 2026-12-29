@@ -339,6 +339,7 @@ test('brings one over under its own name, and with the switch off what was is as
   await collection('Schedule').insertOne({
     user: ada._id,
     agent_id: 'agent_ledger',
+    enabled: true,
     updatedAt: at,
   });
   const snapshot = async () =>

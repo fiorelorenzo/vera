@@ -47,6 +47,18 @@ test("the cursor is inclusive and a deleting schedule is never reported as switc
   assert.equal(finds[1].enabled, false);
 });
 
+test("a schedule the owner switched off by deleting its agent is not reported; any other switch-off is", async () => {
+  const off = (id, more) => ({ id, name: id, disabledReason: "agent_deleted", agent_id: "agent_1", ...more });
+  const { mongo } = recordingMongo([
+    off("mine", { ownerDeletedAgent: "agent_1" }),
+    off("gone"),
+    off("moved", { ownerDeletedAgent: "agent_0" }),
+    off("failing", { ownerDeletedAgent: "agent_1", disabledReason: "too_many_failures" }),
+  ]);
+  const reported = await createStore({ mongo, ownerUserId: OWNER }).disabledSchedules();
+  assert.deepEqual(reported.map((each) => each.id), ["gone", "moved", "failing"]);
+});
+
 test("an owner id that is not an ObjectId is refused at construction", () => {
   assert.throws(() => createStore({ mongo: {}, ownerUserId: "not-an-id" }));
 });
