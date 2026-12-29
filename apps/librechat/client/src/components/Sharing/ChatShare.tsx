@@ -1,9 +1,10 @@
 import { useEffect } from 'react';
 import { useRecoilState } from 'recoil';
 import { Button, Label, Switch } from '@librechat/client';
-import { PrincipalType } from 'librechat-data-provider';
+import { AccessRoleIds, PrincipalType } from 'librechat-data-provider';
 import type { TPrincipal } from 'librechat-data-provider';
 import { OwnerRow, PersonRow, RemoveButton } from './AudiencePeople';
+import TeamAudience, { isTeam, takenTeams, useTakeBackConfirm } from './TeamAudience';
 import { useAuthContext, useLocalize } from '~/hooks';
 import { ChatExcerpts, ChatSees } from './ChatPreview';
 import { useGetStartupConfig } from '~/data-provider';
@@ -21,6 +22,11 @@ import useLang from '~/hooks/useLang';
 import { useGuests } from './useGuests';
 import { formatDay } from '~/utils/format';
 import LinkExpiry from './LinkExpiry';
+
+/** A chat is only ever read. */
+const TEAM_LEVELS = [
+  { id: AccessRoleIds.SHARED_LINK_VIEWER, label: 'com_audience_level_read' as const },
+];
 
 const PEOPLE = [PrincipalType.USER, PrincipalType.ROLE] as Array<
   PrincipalType.USER | PrincipalType.ROLE
@@ -51,6 +57,7 @@ export default function ChatShare({
   );
   const chat = useChatShare(conversationId, open);
   const { busy, chosen, anyone } = chat;
+  const takeBack = useTakeBackConfirm(takenTeams(chat.held, chosen), 'chat-share');
 
   useEffect(() => () => setOpenFor(null), [setOpenFor]);
 
@@ -61,6 +68,7 @@ export default function ChatShare({
         return;
       }
       chat.reset();
+      takeBack.cancel();
     }
     setOpenFor(next ? conversationId : null);
   };
@@ -119,15 +127,17 @@ export default function ChatShare({
       compact
       onRetryRead={chat.retryRead}
       footer={
-        <AudienceFooter
-          testId="chat-share"
-          copyUrl={chat.copyUrl}
-          shared={chat.shared}
-          disabled={!chat.canSave}
-          busy={busy}
-          error={chat.error}
-          onSubmit={chat.save}
-        />
+        takeBack.confirm ?? (
+          <AudienceFooter
+            testId="chat-share"
+            copyUrl={chat.copyUrl}
+            shared={chat.shared}
+            disabled={!chat.canSave}
+            busy={busy}
+            error={chat.error}
+            onSubmit={() => takeBack.ask(() => void chat.save())}
+          />
+        )
       }
     >
       {chat.grantsUnknown ? (
@@ -140,26 +150,40 @@ export default function ChatShare({
             className="flex flex-col"
           >
             <OwnerRow testId="chat-share-owner" />
-            {chosen.map((principal) => {
-              const key = principalKey(principal);
-              const name = principalName(principal);
-              return (
-                <PersonRow
-                  key={key}
-                  principal={principal}
-                  name={name}
-                  detail={detailOf(principal)}
-                  testId={`chat-share-person-${key}`}
-                >
-                  <RemoveButton
+            {chosen
+              .filter((principal) => !isTeam(principal))
+              .map((principal) => {
+                const key = principalKey(principal);
+                const name = principalName(principal);
+                return (
+                  <PersonRow
+                    key={key}
+                    principal={principal}
                     name={name}
-                    disabled={busy}
-                    onRemove={() => chat.removePerson(key)}
-                  />
-                </PersonRow>
-              );
-            })}
+                    detail={detailOf(principal)}
+                    testId={`chat-share-person-${key}`}
+                  >
+                    <RemoveButton
+                      name={name}
+                      disabled={busy}
+                      onRemove={() => chat.removePerson(key)}
+                    />
+                  </PersonRow>
+                );
+              })}
           </ul>
+
+          <TeamAudience
+            held={chat.held}
+            chosen={chosen}
+            levels={TEAM_LEVELS}
+            disabled={busy}
+            everyone={anyone}
+            onSet={(team, role) =>
+              role == null ? chat.removePerson(principalKey(team)) : chat.add([team])
+            }
+            testId="chat-share"
+          />
 
           <UnifiedPeopleSearch
             onAddPeople={chat.add}

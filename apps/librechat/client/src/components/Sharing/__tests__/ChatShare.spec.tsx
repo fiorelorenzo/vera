@@ -37,6 +37,11 @@ const mockDelete = jest.fn();
 const mockPermissions = jest.fn();
 const mockToast = jest.fn();
 
+jest.mock('~/data-provider/Teams', () => ({
+  useTeams: () => undefined,
+  useTeamPeople: () => new Map(),
+  useTakeableTeams: () => [],
+}));
 jest.mock('librechat-data-provider/react-query', () => ({
   useGetSharedLinkQuery: (_id: string, options: Record<string, unknown>) => {
     mockPermissionOptions('link', options);

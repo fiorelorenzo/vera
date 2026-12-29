@@ -33,7 +33,7 @@ const { checkPeoplePickerAccess } = require('~/server/middleware/checkPeoplePick
 const { tenantActive, requireSharing } = require('~/server/services/tenantAccess');
 const { ownAgentPermissions } = require('~/server/services/ownAgentDoors');
 const { guardSharedLinkAccess, isProjectRevocation } = require('~/server/services/tenantChatShare');
-const { takeBackFromTeams } = require('~/server/services/tenantTeamShares');
+const { takeBackFromTeams, takeableTeams } = require('~/server/services/tenantTeamShares');
 const db = require('~/models');
 const { findMCPServerByObjectId, getSkillById } = db;
 
@@ -243,6 +243,9 @@ router.get(
   checkResourcePermissionAccess(PermissionBits.SHARE),
   getResourcePermissions,
 );
+
+/* TENANT-ONLY: for a member, who may not read who else has a thing: which of their own teams hold it and let them take it out. */
+router.get('/:resourceType/:resourceId/teams', takeableTeams);
 
 /**
  * PUT /api/permissions/{resourceType}/{resourceId}

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Alert, Checkbox, useToastContext } from '@librechat/client';
 import { PrincipalType, ResourceType, SystemRoles } from 'librechat-data-provider';
+import type { AccessRoleIds, TPrincipal } from 'librechat-data-provider';
 import type { ReactNode } from 'react';
 import {
   useLocalize,
@@ -9,6 +10,7 @@ import {
   usePeoplePickerPermissions,
 } from '~/hooks';
 import { LevelSelect, OwnerRow, PersonRow, levelsOf } from './AudiencePeople';
+import TeamAudience, { isTeam, takenTeams, useTakeBackConfirm } from './TeamAudience';
 import UnifiedPeopleSearch from './PeoplePicker/UnifiedPeopleSearch';
 import PeoplePickerAdminSettings from './PeoplePickerAdminSettings';
 import { UNKNOWN_AUDIENCE, audienceOf, isShared } from './audience';
@@ -63,6 +65,9 @@ export default function GrantAudience({
     live: true,
   });
   const { config, allShares, isPublic, publicRole } = draft;
+  /* TENANT-ONLY: teams have rows of their own, on a project alone among what this panel serves. */
+  const takesTeams = resourceType === ResourceType.PROJECT;
+  const takeBack = useTakeBackConfirm(takenTeams(draft.currentShares, allShares), testId);
 
   if (!resourceDbId || !config || !(canManagePrincipals || canSharePublic)) {
     return null;
@@ -91,6 +96,7 @@ export default function GrantAudience({
         return;
       }
       draft.reset();
+      takeBack.cancel();
       setError(null);
     }
     setOpen(next);
@@ -110,6 +116,18 @@ export default function GrantAudience({
     }
   };
 
+  const setTeam = (team: TPrincipal, role: AccessRoleIds | undefined) => {
+    const key = principalKey(team);
+    if (role == null) {
+      draft.remove(key);
+      return;
+    }
+    if (!allShares.some((share) => principalKey(share) === key)) {
+      draft.add([team]);
+    }
+    draft.setRole(key, role);
+  };
+
   return (
     <AudiencePanel
       audience={audience}
@@ -120,48 +138,52 @@ export default function GrantAudience({
       buttonClassName={buttonClassName}
       onRetryRead={readFailed ? retry : undefined}
       footer={
-        <AudienceFooter
-          testId={testId}
-          copyUrl={copyUrl}
-          shared={isShared(audience)}
-          disabled={loading || readFailed || draft.isFetchingPermissions || !draft.canSave}
-          busy={busy}
-          error={error}
-          onSubmit={submit}
-        />
+        takeBack.confirm ?? (
+          <AudienceFooter
+            testId={testId}
+            copyUrl={copyUrl}
+            shared={isShared(audience)}
+            disabled={loading || readFailed || draft.isFetchingPermissions || !draft.canSave}
+            busy={busy}
+            error={error}
+            onSubmit={() => takeBack.ask(() => void submit())}
+          />
+        )
       }
     >
       {canManagePrincipals ? (
         <>
           <ul data-testid={`${testId}-people`} className="flex flex-col">
             {ownerRow ? <OwnerRow testId={`${testId}-owner`} /> : null}
-            {allShares.map((share) => {
-              const key = principalKey(share);
-              const label = principalName(share);
-              return (
-                <PersonRow
-                  key={key}
-                  principal={share}
-                  name={label}
-                  detail={
-                    share.type === PrincipalType.ROLE
-                      ? localize('com_chat_share_role_detail')
-                      : share.email
-                  }
-                  testId={`${testId}-person-${key}`}
-                >
-                  <LevelSelect
-                    levels={levels}
-                    value={share.accessRoleId}
-                    label={localize('com_audience_level', { name: label })}
-                    disabled={busy}
-                    onChange={(role) => draft.setRole(key, role)}
-                    onRemove={() => draft.remove(key)}
-                    testId={`${testId}-level-${key}`}
-                  />
-                </PersonRow>
-              );
-            })}
+            {allShares
+              .filter((share) => !isTeam(share))
+              .map((share) => {
+                const key = principalKey(share);
+                const label = principalName(share);
+                return (
+                  <PersonRow
+                    key={key}
+                    principal={share}
+                    name={label}
+                    detail={
+                      share.type === PrincipalType.ROLE
+                        ? localize('com_chat_share_role_detail')
+                        : share.email
+                    }
+                    testId={`${testId}-person-${key}`}
+                  >
+                    <LevelSelect
+                      levels={levels}
+                      value={share.accessRoleId}
+                      label={localize('com_audience_level', { name: label })}
+                      disabled={busy}
+                      onChange={(role) => draft.setRole(key, role)}
+                      onRemove={() => draft.remove(key)}
+                      testId={`${testId}-level-${key}`}
+                    />
+                  </PersonRow>
+                );
+              })}
           </ul>
           {!draft.hasAtLeastOneOwner && draft.hasChanges ? (
             <Alert variant="error">{localize('com_ui_at_least_one_owner_required')}</Alert>
@@ -174,6 +196,19 @@ export default function GrantAudience({
             placeholder={localize('com_chat_share_search')}
           />
         </>
+      ) : null}
+
+      {takesTeams ? (
+        <TeamAudience
+          held={draft.currentShares}
+          chosen={allShares}
+          levels={levels}
+          disabled={busy || loading}
+          everyone={isPublic}
+          madeTeamStays
+          onSet={setTeam}
+          testId={testId}
+        />
       ) : null}
 
       {canSharePublic ? (

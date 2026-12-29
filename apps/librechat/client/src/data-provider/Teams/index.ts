@@ -7,7 +7,7 @@
  */
 import { useCallback } from 'react';
 import { apiBaseUrl, request } from 'librechat-data-provider';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 
 export type TeamRole = { key: string; name: string | null; builtIn: boolean; can: string[] };
 
@@ -167,10 +167,46 @@ export function useTeamsOff(): boolean {
   return useTeamsQuery().data === null;
 }
 
+const readTeam = (teamId: string) => request.get<TeamDetail>(url(`/${teamId}`));
+
 export function useTeam(teamId: string) {
-  return useQuery<TeamDetail>(teamKey(teamId), () => request.get<TeamDetail>(url(`/${teamId}`)), {
+  return useQuery<TeamDetail>(teamKey(teamId), () => readTeam(teamId), {
     retry: false,
   });
+}
+
+/** Who is in each of `teamIds`, as far as the person may read it: absent while unread and for a team they are not in. */
+export function useTeamPeople(teamIds: string[]): Map<string, Set<string>> {
+  const results = useQueries({
+    queries: teamIds.map((teamId) => ({
+      queryKey: teamKey(teamId),
+      queryFn: () => readTeam(teamId),
+      staleTime: STALE_MS,
+      retry: false,
+    })),
+  });
+  const people = new Map<string, Set<string>>();
+  results.forEach(({ data }, index) => {
+    if (data != null) {
+      people.set(teamIds[index], new Set(data.people.map((person) => person.userId)));
+    }
+  });
+  return people;
+}
+
+/** The teams a member may take a project out of: asked only of a project shared with them, where they are in teams at all. */
+export function useTakeableTeams(projectId: string, enabled: boolean) {
+  const teams = useTeams();
+  const mayTake = teams?.teams.some((team) => team.can.includes('content.take')) === true;
+  const query = useQuery<{ teams: Array<{ id: string; name: string }> }>(
+    [...TEAMS_KEY, 'takeable', projectId],
+    () =>
+      request.get<{ teams: Array<{ id: string; name: string }> }>(
+        `${apiBaseUrl()}/api/permissions/project/${projectId}/teams`,
+      ),
+    { enabled: enabled && mayTake, retry: false },
+  );
+  return enabled && mayTake && !query.isError ? (query.data?.teams ?? []) : [];
 }
 
 /** What waits for the signed-in person's answer; asked only where the installation has teams. */

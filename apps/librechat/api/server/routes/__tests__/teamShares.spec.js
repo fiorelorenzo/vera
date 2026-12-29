@@ -486,6 +486,27 @@ describe('a take-out that names what it may not', () => {
   });
 });
 
+describe('what a member is offered to take out', () => {
+  const offered = async (user) =>
+    (
+      await request(app)
+        .get(`/api/permissions/project/${things.project}/teams`)
+        .set('x-user', user.id)
+        .expect(200)
+    ).body.teams;
+
+  it('is their own teams that hold the thing and let them, and nothing to anybody else', async () => {
+    const { ada, bea, cal, dan } = people;
+    await give(ada, teams.made).expect(200);
+    await give(ada, teams.home).expect(200);
+    await join(teams.made, cal, ['a-role-of-nothing']);
+
+    expect(await offered(bea)).toEqual([{ id: String(teams.made), name: 'Rebase' }]);
+    expect(await offered(cal)).toEqual([]);
+    expect(await offered(dan)).toEqual([]);
+  });
+});
+
 describe('with teams off', () => {
   it('refuses to give and a member’s take-out, and leaves the owner the list and the way back', async () => {
     const { ada, bea } = people;
