@@ -836,6 +836,37 @@ describe('fireSchedule', () => {
    * Refusing at admission instead keeps the schedule enabled for the owner to resume by
    * accepting, and starts no MCP preflight, balance write, capacity slot or run row for them.
    */
+  it.each([
+    [undefined, false],
+    ['true', true],
+  ])(
+    'with VERA_OWN_AGENTS %s, fires a schedule on an agent of one’s own: %s, never failing it',
+    async (flag, fired) => {
+      const before = process.env.VERA_OWN_AGENTS;
+      if (flag) {
+        process.env.VERA_OWN_AGENTS = flag;
+      } else {
+        delete process.env.VERA_OWN_AGENTS;
+      }
+      const { methods, runs, calls } = makeMethods();
+      const result = await fireSchedule(
+        makeDeps(methods),
+        makeSchedule({ agent_id: `agent_own_${'a'.repeat(24)}` }),
+        LIMITS,
+        dueAt(),
+      );
+      process.env.VERA_OWN_AGENTS = before;
+      if (before === undefined) {
+        delete process.env.VERA_OWN_AGENTS;
+      }
+
+      expect(result.fired).toBe(fired);
+      expect(runs.size).toBe(fired ? 1 : 0);
+      expect(calls.disable).toEqual([]);
+      expect(calls.recordOutcome).toEqual([]);
+    },
+  );
+
   describe('owner has not accepted the terms of service', () => {
     it('skips the occurrence before any admission work and keeps the schedule enabled', async () => {
       const { methods, runs, calls } = makeMethods();
