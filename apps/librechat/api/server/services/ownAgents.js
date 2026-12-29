@@ -195,10 +195,14 @@ async function compile(req, document) {
     trial && record.draftOf ? ownVoiceId(record.draftOf) : undefined,
   );
   let tools = await baseTools(req, first);
-  const { lostConnectors, noteLost } = require('./ownAgentLevels');
+  const { lostConnectors, noteLost, noteChanged } = require('./ownAgentLevels');
   const lost = await lostConnectors(req.user, record.connectors);
   const gone = new Set(lost.map(({ server }) => server));
   const notes = [noteLost(req, document.id, record.name, lost)];
+  if (!trial) {
+    const id = stripAgentIdSuffix(document.id);
+    notes.push(await noteChanged(req, id, record.connectors, lost));
+  }
   if (trial) {
     /* The asking tools put themselves in the run by being named here: in a trial they are not. */
     tools = tools.filter((tool) => tool !== AgentCapabilities.ask_user_question);

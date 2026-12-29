@@ -19,6 +19,7 @@ import { loadAccess } from "../services/settings/access.mjs";
 import { REPOSITORY_CALLERS, SERVICE_CALLERS } from "../services/settings/http.mjs";
 import { createModelRelay, RELAY_PATH } from "../services/websearch/model-relay.mjs";
 import { writeTenant } from "../shared/multi-user.fixture.mjs";
+import { addressSlots } from "../tenant/address-slots.mjs";
 import { serviceAccess } from "../tenant/service-access.mjs";
 import { loadTenant } from "../tenant/tenant.mjs";
 
@@ -132,6 +133,18 @@ test("the owner's address erases nobody, whatever account is signed with it", ()
   for (const outside of [false, true]) {
     assert.equal(asked({ email: tenant.access.owner, outside }).status, 403, outside ? "somebody outside" : "a member");
     assert.equal(asked({ email: PERSON.email, outside }).ok, true);
+  }
+});
+
+test("an address the file names is not somebody outside's: their erasure and export match none of what the file keys to it", () => {
+  const { email: listed } = addressSlots(tenant).find((slot) => slot.email !== tenant.access.owner);
+  const asked = (read, aud, email, outside) => read(header(signIdentity({ aud, uid: "c".repeat(24), email, outside }, keys.head)), { tenant, key: readServiceIdentityKey(TENANT), secret: keys.shared }).person;
+  for (const [read, aud] of [[erasurePerson, "erasure"], [exportPerson, "export"]]) {
+    const named = asked(read, aud, listed, true);
+    assert.deepEqual([named.addresses, named.email], [[], `${"c".repeat(24)}@outside.invalid`], aud);
+    assert.deepEqual(asked(read, aud, "sam@elsewhere.example", true).addresses, ["sam@elsewhere.example"], aud);
+    // A member is matched by their address as before.
+    assert.deepEqual(asked(read, aud, listed, false).addresses, [listed], aud);
   }
 });
 

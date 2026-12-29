@@ -158,7 +158,13 @@ export default function AgentTools({
                   <span id={askedId} className="text-text-secondary block text-xs break-words">
                     {localize('com_own_agents_said', { words })}
                     {needsWrite ? (
-                      <span className="block">{localize('com_own_agents_needs_write')}</span>
+                      <span className="block">
+                        {localize(
+                          asked?.[server]?.toRead
+                            ? 'com_own_agents_needs_write_to_read'
+                            : 'com_own_agents_needs_write',
+                        )}
+                      </span>
                     ) : null}
                   </span>
                 ) : null}

@@ -51,6 +51,7 @@ jest.mock('~/server/services/tenantChoices', () => {
   /** A tool `hinted` reads only when the head says its server declared that it does. */
   const said = (server, tools) => {
     const { reads = [], prepares = [], judged = [], denied = [], hinted = [], writeOnly } = server;
+    const { about } = server;
     const listed = tools.map(({ name }) => name);
     const of = (list) => list.filter((name) => listed.includes(name));
     const declared = tools.filter((tool) => tool.readOnly && hinted.includes(tool.name));
@@ -61,6 +62,7 @@ jest.mock('~/server/services/tenantChoices', () => {
       judged: of(judged),
       denied: of(denied),
       writeOnly,
+      about,
     };
   };
   return {
@@ -136,7 +138,13 @@ const { buildHITLRunWiring, createMCPAppBindingCodec, recordToolHints } = requir
 const { installationWork, runAsPerson } = require('@librechat/data-schemas');
 const { asRun } = require('../ownAgents');
 const { loadAgentTools, loadToolsForExecution } = require('../ToolService');
-const { registerOwnAgentRefusal, lostMetadata, noteUnasked } = require('../ownAgentLevels');
+const {
+  registerOwnAgentRefusal,
+  lostMetadata,
+  noteUnasked,
+  ranMetadata,
+} = require('../ownAgentLevels');
+const { GenerationJobManager } = jest.requireMock('@librechat/api');
 const agents = require('../tenantOwnAgents');
 const db = require('~/models');
 
@@ -700,8 +708,15 @@ describe('a lost connector', () => {
       const req = turn({ headers: { 'accept-language': 'it' } });
       const agent = await compiled(record, req);
       expect(connectorNames((await definitions(agent)).names)).toEqual(WIKI);
-      const told = line === gone ? /are no longer available/g : /have to be connected again/g;
+      const told = line === gone ? /are gone:/g : /are signed out:/g;
       expect(agent.additional_instructions.match(told)).toHaveLength(1);
+      /* Nobody reconnects what is gone, and what is signed out has a place to sign in again. */
+      expect(agent.additional_instructions).toContain(
+        line === gone ? 'never tell them to connect, reconnect or sign in' : '(/connections)',
+      );
+      expect(agent.additional_instructions).not.toContain(
+        line === gone ? '(/connections)' : 'never tell them to connect',
+      );
       const label = mockConfigs.crm ? 'Sales CRM' : 'crm';
       expect(lostMetadata(req, [])).toEqual({
         servers: ['crm'],
@@ -751,5 +766,157 @@ describe('a lost connector', () => {
     ]);
     process.env.TENANT_ACCESS = access(['crm', 'wiki']);
     expect((await agents.listAgents(ada)).agents[0].lost).toBeUndefined();
+  });
+});
+
+describe('what the person changed between two turns', () => {
+  const chat = '11111111-1111-4111-8111-111111111111';
+  const row = (messageId, parentMessageId, isCreatedByUser, metadata) =>
+    mongoose.models.Message.create({
+      messageId,
+      parentMessageId,
+      isCreatedByUser,
+      metadata,
+      conversationId: chat,
+      user: ada.id,
+    });
+  const after = (parentMessageId, extra = {}) =>
+    turn({ body: { conversationId: chat, parentMessageId }, ...extra });
+  /** One turn after the message `parent`: what its model reads, and the answer saved with what it ran with. */
+  async function answered(record, parent, id) {
+    const req = after(parent);
+    const agent = await compiled(record, req);
+    await row(`${id}-q`, parent, true);
+    await row(id, `${id}-q`, false, { ownConnectors: ranMetadata(req) });
+    return agent.additional_instructions;
+  }
+  const none = '00000000-0000-0000-0000-000000000000';
+
+  beforeEach(() => mongoose.models.Message.deleteMany({}));
+  afterEach(() => jest.restoreAllMocks());
+
+  it('tells the model once of a level lowered, then of one raised', async () => {
+    await synced();
+    const record = await saved(both('write'));
+    expect(await answered(record, none, 'a1')).toBeUndefined();
+
+    await setLevel(record, 'read');
+    const lowered = await answered(record, 'a1', 'a2');
+    expect(lowered).toContain('the person you work for changed');
+    expect(lowered).toContain(
+      'Sales CRM: before you could read and make changes, sending included, asking first where it asks; now you can only read.',
+    );
+    expect(lowered).toContain('do not send them to an administrator or to connect');
+    expect(await answered(record, 'a2', 'a3')).toBeUndefined();
+
+    await setLevel(record, 'prepare');
+    expect(await answered(record, 'a3', 'a4')).toContain(
+      'Team wiki: before you could only read; now you can read and make drafts.',
+    );
+  });
+
+  it('tells of a connector the person took off, and again to a regenerated answer', async () => {
+    await synced();
+    const record = await saved(both('write'));
+    await answered(record, none, 'a1');
+    await db.updatePersonAgent(ada.id, record.id, {
+      ...record,
+      connectors: [{ server: 'crm', level: 'write' }],
+    });
+    const told = 'Team wiki: before you could read and make changes';
+    const first = await answered(record, 'a1', 'a2');
+    expect(first).toContain(told);
+    expect(first).toContain(
+      'now you can use none of it, as it is not one of this agent’s services.',
+    );
+    expect(first).not.toContain('Sales CRM');
+    /* Regenerated: the same question is answered after the same answer. */
+    expect(await answered(record, 'a1', 'a2-again')).toContain(told);
+    /* From the question too, as a continued answer is asked for. */
+    expect((await compiled(record, after('a2-again-q'))).additional_instructions).toContain(told);
+  });
+
+  it('tells what was changed while a service was signed out once it is back, and no level it never ran at', async () => {
+    await synced();
+    const record = await saved([{ server: 'wiki', level: 'write' }]);
+    await answered(record, none, 'a1');
+    /* Signed out; the person adds it anew and then lowers the other: neither was run with. */
+    mockConfigs.crm.requiresOAuth = true;
+    mockExpired.add('crm');
+    mockConfigs.wiki.requiresOAuth = true;
+    mockExpired.add('wiki');
+    await db.updatePersonAgent(ada.id, record.id, { ...record, connectors: both('write') });
+    await answered(record, 'a1', 'a2');
+    await setLevel(record, 'read');
+    expect(await answered(record, 'a2', 'a3')).not.toContain('Since your last answer');
+    mockExpired.clear();
+    const back = await answered(record, 'a3', 'a4');
+    expect(back).toContain('Team wiki: before you could read and make changes');
+    expect(back).toContain('Sales CRM: before you could use none of it');
+  });
+
+  it('names no service the person takes off that was gone already', async () => {
+    await synced();
+    const record = await saved(both('write'));
+    await answered(record, none, 'a1');
+    process.env.TENANT_ACCESS = access(['wiki']);
+    await db.updatePersonAgent(ada.id, record.id, {
+      ...record,
+      connectors: [{ server: 'wiki', level: 'write' }],
+    });
+    expect(await answered(record, 'a1', 'a2')).toBeUndefined();
+  });
+
+  it('keeps what an added conversation ran with under the agent’s own id', async () => {
+    await synced();
+    const record = await saved(both('write'));
+    const req = turn();
+    const document = await installationWork('maintenance', () =>
+      db.getAgent({ id: `agent_own_${record.id}` }),
+    );
+    await asRun(req, { ...document, id: `agent_own_${record.id}____1` });
+    expect(Object.keys(ranMetadata(req))).toEqual([`agent_own_${record.id}`]);
+  });
+
+  it('neither tells a trial of a change nor keeps what it ran with', async () => {
+    await synced();
+    await agents.makeDraft(ada, { empty: true });
+    const draft = await agents.changeDraft(ada, { name: 'Scout', connectors: both('write') });
+    const id = `agent_own_${draft.draft.id}`;
+    await row('t-q', none, true);
+    await row('t1', 't-q', false, { ownConnectors: { [id]: [{ server: 'crm', level: 'read' }] } });
+    const req = after('t1', { ownTrial: { id: draft.draft.id } });
+    const agent = await asRun(req, { id });
+    expect(agent.additional_instructions).not.toContain('Since your last answer');
+    expect(ranMetadata(req)).toBeUndefined();
+  });
+
+  it('tells it to a resumed approval, which names no parent of its own', async () => {
+    await synced();
+    const record = await saved(both('write'));
+    await answered(record, none, 'a1');
+    await setLevel(record, 'read');
+    jest
+      .spyOn(GenerationJobManager, 'getJob')
+      .mockResolvedValue({ metadata: { userMessage: { parentMessageId: 'a1' } } });
+    const req = turn({ body: { conversationId: chat }, resumeReplayed: true });
+    const resumed = await compiled(record, req);
+    expect(resumed.additional_instructions).toContain('now you can only read.');
+    expect(Object.values(ranMetadata(req))[0]).toEqual(both('read'));
+  });
+});
+
+describe('a connector that offers no preparing', () => {
+  const offered = async () =>
+    Object.fromEntries(
+      (await agents.optionsFor(ada, turn().config)).connectors.map((c) => [c.server, c.missing]),
+    );
+
+  it('says it does not know which actions are drafts only for one the product does not know', async () => {
+    await synced();
+    mockSettings.crm = { reads: ['get_record'] };
+    expect((await offered()).crm.prepare).toBe('drafts_untold');
+    mockSettings.crm = { reads: ['get_record'], about: 'Look up your customers.' };
+    expect((await offered()).crm.prepare).toBe('same_as_read');
   });
 });

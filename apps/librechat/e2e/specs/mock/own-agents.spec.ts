@@ -161,6 +161,26 @@ test('an agent of one’s own is made, talked to, changed and deleted', async ({
   await expect(page.getByRole('textbox', { name: 'Message input' })).toBeVisible();
 });
 
+test('an address of an agent that is not theirs says so, and starts no chat on it', async ({
+  page,
+}) => {
+  const other = `own-${new ObjectId().toString()}`;
+  await page.goto(NEW_CHAT_PATH);
+  await page.goto(`/agents/${other}`);
+  await expect(page.getByTestId('agent-not-here')).toContainText('This agent is not here.');
+  await page.getByRole('link', { name: 'See your agents' }).click();
+  await expect(page).toHaveURL(/\/agents$/);
+
+  await page.goto(`/c/new?spec=${other}`);
+  await expect(page.getByRole('textbox', { name: 'Message input' })).toBeVisible();
+  await expect(page).toHaveURL(/\/c\/new$/);
+  /* The composer reads the address on a timer: a moment later nothing has set the chat up on it again. */
+  await page.waitForTimeout(1_000);
+  await expect(page.getByTestId('gone-agent')).toHaveCount(0);
+  await sendMessage(page, 'Hello');
+  await expect(mockReply(page)).toBeVisible();
+});
+
 /* The mock head names no model to prepare a sheet with, so this is the path of a sheet Vera could not prepare. */
 test('a sentence opens a sheet that is created only when the person says', async ({ page }) => {
   const sentence = 'Read the invoices and say which are late.';

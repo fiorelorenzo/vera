@@ -720,10 +720,22 @@ function parseUsageEvents(value?: string | null): TTokenUsageEvent[] {
  */
 export function buildAbortedResponseMetadata(
   job:
-    | { tokenUsage?: string | null; contextUsage?: string | null; turnTiming?: string | null }
+    | {
+        tokenUsage?: string | null;
+        contextUsage?: string | null;
+        turnTiming?: string | null;
+        ownConnectors?: string | null;
+      }
     | null
     | undefined,
-): { usage?: TResponseUsage; summaryUsedTokens?: number; timing?: Agents.TurnTiming } | undefined {
+):
+  | {
+      usage?: TResponseUsage;
+      summaryUsedTokens?: number;
+      timing?: Agents.TurnTiming;
+      ownConnectors?: Record<string, { server: string; level: string }[]>;
+    }
+  | undefined {
   const events = parseUsageEvents(job?.tokenUsage);
   const usage = aggregateEmittedUsage(events);
 
@@ -744,7 +756,12 @@ export function buildAbortedResponseMetadata(
     usage?: TResponseUsage;
     summaryUsedTokens?: number;
     timing?: Agents.TurnTiming;
+    ownConnectors?: Record<string, { server: string; level: string }[]>;
   } = {};
+  /** TENANT-ONLY: what a person's own agent ran with, for the next turn to compare. */
+  if (job?.ownConnectors) {
+    metadata.ownConnectors = JSON.parse(job.ownConnectors);
+  }
   /** TENANT-ONLY: the calls timed until the answer was stopped. */
   if (job?.turnTiming) {
     metadata.timing = { ...(JSON.parse(job.turnTiming) as Agents.TurnTiming), endedAt: Date.now() };

@@ -15,6 +15,7 @@ const mockHasSetConversation = { current: true };
 let mockConversation: Partial<TConversation> | null = { conversationId: 'chat-a' };
 const mockConfig = {};
 const mockRefetchStartup = jest.fn();
+const mockShowToast = jest.fn();
 const mockRefetchEndpoints = jest.fn();
 let mockDefaultSpec: { name: string; preset: object } | undefined;
 let mockQuerySettings: (params: Record<string, string>) => object = () => ({});
@@ -97,7 +98,7 @@ jest.mock('~/Providers', () => ({
 jest.mock('@librechat/client', () => ({
   Spinner: () => <span />,
   Button: (props: React.ButtonHTMLAttributes<HTMLButtonElement>) => <button {...props} />,
-  useToastContext: () => ({ showToast: jest.fn() }),
+  useToastContext: () => ({ showToast: mockShowToast }),
 }));
 jest.mock('~/utils', () => ({
   cn: (...classes: unknown[]) => classes.filter(Boolean).join(' '),
@@ -154,7 +155,7 @@ function setup(initialEntries = ['/c/chat-a'], initialIndex = initialEntries.len
 
 beforeEach(() => {
   mockPrefetchMessages.mockClear();
-  mockRefetchStartup.mockReset();
+  mockRefetchStartup.mockReset().mockResolvedValue({});
   mockRefetchEndpoints.mockReset();
   mockStartupQuery = {
     data: mockConfig,
@@ -478,6 +479,50 @@ it.each([
 
   await waitFor(() => expect(mockNewConversation).toHaveBeenCalled());
   expect(mockNewConversation.mock.calls[0][0].preset).toMatchObject({ spec: opened });
+});
+
+/* TENANT-ONLY */
+it.each([
+  ['is not here opens a new chat with the first agent, and says so once', false],
+  ['the config in hand did not have yet opens it, once the config is read again', true],
+])('a link to an agent of one’s own that %s', async (_what, there) => {
+  const spec = (name: string, extra: object = {}) => ({
+    name,
+    label: name,
+    preset: { endpoint: 'agents' },
+    ...extra,
+  });
+  const linked = `own-${'d'.repeat(24)}`;
+  mockShowToast.mockClear();
+  mockQuerySettings = (params) => params;
+  /* The last one picked is not what stands in for it. */
+  mockDefaultSpec = spec('work');
+  mockConversation = null;
+  mockHasSetConversation.current = false;
+  const list = [spec('work'), spec('vera', { softDefault: true })];
+  mockStartupQuery = {
+    ...mockStartupQuery,
+    data: { voicePicker: true, modelSpecs: { list } },
+  };
+  mockRefetchStartup.mockImplementation(async () => {
+    if (there) {
+      mockStartupQuery = {
+        ...mockStartupQuery,
+        data: { voicePicker: true, modelSpecs: { list: [...list, spec(linked)] } },
+        dataUpdatedAt: 2000,
+      };
+    }
+  });
+  setup([`/c/new?spec=${linked}`]);
+
+  await waitFor(() => expect(mockNewConversation).toHaveBeenCalledTimes(1));
+  expect(mockRefetchStartup).toHaveBeenCalledTimes(1);
+  expect(mockNewConversation.mock.calls[0][0].preset).toMatchObject({
+    spec: there ? linked : 'vera',
+  });
+  expect(mockShowToast.mock.calls.map(([toast]) => toast.message)).toEqual(
+    there ? [] : ['com_own_agents_new_chat_instead'],
+  );
 });
 
 /* TENANT-ONLY: with one builder a link to an agent the person is not offered leads to the Agents page. */
