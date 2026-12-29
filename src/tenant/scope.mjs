@@ -11,6 +11,7 @@
 // not say what exists (a record that is not yours is "not found", never "forbidden").
 import { IDENTITY_HEADER, PROBE, verifyIdentity } from "../secrets/identity.mjs";
 import { normalizeEmail, ownerEmail, canUseConnector, can } from "./capabilities.mjs";
+import { notGivableReason } from "./service-servers.mjs";
 
 /** The caller a verified identity stands for. `isOwner` is true for the installation's owner. */
 export function callerOf(tenant, identity) {
@@ -20,7 +21,7 @@ export function callerOf(tenant, identity) {
   const isOwner = (email !== "" && email === ownerEmail(tenant)) || (Boolean(tenant?.access?.ownerUserId) && identity?.userId === tenant.access.ownerUserId);
   // `via` names the key where it is not the person's own request: a job's (`skills`, `projects`, `memory`) or `operator`, for the audit.
   const via = identity.signer === "head" || identity.signer === "shared" ? "identity" : identity.signer;
-  return { userId: identity.userId, email, isOwner, via, ...(identity.voice ? { voice: identity.voice } : {}), ...(identity.machine ? { machine: identity.machine } : {}), ...(identity.project ? { project: identity.project } : {}) };
+  return { userId: identity.userId, email, isOwner, via, ...(identity.voice ? { voice: identity.voice } : {}), ...(identity.machine ? { machine: identity.machine } : {}), ...(identity.project ? { project: identity.project } : {}), ...(identity.connectors ? { connectors: identity.connectors } : {}) };
 }
 
 /**
@@ -112,10 +113,17 @@ export function serverOwner(tenant, serverName) {
 /**
  * Whether `caller` may reach the server (a connector, a browser profile): a server with an owner is that
  * user's alone, whatever role anyone else holds; a shared one is reached by the roles whose `connectors` list
- * it.
+ * it, and by who the head says gets it from a team (`caller.connectors`, from the signed identity) while the file
+ * still has it and a team may still be given it. That adds a connector and nothing else: no capability changes.
  */
 export function canReachServer(tenant, caller, serverName) {
   const owner = serverOwner(tenant, serverName);
   if (owner) return owner === caller?.email;
-  return canUseConnector(tenant, caller?.email, serverName);
+  return canUseConnector(tenant, caller?.email, serverName) || fromTeam(tenant, caller, serverName);
+}
+
+function fromTeam(tenant, caller, serverName) {
+  if (tenant?.features?.teams !== true || !caller?.connectors?.includes(serverName)) return false;
+  const server = (tenant.servers ?? []).find((each) => each.name === serverName);
+  return server !== undefined && notGivableReason(server) === null;
 }

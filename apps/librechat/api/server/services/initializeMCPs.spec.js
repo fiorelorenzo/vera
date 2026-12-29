@@ -137,6 +137,15 @@ jest.mock('./Config/mcp', () => ({
   },
 }));
 
+const mockDropStaleTeamConnectors = jest.fn();
+jest.mock('./teamConnectors', () => ({
+  teamConnectorsOf: () => new Set(),
+  holdTeamConnectors: jest.fn(),
+  get dropStaleTeamConnectors() {
+    return mockDropStaleTeamConnectors;
+  },
+}));
+
 const { logger } = require('@librechat/data-schemas');
 const initializeMCPs = require('./initializeMCPs');
 
@@ -153,6 +162,18 @@ describe('initializeMCPs', () => {
     mockSyncStaticTools.mockResolvedValue(undefined);
     mockMergeAppTools.mockResolvedValue(undefined);
     mockReportStoredMCPTombstones.mockResolvedValue(undefined);
+  });
+
+  it('takes back what teams had of a gone connector before any connector can be reached', async () => {
+    const mcpConfig = { github: { type: 'streamable-http', url: 'https://github.example.com' } };
+    mockGetAppConfig.mockResolvedValue({ mcpConfig });
+
+    await initializeMCPs();
+
+    expect(mockDropStaleTeamConnectors).toHaveBeenCalledWith(mcpConfig);
+    expect(mockDropStaleTeamConnectors.mock.invocationCallOrder[0]).toBeLessThan(
+      mockCreateMCPServersRegistry.mock.invocationCallOrder[0],
+    );
   });
 
   describe('stored MCP tombstones', () => {

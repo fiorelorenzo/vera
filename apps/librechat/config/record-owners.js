@@ -345,6 +345,11 @@ const TEAM = {
     holds: 'teamId',
     why: 'a team: its name and roles; `createdBy` names who made it, pseudonymised when they are erased',
   },
+  verateamgives: {
+    field: 'teamId',
+    holds: 'teamId',
+    why: 'a connector given to a team; `givenBy` names the administrator who gave it, pseudonymised when they are erased',
+  },
   veramemberships: {
     field: 'teamId',
     member: 'userId',

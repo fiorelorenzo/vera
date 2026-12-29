@@ -492,6 +492,10 @@ function createHeadEraser(deps) {
       { invitedBy: userId },
       { $set: { invitedBy: opaque } },
     );
+    await modelOf('VeraTeamGive').collection.updateMany(
+      { givenBy: userId },
+      { $set: { givenBy: opaque } },
+    );
     results.grants = done(
       tally.grants + (tally.groups ?? 0) + (tally.guests ?? 0) + (tally.openings ?? 0),
     );
@@ -544,7 +548,8 @@ function createHeadEraser(deps) {
         (await modelOf('AclEntry').collection.countDocuments(either(['grantedBy']))) +
         (await Guests.countDocuments({ $or: [{ userId }, { inviterId: userId }] })) +
         (await modelOf('VeraTeam').collection.countDocuments({ createdBy: userId })) +
-        (await modelOf('VeraMembership').collection.countDocuments({ invitedBy: userId })),
+        (await modelOf('VeraMembership').collection.countDocuments({ invitedBy: userId })) +
+        (await modelOf('VeraTeamGive').collection.countDocuments({ givenBy: userId })),
       usage: await countStore('usage'),
       machines: await countStore('machines'),
       channels: await countStore('channels'),

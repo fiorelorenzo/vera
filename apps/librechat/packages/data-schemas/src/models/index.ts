@@ -14,7 +14,7 @@ import { createAgentTriggerUserPurgeModel } from './triggerUserPurge';
 import { createRefreshTokenBridgeModel } from './refreshTokenBridge';
 import { createAgentTriggerDeliveryModel } from './triggerDelivery';
 import { createToolApprovalGrantModel } from './toolApprovalGrant';
-import { createTeamModel, createTeamMembershipModel } from './team'; // TENANT-ONLY
+import { createTeamModel, createTeamMembershipModel, createTeamGiveModel } from './team'; // TENANT-ONLY
 import { createProjectVersionModel } from './projectVersion'; // TENANT-ONLY
 import { createSkillUploadIntentModel } from './skillUploadIntent';
 import { createSubagentContentModel } from './subagentContent';
@@ -83,6 +83,7 @@ export function createModels(mongoose: typeof import('mongoose')): {
   /* TENANT-ONLY */
   VeraTeam: ReturnType<typeof createTeamModel>;
   VeraMembership: ReturnType<typeof createTeamMembershipModel>;
+  VeraTeamGive: ReturnType<typeof createTeamGiveModel>;
   VeraProjectVersion: ReturnType<typeof createProjectVersionModel>;
   Token: ReturnType<typeof createTokenModel>;
   Session: ReturnType<typeof createSessionModel>;
@@ -161,6 +162,7 @@ export function createModels(mongoose: typeof import('mongoose')): {
     /* TENANT-ONLY */
     VeraTeam: createTeamModel(mongoose),
     VeraMembership: createTeamMembershipModel(mongoose),
+    VeraTeamGive: createTeamGiveModel(mongoose),
     VeraProjectVersion: createProjectVersionModel(mongoose),
     Token: createTokenModel(mongoose),
     Session: createSessionModel(mongoose),

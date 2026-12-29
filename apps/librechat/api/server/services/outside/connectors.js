@@ -13,6 +13,7 @@ const crypto = require('node:crypto');
 const { logger, decryptV2 } = require('@librechat/data-schemas');
 const { Constants } = require('librechat-data-provider');
 const { identityHeaders } = require('~/server/services/tenantIdentity');
+const { holdTeamConnectors } = require('~/server/services/teamConnectors');
 const { fetchAgain } = require('~/server/services/relayPipe');
 const { Problem, maybeDone } = require('./problem');
 const { covers } = require('./levels');
@@ -47,6 +48,7 @@ function settingsTarget() {
 /** One question to the Settings service, as the person. */
 async function settings(person, path, body) {
   const target = settingsTarget();
+  await holdTeamConnectors(person);
   const identity = identityHeaders(person, { aud: 'settings' });
   if (Object.keys(identity).length === 0) {
     throw unavailable();

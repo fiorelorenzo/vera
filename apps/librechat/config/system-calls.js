@@ -104,7 +104,7 @@ const NATIVE = {
   ],
   'api/server/services/quickPrompts/store.js': ['maintenance', 1, 'its index'],
   'api/server/services/tenantErasure.js': ['erasure', 1, 'the lease'],
-  'api/server/services/tenantErasureHead.js': ['erasure', 23, 'by the erased account'],
+  'api/server/services/tenantErasureHead.js': ['erasure', 25, 'by the erased account'],
   'api/server/services/tenantErasureRecords.js': ['erasure', 2],
   'api/server/services/tenantErasureSearch.js': ['erasure', 1],
   'api/server/services/tenantExport.js': [

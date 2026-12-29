@@ -28,6 +28,7 @@
 
 const { isDeepStrictEqual } = require('node:util');
 const { isGuest, isOutsider, isPerson } = require('./guestRole');
+const { teamConnectorsOf } = require('./teamConnectors');
 const { isOwnVoice } = require('./ownVoiceIds');
 const settings = require('./tenantSettings');
 
@@ -425,7 +426,15 @@ function canReachConnector(user, serverName) {
   if (Object.hasOwn(services, serverName)) {
     return passesGate(user, services[serverName]);
   }
-  return allows(accessOf(user).connectors, String(serverName));
+  if (allows(accessOf(user).connectors, String(serverName))) {
+    return true;
+  }
+  /* What a team of theirs was given, while a team may still be given it (`teamConnectors.js`). */
+  return (
+    teamConnectorsOf(user).has(serverName) &&
+    access?.teams !== undefined &&
+    !Object.hasOwn(access.teams.notGivable ?? {}, serverName)
+  );
 }
 
 /**

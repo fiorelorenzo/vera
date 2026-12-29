@@ -10,9 +10,12 @@ const { getAppConfig } = require('~/server/services/Config');
 const { askedConfig } = require('~/server/services/outside/askedPolicy');
 /* TENANT: the person's own agents are listed for their request alone, on a copy of what is loaded. */
 const { withOwnAgents } = require('~/server/services/ownAgentDoors');
+/* TENANT: what the person's teams give them, read once for the request. */
+const { holdTeamConnectors } = require('~/server/services/teamConnectors');
 
 const configMiddleware = async (req, res, next) => {
   try {
+    await holdTeamConnectors(req.user);
     req.config = await withOwnAgents(
       req,
       askedConfig(req, await getAppConfig(getAppConfigOptionsFromUser(req.user))),
@@ -42,6 +45,7 @@ const configMiddleware = async (req, res, next) => {
 /** The same resolution, without the fallback; `resolveStrictAppConfig` owns that choice. */
 const strictConfigMiddleware = async (req, res, next) => {
   try {
+    await holdTeamConnectors(req.user);
     req.config = await withOwnAgents(
       req,
       askedConfig(req, await resolveStrictAppConfig(getAppConfig, req.user)),

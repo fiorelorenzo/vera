@@ -111,13 +111,13 @@ function makerOf(voice, mounted) {
 }
 
 /** The voices the person may use, each with the servers it mounts that they reach. */
-function reachedVoices(tenant, email) {
+function reachedVoices(tenant, email, connectors) {
   const servers = new Map((tenant.servers ?? []).map((server) => [server.name, server]));
   return (tenant.voices ?? [])
     .filter((voice) => voice?.id && canUseVoice(tenant, email, voice.id))
     .map((voice) => ({
       voice,
-      mounted: (voice.servers ?? []).flatMap((name) => (servers.has(name) && canReachServer(tenant, { email }, name) ? [servers.get(name)] : [])),
+      mounted: (voice.servers ?? []).flatMap((name) => (servers.has(name) && canReachServer(tenant, { email, connectors }, name) ? [servers.get(name)] : [])),
     }));
 }
 
@@ -187,7 +187,7 @@ function visitsOf(tenant, reached, signIns) {
  * @param {Record<string, { profile: string, items: object[] }>} [signIns] by browser mount (`browsers.signInsByMount`)
  */
 export function initiativeSources(tenant, caller, signIns = {}) {
-  const reached = reachedVoices(tenant, normalizeEmail(caller?.email));
+  const reached = reachedVoices(tenant, normalizeEmail(caller?.email), caller?.connectors);
   const visits = visitsOf(tenant, reached, signIns);
   const voices = reached.map(({ voice, mounted }) => ({
     id: voice.id,
@@ -209,7 +209,7 @@ export function initiativeSources(tenant, caller, signIns = {}) {
  * @returns {Record<string, { name: string, readOnly: boolean }[]>}
  */
 export function listedByRound(tenant, caller, body) {
-  const found = reachedVoices(tenant, normalizeEmail(caller?.email)).find(({ voice }) => voice.id === body?.voice);
+  const found = reachedVoices(tenant, normalizeEmail(caller?.email), caller?.connectors).find(({ voice }) => voice.id === body?.voice);
   return Object.fromEntries(
     (found?.mounted.filter(readable(tenant)) ?? []).flatMap((server) => {
       const listed = body.tools?.[server.name];
@@ -268,7 +268,7 @@ export const knownRead = (tenant, server, tool, readOnly, watch) =>
  * @param {{ voice?: string, tools?: Record<string, { name?: string, readOnly?: boolean }[]> }} body
  */
 export function initiativeReads(tenant, caller, body, watch = emptyWatch()) {
-  const found = reachedVoices(tenant, normalizeEmail(caller?.email)).find(({ voice }) => voice.id === body?.voice);
+  const found = reachedVoices(tenant, normalizeEmail(caller?.email), caller?.connectors).find(({ voice }) => voice.id === body?.voice);
   const reads = {};
   for (const server of found?.mounted.filter(readable(tenant)) ?? []) {
     const listed = body.tools?.[server.name];
