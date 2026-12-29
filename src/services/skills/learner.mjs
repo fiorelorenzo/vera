@@ -384,7 +384,17 @@ export function createLearner({ store, mongo, modelFor, voices, agentIds, config
     const started = Date.now();
     state.reflectionsToday += 1;
     saveState();
-    const result = await runPass({ session, ...(await reflectInput({ conversationId, voice, key, messages })) });
+    let result;
+    try {
+      result = await runPass({ session, ...(await reflectInput({ conversationId, voice, key, messages })) });
+    } catch (err) {
+      // No model was asked where what pays could not be had: the pass takes none of the day's budget.
+      if (err?.code === "secrets_broker_unanswered") {
+        state.reflectionsToday -= 1;
+        saveState();
+      }
+      throw err;
+    }
     const entry = { at: now().toISOString(), kind: "reflection", conversationId, key, voice, stats, learned: result.learned, summary: result.summary, ...(result.proposals.length ? { proposals: result.proposals } : {}), actions: result.actions, inputTokens: result.inputTokens, outputTokens: result.outputTokens, ms: Date.now() - started };
     // The person may have been erased while the model worked: nothing about the chat is written down then.
     if (gone(key)) return entry;
@@ -417,15 +427,14 @@ export function createLearner({ store, mongo, modelFor, voices, agentIds, config
     if (!force && !isNonTrivial(stats, cfg)) return { skipped: "too little happened", stats };
     if (force) state.forcedToday = (state.forcedToday ?? 0) + 1;
     const chat = convo.modelOverride ?? undefined;
-    let session;
     try {
-      session = await modelFor({ key, voice, chat });
+      const session = await modelFor({ key, voice, chat });
+      return await doReflection({ session, conversationId, voice, key, messages, stats, updatedAt: convo.updatedAt?.toISOString?.() ?? null });
     } catch (err) {
       if (!waits(err)) throw err;
       queue(conversationId, { voice, key, chat, force }, err);
       return { skipped: `it waits: ${err.message}. It is queued: it runs by itself if that changes while the chat is still kept, within ${WAIT_KEEP_MS / 86_400_000} days` };
     }
-    return doReflection({ session, conversationId, voice, key, messages, stats, updatedAt: convo.updatedAt?.toISOString?.() ?? null });
   }
 
   async function reflectInput({ conversationId, voice, key, messages }) {
@@ -506,7 +515,6 @@ export function createLearner({ store, mongo, modelFor, voices, agentIds, config
     }
     // Asked before the 90-day scan: a review that has nothing to pay with costs nothing at every look.
     const session = await modelFor({ key, voice });
-    heldReviews.delete(marker);
     const { skills: all, usage } = await usageIndex(voice, lib, key);
     const skills = all.filter((s) => s.origin === "learned");
     const prompt = [
@@ -519,6 +527,7 @@ export function createLearner({ store, mongo, modelFor, voices, agentIds, config
     const result = await runPass({ session, system: REVIEW_SYSTEM, prompt, lib, actor, meta: { why: "periodic review" }, maxTurns: 16, tools: REVIEW_TOOLS });
     const entry = { at: now().toISOString(), kind: "review", key, voice, learned: result.learned, summary: result.summary, actions: result.actions, inputTokens: result.inputTokens, outputTokens: result.outputTokens, ms: Date.now() - started };
     record(entry);
+    heldReviews.delete(marker);
     state.lastReview[marker] = entry.at;
     saveState();
     return entry;

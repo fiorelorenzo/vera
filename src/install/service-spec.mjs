@@ -1,6 +1,7 @@
 // What each service of the installation is, as a container runs it: a compose service whose command is `run-service.mjs <name>`, and
 // THIS table is the one place that says what that command and its environment are, computed from the tenant with `mergeValues`
 // (`src/tenant/service-values.mjs`), so a port, a token file or a retention changed in the tenant file reaches a container.
+import { providerRefs } from "../secrets/asked-names.mjs";
 import { posix } from "node:path";
 import { SERVICE_FEATURE, mergeValues } from "../tenant/service-values.mjs";
 import { API_KEY_FILE, MANAGEMENT_KEY_FILE } from "../providers/subscription-proxy.mjs";
@@ -184,7 +185,7 @@ const modelRefs = (t) => MODEL_REFS.filter((ref) => ref in t.credentials);
  * a provider, the proxy's client key. Never the proxy's management key: the Settings service says which accounts are the person's.
  */
 const personRefs = (t) => [
-  ...t.models.providers.filter((provider) => provider.kind !== "bedrock" && credentialOf(provider)).map((provider) => credentialOf(provider)),
+  ...providerRefs(t),
   ...(t.models.providers.some((provider) => provider.kind === "subscription") ? [{ file: API_KEY_FILE }] : []),
 ];
 /** True for a server on the install's own loopback: one of its containers, which the check already watches (and which may need the head's identity key to be called). */

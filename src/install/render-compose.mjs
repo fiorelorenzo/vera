@@ -20,6 +20,7 @@ import { proxyConfig } from "../providers/subscription-proxy.mjs";
 import { MEMORY_SOCKETS_ENV, SANDBOX_SOCKETS_ENV, ensureSocketDirs, socketDirsOf } from "../shared/sockets.mjs";
 import { renderCaddyfile } from "./caddy.mjs";
 import { identityStamp } from "./identity-stamp.mjs";
+import { ASKING_SERVICES, askedRefs } from "../secrets/asked-names.mjs";
 import { HOSTED_CONTAINERS, INPUT_SERVICES, INPUT_DIGESTS, SERVICES, TENANT_INPUTS, credentialEntriesOf, enabledServices, inputsVarOf, serviceValues } from "./service-spec.mjs";
 import { DEFAULT_MONGO_URI, MONGO_USER } from "../shared/mongo-uri.mjs";
 import { HINDSIGHT_ENV_FILE, HINDSIGHT_LOOPBACK, HINDSIGHT_RELAY_SERVICE, MEMORY_MAP_ENV_FILE, MEMORY_PAYER_DIR, MEMORY_PAYER_FILE, MEMORY_PAYER_SOURCE, hindsightEnv, loopbackPortsOf, memoryMapEnv, runsHindsight } from "../services/memory-gate/hindsight-compose.mjs";
@@ -46,7 +47,7 @@ import { ensureServiceKey } from "../secrets/service-key.mjs";
 import { ensureCodeKey } from "../services/code/key.mjs";
 import { CHECK_KEY_FILE } from "../shared/code-check.mjs";
 import { MODEL_RELAY_KEY_FILE } from "../services/websearch/model-relay.mjs";
-import { ensureBrokerKey, ensureSandboxEgressKey, ensureSandboxJobsKey } from "../secrets/broker-key.mjs";
+import { askKeyFile, askKeysDir, ensureAskKey, ensureBrokerKey, ensureSandboxEgressKey, ensureSandboxJobsKey, readBrokerKey } from "../secrets/broker-key.mjs";
 import { loadInstallEnv, settingsSource } from "../tenant/install.mjs";
 
 /**
@@ -71,13 +72,17 @@ export function gwsAccountsDigest(tenant, { clientsDir }) {
 /**
  * A short digest of what a service reads once when it starts: the content of each credential file it is given and the blocks of the tenant file it reads (`TENANT_INPUTS`).
  * It names nothing secret (a SHA-256 cut to 16 hex characters). A service carries it as a label (compose.yml), so a credential replaced or a block changed makes the next `up -d` start exactly the
- * services that read it, and a file the service is not given moves nothing of its.
+ * services that read it, and a file the service is not given moves nothing of its. What a service asks the broker for is not among them: a new value is its next ask's.
  */
-export function serviceInputsDigest(name, tenant, { clientsDir, configDir }) {
+export function serviceInputsDigest(name, tenant, { clientsDir, configDir, outDir }) {
   const hash = createHash("sha256");
   const keys = configDir ? identityStamp(name, tenant.id, configDir) : "";
   if (keys) hash.update(`identity\0${keys}\0`);
+  const asked = askedRefs(name, tenant);
+  // The service's key to the broker is a file mounted by itself: one made again is a new file, which only a container started again reads.
+  if (asked.length && outDir) hash.update(`ask\0${readBrokerKey(askKeyFile(outDir, name)) ?? "\0missing"}\0`);
   for (const { file, ref, target } of credentialEntriesOf(name, tenant)) {
+    if (asked.includes(ref)) continue;
     let content;
     try {
       content = readCredential(resolveCredentialPath(clientsDir, tenant, ref ? tenant.credentials[ref] : file), { aad: credentialAad(tenant.id, ref ?? file), tenant });
@@ -263,7 +268,7 @@ export function composeProfileLines(tenant, { home, tenantDir, clientsDir, env, 
   const routes = routesDigest(tenant);
   if (routes) lines.push(`${routes.variable}=${routes.digest}`);
   // Vera Code leaves no trace in an installation that does not have it on, not even this line.
-  for (const name of INPUT_SERVICES) if ((name !== "code" || tenant.features.code) && (name !== "projects" || tenant.features.projects) && (name !== "code-reader" || tenant.features.codeReader) && (name !== "planning" || tenant.features.planning)) lines.push(`${inputsVarOf(name)}=${serviceInputsDigest(name, tenant, { clientsDir, configDir: configHome(env, home) })}`);
+  for (const name of INPUT_SERVICES) if ((name !== "code" || tenant.features.code) && (name !== "projects" || tenant.features.projects) && (name !== "code-reader" || tenant.features.codeReader) && (name !== "planning" || tenant.features.planning)) lines.push(`${inputsVarOf(name)}=${serviceInputsDigest(name, tenant, { clientsDir, configDir: configHome(env, home), outDir })}`);
   // The head has no row among the services: its label carries the key it signs with, so a key made again rolls it (`cli/lib/up.mjs`).
   lines.push(`${inputsVarOf("api")}=${serviceInputsDigest("api", tenant, { clientsDir, configDir: configHome(env, home) })}`);
   const profiles = [...profilesFor(tenant, values), "head-switch"];
@@ -397,14 +402,18 @@ export function renderComposeProfile(tenant, { outDir, home, svcHome = join(dirn
     }
     // What the secrets broker is mounted with, which compose would otherwise make as root: its service key (`<state>/broker.key`, never replaced), and the vault's key and the
     // directory of retired keys beside it, read-only into the broker. The vault key is made here as it is at the first sealed value, so the mount has a file to name.
+    // Each service that asks the broker for its credentials has a key of its own, in a file for its mount to name, and the broker is mounted with their folder.
+    for (const service of Object.keys(ASKING_SERVICES)) if (services.includes(service)) ensureAskKey(outDir, service);
     if (tenant.features.settings) {
+      mkdirSync(askKeysDir(outDir), { recursive: true });
       ensureBrokerKey(outDir);
       const vaultEnv = { ...env, VERA_VAULT_KEY_FILE: env.VERA_VAULT_KEY_FILE || join(configHome(env, home), "vault.key") };
       loadVaultKey({ env: vaultEnv, create: true });
       mkdirSync(vaultRingDir(vaultEnv), { recursive: true, mode: 0o700 });
     }
   }
-  for (const r of renderServiceCredentials(tenant, { outDir, clientsDir, services, retire: [...Object.keys(SERVICES), ...Object.keys(HOSTED_CONTAINERS)] })) wrote.push(join(outDir, "svc", r.service));
+  // While an update is under way the services of the release before still read what they will ask for: their copies stay until it has finished (`dropAskedCopies`).
+  for (const r of renderServiceCredentials(tenant, { outDir, clientsDir, services, keepAsked: env[KEEP_ASKED] === "1", retire: [...Object.keys(SERVICES), ...Object.keys(HOSTED_CONTAINERS)] })) wrote.push(join(outDir, "svc", r.service));
 
   // The door the head is reached at. A render keeps the head the switch points at (an update may have moved it to the next head) and never moves it.
   if (!preflight) writeSwitch(outDir);
@@ -464,7 +473,7 @@ export function renderComposeProfile(tenant, { outDir, home, svcHome = join(dirn
  * @param {{ outDir: string, clientsDir: string, services: string[], retire?: string[] }} where
  * @returns {{ service: string, files: string[], missing: string[] }[]}
  */
-export function renderServiceCredentials(tenant, { outDir, clientsDir, services, retire = [] }) {
+export function renderServiceCredentials(tenant, { outDir, clientsDir, services, retire = [], keepAsked = false }) {
   const root = join(outDir, "svc");
   const report = [];
   for (const service of services) {
@@ -473,7 +482,10 @@ export function renderServiceCredentials(tenant, { outDir, clientsDir, services,
     const files = [];
     const missing = [];
     const kept = new Set();
+    // What the service asks the broker for is not written for it.
+    const asked = keepAsked ? [] : askedRefs(service, tenant);
     for (const { file, ref, target } of credentialEntriesOf(service, tenant)) {
+      if (asked.includes(ref)) continue;
       // Where the tenant says the file is (`resolveCredentialPath`, the one place that knows), whatever form its ref has.
       const from = resolveCredentialPath(clientsDir, tenant, ref ? tenant.credentials[ref] : file);
       let value;
@@ -499,6 +511,22 @@ export function renderServiceCredentials(tenant, { outDir, clientsDir, services,
   // A service that is no longer enabled keeps nothing; a directory nobody named is not this function's to remove.
   for (const old of retire) if (!services.includes(old)) rmSync(join(root, old), { recursive: true, force: true });
   return report;
+}
+
+/** The key of each service that asks, made before the digests of what the services start on are taken (`composeProfileLines`), or the next `up` would start them all again. */
+export function ensureAskKeys(tenant, { outDir }) {
+  for (const service of Object.keys(ASKING_SERVICES)) if (askedRefs(service, tenant).length) ensureAskKey(outDir, service);
+}
+
+/** Set on the render of an update under way, and on no other: it writes the asked copies too, for the containers of the release before. */
+export const KEEP_ASKED = "VERA_KEEP_ASKED_COPIES";
+
+/** Removes the copies of what the services now ask the broker for, once an update has put the services that ask in place. */
+export function dropAskedCopies(tenant, { outDir }) {
+  for (const service of Object.keys(ASKING_SERVICES)) {
+    const asked = askedRefs(service, tenant);
+    for (const { ref, target } of credentialEntriesOf(service, tenant)) if (asked.includes(ref)) rmSync(join(outDir, "svc", service, "credentials", target), { force: true });
+  }
 }
 
 /** Removes everything under a service's credentials directory that is not a copy it was just given (`kept`, paths relative to it), keeping the tenant's own folder even when empty. */

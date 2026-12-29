@@ -34,7 +34,7 @@
 //   --only <steps>       comma-separated: version,update,broken,rollback,again,lost (default all; each needs the ones before it)
 //   --log <file>         also write the whole log there
 import { spawn } from "node:child_process";
-import { createWriteStream, cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createWriteStream, cpSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { randomBytes } from "node:crypto";
@@ -398,6 +398,35 @@ async function finished(tag, timeoutMs) {
 }
 const logsOf = async (tag) => (await dx(["docker", "logs", tag])).stdout;
 
+/**
+ * With `--from`: where the web search's provider key is after each step. The release that asks the secrets broker for it (LOR-1933) has no copy on disk and its
+ * container is given the value by the broker; one from before has its copy back and reads it in its container.
+ */
+async function providerKeyAt(label, asks) {
+  if (!FROM) return;
+  const doc = JSON.parse((await dxMust(["docker", "exec", "vera-settings", "node", "-e", `const { parse } = require('/opt/vera/node_modules/yaml'); console.log(JSON.stringify(parse(require('fs').readFileSync('${ROOT}/admin/.config/vera/tenants/${TENANT}/tenant.yaml', 'utf8')).credentials))`])).stdout);
+  const file = doc.ANTHROPIC_API_KEY;
+  const onDisk = (await dx(["test", "-s", `${ROOT}/admin/.local/state/vera/${TENANT}/svc/websearch/credentials/${TENANT}/${file}`])).code === 0;
+  assert(onDisk !== asks, `${label}: the web search ${onDisk ? "still has" : "has no"} copy of the provider's key on disk`);
+  await dx(["docker", "start", "vera-websearch"]);
+  await sleep(8_000);
+  const seen = (await dxMust(["docker", "inspect", "--format", "{{.State.Running}} {{.RestartCount}}", "vera-websearch"])).stdout.trim();
+  assert(seen === "true 0", `${label}: the web search does not stay up (${seen})`);
+  if (!asks) {
+    assert((await dx(["docker", "exec", "vera-websearch", "test", "-s", `/run/vera/credentials/${TENANT}/${file}`])).code === 0, `${label}: the web search's container cannot read its copy of the provider's key`);
+  } else {
+    const ask = `fetch('http://127.0.0.1:8336/v1/credentials',{method:'POST',headers:{authorization:'Bearer '+require('fs').readFileSync('/run/vera/ask.key','utf8').trim(),'content-type':'application/json'},body:JSON.stringify({name:'ANTHROPIC_API_KEY'})}).then(async(r)=>console.log(r.status,((await r.json()).value??'').length>0))`;
+    const answer = (await dxMust(["docker", "exec", "vera-websearch", "node", "-e", ask])).stdout.trim();
+    assert(answer === "200 true", `${label}: the web search was not given the provider's key when it asked (${answer})`);
+    const doctor = await dx(["docker", "exec", "vera-settings", "node", "src/cli/bin/veractl.mjs", "doctor", "--tenant", TENANT]);
+    assert(/asks websearch: pass/.test(doctor.stdout), `${label}: doctor does not say the web search can ask: ${doctor.stdout.split("\n").filter((l) => /asks /.test(l)).join(" | ")}`);
+  }
+  out(`${label}: the web search ${asks ? "asks the broker for the provider's key, with no copy on disk" : "reads its own copy of the provider's key, written again"}`);
+}
+
+/** Whether a checkout's services ask the broker for their keys, or are given copies. */
+const asksBroker = (checkout) => existsSync(join(checkout, "src", "secrets", "asked-names.mjs"));
+
 // ---- the steps -------------------------------------------------------------------------------------------------------------------------
 
 const problems = [];
@@ -520,6 +549,7 @@ async function stepUpdate() {
   out(`the conversation from before is intact (${convo.messages} messages)`);
   // The vendor is checked and brought back before the data is read: a scheduled run of an agent is refused while a connector of its is not there.
   if (FROM) await vendorOutage(heldBefore, log);
+  await providerKeyAt("after the update", true);
   await census("after-update");
 }
 
@@ -565,6 +595,7 @@ async function stepBroken() {
   const convo = resultOf(await steps_("conversation", ["--id", state.conversationId]));
   assert(convo.messages >= state.messages, "the conversation is not as it was after the failed update");
   out(`the broken release was refused by its own check; the installation runs ${VERSIONS.second} again, with its data (${convo.messages} messages)`);
+  await providerKeyAt("after a broken release was taken out", true);
   await census("after-broken-update");
 }
 
@@ -581,6 +612,7 @@ async function stepRollback() {
   assert(convo.messages >= state.messages, "the conversation is not as it was after the rollback");
   const version = await installSh(["version"]);
   assert(new RegExp(`Running ${VERSIONS.first}`).test(version.stdout), "version does not say it runs the first release again");
+  await providerKeyAt("after the rollback", FROM ? asksBroker(FROM) : true);
   await census("after-way-back");
 }
 
@@ -593,6 +625,7 @@ async function stepAgain() {
   assert(r.code === 0, `the second update exited ${r.code}`);
   assert(loop.errors === 0, `the loop saw ${loop.errors} failed requests in the second update: ${loop.firstErrors.join("; ")}`);
   await assertRuns(VERSIONS.second);
+  await providerKeyAt("after the update again", true);
   await census("after-second-update");
 }
 
