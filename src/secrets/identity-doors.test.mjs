@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createPrivateKey, sign } from "node:crypto";
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { fileURLToPath } from "node:url";
@@ -126,6 +126,68 @@ test("every door takes the head's identity and refuses every other", async (t) =
       assert.equal(await check(header(signIdentity({ uid: PERSON.uid, email: PERSON.email, aud, outside: true }, keys.head))), OPEN_TO_OUTSIDERS.has(check), "somebody outside the installation");
     });
   }
+});
+
+/** A value of the shared secret's time that carries `inner` as the new one, as the head wraps a member's during an update. */
+const wrapped = (claims, inner) => sharedIdentity({ ...claims, v2: inner }, keys.shared);
+
+test("no door takes an outside value posing as a member's, bare or inside the old one, while the old secret is still accepted", async () => {
+  testIdentity(TENANT, { upgraded: true, release: "r1" });
+  for (const [service, door, aud, check] of DOORS) {
+    const outside = signIdentity({ uid: PERSON.uid, email: PERSON.email, aud, outside: true }, keys.head);
+    assert.ok(outside.startsWith("v3."));
+    // The signature covers the version, so the prefix cannot be changed.
+    assert.equal(await check(header(`v2.${outside.slice(3)}`)), false, `relabelled: ${service} ${door}`);
+    // A service reads the value carried inside only where it is a member's: an outside one there is nothing it takes.
+    assert.equal(await check(header(wrapped({ uid: PERSON.uid, address: PERSON.email, aud }, outside))), false, `wrapped: ${service} ${door}`);
+  }
+});
+
+/**
+ * Every place of the services that judges an identity, and how many times it builds or calls a judge. A new one fails here until its door is in `DOORS` and this
+ * table; so does a new door opened to somebody outside.
+ */
+const JUDGES = {
+  "erasure/route.mjs": 3,
+  "providers/person-jobs.mjs": 1,
+  "services/artifacts/server.mjs": 2,
+  "services/browser-broker/profile-broker.mjs": 1,
+  "services/browser-live/live-server.mjs": 1,
+  "services/code-reader/server.mjs": 4,
+  "services/code/server.mjs": 2,
+  "services/connect/connect.mjs": 1,
+  "services/escalation/server.mjs": 2,
+  "services/memory-gate/server.mjs": 1,
+  "services/pages/server.mjs": 2,
+  "services/planning/server.mjs": 2,
+  "services/projects/server.mjs": 2,
+  "services/settings/access.mjs": 1,
+  "services/settings/service.mjs": 1,
+  "services/skills/server.mjs": 3,
+  "services/watch/server.mjs": 2,
+  "services/websearch/model-relay.mjs": 1,
+  "services/websearch/server.mjs": 1,
+  "services/workspace/server.mjs": 5,
+  "services/workspace/tools.mjs": 2,
+  "tenant/scope.mjs": 3,
+  "tenant/service-access.mjs": 3,
+};
+/** Where a door is opened to somebody outside, and how many there. */
+const OPENS = { "erasure/route.mjs": 2, "services/settings/http.mjs": 1, "services/skills/server.mjs": 1, "services/workspace/server.mjs": 1 };
+
+test("every judge of an identity in the sources is a known one, and so is every door open to somebody outside", () => {
+  const root = fileURLToPath(new URL("..", import.meta.url));
+  const found = { judges: {}, opens: {} };
+  for (const name of readdirSync(root, { recursive: true })) {
+    // The verifier itself, and what only tests load, judge for nobody.
+    if (!name.endsWith(".mjs") || /(\.test|\.fixture)\.mjs$|node_modules|^secrets\//.test(name)) continue;
+    const source = readFileSync(join(root, name), "utf8");
+    const judges = source.match(/\b(serviceAccess|createAuthorizer|verifyIdentity|callerFromHeaders|createErasureRoute)\(|\.identify\(/g)?.length;
+    const opens = source.match(/outsiders: true/g)?.length;
+    if (judges) found.judges[name] = judges;
+    if (opens) found.opens[name] = opens;
+  }
+  assert.deepEqual(found, { judges: JUDGES, opens: OPENS });
 });
 
 test("the owner's address erases nobody, whatever account is signed with it", () => {
