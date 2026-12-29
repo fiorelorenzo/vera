@@ -219,7 +219,7 @@ No question is asked and none reaches the phone: the asking tool is not given, a
 
 ### Switching it off again
 
-With `VERA_OWN_AGENTS` off, or on a release from before it, nothing of a person's own agents is changed or shown to anybody else, and no turn runs on one: their chats are read and not continued (`own_agent_gone`), their pins are not drawn and projects bound to one have no agent. Their scheduled chats are skipped, each occurrence, without a failed run; a pin survives a save of the other pins, and the agent is listed to its author only marked `notOffered`. Switched on again, all of it is as it was.
+With `VERA_OWN_AGENTS` off, or on a release from before it, nothing of a person's own agents is changed or shown to anybody else, and no turn runs on one: their chats are read and not continued (`own_agent_gone`), their pins are not drawn and projects bound to one have no agent. Their scheduled chats are skipped, each occurrence, without a run or a failure, and their row says so; switched on again, each goes on from its next occurrence, with none caught up. A pin survives a save of the other pins, and the agent is listed to its author only marked `notOffered`. Switched on again, all of it is as it was.
 
 A release from before the switch that knows these records (`v1.0.0-rc.109`) refuses the same turns, but does not skip: a scheduled chat on one fails each time it is due and is switched off after repeated failures, to be switched on again by hand, and a pin is dropped when the person pins or reorders anything else.
 
