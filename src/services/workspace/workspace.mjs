@@ -22,6 +22,8 @@ import { imageTypeOf } from "./image.mjs";
 
 export const DEFAULTS = {
   quotaBytes: 5 * 1024 ** 3,
+  // Of somebody outside the installation (an account only in a team): a stranger to it, on its disk.
+  outsideQuotaBytes: 1024 ** 3,
   maxTextBytes: 1024 * 1024,
   maxBinaryBytes: 8 * 1024 * 1024,
   // The picture is shrunk before it leaves the service (`image.mjs`), so what the model receives does not grow with this cap: a phone photo is
@@ -76,6 +78,7 @@ export const UNREADABLE_NAME = /(?![\u200C\u200D])[\p{Cc}\p{Cf}]/u;
 const SCRATCH_FOLDER = /^Vera\/[^/.\\][^/\\]{0,80}$/;
 
 export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxTextBytes = DEFAULTS.maxTextBytes, maxBinaryBytes = DEFAULTS.maxBinaryBytes, maxImageBytes = DEFAULTS.maxImageBytes, maxSaveBytes = DEFAULTS.maxSaveBytes, trashDays = DEFAULTS.trashDays, runWaitMs = DEFAULTS.runWaitMs, runSettleMs = DEFAULTS.runSettleMs, now = Date.now, beforeMove = null }) {
+  const quotaOf = (caller) => (caller?.outside ? Math.min(quotaBytes, DEFAULTS.outsideQuotaBytes) : quotaBytes);
   mkdirSync(dir, { recursive: true });
   const root = realpathSync(dir);
   // The voices (`<user id>/<voice>`) that have a sandbox run in progress: code in a container is writing their folder, and can swap a folder for a symlink between the service's check and its use of
@@ -222,7 +225,8 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
     if (st && !st.isFile()) return fail("that is a folder");
     const used = await filesBytes(join(person, "files"));
     if (used === Infinity) return fail(TOO_DEEP);
-    if (used - (st?.size ?? 0) + buffer.length > quotaBytes) return fail(`that would take your files past the ${quotaBytes} byte quota (${used} used)`);
+    const quota = quotaOf(caller);
+    if (used - (st?.size ?? 0) + buffer.length > quota) return fail(`that would take your files past the ${quota} byte quota (${used} used)`);
     const temp = join(dirname(abs), `.ws-${randomBytes(6).toString("hex")}.tmp`);
     try {
       await ensureParent(abs);
@@ -512,6 +516,11 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
       if (!r.ok) return r;
       if (!r.st) return fail("not found");
       try {
+        // Somebody outside neither lists nor empties a trash, and what waits in one is outside their quota: theirs goes at once.
+        if (caller.outside) {
+          await removeTree(r.abs);
+          return { ok: true, path: shownPath(caller, r.voice, r.segs) };
+        }
         const trashId = await toTrash(r.person, r.voice, r.segs, r.abs);
         purgeTrash(r.person).catch(() => {});
         return { ok: true, path: shownPath(caller, r.voice, r.segs), trashId };
@@ -785,7 +794,7 @@ export function createWorkspace({ dir, quotaBytes = DEFAULTS.quotaBytes, maxText
       const r = await resolve(caller, "");
       if (!r.ok) return r;
       const used = await filesBytes(join(r.person, "files"));
-      return { ok: true, usedBytes: used === Infinity ? quotaBytes : used, quotaBytes };
+      return { ok: true, usedBytes: used === Infinity ? quotaOf(caller) : used, quotaBytes: quotaOf(caller) };
     },
   };
 }

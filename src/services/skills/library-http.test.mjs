@@ -7,7 +7,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createStore } from "./store.mjs";
-import { createLibraryRoutes } from "./library-http.mjs";
+import { OUTSIDE_WRITES_A_DAY, createLibraryRoutes } from "./library-http.mjs";
 import { serveMcp } from "./mcp-http.mjs";
 
 const A = "65f0c1a2b3c4d5e6f7a8b9c0";
@@ -66,6 +66,20 @@ test("somebody outside the installation reads and writes their own rules files, 
     assert.equal((await call("PUT", "/v1/library/rules/rules.md", { who: `${A}:a@example.com`, body: guess })).status, 400, "refused of a member");
     assert.equal((await call("PUT", "/v1/library/rules/rules.md", { who, body: guess })).status, 200);
   }, { authorize: members, authorizeAnyone: anyone, ownerName: "Sam" });
+});
+
+test("somebody outside writes their rules files so many times a day, and no more", async () => {
+  const anyone = () => ({ ok: true, caller: { userId: B, outside: true } });
+  let clock = Date.parse("2026-12-20T10:00:00Z");
+  await withApi(async ({ call }) => {
+    const write = (n) => call("PUT", "/v1/library/rules/profile.md", { who: `outside:${B}`, body: { text: `Bees ${n}.\n` } });
+    for (let n = 0; n < OUTSIDE_WRITES_A_DAY; n += 1) assert.equal((await write(n)).status, 200);
+    const over = await write("over");
+    assert.equal(over.status, 429);
+    assert.equal(over.body.code, "rate_limited");
+    clock += 86_400_001;
+    assert.equal((await write("next day")).status, 200);
+  }, { authorizeAnyone: anyone, now: () => clock });
 });
 
 test("a request with no identity is 401 and changes nothing", async () => {
