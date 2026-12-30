@@ -39,7 +39,7 @@ A message that asks something wakes the job. A note that asks nothing waits ther
 |Gap|What we do|
 |---|---|
 |A prompt starting with `/`, `!` or `$` is a command|`/say {json}` in the extension delivers it as plain words|
-|`@name` in the person's words opens that file by itself|The extension puts an invisible joiner before every `@` and takes it out before the model reads. The check compares what the model received|
+|`@name` in the person's words opens that file by itself|The extension puts an invisible joiner before every `@` and takes it out before the model reads. The check compares what the model received, also in the middle of the work. The queue and the transcript of omp keep the joiner: the app adds it when it takes a waiting message back and removes it when it shows one|
 |No list of what runs behind a job|`/job-report` in the extension|
 |A command left behind with `&` is not work in progress: omp calls the job finished while the process still runs, and its end wakes nobody|The app must show it as still running and tell the job when it ends|
 |The list of helpers forgets the ones that finished|Our own record, from the events|

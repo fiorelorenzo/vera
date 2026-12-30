@@ -87,16 +87,25 @@ git add -A && T=$(git write-tree) && git update-ref refs/vera/save $(git commit-
 
 /** Things done outside the computer. Written before doing them, so a job that comes back can be told. */
 export class Outside {
-	done: { key: string; what: string }[] = [];
-	act(what: string) {
-		const key = sha(Buffer.from(what));
+	done: { key: string; to: string; text: string }[] = [];
+	/** Who already received something the job does not remember. Other words do not make it another message. */
+	#held = new Set<string>();
+	act(to: string, text: string) {
+		const key = sha(Buffer.from(`${to}\n${text}`));
+		if (this.#held.has(to)) return `Not sent: this job already wrote to ${to} just before it changed computer. The person has to confirm.`;
 		if (this.done.some(d => d.key === key)) return `Not sent: the same message was already sent by this job. Ask the person before sending it again.`;
-		this.done.push({ key, what });
+		this.done.push({ key, to, text });
 		return `Sent. Receipt ${key.slice(0, 16)}.`;
 	}
-	missingFrom(log: Uint8Array) {
+	/** What the job did and does not remember. Everything else for the same people waits for the person. */
+	resume(log: Uint8Array) {
 		const text = new TextDecoder().decode(log);
-		return this.done.filter(d => !text.includes(d.key.slice(0, 16)));
+		const missing = this.done.filter(d => !text.includes(d.key.slice(0, 16)));
+		for (const d of missing) this.#held.add(d.to);
+		return missing;
+	}
+	confirm(to: string) {
+		this.#held.delete(to);
 	}
 }
 

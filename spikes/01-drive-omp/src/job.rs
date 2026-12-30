@@ -45,7 +45,7 @@ impl Job {
 		// JSON is valid YAML.
 		std::fs::write(&overlay, setup.settings.to_string())?;
 		let mut extra: Vec<std::ffi::OsString> =
-			vec!["--mode".into(), "rpc-ui".into(), "--config".into(), overlay.into(), "--no-extensions".into()];
+			vec!["--mode".into(), "rpc-ui".into(), "--config".into(), overlay.into(), "--no-extensions".into(), "--no-context-files".into(), "--only-mcp".into(), "none".into()];
 		if let Some(bridge) = setup.bridge {
 			extra.extend(["-e".into(), bridge.into()]);
 		}

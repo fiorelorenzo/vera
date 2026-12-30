@@ -179,6 +179,19 @@ fn literal(w: &World) -> Result<String, Fail> {
 	need(!dir.join("ran-1").exists() && !dir.join("ran-2").exists(), "something was run")?;
 	let opened = asked.contains("INSIDE-THE-FILE") || job.client.get_messages()?.into_iter().any(|m| serde_json::to_string(&m).is_ok_and(|t| t.contains("INSIDE-THE-FILE")));
 	need(!opened, "a named file was opened by itself")?;
+	// The same while it works. omp queues the text with the joiner, so a waiting message is taken back in that form.
+	let mark = job.mark();
+	job.say("@@bash {\"command\":\"sleep 2\"}\n@@say end")?;
+	job.wait(mark, "running tool", 20, |f| f["type"] == "tool_execution_start")?;
+	let waiting = "then open @secret.txt";
+	job.say(format!("/say {}", json!({"text": waiting, "deliverAs": "followUp"})))?;
+	let take = |message: String| job.client.call(&RemoveQueuedMessageCommand { message, queue: QueuedMessageQueue::FollowUp });
+	need(!take(waiting.into())?.removed, "the queue holds the plain words, the joiner is not needed here")?;
+	need(take(waiting.replace('@', "\u{2060}@"))?.removed, "a waiting message with a file name could not be taken back")?;
+	job.say(format!("/say {}", json!({"text": "look at @secret.txt now", "deliverAs": "steer"})))?;
+	job.wait(mark, "end of the work", 40, |f| f["type"] == "session_settled" || f["sessionSettled"] == true)?;
+	let asked = std::fs::read_to_string(w.home.join("agent/asked.jsonl"))?;
+	need(asked.contains("look at @secret.txt now\"") && !asked.contains("INSIDE-THE-FILE") && !asked.contains(waiting), "words written during the work were changed or opened")?;
 	// The same words sent as a plain prompt, to know what the bridge protects from.
 	let plain = job.say("/session")?;
 	Ok(format!("five phrases reach the model as written and no file is opened by itself; without the bridge \"/session\" is taken as a command: {}", plain == Some(false)))

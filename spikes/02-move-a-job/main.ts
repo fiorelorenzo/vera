@@ -154,7 +154,7 @@ async function lidClosed() {
 async function sentOnce() {
 	const { laptop, cloud, safe } = await pair();
 	const outside = new Outside();
-	const mail: Tool = { name: "send_mail", description: "Sends a mail", parameters: { type: "object", required: ["to", "text"], properties: { to: { type: "string" }, text: { type: "string" } } }, run: a => outside.act(`${a.to}\n${a.text}`) };
+	const mail: Tool = { name: "send_mail", description: "Sends a mail", parameters: { type: "object", required: ["to", "text"], properties: { to: { type: "string" }, text: { type: "string" } } }, run: a => outside.act(a.to, a.text) };
 	const job = await Job.start(laptop, safe.id, [mail]);
 	await job.run("@@say ready");
 	await save(safe, laptop);
@@ -163,16 +163,22 @@ async function sentOnce() {
 	await laptop.docker("kill");
 	need(outside.done.length === 1, "nothing was sent");
 	await safe.restore(cloud);
-	const missing = outside.missingFrom(safe.log);
+	const missing = outside.resume(safe.log);
 	need(missing.length === 1, "the server does not see what the job forgot");
 	const there = await Job.start(cloud, safe.id, [mail]);
 	need(!(await there.messages()).some(m => m.text.includes("giulia")), "the save was newer than the mail, the check proves nothing");
-	await there.run(`Already done by this job, after the last save: ${missing.map(m => m.what.replace("\n", ": ")).join("; ")}`);
+	await there.run(`Already done by this job, after the last save: ${missing.map(m => `${m.to}: ${m.text}`).join("; ")}\n@@say noted`);
 	await there.run(send);
+	await there.run(send.replace("The catalogue is ready", "Hello, here is the finished catalogue"));
 	need(outside.done.length === 1, "the mail left twice");
-	need((await there.messages()).some(m => m.text.includes("already sent")), "the job was not told");
+	need((await there.messages()).filter(m => m.role === "toolResult" && m.text.includes("has to confirm")).length === 2, "the job was not told");
+	await there.run(send.replaceAll("giulia", "marta"));
+	need(outside.done.length === 2, "a mail to somebody else was stopped");
+	outside.confirm("giulia@example.com");
+	await there.run(send.replace("The catalogue is ready", "One more page"));
+	need(outside.done.length === 3, "the person's confirmation did not count");
 	await there.close();
-	return "the save did not hold the mail, the server did: the job is told on return, and the same mail is refused the second time";
+	return "the save did not hold the mail, the server did: the job is told on return, and any other mail to that person waits for a confirmation, whatever its words";
 }
 
 /** 130 photos copied ahead, with the lid closed halfway. */

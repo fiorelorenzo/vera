@@ -12,7 +12,7 @@ Run on 30 December 2026. The model is scripted, so the runs repeat and cost noth
 |The lid closes for a moment|Nothing changes, the job goes on|
 |The lid closes and the cloud takes over|When the laptop wakes, its copy is stopped in under a tenth of a second (65 and 84 ms). What it had written after the last save is kept and joined with the cloud's work|
 |The same line changed in both places|Noticed by git. It must become a question to the person|
-|A mail sent after the last save|The server wrote it down before sending. The job is told when it comes back, and the same mail is refused the second time|
+|A mail sent after the last save|The server wrote it down before sending. The job is told when it comes back. Any mail to the same person, even in other words, waits for a confirmation. Other people are not affected|
 |130 photos copied ahead, lid closed halfway|What had arrived stays, the rest leaves later, none twice|
 
 **Size and time of a save.** 1.6 to 21 KB for a normal step, 241 KB with a long output, 435 KB with a picture. 0.8 to 1.9 s, nearly all of it spent starting commands in the container: a program living there will be faster. Only the new part of the conversation leaves.

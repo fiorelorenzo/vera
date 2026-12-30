@@ -1,5 +1,6 @@
 target/
 node_modules/
+.omp/
 .env*
 *.log
 .DS_Store
