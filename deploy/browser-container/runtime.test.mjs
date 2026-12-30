@@ -1,4 +1,4 @@
-// The swap between a headless profile and a handoff's screen, with a real Chrome, a real Xtigervnc and a real openbox. `google-chrome` (or CHROME_BIN) runs with
+// A profile's two forms and what a handoff leaves alone, with a real Chrome, a real Xtigervnc and a real openbox. `google-chrome` (or CHROME_BIN) runs with
 // `--headless=new` where the image runs `chrome-headless-shell` (the same engine and profile format; the shell binary is not on a dev machine). Off, with its reason, when one of the three is missing.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { hasBinary } from "../test-sandbox/prerequisites.mjs";
 import { createCdp } from "./cdp.mjs";
 import { createRuntime, tabsOf } from "./runtime.mjs";
+import { createScreen } from "./screen.mjs";
 
 const chromeBin = process.env.CHROME_BIN || "google-chrome";
 // Set to a chrome-headless-shell binary (the image's /opt/chrome-headless-shell/chrome-headless-shell) to run the idle form as the image does.
@@ -25,6 +26,83 @@ const freePort = () => new Promise((resolve) => {
   });
 });
 
+const urls = (tabs) => tabs.map((t) => t.url);
+const until = async (what, check) => {
+  for (let i = 0; i < 150; i++) {
+    const got = await check();
+    if (got) return got;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error(`never happened: ${what}`);
+};
+
+/** A site with a form, a code dialog and a link that answers once. */
+async function site() {
+  const asked = new Map();
+  const web = createServer((req, res) => {
+    const path = req.url.split("?")[0];
+    asked.set(path, (asked.get(path) ?? 0) + 1);
+    res.setHeader("content-type", "text/html");
+    if (path === "/once" && asked.get(path) > 1) return res.writeHead(410).end("already used");
+    res.end(`<title>${path}</title><h1>${path}</h1><input id="name"><dialog id="code">six digits</dialog><div style="height:5000px"></div>`);
+  });
+  await new Promise((r) => web.listen(0, "127.0.0.1", r));
+  return { base: `http://127.0.0.1:${web.address().port}`, asked, close: () => (web.closeAllConnections(), web.close()) };
+}
+
+/** A runtime on a profile of its own, and what the tests ask of its browser. */
+async function profile(options = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "runtime-test-"));
+  const cdpPort = await freePort();
+  const displayNo = 100 + (cdpPort % 20_000);
+  const seen = { fatal: null, lines: [], swaps: 0 };
+  const runtime = createRuntime({
+    profileDir: dir,
+    cdpPort,
+    display: `:${displayNo}`,
+    vncPort: await freePort(),
+    geometry: "800x600",
+    headlessCommand: shell || chromeBin,
+    headlessFlags: shell ? [] : ["--headless=new"],
+    headedCommand: chromeBin,
+    wmConfig: new URL("./openbox-rc.xml", import.meta.url).pathname,
+    beforeSwap: () => seen.swaps++,
+    onFatal: (code) => (seen.fatal = code),
+    log: (l) => seen.lines.push(l),
+    ...options,
+  });
+  const cdp = createCdp(`http://127.0.0.1:${cdpPort}`);
+  const tabs = async () => (await cdp.get("/json/list")).filter((t) => t.type === "page");
+  return {
+    dir,
+    runtime,
+    seen,
+    cdp,
+    tabs,
+    hasDisplay: () => existsSync(`/tmp/.X11-unix/X${displayNo}`),
+    browserId: async () => (await cdp.get("/json/version")).webSocketDebuggerUrl,
+    userAgent: async () => (await cdp.get("/json/version"))["User-Agent"],
+    cookies: async () => (await cdp.call("Storage.getCookies")).result.cookies.map((c) => `${c.name}=${c.value}`),
+    open: async (url) => {
+      const { result } = await cdp.call("Target.createTarget", { url });
+      await until(`${url} loads`, async () => (await tabs()).some((t) => t.id === result.targetId && t.url === url && t.title));
+      return result.targetId;
+    },
+    evaluate: async (id, expression) => {
+      const ws = new WebSocket((await tabs()).find((t) => t.id === id).webSocketDebuggerUrl);
+      await new Promise((r) => (ws.onopen = r));
+      ws.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression, returnByValue: true, awaitPromise: true } }));
+      const value = await new Promise((r) => (ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id === 1) r(m.result.result.value); }));
+      ws.close();
+      return value;
+    },
+    end: async () => {
+      await runtime.stop();
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    },
+  };
+}
+
 test("tabsOf keeps the person's pages in order and drops what Chrome made itself", () => {
   const list = [
     { type: "page", url: "https://a.example/" },
@@ -33,265 +111,209 @@ test("tabsOf keeps the person's pages in order and drops what Chrome made itself
     { type: "page", url: "https://b.example/x" },
     { type: "page", url: "" },
   ];
-  assert.deepEqual(tabsOf(list), ["https://a.example/", "https://b.example/x"]);
+  assert.deepEqual(urls(tabsOf(list)), ["https://a.example/", "https://b.example/x"]);
 });
 
 test("tabsOf puts the tab that moved last in front, and keeps the list's order for ties", () => {
   const list = [{ id: "1", type: "page", url: "https://a/" }, { id: "2", type: "page", url: "https://b/" }, { id: "3", type: "page", url: "https://c/" }];
-  assert.deepEqual(tabsOf(list, new Map([["3", 5], ["2", 9]])), ["https://b/", "https://c/", "https://a/"]);
-  assert.deepEqual(tabsOf(list, new Map([["1", 4], ["2", 4], ["3", 4]])), ["https://a/", "https://b/", "https://c/"]);
+  assert.deepEqual(urls(tabsOf(list, new Map([["3", 5], ["2", 9]]))), ["https://b/", "https://c/", "https://a/"]);
+  assert.deepEqual(urls(tabsOf(list, new Map([["1", 4], ["2", 4], ["3", 4]]))), ["https://a/", "https://b/", "https://c/"]);
 });
 
-test("an idle profile has no display, a handoff opens the same page with the cookies, and the profile is headless again after it", { skip, timeout: 90_000 }, async () => {
-  const web = createServer((req, res) => {
-    // One cookie that is in the profile directory and one that only lives in the browser's memory (no Max-Age, no Expires): the second is what a swap loses unless it is carried over.
-    if (req.url === "/login") res.setHeader("set-cookie", ["sid=signed-in; Max-Age=3600; Path=/", "sess=in-memory; Path=/"]);
-    res.setHeader("content-type", "text/html").end(`<title>${req.url}</title>${req.url}`);
-  });
-  await new Promise((r) => web.listen(0, "127.0.0.1", r));
-  const base = `http://127.0.0.1:${web.address().port}`;
-  const dir = mkdtempSync(join(tmpdir(), "runtime-test-"));
-  const cdpPort = await freePort();
-  const displayNo = 60 + (process.pid % 30);
-  const lines = [];
-  let fatal = null;
-  const runtime = createRuntime({
-    profileDir: dir,
-    cdpPort,
-    display: `:${displayNo}`,
-    vncPort: await freePort(),
-    geometry: "800x600",
-    headlessCommand: shell || chromeBin,
-    headlessFlags: shell ? [] : ["--headless=new"],
-    headedCommand: chromeBin,
-    wmConfig: new URL("./openbox-rc.xml", import.meta.url).pathname,
-    onFatal: (code) => (fatal = code),
-    log: (l) => lines.push(l),
-  });
-  const cdp = createCdp(`http://127.0.0.1:${cdpPort}`);
-  const socket = `/tmp/.X11-unix/X${displayNo}`;
-  const pages = async () => tabsOf(await cdp.get("/json/list"));
-  const userAgent = async () => (await cdp.get("/json/version"))["User-Agent"];
-  const cookies = async () => (await cdp.call("Storage.getCookies")).result.cookies.map((c) => `${c.name}=${c.value}`);
-  /** Page.navigate on the tab at `from`. */
-  const navigate = async (from, to) => {
-    const target = (await cdp.get("/json/list")).find((t) => t.url === from);
-    const ws = new WebSocket(target.webSocketDebuggerUrl);
-    await new Promise((r) => (ws.onopen = r));
-    ws.send(JSON.stringify({ id: 1, method: "Page.navigate", params: { url: to } }));
-    await new Promise((r) => (ws.onmessage = (e) => JSON.parse(e.data).id === 1 && r()));
-    ws.close();
-  };
-  /** The page that has the window focus (headed Chrome: the one a person sees). */
-  const focused = async () => {
-    for (const t of (await cdp.get("/json/list")).filter((x) => x.type === "page" && x.url.startsWith("http"))) {
-      const ws = new WebSocket(t.webSocketDebuggerUrl);
-      await new Promise((r) => (ws.onopen = r));
-      ws.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression: "document.hasFocus()", returnByValue: true } }));
-      const value = await new Promise((r) => (ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id === 1) r(m.result.result.value); }));
-      ws.close();
-      if (value) return t.url;
-    }
-    return null;
-  };
-  const settled = async (want) => {
-    for (let i = 0; i < 100; i++) {
-      const now = await pages();
-      if (want.every((u) => now.includes(u))) return now;
-      await new Promise((r) => setTimeout(r, 100));
-    }
-    throw new Error(`tabs never became ${want}`);
-  };
+test("a handoff opened and closed leaves the page as it was: its dialog, its field, its scroll, its history and a link that works once", { skip, timeout: 90_000 }, async () => {
+  const web = await site();
+  const p = await profile({ restMs: 200 });
+  const screen = createScreen({ runtime: p.runtime });
   try {
-    await runtime.start("about:blank");
-    assert.equal(runtime.mode(), "headless");
-    assert.match(await userAgent(), /HeadlessChrome/);
-    assert.equal(existsSync(socket), false, "an idle profile runs no X server");
+    await p.runtime.start();
+    const release = await p.runtime.use(); // the agent's call
+    const id = await p.open(`${web.base}/first`);
+    await p.evaluate(id, `location.href = "${web.base}/once?token=1#step"`);
+    await until("the one-time page", async () => (await p.tabs()).some((t) => t.url.endsWith("/once?token=1#step") && t.title === "/once"));
+    await p.evaluate(id, `document.querySelector("#name").value = "typed by the agent"; scrollTo(0, 1200); document.querySelector("#code").showModal()`);
+    const later = await p.open(`${web.base}/other`); // in front of the page the person is wanted on
+    release();
+    const state = () => p.evaluate(id, `JSON.stringify([document.querySelector("#code").open, document.querySelector("#name").value, scrollY, history.length, document.title])`);
+    const before = await state();
+    assert.deepEqual(JSON.parse(before).slice(0, 2), [true, "typed by the agent"]);
+    const browser = await p.browserId();
+    const swaps = p.seen.swaps;
 
-    await cdp.call("Target.createTarget", { url: `${base}/login` });
-    await cdp.call("Target.createTarget", { url: `${base}/other` });
-    await settled([`${base}/login`, `${base}/other`]);
-    for (let i = 0; i < 100 && !(await cookies()).includes("sess=in-memory"); i++) await new Promise((r) => setTimeout(r, 50));
-    assert.ok((await cookies()).includes("sid=signed-in"));
-    assert.ok((await cookies()).includes("sess=in-memory"));
-    // The agent's last move is on the first tab, not the newest one.
-    await navigate(`${base}/login`, `${base}/login?again`);
-    const before = await settled([`${base}/login?again`, `${base}/other`]);
-    // What the MCP child does at every swap: attach to the tabs and let go. It is not the agent moving a tab.
-    for (const t of (await cdp.get("/json/list")).filter((x) => x.url === `${base}/other`)) {
-      const ws = new WebSocket(t.webSocketDebuggerUrl);
-      await new Promise((r) => (ws.onopen = r));
-      ws.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression: "1" } }));
-      await new Promise((r) => (ws.onmessage = r));
-      ws.close();
-    }
-    await new Promise((r) => setTimeout(r, 300));
-    assert.equal(runtime.orderTabs(await cdp.get("/json/list"))[0].url, `${base}/login?again`, "the live reader is told the tab the agent moved last, not the newest or the last attached");
+    // The address a voice names loses its fragment on the way, and it is the page that is open already.
+    assert.deepEqual((await screen.control({ action: "open", url: `${web.base}/once?token=1` })).body, { ok: true, open: true, navigated: true });
+    await until("the page is the one in front", () => p.evaluate(id, "document.visibilityState === 'visible' && document.hasFocus()"));
+    assert.equal(await state(), before);
+    await screen.control({ action: "close" });
+    await new Promise((r) => setTimeout(r, 1000)); // five times what an idle browser with nothing open is given
+    assert.equal(await state(), before);
 
-    await runtime.toScreen({});
-    assert.equal(runtime.mode(), "headed");
-    assert.equal(existsSync(socket), true, "the handoff has a display");
-    assert.doesNotMatch(await userAgent(), /HeadlessChrome/);
-    const during = await settled(before.filter((u) => u.startsWith(base)));
-    assert.equal(await focused(), `${base}/login?again`, "the page the agent was on is the one in front");
-    assert.equal(during.filter((u) => u.startsWith(base)).length, 2, "the other tab came back too");
-    assert.ok((await cookies()).includes("sid=signed-in"), "the person is still signed in");
-    assert.ok((await cookies()).includes("sess=in-memory"), "and so is the session that only lived in the browser's memory");
-    assert.equal(runtime.orderTabs([{ id: "a" }, { id: "b" }]).length, 2);
-    assert.ok(lines.some((l) => /runtime: screen took \d+ ms/.test(l)), "the time the screen took is logged");
-
-    await runtime.toHeadless();
-    assert.equal(runtime.mode(), "headless");
-    assert.match(await userAgent(), /HeadlessChrome/);
-    assert.equal(existsSync(socket), false, "the display is gone after the handoff");
-    assert.ok((await cookies()).includes("sid=signed-in"), "still signed in after the handoff");
-    assert.ok((await cookies()).includes("sess=in-memory"), "the session cookie came back too");
-    assert.deepEqual((await settled(before.filter((u) => u.startsWith(base)))).filter((u) => u.startsWith(base)).sort(), before.filter((u) => u.startsWith(base)).sort());
-    assert.equal(fatal, null, lines.join("\n"));
-    if (process.env.VERA_TEST_VERBOSE) process.stderr.write(`${lines.filter((l) => l.includes("runtime:")).join("\n")}\n`);
+    assert.equal(await p.browserId(), browser, "one browser throughout");
+    assert.equal(p.seen.swaps, swaps);
+    assert.equal(p.runtime.mode(), "headed");
+    assert.equal(web.asked.get("/once"), 1, "the one-time link was asked for once");
+    assert.deepEqual((await p.tabs()).map((t) => t.id).filter((t) => t === id || t === later).length, 2);
+    assert.equal(p.seen.fatal, null, p.seen.lines.join("\n"));
   } finally {
-    await runtime.stop();
+    screen.close();
+    await p.end();
     web.close();
-    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
-test("a swap that fails goes back to headless on the same tabs, signed in, and says why", { skip, timeout: 60_000 }, async () => {
-  const web = createServer((req, res) => {
-    if (req.url === "/login") res.setHeader("set-cookie", "sess=in-memory; Path=/");
-    res.setHeader("content-type", "text/html").end(req.url);
-  });
-  await new Promise((r) => web.listen(0, "127.0.0.1", r));
-  const base = `http://127.0.0.1:${web.address().port}`;
-  const dir = mkdtempSync(join(tmpdir(), "runtime-test-"));
-  const cdpPort = await freePort();
-  let fatal = null;
-  const runtime = createRuntime({
-    profileDir: dir,
-    cdpPort,
-    display: `:${90 + (process.pid % 9)}`,
-    vncPort: await freePort(),
-    geometry: "800x600",
-    headlessCommand: shell || chromeBin,
-    headlessFlags: shell ? [] : ["--headless=new"],
-    headedCommand: chromeBin,
-    xvncCommand: "false", // a display that dies at once
-    wmConfig: new URL("./openbox-rc.xml", import.meta.url).pathname,
-    onFatal: (code) => (fatal = code),
-  });
-  const cdp = createCdp(`http://127.0.0.1:${cdpPort}`);
-  const urls = async () => tabsOf(await cdp.get("/json/list")).filter((u) => u.startsWith(base)).sort();
+test("a handoff with no address shows the tab the agent worked on last, not the newest or the last attached to", { skip, timeout: 60_000 }, async () => {
+  const web = await site();
+  const p = await profile();
   try {
-    await runtime.start("about:blank");
-    await cdp.call("Target.createTarget", { url: `${base}/login` });
-    await cdp.call("Target.createTarget", { url: `${base}/two` });
-    for (let i = 0; i < 100 && !(await cdp.call("Storage.getCookies")).result.cookies.some((c) => c.name === "sess"); i++) await new Promise((r) => setTimeout(r, 50));
-    await assert.rejects(runtime.toScreen({}), /display/);
-    assert.equal(runtime.mode(), "headless");
-    assert.equal(runtime.switching(), false);
-    for (let i = 0; i < 100 && (await urls()).length < 2; i++) await new Promise((r) => setTimeout(r, 50));
-    assert.deepEqual(await urls(), [`${base}/login`, `${base}/two`], "the tabs came back");
-    assert.ok((await cdp.call("Storage.getCookies")).result.cookies.some((c) => c.name === "sess"), "and the session");
-    assert.equal(fatal, null);
+    await p.runtime.start();
+    const release = await p.runtime.use();
+    const worked = await p.open(`${web.base}/worked`);
+    const newest = await p.open(`${web.base}/newest`);
+    await p.evaluate(worked, `location.href = "${web.base}/worked-again"`);
+    await until("the move", async () => (await p.tabs()).some((t) => t.id === worked && t.title === "/worked-again"));
+    await p.evaluate(newest, "1"); // attaching is not moving
+    assert.deepEqual(await p.runtime.bringForward(), {});
+    await until("the tab the agent moved is in front", () => p.evaluate(worked, "document.visibilityState === 'visible' && document.hasFocus()"));
+    assert.deepEqual(await p.runtime.bringForward(`${web.base}/new-page`), { navigated: true });
+    await until("an address nobody has open gets a tab of its own", async () => (await p.tabs()).some((t) => t.title === "/new-page"));
+    assert.ok((await p.tabs()).some((t) => t.id === worked && t.title === "/worked-again"));
+    release();
   } finally {
-    await runtime.stop();
+    await p.end();
     web.close();
-    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
-test("handoff after handoff keeps the same tabs: a headed session is never restored on top of the reopened ones", { skip, timeout: 120_000 }, async () => {
-  const web = createServer((req, res) => res.setHeader("content-type", "text/html").end(`<title>${req.url}</title>${req.url}`));
-  await new Promise((r) => web.listen(0, "127.0.0.1", r));
-  const base = `http://127.0.0.1:${web.address().port}`;
-  const dir = mkdtempSync(join(tmpdir(), "runtime-test-"));
-  const cdpPort = await freePort();
-  let fatal = null;
-  const runtime = createRuntime({
-    profileDir: dir,
-    cdpPort,
-    display: `:${70 + (process.pid % 9)}`,
-    vncPort: await freePort(),
-    geometry: "800x600",
-    headlessCommand: shell || chromeBin,
-    headlessFlags: shell ? [] : ["--headless=new"],
-    headedCommand: chromeBin,
-    wmConfig: new URL("./openbox-rc.xml", import.meta.url).pathname,
-    onFatal: (code) => (fatal = code),
-  });
-  const cdp = createCdp(`http://127.0.0.1:${cdpPort}`);
-  const mine = async () => (await cdp.get("/json/list")).filter((t) => t.type === "page" && t.url.startsWith(base)).map((t) => t.url).sort();
-  const settled = async (n) => {
-    for (let i = 0; i < 100; i++) {
-      const now = await mine();
-      if (now.length >= n) return now;
-      await new Promise((r) => setTimeout(r, 100));
-    }
-    return mine();
+test("a profile is headless until it is driven, and again once idle with nothing open, with its session cookies", { skip, timeout: 90_000 }, async () => {
+  const web = await site();
+  const p = await profile({ restMs: 300 });
+  try {
+    await p.runtime.start();
+    assert.equal(p.runtime.mode(), "headless");
+    assert.match(await p.userAgent(), /HeadlessChrome/);
+    assert.equal(p.hasDisplay(), false, "a profile nobody drives runs no X server");
+    // A cookie with no expiry lives in the browser's memory only.
+    await p.cdp.call("Storage.setCookies", { cookies: [{ name: "sess", value: "in-memory", url: web.base }] });
+
+    const [one, two] = await Promise.all([p.runtime.use(), p.runtime.use()]);
+    assert.equal(p.runtime.mode(), "headed");
+    assert.equal(p.seen.swaps, 1, "two calls at once make one change");
+    assert.equal(p.hasDisplay(), true);
+    assert.doesNotMatch(await p.userAgent(), /HeadlessChrome/);
+    assert.ok((await p.cookies()).includes("sess=in-memory"));
+    const id = await p.open(`${web.base}/page`);
+    one();
+    two();
+    await new Promise((r) => setTimeout(r, 1200));
+    assert.equal(p.runtime.mode(), "headed", "a page is open");
+
+    await p.cdp.call("Target.createTarget", { url: "about:blank" });
+    await p.cdp.call("Target.closeTarget", { targetId: id });
+    await until("the browser rests", () => p.runtime.mode() === "headless" && !p.runtime.switching());
+    assert.match(await p.userAgent(), /HeadlessChrome/);
+    assert.equal(p.hasDisplay(), false);
+    assert.ok((await p.cookies()).includes("sess=in-memory"));
+
+    (await p.runtime.use())();
+    assert.equal(p.runtime.mode(), "headed", "and it is driven again");
+    assert.equal(p.seen.fatal, null, p.seen.lines.join("\n"));
+  } finally {
+    await p.end();
+    web.close();
+  }
+});
+
+test("a call or an open screen keeps a headed browser from resting, blank as it is", { skip, timeout: 60_000 }, async () => {
+  const p = await profile({ restMs: 300 });
+  const screen = createScreen({ runtime: p.runtime });
+  const stays = async (why) => {
+    await new Promise((r) => setTimeout(r, 1200));
+    assert.equal(p.runtime.mode(), "headed", why);
+    assert.equal(p.runtime.switching(), false, why);
   };
+  const rests = () => until("the browser rests", () => p.runtime.mode() === "headless" && !p.runtime.switching());
   try {
-    await runtime.start("about:blank");
-    for (const path of ["/one", "/two", "/three"]) await cdp.call("Target.createTarget", { url: `${base}${path}` });
-    const want = await settled(3);
-    assert.equal(want.length, 3);
-    for (let cycle = 1; cycle <= 3; cycle++) {
-      // What a closed headed Chrome leaves behind, and restores from at its next start: planted here so that the headed start has to clear it (it did not double the tabs in every environment measured, but it did in a reviewer's).
-      mkdirSync(join(dir, "Default", "Sessions"), { recursive: true });
-      writeFileSync(join(dir, "Default", "Sessions", "planted"), "x");
-      await runtime.toScreen({});
-      assert.equal(existsSync(join(dir, "Default", "Sessions", "planted")), false, `a session left by the last headed Chrome is not there for this one, cycle ${cycle}`);
-      await settled(3);
-      await new Promise((r) => setTimeout(r, 1500)); // a restored session would be on screen by now
-      assert.deepEqual(await mine(), want, `headed, cycle ${cycle}`);
-      await runtime.toHeadless();
-      await settled(3);
-      await new Promise((r) => setTimeout(r, 500));
-      assert.deepEqual(await mine(), want, `headless, cycle ${cycle}`);
-    }
-    assert.equal(fatal, null);
+    await p.runtime.start();
+    const [one, two] = await Promise.all([p.runtime.use(), p.runtime.use()]);
+    one();
+    one(); // letting go twice is letting go once
+    await stays("the second call is still running");
+    two();
+    await rests();
+    await screen.control({ action: "open" });
+    await screen.control({ action: "open" });
+    await stays("a person has the screen");
+    await screen.control({ action: "close" });
+    await rests();
+    assert.equal(p.seen.fatal, null, p.seen.lines.join("\n"));
   } finally {
-    await runtime.stop();
-    web.close();
-    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    screen.close();
+    await p.end();
   }
 });
 
-test("a profile that stays headed starts with a display and a headed Chrome, and neither a handoff nor its end takes them away", { skip, timeout: 90_000 }, async () => {
-  const dir = mkdtempSync(join(tmpdir(), "runtime-headed-"));
-  const cdpPort = await freePort();
-  const displayNo = 30 + (process.pid % 20);
-  let fatal = null;
-  const runtime = createRuntime({
-    profileDir: dir,
-    cdpPort,
-    display: `:${displayNo}`,
-    vncPort: await freePort(),
-    geometry: "800x600",
-    headlessCommand: shell || chromeBin,
-    headlessFlags: shell ? [] : ["--headless=new"],
-    headedCommand: chromeBin,
-    alwaysHeaded: true,
-    wmConfig: new URL("./openbox-rc.xml", import.meta.url).pathname,
-    onFatal: (code) => (fatal = code),
-  });
-  const cdp = createCdp(`http://127.0.0.1:${cdpPort}`);
-  const socket = `/tmp/.X11-unix/X${displayNo}`;
+test("closing the last tab leaves the browser running, on a blank one", { skip, timeout: 60_000 }, async () => {
+  const p = await profile();
   try {
-    await runtime.start("about:blank");
-    assert.equal(runtime.mode(), "headed");
-    assert.equal(existsSync(socket), true, "the display is there from the start");
-    assert.doesNotMatch((await cdp.get("/json/version"))["User-Agent"], /HeadlessChrome/);
-    const pid = (await cdp.get("/json/version")).webSocketDebuggerUrl;
-
-    await runtime.toScreen({});
-    assert.equal(runtime.mode(), "headed");
-    await runtime.toHeadless();
-    assert.equal(runtime.mode(), "headed", "ending a handoff does not send a headed profile back to the shell");
-    assert.equal(existsSync(socket), true);
-    assert.equal((await cdp.get("/json/version")).webSocketDebuggerUrl, pid, "the same browser, not a swap");
-    assert.equal(fatal, null);
+    await p.runtime.start();
+    const release = await p.runtime.use();
+    const browser = await p.browserId();
+    const before = (await p.tabs()).map((t) => t.id);
+    for (const targetId of before) await p.cdp.call("Target.closeTarget", { targetId });
+    await until("a blank tab in its place", async () => {
+      const now = await p.tabs();
+      return now.length === 1 && !before.includes(now[0].id) && now[0].url === "about:blank";
+    });
+    assert.equal(await p.browserId(), browser);
+    assert.equal(p.seen.fatal, null, p.seen.lines.join("\n"));
+    release();
   } finally {
-    await runtime.stop();
-    rmSync(dir, { recursive: true, force: true });
+    await p.end();
+  }
+});
+
+test("a profile that cannot be given a window says why, stays headless and signed in, and lets go", { skip, timeout: 60_000 }, async () => {
+  const p = await profile({ xvncCommand: "false" }); // a display that dies at once
+  try {
+    await p.runtime.start();
+    await p.cdp.call("Storage.setCookies", { cookies: [{ name: "sess", value: "in-memory", url: "http://127.0.0.1/" }] });
+    await assert.rejects(p.runtime.use(), /display/);
+    assert.equal(p.runtime.mode(), "headless");
+    assert.equal(p.runtime.switching(), false);
+    assert.ok((await p.cookies()).includes("sess=in-memory"));
+    assert.equal(p.seen.fatal, null);
+  } finally {
+    await p.end();
+  }
+});
+
+test("a profile starts with no page, whatever session its last headed Chrome left", { skip, timeout: 60_000 }, async () => {
+  const p = await profile();
+  try {
+    await p.runtime.start();
+    mkdirSync(join(p.dir, "Default", "Sessions"), { recursive: true });
+    writeFileSync(join(p.dir, "Default", "Sessions", "planted"), "x");
+    const release = await p.runtime.use();
+    assert.equal(existsSync(join(p.dir, "Default", "Sessions", "planted")), false);
+    assert.deepEqual(urls(await p.tabs()), ["about:blank"]);
+    release();
+  } finally {
+    await p.end();
+  }
+});
+
+test("a profile that stays headed starts with a display and never rests", { skip, timeout: 60_000 }, async () => {
+  const p = await profile({ alwaysHeaded: true, restMs: 100 });
+  try {
+    await p.runtime.start();
+    assert.equal(p.runtime.mode(), "headed");
+    assert.equal(p.hasDisplay(), true, "the display is there from the start");
+    const browser = await p.browserId();
+    (await p.runtime.use())();
+    await new Promise((r) => setTimeout(r, 1000));
+    assert.equal(p.runtime.mode(), "headed");
+    assert.equal(await p.browserId(), browser);
+    assert.equal(p.seen.fatal, null);
+  } finally {
+    await p.end();
   }
 });

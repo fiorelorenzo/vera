@@ -193,7 +193,7 @@ export function createLiveReader({
         const raw = await fetchJson(`${base}/cdp-raw/json/version`);
         const wsUrl = typeof raw?.webSocketDebuggerUrl === "string" ? new URL(raw.webSocketDebuggerUrl) : null;
         if (!wsUrl || wsUrl.protocol !== "ws:" || wsUrl.hostname !== "127.0.0.1" || Number(wsUrl.port) !== p.port) throw new Error("its raw door names no websocket on its own port");
-        rt.conn = await openCdp(wsUrl.href, { headers: { authorization } });
+        rt.conn = await openCdp(wsUrl.href, { headers: { authorization, "x-vera-watch": "1" } });
       }
       rt.connectNote = null;
       return rt.conn;

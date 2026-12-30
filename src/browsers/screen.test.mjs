@@ -183,31 +183,31 @@ test("a front with no screen says so, and refuses an upgrade", async () => {
   await assert.rejects(connectWs(front.address().port, `Bearer ${TOKEN}`), /refused/);
 });
 
-/** A runtime stand-in that records the swaps and can be made to fail. */
+/** A runtime stand-in that counts who holds the browser and can be made to fail. */
 function fakeRuntime() {
-  const calls = [];
-  let mode = "headless";
   const rt = {
-    calls,
+    held: 0,
+    shown: [],
     fail: null,
-    mode: () => mode,
-    switching: () => false,
-    toScreen: async (o) => {
-      calls.push(["screen", o.url]);
+    mode: () => (rt.held ? "headed" : "headless"),
+    use: async () => {
       if (rt.fail) throw new Error(rt.fail);
-      mode = "headed";
-      return o.url ? { navigated: true } : {};
+      rt.held++;
+      let held = true;
+      return () => {
+        if (held) rt.held--;
+        held = false;
+      };
     },
-    toHeadless: async () => {
-      calls.push(["headless"]);
-      if (rt.fail) throw new Error(rt.fail);
-      mode = "headless";
+    bringForward: async (url) => {
+      rt.shown.push(url);
+      return url ? { navigated: true } : {};
     },
   };
   return rt;
 }
 
-test("with a runtime, opening a handoff gives the profile its screen first and closing takes it away after the sockets are cut", async () => {
+test("an open screen holds the browser and shows the page that was asked for; closing cuts the sockets and lets go", async () => {
   const runtime = fakeRuntime();
   const { screen, port } = await setup({ runtime });
   assert.deepEqual((await screen.control({ action: "status" })).body, { ok: true, open: false, clients: 0, mode: "headless" });
@@ -215,18 +215,21 @@ test("with a runtime, opening a handoff gives the profile its screen first and c
 
   const opened = await screen.control({ action: "open", url: "https://example.test/login" });
   assert.deepEqual(opened, { status: 200, body: { ok: true, open: true, navigated: true } });
-  assert.deepEqual(runtime.calls, [["screen", "https://example.test/login"]]);
+  assert.deepEqual(runtime.shown, ["https://example.test/login"]);
+  assert.equal(runtime.held, 1);
   const ws = await connectWs(port);
   assert.ok(ws, "a socket reaches the display once the screen is open");
   ws.close();
+  await screen.control({ action: "open" });
+  assert.equal(runtime.held, 1, "opened again, it is held once");
 
   const closed = await screen.control({ action: "close" });
   assert.deepEqual(closed, { status: 200, body: { ok: true, open: false } });
-  assert.deepEqual(runtime.calls.at(-1), ["headless"]);
+  assert.equal(runtime.held, 0);
   assert.equal(screen.isOpen(), false);
 });
 
-test("a swap that fails is a 502 and leaves no screen open", async () => {
+test("a browser that cannot be given a window is a 502 and leaves no screen open", async () => {
   const runtime = fakeRuntime();
   runtime.fail = "no display";
   const { screen } = await setup({ runtime });
@@ -236,31 +239,32 @@ test("a swap that fails is a 502 and leaves no screen open", async () => {
   assert.equal(screen.isOpen(), false);
 });
 
-test("a handoff nobody closes sends the profile back to headless at its deadline", async () => {
+test("a handoff nobody closes lets go of the browser at its deadline", async () => {
   const runtime = fakeRuntime();
   const { screen } = await setup({ runtime, maxOpenMs: 30 });
   await screen.control({ action: "open" });
-  for (let i = 0; i < 100 && !runtime.calls.some((c) => c[0] === "headless"); i++) await new Promise((r) => setTimeout(r, 20));
-  assert.deepEqual(runtime.calls.at(-1), ["headless"]);
+  for (let i = 0; i < 100 && runtime.held; i++) await new Promise((r) => setTimeout(r, 20));
+  assert.equal(runtime.held, 0);
   assert.equal(screen.isOpen(), false);
 });
 
-test("a close that overtakes a slow open leaves no screen open: the open is refused when its swap ends", async () => {
+test("a close that overtakes a slow open leaves no screen open and nothing held: the open is refused when it ends", async () => {
   const runtime = fakeRuntime();
-  let release;
-  const gate = new Promise((r) => (release = r));
-  const toScreen = runtime.toScreen;
-  runtime.toScreen = async (o) => {
+  let start;
+  const gate = new Promise((r) => (start = r));
+  const use = runtime.use;
+  runtime.use = async () => {
     await gate;
-    return toScreen(o);
+    return use();
   };
   const { screen, port } = await setup({ runtime });
   const slowOpen = screen.control({ action: "open" });
   assert.equal((await screen.control({ action: "status" })).body.open, true, "a screen being started counts as open until it is closed");
   const closing = screen.control({ action: "close" }); // the caller's door timed out and the handoff was ended
-  release();
+  start();
   const [opened] = await Promise.all([slowOpen, closing]);
   assert.equal(opened.status, 409);
+  assert.equal(runtime.held, 0);
   assert.equal(screen.isOpen(), false);
   assert.equal((await screen.control({ action: "status" })).body.open, false);
   await assert.rejects(connectWs(port), /refused/, "no socket reaches the display");

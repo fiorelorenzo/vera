@@ -647,11 +647,11 @@ test("a profile made while a panel is open joins its list on the next refresh, a
 test("the live reader's JSON reads carry the bearer of the profile that answers on the port, and a front's refusal is an error", async () => {
   const { jsonReader } = await import("./live-server.mjs");
   const seen = [];
-  const fetchImpl = async (url, init) => (seen.push(init.headers?.authorization ?? null), init.headers?.authorization === "Bearer ok" ? new Response("[1]") : new Response("{}", { status: 401 }));
+  const fetchImpl = async (url, init) => (seen.push(init.headers ?? null), init.headers?.authorization === "Bearer ok" ? new Response("[1]") : new Response("{}", { status: 401 }));
   const read = jsonReader({ authFor: async (port) => (port === 19601 ? "Bearer ok" : null), fetchImpl });
   assert.deepEqual(await read("http://127.0.0.1:19601/json/list"), [1]);
   await assert.rejects(read("http://127.0.0.1:19602/json/list"), /answered 401/);
-  assert.deepEqual(seen, ["Bearer ok", null]);
+  assert.deepEqual(seen, [{ authorization: "Bearer ok", "x-vera-watch": "1" }, null], "and say that this reader only looks, so it keeps no idle browser headed");
 });
 
 test("the activity feed: who runs, who holds it and when the tabs last moved, with no address, title, history or picture, and no capture ever", async () => {
@@ -733,6 +733,7 @@ test("a container browser: the reader connects through the front's raw door with
   assert.deepEqual(profileOf(state()).tabs.map((t) => [t.title, t.front, t.picture !== null]), [["Tab a", true, true], ["Tab b", false, false]]);
   assert.ok(reader.picture("browser", c.tabs[0].id).buf.equals(FAKE_JPEG));
   assert.deepEqual(c.upgrades.map((u) => u.url), ["/cdp-raw/devtools/browser/FAKE"], "the socket is the one behind the raw door, opened with the bearer");
+  assert.ok(c.upgrades.every((u) => u.watch), "and it says it only looks");
   assert.deepEqual(c.refused, [], "the front turned nothing away");
   const allowed = new Set(["Target.attachToTarget", "Runtime.evaluate", "Page.getNavigationHistory", "Page.captureScreenshot"]);
   assert.deepEqual([...new Set(c.methods())].filter((m) => !allowed.has(m)), [], "through the front too, nothing that opens, closes, focuses or navigates a tab");

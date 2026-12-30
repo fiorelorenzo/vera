@@ -14,7 +14,7 @@ Un browser è solo tuo: lo usano le tue chat, e possono usarlo le tue macchine c
 - Una scheda nella chat mostra la pagina e ogni passo.
 - Il pannello del browser mostra la pagina dal vivo e dice il passo in corso, per esempio "Compilando un campo". Sul telefono lo dice una striscia sopra la casella dei messaggi: toccala per vedere la pagina. **In uso adesso** vuol dire che a muovere quel browser è qualcosa di diverso da questa chat.
 - Un passo rischioso, per esempio pagare, inviare o eliminare, prima chiede a te: vedi [Chiedere di fare qualcosa](asking-and-approving.md).
-- Per fare tu una parte, per esempio entrare in un account, premi **Prendi il controllo** nel pannello del browser, falla, poi restituisci il controllo.
+- Per fare tu una parte, per esempio entrare in un account, premi **Prendi il controllo** nel pannello del browser, falla, poi restituisci il controllo. La pagina resta com'è in entrambi i passaggi: una finestra aperta con un codice, quello che è già compilato, un link che funziona una volta sola.
 
 ## Cosa guarda una volta al giorno
 

@@ -5,7 +5,7 @@
 //
 // Three throwaway profiles of an invented tenant (`homebase`, containers prefixed `proofhs-`) are started from the browser image on this box, handed over one after
 // another with the product's own `requestHandoff`, watched through the product's screen route by a viewer that keeps asking for the whole picture, and closed again.
-// It checks that each opens and closes on its own, that one going back to headless leaves the others open and streaming, and that the full-screen fit and the idle pin
+// It checks that each opens and closes on its own, that closing one leaves the others open and streaming, and that the full-screen fit and the idle pin
 // stay per profile; then it prints memory and CPU for 0, 1, 2 and 3 screens. Its containers, volumes and networks are removed when it ends, however it ends.
 // Nothing of an installation is read or touched.
 import assert from "node:assert/strict";
@@ -265,7 +265,7 @@ try {
 
   assert.deepEqual(await handoff.endHandoff({ profile: "personal" }), { closed: true, profile: "personal" });
   await until("personal's socket to close", () => viewers.personal.socket.destroyed || viewers.personal.socket.readableEnded);
-  await until("personal to be headless again", async () => !(await browsers.isPinned({ name: "personal" })).pinned);
+  await until("personal to be nobody's", async () => !(await browsers.isPinned({ name: "personal" })).pinned);
   assert.equal(await browsers.screenState({ profile: "personal" }), "closed");
   for (const p of ["studio", "chat"]) {
     assert.equal(await browsers.screenState({ profile: p }), "open", `${p} stays open`);
@@ -274,7 +274,7 @@ try {
     await until(`${p} to keep streaming`, () => viewers[p].bytes > bytes);
   }
   assert.deepEqual(handoff.currentHandoffs().map((h) => h.profile).sort(), ["chat", "studio"]);
-  step("personal closed and went back to headless; studio and chat stayed open and streaming");
+  step("personal closed; studio and chat stayed open and streaming");
   rows.push(await measure("after closing one"));
 
   for (const p of ["studio", "chat"]) assert.equal((await handoff.endHandoff({ profile: p })).closed, true);

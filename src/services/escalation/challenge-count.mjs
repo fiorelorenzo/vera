@@ -1,4 +1,4 @@
-// How often each browser profile met a bot challenge, for Settings, Browsers: the owner of a profile that is challenged too often sets it headed (`containerBrowser.headed`).
+// How often each browser profile met a bot challenge, for Settings, Browsers.
 //
 // The browser gate raises one handoff per wall (`browser-gate-route.mjs`, `challenge`: a detection while that profile's handoff is open or cooling down is the same wall and is not
 // counted again) and writes each one here, one JSON line `{ ts, profile }` per detection. The decision log is not the source: it rotates by size and holds every browser call, so a busy

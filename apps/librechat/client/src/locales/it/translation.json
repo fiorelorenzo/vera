@@ -5350,7 +5350,7 @@
   "com_tenant_settings_browsers_headed_badge": "Con finestra",
   "com_tenant_settings_browsers_headed_title": "Finestra del browser",
   "com_tenant_settings_browsers_headed_label": "Tieni questo browser con la finestra",
-  "com_tenant_settings_browsers_headed_help": "Per un sito che sfida di continuo il browser senza finestra, quello di default. Un browser con la finestra usa circa 180 MB in più mentre è attivo. La modifica resta nella barra: salvando si riavvia il servizio del browser, e il browser riparte con la finestra al prossimo utilizzo.",
+  "com_tenant_settings_browsers_headed_help": "Ogni browser ha la finestra mentre è usato o ha una pagina aperta. Questo la tiene anche da fermo, e risponde un po' prima alla chiamata successiva. Un browser con la finestra usa circa 180 MB in più mentre è attivo. La modifica resta nella barra: salvando si riavvia il servizio del browser, e il browser riparte con la finestra al prossimo utilizzo.",
   "com_tenant_settings_browsers_remove": "Rimuovi",
   "com_tenant_settings_browsers_remove_title": "Rimuovere {{name}}?",
   "com_tenant_settings_browsers_remove_step": "Cosa viene eliminato",

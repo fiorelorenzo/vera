@@ -45,7 +45,7 @@ of a turn").
 
 ## Where it runs
 
-One container per profile, named `<prefix><tenant>--<voice>` (prefix `vera-browser-`), started and listed by the `browser-broker` service through `docker-guard` (`src/services/browser-broker/`), with the profile's loopback port from `containerBrowser.voices.<profile>.port`. The image (`deploy/browser-container/`) holds Chrome for Testing, `chrome-devtools-mcp`, a headless Chrome for the idle profile, an X display for the screen handoff and `front.mjs`. Code: `src/browsers/`. State: two named volumes per profile (profile and workspace), and the tenant's master secret from which each profile's bearer is derived. It is given only its own profile volume, a bearer, and an egress sidecar that decides where it can connect; it never sees another profile, a credential of the installation or the Docker socket.
+One container per profile, named `<prefix><tenant>--<voice>` (prefix `vera-browser-`), started and listed by the `browser-broker` service through `docker-guard` (`src/services/browser-broker/`), with the profile's loopback port from `containerBrowser.voices.<profile>.port`. The image (`deploy/browser-container/`) holds Chrome for Testing, `chrome-devtools-mcp`, a headless Chrome for the idle profile, an X display for the driven one and its screen handoff, and `front.mjs`. Code: `src/browsers/`. State: two named volumes per profile (profile and workspace), and the tenant's master secret from which each profile's bearer is derived. It is given only its own profile volume, a bearer, and an egress sidecar that decides where it can connect; it never sees another profile, a credential of the installation or the Docker socket.
 
 ## What the container is
 
@@ -215,7 +215,7 @@ containerBrowser:
   memory: 2g                        # default
   pidsLimit: 512                    # default
   cpus: 2                           # optional
-  headed: [client]                  # optional: profiles whose Chrome stays headed ("Headed profiles")
+  headed: [client]                  # optional: profiles whose Chrome stays headed when idle too ("Headed profiles")
   voices:
     client:                         # a voice of the tenant, or the profile a browser mount drives
       port: 9412                    # host loopback port, fixed: the mount names it
@@ -268,28 +268,32 @@ The `browser-broker` service carries `VERA_TENANT` and resolves its profiles thr
 
 ## The screen a person takes over
 
-A profile has no display until a handoff needs one. `entrypoint.mjs` starts `chrome-headless-shell` (the same Chrome for Testing version as the image's Chrome, pinned with its own checksum, `CHROME_HEADLESS_SHELL_SHA256`
-in the Dockerfile) on the profile's `--user-data-dir`, with its debugging port on the container's loopback. Idle that is about 66 MiB against 243 for a headed Chrome with Xtigervnc and openbox
-(footprint study, section 2.4(d)), and it starts in 0.6 s instead of 2. `runtime.mjs` owns the browser process and the swap:
+A person takes over the browser the agent is using, and gives the same one back: taking control and ending it change nothing on its pages, so an open dialog, a filled field, the scroll, the history and a page that cannot be opened twice are all still there.
 
-- `POST /screen {"action":"open"}` lists the open tabs, starts Xtigervnc (1280x800, no password, the container's own loopback) and openbox **while the shell is still closing** (`Browser.close`, which flushes the cookies;
-  SIGTERM does not), then starts a headed Chrome on the same profile directory with the front tab as its page, and answers; the other tabs are opened behind it afterwards. The front tab is the page of
-  the request's `url` when it has one, otherwise the tab that moved last (created or changed address; attaching to a tab, a page's title settling and a background retitle do not count). A headless shell has no active tab to read, and `/json/list` is newest-created first whatever was used since.
-  The MCP child is stopped when the browser is swapped, and the next call starts one that connects to the new browser.
-- `close` (and the deadline) cuts the sockets at once, then reverses it: tabs listed, headed Chrome closed with `Browser.close`, openbox and Xtigervnc stopped while the headless shell starts on the front tab.
-- What a swap loses is what a profile directory does not hold: each tab's history and scroll position, a half-filled form, and a page that cannot be opened twice (a one-time URL is asked for again). Persistent cookies, storage and logins are the profile's and stay; session cookies (no expiry), which Chrome keeps only in memory, are read before the browser closes and put back before the front tab is opened, so a login kept in one survives. A swap that fails is recovered to headless
-  (the call answers 502); it comes back on the tabs and session cookies it had, and if that fails too, the container exits like it does when Chrome dies. A close that arrives while an open is still starting the screen wins: the open answers 409 and no screen opens. `/health` stays 200 during a swap.
-- Every swap logs one line, `runtime: screen took <n> ms (...)`, with the display's and the shell's close times, the time to the live front tab and the number of tabs that follow, so the wait a person has is measured
-  (`docker logs`). Locally with the real shell and openbox it is 0.6 to 0.7 s; the first three measures on the live installation are in the PR of LOR-1457.
+That is why a driven profile is headed. `entrypoint.mjs` starts `chrome-headless-shell` (the same Chrome for Testing version as the image's Chrome, pinned with its own checksum, `CHROME_HEADLESS_SHELL_SHA256`
+in the Dockerfile) on the profile's `--user-data-dir`, with its debugging port on the container's loopback. Idle that is about 66 MiB against 243 for a headed Chrome with Xtigervnc and openbox
+(footprint study, section 2.4(d)), and it starts in 0.6 s instead of 2. `runtime.mjs` owns the browser process and changes its form only when no page is open:
+
+- **To headed, on the first thing that drives it** (`use`): any request on `/mcp`, a socket or a `/json` request under `/cdp-raw` (closing or activating a tab excepted), or a handoff. Xtigervnc (1280x800, no password, the container's own loopback) and openbox start **while the shell is still closing**
+  (`Browser.close`, which flushes the cookies; SIGTERM does not), then a headed Chrome starts on the same profile directory with a blank page, and the call goes on. The first call after a start waits for it, under a second when the host is not loaded.
+- **Back to headless, once idle with nothing open**: after `BROWSER_REST_MS` (5 minutes) with no call, no socket and no open screen, if every tab is blank. A profile with a page open stays headed until the broker stops its container (`containerBrowser.idleMinutes`).
+- The live panel's reader only looks: it sends `x-vera-watch` and neither makes a browser headed nor keeps it so. Reading or importing cookies (`/cdp`) works in either form and waits for a change to end.
+- A headed browser always has a tab: when the last one is closed a blank one takes its place, where Chrome would end, and the container with it. Chrome does drop the session cookies when its last tab is closed.
+- A change of form carries the session cookies (no expiry), which Chrome keeps only in memory: they are read before the browser closes and put back before any page is opened. Persistent cookies, storage and logins are the profile directory's. The MCP child is stopped with the browser, and the next call starts one that connects to the new browser.
+- A change that fails is recovered to headless and the call that asked for it is answered with the reason (a handoff's is a 502); if that fails too, the container exits like it does when Chrome dies. `/health` stays 200 during a change.
+- Every change logs one line, `runtime: window took <n> ms (...)` or `runtime: headless took <n> ms (...)` (`docker logs`).
+
+`POST /screen {"action":"open"}` holds the browser as it is and puts one page in front: with a `url`, the tab that already shows it (the fragment does not count, `request_handoff` drops it), so what is on it is kept, and a new tab only when none does; without one, the tab that moved last
+(created or changed address; attaching to a tab, a page's title settling and a background retitle do not count). `close` (and the deadline) cuts the sockets at once and lets go of the browser. A close that arrives while an open is still starting the screen wins: the open answers 409 and no screen opens.
+
 - `status` says `mode` (`headless` or `headed`) beside `open` and `clients`, and counts a screen being started as open.
-- The live page frame and the browser panel read the browser over CDP (`Page.captureScreenshot`), which a headless shell answers like a headed Chrome. A headless shell shows every tab as visible and focused, so the live reader
-  (`frontOf`: the visible tab that has focus, else the first) would pick the newest-created tab; the front's `/json/list` therefore lists the runtime's front tab first while the profile is headless (a headed Chrome has real focus and its list is left alone). A swap shows to the reader as a short "not answering", after which it reconnects.
+- The live page frame and the browser panel read the browser over CDP. A change of form shows to the reader as a short "not answering", after which it reconnects.
 - `xrandr` needs the display: it answers 502 while the profile is headless, and the full-screen fit runs after the screen is open.
 
 What leaves the container is the front's one published port, as before. Two things on it concern the screen, and the screen is shut until a handoff opens it
 (`deploy/browser-container/screen.mjs`):
 
-- `POST /screen` (bearer): `{"action":"open","url":"https://..."}` opens the screen (and, for an http(s) page, a new tab on it), `close` shuts it and cuts every socket at once,
+- `POST /screen` (bearer): `{"action":"open","url":"https://..."}` opens the screen (and, for an http(s) page, puts the tab that shows it in front, or a new one when none does), `close` shuts it and cuts every socket at once,
   `status` says whether it is open and how many are watching, and `xrandr` runs one of the six calls the full-screen fit makes (a listing, `--newmode`, `--addmode`,
   `--output --mode`, `--delmode`, `--rmmode`; anything else is a 403). A screen nobody closes shuts itself after an hour, always after the handoff's own deadline.
 - `GET /websockify` (a WebSocket upgrade, the profile's bearer required: the screen is the whole browser, so anything that reached the port while a handoff held the screen could otherwise type into it): the display's RFB stream as binary WebSocket messages, the framing noVNC expects. Refused unless a handoff opened the
@@ -319,28 +323,27 @@ A handoff records the PID namespace it was written in beside its owner's PID. On
 container of its own, where that PID means nothing, so it does not close a handoff for an owner it cannot see: such a handoff ends by its deadline, by "I'm done" or by the
 person's close, never by a reaper that looked up a PID in the wrong namespace.
 
-The cost of a handoff is the swap, about a second or a few on a loaded host, and the lost tab history; in exchange an idle profile holds a headless shell and no X server. A
-browser image built before this change has no screen: `handoff` then says to rebuild it. The fingerprint of a headless shell is not a headed Chrome's (`navigator.webdriver` is true, no plugins, a `HeadlessChrome` user agent),
-so a site that challenges headless browsers sees it until a person takes the screen; the handoff exists for exactly that wall.
+The cost is about 180 MiB more for each profile in use, for as long as it has a page open; a profile that is up with nothing open holds a headless shell and no X server. A
+browser image too old to have a screen makes `handoff` say to rebuild it. No site sees the headless shell's fingerprint (a `HeadlessChrome` user agent), since no page is opened in one.
 
 ### Headed profiles
 
-A site that keeps challenging the headless shell turns every visit into a handoff. `containerBrowser.headed` lists the profiles that stay headed, by profile name (a voice's, the profile a browser mount drives, or one made from Settings):
+Every profile is headed while it is driven. `containerBrowser.headed` lists the profiles that stay headed when idle with nothing open too, which spares their next call the change of form, by profile name (a voice's, the profile a browser mount drives, or one made from Settings):
 
 ```yaml
 containerBrowser:
   headed: [client, shop]
 ```
 
-`docker.mjs` gives a listed profile's container `-e BROWSER_HEADED=1` (the docker guard allows that one value), and `entrypoint.mjs` passes it to the runtime as `alwaysHeaded`: the container starts Xtigervnc and openbox and then the headed Chrome on the profile's volume (`runtime.start`), and no `toHeadless` ever takes them away, so a handoff opens the screen on the browser as it is (no swap, no lost tab history) and closing it leaves the browser headed. The idle form's saving is given up for that profile (about 180 MiB more while it runs; the 2 GiB `--memory` limit already covers a headed Chrome). The flag is part of the container's spec, so a profile whose entry changed is recreated on its next `up` and keeps its volumes: cookies, logins and the rest survive, and the setting survives a restart because it is in the tenant file, not in the container. The name is checked as every profile name is, listed once; whether it names a profile that exists is not (a made profile is not known to the tenant file).
+`docker.mjs` gives a listed profile's container `-e BROWSER_HEADED=1` (the docker guard allows that one value), and `entrypoint.mjs` passes it to the runtime as `alwaysHeaded`: the container starts Xtigervnc and openbox and then the headed Chrome on the profile's volume (`runtime.start`), and nothing takes them away. The idle form's saving is given up for that profile (about 180 MiB more while it runs; the 2 GiB `--memory` limit already covers a headed Chrome). The flag is part of the container's spec, so a profile whose entry changed is recreated on its next `up` and keeps its volumes: cookies, logins and the rest survive, and the setting survives a restart because it is in the tenant file, not in the container. The name is checked as every profile name is, listed once; whether it names a profile that exists is not (a made profile is not known to the tenant file).
 
-Settings, Browsers shows, beside each profile, how many bot challenges it met in the last 7 days (the browser guard's detection, counted per profile by the escalation service; `docs/develop/servers/settings.md`, "A profile that keeps meeting challenges") and, for whoever holds `settings.write`, a checkbox that stages this list in the Settings bar (restart class `service`: only `browser-broker` restarts; the bar says so). A profile is set headed when its count stays high; it is a measure of cost against handoffs, not a promise that a headed Chrome is never challenged.
+Settings, Browsers shows, beside each profile, how many bot challenges it met in the last 7 days (the browser guard's detection, counted per profile by the escalation service; `docs/develop/servers/settings.md`, "A profile that keeps meeting challenges") and, for whoever holds `settings.write`, a checkbox that stages this list in the Settings bar (restart class `service`: only `browser-broker` restarts; the bar says so). The count says which profile meets walls often; the checkbox does not lower it, since a page is opened in a headed Chrome either way.
 
 ### Several screens at once
 
 Each profile has a container, a display and a published port of its own, so several handoffs can be open together, one a profile. `node tools/proofs/handoff-screens-proof.mjs` proves it on real containers from the image on the box: three throwaway profiles are handed over one after another with a viewer on each asking for the whole picture five times a second, one is closed while the others keep streaming, and the fit and the idle pin are checked per profile. It removes what it made.
 
-Measured on 2026-12-22 (`docker stats`, the mean of six readings, blank pages, an 8-core host that was busy with other work, so CPU is indicative):
+Measured on 2026-12-22, when only a profile with a screen open was headed (`docker stats`, the mean of six readings, blank pages, an 8-core host that was busy with other work, so CPU is indicative):
 
 | State | Memory, three browsers | CPU, three browsers | Per profile |
 |---|---|---|---|
@@ -350,7 +353,7 @@ Measured on 2026-12-22 (`docker stats`, the mean of six readings, blank pages, a
 | 3 screens | 1115 MiB | 32% | 459 / 296 / 360 MiB |
 | one closed again | 940 MiB | 27% | 364 / 276 / 300 MiB |
 
-A screen costs about 250 to 350 MiB while it is open. A profile that just went back to headless had not given all of it back a few seconds later (364 MiB against 107 before).
+A headed browser costs about 250 to 350 MiB with its screen watched. A profile that just went back to headless had not given all of it back a few seconds later (364 MiB against 107 before).
 
 ## Profiles made from Settings
 

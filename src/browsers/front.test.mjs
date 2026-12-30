@@ -2,6 +2,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createServer, request as httpRequest } from "node:http";
+import { connect } from "node:net";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -322,10 +323,10 @@ async function startRawChrome() {
   return { server, seen, port, sockets, url: `http://127.0.0.1:${port}` };
 }
 
-async function withRawFront(run) {
+async function withRawFront(run, runtime = null) {
   const chrome = await startRawChrome();
   const stub = createMultiplexer({ command: process.execPath, args: ["-e", "setInterval(() => {}, 1000)"], env: process.env });
-  const raw = createFront({ token: TOKEN, cdpUrl: chrome.url, mcp: stub });
+  const raw = createFront({ token: TOKEN, cdpUrl: chrome.url, mcp: stub, runtime });
   await new Promise((r) => raw.listen(0, "127.0.0.1", r));
   const at = `127.0.0.1:${raw.address().port}`;
   try {
@@ -470,22 +471,99 @@ test("a child with a call in flight is not stopped by the idle timer", async () 
   }
 });
 
-test("/json/list puts the tab the runtime calls front first, and a screen with no opinion leaves the order as Chrome gave it", async () => {
-  const chrome = await startFakeChrome({ pages: [{ url: "https://a.example/", title: "a" }, { url: "https://b.example/", title: "b" }] });
-  const read = async (screen) => {
-    const front = createFront({ token: TOKEN, cdpUrl: chrome.url, mcp, screen });
-    await new Promise((r) => front.listen(0, "127.0.0.1", r));
-    try {
-      const res = await fetch(`http://127.0.0.1:${front.address().port}/json/list`, { headers: { authorization: `Bearer ${TOKEN}` } });
-      return (await res.json()).map((t) => t.url);
-    } finally {
-      front.close();
-    }
+test("what drives the browser holds it while it lasts, and what only looks does not", async () => {
+  const chrome = await startFakeChrome({ pages: [{ url: "https://a.example/", title: "a" }] });
+  const events = [];
+  let held = 0;
+  const runtime = {
+    fail: false,
+    switching: () => false,
+    steady: (work) => (events.push("steady"), work()),
+    use: async () => {
+      if (runtime.fail) throw new Error("no display");
+      events.push("hold");
+      held++;
+      return () => (events.push("release"), held--);
+    },
   };
+  const stub = { handle: async (msg) => (events.push(`mcp held=${held}`), { status: msg.id === undefined ? 202 : 200, body: { jsonrpc: "2.0", id: msg.id, result: {} } }) };
+  const front = createFront({ token: TOKEN, cdpUrl: chrome.url, mcp: stub, runtime });
+  await new Promise((r) => front.listen(0, "127.0.0.1", r));
+  const authorization = `Bearer ${TOKEN}`;
+  const ask = async (path, options = {}) => {
+    events.length = 0;
+    const res = await fetch(`http://127.0.0.1:${front.address().port}${path}`, { ...options, headers: { authorization, ...options.headers } });
+    const text = await res.text();
+    return { status: res.status, text, events: [...events] };
+  };
+  const mcpCall = (msg) => ask("/mcp", { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", ...msg }) });
   try {
-    assert.deepEqual(await read(null), ["https://a.example/", "https://b.example/"]);
-    assert.deepEqual(await read({ orderTabs: (list) => [...list].reverse() }), ["https://b.example/", "https://a.example/"]);
+    assert.deepEqual((await mcpCall({ id: 1, method: "tools/call", params: { name: "x" } })).events, ["hold", "mcp held=1", "release"]);
+    assert.deepEqual((await mcpCall({ method: "notifications/initialized" })).events, ["mcp held=0"]);
+    assert.deepEqual((await ask("/cdp-raw/json/version")).events, ["hold", "release"], "its answer names the browser a client will connect to");
+    assert.deepEqual((await ask("/cdp-raw/json/version", { headers: { "x-vera-watch": "1" } })).events, []);
+    assert.deepEqual((await ask("/json/list")).events, []);
+    assert.deepEqual((await ask("/cdp-raw/json/close/ABC")).events, []);
+    assert.deepEqual((await ask("/cdp", { method: "POST", body: JSON.stringify({ method: "Storage.getCookies" }) })).events, ["steady"]);
+
+    runtime.fail = true;
+    const refused = await mcpCall({ id: 7, method: "tools/call", params: { name: "x" } });
+    assert.deepEqual(refused.events, [], "the browser server is not asked");
+    assert.match(JSON.parse(refused.text).error.message, /no display/);
+    assert.equal(held, 0);
   } finally {
+    front.closeAllConnections();
+    front.close();
     await chrome.close();
   }
+});
+
+test("a raw socket holds the browser until it closes, one that left while the browser was starting holds nothing, and a reader's never does", async () => {
+  let held = 0;
+  let asked = 0;
+  let started = Promise.resolve();
+  const runtime = {
+    switching: () => false,
+    steady: (work) => work(),
+    use: async () => {
+      asked++;
+      held++;
+      await started;
+      return () => held--;
+    },
+  };
+  const until = async (what, check) => {
+    for (let i = 0; i < 200; i++) {
+      if (check()) return;
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    throw new Error(`never happened: ${what}`);
+  };
+  await withRawFront(async ({ chrome, at }) => {
+    const connectRaw = (headers = {}) => new WebSocket(`ws://${at}/cdp-raw/devtools/browser/B1`, { headers: { ...AUTH, ...headers } });
+    const opened = (ws) => new Promise((r, j) => ((ws.onopen = r), (ws.onerror = j)));
+    const reader = connectRaw({ "x-vera-watch": "1" });
+    await opened(reader);
+    assert.equal(asked, 0);
+
+    const ws = connectRaw();
+    await opened(ws);
+    assert.equal(held, 1);
+    for (const socket of chrome.sockets) socket.destroy();
+    await until("the closed socket lets go", () => held === 0);
+
+    let start;
+    started = new Promise((r) => (start = r));
+    const upgrades = chrome.seen.length;
+    const { hostname, port } = new URL(`http://${at}`);
+    const gone = connect({ host: hostname, port: Number(port) });
+    gone.on("error", () => {});
+    gone.write(`GET /cdp-raw/devtools/browser/B1 HTTP/1.1\r\nHost: ${at}\r\nAuthorization: Bearer ${TOKEN}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n`);
+    await until("the socket waits for the browser", () => asked === 2);
+    gone.resetAndDestroy();
+    await new Promise((r) => setTimeout(r, 100));
+    start();
+    await until("it lets go", () => held === 0);
+    assert.equal(chrome.seen.length, upgrades, "Chrome was never asked");
+  }, runtime);
 });

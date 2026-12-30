@@ -6497,7 +6497,7 @@
   "com_tenant_settings_browsers_headed_badge": "Headed",
   "com_tenant_settings_browsers_headed_title": "Browser window",
   "com_tenant_settings_browsers_headed_label": "Keep this browser headed",
-  "com_tenant_settings_browsers_headed_help": "For a site that keeps challenging the default headless browser. A headed browser uses about 180 MB more while it runs. The change waits in the bar: saving restarts the browser service, and the browser is started again headed the next time it is used.",
+  "com_tenant_settings_browsers_headed_help": "Every browser is headed while it is used or has a page open. This one stays so when idle too, and answers its next call a little sooner. A headed browser uses about 180 MB more while it runs. The change waits in the bar: saving restarts the browser service, and the browser is started again headed the next time it is used.",
   "com_tenant_settings_browsers_remove": "Remove",
   "com_tenant_settings_browsers_remove_title": "Remove {{name}}?",
   "com_tenant_settings_browsers_remove_step": "What goes with it",

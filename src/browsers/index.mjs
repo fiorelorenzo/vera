@@ -13,7 +13,7 @@
 // caller of the profile methods is handed.
 //
 // `handoff` and `handoffEnd` open and shut the screen of the container's display (`deploy/browser-container/screen.mjs`):
-// the browser runs headed on an Xtigervnc, and the front serves its VNC stream as a WebSocket only while a handoff is open. The
+// a driven browser runs headed on an Xtigervnc, and the front serves its VNC stream as a WebSocket only while a handoff is open. The
 // result's URL names the published loopback port, which is all the escalation service keeps of it (`screen-route.mjs` bridges the
 // head to it); nothing here mints a link or publishes a port. `screenDriver` is beside them for the full-screen fit
 // (`src/services/escalation/screen-fit.mjs`), which resizes the display and the window through the same door.
