@@ -10,4 +10,5 @@
 ## Checks
 
 - `cd spikes/01-drive-omp && OMP_BIN=<real omp binary> cargo run` drives a real omp with a scripted model and costs nothing. `-- --real <model>` adds one paid turn on the person's own login. `-- --only <words>` runs one check.
+- `cd spikes/02-move-a-job && docker build -t move-a-job . && OMP_BIN=<real omp binary> bun main.ts` moves a job between two containers. It needs Docker and costs nothing.
 - `OMP_BIN` must be the binary itself, not a version manager's shim: the checks give omp a home of its own and a shim does not work there.
