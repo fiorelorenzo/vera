@@ -13,6 +13,7 @@ type Context = {
 	ui: { setStatus(key: string, text: string): void };
 };
 type Host = {
+	on(event: "context", handler: (event: { messages: { role: string; content: unknown }[] }) => { messages: object[] }): void;
 	registerCommand(name: string, command: { description: string; handler(args: string, ctx: Context): Promise<void> }): void;
 	sendUserMessage(text: string, options?: { deliverAs?: "steer" | "followUp" }): void;
 	sendMessage(message: object, options: { deliverAs?: "aside"; triggerTurn: boolean }): void;
@@ -20,7 +21,20 @@ type Host = {
 const text = (value: string) => value.replace(/[&<>]/g, c => `&#${c.charCodeAt(0)};`);
 const attribute = (value: string) => text(value).replace(/"/g, "&#34;");
 
+/** omp opens every file named after an "@" that starts a word. An invisible joiner before it says "not a file name". */
+const JOINER = "\u2060";
+const unjoin = (value: string) => value.replaceAll(`${JOINER}@`, "@");
+
 export default function bridge(omp: Host) {
+	// The model reads the words without the joiner.
+	omp.on("context", event => ({
+		messages: event.messages.map(m => {
+			if (m.role !== "user") return m;
+			if (typeof m.content === "string") return { ...m, content: unjoin(m.content) };
+			if (!Array.isArray(m.content)) return m;
+			return { ...m, content: m.content.map(part => (typeof part.text === "string" ? { ...part, text: unjoin(part.text) } : part)) };
+		}),
+	}));
 	omp.registerCommand("job-message", {
 		description: "Delivers a message from another job",
 		async handler(args, ctx) {
@@ -43,7 +57,7 @@ export default function bridge(omp: Host) {
 		description: "Delivers words of the person exactly as written",
 		async handler(args) {
 			const m = JSON.parse(args) as { text: string; deliverAs?: "steer" | "followUp" };
-			omp.sendUserMessage(m.text, m.deliverAs ? { deliverAs: m.deliverAs } : undefined);
+			omp.sendUserMessage(m.text.replaceAll("@", `${JOINER}@`), m.deliverAs ? { deliverAs: m.deliverAs } : undefined);
 		},
 	});
 	omp.registerCommand("job-report", {

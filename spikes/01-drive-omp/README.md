@@ -2,7 +2,7 @@
 
 **Question.** Can a Rust program run omp through everything a job needs, and can two jobs talk even when they are on different computers or one of them is closed?
 
-**Answer.** Yes. omp 19.9.0 does all of it over its RPC protocol, plus an extension of 60 lines (`bridge.ts`) for four things RPC cannot do.
+**Answer.** Yes. omp 19.9.0 does all of it over its RPC protocol, plus a small extension of ours (`bridge.ts`) for what RPC cannot do.
 
 Run on 30 December 2026, Linux, omp 19.9.0. Twelve checks use a scripted model, so they repeat the same way and cost nothing; one uses a real model on real code.
 
@@ -13,7 +13,7 @@ Run on 30 December 2026, Linux, omp 19.9.0. Twelve checks use a scripted model, 
 |Question|Arrives as a form in HTML; the answer reaches the model|
 |Messages while it works|One enters the work, one waits its turn, one is taken back|
 |Stop|25 ms, and the command really ends|
-|Words that look like commands|Reach the model as written, through the extension|
+|Words that look like commands|`/`, `!`, `$` and `@file` reach the model as written and run or open nothing, through the extension|
 |Helpers (subagents)|Three in parallel, each followed live, one guided, one stopped. A stopped one can be resumed|
 |Background work|A command the job waits for wakes it when it ends|
 |Servers|One stays up between turns, is listed and stopped|
@@ -39,7 +39,7 @@ A message that asks something wakes the job. A note that asks nothing waits ther
 |Gap|What we do|
 |---|---|
 |A prompt starting with `/`, `!` or `$` is a command|`/say {json}` in the extension delivers it as plain words|
-|`@name` in the person's words opens that file by itself, even through the extension|Open. The product has to neutralise it or show it|
+|`@name` in the person's words opens that file by itself|The extension puts an invisible joiner before every `@` and takes it out before the model reads. The check compares what the model received|
 |No list of what runs behind a job|`/job-report` in the extension|
 |A command left behind with `&` is not work in progress: omp calls the job finished while the process still runs, and its end wakes nobody|The app must show it as still running and tell the job when it ends|
 |The list of helpers forgets the ones that finished|Our own record, from the events|

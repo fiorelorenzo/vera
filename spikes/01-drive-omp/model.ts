@@ -3,8 +3,10 @@
  *
  * It follows the last message that holds a script: one step for each line that starts with `@@`.
  * `@@tool {json}` calls a tool, `@@say text` ends the turn. A message without a script gets "ok".
- * It writes `<agentDir>/models.yml`, prints READY and serves until stdin closes.
+ * It writes `<agentDir>/models.yml`, and every text it was given to `asked.jsonl`, prints READY and serves until stdin closes.
  */
+import { appendFile } from "node:fs/promises";
+
 const dir = process.argv[2];
 if (!dir) throw new Error("usage: model.ts <agentDir>");
 type Message = { role: string; content?: unknown; tool_calls?: unknown[] };
@@ -32,7 +34,7 @@ const server = Bun.serve({
 		if (!url.pathname.endsWith("/chat/completions")) return new Response("not found", { status: 404 });
 		const body = (await request.json()) as { messages: Message[] };
 		const next = reply(body.messages);
-		if (process.env.TRACE) await Bun.write(`${dir}/request-${++serial}.json`, JSON.stringify(body, null, 1));
+		await appendFile(`${dir}/asked.jsonl`, body.messages.map(m => `${JSON.stringify(text(m.content))}\n`).join(""));
 		const base = { id: "chatcmpl", object: "chat.completion.chunk", created: 0, model: "scripted" };
 		const delta =
 			"say" in next

@@ -171,12 +171,16 @@ fn literal(w: &World) -> Result<String, Fail> {
 		job.wait(mark, "end of the turn", 30, |f| f["type"] == "agent_end")?;
 	}
 	let users: Vec<String> = job.transcript()?.into_iter().filter(|(r, _)| r == "user").map(|(_, t)| t).collect();
-	need(users == words, format!("the model read {users:?}"))?;
+	need(users.iter().map(|t| t.replace('\u{2060}', "")).eq(words), format!("the record says {users:?}"))?;
+	let asked = std::fs::read_to_string(w.home.join("agent/asked.jsonl"))?;
+	let seen: Vec<Value> = asked.lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
+	need(words.iter().all(|word| seen.iter().filter_map(Value::as_str).any(|t| t == *word || t.ends_with(&format!("\n{word}")))), "the model did not read the words as written")?;
 	need(!dir.join("ran-1").exists() && !dir.join("ran-2").exists(), "something was run")?;
-	let opened = job.client.get_messages()?.into_iter().any(|m| serde_json::to_string(&m).is_ok_and(|t| t.contains("INSIDE-THE-FILE")));
+	let opened = asked.contains("INSIDE-THE-FILE") || job.client.get_messages()?.into_iter().any(|m| serde_json::to_string(&m).is_ok_and(|t| t.contains("INSIDE-THE-FILE")));
+	need(!opened, "a named file was opened by itself")?;
 	// The same words sent as a plain prompt, to know what the bridge protects from.
 	let plain = job.say("/session")?;
-	Ok(format!("five phrases reach the model as written; a named file is opened by itself: {opened}; without the bridge \"/session\" is taken as a command: {}", plain == Some(false)))
+	Ok(format!("five phrases reach the model as written and no file is opened by itself; without the bridge \"/session\" is taken as a command: {}", plain == Some(false)))
 }
 
 fn queue(w: &World) -> Result<String, Fail> {
