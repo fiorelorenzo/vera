@@ -1,0 +1,13 @@
+# AGENTS.md
+
+- This repository is **public**. No client name, no person's data, no key, no internal address, in code, history or fixtures. Invented names only (`example.com`).
+- Text is in English, no em dashes. The interface of the product will be in Italian and English.
+- Decisions and cards live in the team's tracker, not here. A fact a contributor needs goes in this file or in the README beside the code.
+- `spikes/NN-name/` is a trial: one question, the smallest code that answers it, a README with what was measured and what stays unknown. A trial is never imported by the product.
+- `third_party/omp-rpc` is a copy of omp's own Rust client (MIT), from the tag written in its `ORIGIN`. Take a new copy when omp is updated, do not edit it.
+- Never use a self-hosted runner for this repository: anybody can open a pull request.
+
+## Checks
+
+- `cd spikes/01-drive-omp && OMP_BIN=<real omp binary> cargo run` drives a real omp with a scripted model and costs nothing. `-- --real <model>` adds one paid turn on the person's own login. `-- --only <words>` runs one check.
+- `OMP_BIN` must be the binary itself, not a version manager's shim: the checks give omp a home of its own and a shim does not work there.

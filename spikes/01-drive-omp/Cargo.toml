@@ -1,0 +1,11 @@
+[package]
+name = "drive-omp"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+omp-rpc = { path = "../../third_party/omp-rpc" }
+serde_json = "1"
+
+[workspace]
