@@ -1,6 +1,6 @@
 // A PDF made of JPEG pictures, one per page, with no library: what `workspace-tools.mjs` falls back on when the browser cannot print a page itself.
-// `Page.printToPDF` is implemented only by a headless Chrome (chromium issue 40533923), and the product's browser container runs a headful one (a person takes its screen over),
-// so printing answers "not implemented" there; the page's pictures, cut to the height of an A4 page, are the printable copy that remains. The text in it is not selectable.
+// The container's Chrome (158) prints headed as well as headless; an older headed one answered `Page.printToPDF` with "not implemented" (chromium issue 40533923).
+// Where printing fails so, the page's pictures, cut to the height of an A4 page, are the printable copy that remains. The text in it is not selectable.
 //
 // The JPEG is embedded as it is (DCTDecode): the only thing read from it is its size and number of components, from the start-of-frame marker.
 
