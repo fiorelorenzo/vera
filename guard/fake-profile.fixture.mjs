@@ -8,7 +8,7 @@
 //   - what decides the design: the profile's cookie jar. `resources` maps an address to `{ body, status?, headers?, cookie? }`; a resource with `cookie: "sid=abc"` answers 403 unless the jar holds that
 //     cookie, so a byte-identical file proves the browser fetched it with the profile's session and not the shim.
 //   - `probes`: what the page's own read answers each time it is asked (`Runtime.evaluate`), over a clean page; `{ passwordFilled: true }` or a challenge's text changes one answer.
-//   - `printable: false` makes `Page.printToPDF` answer "PrintToPDF is not implemented", which is what a headful Chrome does.
+//   - `printable: false` makes `Page.printToPDF` answer "PrintToPDF is not implemented", which is what an older headed Chrome does.
 //   - `stuck`: pages whose main thread answers nothing, by id (`"busy"`, `"dialog"` or `"crashed"`), as measured on Chrome: `Runtime.evaluate` is never answered and `Inspector.enable` says of a crashed
 //     one that it crashed. `/json/close/<id>` (on a front, `/cdp-raw/json/close/<id>`) closes a tab whatever its state and `onClose(id)` is told; `close: "refused"` answers 500 and `close: "ignored"`
 //     answers 200 and leaves the tab listed.
