@@ -169,7 +169,8 @@ fn literal(w: &World) -> Result<String, Fail> {
 	for said in words {
 		let mark = job.mark();
 		job.say(format!("/say {}", json!({"text": said})))?;
-		job.wait(mark, "end of the turn", 30, |f| f["type"] == "agent_end")?;
+		// Not "agent_end": the settling of this turn would come later and look like the end of the next one.
+		job.wait(mark, "end of the work", 30, |f| f["type"] == "session_settled")?;
 	}
 	let users: Vec<String> = job.transcript()?.into_iter().filter(|(r, _)| r == "user").map(|(_, t)| t).collect();
 	need(users.iter().map(|t| t.replace('\u{2060}', "")).eq(words), format!("the record says {users:?}"))?;

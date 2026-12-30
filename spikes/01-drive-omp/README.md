@@ -44,6 +44,7 @@ A message that asks something wakes the job. A note that asks nothing waits ther
 |A command left behind with `&` is not work in progress: omp calls the job finished while the process still runs, and its end wakes nobody|The app must show it as still running and tell the job when it ends|
 |The list of helpers forgets the ones that finished|Our own record, from the events|
 |Protocol runs start with several settings switched off (advisor, memory, isolation among them)|Every job starts with an explicit settings file|
+|`agent_end` is not the end: `session_settled` of the same turn follows, and is easily taken for the end of the next one|The app waits for `session_settled` before it calls a turn finished|
 |The Rust client blocks its thread|Fine for a trial. The product needs an async one, or a thread per job|
 
 ## Not answered here
