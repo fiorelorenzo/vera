@@ -185,12 +185,12 @@ export function gateHandoffClear(gateUrl, timeoutMs = 3000) {
 
 /**
  * The reader's `fetchJson`, sending the bearer a container browser's front wants for its pages. `authFor(port)` answers an `Authorization` header value or null (a devbox's
- * Chrome is behind a door that admits this service by what it is).
+ * Chrome is behind a door that admits this service by what it is). `x-vera-watch` tells the front that this reader only looks (`deploy/browser-container/front.mjs`): it does not keep an idle browser headed.
  */
 export function jsonReader({ authFor = async () => null, fetchImpl = fetch } = {}) {
   return async (url, timeoutMs = 1500) => {
     const authorization = await authFor(Number(new URL(url).port)).catch(() => null);
-    const r = await fetchImpl(url, { ...(authorization ? { headers: { authorization } } : {}), signal: AbortSignal.timeout(timeoutMs) });
+    const r = await fetchImpl(url, { ...(authorization ? { headers: { authorization, "x-vera-watch": "1" } } : {}), signal: AbortSignal.timeout(timeoutMs) });
     if (!r.ok) throw new Error(`${url} answered ${r.status}`);
     return r.json();
   };

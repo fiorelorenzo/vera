@@ -1,7 +1,7 @@
 // The screen of a container browser, for the person who takes it over.
 //
-// While a handoff is open the container runs its Chrome on an X display served by Xtigervnc (runtime.mjs starts both when it opens and removes them
-// when it closes; until then the profile is a headless shell with no display at all). The VNC server takes no password and
+// A driven browser runs on an X display served by Xtigervnc (runtime.mjs), and a handoff shows that very browser: opening and closing the screen changes nothing on its pages.
+// The VNC server takes no password and
 // listens on the container's own loopback; this file is the only way out of it, and it is shut until a handoff opens it:
 //
 //   escalation service -> 127.0.0.1:<published front port> -> egress sidecar's pipe -> front.mjs -> `GET /websockify`
@@ -123,8 +123,8 @@ export function createDecoder() {
  * @param {(display: string, args: string[]) => Promise<string>} [opts.xrandr]
  * @param {(host: string, port: number) => import("node:net").Socket} [opts.dial]
  * @param {number} [opts.maxOpenMs]
- * @param {{ toScreen: (o: { url?: string }) => Promise<{ navigated?: boolean }>, toHeadless: () => Promise<void>, mode: () => string, switching: () => boolean }} [opts.runtime] - the browser's two forms
- *   (runtime.mjs): opening a handoff gives the profile a display, closing it takes it away. Without one the display is always there.
+ * @param {{ use: () => Promise<() => void>, bringForward: (url?: string) => Promise<{ navigated?: boolean }>, mode: () => string }} [opts.runtime] - the browser (runtime.mjs): an open
+ *   screen holds it headed and as it is. Without one the display is always there.
  * @param {boolean} [opts.refuseLoopback] - a test seam: a test's peer is on loopback
  * @param {(line: string) => void} [opts.log]
  */
@@ -140,6 +140,7 @@ export function createScreen({
 } = {}) {
   let open = false;
   let closes = 0; // counts closes: an open that was overtaken by one must not open the screen when its swap ends
+  let letGo = null; // lets go of the browser the open screen holds (runtime.use)
   let opening = false; // a screen is being started: a person is about to be in the profile, so it counts as open for the idle sweep
   let timer = null;
   const pairs = new Set(); // { client, upstream }
@@ -158,6 +159,8 @@ export function createScreen({
     clearTimeout(timer);
     timer = null;
     cut();
+    letGo?.();
+    letGo = null;
   }
 
   function openScreen() {
@@ -166,7 +169,6 @@ export function createScreen({
     timer = setTimeout(() => {
       log("screen: the handoff was never closed; shut by its deadline");
       close();
-      runtime?.toHeadless().catch((err) => log(`screen: ${err.message}`));
     }, maxOpenMs);
     timer.unref();
   }
@@ -242,31 +244,32 @@ export function createScreen({
     const action = payload?.action;
     if (action === "open") {
       let navigated;
+      let release = null;
       const generation = closes;
       if (runtime) {
         opening = true;
         try {
-          ({ navigated } = await runtime.toScreen({ url: payload.url }));
+          release = await runtime.use();
+          ({ navigated } = await runtime.bringForward(payload.url));
         } catch (err) {
+          release?.();
           return { status: 502, body: { error: `the browser could not be given a screen: ${err.message}` } };
         } finally {
           opening = false;
         }
       }
-      // A close that came while the swap was running (the caller's door timed out and the handoff was ended) has queued the way back to headless behind this swap: no screen opens.
-      if (generation !== closes) return { status: 409, body: { error: "the handoff was closed while its screen was starting" } };
+      // A close that came while the screen was starting (the caller's door timed out and the handoff was ended) wins: no screen opens.
+      if (generation !== closes) {
+        release?.();
+        return { status: 409, body: { error: "the handoff was closed while its screen was starting" } };
+      }
+      letGo?.();
+      letGo = release;
       openScreen();
       return { status: 200, body: { ok: true, open: true, ...(navigated === undefined ? {} : { navigated }) } };
     }
     if (action === "close") {
-      close(); // the sockets are cut at once; the browser goes back to headless after
-      if (runtime) {
-        try {
-          await runtime.toHeadless();
-        } catch (err) {
-          return { status: 502, body: { error: `the browser could not go back to headless: ${err.message}` } };
-        }
-      }
+      close();
       return { status: 200, body: { ok: true, open: false } };
     }
     if (action === "status") return { status: 200, body: { ok: true, open: open || opening, clients: pairs.size, ...(runtime ? { mode: runtime.mode() } : {}) } };
@@ -281,5 +284,5 @@ export function createScreen({
     return { status: 400, body: { error: "unknown action" } };
   }
 
-  return { upgrade, control, close, isOpen: () => open, clients: () => pairs.size, switching: () => runtime?.switching() ?? false, orderTabs: (list) => runtime?.orderTabs?.(list) ?? list };
+  return { upgrade, control, close, isOpen: () => open, clients: () => pairs.size };
 }

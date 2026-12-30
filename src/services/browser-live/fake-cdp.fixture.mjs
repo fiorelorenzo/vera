@@ -60,7 +60,7 @@ export function parseFrames(buffer) {
 export async function startFakeChrome({ tabs, front = null }) {
   const commands = []; // { method, sessionId, params }
   const refused = []; // front mode: { url, code } of every request the front turned away
-  const upgrades = []; // front mode: { url, authorization } of every socket the front admitted
+  const upgrades = []; // front mode: { url, authorization, watch } of every socket the front admitted
   const sockets = new Set();
   const byId = (id) => tabs.find((t) => t.id === id);
   const bySession = (sessionId) => byId(String(sessionId ?? "").replace(/^S-/, ""));
@@ -135,7 +135,7 @@ export async function startFakeChrome({ tabs, front = null }) {
       };
       if (!req.url.startsWith("/cdp-raw/devtools/")) return refuse(404);
       if (req.headers.authorization !== `Bearer ${front.token}`) return refuse(401);
-      upgrades.push({ url: req.url, authorization: req.headers.authorization });
+      upgrades.push({ url: req.url, authorization: req.headers.authorization, watch: req.headers["x-vera-watch"] === "1" });
     }
     connections += 1;
     sockets.add(socket);

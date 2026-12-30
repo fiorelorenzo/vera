@@ -186,7 +186,7 @@ export async function fetchWithSession(conn, url, max = MAX_FILE_BYTES) {
   return { status, headers: resource.headers ?? {}, bytes };
 }
 
-/** The page printed by Chrome (`Page.printToPDF`); rejects where Chrome cannot (a headful one). */
+/** The page printed by Chrome (`Page.printToPDF`); rejects where Chrome cannot (an older headed one). */
 export async function printToPdf(conn, max = MAX_FILE_BYTES) {
   const out = await conn.send("Page.printToPDF", { transferMode: "ReturnAsStream", printBackground: true, preferCSSPageSize: true }, { timeoutMs: 60_000 });
   if (typeof out.stream === "string") return readStream(conn, out.stream, max);

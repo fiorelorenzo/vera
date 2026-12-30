@@ -1,5 +1,5 @@
-// PID 1 of a client voice's browser container. Starts a headless Chrome on the container's own loopback (runtime.mjs: a handoff swaps it for a headed
-// one on a display, and back), waits until it answers CDP, then opens the one published listener (front.mjs). Chrome or the display dying takes the container down with it: a half-alive instance (an MCP front with no
+// PID 1 of a client voice's browser container. Starts a headless Chrome on the container's own loopback (runtime.mjs: the first call swaps it for a headed
+// one on a display, and it goes back when idle with no page open), waits until it answers CDP, then opens the one published listener (front.mjs). Chrome or the display dying takes the container down with it: a half-alive instance (an MCP front with no
 // browser behind it) is worse than a stopped one, because the broker's `up` would see the
 // container and trust it.
 import { createFront, createMultiplexer } from "./front.mjs";
@@ -35,8 +35,9 @@ const runtime = createRuntime({
   geometry: GEOMETRY,
   headlessCommand: env("BROWSER_CHROME_HEADLESS", "/opt/chrome-headless-shell/chrome-headless-shell"),
   headedCommand: env("BROWSER_CHROME", "/opt/chrome/chrome"),
-  // `BROWSER_HEADED=1`: this profile stays headed (`containerBrowser.headed`), for a site that challenges a headless browser too often.
+  // `BROWSER_HEADED=1`: this profile stays headed when idle too (`containerBrowser.headed`).
   alwaysHeaded: process.env.BROWSER_HEADED === "1",
+  restMs: Number(env("BROWSER_REST_MS", String(5 * 60_000))),
   xvncCommand: env("BROWSER_XVNC", "Xtigervnc"),
   wmCommand: env("BROWSER_WM", "openbox"),
   wmConfig: env("BROWSER_WM_CONFIG", "/opt/browser/openbox-rc.xml"),
@@ -66,7 +67,7 @@ mcp = createMultiplexer({
   log,
 });
 const screen = createScreen({ vncPort: VNC_PORT, display: DISPLAY, runtime, log });
-const server = createFront({ token: TOKEN, cdpUrl: CDP_URL, mcp, screen });
+const server = createFront({ token: TOKEN, cdpUrl: CDP_URL, mcp, screen, runtime });
 server.listen(FRONT_PORT, "0.0.0.0", () => log(`front listening on :${FRONT_PORT} (container network only; the host publishes it on 127.0.0.1)`));
 
 // Stopping goes through CDP's Browser.close and waits for the browser, not for the listener (runtime.stop).

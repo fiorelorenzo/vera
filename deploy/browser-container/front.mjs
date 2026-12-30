@@ -27,6 +27,9 @@
 // served. The addresses in Chrome's answers (`webSocketDebuggerUrl`, `devtoolsFrontendUrl`) are rewritten to the front's own base as the caller reached it (its `Host` header and
 // `/cdp-raw`), so a caller only ever sees an address it can use.
 //
+// What drives the browser (a call on `/mcp`, `/json/new` or a socket on the raw door) holds it headed while it lasts (`runtime.use`, runtime.mjs). The live panel's reader only looks, says
+// so with `x-vera-watch`, and holds nothing: a browser with nothing open may go back to headless under it, and it connects again.
+//
 // One unauthenticated path exists:
 //   GET /health        200 once Chrome answers CDP, nothing else in the body
 // `GET /json/version` (Chrome's own answer, minus the websocket URLs) and `GET /json/list` (the open pages: url, title, id) need the bearer like everything else
@@ -76,6 +79,8 @@ const RAW = "/cdp-raw";
 const RAW_JSON_MS = 30_000;
 // What of Chrome's HTTP surface the raw door carries (the rest of it, such as `/json/protocol`, is not for a caller).
 const RAW_JSON_PATH = /^\/json(?:\/(?:version|list|new)|\/(?:close|activate)\/[A-Za-z0-9._-]+)?\/?$/;
+// Of those, what neither opens a page nor hands out an address to drive one with.
+const RAW_IDLE_PATH = /^\/json\/(?:close|activate)\//;
 const RAW_SOCKET_PATH = /^\/devtools\/(?:browser|page)\/[A-Za-z0-9._-]+$/;
 
 const sha = (s) => createHash("sha256").update(s).digest();
@@ -295,14 +300,19 @@ export function rewriteRaw(value, { host, secure }) {
 const callerBase = (req) => ({ host: req.headers.host ?? "localhost", secure: String(req.headers["x-forwarded-proto"] ?? "").split(",")[0].trim() === "https" });
 
 /**
- * @param {{ token: string, cdpUrl: string, mcp: ReturnType<typeof createMultiplexer>, screen?: ReturnType<typeof import("./screen.mjs").createScreen> }} deps
+ * @param {{ token: string, cdpUrl: string, mcp: ReturnType<typeof createMultiplexer>, screen?: ReturnType<typeof import("./screen.mjs").createScreen>,
+ *   runtime?: Pick<ReturnType<typeof import("./runtime.mjs").createRuntime>, "use" | "steady" | "switching"> }} deps - without a `runtime` the browser has one form
  */
-export function createFront({ token, cdpUrl, mcp, screen = null }) {
+export function createFront({ token, cdpUrl, mcp, screen = null, runtime = null }) {
   if (typeof token !== "string" || token.length < 32) throw new Error("front: the bearer token must be at least 32 characters");
 
   const cdp = createCdp(cdpUrl, { callMs: CDP_CALL_MS });
   const cdpGet = cdp.get;
   const cdpCall = cdp.call;
+  const letGo = () => {};
+  const watching = (req) => req.headers["x-vera-watch"] === "1";
+  /** Holds the browser for `req`, unless it only looks. */
+  const hold = (req) => (runtime && !watching(req) ? runtime.use() : Promise.resolve(letGo));
 
   const server = createServer(async (req, res) => {
     const reply = (code, body, headers = {}) => {
@@ -313,8 +323,8 @@ export function createFront({ token, cdpUrl, mcp, screen = null }) {
     const url = new URL(req.url, "http://front.invalid");
     try {
       if (req.method === "GET" && url.pathname === "/health") {
-        // A browser being swapped for the form a handoff needs (runtime.mjs) is not a browser that died: the container must not be taken for dead while it does it.
-        if (screen?.switching?.()) return reply(200, { ok: true });
+        // A browser changing form (runtime.mjs) is not a browser that died: the container must not be taken for dead while it does it.
+        if (runtime?.switching()) return reply(200, { ok: true });
         try {
           await cdpGet("/json/version");
           return reply(200, { ok: true });
@@ -327,7 +337,7 @@ export function createFront({ token, cdpUrl, mcp, screen = null }) {
         if (!bearerMatches(req.headers.authorization, token)) return reply(401, { error: "unauthorized" });
         try {
           const answer = await cdpGet(url.pathname);
-          return reply(200, scrub(url.pathname === "/json/list" && screen?.orderTabs ? screen.orderTabs(answer) : answer));
+          return reply(200, scrub(answer));
         } catch {
           return reply(503, { error: "browser not answering" });
         }
@@ -338,10 +348,14 @@ export function createFront({ token, cdpUrl, mcp, screen = null }) {
         if (!RAW_JSON_PATH.test(inner)) return reply(404, { error: "not a DevTools endpoint this door carries" });
         if (req.method !== "GET" && req.method !== "PUT") return reply(405, { error: "GET or PUT" }, { allow: "GET, PUT" });
         let answer;
+        let release = letGo;
         try {
+          if (!RAW_IDLE_PATH.test(inner)) release = await hold(req);
           answer = await fetch(`${cdpUrl}${inner}${url.search}`, { method: req.method, signal: AbortSignal.timeout(RAW_JSON_MS) });
         } catch (err) {
           return reply(err.name === "TimeoutError" ? 504 : 503, { error: "browser not answering" });
+        } finally {
+          release();
         }
         const text = await answer.text();
         let body = text;
@@ -367,7 +381,8 @@ export function createFront({ token, cdpUrl, mcp, screen = null }) {
         const params = call.params ?? {};
         if (params === null || typeof params !== "object" || Array.isArray(params)) return reply(400, { error: "params is an object" });
         try {
-          return reply(200, await cdpCall(call.method, params));
+          const ask = () => cdpCall(call.method, params);
+          return reply(200, await (runtime ? runtime.steady(ask) : ask()));
         } catch (err) {
           return reply(502, { error: err.message });
         }
@@ -386,7 +401,7 @@ export function createFront({ token, cdpUrl, mcp, screen = null }) {
         if (payload === null || typeof payload !== "object") return reply(400, { error: "body is an object" });
         const out = await screen.control(payload);
         // The page a handoff is for: a new tab in front, so the person lands on it. An http(s) page only; a scheme such as file: or chrome: is never opened.
-        // (With a runtime the swap opened it already, as the front tab, and said so in `navigated`.)
+        // (With a runtime the screen put it in front already, and said so in `navigated`.)
         if (out.status === 200 && payload.action === "open" && out.body.navigated === undefined && typeof payload.url === "string" && /^https?:\/\/\S+$/.test(payload.url)) {
           out.body.navigated = await cdpCall("Target.createTarget", { url: payload.url }).then((r) => !r.error, () => false);
         }
@@ -407,7 +422,21 @@ export function createFront({ token, cdpUrl, mcp, screen = null }) {
         if (err.status === 413) return reply(413, { error: err.message });
         return reply(400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "body is not JSON" } });
       }
-      const out = await mcp.handle(msg, typeof session === "string" ? session : undefined);
+      // Every request holds the browser, the handshake included: the change to headed replaces the MCP child, so it must come before anything is asked of it.
+      let release = letGo;
+      if (msg?.id !== undefined) {
+        try {
+          release = await hold(req);
+        } catch (err) {
+          return reply(200, { jsonrpc: "2.0", id: msg.id, error: { code: -32000, message: `the browser could not be started: ${err.message}` } });
+        }
+      }
+      let out;
+      try {
+        out = await mcp.handle(msg, typeof session === "string" ? session : undefined);
+      } finally {
+        release();
+      }
       return reply(out.status, out.body, out.session ? { "mcp-session-id": out.session } : {});
     } catch (err) {
       return reply(500, { error: err.message });
@@ -427,7 +456,13 @@ export function createFront({ token, cdpUrl, mcp, screen = null }) {
     if (url.pathname.startsWith(`${RAW}/`)) {
       const inner = url.pathname.slice(RAW.length);
       if (!RAW_SOCKET_PATH.test(inner)) return refuse(socket, "404 Not Found");
-      return rawSocket(req, socket, head, `${inner}${url.search}`);
+      socket.on("error", () => socket.destroy());
+      hold(req).then((release) => {
+        if (socket.destroyed) return release();
+        socket.once("close", release);
+        rawSocket(req, socket, head, `${inner}${url.search}`);
+      }, () => refuse(socket, "503 Service Unavailable"));
+      return;
     }
     if (screen) return screen.upgrade(req, socket, head);
     return refuse(socket, "404 Not Found");

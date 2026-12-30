@@ -93,8 +93,8 @@ export const ContainerBrowserSchema = z
     // Minutes without a call after which the broker stops a running profile; the next call wakes it.
     idleMinutes: z.number().int().min(1).default(15),
     voices: z.record(ident("an agent name"), VoiceBrowserSchema),
-    // The profiles whose Chrome stays headed (a window on the container's display, the headless shell never started), by profile name: a voice's, the profile a browser mount drives, or one made
-    // from Settings. A site that keeps challenging a headless browser is the reason to add a profile here; Settings, Browsers shows how often each profile met a challenge and writes this list.
+    // The profiles whose Chrome stays headed when idle too (a window on the container's display, the headless shell never started), by profile name: a voice's, the profile a browser mount drives,
+    // or one made from Settings. Every other profile is headed only while it is driven or has a page open. Settings, Browsers writes this list.
     headed: z.array(ident("a profile name")).default([]),
     // Optional: absent, a made profile still works, on the default ports and with nothing reachable.
     created: CreatedBrowserSchema.optional(),

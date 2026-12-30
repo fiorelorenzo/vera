@@ -1,5 +1,5 @@
 // The proof that a built browser image works on the host's architecture: starts it under the confinement `src/browsers/docker.mjs` gives it, reads a page through the
-// front's `/mcp`, opens the screen as a handoff does and reads a page in the headed Chrome. A failure prints the container's log, which holds what Chrome said.
+// front's `/mcp`, opens and closes the screen as a handoff does and checks that the page the agent left is still as it was. A failure prints the container's log, which holds what Chrome said.
 //   node deploy/browser-container/image-proof.mjs <image>
 import { execFileSync, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -35,6 +35,7 @@ async function readPage(marker) {
   const snapshot = await tool("take_snapshot", pageId ? { pageId: Number(pageId) } : {});
   if (!snapshot.includes(marker)) throw new Error(`the snapshot does not show "${marker}":\n${snapshot}`);
   console.log(`read "${marker}"`);
+  return Number(pageId);
 }
 
 async function healthy() {
@@ -55,11 +56,20 @@ execFileSync(
 );
 try {
   await healthy();
-  await readPage("headless page");
-  await post("/screen", { action: "open" });
-  const { mode } = await post("/screen", { action: "status" });
-  if (mode !== "headed") throw new Error(`after the screen opened the browser is ${mode}`);
-  await readPage("headed page");
+  const modeIs = async (want, when) => {
+    const { mode } = await post("/screen", { action: "status" });
+    if (mode !== want) throw new Error(`${when} the browser is ${mode}`);
+  };
+  await modeIs("headless", "before anything drives it");
+  const pageId = await readPage("the page");
+  await modeIs("headed", "with a page open");
+  const evaluate = (fn) => tool("evaluate_script", { pageId, function: fn });
+  await evaluate("() => { window.left = 'as it was'; }");
+  for (const action of ["open", "close"]) {
+    await post("/screen", { action });
+    if (!(await evaluate("() => window.left")).includes("as it was")) throw new Error(`after the screen's ${action} the page is not the one the agent left`);
+    console.log(`the page is as it was after the screen's ${action}`);
+  }
 } catch (err) {
   console.error(err.message);
   process.exitCode = 1;

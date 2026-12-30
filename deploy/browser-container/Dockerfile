@@ -18,7 +18,7 @@
 # The Debian packages Chrome needs float with the base image's own repository, which is the one
 # thing here that is not byte-pinned; they are runtime libraries, not code this product calls.
 #
-# The screen: a profile runs `chrome-headless-shell` (no display) until a handoff opens one. Then Xtigervnc is the X display a headed Chrome runs on and the VNC server the
+# The screen: a profile runs `chrome-headless-shell` (no display) until something drives it. Then Xtigervnc is the X display a headed Chrome runs on and the VNC server the
 # person is carried from, xrandr resizes it for the full-screen fit, and openbox is what lets a window be maximised to it. Both are Debian packages of the base image's own repository, like the libraries above.
 #
 # The same image also runs the egress sidecar (egress-proxy.mjs): one pin, one build,

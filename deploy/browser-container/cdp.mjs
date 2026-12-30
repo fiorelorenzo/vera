@@ -1,4 +1,4 @@
-// The container's own talk to its Chrome: the HTTP endpoints and one command over the browser's websocket. Used by front.mjs (the doors) and runtime.mjs (the swap
+// The container's own talk to its Chrome: the HTTP endpoints and one command over the browser's websocket. Used by front.mjs (the doors) and runtime.mjs (the change
 // between a headless shell and a headed Chrome). Chrome listens on the container's own loopback only.
 
 /** @param {string} cdpUrl e.g. `http://127.0.0.1:9222` */

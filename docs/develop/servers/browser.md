@@ -1459,21 +1459,21 @@ that profile in control mode. Closing the panel leaves the handoff to its deadli
 **The screen starts as the page, and how long it took is logged.** From the press until the first frame of the screen is drawn the panel
 keeps the last picture of the chosen tab (taken when control was asked for, dimmed) with a pill that names the step; a tab whose picture is
 withheld has the brand mark on the plain box instead. The wait is short because the noVNC chunk is fetched when the button is offered and
-loads while the swap runs, a handoff the stream says is not held is started at once and its answer carries the ticket (one request), and the
+loads while the screen opens, a handoff the stream says is not held is started at once and its answer carries the ticket (one request), and the
 socket opens the moment that answer arrives. Each step is logged, so a slow handoff says where it was slow (`docker logs <head>`, the
 escalation service's `handoff.log` and the browser container's own log):
 
-- the browser container: `runtime: screen took N ms (display a ms and shell closed b ms in parallel, front tab live c ms later, ...)`, the swap
+- the browser container: `runtime: window took N ms (display a ms and shell closed b ms in parallel, headed browser ready c ms later)`, only when nothing had driven the browser yet
   (`docs/develop/servers/browser-container.md`);
 - the escalation service, `handoff.log`: `handoff <id> (<profile>) granted in N ms (slot a, screen b, gate c)`, where `slot` is the `flock`
-  child of `handoff-lock.mjs` (taken without holding the service's event loop) and `screen` is the swap; and on its own log
+  child of `handoff-lock.mjs` (taken without holding the service's event loop) and `screen` is the browser container's answer; and on its own log
   `take control of <profile> granted in N ms (browser a, handoff b)`, `browser` being the start of a profile that was off;
 - the head: `[tenant/browser] handoff of <profile> granted to user <id> in N ms`, and, reported by the page once the first frame is drawn,
   `[tenant/screen] <profile> live in N ms (handoff started; granted a, socket b, connected c, frame d)`. `live in N ms` is the time from the
   press to the drawn screen; the target is a median under 3 s and a slowest under 6 s over ten handoffs
   (`docker logs vera-librechat 2>&1 | grep 'live in'`).
 
-What keeps the steps before the swap short: the profile list a take-control starts with reads the made profiles' volumes side by side (one `docker volume inspect` process each, through the broker), so its time is that of the slowest and not the sum, and probes the tenant file's profiles meanwhile; the screen's headers for a made profile the process has listed do not read the daemon again; and every raw hop of the screen's stream (the container's door, the egress sidecar's pipe, the escalation service's bridge) sets `TCP_NODELAY`, since the stream is small messages that each wait for an answer.
+What keeps the steps before the screen short: the profile list a take-control starts with reads the made profiles' volumes side by side (one `docker volume inspect` process each, through the broker), so its time is that of the slowest and not the sum, and probes the tenant file's profiles meanwhile; the screen's headers for a made profile the process has listed do not read the daemon again; and every raw hop of the screen's stream (the container's door, the egress sidecar's pipe, the escalation service's bridge) sets `TCP_NODELAY`, since the stream is small messages that each wait for an answer.
 
 **"Ho finito".** "Done" in the screen calls the head's `POST /api/tenant/screen/<profile>/done`, which asks the escalation service's
 `/head/screen/done`: a handoff recorded `requestedBy: "person"` is closed at once with the very `endHandoff` the chat's `end_handoff` uses
@@ -1604,7 +1604,7 @@ size, type and sha256 of what was saved.
   **Redirects** are followed inside Chrome's fetch and nothing tells the shim where they went (measured: no `Network` or `Fetch` event is raised for a `loadNetworkResource`, and an in-page `fetch` is stopped by the page's own CSP), so they are bounded by the network path instead: the tool runs only on a container
   browser (the mount holds a bearer), whose Chrome reaches everything through the egress proxy with `--proxy-bypass-list=<-loopback>` (`deploy/browser-container/proxy-flags.mjs`), so a redirect to `127.0.0.1` goes to the proxy, which refuses it. Without that flag Chrome sends loopback straight out and the redirect reached the container's own services
   (`proxy-flags.test.mjs` runs both against a real Chrome). A mount with no bearer (a Chrome with no egress filter) is refused for this tool; printing a page needs no network and still works. The container image must be rebuilt for the flag.
-- **`save_page_pdf_to_workspace({ path?, overwrite?, pageUrl? })`**: `Page.printToPDF` of the page. **Chrome prints only when it is headless** (chromium issue 40533923), and the container's Chrome is headful, so there it answers "not implemented" and the shim takes
+- **`save_page_pdf_to_workspace({ path?, overwrite?, pageUrl? })`**: `Page.printToPDF` of the page. The container's Chrome prints headed too (measured on Chrome 158, 30 December 2026: a PDF with selectable text); one that answers "not implemented", as older headed ones did (chromium issue 40533923), makes the shim take
   the fallback: the page's pictures, cut to A4 proportions (`Page.captureScreenshot` with `captureBeyondViewport`, at most 30 pages), put in a PDF without a library (`guard/image-pdf.mjs`); `via` says `print` or `pictures`, and the text of the second is not selectable.
   The pictures are taken under the rules a frame is: the front is held for the whole of it (another tab brought forward between two shots would be in the file), nobody holds the screen and no typed password is held, and the page is read with the frame probe first (a password field with a value in it, or a bot challenge, means no picture).
   The same checks run again after the last shot and the file is dropped, not uploaded, if anything changed meanwhile. A refusal says why and nothing is saved; with no way to ask, no picture is taken. The name of a printed page is its title with `/` and `\` made `_`, so a page cannot make folders. With several pages open the page is named by `pageUrl`.

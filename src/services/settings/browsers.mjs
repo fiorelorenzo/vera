@@ -303,7 +303,7 @@ export function createBrowsers({ ownChanges = createOwnChangeCount(), file, audi
       voices: mount ? voicesOf(tenant, mount.server, caller.email) : [],
       createdHere,
       kind: createdHere ? "made" : "operator",
-      // Whether its Chrome stays headed (`containerBrowser.headed`), and how many bot challenges it met in the last 7 days: the reason to set it.
+      // Whether its Chrome stays headed when idle too (`containerBrowser.headed`), and how many bot challenges it met in the last 7 days.
       headed: headedList(tenant).includes(info.name),
       challenges7d: Number(challenges?.[info.name]) || 0,
       purpose: typeof record?.purpose === "string" && record.purpose !== "" ? record.purpose : null,
