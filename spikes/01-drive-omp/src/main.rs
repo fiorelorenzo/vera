@@ -128,7 +128,8 @@ fn question(w: &World) -> Result<String, Fail> {
 	] {
 		let mark = job.mark();
 		job.say(format!("{script}\n@@say done"))?;
-		let q = job.wait(mark, "question", 30, |f| f["type"] == "extension_ui_request")?;
+		// omp also sends requests that want no answer, such as a new title.
+		let q = job.wait(mark, "question", 30, |f| f["type"] == "extension_ui_request" && matches!(f["method"].as_str(), Some("ask" | "form" | "select")))?;
 		let method = q["method"].as_str().unwrap_or("?").to_owned();
 		job.answer(match method.as_str() {
 			"ask" => json!({"type": "extension_ui_response", "id": q["id"], "answers": [{"id": q["questions"][0]["id"], "selectedOptions": ["Green"]}]}),
@@ -288,9 +289,17 @@ fn native_messages(w: &World) -> Result<String, Fail> {
 	a.run(format!("@@write {{\"path\":\"agent://{pid}\",\"content\":\"from the first job\"}}\n@@say sent"), 60)?;
 	let got = b.wait(mark, "message", 30, |f| f["type"] == "irc_message")?;
 	need(got.to_string().contains("from the first job"), "the message arrived empty")?;
-	// Anybody on the computer is visible, whatever the project.
-	a.run("@@read {\"path\":\"agent://peers?all\"}\n@@say listed", 60)?;
-	let sees = a.transcript()?.into_iter().any(|(r, t)| r == "toolResult" && t.contains("native-b"));
+	// Anybody on the computer is visible, whatever the project. The list can be late by a few seconds.
+	let mut sees = false;
+	for _ in 0..5 {
+		a.run("@@read {\"path\":\"agent://peers?all\"}\n@@say listed", 60)?;
+		sees = a.transcript()?.into_iter().any(|(r, t)| r == "toolResult" && t.contains("native-b"));
+		if sees {
+			break;
+		}
+		std::thread::sleep(Duration::from_secs(1));
+	}
+	need(sees, "the other project was not visible")?;
 	// A session that is closed cannot be reached.
 	drop(b);
 	std::thread::sleep(Duration::from_secs(1));
@@ -302,7 +311,7 @@ fn native_messages(w: &World) -> Result<String, Fail> {
 	c.run("@@read {\"path\":\"agent://peers?all\"}\n@@say listed", 60)?;
 	let hidden = !c.transcript()?.into_iter().any(|(r, t)| r == "toolResult" && t.contains("native-a"));
 	need(hidden, "the switch does not isolate")?;
-	Ok(format!("works between live sessions; one project sees another: {sees}; a closed session answers \"{}\"; the switch isolates", refused.lines().next().unwrap_or("")))
+	Ok(format!("works between live sessions; one project sees another; a closed session answers \"{}\"; the switch isolates", refused.lines().next().unwrap_or("")))
 }
 
 type Post = Arc<Mutex<Vec<(String, String, String, bool)>>>;
