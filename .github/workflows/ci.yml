@@ -25,7 +25,7 @@ jobs:
       app: ${{ steps.what.outputs.app }}
       trials: ${{ steps.what.outputs.trials }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
       - id: what
@@ -33,13 +33,14 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
-          if [ -n "$BASE" ]; then git diff --name-only "$BASE...HEAD" > changed; else echo .github/workflows/ci.yml > changed; fi
+          # Without the guess of a rename: a file that leaves a folder is a change of that folder too.
+          if [ -n "$BASE" ]; then git -c core.quotePath=false diff --no-renames --name-only "$BASE...HEAD" > changed; else echo .github/workflows/ci.yml > changed; fi
           cat changed
           # A change to the checks themselves runs all of them.
           is() { if grep -qE "^(\.github/workflows/ci\.yml$|$2)" changed; then echo "$1=true"; else echo "$1=false"; fi >> "$GITHUB_OUTPUT"; }
           is rust 'crates/|Cargo\.|\.cargo/|clippy\.toml|rust-toolchain|scripts/|packages/client/src/generated/'
           is web 'packages/|apps/|scripts/|package\.json|pnpm-|biome\.json|tsconfig|vitest'
-          is app 'apps/|crates/(protocol|domain)/|Cargo\.|\.cargo/|rust-toolchain'
+          is app 'apps/|crates/(protocol|domain|device)/|Cargo\.|\.cargo/|rust-toolchain|pnpm-'
           is trials 'spikes/'
 
   secrets:
@@ -49,7 +50,7 @@ jobs:
       GITLEAKS_VERSION: 8.30.1
       GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
       - name: Install the pinned gitleaks
@@ -63,7 +64,11 @@ jobs:
         run: '"$RUNNER_TEMP/gitleaks" dir . --redact --no-banner'
       - name: No key in what this pull request adds
         if: github.event_name == 'pull_request'
-        run: '"$RUNNER_TEMP/gitleaks" git . --redact --no-banner --log-opts "origin/${{ github.base_ref }}..HEAD --first-parent"'
+        # The commits themselves and not only their sum: a key added by one and removed by the next stays in the history.
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: '"$RUNNER_TEMP/gitleaks" git . --redact --no-banner --log-opts "$BASE..$HEAD"'
 
   web:
     needs: changes
@@ -71,9 +76,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
           cache: pnpm
@@ -97,15 +102,16 @@ jobs:
     env:
       VERA_TEST_DATABASE: postgres://postgres:test@127.0.0.1:5432/postgres
     steps:
-      - uses: actions/checkout@v7
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo fmt --check
       - run: cargo clippy --workspace --exclude vera-app --all-targets --locked
-      - run: cargo test --workspace --exclude vera-app --locked
+      # Before the tests, which write the types again and would hide old ones.
       - name: The types of the interface are the ones of the protocol
         run: node scripts/types.mjs --check
+      - run: cargo test --workspace --exclude vera-app --locked
       - name: The server and the runner do not carry the app
         run: |
           for program in vera-server vera-runner; do
@@ -123,16 +129,16 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: What Tauri needs on Linux
         if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libwebkit2gtk-4.1-dev librsvg2-dev
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
           cache: pnpm
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: pnpm install --frozen-lockfile
@@ -147,7 +153,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: The trial app still type-checks
         working-directory: spikes/08-one-app
         run: npm ci --no-audit --no-fund && npx tsc

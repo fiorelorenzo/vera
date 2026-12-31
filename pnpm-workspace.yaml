@@ -6,6 +6,7 @@ verifyDepsBeforeRun: install
 allowBuilds:
   esbuild: true
 catalog:
+  "@types/node": 26.6.12
   "@types/react": 19.3.4
   "@types/react-dom": 19.3.0
   happy-dom: 21.0.4

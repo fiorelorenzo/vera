@@ -1,0 +1,546 @@
+//! The copy on the device: SQLite, with everything a person wrote sealed one value at a time.
+//!
+//! Sealing values and not the whole file keeps the build to the plain SQLite that compiles everywhere and a cipher
+//! written in Rust, with no OpenSSL to build for phones. What stays readable is ids, numbers, sizes and whether a
+//! message is still waiting; titles, texts, names and authors are not.
+
+use std::fmt;
+use std::path::Path;
+use std::time::Duration;
+
+use chacha20poly1305::aead::{Aead, KeyInit, Payload};
+use chacha20poly1305::{XChaCha20Poly1305, XNonce};
+use rusqlite::{
+    Connection, ErrorCode, OptionalExtension, Transaction, TransactionBehavior, params,
+};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+use vera_protocol::{
+    AccountId, ConversationId, Event, FromDevice, MessageId, Piece, Refusal, Space, Summary, What,
+};
+
+use crate::Error;
+
+/// The secret that opens a copy. The caller keeps it, in the keychain of the system.
+#[derive(Clone)]
+pub struct Key([u8; 32]);
+
+impl Key {
+    pub fn new(bytes: [u8; 32]) -> Self {
+        Self(bytes)
+    }
+
+    pub fn generate() -> Result<Self, Error> {
+        let mut bytes = [0; 32];
+        getrandom::fill(&mut bytes).map_err(|_| Error::Random)?;
+        Ok(Self(bytes))
+    }
+
+    pub fn as_bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
+}
+
+impl fmt::Debug for Key {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Key")
+    }
+}
+
+/// What the person asked for that the server has not confirmed yet, or has refused.
+#[derive(Debug, Clone)]
+pub(crate) struct Item {
+    /// A `Say` or a `Start`.
+    pub send: FromDevice,
+    /// When it was written, in milliseconds since 1970.
+    pub at: i64,
+    /// The server has it as this event, which has not arrived yet.
+    pub taken: Option<i64>,
+    pub refused: Option<Refusal>,
+}
+
+impl Item {
+    /// What tells it apart: its conversation, and the message of a `Say` or the conversation again of a `Start`. The id
+    /// of a message is one only in its conversation.
+    pub fn key(&self) -> (ConversationId, Uuid) {
+        let id = match &self.send {
+            FromDevice::Say { message, .. } => message.0,
+            _ => self.conversation().0,
+        };
+        (self.conversation(), id)
+    }
+
+    pub fn conversation(&self) -> ConversationId {
+        match &self.send {
+            FromDevice::Say { conversation, .. }
+            | FromDevice::Start { conversation, .. }
+            | FromDevice::Read { conversation, .. } => *conversation,
+            // Nothing else is ever queued.
+            FromDevice::Hello { .. } => ConversationId(Uuid::nil()),
+        }
+    }
+
+    pub fn is_start(&self) -> bool {
+        matches!(self.send, FromDevice::Start { .. })
+    }
+
+    /// Still has to reach the server.
+    pub fn to_send(&self) -> bool {
+        self.taken.is_none() && self.refused.is_none()
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct Queued<S> {
+    at: i64,
+    send: S,
+}
+
+const TABLES: &str = "
+    CREATE TABLE IF NOT EXISTS about (name TEXT PRIMARY KEY, value BLOB NOT NULL) WITHOUT ROWID;
+    -- `unread` names the program that wrote events of it that it could not understand.
+    CREATE TABLE IF NOT EXISTS conversation (id BLOB PRIMARY KEY, summary BLOB NOT NULL, unread TEXT) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS event (
+        conversation BLOB NOT NULL, n INTEGER NOT NULL, message BLOB, body BLOB NOT NULL, PRIMARY KEY (conversation, n)
+    ) WITHOUT ROWID;
+    CREATE INDEX IF NOT EXISTS event_message ON event (conversation, message);
+    -- The answers that are being written, and what has come of their text.
+    CREATE TABLE IF NOT EXISTS answer (
+        conversation BLOB NOT NULL, message BLOB NOT NULL, PRIMARY KEY (conversation, message)
+    ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS piece (
+        conversation BLOB NOT NULL, message BLOB NOT NULL, until INTEGER NOT NULL, body BLOB NOT NULL,
+        PRIMARY KEY (conversation, message, until)
+    ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS queue (
+        seq INTEGER PRIMARY KEY, id BLOB NOT NULL, conversation BLOB NOT NULL, body BLOB NOT NULL,
+        taken INTEGER, refused TEXT, UNIQUE (conversation, id)
+    );
+";
+
+/// Seals and opens values. Each is bound to the row it is in, so that it cannot be moved to another.
+struct Seal(XChaCha20Poly1305);
+
+impl Seal {
+    fn place(table: &str, id: &[u8], n: i64) -> Vec<u8> {
+        [table.as_bytes(), &[0], id, &n.to_be_bytes()].concat()
+    }
+
+    fn close(&self, place: &[u8], value: &impl Serialize) -> Result<Vec<u8>, Error> {
+        let plain = serde_json::to_vec(value).map_err(|_| Error::Damaged)?;
+        let mut nonce = [0; 24];
+        getrandom::fill(&mut nonce).map_err(|_| Error::Random)?;
+        let sealed = self
+            .0
+            .encrypt(
+                &XNonce::from(nonce),
+                Payload {
+                    msg: &plain,
+                    aad: place,
+                },
+            )
+            .map_err(|_| Error::Damaged)?;
+        Ok([nonce.as_slice(), &sealed].concat())
+    }
+
+    fn open<T: DeserializeOwned>(&self, place: &[u8], blob: &[u8]) -> Result<T, Error> {
+        let (nonce, sealed) = blob.split_first_chunk::<24>().ok_or(Error::Damaged)?;
+        let plain = self
+            .0
+            .decrypt(
+                &XNonce::from(*nonce),
+                Payload {
+                    msg: sealed,
+                    aad: place,
+                },
+            )
+            .map_err(|_| Error::Damaged)?;
+        serde_json::from_slice(&plain).map_err(|_| Error::Damaged)
+    }
+}
+
+pub(crate) struct Store {
+    db: Connection,
+    seal: Seal,
+}
+
+impl Store {
+    pub fn open(path: &Path, key: &Key) -> Result<Self, Error> {
+        Self::open_locked(path, key).map_err(|error| match &error {
+            Error::Storage(cause)
+                if matches!(
+                    cause.sqlite_error_code(),
+                    Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked)
+                ) =>
+            {
+                Error::InUse
+            }
+            _ => error,
+        })
+    }
+
+    /// Takes the copy for this process alone, before anything of it is read: two would each keep their own queue and
+    /// count, and write over one another.
+    fn open_locked(path: &Path, key: &Key) -> Result<Self, Error> {
+        let mut db = Connection::open(path)?;
+        let seal = Seal(XChaCha20Poly1305::new(&key.0.into()));
+        // A program that is just closing is given a moment.
+        db.busy_timeout(Duration::from_secs(1))?;
+        // What is erased is overwritten, and a commit is on disk before anything is said about it.
+        db.execute_batch(
+            "PRAGMA locking_mode = EXCLUSIVE; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;
+             PRAGMA secure_delete = ON;",
+        )?;
+        // In this mode the lock that the first writer takes stays until the connection closes.
+        let tx = db.transaction_with_behavior(TransactionBehavior::Exclusive)?;
+        tx.execute_batch(TABLES)?;
+        let place = Seal::place("about", b"check", 0);
+        let check: Option<Vec<u8>> = tx
+            .query_row("SELECT value FROM about WHERE name = 'check'", [], |row| {
+                row.get(0)
+            })
+            .optional()?;
+        match check {
+            Some(blob) => {
+                seal.open::<()>(&place, &blob)
+                    .map_err(|_| Error::WrongKey)?;
+            }
+            None => {
+                tx.execute(
+                    "INSERT INTO about (name, value) VALUES ('check', ?)",
+                    [seal.close(&place, &())?],
+                )?;
+            }
+        }
+        tx.commit()?;
+        Ok(Self { db, seal })
+    }
+
+    /// Everything written by `change` is on disk together, or none of it.
+    pub fn write<T>(
+        &mut self,
+        change: impl FnOnce(&Writing<'_>) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let writing = Writing {
+            tx: self.db.transaction()?,
+            seal: &self.seal,
+        };
+        let done = change(&writing)?;
+        writing.tx.commit()?;
+        Ok(done)
+    }
+
+    /// Text that is still arriving is written without waiting for the disk: it survives the app being stopped, and
+    /// after a power cut the server has it anyway.
+    pub fn piece(
+        &mut self,
+        conversation: ConversationId,
+        message: MessageId,
+        until: u64,
+        text: &str,
+    ) -> Result<(), Error> {
+        let (talk, message) = (conversation.0.as_bytes(), message.0.as_bytes());
+        let place = Seal::place("piece", &[*talk, *message].concat(), until as i64);
+        let body = self.seal.close(&place, &text)?;
+        self.db.execute_batch("PRAGMA synchronous = NORMAL")?;
+        let done = self
+            .db
+            .prepare_cached(
+                "INSERT OR REPLACE INTO piece (conversation, message, until, body) VALUES (?, ?, ?, ?)",
+            )
+            .and_then(|mut insert| insert.execute(params![talk, message, until as i64, body]));
+        self.db.execute_batch("PRAGMA synchronous = FULL")?;
+        done?;
+        Ok(())
+    }
+
+    /// Leaves nothing of what was erased in the log beside the database.
+    pub fn scrub(&self) -> Result<(), Error> {
+        self.db
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
+        Ok(())
+    }
+
+    fn about<T: DeserializeOwned>(&self, name: &str) -> Result<Option<T>, Error> {
+        let blob: Option<Vec<u8>> = self
+            .db
+            .query_row("SELECT value FROM about WHERE name = ?", [name], |row| {
+                row.get(0)
+            })
+            .optional()?;
+        blob.map(|blob| {
+            self.seal
+                .open(&Seal::place("about", name.as_bytes(), 0), &blob)
+        })
+        .transpose()
+    }
+
+    pub fn account(&self) -> Result<Option<AccountId>, Error> {
+        self.about("account")
+    }
+
+    pub fn spaces(&self) -> Result<Vec<Space>, Error> {
+        Ok(self.about("spaces")?.unwrap_or_default())
+    }
+
+    /// Every conversation, with the number of the last event held of it and who could not read some of it.
+    pub fn conversations(&self) -> Result<Vec<(Summary, i64, Option<String>)>, Error> {
+        let mut select = self.db.prepare(
+            "SELECT id, summary, (SELECT COALESCE(MAX(n), 0) FROM event WHERE conversation = conversation.id), unread
+             FROM conversation",
+        )?;
+        let mut rows = select.query([])?;
+        let mut all = Vec::new();
+        while let Some(row) = rows.next()? {
+            let id: [u8; 16] = row.get(0)?;
+            let blob: Vec<u8> = row.get(1)?;
+            let place = Seal::place("conversation", &id, 0);
+            all.push((self.seal.open(&place, &blob)?, row.get(2)?, row.get(3)?));
+        }
+        Ok(all)
+    }
+
+    pub fn events(&self, conversation: ConversationId) -> Result<Vec<Event>, Error> {
+        let mut select = self
+            .db
+            .prepare_cached("SELECT n, body FROM event WHERE conversation = ? ORDER BY n")?;
+        let mut rows = select.query([conversation.0.as_bytes()])?;
+        let mut all = Vec::new();
+        while let Some(row) = rows.next()? {
+            let place = Seal::place("event", conversation.0.as_bytes(), row.get(0)?);
+            all.push(self.seal.open(
+                &place,
+                row.get_ref(1)?.as_blob().map_err(|_| Error::Damaged)?,
+            )?);
+        }
+        Ok(all)
+    }
+
+    /// The answers being written, each with how many bytes of its text are here.
+    pub fn answers(&self) -> Result<Vec<(ConversationId, MessageId, u64)>, Error> {
+        let mut select = self.db.prepare(
+            "SELECT conversation, message, (SELECT COALESCE(MAX(until), 0) FROM piece
+                 WHERE conversation = answer.conversation AND message = answer.message)
+             FROM answer",
+        )?;
+        let all = select.query_map([], |row| {
+            Ok((
+                ConversationId(Uuid::from_bytes(row.get(0)?)),
+                MessageId(Uuid::from_bytes(row.get(1)?)),
+                row.get::<_, i64>(2)? as u64,
+            ))
+        })?;
+        Ok(all.collect::<Result<_, _>>()?)
+    }
+
+    pub fn pieces(
+        &self,
+        conversation: ConversationId,
+        message: MessageId,
+    ) -> Result<Vec<Piece>, Error> {
+        let mut select = self.db.prepare_cached(
+            "SELECT until, body FROM piece WHERE conversation = ? AND message = ? ORDER BY until",
+        )?;
+        let key = [*conversation.0.as_bytes(), *message.0.as_bytes()].concat();
+        let mut rows = select.query([conversation.0.as_bytes(), message.0.as_bytes()])?;
+        let mut all = Vec::new();
+        while let Some(row) = rows.next()? {
+            let until: i64 = row.get(0)?;
+            let place = Seal::place("piece", &key, until);
+            let blob: Vec<u8> = row.get(1)?;
+            let text: String = self.seal.open(&place, &blob)?;
+            all.push(Piece {
+                message,
+                from: until as u64 - text.len() as u64,
+                text,
+            });
+        }
+        Ok(all)
+    }
+
+    /// In the order they were written.
+    pub fn queue(&self) -> Result<Vec<Item>, Error> {
+        let mut select = self
+            .db
+            .prepare("SELECT conversation, id, body, taken, refused FROM queue ORDER BY seq")?;
+        let mut rows = select.query([])?;
+        let mut all = Vec::new();
+        while let Some(row) = rows.next()? {
+            let conversation: [u8; 16] = row.get(0)?;
+            let id: [u8; 16] = row.get(1)?;
+            let blob: Vec<u8> = row.get(2)?;
+            let place = Seal::place("queue", &[conversation, id].concat(), 0);
+            let queued: Queued<FromDevice> = self.seal.open(&place, &blob)?;
+            let refused: Option<String> = row.get(4)?;
+            all.push(Item {
+                send: queued.send,
+                at: queued.at,
+                taken: row.get(3)?,
+                refused: refused
+                    .map(|why| serde_json::from_str(&why).map_err(|_| Error::Damaged))
+                    .transpose()?,
+            });
+        }
+        Ok(all)
+    }
+}
+
+pub(crate) struct Writing<'a> {
+    tx: Transaction<'a>,
+    seal: &'a Seal,
+}
+
+impl Writing<'_> {
+    fn run(&self, sql: &str, params: impl rusqlite::Params) -> Result<(), Error> {
+        self.tx.prepare_cached(sql)?.execute(params)?;
+        Ok(())
+    }
+
+    fn set_about(&self, name: &str, value: &impl Serialize) -> Result<(), Error> {
+        let blob = self
+            .seal
+            .close(&Seal::place("about", name.as_bytes(), 0), value)?;
+        self.run(
+            "INSERT OR REPLACE INTO about (name, value) VALUES (?, ?)",
+            params![name, blob],
+        )
+    }
+
+    pub fn account(&self, account: AccountId) -> Result<(), Error> {
+        self.set_about("account", &account)
+    }
+
+    pub fn spaces(&self, spaces: &[Space]) -> Result<(), Error> {
+        self.set_about("spaces", &spaces)
+    }
+
+    pub fn conversation(&self, summary: &Summary) -> Result<(), Error> {
+        let id = summary.id.0.as_bytes();
+        let blob = self
+            .seal
+            .close(&Seal::place("conversation", id, 0), summary)?;
+        self.run(
+            "INSERT INTO conversation (id, summary) VALUES (?, ?)
+             ON CONFLICT (id) DO UPDATE SET summary = excluded.summary",
+            params![id, blob],
+        )
+    }
+
+    pub fn unread(&self, conversation: ConversationId, by: &str) -> Result<(), Error> {
+        self.run(
+            "UPDATE conversation SET unread = ? WHERE id = ?",
+            params![by, conversation.0.as_bytes()],
+        )
+    }
+
+    /// Erases what is held of a conversation, to read it again. The queue is looked after by the caller.
+    pub fn empty(&self, conversation: ConversationId) -> Result<(), Error> {
+        let id = [conversation.0.as_bytes()];
+        self.run("DELETE FROM piece WHERE conversation = ?", id)?;
+        self.run("DELETE FROM answer WHERE conversation = ?", id)?;
+        self.run("DELETE FROM event WHERE conversation = ?", id)?;
+        self.run("UPDATE conversation SET unread = NULL WHERE id = ?", id)
+    }
+
+    /// Erases a conversation and what is held of it.
+    pub fn forget(&self, conversation: ConversationId) -> Result<(), Error> {
+        self.empty(conversation)?;
+        self.run(
+            "DELETE FROM conversation WHERE id = ?",
+            [conversation.0.as_bytes()],
+        )
+    }
+
+    pub fn has_message(
+        &self,
+        conversation: ConversationId,
+        message: MessageId,
+    ) -> Result<bool, Error> {
+        Ok(self
+            .tx
+            .prepare_cached("SELECT 1 FROM event WHERE conversation = ? AND message = ?")?
+            .exists([conversation.0.as_bytes(), message.0.as_bytes()])?)
+    }
+
+    pub fn event(&self, conversation: ConversationId, event: &Event) -> Result<(), Error> {
+        let id = conversation.0.as_bytes();
+        let blob = self.seal.close(&Seal::place("event", id, event.n), event)?;
+        let message = match &event.what {
+            What::Said { message, .. } | What::Began { message, .. } => Some(message.0.as_bytes()),
+            What::Ended { .. } | What::Unknown => None,
+        };
+        self.run(
+            "INSERT OR REPLACE INTO event (conversation, n, message, body) VALUES (?, ?, ?, ?)",
+            params![id, event.n, message, blob],
+        )
+    }
+
+    pub fn answer_began(
+        &self,
+        conversation: ConversationId,
+        message: MessageId,
+    ) -> Result<(), Error> {
+        self.run(
+            "INSERT OR REPLACE INTO answer (conversation, message) VALUES (?, ?)",
+            [conversation.0.as_bytes(), message.0.as_bytes()],
+        )
+    }
+
+    pub fn answer_ended(
+        &self,
+        conversation: ConversationId,
+        message: MessageId,
+    ) -> Result<(), Error> {
+        let key = [conversation.0.as_bytes(), message.0.as_bytes()];
+        self.run(
+            "DELETE FROM piece WHERE conversation = ? AND message = ?",
+            key,
+        )?;
+        self.run(
+            "DELETE FROM answer WHERE conversation = ? AND message = ?",
+            key,
+        )
+    }
+
+    pub fn enqueue(&self, item: &Item) -> Result<(), Error> {
+        let (conversation, id) = item.key();
+        let (conversation, id) = (conversation.0.as_bytes(), id.as_bytes());
+        let queued = Queued {
+            at: item.at,
+            send: &item.send,
+        };
+        let place = Seal::place("queue", &[*conversation, *id].concat(), 0);
+        let blob = self.seal.close(&place, &queued)?;
+        self.run(
+            "INSERT INTO queue (conversation, id, body) VALUES (?, ?, ?)",
+            params![conversation, id, blob],
+        )
+    }
+
+    pub fn dequeue(&self, (conversation, id): (ConversationId, Uuid)) -> Result<(), Error> {
+        self.run(
+            "DELETE FROM queue WHERE conversation = ? AND id = ?",
+            [conversation.0.as_bytes(), id.as_bytes()],
+        )
+    }
+
+    pub fn taken(&self, (conversation, id): (ConversationId, Uuid), n: i64) -> Result<(), Error> {
+        self.run(
+            "UPDATE queue SET taken = ? WHERE conversation = ? AND id = ?",
+            params![n, conversation.0.as_bytes(), id.as_bytes()],
+        )
+    }
+
+    pub fn refused(
+        &self,
+        (conversation, id): (ConversationId, Uuid),
+        why: Refusal,
+    ) -> Result<(), Error> {
+        let why = serde_json::to_string(&why).map_err(|_| Error::Damaged)?;
+        self.run(
+            "UPDATE queue SET refused = ? WHERE conversation = ? AND id = ?",
+            params![why, conversation.0.as_bytes(), id.as_bytes()],
+        )
+    }
+}

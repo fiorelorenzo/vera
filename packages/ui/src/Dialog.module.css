@@ -1,0 +1,68 @@
+.dialog {
+	width: min(var(--dialog), calc(100vw - var(--space-6)));
+	max-height: calc(100dvh - var(--space-12));
+	margin: auto;
+	border: 0;
+	border-radius: var(--radius-panel);
+	background: var(--surface);
+	padding: 0;
+	color: var(--ink);
+	--hover: var(--surface-2);
+}
+.dialog[open] {
+	animation: fade var(--move-fade) var(--ease);
+}
+.dialog::backdrop {
+	background: var(--scrim);
+}
+.inside {
+	display: grid;
+	gap: var(--space-4);
+	padding: var(--space-5) var(--space-5) var(--space-6);
+}
+.inside header {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--space-3);
+}
+.inside h2 {
+	flex: 1;
+	align-self: center;
+	font: var(--text-heading);
+}
+
+@media (max-width: 47.5rem) {
+	.dialog {
+		width: 100%;
+		max-width: 100%;
+		max-height: var(--sheet-height);
+		margin: auto 0 0;
+		border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+	}
+	.dialog[open] {
+		animation: up var(--move-sheet) var(--ease);
+	}
+	.inside {
+		padding: var(--space-2-5) var(--space-4) max(var(--space-5), env(safe-area-inset-bottom));
+	}
+	/* The grabber that says it is a sheet. */
+	.inside::before {
+		content: "";
+		justify-self: center;
+		width: var(--grabber);
+		height: var(--track);
+		border-radius: var(--radius-pill);
+		background: var(--surface-3);
+	}
+}
+
+@keyframes fade {
+	from {
+		opacity: 0;
+	}
+}
+@keyframes up {
+	from {
+		translate: 0 var(--space-12);
+	}
+}

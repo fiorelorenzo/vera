@@ -11,7 +11,7 @@
 	"app": {
 		"windows": [{ "title": "Vera", "width": 1200, "height": 820, "minWidth": 360, "minHeight": 480 }],
 		"security": {
-			"csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; img-src 'self' data:"
+			"csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; img-src 'self' data:; form-action 'none'; base-uri 'none'"
 		}
 	},
 	"bundle": {

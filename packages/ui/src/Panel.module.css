@@ -1,0 +1,105 @@
+.panel {
+	container-type: inline-size;
+	width: 100%;
+	/* A container takes no width from what it holds: in a row that gives none, it would be a sliver. */
+	min-width: min(var(--least), 100vw - var(--space-8));
+	border-radius: var(--radius-panel);
+	background: var(--surface);
+	--hover: var(--surface-2);
+}
+.head {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2-5);
+	min-height: var(--button-tall);
+	padding: var(--space-2) var(--space-2) 0 var(--space-5-5);
+}
+/* With no room beside it, what is said about the title goes under it. */
+.title {
+	display: flex;
+	flex: 1;
+	flex-wrap: wrap;
+	align-items: baseline;
+	column-gap: var(--space-2-5);
+	min-width: 0;
+}
+.title h3 {
+	font: var(--text-body);
+	font-weight: var(--weight-strong);
+}
+.title span {
+	font: var(--text-small);
+	color: var(--muted);
+}
+.body {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--space-3);
+	padding: var(--space-1-5) var(--space-5-5) var(--space-4);
+}
+.foot {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--space-3-5);
+	padding: 0 var(--space-3-5) var(--space-3-5);
+}
+/* The main button is the last one, on the right, also when it is alone. A held one brings hidden words after it. */
+.foot > button:last-of-type {
+	margin-left: auto;
+}
+
+@container (max-width: 30rem) {
+	.head {
+		padding-left: var(--space-4);
+	}
+	.body {
+		padding-inline: var(--space-4);
+	}
+	.foot {
+		gap: var(--space-2);
+		padding: 0 var(--space-3) var(--space-3);
+	}
+	/* A held button is as wide as the thumb can want, with the way out under it. */
+	.foot:has([data-held]) {
+		flex-direction: column-reverse;
+		align-items: stretch;
+		gap: var(--space-05);
+	}
+	.foot:has([data-held]) > button {
+		margin: 0;
+	}
+	.foot [data-held] {
+		min-height: var(--button-tall);
+	}
+}
+
+.folded {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	column-gap: var(--space-2-5);
+	min-height: var(--touch);
+	font-weight: var(--weight-medium);
+}
+.folded p {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2-5);
+}
+.folded svg {
+	color: var(--good);
+}
+.folded button {
+	min-height: var(--touch);
+	min-width: var(--touch);
+	border: 0;
+	background: none;
+	padding: 0 var(--space-2);
+	font: var(--text-small);
+	color: var(--muted);
+	text-decoration: underline;
+	text-underline-offset: var(--space-1);
+	cursor: pointer;
+}

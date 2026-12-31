@@ -13,6 +13,8 @@ publish = false
 [workspace.dependencies]
 vera-protocol = { path = "crates/protocol" }
 vera-database = { path = "crates/database" }
+vera-device = { path = "crates/device" }
+vera-domain = { path = "crates/domain" }
 vera-omp = { path = "crates/omp" }
 anyhow = "1"
 axum = "0.8"
@@ -24,7 +26,7 @@ thiserror = "2"
 tokio = { version = "1.55", features = ["rt-multi-thread", "macros", "net", "signal", "process", "time"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-ts-rs = { version = "12", features = ["uuid-impl"] }
+ts-rs = { version = "12", features = ["no-serde-warnings", "uuid-impl"] }
 uuid = { version = "1", features = ["v4", "v7", "serde"] }
 
 [workspace.lints.rust]

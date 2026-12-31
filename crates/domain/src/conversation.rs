@@ -1,5 +1,8 @@
 //! A conversation as a device holds it: built from the events, and never with a hole in it.
 
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+
 use serde::Serialize;
 use ts_rs::TS;
 use vera_protocol::{Author, Ending, Event, MessageId, Piece, What};
@@ -21,6 +24,8 @@ pub struct Message {
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
 pub enum State {
+    /// Written on this device and not taken by the server yet.
+    Waiting,
     Writing,
     Over(Ending),
 }
@@ -33,12 +38,49 @@ pub enum Outcome {
     Known,
     /// Something before it is missing. Ask again for what comes after [`Conversation::last`].
     Hole,
+    /// The end of an answer that never began here: the conversation has to be read again from 0.
+    Broken,
+}
+
+/// The rule of the numbering, for whoever holds everything up to `last` and is handed event `n`.
+pub fn place(last: i64, n: i64) -> Outcome {
+    if n <= last {
+        Outcome::Known
+    } else if n == last + 1 {
+        Outcome::Applied
+    } else {
+        Outcome::Hole
+    }
+}
+
+/// Whether `what` does not fit what came before it. `known` says whether its message is there already. After something
+/// this app could not read (`unread`), the beginning may have been in it.
+pub fn breaks(what: &What, known: bool, unread: bool) -> bool {
+    matches!(what, What::Ended { .. }) && !known && !unread
+}
+
+/// What a piece adds to a text of `have` bytes, or why it adds nothing.
+pub fn fresh(have: u64, piece: &Piece) -> Result<&str, Outcome> {
+    if piece.from > have {
+        return Err(Outcome::Hole);
+    }
+    // The first bytes may be here already, when a piece is sent again after an interruption.
+    let seen = usize::try_from(have - piece.from).unwrap_or(usize::MAX);
+    if seen >= piece.text.len() {
+        return Err(Outcome::Known);
+    }
+    // In the middle of a character: what is held is not what the server has before this piece.
+    piece.text.get(seen..).ok_or(Outcome::Hole)
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Conversation {
     last: i64,
     messages: Vec<Message>,
+    /// Where each message is, so that one is found at once among thousands.
+    places: HashMap<MessageId, usize>,
+    /// It has an event this app could not read.
+    unread: bool,
 }
 
 impl Conversation {
@@ -52,11 +94,14 @@ impl Conversation {
     }
 
     pub fn event(&mut self, event: Event) -> Outcome {
-        if event.n <= self.last {
-            return Outcome::Known;
+        let outcome = place(self.last, event.n);
+        if outcome != Outcome::Applied {
+            return outcome;
         }
-        if event.n != self.last + 1 {
-            return Outcome::Hole;
+        let known =
+            matches!(&event.what, What::Ended { message, .. } if self.places.contains_key(message));
+        if breaks(&event.what, known, self.unread) {
+            return Outcome::Broken;
         }
         self.last = event.n;
         let at = event.at;
@@ -65,14 +110,14 @@ impl Conversation {
                 message,
                 author,
                 text,
-            } => self.messages.push(Message {
+            } => self.add(Message {
                 id: message,
                 author,
                 at,
                 text,
                 state: State::Over(Ending::Done),
             }),
-            What::Began { message, author } => self.messages.push(Message {
+            What::Began { message, author } => self.add(Message {
                 id: message,
                 author,
                 at,
@@ -80,13 +125,25 @@ impl Conversation {
                 state: State::Writing,
             }),
             What::Ended { message, text, how } => {
-                if let Some(message) = self.find(message) {
+                // What is over stays as it ended.
+                if let Some(message) = self.find(message)
+                    && message.state == State::Writing
+                {
                     message.text = text;
                     message.state = State::Over(how);
                 }
             }
+            What::Unknown => self.unread = true,
         }
         Outcome::Applied
+    }
+
+    /// An id that is there already does not make a second message.
+    fn add(&mut self, message: Message) {
+        if let Entry::Vacant(place) = self.places.entry(message.id) {
+            place.insert(self.messages.len());
+            self.messages.push(message);
+        }
     }
 
     /// The text grows as it is written. A piece that comes after the end, or a second time, changes nothing.
@@ -97,23 +154,19 @@ impl Conversation {
         if message.state != State::Writing {
             return Outcome::Known;
         }
-        let have = message.text.len() as u64;
-        if piece.from > have {
-            return Outcome::Hole;
-        }
-        // The first bytes may be here already, when a piece is sent again after an interruption.
-        match piece.text.get((have - piece.from) as usize..) {
-            Some(fresh) if !fresh.is_empty() => {
-                message.text.push_str(fresh);
+        match fresh(message.text.len() as u64, piece) {
+            Ok(more) => {
+                message.text.push_str(more);
                 Outcome::Applied
             }
-            _ => Outcome::Known,
+            Err(outcome) => outcome,
         }
     }
 
-    /// The message being written is always among the last ones.
     fn find(&mut self, id: MessageId) -> Option<&mut Message> {
-        self.messages.iter_mut().rev().find(|m| m.id == id)
+        self.places
+            .get(&id)
+            .and_then(|&at| self.messages.get_mut(at))
     }
 }
 
@@ -193,5 +246,63 @@ mod tests {
         assert_eq!(talk.piece(&piece(message, 11, "wer")), Outcome::Known);
         assert_eq!(talk.messages()[0].text, "The whole answer.");
         assert_eq!(talk.messages()[0].state, State::Over(Ending::Stopped));
+    }
+
+    #[test]
+    fn an_id_that_comes_twice_is_one_message_and_two_events() {
+        let (mut talk, message) = answer();
+        let author = Author::Agent(AgentId::new());
+        let again = |n, what| Event { n, at: n, what };
+        let began = again(2, What::Began { message, author });
+        assert_eq!(talk.event(began), Outcome::Applied);
+        let text = "Other".into();
+        let said = again(
+            3,
+            What::Said {
+                message,
+                author,
+                text,
+            },
+        );
+        assert_eq!(talk.event(said), Outcome::Applied);
+        assert_eq!((talk.last(), talk.messages().len()), (3, 1));
+        assert_eq!(talk.messages()[0].state, State::Writing);
+    }
+
+    #[test]
+    fn only_a_message_being_written_can_end() {
+        let ended = |n, message| Event {
+            n,
+            at: n,
+            what: What::Ended {
+                message,
+                text: "Changed".into(),
+                how: Ending::Failed,
+            },
+        };
+        let mut talk = Conversation::default();
+        talk.event(said(1, "one"));
+        let first = talk.messages()[0].id;
+        assert_eq!(talk.event(ended(2, first)), Outcome::Applied);
+        assert_eq!(talk.messages()[0].text, "one");
+        // An end without a beginning is not a hole, which would be asked for again and again.
+        assert_eq!(talk.event(ended(3, MessageId::new())), Outcome::Broken);
+        assert_eq!(talk.last(), 2);
+        // Unless the beginning may have been something this app cannot read.
+        talk.event(Event {
+            n: 3,
+            at: 3,
+            what: What::Unknown,
+        });
+        assert_eq!(talk.event(ended(4, MessageId::new())), Outcome::Applied);
+        assert_eq!((talk.last(), talk.messages().len()), (4, 1));
+    }
+
+    #[test]
+    fn a_piece_from_the_middle_of_a_character_is_a_hole() {
+        let (mut talk, message) = answer();
+        talk.piece(&piece(message, 0, "Perch"));
+        assert_eq!(talk.piece(&piece(message, 4, "é!")), Outcome::Hole);
+        assert_eq!(talk.messages()[0].text, "Perch");
     }
 }

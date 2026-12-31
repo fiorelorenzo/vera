@@ -4,7 +4,8 @@
 - **This branch is the new Vera, written from zero.** The first one is on `legacy`, still in use, with rules of its own. Nothing here imports from it, and a pull request for it has `legacy` as its base.
 - **Tags `v*` and the images `ghcr.io/letsrebase/vera-*` belong to `legacy`.** Installations of the first Vera look for updates there and would take one of ours for theirs. Ours are named `app-v*` and `ghcr.io/letsrebase/app-*`.
 - Text is in English, no em dashes. The interface of the product will be in Italian and English.
-- Decisions and cards live in the team's tracker, not here. A fact a contributor needs goes in this file or in the README beside the code.
+- **`docs/architecture.md` and `docs/experience.md` are binding.** A surface follows its section of the second. A change to one of those behaviours changes the page in the same pull request, and a difference is agreed with the owner before it is built. They are the public version: costs, risks and judgements on others stay in the tracker.
+- Cards live in the team's tracker, not here. A fact a contributor needs goes in this file or in the README beside the code.
 - `spikes/NN-name/` is a trial: one question, the smallest code that answers it, a README with what was measured and what stays unknown. A trial is never imported by the product.
 - `third_party/omp-rpc` is a copy of omp's own Rust client (MIT), from the tag written in its `ORIGIN`. Take a new copy when omp is updated, do not edit it.
 - Never use a self-hosted runner for this repository: anybody can open a pull request.
@@ -15,9 +16,12 @@
 - **A rule goes in `crates/domain`, once.** Server and app both use it. Who may do what is `access::allows`; the rules of the database are a second wall behind it, never the only one and never left out.
 - **Everything people write is read and written inside `Database::seen_by`.** A new table gets row-level security, a policy for `vera_app`, and a test where the query forgets its condition and still returns nothing of others.
 - A migration that is on `main` is never edited: add another. Its tables belong to `vera_keeper`.
-- **The protocol is Rust.** Change `crates/protocol`, run `pnpm types`, commit what it writes. `packages/client/src/generated` is never edited.
+- **The protocol is Rust.** Change `crates/protocol`, or a type the page reads in `crates/domain` or `crates/device`, run `pnpm types`, commit what it writes. `packages/client/src/generated` is never edited.
 - The omp the product runs is `vera_omp::VERSION`, exactly that one.
-- No component writes a colour or a size: they are tokens in `packages/ui/src/tokens.css`. Every text is in Italian and English, beside the component that shows it, through `words`.
+- When that version changes, run `bun scripts/omp-settings.mjs` (by hand, with bun's own binary), compare with the data file of before (`cargo run -p vera-settings --example compare -- <before.json>`) and give the new settings their line in `crates/settings/data/classification.jsonl`. One without a line stays hidden.
+- That omp reads what the product writes is proved with the real binary: `OMP_BIN=<omp> cargo test -p vera-settings --test omp -- --ignored`, free.
+- No component writes a colour or a size: they are tokens in `packages/ui/src/tokens.css`. Every text is in Italian and English, beside the component that shows it, through `words`. `packages/ui/check.ts` and biome fail when either is broken; a text that one language lacks does not compile.
+- A new shared component goes in the gallery in every state: `apps/gallery/src/gallery.test.ts` checks there accessibility in both themes, sizes at phone width, the keyboard, and that nothing moves without end.
 - Comments say why, not what. A type or a test is better than a comment.
 
 ## Checks
