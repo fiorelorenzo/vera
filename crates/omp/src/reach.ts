@@ -9,7 +9,6 @@
  */
 import { lstatSync, readlinkSync, statSync } from "node:fs";
 import { dirname, join, parse, resolve } from "node:path";
-import { magicEditPaths } from "@oh-my-pi/pi-coding-agent/edit/magic";
 import { extractUriScheme } from "@oh-my-pi/pi-coding-agent/internal-urls/parse";
 import { globSearchPath } from "@oh-my-pi/pi-coding-agent/tools/details/glob";
 import { expandPath, parseSearchPath, resolveReadPath, resolveToCwd } from "@oh-my-pi/pi-coding-agent/tools/path-utils";
@@ -32,7 +31,6 @@ const LISTING = ["read", "grep", "glob", "ast_grep", "ast_edit"];
 const ASKED = ["http", "https", "ssh", "agent", "proc", "issue", "pr", "mr", "conflict"];
 /** Addresses that only give something of this session or of omp itself. */
 const LOOKED = ["local", "history", "artifact", "omp", "help", "attachment", "cfg", "git"];
-const EDIT_MODES = ["apply_patch", "hashline", "patch", "replace", "sloppy"];
 const SEPARATOR = process.platform === "win32" ? /[\\/]/ : "/";
 
 const KEPT = "This is in, or reaches into, the data Vera keeps for itself and for people. No tool may use it.";
@@ -236,23 +234,22 @@ function listed(value: string): string[] {
 	return parts;
 }
 
-/** The files an edit writes, whatever the way of editing omp is set to. */
+/**
+ * The files an edit writes. omp edits in the one way the session pins, where what inspects a call and what applies it
+ * read it alike.
+ */
 function edited(input: Record<string, unknown>): string[] {
 	const found = new Set<string>();
-	const json = JSON.stringify(input);
-	for (const mode of EDIT_MODES) {
-		try {
-			const inspected = editInspect(mode, json);
-			for (const path of inspected.paths) found.add(path);
-			for (const op of inspected.fileOps) {
-				found.add(op.path);
-				if (op.to !== undefined && op.to !== null) found.add(op.to);
-			}
-		} catch {
-			// Not written in this way.
+	try {
+		const inspected = editInspect("sloppy", JSON.stringify(input));
+		for (const path of inspected.paths) found.add(path);
+		for (const op of inspected.fileOps) {
+			found.add(op.path);
+			if (op.to !== undefined && op.to !== null) found.add(op.to);
 		}
+	} catch {
+		// Names nothing that can be told.
 	}
-	if (typeof input.input === "string") for (const path of magicEditPaths(input.input)) found.add(path);
 	return [...found];
 }
 

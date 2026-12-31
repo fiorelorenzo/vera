@@ -56,11 +56,13 @@ pub const SETTINGS: &str = r#"{
   "update": { "auto": false }
 }"#;
 
-/// What a session relies on, over whatever the settings of the run say: a tool outside the list would escape the check
+/// What a session relies on, over whatever the settings of the run say: the rule of the data reads the paths of an edit
+/// right in one of omp's ways of editing only, a tool outside the list would escape the check
 /// of the tools, a magic word would add words of omp to the person's, and a daemon or a neighbour would outlive the
 /// session or let it see another.
 const NEEDED: &str = r#"{
   "dev": { "autoqa": false },
+  "edit": { "mode": "sloppy", "modelVariants": null },
   "launch": { "enabled": false },
   "gitlab": { "enabled": false },
   "lsp": { "enabled": false, "shared": false },
@@ -483,6 +485,8 @@ fn command(setup: &Setup, files: &Files) -> Command {
         .env("HOME", &setup.home)
         .env("USERPROFILE", &setup.home)
         .env("PI_CODING_AGENT_DIR", setup.home.join("agent"))
+        // omp lets this variable choose the way of editing over the settings, see NEEDED.
+        .env("PI_EDIT_VARIANT", "sloppy")
         .env(process::OWNER, &setup.owner)
         .env("VERA_SESSION", &files.run)
         .current_dir(&files.work);

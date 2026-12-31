@@ -7,6 +7,9 @@
 //! conversations are: this is checked before each call, of the job and of its helpers. It is not containment. A
 //! command of a shell or of a code tool runs as the user of the runner and reaches all that user can, that folder
 //! included, until commands run contained.
+//!
+//! Under that check a last wall compares where omp says a `write` or an `edit` wrote with what the check had taken the
+//! call to mean. It sees after the fact: it stops the job, and does not prevent the write.
 
 mod event;
 mod home;

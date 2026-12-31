@@ -568,7 +568,7 @@ async fn every_argument_of_every_tool_of_omp_is_known() {
     let person = world.person();
     let (engine, mut heard) = world.engine(Duration::from_secs(1)).await;
     let known: Value = serde_json::from_str(vera_omp::ARGUMENTS).unwrap();
-    // Every tool omp has, and every shape of the one that edits.
+    // Every tool omp has.
     let tools = [
         "read",
         "write",
@@ -601,20 +601,8 @@ async fn every_argument_of_every_tool_of_omp_is_known() {
         "manage_skill",
         "edit",
     ];
-    let edits = [
-        "apply_patch",
-        "hashline",
-        "patch",
-        "replace",
-        "sloppy",
-        "magic",
-    ];
     let mut given = std::collections::BTreeMap::<String, HashSet<String>>::new();
-    for (tool, mode) in tools
-        .into_iter()
-        .map(|t| (t, None))
-        .chain(edits.into_iter().map(|m| ("edit", Some(m))))
-    {
+    for tool in tools {
         // Some tools only come with others.
         let learning = ["learn", "manage_skill"].contains(&tool);
         let with: &[&str] = match tool {
@@ -625,13 +613,10 @@ async fn every_argument_of_every_tool_of_omp_is_known() {
         let mut job = world.job(Approval::Never, with);
         // Everything that brings a tool with it is on.
         let on = json!({ "enabled": true });
-        let mut settings = json!({ "astGrep": on, "astEdit": on, "lsp": on, "debug": on, "github": on,
+        let settings = json!({ "astGrep": on, "astEdit": on, "lsp": on, "debug": on, "github": on,
             "gitlab": on, "security": on, "checkpoint": on, "autolearn": { "enabled": learning }, "find": on,
             "memory": { "backend": "hindsight" },
             "compaction": { "experimentalContextManagement": true } });
-        if let Some(mode) = mode {
-            settings["edit"] = json!({ "mode": mode });
-        }
         job.settings = Some(settings.to_string());
         let conversation = ConversationId::new();
         // omp does not give every tool on every computer.

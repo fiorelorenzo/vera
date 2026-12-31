@@ -360,6 +360,10 @@ fn what_is_hidden_decided_or_a_key_cannot_be_set() {
         Some(Refusal::Decided("memory.backend".into()))
     );
     assert_eq!(
+        may("edit.mode", json!("hashline")),
+        Some(Refusal::Decided("edit.mode".into()))
+    );
+    assert_eq!(
         may("hindsight.apiToken", json!("x")),
         Some(Refusal::Hidden("hindsight.apiToken".into()))
     );
