@@ -2,7 +2,7 @@
 
 **Question.** Which tool should drive our own Chromium: the open source one of [Browser Use](https://github.com/browser-use/browser-use), the one omp already has, or a small one of ours?
 
-**Answer.** A small one of ours. It does the same work in about a third of the tokens of Browser Use, and the agent never holds the connection to the browser, from which a site's access could be read. No account and no paid service is needed.
+**Answer.** A small one of ours. The agent never holds the connection to the browser, from which a site's access could be read, and the work is done as well. On our own site it costs about a third of the other two; on pages it had never seen, from 7% to 40% less. No account and no paid service is needed.
 
 Run on 31 December 2026 with omp 19.9.1, browser-use 1.0.12 (MIT, in a container, nothing sent out) and the same Chrome for everybody.
 
@@ -22,14 +22,16 @@ Seven everyday jobs on an invented wholesaler's site: find a price among 120, an
 |The same, after correcting ours|24 of 24|||
 |Second group, never seen before by our tool|24 of 24|24 of 24|24 of 24|
 
-|One job, middle value|Ours|Browser Use|omp|
-|---|---|---|---|
-|Our site, Sonnet|9 s, 8,500 tokens|33 s, 29,000|21 s, 115,000|
-|Our site, Haiku|18 s, 16,000 tokens|40 s, 58,000|40 s, 185,000|
-|Second group, Sonnet|12 s, 12,000 tokens|25 s, 16,000|15 s, 67,000|
-|Second group, Haiku|12 s, 15,000 tokens|27 s, 30,000|22 s, 89,000|
+All three ways were run together, so what follows can be compared. The price is what the provider asks without a subscription. Counting tokens alone would mislead: most are text read again at a tenth of the price.
 
-Most of omp's tokens are its own long description of the tool, read again at every step and mostly at the reduced price of a repeated text.
+|Price of all the jobs, middle time of one|Ours|Browser Use|omp|
+|---|---|---|---|
+|Our site, Sonnet, 21 jobs|$0.30, 10 s|$0.88, 33 s|$0.89, 21 s|
+|Our site, Haiku, 21 jobs|$0.026, 11 s|$0.076, 40 s|$0.093, 40 s|
+|Second group, Sonnet, 12 jobs|$0.25, 16 s|$0.27, 25 s|$0.35, 15 s|
+|Second group, Haiku, 12 jobs|$0.016, 18 s|$0.020, 27 s|$0.027, 22 s|
+
+The last version of ours, run alone on our site, cost $0.39 and $0.033. It is the version the table above counts.
 
 ## What was learned
 

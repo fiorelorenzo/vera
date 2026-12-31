@@ -2,7 +2,7 @@
 
 **Question.** Can the same interface and the same Rust part run on Windows, Linux, iPhone and Android with [Tauri](https://tauri.app), and stay smooth with a long conversation, a large diff and a terminal that never stops?
 
-**Answer.** Yes, keep Tauri 2 everywhere. The same code runs on all four, with one correction for Linux and one for the iPhone's keyboard. No line was written twice.
+**Answer.** Yes, keep Tauri 2 everywhere. The same code runs on all four, with one correction for the iPhone's keyboard and one for a Linux without a graphics card. No line was written twice.
 
 Run on 31 December 2026 with Tauri 2.13. The app measures itself: a conversation of 10,000 messages kept in SQLite on the Rust side, an answer that arrives 60 times a second, a diff of 5,000 lines and 40 terminal lines for every picture.
 
@@ -17,7 +17,7 @@ Ten thousand messages enter the page in 40 to 80 ms.
 
 ## What was learned
 
-- **On Linux without a working graphics card, WebKitGTK draws 5 to 24 pictures a second.** Chrome on the same computer draws 60. One setting (`WEBKIT_DISABLE_DMABUF_RENDERER=1`) brings it to 52 to 60, with a third less memory. The same setting is the known remedy for NVIDIA, which was not tried here.
+- **On Linux without a working graphics card, WebKitGTK draws 5 to 24 pictures a second.** Chrome, in a window on the same imitated screen, draws 37 to 60. One setting (`WEBKIT_DISABLE_DMABUF_RENDERER=1`) brings it to 52 to 60, with a third less memory. The trial app switches it on for every Linux, which is not a decision for the product: with a working graphics card it was not tried, and there it could make things worse. It is also the known remedy for NVIDIA, not tried either.
 - **The iPhone's keyboard breaks a page made for a browser.** The system leaves the page as tall as before and pushes it up, and the field ends under the clock. The page has to be made shorter and put back. The bar with arrows above the keyboard goes away with a setting of Tauri. On Android the same code works.
 - **Coming back to the app** finds the conversation and the field where they were, on both phones.
 - **Tauri 3 will bring its own Chromium** to desktops, as a choice. Today it is an alpha: about 140 MB to download and 700 MB of memory in a published measure of another project, which went back to a native app because it had to follow Chromium's security fixes by hand. It stays a way out if WebKitGTK is not enough, because the page would not change.
