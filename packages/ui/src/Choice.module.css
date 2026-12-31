@@ -1,0 +1,235 @@
+.segments,
+.cards {
+	border: 0;
+	padding: 0;
+	min-width: 0;
+}
+.segments {
+	display: inline-flex;
+	flex-wrap: wrap;
+	justify-self: start;
+	gap: var(--space-05);
+	border-radius: var(--radius-button);
+	background: var(--surface-2);
+	padding: var(--space-05);
+}
+.segment,
+.card {
+	position: relative;
+	display: grid;
+	cursor: pointer;
+}
+/* The radio lies unseen over its label, so a tap anywhere picks it. */
+.segment input,
+.card input {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	opacity: 0;
+	cursor: pointer;
+}
+.segment span {
+	display: grid;
+	place-items: center;
+	min-height: var(--touch);
+	min-width: var(--touch);
+	border-radius: var(--radius-chip);
+	padding: 0 var(--space-3);
+	font: var(--text-small);
+	color: var(--muted);
+}
+.segment :checked + span {
+	background: var(--surface);
+	color: var(--ink);
+	font-weight: var(--weight-strong);
+}
+.segment :focus-visible + span,
+.card :focus-visible + span {
+	outline: var(--focus-width) solid var(--ink);
+	outline-offset: var(--focus-width);
+}
+
+.cards legend {
+	padding: 0 var(--space-2) var(--space-1-5);
+	font-weight: var(--weight-medium);
+}
+.cards > div {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(var(--card-min), 1fr));
+	gap: var(--space-2);
+}
+.card span {
+	display: grid;
+	align-content: start;
+	min-height: var(--button-tall);
+	border-radius: var(--radius-button);
+	background: var(--surface-2);
+	padding: var(--space-2-5) var(--space-3-5);
+	line-height: 1.3;
+	overflow-wrap: anywhere;
+}
+.card small {
+	display: block;
+	font: var(--text-caption);
+	color: var(--muted);
+}
+.card :checked + span {
+	background: var(--agent);
+	color: var(--on-agent);
+	font-weight: var(--weight-strong);
+}
+.card :checked + span small {
+	color: var(--on-agent);
+}
+
+.switch,
+.check {
+	display: flex;
+	align-items: center;
+	gap: var(--space-3-5);
+	min-height: var(--button-tall);
+	border-radius: var(--radius-button);
+	padding: var(--space-1) var(--space-2);
+	cursor: pointer;
+}
+.switch > span {
+	flex: 1;
+}
+.switch small,
+.check small {
+	display: block;
+	font: var(--text-caption);
+	color: var(--muted);
+}
+.check input {
+	width: var(--check);
+	height: var(--check);
+	flex: none;
+	accent-color: var(--ink);
+}
+.switch input {
+	appearance: none;
+	position: relative;
+	flex: none;
+	width: var(--switch-width);
+	height: var(--switch-height);
+	border-radius: var(--radius-pill);
+	background: var(--surface-3);
+	box-shadow: inset 0 0 0 var(--stroke) var(--muted);
+	cursor: pointer;
+}
+.switch input::after {
+	content: "";
+	position: absolute;
+	top: calc((var(--switch-height) - var(--switch-knob)) / 2);
+	left: calc((var(--switch-height) - var(--switch-knob)) / 2);
+	width: var(--switch-knob);
+	height: var(--switch-knob);
+	border-radius: var(--radius-pill);
+	background: var(--muted);
+	transition:
+		left var(--move-fade),
+		background var(--move-fade);
+}
+.switch input:checked {
+	background: var(--ink);
+	box-shadow: none;
+}
+.switch input:checked::after {
+	left: calc(var(--switch-width) - var(--switch-knob) - (var(--switch-height) - var(--switch-knob)) / 2);
+	background: var(--surface);
+}
+.switch:has(:disabled),
+.check:has(:disabled) {
+	color: var(--muted);
+	cursor: default;
+}
+.switch input:disabled {
+	opacity: 0.45;
+	cursor: default;
+}
+
+.slider {
+	display: flex;
+	align-items: center;
+	gap: var(--space-3);
+	font: var(--text-small);
+	color: var(--muted);
+}
+.slider input {
+	appearance: none;
+	flex: 1;
+	min-width: 0;
+	height: var(--touch);
+	background: none;
+	cursor: pointer;
+}
+.slider input::-webkit-slider-runnable-track {
+	height: var(--track);
+	border-radius: var(--radius-pill);
+	background: var(--surface-3);
+}
+.slider input::-webkit-slider-thumb {
+	appearance: none;
+	width: var(--thumb);
+	height: var(--thumb);
+	margin-top: calc((var(--track) - var(--thumb)) / 2);
+	border-radius: var(--radius-pill);
+	background: var(--ink);
+}
+.slider input::-moz-range-track {
+	height: var(--track);
+	border-radius: var(--radius-pill);
+	background: var(--surface-3);
+}
+.slider input::-moz-range-thumb {
+	width: var(--thumb);
+	height: var(--thumb);
+	border: 0;
+	border-radius: var(--radius-pill);
+	background: var(--ink);
+}
+
+/* With the colours of the system, as in Windows high contrast, backgrounds and shadows are not painted: what they said
+   is said with lines and with the system's own colours. */
+@media (forced-colors: active) {
+	.switch input {
+		border: var(--stroke) solid ButtonText;
+	}
+	.switch input::after {
+		/* Inside the line, which takes the room of the first pixels. */
+		translate: calc(-1 * var(--stroke)) calc(-1 * var(--stroke));
+		background: ButtonText;
+	}
+	.switch input:checked {
+		border-color: Highlight;
+		background: Highlight;
+	}
+	.switch input:checked::after {
+		background: HighlightText;
+	}
+	.segment :checked + span,
+	.card :checked + span {
+		outline: var(--stroke) solid Highlight;
+		outline-offset: calc(-1 * var(--stroke));
+	}
+	/* A focused radio is the chosen one: the focus goes around what the choice marks inside. */
+	.segment :focus-visible + span,
+	.card :focus-visible + span {
+		outline: var(--stroke) solid CanvasText;
+		outline-offset: var(--focus-width);
+	}
+	.slider input::-webkit-slider-runnable-track {
+		background: ButtonText;
+	}
+	.slider input::-webkit-slider-thumb {
+		background: Highlight;
+	}
+	.slider input::-moz-range-track {
+		background: ButtonText;
+	}
+	.slider input::-moz-range-thumb {
+		background: Highlight;
+	}
+}

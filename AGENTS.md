@@ -20,7 +20,8 @@
 - The omp the product runs is `vera_omp::VERSION`, exactly that one.
 - When that version changes, run `bun scripts/omp-settings.mjs` (by hand, with bun's own binary), compare with the data file of before (`cargo run -p vera-settings --example compare -- <before.json>`) and give the new settings their line in `crates/settings/data/classification.jsonl`. One without a line stays hidden.
 - That omp reads what the product writes is proved with the real binary: `OMP_BIN=<omp> cargo test -p vera-settings --test omp -- --ignored`, free.
-- No component writes a colour or a size: they are tokens in `packages/ui/src/tokens.css`. Every text is in Italian and English, beside the component that shows it, through `words`.
+- No component writes a colour or a size: they are tokens in `packages/ui/src/tokens.css`. Every text is in Italian and English, beside the component that shows it, through `words`. `packages/ui/check.ts` and biome fail when either is broken; a text that one language lacks does not compile.
+- A new shared component goes in the gallery in every state: `apps/gallery/src/gallery.test.ts` checks there accessibility in both themes, sizes at phone width, the keyboard, and that nothing moves without end.
 - Comments say why, not what. A type or a test is better than a comment.
 
 ## Checks

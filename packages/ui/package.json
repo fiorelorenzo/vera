@@ -8,14 +8,20 @@
 		"./style.css": "./src/style.css"
 	},
 	"scripts": {
-		"check": "tsc"
+		"check": "tsc && node check.ts"
 	},
 	"dependencies": {
 		"@fontsource-variable/instrument-sans": "6.0.1",
 		"react": "catalog:"
 	},
 	"devDependencies": {
+		"@testing-library/react": "16.3.3",
+		"@types/node": "catalog:",
 		"@types/react": "catalog:",
-		"typescript": "catalog:"
+		"@types/react-dom": "catalog:",
+		"happy-dom": "catalog:",
+		"react-dom": "catalog:",
+		"typescript": "catalog:",
+		"vitest": "catalog:"
 	}
 }
