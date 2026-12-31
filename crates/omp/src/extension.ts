@@ -6,7 +6,9 @@
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { findScopedSettings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { cfgToolsApprovalMode } from "@oh-my-pi/pi-coding-agent/tools/settings";
+import { cfgBashPatterns } from "@oh-my-pi/pi-coding-agent/exec/settings";
+import { cfgToolsApproval, cfgToolsApprovalMode } from "@oh-my-pi/pi-coding-agent/tools/settings";
+import { Process } from "@oh-my-pi/pi-natives";
 import { postmortem } from "@oh-my-pi/pi-utils";
 import { addressOf, elsewhere, type Private, refused, type Understood, understanding } from "./reach.ts";
 
@@ -22,6 +24,8 @@ type Config = Private & {
 	settings: string;
 	/** Instructions the folder of the job carries: text of the project. */
 	project: { file: string; text: string }[];
+	/** Whether a wall holds what the commands of the session can reach. */
+	walled: boolean;
 };
 type Words = { text: string; deliverAs?: "steer" | "followUp" };
 type Note = { id: string; from: string; title: string; text: string; asks: boolean };
@@ -115,11 +119,17 @@ function processes(): [number, number][] {
 		});
 	}
 	if (process.platform === "win32") return [];
-	return Bun.spawnSync(["ps", "-A", "-o", "pid=,ppid="])
-		.stdout.toString()
-		.trim()
-		.split("\n")
-		.map(line => line.trim().split(/\s+/).map(Number) as [number, number]);
+	// macOS: "ps" may not run inside the wall, so the tree under omp is asked for one parent at a time.
+	const found: [number, number][] = [];
+	const under = (parent: Process) => {
+		for (const child of parent.children()) {
+			found.push([child.pid, parent.pid]);
+			under(child);
+		}
+	};
+	const own = Process.fromPid(process.pid);
+	if (own) under(own);
+	return found;
 }
 
 /**
@@ -139,13 +149,15 @@ function started(mark: string): number[] {
 		}
 	}
 	for (const parent of found) for (const [pid, ppid] of all) if (ppid === parent) found.add(pid);
-	found.delete(process.pid);
+	// Never what this process runs in: what makes a wall around it carries the mark too.
+	const parents = new Map(all);
+	for (let up: number | undefined = process.pid; up; up = parents.get(up)) found.delete(up);
 	return [...found];
 }
 
 /**
- * Held still first, so none of them can start another while they are ended. Only the ones that could be held count: the
- * "ps" that lists them is one of them, and is over by then.
+ * Held still first, so none of them can start another while they are ended. Only the ones that could be held count: one
+ * that is over is no longer there to hold.
  */
 function end(mark: string) {
 	const held = new Set<number>();
@@ -166,6 +178,9 @@ function signal(pid: number, name: "SIGSTOP" | "SIGKILL") {
 	}
 }
 
+/** The tools that run programs. */
+const RUNNING = ["bash", "eval", "debug", "browser", "ssh", "github", "computer"];
+
 /** The withheld tools the settings of the job turn on. */
 function turnedOn(file: string): string[] {
 	type Settings = { lsp?: { enabled?: boolean }; gitlab?: { enabled?: boolean }; memory?: { backend?: string } };
@@ -185,6 +200,18 @@ export default function vera(omp: Host) {
 	// do anything without asking: with the approval of the job back, omp judges each call by its input, and a call
 	// that would ask is refused, because nobody is there to answer a helper.
 	omp.on("session_start", async (_, ctx) => {
+		// Without a wall each command is asked, whatever the settings of the job or a rule on commands would let pass.
+		if (!config.walled) {
+			const settings = findScopedSettings();
+			const policies = cfgToolsApproval.get(settings) as Record<string, unknown>;
+			const asked = RUNNING.map(tool => [tool, policies[tool] === "deny" ? "deny" : "prompt"]);
+			cfgToolsApproval.override(settings, { ...policies, ...Object.fromEntries(asked) });
+			const rules = cfgBashPatterns.get(settings) as { approval?: string }[];
+			cfgBashPatterns.override(
+				settings,
+				rules.filter(rule => rule.approval !== "allow"),
+			);
+		}
 		if (ctx.agent.kind !== "sub") {
 			// omp has two ways out when the program that drives it is gone: its input ends, and the session shuts down
 			// (below), or a write of its own fails first, and it leaves through here without ending the session.
@@ -243,6 +270,10 @@ export default function vera(omp: Host) {
 		if (config.tools.includes("bash"))
 			added.push(
 				"Your commands run with a home of Vera's own, without the person's git identity, SSH keys or sign-ins. When a step needs one, say so.",
+			);
+		if (config.walled)
+			added.push(
+				"What you run is walled in: it writes only in the folder you work in and in $TMPDIR, reads little else of this computer, and reaches only the addresses this job is allowed, through the proxy in HTTP_PROXY. A refusal of that kind is the wall, not a mistake of yours: say what you would need.",
 			);
 		return { systemPrompt: [...event.systemPrompt, ...added] };
 	});

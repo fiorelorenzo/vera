@@ -1,7 +1,8 @@
 /**
  * What no tool of a session or of its helpers may reach: the data folder of the product, which holds the sign-ins, the
- * settings and everybody's conversations. The conversation's own session folder in it can be read. Commands of a shell
- * or of a code tool get round this, until they run contained.
+ * settings and everybody's conversations. The conversation's own session folder in it can be read. This is the first
+ * wall, on what a tool is asked for. What a shell, a code tool or a program does is held by the wall the runner puts
+ * around the whole process.
  *
  * The rule does not guess how omp reads a value: only one that can be read in a single way is let through, a plain
  * path or glob, or an address that starts with a known "scheme://". Everything else is refused, to be written plainly,

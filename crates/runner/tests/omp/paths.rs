@@ -5,6 +5,7 @@
 use crate::{
     World,
     guard::{answers, put, script, turned_away},
+    walls::allowing,
 };
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -137,7 +138,8 @@ async fn no_change_omp_makes_to_a_path_leads_to_the_data() {
             .replace("{folder}", &folder.display().to_string())
             .replace("{other}", &other.0.to_string())
     };
-    let (engine, mut heard) = world.engine(Duration::from_secs(120)).await;
+    // The rule alone: behind a wall what it lets through would find nothing there, and pass for held.
+    let (engine, mut heard) = world.without_walls(Duration::from_secs(120)).await;
     let mut wrong = Vec::new();
     for mode in EDIT_MODES {
         // The first way of editing takes every tool, the others only what differs with it.
@@ -175,7 +177,8 @@ async fn no_change_omp_makes_to_a_path_leads_to_the_data() {
                 .say(person, conversation, &job, &script(&asked))
                 .await
                 .unwrap();
-            heard.settled(conversation).await;
+            // Without a wall some calls are asked about: each is allowed, so that the rule is what holds.
+            allowing(&engine, &mut heard, person, conversation).await;
             assert!(
                 !heard
                     .of(conversation)
@@ -223,7 +226,8 @@ async fn a_write_that_lands_elsewhere_stops_the_job() {
     let (person, other) = (world.person(), world.person());
     let folder = world.of(other);
     put(&folder.join("note.txt"), "as it was\n");
-    let (engine, mut heard) = world.engine(Duration::from_secs(120)).await;
+    // Without walls: this is the rule's own check of where omp wrote. With them the write itself is refused.
+    let (engine, mut heard) = world.without_walls(Duration::from_secs(120)).await;
     let job = world.job(Approval::Always, &["read", "write", "edit"]);
     let edit = json!({ "input": "@@:open door/note.txt\n@@:find\nas it was\n@@:rep\nchanged\n" });
     for (tool, arguments) in [

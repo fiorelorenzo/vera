@@ -12,12 +12,12 @@ use tokio::sync::mpsc;
 use vera_protocol::{AccountId, ConversationId};
 use vera_runner::{
     Answer, Approval, Config, Decision, Ending, Engine, Event, HelperState, Job, Paid, Question,
+    Walls,
 };
 
 #[derive(clap::Args)]
 pub struct Chat {
-    /// Where this runner keeps its homes and conversations. Sign in to a model there with
-    /// `HOME=<data>/people/00000000-0000-0000-0000-000000000000/home omp login`.
+    /// Where this runner keeps its conversations.
     #[arg(long)]
     data: PathBuf,
     /// Where the job works.
@@ -29,9 +29,13 @@ pub struct Chat {
     /// A file with omp's settings for the run, instead of the ones of the product.
     #[arg(long)]
     settings: Option<PathBuf>,
-    /// A `models.yml` of omp with providers of your own.
+    /// A `models.yml` of omp written as JSON, each provider with its `baseUrl` and `apiKey`: the runner keeps the key.
+    /// For a sign-in of your own, run `omp auth-gateway` and give its address and token.
     #[arg(long)]
     models: Option<PathBuf>,
+    /// An address the commands of the job may reach: `host`, `host:port` or `localhost:port`. Repeatable.
+    #[arg(long)]
+    allow: Vec<String>,
     #[arg(
         long,
         value_delimiter = ',',
@@ -72,14 +76,21 @@ pub async fn run(omp: PathBuf, chat: Chat) -> anyhow::Result<()> {
         models: chat.models.map(std::fs::read_to_string).transpose()?,
         model: chat.model,
         tools: chat.tools,
+        reach: chat.allow,
         approval: chat.approval,
     };
     let (engine, mut happened) = Engine::start(Config {
         omp,
         data: chat.data,
         idle: Duration::from_secs(chat.idle),
+        walls: Walls::System {
+            helper: std::env::current_exe()?,
+        },
     })
     .await?;
+    if let Some(missing) = engine.missing() {
+        println!("no wall, so each command is asked: {missing}");
+    }
     let person = AccountId(uuid::Uuid::nil());
     let conversation = chat
         .conversation

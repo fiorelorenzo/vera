@@ -3,14 +3,14 @@
 //! [`Session`] is one conversation in one omp process. It starts with a home, settings and an extension of the
 //! product, never the person's, and says what happens as [`Event`]s of our own.
 //!
-//! No tool that takes a path or an address reaches [`Setup::data`], where sign-ins, settings and everybody's
-//! conversations are: this is checked before each call, of the job and of its helpers. It is not containment. A
-//! command of a shell or of a code tool runs as the user of the runner and reaches all that user can, that folder
-//! included, until commands run contained.
+//! No tool that takes a path or an address reaches [`Setup::data`], where settings and everybody's conversations are:
+//! this is checked before each call, of the job and of its helpers. It is the first wall. The second is the one of
+//! [`Setup::wall`], around the whole process of omp and everything it starts, shell commands and code tools
+//! included: `vera-runner` builds it, and says what it holds on each system. Without it each command is asked.
 
 mod event;
-mod home;
 mod process;
+mod project;
 mod rpc;
 mod saved;
 mod session;
@@ -63,6 +63,36 @@ impl Error {
     /// Whether starting again can go better.
     fn passes(&self) -> bool {
         matches!(self, Self::Start(_) | Self::Ended(_) | Self::Timeout(_))
+    }
+}
+
+/// Unpacks the native part of omp into `natives`, once, for processes that may not write there: they are given the
+/// folder as `PI_NATIVES_DIR`. omp runs here in `scratch`, a folder of its own, with nothing to do.
+pub async fn unpack(program: &Path, natives: &Path, scratch: &Path) -> Result<(), Error> {
+    tokio::fs::create_dir_all(scratch).await?;
+    let mut command = Command::new(program);
+    command
+        .args(["--mode", "rpc", "--no-extensions"])
+        .env_clear()
+        .env("HOME", scratch)
+        .env("USERPROFILE", scratch)
+        .env("PI_CODING_AGENT_DIR", scratch.join("agent"))
+        .env("PI_NATIVES_DIR", natives)
+        .current_dir(scratch)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    let run = timeout(Duration::from_secs(120), command.status()).await;
+    // It is told nothing and leaves, with or without a model to answer with.
+    run.map_err(|_| Error::Silent)??;
+    tokio::fs::remove_dir_all(scratch).await?;
+    if natives.join(VERSION).is_dir() {
+        Ok(())
+    } else {
+        Err(Error::Start(io::Error::other(
+            "omp did not unpack its native part",
+        )))
     }
 }
 

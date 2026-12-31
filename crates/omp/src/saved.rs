@@ -24,7 +24,9 @@ pub struct Saved {
 pub fn saved(directory: &Path) -> io::Result<Saved> {
     let mut files = match std::fs::read_dir(directory) {
         Ok(entries) => entries
-            .filter_map(|e| Some(e.ok()?.path()))
+            // A job writes in this folder, and a link it left there would have the runner read something else for it.
+            .filter_map(|e| e.ok().filter(|e| e.file_type().is_ok_and(|t| t.is_file())))
+            .map(|e| e.path())
             .filter(|p| p.extension().is_some_and(|x| x == "jsonl"))
             .collect::<Vec<_>>(),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),

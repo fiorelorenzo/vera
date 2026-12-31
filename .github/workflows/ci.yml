@@ -111,6 +111,11 @@ jobs:
       # Before the tests, which write the types again and would hide old ones.
       - name: The types of the interface are the ones of the protocol
         run: node scripts/types.mjs --check
+      # The wall around what a job runs, which its tests need: Ubuntu lets a user make namespaces only when told to.
+      - name: What the wall of a job is made with
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends bubblewrap
+          sudo sysctl -qw kernel.apparmor_restrict_unprivileged_userns=0
       # For the tests of the engine, which fail here without it. The version and its checksum are the ones of the crate.
       - name: The omp the product runs
         run: |

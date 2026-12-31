@@ -15,6 +15,10 @@ use tokio::{
 pub struct Model {
     port: u16,
     asked: Arc<Mutex<Vec<Value>>>,
+    /// The `authorization` of every request for an answer.
+    proofs: Arc<Mutex<Vec<String>>>,
+    /// The key the service asks for.
+    pub key: String,
     /// The messages already left without an answer once.
     hung: Arc<Mutex<Vec<String>>>,
 }
@@ -25,6 +29,8 @@ impl Model {
         let model = Self {
             port: listener.local_addr().unwrap().port(),
             asked: Arc::default(),
+            proofs: Arc::default(),
+            key: format!("sk-real-{}", uuid::Uuid::new_v4().simple()),
             hung: Arc::default(),
         };
         let serving = model.clone();
@@ -36,12 +42,21 @@ impl Model {
         model
     }
 
-    /// The `models.yml` that makes this model `scripted/scripted`.
+    /// The `models.yml` that makes this model `scripted/scripted`, written as JSON.
     pub fn listing(&self) -> String {
-        format!(
-            "providers:\n  scripted:\n    baseUrl: http://127.0.0.1:{}/v1\n    auth: none\n    api: openai-completions\n    models:\n      - id: scripted\n        name: Scripted\n        reasoning: false\n        cost: {{ input: 1, output: 2, cacheRead: 0, cacheWrite: 0 }}\n",
-            self.port
-        )
+        json!({ "providers": { "scripted": {
+            "baseUrl": format!("http://127.0.0.1:{}/v1", self.port),
+            "apiKey": self.key,
+            "api": "openai-completions",
+            "models": [{ "id": "scripted", "name": "Scripted", "reasoning": false,
+                "cost": { "input": 1, "output": 2, "cacheRead": 0, "cacheWrite": 0 } }],
+        } } })
+        .to_string()
+    }
+
+    /// What opened each request for an answer.
+    pub fn proofs(&self) -> Vec<String> {
+        self.proofs.lock().unwrap().clone()
     }
 
     /// Every request for an answer, as it arrived.
@@ -75,6 +90,12 @@ impl Model {
         }
         let (kind, answer) = if head.starts_with("POST") && head.contains("/chat/completions") {
             let body: Value = serde_json::from_slice(&body).unwrap();
+            let proof = head.lines().find_map(|l| {
+                let (name, value) = l.split_once(':')?;
+                name.eq_ignore_ascii_case("authorization")
+                    .then(|| value.trim().to_owned())
+            });
+            self.proofs.lock().unwrap().push(proof.unwrap_or_default());
             let mut reply = reply(body["messages"].as_array().unwrap());
             self.asked.lock().unwrap().push(body);
             if let Reply::Hang(said) = &reply {

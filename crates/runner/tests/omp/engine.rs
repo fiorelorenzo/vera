@@ -3,7 +3,7 @@ use std::{collections::HashSet, time::Duration};
 use tokio::task::JoinSet;
 use vera_protocol::ConversationId;
 use vera_runner::{
-    Answer, Approval, Config, Decision, Ending, Engine, Error, Event, HelperState, Job, Note,
+    Answer, Approval, Config, Decision, Ending, Engine, Error, Event, HelperState, Job, Note, Walls,
 };
 
 const LONG: Duration = Duration::from_secs(120);
@@ -164,11 +164,6 @@ async fn a_run_takes_the_settings_of_its_file_and_no_others() {
         return;
     };
     let person = world.person();
-    // omp would add what its own file says, whatever we give it.
-    let agent = world.of(person).join("home/agent");
-    std::fs::create_dir_all(&agent).unwrap();
-    let own = agent.join("config.yml");
-    std::fs::write(&own, "advisor:\n  enabled: true\n").unwrap();
     let (engine, mut heard) = world.engine(LONG).await;
     let conversation = ConversationId::new();
     // A setting that shows in what the model receives, and two a session cannot do with.
@@ -192,7 +187,6 @@ async fn a_run_takes_the_settings_of_its_file_and_no_others() {
         "{tools:#?}"
     );
     assert!(!asked[0].to_string().contains("<system-notice>"));
-    assert!(!own.exists());
     engine.shutdown().await;
 }
 
@@ -488,12 +482,7 @@ async fn an_engine_stopped_in_the_middle_goes_on_at_its_next_start() {
     engine.say(person, conversation, &job, &work).await.unwrap();
     eventually("the command runs", || !running(&slept).is_empty()).await;
     // While it runs, the data of the engine is its own.
-    let second = Engine::start(Config {
-        omp: world.omp.clone(),
-        data: world.data.clone(),
-        idle: LONG,
-    })
-    .await;
+    let second = Engine::start(world.config(LONG)).await;
     assert!(matches!(second, Err(Error::Taken(_))));
     engine.shutdown().await;
     assert_eq!(omp_of(&world.data), Vec::<String>::new());
@@ -572,13 +561,13 @@ async fn two_people_never_share_a_process() {
     assert_ne!(processes[0].2, processes[1].2);
     let commands = omp_of(&world.data);
     assert_eq!(commands.len(), 2, "{commands:?}");
-    for (person, _, pid) in processes {
+    for (person, ..) in processes {
+        // One omp holds what is this person's, and nothing of the other: behind a wall its id is not the one above.
         let command = commands
             .iter()
-            .find(|c| c.split_whitespace().next() == Some(pid.to_string().as_str()))
+            .find(|c| c.contains(&person.0.to_string()))
             .unwrap();
         let other = if person == first { second } else { first };
-        assert!(command.contains(&person.0.to_string()), "{command}");
         assert!(!command.contains(&other.0.to_string()), "{command}");
     }
     engine.shutdown().await;
@@ -595,7 +584,7 @@ async fn a_start_that_fails_is_tried_again() {
     let failed = world.data.join("failed");
     let script = |times: u32| {
         format!(
-            "#!/bin/sh\n[ \"$1\" = --version ] && exec '{omp}' --version\nfor n in $(seq 1 {times}); do\n  mkdir '{failed}'-$n 2>/dev/null && {{ echo 'no thread left' >&2; exit 1; }}\ndone\nexec '{omp}' \"$@\"\n",
+            "#!/bin/sh\n[ \"$1\" = --version ] && exec '{omp}' --version\n[ \"$2\" = rpc ] && exec '{omp}' \"$@\"\nfor n in $(seq 1 {times}); do\n  mkdir '{failed}'-$n 2>/dev/null && {{ echo 'no thread left' >&2; exit 1; }}\ndone\nexec '{omp}' \"$@\"\n",
             omp = world.omp.display(),
             failed = failed.display(),
         )
@@ -604,10 +593,11 @@ async fn a_start_that_fails_is_tried_again() {
     #[cfg(unix)]
     std::fs::set_permissions(&flaky, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     let person = world.person();
+    // Without walls: this omp is a script that runs another program and marks its failures outside the job's folder.
     let (engine, mut happened) = Engine::start(Config {
         omp: flaky.clone(),
-        data: world.data.clone(),
-        idle: LONG,
+        walls: Walls::Off,
+        ..world.config(LONG)
     })
     .await
     .unwrap();

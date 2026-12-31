@@ -2,7 +2,10 @@
 //! running: it is started by a message, closed once it has been idle for a while and reopened with its past. All that
 //! opens or closes a process of a conversation holds its one lock, so there are never two.
 
-use crate::journal::Journal;
+use crate::{
+    journal::Journal,
+    wall::{Ground, Missing, Place, Walls, private},
+};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, VecDeque},
@@ -35,6 +38,8 @@ pub struct Config {
     pub data: PathBuf,
     /// How long a conversation with nothing to do keeps its process.
     pub idle: Duration,
+    /// What holds the processes of the jobs in.
+    pub walls: Walls,
 }
 
 /// How the agent of a conversation works.
@@ -43,11 +48,16 @@ pub struct Job {
     pub folder: PathBuf,
     /// The settings of the run, see [`Setup::settings`]. [`vera_omp::SETTINGS`] when absent.
     pub settings: Option<String>,
-    /// The models and providers of the run, see [`Setup::models`].
+    /// The models and providers of the run, omp's `models.yml` written as JSON, each provider with its `baseUrl`.
+    /// Their addresses and keys stay in the runner: the session reaches them through it, with a token of its own.
     pub models: Option<String>,
     /// As omp names it, `provider/model`.
     pub model: Option<String>,
     pub tools: Vec<String>,
+    /// The addresses its commands may reach, besides the model service: `host`, `host:port` or `host:*`, where a host
+    /// is a name, `*.name`, an address, or `localhost` for this computer. A name without a port means 80 and 443.
+    pub reach: Vec<String>,
+    /// Without a wall a job that would run commands unasked asks before each, see [`Engine::missing`].
     pub approval: Approval,
 }
 
@@ -69,6 +79,8 @@ pub enum Error {
     Taken(PathBuf),
     #[error("this conversation belongs to somebody else")]
     NotTheirs,
+    #[error("the job cannot run so: {0}")]
+    Wall(String),
 }
 
 /// The sessions of one runner. A copy is the same engine.
@@ -79,6 +91,7 @@ struct Inner {
     config: Config,
     /// Marks the processes of this engine, see [`vera_omp::end_owned`].
     owner: String,
+    ground: Ground,
     happened: mpsc::Sender<Happened>,
     conversations: Mutex<HashMap<ConversationId, Arc<Conversation>>>,
     /// Held while the engine runs.
@@ -118,6 +131,8 @@ impl Conversation {
 
 struct Live {
     session: Arc<Session>,
+    /// The folders and the wall of its process.
+    _place: Place,
     job: Job,
     /// Tells one process of the conversation from the next.
     number: u64,
@@ -154,9 +169,15 @@ impl Engine {
             .map_err(io::Error::other)?;
         let (happened, received) = mpsc::channel(256);
         let found = found(&data)?;
+        for conversation in found.values() {
+            // What a runner that was stopped had not the time to take away.
+            let _ = std::fs::remove_dir_all(conversation.folder.join("run"));
+        }
+        let ground = Ground::new(config.walls.clone(), &data, &config.omp).await?;
         let engine = Self(Arc::new(Inner {
             config: Config { data, ..config },
             owner,
+            ground,
             happened,
             conversations: Mutex::new(found),
             lock: Mutex::new(Some(lock)),
@@ -174,6 +195,11 @@ impl Engine {
             tokio::spawn(engine.clone().take_up(conversation, live));
         }
         Ok((engine, received))
+    }
+
+    /// Why commands are not walled in on this computer, for the app to show. Nothing when they are.
+    pub fn missing(&self) -> Option<&Missing> {
+        self.0.ground.missing()
     }
 
     /// Says something to the agent of a conversation, which starts to work or takes it into its work.
@@ -533,22 +559,31 @@ impl Engine {
                 "the runner is stopping".into(),
             )));
         }
+        let place = self.0.ground.place(&conversation.folder, job).await?;
         let setup = Setup {
             program: self.0.config.omp.clone(),
-            home: self.home(conversation.person).join("home"),
-            saved: conversation.folder.join("session"),
+            home: place.home.clone(),
+            work: place.work.clone(),
+            saved: place.saved.clone(),
             conversation: conversation.id.0,
             folder: job.folder.clone(),
             settings: job
                 .settings
                 .clone()
                 .unwrap_or_else(|| vera_omp::SETTINGS.to_owned()),
-            models: job.models.clone(),
+            models: place.models.clone(),
             model: job.model.clone(),
             tools: job.tools.clone(),
-            approval: job.approval,
+            // Without a wall nothing but the question stands between a command and the computer.
+            approval: match job.approval {
+                Approval::Never if !place.walled => Approval::Commands,
+                approval => approval,
+            },
             data: self.0.config.data.clone(),
             owner: self.0.owner.clone(),
+            wall: place.wall.clone(),
+            env: place.env.clone(),
+            walled: place.walled,
         };
         let (session, events) = Session::start(&setup).await?;
         let session = Arc::new(session);
@@ -561,6 +596,7 @@ impl Engine {
         );
         *live = Some(Live {
             session: session.clone(),
+            _place: place,
             job: job.clone(),
             number,
             touched,
@@ -808,15 +844,6 @@ fn cut_off(calls: &[String], helpers: &[String]) -> String {
     }
     text.push_str("\nThen go on with the work.");
     text
-}
-
-/// A folder of the runner, closed to everybody else on the computer.
-fn private(folder: &Path) -> io::Result<()> {
-    let mut builder = std::fs::DirBuilder::new();
-    builder.recursive(true);
-    #[cfg(unix)]
-    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-    builder.create(folder)
 }
 
 /// The conversations saved in the data folder.

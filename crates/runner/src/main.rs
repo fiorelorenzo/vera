@@ -21,6 +21,17 @@ enum Command {
     Check,
     /// For developers: one conversation in the terminal, to try the engine by hand. No interface for people.
     Chat(chat::Chat),
+    /// Finishes the wall of a job from inside it, and runs what follows. The runner starts it.
+    #[cfg(target_os = "linux")]
+    #[command(hide = true)]
+    Inside {
+        #[arg(long)]
+        proxy: u16,
+        #[arg(long)]
+        forward: Vec<u16>,
+        #[arg(last = true)]
+        command: Vec<std::ffi::OsString>,
+    },
 }
 
 #[tokio::main]
@@ -31,6 +42,12 @@ async fn main() -> anyhow::Result<()> {
             vera_omp::check(&arguments.omp).await?;
             println!("ready: omp {}", vera_omp::VERSION);
         }
+        #[cfg(target_os = "linux")]
+        Command::Inside {
+            proxy,
+            forward,
+            command,
+        } => std::process::exit(vera_runner::inside(proxy, &forward, &command).await?),
         Command::Chat(chat) => chat::run(arguments.omp, chat).await?,
     }
     Ok(())

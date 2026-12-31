@@ -27,15 +27,18 @@ hmac = "0.13"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
+seccompiler = "0.5"
 stringprep = "0.1"
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "uuid", "macros", "migrate"] }
 thiserror = "2"
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
 tokio-tungstenite = "0.29"
 tokio = { version = "1.55", features = ["rt-multi-thread", "macros", "net", "signal", "process", "time"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 ts-rs = { version = "12", features = ["no-serde-warnings", "uuid-impl"] }
 uuid = { version = "1", features = ["v4", "v7", "serde"] }
+webpki-roots = "1"
 zeroize = "1.9"
 
 [workspace.lints.rust]
