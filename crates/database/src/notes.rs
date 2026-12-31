@@ -7,7 +7,7 @@ use sqlx::{
 };
 use std::time::Duration;
 use tokio::{task::JoinHandle, time};
-use vera_protocol::{AccountId, ConversationId, MessageId, SessionId, SpaceId};
+use vera_protocol::{AccountId, ComputerId, ConversationId, MessageId, SessionId, SpaceId};
 
 /// A connection that was cut without a word looks like one where nothing happens. A ping of our own tells them apart.
 const PING_EVERY: Duration = Duration::from_secs(5);
@@ -42,6 +42,29 @@ pub enum Note {
     Membership { account: AccountId },
     /// It was closed.
     Session { session: SessionId },
+    /// A person asked something of the computer that has the conversation. A nil id: none has it.
+    Command {
+        computer: ComputerId,
+        conversation: ConversationId,
+    },
+    /// The conversation passed from one computer to another, or got a new lease. A nil id stands for none.
+    Given {
+        from: ComputerId,
+        to: ComputerId,
+        conversation: ConversationId,
+    },
+    /// What is happening in it changed.
+    Now {
+        space: SpaceId,
+        conversation: ConversationId,
+    },
+    /// A computer is new, on, off, renamed or gone.
+    Computer {
+        account: AccountId,
+        computer: ComputerId,
+    },
+    /// An agent of this person, or of this space, is new, changed or gone. A nil id stands for none.
+    Agent { account: AccountId, space: SpaceId },
 }
 
 impl Note {
@@ -73,6 +96,27 @@ impl Note {
             },
             "session" => Self::Session {
                 session: SessionId(id()?),
+            },
+            "command" => Self::Command {
+                computer: ComputerId(id()?),
+                conversation: ConversationId(id()?),
+            },
+            "given" => Self::Given {
+                from: ComputerId(id()?),
+                to: ComputerId(id()?),
+                conversation: ConversationId(id()?),
+            },
+            "now" => Self::Now {
+                space: SpaceId(id()?),
+                conversation: ConversationId(id()?),
+            },
+            "computer" => Self::Computer {
+                account: AccountId(id()?),
+                computer: ComputerId(id()?),
+            },
+            "agent" => Self::Agent {
+                account: AccountId(id()?),
+                space: SpaceId(id()?),
             },
             _ => return None,
         })

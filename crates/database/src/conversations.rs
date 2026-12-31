@@ -2,10 +2,10 @@
 
 use crate::{Database, Error, Result, may, words::Word};
 use sqlx::{PgConnection, types::Uuid};
-use vera_domain::access::{Action, Who};
+use vera_domain::access::{Action, Limit, Who};
 use vera_protocol::{
-    AccountId, AgentId, Author, ConversationId, Ending, Event, LONGEST_MESSAGE, LONGEST_TITLE,
-    MessageId, Piece, Reach, Refusal, Role, SpaceId, Summary, What,
+    AccountId, ActionId, AgentId, Author, ConversationId, Ending, Event, LONGEST_MESSAGE,
+    LONGEST_TITLE, MessageId, Piece, Reach, Refusal, Role, SpaceId, Summary, What, runner::Order,
 };
 
 /// One page of a conversation holds this many events at most, and stops after this much text.
@@ -27,11 +27,20 @@ pub(crate) struct Standing {
     reach: Reach,
     last: i64,
     writing: Option<Uuid>,
+    /// The agent that works in it.
+    pub(crate) agent: Option<AgentId>,
+    /// Others of its space see it and may write in it.
+    pub(crate) shared: bool,
 }
 
 impl Standing {
     pub(crate) fn may(&self, action: Action) -> bool {
         may(self.who, self.reach, action)
+    }
+
+    /// The person of the transaction started it: its agent works on their computer and they answer for it.
+    pub(crate) fn author(&self) -> bool {
+        self.who.author
     }
 }
 
@@ -43,6 +52,10 @@ struct StandingRow {
     reach: String,
     last: i64,
     writing: Option<Uuid>,
+    agent_id: Option<Uuid>,
+    team: bool,
+    /// What an agent that acts may do here, when one does.
+    limit: Option<String>,
 }
 
 /// Fails with `Unknown` for what is not there and for what the person may not see, which are not told apart.
@@ -52,7 +65,9 @@ pub(crate) async fn standing(
 ) -> Result<Standing> {
     let found: Option<StandingRow> = sqlx::query_as(
         "select my_role(space_id) as role, coalesce(author_id = me(), false) as author, opened_to_me(id) as opened,
-             reach, last, writing
+             reach, last, writing, agent_id,
+             exists (select from space s where s.id = space_id and s.kind = 'team') as team,
+             case when acting() is not null then agent_in(space_id) end as limit
          from conversation where id = $1",
     )
     .bind(conversation.0)
@@ -64,10 +79,17 @@ pub(crate) async fn standing(
             role: found.role.as_deref().map(Role::read).transpose()?,
             author: found.author,
             opened: found.opened,
+            agent: found.limit.as_deref().map(|limit| match limit {
+                "all" => Limit::AsPerson,
+                "read" => Limit::Read,
+                _ => Limit::Nothing,
+            }),
         },
         reach: Reach::read(&found.reach)?,
         last: found.last,
         writing: found.writing,
+        agent: found.agent_id.map(AgentId),
+        shared: found.team && found.reach == "space",
     };
     if !standing.may(Action::Read) {
         return Err(Error::No(Refusal::Unknown));
@@ -104,18 +126,23 @@ pub(crate) async fn append(
     .fetch_optional(&mut *tx)
     .await?;
     let n = n.ok_or(Error::Refused)?;
+    let mut body = None;
     let (word, message, author, text, how) = match what {
         What::Said {
             message,
             author,
             text,
-        } => ("said", message, Some(author), Some(text), None),
-        What::Began { message, author } => ("began", message, Some(author), None, None),
+        } => ("said", Some(message), Some(author), Some(text), None),
+        What::Began { message, author } => ("began", Some(message), Some(author), None, None),
         What::Ended { message, text, how } => {
-            ("ended", message, None, Some(text), Some(how.word()))
+            ("ended", Some(message), None, Some(text), Some(how.word()))
         }
         // Only an app that is too old reads this. There is nothing to keep.
         What::Unknown => return Err(Error::No(Refusal::NotAllowed)),
+        work => {
+            body = Some(json(work)?);
+            ("work", None, None, None, None)
+        }
     };
     let (kind, by) = match author {
         Some(Author::Person(account)) => (Some("person"), Some(account.0)),
@@ -123,20 +150,63 @@ pub(crate) async fn append(
         None => (None, None),
     };
     sqlx::query(
-        "insert into event (conversation_id, n, what, message_id, author_kind, author_id, text, how)
-         values ($1, $2, $3, $4, $5, $6, $7, $8)",
+        "insert into event (conversation_id, n, what, message_id, author_kind, author_id, text, how, body)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
     )
     .bind(conversation.0)
     .bind(n)
     .bind(word)
-    .bind(message.0)
+    .bind(message.map(|message| message.0))
     .bind(kind)
     .bind(by)
     .bind(text)
     .bind(how)
+    .bind(body)
     .execute(tx)
     .await?;
     Ok(n)
+}
+
+/// As a column keeps a value of the protocol.
+pub(crate) fn json(value: &impl serde::Serialize) -> Result<String> {
+    serde_json::to_string(value).map_err(|error| Error::Database(sqlx::Error::Encode(error.into())))
+}
+
+pub(crate) fn parsed<T: serde::de::DeserializeOwned>(json: &str) -> Result<T> {
+    serde_json::from_str(json).map_err(|error| Error::Database(sqlx::Error::Decode(error.into())))
+}
+
+/// Keeps what a person asked for, for the computer of the conversation when `order` is given. False when the same was
+/// asked before: then it is not done again.
+pub(crate) async fn remember(
+    tx: &mut PgConnection,
+    conversation: ConversationId,
+    id: ActionId,
+    order: Option<&Order>,
+) -> Result<bool> {
+    let words = matches!(order, Some(Order::Say { .. } | Order::Queue { .. }));
+    let what = order.map(json).transpose()?;
+    let added = sqlx::query(
+        "insert into command (conversation_id, id, what, words, by, done)
+         values ($1, $2, $3, $4, me(), $3 is null)
+         on conflict (conversation_id, id) do nothing",
+    )
+    .bind(conversation.0)
+    .bind(id.0)
+    .bind(what)
+    .bind(words)
+    .execute(tx)
+    .await?;
+    Ok(added.rows_affected() == 1)
+}
+
+/// Gives the conversation to a computer when it has an agent and none has it yet.
+pub(crate) async fn place(tx: &mut PgConnection, conversation: ConversationId) -> Result<()> {
+    sqlx::query("select place($1)")
+        .bind(conversation.0)
+        .execute(tx)
+        .await?;
+    Ok(())
 }
 
 /// Where a message entered its conversation.
@@ -216,6 +286,7 @@ async fn started(
         role: Some(Role::read(&role)?),
         author,
         opened: false,
+        agent: None,
     };
     if !may(who, Reach::read(&reach)?, Action::Read) {
         return Ok(false);
@@ -232,16 +303,26 @@ struct EventRow {
     n: i64,
     at_ms: i64,
     what: String,
-    message_id: Uuid,
+    message_id: Option<Uuid>,
     author_kind: Option<String>,
     author_id: Option<Uuid>,
     text: Option<String>,
     how: Option<String>,
+    body: Option<String>,
 }
 
 impl EventRow {
     fn event(self) -> Result<Event> {
-        let message = MessageId(self.message_id);
+        if let Some(body) = self.body {
+            return Ok(Event {
+                n: self.n,
+                at: self.at_ms,
+                what: parsed(&body)?,
+            });
+        }
+        let Some(message) = self.message_id.map(MessageId) else {
+            return Err(unknown(self.n));
+        };
         let by = self.author_kind.zip(self.author_id);
         let by = by.map(|(kind, id)| author(&kind, id));
         // The table's own check says which columns each kind has.
@@ -257,10 +338,7 @@ impl EventRow {
                 text,
                 how: Ending::read(&how)?,
             },
-            _ => {
-                let unknown = format!("event {} is of no known kind", self.n);
-                return Err(Error::Database(sqlx::Error::Decode(unknown.into())));
-            }
+            _ => return Err(unknown(self.n)),
         };
         Ok(Event {
             n: self.n,
@@ -268,6 +346,11 @@ impl EventRow {
             what,
         })
     }
+}
+
+fn unknown(n: i64) -> Error {
+    let unknown = format!("event {n} is of no known kind");
+    Error::Database(sqlx::Error::Decode(unknown.into()))
 }
 
 #[derive(sqlx::FromRow)]
@@ -281,6 +364,7 @@ struct SummaryRow {
     author: bool,
     opened: bool,
     role: String,
+    agent_id: Option<Uuid>,
 }
 
 impl SummaryRow {
@@ -291,6 +375,7 @@ impl SummaryRow {
             role: Some(Role::read(&self.role)?),
             author: self.author,
             opened: self.opened,
+            agent: None,
         };
         if !may(who, reach, Action::Read) {
             return Ok(None);
@@ -302,6 +387,7 @@ impl SummaryRow {
             reach,
             last: self.last,
             at: self.at_ms,
+            agent: self.agent_id.map(AgentId),
         }))
     }
 }
@@ -311,7 +397,7 @@ macro_rules! summaries {
         concat!(
             "select c.id, c.space_id, c.title, c.reach, c.last, (extract(epoch from c.at) * 1000)::bigint as at_ms,
                  coalesce(c.author_id = me(), false) as author,
-                 case when m.role = 'guest' then opened_to_me(c.id) else false end as opened, m.role
+                 case when m.role = 'guest' then opened_to_me(c.id) else false end as opened, m.role, c.agent_id
              from conversation c join membership m on m.space_id = c.space_id and m.account_id = me() ",
             $rest
         )
@@ -327,6 +413,20 @@ impl Database {
         space: SpaceId,
         title: &str,
         reach: Reach,
+    ) -> Result<()> {
+        self.start_with(me, conversation, space, title, reach, None)
+            .await
+    }
+
+    /// Starts a conversation in which `agent` works: the person's own, or one of the space.
+    pub async fn start_with(
+        &self,
+        me: AccountId,
+        conversation: ConversationId,
+        space: SpaceId,
+        title: &str,
+        reach: Reach,
+        agent: Option<AgentId>,
     ) -> Result<()> {
         if title.chars().count() > LONGEST_TITLE {
             return Err(Error::No(Refusal::TooLong));
@@ -347,6 +447,7 @@ impl Database {
             role,
             author: true,
             opened: false,
+            agent: None,
         };
         if !may(who, reach, Action::Write) {
             let why = match role {
@@ -355,14 +456,28 @@ impl Database {
             };
             return Err(Error::No(why));
         }
+        if let Some(agent) = agent {
+            let usable: bool = sqlx::query_scalar(
+                "select exists (select from agent where id = $1 and (account_id = me() or space_id = $2))",
+            )
+            .bind(agent.0)
+            .bind(space.0)
+            .fetch_one(&mut *tx)
+            .await?;
+            if !usable {
+                return Err(Error::No(Refusal::Unknown));
+            }
+        }
         let added = sqlx::query(
-            "insert into conversation (id, space_id, author_id, title, reach) values ($1, $2, me(), $3, $4)
+            "insert into conversation (id, space_id, author_id, title, reach, agent_id)
+             values ($1, $2, me(), $3, $4, $5)
              on conflict (id) do nothing",
         )
         .bind(conversation.0)
         .bind(space.0)
         .bind(title)
         .bind(reach.word())
+        .bind(agent.map(|agent| agent.0))
         .execute(&mut *tx)
         .await?;
         // Somebody took the id in between: the same request from another connection, or somebody else.
@@ -373,7 +488,8 @@ impl Database {
         Ok(())
     }
 
-    /// Adds a message of the person and gives its number. The same message again gives the same number.
+    /// Adds a message of the person and gives its number. The same message again gives the same number. In a
+    /// conversation with an agent it goes to the agent, at once.
     pub async fn say(
         &self,
         me: AccountId,
@@ -381,9 +497,32 @@ impl Database {
         message: MessageId,
         text: &str,
     ) -> Result<i64> {
+        self.words(me, conversation, message, text, false).await
+    }
+
+    /// The same, for words that wait until the agent's work in hand is done.
+    pub async fn queue(
+        &self,
+        me: AccountId,
+        conversation: ConversationId,
+        message: MessageId,
+        text: &str,
+    ) -> Result<i64> {
+        self.words(me, conversation, message, text, true).await
+    }
+
+    async fn words(
+        &self,
+        me: AccountId,
+        conversation: ConversationId,
+        message: MessageId,
+        text: &str,
+        later: bool,
+    ) -> Result<i64> {
         fits(text)?;
         let mut tx = self.seen_by(me).await?;
-        let writes = standing(&mut tx, conversation).await?.may(Action::Write);
+        let talk = standing(&mut tx, conversation).await?;
+        let writes = talk.may(Action::Write);
         if writes {
             hold(&mut tx, conversation).await?;
         }
@@ -404,6 +543,22 @@ impl Database {
             text: text.into(),
         };
         let n = append(&mut tx, conversation, &said).await?;
+        if talk.agent.is_some() {
+            let by = match talk.shared {
+                true => sqlx::query_scalar("select my_name()")
+                    .fetch_one(&mut *tx)
+                    .await?,
+                false => None,
+            };
+            let text = text.into();
+            let order = match later {
+                true => Order::Queue { message, text, by },
+                false => Order::Say { message, text, by },
+            };
+            append(&mut tx, conversation, &What::Pending { message, later }).await?;
+            place(&mut tx, conversation).await?;
+            remember(&mut tx, conversation, ActionId(message.0), Some(&order)).await?;
+        }
         tx.commit().await?;
         Ok(n)
     }
@@ -421,12 +576,12 @@ impl Database {
             .await?;
         let talk = standing(&mut tx, conversation).await?;
         let rows: Vec<EventRow> = sqlx::query_as(
-            "select n, at_ms, what, message_id, author_kind, author_id, text, how from (
-                 select *, sum(octet_length(coalesce(text, ''))) over (order by n)
-                     - octet_length(coalesce(text, '')) as before
+            "select n, at_ms, what, message_id, author_kind, author_id, text, how, body from (
+                 select *, sum(octet_length(coalesce(text, body, ''))) over (order by n)
+                     - octet_length(coalesce(text, body, '')) as before
                  from (
                      select n, (extract(epoch from at) * 1000)::bigint as at_ms, what, message_id, author_kind,
-                         author_id, text, how
+                         author_id, text, how, body
                      from event where conversation_id = $1 and n > $2 order by n limit $3
                  ) page
              ) sized where before < $4 order by n",

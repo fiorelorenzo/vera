@@ -1,9 +1,12 @@
 //! What the page is told.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use ts_rs::TS;
-use vera_domain::conversation::{Message, State};
-use vera_protocol::{AccountId, Asked, ConversationId, MessageId, Refusal, Space, Summary};
+use vera_domain::conversation::{Message, Pending, State, Work};
+use vera_protocol::{
+    AccountId, Agent, Asked, Computer, ConversationId, FromDevice, MessageId, Now, Refusal,
+    Running, Space, Summary,
+};
 
 use crate::Error;
 
@@ -67,6 +70,59 @@ pub enum Change {
     Grew { message: MessageId, text: String },
 }
 
+/// The agents the person can give work to, and their computers.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Team {
+    pub agents: Vec<Agent>,
+    pub computers: Vec<Computer>,
+}
+
+/// How what an agent does in a conversation changed. Applied in order to what the page holds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(tag = "change", rename_all = "snake_case")]
+#[ts(export)]
+pub enum WorkChange {
+    /// Everything from place `from` on is now `work`.
+    From { from: u32, work: Vec<Work> },
+    /// The one at place `at` changed.
+    Set { at: u32, work: Work },
+    /// What stands beside the list, whole.
+    State { state: WorkState },
+}
+
+/// What stands now in a conversation with an agent, beside what was done.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct WorkState {
+    /// Messages the agent has not read.
+    pub pending: Vec<Pending>,
+    /// Messages it never read, because the work ended.
+    pub never_read: Vec<MessageId>,
+    pub behind: Vec<Running>,
+    /// Nothing until the server has said it on this connection.
+    pub now: Option<Now>,
+    /// Actions written on this device and not confirmed by the server yet: not sent yet, never done.
+    pub sending: Vec<FromDevice>,
+    /// Actions the server refused, until the page dismisses them.
+    pub refused: Vec<RefusedAction>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct RefusedAction {
+    pub send: FromDevice,
+    pub why: Refusal,
+}
+
+/// The whole input and output of a step.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct Detail {
+    pub input: Option<String>,
+    pub output: Option<String>,
+}
+
 /// Why something the page asked for was not done.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -117,6 +173,38 @@ impl Held {
             length: message.text.len(),
         }
     }
+}
+
+/// Brings `page`, the number and revision of each thing it holds, up to `work`.
+pub(crate) fn work_changes(
+    page: &mut Vec<(i64, u32)>,
+    work: &[Work],
+    revisions: &[u32],
+) -> Vec<WorkChange> {
+    let mut changes = Vec::new();
+    let mut same = 0;
+    for ((held, one), &revision) in page.iter_mut().zip(work).zip(revisions) {
+        if held.0 != one.n {
+            break;
+        }
+        if held.1 != revision {
+            held.1 = revision;
+            changes.push(WorkChange::Set {
+                at: same as u32,
+                work: one.clone(),
+            });
+        }
+        same += 1;
+    }
+    if same != page.len() || same != work.len() {
+        page.truncate(same);
+        page.extend(work[same..].iter().zip(&revisions[same..]).map(|(w, &r)| (w.n, r)));
+        changes.push(WorkChange::From {
+            from: same as u32,
+            work: work[same..].to_vec(),
+        });
+    }
+    changes
 }
 
 /// Brings `page` up to `messages` followed by `waiting`, and says what has to be sent for that.

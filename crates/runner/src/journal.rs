@@ -3,8 +3,12 @@
 
 use crate::Job;
 use serde::{Deserialize, Serialize};
-use std::{io, path::Path};
+use std::{collections::VecDeque, io, path::Path};
+use uuid::Uuid;
 use vera_omp::{Note, Saved};
+
+/// How many ids of words are remembered, to take the same words once.
+const REMEMBERED: usize = 1000;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Journal {
@@ -19,6 +23,12 @@ pub(crate) struct Journal {
     pub helpers: Vec<String>,
     /// How many times in a row the turn was lost.
     pub lost: u8,
+    /// The ids of the last words taken, so that the same again changes nothing.
+    #[serde(default)]
+    pub given: VecDeque<Uuid>,
+    /// A call or a question waits for the person, and nothing of it has happened.
+    #[serde(default)]
+    pub waiting: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -28,6 +38,9 @@ pub(crate) struct Words {
     before: usize,
     /// The agent took them in. It saves them with its first answer.
     pub heard: bool,
+    /// Theirs, when whoever said them gave them one.
+    #[serde(default)]
+    pub id: Option<Uuid>,
 }
 
 impl Journal {
@@ -39,6 +52,8 @@ impl Journal {
             notes: Vec::new(),
             helpers: Vec::new(),
             lost: 0,
+            given: VecDeque::new(),
+            waiting: false,
         }
     }
 
@@ -48,14 +63,26 @@ impl Journal {
     }
 
     /// Writes down words that are about to be said to a conversation that holds `saved`.
-    pub(crate) fn said(&mut self, text: &str, saved: &Saved) {
+    pub(crate) fn said(&mut self, text: &str, saved: &Saved, id: Option<Uuid>) {
         let held = saved.words.iter().filter(|w| *w == text).count();
         let waiting = self.pending.iter().filter(|w| w.text == text).count();
         self.pending.push(Words {
             text: text.to_owned(),
             before: held + waiting,
             heard: false,
+            id,
         });
+        if let Some(id) = id {
+            if self.given.len() == REMEMBERED {
+                self.given.pop_front();
+            }
+            self.given.push_back(id);
+        }
+    }
+
+    /// The words of this id that the agent has not read.
+    pub(crate) fn unread(&self, id: Uuid) -> Option<&Words> {
+        self.pending.iter().find(|w| w.id == Some(id) && !w.heard)
     }
 
     pub(crate) fn heard(&mut self, text: &str) {

@@ -69,6 +69,7 @@ pub(crate) fn who(role: Option<Role>, author: bool) -> Who {
         role,
         author,
         opened: false,
+        agent: None,
     }
 }
 

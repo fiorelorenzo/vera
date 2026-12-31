@@ -136,10 +136,30 @@ enum How {
     Queue,
 }
 
+impl How {
+    async fn send(self, session: &Session, text: &str) -> Result<(), vera_omp::Error> {
+        match self {
+            Self::Say => session.say(text).await,
+            Self::Steer => session.steer(text).await,
+            Self::Queue => session.queue(text).await,
+        }
+    }
+}
+
 impl Engine {
     /// Takes the data folder, ends what an engine left running there, and takes up what it had not finished. What
     /// happens in every conversation comes out of the receiver, which has to be read.
     pub async fn start(config: Config) -> Result<(Self, mpsc::Receiver<Happened>), Error> {
+        let (engine, received) = Self::start_held(config).await?;
+        for (person, conversation) in engine.unfinished() {
+            engine.take_up_left(person, conversation).await?;
+        }
+        Ok((engine, received))
+    }
+
+    /// The same, leaving what was not finished until [`Engine::take_up_left`]: a computer may have lost a
+    /// conversation while it was off, and must not go on with it before knowing.
+    pub async fn start_held(config: Config) -> Result<(Self, mpsc::Receiver<Happened>), Error> {
         vera_omp::check(&config.omp).await?;
         private(&config.data)?;
         let data = config.data.canonicalize()?;
@@ -163,17 +183,35 @@ impl Engine {
             closed: AtomicBool::new(false),
             opened: AtomicU64::new(1),
         }));
-        let unfinished: Vec<_> = locked(&engine.0.conversations)
-            .values()
+        Ok((engine, received))
+    }
+
+    /// The folder of the runner, as the engine sees it.
+    pub fn data(&self) -> &Path {
+        &self.0.config.data
+    }
+
+    /// The conversations with something left to do.
+    pub fn unfinished(&self) -> Vec<(AccountId, ConversationId)> {
+        self.all()
+            .iter()
             .filter(|c| locked(&c.journal).unfinished())
-            .cloned()
-            .collect();
-        for conversation in unfinished {
+            .map(|c| (c.person, c.id))
+            .collect()
+    }
+
+    /// Goes on with what was left of a conversation. It returns once nobody can write to it before that.
+    pub async fn take_up_left(
+        &self,
+        person: AccountId,
+        conversation: ConversationId,
+    ) -> Result<(), Error> {
+        if let Some(conversation) = self.find(person, conversation)? {
             // Taken before anybody can write to it, so that what was lost comes first.
             let live = conversation.live.clone().lock_owned().await;
-            tokio::spawn(engine.clone().take_up(conversation, live));
+            tokio::spawn(self.clone().take_up(conversation, live));
         }
-        Ok((engine, received))
+        Ok(())
     }
 
     /// Says something to the agent of a conversation, which starts to work or takes it into its work.
@@ -184,7 +222,24 @@ impl Engine {
         job: &Job,
         text: &str,
     ) -> Result<(), Error> {
-        self.words(person, conversation, job, text, How::Say).await
+        self.words(person, conversation, job, text, None, How::Say)
+            .await
+    }
+
+    /// Says something that carries an id, or queues it: the same id again changes nothing, whatever happened to the
+    /// runner in between.
+    pub async fn deliver(
+        &self,
+        person: AccountId,
+        conversation: ConversationId,
+        job: &Job,
+        id: Uuid,
+        text: &str,
+        queued: bool,
+    ) -> Result<(), Error> {
+        let how = if queued { How::Queue } else { How::Say };
+        self.words(person, conversation, job, text, Some(id), how)
+            .await
     }
 
     /// Says something that enters the work at its next step.
@@ -195,7 +250,7 @@ impl Engine {
         job: &Job,
         text: &str,
     ) -> Result<(), Error> {
-        self.words(person, conversation, job, text, How::Steer)
+        self.words(person, conversation, job, text, None, How::Steer)
             .await
     }
 
@@ -207,7 +262,7 @@ impl Engine {
         job: &Job,
         text: &str,
     ) -> Result<(), Error> {
-        self.words(person, conversation, job, text, How::Queue)
+        self.words(person, conversation, job, text, None, How::Queue)
             .await
     }
 
@@ -217,23 +272,22 @@ impl Engine {
         id: ConversationId,
         job: &Job,
         text: &str,
+        words: Option<Uuid>,
         how: How,
     ) -> Result<(), Error> {
         let conversation = self.conversation(person, id, job)?;
         let mut live = conversation.live.lock().await;
+        if words.is_some_and(|words| locked(&conversation.journal).given.contains(&words)) {
+            return Ok(());
+        }
         // Written down before it is sent: whatever happens now, it is not lost.
         let saved = conversation.saved()?;
         self.record(&conversation, |j| {
             j.job = job.clone();
-            j.said(text, &saved);
+            j.said(text, &saved, words);
         })?;
         let sent = match self.open(&conversation, &mut live, job).await {
-            Ok((session, _)) => match how {
-                How::Say => session.say(text).await,
-                How::Steer => session.steer(text).await,
-                How::Queue => session.queue(text).await,
-            }
-            .map_err(Error::from),
+            Ok((session, _)) => how.send(&session, text).await.map_err(Error::from),
             Err(error) => Err(error),
         };
         match sent {
@@ -249,9 +303,115 @@ impl Engine {
                 self.resume(&conversation, &mut live).await
             }
             Err(error) => {
-                self.record(&conversation, |j| j.forget(text))?;
+                self.record(&conversation, |j| {
+                    j.forget(text);
+                    j.given.retain(|given| Some(*given) != words);
+                })?;
                 Err(error)
             }
+        }
+    }
+
+    /// Whether the words of this id are still to be read.
+    pub fn waits(
+        &self,
+        person: AccountId,
+        conversation: ConversationId,
+        id: Uuid,
+    ) -> Result<bool, Error> {
+        Ok(self
+            .find(person, conversation)?
+            .is_some_and(|c| locked(&c.journal).unread(id).is_some()))
+    }
+
+    /// Whether the words of this id were taken, read or not.
+    pub fn has_taken(
+        &self,
+        person: AccountId,
+        conversation: ConversationId,
+        id: Uuid,
+    ) -> Result<bool, Error> {
+        Ok(self
+            .find(person, conversation)?
+            .is_some_and(|c| locked(&c.journal).given.contains(&id)))
+    }
+
+    /// The conversation is not this computer's any more: its work is stopped, and words said of it that are given to
+    /// the computer again are taken again.
+    pub async fn let_go(
+        &self,
+        person: AccountId,
+        conversation: ConversationId,
+    ) -> Result<(), Error> {
+        self.stop(person, conversation).await?;
+        if let Some(found) = self.find(person, conversation)? {
+            self.record(&found, |j| j.given.clear())?;
+        }
+        Ok(())
+    }
+
+    /// Takes back the words of this id if the agent has not read them. False when it has.
+    pub async fn withdraw(
+        &self,
+        person: AccountId,
+        conversation: ConversationId,
+        id: Uuid,
+    ) -> Result<bool, Error> {
+        let Some(found) = self.find(person, conversation)? else {
+            return Ok(false);
+        };
+        let live = found.live.lock().await;
+        let Some(text) = locked(&found.journal).unread(id).map(|w| w.text.clone()) else {
+            return Ok(false);
+        };
+        let taken = match &*live {
+            Some(open) => open.session.take_back(&text).await?,
+            None => true,
+        };
+        if taken {
+            self.record(&found, |j| j.forget(&text))?;
+        }
+        Ok(taken)
+    }
+
+    /// Moves queued words of this id into the work, if they still wait.
+    pub async fn hurry(
+        &self,
+        person: AccountId,
+        conversation: ConversationId,
+        id: Uuid,
+    ) -> Result<(), Error> {
+        let Some(found) = self.find(person, conversation)? else {
+            return Ok(());
+        };
+        let live = found.live.lock().await;
+        let text = locked(&found.journal).unread(id).map(|w| w.text.clone());
+        if let (Some(open), Some(text)) = (&*live, text)
+            && open.session.take_back(&text).await?
+        {
+            open.session.steer(&text).await?;
+        }
+        Ok(())
+    }
+
+    /// Stops one thing that runs behind a conversation.
+    pub async fn cancel(
+        &self,
+        person: AccountId,
+        conversation: ConversationId,
+        running: &str,
+    ) -> Result<(), Error> {
+        if let Some((_, session)) = self.live(person, conversation).await? {
+            session.cancel(running).await?;
+        }
+        Ok(())
+    }
+
+    /// What omp saved of a conversation.
+    pub fn saved(&self, person: AccountId, conversation: ConversationId) -> Result<Saved, Error> {
+        match self.find(person, conversation)? {
+            Some(found) => Ok(found.saved()?),
+            None => Ok(Saved::default()),
         }
     }
 
@@ -323,6 +483,7 @@ impl Engine {
             j.working = false;
             j.helpers.clear();
             j.lost = 0;
+            j.waiting = false;
             waiting.iter().for_each(|text| j.forget(text));
             if live.is_none() {
                 j.notes.clear();
@@ -643,10 +804,13 @@ impl Engine {
                     j.helpers.push(helper.id.clone());
                 }
             }
+            Event::Permission(_) | Event::Question(_) => j.waiting = true,
+            Event::Stepped { .. } if !closing => j.waiting = false,
             Event::Settled(_) if !closing => {
                 j.working = false;
                 j.helpers.clear();
                 j.lost = 0;
+                j.waiting = false;
             }
             _ => {}
         })?;
@@ -748,8 +912,13 @@ impl Engine {
         let (session, _) = self.open(conversation, live, &journal.job).await?;
         let told = journal.working && saved.spoken;
         if told {
-            session.tell(&cut_off(&saved.cut, &journal.helpers)).await?;
-            self.record(conversation, |j| j.helpers.clear())?;
+            session
+                .tell(&cut_off(&saved.cut, &journal.helpers, journal.waiting))
+                .await?;
+            self.record(conversation, |j| {
+                j.helpers.clear();
+                j.waiting = false;
+            })?;
         } else if journal.pending.is_empty() {
             self.record(conversation, |j| j.working = false)?;
         }
@@ -789,7 +958,7 @@ fn job_changed(helpers: &[String]) -> String {
 }
 
 /// What the agent reads after its process was lost in the middle of a turn.
-fn cut_off(calls: &[String], helpers: &[String]) -> String {
+fn cut_off(calls: &[String], helpers: &[String], waiting: bool) -> String {
     let mut text = String::from(
         "Your work was interrupted: the program that runs you was stopped or restarted, and whatever was running then was cut off.",
     );
@@ -805,6 +974,11 @@ fn cut_off(calls: &[String], helpers: &[String]) -> String {
         text.push_str("\nThese helpers were still working and are gone: ");
         text.push_str(&helpers.join(", "));
         text.push('.');
+    }
+    if waiting {
+        text.push_str(
+            "\nOne of them was waiting for the person and did not happen: make it again, exactly as before, if you still need it.",
+        );
     }
     text.push_str("\nThen go on with the work.");
     text

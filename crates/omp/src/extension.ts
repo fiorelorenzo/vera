@@ -316,6 +316,13 @@ export default function vera(omp: Host) {
 			}
 		},
 	});
+	omp.registerCommand("vera-cancel", {
+		description: "Stops one thing that runs behind the job",
+		async handler(args, ctx) {
+			const { id } = JSON.parse(args) as { id: string };
+			ctx.cancelAsyncJob(id);
+		},
+	});
 	omp.registerCommand("vera-report", {
 		description: "Lists what runs behind the job",
 		async handler(_, ctx) {

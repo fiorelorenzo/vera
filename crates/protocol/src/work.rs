@@ -1,0 +1,295 @@
+//! An agent, the computer it runs on, and what it does while it works: the parts of a conversation that are not words.
+
+use crate::{AccountId, AgentId, ComputerId, SpaceId};
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+/// An agent the person can give work to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Agent {
+    pub id: AgentId,
+    pub name: String,
+    pub look: Look,
+    /// The space it belongs to. Nothing when it is the person's own.
+    pub space: Option<SpaceId>,
+}
+
+/// What a person chose for an agent, as `Face` draws it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Look {
+    pub colour: Colour,
+    pub shape: Shape,
+    #[serde(flatten)]
+    #[ts(flatten)]
+    pub mark: Mark,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Colour {
+    Yellow,
+    Blue,
+    Coral,
+    Green,
+    Pink,
+    Cyan,
+    Sand,
+    Olive,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Shape {
+    Circle,
+    Square,
+    Leaf,
+    Arch,
+    Diamond,
+    Flower,
+    Hexagon,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Eyes {
+    One,
+    Two,
+    Visor,
+}
+
+/// Eyes, an abstract mark like a letter, or a picture of the person's.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Mark {
+    Eyes(Eyes),
+    Mark(String),
+    Picture(String),
+}
+
+/// A computer of the person that runs agents.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Computer {
+    pub id: ComputerId,
+    pub name: String,
+    pub on: bool,
+    /// Since when it has been on, or off. Milliseconds since 1970.
+    #[ts(type = "number")]
+    pub since: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum HelperState {
+    Working,
+    Done,
+    Failed,
+    Stopped,
+}
+
+/// A command or a helper that goes on behind the work.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Running {
+    pub id: String,
+    /// `bash` for a command, `task` for a helper.
+    pub kind: String,
+    pub label: String,
+    /// Milliseconds since 1970.
+    #[ts(type = "number")]
+    pub since: i64,
+    /// The agent goes on when it ends. A command left behind wakes nobody.
+    pub wakes: bool,
+}
+
+/// What the agent waits for the person about.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export)]
+pub enum Ask {
+    /// A yes or a no to one call.
+    Permission {
+        /// The step it is about, whose whole input can be opened.
+        step: Option<String>,
+        /// The call, as it would happen.
+        call: String,
+        /// The person may also say yes to every later call of this tool in this session.
+        for_session: bool,
+    },
+    Question {
+        questions: Vec<Query>,
+    },
+    /// Something this app is too old to understand.
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Query {
+    pub id: String,
+    pub text: String,
+    pub header: Option<String>,
+    pub options: Vec<Choice>,
+    /// More than one option may be chosen.
+    pub multi: bool,
+    /// The place of the option the agent suggests.
+    pub recommended: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Choice {
+    pub label: String,
+    pub description: Option<String>,
+}
+
+/// The answer to one [`Query`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Reply {
+    pub id: String,
+    /// Labels of the options chosen.
+    pub chosen: Vec<String>,
+    /// Words of the person's own.
+    pub other: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Decision {
+    Allow,
+    AllowForSession,
+    Deny,
+}
+
+/// How a request ended.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export)]
+pub enum How {
+    Decided {
+        decision: Decision,
+    },
+    Answered {
+        answers: Vec<Reply>,
+    },
+    /// Left without an answer by the person.
+    Dismissed,
+    /// Nothing waits for it any more: the work was stopped, or the call it was about changed.
+    Withdrawn,
+    #[serde(other)]
+    Unknown,
+}
+
+/// From where the person did something.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Where {
+    pub account: AccountId,
+    /// The name of the device, as the person's list of devices shows it.
+    pub device: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Usage {
+    #[ts(type = "number")]
+    pub input: u64,
+    #[ts(type = "number")]
+    pub output: u64,
+    #[ts(type = "number")]
+    pub cache_read: u64,
+    #[ts(type = "number")]
+    pub cache_write: u64,
+    /// Tokens of the helpers. omp does not say how they split.
+    #[ts(type = "number")]
+    pub helpers: u64,
+    /// At list prices, helpers included, in millionths of a dollar.
+    #[ts(type = "number")]
+    pub cost_micros: u64,
+    /// Premium requests, in hundredths.
+    #[ts(type = "number")]
+    pub premium_hundredths: u64,
+}
+
+/// How the model was paid for. Only a key counts towards a limit in money.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Paid {
+    /// An account the person signed in with, as with a subscription.
+    Account,
+    /// A key, paid by use.
+    Key,
+}
+
+/// What is happening now in a conversation with an agent. It changes often and is not part of the list of events: each
+/// one takes the place of the one before.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Now {
+    /// The computer the conversation was given to. Nothing when none of the person's has it yet. Words said while it is
+    /// off wait for it.
+    pub computer: Option<Computer>,
+    #[serde(flatten)]
+    #[ts(flatten)]
+    pub progress: Progress,
+}
+
+/// The part of [`Now`] that the runner says.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Progress {
+    pub working: bool,
+    /// The tool in use.
+    pub doing: Option<Doing>,
+    pub helpers: Vec<HelperNow>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Doing {
+    pub tool: String,
+    /// What the agent says it is doing.
+    pub intent: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct HelperNow {
+    pub helper: String,
+    /// Tools it has used so far.
+    #[ts(type = "number")]
+    pub steps: u64,
+    /// The tool it is using now.
+    pub doing: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_look_is_written_as_the_face_takes_it() {
+        let look = Look {
+            colour: Colour::Coral,
+            shape: Shape::Leaf,
+            mark: Mark::Eyes(Eyes::Visor),
+        };
+        let json = serde_json::to_value(&look).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({ "colour": "coral", "shape": "leaf", "eyes": "visor" })
+        );
+        assert_eq!(serde_json::from_value::<Look>(json).unwrap(), look);
+    }
+}

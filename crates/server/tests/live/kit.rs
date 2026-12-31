@@ -276,6 +276,7 @@ impl Device {
             space,
             title: "Il catalogo di primavera".into(),
             reach,
+            agent: None,
         })
         .await;
         self.until(|m| (*m == ToDevice::Started { conversation }).then_some(()))

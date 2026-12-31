@@ -2,9 +2,9 @@
 //! and the code that lets in a computer with no browser. All of it is the business of the role that knows who people
 //! are.
 
-use crate::{Database, Error, Result, invites, people, secret, sessions};
+use crate::{Database, Error, Result, invites, people, secret};
 use sqlx::{PgConnection, types::Uuid};
-use vera_protocol::{AccountId, DeviceKind, Refusal, Role, SessionId, SpaceKind};
+use vera_protocol::{AccountId, Refusal, Role, SessionId, SpaceKind};
 
 /// One way of signing in.
 #[derive(Debug, Clone, Copy)]
@@ -239,7 +239,7 @@ impl Database {
         .await?)
     }
 
-    /// The computer that holds `secret` comes back. Once its code was typed it gets its session, once.
+    /// The computer that holds `secret` comes back. Once its code was typed it gets its token, once.
     pub async fn joined(&self, secret: &str) -> Result<Join> {
         let secret = secret::hash(secret);
         let mut tx = self.gate.begin().await?;
@@ -260,7 +260,8 @@ impl Database {
             .bind(secret.as_slice())
             .execute(&mut *tx)
             .await?;
-        let (_, token) = sessions::open(&mut *tx, account, &name, DeviceKind::Headless).await?;
+        // A computer is not a sign-in of its person: its token runs what it is given and reads nothing else.
+        let (_, token) = crate::agents::computer(&mut *tx, account, &name).await?;
         tx.commit().await?;
         Ok(Join::In { account, token })
     }

@@ -17,16 +17,19 @@ path = "src/main.rs"
 [dependencies]
 anyhow.workspace = true
 clap.workspace = true
+futures-util.workspace = true
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["sync"] }
+tokio = { workspace = true, features = ["io-util", "sync"] }
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
 uuid.workspace = true
 vera-omp.workspace = true
 vera-protocol.workspace = true
-
-[dev-dependencies]
-tokio = { workspace = true, features = ["io-util"] }
+webpki-roots = "1"
 
 [target.'cfg(unix)'.dev-dependencies]
 # Whether a process is still there.

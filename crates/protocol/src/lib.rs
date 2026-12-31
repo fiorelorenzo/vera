@@ -30,6 +30,11 @@ impl About {
     }
 }
 
+pub mod runner;
+mod work;
+
+pub use work::*;
+
 macro_rules! ids {
     ($($(#[$about:meta])* $name:ident),+ $(,)?) => {$(
         $(#[$about])*
@@ -57,6 +62,11 @@ ids!(
     /// One sign-in of one device.
     SessionId,
     InviteId,
+    ComputerId,
+    /// One permission or one question an agent asked.
+    RequestId,
+    /// Chosen by a device for something its person does that is not a message, so that sending it twice does it once.
+    ActionId,
 );
 
 /// The scheme of the links that open the app: its identifier.
@@ -165,10 +175,87 @@ pub enum What {
         text: String,
         how: Ending,
     },
+    /// A message of a person waits for the agent to read it. With `later` it waits for the work in hand to be done
+    /// first; said again without it, it enters the work now.
+    Pending { message: MessageId, later: bool },
+    /// The agent has read it.
+    Heard { message: MessageId },
+    /// Its author took it back before the agent read it.
+    Removed { message: MessageId },
+    /// The work ended before the agent read it: it was stopped, or could not go on.
+    Unread { message: MessageId },
+    /// The agent started to use a tool.
+    Step {
+        step: String,
+        tool: String,
+        /// What the agent says it is doing.
+        intent: Option<String>,
+        /// The input, shortened when it is long. `Open` gives the whole.
+        input: String,
+        more: bool,
+    },
+    /// And stopped.
+    Stepped {
+        step: String,
+        ok: bool,
+        output: String,
+        more: bool,
+    },
+    /// A helper began, or ended. Its progress meanwhile is in [`Now`].
+    Helper {
+        helper: String,
+        kind: String,
+        about: Option<String>,
+        state: HelperState,
+    },
+    /// The agent waits for the person.
+    Asked { request: RequestId, ask: Ask },
+    /// It waits no more.
+    Closed {
+        request: RequestId,
+        how: How,
+        /// Nothing when nobody decided: it was withdrawn.
+        by: Option<Where>,
+    },
+    /// What runs behind the work, all of it, when it changes.
+    Behind { running: Vec<Running> },
+    /// The person stopped the work.
+    Stop { by: AccountId },
+    /// A turn of the agent is over: why, and what it cost.
+    Turn {
+        ending: Ending,
+        error: Option<String>,
+        /// As `provider/model`.
+        model: Option<String>,
+        usage: Usage,
+        paid: Option<Paid>,
+    },
+    /// Something the agent or its computer has to say, such as another model taking over.
+    Notice { error: bool, text: String },
     /// Something this app is too old to understand. It still counts as an event, so that the list has no hole, and the
     /// app reads the conversation again once it is updated.
     #[serde(other)]
     Unknown,
+}
+
+impl What {
+    /// Whether a runner may add it to a conversation. The rest the server writes itself, for what a person did.
+    pub fn from_runner(&self) -> bool {
+        matches!(
+            self,
+            Self::Began { .. }
+                | Self::Ended { .. }
+                | Self::Heard { .. }
+                | Self::Removed { .. }
+                | Self::Unread { .. }
+                | Self::Step { .. }
+                | Self::Stepped { .. }
+                | Self::Helper { .. }
+                | Self::Behind { .. }
+                | Self::Turn { .. }
+                | Self::Notice { .. }
+        )
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -305,6 +392,8 @@ pub struct Summary {
     /// When something last happened in it. Milliseconds since 1970.
     #[ts(type = "number")]
     pub at: i64,
+    /// The agent that works in it, when one does.
+    pub agent: Option<AgentId>,
 }
 
 /// From a device to the server.
@@ -329,11 +418,68 @@ pub enum FromDevice {
         space: SpaceId,
         title: String,
         reach: Reach,
+        #[serde(default)]
+        agent: Option<AgentId>,
     },
+    /// Words of the person. To an agent at work they correct the work at once.
     Say {
         conversation: ConversationId,
         message: MessageId,
         text: String,
+    },
+    /// Words that wait until the work in hand is done.
+    Queue {
+        conversation: ConversationId,
+        message: MessageId,
+        text: String,
+    },
+    /// A queued message of theirs enters the work now.
+    SendNow {
+        conversation: ConversationId,
+        action: ActionId,
+        message: MessageId,
+    },
+    /// A message of theirs that the agent has not read is not to be read.
+    TakeBack {
+        conversation: ConversationId,
+        action: ActionId,
+        message: MessageId,
+    },
+    /// Stops the work at once and keeps what was done.
+    Stop {
+        conversation: ConversationId,
+        action: ActionId,
+    },
+    /// Yes or no to the call of one permission, once.
+    Decide {
+        conversation: ConversationId,
+        action: ActionId,
+        request: RequestId,
+        decision: Decision,
+    },
+    /// The answers to a question.
+    Answer {
+        conversation: ConversationId,
+        action: ActionId,
+        request: RequestId,
+        answers: Vec<Reply>,
+    },
+    /// Leaves a question without an answer.
+    Dismiss {
+        conversation: ConversationId,
+        action: ActionId,
+        request: RequestId,
+    },
+    /// Stops one thing that runs behind.
+    StopRunning {
+        conversation: ConversationId,
+        action: ActionId,
+        running: String,
+    },
+    /// The whole input and output of a step.
+    Open {
+        conversation: ConversationId,
+        step: String,
     },
 }
 
@@ -378,6 +524,28 @@ pub enum ToDevice {
     },
     /// Trying again gives the same answer, except for `Refusal::Later`.
     Refused { asked: Asked, why: Refusal },
+    /// The server has the action. What it changed comes as events.
+    Done {
+        conversation: ConversationId,
+        action: ActionId,
+    },
+    /// The answer to `Open`. Both are nothing for a step that is not there or may not be seen.
+    Detail {
+        conversation: ConversationId,
+        step: String,
+        input: Option<String>,
+        output: Option<String>,
+    },
+    /// What is happening now in a conversation with an agent.
+    Now {
+        conversation: ConversationId,
+        now: Now,
+    },
+    /// The agents the person can give work to and their computers, all of them, whenever they change.
+    Team {
+        agents: Vec<Agent>,
+        computers: Vec<Computer>,
+    },
     /// Something this app is too old to understand. It is ignored.
     #[serde(other)]
     Unknown,
@@ -396,6 +564,10 @@ pub enum Asked {
         conversation: ConversationId,
         message: MessageId,
     },
+    Action {
+        conversation: ConversationId,
+        action: ActionId,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -411,6 +583,8 @@ pub enum Refusal {
     TooLong,
     /// Not now: the server is busy, or this device asks too much. What was refused can be sent again.
     Later,
+    /// The request was answered already: its `Closed` event says from where.
+    Answered,
 }
 
 /// The code a WebSocket is closed with when its account has too many connections: this one was the oldest, or the

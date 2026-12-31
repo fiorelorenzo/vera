@@ -312,6 +312,13 @@ impl Session {
         dismiss(&self.rpc, id.to_owned())
     }
 
+    /// Stops one thing that runs behind the job.
+    pub async fn cancel(&self, id: &str) -> Result<(), Error> {
+        locked(&self.shared.left).remove(id);
+        let named = json!({ "id": id });
+        self.rpc.run(format!("/vera-cancel {named}")).await
+    }
+
     /// What runs behind the job now.
     pub async fn running(&self) -> Result<Vec<Running>, Error> {
         running(&self.rpc, &self.shared).await

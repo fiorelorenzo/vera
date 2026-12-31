@@ -138,6 +138,16 @@ impl Shared {
         })
     }
 
+    /// What is counted for an account, whichever way it connects.
+    pub fn account(&self, of: AccountId) -> Arc<Account> {
+        let mut places = lock(&self.places);
+        let entry = places.accounts.entry(of).or_insert_with(|| Entry {
+            account: Arc::new(Account::new()),
+            open: Vec::new(),
+        });
+        entry.account.clone()
+    }
+
     /// The part that `read` gives, read once for all who ask for it together or soon after. What is given to one was
     /// read as somebody who may see the conversation: the caller gives it only to whom it knows to see it too. A read
     /// that fails is not kept, and the next one reads for itself.

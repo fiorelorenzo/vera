@@ -17,10 +17,12 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use vera_protocol::{
-    AccountId, ConversationId, Event, FromDevice, MessageId, Piece, Refusal, Space, Summary, What,
+    AccountId, ActionId, ConversationId, Event, FromDevice, MessageId, Piece, Refusal, Space,
+    Summary, What,
 };
 
 use crate::Error;
+use crate::view::Team;
 
 /// The secret that opens a copy. The caller keeps it, in the keychain of the system.
 #[derive(Clone)]
@@ -61,12 +63,13 @@ pub(crate) struct Item {
 }
 
 impl Item {
-    /// What tells it apart: its conversation, and the message of a `Say` or the conversation again of a `Start`. The id
-    /// of a message is one only in its conversation.
+    /// What tells it apart: its conversation, and the message of its words, the id of its action, or the conversation
+    /// again of a `Start`. The id of a message is one only in its conversation.
     pub fn key(&self) -> (ConversationId, Uuid) {
-        let id = match &self.send {
-            FromDevice::Say { message, .. } => message.0,
-            _ => self.conversation().0,
+        let id = match (self.words(), self.action()) {
+            (Some((message, _)), _) => message.0,
+            (None, Some(action)) => action.0,
+            (None, None) => self.conversation().0,
         };
         (self.conversation(), id)
     }
@@ -74,10 +77,43 @@ impl Item {
     pub fn conversation(&self) -> ConversationId {
         match &self.send {
             FromDevice::Say { conversation, .. }
+            | FromDevice::Queue { conversation, .. }
             | FromDevice::Start { conversation, .. }
-            | FromDevice::Read { conversation, .. } => *conversation,
+            | FromDevice::Read { conversation, .. }
+            | FromDevice::Open { conversation, .. }
+            | FromDevice::SendNow { conversation, .. }
+            | FromDevice::TakeBack { conversation, .. }
+            | FromDevice::Stop { conversation, .. }
+            | FromDevice::Decide { conversation, .. }
+            | FromDevice::Answer { conversation, .. }
+            | FromDevice::Dismiss { conversation, .. }
+            | FromDevice::StopRunning { conversation, .. } => *conversation,
             // Nothing else is ever queued.
             FromDevice::Hello { .. } => ConversationId(Uuid::nil()),
+        }
+    }
+
+    /// The id of the action it is, when it is neither words nor a new conversation.
+    pub fn action(&self) -> Option<ActionId> {
+        match self.send {
+            FromDevice::SendNow { action, .. }
+            | FromDevice::TakeBack { action, .. }
+            | FromDevice::Stop { action, .. }
+            | FromDevice::Decide { action, .. }
+            | FromDevice::Answer { action, .. }
+            | FromDevice::Dismiss { action, .. }
+            | FromDevice::StopRunning { action, .. } => Some(action),
+            _ => None,
+        }
+    }
+
+    /// The text of the words it carries.
+    pub fn words(&self) -> Option<(MessageId, &str)> {
+        match &self.send {
+            FromDevice::Say { message, text, .. } | FromDevice::Queue { message, text, .. } => {
+                Some((*message, text))
+            }
+            _ => None,
         }
     }
 
@@ -284,6 +320,10 @@ impl Store {
         Ok(self.about("spaces")?.unwrap_or_default())
     }
 
+    pub fn team(&self) -> Result<Team, Error> {
+        Ok(self.about("team")?.unwrap_or_default())
+    }
+
     /// Every conversation, with the number of the last event held of it and who could not read some of it.
     pub fn conversations(&self) -> Result<Vec<(Summary, i64, Option<String>)>, Error> {
         let mut select = self.db.prepare(
@@ -411,6 +451,10 @@ impl Writing<'_> {
         self.set_about("account", &account)
     }
 
+    pub fn team(&self, team: &Team) -> Result<(), Error> {
+        self.set_about("team", team)
+    }
+
     pub fn spaces(&self, spaces: &[Space]) -> Result<(), Error> {
         self.set_about("spaces", &spaces)
     }
@@ -468,7 +512,7 @@ impl Writing<'_> {
         let blob = self.seal.close(&Seal::place("event", id, event.n), event)?;
         let message = match &event.what {
             What::Said { message, .. } | What::Began { message, .. } => Some(message.0.as_bytes()),
-            What::Ended { .. } | What::Unknown => None,
+            _ => None,
         };
         self.run(
             "INSERT OR REPLACE INTO event (conversation, n, message, body) VALUES (?, ?, ?, ?)",

@@ -1,0 +1,254 @@
+//! Agents, the computers that run them, and which computer has each conversation.
+
+use crate::{
+    Database, Error, Result,
+    conversations::{append, hold, json, parsed},
+    secret,
+};
+use sqlx::{PgConnection, types::Uuid};
+use vera_domain::{access::Limit, person};
+use vera_protocol::{
+    AccountId, Agent, AgentId, Computer, ComputerId, ConversationId, Ending, How, Look, Refusal,
+    RequestId, SpaceId, What,
+};
+
+/// An agent and a computer are named as a person and their devices are.
+fn named(name: &str) -> Result<&str> {
+    person::name(name).ok_or(Error::No(Refusal::NotAllowed))
+}
+
+impl Database {
+    /// Makes an agent: the person's own, or one of a space they run.
+    pub async fn add_agent(
+        &self,
+        me: AccountId,
+        name: &str,
+        look: &Look,
+        space: Option<SpaceId>,
+    ) -> Result<AgentId> {
+        let name = named(name)?;
+        let id = AgentId::new();
+        let mut tx = self.seen_by(me).await?;
+        sqlx::query(
+            "insert into agent (id, name, look, account_id, space_id)
+             values ($1, $2, $3, case when $4::uuid is null then me() end, $4)",
+        )
+        .bind(id.0)
+        .bind(name)
+        .bind(json(look)?)
+        .bind(space.map(|space| space.0))
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(id)
+    }
+
+    /// Lets the agent only read in a space, or do nothing there. [`Limit::AsPerson`] takes the limit away.
+    pub async fn limit_agent(
+        &self,
+        me: AccountId,
+        agent: AgentId,
+        space: SpaceId,
+        limit: Limit,
+    ) -> Result<()> {
+        let mut tx = self.seen_by(me).await?;
+        sqlx::query("delete from agent_limit where agent_id = $1 and space_id = $2")
+            .bind(agent.0)
+            .bind(space.0)
+            .execute(&mut *tx)
+            .await?;
+        let word = match limit {
+            Limit::AsPerson => None,
+            Limit::Read => Some("read"),
+            Limit::Nothing => Some("nothing"),
+        };
+        if let Some(word) = word {
+            sqlx::query("insert into agent_limit (agent_id, space_id, may) values ($1, $2, $3)")
+                .bind(agent.0)
+                .bind(space.0)
+                .bind(word)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// The agents the person can give work to: their own and those of their spaces.
+    pub async fn agents(&self, me: AccountId) -> Result<Vec<Agent>> {
+        let mut tx = self.seen_by(me).await?;
+        let rows: Vec<(Uuid, String, String, Option<Uuid>)> = sqlx::query_as(
+            "select id, name, look, space_id from agent
+             where account_id = me() or my_role(space_id) in ('owner', 'admin', 'member')
+             order by name, id",
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        rows.into_iter()
+            .map(|(id, name, look, space)| {
+                Ok(Agent {
+                    id: AgentId(id),
+                    name,
+                    look: parsed(&look)?,
+                    space: space.map(SpaceId),
+                })
+            })
+            .collect()
+    }
+
+    /// The account of this address, for whoever administers the server.
+    pub async fn account_of(&self, email: &str) -> Result<Option<AccountId>> {
+        let found: Option<Uuid> =
+            sqlx::query_scalar("select id from account where lower(email) = lower($1)")
+                .bind(email)
+                .fetch_optional(&self.gate)
+                .await?;
+        Ok(found.map(AccountId))
+    }
+
+    /// Lets in a computer of `account`. Its token is given here once and only its hash is kept. Whoever calls it has
+    /// already decided that the person asked for it.
+    pub async fn add_computer(
+        &self,
+        account: AccountId,
+        name: &str,
+    ) -> Result<(ComputerId, String)> {
+        computer(&self.gate, account, named(name)?).await
+    }
+
+    /// The person's own computers.
+    pub async fn computers(&self, me: AccountId) -> Result<Vec<Computer>> {
+        let mut tx = self.seen_by(me).await?;
+        let rows: Vec<(Uuid, String, bool, i64)> = sqlx::query_as(
+            "select id, name, line is not null, (extract(epoch from since) * 1000)::bigint
+             from computer where account_id = me() order by name, id",
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(id, name, on, since)| Computer {
+                id: ComputerId(id),
+                name,
+                on,
+                since,
+            })
+            .collect())
+    }
+
+    /// Takes a computer away, at once: its line is cut and nothing it says is taken any more. What waited for it
+    /// waits for another one. False when it was not this person's.
+    pub async fn remove_computer(&self, account: AccountId, computer: ComputerId) -> Result<bool> {
+        let mine: bool = sqlx::query_scalar(
+            "select exists (select from computer where id = $1 and account_id = $2)",
+        )
+        .bind(computer.0)
+        .bind(account.0)
+        .fetch_one(&self.gate)
+        .await?;
+        if !mine {
+            return Ok(false);
+        }
+        let mut tx = self.seen_by(account).await?;
+        let held: Vec<Uuid> =
+            sqlx::query_scalar("select id from conversation where computer_id = $1 order by id")
+                .bind(computer.0)
+                .fetch_all(&mut *tx)
+                .await?;
+        for conversation in held.into_iter().map(ConversationId) {
+            let_go(&mut tx, conversation).await?;
+        }
+        tx.commit().await?;
+        sqlx::query("delete from computer where id = $1 and account_id = $2")
+            .bind(computer.0)
+            .bind(account.0)
+            .execute(&self.gate)
+            .await?;
+        Ok(true)
+    }
+
+    /// Moves a conversation of the person to another of their computers: with a new lease, so that the one that had
+    /// it is refused from now on.
+    pub async fn give(
+        &self,
+        me: AccountId,
+        conversation: ConversationId,
+        computer: ComputerId,
+    ) -> Result<()> {
+        let mut tx = self.seen_by(me).await?;
+        let movable: bool = sqlx::query_scalar(
+            "select exists (select from conversation c join computer m on m.account_id = c.author_id
+             where c.id = $1 and m.id = $2 and c.author_id = me() and c.agent_id is not null)",
+        )
+        .bind(conversation.0)
+        .bind(computer.0)
+        .fetch_one(&mut *tx)
+        .await?;
+        if !movable {
+            return Err(Error::No(Refusal::Unknown));
+        }
+        let_go(&mut tx, conversation).await?;
+        sqlx::query(
+            "update conversation set computer_id = $2, lease = lease + 1, reported = 0, progress = null
+             where id = $1",
+        )
+        .bind(conversation.0)
+        .bind(computer.0)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+}
+
+/// Writes the record of a new computer and gives its token.
+pub(crate) async fn computer(
+    db: impl sqlx::PgExecutor<'_>,
+    account: AccountId,
+    name: &str,
+) -> Result<(ComputerId, String)> {
+    let id = ComputerId::new();
+    let token = secret::new();
+    sqlx::query("insert into computer (id, account_id, name, token) values ($1, $2, $3, $4)")
+        .bind(id.0)
+        .bind(account.0)
+        .bind(name)
+        .bind(secret::hash(&token).as_slice())
+        .execute(db)
+        .await?;
+    Ok((id, token))
+}
+
+/// The work of a computer in a conversation ends here, because the computer loses it: what it asked is withdrawn, the
+/// answer it was writing is ended as it was, and words it had not read wait for the next one.
+async fn let_go(tx: &mut PgConnection, conversation: ConversationId) -> Result<()> {
+    if let Some(writing) = hold(tx, conversation).await? {
+        crate::answers::cut(tx, conversation, Some(writing), writing, Ending::Stopped).await?;
+    }
+    let open: Vec<Uuid> = sqlx::query_scalar(
+        "update request set closed = true where conversation_id = $1 and not closed returning id",
+    )
+    .bind(conversation.0)
+    .fetch_all(&mut *tx)
+    .await?;
+    for request in open.into_iter().map(RequestId) {
+        let closed = What::Closed {
+            request,
+            how: How::Withdrawn,
+            by: None,
+        };
+        append(tx, conversation, &closed).await?;
+    }
+    // Decisions and stops were for the work that ends; words not read are for the next computer.
+    sqlx::query(
+        "update command set
+             done = done or not words or fate is not null,
+             what = case when words and fate is null then what end,
+             sent = false
+         where conversation_id = $1 and not done",
+    )
+    .bind(conversation.0)
+    .execute(tx)
+    .await?;
+    Ok(())
+}

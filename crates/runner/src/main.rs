@@ -1,6 +1,7 @@
 //! Runs a person's agents on one computer: a laptop, a server or the cloud.
 
 mod chat;
+mod serve;
 
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
@@ -21,6 +22,9 @@ enum Command {
     Check,
     /// For developers: one conversation in the terminal, to try the engine by hand. No interface for people.
     Chat(chat::Chat),
+    /// Runs the person's agents on this computer for a server, until stopped. The computer's token is read from
+    /// VERA_COMPUTER_TOKEN, never from an argument.
+    Run(serve::Serve),
 }
 
 #[tokio::main]
@@ -32,6 +36,7 @@ async fn main() -> anyhow::Result<()> {
             println!("ready: omp {}", vera_omp::VERSION);
         }
         Command::Chat(chat) => chat::run(arguments.omp, chat).await?,
+        Command::Run(serve) => serve::run(arguments.omp, serve).await?,
     }
     Ok(())
 }

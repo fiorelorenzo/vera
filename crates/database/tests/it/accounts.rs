@@ -414,8 +414,12 @@ async fn a_computer_with_no_browser_is_let_in_once_by_its_code() {
         panic!("not let in");
     };
     assert_eq!(account, luca);
-    let found = t.db.session(&token).await.unwrap().unwrap();
-    assert_eq!((found.account, found.kind), (luca, DeviceKind::Headless));
+    // A computer of the person, and no sign-in of theirs: its token opens nothing of the account.
+    assert!(t.db.session(&token).await.unwrap().is_none());
+    let runner = t.db.runner(&token).await.unwrap().unwrap();
+    assert_eq!(runner.account, luca);
+    let computers = t.db.computers(luca).await.unwrap();
+    assert_eq!(computers[0].name, "Server dello studio");
     assert_eq!(t.db.joined(&secret).await.unwrap(), Join::Gone);
 
     // Signing out whoever said yes, before the computer came back, takes the yes back.

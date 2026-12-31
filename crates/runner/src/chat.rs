@@ -49,7 +49,7 @@ pub struct Chat {
     idle: u64,
 }
 
-fn approval(value: &str) -> Result<Approval, String> {
+pub(crate) fn approval(value: &str) -> Result<Approval, String> {
     match value {
         "always" => Ok(Approval::Always),
         "commands" => Ok(Approval::Commands),
@@ -175,7 +175,7 @@ pub async fn run(omp: PathBuf, chat: Chat) -> anyhow::Result<()> {
 }
 
 /// Ctrl+C, or the signal that asks a program to end.
-async fn interrupted() {
+pub(crate) async fn interrupted() {
     #[cfg(unix)]
     {
         use tokio::signal::unix::{SignalKind, signal};
