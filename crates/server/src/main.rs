@@ -11,7 +11,7 @@ use vera_database::{Database, Passwords, PgConnectOptions};
 use vera_protocol::About;
 
 /// Where the database is and its passwords come from the environment only, never from arguments, which everybody on
-/// the machine can read: VERA_DATABASE (without a user), VERA_GATE_PASSWORD, VERA_APP_PASSWORD, and for `migrate`
+/// the machine can read: VERA_DATABASE (without a user), VERA_GATE_PASSWORD, VERA_APP_PASSWORD, VERA_KEYS_PASSWORD, and for `migrate`
 /// VERA_ADMIN_DATABASE (with a user that may create roles).
 #[derive(Parser)]
 #[command(name = "vera-server", version, about)]
@@ -88,6 +88,7 @@ fn passwords() -> anyhow::Result<Passwords> {
     Ok(Passwords {
         gate: variable("VERA_GATE_PASSWORD")?,
         app: variable("VERA_APP_PASSWORD")?,
+        keys: variable("VERA_KEYS_PASSWORD")?,
     })
 }
 

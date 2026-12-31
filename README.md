@@ -17,7 +17,7 @@ It installs what is missing and builds everything: the interface, the app, the s
 To run a server, give a Postgres and its passwords in the environment, then open an account for yourself: there is no sign-in yet, and this command on the server's machine stands in for it.
 
 ```sh
-export VERA_GATE_PASSWORD=... VERA_APP_PASSWORD=... VERA_DATABASE=postgres://127.0.0.1:5432/vera
+export VERA_GATE_PASSWORD=... VERA_APP_PASSWORD=... VERA_KEYS_PASSWORD=... VERA_DATABASE=postgres://127.0.0.1:5432/vera
 VERA_ADMIN_DATABASE=postgres://postgres:...@127.0.0.1:5432/vera cargo run -p vera-server -- migrate
 cargo run -p vera-server -- serve
 cargo run -p vera-server -- dev-session --name "Luca Ferri" --email luca@example.com
@@ -30,6 +30,7 @@ The last one prints a token. A device connects to `ws://127.0.0.1:8740/live` wit
 |`crates/protocol`|What the app, the server and the runner say to each other. The types of the interface are made from it|
 |`crates/domain`|The rules of the product, with no network, no database and no clock|
 |`crates/database`|Postgres: tables, roles, and the one way in|
+|`crates/vault`|Sealed values: a key for each space and person, wrapped by a master key, and the tokens of runners|
 |`crates/server`|The server|
 |`crates/omp`|Drives omp, the engine of every agent|
 |`crates/settings`|omp's settings as the product offers them: who sees each, what wins, and the file omp reads|
