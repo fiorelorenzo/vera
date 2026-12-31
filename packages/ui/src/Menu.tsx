@@ -49,12 +49,13 @@ export function Menu({
 		const upwards = up ? above >= wanted || above >= below : below < wanted && above > below;
 		node.toggleAttribute("data-up", upwards);
 		node.style.maxHeight = `${Math.max(0, upwards ? above : below)}px`;
-		node.style.marginLeft = "";
+		node.style.marginLeft = node.style.marginRight = "";
 		const left = anchor.left + node.offsetLeft;
 		const over = left + node.offsetWidth - (document.documentElement.clientWidth - gap);
 		const shift = over > 0 ? -Math.min(over, left - gap) : Math.max(0, gap - left);
-		if (shift) node.style.marginLeft = `${shift}px`;
-	}, [open, up]);
+		// The side the menu hangs from is the one a margin moves it by.
+		if (shift) node.style[end ? "marginRight" : "marginLeft"] = `${end ? -shift : shift}px`;
+	}, [open, up, end]);
 
 	useEffect(() => {
 		if (!open) return;

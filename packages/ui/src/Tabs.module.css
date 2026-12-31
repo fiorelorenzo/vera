@@ -58,6 +58,12 @@
 @media (forced-colors: active) {
 	.list button[aria-selected="true"] {
 		outline: var(--stroke) solid Highlight;
+		outline-offset: calc(-1 * var(--stroke));
+	}
+	/* The focused tab is the selected one: the focus goes around what the selection marks inside. */
+	.list button:focus-visible {
+		outline: var(--stroke) solid CanvasText;
+		outline-offset: var(--focus-width);
 	}
 }
 .panel {

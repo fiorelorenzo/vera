@@ -2,6 +2,7 @@ import type { Message } from "@vera/client";
 import { Messages } from "@vera/conversation";
 import {
 	Avatar,
+	announce,
 	Button,
 	Check,
 	ChoiceCards,
@@ -122,6 +123,12 @@ const all = words({
 		computer: "Computer",
 		lockedPlace: "Not allowed for this work",
 		stopWork: "Stop the work",
+		bookingActions: "Actions on the booking",
+		save: "Save",
+		announce: "Announce",
+		notSaved: "The change was not saved",
+		noCard: "Add a card first",
+		deleted: "The conversation is deleted",
 		sending: "Sending",
 		reminderBody: "Hello, I remind you of invoice 109 of 480 €. If you already paid it, ignore this message. Luca",
 		sendFour: "Send 4 reminders",
@@ -235,6 +242,12 @@ const all = words({
 		computer: "Computer",
 		lockedPlace: "Non permesso per questo lavoro",
 		stopWork: "Ferma il lavoro",
+		bookingActions: "Azioni sulla prenotazione",
+		save: "Salva",
+		announce: "Annuncia",
+		notSaved: "La modifica non è stata salvata",
+		noCard: "Prima aggiungi una carta",
+		deleted: "La conversazione è stata eliminata",
 		sending: "In invio",
 		reminderBody: "Ciao, ti ricordo la fattura 109 da 480 €. Se l'hai già pagata, ignora pure. Luca",
 		sendFour: "Invia 4 promemoria",
@@ -416,6 +429,7 @@ function Held() {
 	const say = useWords(all);
 	const format = useFormats();
 	const [paid, setPaid] = useState(0);
+	const noCard = useId();
 	return (
 		<Section name="HeldButton">
 			<div className={look.surface} data-colour="yellow">
@@ -423,13 +437,14 @@ function Held() {
 					<HeldButton onConfirm={() => setPaid(paid + 1)} summary={`${format.money(84.2)} ${say.to}`}>
 						{say.pay}
 					</HeldButton>
-					<HeldButton onConfirm={() => {}} summary={format.money(84.2)} disabled>
+					<HeldButton onConfirm={() => {}} summary={format.money(84.2)} aria-describedby={noCard} disabled>
 						{say.pay}
 					</HeldButton>
 					<HeldButton onConfirm={() => {}} summary={format.money(84.2)} busy>
 						{say.pay}
 					</HeldButton>
 				</div>
+				<p id={noCard}>{say.noCard}</p>
 				{paid > 0 && <Folded>{say.paid(format.money(84.2 * paid))}</Folded>}
 			</div>
 		</Section>
@@ -620,6 +635,7 @@ function Menus() {
 				/>
 				<Menu
 					label={say.more}
+					end
 					trigger={(button) => <IconButton {...button} icon="chevron" label={say.more} />}
 					items={[
 						{ id: "rename", label: say.rename, onSelect: () => {} },
@@ -649,6 +665,7 @@ function Dialogs() {
 		<Section name="Dialog">
 			<div className={look.line}>
 				<Button onClick={() => setOpen(true)}>{say.open}</Button>
+				<Button onClick={() => announce(say.notSaved)}>{say.announce}</Button>
 			</div>
 			<Dialog open={open} onClose={() => setOpen(false)} title={say.dialogTitle}>
 				<p>{say.dialogBody}</p>
@@ -656,7 +673,14 @@ function Dialogs() {
 					<Button kind="quiet" onClick={() => setOpen(false)}>
 						{say.keep}
 					</Button>
-					<Button kind="main" onClick={() => setOpen(false)}>
+					<Button onClick={() => announce(say.notSaved)}>{say.save}</Button>
+					<Button
+						kind="main"
+						onClick={() => {
+							announce(say.deleted);
+							setOpen(false);
+						}}
+					>
 						{say.drop}
 					</Button>
 				</div>
@@ -678,6 +702,18 @@ function Rows() {
 					tone="waiting"
 					current={current === "booking"}
 					onOpen={() => setCurrent("booking")}
+					trailing={
+						<Menu
+							label={say.bookingActions}
+							end
+							trigger={(button) => <IconButton {...button} icon="chevron" label={say.bookingActions} />}
+							items={[
+								{ id: "rename", label: say.rename, onSelect: () => {} },
+								{ id: "stop", label: say.stopWork, onSelect: () => {} },
+								{ id: "remove", label: say.remove, onSelect: () => {} },
+							]}
+						/>
+					}
 				/>
 				<Row
 					leading={<Face look={TEO} state="working" size="small" />}

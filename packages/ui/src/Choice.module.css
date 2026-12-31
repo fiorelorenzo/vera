@@ -214,6 +214,12 @@
 		outline: var(--stroke) solid Highlight;
 		outline-offset: calc(-1 * var(--stroke));
 	}
+	/* A focused radio is the chosen one: the focus goes around what the choice marks inside. */
+	.segment :focus-visible + span,
+	.card :focus-visible + span {
+		outline: var(--stroke) solid CanvasText;
+		outline-offset: var(--focus-width);
+	}
 	.slider input::-webkit-slider-runnable-track {
 		background: ButtonText;
 	}

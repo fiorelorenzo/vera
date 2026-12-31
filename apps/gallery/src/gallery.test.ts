@@ -5,7 +5,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import axe from "axe-core";
-import puppeteer, { type Browser, type ElementHandle, type Page } from "puppeteer-core";
+import puppeteer, { type Browser, type ElementHandle, type Page, type SerializedAXNode } from "puppeteer-core";
 import { createServer, type ViteDevServer } from "vite";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { HOLD_MS } from "../../../packages/ui/src/Button";
@@ -478,5 +478,119 @@ test("with large text what a panel says beside its title goes under it, not one 
 			.map((e) => Math.round(e.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(e).lineHeight))),
 	);
 	expect(Math.max(...lines)).toBeLessThanOrEqual(2);
+	await page.close();
+}, 30_000);
+
+test("a menu opened from a row lies over the rows below, and takes their clicks", async () => {
+	const page = await open("en", "light");
+	const trigger = await named(page, "button", "Actions on the booking");
+	await trigger.evaluate((e) => e.scrollIntoView({ block: "center" }));
+	await trigger.click();
+	await page.waitForSelector('[role="menu"]');
+	await settle(page);
+	const covered = await page.$$eval('[role="menu"] button', (items) =>
+		items
+			// Every part of an item has to be its own, also where a button of a row below lies under it.
+			.filter((item) => {
+				const box = item.getBoundingClientRect();
+				for (let x = box.left + 4; x < box.right; x += 12)
+					if (!item.contains(document.elementFromPoint(x, box.y + box.height / 2))) return true;
+				return false;
+			})
+			.map((item) => item.textContent),
+	);
+	expect(covered).toEqual([]);
+	await page.close();
+}, 30_000);
+
+/** The names of everything a screen reader can reach. */
+async function heard(page: Page) {
+	const names: string[] = [];
+	const walk = (node: SerializedAXNode) => {
+		names.push(node.name ?? "");
+		for (const child of node.children ?? []) walk(child);
+	};
+	const tree = await page.accessibility.snapshot({ interestingOnly: false });
+	if (tree) walk(tree);
+	return names;
+}
+
+test("what is announced while a dialog is open can be heard, and after it closes too", async () => {
+	const page = await open("en", "light");
+	const announced = async (text: string) => {
+		await page.waitForFunction(
+			(text) => [...document.querySelectorAll('[role="status"]')].some((region) => region.textContent === text),
+			{},
+			text,
+		);
+		expect(await heard(page)).toContain(text);
+	};
+	await (await named(page, "button", "Open the dialog")).click();
+	await page.waitForSelector("dialog[open]");
+	await (await named(page, "button", "Save")).click();
+	await announced("The change was not saved");
+	await page.keyboard.press("Escape");
+	await page.waitForFunction(() => !document.querySelector("dialog[open]"));
+	await (await named(page, "button", "Announce")).click();
+	await announced("The change was not saved");
+	// Said by the button that also closes the dialog, it is not left inside it.
+	await (await named(page, "button", "Open the dialog")).click();
+	await page.waitForSelector("dialog[open]");
+	await (await named(page, "button", "Delete the conversation")).click();
+	await announced("The conversation is deleted");
+	await page.close();
+}, 30_000);
+
+test("with the colours of the system, the focus is seen on what is already chosen", async () => {
+	const page = await open("en", "light");
+	const session = await page.createCDPSession();
+	await session.send("Emulation.setEmulatedMedia", { features: [{ name: "forced-colors", value: "active" }] });
+	// A key first, so that the focus given next is a keyboard's.
+	await page.keyboard.press("Tab");
+	const look = (selector: string, focus: boolean) =>
+		page.$eval(
+			selector,
+			(control, focus) => {
+				if (focus) (control as HTMLElement).focus();
+				else (document.activeElement as HTMLElement).blur();
+				const painted = control.matches("input") ? (control.nextElementSibling as Element) : control;
+				const { outlineStyle, outlineOffset, outlineColor } = getComputedStyle(painted);
+				return { outlineStyle, outside: Number.parseFloat(outlineOffset) > 0, outlineColor };
+			},
+			focus,
+		);
+	for (const chosen of [
+		"fieldset input:checked",
+		"fieldset > div input:checked",
+		'[role="tab"][aria-selected="true"]',
+	]) {
+		const [still, focused] = [await look(chosen, false), await look(chosen, true)];
+		expect(focused, chosen).toMatchObject({ outlineStyle: "solid", outside: true });
+		expect(still.outside, chosen).toBe(false);
+	}
+	await page.close();
+}, 30_000);
+
+test("a menu lined up with the right of its button stays on a phone when that is at the left", async () => {
+	const page = await open("en", "light", 390);
+	const trigger = await named(page, "button", "More actions");
+	await trigger.evaluate((e) => e.scrollIntoView({ block: "center" }));
+	await trigger.click();
+	await page.waitForSelector('[role="menu"]');
+	await settle(page);
+	expect(await onScreen(page, '[role="menu"]')).toBe(true);
+	await page.close();
+}, 30_000);
+
+test("what a screen says about a held button is added to how to use it", async () => {
+	const page = await open("en", "light");
+	const tree = await page.accessibility.snapshot({ interestingOnly: false });
+	const described: string[] = [];
+	const walk = (node: SerializedAXNode) => {
+		if (node.role === "button" && node.name === "Hold to pay") described.push(node.description ?? "");
+		for (const child of node.children ?? []) walk(child);
+	};
+	if (tree) walk(tree);
+	expect(described).toContain("Hold to confirm Add a card first");
 	await page.close();
 }, 30_000);

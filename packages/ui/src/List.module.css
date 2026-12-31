@@ -52,6 +52,10 @@ button.main:focus-visible::after {
 	gap: var(--space-1);
 	padding-right: var(--space-3);
 }
+/* Each row's side is a layer of its own, so the one with a menu open goes over those of the rows below. */
+.trailing:has([aria-expanded="true"]) {
+	z-index: 2;
+}
 .text {
 	display: grid;
 	flex: 1;
@@ -73,7 +77,9 @@ button.main:focus-visible::after {
 	color: var(--danger);
 }
 @media (forced-colors: active) {
+	/* Inside the row, so that the focus, which is around it, is still seen on the current one. */
 	.row[data-current] {
 		outline: var(--stroke) solid Highlight;
+		outline-offset: calc(-1 * var(--stroke));
 	}
 }

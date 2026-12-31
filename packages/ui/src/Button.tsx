@@ -127,8 +127,9 @@ export function HeldButton({
 		<>
 			<button
 				type="button"
-				aria-describedby={hint}
 				{...button}
+				// How to use it, and then what the screen says about this one.
+				aria-describedby={button["aria-describedby"] ? `${hint} ${button["aria-describedby"]}` : hint}
 				aria-busy={busy || undefined}
 				aria-disabled={busy || undefined}
 				className={`${look.button} ${look.main} ${look.held} ${className}`}
