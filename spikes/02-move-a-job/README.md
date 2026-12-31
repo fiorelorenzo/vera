@@ -2,9 +2,11 @@
 
 **Question.** Can a job start on a laptop, go on in the cloud and come back, with nothing lost and nothing done twice, even when the first computer disappears in the middle of a step?
 
-**Answer.** Yes, between two containers with different users and folders, on omp 19.9.0. Two real computers and real subscriptions have not been tried.
+**Answer.** Yes, between two containers and between two real computers, a Mac and a Linux server joined by an ordinary network.
 
-Run on 30 December 2026. The model is scripted, so the runs repeat and cost nothing.
+Run on 30 and 31 December 2026, on omp 19.9.0 and 19.9.1. The model is scripted, so the runs repeat and cost nothing.
+
+## Between two containers
 
 |Case|What was seen|
 |---|---|
@@ -14,6 +16,16 @@ Run on 30 December 2026. The model is scripted, so the runs repeat and cost noth
 |The same line changed in both places|Noticed by git. It must become a question to the person|
 |A mail sent after the last save|The server wrote it down before sending. The job is told when it comes back. Any mail to the same person, even in other words, waits for a confirmation. Other people are not affected|
 |130 photos copied ahead, lid closed halfway|What had arrived stays, the rest leaves later, none twice|
+
+## Between a Mac and Linux
+
+|Case|What was seen|
+|---|---|
+|The Mac is switched off during a command|At work on Linux in 5.7 and 10.1 s, less than 0.2 of them for the files, the rest to start omp on a busy server. Then back on the Mac in 2 s. Conversation, long output, changed files, a name with accents and an executable file are all there|
+|The lid closes and opens|A short sleep changes nothing. After a long one the Mac stops its copy within a second of waking, the network included, and the work of both is joined|
+|130 photos of 3 MB|390 MB left the Mac in 24 and 34 s, 92 to 130 Mbit/s|
+
+A save takes 0.2 to 0.6 s here, instead of 0.8 to 1.9: a small program (`there.ts`) lives on each computer and does everything there. Commands sent from outside were not an option, because those of macOS and Linux differ. The program runs inside omp's own binary, so nothing else has to be installed. Closing the lid and switching off were imitated by freezing and ending every process at once.
 
 **Size and time of a save.** 1.6 to 21 KB for a normal step, 241 KB with a long output, 435 KB with a picture. 0.8 to 1.9 s, nearly all of it spent starting commands in the container: a program living there will be faster. Only the new part of the conversation leaves.
 
@@ -37,4 +49,8 @@ A program that sends something by itself, without passing through the server (a 
 
 ## Not answered here
 
-Two real computers with a real network. macOS and Windows, where a sleeping computer behaves in another way. Repositories without a common commit, submodules and large files in git. Whether each subscription accepts the same person from a cloud computer.
+A lid that is really closed, and Windows, where a sleeping computer behaves in another way. Repositories without a common commit, submodules and large files in git. Whether each subscription accepts the same person from a cloud computer.
+
+## Run it
+
+`OMP_BIN=<real omp binary> bun main.ts` uses two containers and costs nothing. For two real computers, put the same version of omp, called `omp`, and `there.ts` in a folder of the other one: `OMP_BIN=<omp> REMOTE=<ssh name> REMOTE_DIR=<that folder> bun real.ts`. It writes only below that folder.

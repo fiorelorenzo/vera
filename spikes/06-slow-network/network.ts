@@ -6,14 +6,23 @@ export function network(port: number, way = { delay: 0, bytesPerSecond: Infinity
 	let frozen = false;
 	const pass = (from: Socket, to: Socket) => {
 		let free = 0;
+		// Always in order, as every connection does: two clocks set for the same moment may ring in any order.
+		const queue: { piece: Uint8Array; at: number }[] = [];
+		const next = () => {
+			while (queue.length && queue[0].at <= performance.now()) {
+				const { piece } = queue.shift()!;
+				if (!to.destroyed) to.write(piece);
+			}
+			if (queue.length) setTimeout(next, Math.max(0, queue[0].at - performance.now()));
+		};
 		from.on("data", data => {
 			if (frozen) return;
 			// In small pieces, as on a real line: a large one would look like a long silence.
 			for (let i = 0; i < data.length; i += 1400) {
 				const piece = data.subarray(i, i + 1400);
-				const now = performance.now();
-				free = Math.max(free, now) + (piece.length / way.bytesPerSecond) * 1000;
-				setTimeout(() => !to.destroyed && to.write(piece), free - now + way.delay);
+				free = Math.max(free, performance.now()) + (piece.length / way.bytesPerSecond) * 1000;
+				queue.push({ piece, at: free + way.delay });
+				if (queue.length === 1) setTimeout(next, Math.max(0, queue[0].at - performance.now()));
 			}
 		});
 		from.on("close", () => setTimeout(() => to.destroy(), way.delay));

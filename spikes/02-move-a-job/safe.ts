@@ -23,10 +23,10 @@ export class Safe {
 		const name = await from.sh(`cd ${from.sessions} && ls | grep '${this.id}.jsonl$'`);
 		const known = this.log.length;
 		// omp appends, and sometimes rewrites the file: the start is compared before taking only the tail.
-		const [size, head] = (await from.sh(`cd ${from.sessions} && stat -c %s '${name}' && head -c ${known} '${name}' | sha256sum | cut -c1-64`)).split("\n");
-		if (Number(size) !== known || head !== sha(this.log)) {
+		const { size, head } = await from.look(`${from.sessions}/${name}`, known);
+		if (size !== known || head !== sha(this.log)) {
 			whole = known === 0 || head !== sha(this.log);
-			const tail = await from.bytes(`tail -c +${whole ? 1 : known + 1} '${from.sessions}/${name}'`);
+			const tail = await from.read(`${from.sessions}/${name}`, whole ? 0 : known);
 			// The last line may be half written.
 			const full = tail.subarray(0, tail.lastIndexOf(10) + 1);
 			this.log = whole ? full : Buffer.concat([this.log, full]);
@@ -34,11 +34,9 @@ export class Safe {
 		}
 		this.logName = name;
 		for (const [root, into] of [[`${from.sessions}/${name.slice(0, -6)}`, this.files], [`${from.agent}/blobs`, this.blobs]] as const) {
-			const list = await from.sh(`[ -d '${root}' ] && cd '${root}' && find . -type f -printf '%P\\t%s-%T@\\n' || true`);
-			for (const line of list.split("\n").filter(Boolean)) {
-				const [path, stamp] = line.split("\t");
+			for (const [path, stamp] of await from.list(root)) {
 				if (this.#stamps.get(`${from.name}${root}/${path}`) === stamp) continue;
-				const data = await from.bytes(`cat '${root}/${path}'`);
+				const data = await from.read(`${root}/${path}`);
 				into.set(path, data);
 				this.#stamps.set(`${from.name}${root}/${path}`, stamp);
 				bytes += data.length;

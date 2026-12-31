@@ -15,5 +15,7 @@
 - `cd spikes/04-accounts && bun main.ts` walks through accounts with a real Chrome and a real Postgres. It needs Docker and costs nothing.
 - `spikes/05-memory` compares searches on an export of a real memory. The export and its answers stay in a folder outside the repository, always: read its README first.
 - `cd spikes/06-slow-network && bun main.ts` uses the app through a bad network. It needs Chrome and costs nothing. Its times depend on how busy the machine is.
+- `cd spikes/07-agent-browser` needs `docker build -t vera-next-harness .` once, and every run is paid. `cd spikes/09-watch-browser && docker build -t vera-next-watch . && bun main.ts` costs nothing.
+- `cd spikes/08-one-app && npm install && npx tauri icon icon.png && npx tauri dev` opens the trial app, which measures itself.
 - **A paid run uses the login of whoever starts it, and omp takes their settings with it.** Memory, advisor and goals are switched off in the settings of each trial: without that, invented conversations end up in a real memory.
 - `OMP_BIN` must be the binary itself, not a version manager's shim: the checks give omp a home of its own and a shim does not work there.

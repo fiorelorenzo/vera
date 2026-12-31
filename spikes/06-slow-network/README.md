@@ -24,6 +24,7 @@ With the machine very busy, opening took up to 630 ms. The network plays no part
 ## What was learned
 
 - **One number for everything the phone has seen.** After any interruption it says that number and gets what is missing. An event that would leave a hole is refused and asked again.
+- **What waits goes first.** A message written in the very moment the connection comes back overtook the ones that were waiting. The first runs did not show it. Now nothing new leaves until the queue is empty.
 - **The message is written on the phone before it leaves, with its key.** When an answer is lost it is sent again, and the server recognises the key.
 - **Silence is not a working connection.** In a tunnel nobody says that the line is dead. The app asks after a second and a half of silence and connects again after four. The first version cut lines that were only slow, so what counts is any piece that arrives.
 - **On a new phone the open conversation comes first,** and the rest follows.

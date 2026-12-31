@@ -6,7 +6,7 @@ export type Tool = { name: string; description: string; parameters: object; run(
 
 export class Computer {
 	static made: Computer[] = [];
-	private constructor(readonly name: string, readonly home: string, readonly project: string) {}
+	protected constructor(readonly name: string, readonly home: string, readonly project: string) {}
 	get agent() {
 		return `${this.home}/.omp/agent`;
 	}
@@ -34,6 +34,23 @@ export class Computer {
 	put(path: string, data: Uint8Array) {
 		return this.sh(`mkdir -p "$(dirname '${path}')" && cat > '${path}'`, data);
 	}
+	/** Size of a file, and the hash of its first part. */
+	async look(path: string, known: number) {
+		const [size, head] = (await this.sh(`stat -c %s '${path}' && head -c ${known} '${path}' | sha256sum | cut -c1-64`)).split("\n");
+		return { size: Number(size), head };
+	}
+	read(path: string, from = 0) {
+		return this.bytes(`tail -c +${from + 1} '${path}'`);
+	}
+	/** Every file below a folder, with something that changes when it changes. */
+	async list(root: string) {
+		const list = await this.sh(`[ -d '${root}' ] && cd '${root}' && find . -type f -printf '%P\\t%s-%T@\\n' || true`);
+		return list.split("\n").filter(Boolean).map(l => l.split("\t") as [string, string]);
+	}
+	omp(args: string[]): { stdin: { write(text: string): unknown; flush(): unknown; end(): unknown }; stdout: AsyncIterable<Uint8Array>; exited: Promise<unknown> } {
+		const run = `cd ${this.project} && echo $$ > ${this.home}/job.pid && exec /opt/omp/omp ${args.join(" ")}`;
+		return Bun.spawn(["docker", "exec", "-i", this.name, "bash", "-c", run], { stdin: "pipe", stdout: "pipe", stderr: "ignore" });
+	}
 	docker(action: "kill" | "pause" | "unpause") {
 		return $`docker ${action} ${this.name}`.quiet();
 	}
@@ -48,8 +65,7 @@ export class Job {
 	#serial = 0;
 	#p;
 	constructor(readonly on: Computer, readonly id: string, readonly tools: Tool[] = []) {
-		const args = `cd ${on.project} && echo $$ > ${on.home}/job.pid && exec /opt/omp/omp --mode rpc-ui --model spike/scripted --session-dir ${on.sessions} --session-id ${id} --config ${on.home}/job.yml --no-extensions --no-skills --no-rules`;
-		this.#p = Bun.spawn(["docker", "exec", "-i", on.name, "bash", "-c", args], { stdin: "pipe", stdout: "pipe", stderr: "ignore" });
+		this.#p = on.omp(["--mode", "rpc-ui", "--model", "spike/scripted", "--session-dir", on.sessions, "--session-id", id, "--config", `${on.home}/job.yml`, "--no-extensions", "--no-skills", "--no-rules"]);
 		void this.#read();
 	}
 	static async start(on: Computer, id: string, tools: Tool[] = []) {

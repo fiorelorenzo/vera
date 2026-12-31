@@ -69,7 +69,7 @@ async function keep(events) {
 /** Shown and written on the phone at once. It leaves when it can, always with the same key. */
 app.send = async text => {
 	const began = performance.now();
-	const m = { key: crypto.randomUUID(), talk, text, at: Date.now() };
+	const m = { key: crypto.randomUUID(), talk, text, at: (app.last = Math.max(Date.now(), (app.last ?? 0) + 1)) };
 	list.append(line({ ...m, who: "person" }, true));
 	await painted();
 	const shown = performance.now() - began;
@@ -104,9 +104,15 @@ function join() {
 			if (m.event) await keep([m.event]);
 			if (m.ready !== undefined) {
 				tries = 0;
-				app.online = true;
 				app.times.joined = performance.now();
-				for (const w of (await ask(db.transaction("out").objectStore("out").getAll())).sort((a, b) => a.at - b.at)) mine.send(JSON.stringify({ send: w }));
+				// Until everything that was waiting has left, a new message waits behind it: otherwise it would overtake.
+				for (const left = new Set(); ; ) {
+					const more = (await ask(db.transaction("out").objectStore("out").getAll())).filter(w => !left.has(w.key)).sort((a, b) => a.at - b.at);
+					if (!more.length) break;
+					for (const w of more) left.add(w.key), mine.send(JSON.stringify({ send: w }));
+				}
+				if (mine !== socket || mine.readyState !== 1) return;
+				app.online = true;
 				if (!screen.hidden) mine.send(JSON.stringify({ terminal: term.end })), resend();
 			}
 			if (m.screen !== undefined) term.show(m);

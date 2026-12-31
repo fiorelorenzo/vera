@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="it">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>Schermo</title>
+<style>
+	html, body { margin: 0; height: 100%; background: #e9ecee; font: 17px system-ui; overflow: hidden; overscroll-behavior: none }
+	#page { position: fixed; top: 0; left: 0; touch-action: none; transform-origin: 0 0; background: #fff }
+	#keys { position: fixed; top: 40%; left: 0; width: 1px; height: 1px; opacity: 0.01; border: 0; padding: 0; font-size: 16px }
+	#sheet { position: fixed; inset: auto 0 0; background: #fff; border-radius: 22px 22px 0 0; padding: 20px 20px max(20px, env(safe-area-inset-bottom)) }
+	#sheet button { display: block; width: 100%; min-height: 48px; margin: 8px 0 0; border: 0; border-radius: 16px; background: #e9ecee; font: inherit }
+	#sheet button.first { background: #ffc535 }
+</style>
+<canvas id="page"></canvas>
+<textarea id="keys" autocapitalize="off" autocomplete="off" aria-label="Scrivi nella pagina"></textarea>
+<div id="sheet" hidden></div>
+<script type="module">
+const canvas = document.querySelector("#page"), keys = document.querySelector("#keys"), sheet = document.querySelector("#sheet"), brush = canvas.getContext("2d");
+const W = 390, H = 700;
+canvas.width = W * 2, canvas.height = H * 2;
+const scale = innerWidth / W;
+canvas.style.width = `${W * scale}px`, canvas.style.height = `${H * scale}px`;
+const app = (window.app = { pictures: 0, bytes: 0, times: {}, fields: [], pixel: null });
+const socket = new WebSocket(`ws://${location.host}/screen`);
+socket.binaryType = "arraybuffer";
+const send = m => socket.send(JSON.stringify(m));
+let order = Promise.resolve();
+socket.onmessage = ({ data }) => {
+	if (typeof data === "string") {
+		const m = JSON.parse(data);
+		if (m.type === "fields") app.fields = m.fields;
+		if (m.type === "list") choose("", m.options, m.at, at => send({ type: "chosen", at }));
+		if (m.type === "question") choose(m.text, m.kind === "alert" ? ["Ho letto"] : ["Sì", "No"], 0, at => send({ type: "answer", yes: at === 0 }));
+		if (m.type === "file") choose("Quale file?", ["listino.txt"], 0, () => send({ type: "file", path: "/files/listino.txt" }));
+		return;
+	}
+	app.bytes += data.byteLength;
+	order = order.then(async () => {
+		const picture = await createImageBitmap(new Blob([data.slice(4)], { type: "image/jpeg" }));
+		brush.drawImage(picture, 0, 0, canvas.width, canvas.height);
+		send({ type: "got", n: new DataView(data).getUint32(0) });
+		app.pictures++;
+		app.times.first ??= performance.now();
+		app.watch?.();
+	});
+};
+/** Lists, questions and files belong to the system of the browser, which has no screen here: the app draws them. */
+function choose(title, names, at, done) {
+	keys.blur();
+	sheet.replaceChildren(Object.assign(document.createElement("div"), { textContent: title }), ...names.map((name, n) => Object.assign(document.createElement("button"), { textContent: name, className: n === at ? "first" : "", onclick: () => ((sheet.hidden = true), done(n)) })));
+	sheet.hidden = false;
+}
+let from = null;
+const place = e => ({ x: e.offsetX / scale, y: e.offsetY / scale });
+canvas.addEventListener("pointerdown", e => {
+	canvas.setPointerCapture(e.pointerId);
+	from = { ...place(e), moved: false };
+});
+canvas.addEventListener("pointermove", e => {
+	if (!from) return;
+	const p = place(e);
+	if (!from.moved && Math.hypot(p.x - from.x, p.y - from.y) < 8) return;
+	if (!from.moved) send({ type: "touch", phase: "touchStart", x: from.x, y: from.y });
+	from.moved = true;
+	send({ type: "touch", phase: "touchMove", ...p });
+});
+canvas.addEventListener("pointerup", e => {
+	if (!from) return;
+	const { moved } = from, p = place(e);
+	from = null;
+	if (moved) return send({ type: "touch", phase: "touchEnd" });
+	const field = app.fields.find(f => p.x >= f.x && p.x <= f.x + f.w && p.y >= f.y && p.y <= f.y + f.h);
+	if (field?.kind === "list") return send({ type: "list", ...p });
+	send({ type: "tap", ...p });
+	// The keyboard opens only inside the touch itself: waiting for the page to answer would be too late.
+	if (field) (keys.style.top = `${e.offsetY}px`), keys.focus({ preventScroll: true });
+	else keys.blur();
+});
+// After a touch comes an imitated mouse, which would take the cursor away from the field.
+canvas.addEventListener("mousedown", e => e.preventDefault());
+// A letter in the field keeps Backspace alive on Android, which sends no key.
+const empty = () => (keys.value = "\u200b");
+let composing = false;
+keys.addEventListener("focus", empty);
+keys.addEventListener("compositionstart", () => (composing = true));
+keys.addEventListener("compositionupdate", e => send({ type: "compose", text: e.data }));
+keys.addEventListener("compositionend", e => ((composing = false), send({ type: "write", text: e.data }), empty()));
+keys.addEventListener("input", e => {
+	if (composing || e.inputType === "insertCompositionText") return;
+	const text = keys.value.replaceAll("\u200b", "");
+	if (e.inputType === "deleteContentBackward" || !keys.value) send({ type: "key", key: "Backspace" });
+	else if (e.inputType === "insertLineBreak") send({ type: "key", key: "Enter" });
+	else if (text) send({ type: "write", text });
+	empty();
+});
+/** For the measure: from the touch to the picture in which that point has another colour. */
+app.effect = (x, y) => new Promise(done => {
+	const look = () => [...brush.getImageData(x * 2, y * 2, 1, 1).data];
+	const was = look();
+	const began = performance.now();
+	app.watch = () => {
+		const now = look();
+		if (Math.abs(now[0] - was[0]) + Math.abs(now[1] - was[1]) > 80) requestAnimationFrame(() => (app.watch = null, done(performance.now() - began)));
+	};
+});
+</script>
+</html>
