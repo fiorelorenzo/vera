@@ -1,5 +1,7 @@
 # Vera
 
+> This is the `legacy` branch, the first Vera: urgent fixes only. The new one is on [`main`](https://github.com/letsrebase/vera).
+
 Vera is a self-hosted AI assistant for a person or a small team. You talk to it in a chat on the web or on your phone, it remembers what matters, it can run scripts on files in a sandbox and drive a browser for you, and every action that changes something outside the chat waits for your approval.
 
 It runs on your own server, from one Docker command, and it keeps its tools, its credentials and its memory behind gates that the model cannot talk its way past.

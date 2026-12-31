@@ -46,7 +46,7 @@ The estimates of the installer's preflight, not measurements (the table in [inst
 2. Install Docker ([Debian's steps](https://docs.docker.com/engine/install/debian/)) and `git`, add your user to the `docker` group, then:
 
    ```sh
-   git clone https://github.com/fiorelorenzo/vera.git && cd vera && git checkout v<version>
+   git clone -b legacy https://github.com/letsrebase/vera.git && cd vera && git checkout v<version>
    sudo iptables -I DOCKER-USER -d 169.254.169.254 -j DROP
    ```
 

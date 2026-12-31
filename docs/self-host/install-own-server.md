@@ -16,7 +16,7 @@ Not proven: any of this on a physical server, the CA installed on a client devic
 - Linux with a Docker engine on the machine, amd64 or arm64; a user in the `docker` group.
 - Memory and disk, installer estimates and not measurements: 4 GiB for `minimal`, 8 for `standard`, 12 for `full`; 14, 21 and 27 GiB free for Docker and 5 under `/srv/vera` ([install.md](install.md#what-you-need)). A local model is on top of this.
 - Full-disk encryption is the operating system's job: turn it on before the install if the data needs it.
-- A clone of this repository at the release you install: `git clone https://github.com/fiorelorenzo/vera.git && cd vera && git checkout v<version>`.
+- A clone of this repository at the release you install: `git clone -b legacy https://github.com/letsrebase/vera.git && cd vera && git checkout v<version>`.
 
 | Ingress | Inbound ports | DNS | Certificate |
 | --- | --- | --- | --- |

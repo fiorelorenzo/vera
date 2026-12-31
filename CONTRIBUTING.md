@@ -11,7 +11,7 @@ Open one on GitHub. A good bug report says what you did, what you expected, what
 You need Node 26 (the version in `.nvmrc`), pnpm (`npm install -g pnpm`, it follows the `packageManager` field), Git and, to run a whole installation, Docker.
 
 ```sh
-git clone https://github.com/fiorelorenzo/vera vera && cd vera
+git clone -b legacy https://github.com/letsrebase/vera vera && cd vera
 pnpm install --frozen-lockfile
 ```
 

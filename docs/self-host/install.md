@@ -32,7 +32,7 @@ Runbooks for a particular place, step by step, each saying what has been tried t
 From a clone of this repository, building the images on the machine:
 
 ```sh
-git clone https://github.com/fiorelorenzo/vera vera && cd vera
+git clone -b legacy https://github.com/letsrebase/vera vera && cd vera
 
 # the head's base image, built from apps/librechat (several minutes the first time)
 node deploy/fork/base-image.mjs

@@ -1,5 +1,11 @@
 # AGENTS.md
 
+> **This is the `legacy` branch: the first Vera, which people still use.** Since 31 December 2026 `main` holds a new product written from zero, and the two share nothing but the repository. Here only urgent fixes land: a broken installation, a security hole. A pull request for this code has `legacy` as its base, never `main`.
+>
+> - `ci` runs on pull requests to this branch. The nightly no longer runs by itself, because GitHub schedules only the default branch: it still runs on a `v*` tag, and by hand.
+> - Dependabot looks at the default branch only, so nobody watches this code's dependencies: look at them when making a release.
+> - Tags `v*` belong to this branch. Its images are now published as `ghcr.io/letsrebase/vera-*`; those up to `v1.0.0-rc.114` stay at `ghcr.io/fiorelorenzo`. After the first release from the new address, an installation needs `VERA_REGISTRY=ghcr.io/letsrebase` in its `install.env` to see it, and not before.
+
 Orientation for any contributor and any coding agent (Claude Code, Codex, Cursor or another) working in this repository. It says what Vera is, how the repository is laid out, how a deployment runs, the rules that hold the architecture in place, and how to test and land a change. `CLAUDE.md` imports this file and adds nothing but Claude Code specifics. A fact here that stops being true belongs to whoever changes it: delete the stale sentence, do not soften it into a maybe.
 
 Naming: the product is Vera. Its admin CLI is `veractl` (the machine client is `vera`), its environment variables start with `VERA_` and its images, services and paths are named `vera-*`. `LOR-n` references are the maintainers' tracker ids, kept because commit messages and docs cite them; a contributor can ignore them.

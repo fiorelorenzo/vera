@@ -130,7 +130,7 @@ The disk figures are what it takes to start. An update also keeps the previous r
    sudo dnf install -y docker git
    sudo systemctl enable --now docker
    sudo usermod -aG docker "$USER"      # then log out and in
-   git clone https://github.com/fiorelorenzo/vera.git && cd vera && git checkout v<version>
+   git clone -b legacy https://github.com/letsrebase/vera.git && cd vera && git checkout v<version>
    ```
 
 ## 5. The images
