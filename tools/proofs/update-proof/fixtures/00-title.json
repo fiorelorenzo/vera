@@ -1,8 +1,0 @@
-{
-  "fixtures": [
-    {
-      "match": { "userMessage": "Write a title for this conversation" },
-      "response": { "content": "Isolated install" }
-    }
-  ]
-}

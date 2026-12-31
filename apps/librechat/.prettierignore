@@ -1,8 +1,0 @@
-# Generated artifact. Owned by `npm run -w @librechat/api openapi:generate`,
-# checked by `openapi:check`. Do not let Prettier reformat it.
-packages/api/openapi/agents.openapi.json
-
-# Commit-pinned upstream source and its generated JavaScript.
-vendor/code/
-# The pinned A2UI schema files, kept byte for byte (UPSTREAM.json records their checksums).
-packages/data-provider/src/a2ui/vendor/

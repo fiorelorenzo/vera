@@ -1,9 +1,0 @@
-# The context of this image is the repo root, and these are all it copies.
-*
-!deploy/lease
-!runner
-runner/**/*.test.mjs
-runner/**/*.fixture.mjs
-runner/contract
-runner/model-stub.mjs
-!deploy/runner
