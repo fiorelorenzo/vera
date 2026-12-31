@@ -117,6 +117,161 @@ pub struct Piece {
     pub text: String,
 }
 
+/// What a person is in a space. A person's own space has one owner and nobody else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Role {
+    Owner,
+    Admin,
+    Member,
+    /// Sees only what was opened to them. Has no agent and no tool.
+    Guest,
+}
+
+/// Who else in its space may see a record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Reach {
+    /// Its author alone. Not the administrator either.
+    Private,
+    /// The members of the space.
+    Space,
+    /// The members and the guests.
+    Opened,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum SpaceKind {
+    /// Of one person, for good.
+    Personal,
+    Team,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Space {
+    pub id: SpaceId,
+    pub kind: SpaceKind,
+    pub name: String,
+    /// What the person who asked is in it.
+    pub role: Role,
+}
+
+/// A conversation as it appears in a list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Summary {
+    pub id: ConversationId,
+    pub space: SpaceId,
+    pub title: String,
+    pub reach: Reach,
+    /// The number of its last event, 0 when it is empty. A device that holds fewer asks for the rest.
+    #[ts(type = "number")]
+    pub last: i64,
+    /// When something last happened in it. Milliseconds since 1970.
+    #[ts(type = "number")]
+    pub at: i64,
+}
+
+/// From a device to the server. Everything that writes carries an id chosen by the device, and sending it again
+/// answers the same without doing it twice.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "do", rename_all = "snake_case")]
+#[ts(export)]
+pub enum FromDevice {
+    /// The first message of every connection.
+    Hello { protocol: u32 },
+    /// What comes after event `after`. The device asks again while the answer says that there is more.
+    Read {
+        conversation: ConversationId,
+        #[ts(type = "number")]
+        after: i64,
+    },
+    Start {
+        conversation: ConversationId,
+        space: SpaceId,
+        title: String,
+        reach: Reach,
+    },
+    Say {
+        conversation: ConversationId,
+        message: MessageId,
+        text: String,
+    },
+}
+
+/// From the server to a device.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "is", rename_all = "snake_case")]
+#[ts(export)]
+pub enum ToDevice {
+    /// Everything the person may see today. The device forgets a conversation that is not here: it was deleted, or the
+    /// person was removed from its space.
+    Welcome {
+        account: AccountId,
+        spaces: Vec<Space>,
+        conversations: Vec<Summary>,
+    },
+    /// A conversation that is new, or whose title or reach changed.
+    Changed { conversation: Summary },
+    /// The person may not see it any more.
+    Gone { conversation: ConversationId },
+    /// Events in order. They answer a `Read`, and come by themselves when something happens.
+    Events {
+        conversation: ConversationId,
+        events: Vec<Event>,
+        /// The text so far of an answer that is being written, with the last events only.
+        draft: Option<Piece>,
+        more: bool,
+    },
+    Piece {
+        conversation: ConversationId,
+        piece: Piece,
+    },
+    /// The conversation exists on the server.
+    Started { conversation: ConversationId },
+    /// The message is in the conversation, as event `n`.
+    Taken {
+        message: MessageId,
+        #[ts(type = "number")]
+        n: i64,
+    },
+    /// Trying again gives the same answer.
+    Refused { asked: Asked, why: Refusal },
+}
+
+/// Which request a refusal is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", content = "id", rename_all = "snake_case")]
+#[ts(export)]
+pub enum Asked {
+    Hello,
+    Conversation(ConversationId),
+    Message(MessageId),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Refusal {
+    /// This app is too old for the server. It has to be updated.
+    Outdated,
+    /// It does not exist, or the person may not see it: the two are not told apart.
+    Unknown,
+    /// The person sees it but may not do this.
+    NotAllowed,
+    TooLong,
+}
+
+/// The longest text of one message, in bytes of UTF-8.
+pub const LONGEST_MESSAGE: usize = 256 * 1024;
+/// The longest title, in characters.
+pub const LONGEST_TITLE: usize = 200;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -137,5 +292,25 @@ mod tests {
         assert_eq!(json["what"], "said");
         assert_eq!(json["author"]["kind"], "person");
         assert_eq!(serde_json::from_value::<Event>(json).unwrap(), event);
+    }
+
+    #[test]
+    fn a_message_names_what_it_is() {
+        let conversation = ConversationId::new();
+        let read = FromDevice::Read {
+            conversation,
+            after: 12,
+        };
+        let json = serde_json::to_value(&read).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({ "do": "read", "conversation": conversation, "after": 12 })
+        );
+        let refused = ToDevice::Refused {
+            asked: Asked::Conversation(conversation),
+            why: Refusal::NotAllowed,
+        };
+        let json = serde_json::to_string(&refused).unwrap();
+        assert_eq!(serde_json::from_str::<ToDevice>(&json).unwrap(), refused);
     }
 }

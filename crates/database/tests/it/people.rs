@@ -1,7 +1,7 @@
 use crate::{Fresh, ROLES};
 use sqlx::ConnectOptions;
-use vera_database::{Error, Kind, migrate};
-use vera_domain::access::Role;
+use vera_database::{Error, migrate};
+use vera_protocol::{Role, Space, SpaceKind};
 
 #[tokio::test]
 async fn an_account_sees_its_spaces_and_no_other() {
@@ -9,7 +9,7 @@ async fn an_account_sees_its_spaces_and_no_other() {
     let (luca, _) = t.db.open_account("Luca", "luca@example.com").await.unwrap();
     let (sara, _) = t.db.open_account("Sara", "sara@example.com").await.unwrap();
     let north = t.db.make_team(luca, "Studio Nord").await.unwrap();
-    let names = |spaces: Vec<vera_database::Space>| {
+    let names = |spaces: Vec<Space>| {
         spaces
             .into_iter()
             .map(|s| (s.kind, s.name, s.role))
@@ -17,7 +17,7 @@ async fn an_account_sees_its_spaces_and_no_other() {
     };
     assert_eq!(
         names(t.db.spaces(sara).await.unwrap()),
-        [(Kind::Personal, "Sara".into(), Role::Owner)]
+        [(SpaceKind::Personal, "Sara".into(), Role::Owner)]
     );
     t.db.join(north, sara, Role::Member).await.unwrap();
     // A second invitation does not change what she already is.
@@ -25,8 +25,8 @@ async fn an_account_sees_its_spaces_and_no_other() {
     assert_eq!(
         names(t.db.spaces(sara).await.unwrap()),
         [
-            (Kind::Personal, "Sara".into(), Role::Owner),
-            (Kind::Team, "Studio Nord".into(), Role::Member)
+            (SpaceKind::Personal, "Sara".into(), Role::Owner),
+            (SpaceKind::Team, "Studio Nord".into(), Role::Member)
         ]
     );
     t.end().await;
