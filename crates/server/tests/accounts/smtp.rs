@@ -1,6 +1,7 @@
 //! A stand-in for a mail server: plain SMTP on this machine, which keeps what it is given. It refuses every address of
 //! `@refused.example`.
 
+use crate::browser::PATIENCE;
 use std::{
     sync::{Arc, Mutex},
     time::Duration,
@@ -64,18 +65,24 @@ impl Mailboxes {
         self.got.lock().unwrap().len()
     }
 
-    /// The newest mail to `to`, waited for.
-    pub async fn newest(&self, to: &str) -> Mail {
-        time::timeout(Duration::from_secs(10), async {
+    /// The newest mail to `to` that holds all of `words`, waited for.
+    pub async fn with(&self, to: &str, words: &[&str]) -> Mail {
+        time::timeout(PATIENCE, async {
             loop {
-                if let Some(mail) = self.of(to).pop() {
+                let mut mails = self.of(to).into_iter().rev();
+                if let Some(mail) = mails.find(|mail| words.iter().all(|w| mail.said.contains(w))) {
                     return mail;
                 }
                 time::sleep(Duration::from_millis(20)).await;
             }
         })
         .await
-        .unwrap_or_else(|_| panic!("no mail for {to}"))
+        .unwrap_or_else(|_| panic!("no mail for {to} with {words:?}: {:#?}", self.of(to)))
+    }
+
+    /// The newest invitation to `to`.
+    pub async fn invitation(&self, to: &str) -> Mail {
+        self.with(to, &["/invite/"]).await
     }
 }
 

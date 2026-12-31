@@ -8,7 +8,7 @@ impl Database {
     pub async fn open_account(&self, name: &str, email: &str) -> Result<(AccountId, SpaceId)> {
         let account = AccountId::new();
         let mut tx = self.gate.begin().await?;
-        let space = new_account(&mut tx, account, name, email).await?;
+        let space = new_account(&mut tx, account, name, email, "en").await?;
         tx.commit().await?;
         Ok((account, space))
     }
@@ -89,11 +89,13 @@ pub(crate) async fn new_account(
     account: AccountId,
     name: &str,
     email: &str,
+    language: &str,
 ) -> Result<SpaceId> {
-    sqlx::query("insert into account (id, name, email) values ($1, $2, $3)")
+    sqlx::query("insert into account (id, name, email, language) values ($1, $2, $3, $4)")
         .bind(account.0)
         .bind(name)
         .bind(email)
+        .bind(language)
         .execute(&mut *tx)
         .await?;
     make(tx, SpaceKind::Personal, name, account).await

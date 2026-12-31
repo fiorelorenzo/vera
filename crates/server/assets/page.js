@@ -14,6 +14,13 @@ addEventListener("DOMContentLoaded", () => {
 	const { invite, challenge, page, go } = main.dataset;
 	// Back from outside: straight into the app. The button stays for a browser that asks first.
 	if (go) location.assign(go);
+	const locale = document.documentElement.lang === "it" ? "it-IT" : "en-GB";
+	const date = new Intl.DateTimeFormat(locale, { dateStyle: "long" });
+	for (const time of document.querySelectorAll("time[data-at]")) {
+		const at = new Date(Number(time.dataset.at));
+		time.dateTime = at.toISOString();
+		time.textContent = date.format(at);
+	}
 	const problem = document.getElementById("problem");
 	const name = document.getElementById("name");
 	const buttons = [...document.querySelectorAll("button[data-do]")];
@@ -55,6 +62,18 @@ addEventListener("DOMContentLoaded", () => {
 	};
 
 	const actions = {
+		// On the page of an account: before any change, its person signs in to it here.
+		prove: async () => {
+			await passkey("/passkey/enter", { page }, false);
+			location.reload();
+		},
+		"prove-outside": async () => {
+			location.assign((await post("/outside/start", { page, prove: true })).go);
+		},
+		remove: async (button) => {
+			const { passkey: id, issuer } = button.dataset;
+			finish((await post("/account/remove", { page, passkey: id, issuer })).go);
+		},
 		create: async () => {
 			if (page) return finish((await passkey("/passkey/create", { page }, true)).go);
 			if (!name.value.trim()) throw new Refused("name_needed");
@@ -72,10 +91,12 @@ addEventListener("DOMContentLoaded", () => {
 			for (const other of buttons) other.disabled = true;
 			button.setAttribute("aria-busy", "true");
 			try {
-				await actions[button.dataset.do]();
+				await actions[button.dataset.do](button);
 			} catch (error) {
 				// Closing the window of the passkey, or leaving it there, is not a fault.
 				if (error instanceof Refused) say(error.message);
+				// The authenticator holds a passkey of this account already.
+				else if (error.name === "InvalidStateError") say("already_here");
 				else say(error.name === "NotAllowedError" || error.name === "AbortError" ? "cancelled" : "fault");
 			} finally {
 				button.removeAttribute("aria-busy");

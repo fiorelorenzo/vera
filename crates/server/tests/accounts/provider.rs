@@ -9,13 +9,21 @@ use axum::{
     routing::{get, post},
 };
 use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD as B64};
-use openssl::{hash::MessageDigest, pkey::PKey, rsa::Rsa, sign::Signer};
+use openssl::{
+    hash::MessageDigest,
+    pkey::{PKey, Private},
+    rsa::Rsa,
+    sign::Signer,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    },
     time::{SystemTime, UNIX_EPOCH},
 };
 use tokio::net::TcpListener;
@@ -49,8 +57,24 @@ struct Code {
 }
 
 struct Keys {
-    signing: PKey<openssl::pkey::Private>,
+    signing: PKey<Private>,
     public: Value,
+    id: &'static str,
+}
+
+impl Keys {
+    fn new(id: &'static str) -> Self {
+        let rsa = Rsa::generate(2048).unwrap();
+        let public = json!({
+            "kty": "RSA", "use": "sig", "alg": "RS256", "kid": id,
+            "n": B64.encode(rsa.n().to_vec()), "e": B64.encode(rsa.e().to_vec()),
+        });
+        Self {
+            signing: PKey::from_rsa(rsa).unwrap(),
+            public,
+            id,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -61,26 +85,24 @@ pub struct Provider {
     /// A nonce other than the one asked for, to make a token of another sign-in.
     pub nonce: Arc<Mutex<Option<String>>>,
     codes: Arc<Mutex<HashMap<String, Code>>>,
-    keys: Arc<Keys>,
+    keys: Arc<Mutex<Keys>>,
+    /// While set, it does not say what it is.
+    pub down: Arc<AtomicBool>,
+    /// How often it was asked what it is.
+    pub asked: Arc<AtomicUsize>,
 }
 
 impl Provider {
     pub async fn start() -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let rsa = Rsa::generate(2048).unwrap();
-        let public = json!({
-            "kty": "RSA", "use": "sig", "alg": "RS256", "kid": "one",
-            "n": B64.encode(rsa.n().to_vec()), "e": B64.encode(rsa.e().to_vec()),
-        });
         let provider = Self {
             issuer: format!("http://{}", listener.local_addr().unwrap()),
             persona: Arc::default(),
             nonce: Arc::default(),
             codes: Arc::default(),
-            keys: Arc::new(Keys {
-                signing: PKey::from_rsa(rsa).unwrap(),
-                public,
-            }),
+            keys: Arc::new(Mutex::new(Keys::new("one"))),
+            down: Arc::default(),
+            asked: Arc::default(),
         };
         let routes = Router::new()
             .route("/.well-known/openid-configuration", get(about))
@@ -96,11 +118,20 @@ impl Provider {
     pub fn is(&self, persona: Persona) {
         *self.persona.lock().unwrap() = persona;
     }
+
+    /// It signs with a new key from now on, as providers do from time to time.
+    pub fn change_keys(&self) {
+        *self.keys.lock().unwrap() = Keys::new("two");
+    }
 }
 
-async fn about(State(provider): State<Provider>) -> Json<Value> {
+async fn about(State(provider): State<Provider>) -> Result<Json<Value>, StatusCode> {
+    provider.asked.fetch_add(1, Ordering::Relaxed);
+    if provider.down.load(Ordering::Relaxed) {
+        return Err(StatusCode::SERVICE_UNAVAILABLE);
+    }
     let issuer = &provider.issuer;
-    Json(json!({
+    Ok(Json(json!({
         "issuer": issuer,
         "authorization_endpoint": format!("{issuer}/authorize"),
         "token_endpoint": format!("{issuer}/token"),
@@ -108,11 +139,11 @@ async fn about(State(provider): State<Provider>) -> Json<Value> {
         "response_types_supported": ["code"],
         "subject_types_supported": ["public"],
         "id_token_signing_alg_values_supported": ["RS256"],
-    }))
+    })))
 }
 
 async fn keys(State(provider): State<Provider>) -> Json<Value> {
-    Json(json!({ "keys": [provider.keys.public] }))
+    Json(json!({ "keys": [provider.keys.lock().unwrap().public] }))
 }
 
 #[derive(Deserialize)]
@@ -166,13 +197,14 @@ async fn token(
         "iss": provider.issuer, "aud": CLIENT, "sub": who.subject, "email": who.email, "name": who.name,
         "email_verified": who.verified, "nonce": nonce, "iat": now, "exp": now + 300,
     });
-    let header = json!({ "alg": "RS256", "kid": "one" });
+    let keys = provider.keys.lock().unwrap();
+    let header = json!({ "alg": "RS256", "kid": keys.id });
     let body = format!(
         "{}.{}",
         B64.encode(header.to_string()),
         B64.encode(claims.to_string())
     );
-    let mut signer = Signer::new(MessageDigest::sha256(), &provider.keys.signing).unwrap();
+    let mut signer = Signer::new(MessageDigest::sha256(), &keys.signing).unwrap();
     signer.update(body.as_bytes()).unwrap();
     let signature = B64.encode(signer.sign_to_vec().unwrap());
     Ok(Json(json!({

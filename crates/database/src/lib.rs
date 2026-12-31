@@ -36,7 +36,7 @@ pub use rotation::{Resealed, Rewrapped};
 pub use runner::{Runner, Taken};
 pub use secrets::{Deed, RECORD_PAGE, Record, Secret, SecretId};
 pub use sessions::Session;
-pub use sign_ins::{AccountInfo, Join, Way};
+pub use sign_ins::{AccountInfo, Asking, Gone, Join, PasskeyInfo, Way, Ways};
 pub use sqlx::postgres::PgConnectOptions;
 use sqlx::{ConnectOptions, PgPool, Postgres, Transaction, postgres::PgPoolOptions};
 use std::time::Duration;

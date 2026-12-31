@@ -64,21 +64,25 @@ impl World {
         let t = Fresh::new().await;
         let mail = Mailboxes::start().await;
         let provider = Provider::start().await;
-        // The address has to be known before the server starts: a passkey belongs to it.
-        let port = std::net::TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
-        let origin = format!("http://localhost:{port}");
-        let mut command = program(&t);
-        configure(&mut command, &origin, &mail, &provider);
-        command.envs(environment.iter().copied()).args([
-            "serve",
-            "--listen",
-            &format!("127.0.0.1:{port}"),
-        ]);
-        let server = Server::spawn(command);
+        // The address has to be known before the server starts: a passkey belongs to it. A port found free may be
+        // taken by another test before the server has it, and then another is tried.
+        let started = (0..5).find_map(|_| {
+            let port = std::net::TcpListener::bind("127.0.0.1:0")
+                .unwrap()
+                .local_addr()
+                .unwrap()
+                .port();
+            let origin = format!("http://localhost:{port}");
+            let mut command = program(&t);
+            configure(&mut command, &origin, &mail, &provider);
+            command.envs(environment.iter().copied()).args([
+                "serve",
+                "--listen",
+                &format!("127.0.0.1:{port}"),
+            ]);
+            Some((Server::try_spawn(command)?, origin))
+        });
+        let (server, origin) = started.expect("the server did not start");
         Self {
             t,
             server,
@@ -104,13 +108,43 @@ impl World {
         done.await.unwrap().unwrap()
     }
 
+    /// The code of a computer that asks to join, looked at and let in by `token`.
+    pub async fn let_in(&self, token: &str, code: &Value) {
+        let body = json!({ "code": code });
+        let (status, seen) = self
+            .api("POST", "/api/join/look", Some(token), Some(body))
+            .await;
+        assert_eq!(status, 200);
+        let body = json!({ "request": seen["request"] });
+        let (status, _) = self
+            .api("POST", "/api/join/approve", Some(token), Some(body))
+            .await;
+        assert_eq!(status, 200);
+    }
+
+    /// A page to change how the account of this device signs in, as the app asks for it.
+    pub async fn page(&self, token: &str) -> String {
+        let (status, page) = self.api("POST", "/api/pages", Some(token), None).await;
+        assert_eq!(status, 200);
+        page["url"].as_str().unwrap().to_string()
+    }
+
+    /// Opens the page and proves there, with a passkey, that the person of its account is at it.
+    pub async fn confirmed(&mut self, tab: &Tab, url: &str) {
+        self.browser.visit(tab, url).await;
+        self.browser.press(tab, "prove").await;
+        self.browser
+            .until(tab, "document.querySelector('button[data-do=\"create\"]')")
+            .await;
+    }
+
     /// The link that reaches the mailbox of `email` when the administrator invites it.
     pub async fn invitation(&self, email: &str) -> String {
         let done = self.administrator(&["invite", "--email", email]).await;
         assert!(done.status.success(), "{done:?}");
         // Nothing of the link comes back to whoever invites.
         assert!(done.stdout.is_empty(), "{done:?}");
-        self.mail.newest(email).await.link()
+        self.mail.invitation(email).await.link()
     }
 
     pub async fn visit(&mut self, tab: &Tab, path: &str) {

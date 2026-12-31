@@ -1,5 +1,8 @@
 set local role vera_keeper;
 
+-- The language the account's mails are written in: of the browser that made it.
+alter table account add column language text not null default 'en' check (language in ('it', 'en'));
+
 -- A session is a device of its person: what they see in the list of where they are signed in.
 alter table session
 	add column name text not null default '',
@@ -11,7 +14,8 @@ create table passkey (
 	id bytea primary key,
 	account_id uuid not null references account on delete cascade,
 	key text not null,
-	made_at timestamptz not null default now()
+	made_at timestamptz not null default now(),
+	used_at timestamptz
 );
 create index passkey_account on passkey (account_id);
 
@@ -63,7 +67,12 @@ create index flow_session on flow (session_id);
 create table joining (
 	secret bytea primary key,
 	code text not null unique,
+	-- What whoever typed the code is shown, and says yes to: not the code, which another request could have by then.
+	request uuid not null unique default gen_random_uuid(),
 	name text not null,
+	-- From where and when it asked.
+	address text not null,
+	asked_at timestamptz not null default now(),
 	-- Whoever let it in. Signing that device out before the computer comes back takes the yes with it.
 	approved_by uuid references session on delete cascade,
 	expires_at timestamptz not null default now() + interval '10 minutes'
@@ -82,6 +91,18 @@ create policy gate_all on invite to vera_gate using (true) with check (true);
 create policy gate_all on flow to vera_gate using (true) with check (true);
 create policy gate_all on joining to vera_gate using (true) with check (true);
 grant select, insert, update, delete on passkey, identity, invite, flow, joining to vera_gate;
+
+-- Signing a device out takes back the tokens of its person's runners, one of which may be on it: in the same
+-- transaction, and however a session goes. It runs as the owner of the tables, since no role may do both.
+create function take_back_tokens() returns trigger language plpgsql security definer set search_path = public, pg_temp
+as $$
+begin
+	delete from runner_token where account_id in (select account_id from gone);
+	return null;
+end $$;
+revoke execute on function take_back_tokens() from public;
+create trigger take_back_tokens after delete on session referencing old table as gone
+	for each statement execute function take_back_tokens();
 
 -- A team's invitations are made, seen and taken back by whoever runs it: access::may_invite, said again. An
 -- invitation for an account of one's own has no space, so nobody here sees it.

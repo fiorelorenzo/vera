@@ -95,8 +95,21 @@ p {
 	overflow-wrap: anywhere;
 }
 .card small {
+	display: block;
 	color: var(--muted);
 	font: var(--text-caption);
+}
+.ways li {
+	flex-direction: row;
+	justify-content: space-between;
+	align-items: center;
+	gap: var(--space-3);
+}
+.ways button {
+	min-height: var(--touch);
+	border-radius: var(--radius-button);
+	padding-inline: var(--space-4);
+	background: var(--surface-2);
 }
 .field,
 .actions {

@@ -299,10 +299,28 @@ pub struct JoinSecret {
     pub secret: String,
 }
 
-/// The code a person types to let a computer in, and the name of the computer they let in.
+/// The code a person types, to see which computer shows it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct JoinCode {
+    pub code: String,
+}
+
+/// The computer that shows a code, for its person to see before letting it in.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct JoinAsking {
+    /// What the person says yes to: this request and no other, also if its code were given again.
+    pub request: Uuid,
+    pub name: String,
+    /// The network address it asked from.
+    pub address: String,
+    /// Milliseconds since 1970, by the server's clock.
+    pub asked_at: i64,
+}
+
+/// Lets in the computer that was looked at.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Approve {
-    pub code: String,
+    pub request: Uuid,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

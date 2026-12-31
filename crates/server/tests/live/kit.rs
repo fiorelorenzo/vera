@@ -58,14 +58,20 @@ impl Server {
     }
 
     /// Runs `command`, which is a `serve`, until it says where it listens.
-    pub fn spawn(mut command: Command) -> Self {
+    pub fn spawn(command: Command) -> Self {
+        Self::try_spawn(command).expect("the server ended before listening")
+    }
+
+    /// The same, or nothing when it ended first, as when its address was taken meanwhile.
+    pub fn try_spawn(mut command: Command) -> Option<Self> {
         let mut process = command.stderr(Stdio::piped()).spawn().unwrap();
         let mut lines = BufReader::new(process.stderr.take().unwrap()).lines();
         let address = loop {
-            let line = lines
-                .next()
-                .expect("the server ended before listening")
-                .unwrap();
+            let Some(line) = lines.next() else {
+                let _ = process.wait();
+                return None;
+            };
+            let line = line.unwrap();
             eprintln!("{line}");
             if let Some((_, address)) = line.split_once("listening on ") {
                 break address.trim().to_string();
@@ -82,11 +88,11 @@ impl Server {
                 kept.lock().unwrap().push(line);
             }
         });
-        Self {
+        Some(Self {
             process,
             address,
             log,
-        }
+        })
     }
 }
 

@@ -20,8 +20,9 @@ use webauthn_rs::{Webauthn, WebauthnBuilder};
 /// the machine can read: VERA_DATABASE (without a user), VERA_GATE_PASSWORD, VERA_APP_PASSWORD, VERA_KEYS_PASSWORD, and for `migrate`
 /// VERA_ADMIN_DATABASE (with a user that may create roles).
 ///
-/// `serve` and `invite` take VERA_URL, the address people reach, and VERA_SMTP with VERA_MAIL_FROM for mails. `serve`
-/// also takes VERA_BEHIND_PROXY=true behind a proxy that writes X-Forwarded-For, and for signing in with outside
+/// `serve` and `invite` take VERA_URL, the address people reach, and VERA_SMTP with VERA_MAIL_FROM for mails. When
+/// that address is not this machine, `serve` needs the mails and VERA_BEHIND_PROXY, true behind a proxy that writes
+/// X-Forwarded-For. It takes for signing in with outside
 /// accounts VERA_OIDC_ISSUER, VERA_OIDC_CLIENT_ID, VERA_OIDC_CLIENT_SECRET and VERA_OIDC_NAME.
 #[derive(Parser)]
 #[command(name = "vera-server", version, about)]
@@ -241,6 +242,10 @@ async fn serve(listen: SocketAddr) -> anyhow::Result<()> {
     let public = config::Public::from_env()?;
     let webauthn = passkeys(&public)?;
     let mail = mail::Mail::from_env()?;
+    // Without mail nobody is invited, and nobody learns that a way into their account changed.
+    if mail.is_none() && !public.is_local() {
+        bail!("set VERA_SMTP and VERA_MAIL_FROM: a server that others reach sends mails");
+    }
     let outside = accounts::Outside::from_env(&public)?;
     let db = database().await?;
     let hub = live::Hub::start(db.clone())

@@ -83,19 +83,15 @@ impl Database {
             .collect()
     }
 
-    /// Signs out one device of `account`. Its connections are closed by whoever serves them, and the tokens of the
-    /// account's runners are taken back: one may be on that device. Says whether it was one of theirs.
+    /// Signs out one device of `account`. Its connections are closed by whoever serves them, and the database takes back
+    /// the tokens of the account's runners in the same transaction. Says whether it was one of theirs.
     pub async fn sign_out(&self, account: AccountId, session: SessionId) -> Result<bool> {
         let done = sqlx::query("delete from session where id = $1 and account_id = $2")
             .bind(session.0)
             .bind(account.0)
             .execute(&self.gate)
             .await?;
-        let theirs = done.rows_affected() == 1;
-        if theirs {
-            self.revoke_tokens(account).await?;
-        }
-        Ok(theirs)
+        Ok(done.rows_affected() == 1)
     }
 
     /// Signs out every device of `account` but `keep`, the same way.
@@ -105,7 +101,6 @@ impl Database {
             .bind(keep.0)
             .execute(&self.gate)
             .await?;
-        self.revoke_tokens(account).await?;
         Ok(())
     }
 }

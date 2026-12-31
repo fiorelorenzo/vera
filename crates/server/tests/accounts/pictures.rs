@@ -82,7 +82,7 @@ async fn every_page_in_both_languages_themes_and_widths() {
             .api("POST", &invite_team, Some(&me.token), Some(body))
             .await;
         assert_eq!(status, 204);
-        links.push(world.mail.newest(email).await.link());
+        links.push(world.mail.invitation(email).await.link());
     }
     let own = world.invitation("paolo@example.com").await;
     let used = world.invitation("marta@example.com").await;
@@ -91,8 +91,7 @@ async fn every_page_in_both_languages_themes_and_widths() {
     world.browser.write(&marta, "Marta Rinaldi").await;
     world.browser.press(&marta, "create").await;
     world.browser.done(&marta).await;
-    let (_, page) = world.api("POST", "/api/pages", Some(&me.token), None).await;
-    let account = page["url"].as_str().unwrap().to_string();
+    let account = world.page(&me.token).await;
     let signin = format!("/signin?challenge={}", challenge("kept by the app"));
     let visitor = world.browser.person().await;
     world
@@ -112,7 +111,7 @@ async fn every_page_in_both_languages_themes_and_widths() {
                     ("invite-team", links[0].as_str()),
                     ("invite-own", own.as_str()),
                     ("invite-gone", used.as_str()),
-                    ("add-a-way", account.as_str()),
+                    ("confirm-it-is-you", account.as_str()),
                     ("sign-in", signin.as_str()),
                     ("start-from-app", "/signin"),
                     ("terms", "/terms"),
@@ -134,6 +133,10 @@ async fn every_page_in_both_languages_themes_and_widths() {
                     .await;
                 camera.take(&mut world, &visitor, "outside-refused").await;
 
+                let ways = world.page(&me.token).await;
+                world.browser.look(&luca, language, dark, width).await;
+                world.confirmed(&luca, &ways).await;
+                camera.take(&mut world, &luca, "ways").await;
                 world.visit(&sara, &links[1]).await;
                 camera.take(&mut world, &sara, "invite-known").await;
                 world.visit(&sara, &signin).await;

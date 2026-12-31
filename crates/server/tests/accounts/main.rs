@@ -12,6 +12,7 @@ mod outside;
 mod pictures;
 mod provider;
 mod smtp;
+mod ways;
 mod world;
 
 #[path = "../live/kit.rs"]
