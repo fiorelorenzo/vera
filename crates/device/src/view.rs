@@ -334,3 +334,67 @@ pub(crate) fn changes(
     }
     changes
 }
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+    use vera_protocol::AccountId;
+
+    fn steps(count: i64) -> Vec<Work> {
+        let step = |n| Work {
+            n,
+            at: n,
+            after: None,
+            did: Did::Stop {
+                by: AccountId::new(),
+            },
+        };
+        (1..=count).map(step).collect()
+    }
+
+    /// What a page holds after `changes`, as the app applies them.
+    fn apply(page: &mut Vec<Work>, changes: Vec<WorkChange>) {
+        for change in changes {
+            match change {
+                WorkChange::From { from, work } => {
+                    page.truncate(from as usize);
+                    page.extend(work);
+                }
+                WorkChange::Set { at, work } => page[at as usize] = work,
+                WorkChange::Earlier { work } => drop(page.splice(0..0, work)),
+                WorkChange::State { .. } => {}
+            }
+        }
+    }
+
+    #[test]
+    fn a_long_conversation_is_drawn_from_its_end_and_then_a_part_at_a_time() {
+        let mut work = steps(1000);
+        let mut revisions = vec![0; 1000];
+        let mut held = WorkPage::end_of(&work);
+        let mut page = Vec::new();
+        apply(&mut page, work_changes(&mut held, &work, &revisions));
+        assert_eq!(page, &work[900..]);
+        let mut parts = 0;
+        while let Some(part) = held.earlier(&work, &revisions) {
+            assert!(matches!(&part, WorkChange::Earlier { work } if work.len() <= PART_WORK));
+            apply(&mut page, vec![part]);
+            parts += 1;
+            // What changes meanwhile is told at its place in what the page holds.
+            revisions[999] += 1;
+            apply(&mut page, work_changes(&mut held, &work, &revisions));
+            assert_eq!(page, &work[work.len() - page.len()..]);
+        }
+        assert_eq!((parts, &page), (9, &work));
+        // Read again from the start, and shorter: it is drawn over from its end.
+        work = steps(300);
+        for one in &mut work {
+            one.n += 5000;
+        }
+        revisions = vec![0; 300];
+        apply(&mut page, work_changes(&mut held, &work, &revisions));
+        assert_eq!(page, &work[200..]);
+    }
+}

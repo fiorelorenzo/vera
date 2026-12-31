@@ -1097,3 +1097,40 @@ fn found(data: &Path) -> io::Result<HashMap<ConversationId, Arc<Conversation>>> 
     }
     Ok(found)
 }
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    #[test]
+    fn what_was_saved_is_read_again_only_when_it_has_changed() {
+        let folder = std::env::temp_dir().join(format!("vera-saved-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(folder.join("session")).unwrap();
+        let file = folder.join("session").join("1.jsonl");
+        let said = |text: &str| {
+            format!(r#"{{"type":"message","message":{{"role":"user","content":"{text}"}}}}"#) + "\n"
+        };
+        std::fs::write(&file, said("uno")).unwrap();
+        let job = Job {
+            folder: folder.clone(),
+            settings: None,
+            models: None,
+            model: None,
+            tools: Vec::new(),
+            approval: Approval::Always,
+        };
+        let conversation = Conversation::new(
+            AccountId::new(),
+            ConversationId::new(),
+            folder.clone(),
+            Journal::new(job),
+        );
+        let first = conversation.saved().unwrap();
+        assert!(Arc::ptr_eq(&first, &conversation.saved().unwrap()));
+        std::fs::write(&file, said("uno") + &said("due")).unwrap();
+        assert_eq!(conversation.saved().unwrap().words, ["uno", "due"]);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+}

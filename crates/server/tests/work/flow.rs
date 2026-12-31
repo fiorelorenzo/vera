@@ -4,10 +4,9 @@ use crate::{
     fresh::Fresh,
     kit::{Server, session, stored},
     model::Model,
-    stage::{Computer, PATIENCE, Screen, Shown, omp, until, with_agent},
+    stage::{Computer, Line, PATIENCE, Screen, Shown, omp, until, with_agent},
 };
 use serde_json::json;
-use vera_device::WorkState;
 use vera_domain::conversation::{Did, State};
 use vera_protocol::{Ask, Decision, DeviceKind, Ending, HelperState, How, LONGEST_MESSAGE, Reply};
 
@@ -60,7 +59,9 @@ async fn work_given_on_one_device_is_followed_answered_and_stopped_from_the_othe
             .1;
     let mut computer = Computer::new(&t, luca, &model, &omp).await;
     computer.run(&server.address);
-    let desk = Screen::new(&server.address, "desk", &token);
+    // The desk's network can be cut, to have it answer what it still shows as waiting.
+    let line = Line::new(&server.address).await;
+    let desk = Screen::new(&line.address, "desk", &token);
     let pocket = Screen::new(&server.address, "pocket", &phone);
     desk.ready().await;
     pocket.ready().await;
@@ -90,11 +91,28 @@ async fn work_given_on_one_device_is_followed_answered_and_stopped_from_the_othe
         panic!("no permission in {asked:#?}")
     };
     assert!(shown_call.contains("fatto.txt"), "{shown_call}");
+    desk.until(talk, "the same card", |s| s.waiting() == [request])
+        .await;
+    line.cut();
     pocket
         .app
         .decide(talk, request, Decision::Allow)
         .await
         .unwrap();
+    pocket
+        .until(talk, "the card closed", |s| s.waiting().is_empty())
+        .await;
+    // The other answer comes too late: the desk gives it while it still shows the card.
+    desk.app
+        .decide(talk, request, Decision::Deny)
+        .await
+        .unwrap();
+    desk.until(talk, "the late answer on its way", |s| {
+        !s.state.sending.is_empty()
+    })
+    .await;
+    line.mend();
+    desk.app.network_back();
     desk.until(talk, "the end of the turn", |s| {
         s.said("fatto") && s.turns() == 1
     })
@@ -114,18 +132,9 @@ async fn work_given_on_one_device_is_followed_answered_and_stopped_from_the_othe
         }
     );
     assert_eq!(seen.by.unwrap().device, "Telefono");
-    // The other answer comes too late and changes nothing.
-    desk.app
-        .decide(talk, request, Decision::Deny)
-        .await
-        .unwrap();
+    // And it changes nothing.
     desk.until(talk, "the late answer dropped", |s| {
-        s.state
-            == WorkState {
-                sending: Vec::new(),
-                refused: Vec::new(),
-                ..s.state.clone()
-            }
+        s.state.sending.is_empty() && s.state.refused.is_empty()
     })
     .await;
     assert_eq!(closed(&desk.shown(talk)).unwrap().how, seen.how);

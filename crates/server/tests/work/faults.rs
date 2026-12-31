@@ -1,9 +1,13 @@
 //! Server, runner and devices killed at random while they work, and lines cut and gone silent. In the end every word
-//! of a person was acted on once at most and none vanished without saying so, nothing the agent wrote is lost or
-//! doubled, and what omp saved, the server's log and both screens agree.
+//! of a person was acted on once at most and none vanished without saying so, what the person was told of each is
+//! what the model really read, nothing the agent wrote is lost or doubled, and what omp saved, the server's log and
+//! both screens agree.
 //!
 //! A short run is part of the tests. The long one:
 //! `cargo test -p vera-server --test work ten_minutes -- --ignored --nocapture`.
+//!
+//! Each run prints its seed, and `VERA_FAULTS_SEED` runs it again: the same choices in the same order, though not at
+//! the same moments.
 
 use crate::{
     fresh::Fresh,
@@ -27,8 +31,24 @@ use tokio::{
 use vera_domain::conversation::State;
 use vera_protocol::{Author, ConversationId, Decision, DeviceKind, Ending, MessageId};
 
-fn some(below: u64) -> u64 {
-    uuid::Uuid::new_v4().as_u64_pair().1 % below
+/// The random choices of a run, the same for the same seed (splitmix64).
+struct Chance(u64);
+
+impl Chance {
+    fn some(&mut self, below: u64) -> u64 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut mixed = self.0;
+        mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        (mixed ^ (mixed >> 31)) % below
+    }
+}
+
+fn seed() -> u64 {
+    match std::env::var("VERA_FAULTS_SEED") {
+        Ok(seed) => seed.parse().unwrap(),
+        Err(_) => uuid::Uuid::new_v4().as_u64_pair().1 % 1_000_000,
+    }
 }
 
 #[derive(Default)]
@@ -40,15 +60,19 @@ struct Faults {
 }
 
 /// A way to one of the servers that is cut, or goes silent, now and then.
-async fn proxy(servers: Arc<Mutex<Vec<String>>>, faults: Arc<Faults>) -> String {
+async fn proxy(servers: Arc<Mutex<Vec<String>>>, faults: Arc<Faults>, seed: u64) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap().to_string();
     tokio::spawn(async move {
+        let mut connection = 0_u64;
         loop {
+            connection += 1;
             let (mut near, _) = listener.accept().await.unwrap();
+            // What happens to the nth connection is the same in every run of a seed.
+            let mut chance = Chance(seed ^ (connection << 32));
             let target = {
                 let all = servers.lock().unwrap();
-                all[some(all.len() as u64) as usize].clone()
+                all[chance.some(all.len() as u64) as usize].clone()
             };
             let faults = faults.clone();
             faults.connections.fetch_add(1, Ordering::Relaxed);
@@ -56,10 +80,10 @@ async fn proxy(servers: Arc<Mutex<Vec<String>>>, faults: Arc<Faults>) -> String 
                 let Ok(mut far) = TcpStream::connect(&target).await else {
                     return;
                 };
-                let lived = Duration::from_millis(match some(4) {
-                    0 => 200 + some(800),
-                    1 => 1000 + some(4000),
-                    _ => 4000 + some(16000),
+                let lived = Duration::from_millis(match chance.some(4) {
+                    0 => 200 + chance.some(800),
+                    1 => 1000 + chance.some(4000),
+                    _ => 4000 + chance.some(16000),
                 });
                 let (mut nr, mut nw) = near.split();
                 let (mut fr, mut fw) = far.split();
@@ -76,7 +100,7 @@ async fn proxy(servers: Arc<Mutex<Vec<String>>>, faults: Arc<Faults>) -> String 
                 }
                 if faults.calm.load(Ordering::Relaxed) {
                     pump.await;
-                } else if some(3) == 0 {
+                } else if chance.some(3) == 0 {
                     // A tunnel: the line stays open and nothing passes.
                     faults.tunnels.fetch_add(1, Ordering::Relaxed);
                     time::sleep(Duration::from_secs(7)).await;
@@ -95,11 +119,19 @@ struct Done {
     queued: usize,
     stops: usize,
     taken_back: usize,
+    sent_again: usize,
     decisions: usize,
     runners: usize,
     servers: usize,
     devices: usize,
     listeners: usize,
+}
+
+/// What the test did and the model was given, to check each word against.
+struct Words<'a> {
+    sent: &'a [Sent],
+    taken_back: &'a [(ConversationId, MessageId)],
+    read: &'a HashSet<String>,
 }
 
 struct Sent {
@@ -123,6 +155,9 @@ async fn ten_minutes_of_kills_and_cuts_lose_and_double_nothing() {
 
 async fn run(lasts: Duration) {
     let Some(omp) = omp() else { return };
+    let seed = seed();
+    eprintln!("FAULTS seed {seed}");
+    let mut chance = Chance(seed);
     let t = Fresh::new().await;
     let model = Model::start().await;
     let mut processes = [Server::start(&t), Server::start(&t)];
@@ -133,7 +168,7 @@ async fn run(lasts: Duration) {
             .collect::<Vec<_>>(),
     ));
     let faults = Arc::new(Faults::default());
-    let address = proxy(servers.clone(), faults.clone()).await;
+    let address = proxy(servers.clone(), faults.clone(), seed).await;
     let (luca, token, agent) = with_agent(&t, "Luca").await;
     let phone =
         t.db.open_session(luca, "Telefono", DeviceKind::Phone)
@@ -168,15 +203,15 @@ async fn run(lasts: Duration) {
     let mut runner_down: Option<Instant> = None;
     while start.elapsed() < lasts {
         turn += 1;
-        let who = some(2) as usize;
-        let at = some(TALKS as u64) as usize;
+        let who = chance.some(2) as usize;
+        let at = chance.some(TALKS as u64) as usize;
         let talk = talks[at];
         let listed = screens[who].list.lock().unwrap().conversations.len() >= TALKS;
         // Not faster than it is done, or the end only waits for a pile.
         let room = left(&mut admin).await < 16;
-        match some(20) {
+        match chance.some(22) {
             0..=6 if listed && room => {
-                let queued = some(3) == 0;
+                let queued = chance.some(3) == 0;
                 let text = format!(
                     "@@bash {{\"command\":\"echo k{turn} >> log{at}.txt\",\"i\":\"Noting\"}}\n@@say fatto k{turn}"
                 );
@@ -194,7 +229,14 @@ async fn run(lasts: Duration) {
                     text,
                 });
             }
-            7 if listed && some(3) == 0 => {
+            20..=21 if listed => {
+                let page = screens[who].shown(talk);
+                if let Some(held) = page.state.pending.iter().find(|p| p.held) {
+                    screens[who].app.send_now(talk, held.message).await.unwrap();
+                    done.sent_again += 1;
+                }
+            }
+            7 if listed && chance.some(3) == 0 => {
                 screens[who].app.stop(talk).await.unwrap();
                 done.stops += 1;
             }
@@ -212,7 +254,7 @@ async fn run(lasts: Duration) {
             9..=15 if listed => {
                 let waiting = screens[who].shown(talk).waiting();
                 if let Some(&request) = waiting.first() {
-                    let decision = if some(6) == 0 {
+                    let decision = if chance.some(6) == 0 {
                         Decision::Deny
                     } else {
                         Decision::Allow
@@ -226,14 +268,14 @@ async fn run(lasts: Duration) {
                 }
             }
             // Not so often that no command ever runs to its end.
-            16 if runner_down.is_none() && some(4) == 0 => {
+            16 if runner_down.is_none() && chance.some(4) == 0 => {
                 computer.kill();
                 runner_down = Some(Instant::now());
                 done.runners += 1;
             }
             17 if turn.is_multiple_of(5) => {
                 // A process is replaced, as in a release.
-                let which = some(2) as usize;
+                let which = chance.some(2) as usize;
                 processes[which] = Server::start(&t);
                 servers.lock().unwrap()[which] = processes[which].address.clone();
                 done.servers += 1;
@@ -255,11 +297,13 @@ async fn run(lasts: Duration) {
             }
             _ => {}
         }
-        if runner_down.is_some_and(|at| at.elapsed() > Duration::from_millis(500 + some(3000))) {
+        if runner_down
+            .is_some_and(|at| at.elapsed() > Duration::from_millis(500 + chance.some(3000)))
+        {
             computer.run(&address);
             runner_down = None;
         }
-        time::sleep(Duration::from_millis(50 + some(350))).await;
+        time::sleep(Duration::from_millis(50 + chance.some(350))).await;
     }
 
     // Calm: everything is let finish.
@@ -314,7 +358,7 @@ async fn run(lasts: Duration) {
         }
     };
 
-    eprintln!("FAULTS ran {:?}, {done:?}", lasts);
+    eprintln!("FAULTS seed {seed} ran {:?}, {done:?}", lasts);
     eprintln!(
         "FAULTS {} connections, {} cuts, {} tunnels",
         faults.connections.load(Ordering::Relaxed),
@@ -325,6 +369,14 @@ async fn run(lasts: Duration) {
     computer.kill();
     assert!(settled, "it never settled");
 
+    // The words of the person the model was given, in any request.
+    let read: HashSet<String> = model
+        .asked()
+        .iter()
+        .flat_map(|request| request["messages"].as_array().cloned().unwrap_or_default())
+        .filter(|message| message["role"] == "user")
+        .map(|message| crate::model::text(&message["content"]))
+        .collect();
     let mut tally = Tally::default();
     for (at, &talk) in talks.iter().enumerate() {
         let page = stored(&t, luca, talk).await;
@@ -339,9 +391,12 @@ async fn run(lasts: Duration) {
                 .join("session"),
         )
         .unwrap();
-        tally
-            .check(&mut admin, talk, &page, &saved, &sent, &back)
-            .await;
+        let words = Words {
+            sent: &sent,
+            taken_back: &back,
+            read: &read,
+        };
+        tally.check(&mut admin, talk, &page, &saved, &words).await;
         // Each command a message asked for ran once at most.
         let written = std::fs::read_to_string(computer.folder.0.join(format!("log{at}.txt")))
             .unwrap_or_default();
@@ -362,7 +417,11 @@ async fn run(lasts: Duration) {
     eprintln!("FAULTS {tally:?}");
     eprintln!("FAULTS books with something unconfirmed: {outbox}");
     assert_eq!(outbox, 0);
-    assert_eq!((tally.lost, tally.doubled), (0, 0), "{tally:?}");
+    assert_eq!(
+        (tally.lost, tally.doubled, tally.untrue),
+        (0, 0, 0),
+        "{tally:?}"
+    );
     let _ = admin.close().await;
     t.end().await;
 }
@@ -371,7 +430,7 @@ async fn run(lasts: Duration) {
 async fn left(admin: &mut PgConnection) -> i64 {
     sqlx::query_scalar(
         "select (select count(*) from command where not done)
-             + (select count(*) from command where words and fate is null)
+             + (select count(*) from command where words and fate is null and not held)
              + (select count(*) from conversation where writing is not null)
              + (select count(*) from request where not closed)",
     )
@@ -420,6 +479,8 @@ struct Tally {
     heard: usize,
     unread: usize,
     removed: usize,
+    held: usize,
+    untrue: usize,
     answers: usize,
     saved_texts: usize,
     commands: usize,
@@ -434,14 +495,19 @@ impl Tally {
         talk: ConversationId,
         page: &vera_domain::conversation::Conversation,
         saved: &vera_omp::Saved,
-        sent: &[Sent],
-        back: &[(ConversationId, MessageId)],
+        words: &Words<'_>,
     ) {
+        let Words {
+            sent,
+            taken_back: back,
+            read,
+        } = *words;
         // Every word of a person is in the log once, and says what became of it.
         for one in sent.iter().filter(|s| s.talk == talk) {
-            let (said, fate): (i64, Option<String>) = sqlx::query_as(
+            let (said, fate, held): (i64, Option<String>, Option<bool>) = sqlx::query_as(
                 "select (select count(*) from event where conversation_id = $1 and message_id = $2),
-                     (select fate from command where conversation_id = $1 and id = $2)",
+                     (select fate from command where conversation_id = $1 and id = $2),
+                     (select held from command where conversation_id = $1 and id = $2)",
             )
             .bind(talk.0)
             .bind(one.message.0)
@@ -459,11 +525,34 @@ impl Tally {
                     self.lost += 1;
                     eprintln!("FAULTS message not in the log: {}", one.text);
                 }
+                (1, None) if held == Some(true) => self.held += 1,
                 (count, _) if count > 1 => self.doubled += 1,
                 _ => {
                     self.lost += 1;
                     eprintln!("FAULTS message without fate: {}", one.text);
                 }
+            }
+        }
+        // What the person was told of each is what happened.
+        for one in sent.iter().filter(|s| s.talk == talk) {
+            let fate: Option<(Option<String>, bool)> = sqlx::query_as(
+                "select fate, held from command where conversation_id = $1 and id = $2",
+            )
+            .bind(talk.0)
+            .bind(one.message.0)
+            .fetch_optional(&mut *admin)
+            .await
+            .unwrap();
+            let told_read = fate
+                .as_ref()
+                .is_some_and(|f| f.0.as_deref() == Some("heard"));
+            let was_read = read.iter().any(|words| words.contains(&one.text));
+            if told_read != was_read {
+                self.untrue += 1;
+                eprintln!(
+                    "FAULTS told {fate:?}, the model read it: {was_read}: {}",
+                    one.text
+                );
             }
         }
         // Each reached the model once at most.

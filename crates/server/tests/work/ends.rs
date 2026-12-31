@@ -4,7 +4,7 @@ use crate::{
     fresh::Fresh,
     kit::Server,
     model::Model,
-    stage::{Computer, Line, Screen, omp, until, with_agent},
+    stage::{Computer, Line, Screen, Shown, omp, until, with_agent},
 };
 use serde_json::json;
 use sqlx::ConnectOptions;
@@ -12,8 +12,8 @@ use std::time::Duration;
 use vera_database::{Runner, Taken};
 use vera_domain::conversation::Did;
 use vera_protocol::{
-    AccountId, ActionId, ConversationId, Decision, DeviceKind, Ending, How, MessageId, Reach, What,
-    runner::Report,
+    AccountId, ActionId, ConversationId, Decision, DeviceKind, Ending, How, MessageId, Notice,
+    Reach, What, runner::Report,
 };
 
 fn bash(command: &str) -> String {
@@ -357,6 +357,89 @@ async fn a_stop_that_waited_for_the_computer_comes_before_any_resume() {
         .await;
     tokio::time::sleep(Duration::from_secs(2)).await;
     assert_eq!(s.model.asked().len(), asked, "the work was resumed first");
+    s.computer.kill();
+    s.t.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stop_keeps_what_waited_until_its_author_sends_it() {
+    let Some(mut s) = story().await else { return };
+    let talk = s.desk.start(s.agent).await;
+    s.desk.app.say(talk, long("h.txt")).await.unwrap();
+    s.allow(talk).await;
+    s.started("h.txt", 1).await;
+    let queued = s.desk.app.queue(talk, "@@say dopo".into()).await.unwrap();
+    let correction = s.desk.app.say(talk, "@@say correggo".into()).await.unwrap();
+    let held = |shown: &Shown, message| {
+        shown
+            .state
+            .pending
+            .iter()
+            .any(|p| p.message == message && p.held)
+    };
+    let mut admin = s.t.place.connect().await.unwrap();
+    until_done(&mut admin).await;
+    s.desk.app.stop(talk).await.unwrap();
+    s.desk
+        .until(talk, "both held", |shown| {
+            held(shown, queued) && held(shown, correction) && !shown.working()
+        })
+        .await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let given =
+        |text: &str| {
+            s.model.asked().iter().any(|request| {
+                request["messages"].as_array().unwrap().iter().any(|m| {
+                    m["role"] == "user" && crate::model::text(&m["content"]).contains(text)
+                })
+            })
+        };
+    assert!(!given("@@say dopo") && !given("@@say correggo"));
+    assert_eq!(open_steps(&s.desk.shown(talk).work), 0);
+    s.desk.app.send_now(talk, queued).await.unwrap();
+    s.desk
+        .until(talk, "the queued one is answered", |shown| {
+            shown.said("dopo") && !shown.state.pending.iter().any(|p| p.message == queued)
+        })
+        .await;
+    assert!(
+        held(&s.desk.shown(talk), correction),
+        "the other still waits"
+    );
+    let events = s.events(talk).await;
+    assert!(events.contains(&What::Heard { message: queued }));
+    s.computer.kill();
+    s.t.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn words_that_cannot_be_given_are_tried_again_and_then_held() {
+    let Some(mut s) = story().await else { return };
+    // Nothing can be started in a folder that is not there.
+    std::fs::remove_dir_all(&s.computer.folder.0).unwrap();
+    let talk = s.desk.start(s.agent).await;
+    let message = s.desk.app.say(talk, "@@say mai".into()).await.unwrap();
+    s.desk
+        .until(talk, "held", |shown| {
+            shown
+                .state
+                .pending
+                .iter()
+                .any(|p| p.message == message && p.held)
+        })
+        .await;
+    assert!(s.events(talk).await.iter().any(|what| matches!(
+        what,
+        What::Notice {
+            notice: Notice::NotDelivered { tries: 3, .. }
+        }
+    )));
+    // Made again, the same words are taken.
+    std::fs::create_dir_all(&s.computer.folder.0).unwrap();
+    s.desk.app.send_now(talk, message).await.unwrap();
+    s.desk
+        .until(talk, "answered", |shown| shown.said("mai"))
+        .await;
     s.computer.kill();
     s.t.end().await;
 }

@@ -724,7 +724,8 @@ mod tests {
         };
         let read: Vec<What> = events.into_iter().map(|e| e.what).collect();
         assert_eq!(read, [What::Unknown, What::Heard { message: helper }]);
-        let refused = serde_json::json!({ "is": "refused", "asked": { "kind": "hello" }, "why": "moon" });
+        let refused =
+            serde_json::json!({ "is": "refused", "asked": { "kind": "hello" }, "why": "moon" });
         assert_eq!(
             serde_json::from_value::<ToDevice>(refused).unwrap(),
             ToDevice::Refused {

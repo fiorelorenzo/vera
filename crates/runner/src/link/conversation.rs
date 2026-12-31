@@ -1258,6 +1258,57 @@ pub(super) fn known(books: &std::path::Path) -> std::io::Result<Vec<Conversation
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vera_protocol::AgentId;
+
+    /// Pieces and reports that cannot leave, for a full line or a full disk, are tried again a while later: a time
+    /// already past would have the conversation's task run round and round on a core.
+    #[tokio::test]
+    async fn what_cannot_leave_is_looked_at_again_later_not_at_once() {
+        // The engine needs omp, as the tests of the whole path do.
+        let Some(omp) = std::env::var_os("VERA_OMP") else {
+            return;
+        };
+        let folder = std::env::temp_dir().join(format!("vera-link-{}", Uuid::new_v4()));
+        let config = crate::Config {
+            omp: omp.into(),
+            data: folder.clone(),
+            idle: Duration::from_secs(1),
+        };
+        let (engine, _heard) = Engine::start_held(config).await.unwrap();
+        let job = Job {
+            folder: folder.clone(),
+            settings: None,
+            models: None,
+            model: None,
+            tools: Vec::new(),
+            approval: Approval::Always,
+        };
+        // A line that takes nothing.
+        let mut one = Conversation::new(
+            engine.clone(),
+            AccountId::new(),
+            ConversationId::new(),
+            job,
+            folder.clone(),
+            Out::default(),
+        );
+        one.hold = Some(Hold {
+            conversation: ConversationId::new(),
+            lease: 1,
+            reported: 0,
+            agent: AgentId::new(),
+            shared: false,
+            stop: None,
+        });
+        one.book.report(Report::Broke);
+        one.book.open = Some(MessageId::new());
+        one.text.so_far = "ciao".into();
+        one.gathered = Instant::now() - PIECES_EVERY * 2;
+        one.pump();
+        assert!(one.gathering() && one.gathered + PIECES_EVERY > Instant::now());
+        engine.shutdown().await;
+        std::fs::remove_dir_all(folder).unwrap();
+    }
 
     #[test]
     fn a_long_text_keeps_its_start_and_its_end_within_the_limit() {

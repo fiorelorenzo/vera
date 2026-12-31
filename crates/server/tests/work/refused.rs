@@ -253,6 +253,7 @@ async fn a_stranger_and_a_colleague_cannot_answer_for_the_person_nor_claim_their
         FromDevice::Stop {
             conversation: talk,
             action: ActionId::new(),
+            after: 0,
         },
         FromDevice::SendNow {
             conversation: talk,
