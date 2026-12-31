@@ -16,8 +16,8 @@ use tokio_tungstenite::{
 };
 use vera_domain::conversation::{Conversation, Outcome};
 use vera_protocol::{
-    AccountId, ConversationId, FromDevice, MessageId, Reach, Refusal, Space, SpaceId, Summary,
-    ToDevice, VERSION,
+    AccountId, ConversationId, DeviceKind, FromDevice, MessageId, Reach, Refusal, Space, SpaceId,
+    Summary, ToDevice, VERSION,
 };
 
 /// Long enough for a busy machine and a database across a network; a test that waits it out has failed.
@@ -37,6 +37,7 @@ pub fn program(t: &Fresh) -> Command {
         .env("VERA_DATABASE", t.place.to_url_lossy().as_str())
         .env("VERA_GATE_PASSWORD", &t.passwords.gate)
         .env("VERA_APP_PASSWORD", &t.passwords.app)
+        .env("VERA_URL", "http://localhost:8740")
         .env("VERA_KEYS_PASSWORD", &t.passwords.keys)
         .env("NO_COLOR", "1")
         .env("RUST_LOG", "info");
@@ -49,18 +50,28 @@ impl Server {
     }
 
     pub fn logging(t: &Fresh, filter: &str) -> Self {
-        let mut process = program(t)
+        let mut command = program(t);
+        command
             .env("RUST_LOG", filter)
-            .args(["serve", "--listen", "127.0.0.1:0"])
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
+            .args(["serve", "--listen", "127.0.0.1:0"]);
+        Self::spawn(command)
+    }
+
+    /// Runs `command`, which is a `serve`, until it says where it listens.
+    pub fn spawn(command: Command) -> Self {
+        Self::try_spawn(command).expect("the server ended before listening")
+    }
+
+    /// The same, or nothing when it ended first, as when its address was taken meanwhile.
+    pub fn try_spawn(mut command: Command) -> Option<Self> {
+        let mut process = command.stderr(Stdio::piped()).spawn().unwrap();
         let mut lines = BufReader::new(process.stderr.take().unwrap()).lines();
         let address = loop {
-            let line = lines
-                .next()
-                .expect("the server ended before listening")
-                .unwrap();
+            let Some(line) = lines.next() else {
+                let _ = process.wait();
+                return None;
+            };
+            let line = line.unwrap();
             eprintln!("{line}");
             if let Some((_, address)) = line.split_once("listening on ") {
                 break address.trim().to_string();
@@ -77,11 +88,11 @@ impl Server {
                 kept.lock().unwrap().push(line);
             }
         });
-        Self {
+        Some(Self {
             process,
             address,
             log,
-        }
+        })
     }
 }
 
@@ -96,13 +107,13 @@ impl Drop for Server {
 pub async fn person(t: &Fresh, name: &str) -> (AccountId, String) {
     let email = format!("{}@example.com", name.to_lowercase());
     let (account, _) = t.db.open_account(name, &email).await.unwrap();
-    let (_, token) = t.db.open_session(account).await.unwrap();
-    (account, token)
+    (account, session(t, account).await)
 }
 
 /// Another session of the account, as another of its devices has.
 pub async fn session(t: &Fresh, account: AccountId) -> String {
-    t.db.open_session(account).await.unwrap().1
+    let opened = t.db.open_session(account, "Portatile", DeviceKind::Desktop);
+    opened.await.unwrap().1
 }
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;

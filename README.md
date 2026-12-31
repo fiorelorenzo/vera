@@ -12,18 +12,34 @@ You need [Rust](https://rustup.rs), [Node.js](https://nodejs.org) 24 or later wi
 pnpm build
 ```
 
-It installs what is missing and builds everything: the interface, the app, the server and the runner. `pnpm check` and `pnpm test` are what a pull request must pass; the tests start a Postgres in Docker and drive the gallery in the Chrome you have installed. `pnpm dev` opens the app. Until sign-in exists, a development build connects to the server named by `VERA_SERVER` (`http://127.0.0.1:…`) as the holder of `VERA_TOKEN`.
+It installs what is missing and builds everything: the interface, the app, the server and the runner. `pnpm check` and `pnpm test` are what a pull request must pass; the tests start a Postgres in Docker and drive the gallery and the server's pages in the Chrome you have installed. `pnpm dev` opens the app. Until the app can sign in, a development build connects to the server named by `VERA_SERVER` (`http://127.0.0.1:…`) as the holder of `VERA_TOKEN`.
 
-To run a server, give a Postgres and its passwords in the environment, then open an account for yourself: there is no sign-in yet, and this command on the server's machine stands in for it.
+To run a server on your machine, give a Postgres, its passwords and the address of the server in the environment. A developer needs no passkey and no mail server: `dev-session` opens an account on the server's machine.
 
 ```sh
 export VERA_GATE_PASSWORD=... VERA_APP_PASSWORD=... VERA_KEYS_PASSWORD=... VERA_DATABASE=postgres://127.0.0.1:5432/vera
+export VERA_URL=http://localhost:8740
 VERA_ADMIN_DATABASE=postgres://postgres:...@127.0.0.1:5432/vera cargo run -p vera-server -- migrate
 cargo run -p vera-server -- serve
 cargo run -p vera-server -- dev-session --name "Luca Ferri" --email luca@example.com
 ```
 
-The last one prints a token. A device connects to `ws://127.0.0.1:8740/live` with `Authorization: Bearer <token>`.
+The last one prints a token, and is refused when `VERA_URL` names anything but this machine. A device connects to `ws://127.0.0.1:8740/live` with `Authorization: Bearer <token>`.
+
+A server that people reach takes, beside those:
+
+|Variable|What it is|
+|---|---|
+|`VERA_URL`|`https://` and the host people type, with no path. Passkeys belong to that host: changing it loses them|
+|`VERA_BEHIND_PROXY`|`true` behind a proxy that writes the client's address in `X-Forwarded-For`, `false` without one. The server does not start without it: behind a proxy, `false` would count every person as one for the limits|
+|`VERA_SMTP`, `VERA_MAIL_FROM`|The mail server, as `smtps://user:password@host` or `smtp://user:password@host:587?tls=required`, and the sender. The server does not start without them: invitations and the notices of a changed account are mails|
+|`VERA_OIDC_ISSUER`, `VERA_OIDC_CLIENT_ID`, `VERA_OIDC_CLIENT_SECRET`, `VERA_OIDC_NAME`|An OpenID Connect provider to sign in with, if any. For Google the issuer is `https://accounts.google.com`, the name is `Google`, and the redirect address to register is `<VERA_URL>/outside/back`|
+
+The first person is invited from the server's machine with `vera-server invite --email …`, which mails them the link. The others are invited by who runs their team.
+
+Adding or removing a way of signing in asks first for a passkey of that account. An account with no passkey, made with an outside account, is asked for that instead: it is the one proof there is and not as good, since a provider says no more than that the browser has a session with it. The mail about such a change says that nothing else was needed. Nobody who has lost their only passkey can change how they sign in yet.
+
+Once the domain is chosen the app gets back from the browser through App Links and Universal Links on it (`/.well-known/assetlinks.json` and `apple-app-site-association`, and the domain in the app's configuration), because any app on a phone can claim the scheme alone. Either way the app takes a returned code only while it has asked for one.
 
 |Folder|What it is|
 |---|---|

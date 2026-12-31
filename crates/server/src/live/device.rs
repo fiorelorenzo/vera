@@ -5,8 +5,9 @@
 
 use super::{
     news::{Job, News},
-    shared::{Account, Closing, Seat, Shared, close, lock},
+    shared::{Account, Closing, Seat, Shared, close},
 };
+use crate::limit::lock;
 use axum::{
     body::Bytes,
     extract::ws::{CloseFrame, Message, WebSocket, close_code},
@@ -42,6 +43,8 @@ const PATIENCE: Duration = Duration::from_secs(30);
 const LAST_WORDS: Duration = Duration::from_secs(5);
 /// A device that answered none of two of these is gone.
 const PING_EVERY: Duration = Duration::from_secs(30);
+/// Every this many, five minutes, the session says that it was used: what its person sees in their list of devices.
+const USED_EVERY: u32 = 10;
 /// Requests read and not yet done. With this many the device is not read any more until one is done.
 const WAITING_REQUESTS: usize = 4;
 /// Conversations in one part of a `Welcome`.
@@ -257,6 +260,7 @@ impl Device {
         let mut ping = time::interval_at(Instant::now() + PING_EVERY, PING_EVERY);
         ping.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let mut unanswered = 0;
+        let mut pinged = 0;
         loop {
             self.still()?;
             tokio::select! {
@@ -277,6 +281,15 @@ impl Device {
                     }
                     unanswered += 1;
                     self.put(Message::Ping(Bytes::new())).await?;
+                    pinged += 1;
+                    if pinged % USED_EVERY == 0 {
+                        let _turn = turn(&self.account).await;
+                        match self.db.used(self.session.id).await {
+                            // It says so again later.
+                            Ok(()) | Err(Error::Busy) => {}
+                            Err(error) => return Err(error.into()),
+                        }
+                    }
                 }
             }
         }
