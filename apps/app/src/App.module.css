@@ -27,6 +27,10 @@
 	font: var(--text-body);
 	font-weight: var(--weight-strong);
 }
+/* The title starts where the headings of the list under it do. */
+.app:not([data-talk]) .header {
+	padding-inline: var(--space-5);
+}
 /* Takes the focus when a conversation opens, so that it is read: it is not something to act on. */
 .header h1:focus-visible {
 	outline: none;
@@ -75,6 +79,9 @@
 
 /* Room for both: the list on the right, as approved. A bigger text takes the room away, and it is one column again. */
 @container (min-width: 60rem) {
+	.app .header {
+		padding-top: var(--space-3-5);
+	}
 	.header .back {
 		display: none;
 	}

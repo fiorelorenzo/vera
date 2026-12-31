@@ -61,8 +61,8 @@ export function App() {
 			setConnection(now);
 			// What is on the screen is as it was when the line was lost.
 			if (now === "online") setSince(undefined);
-			else if (online && now === "offline") setSince(Date.now());
-			online = now === "online" || (online && now !== "offline");
+			else if (online && now !== "connecting") setSince(Date.now());
+			online = now === "online" || (online && now === "connecting");
 		}, failed);
 		return () => {
 			live = false;

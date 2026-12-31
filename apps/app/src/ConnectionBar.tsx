@@ -9,6 +9,7 @@ const all = words({
 		connecting: "Connessione al server in corso…",
 		signedOut: "Il server non accetta questo accesso. I messaggi restano sul dispositivo.",
 		outdated: "Questa versione di Vera è troppo vecchia per il server. Aggiornala: i messaggi restano sul dispositivo.",
+		tooMany: "Scollegato: ci sono troppi tuoi dispositivi collegati.",
 		retry: "Riprova",
 		back: "Connesso.",
 		sent: plural({ one: "Inviato {n} messaggio in attesa.", other: "Inviati {n} messaggi in attesa." }),
@@ -19,6 +20,7 @@ const all = words({
 		connecting: "Connecting to the server…",
 		signedOut: "The server does not accept this sign-in. Your messages stay on the device.",
 		outdated: "This version of Vera is too old for the server. Update it: your messages stay on the device.",
+		tooMany: "Disconnected: too many of your devices are connected.",
 		retry: "Retry",
 		back: "Connected.",
 		sent: plural({ one: "{n} waiting message was sent.", other: "{n} waiting messages were sent." }),
@@ -30,7 +32,7 @@ const SLOW_MS = 3000;
 /** How long "connected again" stays. */
 const BACK_MS = 4000;
 
-type Shown = "offline" | "connecting" | "signed_out" | "outdated" | "back" | undefined;
+type Shown = "offline" | "connecting" | "signed_out" | "outdated" | "too_many_devices" | "back" | undefined;
 
 /** The state of the connection, in one sentence and only when it matters. */
 export function ConnectionBar({ connection, unsent }: { connection: Connection; unsent: number }) {
@@ -65,21 +67,29 @@ export function ConnectionBar({ connection, unsent }: { connection: Connection; 
 		return () => window.clearTimeout(timer);
 	}, [sent]);
 
-	const shown: Shown =
-		connection === "signed_out" || connection === "outdated"
-			? connection
-			: down && connection !== "online"
-				? "offline"
-				: connection === "connecting" && slow
-					? "connecting"
-					: sent
-						? "back"
-						: undefined;
+	// Every state of the connection has its case: a new one does not compile until it is said here.
+	const shown = ((): Shown => {
+		switch (connection) {
+			case "signed_out":
+			case "outdated":
+			case "too_many_devices":
+				return connection;
+			case "offline":
+				return "offline";
+			case "connecting":
+				return down ? "offline" : slow ? "connecting" : undefined;
+			case "online":
+				return sent ? "back" : undefined;
+			default:
+				return connection satisfies never;
+		}
+	})();
 	const text = {
 		offline: `${say.offline}. ${say.offlineMore}`,
 		connecting: say.connecting,
 		signed_out: say.signedOut,
 		outdated: say.outdated,
+		too_many_devices: say.tooMany,
 		back: `${say.back} ${say.sent(sent)}`,
 	};
 	const spoken = shown && text[shown];
@@ -88,10 +98,17 @@ export function ConnectionBar({ connection, unsent }: { connection: Connection; 
 	}, [spoken]);
 
 	if (!shown) return null;
+	const retry = { label: say.retry, onAct: () => void networkBack() };
 	if (shown === "offline")
 		return (
-			<Notice tone="bar" title={say.offline} action={{ label: say.retry, onAct: () => void networkBack() }}>
+			<Notice tone="bar" title={say.offline} action={retry}>
 				{say.offlineMore}
+			</Notice>
+		);
+	if (shown === "too_many_devices")
+		return (
+			<Notice tone="bar" action={retry}>
+				{say.tooMany}
 			</Notice>
 		);
 	return (

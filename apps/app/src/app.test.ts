@@ -522,6 +522,15 @@ describe("the connection", () => {
 		await page.done();
 	}, 30_000);
 
+	test("says that it was put out as one device too many, and can come back", async () => {
+		const page = await open();
+		await page.evaluate(() => window.core.connection("too_many_devices"));
+		await has(page, "Scollegato: ci sono troppi tuoi dispositivi collegati.");
+		await press(page, "Riprova");
+		expect(await calls(page, "network_back")).toHaveLength(1);
+		await page.done();
+	}, 30_000);
+
 	test.each([
 		["signed_out", "Il server non accetta questo accesso"],
 		["outdated", "troppo vecchia per il server"],
