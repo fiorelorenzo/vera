@@ -26,6 +26,12 @@ pub struct Chat {
     /// As omp names it, `provider/model`.
     #[arg(long)]
     model: Option<String>,
+    /// A file with omp's settings for the run, instead of the ones of the product.
+    #[arg(long)]
+    settings: Option<PathBuf>,
+    /// A `models.yml` of omp with providers of your own.
+    #[arg(long)]
+    models: Option<PathBuf>,
     #[arg(
         long,
         value_delimiter = ',',
@@ -62,7 +68,8 @@ struct Asked {
 pub async fn run(omp: PathBuf, chat: Chat) -> anyhow::Result<()> {
     let job = Job {
         folder: chat.folder.canonicalize()?,
-        settings: None,
+        settings: chat.settings.map(std::fs::read_to_string).transpose()?,
+        models: chat.models.map(std::fs::read_to_string).transpose()?,
         model: chat.model,
         tools: chat.tools,
         approval: chat.approval,

@@ -1,6 +1,6 @@
 //! The runner as a program, driven as a developer drives it: what only a process of its own can show.
 
-use crate::{World, eventually, omp_of, running};
+use crate::{World, eventually, nap, omp_of, running};
 use std::{path::Path, process::Stdio, time::Duration};
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines},
@@ -23,6 +23,8 @@ impl Chat {
         tools: &str,
         environment: &[(&str, &Path)],
     ) -> Self {
+        let models = world.data.parent().unwrap().join("models.yml");
+        std::fs::write(&models, world.model.listing()).unwrap();
         let mut child = Command::new(env!("CARGO_BIN_EXE_vera-runner"))
             .arg("--omp")
             .arg(&world.omp)
@@ -31,6 +33,8 @@ impl Chat {
             .arg(&world.data)
             .arg("--folder")
             .arg(&world.folder)
+            .arg("--models")
+            .arg(&models)
             .args(["--model", "scripted/scripted", "--approval", "never"])
             .args(["--tools", tools])
             .args(["--conversation", &conversation.0.to_string()])
@@ -87,25 +91,25 @@ async fn a_runner_that_is_killed_leaves_nothing_and_goes_on_at_its_next_start() 
     let Some(world) = World::new().await else {
         return;
     };
-    world.give_model(DEVELOPER);
     let conversation = ConversationId::new();
     let mut chat = Chat::start(&world, conversation, "bash", &[]);
     chat.line("remember the word lighthouse").await;
     chat.until("— done").await;
     // One command left behind, one that runs when the runner dies and, on Linux, one that left the tree of omp.
+    let (behind, waited, detached) = (nap(604), nap(605), nap(606));
     let detach = if cfg!(target_os = "linux") {
-        "/bin/bash -c '/bin/sleep 606.25 >/dev/null 2>&1 &'; "
+        format!("/bin/bash -c '/bin/sleep {detached} >/dev/null 2>&1 &'; ")
     } else {
-        ""
+        String::new()
     };
     chat.line(&format!(
-        "@@bash {{\"command\":\"{detach}/bin/sleep 604.25 >/dev/null 2>&1 & /bin/sleep 605.25\"}}"
+        "@@bash {{\"command\":\"{detach}/bin/sleep {behind} >/dev/null 2>&1 & /bin/sleep {waited}\"}}"
     ))
     .await;
     eventually("the commands run", || {
-        !running("sleep 604.25").is_empty()
-            && !running("sleep 605.25").is_empty()
-            && (detach.is_empty() || !running("sleep 606.25").is_empty())
+        !running(&behind).is_empty()
+            && !running(&waited).is_empty()
+            && (detach.is_empty() || !running(&detached).is_empty())
     })
     .await;
     assert_eq!(omp_of(&world.data).len(), 1);
@@ -125,9 +129,9 @@ async fn a_runner_that_is_killed_leaves_nothing_and_goes_on_at_its_next_start() 
 
     chat.child.kill().await.unwrap();
     eventually("nothing is left", || {
-        running("sleep 604.25").is_empty()
-            && running("sleep 605.25").is_empty()
-            && running("sleep 606.25").is_empty()
+        running(&behind).is_empty()
+            && running(&waited).is_empty()
+            && running(&detached).is_empty()
             && omp_of(&world.data).is_empty()
     })
     .await;
@@ -142,7 +146,7 @@ async fn a_runner_that_is_killed_leaves_nothing_and_goes_on_at_its_next_start() 
     let asked = world.last_asked().join("\n");
     assert!(asked.contains("lighthouse"), "the past is lost: {asked}");
     assert!(asked.contains("<vera-notice>"), "not told: {asked}");
-    assert!(asked.contains("/bin/sleep 605.25"), "{asked}");
+    assert!(asked.contains(&waited), "{asked}");
     assert!(
         asked.contains("and keep the green lantern"),
         "the words are lost: {asked}"
@@ -176,7 +180,7 @@ fn plant(theirs: &Path, folder: &Path, models: &str) {
     put(theirs.join(".claude.json"), &server("other"));
     put(folder.join(".mcp.json"), &server("folder"));
     put(folder.join(".omp/config.yml"), settings);
-    put(folder.join("AGENTS.md"), "CANARY of the repository");
+    put(folder.join("AGENTS.md"), "CANARY of the folder");
     put(
         theirs.join(".claude/CLAUDE.md"),
         "CANARY of another program",
@@ -206,12 +210,13 @@ async fn nothing_of_the_persons_own_omp_is_in_a_session() {
     let Some(world) = World::new().await else {
         return;
     };
-    world.give_model(DEVELOPER);
     let theirs = world.data.parent().unwrap().join("theirs");
     plant(&theirs, &world.folder, &world.model.listing());
     // And above both the data of the runner and the folder of the job, where omp looks for instructions too.
     let above = world.data.parent().unwrap();
     plant(above, above, &world.model.listing());
+    // The instructions of the folder itself are read, as text of the project.
+    std::fs::write(world.folder.join("AGENTS.md"), "INDENT-WITH-TABS").unwrap();
     let agent = theirs.join(".omp/agent");
     let environment: [(&str, &Path); 3] = [
         ("HOME", &theirs),
@@ -260,6 +265,10 @@ async fn nothing_of_the_persons_own_omp_is_in_a_session() {
     assert_eq!(ours.len(), 1, "somebody else asked the model");
     let sent = ours[0].to_string();
     assert!(!sent.contains("CANARY"), "{sent}");
+    assert!(
+        sent.contains("<project-text file=") && sent.contains("INDENT-WITH-TABS"),
+        "{sent}"
+    );
     let tools: Vec<_> = ours[0]["tools"]
         .as_array()
         .unwrap()

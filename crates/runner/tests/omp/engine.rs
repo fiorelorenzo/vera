@@ -1,4 +1,4 @@
-use crate::{World, eventually, model::text, omp_of, running};
+use crate::{World, eventually, model::text, nap, omp_of, running};
 use std::{collections::HashSet, time::Duration};
 use tokio::task::JoinSet;
 use vera_protocol::ConversationId;
@@ -116,7 +116,12 @@ async fn words_arrive_as_written() {
         "@secret.txt",
         "write to luca@example.com",
         "/vera-say hello",
-        "^scripted/scripted:high answer",
+        "^scripted/scripted",
+        "(see ^scripted/scripted:auto) then",
+        "compare agent://abc with pr://5 and help://computer",
+        "session://abc ssh://nobody/file https://example.com",
+        "/skill:canary go",
+        "a joiner of mine \u{2060}@ stays",
         "ultrathink and orchestrate this",
         ".",
         "c",
@@ -159,24 +164,18 @@ async fn a_run_takes_the_settings_of_its_file_and_no_others() {
         return;
     };
     let person = world.person();
-    // A setting that shows in what the model receives, and two a session cannot do with.
-    let settings = world.folder.join("run.yml");
-    std::fs::write(
-        &settings,
-        r#"{"tools":{"intentTracing":true,"commands":true},"magicKeywords":{"enabled":true}}"#,
-    )
-    .unwrap();
     // omp would add what its own file says, whatever we give it.
-    let own = world
-        .data
-        .join("people")
-        .join(person.0.to_string())
-        .join("home/agent/config.yml");
+    let agent = world.of(person).join("home/agent");
+    std::fs::create_dir_all(&agent).unwrap();
+    let own = agent.join("config.yml");
     std::fs::write(&own, "advisor:\n  enabled: true\n").unwrap();
     let (engine, mut heard) = world.engine(LONG).await;
     let conversation = ConversationId::new();
+    // A setting that shows in what the model receives, and two a session cannot do with.
+    let settings =
+        r#"{"tools":{"intentTracing":true,"commands":true},"magicKeywords":{"enabled":true}}"#;
     let job = Job {
-        settings: Some(settings),
+        settings: Some(settings.into()),
         ..world.job(Approval::Never, &["read", "bash"])
     };
     engine
@@ -206,14 +205,16 @@ async fn a_message_can_enter_wait_be_taken_back_and_the_work_stopped() {
     let (engine, mut heard) = world.engine(LONG).await;
     let conversation = ConversationId::new();
     let job = world.job(Approval::Never, &["bash"]);
-    let work = "@@bash {\"command\":\"/bin/sleep 601.25\"}\n@@say never";
-    engine.say(person, conversation, &job, work).await.unwrap();
+    let slept = nap(601);
+    let work = format!("@@bash {{\"command\":\"/bin/sleep {slept}\"}}\n@@say never");
+    engine.say(person, conversation, &job, &work).await.unwrap();
     heard
         .until(conversation, "command", |e| matches!(e, Event::Step(_)))
         .await;
-    eventually("the command runs", || !running("sleep 601.25").is_empty()).await;
+    eventually("the command runs", || !running(&slept).is_empty()).await;
 
-    for words in ["take @this back", "read this later"] {
+    let back = "take @this and ^scripted/scripted and pr://5 back";
+    for words in [back, "read this later"] {
         engine
             .queue(person, conversation, &job, words)
             .await
@@ -228,16 +229,16 @@ async fn a_message_can_enter_wait_be_taken_back_and_the_work_stopped() {
     }
     assert!(
         engine
-            .take_back(person, conversation, "take @this back")
+            .take_back(person, conversation, back)
             .await
             .unwrap()
     );
     let waiting = engine.stop(person, conversation).await.unwrap();
     assert_eq!(waiting, ["read this later"]);
     assert_eq!(heard.settled(conversation).await.ending, Ending::Stopped);
-    eventually("the command ends", || running("sleep 601.25").is_empty()).await;
+    eventually("the command ends", || running(&slept).is_empty()).await;
     let asked = serde_json::to_string(&world.model.asked()).unwrap();
-    assert!(!asked.contains("take @this back") && !asked.contains("read this later"));
+    assert!(!asked.contains("take @this") && !asked.contains("read this later"));
     // Nothing is left to say again at the next start.
     assert!(engine.is_idle(person, conversation).await.unwrap());
 
@@ -438,9 +439,10 @@ async fn a_process_that_dies_in_a_command_goes_on_with_its_past() {
         .await
         .unwrap();
     heard.settled(conversation).await;
-    let work = "@@bash {\"command\":\"/bin/sleep 602.25\"}\n@@say never";
-    engine.say(person, conversation, &job, work).await.unwrap();
-    eventually("the command runs", || !running("sleep 602.25").is_empty()).await;
+    let slept = nap(602);
+    let work = format!("@@bash {{\"command\":\"/bin/sleep {slept}\"}}\n@@say never");
+    engine.say(person, conversation, &job, &work).await.unwrap();
+    eventually("the command runs", || !running(&slept).is_empty()).await;
 
     let [(_, _, pid)] = engine.processes().await[..] else {
         panic!("one conversation, one process");
@@ -460,14 +462,14 @@ async fn a_process_that_dies_in_a_command_goes_on_with_its_past() {
     assert!(asked.contains(remember), "the past is lost: {asked}");
     assert!(
         asked.contains("<vera-notice>")
-            && asked.contains("bash {\"command\":\"/bin/sleep 602.25\"}"),
+            && asked.contains(&format!("bash {{\"command\":\"/bin/sleep {slept}\"}}")),
         "the agent was not told: {asked}"
     );
     if cfg!(target_os = "linux") {
-        eventually("the command ends", || running("sleep 602.25").is_empty()).await;
+        eventually("the command ends", || running(&slept).is_empty()).await;
     } else {
         // macOS hides the environment of its own programs: a command of a killed omp is not found there.
-        for line in running("sleep 602.25") {
+        for line in running(&slept) {
             let pid = line.split_whitespace().next().unwrap();
             let _ = std::process::Command::new("kill").arg(pid).status();
         }
@@ -486,9 +488,10 @@ async fn an_engine_stopped_in_the_middle_goes_on_at_its_next_start() {
     let (engine, _heard) = world.engine(LONG).await;
     let conversation = ConversationId::new();
     let job = world.job(Approval::Never, &["bash"]);
-    let work = "@@bash {\"command\":\"/bin/sleep 607.25\"}\n@@say never";
-    engine.say(person, conversation, &job, work).await.unwrap();
-    eventually("the command runs", || !running("sleep 607.25").is_empty()).await;
+    let slept = nap(607);
+    let work = format!("@@bash {{\"command\":\"/bin/sleep {slept}\"}}\n@@say never");
+    engine.say(person, conversation, &job, &work).await.unwrap();
+    eventually("the command runs", || !running(&slept).is_empty()).await;
     // While it runs, the data of the engine is its own.
     let second = Engine::start(Config {
         omp: world.omp.clone(),
@@ -499,13 +502,13 @@ async fn an_engine_stopped_in_the_middle_goes_on_at_its_next_start() {
     assert!(matches!(second, Err(Error::Taken(_))));
     engine.shutdown().await;
     assert_eq!(omp_of(&world.data), Vec::<String>::new());
-    eventually("the command ends", || running("sleep 607.25").is_empty()).await;
+    eventually("the command ends", || running(&slept).is_empty()).await;
 
     let (engine, mut heard) = world.engine(LONG).await;
     heard.settled(conversation).await;
     let asked = world.last_asked().join("\n");
     assert!(
-        asked.contains("<vera-notice>") && asked.contains("/bin/sleep 607.25"),
+        asked.contains("<vera-notice>") && asked.contains(&slept),
         "the agent was not told: {asked}"
     );
     engine.shutdown().await;
@@ -520,11 +523,14 @@ async fn what_runs_behind_keeps_the_process_and_ends_with_it() {
     let (engine, mut heard) = world.engine(Duration::from_secs(1)).await;
     let conversation = ConversationId::new();
     let job = world.job(Approval::Never, &["bash"]);
-    let leave = "@@bash {\"command\":\"/bin/sleep 603.25 >/dev/null 2>&1 &\"}\n@@say it runs";
-    engine.say(person, conversation, &job, leave).await.unwrap();
+    let slept = nap(603);
+    let leave = format!(
+        "@@bash {{\"command\":\"/bin/sleep {slept} >/dev/null 2>&1 &\"}}\n@@say it runs"
+    );
+    engine.say(person, conversation, &job, &leave).await.unwrap();
     heard.settled(conversation).await;
     let behind = heard.of(conversation).into_iter().any(|e| {
-        matches!(e, Event::Behind(running) if running.iter().any(|r| r.label.contains("603.25") && !r.wakes))
+        matches!(e, Event::Behind(running) if running.iter().any(|r| r.label.contains(&slept) && !r.wakes))
     });
     assert!(behind, "{:#?}", heard.of(conversation));
 
@@ -536,11 +542,11 @@ async fn what_runs_behind_keeps_the_process_and_ends_with_it() {
     );
     assert_eq!(engine.processes().await.len(), 1);
     assert_eq!(engine.running(person, conversation).await.unwrap().len(), 1);
-    assert!(!running("sleep 603.25").is_empty());
+    assert!(!running(&slept).is_empty());
 
     engine.shutdown().await;
     eventually("nothing is left", || {
-        running("sleep 603.25").is_empty() && omp_of(&world.data).is_empty()
+        running(&slept).is_empty() && omp_of(&world.data).is_empty()
     })
     .await;
 }

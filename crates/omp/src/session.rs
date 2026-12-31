@@ -2,8 +2,9 @@
 
 use crate::{
     Answer, Approval, Asked, Choice, Decision, Ending, Error, Event, Helper, HelperState, Note,
-    Paid, Permission, Question, Running, Step, Turn, Usage, process,
+    Paid, Permission, Question, Running, Step, Turn, Usage, home, process,
     rpc::{Inbox, Limits, Rpc, Said},
+    words::{joined, unjoined},
 };
 use omp_rpc::wire::{
     AbortAndRestoreQueueCommand, AgentMessage, AnswersUiResponse, AskAnswer, AssistantContent,
@@ -31,6 +32,8 @@ use uuid::Uuid;
 
 /// Our side of every session, written into the home of the product and loaded by omp.
 const EXTENSION: &str = include_str!("extension.ts");
+/// What the extension lets no tool reach.
+const REACH: &str = include_str!("reach.ts");
 
 /// The settings of the product, for a run that is given no others: see [`Setup::settings`]. YAML, written as JSON.
 pub const SETTINGS: &str = r#"{
@@ -118,15 +121,20 @@ pub struct Setup {
     pub conversation: Uuid,
     /// Where the job works.
     pub folder: PathBuf,
-    /// A ready configuration file: the settings of this run, as omp reads them with `--config`.
-    pub settings: PathBuf,
-    /// The next three are flags of omp, which win over the file: derive them from the same effective values.
+    /// The settings of this run, the content of a file omp reads with `--config`. Written again at each start.
+    pub settings: String,
+    /// The models and providers of this run, the content of omp's `models.yml`: none but omp's own when absent.
+    pub models: Option<String>,
+    /// The next three are flags of omp, which win over the settings: derive them from the same effective values.
     ///
     /// As omp names it, `provider/model`. The one of the settings when absent.
     pub model: Option<String>,
     /// The tools of the job: exactly these, or the session does not start.
     pub tools: Vec<String>,
     pub approval: Approval,
+    /// The folder of the product that holds homes and conversations. No tool reads, searches or writes in it, except
+    /// to read [`Setup::saved`]. The folder of the job can be neither in it nor around it.
+    pub data: PathBuf,
     /// Marks every process, so that whoever runs the sessions finds them again after a crash.
     pub owner: String,
 }
@@ -221,8 +229,8 @@ impl Session {
 
     /// Takes back a message that still waits. False when the agent has it already.
     pub async fn take_back(&self, text: &str) -> Result<bool, Error> {
-        // As the queue of omp holds it: see the extension.
-        let held = text.replace('@', "\u{2060}@");
+        // As the queue of omp holds it.
+        let held = joined(text);
         for queue in [QueuedMessageQueue::FollowUp, QueuedMessageQueue::Steering] {
             let command = RemoveQueuedMessageCommand {
                 message: held.clone(),
@@ -328,15 +336,17 @@ struct Files {
     extension: PathBuf,
     settings: PathBuf,
     needed: PathBuf,
+    /// What the extension is told of the run.
+    run: PathBuf,
 }
 
 async fn prepare(setup: &Setup) -> Result<Files, Error> {
     let work = setup.home.join("vera");
     let files = Files {
         extension: work.join("extension.ts"),
-        // omp is started elsewhere, and a relative path would be read from there.
-        settings: std::path::absolute(&setup.settings)?,
+        settings: work.join(format!("run-{}.yml", setup.conversation)),
         needed: work.join("needed.yml"),
+        run: work.join(format!("run-{}.json", setup.conversation)),
         work,
     };
     // Sign-ins live in the home: nobody else of the computer reads it.
@@ -348,50 +358,76 @@ async fn prepare(setup: &Setup) -> Result<Files, Error> {
     private.create(setup.home.join("agent")).await?;
     private.create(&files.work).await?;
     private.create(&setup.saved).await?;
-    write(&files.extension, EXTENSION).await?;
-    write(&files.needed, NEEDED).await?;
-    // omp adds what its own file lists to ours: the home of the product has none.
-    for own in ["config.yml", "config.yaml", "settings.json"] {
-        match tokio::fs::remove_file(setup.home.join("agent").join(own)).await {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
-            _ => {}
+    let data = tokio::fs::canonicalize(&setup.data).await?;
+    let folder = match tokio::fs::canonicalize(&setup.folder).await {
+        Ok(folder) if folder.is_dir() => folder,
+        _ => {
+            return Err(Error::Start(io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("there is no folder {}", setup.folder.display()),
+            )));
         }
-    }
-    if !tokio::fs::metadata(&files.settings)
-        .await
-        .is_ok_and(|f| f.is_file())
-    {
+    };
+    if folder.starts_with(&data) || data.starts_with(&folder) {
         return Err(Error::Start(io::Error::new(
-            io::ErrorKind::NotFound,
-            format!("there is no settings file {}", files.settings.display()),
+            io::ErrorKind::InvalidInput,
+            format!(
+                "a job cannot work in {}, which holds or is held by the data of Vera",
+                folder.display()
+            ),
         )));
     }
-    if !tokio::fs::metadata(&setup.folder)
-        .await
-        .is_ok_and(|f| f.is_dir())
-    {
-        return Err(Error::Start(io::Error::new(
-            io::ErrorKind::NotFound,
-            format!("there is no folder {}", setup.folder.display()),
-        )));
+    home::tidy(&setup.home, setup.models.is_some()).await?;
+    let beside = &files.work;
+    write(beside, &files.extension, EXTENSION).await?;
+    write(beside, &files.work.join("reach.ts"), REACH).await?;
+    write(beside, &files.needed, NEEDED).await?;
+    write(beside, &files.settings, &setup.settings).await?;
+    if let Some(models) = &setup.models {
+        write(beside, &setup.home.join("agent/models.yml"), models).await?;
     }
+    let project: Vec<_> = home::instructions(&folder, &data)
+        .await?
+        .into_iter()
+        .map(|(file, text)| json!({ "file": file, "text": text }))
+        .collect();
+    let (tools, helpers) = tools(setup);
+    let run = json!({
+        "tools": tools,
+        "helpers": helpers,
+        "approval": mode(setup.approval),
+        "data": data,
+        "saved": tokio::fs::canonicalize(&setup.saved).await?,
+        "project": project,
+    });
+    write(beside, &files.run, &run.to_string()).await?;
     Ok(files)
 }
 
 /// Writes a file whole or not at all: other sessions of the same person read it meanwhile.
-async fn write(path: &Path, content: &str) -> io::Result<()> {
+async fn write(beside: &Path, path: &Path, content: &str) -> io::Result<()> {
     if tokio::fs::read(path)
         .await
         .is_ok_and(|have| have == content.as_bytes())
     {
         return Ok(());
     }
-    let beside = path.with_extension(Uuid::new_v4().to_string());
-    tokio::fs::write(&beside, content).await?;
-    tokio::fs::rename(beside, path).await
+    let whole = beside.join(format!("tmp.{}", Uuid::new_v4()));
+    tokio::fs::write(&whole, content).await?;
+    tokio::fs::rename(whole, path).await
 }
 
-fn command(setup: &Setup, files: &Files) -> Command {
+/// omp's name of the approval of a job.
+fn mode(approval: Approval) -> &'static str {
+    match approval {
+        Approval::Always => "always-ask",
+        Approval::Commands => "write",
+        Approval::Never => "yolo",
+    }
+}
+
+/// The tools of the job, and the ones its helpers have.
+fn tools(setup: &Setup) -> (Vec<String>, Vec<String>) {
     let mut tools = setup.tools.clone();
     if tools.iter().any(|t| t == "ast_edit") {
         tools.extend(PREVIEWS.iter().map(|t| (*t).to_owned()));
@@ -402,14 +438,18 @@ fn command(setup: &Setup, files: &Files) -> Command {
             || (approval == Approval::Commands
                 && (EDITING.contains(&tool) || PREVIEWS.contains(&tool)))
     };
-    // omp runs helpers without asking, so they get only what the job does without asking. Questions are the job's.
-    let mut helpers: Vec<&str> = tools
+    // Nobody answers a helper, so it has only the tools the job may use without asking. Which calls of them are free
+    // omp judges by their input, see the extension. Questions are the job's.
+    let mut helpers: Vec<String> = tools
         .iter()
-        .map(String::as_str)
         .filter(|t| *t != "ask" && free(t, setup.approval))
+        .cloned()
         .collect();
-    helpers.push("yield");
+    helpers.push("yield".into());
+    (tools, helpers)
+}
 
+fn command(setup: &Setup, files: &Files) -> Command {
     let mut command = Command::new(&setup.program);
     command.env_clear();
     command.envs(
@@ -421,16 +461,8 @@ fn command(setup: &Setup, files: &Files) -> Command {
         .env("USERPROFILE", &setup.home)
         .env("PI_CODING_AGENT_DIR", setup.home.join("agent"))
         .env(process::OWNER, &setup.owner)
-        .env(
-            "VERA_SESSION",
-            json!({ "tools": tools, "helpers": helpers }).to_string(),
-        )
+        .env("VERA_SESSION", &files.run)
         .current_dir(&files.work);
-    let approval = match setup.approval {
-        Approval::Always => "always-ask",
-        Approval::Commands => "write",
-        Approval::Never => "yolo",
-    };
     let conversation = setup.conversation.to_string();
     let listed = setup.tools.join(",");
     // No flag says what the settings can say: a flag would win over them.
@@ -456,7 +488,7 @@ fn command(setup: &Setup, files: &Files) -> Command {
         "--tools".into(),
         listed.into(),
         "--approval-mode".into(),
-        approval.into(),
+        mode(setup.approval).into(),
     ];
     command.args(arguments);
     if let Some(model) = &setup.model {
@@ -536,8 +568,13 @@ fn dismiss(rpc: &Rpc, id: String) -> Result<(), Error> {
     }))
 }
 
-fn unjoined(text: &str) -> String {
-    text.replace("\u{2060}@", "@")
+fn unjoin_all(value: &mut Value) {
+    match value {
+        Value::String(text) if text.contains('\u{2060}') => *text = unjoined(text),
+        Value::Array(all) => all.iter_mut().for_each(unjoin_all),
+        Value::Object(all) => all.values_mut().for_each(unjoin_all),
+        _ => {}
+    }
 }
 
 /// Turns what omp says into our events, one after the other.
@@ -675,11 +712,14 @@ impl Listener {
                 _ => {}
             },
             RpcAgentEvent::ToolExecutionStart(start) => {
+                let mut input = start.args.unwrap_or(Value::Null);
+                // The extension joins what the agent writes to a helper.
+                unjoin_all(&mut input);
                 self.tell(Event::Step(Step {
                     id: start.tool_call_id,
                     tool: start.tool_name,
                     intent: start.intent,
-                    input: start.args.unwrap_or(Value::Null),
+                    input,
                 }))
                 .await;
             }
@@ -812,7 +852,7 @@ impl Listener {
                 let permission = Permission {
                     id: id.clone(),
                     step: tool_call_id,
-                    call: title,
+                    call: unjoined(&title),
                     for_session: for_session.is_some(),
                 };
                 locked(&self.shared.permissions).insert(id, for_session);

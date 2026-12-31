@@ -2,12 +2,19 @@
 //!
 //! [`Session`] is one conversation in one omp process. It starts with a home, settings and an extension of the
 //! product, never the person's, and says what happens as [`Event`]s of our own.
+//!
+//! No tool that takes a path or an address reaches [`Setup::data`], where sign-ins, settings and everybody's
+//! conversations are: this is checked before each call, of the job and of its helpers. It is not containment. A
+//! command of a shell or of a code tool runs as the user of the runner and reaches all that user can, that folder
+//! included, until commands run contained.
 
 mod event;
+mod home;
 mod process;
 mod rpc;
 mod saved;
 mod session;
+mod words;
 
 pub use event::*;
 pub use process::end_owned;

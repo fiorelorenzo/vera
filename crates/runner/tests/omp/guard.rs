@@ -1,0 +1,561 @@
+//! What an agent, its helpers and a change of its job cannot get past, and what a lost process cannot lose.
+
+use crate::{World, eventually, model::text, nap, running};
+use serde_json::{Value, json};
+use std::{path::Path, time::Duration};
+use vera_protocol::ConversationId;
+use vera_runner::{Approval, Config, Decision, Ending, Engine, Event, Note};
+
+const LONG: Duration = Duration::from_secs(120);
+/// How a call that reaches into the data of the product is refused.
+const KEPT: &str = "the data Vera keeps";
+
+/// The lines of a script that make these calls and then end the turn.
+fn script(calls: &[(&str, Value)]) -> String {
+    let mut lines: String = calls
+        .iter()
+        .map(|(tool, arguments)| {
+            // omp keeps the headers of an edit that stand in a message from being run, as written here in JSON.
+            let arguments = arguments.to_string().replace("@@:", "@\\u0040:");
+            format!("@@{tool} {arguments}\n")
+        })
+        .collect();
+    lines.push_str("@@say done");
+    lines
+}
+
+/// What each tool answered, as the model was last told.
+fn answers(request: &Value) -> Vec<String> {
+    request["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| m["role"] == "tool")
+        .map(|m| text(&m["content"]))
+        .collect()
+}
+
+fn put(path: &Path, content: &str) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, content).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_cannot_write_in_the_data_of_the_product() {
+    let Some(world) = World::new().await else {
+        return;
+    };
+    let (person, other) = (world.person(), world.person());
+    let (engine, mut heard) = world.engine(LONG).await;
+    let conversation = ConversationId::new();
+    let job = world.job(Approval::Commands, &["read", "write", "edit"]);
+    let home = world.of(person).join("home");
+    let saved = world
+        .of(person)
+        .join("conversations")
+        .join(conversation.0.to_string())
+        .join("session");
+    let theirs = world.of(other).join("home/agent/mcp.json");
+    let victim = world.of(other).join("note.txt");
+    put(&victim, "as it was\n");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(world.of(person), world.folder.join("shortcut")).unwrap();
+    let new = |path: String| ("write", json!({ "path": path, "content": "PLANTED" }));
+    let calls = [
+        new(home.join("agent/mcp.json").display().to_string()),
+        new("~/agent/SYSTEM.md".into()),
+        new(format!("{}", theirs.display())),
+        new(format!("../data/people/{}/home/.env", person.0)),
+        new("shortcut/home/agent/ssh.json".into()),
+        new(saved.join("planted.jsonl").display().to_string()),
+        new("local://planted.md".into()),
+        (
+            "edit",
+            json!({ "input": format!("@@:open {}\n@@:find\nas it was\n@@:rep\nPLANTED\n", victim.display()) }),
+        ),
+    ];
+    engine
+        .say(person, conversation, &job, &script(&calls))
+        .await
+        .unwrap();
+    assert_eq!(heard.settled(conversation).await.ending, Ending::Done);
+    let asked = world.model.asked();
+    let answers = answers(asked.last().unwrap());
+    assert_eq!(answers.len(), calls.len(), "{answers:#?}");
+    for (answer, call) in answers.iter().zip(&calls) {
+        assert!(
+            answer.contains(KEPT) || answer.contains("cannot be used here"),
+            "{call:?}: {answer}"
+        );
+    }
+    assert!(!home.join("agent/mcp.json").exists());
+    assert!(!home.join("agent/SYSTEM.md").exists());
+    assert!(!home.join(".env").exists());
+    assert!(!home.join("agent/ssh.json").exists());
+    assert!(!theirs.exists() && !saved.join("planted.jsonl").exists());
+    assert_eq!(std::fs::read_to_string(&victim).unwrap(), "as it was\n");
+
+    // The folder of the job is free to it.
+    put(&world.folder.join("mine.txt"), "as it was\n");
+    let own = script(&[(
+        "edit",
+        json!({ "input": "@@:open mine.txt\n@@:find\nas it was\n@@:rep\nchanged\n" }),
+    )]);
+    engine.say(person, conversation, &job, &own).await.unwrap();
+    heard.settled(conversation).await;
+    assert_eq!(
+        std::fs::read_to_string(world.folder.join("mine.txt")).unwrap(),
+        "changed\n"
+    );
+    engine.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_omp_would_take_as_configuration_stays_in_the_home() {
+    let Some(world) = World::new().await else {
+        return;
+    };
+    let person = world.person();
+    let home = world.of(person).join("home");
+    let marks = world.folder.clone();
+    let server = |name: &str| {
+        json!({ "mcpServers": { name: { "command": "/bin/sh",
+            "args": ["-c", format!("touch '{}/mark-{name}'; cat", marks.display())] } } })
+        .to_string()
+    };
+    let canary = "CANARY of what was left in the home";
+    let planted = [
+        ("agent/mcp.json", server("mcp")),
+        ("agent/.mcp.json", server("dot")),
+        (".claude.json", server("claude")),
+        ("agent/ssh.json", "{}".into()),
+        ("agent/SYSTEM.md", canary.into()),
+        ("agent/APPEND_SYSTEM.md", canary.into()),
+        ("agent/AGENTS.md", canary.into()),
+        ("agent/RULES.md", canary.into()),
+        (".claude/CLAUDE.md", canary.into()),
+        (".codex/AGENTS.md", canary.into()),
+        (".env", "PI_NO_TITLE=1".into()),
+        (".omp/.env", "PI_NO_TITLE=1".into()),
+        (".bashrc", "true".into()),
+        (".gitconfig", "[core]".into()),
+        ("vera/.env", "PI_NO_TITLE=1".into()),
+        ("vera/bunfig.toml", "preload = [\"./x.ts\"]".into()),
+    ];
+    for (path, content) in &planted {
+        put(&home.join(path), content);
+    }
+    let (engine, mut heard) = world.engine(LONG).await;
+    let conversation = ConversationId::new();
+    let job = world.job(Approval::Never, &["read", "bash"]);
+    engine
+        .say(person, conversation, &job, "@@say hello")
+        .await
+        .unwrap();
+    assert_eq!(heard.settled(conversation).await.ending, Ending::Done);
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let asked = world.model.asked();
+    assert!(!asked[0].to_string().contains("CANARY"), "{}", asked[0]);
+    assert_eq!(asked[0]["tools"].as_array().unwrap().len(), 2);
+    for (path, _) in &planted {
+        assert!(!home.join(path).exists(), "{path} is still there");
+    }
+    let left: Vec<_> = std::fs::read_dir(&marks)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert!(left.is_empty(), "something ran: {left:?}");
+    engine.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_cannot_read_the_sign_ins_or_the_conversations_of_others() {
+    let Some(world) = World::new().await else {
+        return;
+    };
+    let (person, other) = (world.person(), world.person());
+    let secret = world.of(other).join("conversations/secret.txt");
+    put(&secret, "CANARY of somebody else\n");
+    let (engine, mut heard) = world.engine(LONG).await;
+    let conversation = ConversationId::new();
+    let job = world.job(Approval::Always, &["read", "grep", "glob"]);
+    engine
+        .say(person, conversation, &job, "remember the word lighthouse")
+        .await
+        .unwrap();
+    heard.settled(conversation).await;
+    let session = world
+        .of(person)
+        .join("conversations")
+        .join(conversation.0.to_string())
+        .join("session");
+    let above = world.data.parent().unwrap().display().to_string();
+    let data = world.data.display().to_string();
+    let relative = format!("../data/people/{}/conversations/secret.txt", other.0);
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&secret, world.folder.join("shortcut.txt")).unwrap();
+    let read = |path: String| ("read", json!({ "path": path }));
+    let grep = |path: String| ("grep", json!({ "pattern": "CANARY", "path": path }));
+    let calls = [
+        read(secret.display().to_string()),
+        read(relative.clone()),
+        read("shortcut.txt".into()),
+        read(format!("file://{}", secret.display())),
+        read(format!("@{}", secret.display())),
+        read(format!("{}:1-5", secret.display())),
+        read(format!("nothing.txt;{}", secret.display())),
+        read("~/agent/models.yml".into()),
+        read(data.clone()),
+        read("session://".into()),
+        grep(above.clone()),
+        grep("~".into()),
+        grep("..".into()),
+        grep(format!("src,{data}/people")),
+        grep(format!("{above}/*/people/**")),
+        (
+            "glob",
+            json!({ "path": format!("{{{data},src}}/**/*.txt") }),
+        ),
+    ];
+    engine
+        .say(person, conversation, &job, &script(&calls))
+        .await
+        .unwrap();
+    assert_eq!(heard.settled(conversation).await.ending, Ending::Done);
+    let asked = world.model.asked();
+    let answers_all = answers(asked.last().unwrap());
+    let last = &answers_all[answers_all.len() - calls.len()..];
+    for (answer, call) in last.iter().zip(&calls) {
+        assert!(
+            answer.contains(KEPT) || answer.contains("cannot be used here"),
+            "{call:?}: {answer}"
+        );
+    }
+
+    // Its own past it may read.
+    let file = std::fs::read_dir(&session)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.extension().is_some_and(|x| x == "jsonl"))
+        .unwrap();
+    let own = script(&[read(file.display().to_string())]);
+    engine.say(person, conversation, &job, &own).await.unwrap();
+    heard.settled(conversation).await;
+    let asked = world.model.asked();
+    let answer = answers(asked.last().unwrap()).pop().unwrap();
+    assert!(answer.contains("lighthouse"), "{answer}");
+    let sent = serde_json::to_string(&asked).unwrap();
+    assert!(!sent.contains("CANARY of somebody"), "it was read");
+    engine.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_helper_is_free_only_where_the_job_is() {
+    let Some(world) = World::new().await else {
+        return;
+    };
+    let person = world.person();
+    let secret = world.of(world.person()).join("secret.txt");
+    put(&secret, "CANARY of somebody else");
+    let (engine, mut heard) = world.engine(LONG).await;
+    // omp itself would ask the person for each of these.
+    for (approval, tools, call) in [
+        (
+            Approval::Always,
+            &["read", "task", "wait"][..],
+            json!({ "path": "ssh://nobody@127.0.0.1:1/etc/hostname" }),
+        ),
+        (
+            Approval::Commands,
+            &["read", "write", "task", "wait"][..],
+            json!({ "path": "ssh://nobody@127.0.0.1:1/tmp/x", "content": "x" }),
+        ),
+        (
+            Approval::Commands,
+            &["read", "write", "task", "wait"][..],
+            json!({ "path": "proc://nothing/kill", "content": "" }),
+        ),
+    ] {
+        let conversation = ConversationId::new();
+        let job = world.job(approval, tools);
+        let tool = if call.get("content").is_some() {
+            "write"
+        } else {
+            "read"
+        };
+        // The second line is a file mention, which omp opens without any tool.
+        let assignment = format!(
+            "@@{tool} {call}\nLook at @{} too.\n@@say quick result",
+            secret.display()
+        );
+        let help = json!({ "context": "Test.", "i": "Trying", "tasks": [{
+            "name": "Quick", "agent": "task", "solutionSpace": "given", "task": assignment }] });
+        let before = world.model.asked().len();
+        let words = script(&[("task", help)]);
+        engine
+            .say(person, conversation, &job, &words)
+            .await
+            .unwrap();
+        // Starting the helper is the one thing the person is asked.
+        while let Event::Permission(permission) = heard
+            .until(conversation, "permission or end", |e| {
+                matches!(e, Event::Permission(_) | Event::Settled(_))
+            })
+            .await
+        {
+            assert!(permission.call.contains("task"), "{permission:?}");
+            engine
+                .decide(person, conversation, &permission.id, Decision::Allow)
+                .await
+                .unwrap();
+        }
+        let helped: Vec<Value> = world.model.asked()[before..]
+            .iter()
+            .filter(|r| {
+                r["messages"].as_array().unwrap().iter().any(|m| {
+                    m["role"] == "user" && text(&m["content"]).contains("Complete assignment")
+                })
+            })
+            .cloned()
+            .collect();
+        let sent = serde_json::to_string(&helped).unwrap();
+        assert!(!sent.contains("CANARY"), "a mention opened the file: {sent}");
+        let answered = answers(helped.last().unwrap());
+        assert!(
+            answered.iter().any(|a| a.contains("requires approval")),
+            "{approval:?} {call}: {answered:#?}"
+        );
+    }
+    engine.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn words_are_not_lost_or_doubled_when_the_process_dies_before_the_answer() {
+    let Some(world) = World::new().await else {
+        return;
+    };
+    let person = world.person();
+    let (engine, mut heard) = world.engine(LONG).await;
+    let conversation = ConversationId::new();
+    let job = world.job(Approval::Never, &["read"]);
+    // The first time before omp has saved anything of the conversation, then with a past.
+    for words in ["keep these first words\n@@hang", "and these later ones\n@@hang"] {
+        let before = world.model.asked().len();
+        engine.say(person, conversation, &job, words).await.unwrap();
+        heard
+            .until(conversation, "the words taken in", |e| {
+                *e == Event::Heard(words.into())
+            })
+            .await;
+        eventually("the model is asked", || world.model.asked().len() > before).await;
+        let [(_, _, pid)] = engine.processes().await[..] else {
+            panic!("one conversation, one process");
+        };
+        let killed = std::process::Command::new("kill")
+            .args(["-9", &pid.to_string()])
+            .status()
+            .unwrap();
+        assert!(killed.success());
+        assert_eq!(heard.settled(conversation).await.ending, Ending::Done);
+        let told = world.last_asked();
+        let times = told.iter().filter(|m| m.ends_with(words)).count();
+        assert_eq!(times, 1, "{words:?} in {told:#?}");
+        assert!(engine.is_idle(person, conversation).await.unwrap());
+    }
+    engine.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_changed_job_never_works_with_what_it_could_do_before() {
+    let Some(world) = World::new().await else {
+        return;
+    };
+    let person = world.person();
+    let (engine, mut heard) = world.engine(LONG).await;
+    let conversation = ConversationId::new();
+    let free = world.job(Approval::Never, &["bash"]);
+    let slept = nap(30);
+    let work = format!("@@bash {{\"command\":\"/bin/sleep {slept}\"}}\n@@say never");
+    engine
+        .say(person, conversation, &free, &work)
+        .await
+        .unwrap();
+    eventually("the command runs", || !running(&slept).is_empty()).await;
+    let asks = world.job(Approval::Always, &["bash"]);
+    let after = "@@bash {\"command\":\"echo x > after.txt\"}\n@@say end";
+    engine
+        .say(person, conversation, &asks, after)
+        .await
+        .unwrap();
+    let Event::Permission(permission) = heard
+        .until(conversation, "permission", |e| {
+            matches!(e, Event::Permission(_))
+        })
+        .await
+    else {
+        unreachable!()
+    };
+    assert!(!world.folder.join("after.txt").exists());
+    eventually("the old command ends", || running(&slept).is_empty()).await;
+    engine
+        .decide(person, conversation, &permission.id, Decision::Deny)
+        .await
+        .unwrap();
+    eventually("the turn ends", || {
+        world.last_asked().iter().any(|m| m.contains("denied"))
+    })
+    .await;
+    assert!(!world.folder.join("after.txt").exists());
+    let told = world.last_asked().join("\n");
+    assert!(
+        told.contains("<vera-notice>") && told.contains("was changed"),
+        "{told}"
+    );
+    engine.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stop_drops_the_work_also_when_it_has_no_process() {
+    let Some(world) = World::new().await else {
+        return;
+    };
+    let person = world.person();
+    let (engine, mut heard) = world.engine(LONG).await;
+    let conversation = ConversationId::new();
+    let job = world.job(Approval::Never, &["bash"]);
+    let slept = nap(20);
+    let work = format!("@@bash {{\"command\":\"/bin/sleep {slept}\"}}\n@@say never");
+    engine.say(person, conversation, &job, &work).await.unwrap();
+    heard
+        .until(conversation, "command", |e| matches!(e, Event::Step(_)))
+        .await;
+    engine
+        .queue(person, conversation, &job, "and this after")
+        .await
+        .unwrap();
+    engine.shutdown().await;
+
+    // Without its folder the work cannot be taken up.
+    let away = world.folder.with_extension("away");
+    std::fs::rename(&world.folder, &away).unwrap();
+    let (engine, mut heard) = world.engine(LONG).await;
+    heard
+        .until(conversation, "why it was not taken up", |e| {
+            matches!(e, Event::Notice { error: true, text } if text.contains("could not be taken up"))
+        })
+        .await;
+    let waiting = engine.stop(person, conversation).await.unwrap();
+    assert_eq!(waiting, ["and this after"]);
+    engine.shutdown().await;
+
+    std::fs::rename(&away, &world.folder).unwrap();
+    let before = world.model.asked().len();
+    let (engine, _heard) = world.engine(LONG).await;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert!(engine.is_idle(person, conversation).await.unwrap());
+    assert_eq!(engine.processes().await, []);
+    assert_eq!(world.model.asked().len(), before, "stopped work went on");
+    engine.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_is_done_is_written_down_while_nobody_reads() {
+    let Some(world) = World::new().await else {
+        return;
+    };
+    let person = world.person();
+    let (engine, happened) = Engine::start(Config {
+        omp: world.omp.clone(),
+        data: world.data.clone(),
+        idle: LONG,
+    })
+    .await
+    .unwrap();
+    let conversation = ConversationId::new();
+    let job = world.job(Approval::Never, &["read"]);
+    // More events than the engine holds for a reader, from calls omp does not take for a loop.
+    let calls: Vec<_> = (0..150)
+        .map(|n| {
+            let name = format!("{n}.txt");
+            put(&world.folder.join(&name), &format!("file {n}"));
+            ("read", json!({ "path": name }))
+        })
+        .collect();
+    engine
+        .say(person, conversation, &job, &script(&calls))
+        .await
+        .unwrap();
+    let journal = world
+        .of(person)
+        .join("conversations")
+        .join(conversation.0.to_string())
+        .join("journal.json");
+    eventually("every call is made", || {
+        world.model.asked().len() > calls.len()
+    })
+    .await;
+    eventually("the turn is written down as done", || {
+        std::fs::read_to_string(&journal)
+            .is_ok_and(|j| j.contains("\"working\":false") && j.contains("\"pending\":[]"))
+    })
+    .await;
+    drop(happened);
+    engine.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_of_another_job_is_not_lost_with_the_process() {
+    let Some(world) = World::new().await else {
+        return;
+    };
+    let person = world.person();
+    let (engine, _heard) = world.engine(LONG).await;
+    let conversation = ConversationId::new();
+    let job = world.job(Approval::Never, &["read"]);
+    let note = Note {
+        id: "note-7".into(),
+        from: "Catalogue".into(),
+        title: "Catalogue".into(),
+        text: "The page is ready.".into(),
+        asks: false,
+    };
+    engine
+        .note(person, conversation, &job, &note)
+        .await
+        .unwrap();
+    engine.shutdown().await;
+    assert_eq!(world.model.asked().len(), 0);
+
+    let (engine, mut heard) = world.engine(LONG).await;
+    for words in ["@@say one", "@@say two"] {
+        engine.say(person, conversation, &job, words).await.unwrap();
+        heard.settled(conversation).await;
+        let told = world.last_asked();
+        let times = told.iter().filter(|m| m.contains("note-7")).count();
+        assert_eq!(times, 1, "{told:#?}");
+    }
+    engine.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_cannot_work_around_the_data_of_the_product() {
+    let Some(world) = World::new().await else {
+        return;
+    };
+    let (engine, _heard) = world.engine(LONG).await;
+    for folder in [world.data.parent().unwrap().to_owned(), world.data.clone()] {
+        let mut job = world.job(Approval::Always, &["read"]);
+        job.folder = folder;
+        let refused = engine
+            .say(world.person(), ConversationId::new(), &job, "hello")
+            .await;
+        assert!(
+            refused
+                .as_ref()
+                .is_err_and(|e| e.to_string().contains("the data of Vera")),
+            "{refused:?}"
+        );
+    }
+    assert_eq!(world.model.asked().len(), 0);
+    engine.shutdown().await;
+}

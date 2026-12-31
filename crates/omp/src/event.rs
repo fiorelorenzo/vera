@@ -141,7 +141,7 @@ pub struct Running {
 }
 
 /// A message of another job of the person.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Note {
     pub id: String,
     pub from: String,

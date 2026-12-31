@@ -1,21 +1,33 @@
 //! What the runner has to remember of a conversation to go on after it is stopped: what omp saved says what was said,
-//! not what was still to happen.
+//! not what was still to happen. Whatever somebody said is written here first, and stays until what omp saved holds it.
 
 use crate::Job;
 use serde::{Deserialize, Serialize};
 use std::{io, path::Path};
+use vera_omp::{Note, Saved};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Journal {
     pub job: Job,
     /// A turn is running.
     pub working: bool,
-    /// Words of the person that omp has not taken in yet.
-    pub pending: Vec<String>,
+    /// Words of the person that what omp saved does not hold yet.
+    pub pending: Vec<Words>,
+    /// Messages of other jobs that what omp saved does not hold yet.
+    pub notes: Vec<Note>,
     /// Helpers at work.
     pub helpers: Vec<String>,
     /// How many times in a row the turn was lost.
     pub lost: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Words {
+    pub text: String,
+    /// How many times the conversation already had the same words, so that these are told from them.
+    before: usize,
+    /// The agent took them in. It saves them with its first answer.
+    pub heard: bool,
 }
 
 impl Journal {
@@ -24,6 +36,7 @@ impl Journal {
             job,
             working: false,
             pending: Vec::new(),
+            notes: Vec::new(),
             helpers: Vec::new(),
             lost: 0,
         }
@@ -31,7 +44,43 @@ impl Journal {
 
     /// Something was left to do.
     pub(crate) fn unfinished(&self) -> bool {
-        self.working || !self.pending.is_empty()
+        self.working || !self.pending.is_empty() || self.notes.iter().any(|n| n.asks)
+    }
+
+    /// Writes down words that are about to be said to a conversation that holds `saved`.
+    pub(crate) fn said(&mut self, text: &str, saved: &Saved) {
+        let held = saved.words.iter().filter(|w| *w == text).count();
+        let waiting = self.pending.iter().filter(|w| w.text == text).count();
+        self.pending.push(Words {
+            text: text.to_owned(),
+            before: held + waiting,
+            heard: false,
+        });
+    }
+
+    pub(crate) fn heard(&mut self, text: &str) {
+        if let Some(words) = self.pending.iter_mut().find(|w| !w.heard && w.text == text) {
+            words.heard = true;
+        }
+    }
+
+    /// Words that are not to be said after all: taken back, given back or refused.
+    pub(crate) fn forget(&mut self, text: &str) {
+        if let Some(at) = self.pending.iter().rposition(|w| w.text == text) {
+            self.pending.remove(at);
+        }
+    }
+
+    /// Something is here that `saved` may hold by now.
+    pub(crate) fn waits_for_omp(&self) -> bool {
+        !self.notes.is_empty() || self.pending.iter().any(|w| w.heard)
+    }
+
+    /// Lets go of what the conversation holds: from here on omp keeps it.
+    pub(crate) fn held(&mut self, saved: &Saved) {
+        self.pending
+            .retain(|w| saved.words.iter().filter(|s| **s == w.text).count() <= w.before);
+        self.notes.retain(|n| !saved.notes.contains(&n.id));
     }
 
     pub(crate) fn read(folder: &Path) -> io::Result<Self> {

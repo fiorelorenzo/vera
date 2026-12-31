@@ -5,7 +5,7 @@
 use crate::journal::Journal;
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     fs::File,
     future::Future,
     io,
@@ -19,13 +19,13 @@ use std::{
 };
 use tokio::sync::{Mutex as AsyncMutex, Notify, OwnedMutexGuard, mpsc};
 use uuid::Uuid;
-use vera_omp::{Answer, Approval, Decision, Event, Note, Running, Session, Setup};
+use vera_omp::{Answer, Approval, Decision, Event, Note, Running, Saved, Session, Setup};
 use vera_protocol::{AccountId, ConversationId};
 
 /// How many times in a row a lost turn is taken up again, so that one that brings omp down does not go round for ever.
 const TRIES: u8 = 2;
-/// The settings of the product, in the data folder, for the jobs that bring none.
-const SETTINGS_FILE: &str = "settings.yml";
+/// How many events of a conversation wait for a reader before omp is made to wait too.
+const WAITING: usize = 4096;
 
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -41,9 +41,10 @@ pub struct Config {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Job {
     pub folder: PathBuf,
-    /// A ready configuration file with the settings of the run, see [`Setup::settings`]. [`vera_omp::SETTINGS`] when
-    /// absent.
-    pub settings: Option<PathBuf>,
+    /// The settings of the run, see [`Setup::settings`]. [`vera_omp::SETTINGS`] when absent.
+    pub settings: Option<String>,
+    /// The models and providers of the run, see [`Setup::models`].
+    pub models: Option<String>,
     /// As omp names it, `provider/model`.
     pub model: Option<String>,
     pub tools: Vec<String>,
@@ -93,6 +94,26 @@ struct Conversation {
     folder: PathBuf,
     live: Arc<AsyncMutex<Option<Live>>>,
     journal: Mutex<Journal>,
+    /// The number of the process whose events count for the journal: none while one is being replaced.
+    current: AtomicU64,
+}
+
+impl Conversation {
+    fn new(person: AccountId, id: ConversationId, folder: PathBuf, journal: Journal) -> Arc<Self> {
+        Arc::new(Self {
+            person,
+            id,
+            folder,
+            live: Arc::default(),
+            journal: Mutex::new(journal),
+            current: AtomicU64::new(0),
+        })
+    }
+
+    /// What omp saved of it.
+    fn saved(&self) -> io::Result<Saved> {
+        vera_omp::saved(&self.folder.join("session"))
+    }
 }
 
 struct Live {
@@ -126,7 +147,6 @@ impl Engine {
         if lock.try_lock().is_err() {
             return Err(Error::Taken(data));
         }
-        std::fs::write(data.join(SETTINGS_FILE), vera_omp::SETTINGS)?;
         let owner = data.display().to_string();
         let ending = owner.clone();
         tokio::task::spawn_blocking(move || vera_omp::end_owned(&ending))
@@ -141,7 +161,7 @@ impl Engine {
             conversations: Mutex::new(found),
             lock: Mutex::new(Some(lock)),
             closed: AtomicBool::new(false),
-            opened: AtomicU64::new(0),
+            opened: AtomicU64::new(1),
         }));
         let unfinished: Vec<_> = locked(&engine.0.conversations)
             .values()
@@ -202,12 +222,13 @@ impl Engine {
         let conversation = self.conversation(person, id, job)?;
         let mut live = conversation.live.lock().await;
         // Written down before it is sent: whatever happens now, it is not lost.
+        let saved = conversation.saved()?;
         self.record(&conversation, |j| {
             j.job = job.clone();
-            j.pending.push(text.to_owned());
+            j.said(text, &saved);
         })?;
         let sent = match self.open(&conversation, &mut live, job).await {
-            Ok(session) => match how {
+            Ok((session, _)) => match how {
                 How::Say => session.say(text).await,
                 How::Steer => session.steer(text).await,
                 How::Queue => session.queue(text).await,
@@ -228,7 +249,7 @@ impl Engine {
                 self.resume(&conversation, &mut live).await
             }
             Err(error) => {
-                self.record(&conversation, |j| forget(j, text))?;
+                self.record(&conversation, |j| j.forget(text))?;
                 Err(error)
             }
         }
@@ -244,8 +265,15 @@ impl Engine {
     ) -> Result<(), Error> {
         let conversation = self.conversation(person, conversation, job)?;
         let mut live = conversation.live.lock().await;
-        let session = self.open(&conversation, &mut live, job).await?;
-        session.note(note).await?;
+        self.record(&conversation, |j| {
+            j.job = job.clone();
+            j.notes.push(note.clone());
+        })?;
+        // A process started now is given every message that waits, this one among them.
+        let (session, started) = self.open(&conversation, &mut live, job).await?;
+        if !started {
+            session.note(note).await?;
+        }
         if let Some(live) = &*live {
             live.touched.notify_one();
         }
@@ -264,7 +292,7 @@ impl Engine {
         };
         let taken = session.take_back(text).await?;
         if taken {
-            self.record(&conversation, |j| forget(j, text))?;
+            self.record(&conversation, |j| j.forget(text))?;
         }
         Ok(taken)
     }
@@ -275,12 +303,30 @@ impl Engine {
         person: AccountId,
         conversation: ConversationId,
     ) -> Result<Vec<String>, Error> {
-        let Some((conversation, session)) = self.live(person, conversation).await? else {
+        let Some(conversation) = self.find(person, conversation)? else {
             return Ok(Vec::new());
         };
-        let waiting = session.stop().await?;
+        let live = conversation.live.lock().await;
+        let waiting = match &*live {
+            Some(open) => {
+                open.touched.notify_one();
+                open.session.stop().await?
+            }
+            // Without a process, everything that was still to be said.
+            None => locked(&conversation.journal)
+                .pending
+                .iter()
+                .map(|w| w.text.clone())
+                .collect(),
+        };
         self.record(&conversation, |j| {
-            waiting.iter().for_each(|text| forget(j, text));
+            j.working = false;
+            j.helpers.clear();
+            j.lost = 0;
+            waiting.iter().for_each(|text| j.forget(text));
+            if live.is_none() {
+                j.notes.clear();
+            }
         })?;
         Ok(waiting)
     }
@@ -417,15 +463,9 @@ impl Engine {
             .join(id.0.to_string());
         private(&folder)?;
         let mut conversations = locked(&self.0.conversations);
-        let found = conversations.entry(id).or_insert_with(|| {
-            Arc::new(Conversation {
-                person,
-                id,
-                folder,
-                live: Arc::default(),
-                journal: Mutex::new(Journal::new(job.clone())),
-            })
-        });
+        let found = conversations
+            .entry(id)
+            .or_insert_with(|| Conversation::new(person, id, folder, Journal::new(job.clone())));
         if found.person != person {
             return Err(Error::NotTheirs);
         }
@@ -465,16 +505,25 @@ impl Engine {
         journal.write(&conversation.folder)
     }
 
-    /// The process of the conversation, started when there is none or when the job changed while it was idle.
+    /// The process of the conversation, started when there is none, and whether it was started now. One of another job
+    /// is stopped and replaced, also in the middle of its work: what is said from now on never runs with what the job
+    /// before could use and do.
     async fn open(
         &self,
         conversation: &Arc<Conversation>,
         live: &mut Option<Live>,
         job: &Job,
-    ) -> Result<Arc<Session>, Error> {
+    ) -> Result<(Arc<Session>, bool), Error> {
+        // The words that waited in a process that was at work, when it has to be replaced.
+        let mut cut = None;
         if let Some(open) = live {
-            if open.job == *job || !free(&open.session).await {
-                return Ok(open.session.clone());
+            if open.job == *job {
+                return Ok((open.session.clone(), false));
+            }
+            conversation.current.store(0, Ordering::SeqCst);
+            if !free(&open.session).await {
+                // One that cannot be stopped is ended all the same, and its words are still in the journal.
+                cut = Some(open.session.stop().await.unwrap_or_default());
             }
             open.session.close().await;
             *live = None;
@@ -493,16 +542,19 @@ impl Engine {
             settings: job
                 .settings
                 .clone()
-                .unwrap_or_else(|| self.0.config.data.join(SETTINGS_FILE)),
+                .unwrap_or_else(|| vera_omp::SETTINGS.to_owned()),
+            models: job.models.clone(),
             model: job.model.clone(),
             tools: job.tools.clone(),
             approval: job.approval,
+            data: self.0.config.data.clone(),
             owner: self.0.owner.clone(),
         };
         let (session, events) = Session::start(&setup).await?;
         let session = Arc::new(session);
         let number = self.0.opened.fetch_add(1, Ordering::Relaxed);
         let touched = Arc::new(Notify::new());
+        conversation.current.store(number, Ordering::SeqCst);
         tokio::spawn(
             self.clone()
                 .forward(conversation.clone(), number, events, touched.clone()),
@@ -513,7 +565,21 @@ impl Engine {
             number,
             touched,
         });
-        Ok(session)
+        if let Some(waiting) = cut {
+            let helpers = locked(&conversation.journal).helpers.clone();
+            session.tell(&job_changed(&helpers)).await?;
+            self.record(conversation, |j| j.helpers.clear())?;
+            for text in waiting {
+                session.queue(&text).await?;
+            }
+        }
+        let saved = conversation.saved()?;
+        self.record(conversation, |j| j.held(&saved))?;
+        let notes = locked(&conversation.journal).notes.clone();
+        for note in &notes {
+            session.note(note).await?;
+        }
+        Ok((session, true))
     }
 
     /// Passes on what a session says, keeps the journal, and lets the session go once it has been idle long enough.
@@ -524,43 +590,76 @@ impl Engine {
         mut events: mpsc::Receiver<Event>,
         touched: Arc<Notify>,
     ) {
-        loop {
-            let event = tokio::select! {
-                event = events.recv() => event,
-                () = touched.notified() => continue,
-                () = tokio::time::sleep(self.0.config.idle) => {
-                    tokio::spawn(self.clone().rest(conversation.clone(), number));
-                    continue;
-                }
-            };
-            let Some(event) = event else { break };
-            // A process that is being closed says its turn is over: for the journal it was cut off.
-            let closing = self.0.closed.load(Ordering::SeqCst);
-            let kept = self.record(&conversation, |j| match &event {
-                Event::Heard(text) => forget(j, text),
-                Event::Working => j.working = true,
-                Event::Helper(helper) => {
-                    j.helpers.retain(|h| *h != helper.id);
-                    if helper.state == vera_omp::HelperState::Working {
-                        j.helpers.push(helper.id.clone());
+        // The journal is kept as events come, whether or not somebody reads them yet.
+        let mut unread = VecDeque::new();
+        let mut over = false;
+        while !over || !unread.is_empty() {
+            tokio::select! {
+                event = events.recv(), if !over && unread.len() < WAITING => match event {
+                    Some(event) => {
+                        if conversation.current.load(Ordering::SeqCst) == number
+                            && let Err(error) = self.keep(&conversation, &event)
+                        {
+                            unread.push_back(notice(Error::Data(error).to_string()));
+                        }
+                        if matches!(event, Event::Closed(Some(_))) {
+                            tokio::spawn(self.clone().lost(conversation.clone(), number));
+                        }
+                        unread.push_back(event);
                     }
+                    None => over = true,
+                },
+                room = self.0.happened.reserve(), if !unread.is_empty() => match room {
+                    Ok(room) => {
+                        if let Some(event) = unread.pop_front() {
+                            room.send(Happened {
+                                person: conversation.person,
+                                conversation: conversation.id,
+                                event,
+                            });
+                        }
+                    }
+                    // Nobody is listening any more.
+                    Err(_) => unread.clear(),
+                },
+                () = touched.notified() => {}
+                () = tokio::time::sleep(self.0.config.idle), if !over => {
+                    tokio::spawn(self.clone().rest(conversation.clone(), number));
                 }
-                Event::Settled(_) if !closing => {
-                    j.working = false;
-                    j.helpers.clear();
-                    j.lost = 0;
-                }
-                _ => {}
-            });
-            if let Err(error) = kept {
-                self.tell(&conversation, notice(Error::Data(error).to_string()))
-                    .await;
             }
-            if matches!(event, Event::Closed(Some(_))) {
-                tokio::spawn(self.clone().lost(conversation.clone(), number));
-            }
-            self.tell(&conversation, event).await;
         }
+    }
+
+    /// Writes down what an event changes of what is left to do.
+    fn keep(&self, conversation: &Conversation, event: &Event) -> io::Result<()> {
+        // A process that is being closed says its turn is over: for the journal it was cut off.
+        let closing = self.0.closed.load(Ordering::SeqCst);
+        self.record(conversation, |j| match event {
+            Event::Heard(text) => j.heard(text),
+            Event::Working => j.working = true,
+            Event::Helper(helper) => {
+                j.helpers.retain(|h| *h != helper.id);
+                if helper.state == vera_omp::HelperState::Working {
+                    j.helpers.push(helper.id.clone());
+                }
+            }
+            Event::Settled(_) if !closing => {
+                j.working = false;
+                j.helpers.clear();
+                j.lost = 0;
+            }
+            _ => {}
+        })?;
+        // omp saves a conversation from its first answer on.
+        if matches!(
+            event,
+            Event::Said(_) | Event::Step(_) | Event::Stepped { .. } | Event::Settled(_)
+        ) && locked(&conversation.journal).waits_for_omp()
+        {
+            let saved = conversation.saved()?;
+            self.record(conversation, |j| j.held(&saved))?;
+        }
+        Ok(())
     }
 
     async fn tell(&self, conversation: &Conversation, event: Event) {
@@ -621,21 +720,32 @@ impl Engine {
         conversation: &Arc<Conversation>,
         live: &mut Option<Live>,
     ) -> Result<(), Error> {
+        let saved = conversation.saved()?;
+        self.record(conversation, |j| {
+            j.held(&saved);
+            // What the lost process had taken in and not saved, it has lost.
+            j.pending.iter_mut().for_each(|w| w.heard = false);
+        })?;
         let journal = locked(&conversation.journal).clone();
         if journal.lost >= TRIES {
             self.record(conversation, |j| {
                 j.working = false;
                 j.pending.clear();
+                j.notes.clear();
                 j.helpers.clear();
                 j.lost = 0;
             })?;
-            let text = format!("The work was cut off {TRIES} times in a row, and is left there.");
+            let mut text =
+                format!("The work was cut off {TRIES} times in a row, and is left there.");
+            for words in &journal.pending {
+                text.push_str("\nNot read: ");
+                text.push_str(&words.text);
+            }
             self.tell(conversation, notice(text)).await;
             return Ok(());
         }
         self.record(conversation, |j| j.lost += 1)?;
-        let saved = vera_omp::saved(&conversation.folder.join("session"))?;
-        let session = self.open(conversation, live, &journal.job).await?;
+        let (session, _) = self.open(conversation, live, &journal.job).await?;
         let told = journal.working && saved.spoken;
         if told {
             session.tell(&cut_off(&saved.cut, &journal.helpers)).await?;
@@ -643,11 +753,11 @@ impl Engine {
         } else if journal.pending.is_empty() {
             self.record(conversation, |j| j.working = false)?;
         }
-        for (at, text) in journal.pending.iter().enumerate() {
+        for (at, words) in journal.pending.iter().enumerate() {
             if at == 0 && !told {
-                session.say(text).await?;
+                session.say(&words.text).await?;
             } else {
-                session.queue(text).await?;
+                session.queue(&words.text).await?;
             }
         }
         Ok(())
@@ -660,14 +770,22 @@ async fn free(session: &Session) -> bool {
         && matches!(session.running().await, Ok(running) if running.is_empty())
 }
 
-fn forget(journal: &mut Journal, text: &str) {
-    if let Some(at) = journal.pending.iter().position(|p| p == text) {
-        journal.pending.remove(at);
-    }
-}
-
 fn notice(text: String) -> Event {
     Event::Notice { error: true, text }
+}
+
+/// What the agent reads after it was stopped to work under another job.
+fn job_changed(helpers: &[String]) -> String {
+    let mut text = String::from(
+        "Your work was interrupted: what this job can use and do was changed, and whatever was running then was cut off.",
+    );
+    if !helpers.is_empty() {
+        text.push_str("\nThese helpers were still working and are gone: ");
+        text.push_str(&helpers.join(", "));
+        text.push('.');
+    }
+    text.push_str("\nCheck what happened before doing anything again, then go on with the work.");
+    text
 }
 
 /// What the agent reads after its process was lost in the middle of a turn.
@@ -724,13 +842,7 @@ fn found(data: &Path) -> io::Result<HashMap<ConversationId, Arc<Conversation>>> 
             };
             found.insert(
                 conversation,
-                Arc::new(Conversation {
-                    person: account,
-                    id: conversation,
-                    folder: entry.path(),
-                    live: Arc::default(),
-                    journal: Mutex::new(journal),
-                }),
+                Conversation::new(account, conversation, entry.path(), journal),
             );
         }
     }

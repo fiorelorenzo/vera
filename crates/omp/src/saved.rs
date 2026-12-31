@@ -1,6 +1,7 @@
 //! What omp wrote of a conversation, read after a process was lost: omp leaves a call that was cut in the middle out
 //! of what the model reads, and says nothing of it.
 
+use crate::words::unjoined;
 use serde_json::Value;
 use std::{collections::BTreeMap, io, path::Path};
 
@@ -13,6 +14,10 @@ pub struct Saved {
     pub spoken: bool,
     /// Calls that had begun and never ended, as `tool {input}`.
     pub cut: Vec<String>,
+    /// The words of the person the conversation holds, as they were written.
+    pub words: Vec<String>,
+    /// The messages of other jobs it holds, by their id.
+    pub notes: Vec<String>,
 }
 
 /// Reads the conversation saved in `directory`, the one of [`crate::Setup::saved`].
@@ -44,8 +49,26 @@ fn read(lines: &str) -> Saved {
         match entry["type"].as_str() {
             Some("message") => {
                 saved.spoken = true;
-                if let Some(id) = entry["message"]["toolCallId"].as_str() {
+                let message = &entry["message"];
+                if let Some(id) = message["toolCallId"].as_str() {
                     open.remove(id);
+                }
+                if message["role"] == "user" {
+                    let text = match &message["content"] {
+                        Value::String(text) => text.clone(),
+                        parts => parts
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|p| p["text"].as_str())
+                            .collect(),
+                    };
+                    saved.words.push(unjoined(&text));
+                }
+            }
+            Some("custom_message") if entry["customType"] == "job-message" => {
+                if let Some(id) = entry["details"]["id"].as_str() {
+                    saved.notes.push(id.to_owned());
                 }
             }
             Some("custom") if entry["customType"] == "tool_execution_start" => {
@@ -84,7 +107,8 @@ mod tests {
             read(&lines),
             Saved {
                 spoken: true,
-                cut: vec![r#"bash {"command":"lost"}"#.into()]
+                cut: vec![r#"bash {"command":"lost"}"#.into()],
+                ..Saved::default()
             }
         );
         let again = [start("lost"), told.into(), start("later")].join("\n");

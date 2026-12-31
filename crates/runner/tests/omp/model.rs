@@ -1,7 +1,8 @@
 //! A scripted model, so the tests cost nothing and give the same result every time, and keep what a model receives.
 //!
 //! It follows the last message that is not the agent's or a tool's: one step for each line that starts with `@@`.
-//! `@@tool {json}` calls a tool, `@@say text` ends the turn. A message without a script gets "ok".
+//! `@@tool {json}` calls a tool, `@@say text` ends the turn, `@@hang` never answers the first time and ends the turn
+//! when asked again. A message without a script gets "ok".
 
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
@@ -14,6 +15,8 @@ use tokio::{
 pub struct Model {
     port: u16,
     asked: Arc<Mutex<Vec<Value>>>,
+    /// The messages already left without an answer once.
+    hung: Arc<Mutex<Vec<String>>>,
 }
 
 impl Model {
@@ -22,6 +25,7 @@ impl Model {
         let model = Self {
             port: listener.local_addr().unwrap().port(),
             asked: Arc::default(),
+            hung: Arc::default(),
         };
         let serving = model.clone();
         tokio::spawn(async move {
@@ -71,8 +75,22 @@ impl Model {
         }
         let (kind, answer) = if head.starts_with("POST") && head.contains("/chat/completions") {
             let body: Value = serde_json::from_slice(&body).unwrap();
-            let answer = events(&reply(body["messages"].as_array().unwrap()));
+            let mut reply = reply(body["messages"].as_array().unwrap());
             self.asked.lock().unwrap().push(body);
+            if let Reply::Hang(said) = &reply {
+                let first = {
+                    let mut hung = self.hung.lock().unwrap();
+                    let first = !hung.contains(said);
+                    hung.push(said.clone());
+                    first
+                };
+                if first {
+                    // Held open until the test is over.
+                    std::future::pending::<()>().await;
+                }
+                reply = Reply::Say("ok".into());
+            }
+            let answer = events(&reply);
             ("text/event-stream", answer)
         } else {
             let list =
@@ -104,6 +122,7 @@ pub fn text(content: &Value) -> String {
 enum Reply {
     Say(String),
     Call(String, String),
+    Hang(String),
 }
 
 fn reply(messages: &[Value]) -> Reply {
@@ -125,6 +144,7 @@ fn reply(messages: &[Value]) -> Reply {
     };
     match step[2..].split_once(' ').unwrap_or((&step[2..], "{}")) {
         ("say", words) => Reply::Say(words.into()),
+        ("hang", _) => Reply::Hang(said.clone()),
         (tool, arguments) => Reply::Call(tool.into(), arguments.into()),
     }
 }
@@ -133,6 +153,7 @@ fn events(reply: &Reply) -> String {
     static CALLS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let (delta, finish) = match reply {
         Reply::Say(words) => (json!({ "role": "assistant", "content": words }), "stop"),
+        Reply::Hang(_) => unreachable!("answered above"),
         Reply::Call(tool, arguments) => {
             let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let call = json!({ "index": 0, "id": format!("call_{call}"), "type": "function",

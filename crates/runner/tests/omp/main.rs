@@ -4,6 +4,7 @@
 #![allow(clippy::unwrap_used)]
 
 mod engine;
+mod guard;
 mod model;
 mod terminal;
 
@@ -50,27 +51,22 @@ impl World {
         })
     }
 
-    /// A person whose home in the product knows the scripted model.
+    /// Somebody new to the engine.
     pub fn person(&self) -> AccountId {
-        let person = AccountId::new();
-        self.give_model(person);
-        person
+        AccountId::new()
     }
 
-    pub fn give_model(&self, person: AccountId) {
-        let agent = self
-            .data
-            .join("people")
-            .join(person.0.to_string())
-            .join("home/agent");
-        std::fs::create_dir_all(&agent).unwrap();
-        std::fs::write(agent.join("models.yml"), self.model.listing()).unwrap();
+    /// Where the engine keeps what is one person's.
+    pub fn of(&self, person: AccountId) -> PathBuf {
+        self.data.join("people").join(person.0.to_string())
     }
 
+    /// A job on the scripted model.
     pub fn job(&self, approval: Approval, tools: &[&str]) -> Job {
         Job {
             folder: self.folder.clone(),
             settings: None,
+            models: Some(self.model.listing()),
             model: Some("scripted/scripted".into()),
             tools: tools.iter().map(|t| (*t).to_owned()).collect(),
             approval,
@@ -179,6 +175,11 @@ impl Heard {
             .map(|h| &h.event)
             .collect()
     }
+}
+
+/// A length of `sleep` of about `seconds` that no other test or suite on this computer uses, to find the process by.
+pub fn nap(seconds: u32) -> String {
+    format!("{seconds}.{}", uuid::Uuid::new_v4().as_u128() % 1_000_000_000)
 }
 
 /// The processes whose command holds `text`.
