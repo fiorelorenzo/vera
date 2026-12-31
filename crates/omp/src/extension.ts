@@ -7,6 +7,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { findScopedSettings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { cfgToolsApprovalMode } from "@oh-my-pi/pi-coding-agent/tools/settings";
+import { postmortem } from "@oh-my-pi/pi-utils";
 import { type Private, refused } from "./reach";
 
 /** The run, as the runner wrote it for this session. */
@@ -164,7 +165,12 @@ export default function vera(omp: Host) {
 	// do anything without asking: with the approval of the job back, omp judges each call by its input, and a call
 	// that would ask is refused, because nobody is there to answer a helper.
 	omp.on("session_start", async (_, ctx) => {
-		if (ctx.agent.kind !== "sub") return;
+		if (ctx.agent.kind !== "sub") {
+			// omp has two ways out when the program that drives it is gone: its input ends, and the session shuts down
+			// (below), or a write of its own fails first, and it leaves through here without ending the session.
+			if (mark) postmortem.register("vera", () => end(mark));
+			return;
+		}
 		cfgToolsApprovalMode.override(findScopedSettings(), config.approval);
 		await omp.setActiveTools(omp.getActiveTools().filter(n => config.helpers.includes(n)));
 	});
@@ -198,8 +204,7 @@ export default function vera(omp: Host) {
 			);
 		return { systemPrompt: [...event.systemPrompt, ...added] };
 	});
-	// omp's own end of a session stops what it supervises, not what a command left behind. This runs also when the
-	// program that drives omp is gone, because omp then loses its input and closes.
+	// omp's own end of a session stops what it supervises, not what a command left behind.
 	omp.on("session_shutdown", (_, ctx) => {
 		if (ctx.agent.kind === "main" && mark) end(mark);
 	});

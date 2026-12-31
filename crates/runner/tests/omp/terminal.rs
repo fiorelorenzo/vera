@@ -102,8 +102,10 @@ async fn a_runner_that_is_killed_leaves_nothing_and_goes_on_at_its_next_start() 
     } else {
         String::new()
     };
+    // Output that does not stop: omp is writing to the runner at the moment it dies, and leaves by another way.
+    let ticking = "(while /bin/sleep 0.05; do echo tick; done) &";
     chat.line(&format!(
-        "@@bash {{\"command\":\"{detach}/bin/sleep {behind} >/dev/null 2>&1 & /bin/sleep {waited}\"}}"
+        "@@bash {{\"command\":\"{detach}/bin/sleep {behind} >/dev/null 2>&1 & {ticking} /bin/sleep {waited}\"}}"
     ))
     .await;
     eventually("the commands run", || {
