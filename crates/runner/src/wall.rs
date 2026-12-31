@@ -887,10 +887,11 @@ impl Ground {
             Vec::new()
         };
         #[cfg(target_os = "linux")]
-        if walled && !self.limits.is_empty() {
-            if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR") {
-                env.push(("XDG_RUNTIME_DIR", runtime));
-            }
+        if walled
+            && !self.limits.is_empty()
+            && let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR")
+        {
+            env.push(("XDG_RUNTIME_DIR", runtime));
         }
         let proxy = proxy::serve(
             listener,
