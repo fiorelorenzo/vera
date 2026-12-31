@@ -16,7 +16,7 @@
 - **A rule goes in `crates/domain`, once.** Server and app both use it. Who may do what is `access::allows`; the rules of the database are a second wall behind it, never the only one and never left out.
 - **Everything people write is read and written inside `Database::seen_by`.** A new table gets row-level security, a policy for `vera_app`, and a test where the query forgets its condition and still returns nothing of others.
 - A migration that is on `main` is never edited: add another. Its tables belong to `vera_keeper`.
-- **The protocol is Rust.** Change `crates/protocol`, run `pnpm types`, commit what it writes. `packages/client/src/generated` is never edited.
+- **The protocol is Rust.** Change `crates/protocol`, or a type the page reads in `crates/domain` or `crates/device`, run `pnpm types`, commit what it writes. `packages/client/src/generated` is never edited.
 - The omp the product runs is `vera_omp::VERSION`, exactly that one.
 - When that version changes, run `bun scripts/omp-settings.mjs` (by hand, with bun's own binary), compare with the data file of before (`cargo run -p vera-settings --example compare -- <before.json>`) and give the new settings their line in `crates/settings/data/classification.jsonl`. One without a line stays hidden.
 - That omp reads what the product writes is proved with the real binary: `OMP_BIN=<omp> cargo test -p vera-settings --test omp -- --ignored`, free.
