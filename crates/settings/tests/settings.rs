@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used)]
 
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use vera_settings::{
     Audience, Catalog, Effective, Layers, Level, Mode, Refusal, Rule, Source, compare, config_file,
 };
@@ -87,19 +88,31 @@ fn a_locked_value_wins_over_the_person_and_the_machine() {
             (Level::Machine, &Refusal::Locked(id.into())),
         ]
     );
+    let team = BTreeMap::from([(id.to_owned(), lock)]);
     for level in [Level::Person, Level::Machine] {
         assert_eq!(
             catalog
-                .may_set(id, &json!("yolo"), level, Some(&lock))
+                .may_set(id, &json!("yolo"), level, &team)
                 .unwrap_err(),
             Refusal::Locked(id.into())
+        );
+        assert_eq!(
+            catalog
+                .may_set("tools.approval", &json!({"bash": "allow"}), level, &team)
+                .unwrap_err(),
+            Refusal::Locked("tools.approval".into())
         );
     }
     assert!(
         catalog
-            .may_set(id, &json!("write"), Level::Team, Some(&lock))
+            .may_set(id, &json!("write"), Level::Team, &team)
             .is_ok()
     );
+    // A team cannot store what the setting does not take.
+    assert!(matches!(
+        catalog.may_set(id, &json!("gone"), Level::Team, &team),
+        Err(Refusal::Value { .. })
+    ));
 }
 
 #[test]
@@ -112,11 +125,184 @@ fn a_lock_stays_when_its_value_is_no_longer_taken() {
         .insert(id.into(), rule(Mode::Locked, json!("gone")));
     layers.person.insert(id.into(), json!("yolo"));
     let (effective, ignored) = catalog.effective(&layers);
+    // The strictest value, not the looser one the product would start at.
     assert_eq!(
         of(&effective, id),
-        (Some(&json!("write")), Source::TeamLocked)
+        (Some(&json!("always-ask")), Source::TeamLocked)
     );
     assert_eq!(ignored.len(), 2);
+    assert_eq!(ignored[0].level, Level::Team);
+}
+
+#[test]
+fn a_lock_with_a_bad_value_falls_to_the_strictest_one() {
+    let catalog = Catalog::pinned().unwrap();
+    for (id, strictest) in [
+        ("web_search.enabled", json!(false)),
+        ("plan.enabled", json!(true)),
+        ("defaultThinkingLevel", json!("minimal")),
+        ("extensions", json!([])),
+    ] {
+        let mut layers = Layers::default();
+        layers
+            .team
+            .insert(id.into(), rule(Mode::Locked, json!("gone")));
+        let (effective, ignored) = catalog.effective(&layers);
+        if catalog.get(id).unwrap().class.who != Audience::Nobody {
+            assert_eq!(
+                of(&effective, id),
+                (Some(&strictest), Source::TeamLocked),
+                "{id}"
+            );
+        }
+        assert_eq!(ignored.len(), 1, "{id}");
+    }
+}
+
+#[test]
+fn a_lock_covers_what_the_locked_setting_governs() {
+    let catalog = Catalog::pinned().unwrap();
+    for (governor, locked, governed) in [
+        (
+            "tools.approvalMode",
+            json!("always-ask"),
+            vec![
+                ("tools.approval", json!({"bash": "allow"})),
+                (
+                    "bash.patterns",
+                    json!([{"match": "rm *", "approval": "allow"}]),
+                ),
+                ("bash.allowedEnvVars", json!(["CI"])),
+            ],
+        ),
+        (
+            "modelRoles",
+            json!({"default": "studio/one"}),
+            vec![
+                ("modelPresets", json!({"own": {"modelRoles": {}}})),
+                ("modelPreset", json!("own")),
+                ("task.agentModelOverrides", json!({"task": "studio/two"})),
+                ("prewalk.from", json!("studio/two")),
+                ("prewalk.into", json!("studio/two")),
+                ("prewalk.autoTarget", json!("studio/two")),
+            ],
+        ),
+    ] {
+        let mut layers = Layers::default();
+        for (id, value) in &governed {
+            layers.person.insert((*id).into(), value.clone());
+            layers.machine.insert((*id).into(), value.clone());
+        }
+        let (effective, ignored) = catalog.effective(&layers);
+        assert_eq!(ignored, [], "{governor}: free to choose while not locked");
+        assert_eq!(of(&effective, governed[0].0).1, Source::Machine);
+
+        layers
+            .team
+            .insert(governor.into(), rule(Mode::Locked, locked.clone()));
+        let (effective, ignored) = catalog.effective(&layers);
+        for (id, _) in &governed {
+            assert_eq!(of(&effective, id).1, Source::TeamLocked, "{id}");
+            for level in [Level::Person, Level::Machine] {
+                assert!(
+                    ignored
+                        .iter()
+                        .any(|i| i.level == level && i.why == Refusal::Locked((*id).into())),
+                    "{id} {level:?}"
+                );
+            }
+        }
+        // A default of the team locks nothing else.
+        layers
+            .team
+            .insert(governor.into(), rule(Mode::Default, locked));
+        assert_eq!(catalog.effective(&layers).1, [], "{governor}");
+    }
+}
+
+#[test]
+fn what_omps_rpc_mode_ignores_or_overrides_is_not_offered() {
+    let catalog = Catalog::pinned().unwrap();
+    for id in [
+        // RPC never turns plan mode on by itself.
+        "plan.enabled",
+        "plan.defaultOnStartup",
+        "plan.autosave",
+        "plan.autosaveDir",
+        // omp forces it on outside its terminal.
+        "launch.persist",
+        // Only the terminal interface runs these.
+        "features.yieldToAsk",
+        "compaction.idleEnabled",
+        "compaction.idleThresholdTokens",
+        "compaction.idleTimeoutSeconds",
+        "task.completionProbe",
+    ] {
+        let setting = catalog.get(id).unwrap();
+        assert_eq!(setting.class.who, Audience::Nobody, "{id}");
+        assert!(setting.class.why.is_some(), "{id} says why");
+    }
+    // The product builds its own "until a goal".
+    assert_eq!(
+        catalog
+            .may_set("goal.enabled", &json!(true), Level::Team, &BTreeMap::new())
+            .unwrap_err(),
+        Refusal::Decided("goal.enabled".into())
+    );
+}
+
+#[test]
+fn spending_more_or_removing_a_protection_is_confirmed() {
+    let catalog = Catalog::pinned().unwrap();
+    for (id, less, more) in [
+        ("defaultThinkingLevel", json!("low"), json!("max")),
+        ("modelRoles", json!({}), json!({"default": "paid/model"})),
+        ("modelPreset", json!("fast"), json!("best")),
+        (
+            "modelPresets",
+            json!({}),
+            json!({"best": {"modelRoles": {}}}),
+        ),
+        (
+            "task.agentModelOverrides",
+            json!({}),
+            json!({"task": "paid/model"}),
+        ),
+        (
+            "retry.fallbackChains",
+            json!({}),
+            json!({"default": ["paid/model"]}),
+        ),
+        ("modelProviderOrder", json!([]), json!(["paid"])),
+        ("prewalk.into", json!("@smol"), json!("paid/model")),
+        ("providers.cacheRetention", json!("short"), json!("long")),
+        (
+            "providers.openrouterVariant",
+            json!("default"),
+            json!("online"),
+        ),
+        ("images.describeForTextModels", json!(false), json!(true)),
+        ("ttsr.enabled", json!(true), json!(false)),
+        ("ttsr.judge", json!("on"), json!("off")),
+        ("plan.enabled", json!(true), json!(false)),
+        ("model.loopGuard.enabled", json!(true), json!(false)),
+        ("model.toolCallLoopGuard.enabled", json!(true), json!(false)),
+    ] {
+        let setting = catalog.get(id).unwrap();
+        assert!(setting.gives_more_power(Some(&less), Some(&more)), "{id}");
+    }
+}
+
+#[test]
+fn keeping_the_computer_awake_promises_nothing_about_the_lid() {
+    let catalog = Catalog::pinned().unwrap();
+    let options = &catalog.get("power.sleepPrevention").unwrap().class.options;
+    for text in options.values().flatten() {
+        assert!(
+            !text.contains("coperchio") && !text.contains("lid"),
+            "{text}"
+        );
+    }
 }
 
 #[test]
@@ -140,7 +326,7 @@ fn a_bad_value_is_refused_and_never_reaches_omp() {
         ("tools.restrictedFolders", json!(["  "])),
         ("tools.approvalMode", Value::Null),
     ] {
-        let refused = catalog.may_set(id, &value, Level::Team, None);
+        let refused = catalog.may_set(id, &value, Level::Team, &BTreeMap::new());
         assert!(
             matches!(refused, Err(Refusal::Value { .. })),
             "{id} {value}: {refused:?}"
@@ -156,7 +342,11 @@ fn a_bad_value_is_refused_and_never_reaches_omp() {
 #[test]
 fn what_is_hidden_decided_or_a_key_cannot_be_set() {
     let catalog = Catalog::pinned().unwrap();
-    let may = |id: &str, value: Value| catalog.may_set(id, &value, Level::Machine, None).err();
+    let may = |id: &str, value: Value| {
+        catalog
+            .may_set(id, &value, Level::Machine, &BTreeMap::new())
+            .err()
+    };
     assert_eq!(
         may("no.such", json!(1)),
         Some(Refusal::Unknown("no.such".into()))
@@ -194,7 +384,7 @@ fn omps_money_limits_are_off_whatever_anybody_stored() {
     for id in ["session.warnCost", "session.maxCost"] {
         assert_eq!(
             catalog
-                .may_set(id, &json!(5), Level::Team, None)
+                .may_set(id, &json!(5), Level::Team, &BTreeMap::new())
                 .unwrap_err(),
             Refusal::Decided(id.into())
         );
@@ -206,7 +396,7 @@ fn omps_money_limits_are_off_whatever_anybody_stored() {
     let (effective, ignored) = catalog.effective(&layers);
     assert_eq!(of(&effective, "session.maxCost"), (None, Source::Decided));
     assert_eq!(ignored.len(), 1);
-    // Written as unset, so a limit in a file of the person does not come through.
+    // Written as unset, so a limit in a file below does not come through.
     assert_eq!(
         written(&layers)["session"].get("maxCost"),
         Some(&Value::Null)
@@ -214,11 +404,26 @@ fn omps_money_limits_are_off_whatever_anybody_stored() {
 }
 
 #[test]
-fn the_reviewer_is_on_only_for_the_runs_that_need_it() {
-    let mut layers = Layers::default();
-    assert_eq!(written(&layers)["advisor"]["enabled"], json!(false));
-    layers.reviewer = true;
-    assert_eq!(written(&layers)["advisor"]["enabled"], json!(true));
+fn how_the_reviewer_works_is_set_and_whether_it_is_on_is_not() {
+    let catalog = Catalog::pinned().unwrap();
+    for (id, value) in [
+        ("advisor.reviewMode", json!("agent-end")),
+        ("advisor.reviewInterval", json!(3)),
+        ("advisor.syncBacklog", json!("strict")),
+        ("advisor.continueSeverity", json!("blocker")),
+    ] {
+        assert!(
+            catalog
+                .may_set(id, &value, Level::Team, &BTreeMap::new())
+                .is_ok(),
+            "{id}"
+        );
+    }
+    // The runner switches it on with `--advisor` for the runs that need it.
+    assert_eq!(
+        written(&Layers::default())["advisor"]["enabled"],
+        json!(false)
+    );
 }
 
 #[test]
@@ -246,7 +451,12 @@ fn what_belongs_to_a_machine_is_written_only_once_set() {
     let catalog = Catalog::pinned().unwrap();
     assert_eq!(
         catalog
-            .may_set("shellPath", &json!("/bin/zsh"), Level::Person, None)
+            .may_set(
+                "shellPath",
+                &json!("/bin/zsh"),
+                Level::Person,
+                &BTreeMap::new()
+            )
             .unwrap_err(),
         Refusal::OneMachine("shellPath".into())
     );
@@ -283,7 +493,7 @@ fn a_new_setting_stays_hidden_until_classified() {
     );
     assert_eq!(
         catalog
-            .may_set("todo.colour", &json!("blue"), Level::Team, None)
+            .may_set("todo.colour", &json!("blue"), Level::Team, &BTreeMap::new())
             .unwrap_err(),
         Refusal::Hidden("todo.colour".into())
     );
@@ -335,6 +545,16 @@ fn variables_that_would_pass_a_lock_are_named() {
     let catalog = Catalog::pinned().unwrap();
     let names: Vec<_> = catalog.environment().collect();
     assert!(names.contains(&"PI_EDIT_VARIANT"), "{names:?}");
+    // What omp reads outside its registry: the models of three roles, and more settings files.
+    for name in [
+        "PI_SMOL_MODEL",
+        "PI_SLOW_MODEL",
+        "PI_PLAN_MODEL",
+        "PI_CONFIG_FILES",
+        "PI_CACHE_RETENTION",
+    ] {
+        assert!(names.contains(&name), "{name}: {names:?}");
+    }
     // A variable of a hidden setting is omp's business.
     assert!(!names.contains(&"OMP_AUTH_BROKER_TOKEN"), "{names:?}");
 }

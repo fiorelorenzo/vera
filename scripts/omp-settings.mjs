@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
+import { checked } from "./integrity.mjs";
 
 const repository = resolve(import.meta.dirname, "..");
 
@@ -48,7 +49,12 @@ function generate(version, out) {
 		// The registry imports omp's native part, which is published ready built for the same version.
 		const leaf = `pi-natives-${process.platform}-${process.arch}`;
 		const archive = join(work, "natives.tgz");
-		run("curl", ["-fsSL", "-o", archive, `https://registry.npmjs.org/@oh-my-pi/${leaf}/-/${leaf}-${version}.tgz`]);
+		const about = run("curl", ["-fsSL", `https://registry.npmjs.org/@oh-my-pi/${leaf}/${version}`], {
+			stdio: ["ignore", "pipe", "inherit"],
+		});
+		const { dist } = JSON.parse(about);
+		run("curl", ["-fsSL", "-o", archive, dist.tarball]);
+		checked(readFileSync(archive), dist.integrity);
 		run("tar", ["xzf", archive, "-C", work]);
 		for (const file of readdirSync(join(work, "package")).filter((file) => file.endsWith(".node")))
 			writeFileSync(join(source, "packages/natives/native", file), readFileSync(join(work, "package", file)));

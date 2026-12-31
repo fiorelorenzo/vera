@@ -69,7 +69,7 @@ pub fn compare(before: &str, after: &str, classes: &str) -> Result<Changes, Load
         incomplete: catalog
             .settings()
             .iter()
-            .filter(|setting| !complete(setting))
+            .filter(|setting| !complete(setting, &catalog))
             .map(|setting| setting.id().to_owned())
             .collect(),
         changed: Vec::new(),
@@ -92,7 +92,7 @@ pub fn compare(before: &str, after: &str, classes: &str) -> Result<Changes, Load
 }
 
 /// Whether a line says all that the product needs about its setting.
-fn complete(setting: &Setting) -> bool {
+fn complete(setting: &Setting, catalog: &Catalog) -> bool {
     let class = &setting.class;
     let takes = |value: &Option<Value>| {
         value
@@ -102,6 +102,7 @@ fn complete(setting: &Setting) -> bool {
     if !takes(&class.fixed)
         || !takes(&class.start)
         || (class.fixed.is_some() && class.why.is_none())
+        || class.governs.iter().any(|id| catalog.get(id).is_none())
     {
         return false;
     }

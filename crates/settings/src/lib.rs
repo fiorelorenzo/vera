@@ -170,8 +170,14 @@ pub struct Class {
     /// What the product decides itself: nobody changes it. `null` decides that it has no value.
     #[serde(default, deserialize_with = "present")]
     pub fixed: Option<Value>,
-    /// Why the product decides it.
+    /// Why the product decides it, or does not offer it.
     pub why: Option<String>,
+    /// Settings that could undo this one: a team that locks it locks them too.
+    #[serde(default)]
+    pub governs: Vec<String>,
+    /// Variables omp reads for this setting that its registry does not name.
+    #[serde(default)]
+    pub variables: Vec<String>,
     /// Where the product starts, when not where omp does: it can be changed.
     pub start: Option<Value>,
     pub check: Option<Check>,
@@ -186,6 +192,10 @@ fn present<'de, D: Deserializer<'de>>(value: D) -> Result<Option<Value>, D::Erro
 pub struct Setting {
     pub omp: Known,
     pub class: Class,
+    /// The setting whose lock covers this one.
+    governor: Option<String>,
+    /// What a lock falls back to when its own value is not one the setting takes.
+    strictest: Option<Value>,
 }
 
 impl Setting {
@@ -196,6 +206,26 @@ impl Setting {
     /// Whether the product writes it for omp, because someone can set it or because it decides it.
     fn controlled(&self) -> bool {
         self.class.who != Audience::Nobody || self.class.fixed.is_some()
+    }
+
+    fn locked(&self, team: &BTreeMap<String, Rule>) -> bool {
+        [Some(&self.omp.id), self.governor.as_ref()]
+            .into_iter()
+            .flatten()
+            .any(|id| team.get(id).is_some_and(|rule| rule.mode == Mode::Locked))
+    }
+
+    /// The value that gives the least, where the classification says which way more is.
+    fn least(&self) -> Option<Value> {
+        let value = match self.class.power.as_ref()? {
+            Power::Order(order) => Value::from(order.first()?.as_str()),
+            Power::On => Value::Bool(false),
+            Power::Off => Value::Bool(true),
+            Power::Grow if self.omp.kind == Kind::Array => Value::Array(Vec::new()),
+            Power::Grow => Value::Object(Map::new()),
+            _ => return None,
+        };
+        self.validate(&value).ok().map(|()| value)
     }
 
     /// Whether `value` is one this setting takes.
@@ -365,8 +395,6 @@ pub struct Layers {
     pub person: BTreeMap<String, Value>,
     /// The exceptions of the machine omp is about to run on.
     pub machine: BTreeMap<String, Value>,
-    /// Whether this run has the reviewer: the product decides it for each run.
-    pub reviewer: bool,
 }
 
 /// Why a setting has the value it has.
@@ -429,6 +457,14 @@ impl Catalog {
             .enumerate()
             .map(|(at, known)| (known.id.clone(), at))
             .collect();
+        let governors: HashMap<String, String> = lines
+            .values()
+            .flat_map(|line| {
+                line.governs
+                    .iter()
+                    .map(|governed| (governed.clone(), line.id.clone()))
+            })
+            .collect();
         let settings = data
             .settings
             .into_iter()
@@ -439,7 +475,15 @@ impl Catalog {
                     class.who = Audience::Nobody;
                     class.fixed = None;
                 }
-                Setting { omp, class }
+                let governor = governors.get(&omp.id).cloned();
+                let mut setting = Setting {
+                    omp,
+                    class,
+                    governor,
+                    strictest: None,
+                };
+                setting.strictest = setting.least();
+                setting
             })
             .collect();
         Ok(Self {
@@ -474,17 +518,17 @@ impl Catalog {
         }
     }
 
-    /// Whether `value` may be stored at `level`, with what the team says about the setting. Who may act at a
-    /// level is not decided here.
+    /// Whether `value` may be stored at `level`, under the team's rules. Who may act at a level is not decided
+    /// here.
     pub fn may_set(
         &self,
         id: &str,
         value: &Value,
         level: Level,
-        team: Option<&Rule>,
+        team: &BTreeMap<String, Rule>,
     ) -> Result<&Setting, Refusal> {
         let setting = self.settable(id)?;
-        if level != Level::Team && team.is_some_and(|rule| rule.mode == Mode::Locked) {
+        if level != Level::Team && setting.locked(team) {
             return Err(Refusal::Locked(id.into()));
         }
         if level == Level::Person && setting.class.machine {
@@ -513,14 +557,9 @@ impl Catalog {
             .map(|setting| {
                 let class = &setting.class;
                 if let Some(fixed) = &class.fixed {
-                    let value = if layers.reviewer && setting.id() == "advisor.enabled" {
-                        Some(&Value::Bool(true))
-                    } else {
-                        Some(fixed).filter(|value| !value.is_null())
-                    };
                     return Effective {
                         setting,
-                        value,
+                        value: Some(fixed).filter(|value| !value.is_null()),
                         source: Source::Decided,
                     };
                 }
@@ -529,33 +568,33 @@ impl Catalog {
                     None => (setting.omp.default.as_ref(), Source::Omp),
                 };
                 let id = setting.id();
-                let rule = layers.team.get(id);
-                if let Some(rule) = rule
+                let locked = setting.locked(&layers.team);
+                if let Some(rule) = layers.team.get(id)
                     && rule.mode != Mode::Free
                 {
-                    // A lock stays a lock even when its value is no longer one the setting takes.
-                    if rule.mode == Mode::Locked {
-                        source = Source::TeamLocked;
-                    }
                     match setting.validate(&rule.value) {
-                        Ok(()) => {
-                            value = Some(&rule.value);
-                            if rule.mode == Mode::Default {
-                                source = Source::TeamDefault;
+                        Ok(()) => (value, source) = (Some(&rule.value), Source::TeamDefault),
+                        Err(why) => {
+                            // A lock never opens because its value stopped being one.
+                            if rule.mode == Mode::Locked {
+                                value = setting.strictest.as_ref().or(value);
                             }
+                            ignored.push(Ignored {
+                                level: Level::Team,
+                                why,
+                            });
                         }
-                        Err(why) => ignored.push(Ignored {
-                            level: Level::Team,
-                            why,
-                        }),
                     }
+                }
+                if locked {
+                    source = Source::TeamLocked;
                 }
                 for (level, stored, from) in [
                     (Level::Person, &layers.person, Source::Person),
                     (Level::Machine, &layers.machine, Source::Machine),
                 ] {
                     if let Some(own) = stored.get(id) {
-                        match self.may_set(id, own, level, rule) {
+                        match self.may_set(id, own, level, &layers.team) {
                             Ok(_) => (value, source) = (Some(own), from),
                             Err(why) => ignored.push(Ignored { level, why }),
                         }
@@ -574,17 +613,27 @@ impl Catalog {
     /// The environment variables that would win over the file: whoever starts omp takes them out of its
     /// environment, or a variable on a machine would pass a locked value.
     pub fn environment(&self) -> impl Iterator<Item = &str> {
-        self.settings
+        let settings = self
+            .settings
             .iter()
-            .filter(|setting| setting.controlled() && setting.omp.env_fallback.is_none())
-            .filter_map(|setting| setting.omp.env.as_deref())
+            .filter(|setting| setting.controlled())
+            .flat_map(|setting| {
+                let registry = setting.omp.env.as_deref();
+                registry
+                    .filter(|_| setting.omp.env_fallback.is_none())
+                    .into_iter()
+                    .chain(setting.class.variables.iter().map(String::as_str))
+            });
+        // Extra settings files, whose maps would add to ours.
+        std::iter::once("PI_CONFIG_FILES").chain(settings)
     }
 }
 
 /// The file omp reads with `--config`, above the person's and the project's own. It is JSON, which is YAML.
 ///
-/// A setting with no value is written as `null`, which omp reads as unset, so that a file of the person cannot
-/// supply one. omp still adds the entries of maps, and of the lists it merges, to those of the files below.
+/// A setting with no value is written as `null`, which omp reads as unset, so that a file below cannot supply
+/// one. So is an empty map, to which omp would add the entries of the files below. It adds them to a filled map
+/// too, and to a filled list it merges: its own settings folder has to be the product's, and empty.
 pub fn config_file(effective: &[Effective<'_>]) -> String {
     let mut file = Map::new();
     for entry in effective {
@@ -595,10 +644,13 @@ pub fn config_file(effective: &[Effective<'_>]) -> String {
         {
             continue;
         }
+        let value = entry
+            .value
+            .filter(|value| value.as_object().is_none_or(|map| !map.is_empty()));
         put(
             &mut file,
             entry.setting.id(),
-            entry.value.cloned().unwrap_or(Value::Null),
+            value.cloned().unwrap_or(Value::Null),
         );
     }
     Value::Object(file).to_string()
