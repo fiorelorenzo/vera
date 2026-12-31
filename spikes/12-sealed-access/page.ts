@@ -5,10 +5,11 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { join } from "node:path";
 import type { ServerWebSocket } from "bun";
-import { checkImage, tidy } from "./box";
+import { attempt, checkImage, tidy } from "./box";
 import { type Connected, signIn } from "./connect";
 import { daily } from "./daily";
 import { listed } from "./list";
+import { ours } from "./packet";
 import { screen } from "./relay";
 import { VIEW, type View } from "./space";
 import { Vault } from "./vault";
@@ -30,12 +31,13 @@ checkImage();
 await tidy(vault);
 const code = Buffer.from(randomBytes(18).toString("base64url"));
 
-type Signing = Awaited<ReturnType<typeof signIn>> & { view: View; screen: ReturnType<typeof screen> };
+type Signing = Awaited<ReturnType<typeof signIn>> & { view: View; screen: ReturnType<typeof screen>; where: { at: string } };
 type Phase =
 	| { at: "idle" }
 	/** The person is done: the address still shows how the sites are doing and removes everything, and nothing else. */
 	| { at: "closed" }
-	| { at: "opening" | "checking"; site: string }
+	| { at: "opening"; site: string }
+	| { at: "checking"; site: string; signing?: Signing }
 	| { at: "signing"; site: string; signing: Signing; stayed?: boolean }
 	| { at: "confirm"; site: string; connected: Connected };
 let phase: Phase = { at: "idle" };
@@ -43,8 +45,13 @@ let message = "";
 /** When the person last did something. A page left open somewhere does nothing by itself. */
 let acted = Date.now();
 const watching = new Set<ServerWebSocket<undefined>>();
+/** What happened and when, for whoever has to find out why. Never more of an address than origin and path. */
+const record = (line: string) => console.log(`${new Date().toISOString().slice(11, 19)} ${line.replace(/(https?:\/\/[^\s?#"']+)[?#][^\s"']*/g, "$1")}`);
+let since = Date.now();
 /** Where there is nothing to watch nobody stays connected. */
 const become = (next: Phase) => {
+	const site = "site" in next ? next.site : "site" in phase ? phase.site : "";
+	if (next.at !== phase.at) record(`${site}${site && ": "}${next.at}, after ${((Date.now() - since) / 1000).toFixed(1)} s of ${phase.at}`), (since = Date.now());
 	phase = next;
 	if (next.at === "idle" || next.at === "closed" || next.at === "confirm") for (const w of watching) w.close();
 };
@@ -58,41 +65,79 @@ const kept = (site: string) => {
 	const out = meta.checks.findLast(c => c.at > meta.connected)?.in === false;
 	return { connected: true, text: `Collegato il ${new Date(meta.connected).toLocaleDateString("it-IT")}: ${what}, ${size(meta.bytes)}.${out ? " Il sito ti ha disconnesso: non lo controllo più." : ""}`, checks: meta.checks.slice(-10).map(c => ({ when: new Date(c.at).toLocaleDateString("it-IT", { day: "numeric", month: "numeric" }), in: c.in })) };
 };
-const state = () => ({ phase: phase.at, site: "site" in phase ? phase.site : "", message, stayed: phase.at === "signing" && !!phase.stayed, sites: sites.map(s => ({ id: s.id, name: s.name, optional: !!s.optional, warning: s.warning ?? "", kept: kept(s.id) })) });
+/** The host the sign-in is on, when it is not the site's: what is typed there would be kept too. */
+const elsewhere = () => {
+	if (phase.at !== "signing") return "";
+	const { site, signing } = phase;
+	const host = URL.parse(signing.where.at)?.hostname;
+	return host && !ours(sites.find(s => s.id === site)!, host) ? host : "";
+};
+const state = () => ({ phase: phase.at, site: "site" in phase ? phase.site : "", elsewhere: elsewhere(), at: phase.at === "signing" ? phase.signing.where.at : "", message, stayed: phase.at === "signing" && !!phase.stayed, sites: sites.map(s => ({ id: s.id, name: s.name, optional: !!s.optional, warning: s.warning ?? "", kept: kept(s.id) })) });
+
+/** The longest a step may take, in seconds, before the person is told and it is given up. */
+const LONGEST = { opening: 90, checking: 360 };
+let going: AbortController | undefined;
+
+/** Ends whatever is under way, closes its browsers and says what happened. The next attempt starts from nothing. */
+const giveUp = async (why: string) => {
+	const was = phase;
+	going?.abort();
+	become({ at: "idle" });
+	message = why;
+	const signing = was.at === "signing" || was.at === "checking" ? was.signing : undefined;
+	await signing?.screen.stop();
+	await signing?.cancel();
+};
 
 /** A step that takes long runs by itself; the page asks how it goes. */
-const run = (site: string, step: () => Promise<void>) =>
-	step().catch(e => {
-		// Only what the program says: it never holds what was typed or what a site gave.
-		console.error(`${site}: ${(e as Error).message}`);
-		if (phase.at === "signing") void phase.signing.cancel();
-		become({ at: "idle" });
-		message = "Non è andata: il sito o il browser non hanno risposto. Riprova.";
-	});
+const run = (site: string, at: keyof typeof LONGEST, step: (given: AbortSignal) => Promise<void>) => {
+	const mine = (going = new AbortController());
+	const late = setTimeout(() => {
+		record(`${site}: failed, still ${at} after ${LONGEST[at]} s`);
+		void giveUp(at === "opening" ? `La pagina non si è aperta in ${LONGEST[at]} secondi: ho chiuso tutto. Riprova.` : `Il controllo non è finito in ${LONGEST[at] / 60} minuti: ho chiuso tutto. Riprova.`);
+	}, LONGEST[at] * 1000);
+	void attempt
+		.run(mine.signal, () => step(mine.signal))
+		.catch(e => {
+			if (mine.signal.aborted) return;
+			// Only what the program says: it never holds what was typed or what a site gave.
+			record(`${site}: failed while ${at}: ${(e as Error).message}`);
+			return giveUp(`Non è andata: ${/did not open/.test((e as Error).message) ? "il sito non ha risposto" : "il browser non ha risposto"}. Ho chiuso tutto: riprova.`);
+		})
+		.finally(() => clearTimeout(late));
+};
 
 const open = (id: string) => {
 	const site = sites.find(s => s.id === id);
 	if (!site || phase.at !== "idle") return;
 	become({ at: "opening", site: id });
 	message = "";
-	void run(id, async () => {
+	run(id, "opening", async given => {
 		const view = { ...VIEW };
-		const signing = await signIn(vault, PERSON, site, view);
-		const made: Signing = { ...signing, view, screen: screen(signing.box.cdp, signing.page, view) };
+		const where = { at: "" };
+		const signing = await signIn(vault, PERSON, site, view, at => ((where.at = at), record(`${id}: the page is at ${at}`)));
+		if (given.aborted) return signing.cancel();
+		const made: Signing = { ...signing, view, where, screen: screen(signing.box.cdp, signing.page, view) };
 		for (const w of watching) made.screen.watch(w);
 		become({ at: "signing", site: id, signing: made });
+		void signing.box.cdp.ended.then(() => {
+			if (phase.at !== "signing" || phase.signing !== made) return;
+			record(`${id}: failed while signing: the browser is gone`);
+			return giveUp("Il browser si è chiuso mentre entravi. Accedi di nuovo.");
+		});
 	});
 };
 
 const done = () => {
 	if (phase.at !== "signing") return;
 	const { signing, site, stayed } = phase;
-	become({ at: "checking", site });
+	become({ at: "checking", site, signing });
 	message = "";
-	void run(site, async () => {
+	run(site, "checking", async given => {
 		await signing.screen.stop();
 		// Pressed again after "I see what a stranger sees": their eyes will judge the picture.
-		const got = await signing.finish({ anyway: stayed }).catch(e => (void signing.cancel(), Promise.reject(e)));
+		const got = await signing.finish({ anyway: stayed });
+		if (given.aborted) return;
 		if ("stay" in got) {
 			// They go on where they were: a new view of the same browser, the old one is done with.
 			signing.screen = screen(signing.box.cdp, signing.page, signing.view);
@@ -103,6 +148,7 @@ const done = () => {
 	});
 };
 const judged = (site: string, got: Connected) => {
+	record(`${site}: ${got.how}, ${got.signed ? "signed in" : "not signed in"}`);
 	if (got.picture) become({ at: "confirm", site, connected: got });
 	else {
 		become({ at: "idle" });
@@ -119,8 +165,9 @@ const confirm = (yes: boolean) => {
 		return;
 	}
 	become({ at: "checking", site });
-	void run(site, async () => {
+	run(site, "checking", async given => {
 		const more = await connected.more();
+		if (given.aborted) return;
 		if (more) return judged(site, more);
 		vault.remove(PERSON, site);
 		judged(site, { ...connected, how: "folder", picture: undefined });
@@ -128,18 +175,12 @@ const confirm = (yes: boolean) => {
 };
 
 const cancel = async () => {
-	if (phase.at === "signing") {
-		const { signing } = phase;
-		become({ at: "idle" });
-		message = "Annullato.";
-		await signing.screen.stop();
-		await signing.cancel();
-	} else if (phase.at === "confirm") {
-		// What was sealed and then not confirmed is not kept.
-		vault.remove(PERSON, phase.site);
-		become({ at: "idle" });
-		message = "Annullato.";
-	}
+	if (phase.at === "idle" || phase.at === "closed") return;
+	// What was sealed and then not confirmed is not kept.
+	if (phase.at === "confirm") vault.remove(PERSON, phase.site);
+	// Sealed during the check that is being given up: not confirmed either.
+	if (phase.at === "checking" && Date.parse(vault.meta(PERSON, phase.site)?.connected || "0") >= since) vault.remove(PERSON, phase.site);
+	await giveUp("Annullato.");
 };
 
 // A sign-in left open holds a browser and keeps the others waiting. The repeat check runs while the program does.
@@ -169,7 +210,7 @@ const fromElsewhere = (r: Request, must: boolean) => {
 	return !from || URL.parse(`${from.protocol}//${host}`)?.host !== from.host;
 };
 
-Bun.serve({
+const server = Bun.serve({
 	hostname: "127.0.0.1",
 	port: PORT,
 	async fetch(r, server) {
@@ -231,6 +272,6 @@ Bun.serve({
 });
 // Written once the port is ours, so that a start that fails touches nothing.
 vault.write(join(vault.home, "page.pid"), String(process.pid));
-vault.write(address, `http://127.0.0.1:${PORT}/${code}/\n`);
+vault.write(address, `http://127.0.0.1:${server.port}/${code}/\n`);
 console.log(`The page is open. Its address is in ${address}`);
 void repeat();

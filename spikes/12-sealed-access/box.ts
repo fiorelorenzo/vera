@@ -1,4 +1,5 @@
 /** One Chromium in a container of its own, with a window on a virtual screen. Only the process that started it can speak to it. */
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync, rmSync } from "node:fs";
 import { networkInterfaces } from "node:os";
@@ -11,36 +12,86 @@ const within = <T>(ms: number, what: Promise<T>) => Promise.race([what, new Prom
 export const docker = (...args: string[]) => Bun.spawnSync(["docker", ...args]).stdout.toString().trim();
 type Heard = (method: string, params: any, session: string) => void;
 
+/** The channel to the browser is dead: nothing asked through it will be answered, not even how it is. */
+export class Silent extends Error {}
+/** The browser answers, but not this: the page it was asked of has most likely changed under the question. */
+export class Unanswered extends Error {
+	constructor(method: string) {
+		super(`the browser did not answer ${method}`);
+	}
+}
+/** While something waits the browser is asked how it is, this often; after this many without an answer it is gone. */
+const BEAT = 3000, MISSED = 6;
+
+/** Every question has an end. */
 export class Cdp {
 	#id = 0;
-	#waiting = new Map<number, { done(v: any): void; fail(e: Error): void }>();
+	#waiting = new Map<number, { method: string; until: number; done(v: any): void; fail(e: Error): void }>();
 	#listening = new Set<Heard>();
-	#gone = false;
+	#gone: Error | undefined;
+	#beating: Timer | undefined;
+	#missed = 0;
+	/** Before its first answer the browser is still starting, and silence says nothing. */
+	#answered = false;
+	#ending = Promise.withResolvers<void>();
+	/** Settles when the channel is no more. */
+	readonly ended = this.#ending.promise;
 	constructor(readonly write: (message: string) => void) {}
+	/** Nothing in here may throw: it would end the reading, and every later question would wait for its time. */
 	receive(message: string) {
-		const m = JSON.parse(message);
+		let m: any;
+		try {
+			m = JSON.parse(message);
+		} catch {
+			return console.error(`an unreadable message of ${message.length} characters from the browser`);
+		}
 		if (!m.id) {
-			for (const heard of this.#listening) heard(m.method, m.params, m.sessionId ?? "");
+			for (const heard of this.#listening) {
+				try {
+					heard(m.method, m.params, m.sessionId ?? "");
+				} catch (e) {
+					console.error(`${m.method} could not be followed: ${(e as Error).message}`);
+				}
+			}
 			return;
 		}
+		this.#answered = true;
+		this.#missed = 0;
 		const w = this.#waiting.get(m.id);
 		this.#waiting.delete(m.id);
+		if (!this.#waiting.size) this.#quiet();
 		m.error ? w?.fail(new Error(m.error.message)) : w?.done(m.result);
 	}
-	end() {
-		this.#gone = true;
-		for (const w of this.#waiting.values()) w.fail(new Error("the browser is gone"));
+	end(why: Error = new Error("the browser is gone")) {
+		this.#gone ??= why;
+		this.#quiet();
+		for (const w of this.#waiting.values()) w.fail(this.#gone);
 		this.#waiting.clear();
+		this.#ending.resolve();
 	}
 	listen(heard: Heard) {
 		this.#listening.add(heard);
 		return () => void this.#listening.delete(heard);
 	}
-	send(method: string, params: object = {}, session = ""): Promise<any> {
-		if (this.#gone) return Promise.reject(new Error("the browser is gone"));
+	#quiet() {
+		clearInterval(this.#beating);
+		this.#beating = undefined;
+		this.#missed = 0;
+	}
+	#beat() {
+		if (this.#answered && ++this.#missed > MISSED) return this.end(new Silent("the browser stopped answering"));
+		const now = Date.now();
+		for (const [id, w] of this.#waiting) if (now > w.until) this.#waiting.delete(id), w.fail(new Unanswered(w.method));
+		if (!this.#waiting.size) return this.#quiet();
+		// Its answer is nobody's: that it came is all that matters.
+		this.write(JSON.stringify({ id: ++this.#id, method: "Browser.getVersion" }));
+	}
+	send(method: string, params: object = {}, session = "", longest = 20_000): Promise<any> {
+		if (this.#gone) return Promise.reject(this.#gone);
 		const id = ++this.#id;
 		return new Promise((done, fail) => {
-			this.#waiting.set(id, { done, fail });
+			this.#waiting.set(id, { method, until: Date.now() + longest, done, fail });
+			this.#beating ??= setInterval(() => this.#beat(), BEAT);
 			this.write(JSON.stringify({ id, method, params, ...(session && { sessionId: session }) }));
 		});
 	}
@@ -67,6 +118,9 @@ export function checkImage(image = IMAGE) {
 	if (docker("image", "inspect", "-f", '{{ index .Config.Labels "vera.sealed" }}', image) !== now) throw new Error(`The image is not built from these files: docker build -t ${IMAGE} .`);
 }
 
+/** The attempt a browser is opened for: once given up, its browsers close and it opens no other. */
+export const attempt = new AsyncLocalStorage<AbortSignal>();
+
 /**
  * Starts the browser. There is one at a time for a vault: whoever asks second waits. Its folder is in memory and lives
  * no longer than its turn. `url` says where it is going: the invented sites of the checks are on this computer, and
@@ -74,7 +128,10 @@ export function checkImage(image = IMAGE) {
  */
 export async function openBox(vault: Vault, url: string, { folder, headless = false }: { folder?: Buffer | undefined; headless?: boolean } = {}) {
 	checkImage();
+	const given = attempt.getStore();
+	given?.throwIfAborted();
 	const release = await vault.hold("browser");
+	if (given?.aborted) release(), given.throwIfAborted();
 	const name = `${vault.containers}${randomBytes(4).toString("hex")}`;
 	let profile = "";
 	const kill = () => {
@@ -122,13 +179,14 @@ export async function openBox(vault: Vault, url: string, { folder, headless = fa
 			}
 		}
 		cdp.end();
-	})();
+	})().catch(e => cdp.end(new Silent(`the answers of the browser could not be read: ${e.message}`)));
 	process.on("exit", kill);
 	let closed = false;
 	/** With `keep`, gives back the folder as the browser left it. */
 	const close = async (keep = false) => {
 		if (closed) return;
 		closed = true;
+		given?.removeEventListener("abort", abandon);
 		try {
 			// Asked to close, Chromium writes what it keeps before it goes. With nothing to keep it is only taken away.
 			if (keep) await within(3000, cdp.send("Browser.close").catch(() => {}));
@@ -141,10 +199,13 @@ export async function openBox(vault: Vault, url: string, { folder, headless = fa
 			release();
 		}
 	};
-	const started = await within(30_000, cdp.send("Browser.getVersion").then(() => true, () => false));
+	const abandon = () => void close();
+	given?.addEventListener("abort", abandon);
+	const started = await cdp.send("Browser.getVersion", {}, "", 60_000).then(() => true, () => false);
 	if (!started) {
 		await close();
-		throw new Error(`The browser did not start. ${complaint}`);
+		given?.throwIfAborted();
+		throw new Silent(`the browser did not start ${complaint}`);
 	}
 	return { name, cdp, close };
 }

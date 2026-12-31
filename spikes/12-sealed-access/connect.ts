@@ -2,7 +2,7 @@
  * Connecting a site. The person signs in on a browser with an empty folder; what it then holds is captured, the browser
  * is closed, and the smallest packet that opens the site in a fresh space is looked for and sealed.
  */
-import { type Box, openBox } from "./box";
+import { attempt, type Box, openBox, Silent } from "./box";
 import { originsOf, inSpace, type Packet, save, withPacket } from "./open";
 import { judge, keep, type Look, own, ours, partsOf, PARTS, sentTo, type Site, smallest, type State } from "./packet";
 import { capture, newSpace, Page, restore, type View, VIEW } from "./space";
@@ -17,32 +17,57 @@ export type Connected = {
 	more(): Promise<Connected | false>;
 };
 
-export async function signIn(vault: Vault, person: string, site: Site, view = VIEW) {
-	const box = await openBox(vault, site.url);
-	// A site that does not answer must not leave a browser open, and the others waiting for it.
-	return started(vault, person, site, view, box).catch(async e => {
-		await box.close();
-		throw e;
+/** A browser whose channel died is closed by whoever held it, and the step is done again, once. */
+const again = <T>(step: () => Promise<T>) =>
+	step().catch(e => {
+		if (!(e instanceof Silent)) throw e;
+		console.log(`starting the browser again: ${e.message}`);
+		return step();
 	});
-}
 
-async function started(vault: Vault, person: string, site: Site, view: View, box: Box) {
+/** `moved` is told where the person's page is, origin and path, each time it changes: a site may leave by itself. */
+export const signIn = (vault: Vault, person: string, site: Site, view = VIEW, moved: (at: string) => void = () => {}) =>
+	again(async () => {
+		const box = await openBox(vault, site.url);
+		// A site that does not answer must not leave a browser open, and the others waiting for it.
+		return started(vault, person, site, view, box, moved).catch(async e => {
+			await box.close();
+			throw e;
+		});
+	});
+
+async function started(vault: Vault, person: string, site: Site, view: View, box: Box, moved: (at: string) => void) {
 	const { cdp } = box;
 	const origins = new Set<string>();
 	const tops = new Set<string>();
+	/** Where each window is, the last opened last. */
+	const windows = new Map<string, string>();
+	let at = "";
 	const note = (url: string) => {
-		if (url.startsWith("http")) origins.add(new URL(url).origin);
+		const to = URL.parse(url);
+		if (to?.protocol.startsWith("http")) origins.add(to.origin);
+		return to?.protocol.startsWith("http") ? to.origin + to.pathname : "";
+	};
+	const show = () => {
+		const now = [...windows.values()].at(-1) ?? "";
+		if (now && now !== at) moved((at = now));
 	};
 	cdp.listen((method, p) => {
 		// Popups too: a sign-in through another site often opens one.
-		if ((method === "Target.targetCreated" || method === "Target.targetInfoChanged") && p.targetInfo.type === "page") tops.add(p.targetInfo.targetId), note(p.targetInfo.url);
+		if ((method === "Target.targetCreated" || method === "Target.targetInfoChanged") && p.targetInfo.type === "page") {
+			tops.add(p.targetInfo.targetId);
+			const to = note(p.targetInfo.url);
+			if (to) windows.set(p.targetInfo.targetId, to), show();
+		}
+		if (method === "Target.targetDestroyed" && windows.delete(p.targetId)) show();
 		if (method === "Network.requestWillBeSent" && p.type === "Document" && tops.has(p.frameId)) note(p.request.url);
 	});
 	await cdp.send("Target.setDiscoverTargets", { discover: true });
 	const { targetInfos } = await cdp.send("Target.getTargets");
 	const page = await Page.attach(cdp, targetInfos.find((t: any) => t.type === "page").targetId, view);
 	tops.add(page.target);
-	await page.go(site.url);
+	// The person sees the page as it loads: nothing has to wait for it to be still.
+	await page.navigate(site.url);
 
 	/**
 	 * The person says they are in. Returns why not to go on, or what was made of it. `anyway` when the page cannot
@@ -62,7 +87,7 @@ async function started(vault: Vault, person: string, site: Site, view: View, box
 		await cdp.send("Storage.clearCookies");
 		await restore(cdp, "", { cookies: full.cookies, stores: {} });
 		const profile = (await box.close(true))!;
-		return keepIt(vault, person, site, { state: full, view, in: inLook, out: outLook, via: false, hosts }, profile);
+		return again(() => keepIt(vault, person, site, { state: full, view, in: inLook, out: outLook, via: false, hosts }, profile));
 	};
 	return { box, page, finish, cancel: () => box.close() };
 }
@@ -73,6 +98,8 @@ async function keepIt(vault: Vault, person: string, site: Site, full: Packet, pr
 	const checks = before?.checks ?? [];
 	const seal = async (packet: Packet, folder: Buffer | null, keepAll: boolean, again?: () => Promise<Connected | false>, box?: Box): Promise<Connected> => {
 		await vault.lend(person, site.id, async () => {
+			// What was given up is not sealed after all.
+			attempt.getStore()?.throwIfAborted();
 			vault.remove(person, site.id);
 			let bytes = save(vault, person, site.id, packet);
 			if (folder) bytes += vault.seal(person, site.id, "folder", folder);

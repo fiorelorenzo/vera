@@ -75,11 +75,11 @@ const holding = (where: string[], what: Iterable<string>) => where.filter(f => [
 const EXPECTED: Record<string, string> = { session: "cookies", persistent: "cookies", prefixed: "cookies", embed: "cookies", local: "local", indexeddb: "idb", worker: "idb,workers", marks: "cookies", rotating: "cookies", shop: "cookies and the sign-in service", bound: "a folder" };
 
 /** The person's page on a vault of its own, as a process apart. */
-async function startPage(name: string, listed: (string | Site)[], port = String(30000 + Math.floor(Math.random() * 20000))) {
+async function startPage(name: string, listed: (string | Site)[], { lose = "" } = {}) {
 	const home = join(scratch, name), list = join(scratch, `${name}.json`);
 	writeFileSync(list, JSON.stringify(listed.map(s => (typeof s === "string" ? world.site(s) : s))));
-	const env = { ...process.env, VERA_SEALED_HOME: join(home, "vault"), VERA_SEALED_KEYS: join(home, "keys"), VERA_SEALED_SITES: list, VERA_SEALED_PORT: port };
-	const server = Bun.spawn(["bun", join(import.meta.dir, "page.ts")], { env, stdout: "pipe", stderr: "pipe" });
+	const env = { ...process.env, VERA_SEALED_HOME: join(home, "vault"), VERA_SEALED_KEYS: join(home, "keys"), VERA_SEALED_SITES: list, VERA_SEALED_PORT: "0", VERA_SEALED_LOSE: lose };
+	const server = Bun.spawn(["bun", ...(lose ? ["--preload", join(import.meta.dir, "fault.ts")] : []), join(import.meta.dir, "page.ts")], { env, stdout: "pipe", stderr: "pipe" });
 	let output = "";
 	const read = async (from: ReadableStream<Uint8Array>) => {
 		for await (const chunk of from) output += new TextDecoder().decode(chunk);
@@ -91,10 +91,11 @@ async function startPage(name: string, listed: (string | Site)[], port = String(
 	const origin = url && new URL(url).origin;
 	/** As the page asks: a browser says where a request comes from. */
 	const ask = async (what: string, body?: object, from: string | null = origin) => fetch(`${url}${what}`, body ? { method: "POST", headers: { "content-type": "application/json", ...(from && { origin: from }) }, body: JSON.stringify(body) } : { headers: from && from !== origin ? { origin: from } : {} });
-	const until = async (phase: string) => {
-		for (let i = 0; i < 600; i++) {
-			if (((await (await ask("api/state")).json()) as any).phase === phase) return;
-			await Bun.sleep(100);
+	const state = async () => (await (await ask("api/state")).json()) as any;
+	const until = async (phase: string, seconds = 60) => {
+		for (const end = Date.now() + seconds * 1000; Date.now() < end; await Bun.sleep(100)) {
+			const now = await state();
+			if (now.phase === phase) return now;
 		}
 		throw new Error(`the page never got to ${phase}: ${output}`);
 	};
@@ -104,7 +105,7 @@ async function startPage(name: string, listed: (string | Site)[], port = String(
 		await reading;
 		printed.push(output);
 	};
-	return { server, env, home, url, file, ask, until, stop, vault: new Vault(env.VERA_SEALED_HOME, env.VERA_SEALED_KEYS), output: () => output };
+	return { server, env, home, url, file, ask, state, until, stop, vault: new Vault(env.VERA_SEALED_HOME, env.VERA_SEALED_KEYS), output: () => output };
 }
 /** Whether a screen is let in. */
 const screenAt = (url: string, origin = new URL(url).origin) =>
@@ -221,6 +222,98 @@ const checks: Record<string, () => Promise<string>> = {
 			rmSync(there.ram);
 		}
 		return "where the folder in memory is a link, or somebody else's, nothing is written there";
+	},
+	async "an answer that never comes does not hold the page"() {
+		const page = await startPage("lost", ["local"], { lose: "Target.getTargets" });
+		try {
+			await page.ask("api/open", { site: "local" });
+			const failed = await page.until("idle", 60);
+			need(failed.message.startsWith("Non è andata"), `it said: ${failed.message}`);
+			need(/local: failed .*did not answer Target\.getTargets/.test(page.output()), `the record: ${page.output()}`);
+			need(!running(page.vault), "the browser of the failed attempt is still running");
+			await page.ask("api/open", { site: "local" });
+			await page.until("signing", 60);
+		} finally {
+			await page.stop();
+		}
+		// Nothing at all comes back: the browser is closed and started again by itself.
+		const deaf = await startPage("deaf", ["local"], { lose: "answers" });
+		try {
+			await deaf.ask("api/open", { site: "local" });
+			await deaf.until("signing", 85);
+			need(deaf.output().includes("starting the browser again: the browser stopped answering"), `the record: ${deaf.output()}`);
+		} finally {
+			await deaf.stop();
+		}
+		// And a question to the page itself: the next one is asked to the page that is there.
+		const box = await openBox(vault, world.site("session").url);
+		try {
+			const here = await Page.open(box.cdp, await newSpace(box.cdp));
+			await here.go(world.site("session").url);
+			const write = box.cdp.write;
+			let lost = 0;
+			Object.assign(box.cdp, { write: (m: string) => (m.includes('"Runtime.evaluate"') && !lost++ ? undefined : write(m)) });
+			need((await within(30_000, here.look())).at.endsWith("/login") && lost, "the page was not looked at again");
+		} finally {
+			await box.close();
+		}
+		return "a lost question ends the attempt by itself, which says so, leaves no browser, and the next one opens; a silent browser is started again once; a question lost by a page is asked again";
+	},
+	async "Annulla while opening and while checking, and the next attempt starts clean"() {
+		const page = await startPage("annul", ["local"], { lose: "Target.getTargets" });
+		try {
+			await page.ask("api/open", { site: "local" });
+			await Bun.sleep(3000);
+			need((await page.state()).phase === "opening", "it was not held");
+			await page.ask("api/cancel", {});
+			need((await page.state()).phase === "idle", "Annulla did nothing while opening");
+			await Bun.sleep(1500);
+			need(!running(page.vault), "the browser is still running");
+			await page.ask("api/open", { site: "local" });
+			await page.until("signing", 40);
+			await page.ask("api/done", {});
+			await Bun.sleep(2500);
+			need((await page.state()).phase === "checking", `not checking: ${(await page.state()).phase}`);
+			await page.ask("api/cancel", {});
+			need((await page.state()).phase === "idle", "Annulla did nothing while checking");
+			await Bun.sleep(6000);
+			need((await page.state()).phase === "idle" && !page.vault.meta("person", "local"), "the check that was given up went on");
+			need(!running(page.vault), "a browser of the given up check is still running");
+			await page.ask("api/open", { site: "local" });
+			await page.until("signing", 40);
+		} finally {
+			await page.stop();
+		}
+		return "both can be given up at once; nothing is kept, no browser stays, and the next attempt opens";
+	},
+	async "every wait has a longest time"() {
+		const page = await startPage("longest", ["local"]);
+		// Something else keeps the one browser for ever.
+		const release = await page.vault.hold("browser");
+		try {
+			await page.ask("api/open", { site: "local" });
+			const gave = await page.until("idle", 120);
+			need(gave.message.includes("90 secondi"), `it said: ${gave.message}`);
+			need(/local: failed.*90 s/.test(page.output()), `the record: ${page.output()}`);
+		} finally {
+			release();
+			await page.stop();
+		}
+		return "a page that cannot open says so after 90 seconds";
+	},
+	async "a page that leaves for another sign-in is shown, and said"() {
+		const page = await startPage("leaves", ["shop"]);
+		try {
+			await page.ask("api/open", { site: "shop" });
+			await page.until("signing", 40);
+			let now: any;
+			for (let i = 0; i < 50 && !(now = await page.state()).elsewhere; i++) await Bun.sleep(200);
+			need(now.elsewhere === "id.localhost", `elsewhere: ${now.elsewhere}`);
+			need(/shop: the page is at http:\/\/id\.localhost:\d+\/authorize\n/.test(page.output()), `the record holds more than origin and path: ${page.output()}`);
+		} finally {
+			await page.stop();
+		}
+		return "the phone is told the host it went to; the record holds origin and path only";
 	},
 	async "a second page on the same vault does not take the place of the first"() {
 		const first = await startPage("twice", ["local"]);

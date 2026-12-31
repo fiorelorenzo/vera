@@ -45,6 +45,20 @@ Connecting a site takes 25 to 55 seconds, most of it starting browsers and openi
 - **Cookies with prefixes, secure and partitioned ones work on `http://*.localhost`,** so no certificate is needed for invented sites.
 - Opened once as a stranger on 31 December, six real sites served their page to this browser, through the gate. Some keep the address asked and draw the sign-in page seconds later, so the program waits until nothing loads and nothing changes.
 
+## The page that opened for ever
+
+On 31 December the page stayed on "Apro…" for more than five minutes on a real site: the browser answered others, and one question of ours was never answered. **The cause was not found.** It was not seen again in 300 openings of invented pages that leave by themselves, about 100 openings of the real site (55 of them sent to another service's sign-in while opening), the page left alone for an hour before the first one, thousands of questions across a change of process, or six minutes with processor and memory squeezed. Losing one answer on purpose gives exactly what was seen, so the page no longer depends on every answer:
+
+- **Every question has an end.** While something waits the browser is also asked how it is, every three seconds. When that goes unanswered the channel is dead: the browser is closed and the step is done again, once. When that is answered and the question is not, the page has changed: the new one is asked.
+- **Every wait of the person has a longest time,** 90 seconds to open and 6 minutes to check, then the page says what happened. "Annulla" is there while opening and checking too.
+- **Opening waits only for the page to start showing:** the person sees it load.
+- **A listener or a message that cannot be read no longer ends the reading** of everything after it.
+- **The program writes each step with its time** and why it failed, with no more of an address than origin and path.
+
+Under load a browser once took more than 30 seconds to start; it now has 60.
+
+A site that goes by itself to another service's sign-in is shown as it is, with a line that says that going on would keep that account too. It did this once and was not seen to do it again, so no address that stays was looked for.
+
 ## The agent
 
 It gets trial 7's two tools on one space. Every answer is cleaned of the values of the packet and of those the site gives while the job works; a picture is refused where the page shows one; words that are part of a hidden value cannot be searched or clicked, or the value could be guessed a letter at a time; only `http` addresses open.
@@ -86,6 +100,12 @@ The image carries a label with the hash of `Dockerfile`, `inside.ts` and `gate.t
 It writes the address, `http://127.0.0.1:8812/<code>/`, in a file only this user reads and prints where that file is. The code is new at every start. A proxy can serve the page under any host and path; it has to pass the host name it was asked for, in `Host` or `X-Forwarded-Host`, or requests are refused. Start it from your own terminal, not through an agent or a service that keeps logs.
 
 On the page, "Ho finito" ends the sign-ins: from then on the same address only shows how the sites are doing and "Cancella tutto", with no sign-in and no screen. To connect another site, stop the program and start it again. The program checks each packet once a day until it is stopped or its terminal closes. A site that signed the person out is not asked again. `bun daily.ts` does the same check once, by hand (`--all` also what was checked today). It writes down only in, out or not checked, and the size.
+
+```sh
+bun reach.ts
+```
+
+Before asking anyone to sign in: opens each site of the list signed out, five times, through the page on an empty vault, and says where each ended and whether it left by itself. Nothing is typed or kept. The last picture of each is in `/tmp/sealed-reach` (the system's folder for temporary files).
 
 ```sh
 bun wipe.ts

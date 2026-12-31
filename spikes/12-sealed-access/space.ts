@@ -1,6 +1,6 @@
 /** Pages of the browser, and what a space of it holds: read out, put into a fresh one. */
 import { join } from "node:path";
-import type { Cdp } from "./box";
+import { type Cdp, Silent, Unanswered } from "./box";
 import type { Cookie, Look, State } from "./packet";
 
 export type View = { width: number; height: number };
@@ -16,8 +16,8 @@ export class Page {
 	#status = 200;
 	#off: () => void = () => {};
 	private constructor(readonly cdp: Cdp, readonly target: string, readonly session: string) {}
-	send(method: string, params: object = {}) {
-		return this.cdp.send(method, params, this.session);
+	send(method: string, params: object = {}, longest?: number) {
+		return this.cdp.send(method, params, this.session, longest);
 	}
 	/** `context` empty is the browser's own, the one that is written to its folder. */
 	static async open(cdp: Cdp, context = "", view = VIEW) {
@@ -40,8 +40,8 @@ export class Page {
 	size(view: View) {
 		return this.send("Emulation.setDeviceMetricsOverride", { ...view, deviceScaleFactor: 2, mobile: false });
 	}
-	async run(expression: string): Promise<any> {
-		const { result, exceptionDetails } = await this.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+	async run(expression: string, longest?: number): Promise<any> {
+		const { result, exceptionDetails } = await this.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, longest);
 		if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
 		return result.value;
 	}
@@ -55,24 +55,44 @@ export class Page {
 		this.#moved = Date.now();
 		while (Date.now() < end) {
 			await Bun.sleep(100);
-			const now = await this.run(`document.readyState + location.href + document.title + (document.body?.innerText.length ?? 0)`).catch(() => "");
+			const now = await this.run(`document.readyState + location.href + document.title + (document.body?.innerText.length ?? 0)`, 3000).catch(e => {
+				if (e instanceof Silent) throw e;
+				return "";
+			});
 			if (now !== shown) (shown = now), (same = Date.now());
 			// Some requests never end: after five seconds of silence they do not count.
 			const quiet = Date.now() - this.#moved;
 			if (shown.startsWith("complete") && Date.now() - same > 1500 && quiet > (this.#busy.size ? 5000 : 1500)) return;
 		}
 	}
-	async go(url: string): Promise<Look> {
+	/** Asks for the page and waits only until it starts to show. */
+	async navigate(url: string) {
 		this.#busy.clear();
 		this.#status = 200;
-		const { errorText } = await this.send("Page.navigate", { url });
-		if (errorText) throw new Error(`the page did not open: ${errorText}`);
+		// Unanswered, the page that is there is the one to look at.
+		const got = await this.send("Page.navigate", { url }, 30_000).catch(e => {
+			if (e instanceof Unanswered) return {} as { errorText?: string };
+			throw e;
+		});
+		// Aborted: the site went elsewhere by itself while this was opening.
+		if (got.errorText && got.errorText !== "net::ERR_ABORTED") throw new Error(`the page did not open: ${got.errorText}`);
+	}
+	async go(url: string): Promise<Look> {
+		await this.navigate(url);
 		await this.settle();
 		return this.look();
 	}
+	/** A page may change under the question: then the new one is asked. */
 	async look(): Promise<Look> {
-		const seen = await this.run(`({ at: location.origin + location.pathname, title: document.title.replace(/^\\(\\d+\\+?\\)\\s*/, ""), form: [...document.querySelectorAll("input[type=password],input[type=email]")].some(e => e.checkVisibility({ visibilityProperty: true })) })`);
-		return { ...seen, status: this.#status };
+		for (let tries = 1; ; tries++) {
+			try {
+				const seen = await this.run(`({ at: location.origin + location.pathname, title: document.title.replace(/^\\(\\d+\\+?\\)\\s*/, ""), form: [...document.querySelectorAll("input[type=password],input[type=email]")].some(e => e.checkVisibility({ visibilityProperty: true })) })`, 5000);
+				return { ...seen, status: this.#status };
+			} catch (e) {
+				if (tries > 3 || e instanceof Silent) throw e;
+				await this.settle();
+			}
+		}
 	}
 	async picture(): Promise<Buffer> {
 		return Buffer.from((await this.send("Page.captureScreenshot", { format: "jpeg", quality: 70 })).data, "base64");
@@ -126,7 +146,7 @@ export async function cookies(cdp: Cdp, context: string): Promise<Cookie[]> {
 export async function capture(cdp: Cdp, context: string, origins: string[], wanted: (c: Cookie) => boolean): Promise<State> {
 	const state: State = { cookies: [], stores: {} };
 	await inOrigins(cdp, context, origins, async (helper, origin) => {
-		const kept = await helper.run(`(${store}).dump()`);
+		const kept = await helper.run(`(${store}).dump()`, 60_000);
 		if (kept.local.length || kept.idb.length || kept.workers.length) state.stores[origin] = kept;
 	});
 	// After the pages: opening them sends nothing, so the cookies are those the site left.
@@ -137,5 +157,5 @@ export async function capture(cdp: Cdp, context: string, origins: string[], want
 export async function restore(cdp: Cdp, context: string, state: State) {
 	const set = state.cookies.map(({ expires, ...c }) => (expires > 0 ? { ...c, expires } : c));
 	if (set.length) await cdp.send("Storage.setCookies", { cookies: set, ...scope(context) });
-	await inOrigins(cdp, context, Object.keys(state.stores), (helper, origin) => helper.run(`(${store}).load(${JSON.stringify(state.stores[origin])})`));
+	await inOrigins(cdp, context, Object.keys(state.stores), (helper, origin) => helper.run(`(${store}).load(${JSON.stringify(state.stores[origin])})`, 60_000));
 }

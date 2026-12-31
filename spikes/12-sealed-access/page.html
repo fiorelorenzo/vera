@@ -50,7 +50,7 @@
 	<p id="note" hidden></p>
 	<div id="view"><div id="tall"><canvas id="far"></canvas><canvas id="page"></canvas></div></div>
 </div>
-<div id="busy" hidden><p id="doing"></p></div>
+<div id="busy" hidden><p id="doing"></p><button id="stop">Annulla</button></div>
 <div id="confirm" hidden><h1>Sei ancora dentro?</h1><p>Ho chiuso tutto e ho riaperto il sito in uno spazio nuovo, con il solo accesso che ho conservato. Questa è la pagina.</p><img id="picture" alt="La pagina del sito riaperta"><button id="yes" class="first">Sì, sono dentro</button><button id="no">No, non sono dentro</button></div>
 <textarea id="keys" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Scrivi nella pagina"></textarea>
 <!-- A password goes through a password field, so that the phone's keyboard does not learn it. -->
@@ -142,7 +142,7 @@ function show(s) {
 	$("#doing").textContent = s.phase === "opening" ? `Apro ${names[s.site]}…` : "Chiudo il browser e cerco il più piccolo accesso che funziona. Può volerci un minuto.";
 	$("#name").textContent = names[s.site] ?? "";
 	$("#done").textContent = s.stayed ? "Sono dentro, controlla" : "Sono dentro";
-	for (const [at, text] of [[$("#message"), s.message], [$("#note"), s.phase === "signing" ? app.note || s.message || HINT : ""]]) at.hidden = !text, (at.textContent = text);
+	for (const [at, text] of [[$("#message"), s.message], [$("#note"), s.phase === "signing" ? app.note || (s.elsewhere ? `Ora la pagina è su ${s.elsewhere}, non su ${names[s.site]}. Se entri da qui, viene conservato anche quell'account. Se non vuoi, premi «Annulla».` : s.message || HINT) : ""]]) at.hidden = !text, (at.textContent = text);
 	$("#sites").replaceChildren(...s.sites.map(site => make("div", { className: "site", id: `site-${site.id}` },
 		...(done ? [] : [make("button", { textContent: site.kept?.connected ? "Accedi di nuovo" : "Accedi", onclick: () => ((app.note = ""), post("open", { site: site.id })) })]),
 		make("h2", { textContent: site.optional ? `${site.name} (facoltativo)` : site.name }),
@@ -181,10 +181,10 @@ $("#wipe").onclick = () => {
 addEventListener("resize", () => app.phase === "signing" && size());
 
 $("#done").onclick = () => post("done");
-$("#cancel").onclick = () => post("cancel");
+$("#cancel").onclick = $("#stop").onclick = () => post("cancel");
 $("#yes").onclick = () => post("confirm", { yes: true });
 $("#no").onclick = () => post("confirm", { yes: false });
-$("#back").onclick = () => send({ type: "back" });
+$("#back").onclick = () => ((app.note = ""), send({ type: "back" }));
 // Through the password field, whatever is written: in a frame nothing tells which field this is.
 $("#keyboard").onclick = () => write(secret, "");
 $("#address").onclick = () => {
