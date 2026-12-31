@@ -438,6 +438,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "43e7eabd7bc4da18c621ff9b7b3c6709f373bc4894616cdc37a72d4cf98b5e88"
 dependencies = [
  "hybrid-array",
+ "zeroize",
 ]
 
 [[package]]
@@ -642,6 +643,7 @@ dependencies = [
  "cipher",
  "cpufeatures 0.3.2",
  "rand_core 0.10.1",
+ "zeroize",
 ]
 
 [[package]]
@@ -654,6 +656,7 @@ dependencies = [
  "chacha20",
  "cipher",
  "poly1305",
+ "zeroize",
 ]
 
 [[package]]
@@ -1002,6 +1005,7 @@ dependencies = [
  "const-oid",
  "crypto-common 0.2.2",
  "ctutils",
+ "zeroize",
 ]
 
 [[package]]
@@ -4924,9 +4928,12 @@ dependencies = [
  "stringprep",
  "thiserror 2.0.28",
  "tokio",
+ "tracing",
+ "tracing-subscriber",
  "uuid",
  "vera-domain",
  "vera-protocol",
+ "vera-vault",
 ]
 
 [[package]]
@@ -5031,6 +5038,20 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.28",
  "vera-omp",
+]
+
+[[package]]
+name = "vera-vault"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "chacha20poly1305",
+ "getrandom 0.4.4",
+ "sha2",
+ "thiserror 2.0.28",
+ "uuid",
+ "vera-protocol",
+ "zeroize",
 ]
 
 [[package]]
