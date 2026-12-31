@@ -3,11 +3,8 @@
 //!
 //! A removed computer is cut at once, and so is one whose line another connection has taken.
 
-use super::{Shared, shared::Account};
-use crate::{
-    App,
-    limit::{Bucket, Rate},
-};
+use super::{Shared, shared::Seat};
+use crate::App;
 use axum::{
     extract::{
         State, WebSocketUpgrade,
@@ -40,11 +37,8 @@ const SEEN_EVERY: Duration = Duration::from_secs(5);
 const SILENCE: Duration = Duration::from_secs(20);
 /// A computer not noted for this long is off: whoever served it is gone.
 const LOST_AFTER: Duration = Duration::from_secs(20);
-/// What a runner says, a second. Past this it is read more slowly.
-const SAYS: Rate = Rate {
-    burst: 2000.0,
-    a_second: 200.0,
-};
+/// What a line of a computer is closed with when another takes its place.
+const TAKEN: &str = "this computer was removed, or connected again";
 /// The wait before the database is asked again when it had no room.
 const BUSY_AGAIN: Duration = Duration::from_millis(200);
 
@@ -101,7 +95,7 @@ struct Link {
     socket: WebSocket,
     db: Database,
     runner: Runner,
-    account: Arc<Account>,
+    seat: Seat,
     /// Tells this connection from another of the same computer.
     line: Uuid,
     /// Orders given on this connection, which are not given again on it.
@@ -115,11 +109,16 @@ async fn serve(
     notes: broadcast::Receiver<Note>,
     shared: Arc<Shared>,
 ) {
+    let Some(seat) = shared.line(runner.account, runner.computer, (close_code::POLICY, TAKEN))
+    else {
+        // No room in this process: the runner tries again.
+        return;
+    };
     let mut link = Link {
         socket,
         db,
         runner,
-        account: shared.account(runner.account),
+        seat,
         line: Uuid::new_v4(),
         sent: HashSet::new(),
     };
@@ -151,6 +150,7 @@ macro_rules! turn {
         loop {
             let done = {
                 let _turn = $link
+                    .seat
                     .account
                     .turns
                     .acquire()
@@ -172,7 +172,7 @@ impl Link {
         mut notes: broadcast::Receiver<Note>,
     ) -> Result<std::convert::Infallible, End> {
         let first = time::timeout(HELLO_WITHIN, self.next()).await;
-        let missing = match first.map_err(|_| End::Left)?? {
+        let missing = match first.map_err(|_| End::Left)??.map(|(said, _)| said) {
             Some(FromRunner::Hello { protocol, missing }) if protocol >= VERSION => missing,
             Some(FromRunner::Hello { .. }) => {
                 let why = Refusal::Outdated;
@@ -199,17 +199,19 @@ impl Link {
         let mut seen = time::interval(SEEN_EVERY);
         seen.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let mut heard = Instant::now();
-        let mut says = Bucket::new(SAYS, Instant::now());
+        let mut closing = self.seat.closing.subscribe();
         loop {
             tokio::select! {
                 frame = self.socket.next() => {
                     heard = Instant::now();
-                    if let Some(said) = read(frame)? {
-                        while !says.take(Instant::now()) {
-                            time::sleep(Duration::from_millis(5)).await;
-                        }
+                    if let Some((said, bytes)) = read(frame)? {
+                        time::sleep(self.seat.account.heard(Instant::now(), bytes)).await;
                         self.take(said).await?;
                     }
+                }
+                why = async { closing.wait_for(Option::is_some).await.ok().and_then(|why| *why) } => {
+                    let (code, reason) = why.ok_or(End::Left)?;
+                    return Err(End::Close(code, reason));
                 }
                 note = notes.recv() => self.hear(note.map_err(|_| AGAIN)?).await?,
                 _ = seen.tick() => {
@@ -224,10 +226,7 @@ impl Link {
 
     async fn still_mine(&mut self) -> Result<(), End> {
         if !self.db.seen(self.runner, self.line).await? {
-            return Err(End::Close(
-                close_code::POLICY,
-                "this computer was removed, or connected again",
-            ));
+            return Err(End::Close(close_code::POLICY, TAKEN));
         }
         Ok(())
     }
@@ -376,7 +375,7 @@ impl Link {
     }
 
     /// The next message, or nothing for a frame that carries none.
-    async fn next(&mut self) -> Result<Option<FromRunner>, End> {
+    async fn next(&mut self) -> Result<Option<(FromRunner, usize)>, End> {
         read(self.socket.next().await)
     }
 
@@ -389,10 +388,11 @@ impl Link {
     }
 }
 
-fn read(frame: Option<Result<Message, axum::Error>>) -> Result<Option<FromRunner>, End> {
+/// The message of a frame and its length in bytes.
+fn read(frame: Option<Result<Message, axum::Error>>) -> Result<Option<(FromRunner, usize)>, End> {
     match frame {
         Some(Ok(Message::Text(text))) => serde_json::from_str(&text)
-            .map(Some)
+            .map(|said| Some((said, text.len())))
             .map_err(|_| End::Close(close_code::POLICY, "not a message of the protocol")),
         Some(Ok(Message::Ping(_) | Message::Pong(_))) => Ok(None),
         Some(Ok(Message::Binary(_))) => Err(End::Close(close_code::UNSUPPORTED, "text only")),

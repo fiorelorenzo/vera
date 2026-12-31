@@ -7,6 +7,7 @@ use crate::{
     stage::with_agent,
 };
 use futures_util::{SinkExt, StreamExt};
+use sqlx::Connection;
 use std::time::Duration;
 use tokio::{net::TcpStream, time};
 use tokio_tungstenite::{
@@ -486,8 +487,81 @@ async fn an_agent_does_no_more_than_its_person_and_less_where_it_is_limited() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_computer_fills_only_so_much_and_holds_only_so_many_lines() {
+    let mut s = story().await;
+    let talk = s.talk;
+    let whole = |step: &str| FromRunner::Whole {
+        conversation: talk,
+        lease: 1,
+        step: step.into(),
+        part: vera_protocol::runner::Part::Output,
+        from: 0,
+        text: "x".repeat(1000),
+    };
+    let step = |step: &str| What::Step {
+        step: step.into(),
+        tool: "bash".into(),
+        intent: None,
+        input: "ls".into(),
+        more: false,
+    };
+    let kept = async |t: &Fresh| {
+        let (input, output) = t.db.detail(s.luca, talk, "vero").await.unwrap();
+        let (_, invented) = t.db.detail(s.luca, talk, "inventato").await.unwrap();
+        assert!(input.is_none() && invented.is_none());
+        output.map_or(0, |o| o.len())
+    };
+    // The whole of a step that never was is let go, and of one that is it is kept.
+    s.fake.report(talk, 1, 2, step("vero")).await;
+    assert!(s.fake.confirmed().await);
+    for name in ["inventato", "vero"] {
+        s.fake.send(&whole(name)).await;
+        s.fake
+            .until(|said| matches!(said, ToRunner::Stored { upto: 1000, .. }).then_some(()))
+            .await;
+    }
+    assert_eq!(kept(&s.t).await, 1000);
+    // With the conversation nearly full, nothing more is kept, and the runner is not held up.
+    let mut admin = sqlx::PgConnection::connect_with(&s.t.place).await.unwrap();
+    sqlx::query("update conversation set kept = $2 where id = $1")
+        .bind(talk.0)
+        .bind(vera_database::MOST_KEPT - 100)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    s.fake.report(talk, 1, 3, step("tardi")).await;
+    assert!(s.fake.confirmed().await);
+    s.fake.report(talk, 1, 4, notice(&"n".repeat(100))).await;
+    assert!(s.fake.confirmed().await);
+    let all = events(&s.t, s.luca, talk).await;
+    assert!(!all.contains(&step("tardi")) && !all.contains(&notice(&"n".repeat(100))));
+
+    // Nine computers of one person at once: the first that connected is put out, and only it.
+    let mut lines = Vec::new();
+    for n in 0..8 {
+        let (_, token) =
+            s.t.db
+                .add_computer(s.luca, &format!("Fisso {n}"))
+                .await
+                .unwrap();
+        lines.push(Fake::connect(&s.server, &token).await.unwrap());
+    }
+    s.fake.closed().await;
+    s.t.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_query_without_its_condition_gives_nothing_of_others() {
     let mut s = story().await;
+    let step = What::Step {
+        step: "call_1".into(),
+        tool: "bash".into(),
+        intent: None,
+        input: "ls".into(),
+        more: false,
+    };
+    s.fake.report(s.talk, 1, 2, step).await;
+    assert!(s.fake.confirmed().await);
     s.fake
         .send(&FromRunner::Whole {
             conversation: s.talk,
@@ -502,7 +576,7 @@ async fn a_query_without_its_condition_gives_nothing_of_others() {
         .until(|said| matches!(said, ToRunner::Stored { .. }).then_some(()))
         .await;
     let (paolo, _, _) = with_agent(&s.t, "Paolo").await;
-    for table in ["agent", "computer", "command", "request", "detail"] {
+    for table in ["agent", "computer", "command", "request", "detail", "step"] {
         for (who, sees) in [(s.luca, true), (paolo, false)] {
             let mut tx = s.t.db.seen_by(who).await.unwrap();
             let owned = match table {
