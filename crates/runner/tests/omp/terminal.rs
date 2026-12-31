@@ -209,6 +209,9 @@ async fn nothing_of_the_persons_own_omp_is_in_a_session() {
     world.give_model(DEVELOPER);
     let theirs = world.data.parent().unwrap().join("theirs");
     plant(&theirs, &world.folder, &world.model.listing());
+    // And above both the data of the runner and the folder of the job, where omp looks for instructions too.
+    let above = world.data.parent().unwrap();
+    plant(above, above, &world.model.listing());
     let agent = theirs.join(".omp/agent");
     let environment: [(&str, &Path); 3] = [
         ("HOME", &theirs),
@@ -265,4 +268,5 @@ async fn nothing_of_the_persons_own_omp_is_in_a_session() {
         .collect();
     assert_eq!(tools, ["read", "bash"]);
     assert_eq!(marks(&theirs), Vec::<String>::new());
+    assert_eq!(marks(world.data.parent().unwrap()), Vec::<String>::new());
 }

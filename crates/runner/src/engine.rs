@@ -24,6 +24,8 @@ use vera_protocol::{AccountId, ConversationId};
 
 /// How many times in a row a lost turn is taken up again, so that one that brings omp down does not go round for ever.
 const TRIES: u8 = 2;
+/// The settings of the product, in the data folder, for the jobs that bring none.
+const SETTINGS_FILE: &str = "settings.yml";
 
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -39,6 +41,9 @@ pub struct Config {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Job {
     pub folder: PathBuf,
+    /// A ready configuration file with the settings of the run, see [`Setup::settings`]. [`vera_omp::SETTINGS`] when
+    /// absent.
+    pub settings: Option<PathBuf>,
     /// As omp names it, `provider/model`.
     pub model: Option<String>,
     pub tools: Vec<String>,
@@ -121,6 +126,7 @@ impl Engine {
         if lock.try_lock().is_err() {
             return Err(Error::Taken(data));
         }
+        std::fs::write(data.join(SETTINGS_FILE), vera_omp::SETTINGS)?;
         let owner = data.display().to_string();
         let ending = owner.clone();
         tokio::task::spawn_blocking(move || vera_omp::end_owned(&ending))
@@ -484,6 +490,10 @@ impl Engine {
             saved: conversation.folder.join("session"),
             conversation: conversation.id.0,
             folder: job.folder.clone(),
+            settings: job
+                .settings
+                .clone()
+                .unwrap_or_else(|| self.0.config.data.join(SETTINGS_FILE)),
             model: job.model.clone(),
             tools: job.tools.clone(),
             approval: job.approval,

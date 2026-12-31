@@ -3,7 +3,7 @@ use std::{collections::HashSet, time::Duration};
 use tokio::task::JoinSet;
 use vera_protocol::ConversationId;
 use vera_runner::{
-    Answer, Approval, Config, Decision, Ending, Engine, Error, Event, HelperState, Note,
+    Answer, Approval, Config, Decision, Ending, Engine, Error, Event, HelperState, Job, Note,
 };
 
 const LONG: Duration = Duration::from_secs(120);
@@ -150,6 +150,50 @@ async fn words_arrive_as_written() {
     assert!(!asked.contains("INSIDE-THE-FILE"), "a file was opened");
     let files: Vec<_> = std::fs::read_dir(&world.folder).unwrap().collect();
     assert_eq!(files.len(), 1, "something ran: {files:?}");
+    engine.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_takes_the_settings_of_its_file_and_no_others() {
+    let Some(world) = World::new().await else {
+        return;
+    };
+    let person = world.person();
+    // A setting that shows in what the model receives, and two a session cannot do with.
+    let settings = world.folder.join("run.yml");
+    std::fs::write(
+        &settings,
+        r#"{"tools":{"intentTracing":true,"commands":true},"magicKeywords":{"enabled":true}}"#,
+    )
+    .unwrap();
+    // omp would add what its own file says, whatever we give it.
+    let own = world
+        .data
+        .join("people")
+        .join(person.0.to_string())
+        .join("home/agent/config.yml");
+    std::fs::write(&own, "advisor:\n  enabled: true\n").unwrap();
+    let (engine, mut heard) = world.engine(LONG).await;
+    let conversation = ConversationId::new();
+    let job = Job {
+        settings: Some(settings),
+        ..world.job(Approval::Never, &["read", "bash"])
+    };
+    engine
+        .say(person, conversation, &job, "ultrathink about it")
+        .await
+        .unwrap();
+    heard.settled(conversation).await;
+    let asked = world.model.asked();
+    assert_eq!(asked.len(), 1);
+    let tools = asked[0]["tools"].as_array().unwrap();
+    assert_eq!(tools.len(), 2);
+    assert!(
+        tools[0]["function"]["parameters"]["properties"]["i"].is_object(),
+        "{tools:#?}"
+    );
+    assert!(!asked[0].to_string().contains("<system-notice>"));
+    assert!(!own.exists());
     engine.shutdown().await;
 }
 

@@ -12,7 +12,7 @@ mod session;
 pub use event::*;
 pub use process::end_owned;
 pub use saved::{Saved, saved};
-pub use session::{Session, Setup};
+pub use session::{SETTINGS, Session, Setup};
 
 use std::{io, path::Path, process::Stdio, time::Duration};
 use tokio::{process::Command, time::timeout};

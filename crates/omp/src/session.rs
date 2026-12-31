@@ -32,28 +32,38 @@ use uuid::Uuid;
 /// Our side of every session, written into the home of the product and loaded by omp.
 const EXTENSION: &str = include_str!("extension.ts");
 
-/// Over the defaults of omp, and over anything it could read elsewhere.
-const SETTINGS: &str = r#"{
+/// The settings of the product, for a run that is given no others: see [`Setup::settings`]. YAML, written as JSON.
+pub const SETTINGS: &str = r#"{
   "advisor": { "enabled": false },
   "autolearn": { "enabled": false },
   "bash": { "direnv": "off" },
   "collab": { "autoStart": "off" },
   "composer": { "predictions": false },
-  "dev": { "autoqa": false, "perfSampling": false },
+  "dev": { "perfSampling": false },
   "goal": { "enabled": false },
-  "launch": { "enabled": false },
-  "lsp": { "enabled": false, "shared": false },
-  "magicKeywords": { "enabled": false },
+  "lsp": { "enabled": false },
   "marketplace": { "autoUpdate": "off" },
-  "mcp": { "enableProjectConfig": false, "shared": false },
+  "mcp": { "enableProjectConfig": false },
   "memory": { "backend": "off" },
   "providers": { "cacheWarming": "streaming" },
   "recap": { "enabled": false },
+  "skills": { "enabled": false },
   "startup": { "checkUpdate": false, "setupWizard": false },
-  "task": { "crossInstance": false },
   "telemetry": { "otlpExportEnabled": false },
-  "tools": { "commands": false },
   "update": { "auto": false }
+}"#;
+
+/// What a session relies on, over whatever the settings of the run say: a tool outside the list would escape the check
+/// of the tools, a magic word would add words of omp to the person's, and a daemon or a neighbour would outlive the
+/// session or let it see another.
+const NEEDED: &str = r#"{
+  "dev": { "autoqa": false },
+  "launch": { "enabled": false },
+  "lsp": { "shared": false },
+  "magicKeywords": { "enabled": false },
+  "mcp": { "shared": false },
+  "task": { "crossInstance": false },
+  "tools": { "commands": false }
 }"#;
 
 /// The only variables of the runner a session gets: what a program needs to run, and the way to the network. Nothing
@@ -108,7 +118,11 @@ pub struct Setup {
     pub conversation: Uuid,
     /// Where the job works.
     pub folder: PathBuf,
-    /// As omp names it, `provider/model`. omp's default of the product's home when absent.
+    /// A ready configuration file: the settings of this run, as omp reads them with `--config`.
+    pub settings: PathBuf,
+    /// The next three are flags of omp, which win over the file: derive them from the same effective values.
+    ///
+    /// As omp names it, `provider/model`. The one of the settings when absent.
     pub model: Option<String>,
     /// The tools of the job: exactly these, or the session does not start.
     pub tools: Vec<String>,
@@ -313,13 +327,16 @@ struct Files {
     work: PathBuf,
     extension: PathBuf,
     settings: PathBuf,
+    needed: PathBuf,
 }
 
 async fn prepare(setup: &Setup) -> Result<Files, Error> {
     let work = setup.home.join("vera");
     let files = Files {
         extension: work.join("extension.ts"),
-        settings: work.join("settings.yml"),
+        // omp is started elsewhere, and a relative path would be read from there.
+        settings: std::path::absolute(&setup.settings)?,
+        needed: work.join("needed.yml"),
         work,
     };
     // Sign-ins live in the home: nobody else of the computer reads it.
@@ -332,7 +349,23 @@ async fn prepare(setup: &Setup) -> Result<Files, Error> {
     private.create(&files.work).await?;
     private.create(&setup.saved).await?;
     write(&files.extension, EXTENSION).await?;
-    write(&files.settings, SETTINGS).await?;
+    write(&files.needed, NEEDED).await?;
+    // omp adds what its own file lists to ours: the home of the product has none.
+    for own in ["config.yml", "config.yaml", "settings.json"] {
+        match tokio::fs::remove_file(setup.home.join("agent").join(own)).await {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
+            _ => {}
+        }
+    }
+    if !tokio::fs::metadata(&files.settings)
+        .await
+        .is_ok_and(|f| f.is_file())
+    {
+        return Err(Error::Start(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("there is no settings file {}", files.settings.display()),
+        )));
+    }
     if !tokio::fs::metadata(&setup.folder)
         .await
         .is_ok_and(|f| f.is_dir())
@@ -400,7 +433,8 @@ fn command(setup: &Setup, files: &Files) -> Command {
     };
     let conversation = setup.conversation.to_string();
     let listed = setup.tools.join(",");
-    let arguments: [OsString; 24] = [
+    // No flag says what the settings can say: a flag would win over them.
+    let arguments: [OsString; 20] = [
         "--mode".into(),
         "rpc-ui".into(),
         // The folder of the job may hold settings, prompts and code for omp: none of them is ours.
@@ -409,15 +443,12 @@ fn command(setup: &Setup, files: &Files) -> Command {
         setup.folder.clone().into(),
         "--config".into(),
         files.settings.clone().into(),
+        // The later file wins.
+        "--config".into(),
+        files.needed.clone().into(),
         "--no-extensions".into(),
         "--extension".into(),
         files.extension.clone().into(),
-        "--no-skills".into(),
-        "--no-rules".into(),
-        "--no-context-files".into(),
-        "--only-mcp".into(),
-        "none".into(),
-        "--no-lsp".into(),
         "--session-dir".into(),
         setup.saved.clone().into(),
         "--session-id".into(),

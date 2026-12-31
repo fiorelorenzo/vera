@@ -62,6 +62,7 @@ struct Asked {
 pub async fn run(omp: PathBuf, chat: Chat) -> anyhow::Result<()> {
     let job = Job {
         folder: chat.folder.canonicalize()?,
+        settings: None,
         model: chat.model,
         tools: chat.tools,
         approval: chat.approval,

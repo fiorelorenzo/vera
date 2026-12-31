@@ -70,6 +70,7 @@ impl World {
     pub fn job(&self, approval: Approval, tools: &[&str]) -> Job {
         Job {
             folder: self.folder.clone(),
+            settings: None,
             model: Some("scripted/scripted".into()),
             tools: tools.iter().map(|t| (*t).to_owned()).collect(),
             approval,
