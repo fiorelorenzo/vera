@@ -21,6 +21,7 @@ It installs what is missing and builds everything: the interface, the app, the s
 |`crates/database`|Postgres: tables, roles, and the one way in|
 |`crates/server`|The server|
 |`crates/omp`|Drives omp, the engine of every agent|
+|`crates/settings`|omp's settings as the product offers them: who sees each, what wins, and the file omp reads|
 |`crates/runner`|Runs a person's agents on one computer|
 |`packages/client`|The door between the interface and the Rust core|
 |`packages/ui`|Tokens and shared components|
