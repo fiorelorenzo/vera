@@ -906,7 +906,8 @@ test("only messages that reached the server are counted as sent", async () => {
 	const page = await open({ state: { connection: "offline" } });
 	await page.type("textarea", "Uno");
 	await page.keyboard.press("Enter");
-	await has(page, "In attesa di invio");
+	// In the conversation, not only in the list: before that the field is still the one that started it.
+	await page.waitForSelector('[data-how="waiting"]');
 	await page.type("textarea", "Due");
 	await page.keyboard.press("Enter");
 	await page.waitForFunction(() => document.querySelectorAll('[data-how="waiting"]').length === 2);

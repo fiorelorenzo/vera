@@ -20,7 +20,12 @@ export function useRoute() {
 		setTalk(id);
 	}, []);
 	const close = useCallback(() => {
-		if (read()) history.back();
+		if (!read()) return;
+		// A question about an address still on its way out of the history: asked twice at once the browser would step
+		// back once, so this step waits for that one.
+		if ((history.state as { asking?: boolean }).asking)
+			addEventListener("popstate", () => history.back(), { once: true });
+		else history.back();
 	}, []);
 	return { talk, open, close };
 }
