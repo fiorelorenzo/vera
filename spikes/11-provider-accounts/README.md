@@ -87,7 +87,7 @@ Read in the source and run in the checks.
 What the person does:
 
 - **Claude** (return to `localhost:54545`): press «Accedi con Claude», open the page, sign in and confirm. The browser goes to a `localhost` address that does not load. Copy the whole address, paste it, press «Conferma».
-- **ChatGPT** (device code): press «Accedi con ChatGPT», copy the code, open the page, sign in, paste the code. The page updates by itself. Where OpenAI asks for it, device code sign-in is first switched on in ChatGPT's security settings.
+- **ChatGPT** (device code): press «Accedi con ChatGPT», copy the code, open the page, sign in, paste the code. The page updates by itself. It has to be switched on first, in ChatGPT's security settings.
 - **ChatGPT, the other way** (return to `localhost:1455`): «Accedi a ChatGPT dal sito, senza codice», then as for Claude.
 - Then «Invia un messaggio di prova» and «Rinnova l'accesso».
 
@@ -101,7 +101,7 @@ Tried once, on 31 December 2026, by one person with their own plans, all from a 
 |Test message|Answered|Answered|
 |Renewal, twice, with a message in between|Worked, and the message was answered with the new token|The same|
 
-ChatGPT's device code did not get there: it was started, left after 55 seconds and replaced by the other way. Why is not known, so it is not proven, and the app has to offer both. The renewals were asked right after the sign-in, not at the end of a token's life.
+ChatGPT's device code could not be used: it works only for who has switched it on in ChatGPT's security settings, and this person had not. Most people will not have either. So the app offers the site first, and the code as the second way, saying before the person starts that it needs that setting. The code itself is still to be tried with a real account. The renewals were asked right after the sign-in, not at the end of a token's life.
 
 ## What this does not prove
 
