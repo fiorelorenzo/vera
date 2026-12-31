@@ -1,0 +1,163 @@
+//! A scripted model, so the tests cost nothing and give the same result every time, and keep what a model receives.
+//!
+//! It follows the last message that is not the agent's or a tool's: one step for each line that starts with `@@`.
+//! `@@tool {json}` calls a tool, `@@say text` ends the turn. A message without a script gets "ok".
+
+use serde_json::{Value, json};
+use std::sync::{Arc, Mutex};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+    net::{TcpListener, TcpStream},
+};
+
+#[derive(Clone)]
+pub struct Model {
+    port: u16,
+    asked: Arc<Mutex<Vec<Value>>>,
+}
+
+impl Model {
+    pub async fn start() -> Self {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let model = Self {
+            port: listener.local_addr().unwrap().port(),
+            asked: Arc::default(),
+        };
+        let serving = model.clone();
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                tokio::spawn(serving.clone().serve(stream));
+            }
+        });
+        model
+    }
+
+    /// The `models.yml` that makes this model `scripted/scripted`.
+    pub fn listing(&self) -> String {
+        format!(
+            "providers:\n  scripted:\n    baseUrl: http://127.0.0.1:{}/v1\n    auth: none\n    api: openai-completions\n    models:\n      - id: scripted\n        name: Scripted\n        reasoning: false\n        cost: {{ input: 1, output: 2, cacheRead: 0, cacheWrite: 0 }}\n",
+            self.port
+        )
+    }
+
+    /// Every request for an answer, as it arrived.
+    pub fn asked(&self) -> Vec<Value> {
+        self.asked.lock().unwrap().clone()
+    }
+
+    async fn serve(self, stream: TcpStream) {
+        let mut stream = BufReader::new(stream);
+        let mut head = String::new();
+        let mut length = 0;
+        let mut line = String::new();
+        loop {
+            line.clear();
+            if stream.read_line(&mut line).await.unwrap_or(0) == 0 {
+                return;
+            }
+            if line == "\r\n" {
+                break;
+            }
+            if let Some((name, value)) = line.split_once(':')
+                && name.eq_ignore_ascii_case("content-length")
+            {
+                length = value.trim().parse().unwrap();
+            }
+            head.push_str(&line);
+        }
+        let mut body = vec![0; length];
+        if stream.read_exact(&mut body).await.is_err() {
+            return;
+        }
+        let (kind, answer) = if head.starts_with("POST") && head.contains("/chat/completions") {
+            let body: Value = serde_json::from_slice(&body).unwrap();
+            let answer = events(&reply(body["messages"].as_array().unwrap()));
+            self.asked.lock().unwrap().push(body);
+            ("text/event-stream", answer)
+        } else {
+            let list =
+                json!({ "object": "list", "data": [{ "id": "scripted", "object": "model" }] });
+            ("application/json", list.to_string())
+        };
+        let response = format!(
+            "HTTP/1.1 200 OK\r\ncontent-type: {kind}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{answer}",
+            answer.len()
+        );
+        // omp may give up on a request, when it is stopped.
+        let _ = stream.get_mut().write_all(response.as_bytes()).await;
+        let _ = stream.get_mut().shutdown().await;
+    }
+}
+
+pub fn text(content: &Value) -> String {
+    match content {
+        Value::String(text) => text.clone(),
+        Value::Array(parts) => parts
+            .iter()
+            .filter_map(|p| p["text"].as_str())
+            .collect::<Vec<_>>()
+            .join("\n"),
+        _ => String::new(),
+    }
+}
+
+enum Reply {
+    Say(String),
+    Call(String, String),
+}
+
+fn reply(messages: &[Value]) -> Reply {
+    let nothing = Reply::Say("ok".into());
+    let Some(at) = messages.iter().rposition(|m| {
+        !["assistant", "tool", "system"]
+            .iter()
+            .any(|r| m["role"] == *r)
+    }) else {
+        return nothing;
+    };
+    let done = messages[at + 1..]
+        .iter()
+        .filter(|m| m["tool_calls"].as_array().is_some_and(|c| !c.is_empty()))
+        .count();
+    let said = text(&messages[at]["content"]);
+    let Some(step) = said.lines().filter(|l| l.starts_with("@@")).nth(done) else {
+        return nothing;
+    };
+    match step[2..].split_once(' ').unwrap_or((&step[2..], "{}")) {
+        ("say", words) => Reply::Say(words.into()),
+        (tool, arguments) => Reply::Call(tool.into(), arguments.into()),
+    }
+}
+
+fn events(reply: &Reply) -> String {
+    static CALLS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let (delta, finish) = match reply {
+        Reply::Say(words) => (json!({ "role": "assistant", "content": words }), "stop"),
+        Reply::Call(tool, arguments) => {
+            let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let call = json!({ "index": 0, "id": format!("call_{call}"), "type": "function",
+                "function": { "name": tool, "arguments": arguments } });
+            (
+                json!({ "role": "assistant", "tool_calls": [call] }),
+                "tool_calls",
+            )
+        }
+    };
+    let chunks = [
+        json!([{ "index": 0, "delta": delta, "finish_reason": null }]),
+        json!([{ "index": 0, "delta": {}, "finish_reason": finish }]),
+        json!([]),
+    ];
+    let usage = json!({ "prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15 });
+    let mut events = String::new();
+    for (at, choices) in chunks.into_iter().enumerate() {
+        let mut chunk = json!({ "id": "chatcmpl", "object": "chat.completion.chunk", "created": 0,
+            "model": "scripted", "choices": choices });
+        if at == 2 {
+            chunk["usage"] = usage.clone();
+        }
+        events.push_str(&format!("data: {chunk}\n\n"));
+    }
+    events.push_str("data: [DONE]\n\n");
+    events
+}

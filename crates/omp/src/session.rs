@@ -1,0 +1,850 @@
+//! One conversation in one omp process, with the home, the settings and the extension of the product.
+
+use crate::{
+    Answer, Approval, Asked, Choice, Decision, Ending, Error, Event, Helper, HelperState, Note,
+    Paid, Permission, Question, Running, Step, Turn, Usage, process,
+    rpc::{Inbox, Limits, Rpc, Said},
+};
+use omp_rpc::wire::{
+    AbortAndRestoreQueueCommand, AgentMessage, AnswersUiResponse, AskAnswer, AssistantContent,
+    AssistantMessage, AssistantMessageEvent, CancelUiResponse, ExtensionUiRequest,
+    ExtensionUiResponse, GetAvailableCommandsCommand, GetLogoutAccountsCommand, GetStateCommand,
+    LitTrue, LogoutAccountType, MessageContent, QueuedMessageQueue, RemoveQueuedMessageCommand,
+    RpcAgentEvent, RpcNotification, SelectUiRequest, SetAskDialogCommand,
+    SetSubagentSubscriptionCommand, StopReason, SubagentLifecycleStatus, SubagentSubscriptionLevel,
+    UserContent, ValueUiResponse,
+};
+use serde_json::{Map, Value, json};
+use std::{
+    collections::{HashMap, HashSet},
+    ffi::OsString,
+    io,
+    path::{Path, PathBuf},
+    sync::{
+        Arc, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
+use tokio::{process::Command, sync::mpsc, time::timeout};
+use uuid::Uuid;
+
+/// Our side of every session, written into the home of the product and loaded by omp.
+const EXTENSION: &str = include_str!("extension.ts");
+
+/// Over the defaults of omp, and over anything it could read elsewhere.
+const SETTINGS: &str = r#"{
+  "advisor": { "enabled": false },
+  "autolearn": { "enabled": false },
+  "bash": { "direnv": "off" },
+  "collab": { "autoStart": "off" },
+  "composer": { "predictions": false },
+  "dev": { "autoqa": false, "perfSampling": false },
+  "goal": { "enabled": false },
+  "launch": { "enabled": false },
+  "lsp": { "enabled": false, "shared": false },
+  "magicKeywords": { "enabled": false },
+  "marketplace": { "autoUpdate": "off" },
+  "mcp": { "enableProjectConfig": false, "shared": false },
+  "memory": { "backend": "off" },
+  "providers": { "cacheWarming": "streaming" },
+  "recap": { "enabled": false },
+  "startup": { "checkUpdate": false, "setupWizard": false },
+  "task": { "crossInstance": false },
+  "telemetry": { "otlpExportEnabled": false },
+  "tools": { "commands": false },
+  "update": { "auto": false }
+}"#;
+
+/// The only variables of the runner a session gets: what a program needs to run, and the way to the network. Nothing
+/// of omp's, no key, nothing that points at the person's own folders.
+const KEPT: &[&str] = &[
+    "PATH",
+    "LANG",
+    "LC_ALL",
+    "LC_CTYPE",
+    "TZ",
+    "TMPDIR",
+    "USER",
+    "LOGNAME",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "NO_PROXY",
+    "ALL_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "no_proxy",
+    "all_proxy",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "NODE_EXTRA_CA_CERTS",
+    "SystemRoot",
+    "SystemDrive",
+    "windir",
+    "ComSpec",
+    "PATHEXT",
+    "TEMP",
+    "TMP",
+];
+
+/// Tools that only look, and the ones that change files. A helper gets the ones the job may use without asking.
+const LOOKING: &[&str] = &["read", "glob", "grep", "ast_grep", "web_search", "wait"];
+const EDITING: &[&str] = &["edit", "write", "ast_edit"];
+/// omp adds these to close what `ast_edit` previews.
+const PREVIEWS: &[&str] = &["resolve", "reject"];
+
+/// Starting can fail for reasons that pass, such as a computer short of memory.
+const PAUSES: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(3)];
+
+/// What a session is made of.
+#[derive(Debug, Clone)]
+pub struct Setup {
+    /// The omp program itself, checked with [`crate::check`].
+    pub program: PathBuf,
+    /// The home of the product for one person. omp keeps there what it would keep in theirs.
+    pub home: PathBuf,
+    /// Where this conversation is saved.
+    pub saved: PathBuf,
+    pub conversation: Uuid,
+    /// Where the job works.
+    pub folder: PathBuf,
+    /// As omp names it, `provider/model`. omp's default of the product's home when absent.
+    pub model: Option<String>,
+    /// The tools of the job: exactly these, or the session does not start.
+    pub tools: Vec<String>,
+    pub approval: Approval,
+    /// Marks every process, so that whoever runs the sessions finds them again after a crash.
+    pub owner: String,
+}
+
+/// A running omp with one conversation open. Dropping it ends the process.
+pub struct Session {
+    rpc: Arc<Rpc>,
+    shared: Arc<Shared>,
+}
+
+#[derive(Default)]
+struct Shared {
+    /// The person stopped the turn that runs.
+    stopped: AtomicBool,
+    /// Jobs left behind on purpose: their end wakes nobody, and stopping the work leaves them.
+    left: Mutex<HashSet<String>>,
+    /// The answer "for this session" of each permission waiting.
+    permissions: Mutex<HashMap<String, Option<String>>>,
+}
+
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Session {
+    /// Starts omp for one conversation, or opens it again with its past, and gives what it says from then on.
+    pub async fn start(setup: &Setup) -> Result<(Self, mpsc::Receiver<Event>), Error> {
+        let files = prepare(setup).await?;
+        let mut pauses = PAUSES.iter();
+        loop {
+            match Self::start_once(setup, &files).await {
+                Ok(started) => return Ok(started),
+                Err(error) => match pauses.next() {
+                    Some(pause) if error.passes() => tokio::time::sleep(*pause).await,
+                    _ => return Err(error),
+                },
+            }
+        }
+    }
+
+    async fn start_once(
+        setup: &Setup,
+        files: &Files,
+    ) -> Result<(Self, mpsc::Receiver<Event>), Error> {
+        let mark = Uuid::new_v4().to_string();
+        let (rpc, inbox) = Rpc::start(command(setup, files), mark, Limits::default()).await?;
+        if let Err(error) = open(&rpc, setup).await {
+            rpc.close().await;
+            return Err(error);
+        }
+        let rpc = Arc::new(rpc);
+        let shared = Arc::new(Shared::default());
+        let (events, received) = mpsc::channel(64);
+        tokio::spawn(
+            Listener {
+                rpc: rpc.clone(),
+                shared: shared.clone(),
+                events,
+                turn: None,
+                helpers: HashMap::new(),
+            }
+            .run(inbox),
+        );
+        Ok((Self { rpc, shared }, received))
+    }
+
+    /// The process of omp.
+    pub fn pid(&self) -> u32 {
+        self.rpc.pid()
+    }
+
+    /// Says something: it starts a turn, or enters the one that runs.
+    pub async fn say(&self, text: &str) -> Result<(), Error> {
+        self.words(text, None).await
+    }
+
+    /// Says something that enters the work at its next step.
+    pub async fn steer(&self, text: &str) -> Result<(), Error> {
+        self.words(text, Some("steer")).await
+    }
+
+    /// Says something that waits until the work in hand is done.
+    pub async fn queue(&self, text: &str) -> Result<(), Error> {
+        self.words(text, Some("followUp")).await
+    }
+
+    async fn words(&self, text: &str, delivery: Option<&str>) -> Result<(), Error> {
+        self.shared.stopped.store(false, Ordering::Relaxed);
+        let words = json!({ "text": text, "deliverAs": delivery });
+        self.rpc.run(format!("/vera-say {words}")).await
+    }
+
+    /// Takes back a message that still waits. False when the agent has it already.
+    pub async fn take_back(&self, text: &str) -> Result<bool, Error> {
+        // As the queue of omp holds it: see the extension.
+        let held = text.replace('@', "\u{2060}@");
+        for queue in [QueuedMessageQueue::FollowUp, QueuedMessageQueue::Steering] {
+            let command = RemoveQueuedMessageCommand {
+                message: held.clone(),
+                queue,
+            };
+            if self.rpc.call(command).await?.removed {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Delivers a message of another job: it is never taken for the person's words.
+    pub async fn note(&self, note: &Note) -> Result<(), Error> {
+        self.shared.stopped.store(false, Ordering::Relaxed);
+        self.rpc.run(format!("/vera-note {}", json!(note))).await
+    }
+
+    /// Tells the agent something of the runner's own, and lets it act on it.
+    pub async fn tell(&self, text: &str) -> Result<(), Error> {
+        self.shared.stopped.store(false, Ordering::Relaxed);
+        let told = json!({ "text": text });
+        self.rpc.run(format!("/vera-tell {told}")).await
+    }
+
+    /// Stops the work: the turn, the commands it waits for and its helpers. Gives back the messages that were still
+    /// waiting, which are not read. What was left behind on purpose goes on.
+    pub async fn stop(&self) -> Result<Vec<String>, Error> {
+        self.shared.stopped.store(true, Ordering::Relaxed);
+        let waiting = self.rpc.call(AbortAndRestoreQueueCommand {}).await?;
+        let left = json!({ "keep": *locked(&self.shared.left) });
+        self.rpc.run(format!("/vera-stop {left}")).await?;
+        Ok(waiting
+            .steering
+            .into_iter()
+            .chain(waiting.follow_up)
+            .map(|m| unjoined(&m.text))
+            .collect())
+    }
+
+    pub fn decide(&self, id: &str, decision: Decision) -> Result<(), Error> {
+        let for_session = locked(&self.shared.permissions).remove(id).flatten();
+        let value = match decision {
+            Decision::Allow => "Approve".to_owned(),
+            Decision::AllowForSession => for_session.unwrap_or_else(|| "Approve".to_owned()),
+            Decision::Deny => "Deny".to_owned(),
+        };
+        self.rpc
+            .send(&ExtensionUiResponse::ValueUiResponse(ValueUiResponse {
+                id: id.to_owned(),
+                value,
+            }))
+    }
+
+    pub fn answer(&self, id: &str, answers: Vec<Answer>) -> Result<(), Error> {
+        let answers = answers
+            .into_iter()
+            .map(|a| AskAnswer {
+                id: a.id,
+                selected_options: a.chosen,
+                custom_input: a.other,
+            })
+            .collect();
+        self.rpc
+            .send(&ExtensionUiResponse::AnswersUiResponse(AnswersUiResponse {
+                id: id.to_owned(),
+                answers,
+            }))
+    }
+
+    /// Leaves a question without an answer.
+    pub fn dismiss(&self, id: &str) -> Result<(), Error> {
+        dismiss(&self.rpc, id.to_owned())
+    }
+
+    /// What runs behind the job now.
+    pub async fn running(&self) -> Result<Vec<Running>, Error> {
+        running(&self.rpc, &self.shared).await
+    }
+
+    /// Whether nothing is going on and nothing will start by itself. Commands left behind do not count.
+    pub async fn is_idle(&self) -> Result<bool, Error> {
+        let state = self.rpc.call(GetStateCommand {}).await?;
+        Ok(state.is_settled && state.queued_message_count == 0)
+    }
+
+    /// Ends the process and everything it started, and returns when they are gone.
+    pub async fn close(&self) {
+        self.rpc.close().await;
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        // The listener holds the transport too, so it has to be told.
+        self.rpc.end();
+    }
+}
+
+struct Files {
+    /// Where omp is started: never a folder of the person, which omp would read for settings.
+    work: PathBuf,
+    extension: PathBuf,
+    settings: PathBuf,
+}
+
+async fn prepare(setup: &Setup) -> Result<Files, Error> {
+    let work = setup.home.join("vera");
+    let files = Files {
+        extension: work.join("extension.ts"),
+        settings: work.join("settings.yml"),
+        work,
+    };
+    // Sign-ins live in the home: nobody else of the computer reads it.
+    let mut private = tokio::fs::DirBuilder::new();
+    private.recursive(true);
+    #[cfg(unix)]
+    private.mode(0o700);
+    private.create(&setup.home).await?;
+    private.create(setup.home.join("agent")).await?;
+    private.create(&files.work).await?;
+    private.create(&setup.saved).await?;
+    write(&files.extension, EXTENSION).await?;
+    write(&files.settings, SETTINGS).await?;
+    if !tokio::fs::metadata(&setup.folder)
+        .await
+        .is_ok_and(|f| f.is_dir())
+    {
+        return Err(Error::Start(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("there is no folder {}", setup.folder.display()),
+        )));
+    }
+    Ok(files)
+}
+
+/// Writes a file whole or not at all: other sessions of the same person read it meanwhile.
+async fn write(path: &Path, content: &str) -> io::Result<()> {
+    if tokio::fs::read(path)
+        .await
+        .is_ok_and(|have| have == content.as_bytes())
+    {
+        return Ok(());
+    }
+    let beside = path.with_extension(Uuid::new_v4().to_string());
+    tokio::fs::write(&beside, content).await?;
+    tokio::fs::rename(beside, path).await
+}
+
+fn command(setup: &Setup, files: &Files) -> Command {
+    let mut tools = setup.tools.clone();
+    if tools.iter().any(|t| t == "ast_edit") {
+        tools.extend(PREVIEWS.iter().map(|t| (*t).to_owned()));
+    }
+    let free: fn(&str, Approval) -> bool = |tool, approval| {
+        approval == Approval::Never
+            || LOOKING.contains(&tool)
+            || (approval == Approval::Commands
+                && (EDITING.contains(&tool) || PREVIEWS.contains(&tool)))
+    };
+    // omp runs helpers without asking, so they get only what the job does without asking. Questions are the job's.
+    let mut helpers: Vec<&str> = tools
+        .iter()
+        .map(String::as_str)
+        .filter(|t| *t != "ask" && free(t, setup.approval))
+        .collect();
+    helpers.push("yield");
+
+    let mut command = Command::new(&setup.program);
+    command.env_clear();
+    command.envs(
+        KEPT.iter()
+            .filter_map(|name| Some((*name, std::env::var_os(name)?))),
+    );
+    command
+        .env("HOME", &setup.home)
+        .env("USERPROFILE", &setup.home)
+        .env("PI_CODING_AGENT_DIR", setup.home.join("agent"))
+        .env(process::OWNER, &setup.owner)
+        .env(
+            "VERA_SESSION",
+            json!({ "tools": tools, "helpers": helpers }).to_string(),
+        )
+        .current_dir(&files.work);
+    let approval = match setup.approval {
+        Approval::Always => "always-ask",
+        Approval::Commands => "write",
+        Approval::Never => "yolo",
+    };
+    let conversation = setup.conversation.to_string();
+    let listed = setup.tools.join(",");
+    let arguments: [OsString; 24] = [
+        "--mode".into(),
+        "rpc-ui".into(),
+        // The folder of the job may hold settings, prompts and code for omp: none of them is ours.
+        "--untrusted-project".into(),
+        "--cwd".into(),
+        setup.folder.clone().into(),
+        "--config".into(),
+        files.settings.clone().into(),
+        "--no-extensions".into(),
+        "--extension".into(),
+        files.extension.clone().into(),
+        "--no-skills".into(),
+        "--no-rules".into(),
+        "--no-context-files".into(),
+        "--only-mcp".into(),
+        "none".into(),
+        "--no-lsp".into(),
+        "--session-dir".into(),
+        setup.saved.clone().into(),
+        "--session-id".into(),
+        conversation.into(),
+        "--tools".into(),
+        listed.into(),
+        "--approval-mode".into(),
+        approval.into(),
+    ];
+    command.args(arguments);
+    if let Some(model) = &setup.model {
+        command.args(["--model", model]);
+    }
+    command
+}
+
+/// What has to hold before the first message.
+async fn open(rpc: &Rpc, setup: &Setup) -> Result<(), Error> {
+    let mut filter = Map::new();
+    filter.insert("events".into(), Value::Null);
+    // Without this every piece of text comes with the whole message so far.
+    filter.insert("messageUpdates".into(), "delta".into());
+    rpc.ask("set_event_filter", filter).await?;
+    rpc.call(SetAskDialogCommand { enabled: true }).await?;
+    rpc.call(SetSubagentSubscriptionCommand {
+        level: SubagentSubscriptionLevel::Progress,
+    })
+    .await?;
+    let commands = rpc.call(GetAvailableCommandsCommand {}).await?;
+    if !commands.iter().any(|c| c.name == "vera-say") {
+        return Err(Error::Extension);
+    }
+    let state = rpc.call(GetStateCommand {}).await?;
+    let previews = setup.tools.iter().any(|t| t == "ast_edit");
+    let mut has: Vec<String> = state
+        .dump_tools
+        .into_iter()
+        .map(|t| t.name)
+        .filter(|t| !(previews && PREVIEWS.contains(&t.as_str())))
+        .collect();
+    let mut asked = setup.tools.clone();
+    has.sort_unstable();
+    asked.sort_unstable();
+    asked.dedup();
+    if has != asked {
+        return Err(Error::Tools { asked, has });
+    }
+    Ok(())
+}
+
+async fn running(rpc: &Rpc, shared: &Shared) -> Result<Vec<Running>, Error> {
+    #[derive(serde::Deserialize)]
+    struct Job {
+        id: String,
+        kind: String,
+        label: String,
+        seconds: u64,
+    }
+    let told = rpc.status("vera-report");
+    rpc.run("/vera-report".into()).await?;
+    let report = timeout(Duration::from_secs(10), told)
+        .await
+        .map_err(|_| Error::Timeout("the report".into()))?
+        .map_err(|_| Error::Ended("it closed before its report".into()))?;
+    let jobs: Vec<Job> = serde_json::from_str(&report)
+        .map_err(|e| Error::Protocol(format!("the report of what runs: {e}")))?;
+    let left = locked(&shared.left);
+    Ok(jobs
+        .into_iter()
+        .map(|j| Running {
+            wakes: !left.contains(&j.id),
+            id: j.id,
+            kind: j.kind,
+            label: j.label,
+            seconds: j.seconds,
+        })
+        .collect())
+}
+
+fn dismiss(rpc: &Rpc, id: String) -> Result<(), Error> {
+    rpc.send(&ExtensionUiResponse::CancelUiResponse(CancelUiResponse {
+        id,
+        cancelled: LitTrue,
+        timed_out: None,
+    }))
+}
+
+fn unjoined(text: &str) -> String {
+    text.replace("\u{2060}@", "@")
+}
+
+/// Turns what omp says into our events, one after the other.
+struct Listener {
+    rpc: Arc<Rpc>,
+    shared: Arc<Shared>,
+    events: mpsc::Sender<Event>,
+    /// The turn that runs.
+    turn: Option<Turn>,
+    /// Tokens and cost of each helper as last told, to count only what is new.
+    helpers: HashMap<String, (u64, f64)>,
+}
+
+impl Listener {
+    async fn run(mut self, mut inbox: Inbox) {
+        while let Some((said, permit)) = inbox.recv().await {
+            drop(permit);
+            match said {
+                Said::Frame(frame) => self.frame(*frame).await,
+                Said::Unreadable(what) => {
+                    self.notice(true, format!("omp said what we cannot read, {what}"))
+                        .await;
+                }
+                Said::Ended(why) => {
+                    self.tell(Event::Closed(why)).await;
+                    break;
+                }
+            }
+        }
+    }
+
+    async fn tell(&self, event: Event) {
+        // Nobody may be listening any more.
+        let _ = self.events.send(event).await;
+    }
+
+    async fn notice(&self, error: bool, text: String) {
+        self.tell(Event::Notice { error, text }).await;
+    }
+
+    async fn frame(&mut self, frame: RpcNotification) {
+        match frame {
+            RpcNotification::RpcAgentEvent(event) => self.agent(event).await,
+            RpcNotification::SessionSettled(_) => self.settled().await,
+            RpcNotification::ExtensionUiRequest(request) => self.request(request).await,
+            RpcNotification::SubagentLifecycle(event) => {
+                let payload = event.payload;
+                let state = match payload.status {
+                    SubagentLifecycleStatus::Started => HelperState::Working,
+                    SubagentLifecycleStatus::Completed => HelperState::Done,
+                    SubagentLifecycleStatus::Failed => HelperState::Failed,
+                    SubagentLifecycleStatus::Aborted => HelperState::Stopped,
+                };
+                self.tell(Event::Helper(Helper {
+                    id: payload.id,
+                    kind: payload.agent,
+                    about: payload.description,
+                    state,
+                    steps: 0,
+                    doing: None,
+                }))
+                .await;
+            }
+            RpcNotification::SubagentProgress(event) => {
+                let payload = event.payload;
+                let progress = Value::Object(payload.progress);
+                let Some(id) = progress["id"].as_str() else {
+                    return;
+                };
+                let tokens = progress["tokens"].as_u64().unwrap_or_default();
+                let cost = progress["cost"].as_f64().unwrap_or_default();
+                let before = self
+                    .helpers
+                    .insert(id.to_owned(), (tokens, cost))
+                    .unwrap_or_default();
+                if let Some(turn) = &mut self.turn {
+                    turn.usage.helpers += tokens.saturating_sub(before.0);
+                    turn.usage.cost_usd += (cost - before.1).max(0.0);
+                }
+                // Its end is told by its lifecycle, with how it ended.
+                if progress["status"] == "running" {
+                    self.tell(Event::Helper(Helper {
+                        id: id.to_owned(),
+                        kind: payload.agent,
+                        about: progress["description"].as_str().map(str::to_owned),
+                        state: HelperState::Working,
+                        steps: progress["toolCount"].as_u64().unwrap_or_default(),
+                        doing: progress["currentTool"].as_str().map(str::to_owned),
+                    }))
+                    .await;
+                }
+            }
+            RpcNotification::ExtensionError(error) => {
+                self.notice(true, error.error).await;
+            }
+            RpcNotification::RpcFrameError(_) => {
+                self.notice(true, "omp had to leave out something too large".into())
+                    .await;
+            }
+            _ => {}
+        }
+    }
+
+    async fn agent(&mut self, event: RpcAgentEvent) {
+        match event {
+            RpcAgentEvent::AgentStart(_) => {
+                if self.turn.is_none() {
+                    self.turn = Some(new_turn());
+                    self.tell(Event::Working).await;
+                }
+            }
+            RpcAgentEvent::MessageUpdate(update) => {
+                if let AssistantMessageEvent::TextDelta(delta) = update.assistant_message_event
+                    && let Some(text) = delta.delta
+                {
+                    self.tell(Event::Text(text)).await;
+                }
+            }
+            RpcAgentEvent::MessageEnd(end) => match end.message {
+                AgentMessage::User(user) => {
+                    let text = match user.content {
+                        Some(MessageContent::String(text)) => text,
+                        Some(MessageContent::UserContentList(parts)) => parts
+                            .into_iter()
+                            .filter_map(|part| match part {
+                                UserContent::Text(text) => text.text,
+                                _ => None,
+                            })
+                            .collect(),
+                        None => return,
+                    };
+                    self.tell(Event::Heard(unjoined(&text))).await;
+                }
+                AgentMessage::Assistant(message) => self.answered(message).await,
+                _ => {}
+            },
+            RpcAgentEvent::ToolExecutionStart(start) => {
+                self.tell(Event::Step(Step {
+                    id: start.tool_call_id,
+                    tool: start.tool_name,
+                    intent: start.intent,
+                    input: start.args.unwrap_or(Value::Null),
+                }))
+                .await;
+            }
+            RpcAgentEvent::ToolExecutionEnd(end) => {
+                let result = end.result.unwrap_or(Value::Null);
+                if let Some(jobs) = result["details"]["backgroundJobs"].as_array() {
+                    let mut left = locked(&self.shared.left);
+                    left.extend(
+                        jobs.iter()
+                            .filter(|j| j["observeOnly"] == true)
+                            .filter_map(|j| j["id"].as_str().map(str::to_owned)),
+                    );
+                }
+                let output = result["content"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|part| part["text"].as_str())
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                self.tell(Event::Stepped {
+                    id: end.tool_call_id,
+                    ok: end.is_error != Some(true),
+                    output,
+                })
+                .await;
+            }
+            RpcAgentEvent::QueueUpdate(queue) => {
+                let unjoin = |all: Vec<String>| all.iter().map(|m| unjoined(m)).collect();
+                self.tell(Event::Waiting {
+                    steering: unjoin(queue.steering),
+                    queued: unjoin(queue.follow_up),
+                })
+                .await;
+            }
+            RpcAgentEvent::AutoRetryStart(retry) => {
+                let text = format!("Trying the model again: {}", retry.error_message);
+                self.notice(false, text).await;
+            }
+            RpcAgentEvent::Notice(notice) => {
+                self.notice(notice.level.as_str() == "error", notice.message)
+                    .await;
+            }
+            RpcAgentEvent::RetryFallbackApplied(fallback) => {
+                let text = format!("Answering with {} instead", fallback.to);
+                self.notice(false, text).await;
+            }
+            _ => {}
+        }
+    }
+
+    async fn answered(&mut self, message: AssistantMessage) {
+        let turn = self.turn.get_or_insert_with(new_turn);
+        if let Some(usage) = message.usage {
+            let count = |n: Option<i64>| n.and_then(|n| u64::try_from(n).ok()).unwrap_or_default();
+            turn.usage.input += count(usage.input);
+            turn.usage.output += count(usage.output);
+            turn.usage.cache_read += count(usage.cache_read);
+            turn.usage.cache_write += count(usage.cache_write);
+            turn.usage.cost_usd += usage.cost.and_then(|c| c.total).unwrap_or_default();
+            turn.usage.premium_requests += usage.premium_requests.unwrap_or_default();
+        }
+        if let (Some(provider), Some(model)) = (message.provider, message.model) {
+            turn.model = Some(format!("{provider}/{model}"));
+        }
+        // The last message of the turn says how it ended.
+        (turn.ending, turn.error) = match message.stop_reason {
+            Some(StopReason::Error) => (Ending::Failed, message.error_message),
+            Some(StopReason::Aborted) => (Ending::Stopped, None),
+            _ => (Ending::Done, None),
+        };
+        let text: String = message
+            .content
+            .into_iter()
+            .flatten()
+            .filter_map(|block| match block {
+                AssistantContent::Text(text) => text.text,
+                _ => None,
+            })
+            .collect();
+        if !text.is_empty() {
+            self.tell(Event::Said(text)).await;
+        }
+    }
+
+    async fn settled(&mut self) {
+        let stopped = self.shared.stopped.swap(false, Ordering::Relaxed);
+        let mut turn = match self.turn.take() {
+            Some(turn) => turn,
+            // Stopped before the agent began.
+            None if stopped => new_turn(),
+            None => return,
+        };
+        if stopped {
+            turn.ending = Ending::Stopped;
+            turn.error = None;
+        }
+        match running(&self.rpc, &self.shared).await {
+            Ok(behind) => self.tell(Event::Behind(behind)).await,
+            Err(error) => self.notice(true, error.to_string()).await,
+        }
+        if let Some((provider, _)) = turn.model.as_deref().and_then(|m| m.split_once('/')) {
+            let command = GetLogoutAccountsCommand {
+                provider_id: provider.to_owned(),
+            };
+            turn.paid = self.rpc.call(command).await.ok().and_then(|accounts| {
+                let used = accounts.into_iter().find(|a| a.active)?;
+                Some(match used.r#type {
+                    LogoutAccountType::Oauth => Paid::Account,
+                    LogoutAccountType::ApiKey => Paid::Key,
+                })
+            });
+        }
+        self.tell(Event::Settled(turn)).await;
+    }
+
+    async fn request(&mut self, request: ExtensionUiRequest) {
+        let answered = match request {
+            ExtensionUiRequest::Select(SelectUiRequest {
+                id,
+                title,
+                options,
+                approval: Some(true),
+                tool_call_id,
+                ..
+            }) => {
+                let for_session = options
+                    .into_iter()
+                    .find(|o| o.ends_with("for this session"));
+                let permission = Permission {
+                    id: id.clone(),
+                    step: tool_call_id,
+                    call: title,
+                    for_session: for_session.is_some(),
+                };
+                locked(&self.shared.permissions).insert(id, for_session);
+                self.tell(Event::Permission(permission)).await;
+                Ok(())
+            }
+            ExtensionUiRequest::Ask(ask) => {
+                let questions = ask
+                    .questions
+                    .into_iter()
+                    .map(|q| Asked {
+                        id: q.id,
+                        text: q.question,
+                        header: q.header,
+                        options: q
+                            .options
+                            .into_iter()
+                            .map(|o| Choice {
+                                label: o.label,
+                                description: o.description,
+                            })
+                            .collect(),
+                        multi: q.multi,
+                        recommended: q.recommended.and_then(|r| usize::try_from(r).ok()),
+                    })
+                    .collect();
+                self.tell(Event::Question(Question {
+                    id: ask.id,
+                    questions,
+                }))
+                .await;
+                Ok(())
+            }
+            ExtensionUiRequest::Cancel(cancel) => {
+                locked(&self.shared.permissions).remove(&cancel.target_id);
+                self.tell(Event::Withdrawn(cancel.target_id)).await;
+                Ok(())
+            }
+            ExtensionUiRequest::Notify(notify) => {
+                let error = notify.notify_type.is_some_and(|t| t.as_str() == "error");
+                self.notice(error, notify.message).await;
+                Ok(())
+            }
+            // A dialog we do not show would wait for ever.
+            ExtensionUiRequest::Select(SelectUiRequest { id, .. }) => dismiss(&self.rpc, id),
+            ExtensionUiRequest::Confirm(r) => dismiss(&self.rpc, r.id),
+            ExtensionUiRequest::Input(r) => dismiss(&self.rpc, r.id),
+            ExtensionUiRequest::Editor(r) => dismiss(&self.rpc, r.id),
+            ExtensionUiRequest::Form(r) => dismiss(&self.rpc, r.id),
+            _ => Ok(()),
+        };
+        if let Err(error) = answered {
+            self.notice(true, error.to_string()).await;
+        }
+    }
+}
+
+fn new_turn() -> Turn {
+    Turn {
+        ending: Ending::Done,
+        error: None,
+        model: None,
+        usage: Usage::default(),
+        paid: None,
+    }
+}

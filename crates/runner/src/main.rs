@@ -1,5 +1,7 @@
 //! Runs a person's agents on one computer: a laptop, a server or the cloud.
 
+mod chat;
+
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 
@@ -17,6 +19,8 @@ struct Arguments {
 enum Command {
     /// Says whether this computer can run agents.
     Check,
+    /// For developers: one conversation in the terminal, to try the engine by hand. No interface for people.
+    Chat(chat::Chat),
 }
 
 #[tokio::main]
@@ -27,6 +31,7 @@ async fn main() -> anyhow::Result<()> {
             vera_omp::check(&arguments.omp).await?;
             println!("ready: omp {}", vera_omp::VERSION);
         }
+        Command::Chat(chat) => chat::run(arguments.omp, chat).await?,
     }
     Ok(())
 }

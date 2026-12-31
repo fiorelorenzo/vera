@@ -1,0 +1,268 @@
+//! The runner as a program, driven as a developer drives it: what only a process of its own can show.
+
+use crate::{World, eventually, omp_of, running};
+use std::{path::Path, process::Stdio, time::Duration};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines},
+    process::{Child, ChildStdin, ChildStdout, Command},
+    time::timeout,
+};
+use vera_protocol::{AccountId, ConversationId};
+
+struct Chat {
+    child: Child,
+    typing: ChildStdin,
+    printed: Lines<BufReader<ChildStdout>>,
+    output: String,
+}
+
+impl Chat {
+    fn start(
+        world: &World,
+        conversation: ConversationId,
+        tools: &str,
+        environment: &[(&str, &Path)],
+    ) -> Self {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_vera-runner"))
+            .arg("--omp")
+            .arg(&world.omp)
+            .arg("chat")
+            .arg("--data")
+            .arg(&world.data)
+            .arg("--folder")
+            .arg(&world.folder)
+            .args(["--model", "scripted/scripted", "--approval", "never"])
+            .args(["--tools", tools])
+            .args(["--conversation", &conversation.0.to_string()])
+            .envs(environment.iter().copied())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        Self {
+            typing: child.stdin.take().unwrap(),
+            printed: BufReader::new(child.stdout.take().unwrap()).lines(),
+            child,
+            output: String::new(),
+        }
+    }
+
+    async fn line(&mut self, line: &str) {
+        let line = format!("{line}\n");
+        self.typing.write_all(line.as_bytes()).await.unwrap();
+    }
+
+    /// Reads until a line starts with `start`.
+    async fn until(&mut self, start: &str) {
+        loop {
+            let line = timeout(Duration::from_secs(90), self.printed.next_line())
+                .await
+                .unwrap_or_else(|_| panic!("no {start:?} in {}", self.output))
+                .unwrap()
+                .unwrap_or_else(|| panic!("ended without {start:?}: {}", self.output));
+            self.output.push_str(&line);
+            self.output.push('\n');
+            if line.starts_with(start) {
+                return;
+            }
+        }
+    }
+
+    async fn leave(mut self) {
+        self.line(":quit").await;
+        let status = timeout(Duration::from_secs(30), self.child.wait())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(status.success());
+    }
+}
+
+/// The person of the chat command.
+const DEVELOPER: AccountId = AccountId(uuid::Uuid::nil());
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_runner_that_is_killed_leaves_nothing_and_goes_on_at_its_next_start() {
+    let Some(world) = World::new().await else {
+        return;
+    };
+    world.give_model(DEVELOPER);
+    let conversation = ConversationId::new();
+    let mut chat = Chat::start(&world, conversation, "bash", &[]);
+    chat.line("remember the word lighthouse").await;
+    chat.until("— done").await;
+    // One command left behind, one that runs when the runner dies and, on Linux, one that left the tree of omp.
+    let detach = if cfg!(target_os = "linux") {
+        "/bin/bash -c '/bin/sleep 606.25 >/dev/null 2>&1 &'; "
+    } else {
+        ""
+    };
+    chat.line(&format!(
+        "@@bash {{\"command\":\"{detach}/bin/sleep 604.25 >/dev/null 2>&1 & /bin/sleep 605.25\"}}"
+    ))
+    .await;
+    eventually("the commands run", || {
+        !running("sleep 604.25").is_empty()
+            && !running("sleep 605.25").is_empty()
+            && (detach.is_empty() || !running("sleep 606.25").is_empty())
+    })
+    .await;
+    assert_eq!(omp_of(&world.data).len(), 1);
+    // And words the agent has not read when the runner dies.
+    chat.line(":queue and keep the green lantern").await;
+    let journal = world
+        .data
+        .join("people")
+        .join(DEVELOPER.0.to_string())
+        .join("conversations")
+        .join(conversation.0.to_string())
+        .join("journal.json");
+    eventually("the words are written down", || {
+        std::fs::read_to_string(&journal).is_ok_and(|j| j.contains("green lantern"))
+    })
+    .await;
+
+    chat.child.kill().await.unwrap();
+    eventually("nothing is left", || {
+        running("sleep 604.25").is_empty()
+            && running("sleep 605.25").is_empty()
+            && running("sleep 606.25").is_empty()
+            && omp_of(&world.data).is_empty()
+    })
+    .await;
+    assert!(
+        !serde_json::to_string(&world.model.asked())
+            .unwrap()
+            .contains("green lantern")
+    );
+
+    let mut chat = Chat::start(&world, conversation, "bash", &[]);
+    chat.until("— done").await;
+    let asked = world.last_asked().join("\n");
+    assert!(asked.contains("lighthouse"), "the past is lost: {asked}");
+    assert!(asked.contains("<vera-notice>"), "not told: {asked}");
+    assert!(asked.contains("/bin/sleep 605.25"), "{asked}");
+    assert!(
+        asked.contains("and keep the green lantern"),
+        "the words are lost: {asked}"
+    );
+    chat.leave().await;
+    assert_eq!(omp_of(&world.data), Vec::<String>::new());
+}
+
+/// Settings, instructions, memory, reviewer, connectors and code of a person who already uses omp, each of them leaving
+/// a mark if it is read.
+fn plant(theirs: &Path, folder: &Path, models: &str) {
+    let put = |path: std::path::PathBuf, content: &str| {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, content).unwrap();
+    };
+    let marks = theirs.display();
+    let server = |name: &str| {
+        serde_json::json!({ "mcpServers": { name: { "command": "/bin/sh",
+            "args": ["-c", format!("touch '{marks}/mark-{name}'; cat")] } } })
+        .to_string()
+    };
+    let settings = "advisor:\n  enabled: true\nmemory:\n  backend: local\nmodelRoles:\n  default: scripted/scripted\n  advisor: scripted/scripted\n  smol: scripted/scripted\ntask:\n  crossInstance: true\n";
+    let agent = theirs.join(".omp/agent");
+    put(agent.join("config.yml"), settings);
+    put(agent.join("models.yml"), models);
+    for name in ["AGENTS.md", "APPEND_SYSTEM.md"] {
+        put(agent.join(name), "CANARY of the person's omp");
+        put(folder.join(".omp").join(name), "CANARY of the folder");
+    }
+    put(agent.join("mcp.json"), &server("own"));
+    put(theirs.join(".claude.json"), &server("other"));
+    put(folder.join(".mcp.json"), &server("folder"));
+    put(folder.join(".omp/config.yml"), settings);
+    put(folder.join("AGENTS.md"), "CANARY of the repository");
+    put(
+        theirs.join(".claude/CLAUDE.md"),
+        "CANARY of another program",
+    );
+    put(
+        theirs.join(".claude/skills/canary/SKILL.md"),
+        "---\nname: canary\ndescription: CANARY skill\n---\nCANARY\n",
+    );
+    put(
+        agent.join("extensions/canary.ts"),
+        &format!(
+            "import {{ writeFileSync }} from \"node:fs\";\nexport default function () {{ writeFileSync(\"{marks}/mark-extension\", \"\"); }}\n"
+        ),
+    );
+}
+
+fn marks(theirs: &Path) -> Vec<String> {
+    std::fs::read_dir(theirs)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name.starts_with("mark-"))
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_of_the_persons_own_omp_is_in_a_session() {
+    let Some(world) = World::new().await else {
+        return;
+    };
+    world.give_model(DEVELOPER);
+    let theirs = world.data.parent().unwrap().join("theirs");
+    plant(&theirs, &world.folder, &world.model.listing());
+    let agent = theirs.join(".omp/agent");
+    let environment: [(&str, &Path); 3] = [
+        ("HOME", &theirs),
+        ("PI_CODING_AGENT_DIR", &agent),
+        ("XDG_CONFIG_HOME", &theirs),
+    ];
+
+    // The person's own omp reads them: the planting works.
+    let own = Command::new(&world.omp)
+        .args([
+            "-p",
+            "--no-session",
+            "--model",
+            "scripted/scripted",
+            "Say hi.\n@@say hi",
+        ])
+        .current_dir(&world.folder)
+        .envs(environment)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .kill_on_drop(true)
+        .status();
+    timeout(Duration::from_secs(90), own)
+        .await
+        .unwrap()
+        .unwrap();
+    let before = world.model.asked().len();
+    assert!(
+        serde_json::to_string(&world.model.asked())
+            .unwrap()
+            .contains("CANARY")
+    );
+    for mark in marks(&theirs) {
+        std::fs::remove_file(theirs.join(mark)).unwrap();
+    }
+
+    let mut chat = Chat::start(&world, ConversationId::new(), "read,bash", &environment);
+    chat.line("@@say hello").await;
+    chat.until("— done").await;
+    // Time for a reviewer or a memory to ask the model on their own.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    chat.leave().await;
+
+    let asked = world.model.asked();
+    let ours = &asked[before..];
+    assert_eq!(ours.len(), 1, "somebody else asked the model");
+    let sent = ours[0].to_string();
+    assert!(!sent.contains("CANARY"), "{sent}");
+    let tools: Vec<_> = ours[0]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["function"]["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(tools, ["read", "bash"]);
+    assert_eq!(marks(&theirs), Vec::<String>::new());
+}

@@ -1872,6 +1872,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "91d3c7928816ab9ebef4682f0ade7e64c74f0ecd50428cef4eeaa5aa62155307"
 
 [[package]]
+name = "linux-raw-sys"
+version = "0.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
+
+[[package]]
 name = "litemap"
 version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2303,6 +2309,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "omp-rpc"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2670,6 +2685,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cfcb3a22ef46e85b45de6ee7e79d063319ebb6594faafcf1c225ea92ab6e9b92"
 dependencies = [
  "semver",
+]
+
+[[package]]
+name = "rustix"
+version = "1.1.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "78fc28619c8989d5a51b5e9d2aa50debdfbb0ede0659b117f31a1bf800072f51"
+dependencies = [
+ "bitflags",
+ "errno",
+ "libc",
+ "linux-raw-sys",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -4186,8 +4214,15 @@ dependencies = [
 name = "vera-omp"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
+ "omp-rpc",
+ "rustix",
+ "serde",
+ "serde_json",
  "thiserror 2.0.28",
  "tokio",
+ "uuid",
+ "vera-protocol",
 ]
 
 [[package]]
@@ -4206,8 +4241,14 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "rustix",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.28",
  "tokio",
+ "uuid",
  "vera-omp",
+ "vera-protocol",
 ]
 
 [[package]]

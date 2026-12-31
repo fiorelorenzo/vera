@@ -1,10 +1,27 @@
 //! Drives omp, the engine of every agent.
+//!
+//! [`Session`] is one conversation in one omp process. It starts with a home, settings and an extension of the
+//! product, never the person's, and says what happens as [`Event`]s of our own.
+
+mod event;
+mod process;
+mod rpc;
+mod saved;
+mod session;
+
+pub use event::*;
+pub use process::end_owned;
+pub use saved::{Saved, saved};
+pub use session::{Session, Setup};
 
 use std::{io, path::Path, process::Stdio, time::Duration};
 use tokio::{process::Command, time::timeout};
 
 /// The one version the product runs. omp has a stable release almost every day, and each can change its protocol.
 pub const VERSION: &str = "19.9.1";
+/// The checksum of the release of that version for Linux on x86-64, which `ci` downloads to try the crate.
+pub const SHA256_LINUX_X64: &str =
+    "5a6c34dd6c44b823592db6e1d01814e6faa1350ca3789dbe800abf4ff6ea6e46";
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -14,6 +31,28 @@ pub enum Error {
     Silent,
     #[error("this is omp {found}, and Vera needs {VERSION}")]
     Version { found: String },
+    #[error("omp ended: {0}")]
+    Ended(String),
+    #[error("omp did not answer to {0} in time")]
+    Timeout(String),
+    #[error("omp refused {command}: {error}")]
+    Refused { command: String, error: String },
+    #[error("omp said what we cannot read: {0}")]
+    Protocol(String),
+    #[error("omp did not load the extension of Vera")]
+    Extension,
+    #[error("the session has the tools {has:?}, and the job asks for {asked:?}")]
+    Tools {
+        asked: Vec<String>,
+        has: Vec<String>,
+    },
+}
+
+impl Error {
+    /// Whether starting again can go better.
+    fn passes(&self) -> bool {
+        matches!(self, Self::Start(_) | Self::Ended(_) | Self::Timeout(_))
+    }
 }
 
 /// Refuses any omp that is not the one the product was tried with.
