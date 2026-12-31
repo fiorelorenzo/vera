@@ -66,7 +66,7 @@ pub enum Kind {
 
 impl Kind {
     /// How it is written, in the seal and in the database.
-    pub fn word(self) -> &'static str {
+    pub const fn word(self) -> &'static str {
         match self {
             Self::Password => "password",
             Self::ProviderAccount => "provider_account",
@@ -260,7 +260,7 @@ fn about_key(owner: Owner, version: i32) -> Vec<u8> {
 fn seal(key: &[u8; 32], about: &[u8], plain: &[u8]) -> Result<Vec<u8>> {
     let mut nonce = [0; 24];
     getrandom::fill(&mut nonce).map_err(|_| Error::Random)?;
-    let sealed = XChaCha20Poly1305::new(&(*key).into())
+    let sealed = XChaCha20Poly1305::new(key.into())
         .encrypt(
             &XNonce::from(nonce),
             Payload {
@@ -274,7 +274,7 @@ fn seal(key: &[u8; 32], about: &[u8], plain: &[u8]) -> Result<Vec<u8>> {
 
 fn open(key: &[u8; 32], about: &[u8], sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
     let (nonce, text) = sealed.split_first_chunk::<24>().ok_or(Error::Damaged)?;
-    XChaCha20Poly1305::new(&(*key).into())
+    XChaCha20Poly1305::new(key.into())
         .decrypt(
             &XNonce::from(*nonce),
             Payload {
@@ -376,6 +376,9 @@ mod tests {
         assert!(keys.unwrap(owner, 1, &wrapped).is_ok());
         assert!(keys.unwrap(person(), 1, &wrapped).is_err());
         assert!(keys.unwrap(owner, 2, &wrapped).is_err());
+        // As kept, it is not the key.
+        let key = keys.unwrap(owner, 1, &wrapped).unwrap();
+        assert!(!wrapped.key.windows(32).any(|part| part == key.0.as_slice()));
     }
 
     #[test]

@@ -14,7 +14,8 @@ workspace = true
 base64.workspace = true
 chacha20poly1305 = { version = "0.11", features = ["zeroize"] }
 getrandom.workspace = true
-sha2.workspace = true
+# The state of a hash of a key is wiped like the key.
+sha2 = { workspace = true, features = ["zeroize"] }
 thiserror.workspace = true
 uuid.workspace = true
 vera-protocol.workspace = true

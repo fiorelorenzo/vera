@@ -11,7 +11,12 @@ mod fresh;
 mod notes;
 mod people;
 mod roles;
+mod rotation;
+mod secrets;
 mod sessions;
+mod tokens;
+#[cfg(test)]
+mod vault_walls;
 #[cfg(test)]
 mod walls;
 mod words;
@@ -19,9 +24,11 @@ mod words;
 pub use conversations::Page;
 pub use notes::{Listener, Note};
 use roles::{APP, GATE};
+pub use secrets::{Deed, Record, Secret, SecretId};
 pub use sessions::{Session, SessionId};
 pub use sqlx::postgres::PgConnectOptions;
 use sqlx::{ConnectOptions, PgPool, Postgres, Transaction, postgres::PgPoolOptions};
+pub use tokens::{Grant, TokenId};
 use vera_domain::access::{self, Action};
 use vera_protocol::{AccountId, Reach, Refusal, Role};
 
@@ -52,6 +59,9 @@ pub enum Error {
     Database(sqlx::Error),
     #[error(transparent)]
     Migration(#[from] sqlx::migrate::MigrateError),
+    /// A key or a sealed value. It says nothing of what is in them.
+    #[error(transparent)]
+    Vault(#[from] vera_vault::Error),
 }
 
 impl From<sqlx::Error> for Error {
@@ -102,7 +112,8 @@ pub async fn migrate(admin: &PgConnectOptions, passwords: &Passwords) -> Result<
 
 #[derive(Clone)]
 pub struct Database {
-    /// Knows who people are. Cannot read what they write.
+    /// Knows who people are. Cannot read what they write: of the vault it moves sealed values from one key to another
+    /// and reads no name.
     gate: PgPool,
     /// Reads and writes what people make, always for one account.
     app: PgPool,

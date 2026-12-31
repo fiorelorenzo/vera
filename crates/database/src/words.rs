@@ -2,6 +2,9 @@
 
 use crate::{Error, Result};
 use vera_protocol::{Ending, Reach, Role, SpaceKind};
+use vera_vault::Kind;
+
+use crate::Deed;
 
 pub(crate) trait Word: Copy + PartialEq + 'static {
     const ALL: &'static [(Self, &'static str)];
@@ -46,5 +49,19 @@ impl Word for Ending {
         (Self::Done, "done"),
         (Self::Stopped, "stopped"),
         (Self::Failed, "failed"),
+    ];
+}
+impl Word for Kind {
+    const ALL: &'static [(Self, &'static str)] = &[
+        (Self::Password, Self::Password.word()),
+        (Self::ProviderAccount, Self::ProviderAccount.word()),
+    ];
+}
+impl Word for Deed {
+    const ALL: &'static [(Self, &'static str)] = &[
+        (Self::Added, "added"),
+        (Self::Changed, "changed"),
+        (Self::Removed, "removed"),
+        (Self::Used, "used"),
     ];
 }
