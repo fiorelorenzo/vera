@@ -8,7 +8,7 @@
 		"node": ">=24"
 	},
 	"scripts": {
-		"build": "pnpm --filter @vera/app build && cargo build --workspace",
+		"build": "cargo build --workspace --exclude vera-app --locked && pnpm --filter @vera/app tauri build --debug --no-bundle",
 		"check": "pnpm check:web && pnpm check:rust",
 		"check:web": "biome ci . && pnpm -r check",
 		"check:rust": "cargo fmt --check && cargo clippy --workspace --all-targets --locked",
