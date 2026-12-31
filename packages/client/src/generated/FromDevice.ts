@@ -5,7 +5,10 @@ import type { Reach } from "./Reach";
 import type { SpaceId } from "./SpaceId";
 
 /**
- * From a device to the server. Everything that writes carries an id chosen by the device, and sending it again
- * answers the same without doing it twice.
+ * From a device to the server.
+ *
+ * Everything that writes carries an id chosen by the device, and sending it again answers the same without doing it
+ * twice. The id of a conversation is one in the whole of Vera, the id of a message is one in its conversation. An id
+ * that already belongs to somebody else is `Refused` as `Unknown`: nothing says that it exists.
  */
 export type FromDevice = { "do": "hello", protocol: number, } | { "do": "read", conversation: ConversationId, after: number, } | { "do": "start", conversation: ConversationId, space: SpaceId, title: string, reach: Reach, } | { "do": "say", conversation: ConversationId, message: MessageId, text: string, };
