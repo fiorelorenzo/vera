@@ -1,0 +1,10 @@
+{
+	"name": "provider-accounts",
+	"private": true,
+	"type": "module",
+	"dependencies": {
+		"@oh-my-pi/pi-ai": "19.9.1",
+		"@oh-my-pi/pi-catalog": "19.9.1",
+		"@oh-my-pi/pi-utils": "19.9.1"
+	}
+}

@@ -43,6 +43,7 @@ The risky parts were tried one at a time before starting, in `spikes/`. A trial 
 |[`spikes/08-one-app`](spikes/08-one-app/README.md)|Can one interface run on desktops and phones with Tauri?|Yes, on Windows, macOS, Linux and phones: 120 pictures a second on a real Pixel. A cheap phone is still to measure|
 |[`spikes/09-watch-browser`](spikes/09-watch-browser/README.md)|Can a person watch and use the agent's browser from a phone?|Yes, without a remote desktop. A touch shows its effect in 0.13 seconds on 4G, and the page scrolls as the phone's own|
 |[`spikes/10-learned-sites`](spikes/10-learned-sites/README.md)|Can the agent learn the sites people use, and share it safely?|Yes, where things are hard to find: half the time, and a cheap model goes from 7 to 11 right of 12. A simple site gains nothing|
+|[`spikes/11-provider-accounts`](spikes/11-provider-accounts/README.md)|Can a service of ours sign a person in to every provider omp supports, seal the credentials and give runners a token that can be taken back?|Yes against stand-ins, with a service of our own on omp's library: its broker and gateway cannot keep two people apart. Real accounts are still to try|
 
 The first Vera, a self-hosted assistant, lives on the [`legacy`](https://github.com/letsrebase/vera/tree/legacy) branch and gets urgent fixes only. The two share the repository and its history, and no code.
 
