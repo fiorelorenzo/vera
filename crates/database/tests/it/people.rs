@@ -1,7 +1,7 @@
-use crate::{Fresh, ROLES};
+use crate::{Fresh, alone_with_roles};
 use sqlx::ConnectOptions;
 use vera_database::{Error, migrate};
-use vera_protocol::{Role, Space, SpaceKind};
+use vera_protocol::{Refusal, Role, Space, SpaceId, SpaceKind};
 
 #[tokio::test]
 async fn an_account_sees_its_spaces_and_no_other() {
@@ -45,6 +45,15 @@ async fn nobody_enters_a_personal_space() {
 }
 
 #[tokio::test]
+async fn nobody_enters_a_space_that_is_not_there() {
+    let t = Fresh::new().await;
+    let (luca, _) = t.db.open_account("Luca", "luca@example.com").await.unwrap();
+    let joined = t.db.join(SpaceId::new(), luca, Role::Member).await;
+    assert!(matches!(joined, Err(Error::No(Refusal::Unknown))));
+    t.end().await;
+}
+
+#[tokio::test]
 async fn one_address_has_one_account() {
     let t = Fresh::new().await;
     t.db.open_account("Luca", "luca@example.com").await.unwrap();
@@ -84,9 +93,9 @@ async fn the_database_hides_what_a_query_forgets() {
 #[tokio::test]
 async fn migrating_twice_changes_nothing() {
     let t = Fresh::new().await;
-    let _alone = ROLES.lock().await;
+    let alone = alone_with_roles().await;
     migrate(&t.place, &t.passwords).await.unwrap();
-    drop(_alone);
+    drop(alone);
     t.db.ping().await.unwrap();
     t.end().await;
 }

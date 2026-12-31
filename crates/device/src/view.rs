@@ -20,6 +20,9 @@ pub enum Connection {
     SignedOut,
     /// The app is too old for the server.
     Outdated,
+    /// The account has too many devices connected, and the server let this one go. It stays away until the person
+    /// looks at it again or the network comes back.
+    TooManyDevices,
 }
 
 /// The list of conversations, and beside it what belongs to no single one.

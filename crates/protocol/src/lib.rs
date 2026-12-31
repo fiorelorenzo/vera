@@ -134,7 +134,8 @@ pub enum Role {
     Guest,
 }
 
-/// Who else in its space may see a record.
+/// Who else in its space may see a record. A guest of the space sees only what is opened to them, one record at a
+/// time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
@@ -143,8 +144,6 @@ pub enum Reach {
     Private,
     /// The members of the space.
     Space,
-    /// The members and the guests.
-    Opened,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -287,6 +286,11 @@ pub enum Refusal {
     /// Not now: the server is busy, or this device asks too much. What was refused can be sent again.
     Later,
 }
+
+/// The code a WebSocket is closed with when its account has too many connections: this one was the oldest, or the
+/// same session connected again. A device closed with it does not connect again by itself: it would close another,
+/// which would close a third, for ever.
+pub const TOO_MANY_CONNECTIONS: u16 = 4001;
 
 /// The longest text of one message, in bytes of UTF-8.
 pub const LONGEST_MESSAGE: usize = 256 * 1024;

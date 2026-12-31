@@ -1,0 +1,160 @@
+//! What changed, as the database says it to every server process: ids and numbers, never what people wrote.
+
+use crate::{Database, Result, SessionId};
+use sqlx::{
+    postgres::{PgListener, PgPoolOptions},
+    types::Uuid,
+};
+use std::time::Duration;
+use tokio::{task::JoinHandle, time};
+use vera_protocol::{AccountId, ConversationId, MessageId, SpaceId};
+
+/// A connection that was cut without a word looks like one where nothing happens. A ping of our own tells them apart.
+const PING_EVERY: Duration = Duration::from_secs(5);
+const SILENCE: Duration = Duration::from_secs(20);
+
+/// The triggers of the tables send these.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Note {
+    /// It is new, changed or deleted.
+    Conversation {
+        space: SpaceId,
+        conversation: ConversationId,
+    },
+    /// It was shown to a guest, or taken back.
+    Opening {
+        conversation: ConversationId,
+        account: AccountId,
+    },
+    /// It has events that were not there.
+    Event {
+        space: SpaceId,
+        conversation: ConversationId,
+    },
+    /// The answer being written in it has more text, from this byte.
+    Piece {
+        space: SpaceId,
+        conversation: ConversationId,
+        message: MessageId,
+        from: u64,
+    },
+    /// The spaces of this person, or what they are in one, changed.
+    Membership { account: AccountId },
+    /// It was closed.
+    Session { session: SessionId },
+}
+
+impl Note {
+    fn read(payload: &str) -> Option<Self> {
+        let mut words = payload.split(' ');
+        let kind = words.next()?;
+        let mut id = || words.next()?.parse::<Uuid>().ok();
+        Some(match kind {
+            "conversation" => Self::Conversation {
+                space: SpaceId(id()?),
+                conversation: ConversationId(id()?),
+            },
+            "opening" => Self::Opening {
+                conversation: ConversationId(id()?),
+                account: AccountId(id()?),
+            },
+            "event" => Self::Event {
+                space: SpaceId(id()?),
+                conversation: ConversationId(id()?),
+            },
+            "piece" => Self::Piece {
+                space: SpaceId(id()?),
+                conversation: ConversationId(id()?),
+                message: MessageId(id()?),
+                from: words.next()?.parse().ok()?,
+            },
+            "membership" => Self::Membership {
+                account: AccountId(id()?),
+            },
+            "session" => Self::Session {
+                session: SessionId(id()?),
+            },
+            _ => return None,
+        })
+    }
+}
+
+/// Hears every change from the moment it is made until it is lost.
+pub struct Listener {
+    listener: PgListener,
+    pings: JoinHandle<()>,
+}
+
+impl Database {
+    pub async fn listen(&self) -> Result<Listener> {
+        // A connection of its own, which it keeps for as long as it lives.
+        let pool = PgPoolOptions::new()
+            .max_connections(1)
+            .max_lifetime(None)
+            .idle_timeout(None)
+            .connect_with((*self.gate.connect_options()).clone())
+            .await?;
+        let mut listener = PgListener::connect_with(&pool).await?;
+        // Connecting again by itself would hide that something was missed.
+        listener.eager_reconnect(false);
+        listener.listen("vera").await?;
+        // Its own connection too: the others may all be busy for longer than a silence is bearable.
+        let own = PgPoolOptions::new()
+            .max_connections(1)
+            .connect_with((*self.gate.connect_options()).clone())
+            .await?;
+        let pings = tokio::spawn(async move {
+            let mut every = time::interval(PING_EVERY);
+            loop {
+                every.tick().await;
+                // A database that does not answer shows as silence to the listener.
+                let _ = sqlx::query("select pg_notify('vera', 'ping')")
+                    .execute(&own)
+                    .await;
+            }
+        });
+        Ok(Listener { listener, pings })
+    }
+}
+
+impl Listener {
+    /// The next change. `None` when the connection is lost: changes may have been missed, and this listener is over.
+    pub async fn next(&mut self) -> Option<Note> {
+        loop {
+            let heard = time::timeout(SILENCE, self.listener.try_recv()).await;
+            let notification = heard.ok()?.ok()??;
+            if let Some(note) = Note::read(notification.payload()) {
+                return Some(note);
+            }
+        }
+    }
+}
+
+impl Drop for Listener {
+    fn drop(&mut self) {
+        self.pings.abort();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+    use crate::fresh::Fresh;
+
+    /// Whoever asks to sign in takes connections of the gate: the listener's sign of life must not wait for one.
+    #[tokio::test]
+    async fn a_busy_gate_does_not_look_like_a_lost_listener() {
+        let t = Fresh::new().await;
+        let mut listener = t.db.listen().await.unwrap();
+        let mut busy = Vec::new();
+        for _ in 0..t.db.gate.options().get_max_connections() {
+            busy.push(t.db.gate.acquire().await.unwrap());
+        }
+        let heard = time::timeout(SILENCE + PING_EVERY, listener.next()).await;
+        assert!(heard.is_err(), "the listener gave up: {heard:?}");
+        drop((busy, listener));
+        t.end().await;
+    }
+}
