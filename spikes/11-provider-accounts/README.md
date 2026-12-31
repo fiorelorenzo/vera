@@ -2,7 +2,7 @@
 
 **Question.** Can a small service of ours, on omp's own `pi-ai` library at the version the product pins, sign a person in to every kind of provider omp supports, from an app on a desktop or on a phone, keep the credentials sealed for that person, and give a runner only a token that is limited and can be revoked?
 
-**Answer.** Yes, against stand-in providers: every kind of sign-in omp has goes through, and a real omp answers through the service holding nothing but our token. It takes our own small service, because omp's `auth-broker` and `auth-gateway` cannot keep two people apart. No real provider was signed in to: what only real accounts can tell is at the end.
+**Answer.** Yes. Against stand-in providers every kind of sign-in omp has goes through, and a real omp answers through the service holding nothing but our token. It takes our own small service, because omp's `auth-broker` and `auth-gateway` cannot keep two people apart. A person signed in to Claude and ChatGPT with their real plans, from a phone: both answered and renewed from the service. The other providers were tried only against stand-ins.
 
 Run on 31 December 2026 with `pi-ai` 19.9.1 and Bun 1.4.4: on Linux with omp 19.9.1 as the runner, on macOS with omp 19.2.1. All 40 checks passed on both.
 
@@ -91,16 +91,28 @@ What the person does:
 - **ChatGPT, the other way** (return to `localhost:1455`): «Accedi a ChatGPT dal sito, senza codice», then as for Claude.
 - Then «Invia un messaggio di prova» and «Rinnova l'accesso».
 
+## With real accounts
+
+Tried once, on 31 December 2026, by one person with their own plans, all from a phone. The service ran on a rented server.
+
+||Claude|ChatGPT|
+|---|---|---|
+|Sign-in|Pasted `localhost` address, 55 s from the button|Pasted `localhost` address, 19 s from the button|
+|Test message|Answered|Answered|
+|Renewal, twice, with a message in between|Worked, and the message was answered with the new token|The same|
+
+ChatGPT's device code did not get there: it was started, left after 55 seconds and replaced by the other way. Why is not known, so it is not proven, and the app has to offer both. The renewals were asked right after the sign-in, not at the end of a token's life.
+
 ## What this does not prove
 
-Everything about the providers themselves, because the stand-ins were written from omp's code and agree with it by construction:
+Everything about the other providers, because the stand-ins were written from omp's code and agree with it by construction:
 
 - that each real sign-in still works as omp describes it, and accepts a paste from a person on another machine;
-- that a token made on one machine works from the service's address, for a model call and for a renewal, and that a provider does not block a data centre or many people from one;
+- that a provider does not block many people from one address, and that nothing changes after days of use;
 - what each plan allows and how long a login lasts (Claude ends it after 30 days, Google AI Ultra after 7). omp marks some sign-ins as at the person's own risk, and the page asks for a yes before them;
-- Claude's and ChatGPT's own wire forms: the stand-in answers in the shape omp expects.
+- the real programs on a runner through our token: with real accounts only the service's own test message was sent.
 
-Also not tried: more than one replica of the service (omp's store is synchronous, so the database would hold each person's sealed file behind a lock of ours), tokens that survive a restart (they do not: a runner asks again), an iPhone, a real Android phone, the model routes of providers with their own wire (Bedrock, Cursor, Kiro, Gemini), images and speech.
+Also not tried: more than one replica of the service (omp's store is synchronous, so the database would hold each person's sealed file behind a lock of ours), tokens that survive a restart (they do not: a runner asks again), an iPhone, an app that catches the return on a real phone, the model routes of providers with their own wire (Bedrock, Cursor, Kiro, Gemini), images and speech.
 
 ## Run it
 
