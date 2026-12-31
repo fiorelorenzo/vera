@@ -1,17 +1,18 @@
 //! What the connections of one process share: the places of each account and what it may ask, and the parts of an
 //! answer that one connection has read for all who watch it.
 
+use crate::limit::{Bucket, Rate, lock};
 use std::{
     collections::{HashMap, VecDeque},
     future::Future,
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    sync::{Arc, Mutex},
 };
 use tokio::{
     sync::{OnceCell, Semaphore, watch},
     time::Instant,
 };
-use vera_database::{Session, SessionId};
-use vera_protocol::{AccountId, ConversationId, MessageId, Piece};
+use vera_database::Session;
+use vera_protocol::{AccountId, ConversationId, MessageId, Piece, SessionId};
 
 /// Connections of one account. A new one of a session takes the place of its old one, which a device that lost its
 /// line leaves behind. Past this many sessions the oldest connection is closed, and that device stays away.
@@ -45,39 +46,6 @@ pub fn close(closing: &watch::Sender<Option<Closing>>, why: Closing) {
         }
         first
     });
-}
-
-#[derive(Clone, Copy)]
-struct Rate {
-    burst: f64,
-    a_second: f64,
-}
-
-struct Bucket {
-    rate: Rate,
-    left: f64,
-    at: Instant,
-}
-
-impl Bucket {
-    fn new(rate: Rate, now: Instant) -> Self {
-        Self {
-            rate,
-            left: rate.burst,
-            at: now,
-        }
-    }
-
-    fn take(&mut self, now: Instant) -> bool {
-        let back = now.duration_since(self.at).as_secs_f64() * self.rate.a_second;
-        self.left = (self.left + back).min(self.rate.burst);
-        self.at = now;
-        let there = self.left >= 1.0;
-        if there {
-            self.left -= 1.0;
-        }
-        there
-    }
 }
 
 pub struct Account {
@@ -206,35 +174,13 @@ impl Drop for Seat {
     }
 }
 
-/// Nothing is done while holding a lock that could leave it half changed.
-pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
     use std::time::Duration;
-
-    #[test]
-    fn requests_come_back_with_time() {
-        let start = Instant::now();
-        let rate = Rate {
-            burst: 3.0,
-            a_second: 2.0,
-        };
-        let mut bucket = Bucket::new(rate, start);
-        let asked = [(); 4].map(|()| bucket.take(start));
-        assert_eq!(asked, [true, true, true, false]);
-        let later = start + Duration::from_millis(500);
-        assert_eq!([bucket.take(later), bucket.take(later)], [true, false]);
-        // Never more than the burst, however long it waited.
-        let much_later = start + Duration::from_secs(3600);
-        let asked = [(); 4].map(|()| bucket.take(much_later));
-        assert_eq!(asked, [true, true, true, false]);
-    }
+    use vera_protocol::DeviceKind;
 
     #[test]
     fn a_process_has_only_so_many_places() {
@@ -242,6 +188,7 @@ mod tests {
         let somebody = || Session {
             id: SessionId(Default::default()),
             account: AccountId::new(),
+            kind: DeviceKind::Desktop,
             lasts: Duration::ZERO,
         };
         let seats: Vec<_> = (0..IN_ALL)
