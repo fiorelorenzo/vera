@@ -289,6 +289,7 @@ async fn the_function_holds_alone() {
     // An administrator of Postgres: no rule of the tables applies to it.
     let open = Database {
         gate: t.db.gate.clone(),
+        rotation: t.db.rotation.clone(),
         app: PgPoolOptions::new()
             .connect_with(t.place.clone())
             .await

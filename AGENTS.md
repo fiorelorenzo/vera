@@ -18,6 +18,8 @@
 - A migration that is on `main` is never edited: add another. Its tables belong to `vera_keeper`. A new function is revoked from `public` and granted to who calls it.
 - The roles belong to the whole Postgres cluster and not to one database: a cluster holds one installation.
 - Several server processes may run. What a device has to hear of is told by a trigger of the table with `pg_notify`, ids and numbers only, and read again for each device as its person. An agent's answer is written through `begin`, `piece` and `end` of `Database`.
+- A secret is kept through `Database::add_secret` and opened through `use_secret`, which writes down who did. A value is never in a list, a log or an error, and what decides where it may be sent belongs inside the sealed value. To replace a master key, follow `crates/database/src/rotation.rs`.
+- Passwords of sites are not stored: they wait for the lock with the person's passkey, since today the server can open everything it keeps.
 - A guest sees only what was opened to them, one conversation at a time (`Database::open_to`). `access::allows` and the policies of the database both say it.
 - `cargo test -p vera-server --test interop -- --ignored --nocapture` runs the app's core against real servers for ten minutes with cuts, stalls, restarts and removals. Run it after a change to how either side speaks; it needs `VERA_TEST_DATABASE`.
 - **The protocol is Rust.** Change `crates/protocol`, or a type the page reads in `crates/domain` or `crates/device`, run `pnpm types`, commit what it writes. `packages/client/src/generated` is never edited.

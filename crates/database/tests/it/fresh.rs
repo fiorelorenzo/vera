@@ -46,6 +46,7 @@ impl Fresh {
         let passwords = Passwords {
             gate: "it's a 'gate'".into(),
             app: "app".into(),
+            keys: "keys".into(),
         };
         let alone = alone_with_roles().await;
         migrate(&place, &passwords).await.unwrap();
