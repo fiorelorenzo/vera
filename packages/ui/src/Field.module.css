@@ -1,5 +1,6 @@
 .field {
 	display: grid;
+	grid-template-columns: minmax(0, 1fr);
 	gap: var(--space-1);
 }
 .box {
@@ -12,6 +13,8 @@
 }
 .box:focus-within {
 	box-shadow: 0 0 0 var(--stroke) var(--ring);
+	/* Shows where the system paints its own colours, which has no shadows. */
+	outline: var(--focus-width) solid transparent;
 }
 .box:has([aria-invalid="true"]) {
 	box-shadow: 0 0 0 var(--stroke) var(--danger);
@@ -54,6 +57,7 @@
 }
 .message:has(textarea:focus) {
 	box-shadow: 0 0 0 var(--stroke) var(--ring);
+	outline: var(--focus-width) solid transparent;
 }
 .grow {
 	flex: 1;
@@ -101,4 +105,18 @@
 .message .talk:hover {
 	background: var(--ink);
 	color: var(--surface);
+}
+.message .talk {
+	touch-action: manipulation;
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
+	transition:
+		scale var(--move-in),
+		background var(--move-in);
+}
+.message .talk[data-listening] {
+	background: var(--agent);
+	color: var(--on-agent);
+	scale: 1.12;
 }

@@ -90,6 +90,8 @@
 	--menu: 13.75rem;
 	--dialog: 38.75rem;
 	--card-min: 9rem;
+	/* The narrowest a panel or a conversation is. */
+	--least: 16rem;
 	--sheet-height: 82dvh;
 	/* A phone drawn on a large screen. */
 	--phone: 24.375rem;
@@ -144,8 +146,14 @@
 /* An element of an agent takes its colour: <section data-colour="blue">. */
 [data-colour] {
 	--on-agent: var(--on-colour);
-	/* The colour of the agent alone is too faint to be seen as a ring on white: half ink keeps it above 3 to 1. */
-	--ring: color-mix(in srgb, var(--agent) 55%, var(--ink));
+	--ring: var(--ink);
+}
+/* The colour of the agent alone is too faint to be seen as a ring on white: half ink keeps it above 3 to 1. Safari
+   before 16.2 cannot mix, and keeps the ink. */
+@supports (color: color-mix(in srgb, red, blue)) {
+	[data-colour] {
+		--ring: color-mix(in srgb, var(--agent) 55%, var(--ink));
+	}
 }
 [data-colour="yellow"] {
 	--agent: var(--agent-yellow);

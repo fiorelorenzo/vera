@@ -6,6 +6,8 @@ import look from "./Status.module.css";
 /**
  * Something that holds for a while, with what can be done about it. `bar` is the whole app, like no connection;
  * `warning` and `danger` belong where they are shown. Stopped work says why, since when and what can be done.
+ * It is not announced by itself, or a list of stopped work would be read all at once: a screen calls `announce` for
+ * what has just happened.
  */
 export function Notice({
 	tone,
@@ -16,16 +18,20 @@ export function Notice({
 	tone: "bar" | "warning" | "danger";
 	title?: string;
 	children: ReactNode;
-	action?: { label: string; onAct(): void } | undefined;
+	action?: { label: string; onAct(): void; busy?: boolean } | undefined;
 }) {
 	return (
-		<div className={look.notice} data-tone={tone} role={tone === "danger" ? "alert" : "status"}>
+		<div className={look.notice} data-tone={tone}>
 			<Icon name={tone === "bar" ? "offline" : "warning"} />
 			<p>
 				{title && <strong>{title} </strong>}
 				{children}
 			</p>
-			{action && <Button onClick={action.onAct}>{action.label}</Button>}
+			{action && (
+				<Button busy={action.busy} onClick={action.onAct}>
+					{action.label}
+				</Button>
+			)}
 		</div>
 	);
 }
@@ -54,7 +60,7 @@ export function EmptyState({
 		<section className={look.empty} data-failed={failed || undefined} aria-labelledby={id}>
 			{art}
 			<h2 id={id}>{title}</h2>
-			{children && <p role={failed ? "alert" : undefined}>{children}</p>}
+			{children && <p>{children}</p>}
 			{actions && <div>{actions}</div>}
 		</section>
 	);

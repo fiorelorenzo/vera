@@ -43,6 +43,17 @@
 	color: var(--muted);
 	cursor: default;
 }
+/* Busy keeps its colours, so that it does not look refused, and says that it is going on. */
+.button[aria-busy="true"],
+.icon[aria-busy="true"] {
+	cursor: progress;
+}
+.button[aria-busy="true"]:active {
+	scale: none;
+}
+.button[aria-busy="true"]::after {
+	content: "…";
+}
 
 .icon {
 	display: inline-grid;
@@ -72,7 +83,8 @@
 	position: relative;
 	overflow: hidden;
 	isolation: isolate;
-	touch-action: none;
+	/* A scroll that starts here stays a scroll, and takes the press away. */
+	touch-action: manipulation;
 	user-select: none;
 	-webkit-user-select: none;
 	-webkit-touch-callout: none;
@@ -93,4 +105,19 @@
 .held[data-holding]::before {
 	transform: scaleX(1);
 	transition: transform var(--hold) linear;
+}
+/* The fill says how long is left, so with less motion it goes in steps: at once, it would look done when it is not. */
+@media (prefers-reduced-motion: reduce) {
+	.held[data-holding]::before {
+		/* biome-ignore lint/complexity/noImportantStyles: over the rule that stops all motion */
+		transition: transform var(--hold) steps(4) !important;
+	}
+}
+/* In the colours of the system a tint is not painted: the progress is a line. */
+@media (forced-colors: active) {
+	.held::before {
+		top: auto;
+		height: var(--track);
+		background: Highlight;
+	}
 }

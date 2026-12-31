@@ -1,4 +1,5 @@
-import { type ComponentProps, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ComponentProps, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { Icon } from "./Icon";
 import look from "./Menu.module.css";
 
 export type MenuItem = {
@@ -8,6 +9,8 @@ export type MenuItem = {
 	art?: ReactNode;
 	/** Set in a menu where one item is the chosen one. */
 	checked?: boolean;
+	/** Shown with a lock and not taken, like a place where this work may not go. */
+	disabled?: boolean;
 	onSelect(): void;
 };
 
@@ -23,7 +26,7 @@ export function Menu({
 	items: readonly MenuItem[];
 	/** The button that opens it, which takes what the menu hands it. */
 	trigger(button: ComponentProps<"button">): ReactNode;
-	/** Opens above the button, as at the bottom of the screen. */
+	/** Opens above the button, as at the bottom of the screen, when there is room. */
 	up?: boolean;
 	/** Lines up with the right side of the button, as at the right of the screen. */
 	end?: boolean;
@@ -32,6 +35,26 @@ export function Menu({
 	const [open, setOpen] = useState(false);
 	const button = useRef<HTMLButtonElement>(null);
 	const list = useRef<HTMLDivElement>(null);
+
+	// Before it is painted: on the side asked for if it fits there, else where there is more room, never off the screen.
+	useLayoutEffect(() => {
+		const node = list.current;
+		const anchor = node?.parentElement?.getBoundingClientRect();
+		if (!open || !node || !anchor) return;
+		node.toggleAttribute("data-up", false);
+		const gap = node.offsetTop - anchor.height;
+		const below = window.innerHeight - anchor.bottom - 2 * gap;
+		const above = anchor.top - 2 * gap;
+		const wanted = node.scrollHeight;
+		const upwards = up ? above >= wanted || above >= below : below < wanted && above > below;
+		node.toggleAttribute("data-up", upwards);
+		node.style.maxHeight = `${Math.max(0, upwards ? above : below)}px`;
+		node.style.marginLeft = "";
+		const left = anchor.left + node.offsetLeft;
+		const over = left + node.offsetWidth - (document.documentElement.clientWidth - gap);
+		const shift = over > 0 ? -Math.min(over, left - gap) : Math.max(0, gap - left);
+		if (shift) node.style.marginLeft = `${shift}px`;
+	}, [open, up]);
 
 	useEffect(() => {
 		if (!open) return;
@@ -68,7 +91,6 @@ export function Menu({
 					tabIndex={-1}
 					aria-label={label}
 					className={look.list}
-					data-up={up || undefined}
 					data-end={end || undefined}
 					onKeyDown={(event) => {
 						const buttons = [...event.currentTarget.querySelectorAll<HTMLElement>("button")];
@@ -97,8 +119,11 @@ export function Menu({
 							{...(item.checked === undefined
 								? { role: "menuitem" }
 								: { role: "menuitemradio", "aria-checked": item.checked })}
+							// Locked and still reached, so that its reason can be read.
+							aria-disabled={item.disabled || undefined}
 							tabIndex={-1}
 							onClick={() => {
+								if (item.disabled) return;
 								close();
 								item.onSelect();
 							}}
@@ -108,6 +133,7 @@ export function Menu({
 								{item.label}
 								{item.detail && <small>{item.detail}</small>}
 							</span>
+							{item.disabled ? <Icon name="lock" /> : item.checked && <Icon name="check" />}
 						</button>
 					))}
 				</div>

@@ -6,23 +6,51 @@
 	list-style: none;
 }
 .row {
+	position: relative;
 	display: flex;
 	align-items: center;
+	border-radius: var(--radius-row);
+}
+.main {
+	display: flex;
+	flex: 1;
+	align-items: center;
 	gap: var(--space-3-5);
-	width: 100%;
+	min-width: 0;
 	min-height: var(--row);
 	border: 0;
-	border-radius: var(--radius-row);
 	background: none;
 	padding: var(--space-2) var(--space-3);
 	text-align: left;
 }
-button.row {
+button.main {
 	cursor: pointer;
 }
-button.row:hover,
-.row[aria-current="true"] {
+/* The whole row opens it, under whatever stands beside it. */
+button.main::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	border-radius: var(--radius-row);
+}
+button.main:focus-visible {
+	outline: none;
+}
+button.main:focus-visible::after {
+	outline: var(--focus-width) solid var(--ink);
+}
+.row:has(> button.main:hover),
+.row[data-current] {
 	background: var(--hover);
+}
+.trailing {
+	position: relative;
+	z-index: 1;
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: var(--space-1);
+	padding-right: var(--space-3);
 }
 .text {
 	display: grid;
@@ -43,4 +71,9 @@ button.row:hover,
 }
 .detail[data-tone="stopped"] {
 	color: var(--danger);
+}
+@media (forced-colors: active) {
+	.row[data-current] {
+		outline: var(--stroke) solid Highlight;
+	}
 }

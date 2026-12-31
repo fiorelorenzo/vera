@@ -1,5 +1,9 @@
 import { type ReactNode, useId, useRef } from "react";
+import { Icon } from "./Icon";
+import { useWords, words } from "./language";
 import look from "./Tabs.module.css";
+
+const all = words({ it: { problem: "problema" }, en: { problem: "problem" } });
 
 export type Tab<T extends string> = {
 	value: T;
@@ -10,7 +14,7 @@ export type Tab<T extends string> = {
 };
 
 /** Sides of the same thing, one shown at a time. Arrows, Home and End move between them. */
-export function Tabs<T extends string>({
+export function Tabs<const T extends string>({
 	label,
 	tabs,
 	value,
@@ -18,12 +22,14 @@ export function Tabs<T extends string>({
 	children,
 }: {
 	label: string;
-	tabs: readonly Tab<NoInfer<T>>[];
-	value: T;
+	/** The tabs say which values there are. */
+	tabs: readonly Tab<T>[];
+	value: NoInfer<T>;
 	onChange(value: NoInfer<T>): void;
 	/** What the chosen tab shows. */
 	children: ReactNode;
 }) {
+	const say = useWords(all);
 	const id = useId();
 	const list = useRef<HTMLDivElement>(null);
 	const move = (to: number) => {
@@ -58,7 +64,17 @@ export function Tabs<T extends string>({
 						}}
 					>
 						{tab.label}
-						{tab.count !== undefined && <em data-alert={tab.alert || undefined}>{tab.count}</em>}
+						{tab.count !== undefined && (
+							<em data-alert={tab.alert || undefined}>
+								{tab.alert && (
+									<>
+										<Icon name="warning" />
+										<span className="unseen">{say.problem}</span>
+									</>
+								)}
+								{tab.count}
+							</em>
+						)}
 					</button>
 				))}
 			</div>

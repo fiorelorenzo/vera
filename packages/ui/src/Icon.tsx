@@ -11,6 +11,8 @@ const PATHS = {
 	offline: "M3 3l14 14M2.5 8a11 11 0 0 1 4-2.6M17.5 8A11 11 0 0 0 9 5.1M5.5 11.5a7 7 0 0 1 3-1.7M10 15.5v.1",
 	expand: "M11.5 3H17v5.5M17 3l-5.5 5.5M8.5 17H3v-5.5M3 17l5.5-5.5",
 	chevron: "M5 7.5l5 5 5-5",
+	busy: "M4 10h.1M10 10h.1M16 10h.1",
+	lock: "M4.5 9h11v8h-11zM7 9V6.5a3 3 0 0 1 6 0V9",
 };
 
 export type IconName = keyof typeof PATHS;

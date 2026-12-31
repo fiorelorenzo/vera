@@ -6,6 +6,8 @@
 	gap: var(--space-4);
 	width: 100%;
 	max-width: var(--measure);
+	/* A container takes no width from what it holds: in a row that gives none, it would be a sliver. */
+	min-width: min(var(--least), 100vw - var(--space-8));
 }
 .list p {
 	white-space: pre-wrap;
@@ -24,7 +26,7 @@
 	position: relative;
 	min-width: 0;
 }
-.theirs:has(> svg) {
+.theirs[data-faced] {
 	padding-left: var(--space-12);
 }
 .theirs > svg {
@@ -34,7 +36,7 @@
 }
 /* On a narrow screen the face sits over the words, which take the whole width. */
 @container (max-width: 30rem) {
-	.theirs:has(> svg) {
+	.theirs[data-faced] {
 		padding-left: 0;
 	}
 	.theirs > svg {

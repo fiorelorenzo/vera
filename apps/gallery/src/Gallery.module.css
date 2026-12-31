@@ -49,6 +49,11 @@
 	padding: var(--space-4);
 	--hover: var(--surface-2);
 }
+.shrunk {
+	display: grid;
+	grid-auto-flow: column;
+	justify-content: start;
+}
 .line {
 	display: flex;
 	flex-wrap: wrap;

@@ -1,8 +1,5 @@
 import { useContext } from "react";
-import { type Language, LanguageContext } from "./language";
-
-/** English as written in Europe: day before month, 24 hours, as the product is used. */
-const LOCALE: Record<Language, string> = { it: "it-IT", en: "en-GB" };
+import { type Language, LanguageContext, LOCALE, NUMBERS } from "./language";
 
 export type Formats = {
 	number(value: number): string;
@@ -10,18 +7,30 @@ export type Formats = {
 	money(value: number, currency?: string): string;
 	/** Milliseconds since 1970, as the protocol says times. */
 	date(at: number): string;
+	/** Without the year, for what is near. */
+	day(at: number): string;
+	/** Without the year, with the day of the week. */
+	weekday(at: number): string;
 	time(at: number): string;
+	/** A day without its year, and the time. */
+	dateTime(at: number): string;
 };
 
 function make(language: Language): Formats {
 	const locale = LOCALE[language];
-	// Italian would write 1200 with no dot: an amount reads better grouped.
-	const number = new Intl.NumberFormat(locale, { useGrouping: "always" });
 	const money = new Map<string, Intl.NumberFormat>();
 	const date = new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", year: "numeric" });
+	const day = new Intl.DateTimeFormat(locale, { day: "numeric", month: "long" });
+	const weekday = new Intl.DateTimeFormat(locale, { weekday: "long", day: "numeric", month: "long" });
 	const time = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" });
+	const dateTime = new Intl.DateTimeFormat(locale, {
+		day: "numeric",
+		month: "long",
+		hour: "2-digit",
+		minute: "2-digit",
+	});
 	return {
-		number: (value) => number.format(value),
+		number: (value) => NUMBERS[language].format(value),
 		money: (value, currency = "EUR") => {
 			let format = money.get(currency);
 			if (!format) {
@@ -31,7 +40,10 @@ function make(language: Language): Formats {
 			return format.format(value);
 		},
 		date: (at) => date.format(at),
+		day: (at) => day.format(at),
+		weekday: (at) => weekday.format(at),
 		time: (at) => time.format(at),
+		dateTime: (at) => dateTime.format(at),
 	};
 }
 

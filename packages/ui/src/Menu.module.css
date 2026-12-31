@@ -15,6 +15,10 @@
 	box-shadow: var(--lift);
 	padding: var(--space-2);
 	--hover: var(--surface-2);
+	/* The height that is left on the screen is set when it opens. */
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	grid-auto-rows: max-content;
 	animation: in var(--move-in) var(--ease);
 }
 .list[data-up] {
@@ -41,6 +45,15 @@
 .list button:focus-visible,
 .list button[aria-checked="true"] {
 	background: var(--hover);
+}
+.list button > span {
+	flex: 1;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.list button[aria-disabled="true"] {
+	color: var(--muted);
+	cursor: default;
 }
 .list small {
 	display: block;

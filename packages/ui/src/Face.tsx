@@ -21,12 +21,16 @@ export const SHAPES = Object.keys(SHAPES_DRAWN) as Shape[];
 /** The shapes with sharp corners are rounded by a line of their own colour. */
 const ROUNDING: Partial<Record<Shape, number>> = { diamond: 9, hexagon: 7 };
 
-/** Where the white and the pupil of each eye are, and the lines that stand for a happy, a shut and a heavy eye. */
+/**
+ * Where the white and the pupil of each eye are, and the lines that stand for a happy, a shut and a heavy eye. `gaze`
+ * takes a pupil to the rim of its white: at small size, less would not be seen.
+ */
 const EYES_DRAWN = {
 	one: {
 		white: "M20 10.5a9.5 9.5 0 1 1 0 19a9.5 9.5 0 1 1 0-19z",
 		pupils: [[20, 20]],
 		radius: 4.8,
+		gaze: 4.5,
 		happy: "M13 22.5q7-8.5 14 0",
 		shut: "M13 21q7 4 14 0",
 		lid: "M9.5 9.5h21v9.5h-21z",
@@ -38,6 +42,7 @@ const EYES_DRAWN = {
 			[26.5, 19],
 		],
 		radius: 3,
+		gaze: 2.8,
 		happy: "M9 21q4-6 8 0M23 21q4-6 8 0",
 		shut: "M9 19.5q4 3 8 0M23 19.5q4 3 8 0",
 		lid: "M7 12h26v6.5H7z",
@@ -46,6 +51,7 @@ const EYES_DRAWN = {
 		white: "M13.5 13.5h13a6 6 0 0 1 0 12h-13a6 6 0 0 1 0-12z",
 		pupils: [[20, 19.5]],
 		radius: 3.8,
+		gaze: 8,
 		happy: "M12 21.5q8-7 16 0",
 		shut: "M12 20h16",
 		lid: "M6.5 12h27v7h-27z",
@@ -118,6 +124,7 @@ export function Face({
 			viewBox="0 0 40 40"
 			data-colour={chosen.colour}
 			data-state={state}
+			data-eyes={"eyes" in chosen ? chosen.eyes : undefined}
 			data-size={size}
 			data-moved={changed || undefined}
 			role="img"
@@ -154,7 +161,7 @@ export function Face({
 						{eyes.pupils.map(([x = 0, y = 0]) => (
 							// Each pupil turns around the middle of its own eye.
 							<g key={x} className={look.orbit} style={{ transformOrigin: `${x * 2.5}% ${y * 2.5}%` }}>
-								<circle className={look.pupil} cx={state === "working" ? x + 3.6 : x} cy={y} r={eyes.radius} />
+								<circle className={look.pupil} cx={state === "working" ? x + eyes.gaze : x} cy={y} r={eyes.radius} />
 							</g>
 						))}
 					</>

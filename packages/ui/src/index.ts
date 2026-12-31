@@ -1,3 +1,4 @@
+export { announce } from "./announce";
 export { Button, type ButtonKind, HeldButton, IconButton } from "./Button";
 export { Check, ChoiceCards, type Option, Segmented, Slider, Switch } from "./Choice";
 export { Dialog } from "./Dialog";
@@ -14,11 +15,20 @@ export {
 	type Shape,
 	stateWords,
 } from "./Face";
-export { Field, MessageField } from "./Field";
+export { Field, MessageField, type Talk } from "./Field";
 export { type Formats, formatsFor, useFormats } from "./formats";
 export { Icon, type IconName } from "./Icon";
 export { List, Row } from "./List";
-export { type Language, LanguageContext, languageOf, useWords, type Words, words } from "./language";
+export {
+	type Counted,
+	type Language,
+	LanguageContext,
+	languageOf,
+	plural,
+	useWords,
+	type Words,
+	words,
+} from "./language";
 export { Menu, type MenuItem } from "./Menu";
 export { Folded, Panel } from "./Panel";
 export { EmptyState, Notice, Progress } from "./Status";

@@ -23,9 +23,12 @@ textarea {
 	outline: var(--focus-width) solid var(--ink);
 	outline-offset: var(--focus-width);
 }
-/* Read by a screen reader, not seen. */
+/* Read by a screen reader, not seen. Small as well as clipped: a long one would still make the page scroll. */
 .unseen {
 	position: absolute;
+	width: var(--stroke);
+	height: var(--stroke);
+	overflow: hidden;
 	clip-path: inset(50%);
 	white-space: nowrap;
 }

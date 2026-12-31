@@ -22,6 +22,7 @@ import {
 	Notice,
 	Panel,
 	Progress,
+	plural,
 	Row,
 	Segmented,
 	SHAPES,
@@ -116,7 +117,12 @@ const all = words({
 		report: "November report",
 		ready: "Ready",
 		reminders: "Reminders",
-		late: "5 invoices are late",
+		late: plural({ one: "{n} invoice is late", other: "{n} invoices are late" }),
+		places: "Where it works",
+		computer: "Computer",
+		lockedPlace: "Not allowed for this work",
+		stopWork: "Stop the work",
+		sending: "Sending",
 		reminderBody: "Hello, I remind you of invoice 109 of 480 €. If you already paid it, ignore this message. Luca",
 		sendFour: "Send 4 reminders",
 		bill: "Electricity bill",
@@ -224,7 +230,12 @@ const all = words({
 		report: "Report di novembre",
 		ready: "Pronto",
 		reminders: "Promemoria",
-		late: "5 fatture in ritardo",
+		late: plural({ one: "{n} fattura in ritardo", other: "{n} fatture in ritardo" }),
+		places: "Dove lavora",
+		computer: "Computer",
+		lockedPlace: "Non permesso per questo lavoro",
+		stopWork: "Ferma il lavoro",
+		sending: "In invio",
 		reminderBody: "Ciao, ti ricordo la fattura 109 da 480 €. Se l'hai già pagata, ignora pure. Luca",
 		sendFour: "Invia 4 promemoria",
 		bill: "Bolletta della luce",
@@ -379,6 +390,18 @@ function Buttons() {
 					</div>
 				</div>
 			))}
+			<div className={look.surface} data-colour="coral">
+				<div className={look.line}>
+					<Button kind="main" busy>
+						{say.sending}
+					</Button>
+					<Button busy>{say.later}</Button>
+					<Button kind="quiet" busy>
+						{say.no}
+					</Button>
+					<IconButton icon="expand" label={say.larger} busy />
+				</div>
+			</div>
 			<div className={look.line}>
 				<IconButton icon="plus" label={say.attach} />
 				<IconButton icon="close" label={say.close} />
@@ -397,8 +420,13 @@ function Held() {
 		<Section name="HeldButton">
 			<div className={look.surface} data-colour="yellow">
 				<div className={look.line}>
-					<HeldButton onConfirm={() => setPaid(paid + 1)}>{say.pay}</HeldButton>
-					<HeldButton onConfirm={() => {}} disabled>
+					<HeldButton onConfirm={() => setPaid(paid + 1)} summary={`${format.money(84.2)} ${say.to}`}>
+						{say.pay}
+					</HeldButton>
+					<HeldButton onConfirm={() => {}} summary={format.money(84.2)} disabled>
+						{say.pay}
+					</HeldButton>
+					<HeldButton onConfirm={() => {}} summary={format.money(84.2)} busy>
 						{say.pay}
 					</HeldButton>
 				</div>
@@ -438,6 +466,7 @@ function Writing() {
 	const [empty, setEmpty] = useState("");
 	const [draft, setDraft] = useState<string>();
 	const [long, setLong] = useState<string>();
+	const [listening, setListening] = useState(false);
 	const attach = (
 		<Menu
 			label={say.attach}
@@ -459,9 +488,17 @@ function Writing() {
 					value={empty}
 					onChange={setEmpty}
 					onSend={() => setEmpty("")}
-					onTalk={() => {}}
+					talk={{ listening, start: () => setListening(true), stop: () => setListening(false) }}
 					before={attach}
 				/>
+				<MessageField
+					label={say.message}
+					value=""
+					onChange={() => {}}
+					onSend={() => {}}
+					talk={{ listening: true, start: () => {}, stop: () => {} }}
+				/>
+				<MessageField label={say.message} value={say.draft} onChange={() => {}} onSend={() => {}} busy />
 				<MessageField label={say.message} value={draft ?? say.draft} onChange={setDraft} onSend={() => setDraft("")} />
 				<MessageField label={say.message} value={long ?? say.long} onChange={setLong} onSend={() => setLong("")} />
 				<MessageField label={say.message} value="" onChange={() => {}} onSend={() => {}} />
@@ -557,6 +594,7 @@ function Sides() {
 function Menus() {
 	const say = useWords(all);
 	const [model, setModel] = useState("quick");
+	const [place, setPlace] = useState(1);
 	return (
 		<Section name="Menu">
 			<div className={look.line}>
@@ -587,6 +625,17 @@ function Menus() {
 						{ id: "rename", label: say.rename, onSelect: () => {} },
 						{ id: "remove", label: say.remove, onSelect: () => {} },
 					]}
+				/>
+				<Menu
+					label={say.places}
+					trigger={(button) => <Button {...button}>{say.places}</Button>}
+					items={Array.from({ length: 20 }, (_, at) => ({
+						id: `${at}`,
+						label: `${say.computer} ${at + 1}`,
+						checked: at + 1 === place,
+						...(at > 16 && { disabled: true, detail: say.lockedPlace }),
+						onSelect: () => setPlace(at + 1),
+					}))}
 				/>
 			</div>
 		</Section>
@@ -636,6 +685,7 @@ function Rows() {
 					detail={say.ofPhotos}
 					current={current === "photos"}
 					onOpen={() => setCurrent("photos")}
+					trailing={<IconButton icon="close" label={say.stopWork} />}
 				>
 					<span data-colour="blue">
 						<Progress label={say.photos} value={39} />
@@ -668,11 +718,13 @@ function Panels() {
 		<Section name="Panel, Folded">
 			<div className={look.ground} data-colour="yellow">
 				{sent ? (
-					<Folded onUndo={() => setSent(false)}>{say.sent}</Folded>
+					<Folded onUndo={() => setSent(false)} takeFocus>
+						{say.sent}
+					</Folded>
 				) : (
 					<Panel
 						title={say.reminders}
-						about={say.late}
+						about={say.late(5)}
 						actions={<IconButton icon="expand" label={say.larger} />}
 						foot={
 							<>
@@ -688,11 +740,13 @@ function Panels() {
 				)}
 				<Panel
 					title={say.bill}
-					about={format.date(due)}
+					about={format.weekday(due)}
 					foot={
 						<>
 							<Button kind="quiet">{say.dontPay}</Button>
-							<HeldButton onConfirm={() => {}}>{say.pay}</HeldButton>
+							<HeldButton onConfirm={() => {}} summary={`${format.money(1284.2)} ${say.to}`}>
+								{say.pay}
+							</HeldButton>
 						</>
 					}
 				>
@@ -700,7 +754,22 @@ function Panels() {
 						{format.money(1284.2)} {say.to}
 					</p>
 				</Panel>
+				<Folded busy onUndo={() => {}}>
+					{say.sent}
+				</Folded>
 				<Folded>{say.paid(format.money(84.2))}</Folded>
+			</div>
+			{/* In a place that gives no width of its own, they keep one. */}
+			<div className={look.shrunk} data-shrunk="">
+				<Panel title={say.report}>
+					<p>{say.late(1)}</p>
+				</Panel>
+			</div>
+			<div className={look.shrunk} data-shrunk="">
+				<Messages
+					agent="Ada"
+					messages={[{ id: "9", author: { kind: "agent", id: "a" }, at: 0, text: say.answer, state: { over: "done" } }]}
+				/>
 			</div>
 		</Section>
 	);

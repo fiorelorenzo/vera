@@ -9,14 +9,14 @@ export type Option<T extends string> = { value: T; label: string; detail?: strin
 type Pick<T extends string> = {
 	/** The question, or the name of what is chosen. */
 	label: string;
-	options: readonly Option<NoInfer<T>>[];
-	/** What is chosen says which values there are. */
-	value: T | undefined;
+	/** The options say which values there are. */
+	options: readonly Option<T>[];
+	value: NoInfer<T> | undefined;
 	onChange(value: NoInfer<T>): void;
 };
 
 /** One of a few short words, side by side. */
-export function Segmented<T extends string>({ label, options, value, onChange }: Pick<T>) {
+export function Segmented<const T extends string>({ label, options, value, onChange }: Pick<T>) {
 	const name = useId();
 	return (
 		<fieldset className={look.segments}>
@@ -32,7 +32,7 @@ export function Segmented<T extends string>({ label, options, value, onChange }:
 }
 
 /** One of a few answers, each with a line that says more, like the one the agent advises. */
-export function ChoiceCards<T extends string>({ label, options, value, onChange }: Pick<T>) {
+export function ChoiceCards<const T extends string>({ label, options, value, onChange }: Pick<T>) {
 	const name = useId();
 	return (
 		<fieldset className={look.cards}>

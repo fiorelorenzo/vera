@@ -190,3 +190,40 @@
 	border-radius: var(--radius-pill);
 	background: var(--ink);
 }
+
+/* With the colours of the system, as in Windows high contrast, backgrounds and shadows are not painted: what they said
+   is said with lines and with the system's own colours. */
+@media (forced-colors: active) {
+	.switch input {
+		border: var(--stroke) solid ButtonText;
+	}
+	.switch input::after {
+		/* Inside the line, which takes the room of the first pixels. */
+		translate: calc(-1 * var(--stroke)) calc(-1 * var(--stroke));
+		background: ButtonText;
+	}
+	.switch input:checked {
+		border-color: Highlight;
+		background: Highlight;
+	}
+	.switch input:checked::after {
+		background: HighlightText;
+	}
+	.segment :checked + span,
+	.card :checked + span {
+		outline: var(--stroke) solid Highlight;
+		outline-offset: calc(-1 * var(--stroke));
+	}
+	.slider input::-webkit-slider-runnable-track {
+		background: ButtonText;
+	}
+	.slider input::-webkit-slider-thumb {
+		background: Highlight;
+	}
+	.slider input::-moz-range-track {
+		background: ButtonText;
+	}
+	.slider input::-moz-range-thumb {
+		background: Highlight;
+	}
+}

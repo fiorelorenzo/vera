@@ -1,6 +1,8 @@
 .panel {
 	container-type: inline-size;
-	min-width: 0;
+	width: 100%;
+	/* A container takes no width from what it holds: in a row that gives none, it would be a sliver. */
+	min-width: min(var(--least), 100vw - var(--space-8));
 	border-radius: var(--radius-panel);
 	background: var(--surface);
 	--hover: var(--surface-2);
@@ -12,18 +14,26 @@
 	min-height: var(--button-tall);
 	padding: var(--space-2) var(--space-2) 0 var(--space-5-5);
 }
-.head h3 {
+/* With no room beside it, what is said about the title goes under it. */
+.title {
+	display: flex;
+	flex: 1;
+	flex-wrap: wrap;
+	align-items: baseline;
+	column-gap: var(--space-2-5);
+	min-width: 0;
+}
+.title h3 {
 	font: var(--text-body);
 	font-weight: var(--weight-strong);
 }
-.head span {
-	flex: 1;
-	min-width: 0;
+.title span {
 	font: var(--text-small);
 	color: var(--muted);
 }
 .body {
 	display: grid;
+	grid-template-columns: minmax(0, 1fr);
 	gap: var(--space-3);
 	padding: var(--space-1-5) var(--space-5-5) var(--space-4);
 }
@@ -57,7 +67,7 @@
 		align-items: stretch;
 		gap: var(--space-05);
 	}
-	.foot:has([data-held]) > * {
+	.foot:has([data-held]) > button {
 		margin: 0;
 	}
 	.foot [data-held] {

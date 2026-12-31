@@ -73,3 +73,12 @@ describe.each(Object.entries(themes))("in the %s theme", (_, theme: Record<strin
 			expect(ratio(ring, colour(ground))).toBeGreaterThanOrEqual(3);
 	});
 });
+
+// Safari 16.0, 16.1 and older WebKitGTK drop a whole declaration they cannot read, and a field would have no ring.
+test("a token never needs color-mix without a plain one before it", () => {
+	let outside = css;
+	for (let from = outside.indexOf("@supports"); from >= 0; from = outside.indexOf("@supports"))
+		outside = outside.slice(0, from) + outside.slice(outside.indexOf("\n}", from) + 2);
+	expect(outside).not.toContain("color-mix(");
+	expect(outside).toMatch(/\[data-colour\] \{[^}]*--ring: var\(--ink\)/);
+});

@@ -7,7 +7,8 @@ const all = words({ it: { close: "Chiudi" }, en: { close: "Close" } });
 
 /**
  * Something to decide before going on: in the middle of a large screen, a sheet from the bottom of a phone. Escape, the
- * close button and a tap outside close it, and the focus goes back where it was.
+ * close button and a tap outside close it, and the focus goes back where it was. The element inside marked
+ * `data-autofocus` has the focus when it opens, otherwise the close button.
  */
 export function Dialog({
 	open,
@@ -23,12 +24,16 @@ export function Dialog({
 	const say = useWords(all);
 	const id = useId();
 	const dialog = useRef<HTMLDialogElement>(null);
+	/** The press began outside, so what ends outside is a tap and not a selection dragged out. */
+	const outside = useRef(false);
 
 	useEffect(() => {
 		const node = dialog.current;
 		if (!open || !node) return;
 		const before = document.activeElement as HTMLElement | null;
 		node.showModal();
+		// React's own autoFocus runs while the dialog is still closed.
+		node.querySelector<HTMLElement>("[data-autofocus]")?.focus();
 		return () => {
 			node.close();
 			// Older Safari does not give the focus back by itself.
@@ -51,7 +56,13 @@ export function Dialog({
 			}}
 			// The browser can still close it without asking, on a second Escape.
 			onClose={(event) => open && !event.currentTarget.open && onClose()}
-			onClick={(event) => event.target === event.currentTarget && onClose()}
+			onPointerDown={(event) => {
+				outside.current = event.target === event.currentTarget;
+			}}
+			onClick={(event) => {
+				if (outside.current && event.target === event.currentTarget) onClose();
+				outside.current = false;
+			}}
 		>
 			{open && (
 				<div className={look.inside}>

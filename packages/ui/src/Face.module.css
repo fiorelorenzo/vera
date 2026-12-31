@@ -82,6 +82,10 @@
 .face[data-moved][data-state="working"] .orbit {
 	animation: orbit var(--move-orbit) linear 2;
 }
+/* The visor is wide and low: its pupil goes across and back, as it cannot go round. */
+.face[data-moved][data-state="working"][data-eyes="visor"] .orbit {
+	animation-name: sweep;
+}
 /* The one that waits for the person asks for them now and then. */
 .face[data-state="waiting"] .body {
 	animation: nod var(--move-nod) ease-in-out infinite;
@@ -102,6 +106,12 @@
 @keyframes orbit {
 	to {
 		rotate: 1turn;
+	}
+}
+@keyframes sweep {
+	50% {
+		/* Twice the gaze, in shares of the drawing. */
+		translate: -40% 0;
 	}
 }
 @keyframes nod {

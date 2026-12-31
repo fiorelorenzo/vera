@@ -2,11 +2,13 @@
 /// <reference types="node" />
 /* The gallery in a real browser, the installed Chrome: what only a browser can tell, like contrast, sizes, keys and
    what moves. */
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import axe from "axe-core";
 import puppeteer, { type Browser, type ElementHandle, type Page } from "puppeteer-core";
 import { createServer, type ViteDevServer } from "vite";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { HOLD_MS } from "../../../packages/ui/src/Button";
 
 declare global {
 	interface Window {
@@ -126,7 +128,7 @@ test.each(["it", "en"] as const)(
 				if (box.width < 43.5 || box.height < 43.5) found.push(`small: ${name(e)} ${box.width}x${box.height}`);
 			}
 			for (const e of document.querySelectorAll<HTMLElement>("button, label, h2, h3, p, figcaption"))
-				if (e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 1) found.push(`cut: ${name(e)}`);
+				if (e.scrollWidth > e.clientWidth + 1 && !e.matches(".unseen")) found.push(`cut: ${name(e)}`);
 			return found;
 		});
 		expect(wrong).toEqual([]);
@@ -260,7 +262,12 @@ describe("with the keyboard alone", () => {
 		await page.waitForSelector("dialog[open]");
 		for (let i = 0; i < 5; i++) {
 			await page.keyboard.press("Tab");
-			expect(await page.evaluate(() => !document.activeElement?.closest("main section > div > button"))).toBe(true);
+			// In the dialog, or nowhere while the focus goes round: never on the page behind it.
+			expect(
+				await page.evaluate(
+					() => document.activeElement === document.body || !!document.activeElement?.closest("dialog"),
+				),
+			).toBe(true);
 		}
 		await page.keyboard.press("Escape");
 		await page.waitForFunction(() => !document.querySelector("dialog[open]"));
@@ -276,17 +283,200 @@ describe("with the keyboard alone", () => {
 
 	test("a payment needs Space held, and a tap of the key does nothing", async () => {
 		const page = await open("en", "light");
+		const held = () =>
+			page.evaluate(() =>
+				[...document.querySelectorAll("section")]
+					.map((section) => section.textContent ?? "")
+					.find((text) => text.startsWith("HeldButton")),
+			);
 		await (await named(page, "button", "Hold to pay")).focus();
 		await page.keyboard.press("Space");
+		// The browser's own clock runs the press, so only time that has really passed shows that nothing is coming.
+		await sleep(HOLD_MS + 250);
+		expect(await held()).not.toContain("paid");
 		await page.keyboard.down("Space");
-		// The press ends by itself. Had the tap paid too, the amount would be twice this.
-		const paid = await page.waitForFunction(() =>
-			[...document.querySelectorAll("section")]
-				.map((section) => section.textContent)
-				.find((text) => text?.startsWith("HeldButton") && text.includes("paid")),
+		await page.waitForFunction(() =>
+			[...document.querySelectorAll("section")].some(
+				(s) => s.textContent?.startsWith("HeldButton") && s.textContent.includes("paid"),
+			),
 		);
 		await page.keyboard.up("Space");
-		expect(await paid.jsonValue()).toContain("€84.20 paid");
+		await sleep(HOLD_MS + 250);
+		expect(await held()).toContain("€84.20 paid");
 		await page.close();
 	}, 30_000);
 });
+
+/** The share of a held button that its fill covers, from what is painted. */
+const filled = (page: Page) =>
+	page.evaluate(async () => {
+		const button = document.querySelector("main button[data-held]") as HTMLElement;
+		button.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
+		for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
+		const share = new DOMMatrix(getComputedStyle(button, "::before").transform).a;
+		button.dispatchEvent(new KeyboardEvent("keyup", { key: " ", bubbles: true }));
+		return share;
+	});
+
+test("with less motion the held button still fills step by step, and never looks done before it is", async () => {
+	const page = await open("en", "light", 1280, "reduce");
+	expect(await filled(page)).toBeLessThan(0.5);
+	await (await named(page, "button", "Hold to pay")).focus();
+	await page.keyboard.down("Space");
+	// Halfway through it shows part of the fill.
+	await page.waitForFunction(() => {
+		const share = new DOMMatrix(
+			getComputedStyle(document.querySelector("main button[data-held]") as Element, "::before").transform,
+		).a;
+		return share > 0 && share < 1;
+	});
+	await page.keyboard.up("Space");
+	await page.close();
+}, 30_000);
+
+test("a scroll that starts on the payment button scrolls, and pays nothing", async () => {
+	const page = await open("en", "light");
+	await page.setViewport({ width: 390, height: 700, hasTouch: true, isMobile: true });
+	await page.waitForSelector("main button[data-held]");
+	const button = await named(page, "button", "Hold to pay");
+	await button.evaluate((e) => e.scrollIntoView({ block: "center" }));
+	const box = await button.boundingBox();
+	if (!box) throw new Error("the button is not shown");
+	const [x, y] = [box.x + box.width / 2, box.y + box.height - 4];
+	await page.touchscreen.touchStart(x, y);
+	// Still inside the button: what takes the finger is the scrolling of the page.
+	for (let moved = 8; moved <= 40; moved += 8) await page.touchscreen.touchMove(x, y - moved);
+	await sleep(HOLD_MS + 250);
+	await page.touchscreen.touchEnd();
+	expect(await page.evaluate(() => document.body.textContent?.split("€84.20 paid").length)).toBe(2);
+	await page.close();
+}, 30_000);
+
+/** Every part of an element is on the screen. */
+const onScreen = (page: Page, selector: string) =>
+	page.$eval(selector, (e) => {
+		const box = e.getBoundingClientRect();
+		return box.top >= 0 && box.left >= 0 && box.bottom <= innerHeight && box.right <= innerWidth;
+	});
+
+test("a long menu stays on a phone, scrolls, and reaches its last item with the keys", async () => {
+	const page = await open("en", "light");
+	await page.setViewport({ width: 390, height: 640 });
+	const trigger = await named(page, "button", "Where it works");
+	for (const block of ["start", "center", "end"] as const) {
+		await trigger.evaluate((e, block) => e.scrollIntoView({ block }), block);
+		await trigger.focus();
+		await page.keyboard.press("Enter");
+		await page.waitForSelector('[role="menu"]');
+		await settle(page);
+		expect(await onScreen(page, '[role="menu"]'), block).toBe(true);
+		await page.keyboard.press("End");
+		expect(await focused(page)).toContain("Computer 20");
+		expect(await onScreen(page, '[role="menu"] button:last-child'), block).toBe(true);
+		await page.keyboard.press("Escape");
+	}
+	await page.close();
+}, 30_000);
+
+test("in a row that gives no width, a panel and a conversation keep one", async () => {
+	const page = await open("en", "light");
+	const widths = await page.$$eval("[data-shrunk] > *", (parts) => parts.map((e) => e.getBoundingClientRect().width));
+	expect(widths.length).toBe(2);
+	for (const width of widths) expect(width).toBeGreaterThan(200);
+	await page.close();
+}, 30_000);
+
+test("with the colours of the system, what is on and what is written in still show", async () => {
+	const page = await open("en", "light");
+	const session = await page.createCDPSession();
+	await session.send("Emulation.setEmulatedMedia", { features: [{ name: "forced-colors", value: "active" }] });
+	await page.focus("main input[type=text]");
+	await settle(page);
+	const seen = await page.evaluate(() => {
+		const canvas = getComputedStyle(document.body).backgroundColor;
+		const [on, off] = ["Initiative", "Memory"].map((name) =>
+			[...document.querySelectorAll("label")]
+				.find((l) => l.textContent?.startsWith(name))
+				?.querySelector("input[role=switch]"),
+		) as Element[];
+		const style = (e: Element, part?: string) => getComputedStyle(e, part);
+		const chosen = document.querySelector("fieldset input:checked + span") as Element;
+		const field = (document.activeElement as Element).parentElement as Element;
+		return {
+			knob: style(off as Element, "::after").backgroundColor !== canvas,
+			onAndOff: style(on as Element).backgroundColor !== style(off as Element).backgroundColor,
+			chosen: style(chosen).outlineStyle !== "none",
+			field: style(field).outlineStyle !== "none",
+		};
+	});
+	expect(seen).toEqual({ knob: true, onAndOff: true, chosen: true, field: true });
+	await page.close();
+}, 30_000);
+
+test.each([
+	["it", 390],
+	["en", 390],
+	["it", 1280],
+] as const)(
+	"with text at 150%, in %s at %i px, everything fits and nothing is cut",
+	async (lang, width) => {
+		const page = await open(lang, "light", width);
+		await page.addStyleTag({ content: ":root { font-size: 150%; }" });
+		await settle(page);
+		const wrong = () =>
+			page.evaluate(() => {
+				const found: string[] = [];
+				if (document.documentElement.scrollWidth > innerWidth) {
+					const wide = [...document.querySelectorAll("main *")].filter(
+						(e) => e.getBoundingClientRect().right > innerWidth + 1,
+					);
+					found.push(`sideways: ${wide.slice(0, 5).map((e) => `${e.tagName} ${e.textContent?.slice(0, 20)}`)}`);
+				}
+				const all = "button, label, h2, h3, p, figcaption, [role=tab], [role=menu], dialog[open]";
+				for (const e of document.querySelectorAll<HTMLElement>(all)) {
+					const name = `${e.tagName} ${e.textContent?.slice(0, 40)}`;
+					if (e.scrollWidth > e.clientWidth + 1 && !e.matches(".unseen")) found.push(`cut: ${name}`);
+					if (e.matches("[role=menu], dialog")) {
+						const box = e.getBoundingClientRect();
+						if (box.left < 0 || box.right > innerWidth) found.push(`off the screen: ${name}`);
+					}
+				}
+				return found;
+			});
+		expect(await wrong()).toEqual([]);
+		await (await named(page, "button", lang === "it" ? "Dove lavora" : "Where it works")).click();
+		await page.waitForSelector('[role="menu"]');
+		await settle(page);
+		expect(await wrong()).toEqual([]);
+		await page.keyboard.press("Escape");
+		await (await named(page, "button", lang === "it" ? "Apri la finestra" : "Open the dialog")).click();
+		await page.waitForSelector("dialog[open]");
+		await settle(page);
+		expect(await wrong()).toEqual([]);
+		await page.close();
+	},
+	30_000,
+);
+
+test("on a phone a held button is as wide as its panel, with the way out under it", async () => {
+	const page = await open("en", "light", 390);
+	const [button, foot] = await page.$eval("main footer [data-held]", (e) => [
+		e.getBoundingClientRect().width,
+		(e.parentElement as HTMLElement).getBoundingClientRect().width,
+	]);
+	expect(button).toBeGreaterThan((foot as number) * 0.85);
+	await page.close();
+}, 30_000);
+
+test("with large text what a panel says beside its title goes under it, not one word per line", async () => {
+	const page = await open("it", "light", 390);
+	await page.addStyleTag({ content: ":root { font-size: 150%; }" });
+	await settle(page);
+	const lines = await page.$$eval("main section header span", (all) =>
+		all
+			.filter((e) => e.textContent)
+			.map((e) => Math.round(e.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(e).lineHeight))),
+	);
+	expect(Math.max(...lines)).toBeLessThanOrEqual(2);
+	await page.close();
+}, 30_000);

@@ -46,8 +46,19 @@
 	color: var(--ink);
 }
 .list em[data-alert] {
+	grid-auto-flow: column;
+	gap: var(--space-05);
 	background: var(--danger);
 	color: var(--surface);
+}
+.list em svg {
+	width: var(--mark);
+	height: var(--mark);
+}
+@media (forced-colors: active) {
+	.list button[aria-selected="true"] {
+		outline: var(--stroke) solid Highlight;
+	}
 }
 .panel {
 	min-width: 0;
