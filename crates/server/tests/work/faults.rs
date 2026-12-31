@@ -172,8 +172,10 @@ async fn run(lasts: Duration) {
         let at = some(TALKS as u64) as usize;
         let talk = talks[at];
         let listed = screens[who].list.lock().unwrap().conversations.len() >= TALKS;
+        // Not faster than it is done, or the end only waits for a pile.
+        let room = left(&mut admin).await < 16;
         match some(20) {
-            0..=6 if listed => {
+            0..=6 if listed && room => {
                 let queued = some(3) == 0;
                 let text = format!(
                     "@@bash {{\"command\":\"echo k{turn} >> log{at}.txt\",\"i\":\"Noting\"}}\n@@say fatto k{turn}"
@@ -223,7 +225,8 @@ async fn run(lasts: Duration) {
                     done.decisions += 1;
                 }
             }
-            16 if runner_down.is_none() && turn.is_multiple_of(2) => {
+            // Not so often that no command ever runs to its end.
+            16 if runner_down.is_none() && some(4) == 0 => {
                 computer.kill();
                 runner_down = Some(Instant::now());
                 done.runners += 1;
@@ -279,7 +282,7 @@ async fn run(lasts: Duration) {
                 }
             }
         }
-        time::sleep(Duration::from_secs(1)).await;
+        time::sleep(Duration::from_millis(250)).await;
         let left = left(&mut admin).await;
         let differs = differences(&t, luca, &screens, &talks).await;
         if left == 0 && differs.is_empty() {
@@ -303,10 +306,6 @@ async fn run(lasts: Duration) {
             .unwrap();
             for (row,) in rows {
                 eprintln!("FAULTS {row}");
-            }
-            for entry in std::fs::read_dir(computer.data.0.join("link")).unwrap() {
-                let book = std::fs::read_to_string(entry.unwrap().path()).unwrap();
-                eprintln!("FAULTS book {}", &book[..book.len().min(900)]);
             }
             for line in &differs {
                 eprintln!("FAULTS DIFF {line}");
@@ -340,7 +339,9 @@ async fn run(lasts: Duration) {
                 .join("session"),
         )
         .unwrap();
-        tally.check(&mut admin, talk, &page, &saved, &sent).await;
+        tally
+            .check(&mut admin, talk, &page, &saved, &sent, &back)
+            .await;
         // Each command a message asked for ran once at most.
         let written = std::fs::read_to_string(computer.folder.0.join(format!("log{at}.txt")))
             .unwrap_or_default();
@@ -434,6 +435,7 @@ impl Tally {
         page: &vera_domain::conversation::Conversation,
         saved: &vera_omp::Saved,
         sent: &[Sent],
+        back: &[(ConversationId, MessageId)],
     ) {
         // Every word of a person is in the log once, and says what became of it.
         for one in sent.iter().filter(|s| s.talk == talk) {
@@ -451,7 +453,12 @@ impl Tally {
                 (1, Some("heard")) => self.heard += 1,
                 (1, Some("unread")) => self.unread += 1,
                 (1, Some("removed")) => self.removed += 1,
-                (0, _) => self.lost += 1,
+                // Taken back before it left the device.
+                (0, _) if back.contains(&(talk, one.message)) => self.removed += 1,
+                (0, _) => {
+                    self.lost += 1;
+                    eprintln!("FAULTS message not in the log: {}", one.text);
+                }
                 (count, _) if count > 1 => self.doubled += 1,
                 _ => {
                     self.lost += 1;

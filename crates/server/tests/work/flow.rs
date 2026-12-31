@@ -4,14 +4,12 @@ use crate::{
     fresh::Fresh,
     kit::{Server, session, stored},
     model::Model,
-    stage::{Computer, Screen, Shown, omp, until, with_agent},
+    stage::{Computer, PATIENCE, Screen, Shown, omp, until, with_agent},
 };
 use serde_json::json;
 use vera_device::WorkState;
 use vera_domain::conversation::{Did, State};
-use vera_protocol::{
-    Ask, Decision, DeviceKind, Ending, HelperState, How, LONGEST_MESSAGE, Reply,
-};
+use vera_protocol::{Ask, Decision, DeviceKind, Ending, HelperState, How, LONGEST_MESSAGE, Reply};
 
 fn call(tool: &str, arguments: serde_json::Value) -> String {
     format!("@@{tool} {arguments}")
@@ -21,16 +19,30 @@ fn bash(command: &str) -> String {
     call("bash", json!({ "command": command, "i": "Working" }))
 }
 
-/// Both devices show the same, and it is what the database holds.
-async fn same(t: &Fresh, account: vera_protocol::AccountId, screens: [&Screen; 2], talk: vera_protocol::ConversationId) {
-    let whole = stored(t, account, talk).await;
-    let settled = |shown: &Shown| {
-        shown.messages == whole.messages()
-            && shown.work == whole.work()
-            && shown.state.sending.is_empty()
-    };
-    for screen in screens {
-        screen.until(talk, "what the database holds", settled).await;
+/// Both devices come to show the same, and it is what the database holds.
+async fn same(
+    t: &Fresh,
+    account: vera_protocol::AccountId,
+    screens: [&Screen; 2],
+    talk: vera_protocol::ConversationId,
+) {
+    let end = std::time::Instant::now() + PATIENCE;
+    loop {
+        let whole = stored(t, account, talk).await;
+        let shown = screens.map(|screen| screen.shown(talk));
+        let differs = shown.iter().find(|shown| {
+            shown.messages != whole.messages()
+                || shown.work != whole.work()
+                || !shown.state.sending.is_empty()
+        });
+        let Some(differs) = differs else { return };
+        assert!(
+            std::time::Instant::now() < end,
+            "a screen shows {differs:#?}\nand the database holds {:#?} {:#?}",
+            whole.messages(),
+            whole.work()
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
 }
 
@@ -41,12 +53,11 @@ async fn work_given_on_one_device_is_followed_answered_and_stopped_from_the_othe
     let model = Model::start().await;
     let server = Server::start(&t);
     let (luca, token, agent) = with_agent(&t, "Luca").await;
-    let phone = t
-        .db
-        .open_session(luca, "Telefono", DeviceKind::Phone)
-        .await
-        .unwrap()
-        .1;
+    let phone =
+        t.db.open_session(luca, "Telefono", DeviceKind::Phone)
+            .await
+            .unwrap()
+            .1;
     let mut computer = Computer::new(&t, luca, &model, &omp).await;
     computer.run(&server.address);
     let desk = Screen::new(&server.address, "desk", &token);
@@ -66,16 +77,28 @@ async fn work_given_on_one_device_is_followed_answered_and_stopped_from_the_othe
     assert!(!written.exists(), "nothing happens before the yes");
     let asked = pocket.shown(talk);
     let Some(Did::Request {
-        ask: Ask::Permission { call: shown_call, .. },
+        ask: Ask::Permission {
+            call: shown_call, ..
+        },
         ..
-    }) = asked.work.iter().map(|w| &w.did).find(|d| matches!(d, Did::Request { .. }))
+    }) = asked
+        .work
+        .iter()
+        .map(|w| &w.did)
+        .find(|d| matches!(d, Did::Request { .. }))
     else {
         panic!("no permission in {asked:#?}")
     };
     assert!(shown_call.contains("fatto.txt"), "{shown_call}");
-    pocket.app.decide(talk, request, Decision::Allow).await.unwrap();
-    desk.until(talk, "the end of the turn", |s| s.said("fatto") && s.turns() == 1)
-        .await;
+    pocket
+        .app
+        .decide(talk, request, Decision::Allow)
+        .await
+        .unwrap();
+    desk.until(talk, "the end of the turn", |s| {
+        s.said("fatto") && s.turns() == 1
+    })
+    .await;
     // Who and where, for the device that did not answer.
     let closed = |shown: &Shown| {
         shown.work.iter().find_map(|w| match &w.did {
@@ -92,11 +115,17 @@ async fn work_given_on_one_device_is_followed_answered_and_stopped_from_the_othe
     );
     assert_eq!(seen.by.unwrap().device, "Telefono");
     // The other answer comes too late and changes nothing.
-    desk.app.decide(talk, request, Decision::Deny).await.unwrap();
-    desk.until(talk, "the late answer dropped", |s| s.state == WorkState {
-        sending: Vec::new(),
-        refused: Vec::new(),
-        ..s.state.clone()
+    desk.app
+        .decide(talk, request, Decision::Deny)
+        .await
+        .unwrap();
+    desk.until(talk, "the late answer dropped", |s| {
+        s.state
+            == WorkState {
+                sending: Vec::new(),
+                refused: Vec::new(),
+                ..s.state.clone()
+            }
     })
     .await;
     assert_eq!(closed(&desk.shown(talk)).unwrap().how, seen.how);
@@ -124,32 +153,44 @@ async fn work_given_on_one_device_is_followed_answered_and_stopped_from_the_othe
         .say(long, format!("{}\n@@say contato", bash("seq 1 3000")))
         .await
         .unwrap();
-    desk.until(long, "a permission", |s| !s.waiting().is_empty()).await;
+    desk.until(long, "a permission", |s| !s.waiting().is_empty())
+        .await;
     let request = desk.shown(long).waiting()[0];
-    desk.app.decide(long, request, Decision::Allow).await.unwrap();
-    desk.until(long, "the count", |s| s.said("contato") && s.turns() == 1).await;
+    desk.app
+        .decide(long, request, Decision::Allow)
+        .await
+        .unwrap();
+    desk.until(long, "the count", |s| s.said("contato") && s.turns() == 1)
+        .await;
     let (step, short) = desk
         .shown(long)
         .work
         .iter()
         .find_map(|w| match &w.did {
-            Did::Step { step, result: Some(result), .. } if result.more => {
-                Some((step.clone(), result.output.clone()))
-            }
+            Did::Step {
+                step,
+                result: Some(result),
+                ..
+            } if result.more => Some((step.clone(), result.output.clone())),
             _ => None,
         })
         .expect("the output was not shortened");
     assert!(short.len() <= 4096 && short.starts_with("1\n"));
-    let end = std::time::Instant::now() + crate::stage::PATIENCE;
+    let end = std::time::Instant::now() + PATIENCE;
     let whole = loop {
         let detail = pocket.app.open_step(long, step.clone()).await.unwrap();
         match detail.and_then(|detail| detail.output) {
             Some(output) if output.ends_with("3000\n") => break output,
-            _ => assert!(std::time::Instant::now() < end, "the whole output never came"),
+            _ => assert!(
+                std::time::Instant::now() < end,
+                "the whole output never came"
+            ),
         }
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     };
-    assert!(whole.contains("\n1500\n") && whole.len() > short.len() && whole.len() < LONGEST_MESSAGE);
+    assert!(
+        whole.contains("\n1500\n") && whole.len() > short.len() && whole.len() < LONGEST_MESSAGE
+    );
 
     // A helper, seen on both devices until it is done.
     let help = json!({ "context": "Test.", "i": "Trying", "tasks": [{
@@ -160,15 +201,25 @@ async fn work_given_on_one_device_is_followed_answered_and_stopped_from_the_othe
         .say(helped, format!("@@task {help}\n@@say avviato"))
         .await
         .unwrap();
-    desk.until(helped, "a permission", |s| !s.waiting().is_empty()).await;
+    desk.until(helped, "a permission", |s| !s.waiting().is_empty())
+        .await;
     let request = desk.shown(helped).waiting()[0];
-    desk.app.decide(helped, request, Decision::Allow).await.unwrap();
+    desk.app
+        .decide(helped, request, Decision::Allow)
+        .await
+        .unwrap();
     for screen in [&desk, &pocket] {
         screen
             .until(helped, "a helper that is done", |s| {
                 s.turns() >= 1
                     && s.work.iter().any(|w| {
-                        matches!(&w.did, Did::Helper { state: HelperState::Done, .. })
+                        matches!(
+                            &w.did,
+                            Did::Helper {
+                                state: HelperState::Done,
+                                ..
+                            }
+                        )
                     })
             })
             .await;
@@ -191,8 +242,13 @@ async fn work_given_on_one_device_is_followed_answered_and_stopped_from_the_othe
         chosen: vec!["Venerdì".into()],
         other: None,
     }];
-    pocket.app.answer(questioned, request, answers).await.unwrap();
-    desk.until(questioned, "the answer taken", |s| s.said("segnato")).await;
+    pocket
+        .app
+        .answer(questioned, request, answers)
+        .await
+        .unwrap();
+    desk.until(questioned, "the answer taken", |s| s.said("segnato"))
+        .await;
     assert!(
         model.asked().iter().any(|request| request["messages"]
             .to_string()
@@ -206,23 +262,38 @@ async fn work_given_on_one_device_is_followed_answered_and_stopped_from_the_othe
         .say(steered, format!("{}\n@@say primo", bash("sleep 4")))
         .await
         .unwrap();
-    desk.until(steered, "a permission", |s| !s.waiting().is_empty()).await;
+    desk.until(steered, "a permission", |s| !s.waiting().is_empty())
+        .await;
     let request = desk.shown(steered).waiting()[0];
-    desk.app.decide(steered, request, Decision::Allow).await.unwrap();
+    desk.app
+        .decide(steered, request, Decision::Allow)
+        .await
+        .unwrap();
     pocket
         .until(steered, "the command at work", |s| {
-            s.state.now.as_ref().is_some_and(|now| now.progress.doing.is_some())
+            s.state
+                .now
+                .as_ref()
+                .is_some_and(|now| now.progress.doing.is_some())
         })
         .await;
     let never = pocket.app.queue(steered, "@@say mai".into()).await.unwrap();
-    pocket.app.queue(steered, "@@say dopo".into()).await.unwrap();
+    pocket
+        .app
+        .queue(steered, "@@say dopo".into())
+        .await
+        .unwrap();
     pocket
         .until(steered, "two queued", |s| {
             s.state.pending.iter().filter(|p| p.later).count() == 2
         })
         .await;
     pocket.app.take_back(steered, never).await.unwrap();
-    pocket.app.say(steered, "@@say corretto".into()).await.unwrap();
+    pocket
+        .app
+        .say(steered, "@@say corretto".into())
+        .await
+        .unwrap();
     for screen in [&desk, &pocket] {
         screen
             .until(steered, "the correction and then the queued", |s| {
@@ -248,9 +319,13 @@ async fn work_given_on_one_device_is_followed_answered_and_stopped_from_the_othe
         )
         .await
         .unwrap();
-    desk.until(server_left, "a permission", |s| !s.waiting().is_empty()).await;
+    desk.until(server_left, "a permission", |s| !s.waiting().is_empty())
+        .await;
     let request = desk.shown(server_left).waiting()[0];
-    desk.app.decide(server_left, request, Decision::Allow).await.unwrap();
+    desk.app
+        .decide(server_left, request, Decision::Allow)
+        .await
+        .unwrap();
     pocket
         .until(server_left, "what runs behind", |s| {
             s.state.behind.iter().any(|r| r.label.contains(&nap))
@@ -259,8 +334,14 @@ async fn work_given_on_one_device_is_followed_answered_and_stopped_from_the_othe
     let running = pocket.shown(server_left).state.behind[0].id.clone();
     assert!(!processes(&nap).is_empty());
     pocket.app.stop_running(server_left, running).await.unwrap();
-    desk.until(server_left, "nothing behind", |s| s.state.behind.is_empty()).await;
-    until("the process gone", || processes(&nap).is_empty(), || processes(&nap)).await;
+    desk.until(server_left, "nothing behind", |s| s.state.behind.is_empty())
+        .await;
+    until(
+        "the process gone",
+        || processes(&nap).is_empty(),
+        || processes(&nap),
+    )
+    .await;
 
     // A stop, from the device that did not start it.
     let stopped = desk.start(agent).await;
@@ -273,18 +354,30 @@ async fn work_given_on_one_device_is_followed_answered_and_stopped_from_the_othe
                 !s.working()
                     && s.work.iter().any(|w| matches!(&w.did, Did::Stop { .. }))
                     && s.work.iter().any(|w| {
-                        matches!(w.did, Did::Turn { ending: Ending::Stopped, .. })
+                        matches!(
+                            w.did,
+                            Did::Turn {
+                                ending: Ending::Stopped,
+                                ..
+                            }
+                        )
                     })
             })
             .await;
     }
-    assert!(desk.shown(stopped).messages.iter().all(|m| m.state != State::Writing));
+    assert!(
+        desk.shown(stopped)
+            .messages
+            .iter()
+            .all(|m| m.state != State::Writing)
+    );
     same(&t, luca, [&desk, &pocket], stopped).await;
 
     // A computer that is off: the words wait, and both devices say since when.
     let waiting = desk.start(agent).await;
     desk.app.say(waiting, "@@say eccomi".into()).await.unwrap();
-    desk.until(waiting, "answered", |s| s.said("eccomi") && s.turns() == 1).await;
+    desk.until(waiting, "answered", |s| s.said("eccomi") && s.turns() == 1)
+        .await;
     computer.kill();
     let off = |s: &Shown| {
         s.state
@@ -294,7 +387,10 @@ async fn work_given_on_one_device_is_followed_answered_and_stopped_from_the_othe
             .is_some_and(|c| !c.on && c.since > 0)
     };
     pocket.until(waiting, "the computer off", off).await;
-    desk.app.say(waiting, "@@say di nuovo".into()).await.unwrap();
+    desk.app
+        .say(waiting, "@@say di nuovo".into())
+        .await
+        .unwrap();
     pocket
         .until(waiting, "the words waiting", |s| {
             off(s) && s.said("@@say di nuovo") && s.state.pending.len() == 1

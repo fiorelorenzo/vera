@@ -8,8 +8,8 @@
 //! missed.
 
 use crate::{
-    AccountId, ActionId, AgentId, Ask, ComputerId, ConversationId, Decision, Ending, MessageId, Piece,
-    Progress, Refusal, Reply, RequestId, What,
+    AccountId, ActionId, AgentId, Ask, ComputerId, ConversationId, Decision, Ending, MessageId,
+    Missing, Piece, Progress, Refusal, Reply, RequestId, What,
 };
 use serde::{Deserialize, Serialize};
 
@@ -25,7 +25,11 @@ pub const LONGEST_PART: usize = 32 * 1024;
 #[serde(tag = "do", rename_all = "snake_case")]
 pub enum FromRunner {
     /// The first message of every connection.
-    Hello { protocol: u32 },
+    Hello {
+        protocol: u32,
+        #[serde(default)]
+        missing: Option<Missing>,
+    },
     Report {
         conversation: ConversationId,
         lease: i64,
@@ -136,9 +140,13 @@ pub enum Order {
         by: Option<String>,
     },
     /// A queued message enters the work now.
-    SendNow { message: MessageId },
+    SendNow {
+        message: MessageId,
+    },
     /// A message not read yet is not to be read.
-    TakeBack { message: MessageId },
+    TakeBack {
+        message: MessageId,
+    },
     Stop,
     Decide {
         request: RequestId,
@@ -148,9 +156,13 @@ pub enum Order {
         request: RequestId,
         answers: Vec<Reply>,
     },
-    Dismiss { request: RequestId },
+    Dismiss {
+        request: RequestId,
+    },
     /// Stop one thing that runs behind.
-    StopRunning { running: String },
+    StopRunning {
+        running: String,
+    },
 }
 
 /// One thing that happened in a conversation, in order.
@@ -158,12 +170,24 @@ pub enum Order {
 #[serde(tag = "report", rename_all = "snake_case")]
 pub enum Report {
     /// An event of the conversation. Only the kinds a runner may add are taken, see [`What::from_runner`].
-    Add { what: What },
+    Add {
+        what: What,
+    },
     /// An answer that will never be finished, ended with the text the server has.
-    Cut { message: MessageId, how: Ending },
-    Asked { request: RequestId, ask: Ask },
+    Cut {
+        message: MessageId,
+        how: Ending,
+    },
+    Asked {
+        request: RequestId,
+        ask: Ask,
+    },
     /// Nothing waits for it any more.
-    Withdrawn { request: RequestId },
+    Withdrawn {
+        request: RequestId,
+    },
     /// The order is done: it is not sent again.
-    Done { order: ActionId },
+    Done {
+        order: ActionId,
+    },
 }

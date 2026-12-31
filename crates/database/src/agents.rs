@@ -113,25 +113,26 @@ impl Database {
         account: AccountId,
         name: &str,
     ) -> Result<(ComputerId, String)> {
-        computer(&self.gate, account, named(name)?).await
+        computer(&self.gate, account, named(name)?, None).await
     }
 
     /// The person's own computers.
     pub async fn computers(&self, me: AccountId) -> Result<Vec<Computer>> {
         let mut tx = self.seen_by(me).await?;
-        let rows: Vec<(Uuid, String, bool, i64)> = sqlx::query_as(
-            "select id, name, line is not null, (extract(epoch from since) * 1000)::bigint
+        let rows: Vec<(Uuid, String, bool, i64, Option<String>)> = sqlx::query_as(
+            "select id, name, line is not null, (extract(epoch from since) * 1000)::bigint, missing
              from computer where account_id = me() order by name, id",
         )
         .fetch_all(&mut *tx)
         .await?;
         Ok(rows
             .into_iter()
-            .map(|(id, name, on, since)| Computer {
+            .map(|(id, name, on, since, missing)| Computer {
                 id: ComputerId(id),
                 name,
                 on,
                 since,
+                missing: missing.and_then(|m| serde_json::from_str(&m).ok()),
             })
             .collect())
     }
@@ -201,21 +202,26 @@ impl Database {
     }
 }
 
-/// Writes the record of a new computer and gives its token.
+/// Writes the record of a new computer and gives its token. `let_in_by` is the sign-in of the device whose person
+/// let it in by its code, kept after that one is gone.
 pub(crate) async fn computer(
     db: impl sqlx::PgExecutor<'_>,
     account: AccountId,
     name: &str,
+    let_in_by: Option<Uuid>,
 ) -> Result<(ComputerId, String)> {
     let id = ComputerId::new();
     let token = secret::new();
-    sqlx::query("insert into computer (id, account_id, name, token) values ($1, $2, $3, $4)")
-        .bind(id.0)
-        .bind(account.0)
-        .bind(name)
-        .bind(secret::hash(&token).as_slice())
-        .execute(db)
-        .await?;
+    sqlx::query(
+        "insert into computer (id, account_id, name, token, let_in_by) values ($1, $2, $3, $4, $5)",
+    )
+    .bind(id.0)
+    .bind(account.0)
+    .bind(name)
+    .bind(secret::hash(&token).as_slice())
+    .bind(let_in_by)
+    .execute(db)
+    .await?;
     Ok((id, token))
 }
 

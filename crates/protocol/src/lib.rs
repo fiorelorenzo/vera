@@ -79,8 +79,6 @@ pub const APP_SCHEME: &str = "com.letsrebase.vera";
 pub enum DeviceKind {
     Desktop,
     Phone,
-    /// A computer with no browser, let in with a code from a device of its person.
-    Headless,
 }
 
 /// One of the devices where a person is signed in.
@@ -103,7 +101,7 @@ pub struct DeviceSession {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct LetIn {
-    pub id: SessionId,
+    pub id: ComputerId,
     pub name: String,
 }
 
@@ -247,6 +245,8 @@ pub enum What {
     },
     /// Something the agent or its computer has to say, such as another model taking over.
     Notice { error: bool, text: String },
+    /// The work changed files that something on the computer may run later: the person is to look at them.
+    RunsLater { files: Vec<String> },
     /// Something this app is too old to understand. It still counts as an event, so that the list has no hole, and the
     /// app reads the conversation again once it is updated.
     #[serde(other)]
@@ -269,6 +269,7 @@ impl What {
                 | Self::Behind { .. }
                 | Self::Turn { .. }
                 | Self::Notice { .. }
+                | Self::RunsLater { .. }
         )
     }
 }
