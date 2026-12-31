@@ -12,15 +12,19 @@ publish = false
 
 [workspace.dependencies]
 vera-protocol = { path = "crates/protocol" }
+vera-vault = { path = "crates/vault" }
 vera-database = { path = "crates/database" }
 vera-device = { path = "crates/device" }
 vera-domain = { path = "crates/domain" }
 vera-omp = { path = "crates/omp" }
 anyhow = "1"
 axum = "0.8"
+base64 = "0.22"
 clap = { version = "4.6", features = ["derive", "env"] }
+getrandom = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.11"
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "uuid", "macros", "migrate"] }
 thiserror = "2"
 tokio = { version = "1.55", features = ["rt-multi-thread", "macros", "net", "signal", "process", "time"] }
@@ -28,6 +32,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 ts-rs = { version = "12", features = ["no-serde-warnings", "uuid-impl"] }
 uuid = { version = "1", features = ["v4", "v7", "serde"] }
+zeroize = "1.9"
 
 [workspace.lints.rust]
 unsafe_code = "deny"

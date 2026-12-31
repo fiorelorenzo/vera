@@ -639,6 +639,7 @@ dependencies = [
  "cipher",
  "cpufeatures 0.3.2",
  "rand_core 0.10.1",
+ "zeroize",
 ]
 
 [[package]]
@@ -651,6 +652,7 @@ dependencies = [
  "chacha20",
  "cipher",
  "poly1305",
+ "zeroize",
 ]
 
 [[package]]
@@ -4993,6 +4995,20 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.28",
  "vera-omp",
+]
+
+[[package]]
+name = "vera-vault"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "chacha20poly1305",
+ "getrandom 0.4.4",
+ "sha2",
+ "thiserror 2.0.28",
+ "uuid",
+ "vera-protocol",
+ "zeroize",
 ]
 
 [[package]]

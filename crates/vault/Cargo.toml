@@ -1,0 +1,21 @@
+[package]
+name = "vera-vault"
+description = "Sealed values: a key for each owner, wrapped by a master key, and the tokens of runners"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+base64.workspace = true
+chacha20poly1305 = { version = "0.11", features = ["zeroize"] }
+getrandom.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+vera-protocol.workspace = true
+zeroize.workspace = true
