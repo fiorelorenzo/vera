@@ -13,5 +13,7 @@
 - `cd spikes/02-move-a-job && docker build -t move-a-job . && OMP_BIN=<real omp binary> bun main.ts` moves a job between two containers. It needs Docker and costs nothing.
 - `cd spikes/03-assistant && OMP_BIN=<real omp binary> bun main.ts` checks what the model of an assistant receives and costs nothing. A model as argument adds eleven paid conversations.
 - `cd spikes/04-accounts && bun main.ts` walks through accounts with a real Chrome and a real Postgres. It needs Docker and costs nothing.
+- `spikes/05-memory` compares searches on an export of a real memory. The export and its answers stay in a folder outside the repository, always: read its README first.
+- `cd spikes/06-slow-network && bun main.ts` uses the app through a bad network. It needs Chrome and costs nothing. Its times depend on how busy the machine is.
 - **A paid run uses the login of whoever starts it, and omp takes their settings with it.** Memory, advisor and goals are switched off in the settings of each trial: without that, invented conversations end up in a real memory.
 - `OMP_BIN` must be the binary itself, not a version manager's shim: the checks give omp a home of its own and a shim does not work there.
