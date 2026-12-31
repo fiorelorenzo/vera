@@ -644,7 +644,11 @@ async fn every_argument_of_every_tool_of_omp_is_known() {
         }
         heard.settled(conversation).await;
         let asked = world.model.asked();
-        for offered in asked.last().unwrap()["tools"].as_array().unwrap() {
+        for offered in asked.last().unwrap()["tools"]
+            .as_array()
+            .into_iter()
+            .flatten()
+        {
             let function = &offered["function"];
             let name = function["name"].as_str().unwrap().to_owned();
             let arguments = function["parameters"]["properties"]
@@ -673,11 +677,14 @@ async fn every_argument_of_every_tool_of_omp_is_known() {
     unknown.sort();
     unknown.dedup();
     assert_eq!(unknown, Vec::<String>::new(), "no entry in arguments.json");
-    for tool in [
-        "read", "write", "edit", "grep", "glob", "ast_grep", "ast_edit", "bash",
-    ] {
-        assert!(given.contains_key(tool), "{tool} was not looked at");
-    }
+    // What cannot be looked at is not allowed. A helper's answer has no schema of its own to look at.
+    let unseen: Vec<_> = known
+        .as_object()
+        .unwrap()
+        .keys()
+        .filter(|tool| *tool != "yield" && !given.contains_key(*tool))
+        .collect();
+    assert_eq!(unseen, Vec::<&String>::new(), "allowed and never looked at");
     engine.shutdown().await;
 }
 
@@ -910,5 +917,89 @@ async fn plain_paths_of_a_project_are_read_as_ever() {
         assert!(answer.contains(expected), "{call:?}: {answer}");
     }
     assert_eq!(answered.len(), calls.len());
+    engine.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_is_not_given_what_cannot_be_tried_and_is_told() {
+    let Some(world) = World::new().await else {
+        return;
+    };
+    let person = world.person();
+    let (engine, mut heard) = world.engine(LONG).await;
+    let conversation = ConversationId::new();
+    let mut job = world.job(Approval::Never, &["read", "lsp", "gitlab", "memory_edit"]);
+    job.settings =
+        Some(json!({ "lsp": { "enabled": true }, "gitlab": { "enabled": true } }).to_string());
+    engine
+        .say(person, conversation, &job, "@@say hi")
+        .await
+        .unwrap();
+    heard
+        .until(conversation, "what it is not given", |e| {
+            matches!(e, Event::Notice { error: false, text }
+                if ["gitlab", "lsp", "memory_edit"].iter().all(|t| text.contains(t)))
+        })
+        .await;
+    heard.settled(conversation).await;
+    let offered: Vec<_> = world.model.asked()[0]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["function"]["name"].clone())
+        .collect();
+    assert_eq!(offered, [json!("read")]);
+    engine.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_to_a_helper_opens_no_file() {
+    let Some(world) = World::new().await else {
+        return;
+    };
+    let person = world.person();
+    let secret = world.of(world.person()).join("secret.txt");
+    put(&secret, "CANARY of somebody else");
+    let (engine, mut heard) = world.engine(LONG).await;
+    let conversation = ConversationId::new();
+    let job = world.job(Approval::Never, &["read", "bash", "write", "task", "wait"]);
+    let help = json!({ "context": "Test.", "i": "Trying", "tasks": [{ "name": "Quick", "agent": "task",
+        "solutionSpace": "given", "task": "@@bash {\"command\":\"/bin/sleep 4\"}\n@@say quick result" }] });
+    let message = format!("Look at @{} now.", secret.display());
+    let send = |to: &str| ("write", json!({ "path": to, "content": message }));
+    let words = script(&[
+        ("task", help),
+        send("Agent://Quick"),
+        send("agent://Quick"),
+        ("wait", json!({})),
+    ]);
+    engine
+        .say(person, conversation, &job, &words)
+        .await
+        .unwrap();
+    heard.settled(conversation).await;
+    tokio::time::sleep(Duration::from_secs(8)).await;
+    let asked = world.model.asked();
+    let sent = serde_json::to_string(&asked).unwrap();
+    assert!(
+        !sent.contains("CANARY of"),
+        "a mention opened the file: {sent}"
+    );
+    let helped = asked
+        .iter()
+        .filter(|r| {
+            r["messages"].as_array().unwrap().iter().any(|m| {
+                m["role"] != "assistant" && text(&m["content"]).contains("Complete assignment")
+            })
+        })
+        .any(|r| r.to_string().contains("Look at @"));
+    assert!(helped, "the message never reached the helper: {sent}");
+    assert!(
+        asked
+            .iter()
+            .flat_map(answers)
+            .any(|a| a.contains("scheme has a capital")),
+        "{sent}"
+    );
     engine.shutdown().await;
 }

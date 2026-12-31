@@ -62,7 +62,8 @@ pub const SETTINGS: &str = r#"{
 const NEEDED: &str = r#"{
   "dev": { "autoqa": false },
   "launch": { "enabled": false },
-  "lsp": { "shared": false },
+  "gitlab": { "enabled": false },
+  "lsp": { "enabled": false, "shared": false },
   "magicKeywords": { "enabled": false },
   "mcp": { "shared": false },
   "task": { "crossInstance": false },
@@ -103,6 +104,9 @@ const KEPT: &[&str] = &[
 /// Tools that only look, and the ones that change files. A helper gets the ones the job may use without asking.
 const LOOKING: &[&str] = &["read", "glob", "grep", "ast_grep", "web_search", "wait"];
 const EDITING: &[&str] = &["edit", "write", "ast_edit"];
+/// No job has these: their arguments cannot be tried on a real session, and what cannot be tried is not let near the
+/// data of the product. The extension says so to a job that asks for one.
+const WITHHELD: &[&str] = &["gitlab", "lsp", "memory_edit"];
 /// omp adds these to close what `ast_edit` previews.
 const PREVIEWS: &[&str] = &["resolve", "reject"];
 
@@ -393,7 +397,15 @@ async fn prepare(setup: &Setup) -> Result<Files, Error> {
         .map(|(file, text)| json!({ "file": file, "text": text }))
         .collect();
     let (tools, helpers) = tools(setup);
+    let asked: Vec<_> = setup
+        .tools
+        .iter()
+        .filter(|t| WITHHELD.contains(&t.as_str()))
+        .collect();
     let run = json!({
+        "withheld": WITHHELD,
+        "asked": asked,
+        "settings": files.settings,
         "tools": tools,
         "helpers": helpers,
         "approval": mode(setup.approval),
@@ -427,9 +439,19 @@ fn mode(approval: Approval) -> &'static str {
     }
 }
 
+/// The tools of the job that it gets.
+fn given(setup: &Setup) -> Vec<String> {
+    setup
+        .tools
+        .iter()
+        .filter(|t| !WITHHELD.contains(&t.as_str()))
+        .cloned()
+        .collect()
+}
+
 /// The tools of the job, and the ones its helpers have.
 fn tools(setup: &Setup) -> (Vec<String>, Vec<String>) {
-    let mut tools = setup.tools.clone();
+    let mut tools = given(setup);
     if tools.iter().any(|t| t == "ast_edit") {
         tools.extend(PREVIEWS.iter().map(|t| (*t).to_owned()));
     }
@@ -465,7 +487,7 @@ fn command(setup: &Setup, files: &Files) -> Command {
         .env("VERA_SESSION", &files.run)
         .current_dir(&files.work);
     let conversation = setup.conversation.to_string();
-    let listed = setup.tools.join(",");
+    let listed = given(setup).join(",");
     // No flag says what the settings can say: a flag would win over them.
     let arguments: [OsString; 20] = [
         "--mode".into(),
@@ -522,7 +544,7 @@ async fn open(rpc: &Rpc, setup: &Setup) -> Result<(), Error> {
         .map(|t| t.name)
         .filter(|t| !(previews && PREVIEWS.contains(&t.as_str())))
         .collect();
-    let mut asked = setup.tools.clone();
+    let mut asked = given(setup);
     has.sort_unstable();
     asked.sort_unstable();
     asked.dedup();

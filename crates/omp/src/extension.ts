@@ -8,7 +8,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { findScopedSettings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { cfgToolsApprovalMode } from "@oh-my-pi/pi-coding-agent/tools/settings";
 import { postmortem } from "@oh-my-pi/pi-utils";
-import { type Private, refused } from "./reach";
+import { addressOf, type Private, refused } from "./reach.ts";
 
 /** The run, as the runner wrote it for this session. */
 type Config = Private & {
@@ -16,6 +16,10 @@ type Config = Private & {
 	tools: string[];
 	helpers: string[];
 	approval: "always-ask" | "write" | "yolo";
+	/** The tools no job has yet, the ones of them this job asked for, and the file of its settings. */
+	withheld: string[];
+	asked: string[];
+	settings: string;
 	/** Instructions the folder of the job carries: text of the project. */
 	project: { file: string; text: string }[];
 };
@@ -37,6 +41,7 @@ type Context = {
 	cancelAsyncJob(id: string): boolean;
 	ui: {
 		setStatus(key: string, text: string): void;
+		notify(message: string, type: "warning"): void;
 		askDialog(questions: Question[], options: { signal?: AbortSignal }): Promise<Answers | undefined>;
 	};
 };
@@ -157,6 +162,17 @@ function signal(pid: number, name: "SIGSTOP" | "SIGKILL") {
 	}
 }
 
+/** The withheld tools the settings of the job turn on. */
+function turnedOn(file: string): string[] {
+	type Settings = { lsp?: { enabled?: boolean }; gitlab?: { enabled?: boolean }; memory?: { backend?: string } };
+	const settings = (Bun.YAML.parse(readFileSync(file, "utf8")) ?? {}) as Settings;
+	return [
+		...(settings.gitlab?.enabled ? ["gitlab"] : []),
+		...(settings.lsp?.enabled ? ["lsp"] : []),
+		...(settings.memory?.backend === "mnemopi" ? ["memory_edit"] : []),
+	];
+}
+
 export default function vera(omp: Host) {
 	const config = JSON.parse(readFileSync(process.env.VERA_SESSION ?? "", "utf8")) as Config;
 	const mark = process.env.VERA_MARK ?? "";
@@ -169,6 +185,12 @@ export default function vera(omp: Host) {
 			// omp has two ways out when the program that drives it is gone: its input ends, and the session shuts down
 			// (below), or a write of its own fails first, and it leaves through here without ending the session.
 			if (mark) postmortem.register("vera", () => end(mark));
+			const active = omp.getActiveTools();
+			const left = active.filter(n => !config.withheld.includes(n));
+			if (left.length < active.length) await omp.setActiveTools(left);
+			const wanted = [...new Set([...config.asked, ...turnedOn(config.settings)])];
+			if (wanted.length)
+				ctx.ui.notify(`Vera does not give ${wanted.join(", ")} yet: this job works without it.`, "warning");
 			return;
 		}
 		cfgToolsApprovalMode.override(findScopedSettings(), config.approval);
@@ -189,7 +211,7 @@ export default function vera(omp: Host) {
 		if (why) return { block: true, reason: why };
 		// What the agent writes to a helper is a message too, where "@" would open a file past the check above.
 		if (event.toolName === "task") return { input: joined(event.input) as Record<string, unknown> };
-		if (event.toolName === "write" && String(event.input.path).startsWith("agent://"))
+		if (event.toolName === "write" && addressOf(String(event.input.path)) === "agent")
 			return { input: { ...event.input, content: join(String(event.input.content)) } };
 		return undefined;
 	});
