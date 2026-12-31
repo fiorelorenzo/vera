@@ -11,6 +11,7 @@
 
 ## Checks
 
+- `ci` runs on every pull request and is required: no key in the files or in the commits, the trial app type-checks, Rust is formatted.
 - `cd spikes/01-drive-omp && OMP_BIN=<real omp binary> cargo run` drives a real omp with a scripted model and costs nothing. `-- --real <model>` adds one paid turn on the person's own login. `-- --only <words>` runs one check.
 - `cd spikes/02-move-a-job && docker build -t move-a-job . && OMP_BIN=<real omp binary> bun main.ts` moves a job between two containers. It needs Docker and costs nothing.
 - `cd spikes/03-assistant && OMP_BIN=<real omp binary> bun main.ts` checks what the model of an assistant receives and costs nothing. A model as argument adds eleven paid conversations.

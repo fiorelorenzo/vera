@@ -1,0 +1,44 @@
+# One job, named `ci`: it is the check every pull request needs. Hosted runners only, because anybody can open a pull request here.
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Install the pinned gitleaks
+        run: |
+          set -euo pipefail
+          tarball="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$tarball" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$tarball"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/$tarball" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP" gitleaks
+      - name: No key in the files
+        run: '"$RUNNER_TEMP/gitleaks" dir . --redact --no-banner'
+      - name: No key in what this pull request adds
+        if: github.event_name == 'pull_request'
+        run: '"$RUNNER_TEMP/gitleaks" git . --redact --no-banner --log-opts "origin/${{ github.base_ref }}..HEAD --first-parent"'
+      - name: The trial app still type-checks
+        working-directory: spikes/08-one-app
+        run: npm ci --no-audit --no-fund && npx tsc
+      - name: The Rust trials are formatted
+        run: |
+          for m in spikes/*/Cargo.toml spikes/*/src-tauri/Cargo.toml; do
+            [ -f "$m" ] || continue
+            cargo fmt --manifest-path "$m" --check
+          done
