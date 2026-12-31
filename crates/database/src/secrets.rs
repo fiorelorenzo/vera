@@ -9,8 +9,8 @@ use vera_vault::{Keyring, Kind, MasterId, Owner, Place, Plain, Wrapped};
 
 /// The largest value that is kept, in bytes.
 const LARGEST: usize = 1 << 20;
-/// How many lines of the record are given, the newest ones.
-const RECORD: i64 = 200;
+/// How many lines of the record one page holds.
+pub const RECORD_PAGE: usize = 200;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SecretId(pub Uuid);
@@ -35,6 +35,8 @@ pub enum Deed {
 /// One line of the record.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Record {
+    /// Its number, which grows with time: the next page starts before the last one of this.
+    pub n: i64,
     pub secret: SecretId,
     /// As the secret was called then.
     pub name: String,
@@ -44,15 +46,20 @@ pub struct Record {
     pub at: i64,
 }
 
-/// A person's own thing is a private record of theirs; a space's is a record of the space.
-fn may_hold(actor: AccountId, owner: Owner, role: Option<Role>, action: Action) -> bool {
+/// A person's own thing is a private record of theirs; a space's is a record of the space, whose author added it.
+fn may_hold(
+    actor: AccountId,
+    owner: Owner,
+    role: Option<Role>,
+    author: bool,
+    action: Action,
+) -> bool {
     match owner {
         Owner::Person(person) => {
             let role = (person == actor).then_some(Role::Owner);
             may(role, true, Reach::Private, action)
         }
-        // Nobody's in particular: whoever added it, it is the team's.
-        Owner::Space(_) => may(role, false, Reach::Space, action),
+        Owner::Space(_) => may(role, author, Reach::Space, action),
     }
 }
 
@@ -92,22 +99,25 @@ struct Row {
     kind: String,
     name: String,
     role: Option<String>,
+    author: bool,
 }
 
 impl Row {
-    /// The secret, if `actor` may do this with it.
-    fn open_to(self, actor: AccountId, action: Action) -> Result<Option<Secret>> {
+    /// The secret and whether `actor` may do this with it, or nothing when they may not even use it.
+    fn open_to(self, actor: AccountId, action: Action) -> Result<Option<(Secret, bool)>> {
         let owner = owner(self.account_id, self.space_id)?;
         let role = self.role.as_deref().map(Role::read).transpose()?;
-        if !may_hold(actor, owner, role, action) {
+        if !may_hold(actor, owner, role, self.author, Action::Read) {
             return Ok(None);
         }
-        Ok(Some(Secret {
+        let may = may_hold(actor, owner, role, self.author, action);
+        let secret = Secret {
             id: SecretId(self.id),
             owner,
             kind: Kind::read(&self.kind)?,
             name: self.name,
-        }))
+        };
+        Ok(Some((secret, may)))
     }
 }
 
@@ -122,7 +132,8 @@ struct Sealed {
     master: Vec<u8>,
 }
 
-/// Fails with `Unknown` for what is not there and for what the person may not touch, which are not told apart.
+/// Fails with `Unknown` for what is not there and for what the person may not use, which are not told apart, and with
+/// `NotAllowed` for what they may use and not do this with.
 async fn find(
     tx: &mut PgConnection,
     actor: AccountId,
@@ -131,7 +142,8 @@ async fn find(
 ) -> Result<(Secret, Vec<u8>, i32, Wrapped)> {
     let found: Option<Sealed> = sqlx::query_as(
         "select s.id, s.account_id, s.space_id, s.kind, s.name,
-                my_role(s.space_id) as role, s.sealed, k.version, k.wrapped, k.master
+                my_role(s.space_id) as role, s.added_by = me() as author,
+                s.sealed, k.version, k.wrapped, k.master
          from secret s join data_key k on k.owner = s.owner and k.version = s.key_version
          where s.id = $1",
     )
@@ -139,9 +151,15 @@ async fn find(
     .fetch_optional(tx)
     .await?;
     let found = found.ok_or(Error::No(Refusal::Unknown))?;
-    let secret = found.row.open_to(actor, action)?;
+    let (secret, may) = found
+        .row
+        .open_to(actor, action)?
+        .ok_or(Error::No(Refusal::Unknown))?;
+    if !may {
+        return Err(Error::No(Refusal::NotAllowed));
+    }
     Ok((
-        secret.ok_or(Error::No(Refusal::Unknown))?,
+        secret,
         found.sealed,
         found.version,
         wrapped(found.master, found.wrapped)?,
@@ -158,15 +176,19 @@ pub(crate) fn wrapped(master: Vec<u8>, key: Vec<u8>) -> Result<Wrapped> {
     })
 }
 
+/// Fails when no line is written: the secret was removed, or the person's place in its space ended, since it was read.
 async fn record(tx: &mut PgConnection, id: SecretId, what: Deed) -> Result<()> {
-    sqlx::query(
-        "insert into secret_use (secret_id, account_id, space_id, name, who, what)
-         select id, account_id, space_id, name, me(), $2 from secret where id = $1",
+    let written = sqlx::query(
+        "insert into secret_use (secret_id, account_id, space_id, added_by, name, who, what)
+         select id, account_id, space_id, added_by, name, me(), $2 from secret where id = $1",
     )
     .bind(id.0)
     .bind(what.word())
     .execute(tx)
     .await?;
+    if written.rows_affected() != 1 {
+        return Err(Error::No(Refusal::Unknown));
+    }
     Ok(())
 }
 
@@ -193,7 +215,7 @@ impl Database {
         }
         let mut tx = self.seen_by(actor).await?;
         let role = role_in(&mut tx, secret.owner).await?;
-        if !may_hold(actor, secret.owner, role, Action::Write) {
+        if !may_hold(actor, secret.owner, role, true, Action::Write) {
             return Err(Error::No(Refusal::NotAllowed));
         }
         let (version, key) = sealing_key(&mut tx, keys, secret.owner).await?;
@@ -204,8 +226,8 @@ impl Database {
         };
         let (account, space) = columns(secret.owner);
         sqlx::query(
-            "insert into secret (id, account_id, space_id, kind, name, key_version, sealed)
-             values ($1, $2, $3, $4, $5, $6, $7)",
+            "insert into secret (id, account_id, space_id, kind, name, key_version, sealed, added_by)
+             values ($1, $2, $3, $4, $5, $6, $7, me())",
         )
         .bind(secret.id.0)
         .bind(account)
@@ -221,7 +243,8 @@ impl Database {
         Ok(())
     }
 
-    /// Puts another value in the place of the one that is there.
+    /// Puts another value in the place of the one that is there: the person's own, or in a space whoever added it or
+    /// runs the space.
     pub async fn change_secret(
         &self,
         keys: &Keyring,
@@ -231,7 +254,7 @@ impl Database {
     ) -> Result<()> {
         fits(value)?;
         let mut tx = self.seen_by(actor).await?;
-        let (secret, ..) = find(&mut tx, actor, id, Action::Write).await?;
+        let (secret, ..) = find(&mut tx, actor, id, Action::Change).await?;
         let (version, key) = sealing_key(&mut tx, keys, secret.owner).await?;
         let place = Place {
             owner: secret.owner,
@@ -254,7 +277,7 @@ impl Database {
 
     pub async fn remove_secret(&self, actor: AccountId, id: SecretId) -> Result<()> {
         let mut tx = self.seen_by(actor).await?;
-        find(&mut tx, actor, id, Action::Write).await?;
+        find(&mut tx, actor, id, Action::Change).await?;
         record(&mut tx, id, Deed::Removed).await?;
         let removed = sqlx::query("delete from secret where id = $1")
             .bind(id.0)
@@ -272,17 +295,20 @@ impl Database {
     pub async fn secrets(&self, actor: AccountId) -> Result<Vec<Secret>> {
         let mut tx = self.seen_by(actor).await?;
         let rows: Vec<Row> = sqlx::query_as(
-            "select id, account_id, space_id, kind, name, my_role(space_id) as role
+            "select id, account_id, space_id, kind, name, my_role(space_id) as role,
+                    added_by = me() as author
              from secret order by name, id",
         )
         .fetch_all(&mut *tx)
         .await?;
         rows.into_iter()
             .filter_map(|row| row.open_to(actor, Action::Read).transpose())
+            .map(|opened| opened.map(|(secret, _)| secret))
             .collect()
     }
 
-    /// Opens a value to use it, and writes down that `actor` did. Nothing of it goes to a model or a list.
+    /// Opens a value for the server to use it, and writes down that `actor` did. It is never shown back to a person,
+    /// and nothing of it goes to a model or a list.
     pub async fn use_secret(
         &self,
         keys: &Keyring,
@@ -305,26 +331,39 @@ impl Database {
         Ok(value)
     }
 
-    /// Who did what with the secrets of `owner`, newest first: the person's own, or a space's for who manages it.
-    pub async fn secret_record(&self, actor: AccountId, owner: Owner) -> Result<Vec<Record>> {
+    /// Who did what with the secrets of `owner`, newest first, a page at a time: `before` is the `n` of the last line
+    /// of the page before. A person reads the record of their own things; of a space, whoever runs it reads all of it
+    /// and everybody else the record of what they added.
+    pub async fn secret_record(
+        &self,
+        actor: AccountId,
+        owner: Owner,
+        before: Option<i64>,
+    ) -> Result<Vec<Record>> {
         let mut tx = self.seen_by(actor).await?;
         let role = role_in(&mut tx, owner).await?;
-        if !may_hold(actor, owner, role, Action::Manage) {
+        if !may_hold(actor, owner, role, true, Action::Change) {
             return Err(Error::No(Refusal::Unknown));
         }
+        let all = may_hold(actor, owner, role, false, Action::Change);
         let (account, space) = columns(owner);
-        let rows: Vec<(Uuid, String, Uuid, String, i64)> = sqlx::query_as(
-            "select secret_id, name, who, what, (extract(epoch from at) * 1000)::bigint
-             from secret_use where owner = coalesce($1, $2) order by n desc limit $3",
+        let rows: Vec<(i64, Uuid, String, Uuid, String, i64)> = sqlx::query_as(
+            "select n, secret_id, name, who, what, (extract(epoch from at) * 1000)::bigint
+             from secret_use
+             where owner = coalesce($1, $2) and ($3 or added_by = me()) and n < $4
+             order by n desc limit $5",
         )
         .bind(account)
         .bind(space)
-        .bind(RECORD)
+        .bind(all)
+        .bind(before.unwrap_or(i64::MAX))
+        .bind(RECORD_PAGE as i64)
         .fetch_all(&mut *tx)
         .await?;
         rows.into_iter()
-            .map(|(secret, name, who, what, at)| {
+            .map(|(n, secret, name, who, what, at)| {
                 Ok(Record {
+                    n,
                     secret: SecretId(secret),
                     name,
                     who: AccountId(who),

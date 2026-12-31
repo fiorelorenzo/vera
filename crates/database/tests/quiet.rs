@@ -15,7 +15,7 @@ use std::{
     sync::{Arc, Mutex},
     time::Duration,
 };
-use vera_database::{Error, Secret, SecretId};
+use vera_database::{Error, Secret, SecretId, Thing};
 use vera_protocol::SpaceId;
 use vera_vault::{Keyring, Kind, Owner};
 
@@ -30,7 +30,7 @@ fn new_secret(owner: Owner, name: &str) -> Secret {
     Secret {
         id: SecretId(Uuid::new_v4()),
         owner,
-        kind: Kind::Password,
+        kind: Kind::Key,
         name: name.into(),
     }
 }
@@ -115,13 +115,20 @@ async fn no_error_and_no_log_holds_a_value_a_key_or_a_token() {
         .await
         .unwrap();
     t.db.rotate_key(&keys, own).await.unwrap();
-    assert!(t.db.reseal(&keys, own, 10).await.unwrap());
-    assert_eq!(t.db.rewrap(&ring(&[SECOND, FIRST]), 10).await.unwrap(), 0);
+    assert!(t.db.reseal(&keys, own, 10).await.unwrap().is_over());
+    let rewrapped = t.db.rewrap(&ring(&[SECOND, FIRST]), 10).await.unwrap();
+    assert_eq!(rewrapped.left, 0);
+    let anthropic = Thing::Provider("anthropic".into());
     let (id, token) =
-        t.db.give_token(luca, &["anthropic"], Duration::from_secs(60))
-            .await
-            .unwrap();
-    t.db.token_grant(token.expose(), "anthropic").await.unwrap();
+        t.db.give_token(
+            luca,
+            std::slice::from_ref(&anthropic),
+            Duration::from_secs(60),
+        )
+        .await
+        .unwrap();
+    t.db.token_grant(token.expose(), &anthropic).await.unwrap();
+    t.db.tokens(luca).await.unwrap();
     note(t.db.revoke_token(sara, id).await.unwrap_err());
     t.db.revoke_token(luca, id).await.unwrap();
     // A damaged row.

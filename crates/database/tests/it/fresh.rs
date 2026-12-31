@@ -31,6 +31,7 @@ impl Fresh {
         let passwords = Passwords {
             gate: "it's a 'gate'".into(),
             app: "app".into(),
+            keys: "keys".into(),
         };
         {
             let _alone = ROLES.lock().await;

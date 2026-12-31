@@ -23,12 +23,13 @@ mod words;
 
 pub use conversations::Page;
 pub use notes::{Listener, Note};
-use roles::{APP, GATE};
-pub use secrets::{Deed, Record, Secret, SecretId};
+use roles::{APP, GATE, KEYS};
+pub use rotation::{Resealed, Rewrapped};
+pub use secrets::{Deed, RECORD_PAGE, Record, Secret, SecretId};
 pub use sessions::{Session, SessionId};
 pub use sqlx::postgres::PgConnectOptions;
 use sqlx::{ConnectOptions, PgPool, Postgres, Transaction, postgres::PgPoolOptions};
-pub use tokens::{Grant, TokenId};
+pub use tokens::{Grant, LONGEST_TOKEN, Thing, TokenId, TokenInfo};
 use vera_domain::access::{self, Action};
 use vera_protocol::{AccountId, Reach, Refusal, Role};
 
@@ -95,11 +96,12 @@ fn may(role: Option<Role>, author: bool, reach: Reach, action: Action) -> bool {
     access::allows(role, author, reach, action)
 }
 
-/// The passwords of the two roles that log in.
+/// The passwords of the three roles that log in.
 #[derive(Clone)]
 pub struct Passwords {
     pub gate: String,
     pub app: String,
+    pub keys: String,
 }
 
 /// Makes the roles and brings the tables up to date. `admin` may create roles; the server never uses it.
@@ -112,11 +114,12 @@ pub async fn migrate(admin: &PgConnectOptions, passwords: &Passwords) -> Result<
 
 #[derive(Clone)]
 pub struct Database {
-    /// Knows who people are. Cannot read what they write: of the vault it moves sealed values from one key to another
-    /// and reads no name.
+    /// Knows who people are. Cannot read what they write.
     gate: PgPool,
     /// Reads and writes what people make, always for one account.
     app: PgPool,
+    /// Moves sealed values from one key to the next. Reads no name and nothing outside the vault.
+    rotation: PgPool,
 }
 
 impl Database {
@@ -130,6 +133,7 @@ impl Database {
         Ok(Self {
             gate: pool(GATE, &passwords.gate, 5).await?,
             app: pool(APP, &passwords.app, 20).await?,
+            rotation: pool(KEYS, &passwords.keys, 2).await?,
         })
     }
 
@@ -155,6 +159,7 @@ impl Database {
     pub async fn ping(&self) -> Result<()> {
         sqlx::query("select 1").execute(&self.gate).await?;
         sqlx::query("select 1").execute(&self.app).await?;
+        sqlx::query("select 1").execute(&self.rotation).await?;
         Ok(())
     }
 }

@@ -10,6 +10,8 @@ pub enum Action {
     Manage,
     /// Change who else may see it.
     Share,
+    /// Replace or remove what somebody added for others to use, and read the record of its use.
+    Change,
 }
 
 /// `role` is what the person is in the space of the record, or `None` when they are not in it.
@@ -21,6 +23,12 @@ pub fn allows(role: Option<Role>, author: bool, reach: Reach, action: Action) ->
             matches!(role, Role::Owner | Role::Admin) && (author || reach != Reach::Private)
         }
         Action::Share => author && role != Role::Guest,
+        // Its author, and whoever runs the space unless it is somebody's private record.
+        Action::Change => {
+            role != Role::Guest
+                && (author
+                    || (reach != Reach::Private && matches!(role, Role::Owner | Role::Admin)))
+        }
         Action::Read => match reach {
             Reach::Private => author && role != Role::Guest,
             Reach::Space => role != Role::Guest,
@@ -36,7 +44,13 @@ mod tests {
 
     const ROLES: [Role; 4] = [Role::Owner, Role::Admin, Role::Member, Role::Guest];
     const REACHES: [Reach; 3] = [Reach::Private, Reach::Space, Reach::Opened];
-    const ACTIONS: [Action; 4] = [Action::Read, Action::Write, Action::Manage, Action::Share];
+    const ACTIONS: [Action; 5] = [
+        Action::Read,
+        Action::Write,
+        Action::Manage,
+        Action::Share,
+        Action::Change,
+    ];
 
     #[test]
     fn a_stranger_can_do_nothing() {
@@ -68,6 +82,14 @@ mod tests {
                 assert_eq!(own, role != Role::Guest);
             }
         }
+    }
+
+    #[test]
+    fn what_somebody_added_to_a_space_is_changed_by_them_and_by_who_runs_it() {
+        let others = ROLES.map(|role| allows(Some(role), false, Reach::Space, Action::Change));
+        assert_eq!(others, [true, true, false, false]);
+        let own = ROLES.map(|role| allows(Some(role), true, Reach::Space, Action::Change));
+        assert_eq!(own, [true, true, true, false]);
     }
 
     #[test]

@@ -59,7 +59,10 @@ impl Owner {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
-    Password,
+    /// An API key that a person or a team pasted.
+    Key,
+    /// An access token that a service issued.
+    Token,
     /// What the account service keeps of a sign-in to a model provider. A person's own, never shared.
     ProviderAccount,
 }
@@ -68,14 +71,18 @@ impl Kind {
     /// How it is written, in the seal and in the database.
     pub const fn word(self) -> &'static str {
         match self {
-            Self::Password => "password",
+            Self::Key => "key",
+            Self::Token => "token",
             Self::ProviderAccount => "provider_account",
         }
     }
 }
 
 /// Where a value is. It is sealed with this: moved to another owner, kind or row, it does not open. Whatever decides
-/// where a value may be sent, like the site of a password, belongs inside the value.
+/// where a value may be sent, like the host a key is for, belongs inside the value.
+///
+/// It says nothing of when: an earlier value of the same row, put back by whoever can write the database, opens. A key
+/// that has leaked is revoked where it was issued, not only replaced here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Place {
     pub owner: Owner,
@@ -302,7 +309,7 @@ mod tests {
     fn place(owner: Owner) -> Place {
         Place {
             owner,
-            kind: Kind::Password,
+            kind: Kind::Key,
             id: Uuid::new_v4(),
         }
     }

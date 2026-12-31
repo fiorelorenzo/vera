@@ -10,8 +10,10 @@ use sqlx::{AssertSqlSafe, PgConnection};
 pub(crate) const KEEPER: &str = "vera_keeper";
 pub(crate) const GATE: &str = "vera_gate";
 pub(crate) const APP: &str = "vera_app";
+/// Moves sealed values from one key to the next, and can do nothing else.
+pub(crate) const KEYS: &str = "vera_keys";
 
-/// Makes the three roles, or takes the ones that are there, and gives the two that log in their passwords.
+/// Makes the four roles, or takes the ones that are there, and gives the three that log in their passwords.
 pub(crate) async fn set_up(db: &mut PgConnection, passwords: &Passwords) -> Result<()> {
     // Nothing of this goes into the server's log. Only an administrator of Postgres may say so: elsewhere, as on a
     // managed database, the log still holds no password, since none is sent.
@@ -33,7 +35,7 @@ pub(crate) async fn set_up(db: &mut PgConnection, passwords: &Passwords) -> Resu
     sqlx::query("select pg_advisory_lock(hashtext('vera roles'))")
         .execute(&mut *db)
         .await?;
-    for role in [KEEPER, GATE, APP] {
+    for role in [KEEPER, GATE, APP, KEYS] {
         if !exists(db, role).await? {
             let made = sqlx::query(AssertSqlSafe(format!("create role {role}")))
                 .execute(&mut *db)
@@ -48,7 +50,7 @@ pub(crate) async fn set_up(db: &mut PgConnection, passwords: &Passwords) -> Resu
         }
     }
     // A role that was there before may be more than ours: then the rules of the tables would not hold for it.
-    for role in [GATE, APP] {
+    for role in [GATE, APP, KEYS] {
         let too_much: bool = sqlx::query_scalar(
             "select rolsuper or rolbypassrls or exists (select from pg_auth_members where member = r.oid)
              from pg_roles r where rolname = $1",
@@ -63,7 +65,11 @@ pub(crate) async fn set_up(db: &mut PgConnection, passwords: &Passwords) -> Resu
     sqlx::query("grant vera_keeper to current_user")
         .execute(&mut *db)
         .await?;
-    for (role, password) in [(GATE, &passwords.gate), (APP, &passwords.app)] {
+    for (role, password) in [
+        (GATE, &passwords.gate),
+        (APP, &passwords.app),
+        (KEYS, &passwords.keys),
+    ] {
         // Postgres takes no parameter here, so it writes the quoted command itself.
         let command: String =
             sqlx::query_scalar("select format('alter role %I login password %L', $1, $2)")

@@ -53,7 +53,8 @@ impl Word for Ending {
 }
 impl Word for Kind {
     const ALL: &'static [(Self, &'static str)] = &[
-        (Self::Password, Self::Password.word()),
+        (Self::Key, Self::Key.word()),
+        (Self::Token, Self::Token.word()),
         (Self::ProviderAccount, Self::ProviderAccount.word()),
     ];
 }

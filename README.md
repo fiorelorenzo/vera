@@ -17,7 +17,7 @@ It installs what is missing and builds everything: the interface, the app, the s
 To run a server, give a Postgres and its passwords in the environment, then open an account for yourself: there is no sign-in yet, and this command on the server's machine stands in for it.
 
 ```sh
-export VERA_GATE_PASSWORD=... VERA_APP_PASSWORD=... VERA_DATABASE=postgres://127.0.0.1:5432/vera
+export VERA_GATE_PASSWORD=... VERA_APP_PASSWORD=... VERA_KEYS_PASSWORD=... VERA_DATABASE=postgres://127.0.0.1:5432/vera
 VERA_ADMIN_DATABASE=postgres://postgres:...@127.0.0.1:5432/vera cargo run -p vera-server -- migrate
 cargo run -p vera-server -- serve
 cargo run -p vera-server -- dev-session --name "Luca Ferri" --email luca@example.com

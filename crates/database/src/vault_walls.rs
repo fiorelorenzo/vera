@@ -4,9 +4,12 @@
 #![allow(clippy::unwrap_used)]
 
 use crate::{
-    Database, Error, Result, Secret, SecretId, TokenId, fresh::Fresh, walls::FIRST_IS_DOWN,
+    Database, Error, Result, Secret, SecretId, Thing, TokenId,
+    fresh::{Fresh, ROLES},
+    roles,
+    walls::FIRST_IS_DOWN,
 };
-use sqlx::{postgres::PgPoolOptions, types::Uuid};
+use sqlx::{ConnectOptions, Connection, postgres::PgPoolOptions, types::Uuid};
 use std::{fmt::Debug, time::Duration};
 use vera_protocol::{AccountId, Role, SpaceId};
 use vera_vault::{Keyring, Kind, Owner};
@@ -70,7 +73,7 @@ async fn story(db: &Database) -> Story {
             .unwrap();
         id
     };
-    let own = |who| (who, Owner::Person(who), Kind::Password);
+    let own = |who| (who, Owner::Person(who), Kind::Key);
     let (who, owner, kind) = own(luca);
     let lucas = add(who, owner, kind, "1 Luca").await;
     let saras = add(sara, Owner::Person(sara), Kind::ProviderAccount, "2 Sara").await;
@@ -79,11 +82,15 @@ async fn story(db: &Database) -> Story {
     let (who, owner, kind) = own(marta);
     let martas = add(who, owner, kind, "4 Marta").await;
     let shared = Owner::Space(north);
-    let team = add(luca, shared, Kind::Password, "5 Nord").await;
-    let hers = add(marta, shared, Kind::Password, "6 Nord").await;
-    let other = add(anna, Owner::Space(riva), Kind::Password, "7 Riva").await;
+    let team = add(luca, shared, Kind::Key, "5 Nord").await;
+    let hers = add(marta, shared, Kind::Key, "6 Nord").await;
+    let other = add(anna, Owner::Space(riva), Kind::Key, "7 Riva").await;
     let (token, _) = db
-        .give_token(luca, &["anthropic"], Duration::from_secs(600))
+        .give_token(
+            luca,
+            &[Thing::Provider("anthropic".into())],
+            Duration::from_secs(600),
+        )
         .await
         .unwrap();
     db.remove(north, marta).await.unwrap();
@@ -156,6 +163,9 @@ async fn nobody_crosses(db: &Database, s: &Story) {
             refused(db.remove_secret(who, id).await);
         }
     }
+    // A member uses what somebody else added to their team, and changes nothing of it.
+    refused(db.change_secret(&s.keys, s.paolo, s.team, b"mio").await);
+    refused(db.remove_secret(s.paolo, s.team).await);
     // Nothing is put where one has no part, nor under another person's name, and a provider account is not shared.
     let put = async |who, owner, kind| {
         let secret = Secret {
@@ -167,29 +177,33 @@ async fn nobody_crosses(db: &Database, s: &Story) {
         db.add_secret(&s.keys, who, &secret, b"mio").await
     };
     for who in [s.giulia, s.marta, s.anna] {
-        refused(put(who, Owner::Space(s.north), Kind::Password).await);
+        refused(put(who, Owner::Space(s.north), Kind::Key).await);
     }
     for who in [s.sara, s.paolo, s.anna] {
-        refused(put(who, Owner::Person(s.luca), Kind::Password).await);
+        refused(put(who, Owner::Person(s.luca), Kind::Key).await);
     }
     refused(put(s.luca, Owner::Space(s.north), Kind::ProviderAccount).await);
 
-    // Who did what: each their own, and a team's for who runs it.
+    // Who did what: each their own, and of a team whoever runs it, or whoever added the thing.
     for (who, owner) in [
         (s.sara, Owner::Person(s.luca)),
-        (s.paolo, Owner::Space(s.north)),
         (s.giulia, Owner::Space(s.north)),
         (s.marta, Owner::Space(s.north)),
         (s.anna, Owner::Space(s.north)),
         (s.luca, Owner::Person(s.marta)),
     ] {
         // With the database alone it is a record with no line in it.
-        match db.secret_record(who, owner).await {
+        match db.secret_record(who, owner, None).await {
             Ok(lines) if FIRST_IS_DOWN.get() => assert_eq!(lines, [], "{who:?}"),
             other => refused(other),
         }
     }
+    // Paolo has added nothing to the team.
+    let none = db.secret_record(s.paolo, Owner::Space(s.north), None).await;
+    assert_eq!(none.unwrap(), []);
     for who in [s.sara, s.paolo, s.anna] {
+        assert_eq!(db.tokens(who).await.unwrap(), []);
+        assert_eq!(db.revoke_tokens(who).await.unwrap(), 0);
         refused(db.revoke_token(who, s.token).await);
     }
 
@@ -199,7 +213,8 @@ async fn nobody_crosses(db: &Database, s: &Story) {
         assert_eq!(value.expose(), b"segreto");
     }
     for who in [s.luca, s.sara] {
-        let record = db.secret_record(who, Owner::Space(s.north)).await.unwrap();
+        let space = Owner::Space(s.north);
+        let record = db.secret_record(who, space, None).await.unwrap();
         let first = record.first().unwrap();
         assert_eq!((first.secret, first.who), (s.hers, s.paolo));
         assert_eq!(first.name, "6 Nord");
@@ -223,6 +238,7 @@ async fn the_function_holds_alone() {
     // An administrator of Postgres: no rule of the tables applies to it.
     let open = Database {
         gate: t.db.gate.clone(),
+        rotation: t.db.rotation.clone(),
         app: PgPoolOptions::new()
             .connect_with(t.place.clone())
             .await
@@ -243,7 +259,7 @@ async fn the_database_hides_what_a_query_of_the_vault_forgets() {
         // His own and the team's two, the keys of both, his own line and the team's two.
         (s.luca, [3, 2, 3, 1]),
         (s.sara, [3, 2, 3, 0]),
-        // A member reads no record of the team: only the line of their own secret.
+        // A member who added nothing to the team reads no record of it: only the line of their own secret.
         (s.paolo, [3, 2, 1, 0]),
         (s.giulia, [0, 0, 0, 0]),
         (s.marta, [1, 1, 1, 0]),
@@ -283,7 +299,15 @@ async fn the_database_hides_what_a_query_of_the_vault_forgets() {
             .unwrap(),
         1
     );
-    assert_eq!(touched(s.paolo, "delete from secret").await.unwrap(), 3);
+    // A member who added nothing to the team removes their own and no more; an administrator the team's too.
+    assert_eq!(touched(s.paolo, "delete from secret").await.unwrap(), 1);
+    assert_eq!(
+        touched(s.paolo, "update secret set sealed = ''")
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(touched(s.sara, "delete from secret").await.unwrap(), 3);
     assert_eq!(
         touched(s.sara, "delete from runner_token").await.unwrap(),
         0
@@ -303,8 +327,8 @@ async fn the_database_hides_what_a_query_of_the_vault_forgets() {
     // Nor add in another's name, a second key of their own, or a line that somebody else did.
     let mut tx = t.db.seen_by(s.paolo).await.unwrap();
     let theirs = sqlx::query(
-        "insert into secret (id, account_id, kind, name, key_version, sealed)
-         values (gen_random_uuid(), $1, 'password', 'Mio', 1, '')",
+        "insert into secret (id, account_id, kind, name, key_version, sealed, added_by)
+         values (gen_random_uuid(), $1, 'key', 'Mio', 1, '', me())",
     )
     .bind(s.luca.0)
     .execute(&mut *tx)
@@ -312,25 +336,85 @@ async fn the_database_hides_what_a_query_of_the_vault_forgets() {
     refused(theirs.map_err(Error::from));
     for command in [
         "insert into data_key (account_id, version, wrapped, master) values (me(), 2, '', '')",
-        "insert into secret_use (secret_id, account_id, name, who, what)
-         select id, account_id, name, gen_random_uuid(), 'used' from secret where account_id = me()",
-        "insert into runner_token (id, token, account_id, things, expires_at)
-         values (gen_random_uuid(), sha256(''), gen_random_uuid(), '{a}', now() + interval '1 hour')",
+        "insert into secret_use (secret_id, account_id, added_by, name, who, what)
+         select id, account_id, added_by, name, gen_random_uuid(), 'used' from secret where account_id = me()",
+        "insert into runner_token (id, token, account_id, secrets, providers, expires_at)
+         values (gen_random_uuid(), sha256(''), gen_random_uuid(), '{}', '{a}', now() + interval '1 hour')",
     ] {
         refused(touched(s.paolo, command).await);
     }
-    // The role that knows who people are moves what is sealed and reads no name.
-    for command in ["select name from secret", "select name from secret_use"] {
-        let read = sqlx::query(command).execute(&t.db.gate).await;
-        refused(read.map_err(Error::from));
+    // Lines forged in one's own name: about a secret that one may not use, filed under its owner or under one's own,
+    // and about the team's, claiming to have added it, which would open its record.
+    for (command, secret) in [
+        (
+            "insert into secret_use (secret_id, account_id, added_by, name, who, what)
+             values ($1, $2, $2, 'Posta', me(), 'used')",
+            s.lucas,
+        ),
+        (
+            "insert into secret_use (secret_id, account_id, added_by, name, who, what)
+             values ($1, me(), me(), 'Posta', me(), 'used')",
+            s.lucas,
+        ),
+    ] {
+        let mut tx = t.db.seen_by(s.paolo).await.unwrap();
+        let forged = sqlx::query(command).bind(secret.0);
+        let forged = if command.contains("$2") {
+            forged.bind(s.luca.0)
+        } else {
+            forged
+        };
+        refused(forged.execute(&mut *tx).await.map_err(Error::from));
+    }
+    for command in [
+        "insert into secret_use (secret_id, space_id, added_by, name, who, what)
+         values ($1, $2, me(), '5 Nord', me(), 'used')",
+        "insert into secret_use (secret_id, space_id, added_by, name, who, what)
+         select id, space_id, added_by, name, me(), 'removed' from secret where id = $1 and space_id = $2",
+    ] {
+        let mut tx = t.db.seen_by(s.paolo).await.unwrap();
+        let forged = sqlx::query(command)
+            .bind(s.team.0)
+            .bind(s.north.0)
+            .execute(&mut *tx)
+            .await;
+        refused(forged.map_err(Error::from));
+    }
+
+    // The role that knows who people are reads no content and touches nothing of the vault but the tokens.
+    for command in [
+        "select sealed from secret",
+        "select name from secret",
+        "select wrapped from data_key",
+        "select name from secret_use",
+        "update secret set sealed = ''",
+        "delete from data_key",
+        "delete from runner_token",
+    ] {
+        let done = sqlx::query(command).execute(&t.db.gate).await;
+        refused(done.map_err(Error::from));
+    }
+    // The role that rotates moves what is sealed, and reads no name and nothing outside the vault.
+    for command in [
+        "select name from secret",
+        "select added_by from secret",
+        "select name from secret_use",
+        "select id from runner_token",
+        "select email from account",
+        "select title from conversation",
+        "delete from secret",
+        "update secret set name = 'Mio'",
+    ] {
+        let done = sqlx::query(command).execute(&t.db.rotation).await;
+        refused(done.map_err(Error::from));
     }
     t.end().await;
 }
 
-/// The last line of the tables, under both walls: who seals in a space that is one person's, or a sign-in to a model
-/// that a team would share, is refused by the table itself.
+/// The last line of the tables, under both walls: who seals in a space that is one person's, a sign-in to a model
+/// that a team would share, or the password of a site, is refused by the table itself.
 #[tokio::test]
-async fn a_personal_space_holds_no_secret_and_a_team_no_provider_account() {
+async fn the_tables_refuse_what_nobody_may_keep() {
     let t = Fresh::new().await;
     let keys = Keyring::parse(MASTER).unwrap();
     let (luca, own) = t.db.open_account("Luca", "luca@example.com").await.unwrap();
@@ -341,18 +425,32 @@ async fn a_personal_space_holds_no_secret_and_a_team_no_provider_account() {
         kind,
         name: "Posta".into(),
     };
-    let there = secret(Owner::Space(own), Kind::Password);
+    let mine = secret(Owner::Person(luca), Kind::Key);
+    t.db.add_secret(&keys, luca, &mine, b"x").await.unwrap();
+    let there = secret(Owner::Space(own), Kind::Key);
     let refused_by_table = t.db.add_secret(&keys, luca, &there, b"x").await;
     assert!(
         matches!(refused_by_table, Err(Error::Conflict(_))),
         "{refused_by_table:?}"
     );
-    let team = secret(Owner::Space(north), Kind::Password);
+    let team = secret(Owner::Space(north), Kind::Key);
     t.db.add_secret(&keys, luca, &team, b"x").await.unwrap();
+    // Passwords of sites wait for the lock with the person's passkey.
+    let mut tx = t.db.seen_by(luca).await.unwrap();
+    let password = sqlx::query(
+        "insert into secret (id, account_id, kind, name, key_version, sealed, added_by)
+         values (gen_random_uuid(), me(), 'password', 'Posta', 1, '', me())",
+    )
+    .execute(&mut *tx)
+    .await;
+    assert!(
+        matches!(password.map_err(Error::from), Err(Error::Conflict(rule)) if rule == "secret_kind_check")
+    );
+    drop(tx);
     let mut tx = t.db.seen_by(luca).await.unwrap();
     let shared = sqlx::query(
-        "insert into secret (id, space_id, kind, name, key_version, sealed)
-         values (gen_random_uuid(), $1, 'provider_account', 'Modello', 1, '')",
+        "insert into secret (id, space_id, kind, name, key_version, sealed, added_by)
+         values (gen_random_uuid(), $1, 'provider_account', 'Modello', 1, '', me())",
     )
     .bind(north.0)
     .execute(&mut *tx)
@@ -360,5 +458,26 @@ async fn a_personal_space_holds_no_secret_and_a_team_no_provider_account() {
     assert!(
         matches!(shared.map_err(Error::from), Err(Error::Conflict(rule)) if rule == "provider_account_is_one_persons")
     );
+    t.end().await;
+}
+
+#[tokio::test]
+async fn a_role_of_rotation_with_more_power_stops_the_migration() {
+    let t = Fresh::new().await;
+    let _alone = ROLES.lock().await;
+    let mut db = t.place.connect().await.unwrap();
+    // Roles are of the whole cluster, which others share: the change is undone before anybody else sees it.
+    let mut tx = db.begin().await.unwrap();
+    sqlx::query("grant pg_monitor to vera_keys")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let refused = roles::set_up(&mut tx, &t.passwords).await;
+    assert!(
+        matches!(refused, Err(Error::Role("vera_keys"))),
+        "{refused:?}"
+    );
+    tx.rollback().await.unwrap();
+    drop(_alone);
     t.end().await;
 }
