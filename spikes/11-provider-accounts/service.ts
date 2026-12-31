@@ -13,6 +13,7 @@ import type { Api, Model } from "@oh-my-pi/pi-ai/types";
 import { getBundledModels } from "@oh-my-pi/pi-catalog/models";
 import { setLogForwarder } from "@oh-my-pi/pi-utils/logger";
 import { keyOnly } from "./catalog";
+import { redact, short } from "./redact";
 import type { Question, Said } from "./signin";
 import { Vault } from "./vault";
 
@@ -43,7 +44,7 @@ export class SignIn {
 		options: { standIn?: string; timeoutMs: number; save: (done: Extract<Said, { done: unknown }>["done"]) => Promise<void> },
 	) {
 		const home = mkdtempSync(`${tmpdir()}/signin-`);
-		this.#process = Bun.spawn([process.execPath, `${import.meta.dir}/signin.ts`, provider], {
+		const child = Bun.spawn([process.execPath, `${import.meta.dir}/signin.ts`, provider], {
 			cwd: home,
 			// Nothing of the service's environment: its keys and settings are not this person's.
 			env: {
@@ -57,10 +58,11 @@ export class SignIn {
 			stdout: "pipe",
 			stderr: "ignore",
 		});
+		this.#process = child;
 		const expiry = setTimeout(() => this.#end({ status: "expired" }), options.timeoutMs);
 		this.ended = (async () => {
 			let rest = "";
-			for await (const chunk of this.#process.stdout.pipeThrough(new TextDecoderStream())) {
+			for await (const chunk of child.stdout.pipeThrough(new TextDecoderStream())) {
 				const lines = (rest + chunk).split("\n");
 				rest = lines.pop()!;
 				for (const line of lines) {
@@ -78,13 +80,13 @@ export class SignIn {
 							await options.save(said.done);
 							this.#end({ status: "connected" });
 						} catch (error) {
-							this.#end({ status: "failed", error: String(error) });
+							this.#end({ status: "failed", error: short(error) });
 						}
 					}
 				}
 			}
 			clearTimeout(expiry);
-			await this.#process.exited;
+			await child.exited;
 			this.#end({ status: "failed", error: "The sign-in stopped" });
 			rmSync(home, { recursive: true, force: true });
 			return this.state;
@@ -158,16 +160,14 @@ type Grant = {
 
 /** Every secret of a person that could be in an answer: tokens, keys, and the parts of a key that holds several. */
 function secrets(storage: AuthStorage): string[] {
-	return storage.credentials.providers().flatMap(provider =>
-		storage.credentials.list(provider).flatMap(({ credential }) => {
-			const held = credential.type === "api_key" ? [credential.key] : [credential.access, credential.refresh];
-			return held.flatMap(value => {
-				if (!value.startsWith("{")) return value.length >= 8 ? [value] : [];
-				const parts = Object.values(JSON.parse(value) as Record<string, unknown>);
-				return parts.filter((part): part is string => typeof part === "string" && part.length >= 16);
-			});
-		}),
-	);
+	return storage.credentials.list().flatMap(({ credential }) => {
+		const held = credential.type === "api_key" ? [credential.key] : [credential.access, credential.refresh];
+		return held.flatMap(value => {
+			if (!value.startsWith("{")) return value.length >= 8 ? [value] : [];
+			const parts = Object.values(JSON.parse(value) as Record<string, unknown>);
+			return parts.filter((part): part is string => typeof part === "string" && part.length >= 16);
+		});
+	});
 }
 
 function hide(text: string, ...lists: string[][]): string {
@@ -219,7 +219,7 @@ export class Accounts {
 			emit: ({ level, message, context, timestamp }) => {
 				if (level === "debug") return;
 				const line = JSON.stringify({ timestamp, level, message, ...context });
-				appendFileSync(`${options.dir}.log`, `${line.replace(/[\w.~+/=-]{32,}/g, "…")}\n`);
+				appendFileSync(`${options.dir}.log`, `${redact(line)}\n`);
 			},
 			flush: () => {},
 		});
@@ -248,15 +248,13 @@ export class Accounts {
 	/** The person's accounts, never their secrets. */
 	async list(person: string): Promise<Account[]> {
 		const storage = await this.#vault.of(person);
-		const active = storage.credentials.providers().flatMap(provider =>
-			storage.credentials.list(provider).map(({ id, credential }): Account => {
-				if (credential.type === "api_key") return { id, provider, kind: "key" };
-				const renewBy = credential.refreshExpires ?? (credential.refresh ? undefined : credential.expires);
-				return { id, provider, kind: "sign-in", who: credential.email ?? credential.accountId, renewBy };
-			}),
-		);
+		const active = storage.credentials.list().map(({ id, provider, credential }): Account => {
+			if (credential.type === "api_key") return { id, provider, kind: "key" };
+			const renewBy = credential.refreshExpires ?? (credential.refresh ? undefined : credential.expires);
+			return { id, provider, kind: "sign-in", who: credential.email ?? credential.accountId, renewBy };
+		});
 		const lost = (await storage.credentials.listDisabled()).map((row): Account => {
-			return { id: row.id, provider: row.provider, kind: "sign-in", who: row.email, lost: row.cause };
+			return { id: row.id, provider: row.provider, kind: "sign-in", who: row.email, lost: short(row.cause) };
 		});
 		// A new sign-in after a lost one is the renewal: the old line has nothing left to say.
 		return [...active, ...lost.filter(old => !active.some(a => a.provider === old.provider && a.who === old.who))];
@@ -346,7 +344,10 @@ export class Accounts {
 					storage,
 					resolveModel: bundledModel,
 					fetch: this.options.upstream,
-					listModels: () => storage.credentials.providers().flatMap(p => (getBundledModels(p as never) ?? []) as Model<Api>[]),
+					listModels: () =>
+						[...new Set(storage.credentials.list().map(row => row.provider))].flatMap(
+							provider => (getBundledModels(provider as never) ?? []) as Model<Api>[],
+						),
 				});
 				return { storage, router };
 			});
@@ -397,7 +398,7 @@ export class Accounts {
 			},
 		});
 		let rest = "";
-		const through = new TransformStream<Uint8Array, Uint8Array>();
+		const through = new TransformStream<BufferSource, BufferSource>();
 		const out = through.readable
 			.pipeThrough(new TextDecoderStream())
 			.pipeThrough(scrubbed)

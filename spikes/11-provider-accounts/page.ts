@@ -9,12 +9,11 @@
 import { authPolicyFor, authProviders } from "@oh-my-pi/pi-catalog/compat/auth";
 import { keyOnly } from "./catalog";
 import { wayBack } from "./catch";
+import { short } from "./redact";
 import { Accounts, type SignIn } from "./service";
 
 const PERSON = "owner";
 const random = () => Buffer.from(crypto.getRandomValues(new Uint8Array(24))).toString("base64url");
-const short = (error: unknown) =>
-	(error instanceof Error ? error.message : String(error)).split("\n")[0]!.replace(/[\w.~+/=-]{32,}/g, "…").slice(0, 300);
 const nameOf = (provider: string) => {
 	const policy = authPolicyFor(provider);
 	return provider === "anthropic" ? "Claude" : provider.startsWith("openai-codex") ? "ChatGPT" : (policy?.name ?? provider);
@@ -100,6 +99,10 @@ export function servePage(accounts: Accounts, { port, log }: { port: number; log
 		hostname: "127.0.0.1",
 		port,
 		idleTimeout: 120,
+		// Bun's default answers a broken request with a page that quotes the source.
+		development: false,
+		maxRequestBodySize: 65_536,
+		error: () => new Response("", { status: 500 }),
 		fetch: async request => {
 			const { pathname } = new URL(request.url);
 			const at = pathname.indexOf("/api/");

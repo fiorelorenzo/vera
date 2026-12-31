@@ -97,11 +97,11 @@ Everything about the providers themselves, because the stand-ins were written fr
 
 - that each real sign-in still works as omp describes it, and accepts a paste from a person on another machine;
 - that a token made on one machine works from the service's address, for a model call and for a renewal, and that a provider does not block a data centre or many people from one;
-- what each plan allows, how long a login lasts (Claude ends it after 30 days, Google AI Ultra after 7), and the providers' terms, which the owner has accepted as a risk;
+- what each plan allows and how long a login lasts (Claude ends it after 30 days, Google AI Ultra after 7). omp marks some sign-ins as at the person's own risk, and the page asks for a yes before them;
 - Claude's and ChatGPT's own wire forms: the stand-in answers in the shape omp expects.
 
 Also not tried: more than one replica of the service (omp's store is synchronous, so the database would hold each person's sealed file behind a lock of ours), tokens that survive a restart (they do not: a runner asks again), an iPhone, a real Android phone, the model routes of providers with their own wire (Bedrock, Cursor, Kiro, Gemini), images and speech.
 
 ## Run it
 
-`bun install`, then `OMP_BIN=<real omp binary> bun main.ts`. Every check runs against the stand-ins in a home of its own, costs nothing and takes 30 to 90 seconds; without `OMP_BIN` or `omp` on the path the check with the real omp is skipped. `bun main.ts table` remakes `providers.md` after an omp update. `phone/run.sh` needs the Android SDK and an emulator image.
+`bun install`, then `OMP_BIN=<real omp binary> bun main.ts`. `bun run check` type-checks it. Every check runs against the stand-ins in a home of its own, costs nothing and takes 30 to 90 seconds; without `OMP_BIN` or `omp` on the path the check with the real omp is skipped. `bun main.ts table` remakes `providers.md` after an omp update. `phone/run.sh` needs the Android SDK and an emulator image.

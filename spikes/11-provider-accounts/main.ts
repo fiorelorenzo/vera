@@ -9,7 +9,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
 const what = process.argv[2] ?? "checks";
-if (!process.env.SPIKE_HOME) {
+// `HOME` too: a `SPIKE_HOME` left in the caller's environment must not pass for a home of our own.
+if (!process.env.SPIKE_HOME || process.env.HOME !== process.env.SPIKE_HOME) {
 	const home = mkdtempSync(`${tmpdir()}/vera-accounts-`);
 	const child = Bun.spawn([process.execPath, Bun.main, what], {
 		cwd: home,
@@ -32,6 +33,8 @@ if (!process.env.SPIKE_HOME) {
 	// The child gets the signal too, being of the same group: wait for it and clean up.
 	process.on("SIGINT", () => {});
 	process.on("SIGTERM", () => child.kill());
+	// The terminal was closed.
+	process.on("SIGHUP", () => child.kill());
 	await child.exited;
 	rmSync(home, { recursive: true, force: true });
 	process.exit(child.exitCode ?? 1);

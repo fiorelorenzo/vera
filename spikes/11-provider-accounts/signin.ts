@@ -11,6 +11,8 @@ import { DeclarativeOAuthCodeFlow, resolveCallbackOptions } from "@oh-my-pi/pi-a
 import { assertProviderEnabled, loginRiskWarning } from "@oh-my-pi/pi-ai/registry/oauth";
 import type { OAuthController, OAuthCredentials } from "@oh-my-pi/pi-ai/registry/oauth/types";
 import { getProviderDefinition } from "@oh-my-pi/pi-ai/registry/registry";
+import { setLogForwarder } from "@oh-my-pi/pi-utils/logger";
+import { short } from "./redact";
 import { reroute } from "./standin";
 
 export type Question = { message: string; placeholder?: string; allowEmpty?: boolean };
@@ -25,6 +27,8 @@ export type Said =
 if (import.meta.main) await run(process.argv[2]!);
 
 async function run(provider: string): Promise<void> {
+	// omp would log to a file as it is, and the file would stay if the service were killed.
+	setLogForwarder({ emit: () => {}, flush: () => {} });
 	// Set only by the checks: the stand-in instead of the providers.
 	if (process.env.STANDIN) reroute(process.env.STANDIN);
 	const say = (message: Said) => process.stdout.write(`${JSON.stringify(message)}\n`);
@@ -101,9 +105,7 @@ async function run(provider: string): Promise<void> {
 		});
 		process.exit(0);
 	} catch (error) {
-		// omp quotes provider answers in its errors, and those can hold tokens.
-		const message = error instanceof Error ? error.message : String(error);
-		say({ failed: message.split("\n")[0]!.replace(/[\w.~+/=-]{32,}/g, "…").slice(0, 300) });
+		say({ failed: short(error) });
 		process.exit(0);
 	}
 }

@@ -533,7 +533,7 @@ async function ompsOwnServers(
 	// One store holding two people, as a single broker or gateway would.
 	const storage = new AuthStorage(new SqliteAuthCredentialStore(new Database(":memory:")));
 	await storage.credentials.reload();
-	const sara = { type: "oauth" as const, access: "sk-ant-oat-sara", refresh: "rt.sara.1", expires: Date.now() + 3_600_000, email: "sara@example.com" };
+	const sara = { type: "oauth" as const, access: "standin-access-of-sara", refresh: "rt.sara.1", expires: Date.now() + 3_600_000, email: "sara@example.com" };
 	await storage.credentials.upsert("anthropic", sara);
 	await storage.credentials.upsert("deepseek", { type: "api_key", key: "key-luca", source: "login" });
 	const identity = resolveCredentialIdentityKey("anthropic", sara)!;
@@ -575,7 +575,7 @@ async function ompsOwnServers(
 		const broker = startAuthBroker({ storage, bind: "127.0.0.1:0", bearerTokens: ["b"], disableRefresher: true });
 		const snapshot = await (await fetch(`${broker.url}/v1/snapshot`, { headers: { authorization: "Bearer b" } })).text();
 		await broker.close();
-		assert.ok(snapshot.includes("sk-ant-oat-sara") && snapshot.includes("key-luca"));
+		assert.ok(snapshot.includes("standin-access-of-sara") && snapshot.includes("key-luca"));
 		assert.ok(!snapshot.includes("rt.sara.1"));
 		return "access tokens and API keys in clear, renewal tokens withheld: a runner must never have it";
 	});
