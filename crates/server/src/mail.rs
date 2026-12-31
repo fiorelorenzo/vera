@@ -115,12 +115,14 @@ impl Mail {
     }
 
     /// Tells the person of an account that a device joined it or that the ways into it changed, and what to do if it
-    /// was not them.
+    /// was not them. `only_outside` names the provider when a sign-in there was all the change asked for: that is less
+    /// than a passkey, and the person should know.
     pub async fn notice(
         &self,
         to: &str,
         language: Language,
         notice: Notice<'_>,
+        only_outside: Option<&str>,
     ) -> anyhow::Result<()> {
         let words = language.words();
         let (subject, said) = match notice {
@@ -145,6 +147,13 @@ impl Mail {
                 words.notice_ways_subject,
                 words.notice_outside_removed.replace("{provider}", provider),
             ),
+        };
+        let said = match only_outside {
+            Some(provider) => {
+                let only = words.notice_only_outside.replace("{provider}", provider);
+                format!("{said} {only}")
+            }
+            None => said,
         };
         let plain = format!("{said}\n\n{}\n", words.notice_not_you);
         let html = format!(

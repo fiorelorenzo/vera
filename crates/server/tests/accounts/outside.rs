@@ -177,23 +177,22 @@ async fn an_outside_account_opens_an_invited_account_and_never_takes_one_over() 
         .unwrap();
     assert_eq!(back.account, me.account);
 
-    // It proves too, and a page somebody else made is not opened by it.
-    let url = world.page(&me.token).await;
-    world.visit(&luca, &url).await;
-    world.browser.press(&luca, "prove-outside").await;
-    world
-        .browser
-        .until(
-            &luca,
-            "document.querySelector('button[data-do=\"remove\"]')",
-        )
-        .await;
     // Once joined, there is no second one to add.
+    let url = world.page(&me.token).await;
+    world.confirmed(&luca, &url).await;
     let said = world.browser.text(&luca).await;
     assert!(
         !said.contains("Join Google") && said.contains("Google"),
         "{said}"
     );
+
+    // His account has a passkey, so what the provider says is no proof for it: not offered, and refused.
+    let url = world.page(&me.token).await;
+    world.visit(&luca, &url).await;
+    assert!(!world.browser.text(&luca).await.contains("Google"));
+    refused(forced(&mut world, &luca, &url).await, "has a passkey");
+
+    // Paolo has only Google: there it is the one proof, for his own page and no other.
     let theirs = world.page(&phone.token).await;
     world.visit(&luca, &theirs).await;
     world.browser.press(&luca, "prove-outside").await;
@@ -201,6 +200,37 @@ async fn an_outside_account_opens_an_invited_account_and_never_takes_one_over() 
         came_back(&mut world, &luca).await,
         "not of the account of this page",
     );
+    world
+        .provider
+        .is(Persona::new("p1", "paolo@example.com", "Paolo Greco"));
+    world.visit(&paolo, &theirs).await;
+    world.browser.press(&paolo, "prove-outside").await;
+    world
+        .browser
+        .until(
+            &paolo,
+            "document.querySelector('button[data-do=\"create\"]')",
+        )
+        .await;
+    let said = world.browser.text(&paolo).await;
+    assert!(!said.contains("Remove"), "{said}");
+    world.browser.press(&paolo, "create").await;
+    world.browser.done(&paolo).await;
+    world
+        .mail
+        .with(
+            "paolo@example.com",
+            &["A new passkey", "Only the Google sign-in was needed"],
+        )
+        .await;
+    // Now that he has one, the provider proves nothing for him either.
+    let theirs = world.page(&phone.token).await;
+    world.visit(&paolo, &theirs).await;
+    assert!(!world.browser.text(&paolo).await.contains("Google"));
+    refused(forced(&mut world, &paolo, &theirs).await, "has a passkey");
+    world
+        .provider
+        .is(Persona::new("l1", "luca.altro@example.com", "Luca"));
 
     // Taken away, it opens nothing any more.
     let url = world.page(&me.token).await;
@@ -220,6 +250,19 @@ async fn an_outside_account_opens_an_invited_account_and_never_takes_one_over() 
         "No account is joined",
     );
     world.end().await;
+}
+
+/// What the button that is not shown would do: asks to prove with the provider, and goes where that leads.
+async fn forced(world: &mut World, tab: &Tab, url: &str) -> Result<String, String> {
+    let page = url.rsplit('=').next().unwrap();
+    let script = format!(
+        "const r = await fetch('/outside/start', {{ method: 'POST', headers: {{ 'content-type': \
+         'application/json' }}, body: JSON.stringify({{ page: '{page}', prove: true }}) }}); \
+         return (await r.json()).go;"
+    );
+    let go = world.browser.run(tab, &script).await;
+    world.visit(tab, go.as_str().unwrap()).await;
+    came_back(world, tab).await
 }
 
 /// Presses the button that joins the outside account on a confirmed page, and waits for the end.

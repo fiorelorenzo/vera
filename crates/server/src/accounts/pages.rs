@@ -47,7 +47,7 @@ impl Said {
 }
 
 /// The refusals a page can be told of, with what to do about each.
-fn problems(words: &Words) -> [(&'static str, &'static str); 19] {
+fn problems(words: &Words) -> [(&'static str, &'static str); 20] {
     [
         ("gone", words.gone),
         ("taken", words.taken),
@@ -62,6 +62,7 @@ fn problems(words: &Words) -> [(&'static str, &'static str); 19] {
         ("outside_unverified", words.outside_unverified),
         ("outside_elsewhere", words.outside_elsewhere),
         ("outside_already", words.outside_already),
+        ("passkey_only", words.passkey_only),
         ("not_proven", words.not_proven),
         ("not_this_account", words.not_this_account),
         ("last_way", words.last_way),
@@ -380,12 +381,16 @@ pub async fn account(
             None,
         )
     };
-    if !is_token(&query.page) || owner(&app, &query.page).await.is_err() {
+    if !is_token(&query.page) {
         return over();
     }
+    let Ok(of) = owner(&app, &query.page).await else {
+        return over();
+    };
     let outside = app.outside.as_ref().map(|outside| outside.name.as_str());
     let (title, mut main) = match proven(&app, &headers, &query.page).await {
-        Ok((account, _)) => {
+        Ok(proof) => {
+            let account = proof.account;
             let found = async { Ok((app.db.account(account).await?, app.db.ways(account).await?)) };
             let (info, ways): (Option<AccountInfo>, Ways) = match found.await {
                 Ok(found) => found,
@@ -398,7 +403,14 @@ pub async fn account(
                 signed(words, &info, &ways, issuer.zip(outside)),
             )
         }
-        Err(_) => (words.confirm_title, unproven(words, outside)),
+        Err(_) => {
+            // The outside button is for an account that has no passkey.
+            let outside = match app.db.passkeys(of).await {
+                Ok(passkeys) => outside.filter(|_| passkeys.is_empty()),
+                Err(error) => return broken(language, error),
+            };
+            (words.confirm_title, unproven(words, outside))
+        }
     };
     outcomes(&mut main, words, Said::WaysChanged);
     let data = attribute("page", &query.page);
@@ -432,6 +444,8 @@ struct Way<'a> {
     when: String,
     /// The attribute of its button that says which it is, and its value.
     which: (&'static str, String),
+    /// It signs in here: a passkey, or an account of the provider now set up.
+    usable: bool,
 }
 
 /// The ways, each with its button to remove it while there is another, and the buttons to add one. `outside` is the
@@ -450,6 +464,7 @@ fn signed(words: &Words, info: &AccountInfo, ways: &Ways, outside: Option<(&str,
             name: words.passkey,
             when,
             which: ("passkey", BASE64_URL_SAFE_NO_PAD.encode(&passkey.id)),
+            usable: true,
         }
     });
     let joined = ways.outside.iter().map(|(issuer, at)| Way {
@@ -459,8 +474,10 @@ fn signed(words: &Words, info: &AccountInfo, ways: &Ways, outside: Option<(&str,
         },
         when: on(words.joined_on, *at),
         which: ("issuer", issuer.clone()),
+        usable: outside.is_some_and(|(ours, _)| ours == issuer),
     });
-    let removable = ways.passkeys.len() + ways.outside.len() > 1;
+    let here = |issuer: &String| outside.is_some_and(|(ours, _)| ours == issuer);
+    let usable = ways.passkeys.len() + ways.outside.iter().filter(|(i, _)| here(i)).count();
 
     let mut main = String::from("<section id=\"start\">\n");
     let detail = words.account_detail.replace("{email}", &info.email);
@@ -473,7 +490,8 @@ fn signed(words: &Words, info: &AccountInfo, ways: &Ways, outside: Option<(&str,
             escape(way.name),
             way.when
         );
-        if removable {
+        // Removed, it has to leave another to sign in with.
+        if usable > usize::from(way.usable) {
             add!(
                 main,
                 "<button type=\"button\" data-do=\"remove\" data-{}=\"{}\" aria-describedby=\"way-{number}\">{}</button>",

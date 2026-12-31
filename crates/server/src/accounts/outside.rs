@@ -4,8 +4,8 @@
 
 use super::{
     AGAIN, Ceremony, Client, Fail, GONE, Happened, NAME_NEEDED, NOT_THIS_ACCOUNT, OUTSIDE_REFUSED,
-    OUTSIDE_UNKNOWN, OUTSIDE_UNVERIFIED, back_to_app, begin, entering, is_challenge, is_token,
-    owner, pages, prove, proven, resume, tell,
+    OUTSIDE_UNKNOWN, OUTSIDE_UNVERIFIED, PASSKEY_ONLY, back_to_app, begin, entering, is_challenge,
+    is_token, owner, pages, prove, proven, resume, tell,
 };
 use crate::{App, config};
 use anyhow::{Context, bail};
@@ -319,12 +319,17 @@ async fn returned(
             if known != Some(account) {
                 return Err(NOT_THIS_ACCOUNT);
             }
-            return Ok(Came::Proven(prove(app, account, &page).await?, page));
+            // The check that counts: an account with a passkey is proved by it alone.
+            if !app.db.passkeys(account).await?.is_empty() {
+                return Err(PASSKEY_ONLY);
+            }
+            return Ok(Came::Proven(prove(app, account, &page, true).await?, page));
         }
-        let (account, proof) = proven(app, headers, &page).await?;
+        let proof = proven(app, headers, &page).await?;
+        let account = proof.account;
         if known != Some(account) {
-            app.db.add_way(account, way, proof).await?;
-            tell(app, account, Happened::OutsideAdded);
+            app.db.add_way(account, way, proof.token).await?;
+            tell(app, account, Happened::OutsideAdded, proof.outside);
         }
         let go = format!("{APP_SCHEME}://account");
         return Ok(Came::Done(go, pages::Said::WaysChanged));

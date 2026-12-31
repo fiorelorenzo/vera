@@ -41,7 +41,7 @@ pub async fn create(
     entering(&app, &client)?;
     let (options, ceremony) = match (body.page, body.invite) {
         (Some(page), None) if is_token(&page) => {
-            let (account, _) = proven(&app, &headers, &page).await?;
+            let account = proven(&app, &headers, &page).await?.account;
             let info = app.db.account(account).await?.ok_or(GONE)?;
             let known = app.db.passkeys(account).await?;
             let known = known.into_iter().map(|(id, _)| id).collect();
@@ -135,14 +135,14 @@ pub async fn created(
             page,
             registration,
         } => {
-            let (owner, proof) = proven(&app, &headers, &page).await?;
-            if owner != account {
+            let proof = proven(&app, &headers, &page).await?;
+            if proof.account != account {
                 return Err(AGAIN);
             }
             let (id, key) = finish(registration)?;
             let way = Way::Passkey { id: &id, key: &key };
-            app.db.add_way(account, way, proof).await?;
-            tell(&app, account, Happened::PasskeyAdded);
+            app.db.add_way(account, way, proof.token).await?;
+            tell(&app, account, Happened::PasskeyAdded, proof.outside);
             format!("{APP_SCHEME}://account")
         }
         _ => return Err(AGAIN),
@@ -227,7 +227,7 @@ pub async fn entered(
         if owner(&app, &page).await? != account {
             return Err(NOT_THIS_ACCOUNT);
         }
-        let cookie = prove(&app, account, &page).await?;
+        let cookie = prove(&app, account, &page, false).await?;
         return Ok(([cookie], Json(json!({ "reload": true }))).into_response());
     }
     if let Some(invite) = invite {

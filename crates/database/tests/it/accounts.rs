@@ -386,7 +386,7 @@ async fn a_way_is_taken_away_but_never_the_last_one() {
     let page = t.db.keep("page", "{}", Some(session)).await.unwrap();
     let proof = async || t.db.prove(&page, "{}").await.unwrap().unwrap();
     let only =
-        t.db.remove_way(luca, Gone::Passkey(b"first"), &proof().await)
+        t.db.remove_way(luca, Gone::Passkey(b"first"), Some(ISSUER), &proof().await)
             .await;
     assert_eq!(why(only), Some(Refusal::NotAllowed));
     t.db.add_way(luca, google("1"), &proof().await)
@@ -394,19 +394,28 @@ async fn a_way_is_taken_away_but_never_the_last_one() {
         .unwrap();
     // Not somebody else's, whatever the proof.
     let none =
-        t.db.remove_way(luca, Gone::Passkey(b"second"), &proof().await)
+        t.db.remove_way(luca, Gone::Passkey(b"second"), Some(ISSUER), &proof().await)
             .await;
     assert_eq!(why(none), Some(Refusal::Unknown));
     let made_up =
-        t.db.remove_way(luca, Gone::Passkey(b"first"), "made up")
+        t.db.remove_way(luca, Gone::Passkey(b"first"), Some(ISSUER), "made up")
             .await;
     assert_eq!(why(made_up), Some(Refusal::Unknown));
+
+    // An account of a provider this server no longer has signs nobody in: it is not a way that is left.
+    for now in [Some("https://other.example.com"), None] {
+        let proof = proof().await;
+        let last =
+            t.db.remove_way(luca, Gone::Passkey(b"first"), now, &proof)
+                .await;
+        assert_eq!(why(last), Some(Refusal::NotAllowed), "{now:?}");
+    }
 
     // Both at once: one goes, and the account is still entered with the other.
     let (one, two) = (proof().await, proof().await);
     let (passkey, outside) = tokio::join!(
-        t.db.remove_way(luca, Gone::Passkey(b"first"), &one),
-        t.db.remove_way(luca, Gone::Outside(ISSUER), &two),
+        t.db.remove_way(luca, Gone::Passkey(b"first"), Some(ISSUER), &one),
+        t.db.remove_way(luca, Gone::Outside(ISSUER), Some(ISSUER), &two),
     );
     assert_ne!(passkey.is_ok(), outside.is_ok(), "{passkey:?} {outside:?}");
     let ways = t.db.ways(luca).await.unwrap();
@@ -569,7 +578,7 @@ async fn a_person_sees_and_signs_out_their_own_devices_only() {
     };
     let works = async |token: &str| t.db.token_grant(token, &thing).await.unwrap().is_some();
     let (own, others) = (token(luca).await, token(sara).await);
-    assert!(!t.db.sign_out(luca, hers).await.unwrap());
+    assert_eq!(t.db.sign_out(luca, hers).await.unwrap(), None);
     assert!(works(own.expose()).await);
     t.db.sign_out_others(luca, phone).await.unwrap();
     assert!(t.db.session(&desk_token).await.unwrap().is_none());
@@ -594,8 +603,41 @@ async fn a_person_sees_and_signs_out_their_own_devices_only() {
         .execute(&mut db)
         .await
         .unwrap();
-    assert!(t.db.sign_out(luca, phone).await.unwrap());
+    assert!(t.db.sign_out(luca, phone).await.unwrap().is_some());
     assert!(!works(own.expose()).await);
     assert!(works(others.expose()).await);
+    t.end().await;
+}
+
+#[tokio::test]
+async fn signing_a_device_out_names_the_computers_it_had_let_in() {
+    let t = Fresh::new().await;
+    let luca = account(&t.db, "Luca").await;
+    let (phone, _) =
+        t.db.open_session(luca, "Telefono", DeviceKind::Phone)
+            .await
+            .unwrap();
+    let (desk, _) =
+        t.db.open_session(luca, "Portatile", DeviceKind::Desktop)
+            .await
+            .unwrap();
+    let join = async |by, name| {
+        let (code, secret) = t.db.ask_to_join(name, "203.0.113.9").await.unwrap();
+        let seen = t.db.look_join(&code).await.unwrap().unwrap();
+        t.db.approve(by, seen.request).await.unwrap();
+        assert!(matches!(
+            t.db.joined(&secret).await.unwrap(),
+            Join::In { .. }
+        ));
+    };
+    join(phone, "Server").await;
+    join(desk, "Altro").await;
+    let stay = t.db.sign_out(luca, phone).await.unwrap().unwrap();
+    let names: Vec<_> = stay.iter().map(|computer| computer.name.as_str()).collect();
+    assert_eq!(names, ["Server"]);
+    let listed = t.db.sessions(luca, desk).await.unwrap();
+    assert!(listed.iter().any(|device| device.id == stay[0].id));
+    // Every other one at once: what is signed out with them is not named as still in.
+    assert_eq!(t.db.sign_out_others(luca, desk).await.unwrap(), []);
     t.end().await;
 }

@@ -145,7 +145,15 @@ impl Database {
     }
 
     /// Takes a way of signing in away, spending the proof. Never the last one: `Error::No(Refusal::NotAllowed)`.
-    pub async fn remove_way(&self, account: AccountId, way: Gone<'_>, proof: &str) -> Result<()> {
+    /// `issuer` is the outside provider of this server, if it has one: an account joined to any other opens nothing
+    /// here and is not a way that is left.
+    pub async fn remove_way(
+        &self,
+        account: AccountId,
+        way: Gone<'_>,
+        issuer: Option<&str>,
+        proof: &str,
+    ) -> Result<()> {
         let mut tx = self.gate.begin().await?;
         spend(&mut tx, account, proof).await?;
         let query = match way {
@@ -165,9 +173,10 @@ impl Database {
         }
         let left: i64 = sqlx::query_scalar(
             "select (select count(*) from passkey where account_id = $1)
-                  + (select count(*) from identity where account_id = $1)",
+                  + (select count(*) from identity where account_id = $1 and issuer = $2)",
         )
         .bind(account.0)
+        .bind(issuer)
         .fetch_one(&mut *tx)
         .await?;
         if left == 0 {
@@ -365,25 +374,25 @@ impl Database {
     pub async fn joined(&self, secret: &str) -> Result<Join> {
         let secret = secret::hash(secret);
         let mut tx = self.gate.begin().await?;
-        let found: Option<(String, Option<Uuid>)> = sqlx::query_as(
-            "select j.name, s.account_id from joining j
+        let found: Option<(String, Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
+            "select j.name, s.account_id, j.approved_by from joining j
              left join session s on s.id = j.approved_by and s.expires_at > now()
              where j.secret = $1 and j.expires_at > now() for update of j",
         )
         .bind(secret.as_slice())
         .fetch_optional(&mut *tx)
         .await?;
-        let (name, account) = match found {
+        let (name, account, by) = match found {
             None => return Ok(Join::Gone),
-            Some((_, None)) => return Ok(Join::Waiting),
-            Some((name, Some(account))) => (name, AccountId(account)),
+            Some((name, Some(account), Some(by))) => (name, AccountId(account), by),
+            Some(_) => return Ok(Join::Waiting),
         };
         sqlx::query("delete from joining where secret = $1")
             .bind(secret.as_slice())
             .execute(&mut *tx)
             .await?;
         // A computer is not a sign-in of its person: its token runs what it is given and reads nothing else.
-        let (_, token) = crate::agents::computer(&mut *tx, account, &name).await?;
+        let (_, token) = crate::agents::computer(&mut *tx, account, &name, Some(by)).await?;
         tx.commit().await?;
         Ok(Join::In { account, token })
     }

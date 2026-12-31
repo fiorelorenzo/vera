@@ -118,6 +118,7 @@ pub struct Words {
     pub outside_unverified: &'static str,
     pub outside_elsewhere: &'static str,
     pub outside_already: &'static str,
+    pub passkey_only: &'static str,
     pub outside_refused: &'static str,
     pub not_proven: &'static str,
     pub not_this_account: &'static str,
@@ -141,6 +142,7 @@ pub struct Words {
     pub notice_passkey_removed: &'static str,
     pub notice_outside_added: &'static str,
     pub notice_outside_removed: &'static str,
+    pub notice_only_outside: &'static str,
     pub notice_not_you: &'static str,
 }
 
@@ -170,7 +172,7 @@ const ITALIAN: Words = Words {
     sign_in_detail: "Dopo l'accesso torni nell'app.",
     confirm_title: "Conferma che sei tu",
     confirm_detail: "Per aggiungere o rimuovere un modo di accedere, prima accedi con uno che hai già.",
-    confirm_lost: "Se li hai persi tutti, puoi continuare a usare i dispositivi in cui hai effettuato l'accesso. Per ora non c'è modo di aggiungerne uno nuovo.",
+    confirm_lost: "Un account con una passkey si cambia solo con una passkey. Se l'hai persa, puoi continuare a usare i dispositivi in cui hai effettuato l'accesso: per ora non c'è modo di cambiare come si accede.",
     ways_title: "Modi di accedere",
     account_detail: "Account {email}",
     passkey: "Passkey",
@@ -209,6 +211,7 @@ const ITALIAN: Words = Words {
     outside_unverified: "Il servizio esterno non ha verificato l'indirizzo. Usa una passkey.",
     outside_elsewhere: "Questo accesso esterno è già collegato a un altro account.",
     outside_already: "Questo account ha già un accesso esterno di questo tipo.",
+    passkey_only: "Questo account ha una passkey: per cambiare come si accede usa quella.",
     outside_refused: "Il servizio esterno non ha confermato chi sei. Torna indietro e riprova.",
     not_proven: "Conferma di nuovo che sei tu: ricarica la pagina.",
     not_this_account: "Questo accesso non è dell'account di questa pagina. Usa un accesso dell'account con cui sei entrato in Vera.",
@@ -230,6 +233,7 @@ const ITALIAN: Words = Words {
     notice_passkey_removed: "Una passkey è stata rimossa dal tuo account.",
     notice_outside_added: "L'accesso con {provider} è stato collegato al tuo account.",
     notice_outside_removed: "L'accesso con {provider} è stato rimosso dal tuo account.",
+    notice_only_outside: "Per farlo è bastato l'accesso con {provider}, senza passkey.",
     notice_not_you: "Se non sei stato tu, apri Vera su un dispositivo in cui hai effettuato l'accesso, esci dai dispositivi che non conosci e rimuovi i modi di accedere che non riconosci.",
 };
 
@@ -259,7 +263,7 @@ const ENGLISH: Words = Words {
     sign_in_detail: "After signing in you return to the app.",
     confirm_title: "Confirm it is you",
     confirm_detail: "To add or remove a way to sign in, first sign in with one you already have.",
-    confirm_lost: "If you have lost them all, you can go on using the devices where you are signed in. There is no way yet to add a new one.",
+    confirm_lost: "An account with a passkey is changed only with a passkey. If you have lost it, you can go on using the devices where you are signed in: there is no way yet to change how you sign in.",
     ways_title: "Ways to sign in",
     account_detail: "Account {email}",
     passkey: "Passkey",
@@ -298,6 +302,7 @@ const ENGLISH: Words = Words {
     outside_unverified: "The outside service has not verified the address. Use a passkey.",
     outside_elsewhere: "This outside sign-in is already joined to another account.",
     outside_already: "This account already has an outside sign-in of this kind.",
+    passkey_only: "This account has a passkey: use it to change how you sign in.",
     outside_refused: "The outside service did not confirm who you are. Go back and try again.",
     not_proven: "Confirm again that it is you: reload the page.",
     not_this_account: "This sign-in is not of the account of this page. Use a sign-in of the account you are signed in to in Vera.",
@@ -319,6 +324,7 @@ const ENGLISH: Words = Words {
     notice_passkey_removed: "A passkey was removed from your account.",
     notice_outside_added: "Sign-in with {provider} was joined to your account.",
     notice_outside_removed: "Sign-in with {provider} was removed from your account.",
+    notice_only_outside: "Only the {provider} sign-in was needed to do it, with no passkey.",
     notice_not_you: "If this was not you, open Vera on a device where you are signed in, sign out the devices you do not know and remove the ways to sign in you do not recognise.",
 };
 
