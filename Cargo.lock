@@ -4225,6 +4225,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "vera-settings"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.28",
+ "vera-omp",
+]
+
+[[package]]
 name = "version-compare"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

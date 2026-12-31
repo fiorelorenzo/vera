@@ -85,6 +85,7 @@ impl Conversation {
                     message.state = State::Over(how);
                 }
             }
+            What::Unknown => {}
         }
         Outcome::Applied
     }

@@ -21,12 +21,15 @@ It installs what is missing and builds everything: the interface, the app, the s
 |`crates/database`|Postgres: tables, roles, and the one way in|
 |`crates/server`|The server|
 |`crates/omp`|Drives omp, the engine of every agent|
+|`crates/settings`|omp's settings as the product offers them: who sees each, what wins, and the file omp reads|
 |`crates/runner`|Runs a person's agents on one computer|
 |`packages/client`|The door between the interface and the Rust core|
 |`packages/ui`|Tokens, shared components, and the words and formats of the two languages|
 |`packages/conversation`|A conversation on the screen|
 |`apps/app`|The app, one for desktop and phone|
 |`apps/gallery`|Every component in every state: `pnpm --filter @vera/gallery dev`|
+
+What the product does and how it is made: [the experience](docs/experience.md) and [the architecture](docs/architecture.md).
 
 ## The trials
 
