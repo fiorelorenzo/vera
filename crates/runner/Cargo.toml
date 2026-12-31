@@ -17,5 +17,17 @@ path = "src/main.rs"
 [dependencies]
 anyhow.workspace = true
 clap.workspace = true
-tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["sync"] }
+uuid.workspace = true
 vera-omp.workspace = true
+vera-protocol.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["io-util"] }
+
+[target.'cfg(unix)'.dev-dependencies]
+# Whether a process is still there.
+rustix = { version = "1", features = ["process"] }
