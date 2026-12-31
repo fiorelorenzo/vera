@@ -1,6 +1,8 @@
 # AGENTS.md
 
 - This repository is **public**. No client name, no person's data, no key, no internal address, in code, history or fixtures. Invented names only (`example.com`).
+- **This branch is the new Vera, written from zero.** The first one is on `legacy`, still in use, with rules of its own. Nothing here imports from it, and a pull request for it has `legacy` as its base.
+- **Tags `v*` and the images `ghcr.io/letsrebase/vera-*` belong to `legacy`.** Installations of the first Vera look for updates there and would take one of ours for theirs. Ours are named `app-v*` and `ghcr.io/letsrebase/app-*`.
 - Text is in English, no em dashes. The interface of the product will be in Italian and English.
 - Decisions and cards live in the team's tracker, not here. A fact a contributor needs goes in this file or in the README beside the code.
 - `spikes/NN-name/` is a trial: one question, the smallest code that answers it, a README with what was measured and what stays unknown. A trial is never imported by the product.
