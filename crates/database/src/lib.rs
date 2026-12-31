@@ -5,7 +5,6 @@
 
 mod people;
 
-pub use people::{Kind, Space};
 pub use sqlx::postgres::PgConnectOptions;
 use sqlx::{AssertSqlSafe, ConnectOptions, PgPool, Postgres, Transaction, postgres::PgPoolOptions};
 use vera_protocol::AccountId;

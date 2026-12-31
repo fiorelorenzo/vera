@@ -1,25 +1,6 @@
 //! The one function that decides who may do what. The rules of the database are a second wall behind it.
 
-/// What a person is in a space. A person's own space has one owner and nobody else.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Role {
-    Owner,
-    Admin,
-    Member,
-    /// Sees only what was opened to them. Has no agent and no tool.
-    Guest,
-}
-
-/// Who else in the space may see a record.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Reach {
-    /// Its author alone. Not the administrator either.
-    Private,
-    /// The members of the space.
-    Space,
-    /// The members and the guests.
-    Opened,
-}
+use vera_protocol::{Reach, Role};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {

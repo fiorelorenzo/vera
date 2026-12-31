@@ -1,15 +1,7 @@
 //! Accounts, spaces and who is in them.
 
 use crate::{Database, Error, Result};
-use vera_domain::access::Role;
-use vera_protocol::{AccountId, SpaceId};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
-    /// Of one person, for good.
-    Personal,
-    Team,
-}
+use vera_protocol::{AccountId, Role, Space, SpaceId, SpaceKind};
 
 /// How a value is written in its column.
 trait Word: Copy + 'static {
@@ -33,7 +25,7 @@ trait Word: Copy + 'static {
         })
     }
 }
-impl Word for Kind {
+impl Word for SpaceKind {
     const ALL: &'static [(Self, &'static str)] =
         &[(Self::Personal, "personal"), (Self::Team, "team")];
 }
@@ -44,15 +36,6 @@ impl Word for Role {
         (Self::Member, "member"),
         (Self::Guest, "guest"),
     ];
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Space {
-    pub id: SpaceId,
-    pub kind: Kind,
-    pub name: String,
-    /// What the account that asked is in it.
-    pub role: Role,
 }
 
 impl Database {
@@ -66,14 +49,14 @@ impl Database {
             .bind(email)
             .execute(&mut *tx)
             .await?;
-        let space = make(&mut tx, Kind::Personal, name, account).await?;
+        let space = make(&mut tx, SpaceKind::Personal, name, account).await?;
         tx.commit().await?;
         Ok((account, space))
     }
 
     pub async fn make_team(&self, owner: AccountId, name: &str) -> Result<SpaceId> {
         let mut tx = self.gate.begin().await?;
-        let space = make(&mut tx, Kind::Team, name, owner).await?;
+        let space = make(&mut tx, SpaceKind::Team, name, owner).await?;
         tx.commit().await?;
         Ok(space)
     }
@@ -104,7 +87,7 @@ impl Database {
             .map(|(id, kind, name, role)| {
                 Ok(Space {
                     id: SpaceId(id),
-                    kind: Kind::read(&kind)?,
+                    kind: SpaceKind::read(&kind)?,
                     name,
                     role: Role::read(&role)?,
                 })
@@ -115,7 +98,7 @@ impl Database {
 
 async fn make(
     tx: &mut sqlx::PgConnection,
-    kind: Kind,
+    kind: SpaceKind,
     name: &str,
     owner: AccountId,
 ) -> Result<SpaceId> {
