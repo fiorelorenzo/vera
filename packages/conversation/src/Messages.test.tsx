@@ -40,3 +40,8 @@ test("the text of a message is never read as a page", () => {
 	render(<Messages agent="Ada" messages={[message("1", "agent", "<b>bold</b>\nline")]} />);
 	expect(screen.getByText(/<b>bold<\/b>/).querySelector("b")).toBeNull();
 });
+
+test("a message that has not left says that it is waiting", () => {
+	render(<Messages agent="Ada" messages={[message("1", "person", "Ciao", "waiting")]} />);
+	expect(screen.getByText("Waiting")).toBeTruthy();
+});
