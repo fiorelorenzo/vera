@@ -101,6 +101,8 @@ pub struct WorkState {
     pub pending: Vec<Pending>,
     /// Messages it never read, because the work ended.
     pub never_read: Vec<MessageId>,
+    /// Messages for the people only: the agent was not given them.
+    pub aside: Vec<MessageId>,
     pub behind: Vec<Running>,
     /// Nothing until the server has said it on this connection.
     pub now: Option<Now>,

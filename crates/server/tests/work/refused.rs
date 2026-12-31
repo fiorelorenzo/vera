@@ -225,26 +225,39 @@ async fn a_stranger_and_a_colleague_cannot_answer_for_the_person_nor_claim_their
         assert_eq!(stranger.refusal().await, Refusal::Unknown, "{request:?}");
     }
 
-    // A colleague writes in it, and their words go to the agent with their name. They do not answer for Luca.
+    // A colleague writes in it: a message for the people. Nothing of theirs is asked of the agent or of its computer.
     let mut colleague = Device::connect(&s.server, &s.sara_token).await;
-    colleague.say(talk, "Anche i prezzi").await;
-    let order = s
-        .fake
-        .until(|said| match said {
-            ToRunner::Order {
-                what: Order::Say { text, by, .. },
-                ..
-            } if text == "Anche i prezzi" => Some(by.clone()),
-            _ => None,
+    let aside = MessageId::new();
+    let queued = MessageId::new();
+    colleague
+        .send(&FromDevice::Say {
+            conversation: talk,
+            message: aside,
+            text: "Anche i prezzi".into(),
         })
         .await;
-    assert_eq!(order.as_deref(), Some("Sara"));
+    colleague
+        .send(&FromDevice::Queue {
+            conversation: talk,
+            message: queued,
+            text: "Poi le foto".into(),
+        })
+        .await;
     for request in [
         FromDevice::Decide {
             conversation: talk,
             action: ActionId::new(),
             request: s.request,
             decision: Decision::Allow,
+        },
+        FromDevice::Stop {
+            conversation: talk,
+            action: ActionId::new(),
+        },
+        FromDevice::SendNow {
+            conversation: talk,
+            action: ActionId::new(),
+            message: queued,
         },
         FromDevice::StopRunning {
             conversation: talk,
@@ -259,8 +272,55 @@ async fn a_stranger_and_a_colleague_cannot_answer_for_the_person_nor_claim_their
             "{request:?}"
         );
     }
+    // Luca's own yes for the whole session is refused too: others write here.
+    let mut luca = Device::connect(&s.server, &s.luca_token).await;
+    luca.send(&FromDevice::Decide {
+        conversation: talk,
+        action: ActionId::new(),
+        request: s.request,
+        decision: Decision::AllowForSession,
+    })
+    .await;
+    assert_eq!(luca.refusal().await, Refusal::NotAllowed);
+    // His words are the next thing the computer is asked: none of hers were before them.
+    luca.say(talk, "Solo quelli di listino").await;
+    let mut asked = Vec::new();
+    s.fake
+        .until(|said| match said {
+            ToRunner::Order {
+                what: Order::Say { text, .. } | Order::Queue { text, .. },
+                ..
+            } => {
+                asked.push(text.clone());
+                (text == "Solo quelli di listino").then_some(())
+            }
+            ToRunner::Order { what, .. } => panic!("asked: {what:?}"),
+            _ => None,
+        })
+        .await;
+    assert_eq!(asked, ["Solo quelli di listino"]);
     let after = events(&s.t, s.luca, talk).await;
     assert!(!after.iter().any(|what| matches!(what, What::Closed { .. })));
+    for message in [aside, queued] {
+        assert!(after.contains(&What::Aside { message }), "{after:?}");
+        assert!(
+            !after
+                .iter()
+                .any(|w| matches!(w, What::Pending { message: of, .. } if *of == message))
+        );
+    }
+    // Nor does the database let her write what the computer would be asked, when a query forgets to check.
+    let mut tx = s.t.db.seen_by(s.sara).await.unwrap();
+    let forged = sqlx::query(
+        "insert into command (conversation_id, id, what, by) values ($1, $2, '{}', $3)",
+    )
+    .bind(talk.0)
+    .bind(uuid::Uuid::new_v4())
+    .bind(s.sara.0)
+    .execute(&mut *tx)
+    .await;
+    assert!(forged.is_err(), "a colleague wrote a command");
+    drop(tx);
 
     // Nor can their computer, or a stranger's, claim it.
     for (who, account) in [("Sara", s.sara), ("Paolo", paolo)] {
@@ -277,7 +337,6 @@ async fn a_stranger_and_a_colleague_cannot_answer_for_the_person_nor_claim_their
     assert!(after.len() > before.len());
 
     // Luca's answer is one: the second is told that it was answered.
-    let mut luca = Device::connect(&s.server, &s.luca_token).await;
     let decide = |action| FromDevice::Decide {
         conversation: talk,
         action,

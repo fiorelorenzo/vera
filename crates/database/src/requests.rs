@@ -37,7 +37,8 @@ impl Database {
     ) -> Result<Option<(Transaction<'static, Postgres>, Standing)>> {
         let mut tx = self.seen_by(me).await?;
         let talk = standing(&mut tx, conversation).await?;
-        if !talk.may(Action::Write) || talk.agent.is_none() {
+        // The work is on the author's computer: a colleague who writes in the conversation does not steer it.
+        if !talk.may(Action::Write) || talk.agent.is_none() || !talk.author() {
             return Err(Error::No(Refusal::NotAllowed));
         }
         hold(&mut tx, conversation).await?;
@@ -140,8 +141,8 @@ impl Database {
         let words = own_words(&mut tx, me, conversation, message).await?;
         if let (None, true, Some(what)) = (&words.fate, words.held, &words.what) {
             let say = match parsed(what)? {
-                Order::Say { message, text, by } | Order::Queue { message, text, by } => {
-                    Order::Say { message, text, by }
+                Order::Say { message, text } | Order::Queue { message, text } => {
+                    Order::Say { message, text }
                 }
                 _ => return Err(Error::No(Refusal::NotAllowed)),
             };
@@ -168,7 +169,7 @@ impl Database {
         }
         let queued = match (&words.fate, &words.what) {
             (None, Some(what)) => match parsed(what)? {
-                Order::Queue { message, text, by } => Some(Order::Say { message, text, by }),
+                Order::Queue { message, text } => Some(Order::Say { message, text }),
                 _ => None,
             },
             _ => None,
@@ -271,8 +272,9 @@ impl Database {
         let Some((mut tx, talk)) = self.acting(me, conversation, action).await? else {
             return Ok(());
         };
-        // It is about their computer: a colleague who writes in the conversation does not answer for them.
-        if !talk.author() {
+        // What omp keeps for a session it keeps for the whole tool: in a shared conversation each call is asked.
+        let for_session = Decision::AllowForSession;
+        if talk.shared && matches!(how, How::Decided { decision } if decision == for_session) {
             return Err(Error::No(Refusal::NotAllowed));
         }
         let found: Option<(bool, bool)> = sqlx::query_as(
@@ -316,12 +318,9 @@ impl Database {
         if running.len() > LONGEST_ID {
             return Err(Error::No(Refusal::TooLong));
         }
-        let Some((mut tx, talk)) = self.acting(me, conversation, action).await? else {
+        let Some((mut tx, _)) = self.acting(me, conversation, action).await? else {
             return Ok(());
         };
-        if !talk.author() {
-            return Err(Error::No(Refusal::NotAllowed));
-        }
         let order = Order::StopRunning {
             running: running.into(),
         };

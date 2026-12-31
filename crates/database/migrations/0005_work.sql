@@ -190,11 +190,8 @@ create function computer_of(talk uuid)
 		from conversation t join computer c on c.id = t.computer_id
 		where t.id = talk and may_read(t.id, t.space_id, t.author_id, t.reach) and my_role(t.space_id) <> 'guest' $$;
 
-create function my_name() returns text language sql stable security definer set search_path = public, pg_temp
-	as $$ select name from account where id = me() $$;
-
-revoke execute on function acting(), agent_in(uuid), place(uuid), computer_of(uuid), my_name() from public;
-grant execute on function acting(), agent_in(uuid), place(uuid), computer_of(uuid), my_name() to vera_app;
+revoke execute on function acting(), agent_in(uuid), place(uuid), computer_of(uuid) from public;
+grant execute on function acting(), agent_in(uuid), place(uuid), computer_of(uuid) to vera_app;
 
 alter table agent enable row level security;
 alter table agent_limit enable row level security;
@@ -236,29 +233,25 @@ create policy started on conversation for insert to vera_app with check (
 create policy gate_all on computer to vera_gate using (true) with check (true);
 create policy mine on computer for select to vera_app using (account_id = me());
 
+-- What the agent is asked, and what its computer says it asks and keeps, is the author's alone to write.
+create function works_for_me(talk uuid) returns boolean language sql stable as $$ select exists (
+	select from conversation c
+	where c.id = talk and c.author_id = me() and may_write(c.space_id, c.author_id, c.reach)
+) $$;
+revoke execute on function works_for_me(uuid) from public;
+grant execute on function works_for_me(uuid) to vera_app;
+
 create policy written on command to vera_app
-	using (exists (select from conversation c where c.id = conversation_id and may_write(c.space_id, c.author_id, c.reach)))
-	with check (exists (
-		select from conversation c where c.id = conversation_id and may_write(c.space_id, c.author_id, c.reach)
-	));
+	using (works_for_me(conversation_id)) with check (works_for_me(conversation_id));
 create policy seen on request for select to vera_app
 	using (exists (select from conversation c where c.id = conversation_id));
-create policy added on request for insert to vera_app with check (
-	exists (select from conversation c where c.id = conversation_id and may_write(c.space_id, c.author_id, c.reach))
-);
-create policy changed on request for update to vera_app using (
-	exists (select from conversation c where c.id = conversation_id and may_write(c.space_id, c.author_id, c.reach))
-);
+create policy added on request for insert to vera_app with check (works_for_me(conversation_id));
+create policy changed on request for update to vera_app using (works_for_me(conversation_id));
 create policy written on helper to vera_app
-	using (exists (select from conversation c where c.id = conversation_id and may_write(c.space_id, c.author_id, c.reach)))
-	with check (exists (
-		select from conversation c where c.id = conversation_id and may_write(c.space_id, c.author_id, c.reach)
-	));
+	using (works_for_me(conversation_id)) with check (works_for_me(conversation_id));
 create policy seen on detail for select to vera_app
 	using (exists (select from conversation c where c.id = conversation_id));
-create policy added on detail for insert to vera_app with check (
-	exists (select from conversation c where c.id = conversation_id and may_write(c.space_id, c.author_id, c.reach))
-);
+create policy added on detail for insert to vera_app with check (works_for_me(conversation_id));
 
 -- An agent writes in a conversation and never shows it to anybody.
 drop policy made on opening;

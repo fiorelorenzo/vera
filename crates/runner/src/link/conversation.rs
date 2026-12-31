@@ -442,11 +442,11 @@ impl Conversation {
         }
         if !self.book.done.contains(&order) {
             match what {
-                Order::Say { message, text, by } => {
-                    self.words(message, text, by, false, waiting).await;
+                Order::Say { message, text } => {
+                    self.words(message, text, false, waiting).await;
                 }
-                Order::Queue { message, text, by } => {
-                    self.words(message, text, by, true, waiting).await;
+                Order::Queue { message, text } => {
+                    self.words(message, text, true, waiting).await;
                 }
                 Order::SendNow { message } => {
                     if let Err(error) = self.engine.hurry(self.person, self.id, message.0).await {
@@ -497,7 +497,6 @@ impl Conversation {
         &mut self,
         message: MessageId,
         text: String,
-        by: Option<String>,
         queued: bool,
         waiting: &VecDeque<In>,
     ) {
@@ -514,10 +513,6 @@ impl Conversation {
             self.add(What::Removed { message });
             return;
         }
-        let text = match by {
-            Some(name) => format!("{name} wrote:\n{text}"),
-            None => text,
-        };
         if !given && !self.book.words.contains_key(&message) {
             let held = self
                 .engine

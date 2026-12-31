@@ -1342,6 +1342,7 @@ fn work_state(queue: &[Item], now: &HashMap<ConversationId, Now>, open: &Open) -
     WorkState {
         pending: open.talk.pending().to_vec(),
         never_read: open.talk.never_read().to_vec(),
+        aside: open.talk.aside().to_vec(),
         behind: open.talk.behind().to_vec(),
         now: now.get(&open.id).cloned(),
         sending: actions()

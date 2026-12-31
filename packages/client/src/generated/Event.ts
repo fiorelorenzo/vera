@@ -20,7 +20,7 @@ n: number,
 /**
  * Milliseconds since 1970, by the server's clock.
  */
-at: number, } & ({ "what": "said", message: MessageId, author: Author, text: string, } | { "what": "began", message: MessageId, author: Author, } | { "what": "ended", message: MessageId, text: string, how: Ending, } | { "what": "pending", message: MessageId, later: boolean, } | { "what": "heard", message: MessageId, } | { "what": "removed", message: MessageId, } | { "what": "unread", message: MessageId, } | { "what": "step", step: string, tool: string, 
+at: number, } & ({ "what": "said", message: MessageId, author: Author, text: string, } | { "what": "began", message: MessageId, author: Author, } | { "what": "ended", message: MessageId, text: string, how: Ending, } | { "what": "pending", message: MessageId, later: boolean, } | { "what": "aside", message: MessageId, } | { "what": "heard", message: MessageId, } | { "what": "removed", message: MessageId, } | { "what": "unread", message: MessageId, } | { "what": "step", step: string, tool: string, 
 /**
  * What the agent says it is doing.
  */

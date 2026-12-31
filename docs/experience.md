@@ -366,7 +366,7 @@ A person has a personal space and any number of teams. Today brings them togethe
 | -- | -- |
 | Private chats | Never visible to an administrator. The visibility page shows what each role sees and does not see |
 | Shared agent | Works with the access of whoever writes to it, or with an access given to the team. Never with the owner's. Private chats stay private |
-| Conversation with several people | One agent, everybody's name on their messages. A confirmation goes to the person responsible |
+| Conversation with several people | One agent, everybody's name on their messages. A confirmation goes to the person responsible. Until the access of whoever writes can reach the agent, only the words of the person responsible reach it: a colleague's are messages for the people |
 | Agents of two people | They exchange only what each person allowed, for example free hours and not appointments. Both see what was shared |
 | Leaving | Access ends at once on every device. Team things stay, repeated work passes to someone, personal things leave with the person. Removing access and deleting data are separate |
 | Who pays | The team pays for the team's work. Personal subscriptions are never used for it |

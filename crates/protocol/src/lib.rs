@@ -198,6 +198,9 @@ pub enum What {
     /// A message of a person waits for the agent to read it. With `later` it waits for the work in hand to be done
     /// first; said again without it, it enters the work now.
     Pending { message: MessageId, later: bool },
+    /// A message for the people of the conversation: it was not written by the person the agent works for, and the
+    /// agent does not receive it.
+    Aside { message: MessageId },
     /// The agent has read it.
     Heard { message: MessageId },
     /// Its author took it back before the agent read it.
