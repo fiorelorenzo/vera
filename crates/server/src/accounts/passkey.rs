@@ -38,7 +38,7 @@ pub async fn create(State(app): State<App>, client: Client, Json(body): Json<Cre
             let ForAccount { account } = serde_json::from_str(&kept).map_err(Fail::fault)?;
             let info = app.db.account(account).await?.ok_or(GONE)?;
             let known = app.db.passkeys(account).await?;
-            let known = known.into_iter().map(|(id, _)| id.into()).collect();
+            let known = known.into_iter().map(|(id, _)| id).collect();
             let (options, registration) = app
                 .webauthn
                 .start_passkey_registration(account.0, &info.email, &info.name, Some(known))

@@ -195,7 +195,9 @@ impl Database {
 /// Takes the invitation of this token: of two at once one gets it, and the other waits for that one and finds nothing.
 pub(crate) async fn claim(tx: &mut PgConnection, token: &str) -> Result<Claimed> {
     let gone = || Error::No(Refusal::Unknown);
-    let found: Option<(String, Option<Uuid>, Option<String>, Option<Uuid>)> = sqlx::query_as(
+    /// The invited address, the team and the role in it, and who invited.
+    type Row = (String, Option<Uuid>, Option<String>, Option<Uuid>);
+    let found: Option<Row> = sqlx::query_as(
         "delete from invite where token = $1 and expires_at > now()
          returning email, space_id, role, made_by",
     )

@@ -218,7 +218,7 @@ async fn a_closed_session_is_not_served_its_backlog() {
             .await
             .unwrap();
     }
-    t.db.close_session(session).await.unwrap();
+    t.db.sign_out(luca, session).await.unwrap();
     time::sleep(Duration::from_secs(1)).await;
     held.rollback().await.unwrap();
     device.closed().await;

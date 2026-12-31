@@ -246,7 +246,7 @@ async fn a_session_that_is_not_there_opens_nothing() {
             .unwrap();
     let mut device = Device::connect(&server, &closing).await;
     let mut other = Device::connect(&server, &token).await;
-    t.db.close_session(session).await.unwrap();
+    t.db.sign_out(luca, session).await.unwrap();
     device.closed().await;
     assert_eq!(open(&server, Some(&closing)).await.err(), Some(401));
     let own = other.spaces[0].id;

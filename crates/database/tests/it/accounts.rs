@@ -2,7 +2,8 @@
 
 use crate::Fresh;
 use sqlx::ConnectOptions;
-use vera_database::{Database, Error, Join, Way};
+use std::time::Duration;
+use vera_database::{Database, Error, Join, Thing, Way};
 use vera_protocol::{AccountId, DeviceKind, Refusal, Role, SpaceId, SpaceKind};
 
 fn why<T: std::fmt::Debug>(result: Result<T, Error>) -> Option<Refusal> {
@@ -450,10 +451,27 @@ async fn a_person_sees_and_signs_out_their_own_devices_only() {
     );
     assert_eq!(seen.len(), 2);
 
+    // Signing out takes back the tokens of the runners of that person, and of nobody else.
+    let thing = Thing::Provider("anthropic".into());
+    let token = async |who| {
+        let things = std::slice::from_ref(&thing);
+        let given = t.db.give_token(who, things, Duration::from_secs(60)).await;
+        given.unwrap().1
+    };
+    let works = async |token: &str| t.db.token_grant(token, &thing).await.unwrap().is_some();
+    let (own, others) = (token(luca).await, token(sara).await);
     assert!(!t.db.sign_out(luca, hers).await.unwrap());
+    assert!(works(own.expose()).await);
     t.db.sign_out_others(luca, phone).await.unwrap();
     assert!(t.db.session(&desk_token).await.unwrap().is_none());
     assert!(t.db.session(&phone_token).await.unwrap().is_some());
     assert!(t.db.session(&hers_token).await.unwrap().is_some());
+    assert!(!works(own.expose()).await);
+    assert!(works(others.expose()).await);
+
+    let own = token(luca).await;
+    assert!(t.db.sign_out(luca, phone).await.unwrap());
+    assert!(!works(own.expose()).await);
+    assert!(works(others.expose()).await);
     t.end().await;
 }

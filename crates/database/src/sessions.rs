@@ -83,32 +83,29 @@ impl Database {
             .collect()
     }
 
-    /// Open connections of it are closed by whoever serves them.
-    pub async fn close_session(&self, session: SessionId) -> Result<()> {
-        sqlx::query("delete from session where id = $1")
-            .bind(session.0)
-            .execute(&self.gate)
-            .await?;
-        Ok(())
-    }
-
-    /// Signs out one device of `account`. Says whether it was one of theirs.
+    /// Signs out one device of `account`. Its connections are closed by whoever serves them, and the tokens of the
+    /// account's runners are taken back: one may be on that device. Says whether it was one of theirs.
     pub async fn sign_out(&self, account: AccountId, session: SessionId) -> Result<bool> {
         let done = sqlx::query("delete from session where id = $1 and account_id = $2")
             .bind(session.0)
             .bind(account.0)
             .execute(&self.gate)
             .await?;
-        Ok(done.rows_affected() == 1)
+        let theirs = done.rows_affected() == 1;
+        if theirs {
+            self.revoke_tokens(account).await?;
+        }
+        Ok(theirs)
     }
 
-    /// Signs out every device of `account` but `keep`.
+    /// Signs out every device of `account` but `keep`, the same way.
     pub async fn sign_out_others(&self, account: AccountId, keep: SessionId) -> Result<()> {
         sqlx::query("delete from session where account_id = $1 and id <> $2")
             .bind(account.0)
             .bind(keep.0)
             .execute(&self.gate)
             .await?;
+        self.revoke_tokens(account).await?;
         Ok(())
     }
 }

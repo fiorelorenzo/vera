@@ -395,7 +395,7 @@ async fn a_session_opens_until_it_is_closed_or_over() {
         .await
         .unwrap();
     assert!(t.db.session(&over).await.unwrap().is_none());
-    t.db.close_session(id).await.unwrap();
+    t.db.sign_out(s.luca, id).await.unwrap();
     assert!(t.db.session(&token).await.unwrap().is_none());
     t.end().await;
 }
