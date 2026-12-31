@@ -74,7 +74,7 @@ create index runner_token_account on runner_token (account_id);
 
 -- access::allows for what the vault holds: a person's own is theirs alone, a space's is for who is in it, guests aside.
 create function may_hold(account uuid, space uuid) returns boolean language sql stable
-	as $$ select coalesce(account = me(), may_read(space, me(), 'space')) $$;
+	as $$ select coalesce(account = me(), my_role(space) in ('owner', 'admin', 'member')) $$;
 -- access::allows for Change: a person's own; in a space, whoever added it and whoever runs the space.
 create function may_change(account uuid, space uuid, added_by uuid) returns boolean language sql stable
 	as $$ select coalesce(
