@@ -170,6 +170,27 @@ async fn an_invitation_taken_back_replaced_or_of_somebody_removed_opens_nothing(
         assert_eq!(why(taken), Some(Refusal::Unknown));
     }
 
+    // Whoever stops running the team stops inviting to it, however that happens.
+    let marco = account(&t.db, "Marco").await;
+    t.db.join(north, marco, Role::Admin).await.unwrap();
+    let (_, his) =
+        t.db.invite(marco, north, "d@example.com", Role::Member)
+            .await
+            .unwrap();
+    let mut db = t.place.connect().await.unwrap();
+    sqlx::query(
+        "update membership set role = 'member' where account_id = $1 and space_kind = 'team'",
+    )
+    .bind(marco.0)
+    .execute(&mut db)
+    .await
+    .unwrap();
+    assert_eq!(t.db.invitation(&his).await.unwrap(), None);
+    let taken =
+        t.db.accept_new(&his, AccountId::new(), "D", None, key(b"d"))
+            .await;
+    assert_eq!(why(taken), Some(Refusal::Unknown));
+
     // Somebody removed is not brought back by an invitation that was waiting for their address.
     let sara = account(&t.db, "Sara").await;
     t.db.join(north, sara, Role::Member).await.unwrap();

@@ -79,7 +79,7 @@ pub enum Doing {
 impl Doing {
     fn rate(&self) -> Rate {
         let (burst, a_minute) = match self {
-            Self::Entering(_) => (30.0, 30.0),
+            Self::Entering(_) => (60.0, 60.0),
             Self::AskingToJoin(_) => (10.0, 1.0),
             Self::Waiting(_) => (200.0, 60.0),
             Self::Approving(_) => (10.0, 1.0),

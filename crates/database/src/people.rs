@@ -43,14 +43,15 @@ impl Database {
     }
 
     /// Takes somebody out of a team, at once. Whoever calls it has already decided that they leave. A personal space
-    /// keeps its person. An invitation waiting for their address is taken back, or it would bring them in again.
+    /// keeps its person. An invitation waiting for their address is taken back, or it would bring them in again, and so
+    /// are the ones they made.
     pub async fn remove(&self, space: SpaceId, account: AccountId) -> Result<()> {
         sqlx::query(
             "with out as (
                  delete from membership where space_id = $1 and account_id = $2 and space_kind = 'team'
              )
              delete from invite where space_id = $1
-                 and lower(email) = (select lower(email) from account where id = $2)",
+                 and (made_by = $2 or lower(email) = (select lower(email) from account where id = $2))",
         )
         .bind(space.0)
         .bind(account.0)

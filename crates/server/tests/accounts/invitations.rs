@@ -429,7 +429,7 @@ async fn too_many_tries_stop_one_address_and_nobody_else() {
             break status;
         }
     };
-    assert_eq!((status, tries > 30), (429, true), "after {tries}");
+    assert_eq!((status, tries > 60), (429, true), "after {tries}");
     assert_eq!(enter("203.0.113.8").await, 200);
     world.end().await;
 }

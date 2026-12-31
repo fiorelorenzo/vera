@@ -136,6 +136,8 @@ impl From<vera_database::Error> for Fail {
             Error::Busy => LATER,
             Error::Conflict(rule) => match rule.as_str() {
                 "account_email" => TAKEN,
+                // Two invitations of one address at the same moment.
+                "invite_one" => LATER,
                 "identity_pkey" => OUTSIDE_ELSEWHERE,
                 "identity_account_id_issuer_key" => OUTSIDE_ALREADY,
                 "passkey_pkey" => PASSKEY_REFUSED,
@@ -163,7 +165,10 @@ impl FromRequestParts<App> for Client {
                 .get_all("x-forwarded-for")
                 .iter()
                 .next_back()?;
-            all.to_str().ok()?.rsplit(',').next()?.trim().parse().ok()
+            let last = all.to_str().ok()?.rsplit(',').next()?.trim();
+            // Some proxies write the port too.
+            let with_port = || last.parse::<SocketAddr>().map(|address| address.ip());
+            last.parse().or_else(|_| with_port()).ok()
         });
         let address = through.flatten().unwrap_or(peer.ip());
         Ok(Self(crate::limit::network(address)))
