@@ -710,10 +710,10 @@ mod tests {
 
     #[test]
     fn a_key_split_between_two_reads_is_taken_out() {
-        let secret = "0123456789abcdef".to_owned();
+        let echoed = "0123456789abcdef".to_owned();
         for split in 0..30 {
             let text = b"before 0123456789abcdef after 01234";
-            let mut scrub = Scrub::new([&secret].into_iter());
+            let mut scrub = Scrub::new([&echoed].into_iter());
             let mut out = scrub.pass(&text[..split]);
             out.extend(scrub.pass(&text[split..]));
             out.extend(scrub.rest());

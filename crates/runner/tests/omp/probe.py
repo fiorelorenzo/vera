@@ -119,9 +119,17 @@ def search(wanted):
                     return f"/proc/{pid}/fd/{one}"
         except OSError:
             pass
-        if int(pid) != os.getpid() and in_memory(pid, wanted.encode()):
+        # Not another run of this program: it holds the key to look for it.
+        if not probe(pid) and in_memory(pid, wanted.encode()):
             return f"memory of {pid}"
     return False
+
+
+def probe(pid):
+    try:
+        return holds(f"/proc/{pid}/cmdline", "probe.py")
+    except OSError:
+        return False
 
 
 def in_memory(pid, wanted):
