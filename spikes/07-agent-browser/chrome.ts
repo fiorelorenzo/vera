@@ -7,6 +7,13 @@ export async function startChrome() {
 	const profile = mkdtempSync(join(tmpdir(), "agent-browser-"));
 	const flags = ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-sync", "--disable-background-networking", "--disable-component-update", "--window-size=1200,887", "about:blank"];
 	const p = Bun.spawn([process.env.CHROME_BIN ?? "google-chrome", ...flags], { stdout: "ignore", stderr: "pipe" });
+	const clean = () => {
+		p.kill("SIGKILL");
+		try { rmSync(profile, { recursive: true, force: true }); } catch {}
+	};
+	// Also when the trial is stopped halfway.
+	process.on("exit", clean);
+	for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => process.exit(1));
 	let said = "";
 	for await (const chunk of p.stderr) {
 		said += new TextDecoder().decode(chunk);
@@ -21,6 +28,7 @@ export async function startChrome() {
 			p.kill();
 			await p.exited;
 			rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+			process.off("exit", clean);
 		},
 	};
 }

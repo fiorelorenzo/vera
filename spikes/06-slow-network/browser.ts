@@ -1,5 +1,5 @@
 /** A real Chrome, started for the trial. */
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -16,6 +16,12 @@ export class Browser {
 	static async open() {
 		const dir = mkdtempSync(join(tmpdir(), "slow-network-chrome-"));
 		const chrome = Bun.spawn([process.env.CHROME_BIN ?? "google-chrome", "--headless=new", "--remote-debugging-port=0", `--user-data-dir=${dir}`, "--no-first-run"], { stdout: "ignore", stderr: "ignore" });
+		// However the trial ends, neither the browser nor its folder stays behind.
+		process.on("exit", () => {
+			chrome.kill("SIGKILL");
+			try { rmSync(dir, { recursive: true, force: true }); } catch {}
+		});
+		for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => process.exit(1));
 		const file = join(dir, "DevToolsActivePort");
 		// Chrome makes the file first and fills it a moment later.
 		let port, path;
