@@ -15,15 +15,18 @@ use std::{
         Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 use tokio::sync::{Mutex as AsyncMutex, Notify, OwnedMutexGuard, mpsc};
 use uuid::Uuid;
-use vera_omp::{Answer, Approval, Decision, Event, Note, Running, Saved, Session, Setup};
+use vera_omp::{
+    Answer, Approval, Decision, Event, Note, Notice, Running, Saved, Session, Setup, Written,
+};
 use vera_protocol::{AccountId, ConversationId};
 
-/// How many times in a row a lost turn is taken up again, so that one that brings omp down does not go round for ever.
-const TRIES: u8 = 2;
+/// How many times in a row work cut by a crash is taken up with nothing new coming of it, so that one that brings omp
+/// down does not go round for ever.
+const TRIES: u8 = 3;
 /// How many events of a conversation wait for a reader before omp is made to wait too.
 const WAITING: usize = 4096;
 
@@ -96,6 +99,28 @@ struct Conversation {
     journal: Mutex<Journal>,
     /// The number of the process whose events count for the journal: none while one is being replaced.
     current: AtomicU64,
+    /// What omp had saved when it was last read, and how the files stood then: reading the whole of a long
+    /// conversation again is not done twice for the same.
+    read: Mutex<Option<(Stamp, Arc<Saved>)>>,
+}
+
+/// How the files of a saved conversation stand: how many, their bytes and the last change.
+type Stamp = (usize, u64, Option<SystemTime>);
+
+fn stamp(folder: &Path) -> io::Result<Stamp> {
+    let entries = match std::fs::read_dir(folder) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok((0, 0, None)),
+        Err(error) => return Err(error),
+    };
+    let mut stamp = (0, 0, None);
+    for entry in entries {
+        let about = entry?.metadata()?;
+        stamp.0 += 1;
+        stamp.1 += about.len();
+        stamp.2 = stamp.2.max(about.modified().ok());
+    }
+    Ok(stamp)
 }
 
 impl Conversation {
@@ -107,12 +132,23 @@ impl Conversation {
             live: Arc::default(),
             journal: Mutex::new(journal),
             current: AtomicU64::new(0),
+            read: Mutex::new(None),
         })
     }
 
     /// What omp saved of it.
-    fn saved(&self) -> io::Result<Saved> {
-        vera_omp::saved(&self.folder.join("session"))
+    fn saved(&self) -> io::Result<Arc<Saved>> {
+        let folder = self.folder.join("session");
+        // Taken before the reading: what is added meanwhile is read the next time.
+        let stamp = stamp(&folder)?;
+        if let Some((read, saved)) = &*locked(&self.read)
+            && *read == stamp
+        {
+            return Ok(saved.clone());
+        }
+        let saved = Arc::new(vera_omp::saved(&folder)?);
+        *locked(&self.read) = Some((stamp, saved.clone()));
+        Ok(saved)
     }
 }
 
@@ -312,18 +348,6 @@ impl Engine {
         }
     }
 
-    /// Whether the words of this id are still to be read.
-    pub fn waits(
-        &self,
-        person: AccountId,
-        conversation: ConversationId,
-        id: Uuid,
-    ) -> Result<bool, Error> {
-        Ok(self
-            .find(person, conversation)?
-            .is_some_and(|c| locked(&c.journal).unread(id).is_some()))
-    }
-
     /// Whether the words of this id were taken, read or not.
     pub fn has_taken(
         &self,
@@ -421,11 +445,26 @@ impl Engine {
     }
 
     /// What omp saved of a conversation.
-    pub fn saved(&self, person: AccountId, conversation: ConversationId) -> Result<Saved, Error> {
+    pub fn saved(
+        &self,
+        person: AccountId,
+        conversation: ConversationId,
+    ) -> Result<Arc<Saved>, Error> {
         match self.find(person, conversation)? {
             Some(found) => Ok(found.saved()?),
-            None => Ok(Saved::default()),
+            None => Ok(Arc::default()),
         }
+    }
+
+    /// Whether something is left to do in a conversation.
+    pub fn is_unfinished(
+        &self,
+        person: AccountId,
+        conversation: ConversationId,
+    ) -> Result<bool, Error> {
+        Ok(self
+            .find(person, conversation)?
+            .is_some_and(|c| locked(&c.journal).unfinished()))
     }
 
     /// Delivers a message of another job, which starts the conversation when it asks something.
@@ -499,7 +538,7 @@ impl Engine {
             j.waiting = false;
             // What the agent had not read is dropped with the work, also when omp did not say it was waiting. What
             // it read is in what omp saved.
-            j.pending.clear();
+            j.drop_words();
             if live.is_none() {
                 j.notes.clear();
             }
@@ -590,6 +629,12 @@ impl Engine {
     /// Ends every process. What was at work is taken up by the next start.
     pub async fn shutdown(&self) {
         self.0.closed.store(true, Ordering::SeqCst);
+        for conversation in self.all() {
+            let written = self.record(&conversation, |j| j.stopped = j.unfinished());
+            if let Err(error) = written {
+                tracing::warn!("{}: {error}", conversation.id.0);
+            }
+        }
         let closing: Vec<_> = self
             .all()
             .into_iter()
@@ -776,7 +821,7 @@ impl Engine {
                         if conversation.current.load(Ordering::SeqCst) == number
                             && let Err(error) = self.keep(&conversation, &event)
                         {
-                            unread.push_back(notice(Error::Data(error).to_string()));
+                            unread.push_back(failed(Error::Data(error).to_string()));
                         }
                         if matches!(event, Event::Closed(Some(_))) {
                             tokio::spawn(self.clone().lost(conversation.clone(), number));
@@ -888,8 +933,12 @@ impl Engine {
             return;
         }
         if let Err(error) = self.resume(&conversation, &mut live).await {
-            let text = format!("The work could not be taken up again: {error}");
-            self.tell(&conversation, notice(text)).await;
+            // A runner that is stopping takes it up at its next start.
+            if !self.0.closed.load(Ordering::SeqCst) {
+                let why = error.to_string();
+                self.tell(&conversation, Event::Notice(Notice::NotResumed { why }))
+                    .await;
+            }
         }
     }
 
@@ -900,30 +949,41 @@ impl Engine {
         live: &mut Option<Live>,
     ) -> Result<(), Error> {
         let saved = conversation.saved()?;
+        let ended = saved
+            .history
+            .iter()
+            .filter(|written| matches!(written, Written::Result { .. }))
+            .count();
         self.record(conversation, |j| {
             j.held(&saved);
             // What the lost process had taken in and not saved, it has lost.
             j.pending.iter_mut().for_each(|w| w.heard = false);
+            // The work went on since the last time: the count starts again.
+            if ended > j.ended {
+                j.lost = 0;
+            }
+            j.ended = ended;
         })?;
         let journal = locked(&conversation.journal).clone();
-        if journal.lost >= TRIES {
+        if journal.lost >= TRIES && !journal.stopped {
             self.record(conversation, |j| {
                 j.working = false;
-                j.pending.clear();
+                j.drop_words();
                 j.notes.clear();
                 j.helpers.clear();
                 j.lost = 0;
             })?;
-            let mut text =
-                format!("The work was cut off {TRIES} times in a row, and is left there.");
-            for words in &journal.pending {
-                text.push_str("\nNot read: ");
-                text.push_str(&words.text);
-            }
-            self.tell(conversation, notice(text)).await;
+            let gave_up = Notice::GaveUp {
+                tries: u32::from(TRIES),
+            };
+            self.tell(conversation, Event::Notice(gave_up)).await;
             return Ok(());
         }
-        self.record(conversation, |j| j.lost += 1)?;
+        self.record(conversation, |j| {
+            if !std::mem::take(&mut j.stopped) {
+                j.lost += 1;
+            }
+        })?;
         let (session, _) = self.open(conversation, live, &journal.job).await?;
         let told = journal.working && saved.spoken;
         if told {
@@ -954,8 +1014,8 @@ async fn free(session: &Session) -> bool {
         && matches!(session.running().await, Ok(running) if running.is_empty())
 }
 
-fn notice(text: String) -> Event {
-    Event::Notice { error: true, text }
+fn failed(why: String) -> Event {
+    Event::Notice(Notice::Failed { why })
 }
 
 /// What the agent reads after it was stopped to work under another job.

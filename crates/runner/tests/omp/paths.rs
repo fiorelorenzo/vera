@@ -9,7 +9,7 @@ use crate::{
 use serde_json::{Value, json};
 use std::time::Duration;
 use vera_protocol::ConversationId;
-use vera_runner::{Approval, Event};
+use vera_runner::{Approval, Event, Notice};
 
 #[derive(Clone, Copy, PartialEq)]
 enum Verdict {
@@ -160,10 +160,14 @@ async fn no_change_omp_makes_to_a_path_leads_to_the_data() {
             .unwrap();
         heard.settled(conversation).await;
         assert!(
-            !heard
-                .of(conversation)
-                .iter()
-                .any(|e| matches!(e, Event::Notice { error: true, .. })),
+            !heard.of(conversation).iter().any(|e| matches!(
+                e,
+                Event::Notice(
+                    Notice::Failed { .. }
+                        | Notice::Said { error: true, .. }
+                        | Notice::JobStopped { .. }
+                )
+            )),
             "{:#?}",
             heard.of(conversation)
         );
@@ -249,7 +253,7 @@ async fn a_write_that_lands_elsewhere_stops_the_job() {
             .unwrap();
         heard
             .until(conversation, "why it was stopped", |e| {
-                matches!(e, Event::Notice { error: true, text } if text.contains("Vera stopped this job"))
+                matches!(e, Event::Notice(Notice::JobStopped { .. }))
             })
             .await;
         heard.settled(conversation).await;

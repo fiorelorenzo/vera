@@ -5,7 +5,9 @@
 //! conversation is its own, with the lease it was given.
 
 use crate::{
-    Database, Error, Result, answers,
+    Database, Error, Result,
+    agents::let_go,
+    answers,
     conversations::{append, json, parsed, place, standing},
     requests::LONGEST_ID,
     secret,
@@ -14,8 +16,8 @@ use sqlx::{Connection, PgConnection, Postgres, Transaction, types::Uuid};
 use std::time::Duration;
 use vera_domain::access::Action;
 use vera_protocol::{
-    AccountId, ActionId, AgentId, Author, ComputerId, ConversationId, Ending, How, LONGEST_MESSAGE,
-    MessageId, Missing, Piece, Progress, Refusal, RequestId, What,
+    AccountId, ActionId, AgentId, Author, ComputerId, ConversationId, Ending, HelperState, How,
+    LONGEST_MESSAGE, MessageId, Missing, Notice, Piece, Progress, Refusal, RequestId, What,
     runner::{Hold, LONGEST_SHORT, LONGEST_WHOLE, Order, Part, Report},
 };
 
@@ -139,9 +141,12 @@ impl Database {
         conversation: Option<ConversationId>,
     ) -> Result<Vec<Hold>> {
         let mut tx = self.seen_by(runner.account).await?;
-        let rows: Vec<(Uuid, i64, i64, Uuid, bool)> = sqlx::query_as(
+        let rows: Vec<(Uuid, i64, i64, Uuid, bool, Option<String>)> = sqlx::query_as(
             "select c.id, c.lease, c.reported, c.agent_id,
-                    c.reach = 'space' and s.kind = 'team'
+                    c.reach = 'space' and s.kind = 'team',
+                    (select k.what from command k
+                     where k.conversation_id = c.id and not k.done and k.what like '{\"do\":\"stop\"%'
+                     order by k.seq desc limit 1)
              from conversation c join space s on s.id = c.space_id
              where c.computer_id = $1 and c.author_id = me() and c.agent_id is not null
                  and ($2::uuid is null or c.id = $2)
@@ -151,16 +156,22 @@ impl Database {
         .bind(conversation.map(|c| c.0))
         .fetch_all(&mut *tx)
         .await?;
-        Ok(rows
-            .into_iter()
-            .map(|(id, lease, reported, agent, shared)| Hold {
-                conversation: ConversationId(id),
-                lease,
-                reported,
-                agent: AgentId(agent),
-                shared,
+        rows.into_iter()
+            .map(|(id, lease, reported, agent, shared, stop)| {
+                let stop = match stop.map(|what| parsed(&what)).transpose()? {
+                    Some(Order::Stop { reported }) => Some(reported),
+                    _ => None,
+                };
+                Ok(Hold {
+                    conversation: ConversationId(id),
+                    lease,
+                    reported,
+                    agent: AgentId(agent),
+                    shared,
+                    stop,
+                })
             })
-            .collect())
+            .collect()
     }
 
     /// What the computer is asked and has not done, in the order it was asked. Each is marked as sent, so that from
@@ -172,7 +183,7 @@ impl Database {
     ) -> Result<Vec<(ConversationId, i64, ActionId, Order)>> {
         let mut tx = self.seen_by(runner.account).await?;
         let rows: Vec<(Uuid, Uuid, i64)> = sqlx::query_as(
-            "select k.conversation_id, k.id, c.lease
+            "select k.conversation_id, coalesce(k.resent, k.id), c.lease
              from command k join conversation c on c.id = k.conversation_id
              where not k.done and c.computer_id = $1 and c.author_id = me()
              order by k.seq",
@@ -188,7 +199,8 @@ impl Database {
             }
             // Nothing when it was taken back in the meanwhile.
             let what: Option<Option<String>> = sqlx::query_scalar(
-                "update command set sent = true where conversation_id = $1 and id = $2 and not done
+                "update command set sent = true
+                 where conversation_id = $1 and coalesce(resent, id) = $2 and not done
                  returning what",
             )
             .bind(conversation.0)
@@ -244,7 +256,8 @@ impl Database {
         Ok(Some((tx, mine)))
     }
 
-    /// Applies the report numbered `seq`, once.
+    /// Applies the report numbered `seq`, once. An error that may not come back the next time is the caller's, and
+    /// the report is said again.
     pub async fn report(
         &self,
         runner: Runner,
@@ -269,9 +282,14 @@ impl Database {
                 part.commit().await?;
                 Taken::Yes
             }
-            Err(error @ (Error::Busy | Error::Database(sqlx::Error::Io(_)))) => return Err(error),
+            Err(error) if !comes_back(&error) => return Err(error),
+            // Passed over, so that it does not hold back all that comes after it, and said where it is missing.
             Err(error) => {
                 part.rollback().await?;
+                let notice = What::Notice {
+                    notice: Notice::Skipped,
+                };
+                append(&mut tx, conversation, &notice).await?;
                 Taken::Skipped(error.to_string())
             }
         };
@@ -282,6 +300,26 @@ impl Database {
             .await?;
         tx.commit().await?;
         Ok(taken)
+    }
+
+    /// The computer's folder holds less of the conversation than it told the server: what it held is over, as when a
+    /// computer is removed, and the conversation is given to it anew.
+    pub async fn stale(
+        &self,
+        runner: Runner,
+        conversation: ConversationId,
+        lease: i64,
+    ) -> Result<()> {
+        let Some((mut tx, _)) = self.of_runner(runner, conversation, lease).await? else {
+            return Ok(());
+        };
+        let_go(&mut tx, conversation).await?;
+        sqlx::query("update conversation set lease = lease + 1, reported = 0 where id = $1")
+            .bind(conversation.0)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
     }
 
     /// A part of the answer being written. One that does not fit is dropped: the end of the answer brings all of it.
@@ -449,9 +487,12 @@ async fn apply(
             Ok(())
         }
         Report::Withdrawn { request } => withdraw(tx, conversation, *request).await,
+        Report::Broke => close_work(tx, conversation, mine.writing, Ending::Failed).await,
         Report::Done { order } => {
+            // Words the agent has not read keep theirs, to be sent again if they are held.
             sqlx::query(
-                "update command set done = true, what = null where conversation_id = $1 and id = $2",
+                "update command set done = true, what = case when words and fate is null then what end
+                 where conversation_id = $1 and coalesce(resent, id) = $2",
             )
             .bind(conversation.0)
             .bind(order.0)
@@ -481,6 +522,19 @@ async fn add(
         What::Heard { message } => fate(tx, conversation, *message, "heard", what).await?,
         What::Removed { message } => fate(tx, conversation, *message, "removed", what).await?,
         What::Unread { message } => fate(tx, conversation, *message, "unread", what).await?,
+        What::Held { message } => {
+            let held = sqlx::query(
+                "update command set held = true, done = true, sent = false
+                 where conversation_id = $1 and id = $2 and words and fate is null and not held",
+            )
+            .bind(conversation.0)
+            .bind(message.0)
+            .execute(&mut *tx)
+            .await?;
+            if held.rows_affected() == 1 {
+                append(tx, conversation, what).await?;
+            }
+        }
         What::Turn { ending, .. } => {
             // A turn leaves no answer open behind it.
             if let Some(writing) = mine.writing {
@@ -490,9 +544,19 @@ async fn add(
                 };
                 answers::cut(tx, conversation, Some(writing), writing, how).await?;
             }
+            // Nor a step still running.
+            end_steps(tx, conversation).await?;
             event(tx, conversation, what).await?;
+            sqlx::query("update conversation set turned = last where id = $1")
+                .bind(conversation.0)
+                .execute(&mut *tx)
+                .await?;
         }
-        _ => event(tx, conversation, what).await?,
+        _ => {
+            if begun(tx, conversation, what).await? {
+                event(tx, conversation, what).await?;
+            }
+        }
     }
     Ok(())
 }
@@ -514,7 +578,8 @@ async fn fate(
     what: &What,
 ) -> Result<()> {
     let first = sqlx::query(
-        "update command set fate = $3 where conversation_id = $1 and id = $2 and words and fate is null",
+        "update command set fate = $3, held = false, done = true, what = null
+         where conversation_id = $1 and id = $2 and words and fate is null",
     )
     .bind(conversation.0)
     .bind(message.0)
@@ -548,4 +613,130 @@ async fn withdraw(
         append(tx, conversation, &closed).await?;
     }
     Ok(())
+}
+
+/// Whether the same report would fail the same way again: what it asks is not allowed, or does not fit the tables.
+fn comes_back(error: &Error) -> bool {
+    match error {
+        Error::No(_) | Error::Refused | Error::Conflict(_) => true,
+        // The classes of a value that cannot be kept and of a broken rule.
+        Error::Database(sqlx::Error::Database(database)) => database
+            .code()
+            .is_some_and(|code| code.starts_with("22") || code.starts_with("23")),
+        _ => false,
+    }
+}
+
+/// Ends the steps still running: whoever ran them is done with them, or gone.
+async fn end_steps(tx: &mut PgConnection, conversation: ConversationId) -> Result<()> {
+    let open: Vec<String> = sqlx::query_scalar(
+        "update step set ended = true where conversation_id = $1 and not ended returning step",
+    )
+    .bind(conversation.0)
+    .fetch_all(&mut *tx)
+    .await?;
+    for step in open {
+        let stepped = What::Stepped {
+            step,
+            ok: false,
+            output: String::new(),
+            more: false,
+        };
+        append(tx, conversation, &stepped).await?;
+    }
+    Ok(())
+}
+
+/// Ends all that the process of a conversation had begun: the answer it was writing, its steps, its helpers and what
+/// ran behind. What waits for the person is not touched.
+pub(crate) async fn close_work(
+    tx: &mut PgConnection,
+    conversation: ConversationId,
+    writing: Option<MessageId>,
+    how: Ending,
+) -> Result<()> {
+    if let Some(writing) = writing {
+        answers::cut(tx, conversation, Some(writing), writing, how).await?;
+    }
+    end_steps(tx, conversation).await?;
+    let helpers: Vec<(String, String, Option<String>)> = sqlx::query_as(
+        "delete from helper where conversation_id = $1 returning helper, kind, about",
+    )
+    .bind(conversation.0)
+    .fetch_all(&mut *tx)
+    .await?;
+    for (helper, kind, about) in helpers {
+        let gone = What::Helper {
+            helper,
+            kind,
+            about,
+            state: HelperState::Stopped,
+        };
+        append(tx, conversation, &gone).await?;
+    }
+    let behind: bool = sqlx::query_scalar("select behind from conversation where id = $1")
+        .bind(conversation.0)
+        .fetch_one(&mut *tx)
+        .await?;
+    if behind {
+        let nothing = What::Behind {
+            running: Vec::new(),
+        };
+        append(tx, conversation, &nothing).await?;
+    }
+    sqlx::query("update conversation set behind = false, progress = null where id = $1")
+        .bind(conversation.0)
+        .execute(tx)
+        .await?;
+    Ok(())
+}
+
+/// Keeps what a later end of the work has to close.
+async fn begun(tx: &mut PgConnection, conversation: ConversationId, what: &What) -> Result<bool> {
+    match what {
+        // Ended once, also when its computer says it twice.
+        What::Stepped { step, .. } => {
+            let ended = sqlx::query(
+                "update step set ended = true where conversation_id = $1 and step = $2 and not ended",
+            )
+            .bind(conversation.0)
+            .bind(step)
+            .execute(tx)
+            .await?;
+            return Ok(ended.rows_affected() == 1);
+        }
+        What::Helper {
+            helper,
+            kind,
+            about,
+            state: HelperState::Working,
+        } => {
+            sqlx::query(
+                "insert into helper (conversation_id, helper, kind, about) values ($1, $2, $3, $4)
+                 on conflict do nothing",
+            )
+            .bind(conversation.0)
+            .bind(helper)
+            .bind(kind)
+            .bind(about)
+            .execute(tx)
+            .await?;
+        }
+        What::Helper { helper, .. } => {
+            sqlx::query("delete from helper where conversation_id = $1 and helper = $2")
+                .bind(conversation.0)
+                .bind(helper)
+                .execute(tx)
+                .await?;
+        }
+        What::Behind { running } => {
+            sqlx::query("update conversation set behind = $2 where id = $1")
+                .bind(conversation.0)
+                .bind(!running.is_empty())
+                .execute(tx)
+                .await?;
+        }
+        _ => {}
+    }
+    Ok(true)
 }

@@ -276,7 +276,7 @@ fn show(event: Event, asked: &mut Asked) -> std::io::Result<()> {
         Event::Behind(running) => running
             .iter()
             .try_for_each(|r| writeln!(out, "still running: {}", r.label)),
-        Event::Notice { text, .. } => writeln!(out, "! {text}"),
+        Event::Notice(notice) => writeln!(out, "! {notice:?}"),
         Event::Settled(turn) => {
             let ending = match turn.ending {
                 Ending::Done => "done",

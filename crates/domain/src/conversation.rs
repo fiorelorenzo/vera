@@ -9,8 +9,8 @@ use std::collections::hash_map::Entry;
 use serde::Serialize;
 use ts_rs::TS;
 use vera_protocol::{
-    AccountId, Ask, Author, Ending, Event, HelperState, How, MessageId, Paid, Piece, RequestId,
-    Running, Usage, What, Where,
+    AccountId, Ask, Author, Ending, Event, HelperState, How, MessageId, Notice, Paid, Piece,
+    RequestId, Running, Usage, What, Where,
 };
 
 /// What the page draws.
@@ -91,8 +91,7 @@ pub enum Did {
         paid: Option<Paid>,
     },
     Notice {
-        error: bool,
-        text: String,
+        notice: Notice,
     },
     RunsLater {
         files: Vec<String>,
@@ -126,6 +125,8 @@ pub struct Pending {
     pub message: MessageId,
     /// It waits for the work in hand to be done.
     pub later: bool,
+    /// The work it waited for was stopped, or could not go on: it leaves only when its author sends it.
+    pub held: bool,
 }
 
 /// What tells apart the things that later events add to.
@@ -269,11 +270,11 @@ impl Conversation {
                 }
             }
             What::Pending { message, later } => {
-                match self.pending.iter_mut().find(|p| p.message == message) {
-                    Some(pending) => pending.later = later,
-                    None => self.pending.push(Pending { message, later }),
-                }
+                let pending = self.pending_of(message);
+                pending.later = later;
+                pending.held = false;
             }
+            What::Held { message } => self.pending_of(message).held = true,
             What::Heard { message } => self.pending.retain(|p| p.message != message),
             What::Removed { message } => {
                 self.pending.retain(|p| p.message != message);
@@ -370,8 +371,8 @@ impl Conversation {
                     paid,
                 },
             ),
-            What::Notice { error, text } => {
-                self.did(None, event.n, at, Did::Notice { error, text });
+            What::Notice { notice } => {
+                self.did(None, event.n, at, Did::Notice { notice });
             }
             What::RunsLater { files } => {
                 self.did(None, event.n, at, Did::RunsLater { files });
@@ -382,6 +383,22 @@ impl Conversation {
             }
         }
         Outcome::Applied
+    }
+
+    /// What is said of a message the agent has not read, begun now when nothing was.
+    fn pending_of(&mut self, message: MessageId) -> &mut Pending {
+        let at = match self.pending.iter().position(|p| p.message == message) {
+            Some(at) => at,
+            None => {
+                self.pending.push(Pending {
+                    message,
+                    later: false,
+                    held: false,
+                });
+                self.pending.len() - 1
+            }
+        };
+        &mut self.pending[at]
     }
 
     fn did(&mut self, key: Option<Key>, n: i64, at: i64, did: Did) {

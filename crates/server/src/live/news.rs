@@ -15,6 +15,8 @@ pub enum Job {
     Piece(ConversationId, MessageId, u64, u64),
     /// What is happening in it.
     Now(ConversationId),
+    /// What is happening in all of them: asked once for a device that just connected.
+    Nows,
     /// The agents and computers of the person.
     Team,
 }
@@ -27,6 +29,7 @@ pub struct News {
     events: HashSet<ConversationId>,
     pieces: HashMap<ConversationId, (MessageId, u64, u64)>,
     now: HashSet<ConversationId>,
+    nows: bool,
     team: bool,
 }
 
@@ -102,6 +105,7 @@ impl News {
             && self.events.is_empty()
             && self.pieces.is_empty()
             && self.now.is_empty()
+            && !self.nows
             && !self.team
     }
 
@@ -117,6 +121,9 @@ impl News {
         }
         if std::mem::take(&mut self.team) {
             return Some(Job::Team);
+        }
+        if std::mem::take(&mut self.nows) {
+            return Some(Job::Nows);
         }
         if let Some(&conversation) = self.now.iter().next() {
             self.now.remove(&conversation);
@@ -137,6 +144,7 @@ impl News {
             Job::Now(conversation) => {
                 self.now.insert(conversation);
             }
+            Job::Nows => self.nows = true,
             Job::Team => self.team = true,
             Job::Piece(conversation, message, from, upto) => {
                 // Not over a newer answer's, and not while the conversation has to be asked again.

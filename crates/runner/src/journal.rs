@@ -21,8 +21,14 @@ pub(crate) struct Journal {
     pub notes: Vec<Note>,
     /// Helpers at work.
     pub helpers: Vec<String>,
-    /// How many times in a row the turn was lost.
+    /// How many times in a row the work was taken up after a crash and nothing new came of it.
     pub lost: u8,
+    /// How many calls had ended when the work was last taken up: more now, and it went on since.
+    #[serde(default)]
+    pub ended: usize,
+    /// The runner was stopped in good order: taking the work up again is not a try.
+    #[serde(default)]
+    pub stopped: bool,
     /// The ids of the last words taken, so that the same again changes nothing.
     #[serde(default)]
     pub given: VecDeque<Uuid>,
@@ -52,6 +58,8 @@ impl Journal {
             notes: Vec::new(),
             helpers: Vec::new(),
             lost: 0,
+            ended: 0,
+            stopped: false,
             given: VecDeque::new(),
             waiting: false,
         }
@@ -89,6 +97,16 @@ impl Journal {
         if let Some(words) = self.pending.iter_mut().find(|w| !w.heard && w.text == text) {
             words.heard = true;
         }
+    }
+
+    /// Forgets all the words that were still to be said. Those the agent had not taken in may be given again.
+    pub(crate) fn drop_words(&mut self) {
+        let pending = std::mem::take(&mut self.pending);
+        self.given.retain(|given| {
+            !pending
+                .iter()
+                .any(|words| words.id == Some(*given) && !words.heard)
+        });
     }
 
     /// Words that are not to be said after all: taken back, given back or refused.

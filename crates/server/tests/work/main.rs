@@ -15,6 +15,7 @@ mod fresh;
 #[path = "../../../runner/tests/omp/model.rs"]
 mod model;
 
+mod ends;
 mod faults;
 mod flow;
 mod refused;

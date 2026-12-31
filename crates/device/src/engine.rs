@@ -20,7 +20,7 @@ use crate::link::{FromLink, Out};
 use crate::store::{Item, Store};
 use crate::view::{
     Change, Connection, Detail, Held, Listed, Listing, RefusedAction, Returned, Team, WorkChange,
-    WorkState, changes, work_changes,
+    WorkPage, WorkState, changes, work_changes,
 };
 
 /// The page is told at most once in this time: once a picture.
@@ -89,7 +89,7 @@ struct Open {
 struct WorkWatcher {
     to: mpsc::UnboundedSender<Vec<WorkChange>>,
     /// Nothing until the first group has left.
-    page: Option<Vec<(i64, u32)>>,
+    page: Option<WorkPage>,
     state: WorkState,
 }
 
@@ -326,7 +326,11 @@ impl Engine {
         if !self.chats.contains_key(&act.conversation) {
             return Err(Error::Unknown);
         }
-        let send = (act.send)(act.conversation, ActionId::new());
+        let mut send = (act.send)(act.conversation, ActionId::new());
+        // A stop is for the work there is on this screen now.
+        if let FromDevice::Stop { after, .. } = &mut send {
+            *after = self.chats[&act.conversation].held;
+        }
         // Words taken back before they left never leave.
         if let FromDevice::TakeBack {
             conversation,
@@ -849,6 +853,27 @@ impl Engine {
                     _ => {}
                 }
             }
+            // A stop still waiting here for work that has ended since is not sent.
+            let turned = events
+                .iter()
+                .rev()
+                .find(|e| e.n <= held && matches!(e.what, What::Turn { .. }))
+                .map(|e| e.n);
+            if let Some(turned) = turned {
+                let over: Vec<Key> = self
+                    .queue
+                    .iter()
+                    .filter(|item| {
+                        item.conversation() == conversation
+                            && matches!(item.send, FromDevice::Stop { after, .. } if after < turned)
+                    })
+                    .map(Item::key)
+                    .collect();
+                for key in over {
+                    self.store.write(|copy| copy.dequeue(key))?;
+                    self.unqueue(key);
+                }
+            }
             if let Some(open) = self.open.iter_mut().find(|open| open.id == conversation) {
                 // It holds what the copy held before, and applies by the same rules.
                 for event in events.into_iter().filter(|event| event.n <= held) {
@@ -1190,8 +1215,16 @@ impl Engine {
             let state = work_state(&self.queue, &self.now, open);
             for watcher in &mut open.work {
                 let first = watcher.page.is_none();
-                let page = watcher.page.get_or_insert_default();
+                let page = watcher
+                    .page
+                    .get_or_insert_with(|| WorkPage::end_of(open.talk.work()));
                 let mut group = work_changes(page, open.talk.work(), open.talk.revisions());
+                // What is left before it follows, a part a picture.
+                if !first && let Some(part) = page.earlier(open.talk.work(), open.talk.revisions())
+                {
+                    group.push(part);
+                }
+                self.changed |= page.start > 0;
                 if first || watcher.state != state {
                     watcher.state.clone_from(&state);
                     group.push(WorkChange::State {

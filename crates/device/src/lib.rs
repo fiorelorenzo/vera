@@ -236,9 +236,11 @@ impl Device {
 
     /// Stops the agent's work.
     pub async fn stop(&self, conversation: ConversationId) -> Result<(), Error> {
+        // The engine puts in the last event it holds when the person pressed.
         self.act(conversation, |conversation, action| FromDevice::Stop {
             conversation,
             action,
+            after: 0,
         })
         .await
     }

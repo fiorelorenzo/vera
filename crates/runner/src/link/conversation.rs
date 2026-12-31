@@ -3,12 +3,11 @@
 
 use super::{
     Out,
-    book::{Asking, Book, Verdict, Whole, Word},
+    book::{Asking, Book, Verdict, Whole, Word, hashed},
 };
 use crate::{Approval, Engine, Event, Job};
 use std::{
     collections::{HashMap, VecDeque},
-    hash::{DefaultHasher, Hash, Hasher},
     path::PathBuf,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -20,8 +19,8 @@ use uuid::Uuid;
 use vera_omp::{Saved, Written};
 use vera_protocol::{
     AccountId, ActionId, Ask, Author, Choice, ConversationId, Decision, Doing, Ending, HelperNow,
-    HelperState, LONGEST_MESSAGE, MessageId, Paid, Piece, Progress, Query, Reply, RequestId,
-    Running, Usage, What,
+    HelperState, LONGEST_MESSAGE, MessageId, Notice, Paid, Piece, Progress, Query, Reply,
+    RequestId, Running, Usage, What,
     runner::{FromRunner, Hold, LONGEST_PART, LONGEST_SHORT, LONGEST_WHOLE, Order, Part, Report},
 };
 
@@ -33,6 +32,9 @@ const IN_FLIGHT: i64 = 64;
 const LOOK_EVERY: Duration = Duration::from_secs(1);
 /// The longest call shown, and the longest of the other texts a report carries, in bytes.
 const LONGEST_CALL: usize = 16 * 1024;
+/// How many times words are tried on the agent before they are held for their person, and the wait before the second.
+const DELIVERIES: u32 = 3;
+const DELIVER_AGAIN: Duration = Duration::from_millis(300);
 
 /// What reaches a conversation.
 pub(super) enum In {
@@ -81,6 +83,10 @@ pub(super) struct Conversation {
     book: Book,
     /// The book was here already: what omp saved and it does not have is to be reported.
     known: bool,
+    /// The server was told that the folder holds less than it should: what it gives next starts anew.
+    stale: bool,
+    /// Words said to be held in the turn underway: the agent may say after all that it had taken them.
+    set_aside: Vec<(String, MessageId)>,
     /// What the server said of it, on the connection that is there.
     hold: Option<Hold>,
     /// What was left to do has been taken up.
@@ -126,6 +132,8 @@ impl Conversation {
             out,
             book: read.unwrap_or_default(),
             known,
+            stale: false,
+            set_aside: Vec::new(),
             hold: None,
             started: false,
             sent: 0,
@@ -213,9 +221,28 @@ impl Conversation {
     }
 
     async fn held(&mut self, hold: Hold) {
+        let numbered = match hold.lease == self.book.lease {
+            true => self.book.numbered(),
+            false => 0,
+        };
+        // The server holds reports this folder never made: it was deleted, or brought back from a copy. Nothing of
+        // what is in it is done or said before the conversation is given anew.
+        if hold.reported > numbered {
+            tracing::warn!(
+                "{}: the data of this conversation is behind the server's",
+                self.id.0
+            );
+            self.stale = true;
+            self.hold = None;
+            self.out.send(FromRunner::Stale {
+                conversation: hold.conversation,
+                lease: hold.lease,
+            });
+            return;
+        }
         if hold.lease != self.book.lease {
             // Given anew: nothing of an earlier time is this computer's to say or to do.
-            if self.book.lease != 0 {
+            if self.book.lease != 0 || std::mem::take(&mut self.stale) {
                 if let Err(error) = self.engine.let_go(self.person, self.id).await {
                     tracing::warn!(
                         "{}: the earlier work could not be ended: {error}",
@@ -233,16 +260,33 @@ impl Conversation {
         self.text.sent = 0;
         self.progress_sent = None;
         self.changed = true;
+        // A stop asked while this computer was away, for work it has not ended: before anything is taken up again.
+        let stop = hold.stop.is_some_and(|asked| self.book.turned <= asked);
         self.hold = Some(hold);
         if self.started {
             return;
         }
         self.started = true;
-        match self.engine.saved(self.person, self.id) {
-            Ok(saved) if self.known => self.reconcile(&saved),
-            // Nothing is known of what was passed on: what is there is taken as known, not said twice.
-            Ok(saved) => self.learn(&saved),
-            Err(error) => tracing::warn!("{}: {error}", self.id.0),
+        // Read only when something may be missing: a conversation at rest costs nothing at a start.
+        let unfinished = self.book.underway
+            || !self.book.words.is_empty()
+            || self
+                .engine
+                .is_unfinished(self.person, self.id)
+                .unwrap_or(true);
+        if !self.known || unfinished {
+            match self.engine.saved(self.person, self.id) {
+                Ok(saved) if self.known => self.reconcile(&saved),
+                // Nothing is known of what was passed on: what is there is taken as known, not said twice.
+                Ok(saved) => {
+                    self.book.learn(&saved.history);
+                    self.known = true;
+                }
+                Err(error) => tracing::warn!("{}: {error}", self.id.0),
+            }
+        }
+        if stop {
+            self.stop().await;
         }
         if let Err(error) = self.engine.take_up_left(self.person, self.id).await {
             tracing::warn!("{}: {error}", self.id.0);
@@ -259,7 +303,8 @@ impl Conversation {
         self.changed = true;
     }
 
-    /// Lets go of everything that was to be said or answered under the lease held until now.
+    /// Lets go of everything that was to be said or answered under the lease held until now. Given the conversation
+    /// again, what omp saved until then is taken as passed on.
     fn forget(&mut self) {
         self.book.outbox.clear();
         self.book.open = None;
@@ -268,6 +313,10 @@ impl Conversation {
         self.book.wholes.clear();
         self.book.behind.clear();
         self.book.helpers.clear();
+        self.book.underway = false;
+        self.book.turned = 0;
+        self.known = false;
+        self.started = false;
         self.progress = Progress::default();
         self.look = None;
         self.clear_text();
@@ -307,6 +356,12 @@ impl Conversation {
     /// Puts on the line what may leave.
     fn pump(&mut self) {
         let Some(hold) = &self.hold else { return };
+        // The next look at what gathers is a while from now, whatever keeps it from leaving now: a full line or a full
+        // disk must not have this run round and round.
+        let due = self.gathered.elapsed() >= PIECES_EVERY;
+        if due && self.gathering() {
+            self.gathered = Instant::now();
+        }
         // Not before it is on disk.
         if self.changed {
             return;
@@ -336,10 +391,6 @@ impl Conversation {
             self.sent = *seq;
         }
         // Words first: what belongs to a report follows it, and a long output waits for both.
-        let due = self.gathered.elapsed() >= PIECES_EVERY;
-        if due && self.gathering() {
-            self.gathered = Instant::now();
-        }
         if due
             && let Some(message) = self.book.open
             && self.text.sent < self.text.so_far.len()
@@ -403,7 +454,12 @@ impl Conversation {
                     }
                 }
                 Order::TakeBack { message } => self.take_back(message).await,
-                Order::Stop => self.stop().await,
+                // Work whose turn ended after the server's last report was what it was meant for: it is over.
+                Order::Stop { reported } => {
+                    if self.book.turned <= reported {
+                        self.stop().await;
+                    }
+                }
                 Order::Decide { request, decision } => {
                     self.verdict(request, false, Verdict::Decide(decision))
                         .await;
@@ -426,11 +482,15 @@ impl Conversation {
         self.report(Report::Done { order });
     }
 
-    fn failed(&mut self, error: &crate::Error) {
+    fn notice(&mut self, notice: Notice) {
         self.add(What::Notice {
-            error: true,
-            text: shortened(&error.to_string(), LONGEST_SHORT).0,
+            notice: clipped(notice),
         });
+    }
+
+    fn failed(&mut self, error: &crate::Error) {
+        let why = error.to_string();
+        self.notice(Notice::Failed { why });
     }
 
     async fn words(
@@ -468,21 +528,44 @@ impl Conversation {
             let word = Word {
                 text: text.clone(),
                 before: held + ahead,
+                given: false,
             };
             self.book.words.insert(message, word);
             self.changed = true;
             self.save();
         }
         let job = self.job();
-        let delivered = self
-            .engine
-            .deliver(self.person, self.id, &job, message.0, &text, queued)
-            .await;
-        if let Err(error) = delivered {
-            self.failed(&error);
-            self.book.words.remove(&message);
-            self.add(What::Unread { message });
+        let mut wait = DELIVER_AGAIN;
+        for tries in 1..=DELIVERIES {
+            let delivered = self
+                .engine
+                .deliver(self.person, self.id, &job, message.0, &text, queued)
+                .await;
+            match delivered {
+                Ok(()) => break,
+                Err(error) if tries == DELIVERIES => {
+                    let why = error.to_string();
+                    self.notice(Notice::NotDelivered { tries, why });
+                    self.hold_words(message);
+                }
+                Err(error) => {
+                    tracing::warn!("{}: words could not be given yet: {error}", self.id.0);
+                    time::sleep(wait).await;
+                    wait *= 3;
+                }
+            }
         }
+        if let Some(word) = self.book.words.get_mut(&message) {
+            word.given = true;
+        }
+    }
+
+    /// Says that the agent has not read a message and will not by itself: it is its author's to send again.
+    fn hold_words(&mut self, message: MessageId) {
+        if let Some(word) = self.book.words.remove(&message) {
+            self.set_aside.push((word.text, message));
+        }
+        self.add(What::Held { message });
     }
 
     async fn take_back(&mut self, message: MessageId) {
@@ -505,7 +588,8 @@ impl Conversation {
             Ok(returned) => returned,
             Err(error) => return self.failed(&error),
         };
-        let unread: Vec<MessageId> = self
+        // What the agent's queue still had is held. The others are told by what it says until the turn is over.
+        let waiting: Vec<MessageId> = self
             .book
             .words
             .iter()
@@ -515,9 +599,8 @@ impl Conversation {
             })
             .map(|(message, _)| *message)
             .collect();
-        for message in unread {
-            self.book.words.remove(&message);
-            self.add(What::Unread { message });
+        for message in waiting {
+            self.hold_words(message);
         }
         self.withdraw_requests();
         if self.progress.working {
@@ -526,6 +609,52 @@ impl Conversation {
         } else {
             self.finish(Ending::Stopped);
             self.settle_words();
+            // Cut before this run of the runner, and never to go on: its turn ends here.
+            if self.book.underway {
+                self.turn(Ending::Stopped);
+            }
+        }
+    }
+
+    /// Ends the turn that is underway, when nothing else is going to say how.
+    fn turn(&mut self, ending: Ending) {
+        self.end_turn(What::Turn {
+            ending,
+            error: None,
+            model: None,
+            usage: Usage::default(),
+            paid: None,
+        });
+    }
+
+    fn end_turn(&mut self, turn: What) {
+        self.book.turned = self.book.report(Report::Add { what: turn });
+        self.set_aside.clear();
+        // A helper or a command may go on behind it.
+        self.book.underway = !self.book.behind.is_empty() || self.helpers_work();
+        self.changed = true;
+    }
+
+    fn helpers_work(&self) -> bool {
+        self.book
+            .helpers
+            .values()
+            .any(|state| *state == HelperState::Working)
+    }
+
+    /// The process that did the work is gone: what it had begun is over, and what waits for the person stays.
+    fn broke(&mut self) {
+        self.book.open = None;
+        self.clear_text();
+        self.calls.clear();
+        self.progress = Progress::default();
+        self.book.helpers.clear();
+        self.book.behind.clear();
+        for asking in &mut self.book.requests {
+            asking.live = None;
+        }
+        if self.book.underway {
+            self.report(Report::Broke);
         }
     }
 
@@ -643,6 +772,7 @@ impl Conversation {
         }
         let message = MessageId::new();
         self.book.open = Some(message);
+        self.book.underway = true;
         // Known from the first time the server held it, also while the line is down.
         if let Some(agent) = self.book.agent {
             let author = Author::Agent(agent);
@@ -711,9 +841,8 @@ impl Conversation {
     }
 
     fn step(&mut self, step: String, tool: String, intent: Option<String>, input: &str) {
-        if !self.book.begun.insert(step.clone()) {
-            return;
-        }
+        self.book.passed_call(&step);
+        self.book.underway = true;
         let input = clean(input);
         let (short, more) = shortened(&input, LONGEST_SHORT);
         if more {
@@ -729,9 +858,6 @@ impl Conversation {
     }
 
     fn stepped(&mut self, step: String, ok: bool, output: &str) {
-        if !self.book.ended.insert(step.clone()) {
-            return;
-        }
         let output = clean(output);
         let (short, more) = shortened(&output, LONGEST_SHORT);
         if more {
@@ -761,10 +887,18 @@ impl Conversation {
             return;
         }
         match event {
-            Event::Working => self.progress.working = true,
+            Event::Working => {
+                self.progress.working = true;
+                self.book.underway = true;
+                self.changed = true;
+            }
             Event::Heard(text) => {
                 let heard = self.book.words.iter().find(|(_, w)| w.text == text);
-                if let Some(message) = heard.map(|(message, _)| *message) {
+                let message = heard.map(|(message, _)| *message).or_else(|| {
+                    let at = self.set_aside.iter().position(|(held, _)| *held == text)?;
+                    Some(self.set_aside.swap_remove(at).1)
+                });
+                if let Some(message) = message {
                     self.book.words.remove(&message);
                     self.add(What::Heard { message });
                 }
@@ -825,13 +959,23 @@ impl Conversation {
             // What was read is told by `Heard`, and the queue by the server.
             Event::Waiting { .. } => {}
             Event::Behind(running) => self.behind(running),
-            Event::Notice { error, text } => {
-                self.add(What::Notice {
-                    error,
-                    text: shortened(&clean(&text), LONGEST_SHORT).0,
-                });
-                // The engine says so when it gives up on words.
-                self.settle_words();
+            Event::Notice(notice) => {
+                // The engine leaves the work there: what the lost process had done is said, and the turn ends.
+                let ends = matches!(notice, Notice::GaveUp { .. } | Notice::NotResumed { .. });
+                if ends {
+                    match self.engine.saved(self.person, self.id) {
+                        Ok(saved) => self.reconcile(&saved),
+                        Err(error) => self.failed(&error),
+                    }
+                }
+                self.notice(notice);
+                if ends {
+                    self.finish(Ending::Failed);
+                    self.withdraw_requests();
+                    self.settle_words();
+                    self.turn(Ending::Failed);
+                    self.stopping = false;
+                }
             }
             Event::Settled(turn) => {
                 let how = match turn.ending {
@@ -841,7 +985,7 @@ impl Conversation {
                 self.finish(how);
                 self.withdraw_requests();
                 self.settle_words();
-                self.add(What::Turn {
+                self.end_turn(What::Turn {
                     ending: turn.ending,
                     error: turn.error.map(|e| shortened(&clean(&e), LONGEST_SHORT).0),
                     model: turn.model,
@@ -856,18 +1000,18 @@ impl Conversation {
                 self.look = Some(Instant::now());
             }
             Event::Closed(why) => {
-                for asking in &mut self.book.requests {
-                    asking.live = None;
-                }
-                self.calls.clear();
-                self.progress = Progress::default();
-                // Lost, not closed: what was half written is over, and what omp saved may hold more.
+                // Lost, not closed: what omp saved may hold more than was passed on.
                 if why.is_some() {
                     self.stopping = false;
                     match self.engine.saved(self.person, self.id) {
                         Ok(saved) => self.reconcile(&saved),
-                        Err(error) => self.failed(&error),
+                        Err(error) => {
+                            self.failed(&error);
+                            self.broke();
+                        }
                     }
+                } else {
+                    self.broke();
                 }
                 self.look = Some(Instant::now() + LOOK_EVERY);
             }
@@ -899,6 +1043,7 @@ impl Conversation {
             }
             (None, _) => {}
         }
+        self.book.underway |= state == HelperState::Working;
         if self.book.helpers.insert(helper.id.clone(), state) != Some(state) {
             self.add(What::Helper {
                 helper: helper.id,
@@ -927,6 +1072,7 @@ impl Conversation {
             })
             .collect();
         if running != self.book.behind {
+            self.book.underway |= !running.is_empty();
             self.book.behind.clone_from(&running);
             self.add(What::Behind { running });
         }
@@ -943,21 +1089,21 @@ impl Conversation {
     }
 
     /// Says what became of the words the agent will not say anything about: the work they were in was stopped, or the
-    /// engine gave up on them.
+    /// engine gave up on them. Those it did not read are held.
     fn settle_words(&mut self) {
         let lost: Vec<MessageId> = self
             .book
             .words
-            .keys()
-            .filter(|message| {
-                // Only once their order is done: until then they may not have reached the engine yet.
-                self.book.done.contains(&ActionId(message.0))
+            .iter()
+            .filter(|(message, word)| {
+                // Only once they reached the engine: before a restart they may not have.
+                word.given
                     && matches!(
                         self.engine.holds_words(self.person, self.id, message.0),
                         Ok(false)
                     )
             })
-            .copied()
+            .map(|(message, _)| *message)
             .collect();
         if lost.is_empty() {
             return;
@@ -967,14 +1113,15 @@ impl Conversation {
             Err(error) => return tracing::warn!("{}: {error}", self.id.0),
         };
         for message in lost {
-            let Some(word) = self.book.words.remove(&message) else {
+            let Some(word) = self.book.words.get(&message) else {
                 continue;
             };
-            let read = saved.words.iter().filter(|s| **s == word.text).count() > word.before;
-            self.add(match read {
-                true => What::Heard { message },
-                false => What::Unread { message },
-            });
+            if saved.words.iter().filter(|s| **s == word.text).count() > word.before {
+                self.book.words.remove(&message);
+                self.add(What::Heard { message });
+            } else {
+                self.hold_words(message);
+            }
         }
     }
 
@@ -992,14 +1139,16 @@ impl Conversation {
             self.book.words.remove(&message);
             self.add(What::Heard { message });
         }
+        let missed = self.book.missed(&saved.history);
+        let passed = self.book.said.clone();
         let mut seen: HashMap<u64, u32> = HashMap::new();
-        for written in &saved.history {
+        for written in missed {
             match written {
                 Written::Said(text) => {
                     let hash = hashed(text);
                     let times = seen.entry(hash).or_default();
                     *times += 1;
-                    if *times > self.book.said.get(&hash).copied().unwrap_or_default() {
+                    if *times > passed.get(&hash).copied().unwrap_or_default() {
                         // The one being written when it was lost, if it was saved whole.
                         self.clear_text();
                         self.said(text);
@@ -1009,44 +1158,33 @@ impl Conversation {
                     let input = input.to_string();
                     self.step(id.clone(), tool.clone(), None, &input);
                 }
-                Written::Result { id, ok, output } => {
-                    if self.book.begun.contains(id) {
-                        self.stepped(id.clone(), *ok, output);
-                    }
-                }
+                // One the server has as ended already it takes once.
+                Written::Result { id, ok, output } => self.stepped(id.clone(), *ok, output),
             }
         }
-        if let Some(message) = self.book.open.take() {
-            self.report(Report::Cut {
-                message,
-                how: Ending::Failed,
-            });
-        }
-        self.clear_text();
-    }
-
-    /// Takes everything omp saved as passed on.
-    fn learn(&mut self, saved: &Saved) {
-        for written in &saved.history {
-            match written {
-                Written::Said(text) => *self.book.said.entry(hashed(text)).or_default() += 1,
-                Written::Call { id, .. } => {
-                    self.book.begun.insert(id.clone());
-                }
-                Written::Result { id, .. } => {
-                    self.book.ended.insert(id.clone());
-                }
-            }
-        }
-        self.changed = true;
+        self.book.learn(&saved.history);
+        self.broke();
     }
 }
 
-/// The same for the same text, in this and in every later run of the program.
-fn hashed(text: &str) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    text.hash(&mut hasher);
-    hasher.finish()
+/// The notice with its texts short enough for an event, and without what the database cannot keep.
+fn clipped(mut notice: Notice) -> Notice {
+    let clip = |text: &mut String| *text = shortened(&clean(text), LONGEST_SHORT).0;
+    match &mut notice {
+        Notice::NotResumed { why }
+        | Notice::NotDelivered { why, .. }
+        | Notice::Failed { why }
+        | Notice::Retrying { why } => clip(why),
+        Notice::FellBack { to } => clip(to),
+        Notice::Said { text, .. } => clip(text),
+        Notice::ToolsMissing { tools } => tools.iter_mut().for_each(clip),
+        Notice::JobStopped { tool, wrote } => {
+            clip(tool);
+            clip(wrote);
+        }
+        Notice::GaveUp { .. } | Notice::Skipped | Notice::TooLarge | Notice::Unknown => {}
+    }
+    notice
 }
 
 /// The database cannot keep a zero byte.

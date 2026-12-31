@@ -121,6 +121,17 @@ impl Computer {
         self.runner = Some(runner);
     }
 
+    /// Stops the runner as an update or a shutdown of the computer does, and waits for it.
+    pub fn stop(&mut self) {
+        if let Some(mut runner) = self.runner.take() {
+            let asked = Command::new("kill")
+                .args(["-TERM", &runner.id().to_string()])
+                .status();
+            assert!(asked.is_ok_and(|status| status.success()));
+            let _ = runner.wait();
+        }
+    }
+
     /// Ends the runner as a power cut would.
     pub fn kill(&mut self) {
         if let Some(mut runner) = self.runner.take() {
@@ -292,6 +303,7 @@ impl Screen {
                                     page.work.extend(work);
                                 }
                                 WorkChange::Set { at, work } => page.work[at as usize] = work,
+                                WorkChange::Earlier { work } => drop(page.work.splice(0..0, work)),
                                 WorkChange::State { state } => page.state = state,
                             }
                         }
@@ -339,6 +351,47 @@ impl Screen {
             .start_with(space, "Il catalogo".into(), Reach::Private, agent)
             .await
             .unwrap()
+    }
+}
+
+/// A way to the server that can be cut, as a phone that loses its network.
+pub struct Line {
+    pub address: String,
+    open: tokio::sync::watch::Sender<bool>,
+}
+
+impl Line {
+    pub async fn new(server: &str) -> Self {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap().to_string();
+        let (open, held) = tokio::sync::watch::channel(true);
+        let server = server.to_owned();
+        tokio::spawn(async move {
+            while let Ok((mut near, _)) = listener.accept().await {
+                let (server, mut held) = (server.clone(), held.clone());
+                tokio::spawn(async move {
+                    if !*held.borrow_and_update() {
+                        return;
+                    }
+                    let Ok(mut far) = tokio::net::TcpStream::connect(&server).await else {
+                        return;
+                    };
+                    tokio::select! {
+                        _ = tokio::io::copy_bidirectional(&mut near, &mut far) => {}
+                        _ = held.changed() => {}
+                    }
+                });
+            }
+        });
+        Self { address, open }
+    }
+
+    pub fn cut(&self) {
+        self.open.send_replace(false);
+    }
+
+    pub fn mend(&self) {
+        self.open.send_replace(true);
     }
 }
 

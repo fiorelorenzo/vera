@@ -278,6 +278,14 @@ impl Link {
     async fn take(&mut self, said: FromRunner) -> Result<(), End> {
         match said {
             FromRunner::Hello { .. } => Err(End::Close(close_code::POLICY, "hello comes once")),
+            FromRunner::Stale {
+                conversation,
+                lease,
+            } => {
+                // It is given to the computer again, and the note of that brings the hold.
+                turn!(self, self.db.stale(self.runner, conversation, lease))?;
+                Ok(())
+            }
             FromRunner::Report {
                 conversation,
                 lease,
@@ -290,7 +298,10 @@ impl Link {
                         .report(self.runner, conversation, lease, seq, &report)
                 )?;
                 if let Taken::Skipped(why) = &taken {
-                    tracing::warn!("a report of a computer was passed over: {why}");
+                    tracing::warn!(
+                        "a report of a computer about {} was passed over: {why}",
+                        conversation.0
+                    );
                 }
                 match taken {
                     Taken::Yes | Taken::Skipped(_) => {

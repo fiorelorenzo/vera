@@ -10,9 +10,20 @@ use ts_rs::TS;
 pub struct Agent {
     pub id: AgentId,
     pub name: String,
+    #[serde(deserialize_with = "drawable")]
     pub look: Look,
     /// The space it belongs to. Nothing when it is the person's own.
     pub space: Option<SpaceId>,
+}
+
+/// A look with a colour or a shape an older app does not know yet is drawn as a plain one.
+fn drawable<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Look, D::Error> {
+    let value = serde_json::Value::deserialize(from)?;
+    Ok(Look::deserialize(value).unwrap_or(Look {
+        colour: Colour::Yellow,
+        shape: Shape::Circle,
+        mark: Mark::Eyes(Eyes::Two),
+    }))
 }
 
 /// What a person chose for an agent, as `Face` draws it.
@@ -129,6 +140,39 @@ pub struct Running {
     pub since: i64,
     /// The agent goes on when it ends. A command left behind wakes nobody.
     pub wakes: bool,
+}
+
+/// What the agent or its computer has to say, as a kind that each app words in the person's language. The `why` of one
+/// is the error as the program gave it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "notice", rename_all = "snake_case")]
+#[ts(export)]
+pub enum Notice {
+    /// The work was cut off `tries` times in a row with nothing new, and was left there.
+    GaveUp { tries: u32 },
+    /// The work that was cut off could not be taken up again.
+    NotResumed { why: String },
+    /// Words could not be given to the agent after `tries` tries. They are held.
+    NotDelivered { tries: u32, why: String },
+    /// Something the person asked, or the runner does for them, could not be done.
+    Failed { why: String },
+    /// Something the computer said could not be kept: the conversation lacks it.
+    Skipped,
+    /// The model did not answer and is tried again.
+    Retrying { why: String },
+    /// Another model answers instead.
+    FellBack { to: String },
+    /// Words of the program that runs the agent.
+    Said { error: bool, text: String },
+    /// Something the agent's program said or sent was too large and was left out.
+    TooLarge,
+    /// The job asks for tools Vera does not give yet: it works without them.
+    ToolsMissing { tools: Vec<String> },
+    /// The job was stopped: a tool wrote somewhere else than its call was taken to mean.
+    JobStopped { tool: String, wrote: String },
+    /// Something this app is too old to understand.
+    #[serde(other)]
+    Unknown,
 }
 
 /// What the agent waits for the person about.

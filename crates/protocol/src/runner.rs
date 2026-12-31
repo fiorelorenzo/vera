@@ -47,6 +47,12 @@ pub enum FromRunner {
         lease: i64,
         progress: Progress,
     },
+    /// What the folder of the runner holds of this conversation is behind what the server was told: it was deleted,
+    /// or brought back from a copy. The server gives the conversation anew.
+    Stale {
+        conversation: ConversationId,
+        lease: i64,
+    },
     /// A part of the whole input or output of a step, confirmed with [`ToRunner::Stored`].
     Whole {
         conversation: ConversationId,
@@ -114,6 +120,9 @@ pub struct Hold {
     pub agent: AgentId,
     /// Others of the space see the conversation and may write in it: every change asks the person first.
     pub shared: bool,
+    /// A stop waits for this computer, with the `reported` of its [`Order::Stop`]. It comes before anything that was
+    /// left is taken up again.
+    pub stop: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -147,7 +156,11 @@ pub enum Order {
     TakeBack {
         message: MessageId,
     },
-    Stop,
+    /// Stops the work that was there when it was asked. A turn that ended after report `reported`, the last the server
+    /// had then, was that work: there is nothing to stop.
+    Stop {
+        reported: i64,
+    },
     Decide {
         request: RequestId,
         decision: Decision,
@@ -190,4 +203,7 @@ pub enum Report {
     Done {
         order: ActionId,
     },
+    /// The process that did the work is gone: whatever it had begun and not ended is over. What waits for the person
+    /// stays: it is asked again when the work goes on.
+    Broke,
 }

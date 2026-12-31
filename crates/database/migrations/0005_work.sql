@@ -57,7 +57,12 @@ alter table conversation
 	-- The last report of the computer that was applied, of this lease.
 	add column reported bigint not null default 0,
 	-- What the computer says is happening now, as the protocol writes `Progress`.
-	add column progress text check (octet_length(progress) <= 65536);
+	add column progress text check (octet_length(progress) <= 65536),
+	-- The number of the event that last ended a turn, or the work of a computer that lost it: a stop asked before it
+	-- was for work that is over.
+	add column turned bigint not null default 0,
+	-- Something runs behind the work, as the last `behind` event said.
+	add column behind boolean not null default false;
 create index conversation_computer on conversation (computer_id);
 create index conversation_agent on conversation (agent_id);
 
@@ -94,9 +99,22 @@ create table command (
 	-- It may have reached a computer.
 	sent boolean not null default false,
 	done boolean not null default false,
+	-- A message that waits for its author to send it: no computer is given it until then.
+	held boolean not null default false,
+	-- The id its order goes by when it was sent again after being held: a computer takes each id once.
+	resent uuid,
 	primary key (conversation_id, id)
 );
 create index command_waiting on command (conversation_id, seq) where not done;
+
+-- The helpers at work, which somebody has to end when their computer is gone.
+create table helper (
+	conversation_id uuid not null references conversation on delete cascade,
+	helper text not null check (char_length(helper) <= 200),
+	kind text not null,
+	about text,
+	primary key (conversation_id, helper)
+);
 
 -- A permission or a question. Its content is in the events: here only whether it still waits.
 create table request (
@@ -184,6 +202,7 @@ alter table computer enable row level security;
 alter table command enable row level security;
 alter table request enable row level security;
 alter table detail enable row level security;
+alter table helper enable row level security;
 
 create policy seen on agent for select to vera_app
 	using (account_id = me() or my_role(space_id) in ('owner', 'admin', 'member'));
@@ -230,6 +249,11 @@ create policy added on request for insert to vera_app with check (
 create policy changed on request for update to vera_app using (
 	exists (select from conversation c where c.id = conversation_id and may_write(c.space_id, c.author_id, c.reach))
 );
+create policy written on helper to vera_app
+	using (exists (select from conversation c where c.id = conversation_id and may_write(c.space_id, c.author_id, c.reach)))
+	with check (exists (
+		select from conversation c where c.id = conversation_id and may_write(c.space_id, c.author_id, c.reach)
+	));
 create policy seen on detail for select to vera_app
 	using (exists (select from conversation c where c.id = conversation_id));
 create policy added on detail for insert to vera_app with check (
@@ -255,9 +279,10 @@ create policy unmade on opening for delete to vera_app using (
 grant select, insert, delete on agent, agent_limit to vera_app;
 grant select (id, account_id, name, line, since, missing) on computer to vera_app;
 grant select, insert, update, delete on computer to vera_gate;
-grant update (computer_id, lease, reported, progress) on conversation to vera_app;
+grant update (computer_id, lease, reported, progress, turned, behind) on conversation to vera_app;
 grant select, insert on command, request, detail to vera_app;
-grant update (what, fate, sent, done) on command to vera_app;
+grant update (what, fate, sent, done, held, resent, seq) on command to vera_app;
+grant select, insert, delete on helper to vera_app;
 grant update (closed) on request to vera_app;
 
 -- Told as the rest: ids and numbers only. An id that is missing is written as zeros.

@@ -3,7 +3,7 @@
 
 use crate::{
     Database, Error, Result,
-    conversations::{Standing, append, hold, json, parsed, remember, standing},
+    conversations::{Standing, append, hold, json, parsed, place, remember, standing},
 };
 use sqlx::{PgConnection, Postgres, Transaction, types::Uuid};
 use vera_domain::access::Action;
@@ -22,6 +22,7 @@ const LONGEST_ANSWERS: usize = 64 * 1024;
 struct Words {
     by: Uuid,
     sent: bool,
+    held: bool,
     fate: Option<String>,
     what: Option<String>,
 }
@@ -50,42 +51,44 @@ impl Database {
         Ok((!before).then_some((tx, talk)))
     }
 
-    /// Stops the agent's work. Words that had not left for its computer will not be read.
+    /// Stops the agent's work that was there when the device held event `after`: nothing when a turn has ended since,
+    /// because that work is over. Words the agent has not read stay, held until their author sends them.
     pub async fn stop(
         &self,
         me: AccountId,
         conversation: ConversationId,
         action: ActionId,
+        after: i64,
     ) -> Result<()> {
         let Some((mut tx, _)) = self.acting(me, conversation, action).await? else {
             return Ok(());
         };
+        let (placed, turned, reported): (bool, i64, i64) = sqlx::query_as(
+            "select computer_id is not null, turned, reported from conversation where id = $1",
+        )
+        .bind(conversation.0)
+        .fetch_one(&mut *tx)
+        .await?;
+        if turned > after {
+            remember(&mut tx, conversation, action, None).await?;
+            tx.commit().await?;
+            return Ok(());
+        }
         append(&mut tx, conversation, &What::Stop { by: me }).await?;
-        let mut unsent: Vec<(i64, Uuid)> = sqlx::query_as(
-            "update command set fate = 'unread', done = true, what = null
-             where conversation_id = $1 and words and fate is null and not sent returning seq, id",
+        // Not given to the computer from now on. One it holds already says so itself if the agent read it after all.
+        let held: Vec<(i64, Uuid)> = sqlx::query_as(
+            "update command set held = true, done = true, sent = false
+             where conversation_id = $1 and words and fate is null and not held returning seq, id",
         )
         .bind(conversation.0)
         .fetch_all(&mut *tx)
         .await?;
-        unsent.sort_unstable();
-        for (_, message) in unsent {
-            let message = MessageId(message);
-            append(&mut tx, conversation, &What::Unread { message }).await?;
+        for message in in_order(held) {
+            append(&mut tx, conversation, &What::Held { message }).await?;
         }
         // Without a computer there is nothing at work.
-        let placed: bool =
-            sqlx::query_scalar("select computer_id is not null from conversation where id = $1")
-                .bind(conversation.0)
-                .fetch_one(&mut *tx)
-                .await?;
-        remember(
-            &mut tx,
-            conversation,
-            action,
-            placed.then_some(&Order::Stop),
-        )
-        .await?;
+        let order = placed.then_some(Order::Stop { reported });
+        remember(&mut tx, conversation, action, order.as_ref()).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -105,7 +108,7 @@ impl Database {
         let order = match (words.fate, words.sent) {
             (None, false) => {
                 sqlx::query(
-                    "update command set fate = 'removed', done = true, what = null
+                    "update command set fate = 'removed', done = true, held = false, what = null
                      where conversation_id = $1 and id = $2",
                 )
                 .bind(conversation.0)
@@ -123,7 +126,7 @@ impl Database {
         Ok(())
     }
 
-    /// Lets a queued message of the person enter the work now.
+    /// Lets a queued message of the person enter the work now, or sends one that is held.
     pub async fn send_now(
         &self,
         me: AccountId,
@@ -135,6 +138,34 @@ impl Database {
             return Ok(());
         };
         let words = own_words(&mut tx, me, conversation, message).await?;
+        if let (None, true, Some(what)) = (&words.fate, words.held, &words.what) {
+            let say = match parsed(what)? {
+                Order::Say { message, text, by } | Order::Queue { message, text, by } => {
+                    Order::Say { message, text, by }
+                }
+                _ => return Err(Error::No(Refusal::NotAllowed)),
+            };
+            // Last in line again, under an id no computer has seen.
+            sqlx::query(
+                "update command set held = false, done = false, sent = false, what = $3, resent = $4, seq = default
+                 where conversation_id = $1 and id = $2",
+            )
+            .bind(conversation.0)
+            .bind(message.0)
+            .bind(json(&say)?)
+            .bind(action.0)
+            .execute(&mut *tx)
+            .await?;
+            let pending = What::Pending {
+                message,
+                later: false,
+            };
+            append(&mut tx, conversation, &pending).await?;
+            place(&mut tx, conversation).await?;
+            remember(&mut tx, conversation, action, None).await?;
+            tx.commit().await?;
+            return Ok(());
+        }
         let queued = match (&words.fate, &words.what) {
             (None, Some(what)) => match parsed(what)? {
                 Order::Queue { message, text, by } => Some(Order::Say { message, text, by }),
@@ -322,7 +353,22 @@ impl Database {
 
     /// What is happening now in a conversation with an agent. Nothing when it has none or may not be seen.
     pub async fn now(&self, me: AccountId, conversation: ConversationId) -> Result<Option<Now>> {
+        let found = self.happening(me, Some(conversation)).await?;
+        Ok(found.into_iter().next().map(|(_, now)| now))
+    }
+
+    /// The same of every conversation with an agent the person sees, read at once: a device asks when it connects.
+    pub async fn nows(&self, me: AccountId) -> Result<Vec<(ConversationId, Now)>> {
+        self.happening(me, None).await
+    }
+
+    async fn happening(
+        &self,
+        me: AccountId,
+        only: Option<ConversationId>,
+    ) -> Result<Vec<(ConversationId, Now)>> {
         type Row = (
+            Uuid,
             Option<String>,
             Option<Uuid>,
             Option<String>,
@@ -331,31 +377,34 @@ impl Database {
             Option<String>,
         );
         let mut tx = self.seen_by(me).await?;
-        let found: Option<Row> = sqlx::query_as(
-            "select c.progress, x.id, x.name, x.there, (extract(epoch from x.since) * 1000)::bigint, x.missing
+        let found: Vec<Row> = sqlx::query_as(
+            "select c.id, c.progress, x.id, x.name, x.there, (extract(epoch from x.since) * 1000)::bigint, x.missing
              from conversation c left join lateral computer_of(c.id) x on true
-             where c.id = $1 and c.agent_id is not null",
+             where c.agent_id is not null and ($1::uuid is null or c.id = $1)",
         )
-        .bind(conversation.0)
-        .fetch_optional(&mut *tx)
+        .bind(only.map(|c| c.0))
+        .fetch_all(&mut *tx)
         .await?;
-        let Some((progress, id, name, on, since, missing)) = found else {
-            return Ok(None);
-        };
-        let computer = id.zip(name).zip(on.zip(since));
-        let computer = computer.map(|((id, name), (on, since))| Computer {
-            id: ComputerId(id),
-            name,
-            on,
-            since,
-            missing: missing.and_then(|m| serde_json::from_str(&m).ok()),
-        });
-        // Nothing is going on in a computer that is off, whatever it last said.
-        let progress: Progress = match (&computer, progress) {
-            (Some(computer), Some(progress)) if computer.on => parsed(&progress)?,
-            _ => Progress::default(),
-        };
-        Ok(Some(Now { computer, progress }))
+        found
+            .into_iter()
+            .map(|(conversation, progress, id, name, on, since, missing)| {
+                let computer = id.zip(name).zip(on.zip(since));
+                let computer = computer.map(|((id, name), (on, since))| Computer {
+                    id: ComputerId(id),
+                    name,
+                    on,
+                    since,
+                    missing: missing.and_then(|m| serde_json::from_str(&m).ok()),
+                });
+                // Nothing is going on in a computer that is off, whatever it last said.
+                let progress: Progress = match (&computer, progress) {
+                    (Some(computer), Some(progress)) if computer.on => parsed(&progress)?,
+                    _ => Progress::default(),
+                };
+                let now = Now { computer, progress };
+                Ok((ConversationId(conversation), now))
+            })
+            .collect()
     }
 
     /// The name of a signed-in device, as its person's list shows it.
@@ -368,6 +417,12 @@ impl Database {
     }
 }
 
+/// The messages of rows taken with their place in line, in that order.
+pub(crate) fn in_order(mut rows: Vec<(i64, Uuid)>) -> impl Iterator<Item = MessageId> {
+    rows.sort_unstable();
+    rows.into_iter().map(|(_, message)| MessageId(message))
+}
+
 /// A message of the person that was sent to an agent: somebody else's is not theirs to move.
 async fn own_words(
     tx: &mut PgConnection,
@@ -376,7 +431,7 @@ async fn own_words(
     message: MessageId,
 ) -> Result<Words> {
     let words: Option<Words> = sqlx::query_as(
-        "select by, sent, fate, what from command where conversation_id = $1 and id = $2 and words for update",
+        "select by, sent, held, fate, what from command where conversation_id = $1 and id = $2 and words for update",
     )
     .bind(conversation.0)
     .bind(message.0)

@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-pub use vera_protocol::Ending;
+pub use vera_protocol::{Ending, Notice};
 
 /// Something that happened in a session, in the order it did.
 #[derive(Debug, Clone, PartialEq)]
@@ -37,10 +37,7 @@ pub enum Event {
     },
     /// What still runs when a turn is over.
     Behind(Vec<Running>),
-    Notice {
-        error: bool,
-        text: String,
-    },
+    Notice(Notice),
     /// The turn is over, and nothing will start it again by itself.
     Settled(Turn),
     /// The process is gone. `None` when it was asked to.

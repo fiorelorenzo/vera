@@ -66,9 +66,11 @@ export function watchWork(
 	let work: Work[] = [];
 	let state: WorkState = { pending: [], never_read: [], behind: [], now: null, sending: [], refused: [] };
 	const apply = (changes: WorkChange[]) => {
-		const next = work.slice();
+		let next = work.slice();
 		for (const change of changes) {
-			if (change.change === "from") {
+			if (change.change === "earlier") {
+				next = change.work.concat(next);
+			} else if (change.change === "from") {
 				next.length = change.from;
 				for (const one of change.work) next.push(one);
 			} else if (change.change === "set") {

@@ -2,7 +2,7 @@
 
 use crate::{
     Answer, Approval, Asked, Choice, Decision, Ending, Error, Event, Helper, HelperState, Note,
-    Paid, Permission, Question, Running, Step, Turn, Usage, home, process,
+    Notice, Paid, Permission, Question, Running, Step, Turn, Usage, home, process,
     rpc::{Inbox, Limits, Rpc, Said},
     words::{joined, unjoined},
 };
@@ -629,8 +629,8 @@ impl Listener {
             match said {
                 Said::Frame(frame) => self.frame(*frame).await,
                 Said::Unreadable(what) => {
-                    self.notice(true, format!("omp said what we cannot read, {what}"))
-                        .await;
+                    let why = format!("omp said what we cannot read, {what}");
+                    self.notice(Notice::Failed { why }).await;
                 }
                 Said::Ended(why) => {
                     self.tell(Event::Closed(why)).await;
@@ -645,8 +645,8 @@ impl Listener {
         let _ = self.events.send(event).await;
     }
 
-    async fn notice(&self, error: bool, text: String) {
-        self.tell(Event::Notice { error, text }).await;
+    async fn notice(&self, notice: Notice) {
+        self.tell(Event::Notice(notice)).await;
     }
 
     async fn frame(&mut self, frame: RpcNotification) {
@@ -702,11 +702,11 @@ impl Listener {
                 }
             }
             RpcNotification::ExtensionError(error) => {
-                self.notice(true, error.error).await;
+                let why = error.error;
+                self.notice(Notice::Failed { why }).await;
             }
             RpcNotification::RpcFrameError(_) => {
-                self.notice(true, "omp had to leave out something too large".into())
-                    .await;
+                self.notice(Notice::TooLarge).await;
             }
             _ => {}
         }
@@ -790,16 +790,16 @@ impl Listener {
                 .await;
             }
             RpcAgentEvent::AutoRetryStart(retry) => {
-                let text = format!("Trying the model again: {}", retry.error_message);
-                self.notice(false, text).await;
+                let why = retry.error_message;
+                self.notice(Notice::Retrying { why }).await;
             }
             RpcAgentEvent::Notice(notice) => {
-                self.notice(notice.level.as_str() == "error", notice.message)
-                    .await;
+                let error = notice.level.as_str() == "error";
+                let text = notice.message;
+                self.notice(Notice::Said { error, text }).await;
             }
             RpcAgentEvent::RetryFallbackApplied(fallback) => {
-                let text = format!("Answering with {} instead", fallback.to);
-                self.notice(false, text).await;
+                self.notice(Notice::FellBack { to: fallback.to }).await;
             }
             _ => {}
         }
@@ -853,7 +853,10 @@ impl Listener {
         }
         match running(&self.rpc, &self.shared).await {
             Ok(behind) => self.tell(Event::Behind(behind)).await,
-            Err(error) => self.notice(true, error.to_string()).await,
+            Err(error) => {
+                let why = error.to_string();
+                self.notice(Notice::Failed { why }).await;
+            }
         }
         if let Some((provider, _)) = turn.model.as_deref().and_then(|m| m.split_once('/')) {
             let command = GetLogoutAccountsCommand {
@@ -927,7 +930,12 @@ impl Listener {
             }
             ExtensionUiRequest::Notify(notify) => {
                 let error = notify.notify_type.is_some_and(|t| t.as_str() == "error");
-                self.notice(error, notify.message).await;
+                // Vera's extension names a kind of notice; anything else is the program's own words.
+                let notice = serde_json::from_str(&notify.message).unwrap_or(Notice::Said {
+                    error,
+                    text: notify.message,
+                });
+                self.notice(notice).await;
                 Ok(())
             }
             // A dialog we do not show would wait for ever.
@@ -939,7 +947,8 @@ impl Listener {
             _ => Ok(()),
         };
         if let Err(error) = answered {
-            self.notice(true, error.to_string()).await;
+            let why = error.to_string();
+            self.notice(Notice::Failed { why }).await;
         }
     }
 }

@@ -4,7 +4,7 @@ use crate::{World, eventually, model::text, nap, running};
 use serde_json::{Value, json};
 use std::{collections::HashSet, path::Path, time::Duration};
 use vera_protocol::ConversationId;
-use vera_runner::{Approval, Config, Decision, Ending, Engine, Event, Note};
+use vera_runner::{Approval, Config, Decision, Ending, Engine, Event, Note, Notice};
 
 const LONG: Duration = Duration::from_secs(120);
 /// How a call that reaches into the data of the product is refused.
@@ -441,7 +441,7 @@ async fn stop_drops_the_work_also_when_it_has_no_process() {
     let (engine, mut heard) = world.engine(LONG).await;
     heard
         .until(conversation, "why it was not taken up", |e| {
-            matches!(e, Event::Notice { error: true, text } if text.contains("could not be taken up"))
+            matches!(e, Event::Notice(Notice::NotResumed { .. }))
         })
         .await;
     let waiting = engine.stop(person, conversation).await.unwrap();
@@ -922,8 +922,8 @@ async fn a_job_is_not_given_what_cannot_be_tried_and_is_told() {
         .unwrap();
     heard
         .until(conversation, "what it is not given", |e| {
-            matches!(e, Event::Notice { error: false, text }
-                if ["gitlab", "lsp", "memory_edit"].iter().all(|t| text.contains(t)))
+            matches!(e, Event::Notice(Notice::ToolsMissing { tools })
+                if ["gitlab", "lsp", "memory_edit"].iter().all(|t| tools.iter().any(|one| one == t)))
         })
         .await;
     heard.settled(conversation).await;

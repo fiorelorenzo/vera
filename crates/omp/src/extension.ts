@@ -194,7 +194,8 @@ export default function vera(omp: Host) {
 			if (left.length < active.length) await omp.setActiveTools(left);
 			const wanted = [...new Set([...config.asked, ...turnedOn(config.settings)])];
 			if (wanted.length)
-				ctx.ui.notify(`Vera does not give ${wanted.join(", ")} yet: this job works without it.`, "warning");
+				// A kind of the protocol's notices: the app words it in the person's language.
+				ctx.ui.notify(JSON.stringify({ notice: "tools_missing", tools: wanted }), "warning");
 			return;
 		}
 		cfgToolsApprovalMode.override(findScopedSettings(), config.approval);
@@ -209,7 +210,7 @@ export default function vera(omp: Host) {
 		const other = elsewhere(event.details, ctx.cwd, config, understood);
 		if (other === undefined) return undefined;
 		const text = `Vera stopped this job: ${event.toolName} wrote ${other}, which is not what the call was taken to mean.`;
-		ctx.ui.notify(text, "error");
+		ctx.ui.notify(JSON.stringify({ notice: "job_stopped", tool: event.toolName, wrote: other }), "error");
 		ctx.abort();
 		return { content: [{ type: "text", text }], isError: true };
 	});

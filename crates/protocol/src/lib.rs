@@ -166,8 +166,15 @@ pub struct Event {
     /// Milliseconds since 1970, by the server's clock.
     #[ts(type = "number")]
     pub at: i64,
-    #[serde(flatten)]
+    #[serde(flatten, deserialize_with = "readable")]
     pub what: What,
+}
+
+/// What an older app cannot read, a new kind or a new value inside a known one, is [`What::Unknown`]: the event still
+/// counts, and the message that carries it is not lost with all the others in it.
+fn readable<'de, D: serde::Deserializer<'de>>(from: D) -> Result<What, D::Error> {
+    let value = serde_json::Value::deserialize(from)?;
+    Ok(What::deserialize(value).unwrap_or(What::Unknown))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -195,7 +202,10 @@ pub enum What {
     Heard { message: MessageId },
     /// Its author took it back before the agent read it.
     Removed { message: MessageId },
-    /// The work ended before the agent read it: it was stopped, or could not go on.
+    /// The work was stopped, or could not go on, before the agent read it: it waits for its author, who sends it with
+    /// `SendNow` or takes it back.
+    Held { message: MessageId },
+    /// The computer that had it was lost before it said whether the agent read it.
     Unread { message: MessageId },
     /// The agent started to use a tool.
     Step {
@@ -244,7 +254,7 @@ pub enum What {
         paid: Option<Paid>,
     },
     /// Something the agent or its computer has to say, such as another model taking over.
-    Notice { error: bool, text: String },
+    Notice { notice: Notice },
     /// The work changed files that something on the computer may run later: the person is to look at them.
     RunsLater { files: Vec<String> },
     /// Something this app is too old to understand. It still counts as an event, so that the list has no hole, and the
@@ -262,6 +272,7 @@ impl What {
                 | Self::Ended { .. }
                 | Self::Heard { .. }
                 | Self::Removed { .. }
+                | Self::Held { .. }
                 | Self::Unread { .. }
                 | Self::Step { .. }
                 | Self::Stepped { .. }
@@ -479,10 +490,14 @@ pub enum FromDevice {
         action: ActionId,
         message: MessageId,
     },
-    /// Stops the work at once and keeps what was done.
+    /// Stops the work at once and keeps what was done. Messages that waited their turn are held.
     Stop {
         conversation: ConversationId,
         action: ActionId,
+        /// The number of the last event the device held when the person pressed: a turn that ended after it was the
+        /// work meant, and nothing that came later is stopped.
+        #[ts(type = "number")]
+        after: i64,
     },
     /// Yes or no to the call of one permission, once.
     Decide {
@@ -557,7 +572,11 @@ pub enum ToDevice {
         n: i64,
     },
     /// Trying again gives the same answer, except for `Refusal::Later`.
-    Refused { asked: Asked, why: Refusal },
+    Refused {
+        asked: Asked,
+        #[serde(deserialize_with = "refusal")]
+        why: Refusal,
+    },
     /// The server has the action. What it changed comes as events.
     Done {
         conversation: ConversationId,
@@ -583,6 +602,12 @@ pub enum ToDevice {
     /// Something this app is too old to understand. It is ignored.
     #[serde(other)]
     Unknown,
+}
+
+/// A reason an older app does not know is a no.
+fn refusal<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Refusal, D::Error> {
+    let value = serde_json::Value::deserialize(from)?;
+    Ok(Refusal::deserialize(value).unwrap_or(Refusal::NotAllowed))
 }
 
 /// Which request a refusal is about.
@@ -683,5 +708,29 @@ mod tests {
             serde_json::from_str::<ToDevice>(message).unwrap(),
             ToDevice::Unknown
         );
+        // A new value inside a kind it knows: that event it cannot read, and it reads the rest of the message.
+        let conversation = ConversationId::new();
+        let helper = MessageId::new();
+        let events = serde_json::json!({ "is": "events", "conversation": conversation, "draft": null, "more": false,
+        "events": [
+            { "n": 1, "at": 1, "what": "helper", "helper": "a", "kind": "task", "about": null, "state": "asleep" },
+            { "n": 2, "at": 2, "what": "heard", "message": helper },
+        ] });
+        let ToDevice::Events { events, .. } = serde_json::from_value(events).unwrap() else {
+            panic!("not events");
+        };
+        let read: Vec<What> = events.into_iter().map(|e| e.what).collect();
+        assert_eq!(read, [What::Unknown, What::Heard { message: helper }]);
+        let refused = serde_json::json!({ "is": "refused", "asked": { "kind": "hello" }, "why": "moon" });
+        assert_eq!(
+            serde_json::from_value::<ToDevice>(refused).unwrap(),
+            ToDevice::Refused {
+                asked: Asked::Hello,
+                why: Refusal::NotAllowed
+            }
+        );
+        let agent = serde_json::json!({ "id": AgentId::new(), "name": "Elia", "space": null,
+            "look": { "colour": "ultraviolet", "shape": "circle", "eyes": "two" } });
+        assert!(serde_json::from_value::<Agent>(agent).is_ok());
     }
 }

@@ -136,6 +136,7 @@ fn asked(request: &FromDevice) -> Asked {
         | FromDevice::Stop {
             conversation,
             action,
+            ..
         }
         | FromDevice::Decide {
             conversation,
@@ -417,8 +418,8 @@ impl Device {
         // Sent after the list, which they belong to.
         {
             let mut news = lock(&inbox.news);
-            for conversation in rest.iter().filter(|c| c.agent.is_some()) {
-                news.again(Job::Now(conversation.id));
+            if rest.iter().any(|c| c.agent.is_some()) {
+                news.again(Job::Nows);
             }
             news.again(Job::Team);
             inbox.some.notify_one();
@@ -691,6 +692,18 @@ impl Device {
                     None => Ok(()),
                 }
             }
+            Job::Nows => {
+                let all = {
+                    let _turn = turn(&self.account).await;
+                    self.db.nows(account).await?
+                };
+                for (conversation, now) in all {
+                    if self.told.contains_key(&conversation) {
+                        self.send(&ToDevice::Now { conversation, now }).await?;
+                    }
+                }
+                Ok(())
+            }
             Job::Team => {
                 let (agents, computers) = {
                     let _turn = turn(&self.account).await;
@@ -777,7 +790,8 @@ async fn act(db: &Database, session: Session, request: FromDevice) -> Result<(),
         FromDevice::Stop {
             conversation,
             action,
-        } => db.stop(me, conversation, action).await,
+            after,
+        } => db.stop(me, conversation, action, after).await,
         FromDevice::Decide {
             conversation,
             action,

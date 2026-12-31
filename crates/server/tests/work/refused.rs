@@ -15,8 +15,8 @@ use tokio_tungstenite::{
 };
 use vera_domain::access::Limit;
 use vera_protocol::{
-    AccountId, ActionId, Ask, Author, ConversationId, Decision, FromDevice, MessageId, Reach,
-    Refusal, RequestId, Role, VERSION, What,
+    AccountId, ActionId, Ask, Author, ConversationId, Decision, FromDevice, MessageId, Notice,
+    Reach, Refusal, RequestId, Role, VERSION, What,
     runner::{FromRunner, Hold, Order, Report, ToRunner},
 };
 
@@ -112,8 +112,10 @@ impl Fake {
 
 fn notice(text: &str) -> What {
     What::Notice {
-        error: false,
-        text: text.into(),
+        notice: Notice::Said {
+            error: false,
+            text: text.into(),
+        },
     }
 }
 
@@ -210,6 +212,7 @@ async fn a_stranger_and_a_colleague_cannot_answer_for_the_person_nor_claim_their
         FromDevice::Stop {
             conversation: talk,
             action,
+            after: 0,
         },
         FromDevice::Say {
             conversation: talk,

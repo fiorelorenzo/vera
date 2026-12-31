@@ -3,6 +3,8 @@
 use crate::{
     Database, Error, Result,
     conversations::{append, hold, json, parsed},
+    requests::in_order,
+    runner::close_work,
     secret,
 };
 use sqlx::{PgConnection, types::Uuid};
@@ -225,12 +227,12 @@ pub(crate) async fn computer(
     Ok((id, token))
 }
 
-/// The work of a computer in a conversation ends here, because the computer loses it: what it asked is withdrawn, the
-/// answer it was writing is ended as it was, and words it had not read wait for the next one.
-async fn let_go(tx: &mut PgConnection, conversation: ConversationId) -> Result<()> {
-    if let Some(writing) = hold(tx, conversation).await? {
-        crate::answers::cut(tx, conversation, Some(writing), writing, Ending::Stopped).await?;
-    }
+/// The work of a computer in a conversation ends here, because the computer loses it: everything it had begun is
+/// ended, what it asked is withdrawn, words it had taken are said to be unread, as nobody can tell any more, and words
+/// it had not taken wait for the next one.
+pub(crate) async fn let_go(tx: &mut PgConnection, conversation: ConversationId) -> Result<()> {
+    let writing = hold(tx, conversation).await?;
+    close_work(tx, conversation, writing, Ending::Stopped).await?;
     let open: Vec<Uuid> = sqlx::query_scalar(
         "update request set closed = true where conversation_id = $1 and not closed returning id",
     )
@@ -245,6 +247,16 @@ async fn let_go(tx: &mut PgConnection, conversation: ConversationId) -> Result<(
         };
         append(tx, conversation, &closed).await?;
     }
+    let taken: Vec<(i64, Uuid)> = sqlx::query_as(
+        "update command set fate = 'unread', what = null
+         where conversation_id = $1 and words and fate is null and done and not held returning seq, id",
+    )
+    .bind(conversation.0)
+    .fetch_all(&mut *tx)
+    .await?;
+    for message in in_order(taken) {
+        append(tx, conversation, &What::Unread { message }).await?;
+    }
     // Decisions and stops were for the work that ends; words not read are for the next computer.
     sqlx::query(
         "update command set
@@ -254,7 +266,11 @@ async fn let_go(tx: &mut PgConnection, conversation: ConversationId) -> Result<(
          where conversation_id = $1 and not done",
     )
     .bind(conversation.0)
-    .execute(tx)
+    .execute(&mut *tx)
     .await?;
+    sqlx::query("update conversation set turned = last where id = $1")
+        .bind(conversation.0)
+        .execute(tx)
+        .await?;
     Ok(())
 }

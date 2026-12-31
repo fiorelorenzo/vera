@@ -9,6 +9,6 @@ pub mod link;
 
 pub use engine::{Config, Engine, Error, Happened, Job};
 pub use vera_omp::{
-    Answer, Approval, Asked, Choice, Decision, Ending, Event, Helper, HelperState, Note, Paid,
-    Permission, Question, Running, Step, Turn, Usage,
+    Answer, Approval, Asked, Choice, Decision, Ending, Event, Helper, HelperState, Note, Notice,
+    Paid, Permission, Question, Running, Step, Turn, Usage,
 };

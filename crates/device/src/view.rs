@@ -2,9 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
-use vera_domain::conversation::{Message, Pending, State, Work};
+use vera_domain::conversation::{Did, Message, Pending, State, Work};
 use vera_protocol::{
-    AccountId, Agent, Asked, Computer, ConversationId, FromDevice, MessageId, Now, Refusal,
+    AccountId, Agent, Ask, Asked, Computer, ConversationId, FromDevice, MessageId, Now, Refusal,
     Running, Space, Summary,
 };
 
@@ -87,6 +87,8 @@ pub enum WorkChange {
     From { from: u32, work: Vec<Work> },
     /// The one at place `at` changed.
     Set { at: u32, work: Work },
+    /// What comes before all the page holds. A long conversation is drawn from its end, then a part at a time.
+    Earlier { work: Vec<Work> },
     /// What stands beside the list, whole.
     State { state: WorkState },
 }
@@ -175,13 +177,83 @@ impl Held {
     }
 }
 
-/// Brings `page`, the number and revision of each thing it holds, up to `work`.
+/// The most things, and roughly the most bytes of them, that travel to the page in one part.
+const PART_WORK: usize = 100;
+const PART_BYTES: usize = 128 * 1024;
+
+/// What the page holds of the work: the number and revision of each thing from place `start` to the end.
+#[derive(Default)]
+pub(crate) struct WorkPage {
+    pub start: usize,
+    held: Vec<(i64, u32)>,
+}
+
+/// Where the part that ends before place `end` begins.
+fn part(work: &[Work], end: usize) -> usize {
+    let mut bytes = 0;
+    let mut start = end;
+    while start > 0 && end - start < PART_WORK && bytes < PART_BYTES {
+        start -= 1;
+        bytes += weight(&work[start]);
+    }
+    start
+}
+
+/// About how many bytes one takes: its long texts, and what every one has.
+fn weight(work: &Work) -> usize {
+    256 + match &work.did {
+        Did::Step { input, result, .. } => {
+            input.len() + result.as_ref().map_or(0, |result| result.output.len())
+        }
+        Did::Request {
+            ask: Ask::Permission { call, .. },
+            ..
+        } => call.len(),
+        _ => 0,
+    }
+}
+
+impl WorkPage {
+    /// A page that is to show the end of `work` first.
+    pub fn end_of(work: &[Work]) -> Self {
+        Self {
+            start: part(work, work.len()),
+            held: Vec::new(),
+        }
+    }
+
+    /// The part before what the page holds, when there is one.
+    pub fn earlier(&mut self, work: &[Work], revisions: &[u32]) -> Option<WorkChange> {
+        if self.start == 0 {
+            return None;
+        }
+        let start = part(work, self.start);
+        let numbers = work[start..self.start]
+            .iter()
+            .zip(&revisions[start..self.start])
+            .map(|(one, &revision)| (one.n, revision));
+        self.held.splice(0..0, numbers);
+        let part = work[start..self.start].to_vec();
+        self.start = start;
+        Some(WorkChange::Earlier { work: part })
+    }
+}
+
+/// Brings `page` up to `work`.
 pub(crate) fn work_changes(
-    page: &mut Vec<(i64, u32)>,
+    page: &mut WorkPage,
     work: &[Work],
     revisions: &[u32],
 ) -> Vec<WorkChange> {
     let mut changes = Vec::new();
+    // The conversation was read again and is another list: the page starts over from its end.
+    let first = work.get(page.start).map(|one| one.n);
+    if page.start > work.len() || page.held.first().is_some_and(|held| Some(held.0) != first) {
+        *page = WorkPage::end_of(work);
+    }
+    let start = page.start;
+    let (work, revisions) = (&work[start..], &revisions[start..]);
+    let page = &mut page.held;
     let mut same = 0;
     for ((held, one), &revision) in page.iter_mut().zip(work).zip(revisions) {
         if held.0 != one.n {
