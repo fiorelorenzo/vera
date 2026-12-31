@@ -1,13 +1,13 @@
 //! What changed, as the database says it to every server process: ids and numbers, never what people wrote.
 
-use crate::{Database, Result, SessionId};
+use crate::{Database, Result};
 use sqlx::{
     postgres::{PgListener, PgPoolOptions},
     types::Uuid,
 };
 use std::time::Duration;
 use tokio::{task::JoinHandle, time};
-use vera_protocol::{AccountId, ConversationId, MessageId, SpaceId};
+use vera_protocol::{AccountId, ConversationId, MessageId, SessionId, SpaceId};
 
 /// A connection that was cut without a word looks like one where nothing happens. A ping of our own tells them apart.
 const PING_EVERY: Duration = Duration::from_secs(5);

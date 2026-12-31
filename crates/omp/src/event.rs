@@ -1,0 +1,197 @@
+//! What a session says, and what it is answered, in our own words: no type of omp leaves this crate.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+pub use vera_protocol::Ending;
+
+/// Something that happened in a session, in the order it did.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Event {
+    /// Words of the person entered the conversation: it has them now, and they need not be sent again.
+    Heard(String),
+    /// A turn began.
+    Working,
+    /// More of the answer that is being written.
+    Text(String),
+    /// One message of the agent, whole: it takes the place of the pieces since the one before.
+    Said(String),
+    /// The agent started to use a tool.
+    Step(Step),
+    /// And stopped.
+    Stepped {
+        id: String,
+        ok: bool,
+        output: String,
+    },
+    Helper(Helper),
+    /// The agent waits for a yes or a no.
+    Permission(Permission),
+    /// The agent waits for an answer.
+    Question(Question),
+    /// Nothing waits for the permission or the answer of this id any more.
+    Withdrawn(String),
+    /// The messages not read yet: the ones that enter the work, and the ones that wait their turn.
+    Waiting {
+        steering: Vec<String>,
+        queued: Vec<String>,
+    },
+    /// What still runs when a turn is over.
+    Behind(Vec<Running>),
+    Notice {
+        error: bool,
+        text: String,
+    },
+    /// The turn is over, and nothing will start it again by itself.
+    Settled(Turn),
+    /// The process is gone. `None` when it was asked to.
+    Closed(Option<String>),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Step {
+    pub id: String,
+    pub tool: String,
+    /// What the agent says it is doing.
+    pub intent: Option<String>,
+    pub input: Value,
+}
+
+/// A part of the work that another worker does beside the job.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Helper {
+    pub id: String,
+    pub kind: String,
+    pub about: Option<String>,
+    pub state: HelperState,
+    /// Tools it has used so far.
+    pub steps: u64,
+    /// The tool it is using now.
+    pub doing: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HelperState {
+    Working,
+    Done,
+    Failed,
+    Stopped,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Permission {
+    pub id: String,
+    /// The step it is about.
+    pub step: Option<String>,
+    /// The call, as it would happen.
+    pub call: String,
+    /// The person may also say yes to every later call of this tool in this session.
+    pub for_session: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Decision {
+    Allow,
+    AllowForSession,
+    Deny,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Question {
+    pub id: String,
+    pub questions: Vec<Asked>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Asked {
+    pub id: String,
+    pub text: String,
+    pub header: Option<String>,
+    pub options: Vec<Choice>,
+    /// More than one option may be chosen.
+    pub multi: bool,
+    /// The place of the option the agent suggests.
+    pub recommended: Option<usize>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Choice {
+    pub label: String,
+    pub description: Option<String>,
+}
+
+/// The answer to one question of a [`Question`], in the same order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Answer {
+    pub id: String,
+    /// Labels of the options chosen.
+    pub chosen: Vec<String>,
+    /// Words of the person's own.
+    pub other: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Running {
+    pub id: String,
+    /// `bash` for a command, `task` for a helper.
+    pub kind: String,
+    pub label: String,
+    pub seconds: u64,
+    /// The agent goes on when it ends. A command left behind wakes nobody.
+    pub wakes: bool,
+}
+
+/// A message of another job of the person.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Note {
+    pub id: String,
+    pub from: String,
+    pub title: String,
+    pub text: String,
+    /// It waits for an answer, so it wakes the job.
+    pub asks: bool,
+}
+
+/// What a turn did and cost.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Turn {
+    pub ending: Ending,
+    pub error: Option<String>,
+    /// As `provider/model`.
+    pub model: Option<String>,
+    pub usage: Usage,
+    /// How the model was paid for, when omp says so.
+    pub paid: Option<Paid>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Usage {
+    pub input: u64,
+    pub output: u64,
+    pub cache_read: u64,
+    pub cache_write: u64,
+    /// Tokens of the helpers. omp does not say how they split.
+    pub helpers: u64,
+    /// At list prices, helpers included.
+    pub cost_usd: f64,
+    pub premium_requests: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Paid {
+    /// An account the person signed in with, as with a subscription.
+    Account,
+    /// A key, paid by use.
+    Key,
+}
+
+/// How much the agent does before it asks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Approval {
+    /// Asks before anything that changes something.
+    Always,
+    /// Edits files by itself and asks before commands.
+    Commands,
+    /// Asks nothing.
+    Never,
+}

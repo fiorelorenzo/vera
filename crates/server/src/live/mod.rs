@@ -17,6 +17,7 @@ use axum::{
     http::{HeaderMap, StatusCode, header},
     response::Response,
 };
+use vera_domain::access;
 use vera_protocol::LONGEST_MESSAGE;
 
 /// The longest thing a device may send: the longest text with every byte written as six in JSON, and what is around it.
@@ -38,6 +39,10 @@ pub async fn connect(
         StatusCode::SERVICE_UNAVAILABLE
     })?;
     let session = session.ok_or(StatusCode::UNAUTHORIZED)?;
+    // A computer with no browser is let in to run agents, and reads none of its person's conversations here.
+    if !access::acts_for_the_person(session.kind) {
+        return Err(StatusCode::FORBIDDEN);
+    }
     let seat = app
         .shared
         .seat(session, device::TOO_MANY)

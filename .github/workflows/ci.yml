@@ -38,7 +38,7 @@ jobs:
           cat changed
           # A change to the checks themselves runs all of them.
           is() { if grep -qE "^(\.github/workflows/ci\.yml$|$2)" changed; then echo "$1=true"; else echo "$1=false"; fi >> "$GITHUB_OUTPUT"; }
-          is rust 'crates/|Cargo\.|\.cargo/|clippy\.toml|rust-toolchain|scripts/|packages/client/src/generated/'
+          is rust 'crates/|Cargo\.|\.cargo/|clippy\.toml|rust-toolchain|scripts/|packages/client/src/generated/|packages/ui/src/tokens\.css|third_party/'
           is web 'packages/|apps/|scripts/|package\.json|pnpm-|biome\.json|tsconfig|vitest'
           is app 'apps/|crates/(protocol|domain|device)/|Cargo\.|\.cargo/|rust-toolchain|pnpm-'
           is trials 'spikes/'
@@ -111,7 +111,29 @@ jobs:
       # Before the tests, which write the types again and would hide old ones.
       - name: The types of the interface are the ones of the protocol
         run: node scripts/types.mjs --check
+      # For the tests of the engine, which fail here without it. The version and its checksum are the ones of the crate.
+      - name: The omp the product runs
+        run: |
+          set -euo pipefail
+          pin() { grep -A1 "pub const $1: " crates/omp/src/lib.rs | grep -om1 '".*"' | tr -d '"'; }
+          curl -fsSL -o "$RUNNER_TEMP/omp" "https://github.com/can1357/oh-my-pi/releases/download/v$(pin VERSION)/omp-linux-x64"
+          echo "$(pin SHA256_LINUX_X64)  $RUNNER_TEMP/omp" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/omp"
+          echo "VERA_OMP=$RUNNER_TEMP/omp" >> "$GITHUB_ENV"
       - run: cargo test --workspace --exclude vera-app --locked
+      # In the runner's Chrome, with the axe the interface is checked with, the one of apps/gallery.
+      - name: The served pages have no accessibility violation
+        env:
+          AXE_VERSION: 4.14.1
+          AXE_SHA256: e6b0ce02b84d892e2e33e403485e7f3d6c29e2be6df65daf44d89ba564139745
+          VERA_PICTURES: ${{ runner.temp }}/pages
+        run: |
+          set -euo pipefail
+          tarball="axe-core-${AXE_VERSION}.tgz"
+          curl -fsSL -o "$RUNNER_TEMP/$tarball" "https://registry.npmjs.org/axe-core/-/$tarball"
+          echo "${AXE_SHA256}  $RUNNER_TEMP/$tarball" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP" package/axe.min.js
+          VERA_AXE="$RUNNER_TEMP/package/axe.min.js" cargo test -p vera-server --test accounts --locked -- --ignored
       - name: The server and the runner do not carry the app
         run: |
           for program in vera-server vera-runner; do

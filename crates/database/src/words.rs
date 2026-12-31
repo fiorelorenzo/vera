@@ -1,7 +1,7 @@
 //! How the values of the protocol are written in their columns.
 
 use crate::{Error, Result};
-use vera_protocol::{Ending, Reach, Role, SpaceKind};
+use vera_protocol::{DeviceKind, Ending, Reach, Role, SpaceKind};
 use vera_vault::Kind;
 
 use crate::Deed;
@@ -46,6 +46,13 @@ impl Word for Ending {
         (Self::Done, "done"),
         (Self::Stopped, "stopped"),
         (Self::Failed, "failed"),
+    ];
+}
+impl Word for DeviceKind {
+    const ALL: &'static [(Self, &'static str)] = &[
+        (Self::Desktop, "desktop"),
+        (Self::Phone, "phone"),
+        (Self::Headless, "headless"),
     ];
 }
 impl Word for Kind {

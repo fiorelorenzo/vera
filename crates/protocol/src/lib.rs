@@ -54,7 +54,92 @@ ids!(
     /// Chosen by whoever writes the message, so that sending it twice does not make two.
     MessageId,
     AgentId,
+    /// One sign-in of one device.
+    SessionId,
+    InviteId,
 );
+
+/// The scheme of the links that open the app: its identifier.
+pub const APP_SCHEME: &str = "com.letsrebase.vera";
+
+/// What a signed-in device is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum DeviceKind {
+    Desktop,
+    Phone,
+    /// A computer with no browser, let in with a code from a device of its person.
+    Headless,
+}
+
+/// One of the devices where a person is signed in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct DeviceSession {
+    pub id: SessionId,
+    pub name: String,
+    pub kind: DeviceKind,
+    /// Milliseconds since 1970, by the server's clock.
+    #[ts(type = "number")]
+    pub used_at: i64,
+    #[ts(type = "number")]
+    pub made_at: i64,
+    /// The one that is asking.
+    pub current: bool,
+}
+
+/// A computer that is still let in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct LetIn {
+    pub id: SessionId,
+    pub name: String,
+}
+
+/// What signing other devices out answers: the computers they had let in, which stay, for the person to decide about.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SignedOut {
+    pub computers: Vec<LetIn>,
+}
+
+/// What a person sees of their own account.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Account {
+    pub id: AccountId,
+    pub name: String,
+    pub email: String,
+    pub passkeys: u32,
+    /// Nothing when the server has no outside accounts.
+    pub outside: Option<OutsideAccount>,
+}
+
+/// The provider of outside accounts of a server, and whether this account is joined to one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct OutsideAccount {
+    pub provider: String,
+    pub joined: bool,
+}
+
+/// What the app sends to turn the code it got back from the browser into a session. `verifier` is the secret whose
+/// SHA-256, in URL-safe base64, was in the address it opened: only the app that asked holds it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Exchange {
+    pub code: String,
+    pub verifier: String,
+    pub name: String,
+    pub kind: DeviceKind,
+}
+
+/// A new session, given once.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NewSession {
+    pub token: String,
+    pub account: AccountId,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", content = "id", rename_all = "snake_case")]
@@ -120,6 +205,80 @@ pub struct Piece {
     #[ts(type = "number")]
     pub from: u64,
     pub text: String,
+}
+
+/// A computer with no browser asks to be let in.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AskJoin {
+    pub name: String,
+}
+
+/// What it is told: the code its person types on a device already signed in, and the secret with which it comes back
+/// for its session.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct JoinStarted {
+    pub code: String,
+    pub secret: String,
+    pub seconds: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct JoinSecret {
+    pub secret: String,
+}
+
+/// The code a person types, to see which computer shows it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct JoinCode {
+    pub code: String,
+}
+
+/// The computer that shows a code, for its person to see before letting it in.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct JoinAsking {
+    /// What the person says yes to: this request and no other, also if its code were given again.
+    pub request: Uuid,
+    pub name: String,
+    /// The network address it asked from.
+    pub address: String,
+    /// Milliseconds since 1970, by the server's clock.
+    pub asked_at: i64,
+}
+
+/// Lets in the computer that was looked at.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Approve {
+    pub request: Uuid,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Approved {
+    pub name: String,
+}
+
+/// A page of the server to open in the browser, good once and for a few minutes.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Page {
+    pub url: String,
+}
+
+/// An invitation to a space. The answer is the same whoever the address belongs to.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Invite {
+    pub email: String,
+    pub role: Role,
+    /// Of the mail, `it` or `en`.
+    pub language: String,
+}
+
+/// An invitation not yet taken.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingInvite {
+    pub id: InviteId,
+    pub email: String,
+    pub role: Role,
+    /// Milliseconds since 1970, by the server's clock.
+    pub ends: i64,
 }
 
 /// What a person is in a space. A person's own space has one owner and nobody else.
