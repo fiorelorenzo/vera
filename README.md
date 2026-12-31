@@ -1,27 +1,22 @@
 # Vera
 
-Vera is a self-hosted AI assistant for a person or a small team. You talk to it in a chat on the web or on your phone, it remembers what matters, it can run scripts on files in a sandbox and drive a browser for you, and every action that changes something outside the chat waits for your approval.
+An app where people and their agents work together: every job is a coding or assistant session that runs on your computer, on a server or in the cloud, and can be followed from anywhere.
 
-It runs on your own server, from one Docker command, and it keeps its tools, its credentials and its memory behind gates that the model cannot talk its way past.
+Nothing here is a product yet. The design is decided and the risky parts are being tried one at a time, in `spikes/`. The Rust and web applications start once the spikes have answered.
 
-<!-- Screenshot goes here: save it as docs/images/vera.png and add an image line for it. -->
+|Trial|Question|Answer|
+|---|---|---|
+|[`spikes/01-drive-omp`](spikes/01-drive-omp/README.md)|Can our program drive [omp](https://github.com/can1357/oh-my-pi) through everything a job needs, and can jobs talk to each other?|Yes, with a small extension of ours in every session|
+|[`spikes/02-move-a-job`](spikes/02-move-a-job/README.md)|Can a job change computer while it works, with nothing lost and nothing done twice?|Yes, also between a Mac and a Linux server|
+|[`spikes/03-assistant`](spikes/03-assistant/README.md)|Can omp be an everyday assistant, with none of its rules for coders left?|Yes, with one extension and settings of our own. Sonnet did ten requests out of ten|
+|[`spikes/04-accounts`](spikes/04-accounts/README.md)|Is it cheap enough to write accounts, passkeys, invites and devices in Rust?|Yes. The server stays in Rust|
+|[`spikes/05-memory`](spikes/05-memory/README.md)|Is our own Postgres enough for the memory, without a separate service?|Yes. It answered as well as Hindsight on a real memory. Things that change need a design of their own|
+|[`spikes/06-slow-network`](spikes/06-slow-network/README.md)|Can the app feel immediate on a phone with a slow network that comes and goes?|Yes, in a browser of the size of a phone. A real phone is still to try|
+|[`spikes/07-agent-browser`](spikes/07-agent-browser/README.md)|Which tool should an agent use to drive our browser?|A small one of ours: same work, never more expensive, and the agent never holds the connection|
+|[`spikes/08-one-app`](spikes/08-one-app/README.md)|Can one interface run on desktops and phones with Tauri?|Yes, on Windows, macOS, Linux and phones: 120 pictures a second on a real Pixel. A cheap phone is still to measure|
+|[`spikes/09-watch-browser`](spikes/09-watch-browser/README.md)|Can a person watch and use the agent's browser from a phone?|Yes, without a remote desktop. A touch shows its effect in 0.13 seconds on 4G, and the page scrolls as the phone's own|
+|[`spikes/10-learned-sites`](spikes/10-learned-sites/README.md)|Can the agent learn the sites people use, and share it safely?|Yes, where things are hard to find: half the time, and a cheap model goes from 7 to 11 right of 12. A simple site gains nothing|
 
-## Documentation
+The first Vera, a self-hosted assistant, lives on the [`legacy`](https://github.com/letsrebase/vera/tree/legacy) branch and gets urgent fixes only. The two share the repository and its history, and no code.
 
-[docs/](docs/README.md) is laid out by who reads it:
-
-- [Use](docs/use/README.md): talk to Vera.
-- [Administer](docs/administer/README.md): people, sign-in and connectors of an installation.
-- [Self-host](docs/self-host/README.md): install it on a server of your own.
-- [Operate](docs/operate/README.md): back it up, update it, keep it running.
-- [Develop](docs/develop/README.md): change the code.
-
-To try it, you need a Linux machine with Docker, a domain that points at it and a model: [installing Vera](docs/self-host/install.md).
-
-## Contributing and security
-
-Issues and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Please report a vulnerability privately, as [SECURITY.md](SECURITY.md) says, and follow the [code of conduct](CODE_OF_CONDUCT.md).
-
-## License
-
-Vera is licensed under the GNU Affero General Public License v3.0 only ([LICENSE](LICENSE)). The head in `apps/librechat` is a fork of [LibreChat](https://github.com/danny-avila/LibreChat), which is MIT-licensed; its own [license notice](apps/librechat/LICENSE) is kept with it, and its authors have the credit for the chat interface Vera is built on.
+Licensed under [AGPL-3.0](LICENSE). `third_party/` keeps its own licenses.

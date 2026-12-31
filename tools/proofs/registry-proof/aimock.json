@@ -1,5 +1,0 @@
-{
-  "strict": true,
-  "llm": { "fixtures": "fixtures" },
-  "mcp": { "servers": {} }
-}

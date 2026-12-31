@@ -1,8 +1,0 @@
-{
-  "fixtures": [
-    {
-      "match": { "userMessage": "[reg:chat]" },
-      "response": { "content": "The installation answers." }
-    }
-  ]
-}

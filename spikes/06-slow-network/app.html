@@ -1,0 +1,206 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>slow network</title>
+<style>
+	body { font: 16px system-ui; margin: 0; padding: 12px }
+	#list p { margin: 6px 0; padding: 8px 12px; border-radius: 14px; background: #eef1f3 }
+	#list .person { background: #ffc535; margin-left: 40px }
+	#list .waiting { opacity: .6 }
+	#screen { font: 14px ui-monospace, monospace; white-space: pre-wrap; background: #14171a; color: #fff; padding: 12px; min-height: 120px }
+	#screen u { text-decoration-color: #ffc535 }
+</style>
+<div id="list"></div>
+<pre id="screen" tabindex="0" hidden></pre>
+<script type="module">
+// ---- the copy kept on the phone
+const db = await new Promise((done, fail) => {
+	const r = indexedDB.open("app", 1);
+	r.onupgradeneeded = () => {
+		r.result.createObjectStore("event", { keyPath: "n" }).createIndex("talk", ["talk", "n"]);
+		r.result.createObjectStore("out", { keyPath: "key" });
+		r.result.createObjectStore("about");
+	};
+	r.onsuccess = () => done(r.result);
+	r.onerror = () => fail(r.error);
+});
+const ask = r => new Promise((done, fail) => ((r.onsuccess = () => done(r.result)), (r.onerror = () => fail(r.error))));
+const saved = t => new Promise((done, fail) => ((t.oncomplete = done), (t.onabort = t.onerror = () => fail(t.error))));
+
+const talk = new URLSearchParams(location.search).get("talk") ?? "t0";
+const list = document.querySelector("#list");
+const painted = () => new Promise(done => requestAnimationFrame(() => setTimeout(done)));
+const line = (e, waiting) => {
+	const p = document.createElement("p");
+	p.className = `${e.who}${waiting ? " waiting" : ""}`;
+	p.dataset.key = e.key ?? "";
+	p.dataset.n = e.n ?? "";
+	p.textContent = e.text;
+	return p;
+};
+const app = (window.app = { online: false, seen: 0, times: {} });
+
+// ---- opening: first what is here, the network after
+const last = await ask(db.transaction("event").objectStore("event").index("talk").getAll(IDBKeyRange.bound([talk, 0], [talk, Infinity])));
+const waiting = await ask(db.transaction("out").objectStore("out").getAll());
+app.seen = (await ask(db.transaction("about").objectStore("about").get("seen"))) ?? 0;
+list.append(...last.slice(-40).map(e => line(e)), ...waiting.filter(w => w.talk === talk).map(w => line({ ...w, who: "person" }, true)));
+await painted();
+app.times.opened = performance.now();
+
+async function keep(events) {
+	const fresh = events.filter(e => e.n > app.seen);
+	if (!fresh.length) return;
+	// The list may not have a hole: what comes after one waits for the next greeting.
+	if (fresh[0].n !== app.seen + 1) return socket.close();
+	const t = db.transaction(["event", "out", "about"], "readwrite");
+	for (const e of fresh) t.objectStore("event").put(e), e.key && t.objectStore("out").delete(e.key);
+	app.seen = fresh.at(-1).n;
+	t.objectStore("about").put(app.seen, "seen");
+	for (const e of fresh) {
+		if (e.talk !== talk || (app.times.recent && e.n <= app.shown)) continue;
+		const mine = e.key && list.querySelector(`[data-key="${e.key}"]`);
+		if (mine) mine.replaceWith(line(e));
+		else list.append(line(e));
+	}
+	await saved(t);
+}
+
+/** Shown and written on the phone at once. It leaves when it can, always with the same key. */
+app.send = async text => {
+	const began = performance.now();
+	const m = { key: crypto.randomUUID(), talk, text, at: (app.last = Math.max(Date.now(), (app.last ?? 0) + 1)) };
+	list.append(line({ ...m, who: "person" }, true));
+	await painted();
+	const shown = performance.now() - began;
+	const t = db.transaction("out", "readwrite");
+	t.objectStore("out").put(m);
+	await saved(t);
+	if (app.online) socket.send(JSON.stringify({ send: m }));
+	return { shown, safe: performance.now() - began };
+};
+
+// ---- the socket: it comes back by itself, and does not trust silence
+let socket, tries = 0, heard = 0;
+function join() {
+	socket = new WebSocket(`ws://${location.host}/socket`);
+	const mine = socket;
+	heard = performance.now();
+	let work = Promise.resolve();
+	mine.onopen = () => mine.send(JSON.stringify({ hello: app.seen, talk }));
+	mine.onmessage = ({ data }) => {
+		heard = performance.now();
+		const m = JSON.parse(data);
+		// One after the other, or two groups could be written in the wrong order.
+		work = work.then(async () => {
+			if (m.recent && !list.children.length) {
+				// Only shown. It enters the copy in its turn, with everything before it.
+				list.append(...m.recent.map(e => line(e)));
+				await painted();
+				app.times.recent = performance.now();
+				app.shown = m.recent.at(-1)?.n ?? 0;
+			}
+			if (m.events) await keep(m.events);
+			if (m.event) await keep([m.event]);
+			if (m.ready !== undefined) {
+				tries = 0;
+				app.times.joined = performance.now();
+				// Until everything that was waiting has left, a new message waits behind it: otherwise it would overtake.
+				for (const left = new Set(); ; ) {
+					const more = (await ask(db.transaction("out").objectStore("out").getAll())).filter(w => !left.has(w.key)).sort((a, b) => a.at - b.at);
+					if (!more.length) break;
+					for (const w of more) left.add(w.key), mine.send(JSON.stringify({ send: w }));
+				}
+				if (mine !== socket || mine.readyState !== 1) return;
+				app.online = true;
+				if (!screen.hidden) mine.send(JSON.stringify({ terminal: term.end })), resend();
+			}
+			if (m.screen !== undefined) term.show(m);
+		});
+	};
+	mine.onclose = () => {
+		if (mine !== socket) return;
+		app.online = false;
+		setTimeout(join, Math.min(5000, 200 * 2 ** tries++) * (0.5 + Math.random() / 2));
+	};
+}
+setInterval(() => {
+	if (socket.readyState === 1 && performance.now() - heard > 1500) socket.send("{\"terminal\":" + (screen.hidden ? "null" : term.end) + "}");
+	if (performance.now() - heard > 4000) {
+		const old = socket;
+		old.onclose = null;
+		old.close();
+		app.online = false;
+		join();
+	}
+}, 500);
+addEventListener("online", () => !app.online && (socket.onclose = null, socket.close(), join()));
+
+// ---- the terminal: keys are shown before the answer, underlined until the computer confirms them
+const screen = document.querySelector("#screen");
+const term = (app.term = {
+	end: 0,
+	text: "",
+	/** How many keys the computer had received when this page joined: the count goes on from there. */
+	sent: -1,
+	confirmed: 0,
+	queue: "",
+	guess: "",
+	/** Guessing starts only after the computer has echoed a key, and stops when it does not: a password is never shown. */
+	trust: false,
+	probe: "",
+	predict: true,
+	show(m) {
+		const before = term.text.length;
+		term.text = clean(term.text + (m.end - m.screen.length < term.end ? m.screen.slice(term.end - (m.end - m.screen.length)) : m.screen));
+		term.end = m.end;
+		if (term.sent < 0) term.confirmed = m.typed, term.sent = m.typed + term.queue.length, resend();
+		const done = m.typed - term.confirmed;
+		if (done > 0) term.confirmed = m.typed, term.queue = term.queue.slice(done);
+		const news = term.text.slice(before);
+		if (term.probe && news) term.trust = news.includes(term.probe), term.probe = "";
+		if (/\n/.test(news) || /assword[^\n]*: ?$/.test(term.text)) term.trust = false, term.guess = "";
+		// What was guessed is now real, as far as both agree. If they do not, the computer is right.
+		if (term.guess) term.guess = term.trust && news && term.guess.startsWith(news) ? term.guess.slice(news.length) : news ? "" : term.guess;
+		draw();
+	},
+});
+function clean(text) {
+	let out = "";
+	for (const c of text.replace(/\x1b\[[?0-9;]*[a-zA-Z]/g, "")) out = c === "\b" ? out.slice(0, -1) : c === "\r" || c === "\x07" ? out : out + c;
+	return out.slice(-4000);
+}
+function draw() {
+	screen.replaceChildren(term.text, Object.assign(document.createElement("u"), { textContent: term.guess }));
+}
+function resend() {
+	if (term.queue) socket.send(JSON.stringify({ keys: term.queue, from: term.confirmed }));
+}
+screen.addEventListener("keydown", async e => {
+	const key = e.key === "Enter" ? "\r" : e.key === "Backspace" ? "\x7f" : e.key.length === 1 ? e.key : "";
+	if (!key) return;
+	e.preventDefault();
+	const began = performance.now();
+	term.queue += key;
+	// Where the text must arrive for this very key to be visible.
+	const target = term.text.length + term.queue.length;
+	if (term.sent >= 0 && app.online) socket.send(JSON.stringify({ keys: key, from: term.sent }));
+	if (term.sent >= 0) term.sent++;
+	const plain = key >= " " && key < "\x7f";
+	if (plain && !term.trust && !term.guess) term.probe = key;
+	if (term.predict && term.trust && plain) term.guess += key, draw();
+	else if (key === "\x7f" && term.guess) term.guess = term.guess.slice(0, -1), draw();
+	if (key === "\r") term.trust = false;
+	if (plain) {
+		while (screen.textContent.length < target && performance.now() - began < 3000) await painted();
+		await painted();
+		(app.times.keys ??= []).push(performance.now() - began);
+	}
+});
+app.terminal = () => {
+	screen.hidden = false;
+	screen.focus();
+	if (app.online) socket.send(JSON.stringify({ terminal: term.end }));
+};
+join();
+</script>
