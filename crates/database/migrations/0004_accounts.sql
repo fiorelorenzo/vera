@@ -7,7 +7,9 @@ alter table account add column language text not null default 'en' check (langua
 alter table session
 	add column name text not null default '',
 	add column kind text not null default 'desktop' check (kind in ('desktop', 'phone', 'headless')),
-	add column used_at timestamptz not null default now();
+	add column used_at timestamptz not null default now(),
+	-- The session that let this computer in. No reference: it has to be known after that one is signed out.
+	add column let_in_by uuid;
 
 -- A passkey. Only the public half is kept, as the library that reads it writes it.
 create table passkey (

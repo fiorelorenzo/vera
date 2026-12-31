@@ -28,7 +28,8 @@ pub async fn remove(
     if !is_token(&body.page) {
         return Err(NOT_PROVEN);
     }
-    let (account, proof) = proven(&app, &headers, &body.page).await?;
+    let proof = proven(&app, &headers, &body.page).await?;
+    let account = proof.account;
     let id;
     let (way, happened) = match (&body.passkey, body.issuer) {
         (Some(passkey), None) => {
@@ -50,8 +51,9 @@ pub async fn remove(
         }
         _ => return Err(NOT_PROVEN),
     };
+    let issuer = app.outside.as_ref().map(|outside| outside.issuer());
     app.db
-        .remove_way(account, way, proof)
+        .remove_way(account, way, issuer, proof.token)
         .await
         .map_err(|error| match error {
             Error::No(Refusal::NotAllowed) => LAST_WAY,
@@ -59,6 +61,6 @@ pub async fn remove(
             Error::No(_) => NOT_PROVEN,
             error => error.into(),
         })?;
-    tell(&app, account, happened);
+    tell(&app, account, happened, proof.outside);
     Ok(Json(json!({ "go": format!("{APP_SCHEME}://account") })))
 }

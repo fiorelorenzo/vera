@@ -37,6 +37,8 @@ A server that people reach takes, beside those:
 
 The first person is invited from the server's machine with `vera-server invite --email …`, which mails them the link. The others are invited by who runs their team.
 
+Adding or removing a way of signing in asks first for a passkey of that account. An account with no passkey, made with an outside account, is asked for that instead: it is the one proof there is and not as good, since a provider says no more than that the browser has a session with it. The mail about such a change says that nothing else was needed. Nobody who has lost their only passkey can change how they sign in yet.
+
 Once the domain is chosen the app gets back from the browser through App Links and Universal Links on it (`/.well-known/assetlinks.json` and `apple-app-site-association`, and the domain in the app's configuration), because any app on a phone can claim the scheme alone. Either way the app takes a returned code only while it has asked for one.
 
 |Folder|What it is|

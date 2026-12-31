@@ -115,6 +115,7 @@ pub const OUTSIDE_REFUSED: Fail = Fail::new(StatusCode::UNAUTHORIZED, "outside_r
 pub const NOT_PROVEN: Fail = Fail::new(StatusCode::UNAUTHORIZED, "not_proven");
 pub const NOT_THIS_ACCOUNT: Fail = Fail::new(StatusCode::FORBIDDEN, "not_this_account");
 pub const LAST_WAY: Fail = Fail::new(StatusCode::CONFLICT, "last_way");
+pub const PASSKEY_ONLY: Fail = Fail::new(StatusCode::FORBIDDEN, "passkey_only");
 pub const NOT_HERE: Fail = Fail::new(StatusCode::FORBIDDEN, "not_here");
 pub const SIGNED_OUT: Fail = Fail::new(StatusCode::UNAUTHORIZED, "signed_out");
 pub const NOT_ALLOWED: Fail = Fail::new(StatusCode::FORBIDDEN, "not_allowed");
@@ -290,18 +291,38 @@ async fn owner(app: &App, page: &str) -> Result<AccountId, Fail> {
 /// That somebody signed in, in this browser, to the account of this page: what a change of its ways in asks for.
 /// A page alone is not enough, since anybody can make one for their own account and send it to somebody else, and
 /// whoever holds a device for a minute can make one for its owner.
+///
+/// Only a passkey proves it for an account that has one. A provider such as Google says no more than that this browser
+/// has a session with it, which whoever sits at an unlocked computer has too. For an account with no passkey it is the
+/// one proof there is, and it is not as good: the mail about the change says that nothing else was needed.
 #[derive(Serialize, Deserialize)]
 struct Proof {
     account: AccountId,
     /// The page it was given on, by its hash.
     page: [u8; 32],
+    /// An outside account proved it, and no passkey.
+    outside: bool,
+}
+
+/// What a browser showed of itself to change how an account signs in.
+pub struct Proven<'a> {
+    pub account: AccountId,
+    /// To spend on the change.
+    pub token: &'a str,
+    pub outside: bool,
 }
 
 /// Gives the browser the proof, to spend on one change.
-async fn prove(app: &App, account: AccountId, page: &str) -> Result<(HeaderName, String), Fail> {
+async fn prove(
+    app: &App,
+    account: AccountId,
+    page: &str,
+    outside: bool,
+) -> Result<(HeaderName, String), Fail> {
     let state = serde_json::to_string(&Proof {
         account,
         page: Sha256::digest(page.as_bytes()).into(),
+        outside,
     })
     .map_err(Fail::fault)?;
     let token = app.db.prove(page, &state).await?.ok_or(GONE)?;
@@ -309,19 +330,20 @@ async fn prove(app: &App, account: AccountId, page: &str) -> Result<(HeaderName,
 }
 
 /// The account of the page and the proof this browser holds for it.
-async fn proven<'a>(
-    app: &App,
-    headers: &'a HeaderMap,
-    page: &str,
-) -> Result<(AccountId, &'a str), Fail> {
+async fn proven<'a>(app: &App, headers: &'a HeaderMap, page: &str) -> Result<Proven<'a>, Fail> {
     let account = owner(app, page).await?;
     let token = cookie(headers, PROOF).ok_or(NOT_PROVEN)?;
     let kept = app.db.look("proof", token).await?.ok_or(NOT_PROVEN)?;
     let proof: Proof = serde_json::from_str(&kept).map_err(Fail::fault)?;
     let here: [u8; 32] = Sha256::digest(page.as_bytes()).into();
-    (proof.account == account && proof.page == here)
-        .then_some((account, token))
-        .ok_or(NOT_PROVEN)
+    if proof.account != account || proof.page != here {
+        return Err(NOT_PROVEN);
+    }
+    Ok(Proven {
+        account,
+        token,
+        outside: proof.outside,
+    })
 }
 
 /// What the account's person is told by mail.
@@ -334,8 +356,9 @@ pub enum Happened {
     OutsideRemoved(String),
 }
 
-/// Sends the notice on the side: what was done is done whether or not the mail leaves.
-pub fn tell(app: &App, account: AccountId, happened: Happened) {
+/// Sends the notice on the side: what was done is done whether or not the mail leaves. `only_outside` says that a
+/// sign-in with the outside provider was all that the change asked for.
+pub fn tell(app: &App, account: AccountId, happened: Happened, only_outside: bool) {
     let Some(mail) = app.mail.clone() else { return };
     let db = app.db.clone();
     let provider = app.outside.as_ref().map(|outside| outside.name.clone());
@@ -355,7 +378,8 @@ pub fn tell(app: &App, account: AccountId, happened: Happened) {
             Happened::OutsideRemoved(provider) => mail::Notice::OutsideRemoved(provider),
         };
         let language = Language::from_code(&info.language).unwrap_or(Language::English);
-        if let Err(error) = mail.notice(&info.email, language, notice).await {
+        let only = only_outside.then_some(provider.as_str());
+        if let Err(error) = mail.notice(&info.email, language, notice, only).await {
             tracing::warn!("a notice was not sent: {error:#}");
         }
     });

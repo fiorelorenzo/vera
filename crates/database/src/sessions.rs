@@ -3,7 +3,7 @@
 use crate::{Database, Result, secret, words::Word};
 use sqlx::types::Uuid;
 use std::time::Duration;
-use vera_protocol::{AccountId, DeviceKind, DeviceSession, SessionId};
+use vera_protocol::{AccountId, DeviceKind, DeviceSession, LetIn, SessionId};
 
 #[derive(Debug, Clone, Copy)]
 pub struct Session {
@@ -84,24 +84,53 @@ impl Database {
     }
 
     /// Signs out one device of `account`. Its connections are closed by whoever serves them, and the database takes back
-    /// the tokens of the account's runners in the same transaction. Says whether it was one of theirs.
-    pub async fn sign_out(&self, account: AccountId, session: SessionId) -> Result<bool> {
+    /// the tokens of the account's runners in the same transaction. `None` when it was not one of theirs; otherwise the
+    /// computers it had let in, which stay signed in.
+    pub async fn sign_out(
+        &self,
+        account: AccountId,
+        session: SessionId,
+    ) -> Result<Option<Vec<LetIn>>> {
         let done = sqlx::query("delete from session where id = $1 and account_id = $2")
             .bind(session.0)
             .bind(account.0)
             .execute(&self.gate)
             .await?;
-        Ok(done.rows_affected() == 1)
+        if done.rows_affected() == 0 {
+            return Ok(None);
+        }
+        Ok(Some(self.let_in_by(account, &[session.0]).await?))
     }
 
-    /// Signs out every device of `account` but `keep`, the same way.
-    pub async fn sign_out_others(&self, account: AccountId, keep: SessionId) -> Result<()> {
-        sqlx::query("delete from session where account_id = $1 and id <> $2")
-            .bind(account.0)
-            .bind(keep.0)
-            .execute(&self.gate)
-            .await?;
-        Ok(())
+    /// Signs out every device of `account` but `keep`, the same way. Gives the computers they had let in that are
+    /// still signed in.
+    pub async fn sign_out_others(&self, account: AccountId, keep: SessionId) -> Result<Vec<LetIn>> {
+        let gone: Vec<Uuid> = sqlx::query_scalar(
+            "delete from session where account_id = $1 and id <> $2 returning id",
+        )
+        .bind(account.0)
+        .bind(keep.0)
+        .fetch_all(&self.gate)
+        .await?;
+        self.let_in_by(account, &gone).await
+    }
+
+    async fn let_in_by(&self, account: AccountId, sessions: &[Uuid]) -> Result<Vec<LetIn>> {
+        let rows: Vec<(Uuid, String)> = sqlx::query_as(
+            "select id, name from session
+             where account_id = $1 and let_in_by = any($2) and expires_at > now() order by made_at, id",
+        )
+        .bind(account.0)
+        .bind(sessions)
+        .fetch_all(&self.gate)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(id, name)| LetIn {
+                id: SessionId(id),
+                name,
+            })
+            .collect())
     }
 }
 

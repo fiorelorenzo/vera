@@ -47,9 +47,24 @@ async fn an_invited_person_signs_in_on_two_devices_and_signing_one_out_ends_it_a
     );
     assert_eq!(listed.len(), 2);
 
+    // The phone let a computer in. Signing the phone out names it: it stays until its person says otherwise.
+    let (_, asked) = world
+        .api(
+            "POST",
+            "/api/join",
+            None,
+            Some(json!({ "name": "Server dello studio" })),
+        )
+        .await;
+    world.let_in(&phone.token, &asked["code"]).await;
+    let secret = json!({ "secret": asked["secret"] });
+    let (status, _) = world
+        .api("POST", "/api/join/session", None, Some(secret))
+        .await;
+    assert_eq!(status, 200);
     let other = devices.iter().find(|d| d["current"] == false).unwrap();
     let id = other["id"].as_str().unwrap();
-    let (status, _) = world
+    let (status, left) = world
         .api(
             "DELETE",
             &format!("/api/devices/{id}"),
@@ -57,7 +72,11 @@ async fn an_invited_person_signs_in_on_two_devices_and_signing_one_out_ends_it_a
             None,
         )
         .await;
-    assert_eq!(status, 204);
+    assert_eq!(status, 200);
+    assert_eq!(
+        left["computers"][0]["name"], "Server dello studio",
+        "{left}"
+    );
     // Its live connection ends at once, and its token opens nothing any more.
     time::timeout(Duration::from_secs(3), handset.closed())
         .await
@@ -80,10 +99,10 @@ async fn an_invited_person_signs_in_on_two_devices_and_signing_one_out_ends_it_a
     // All the others at once.
     let again = world.sign_in(&phone_tab, "Telefono di Luca", "phone").await;
     let mut handset = kit::Device::connect(&world.server, &again.token).await;
-    let (status, _) = world
+    let (status, left) = world
         .api("DELETE", "/api/devices", Some(&first.token), None)
         .await;
-    assert_eq!(status, 204);
+    assert_eq!((status, left), (200, json!({ "computers": [] })));
     handset.closed().await;
     assert_eq!(
         world

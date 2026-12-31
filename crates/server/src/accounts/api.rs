@@ -19,7 +19,7 @@ use vera_domain::{access, person};
 use vera_protocol::{
     Account, AccountId, Approve, Approved, AskJoin, DeviceKind, DeviceSession, Exchange, Invite,
     InviteId, JoinAsking, JoinCode, JoinSecret, JoinStarted, NewSession, OutsideAccount, Page,
-    PendingInvite, Refusal, SessionId, SpaceId,
+    PendingInvite, Refusal, SessionId, SignedOut, SpaceId,
 };
 
 /// Whoever holds the token of a session.
@@ -72,7 +72,7 @@ pub async fn exchange(
     }
     app.db.take("return", &body.code).await?.ok_or(GONE)?;
     let (_, token) = app.db.open_session(account, name, body.kind).await?;
-    tell(&app, account, Happened::DeviceSignedIn(name.into()));
+    tell(&app, account, Happened::DeviceSignedIn(name.into()), false);
     Ok(Json(NewSession { token, account }))
 }
 
@@ -104,23 +104,23 @@ pub async fn sign_out_this(State(app): State<App>, Signed(me): Signed) -> Result
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Signing another device out answers with the computers it had let in, which stay: whoever held it may have let in
+/// one of their own.
 pub async fn sign_out(
     State(app): State<App>,
     Person(me): Person,
     Path(id): Path<SessionId>,
-) -> Result<StatusCode, Fail> {
-    if !app.db.sign_out(me.account, id).await? {
-        return Err(UNKNOWN);
-    }
-    Ok(StatusCode::NO_CONTENT)
+) -> Result<Json<SignedOut>, Fail> {
+    let computers = app.db.sign_out(me.account, id).await?.ok_or(UNKNOWN)?;
+    Ok(Json(SignedOut { computers }))
 }
 
 pub async fn sign_out_others(
     State(app): State<App>,
     Person(me): Person,
-) -> Result<StatusCode, Fail> {
-    app.db.sign_out_others(me.account, me.id).await?;
-    Ok(StatusCode::NO_CONTENT)
+) -> Result<Json<SignedOut>, Fail> {
+    let computers = app.db.sign_out_others(me.account, me.id).await?;
+    Ok(Json(SignedOut { computers }))
 }
 
 /// A page to add a way of signing in, for the browser of this device.
@@ -189,7 +189,8 @@ pub async fn approve(
     Json(body): Json<Approve>,
 ) -> Result<Json<Approved>, Fail> {
     let name = app.db.approve(me.id, body.request).await?.ok_or(GONE)?;
-    tell(&app, me.account, Happened::ComputerLetIn(name.clone()));
+    let happened = Happened::ComputerLetIn(name.clone());
+    tell(&app, me.account, happened, false);
     Ok(Json(Approved { name }))
 }
 

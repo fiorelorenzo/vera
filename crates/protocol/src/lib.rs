@@ -89,6 +89,21 @@ pub struct DeviceSession {
     pub current: bool,
 }
 
+/// A computer that is still let in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct LetIn {
+    pub id: SessionId,
+    pub name: String,
+}
+
+/// What signing other devices out answers: the computers they had let in, which stay, for the person to decide about.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SignedOut {
+    pub computers: Vec<LetIn>,
+}
+
 /// What a person sees of their own account.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
