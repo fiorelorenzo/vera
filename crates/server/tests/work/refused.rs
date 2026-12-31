@@ -46,7 +46,11 @@ impl Fake {
             socket,
             holds: Vec::new(),
         };
-        fake.send(&FromRunner::Hello { protocol: VERSION }).await;
+        fake.send(&FromRunner::Hello {
+            protocol: VERSION,
+            missing: None,
+        })
+        .await;
         match fake.next().await {
             Some(ToRunner::Welcome { holds, .. }) => fake.holds = holds,
             other => panic!("expected a welcome, got {other:?}"),

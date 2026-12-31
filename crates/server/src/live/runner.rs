@@ -172,16 +172,20 @@ impl Link {
         mut notes: broadcast::Receiver<Note>,
     ) -> Result<std::convert::Infallible, End> {
         let first = time::timeout(HELLO_WITHIN, self.next()).await;
-        match first.map_err(|_| End::Left)?? {
-            Some(FromRunner::Hello { protocol }) if protocol >= VERSION => {}
+        let missing = match first.map_err(|_| End::Left)?? {
+            Some(FromRunner::Hello { protocol, missing }) if protocol >= VERSION => missing,
             Some(FromRunner::Hello { .. }) => {
                 let why = Refusal::Outdated;
                 self.send(&ToRunner::Refused { why }).await?;
                 return Err(End::Close(close_code::POLICY, "update the runner"));
             }
             _ => return Err(End::Close(close_code::POLICY, "hello comes first")),
-        }
-        if !self.db.connected(self.runner, self.line).await? {
+        };
+        if !self
+            .db
+            .connected(self.runner, self.line, missing.as_ref())
+            .await?
+        {
             return Err(End::Close(close_code::POLICY, "this computer was removed"));
         }
         let holds = turn!(self, self.db.holds(self.runner))?;

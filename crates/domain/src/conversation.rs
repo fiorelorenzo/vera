@@ -94,6 +94,9 @@ pub enum Did {
         error: bool,
         text: String,
     },
+    RunsLater {
+        files: Vec<String>,
+    },
     /// Something this app is too old to understand: the page says that something is there.
     Unknown,
 }
@@ -369,6 +372,9 @@ impl Conversation {
             ),
             What::Notice { error, text } => {
                 self.did(None, event.n, at, Did::Notice { error, text });
+            }
+            What::RunsLater { files } => {
+                self.did(None, event.n, at, Did::RunsLater { files });
             }
             What::Unknown => {
                 self.unread = true;

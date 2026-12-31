@@ -328,17 +328,18 @@ impl Database {
             Option<String>,
             Option<bool>,
             Option<i64>,
+            Option<String>,
         );
         let mut tx = self.seen_by(me).await?;
         let found: Option<Row> = sqlx::query_as(
-            "select c.progress, x.id, x.name, x.there, (extract(epoch from x.since) * 1000)::bigint
+            "select c.progress, x.id, x.name, x.there, (extract(epoch from x.since) * 1000)::bigint, x.missing
              from conversation c left join lateral computer_of(c.id) x on true
              where c.id = $1 and c.agent_id is not null",
         )
         .bind(conversation.0)
         .fetch_optional(&mut *tx)
         .await?;
-        let Some((progress, id, name, on, since)) = found else {
+        let Some((progress, id, name, on, since, missing)) = found else {
             return Ok(None);
         };
         let computer = id.zip(name).zip(on.zip(since));
@@ -347,6 +348,7 @@ impl Database {
             name,
             on,
             since,
+            missing: missing.and_then(|m| serde_json::from_str(&m).ok()),
         });
         // Nothing is going on in a computer that is off, whatever it last said.
         let progress: Progress = match (&computer, progress) {

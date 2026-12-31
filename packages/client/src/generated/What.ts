@@ -28,4 +28,4 @@ by: Where | null, } | { "what": "behind", running: Array<Running>, } | { "what":
 /**
  * As `provider/model`.
  */
-model: string | null, usage: Usage, paid: Paid | null, } | { "what": "notice", error: boolean, text: string, } | { "what": "unknown" };
+model: string | null, usage: Usage, paid: Paid | null, } | { "what": "notice", error: boolean, text: string, } | { "what": "runs_later", files: Array<string>, } | { "what": "unknown" };

@@ -42,7 +42,9 @@ create table computer (
 	line uuid,
 	seen_at timestamptz not null default now(),
 	-- Since when it has been on, or off.
-	since timestamptz not null default now()
+	since timestamptz not null default now(),
+	-- What it said it lacks to wall commands in, as the protocol writes it.
+	missing text check (octet_length(missing) <= 4096)
 );
 create index computer_account on computer (account_id);
 create index computer_on on computer (seen_at) where line is not null;
@@ -161,12 +163,14 @@ begin
 	return found;
 end $$;
 
--- The computer of a conversation, for whoever reads it: the others see its name and whether it is on, nothing else.
-create function computer_of(talk uuid) returns table (id uuid, name text, there boolean, since timestamptz)
+-- The computer of a conversation, for whoever of the space reads it: they see its name and whether it is on, nothing
+-- else. A guest sees the conversation and not where it runs.
+create function computer_of(talk uuid)
+	returns table (id uuid, name text, there boolean, since timestamptz, missing text)
 	language sql stable security definer set search_path = public, pg_temp
-	as $$ select c.id, c.name, c.line is not null, c.since
+	as $$ select c.id, c.name, c.line is not null, c.since, c.missing
 		from conversation t join computer c on c.id = t.computer_id
-		where t.id = talk and may_read(t.id, t.space_id, t.author_id, t.reach) $$;
+		where t.id = talk and may_read(t.id, t.space_id, t.author_id, t.reach) and my_role(t.space_id) <> 'guest' $$;
 
 create function my_name() returns text language sql stable security definer set search_path = public, pg_temp
 	as $$ select name from account where id = me() $$;
@@ -249,7 +253,7 @@ create policy unmade on opening for delete to vera_app using (
 );
 
 grant select, insert, delete on agent, agent_limit to vera_app;
-grant select (id, account_id, name, line, since) on computer to vera_app;
+grant select (id, account_id, name, line, since, missing) on computer to vera_app;
 grant select, insert, update, delete on computer to vera_gate;
 grant update (computer_id, lease, reported, progress) on conversation to vera_app;
 grant select, insert on command, request, detail to vera_app;
@@ -297,7 +301,7 @@ begin
 	return null;
 end $$;
 create trigger tell_there after insert or delete on computer for each row execute function tell_computer();
-create trigger tell_changed after update of name, line, since on computer for each row execute function tell_computer();
+create trigger tell_changed after update of name, line, since, missing on computer for each row execute function tell_computer();
 
 create function tell_agent() returns trigger language plpgsql as $$
 declare

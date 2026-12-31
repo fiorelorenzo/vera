@@ -15,7 +15,7 @@ use std::time::Duration;
 use vera_domain::access::Action;
 use vera_protocol::{
     AccountId, ActionId, AgentId, Author, ComputerId, ConversationId, Ending, How, LONGEST_MESSAGE,
-    MessageId, Piece, Progress, Refusal, RequestId, What,
+    MessageId, Missing, Piece, Progress, Refusal, RequestId, What,
     runner::{Hold, LONGEST_SHORT, LONGEST_WHOLE, Order, Part, Report},
 };
 
@@ -57,15 +57,27 @@ impl Database {
         }))
     }
 
-    /// The computer is on, held by the connection `line`. A connection it had before is let go.
-    pub async fn connected(&self, runner: Runner, line: Uuid) -> Result<bool> {
+    /// The computer is on, held by the connection `line`, and lacks `missing` to wall commands in. A connection it
+    /// had before is let go.
+    pub async fn connected(
+        &self,
+        runner: Runner,
+        line: Uuid,
+        missing: Option<&Missing>,
+    ) -> Result<bool> {
+        let missing = missing
+            .map(serde_json::to_string)
+            .transpose()
+            .ok()
+            .flatten();
         let done = sqlx::query(
             "update computer set line = $2, seen_at = now(),
-                 since = case when line is null then now() else since end
+                 since = case when line is null then now() else since end, missing = $3
              where id = $1",
         )
         .bind(runner.computer.0)
         .bind(line)
+        .bind(missing)
         .execute(&self.gate)
         .await?;
         Ok(done.rows_affected() == 1)

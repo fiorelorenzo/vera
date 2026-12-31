@@ -525,6 +525,7 @@ impl Conversation {
             self.stopping = true;
         } else {
             self.finish(Ending::Stopped);
+            self.settle_words();
         }
     }
 
@@ -824,10 +825,14 @@ impl Conversation {
             // What was read is told by `Heard`, and the queue by the server.
             Event::Waiting { .. } => {}
             Event::Behind(running) => self.behind(running),
-            Event::Notice { error, text } => self.add(What::Notice {
-                error,
-                text: shortened(&clean(&text), LONGEST_SHORT).0,
-            }),
+            Event::Notice { error, text } => {
+                self.add(What::Notice {
+                    error,
+                    text: shortened(&clean(&text), LONGEST_SHORT).0,
+                });
+                // The engine says so when it gives up on words.
+                self.settle_words();
+            }
             Event::Settled(turn) => {
                 let how = match turn.ending {
                     Ending::Stopped => Ending::Stopped,
@@ -835,6 +840,7 @@ impl Conversation {
                 };
                 self.finish(how);
                 self.withdraw_requests();
+                self.settle_words();
                 self.add(What::Turn {
                     ending: turn.ending,
                     error: turn.error.map(|e| shortened(&clean(&e), LONGEST_SHORT).0),
@@ -933,6 +939,42 @@ impl Conversation {
             Ok(running) => self.behind(running),
             // A process that is ending says so by itself.
             Err(error) => tracing::debug!("{}: {error}", self.id.0),
+        }
+    }
+
+    /// Says what became of the words the agent will not say anything about: the work they were in was stopped, or the
+    /// engine gave up on them.
+    fn settle_words(&mut self) {
+        let lost: Vec<MessageId> = self
+            .book
+            .words
+            .keys()
+            .filter(|message| {
+                // Only once their order is done: until then they may not have reached the engine yet.
+                self.book.done.contains(&ActionId(message.0))
+                    && matches!(
+                        self.engine.holds_words(self.person, self.id, message.0),
+                        Ok(false)
+                    )
+            })
+            .copied()
+            .collect();
+        if lost.is_empty() {
+            return;
+        }
+        let saved = match self.engine.saved(self.person, self.id) {
+            Ok(saved) => saved,
+            Err(error) => return tracing::warn!("{}: {error}", self.id.0),
+        };
+        for message in lost {
+            let Some(word) = self.book.words.remove(&message) else {
+                continue;
+            };
+            let read = saved.words.iter().filter(|s| **s == word.text).count() > word.before;
+            self.add(match read {
+                true => What::Heard { message },
+                false => What::Unread { message },
+            });
         }
     }
 

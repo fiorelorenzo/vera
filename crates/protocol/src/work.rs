@@ -72,6 +72,26 @@ pub enum Mark {
     Picture(String),
 }
 
+/// Why what runs on a computer is not walled in. Each command and each write is then asked first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "missing", rename_all = "snake_case")]
+#[ts(export)]
+pub enum Missing {
+    /// Linux.
+    Bubblewrap,
+    /// The system did not let the wall be made.
+    Refused {
+        why: String,
+    },
+    /// Commands are not walled in on this system yet.
+    System {
+        system: String,
+    },
+    Off,
+    #[serde(other)]
+    Unknown,
+}
+
 /// A computer of the person that runs agents.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -82,6 +102,8 @@ pub struct Computer {
     /// Since when it has been on, or off. Milliseconds since 1970.
     #[ts(type = "number")]
     pub since: i64,
+    /// The protection this computer said it lacks when it last connected.
+    pub missing: Option<Missing>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

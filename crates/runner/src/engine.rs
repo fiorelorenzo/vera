@@ -350,6 +350,19 @@ impl Engine {
         Ok(())
     }
 
+    /// Whether the words of this id are still the engine's to bring to the agent: not once what omp saved holds them,
+    /// nor once they were given up.
+    pub fn holds_words(
+        &self,
+        person: AccountId,
+        conversation: ConversationId,
+        id: Uuid,
+    ) -> Result<bool, Error> {
+        Ok(self
+            .find(person, conversation)?
+            .is_some_and(|c| locked(&c.journal).pending.iter().any(|w| w.id == Some(id))))
+    }
+
     /// Takes back the words of this id if the agent has not read them. False when it has.
     pub async fn withdraw(
         &self,
@@ -484,7 +497,9 @@ impl Engine {
             j.helpers.clear();
             j.lost = 0;
             j.waiting = false;
-            waiting.iter().for_each(|text| j.forget(text));
+            // What the agent had not read is dropped with the work, also when omp did not say it was waiting. What
+            // it read is in what omp saved.
+            j.pending.clear();
             if live.is_none() {
                 j.notes.clear();
             }

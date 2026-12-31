@@ -6427,6 +6427,7 @@ dependencies = [
  "vera-database",
  "vera-device",
  "vera-domain",
+ "vera-omp",
  "vera-protocol",
  "webauthn-rs",
 ]

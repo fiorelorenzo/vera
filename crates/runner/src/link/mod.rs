@@ -370,7 +370,11 @@ async fn session(server: &Server, out: &Out, news: &mpsc::Sender<FromLine>) -> O
     };
     let (mut sink, mut stream) = socket.split();
     let (line, mut leaving) = mpsc::channel(LEAVING);
-    let hello = FromRunner::Hello { protocol: VERSION };
+    let hello = FromRunner::Hello {
+        protocol: VERSION,
+        // Commands are not walled in yet, and each is asked: nothing to say until a wall can be missing.
+        missing: None,
+    };
     if line.try_send(hello).is_err() {
         return Over::Lost;
     }

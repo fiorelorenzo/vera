@@ -33,6 +33,7 @@ export type { HelperState } from "./generated/HelperState";
 export type { How } from "./generated/How";
 export type { Look } from "./generated/Look";
 export type { Mark } from "./generated/Mark";
+export type { Missing } from "./generated/Missing";
 export type { Now } from "./generated/Now";
 export type { Paid } from "./generated/Paid";
 export type { Pending } from "./generated/Pending";
