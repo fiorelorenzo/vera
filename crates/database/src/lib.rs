@@ -3,17 +3,48 @@
 //! What people write is read and written through [`Database::seen_by`], where the database itself hides everything the
 //! account may not see. A forgotten condition in a query then returns less, never somebody else's rows.
 
+mod answers;
+mod conversations;
+#[cfg(test)]
+#[path = "../tests/it/fresh.rs"]
+mod fresh;
+mod notes;
+mod openings;
 mod people;
+mod roles;
+mod sessions;
+#[cfg(test)]
+mod walls;
+mod words;
 
+pub use conversations::Page;
+pub use notes::{Listener, Note};
+use roles::{APP, GATE};
+pub use sessions::{Session, SessionId};
 pub use sqlx::postgres::PgConnectOptions;
-use sqlx::{AssertSqlSafe, ConnectOptions, PgPool, Postgres, Transaction, postgres::PgPoolOptions};
-use vera_protocol::AccountId;
+use sqlx::{ConnectOptions, PgPool, Postgres, Transaction, postgres::PgPoolOptions};
+use std::time::Duration;
+use vera_domain::access::{self, Action, Who};
+use vera_protocol::{AccountId, Reach, Refusal};
+
+/// The tests of this crate use their own address like any other program.
+#[cfg(test)]
+extern crate self as vera_database;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    /// The answer to a request that cannot be done, as whoever asked is told.
+    #[error("refused: {0:?}")]
+    No(Refusal),
     /// The rules of the database do not allow it to this account.
     #[error("not allowed here")]
     Refused,
+    /// A role of the server exists with more power than it may have.
+    #[error("the role {0} of the database has more power than it may have")]
+    Role(&'static str),
+    /// No connection came free in time. The same request can be made again.
+    #[error("the database is busy")]
+    Busy,
     /// It exists already, or breaks another rule of the table.
     #[error("not possible: {0}")]
     Conflict(String),
@@ -25,6 +56,9 @@ pub enum Error {
 
 impl From<sqlx::Error> for Error {
     fn from(error: sqlx::Error) -> Self {
+        if matches!(error, sqlx::Error::PoolTimedOut) {
+            return Self::Busy;
+        }
         let known = error.as_database_error().and_then(|e| {
             let code = e.code()?;
             match &*code {
@@ -42,6 +76,15 @@ impl From<sqlx::Error> for Error {
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
+/// The first wall: [`access::allows`]. The tests of the second one take it down, to see that it holds alone.
+fn may(who: Who, reach: Reach, action: Action) -> bool {
+    #[cfg(test)]
+    if walls::FIRST_IS_DOWN.get() {
+        return true;
+    }
+    access::allows(who, reach, action)
+}
+
 /// The passwords of the two roles that log in.
 #[derive(Clone)]
 pub struct Passwords {
@@ -49,37 +92,11 @@ pub struct Passwords {
     pub app: String,
 }
 
-const GATE: &str = "vera_gate";
-const APP: &str = "vera_app";
-
 /// Makes the roles and brings the tables up to date. `admin` may create roles; the server never uses it.
 pub async fn migrate(admin: &PgConnectOptions, passwords: &Passwords) -> Result<()> {
-    let mut db = admin.connect().await?;
-    for role in ["vera_keeper", GATE, APP] {
-        let there: bool =
-            sqlx::query_scalar("select exists (select from pg_roles where rolname = $1)")
-                .bind(role)
-                .fetch_one(&mut db)
-                .await?;
-        if !there {
-            sqlx::query(AssertSqlSafe(format!("create role {role}")))
-                .execute(&mut db)
-                .await?;
-        }
-    }
-    sqlx::query("grant vera_keeper to current_user")
-        .execute(&mut db)
-        .await?;
-    for (role, password) in [(GATE, &passwords.gate), (APP, &passwords.app)] {
-        // Postgres takes no parameter here, so it writes the quoted command itself.
-        let command: String =
-            sqlx::query_scalar("select format('alter role %I login password %L', $1, $2)")
-                .bind(role)
-                .bind(password)
-                .fetch_one(&mut db)
-                .await?;
-        sqlx::query(AssertSqlSafe(command)).execute(&mut db).await?;
-    }
+    // Our own client would log the statements that set the passwords.
+    let mut db = admin.clone().disable_statement_logging().connect().await?;
+    roles::set_up(&mut db, passwords).await?;
     sqlx::migrate!().run(&mut db).await?;
     Ok(())
 }
@@ -98,6 +115,8 @@ impl Database {
         let pool = |role, password: &str, most| {
             PgPoolOptions::new()
                 .max_connections(most)
+                // Past this a request is told to come back later.
+                .acquire_timeout(Duration::from_secs(10))
                 .connect_with(place.clone().username(role).password(password))
         };
         Ok(Self {
@@ -108,7 +127,15 @@ impl Database {
 
     /// Everything read and written in it is what `account` may see and do.
     pub async fn seen_by(&self, account: AccountId) -> Result<Transaction<'static, Postgres>> {
-        let mut tx = self.app.begin().await?;
+        self.seen_in("begin", account).await
+    }
+
+    async fn seen_in(
+        &self,
+        begin: &'static str,
+        account: AccountId,
+    ) -> Result<Transaction<'static, Postgres>> {
+        let mut tx = self.app.begin_with(begin).await?;
         sqlx::query("select set_config('app.account', $1, true)")
             .bind(account.0.to_string())
             .execute(&mut *tx)

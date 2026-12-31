@@ -14,6 +14,17 @@ pnpm build
 
 It installs what is missing and builds everything: the interface, the app, the server and the runner. `pnpm check` and `pnpm test` are what a pull request must pass; the tests start a Postgres in Docker and drive the gallery in the Chrome you have installed. `pnpm dev` opens the app. Until sign-in exists, a development build connects to the server named by `VERA_SERVER` (`http://127.0.0.1:…`) as the holder of `VERA_TOKEN`.
 
+To run a server, give a Postgres and its passwords in the environment, then open an account for yourself: there is no sign-in yet, and this command on the server's machine stands in for it.
+
+```sh
+export VERA_GATE_PASSWORD=... VERA_APP_PASSWORD=... VERA_DATABASE=postgres://127.0.0.1:5432/vera
+VERA_ADMIN_DATABASE=postgres://postgres:...@127.0.0.1:5432/vera cargo run -p vera-server -- migrate
+cargo run -p vera-server -- serve
+cargo run -p vera-server -- dev-session --name "Luca Ferri" --email luca@example.com
+```
+
+The last one prints a token. A device connects to `ws://127.0.0.1:8740/live` with `Authorization: Bearer <token>`.
+
 |Folder|What it is|
 |---|---|
 |`crates/protocol`|What the app, the server and the runner say to each other. The types of the interface are made from it|
@@ -48,6 +59,7 @@ The risky parts were tried one at a time before starting, in `spikes/`. A trial 
 |[`spikes/08-one-app`](spikes/08-one-app/README.md)|Can one interface run on desktops and phones with Tauri?|Yes, on Windows, macOS, Linux and phones: 120 pictures a second on a real Pixel. A cheap phone is still to measure|
 |[`spikes/09-watch-browser`](spikes/09-watch-browser/README.md)|Can a person watch and use the agent's browser from a phone?|Yes, without a remote desktop. A touch shows its effect in 0.13 seconds on 4G, and the page scrolls as the phone's own|
 |[`spikes/10-learned-sites`](spikes/10-learned-sites/README.md)|Can the agent learn the sites people use, and share it safely?|Yes, where things are hard to find: half the time, and a cheap model goes from 7 to 11 right of 12. A simple site gains nothing|
+|[`spikes/11-provider-accounts`](spikes/11-provider-accounts/README.md)|Can a service of ours sign a person in to every provider omp supports, seal the credentials and give runners a token that can be taken back?|Yes, with a service of our own on omp's library: its broker and gateway cannot keep two people apart. Every kind of sign-in against stand-ins, Claude and ChatGPT with real plans|
 
 The first Vera, a self-hosted assistant, lives on the [`legacy`](https://github.com/letsrebase/vera/tree/legacy) branch and gets urgent fixes only. The two share the repository and its history, and no code.
 

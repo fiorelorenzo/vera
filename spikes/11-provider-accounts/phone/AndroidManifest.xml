@@ -1,0 +1,11 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.example.catchreturn">
+	<uses-permission android:name="android.permission.INTERNET" />
+	<application android:label="Catch" android:usesCleartextTraffic="true">
+		<activity android:name=".Main" android:exported="true" android:launchMode="singleTask">
+			<intent-filter>
+				<action android:name="android.intent.action.MAIN" />
+				<category android:name="android.intent.category.LAUNCHER" />
+			</intent-filter>
+		</activity>
+	</application>
+</manifest>
