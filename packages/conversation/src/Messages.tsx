@@ -4,8 +4,8 @@ import { memo } from "react";
 import look from "./Messages.module.css";
 
 const all = words({
-	it: { you: "Tu", writing: "Sta scrivendo", stopped: "Interrotto", failed: "Non riuscito" },
-	en: { you: "You", writing: "Writing", stopped: "Stopped", failed: "Failed" },
+	it: { you: "Tu", writing: "Sta scrivendo", stopped: "Interrotto", failed: "Non riuscito", waiting: "In attesa" },
+	en: { you: "You", writing: "Writing", stopped: "Stopped", failed: "Failed", waiting: "Waiting" },
 });
 
 /** The words of the person on the right, on the colour of the agent. The agent's own stay on the ground. */
@@ -24,13 +24,13 @@ const Row = memo(function Row({ message, agent }: { message: Message; agent: str
 	const say = useWords(all);
 	const mine = message.author.kind === "person";
 	const writing = message.state === "writing";
-	const how = message.state === "writing" ? "done" : message.state.over;
+	const how = typeof message.state === "string" ? message.state : message.state.over;
 	return (
 		<li className={mine ? look.mine : look.theirs} aria-busy={writing}>
 			<span className={look.author}>{mine ? say.you : agent}</span>
 			<p>{message.text}</p>
 			{writing && <span className={look.writing} role="img" aria-label={say.writing} />}
-			{how !== "done" && <span className={look.ending}>{say[how]}</span>}
+			{how !== "done" && how !== "writing" && <span className={look.ending}>{say[how]}</span>}
 		</li>
 	);
 });

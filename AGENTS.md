@@ -18,8 +18,10 @@
 - A migration that is on `main` is never edited: add another. Its tables belong to `vera_keeper`. A new function is revoked from `public` and granted to who calls it.
 - The roles belong to the whole Postgres cluster and not to one database: a cluster holds one installation.
 - Several server processes may run. What a device has to hear of is told by a trigger of the table with `pg_notify`, ids and numbers only, and read again for each device as its person. An agent's answer is written through `begin`, `piece` and `end` of `Database`.
-- **The protocol is Rust.** Change `crates/protocol`, run `pnpm types`, commit what it writes. `packages/client/src/generated` is never edited.
+- **The protocol is Rust.** Change `crates/protocol`, or a type the page reads in `crates/domain` or `crates/device`, run `pnpm types`, commit what it writes. `packages/client/src/generated` is never edited.
 - The omp the product runs is `vera_omp::VERSION`, exactly that one.
+- When that version changes, run `bun scripts/omp-settings.mjs` (by hand, with bun's own binary), compare with the data file of before (`cargo run -p vera-settings --example compare -- <before.json>`) and give the new settings their line in `crates/settings/data/classification.jsonl`. One without a line stays hidden.
+- That omp reads what the product writes is proved with the real binary: `OMP_BIN=<omp> cargo test -p vera-settings --test omp -- --ignored`, free.
 - No component writes a colour or a size: they are tokens in `packages/ui/src/tokens.css`. Every text is in Italian and English, beside the component that shows it, through `words`.
 - Comments say why, not what. A type or a test is better than a comment.
 

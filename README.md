@@ -12,7 +12,7 @@ You need [Rust](https://rustup.rs), [Node.js](https://nodejs.org) 24 or later wi
 pnpm build
 ```
 
-It installs what is missing and builds everything: the interface, the app, the server and the runner. `pnpm check` and `pnpm test` are what a pull request must pass; the tests start a Postgres in Docker. `pnpm dev` opens the app.
+It installs what is missing and builds everything: the interface, the app, the server and the runner. `pnpm check` and `pnpm test` are what a pull request must pass; the tests start a Postgres in Docker. `pnpm dev` opens the app. Until sign-in exists, a development build connects to the server named by `VERA_SERVER` (`http://127.0.0.1:…`) as the holder of `VERA_TOKEN`.
 
 To run a server, give a Postgres and its passwords in the environment, then open an account for yourself: there is no sign-in yet, and this command on the server's machine stands in for it.
 
@@ -32,7 +32,9 @@ The last one prints a token. A device connects to `ws://127.0.0.1:8740/live` wit
 |`crates/database`|Postgres: tables, roles, and the one way in|
 |`crates/server`|The server|
 |`crates/omp`|Drives omp, the engine of every agent|
+|`crates/settings`|omp's settings as the product offers them: who sees each, what wins, and the file omp reads|
 |`crates/runner`|Runs a person's agents on one computer|
+|`crates/device`|What the app keeps on the desktop and the phone: the encrypted copy of the conversations, the connection and what waits to leave|
 |`packages/client`|The door between the interface and the Rust core|
 |`packages/ui`|Tokens and shared components|
 |`packages/conversation`|A conversation on the screen|
