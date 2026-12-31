@@ -13,7 +13,7 @@ use tokio::{net::TcpStream, time};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async, tungstenite::Message};
 
 /// Long enough for a busy machine; a wait that reaches it has failed.
-const PATIENCE: Duration = Duration::from_secs(20);
+pub const PATIENCE: Duration = Duration::from_secs(20);
 
 /// Where Chrome is, unless CHROME_BIN says it.
 fn chrome() -> String {
@@ -159,6 +159,18 @@ impl Browser {
         self.call("Page.enable", json!({}), Some(&session)).await;
         self.call("WebAuthn.enable", json!({}), Some(&session))
             .await;
+        let authenticator = self.authenticator(&session).await;
+        let tab = Tab {
+            context,
+            session,
+            authenticator,
+        };
+        // Whatever the machine speaks: a test that means Italian says so.
+        self.look(&tab, "en", false, 1280).await;
+        tab
+    }
+
+    async fn authenticator(&mut self, session: &str) -> String {
         let options = json!({
             "protocol": "ctap2",
             "transport": "internal",
@@ -171,18 +183,21 @@ impl Browser {
             .call(
                 "WebAuthn.addVirtualAuthenticator",
                 json!({ "options": options }),
-                Some(&session),
+                Some(session),
             )
             .await;
-        let authenticator = added["authenticatorId"].as_str().unwrap().to_string();
-        let tab = Tab {
-            context,
-            session,
-            authenticator,
-        };
-        // Whatever the machine speaks: a test that means Italian says so.
-        self.look(&tab, "en", false, 1280).await;
-        tab
+        added["authenticatorId"].as_str().unwrap().to_string()
+    }
+
+    /// The person puts away what kept their passkeys and takes up a new, empty one.
+    pub async fn replace_authenticator(&mut self, tab: &mut Tab) {
+        self.call(
+            "WebAuthn.removeVirtualAuthenticator",
+            json!({ "authenticatorId": tab.authenticator }),
+            Some(&tab.session),
+        )
+        .await;
+        tab.authenticator = self.authenticator(&tab.session).await;
     }
 
     /// The passkeys of one person arrive on another device of theirs, as a synced passkey does.
@@ -269,7 +284,8 @@ impl Browser {
     /// Waits until `condition` holds in the page. The page may be on its way to another one meanwhile.
     pub async fn until(&mut self, tab: &Tab, condition: &str) {
         let asked = json!({ "expression": format!("Boolean({condition})"), "returnByValue": true });
-        for _ in 0..200 {
+        let start = time::Instant::now();
+        while start.elapsed() < PATIENCE {
             let answer = self
                 .ask("Runtime.evaluate", asked.clone(), Some(&tab.session))
                 .await;

@@ -2,7 +2,7 @@
 //! `smtps://user:password@smtp.example.com` or `smtp://smtp.example.com:587?tls=required`, and VERA_MAIL_FROM. Without
 //! encryption only towards this machine itself: a mail carries the link that opens an account.
 
-use crate::{config, words::Language};
+use crate::{accounts::pages::escape, config, words::Language};
 use anyhow::{Context, bail};
 use lettre::{
     Address, AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor,
@@ -17,6 +17,32 @@ const PATIENCE: Duration = Duration::from_secs(20);
 pub struct Mail {
     transport: AsyncSmtpTransport<Tokio1Executor>,
     from: Mailbox,
+}
+
+/// What happened to an account that its person has to know of: if it was not them, this mail is how they learn.
+pub enum Notice<'a> {
+    Device(&'a str),
+    Computer(&'a str),
+    PasskeyAdded,
+    PasskeyRemoved,
+    OutsideAdded(&'a str),
+    OutsideRemoved(&'a str),
+}
+
+/// A name that a person chose, as it is written in a mail: a mail program makes a link of anything that looks like
+/// one, so that a name could be a way to somewhere else. A character of no width between its parts stops that and
+/// changes nothing to the eye.
+pub fn inert(name: &str) -> String {
+    const JOINER: char = '\u{2060}';
+    let mut written = String::with_capacity(name.len());
+    for c in name.chars() {
+        match c {
+            '.' | ':' | '/' => written.extend([JOINER, c, JOINER]),
+            '@' => written.extend([JOINER, c, JOINER]),
+            c => written.push(c),
+        }
+    }
+    written
 }
 
 /// The team somebody is invited to, and who invites them.
@@ -67,10 +93,10 @@ impl Mail {
         link: &str,
     ) -> anyhow::Result<()> {
         let words = language.words();
-        let to: Address = to.parse().context("not a mail address")?;
         let (subject, said) = match team {
             Some(team) => {
-                let fill = |text: &str| text.replace("{by}", team.by).replace("{space}", team.name);
+                let (by, space) = (inert(team.by), inert(team.name));
+                let fill = |text: &str| text.replace("{by}", &by).replace("{space}", &space);
                 (fill(words.mail_team_subject), fill(words.mail_team))
             }
             None => (words.mail_account_subject.into(), words.mail_account.into()),
@@ -80,11 +106,68 @@ impl Mail {
             words.mail_open, words.mail_lasts
         );
         let html = format!(
-            "<!doctype html><html lang=\"{}\"><body><p>{}</p><p><a href=\"{link}\">{}</a></p><p>{}</p></body></html>",
-            language.code(),
-            crate::accounts::pages::escape(&said),
+            "<p>{}</p><p><a href=\"{link}\">{}</a></p><p>{}</p>",
+            escape(&said),
             words.mail_open,
-            crate::accounts::pages::escape(words.mail_lasts),
+            escape(words.mail_lasts),
+        );
+        self.send(to, language, subject, plain, &html).await
+    }
+
+    /// Tells the person of an account that a device joined it or that the ways into it changed, and what to do if it
+    /// was not them.
+    pub async fn notice(
+        &self,
+        to: &str,
+        language: Language,
+        notice: Notice<'_>,
+    ) -> anyhow::Result<()> {
+        let words = language.words();
+        let (subject, said) = match notice {
+            Notice::Device(name) => (
+                words.notice_device_subject,
+                words.notice_device.replace("{name}", &inert(name)),
+            ),
+            Notice::Computer(name) => (
+                words.notice_device_subject,
+                words.notice_computer.replace("{name}", &inert(name)),
+            ),
+            Notice::PasskeyAdded => (words.notice_ways_subject, words.notice_passkey_added.into()),
+            Notice::PasskeyRemoved => (
+                words.notice_ways_subject,
+                words.notice_passkey_removed.into(),
+            ),
+            Notice::OutsideAdded(provider) => (
+                words.notice_ways_subject,
+                words.notice_outside_added.replace("{provider}", provider),
+            ),
+            Notice::OutsideRemoved(provider) => (
+                words.notice_ways_subject,
+                words.notice_outside_removed.replace("{provider}", provider),
+            ),
+        };
+        let plain = format!("{said}\n\n{}\n", words.notice_not_you);
+        let html = format!(
+            "<p>{}</p><p>{}</p>",
+            escape(&said),
+            escape(words.notice_not_you)
+        );
+        self.send(to, language, subject.into(), plain, &html).await
+    }
+
+    /// One mail, in plain text and in simple HTML.
+    async fn send(
+        &self,
+        to: &str,
+        language: Language,
+        subject: String,
+        plain: String,
+        body: &str,
+    ) -> anyhow::Result<()> {
+        let to: Address = to.parse().context("not a mail address")?;
+        let html = format!(
+            "<!doctype html><html lang=\"{}\"><body>{body}</body></html>",
+            language.code()
         );
         let message = Message::builder()
             .from(self.from.clone())

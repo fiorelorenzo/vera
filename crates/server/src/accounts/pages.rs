@@ -2,7 +2,7 @@
 //! terms and of privacy, whose texts are not written yet. They are pages, not a web client. Their look is the one of
 //! the app, from the same tokens, and they load nothing from anywhere else.
 
-use super::{Fail, ForAccount, is_challenge};
+use super::{Fail, is_challenge, is_token, owner, proven};
 use crate::{
     App,
     words::{Language, Words},
@@ -12,9 +12,10 @@ use axum::{
     http::{HeaderMap, StatusCode, header},
     response::{Html, IntoResponse, Response},
 };
+use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
 use serde::Deserialize;
 use std::fmt::Write;
-use vera_database::Invitation;
+use vera_database::{AccountInfo, Invitation, Ways};
 use vera_protocol::{APP_SCHEME, Role};
 
 const TOKENS: &str = include_str!("../../../../packages/ui/src/tokens.css");
@@ -32,7 +33,7 @@ const LATIN_EXT: &[u8] = include_bytes!(
 pub enum Said {
     BackToApp,
     NowSignIn,
-    WayAdded,
+    WaysChanged,
 }
 
 impl Said {
@@ -40,13 +41,13 @@ impl Said {
         match self {
             Self::BackToApp => words.back_to_app,
             Self::NowSignIn => words.now_sign_in,
-            Self::WayAdded => words.way_added,
+            Self::WaysChanged => words.ways_changed,
         }
     }
 }
 
 /// The refusals a page can be told of, with what to do about each.
-fn problems(words: &Words) -> [(&'static str, &'static str); 15] {
+fn problems(words: &Words) -> [(&'static str, &'static str); 19] {
     [
         ("gone", words.gone),
         ("taken", words.taken),
@@ -61,6 +62,10 @@ fn problems(words: &Words) -> [(&'static str, &'static str); 15] {
         ("outside_unverified", words.outside_unverified),
         ("outside_elsewhere", words.outside_elsewhere),
         ("outside_already", words.outside_already),
+        ("not_proven", words.not_proven),
+        ("not_this_account", words.not_this_account),
+        ("last_way", words.last_way),
+        ("already_here", words.already_here),
         ("not_here", words.not_here),
         ("fault", words.fault),
     ]
@@ -232,7 +237,7 @@ pub async fn invitation(
     page(language, StatusCode::OK, &title, &data, &main)
 }
 
-/// The card says who pays, what the team sees and what stays private, before anything is accepted.
+/// The card says what the team sees and what stays private, before anything is accepted.
 fn invited(words: &Words, invitation: &Invitation, outside: Option<&str>) -> (String, String) {
     let email = invitation.email.as_str();
     let (title, sub, lines) = match &invitation.team {
@@ -256,14 +261,7 @@ fn invited(words: &Words, invitation: &Invitation, outside: Option<&str>) -> (St
                     .invited_by
                     .replace("{by}", &team.by)
                     .replace("{email}", email),
-                vec![
-                    (people, Some(role)),
-                    (
-                        words.pays.replace("{space}", &team.name),
-                        Some(words.pays_detail),
-                    ),
-                    (sees.into(), Some(words.stays_yours)),
-                ],
+                vec![(people, Some(role)), (sees.into(), Some(words.stays_yours))],
             )
         }
         None => (
@@ -363,8 +361,8 @@ pub struct AccountPage {
     page: String,
 }
 
-/// Adding a way to sign in, on the page that a device asked for. The address of the account is on it: a link somebody
-/// else sent would name an account that is not the reader's.
+/// The ways of signing in to an account, on the page that a device asked for. Until somebody signs in to that account
+/// here, it shows nothing of it and offers nothing but that.
 pub async fn account(
     State(app): State<App>,
     Query(query): Query<AccountPage>,
@@ -382,35 +380,120 @@ pub async fn account(
             None,
         )
     };
-    let found = async {
-        let Some(kept) = app.db.look("page", &query.page).await? else {
-            return Ok(None);
-        };
-        let Ok(ForAccount { account }) = serde_json::from_str(&kept) else {
-            return Ok(None);
-        };
-        app.db.account(account).await
+    if !is_token(&query.page) || owner(&app, &query.page).await.is_err() {
+        return over();
+    }
+    let outside = app.outside.as_ref().map(|outside| outside.name.as_str());
+    let (title, mut main) = match proven(&app, &headers, &query.page).await {
+        Ok((account, _)) => {
+            let found = async { Ok((app.db.account(account).await?, app.db.ways(account).await?)) };
+            let (info, ways): (Option<AccountInfo>, Ways) = match found.await {
+                Ok(found) => found,
+                Err(error) => return broken(language, error),
+            };
+            let Some(info) = info else { return over() };
+            let issuer = app.outside.as_ref().map(|outside| outside.issuer());
+            (
+                words.ways_title,
+                signed(words, &info, &ways, issuer.zip(outside)),
+            )
+        }
+        Err(_) => (words.confirm_title, unproven(words, outside)),
     };
-    let info = match found.await {
-        Ok(Some(info)) => info,
-        Ok(None) => return over(),
-        Err(error) => return broken(language, error),
+    outcomes(&mut main, words, Said::WaysChanged);
+    let data = attribute("page", &query.page);
+    page(language, StatusCode::OK, title, &data, &main)
+}
+
+/// Before anybody has signed in: no word of whose page it is.
+fn unproven(words: &Words, outside: Option<&str>) -> String {
+    let mut main = String::from("<section id=\"start\">\n");
+    heading(&mut main, words.confirm_title, Some(words.confirm_detail));
+    main.push_str("<div class=\"actions\">\n");
+    button(&mut main, "prove", true, words.with_passkey);
+    if let Some(provider) = outside {
+        let text = words.continue_with.replace("{provider}", provider);
+        button(&mut main, "prove-outside", false, &text);
+    }
+    main.push_str("</div>\n");
+    add!(
+        main,
+        "<p class=\"fine\">{}</p>\n",
+        escape(words.confirm_lost)
+    );
+    main.push_str("</section>\n");
+    main
+}
+
+/// One way of signing in, as its row shows it.
+struct Way<'a> {
+    name: &'a str,
+    /// When it was added and, for a passkey, last used: already HTML.
+    when: String,
+    /// The attribute of its button that says which it is, and its value.
+    which: (&'static str, String),
+}
+
+/// The ways, each with its button to remove it while there is another, and the buttons to add one. `outside` is the
+/// provider of this server: its issuer and what it is called.
+fn signed(words: &Words, info: &AccountInfo, ways: &Ways, outside: Option<(&str, &str)>) -> String {
+    let on = |text: &str, at: i64| {
+        escape(text).replace("{date}", &format!("<time data-at=\"{at}\"></time>"))
     };
+    let passkeys = ways.passkeys.iter().map(|passkey| {
+        let mut when = on(words.added_on, passkey.made_at);
+        if let Some(used) = passkey.used_at {
+            when.push_str(" · ");
+            when.push_str(&on(words.used_on, used));
+        }
+        Way {
+            name: words.passkey,
+            when,
+            which: ("passkey", BASE64_URL_SAFE_NO_PAD.encode(&passkey.id)),
+        }
+    });
+    let joined = ways.outside.iter().map(|(issuer, at)| Way {
+        name: match outside {
+            Some((ours, name)) if ours == issuer => name,
+            _ => issuer,
+        },
+        when: on(words.joined_on, *at),
+        which: ("issuer", issuer.clone()),
+    });
+    let removable = ways.passkeys.len() + ways.outside.len() > 1;
+
     let mut main = String::from("<section id=\"start\">\n");
     let detail = words.account_detail.replace("{email}", &info.email);
-    heading(&mut main, words.account_title, Some(&detail));
-    main.push_str("<div class=\"actions\">\n");
+    heading(&mut main, words.ways_title, Some(&detail));
+    main.push_str("<ul class=\"card ways\">\n");
+    for (number, way) in passkeys.chain(joined).enumerate() {
+        add!(
+            main,
+            "<li><div><span id=\"way-{number}\">{}</span><small>{}</small></div>",
+            escape(way.name),
+            way.when
+        );
+        if removable {
+            add!(
+                main,
+                "<button type=\"button\" data-do=\"remove\" data-{}=\"{}\" aria-describedby=\"way-{number}\">{}</button>",
+                way.which.0,
+                escape(&way.which.1),
+                escape(words.remove)
+            );
+        }
+        main.push_str("</li>\n");
+    }
+    main.push_str("</ul>\n<div class=\"actions\">\n");
     button(&mut main, "create", true, words.add_passkey);
-    if let Some(outside) = &app.outside
-        && !info.issuers.iter().any(|issuer| issuer == outside.issuer())
+    if let Some((issuer, name)) = outside
+        && !ways.outside.iter().any(|(joined, _)| joined == issuer)
     {
-        let text = words.join_outside.replace("{provider}", &outside.name);
+        let text = words.join_outside.replace("{provider}", name);
         button(&mut main, "outside", false, &text);
     }
     main.push_str("</div>\n</section>\n");
-    outcomes(&mut main, words, Said::WayAdded);
-    let data = attribute("page", &query.page);
-    page(language, StatusCode::OK, words.account_title, &data, &main)
+    main
 }
 
 fn unwritten(headers: &HeaderMap, title: fn(&Words) -> &'static str) -> Response {

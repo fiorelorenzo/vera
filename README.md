@@ -31,11 +31,13 @@ A server that people reach takes, beside those:
 |Variable|What it is|
 |---|---|
 |`VERA_URL`|`https://` and the host people type, with no path. Passkeys belong to that host: changing it loses them|
-|`VERA_BEHIND_PROXY`|`true` behind a proxy that writes the client's address in `X-Forwarded-For`. Without it every person behind the proxy counts as one for the limits|
-|`VERA_SMTP`, `VERA_MAIL_FROM`|The mail server, as `smtps://user:password@host` or `smtp://user:password@host:587?tls=required`, and the sender. Without them nobody can be invited|
+|`VERA_BEHIND_PROXY`|`true` behind a proxy that writes the client's address in `X-Forwarded-For`, `false` without one. The server does not start without it: behind a proxy, `false` would count every person as one for the limits|
+|`VERA_SMTP`, `VERA_MAIL_FROM`|The mail server, as `smtps://user:password@host` or `smtp://user:password@host:587?tls=required`, and the sender. The server does not start without them: invitations and the notices of a changed account are mails|
 |`VERA_OIDC_ISSUER`, `VERA_OIDC_CLIENT_ID`, `VERA_OIDC_CLIENT_SECRET`, `VERA_OIDC_NAME`|An OpenID Connect provider to sign in with, if any. For Google the issuer is `https://accounts.google.com`, the name is `Google`, and the redirect address to register is `<VERA_URL>/outside/back`|
 
 The first person is invited from the server's machine with `vera-server invite --email …`, which mails them the link. The others are invited by who runs their team.
+
+Once the domain is chosen the app gets back from the browser through App Links and Universal Links on it (`/.well-known/assetlinks.json` and `apple-app-site-association`, and the domain in the app's configuration), because any app on a phone can claim the scheme alone. Either way the app takes a returned code only while it has asked for one.
 
 |Folder|What it is|
 |---|---|

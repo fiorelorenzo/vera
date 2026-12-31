@@ -3,7 +3,7 @@
 use crate::Fresh;
 use sqlx::ConnectOptions;
 use std::time::Duration;
-use vera_database::{Database, Error, Join, Thing, Way};
+use vera_database::{Database, Error, Gone, Join, Thing, Way};
 use vera_protocol::{AccountId, DeviceKind, Refusal, Role, SpaceId, SpaceKind};
 
 fn why<T: std::fmt::Debug>(result: Result<T, Error>) -> Option<Refusal> {
@@ -73,7 +73,7 @@ async fn an_invitation_works_once_and_for_seven_days() {
         )
     );
     let sara = AccountId::new();
-    t.db.accept_new(&token, sara, "Sara", None, key(b"sara"))
+    t.db.accept_new(&token, sara, "Sara", "en", None, key(b"sara"))
         .await
         .unwrap();
     assert_eq!(
@@ -85,7 +85,7 @@ async fn an_invitation_works_once_and_for_seven_days() {
     );
     assert_eq!(t.db.invitation(&token).await.unwrap(), None);
     let again =
-        t.db.accept_new(&token, AccountId::new(), "Paolo", None, key(b"paolo"))
+        t.db.accept_new(&token, AccountId::new(), "Paolo", "en", None, key(b"paolo"))
             .await;
     assert_eq!(why(again), Some(Refusal::Unknown));
     assert_eq!(why(t.db.accept(&token, sara).await), Some(Refusal::Unknown));
@@ -97,7 +97,7 @@ async fn an_invitation_works_once_and_for_seven_days() {
     a_week_later(&t).await;
     assert_eq!(t.db.invitation(&late).await.unwrap(), None);
     let taken =
-        t.db.accept_new(&late, AccountId::new(), "Paolo", None, key(b"paolo"))
+        t.db.accept_new(&late, AccountId::new(), "Paolo", "en", None, key(b"paolo"))
             .await;
     assert_eq!(why(taken), Some(Refusal::Unknown));
     assert_eq!(t.db.invites(luca, north).await.unwrap(), []);
@@ -117,7 +117,7 @@ async fn two_that_take_one_invitation_at_once_leave_one_account() {
     for (id, credential) in ids {
         let (db, token) = (t.db.clone(), token.clone());
         taking.spawn(async move {
-            db.accept_new(&token, id, "Sara", None, key(&credential))
+            db.accept_new(&token, id, "Sara", "en", None, key(&credential))
                 .await
         });
     }
@@ -165,7 +165,7 @@ async fn an_invitation_taken_back_replaced_or_of_somebody_removed_opens_nothing(
     for token in [&taken_back, &old, &new, &hers] {
         assert_eq!(t.db.invitation(token).await.unwrap(), None);
         let taken =
-            t.db.accept_new(token, AccountId::new(), "X", None, key(b"x"))
+            t.db.accept_new(token, AccountId::new(), "X", "en", None, key(b"x"))
                 .await;
         assert_eq!(why(taken), Some(Refusal::Unknown));
     }
@@ -187,7 +187,7 @@ async fn an_invitation_taken_back_replaced_or_of_somebody_removed_opens_nothing(
     .unwrap();
     assert_eq!(t.db.invitation(&his).await.unwrap(), None);
     let taken =
-        t.db.accept_new(&his, AccountId::new(), "D", None, key(b"d"))
+        t.db.accept_new(&his, AccountId::new(), "D", "en", None, key(b"d"))
             .await;
     assert_eq!(why(taken), Some(Refusal::Unknown));
 
@@ -243,6 +243,7 @@ async fn an_invitation_is_only_for_its_address_and_never_into_a_personal_space()
             &token,
             AccountId::new(),
             "G",
+            "en",
             Some("evil@example.net"),
             key(b"g"),
         )
@@ -260,7 +261,7 @@ async fn an_invitation_is_only_for_its_address_and_never_into_a_personal_space()
             .unwrap();
     assert!(t.db.invitation(&again).await.unwrap().unwrap().known);
     let second =
-        t.db.accept_new(&again, AccountId::new(), "G", None, key(b"2"))
+        t.db.accept_new(&again, AccountId::new(), "G", "en", None, key(b"2"))
             .await;
     assert!(
         matches!(&second, Err(Error::Conflict(c)) if c == "account_email"),
@@ -293,7 +294,7 @@ async fn an_account_of_ones_own_is_invited_by_the_administrator_alone() {
 
     let (_, token) = t.db.invite_account("luca@example.com").await.unwrap();
     let luca = AccountId::new();
-    t.db.accept_new(&token, luca, "Luca", None, key(b"l"))
+    t.db.accept_new(&token, luca, "Luca", "en", None, key(b"l"))
         .await
         .unwrap();
     assert_eq!(
@@ -303,8 +304,17 @@ async fn an_account_of_ones_own_is_invited_by_the_administrator_alone() {
     t.end().await;
 }
 
+const ISSUER: &str = "https://id.example.com";
+
+fn google(subject: &str) -> Way<'_> {
+    Way::Outside {
+        issuer: ISSUER,
+        subject,
+    }
+}
+
 #[tokio::test]
-async fn a_way_of_signing_in_is_added_only_from_a_page_of_a_device_and_once() {
+async fn a_way_of_signing_in_changes_only_with_a_proof_that_is_spent_on_it() {
     let t = Fresh::new().await;
     let luca = account(&t.db, "Luca").await;
     let sara = account(&t.db, "Sara").await;
@@ -312,59 +322,96 @@ async fn a_way_of_signing_in_is_added_only_from_a_page_of_a_device_and_once() {
         t.db.open_session(luca, "Portatile", DeviceKind::Desktop)
             .await
             .unwrap();
-    let google = Way::Outside {
-        issuer: "https://id.example.com",
-        subject: "1",
-    };
-    assert_eq!(
-        why(t.db.add_way(luca, google, "made up").await),
-        Some(Refusal::Unknown)
-    );
+    // A page is not a proof, and there is none without a page.
     let page = t.db.keep("page", "{}", Some(session)).await.unwrap();
-    t.db.add_way(luca, google, &page).await.unwrap();
     assert_eq!(
-        why(t.db.add_way(luca, key(b"k"), &page).await),
+        why(t.db.add_way(luca, google("1"), &page).await),
         Some(Refusal::Unknown)
     );
+    assert_eq!(t.db.prove("made up", "{}").await.unwrap(), None);
+    let proof = t.db.prove(&page, "{}").await.unwrap().unwrap();
+    t.db.add_way(luca, google("1"), &proof).await.unwrap();
     assert_eq!(
-        t.db.outside_account("https://id.example.com", "1")
-            .await
-            .unwrap(),
-        Some(luca)
+        why(t.db.add_way(luca, key(b"k"), &proof).await),
+        Some(Refusal::Unknown)
     );
+    assert_eq!(t.db.outside_account(ISSUER, "1").await.unwrap(), Some(luca));
 
     // It opens one account and no more, and an account has one of each provider.
     let (other, _) =
         t.db.open_session(sara, "Portatile", DeviceKind::Desktop)
             .await
             .unwrap();
-    let page = t.db.keep("page", "{}", Some(other)).await.unwrap();
-    let taken = t.db.add_way(sara, google, &page).await;
+    let hers = t.db.keep("page", "{}", Some(other)).await.unwrap();
+    let proof = t.db.prove(&hers, "{}").await.unwrap().unwrap();
+    let taken = t.db.add_way(sara, google("1"), &proof).await;
     assert!(
         matches!(&taken, Err(Error::Conflict(c)) if c == "identity_pkey"),
         "{taken:?}"
     );
-    let page = t.db.keep("page", "{}", Some(session)).await.unwrap();
-    let second = Way::Outside {
-        issuer: "https://id.example.com",
-        subject: "2",
-    };
-    let two = t.db.add_way(luca, second, &page).await;
+    let proof = t.db.prove(&page, "{}").await.unwrap().unwrap();
+    let two = t.db.add_way(luca, google("2"), &proof).await;
     assert!(
         matches!(&two, Err(Error::Conflict(c)) if c == "identity_account_id_issuer_key"),
         "{two:?}"
     );
+    // What could not be done spent nothing.
+    t.db.add_way(luca, key(b"k"), &proof).await.unwrap();
     let info = t.db.account(luca).await.unwrap().unwrap();
-    assert_eq!(
-        (info.passkeys, info.issuers),
-        (0, vec!["https://id.example.com".to_string()])
-    );
+    assert_eq!((info.passkeys, info.issuers), (1, vec![ISSUER.to_string()]));
 
-    // A page goes with the device that asked for it.
-    let page = t.db.keep("page", "{}", Some(session)).await.unwrap();
-    assert!(t.db.look("page", &page).await.unwrap().is_some());
+    // A page and a proof on it go with the device that asked for the page.
+    let proof = t.db.prove(&page, "{}").await.unwrap().unwrap();
     t.db.sign_out(luca, session).await.unwrap();
     assert_eq!(t.db.look("page", &page).await.unwrap(), None);
+    assert_eq!(
+        why(t.db.add_way(luca, key(b"l"), &proof).await),
+        Some(Refusal::Unknown)
+    );
+    t.end().await;
+}
+
+#[tokio::test]
+async fn a_way_is_taken_away_but_never_the_last_one() {
+    let t = Fresh::new().await;
+    let (_, token) = t.db.invite_account("luca@example.com").await.unwrap();
+    let luca = AccountId::new();
+    t.db.accept_new(&token, luca, "Luca", "it", None, key(b"first"))
+        .await
+        .unwrap();
+    let (session, _) =
+        t.db.open_session(luca, "Portatile", DeviceKind::Desktop)
+            .await
+            .unwrap();
+    let page = t.db.keep("page", "{}", Some(session)).await.unwrap();
+    let proof = async || t.db.prove(&page, "{}").await.unwrap().unwrap();
+    let only =
+        t.db.remove_way(luca, Gone::Passkey(b"first"), &proof().await)
+            .await;
+    assert_eq!(why(only), Some(Refusal::NotAllowed));
+    t.db.add_way(luca, google("1"), &proof().await)
+        .await
+        .unwrap();
+    // Not somebody else's, whatever the proof.
+    let none =
+        t.db.remove_way(luca, Gone::Passkey(b"second"), &proof().await)
+            .await;
+    assert_eq!(why(none), Some(Refusal::Unknown));
+    let made_up =
+        t.db.remove_way(luca, Gone::Passkey(b"first"), "made up")
+            .await;
+    assert_eq!(why(made_up), Some(Refusal::Unknown));
+
+    // Both at once: one goes, and the account is still entered with the other.
+    let (one, two) = (proof().await, proof().await);
+    let (passkey, outside) = tokio::join!(
+        t.db.remove_way(luca, Gone::Passkey(b"first"), &one),
+        t.db.remove_way(luca, Gone::Outside(ISSUER), &two),
+    );
+    assert_ne!(passkey.is_ok(), outside.is_ok(), "{passkey:?} {outside:?}");
+    let ways = t.db.ways(luca).await.unwrap();
+    assert_eq!(ways.passkeys.len() + ways.outside.len(), 1);
+    assert_eq!(t.db.account(luca).await.unwrap().unwrap().language, "it");
     t.end().await;
 }
 
@@ -393,23 +440,38 @@ async fn what_is_kept_for_a_sign_in_is_given_once_and_not_for_long() {
 }
 
 #[tokio::test]
-async fn a_computer_with_no_browser_is_let_in_once_by_its_code() {
+async fn a_computer_with_no_browser_is_let_in_once_and_only_as_it_was_looked_at() {
     let t = Fresh::new().await;
     let luca = account(&t.db, "Luca").await;
     let (session, _) =
         t.db.open_session(luca, "Telefono", DeviceKind::Phone)
             .await
             .unwrap();
-    let (code, secret) = t.db.ask_to_join("Server dello studio").await.unwrap();
+    let (code, secret) =
+        t.db.ask_to_join("Server dello studio", "203.0.113.9")
+            .await
+            .unwrap();
     assert_eq!(t.db.joined(&secret).await.unwrap(), Join::Waiting);
-    assert_eq!(t.db.approve(session, "WRONGONE").await.unwrap(), None);
+    assert_eq!(t.db.look_join("WRONGONE").await.unwrap(), None);
     // As a person types it.
     let typed = format!("{}-{}", &code[..4], &code[4..]).to_lowercase();
+    let seen = t.db.look_join(&typed).await.unwrap().unwrap();
     assert_eq!(
-        t.db.approve(session, &typed).await.unwrap().as_deref(),
+        (seen.name.as_str(), seen.address.as_str()),
+        ("Server dello studio", "203.0.113.9")
+    );
+    assert!(seen.asked_at > 0);
+    // Looking lets nothing in.
+    assert_eq!(t.db.joined(&secret).await.unwrap(), Join::Waiting);
+    assert_eq!(
+        t.db.approve(session, seen.request)
+            .await
+            .unwrap()
+            .as_deref(),
         Some("Server dello studio")
     );
-    assert_eq!(t.db.approve(session, &code).await.unwrap(), None);
+    assert_eq!(t.db.approve(session, seen.request).await.unwrap(), None);
+    assert_eq!(t.db.look_join(&code).await.unwrap(), None);
     let Join::In { account, token } = t.db.joined(&secret).await.unwrap() else {
         panic!("not let in");
     };
@@ -418,15 +480,36 @@ async fn a_computer_with_no_browser_is_let_in_once_by_its_code() {
     assert_eq!((found.account, found.kind), (luca, DeviceKind::Headless));
     assert_eq!(t.db.joined(&secret).await.unwrap(), Join::Gone);
 
+    // A yes is for the request that was looked at, not for whatever has its code later.
+    let (code, _) = t.db.ask_to_join("Mio", "203.0.113.9").await.unwrap();
+    let seen = t.db.look_join(&code).await.unwrap().unwrap();
+    let mut db = t.place.connect().await.unwrap();
+    sqlx::query("delete from joining")
+        .execute(&mut db)
+        .await
+        .unwrap();
+    let (_, other) =
+        t.db.ask_to_join("Di un altro", "198.51.100.1")
+            .await
+            .unwrap();
+    sqlx::query("update joining set code = $1")
+        .bind(&code)
+        .execute(&mut db)
+        .await
+        .unwrap();
+    assert_eq!(t.db.approve(session, seen.request).await.unwrap(), None);
+    assert_eq!(t.db.joined(&other).await.unwrap(), Join::Waiting);
+
     // Signing out whoever said yes, before the computer came back, takes the yes back.
-    let (code, secret) = t.db.ask_to_join("Altro").await.unwrap();
-    t.db.approve(session, &code).await.unwrap();
+    let (code, secret) = t.db.ask_to_join("Altro", "203.0.113.9").await.unwrap();
+    let seen = t.db.look_join(&code).await.unwrap().unwrap();
+    t.db.approve(session, seen.request).await.unwrap();
     t.db.sign_out(luca, session).await.unwrap();
     assert_eq!(t.db.joined(&secret).await.unwrap(), Join::Gone);
 
     // Nor after ten minutes.
-    let (code, secret) = t.db.ask_to_join("Tardi").await.unwrap();
-    let mut db = t.place.connect().await.unwrap();
+    let (code, secret) = t.db.ask_to_join("Tardi", "203.0.113.9").await.unwrap();
+    let seen = t.db.look_join(&code).await.unwrap().unwrap();
     sqlx::query("update joining set expires_at = now()")
         .execute(&mut db)
         .await
@@ -435,7 +518,8 @@ async fn a_computer_with_no_browser_is_let_in_once_by_its_code() {
         t.db.open_session(luca, "Telefono", DeviceKind::Phone)
             .await
             .unwrap();
-    assert_eq!(t.db.approve(other, &code).await.unwrap(), None);
+    assert_eq!(t.db.look_join(&code).await.unwrap(), None);
+    assert_eq!(t.db.approve(other, seen.request).await.unwrap(), None);
     assert_eq!(t.db.joined(&secret).await.unwrap(), Join::Gone);
     t.end().await;
 }
@@ -491,6 +575,21 @@ async fn a_person_sees_and_signs_out_their_own_devices_only() {
     assert!(works(others.expose()).await);
 
     let own = token(luca).await;
+    // When the tokens cannot be taken back, the device is not signed out either: asked again, it still does both.
+    let mut db = t.place.connect().await.unwrap();
+    for statement in [
+        "create function no() returns trigger language plpgsql as $$ begin raise 'no'; end $$",
+        "create trigger no before delete on runner_token for each row execute function no()",
+    ] {
+        sqlx::query(statement).execute(&mut db).await.unwrap();
+    }
+    assert!(t.db.sign_out(luca, phone).await.is_err());
+    assert!(t.db.session(&phone_token).await.unwrap().is_some());
+    assert!(works(own.expose()).await);
+    sqlx::query("drop trigger no on runner_token")
+        .execute(&mut db)
+        .await
+        .unwrap();
     assert!(t.db.sign_out(luca, phone).await.unwrap());
     assert!(!works(own.expose()).await);
     assert!(works(others.expose()).await);

@@ -12,8 +12,8 @@ use std::{
 use tokio::time::Instant;
 use vera_protocol::AccountId;
 
-/// Kept at once. Past this the ones that are full again are forgotten, and if none is, all are: forgetting gives
-/// somebody a new burst, while refusing whoever is not kept yet would let one machine shut everybody out.
+/// Addresses kept at once. Past this all are forgotten: forgetting gives somebody a new burst, while refusing whoever
+/// is not kept yet would let one machine shut everybody out.
 const KEPT: usize = 100_000;
 
 /// Nothing is done while holding a lock that could leave it half changed.
@@ -77,6 +77,13 @@ pub enum Doing {
 }
 
 impl Doing {
+    fn by_address(&self) -> bool {
+        matches!(
+            self,
+            Self::Entering(_) | Self::AskingToJoin(_) | Self::Waiting(_)
+        )
+    }
+
     fn rate(&self) -> Rate {
         let (burst, a_minute) = match self {
             Self::Entering(_) => (60.0, 60.0),
@@ -105,18 +112,45 @@ pub fn network(address: IpAddr) -> IpAddr {
     }
 }
 
-#[derive(Default)]
-pub struct Limits(Mutex<HashMap<Doing, Bucket>>);
+/// Kept apart, so that a flood of addresses never gives an account its tries back: there are only as many accounts
+/// as were invited, and their counters are forgotten only once full again.
+pub struct Limits {
+    addresses: Mutex<HashMap<Doing, Bucket>>,
+    accounts: Mutex<HashMap<Doing, Bucket>>,
+    /// Addresses kept at once, and accounts past which the full ones are forgotten.
+    kept: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self::keeping(KEPT)
+    }
+}
 
 impl Limits {
+    fn keeping(kept: usize) -> Self {
+        Self {
+            addresses: Mutex::default(),
+            accounts: Mutex::default(),
+            kept,
+        }
+    }
+
     /// Whether this may be done now, and counts it.
     pub fn may(&self, doing: Doing) -> bool {
         let now = Instant::now();
-        let mut kept = lock(&self.0);
-        if kept.len() >= KEPT && !kept.contains_key(&doing) {
-            kept.retain(|_, bucket| bucket.left(now) < bucket.rate.burst);
-            if kept.len() >= KEPT {
+        let by_address = doing.by_address();
+        let mut kept = lock(if by_address {
+            &self.addresses
+        } else {
+            &self.accounts
+        });
+        if kept.len() >= self.kept && !kept.contains_key(&doing) {
+            if by_address {
+                // No search through them all at every new address: each of those gets a new burst.
                 kept.clear();
+            } else {
+                kept.retain(|_, bucket| bucket.left(now) < bucket.rate.burst);
             }
         }
         let rate = doing.rate();
@@ -163,6 +197,18 @@ mod tests {
         while limits.may(Doing::InvitingAgain(luca, mail())) {}
         // Nobody else is kept from inviting that address.
         assert!(limits.may(Doing::InvitingAgain(sara, mail())));
+    }
+
+    #[test]
+    fn a_flood_of_addresses_gives_no_account_its_tries_back() {
+        let limits = Limits::keeping(4);
+        let luca = AccountId::new();
+        while limits.may(Doing::Approving(luca)) {}
+        for last in 0..20 {
+            let address = IpAddr::from([203, 0, 113, last]);
+            assert!(limits.may(Doing::Entering(address)));
+        }
+        assert!(!limits.may(Doing::Approving(luca)));
     }
 
     #[test]

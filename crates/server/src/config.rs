@@ -16,15 +16,16 @@ pub struct Public {
 impl Public {
     pub fn from_env() -> anyhow::Result<Self> {
         let behind_proxy = match std::env::var("VERA_BEHIND_PROXY").as_deref() {
-            Ok("true") => true,
-            Ok("false" | "") | Err(_) => false,
+            Ok("true") => Some(true),
+            Ok("false") => Some(false),
+            Ok("") | Err(_) => None,
             Ok(_) => bail!("VERA_BEHIND_PROXY is true or false"),
         };
         let url = std::env::var("VERA_URL").context("set VERA_URL to the address people reach")?;
         Self::of(&url, behind_proxy)
     }
 
-    fn of(text: &str, behind_proxy: bool) -> anyhow::Result<Self> {
+    fn of(text: &str, behind_proxy: Option<bool>) -> anyhow::Result<Self> {
         let url = Url::parse(text).context("VERA_URL is not an address")?;
         let secure = url.scheme() == "https" || url.scheme() == "http" && local(&url);
         if !secure {
@@ -33,6 +34,13 @@ impl Public {
         if url.host_str().is_none() || url.path() != "/" || url.query().is_some() {
             bail!("VERA_URL is the address of the server alone, with no path");
         }
+        // The server does no TLS, so a public one has a proxy in front, and then every client would come from the
+        // proxy's address and be limited as one.
+        let behind_proxy = match behind_proxy {
+            Some(behind_proxy) => behind_proxy,
+            None if local(&url) => false,
+            None => bail!("set VERA_BEHIND_PROXY to true behind a proxy, or to false"),
+        };
         Ok(Self {
             origin: url.origin().ascii_serialization(),
             url,
@@ -77,7 +85,7 @@ mod tests {
             "http://127.0.0.1:1",
             "http://[::1]:2",
         ] {
-            assert!(Public::of(good, false).is_ok(), "{good}");
+            assert!(Public::of(good, Some(false)).is_ok(), "{good}");
         }
         for wrong in [
             "http://vera.example.com",
@@ -86,9 +94,16 @@ mod tests {
             "https://vera.example.com/app",
             "vera.example.com",
         ] {
-            assert!(Public::of(wrong, false).is_err(), "{wrong}");
+            assert!(Public::of(wrong, Some(false)).is_err(), "{wrong}");
         }
-        let origin = Public::of("https://Vera.Example.com:443/", false)
+        // A server that others reach is told whether a proxy is in front of it, and does not guess.
+        assert!(Public::of("https://vera.example.com", None).is_err());
+        assert!(
+            !Public::of("http://localhost:8740", None)
+                .unwrap()
+                .behind_proxy
+        );
+        let origin = Public::of("https://Vera.Example.com:443/", Some(true))
             .unwrap()
             .origin;
         assert_eq!(origin, "https://vera.example.com");

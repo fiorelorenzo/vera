@@ -15,6 +15,37 @@ pub enum Way<'a> {
     Outside { issuer: &'a str, subject: &'a str },
 }
 
+/// A way of signing in that is taken away.
+#[derive(Debug, Clone, Copy)]
+pub enum Gone<'a> {
+    Passkey(&'a [u8]),
+    Outside(&'a str),
+}
+
+/// The ways an account signs in, for its person to see. Times are milliseconds since 1970.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ways {
+    pub passkeys: Vec<PasskeyInfo>,
+    /// The providers whose accounts are joined to it.
+    pub outside: Vec<(String, i64)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PasskeyInfo {
+    pub id: Vec<u8>,
+    pub made_at: i64,
+    pub used_at: Option<i64>,
+}
+
+/// A computer that asked to be let in, as whoever typed its code is shown it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Asking {
+    pub request: Uuid,
+    pub name: String,
+    pub address: String,
+    pub asked_at: i64,
+}
+
 /// What a computer that waits to be let in finds.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Join {
@@ -36,6 +67,8 @@ pub struct AccountInfo {
     pub passkeys: u32,
     /// The providers whose accounts are joined to it.
     pub issuers: Vec<String>,
+    /// Of its mails, `it` or `en`.
+    pub language: String,
 }
 
 impl Database {
@@ -47,6 +80,7 @@ impl Database {
         token: &str,
         account: AccountId,
         name: &str,
+        language: &str,
         verified: Option<&str>,
         way: Way<'_>,
     ) -> Result<()> {
@@ -57,7 +91,7 @@ impl Database {
         {
             return Err(Error::No(Refusal::NotAllowed));
         }
-        people::new_account(&mut tx, account, name, &claimed.email).await?;
+        people::new_account(&mut tx, account, name, &claimed.email, language).await?;
         add(&mut tx, account, way).await?;
         if let Some((space, role)) = claimed.space {
             join(&mut tx, space.0, account, role).await?;
@@ -85,21 +119,88 @@ impl Database {
         Ok(())
     }
 
-    /// Adds a way of signing in to an account, on a page that one of its devices asked for. The page works once.
-    pub async fn add_way(&self, account: AccountId, way: Way<'_>, page: &str) -> Result<()> {
-        let mut tx = self.gate.begin().await?;
-        let used = sqlx::query(
-            "delete from flow where token = $1 and kind = 'page' and expires_at > now()",
+    /// Whoever just signed in to the account of this page with a way of its own may change its ways once, for a few
+    /// minutes. It goes with the device that asked for the page. `None` when the page is over.
+    pub async fn prove(&self, page: &str, state: &str) -> Result<Option<String>> {
+        let token = secret::new();
+        let done = sqlx::query(
+            "insert into flow (token, kind, state, session_id)
+             select $1, 'proof', $2, session_id from flow where token = $3 and kind = 'page' and expires_at > now()",
         )
+        .bind(secret::hash(&token).as_slice())
+        .bind(state)
         .bind(secret::hash(page).as_slice())
-        .execute(&mut *tx)
+        .execute(&self.gate)
         .await?;
-        if used.rows_affected() == 0 {
-            return Err(Error::No(Refusal::Unknown));
-        }
+        Ok((done.rows_affected() == 1).then_some(token))
+    }
+
+    /// Adds a way of signing in to an account, spending the proof that its person is there.
+    pub async fn add_way(&self, account: AccountId, way: Way<'_>, proof: &str) -> Result<()> {
+        let mut tx = self.gate.begin().await?;
+        spend(&mut tx, account, proof).await?;
         add(&mut tx, account, way).await?;
         tx.commit().await?;
         Ok(())
+    }
+
+    /// Takes a way of signing in away, spending the proof. Never the last one: `Error::No(Refusal::NotAllowed)`.
+    pub async fn remove_way(&self, account: AccountId, way: Gone<'_>, proof: &str) -> Result<()> {
+        let mut tx = self.gate.begin().await?;
+        spend(&mut tx, account, proof).await?;
+        let query = match way {
+            Gone::Passkey(id) => {
+                sqlx::query("delete from passkey where account_id = $1 and id = $2")
+                    .bind(account.0)
+                    .bind(id)
+            }
+            Gone::Outside(issuer) => {
+                sqlx::query("delete from identity where account_id = $1 and issuer = $2")
+                    .bind(account.0)
+                    .bind(issuer)
+            }
+        };
+        if query.execute(&mut *tx).await?.rows_affected() == 0 {
+            return Err(Error::No(Refusal::Unknown));
+        }
+        let left: i64 = sqlx::query_scalar(
+            "select (select count(*) from passkey where account_id = $1)
+                  + (select count(*) from identity where account_id = $1)",
+        )
+        .bind(account.0)
+        .fetch_one(&mut *tx)
+        .await?;
+        if left == 0 {
+            return Err(Error::No(Refusal::NotAllowed));
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn ways(&self, account: AccountId) -> Result<Ways> {
+        let passkeys: Vec<(Vec<u8>, i64, Option<i64>)> = sqlx::query_as(
+            "select id, (extract(epoch from made_at) * 1000)::bigint, (extract(epoch from used_at) * 1000)::bigint
+             from passkey where account_id = $1 order by made_at, id",
+        )
+        .bind(account.0)
+        .fetch_all(&self.gate)
+        .await?;
+        let outside = sqlx::query_as(
+            "select issuer, (extract(epoch from made_at) * 1000)::bigint
+             from identity where account_id = $1 order by issuer",
+        )
+        .bind(account.0)
+        .fetch_all(&self.gate)
+        .await?;
+        let passkeys = passkeys
+            .into_iter()
+            .map(|(id, made_at, used_at)| PasskeyInfo {
+                id,
+                made_at,
+                used_at,
+            })
+            .collect();
+        Ok(Ways { passkeys, outside })
     }
 
     /// The ids and keys of the passkeys of an account.
@@ -122,9 +223,9 @@ impl Database {
         )
     }
 
-    /// Keeps what a passkey says of itself after it was used, its counter above all.
+    /// Keeps what a passkey says of itself after it was used, its counter above all, and that it was used.
     pub async fn update_passkey(&self, id: &[u8], key: &str) -> Result<()> {
-        sqlx::query("update passkey set key = $2 where id = $1")
+        sqlx::query("update passkey set key = $2, used_at = now() where id = $1")
             .bind(id)
             .bind(key)
             .execute(&self.gate)
@@ -145,20 +246,23 @@ impl Database {
     }
 
     pub async fn account(&self, account: AccountId) -> Result<Option<AccountInfo>> {
-        let found: Option<(String, String, i64, Vec<String>)> = sqlx::query_as(
+        let found: Option<(String, String, i64, Vec<String>, String)> = sqlx::query_as(
             "select name, email, (select count(*) from passkey where account_id = a.id),
-                    array(select issuer from identity where account_id = a.id order by issuer)
+                    array(select issuer from identity where account_id = a.id order by issuer), language
              from account a where id = $1",
         )
         .bind(account.0)
         .fetch_optional(&self.gate)
         .await?;
-        Ok(found.map(|(name, email, passkeys, issuers)| AccountInfo {
-            name,
-            email,
-            passkeys: passkeys.try_into().unwrap_or(u32::MAX),
-            issuers,
-        }))
+        Ok(
+            found.map(|(name, email, passkeys, issuers, language)| AccountInfo {
+                name,
+                email,
+                passkeys: passkeys.try_into().unwrap_or(u32::MAX),
+                issuers,
+                language,
+            }),
+        )
     }
 
     /// Keeps something for a few minutes under a new name that only whoever is told it knows. `session` is the device
@@ -206,35 +310,53 @@ impl Database {
     }
 
     /// A computer asks to be let in: the code for its person, and the secret it comes back with.
-    pub async fn ask_to_join(&self, name: &str) -> Result<(String, String)> {
+    pub async fn ask_to_join(&self, name: &str, address: &str) -> Result<(String, String)> {
         let code = code();
         let secret = secret::new();
         sqlx::query("delete from joining where expires_at < now()")
             .execute(&self.gate)
             .await?;
-        sqlx::query("insert into joining (secret, code, name) values ($1, $2, $3)")
+        sqlx::query("insert into joining (secret, code, name, address) values ($1, $2, $3, $4)")
             .bind(secret::hash(&secret).as_slice())
             .bind(&code)
             .bind(name)
+            .bind(address)
             .execute(&self.gate)
             .await?;
         Ok((code, secret))
     }
 
-    /// Lets in the computer that shows `code`, from a device of the person it will belong to. Gives its name.
-    /// Whoever calls it has already decided that this device may.
-    pub async fn approve(&self, by: SessionId, code: &str) -> Result<Option<String>> {
+    /// The computer that shows `code`, for whoever typed it to see before letting it in.
+    pub async fn look_join(&self, code: &str) -> Result<Option<Asking>> {
         let code: String = code
             .chars()
             .filter(char::is_ascii_alphanumeric)
             .map(|c| c.to_ascii_uppercase())
             .collect();
+        let found: Option<(Uuid, String, String, i64)> = sqlx::query_as(
+            "select request, name, address, (extract(epoch from asked_at) * 1000)::bigint
+             from joining where code = $1 and approved_by is null and expires_at > now()",
+        )
+        .bind(code)
+        .fetch_optional(&self.gate)
+        .await?;
+        Ok(found.map(|(request, name, address, asked_at)| Asking {
+            request,
+            name,
+            address,
+            asked_at,
+        }))
+    }
+
+    /// Lets in the computer that was looked at, from a device of the person it will belong to. Gives its name. Whoever
+    /// calls it has already decided that this device may.
+    pub async fn approve(&self, by: SessionId, request: Uuid) -> Result<Option<String>> {
         Ok(sqlx::query_scalar(
             "update joining set approved_by = $1
-             where code = $2 and approved_by is null and expires_at > now() returning name",
+             where request = $2 and approved_by is null and expires_at > now() returning name",
         )
         .bind(by.0)
-        .bind(code)
+        .bind(request)
         .fetch_optional(&self.gate)
         .await?)
     }
@@ -287,6 +409,24 @@ async fn same_address(tx: &mut PgConnection, one: &str, other: &str) -> Result<b
         .bind(other)
         .fetch_one(tx)
         .await?)
+}
+
+/// Takes the proof, once. The account is held until the end of the transaction, so that two changes of its ways are
+/// made one after the other and never leave none.
+async fn spend(tx: &mut PgConnection, account: AccountId, proof: &str) -> Result<()> {
+    sqlx::query("select from account where id = $1 for update")
+        .bind(account.0)
+        .execute(&mut *tx)
+        .await?;
+    let used =
+        sqlx::query("delete from flow where token = $1 and kind = 'proof' and expires_at > now()")
+            .bind(secret::hash(proof).as_slice())
+            .execute(tx)
+            .await?;
+    if used.rows_affected() == 0 {
+        return Err(Error::No(Refusal::Unknown));
+    }
+    Ok(())
 }
 
 async fn add(tx: &mut PgConnection, account: AccountId, way: Way<'_>) -> Result<()> {

@@ -102,7 +102,6 @@ async fn an_answer_an_invitation_and_a_code_work_once() {
     assert_eq!(device.spaces[0].kind, SpaceKind::Personal);
 
     // Nor after five minutes.
-    world.browser.press(&luca, "enter").await;
     world
         .visit(&luca, &format!("/signin?challenge={}", challenge(verifier)))
         .await;
@@ -252,14 +251,13 @@ async fn a_team_invites_an_address_and_only_its_mailbox_gets_the_link() {
     );
 
     // Somebody with an account joins by signing in to it, and capitals do not make them somebody else.
-    let link = world.mail.newest("sara@example.com").await.link();
+    let link = world.mail.invitation("sara@example.com").await.link();
     world.browser.look(&sara, "it", false, 390).await;
     world.browser.visit(&sara, &link).await;
     let said = world.browser.text(&sara).await;
     for part in [
         "Studio Nord ti ha invitato",
         "Invito di Luca per sara@example.com",
-        "Utilizzo a carico di Studio Nord",
         "Chat, password e spazio personale restano solo tuoi",
         "ha già un account",
     ] {
@@ -298,7 +296,7 @@ async fn a_team_invites_an_address_and_only_its_mailbox_gets_the_link() {
             .0,
         204
     );
-    let link = world.mail.newest("SARA@Example.com").await.link();
+    let link = world.mail.invitation("SARA@Example.com").await.link();
     world.browser.visit(&sara, &link).await;
     assert!(
         world
@@ -329,7 +327,7 @@ async fn a_team_invites_an_address_and_only_its_mailbox_gets_the_link() {
         world.api("DELETE", &id, Some(&owner.token), None).await.0,
         204
     );
-    let link = world.mail.newest("giulia@example.com").await.link();
+    let link = world.mail.invitation("giulia@example.com").await.link();
     let giulia = world.browser.person().await;
     world.browser.visit(&giulia, &link).await;
     assert!(
@@ -363,12 +361,19 @@ async fn a_team_invites_an_address_and_only_its_mailbox_gets_the_link() {
         );
     }
     assert_eq!(statuses, [204, 204, 204, 429]);
+    let anna = world.newcomer("Anna").await;
+    let admin = world.sign_in(&anna, "Portatile di Anna", "desktop").await;
     world
         .t
         .db
-        .join(north, member.account, Role::Member)
+        .join(north, admin.account, Role::Admin)
         .await
         .unwrap();
+    let again = invite(&world, &admin.token, &path, "paolo@example.com", "guest").await;
+    assert_eq!(
+        again.0, 204,
+        "one account's flood keeps another from that mailbox"
+    );
     world.end().await;
 }
 
@@ -404,6 +409,74 @@ async fn every_page_loads_nothing_from_elsewhere_and_is_shown_inside_nothing() {
         assert_eq!(header("cache-control"), "no-store", "{path}");
         assert_eq!(header("x-content-type-options"), "nosniff", "{path}");
     }
+    world.end().await;
+}
+
+#[tokio::test]
+async fn a_name_in_a_mail_is_no_link() {
+    let mut world = World::new().await;
+    let tab = world.newcomer("Luca").await;
+    let me = world
+        .sign_in(&tab, "vedi evil.example.net", "desktop")
+        .await;
+    let told = world.mail.with("luca@example.com", &["signed in"]).await;
+    assert!(!told.said.contains("evil.example.net"), "{}", told.said);
+    assert!(
+        told.said
+            .replace('\u{2060}', "")
+            .contains("vedi evil.example.net")
+    );
+
+    let north = world.team(me.account, "www.example.net").await;
+    let body = json!({ "email": "sara@example.com", "role": "member", "language": "en" });
+    let path = format!("/api/spaces/{}/invites", north.0);
+    assert_eq!(
+        world
+            .api("POST", &path, Some(&me.token), Some(body))
+            .await
+            .0,
+        204
+    );
+    let invited = world.mail.invitation("sara@example.com").await;
+    assert!(
+        !invited.said.contains("www.example.net"),
+        "{}",
+        invited.said
+    );
+    world.end().await;
+}
+
+#[tokio::test]
+async fn nothing_long_or_odd_is_kept_for_somebody_who_is_not_signed_in() {
+    let world = World::new().await;
+    let long = "a".repeat(60_000);
+    let challenge = challenge("x");
+    let token = "a".repeat(64);
+    let from = [("origin", world.origin.as_str())];
+    for (path, body) in [
+        ("/passkey/enter", json!({ "invite": long })),
+        ("/passkey/enter", json!({ "page": long })),
+        ("/passkey/create", json!({ "invite": long, "name": "Luca" })),
+        ("/outside/start", json!({ "invite": long })),
+        (
+            "/outside/start",
+            json!({ "challenge": challenge, "name": long }),
+        ),
+        ("/outside/start", json!({ "page": long, "prove": true })),
+        (
+            "/outside/start",
+            json!({ "invite": token, "name": "Luca\nRiva" }),
+        ),
+    ] {
+        let (status, _, said) = world.request("POST", path, &from, Some(body)).await;
+        assert_eq!(status, 400, "{path}: {said}");
+    }
+    let mut db = world.t.place.connect().await.unwrap();
+    let kept: i64 = sqlx::query_scalar("select count(*) from flow")
+        .fetch_one(&mut db)
+        .await
+        .unwrap();
+    assert_eq!(kept, 0);
     world.end().await;
 }
 

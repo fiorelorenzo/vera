@@ -6,10 +6,11 @@ mod api;
 mod outside;
 pub mod pages;
 mod passkey;
+mod ways;
 
 pub use outside::Outside;
 
-use crate::{App, limit::Doing};
+use crate::{App, limit::Doing, mail, words::Language};
 use axum::{
     Json, Router,
     extract::{ConnectInfo, DefaultBodyLimit, FromRequestParts, Request, State},
@@ -20,6 +21,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use sha2::{Digest, Sha256};
 use std::net::{IpAddr, SocketAddr};
 use vera_protocol::{APP_SCHEME, AccountId};
 use webauthn_rs::prelude::{DiscoverableAuthentication, PasskeyRegistration};
@@ -35,6 +37,7 @@ pub fn routes(app: App) -> Router<App> {
         .route("/passkey/enter", post(passkey::enter))
         .route("/passkey/enter/done", post(passkey::entered))
         .route("/outside/start", post(outside::start))
+        .route("/account/remove", post(ways::remove))
         .layer(middleware::from_fn_with_state(app.clone(), same_origin));
     // What the app asks. No cookie counts here: it is who its token says, or nobody.
     let asked_by_the_app = Router::new()
@@ -51,6 +54,7 @@ pub fn routes(app: App) -> Router<App> {
         .route("/api/pages", post(api::page))
         .route("/api/join", post(api::ask_to_join))
         .route("/api/join/session", post(api::joined))
+        .route("/api/join/look", post(api::look))
         .route("/api/join/approve", post(api::approve))
         .route(
             "/api/spaces/{space}/invites",
@@ -108,6 +112,9 @@ pub const OUTSIDE_UNVERIFIED: Fail = Fail::new(StatusCode::FORBIDDEN, "outside_u
 pub const OUTSIDE_ELSEWHERE: Fail = Fail::new(StatusCode::CONFLICT, "outside_elsewhere");
 pub const OUTSIDE_ALREADY: Fail = Fail::new(StatusCode::CONFLICT, "outside_already");
 pub const OUTSIDE_REFUSED: Fail = Fail::new(StatusCode::UNAUTHORIZED, "outside_refused");
+pub const NOT_PROVEN: Fail = Fail::new(StatusCode::UNAUTHORIZED, "not_proven");
+pub const NOT_THIS_ACCOUNT: Fail = Fail::new(StatusCode::FORBIDDEN, "not_this_account");
+pub const LAST_WAY: Fail = Fail::new(StatusCode::CONFLICT, "last_way");
 pub const NOT_HERE: Fail = Fail::new(StatusCode::FORBIDDEN, "not_here");
 pub const SIGNED_OUT: Fail = Fail::new(StatusCode::UNAUTHORIZED, "signed_out");
 pub const NOT_ALLOWED: Fail = Fail::new(StatusCode::FORBIDDEN, "not_allowed");
@@ -148,8 +155,12 @@ impl From<vera_database::Error> for Fail {
     }
 }
 
-/// The address of whoever asks, as the limits count them.
-pub struct Client(pub IpAddr);
+/// The address of whoever asks.
+pub struct Client {
+    pub address: IpAddr,
+    /// As the limits count it: the whole network of an IPv6 address.
+    pub network: IpAddr,
+}
 
 impl FromRequestParts<App> for Client {
     type Rejection = Fail;
@@ -171,13 +182,16 @@ impl FromRequestParts<App> for Client {
             last.parse().or_else(|_| with_port()).ok()
         });
         let address = through.flatten().unwrap_or(peer.ip());
-        Ok(Self(crate::limit::network(address)))
+        Ok(Self {
+            address,
+            network: crate::limit::network(address),
+        })
     }
 }
 
 /// Counts one try to get in from this address.
 pub fn entering(app: &App, client: &Client) -> Result<(), Fail> {
-    may(app, Doing::Entering(client.0))
+    may(app, Doing::Entering(client.network))
 }
 
 pub fn may(app: &App, doing: Doing) -> Result<(), Fail> {
@@ -203,6 +217,8 @@ pub enum Ceremony {
     Enter {
         invite: Option<String>,
         challenge: Option<String>,
+        /// The page of an account whose person is proving that they are there, before changing its ways in.
+        page: Option<String>,
         authentication: DiscoverableAuthentication,
     },
     /// Away at the outside provider.
@@ -214,6 +230,8 @@ pub enum Ceremony {
         name: Option<String>,
         challenge: Option<String>,
         page: Option<String>,
+        /// On a page, proving with the outside account joined to it that its person is there, and not joining one.
+        prove: bool,
     },
 }
 
@@ -231,27 +249,121 @@ pub struct Returning {
     pub challenge: String,
 }
 
-/// `__Host-` ties the cookie to this server alone: no other site or subdomain can set it.
-const COOKIE: &str = "__Host-flow";
+/// `__Host-` ties a cookie to this server alone: no other site or subdomain can set it.
+const CEREMONY: &str = "__Host-flow";
+const PROOF: &str = "__Host-proof";
 
-async fn begin(app: &App, ceremony: &Ceremony) -> Result<[(HeaderName, String); 1], Fail> {
-    let state = serde_json::to_string(ceremony).map_err(Fail::fault)?;
-    let token = app.db.keep("ceremony", &state, None).await?;
-    let cookie = format!("{COOKIE}={token}; Path=/; Max-Age=300; HttpOnly; Secure; SameSite=Lax");
-    Ok([(header::SET_COOKIE, cookie)])
+fn set_cookie(name: &str, token: &str) -> (HeaderName, String) {
+    let cookie = format!("{name}={token}; Path=/; Max-Age=300; HttpOnly; Secure; SameSite=Lax");
+    (header::SET_COOKIE, cookie)
 }
 
-/// The ceremony of this browser, once.
-async fn resume(app: &App, headers: &HeaderMap) -> Result<Ceremony, Fail> {
-    let token = headers
+fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    headers
         .get_all(header::COOKIE)
         .iter()
         .filter_map(|value| value.to_str().ok())
         .flat_map(|value| value.split(';'))
-        .find_map(|pair| pair.trim().strip_prefix(COOKIE)?.strip_prefix('='))
-        .ok_or(AGAIN)?;
+        .find_map(|pair| pair.trim().strip_prefix(name)?.strip_prefix('='))
+}
+
+async fn begin(app: &App, ceremony: &Ceremony) -> Result<[(HeaderName, String); 1], Fail> {
+    let state = serde_json::to_string(ceremony).map_err(Fail::fault)?;
+    let token = app.db.keep("ceremony", &state, None).await?;
+    Ok([set_cookie(CEREMONY, &token)])
+}
+
+/// The ceremony of this browser, once.
+async fn resume(app: &App, headers: &HeaderMap) -> Result<Ceremony, Fail> {
+    let token = cookie(headers, CEREMONY).ok_or(AGAIN)?;
     let state = app.db.take("ceremony", token).await?.ok_or(AGAIN)?;
     serde_json::from_str(&state).map_err(Fail::fault)
+}
+
+/// The account of a page that one of its devices asked for.
+async fn owner(app: &App, page: &str) -> Result<AccountId, Fail> {
+    let kept = app.db.look("page", page).await?.ok_or(GONE)?;
+    let ForAccount { account } = serde_json::from_str(&kept).map_err(Fail::fault)?;
+    Ok(account)
+}
+
+/// That somebody signed in, in this browser, to the account of this page: what a change of its ways in asks for.
+/// A page alone is not enough, since anybody can make one for their own account and send it to somebody else, and
+/// whoever holds a device for a minute can make one for its owner.
+#[derive(Serialize, Deserialize)]
+struct Proof {
+    account: AccountId,
+    /// The page it was given on, by its hash.
+    page: [u8; 32],
+}
+
+/// Gives the browser the proof, to spend on one change.
+async fn prove(app: &App, account: AccountId, page: &str) -> Result<(HeaderName, String), Fail> {
+    let state = serde_json::to_string(&Proof {
+        account,
+        page: Sha256::digest(page.as_bytes()).into(),
+    })
+    .map_err(Fail::fault)?;
+    let token = app.db.prove(page, &state).await?.ok_or(GONE)?;
+    Ok(set_cookie(PROOF, &token))
+}
+
+/// The account of the page and the proof this browser holds for it.
+async fn proven<'a>(
+    app: &App,
+    headers: &'a HeaderMap,
+    page: &str,
+) -> Result<(AccountId, &'a str), Fail> {
+    let account = owner(app, page).await?;
+    let token = cookie(headers, PROOF).ok_or(NOT_PROVEN)?;
+    let kept = app.db.look("proof", token).await?.ok_or(NOT_PROVEN)?;
+    let proof: Proof = serde_json::from_str(&kept).map_err(Fail::fault)?;
+    let here: [u8; 32] = Sha256::digest(page.as_bytes()).into();
+    (proof.account == account && proof.page == here)
+        .then_some((account, token))
+        .ok_or(NOT_PROVEN)
+}
+
+/// What the account's person is told by mail.
+pub enum Happened {
+    DeviceSignedIn(String),
+    ComputerLetIn(String),
+    PasskeyAdded,
+    PasskeyRemoved,
+    OutsideAdded,
+    OutsideRemoved(String),
+}
+
+/// Sends the notice on the side: what was done is done whether or not the mail leaves.
+pub fn tell(app: &App, account: AccountId, happened: Happened) {
+    let Some(mail) = app.mail.clone() else { return };
+    let db = app.db.clone();
+    let provider = app.outside.as_ref().map(|outside| outside.name.clone());
+    tokio::spawn(async move {
+        let info = match db.account(account).await {
+            Ok(Some(info)) => info,
+            Ok(None) => return,
+            Err(error) => return tracing::warn!("a notice was not sent: {error}"),
+        };
+        let provider = provider.unwrap_or_default();
+        let notice = match &happened {
+            Happened::DeviceSignedIn(name) => mail::Notice::Device(name),
+            Happened::ComputerLetIn(name) => mail::Notice::Computer(name),
+            Happened::PasskeyAdded => mail::Notice::PasskeyAdded,
+            Happened::PasskeyRemoved => mail::Notice::PasskeyRemoved,
+            Happened::OutsideAdded => mail::Notice::OutsideAdded(&provider),
+            Happened::OutsideRemoved(provider) => mail::Notice::OutsideRemoved(provider),
+        };
+        let language = Language::from_code(&info.language).unwrap_or(Language::English);
+        if let Err(error) = mail.notice(&info.email, language, notice).await {
+            tracing::warn!("a notice was not sent: {error:#}");
+        }
+    });
+}
+
+/// Whether this can be a secret of ours, such as an invitation or a page: what cannot is not even kept.
+pub fn is_token(text: &str) -> bool {
+    text.len() == 64 && text.bytes().all(|c| c.is_ascii_hexdigit())
 }
 
 /// Whether this can be the challenge of an app: SHA-256 in URL-safe base64.

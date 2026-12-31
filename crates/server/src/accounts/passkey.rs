@@ -1,14 +1,16 @@
 //! Passkeys: a new one for an invited person or for somebody adding one, and signing in with one.
 
 use super::{
-    AGAIN, Ceremony, Client, Fail, ForAccount, GONE, NAME_NEEDED, PASSKEY_REFUSED, TAKEN,
-    back_to_app, begin, entering, is_challenge, resume,
+    AGAIN, Ceremony, Client, Fail, GONE, Happened, NAME_NEEDED, NOT_THIS_ACCOUNT, PASSKEY_REFUSED,
+    TAKEN, back_to_app, begin, entering, is_challenge, is_token, owner, pages, prove, proven,
+    resume, tell,
 };
 use crate::App;
 use axum::{
     Json,
     extract::State,
     http::{HeaderMap, HeaderName},
+    response::{IntoResponse, Response},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -30,12 +32,16 @@ pub struct Create {
     page: Option<String>,
 }
 
-pub async fn create(State(app): State<App>, client: Client, Json(body): Json<Create>) -> Started {
+pub async fn create(
+    State(app): State<App>,
+    client: Client,
+    headers: HeaderMap,
+    Json(body): Json<Create>,
+) -> Started {
     entering(&app, &client)?;
     let (options, ceremony) = match (body.page, body.invite) {
-        (Some(page), None) => {
-            let kept = app.db.look("page", &page).await?.ok_or(GONE)?;
-            let ForAccount { account } = serde_json::from_str(&kept).map_err(Fail::fault)?;
+        (Some(page), None) if is_token(&page) => {
+            let (account, _) = proven(&app, &headers, &page).await?;
             let info = app.db.account(account).await?.ok_or(GONE)?;
             let known = app.db.passkeys(account).await?;
             let known = known.into_iter().map(|(id, _)| id).collect();
@@ -50,7 +56,7 @@ pub async fn create(State(app): State<App>, client: Client, Json(body): Json<Cre
             };
             (options, ceremony)
         }
-        (None, Some(invite)) => {
+        (None, Some(invite)) if is_token(&invite) => {
             let found = app.db.invitation(&invite).await?.ok_or(GONE)?;
             // Said to whoever holds the link, which only the mailbox got. No passkey is made in vain.
             if found.known {
@@ -118,8 +124,9 @@ pub async fn created(
         } => {
             let (id, key) = finish(registration)?;
             let way = Way::Passkey { id: &id, key: &key };
+            let language = pages::language(&headers).code();
             app.db
-                .accept_new(&invite, account, &name, None, way)
+                .accept_new(&invite, account, &name, language, None, way)
                 .await?;
             format!("{APP_SCHEME}://signin")
         }
@@ -128,9 +135,14 @@ pub async fn created(
             page,
             registration,
         } => {
+            let (owner, proof) = proven(&app, &headers, &page).await?;
+            if owner != account {
+                return Err(AGAIN);
+            }
             let (id, key) = finish(registration)?;
             let way = Way::Passkey { id: &id, key: &key };
-            app.db.add_way(account, way, &page).await?;
+            app.db.add_way(account, way, proof).await?;
+            tell(&app, account, Happened::PasskeyAdded);
             format!("{APP_SCHEME}://account")
         }
         _ => return Err(AGAIN),
@@ -144,12 +156,22 @@ pub struct Enter {
     invite: Option<String>,
     /// Of the app that asked, to get back into it.
     challenge: Option<String>,
+    /// The page of an account, to prove that its person is there before changing how they sign in.
+    page: Option<String>,
 }
 
 pub async fn enter(State(app): State<App>, client: Client, Json(body): Json<Enter>) -> Started {
     entering(&app, &client)?;
-    if body.challenge.as_deref().is_some_and(|c| !is_challenge(c)) {
+    let odd = body.challenge.as_deref().is_some_and(|c| !is_challenge(c))
+        || [&body.invite, &body.page]
+            .into_iter()
+            .flatten()
+            .any(|token| !is_token(token));
+    if odd {
         return Err(AGAIN);
+    }
+    if let Some(page) = &body.page {
+        owner(&app, page).await?;
     }
     let (options, authentication) = app
         .webauthn
@@ -158,6 +180,7 @@ pub async fn enter(State(app): State<App>, client: Client, Json(body): Json<Ente
     let ceremony = Ceremony::Enter {
         invite: body.invite,
         challenge: body.challenge,
+        page: body.page,
         authentication,
     };
     let mut options = serde_json::to_value(options).map_err(Fail::fault)?;
@@ -173,11 +196,12 @@ pub async fn entered(
     client: Client,
     headers: HeaderMap,
     Json(answer): Json<PublicKeyCredential>,
-) -> Result<Json<Done>, Fail> {
+) -> Result<Response, Fail> {
     entering(&app, &client)?;
     let Ceremony::Enter {
         invite,
         challenge,
+        page,
         authentication,
     } = resume(&app, &headers).await?
     else {
@@ -199,9 +223,16 @@ pub async fn entered(
         let key = serde_json::to_string(&key).map_err(Fail::fault)?;
         app.db.update_passkey(credential, &key).await?;
     }
+    if let Some(page) = page {
+        if owner(&app, &page).await? != account {
+            return Err(NOT_THIS_ACCOUNT);
+        }
+        let cookie = prove(&app, account, &page).await?;
+        return Ok(([cookie], Json(json!({ "reload": true }))).into_response());
+    }
     if let Some(invite) = invite {
         app.db.accept(&invite, account).await?;
     }
     let go = back_to_app(&app, account, challenge).await?;
-    Ok(Json(Done { go }))
+    Ok(Json(Done { go }).into_response())
 }

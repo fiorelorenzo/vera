@@ -1,8 +1,8 @@
 //! What the app asks, with the token of its session in `Authorization` as on `/live`.
 
 use super::{
-    Client, Fail, ForAccount, GONE, MAIL_FAILED, NAME_NEEDED, NO_MAIL, NOT_ALLOWED, NOT_AN_ADDRESS,
-    Returning, SIGNED_OUT, UNKNOWN, entering, may,
+    Client, Fail, ForAccount, GONE, Happened, MAIL_FAILED, NAME_NEEDED, NO_MAIL, NOT_ALLOWED,
+    NOT_AN_ADDRESS, Returning, SIGNED_OUT, UNKNOWN, entering, may, tell,
 };
 use crate::{App, limit::Doing, mail, words::Language};
 use anyhow::Context;
@@ -18,8 +18,8 @@ use vera_database::{Error, Join, Session};
 use vera_domain::{access, person};
 use vera_protocol::{
     Account, AccountId, Approve, Approved, AskJoin, DeviceKind, DeviceSession, Exchange, Invite,
-    InviteId, JoinSecret, JoinStarted, NewSession, OutsideAccount, Page, PendingInvite, Refusal,
-    SessionId, SpaceId,
+    InviteId, JoinAsking, JoinCode, JoinSecret, JoinStarted, NewSession, OutsideAccount, Page,
+    PendingInvite, Refusal, SessionId, SpaceId,
 };
 
 /// Whoever holds the token of a session.
@@ -72,6 +72,7 @@ pub async fn exchange(
     }
     app.db.take("return", &body.code).await?.ok_or(GONE)?;
     let (_, token) = app.db.open_session(account, name, body.kind).await?;
+    tell(&app, account, Happened::DeviceSignedIn(name.into()));
     Ok(Json(NewSession { token, account }))
 }
 
@@ -140,9 +141,10 @@ pub async fn ask_to_join(
     client: Client,
     Json(body): Json<AskJoin>,
 ) -> Result<Json<JoinStarted>, Fail> {
-    may(&app, Doing::AskingToJoin(client.0))?;
+    may(&app, Doing::AskingToJoin(client.network))?;
     let name = person::name(&body.name).ok_or(NAME_NEEDED)?;
-    let (code, secret) = app.db.ask_to_join(name).await?;
+    let address = client.address.to_string();
+    let (code, secret) = app.db.ask_to_join(name, &address).await?;
     Ok(Json(JoinStarted {
         code,
         secret,
@@ -156,7 +158,7 @@ pub async fn joined(
     client: Client,
     Json(body): Json<JoinSecret>,
 ) -> Result<Response, Fail> {
-    may(&app, Doing::Waiting(client.0))?;
+    may(&app, Doing::Waiting(client.network))?;
     Ok(match app.db.joined(&body.secret).await? {
         Join::Waiting => StatusCode::ACCEPTED.into_response(),
         Join::Gone => return Err(GONE),
@@ -164,13 +166,30 @@ pub async fn joined(
     })
 }
 
+/// The computer that shows a code, so that its person sees what they let in before they do. Codes are the only thing
+/// here that can be guessed, and each look counts.
+pub async fn look(
+    State(app): State<App>,
+    Person(me): Person,
+    Json(body): Json<JoinCode>,
+) -> Result<Json<JoinAsking>, Fail> {
+    may(&app, Doing::Approving(me.account))?;
+    let asking = app.db.look_join(&body.code).await?.ok_or(GONE)?;
+    Ok(Json(JoinAsking {
+        request: asking.request,
+        name: asking.name,
+        address: asking.address,
+        asked_at: asking.asked_at,
+    }))
+}
+
 pub async fn approve(
     State(app): State<App>,
     Person(me): Person,
     Json(body): Json<Approve>,
 ) -> Result<Json<Approved>, Fail> {
-    may(&app, Doing::Approving(me.account))?;
-    let name = app.db.approve(me.id, &body.code).await?.ok_or(GONE)?;
+    let name = app.db.approve(me.id, body.request).await?.ok_or(GONE)?;
+    tell(&app, me.account, Happened::ComputerLetIn(name.clone()));
     Ok(Json(Approved { name }))
 }
 
