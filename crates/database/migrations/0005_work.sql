@@ -56,6 +56,8 @@ alter table conversation
 	add column lease bigint not null default 0,
 	-- The last report of the computer that was applied, of this lease.
 	add column reported bigint not null default 0,
+	-- Bytes its computers have made the server keep, in events and in details.
+	add column kept bigint not null default 0,
 	-- What the computer says is happening now, as the protocol writes `Progress`.
 	add column progress text check (octet_length(progress) <= 65536);
 create index conversation_computer on conversation (computer_id);
@@ -106,6 +108,14 @@ create table request (
 	closed boolean not null default false
 );
 create index request_open on request (conversation_id) where not closed;
+
+-- The steps of the work: only of one of these is the whole input or output kept.
+create table step (
+	conversation_id uuid not null references conversation on delete cascade,
+	step text not null check (char_length(step) <= 200),
+	ended boolean not null default false,
+	primary key (conversation_id, step)
+);
 
 -- The whole of a long input or output of a step, in the parts it arrived in.
 create table detail (
@@ -181,6 +191,7 @@ alter table computer enable row level security;
 alter table command enable row level security;
 alter table request enable row level security;
 alter table detail enable row level security;
+alter table step enable row level security;
 
 create policy seen on agent for select to vera_app
 	using (account_id = me() or my_role(space_id) in ('owner', 'admin', 'member'));
@@ -231,6 +242,10 @@ create policy changed on request for update to vera_app using (works_for_me(conv
 create policy seen on detail for select to vera_app
 	using (exists (select from conversation c where c.id = conversation_id));
 create policy added on detail for insert to vera_app with check (works_for_me(conversation_id));
+create policy seen on step for select to vera_app
+	using (exists (select from conversation c where c.id = conversation_id));
+create policy added on step for insert to vera_app with check (works_for_me(conversation_id));
+create policy changed on step for update to vera_app using (works_for_me(conversation_id));
 
 -- An agent writes in a conversation and never shows it to anybody.
 drop policy made on opening;
@@ -251,8 +266,9 @@ create policy unmade on opening for delete to vera_app using (
 grant select, insert, delete on agent, agent_limit to vera_app;
 grant select (id, account_id, name, line, since, missing) on computer to vera_app;
 grant select, insert, update, delete on computer to vera_gate;
-grant update (computer_id, lease, reported, progress) on conversation to vera_app;
-grant select, insert on command, request, detail to vera_app;
+grant update (computer_id, lease, reported, progress, kept) on conversation to vera_app;
+grant select, insert on command, request, detail, step to vera_app;
+grant update (ended) on step to vera_app;
 grant update (what, fate, sent, done) on command to vera_app;
 grant update (closed) on request to vera_app;
 

@@ -23,6 +23,10 @@ use vera_protocol::{
 const ORDERS: i64 = 200;
 /// The longest thing a report may carry besides the words of an answer, written out.
 const LONGEST_EVENT: usize = 512 * 1024;
+/// What the computers of a conversation may make the server keep in all, in bytes. Months of work are far from it.
+pub const MOST_KEPT: i64 = 512 * 1024 * 1024;
+/// What each thing kept counts besides its own bytes, so that many tiny ones are not free.
+const EACH: usize = 256;
 
 /// A computer that showed its token.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -357,6 +361,16 @@ impl Database {
         .fetch_one(&mut *tx)
         .await?;
         let have = have.unsigned_abs();
+        let known: bool = sqlx::query_scalar(
+            "select exists (select from step where conversation_id = $1 and step = $2)",
+        )
+        .bind(conversation.0)
+        .bind(step)
+        .fetch_one(&mut *tx)
+        .await?;
+        if !known {
+            return Ok(Some(end));
+        }
         if from > have {
             return Ok(Some(have));
         }
@@ -367,6 +381,11 @@ impl Database {
         let Some(new) = new else {
             return Ok(Some(end.max(have)));
         };
+        match charge(&mut tx, conversation, new.len()).await {
+            Ok(()) => {}
+            Err(Error::No(Refusal::TooLong)) => return Ok(Some(end)),
+            Err(error) => return Err(error),
+        }
         sqlx::query(
             "insert into detail (conversation_id, step, part, from_byte, text) values ($1, $2, $3, $4, $5)",
         )
@@ -426,7 +445,8 @@ async fn apply(
             answers::cut(tx, conversation, mine.writing, *message, *how).await
         }
         Report::Asked { request, ask } => {
-            if json(ask)?.len() > LONGEST_EVENT {
+            let bytes = json(ask)?.len();
+            if bytes > LONGEST_EVENT {
                 return Err(Error::No(Refusal::TooLong));
             }
             let question = matches!(ask, vera_protocol::Ask::Question { .. });
@@ -440,6 +460,7 @@ async fn apply(
             .execute(&mut *tx)
             .await?;
             if added.rows_affected() == 1 {
+                charge(tx, conversation, bytes).await?;
                 let asked = What::Asked {
                     request: *request,
                     ask: ask.clone(),
@@ -469,6 +490,20 @@ async fn add(
     what: &What,
 ) -> Result<()> {
     match what {
+        // Each of these is bounded by something that was counted: an answer that began, words of the person.
+        What::Ended { .. } | What::Heard { .. } | What::Removed { .. } | What::Unread { .. } => {}
+        _ => charge(tx, conversation, json(what)?.len()).await?,
+    }
+    if let What::Step { step, .. } = what {
+        sqlx::query(
+            "insert into step (conversation_id, step) values ($1, $2) on conflict do nothing",
+        )
+        .bind(conversation.0)
+        .bind(step)
+        .execute(&mut *tx)
+        .await?;
+    }
+    match what {
         What::Began { message, .. } => {
             answers::begin(tx, conversation, mine.writing, *message, mine.agent).await?;
         }
@@ -493,6 +528,22 @@ async fn add(
             event(tx, conversation, what).await?;
         }
         _ => event(tx, conversation, what).await?,
+    }
+    Ok(())
+}
+
+/// Counts `bytes` more towards what the conversation may keep, and refuses what would pass it.
+async fn charge(tx: &mut PgConnection, conversation: ConversationId, bytes: usize) -> Result<()> {
+    let bytes = i64::try_from(bytes + EACH).unwrap_or(i64::MAX);
+    let room =
+        sqlx::query("update conversation set kept = kept + $2 where id = $1 and kept <= $3 - $2")
+            .bind(conversation.0)
+            .bind(bytes)
+            .bind(MOST_KEPT)
+            .execute(tx)
+            .await?;
+    if room.rows_affected() == 0 {
+        return Err(Error::No(Refusal::TooLong));
     }
     Ok(())
 }
