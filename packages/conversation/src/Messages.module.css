@@ -1,10 +1,13 @@
 .list {
+	container-type: inline-size;
 	list-style: none;
 	padding: 0;
 	display: grid;
 	gap: var(--space-4);
 	width: 100%;
 	max-width: var(--measure);
+	/* A container takes no width from what it holds: in a row that gives none, it would be a sliver. */
+	min-width: min(var(--least), 100vw - var(--space-8));
 }
 .list p {
 	white-space: pre-wrap;
@@ -14,16 +17,32 @@
 .mine {
 	justify-self: end;
 	max-width: 80%;
-	padding: var(--space-2) var(--space-4);
+	padding: var(--space-2-5) var(--space-4);
 	border-radius: var(--radius-bubble) var(--radius-bubble) var(--radius-tail) var(--radius-bubble);
 	background: var(--agent);
 	color: var(--on-agent);
 }
-/* Who speaks is seen from the side and the colour, and read by who does not see them. */
-.author {
+.theirs {
+	position: relative;
+	min-width: 0;
+}
+.theirs[data-faced] {
+	padding-left: var(--space-12);
+}
+.theirs > svg {
 	position: absolute;
-	clip-path: inset(50%);
-	white-space: nowrap;
+	left: 0;
+	top: 0;
+}
+/* On a narrow screen the face sits over the words, which take the whole width. */
+@container (max-width: 30rem) {
+	.theirs[data-faced] {
+		padding-left: 0;
+	}
+	.theirs > svg {
+		position: static;
+		margin-bottom: var(--space-1-5);
+	}
 }
 .writing {
 	display: inline-block;
@@ -33,9 +52,31 @@
 	background: var(--agent);
 	animation: blink var(--blink) ease-in-out infinite alternate;
 }
+/* How a message ended has a word, a colour and a shape. */
 .ending {
+	display: flex;
+	align-items: center;
+	gap: var(--space-1-5);
 	font: var(--text-small);
 	color: var(--muted);
+}
+.mine .ending {
+	color: var(--on-agent);
+}
+.ending::before {
+	content: "";
+	width: var(--mark);
+	height: var(--mark);
+	background: currentColor;
+}
+.theirs[data-how="failed"] .ending {
+	color: var(--danger);
+}
+[data-how="failed"] .ending::before {
+	clip-path: polygon(50% 4%, 100% 96%, 0 96%);
+}
+[data-how="waiting"] .ending::before {
+	border-radius: var(--radius-pill);
 }
 @keyframes blink {
 	to {

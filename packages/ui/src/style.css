@@ -23,3 +23,23 @@ textarea {
 	outline: var(--focus-width) solid var(--ink);
 	outline-offset: var(--focus-width);
 }
+/* Read by a screen reader, not seen. Small as well as clipped: a long one would still make the page scroll. */
+.unseen {
+	position: absolute;
+	width: var(--stroke);
+	height: var(--stroke);
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+@media (prefers-reduced-motion: reduce) {
+	*,
+	::before,
+	::after {
+		/* Over every component, whatever the weight of its selector. */
+		/* biome-ignore lint/complexity/noImportantStyles: a person who asked for no motion gets none */
+		animation: none !important;
+		/* biome-ignore lint/complexity/noImportantStyles: a person who asked for no motion gets none */
+		transition: none !important;
+	}
+}

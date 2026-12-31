@@ -1,0 +1,104 @@
+.notice {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--space-3);
+	min-height: var(--button-tall);
+	border-radius: var(--radius-field);
+	background: var(--surface-2);
+	padding: var(--space-1-5) var(--space-2) var(--space-1-5) var(--space-4);
+}
+/* With large text the button goes under, before the words are squeezed. */
+.notice p {
+	flex: 1 1 var(--card-min);
+	min-width: 0;
+	overflow-wrap: anywhere;
+	font-weight: var(--weight-medium);
+}
+.notice svg {
+	color: var(--warning);
+}
+.notice[data-tone="danger"] svg {
+	color: var(--danger);
+}
+.notice button {
+	background: var(--surface);
+}
+/* The bar of the whole app is the page turned over. */
+.notice[data-tone="bar"] {
+	border-radius: var(--radius-row);
+	background: var(--ink);
+	color: var(--surface);
+}
+.notice[data-tone="bar"] p {
+	font-weight: inherit;
+}
+.notice[data-tone="bar"] svg {
+	color: inherit;
+}
+.notice[data-tone="bar"] button {
+	color: var(--ink);
+}
+.notice[data-tone="bar"] button:focus-visible {
+	outline-color: var(--surface);
+}
+
+.progress {
+	appearance: none;
+	display: block;
+	width: 100%;
+	height: var(--track);
+	overflow: hidden;
+	border: 0;
+	border-radius: var(--radius-pill);
+	background: var(--surface-3);
+}
+.progress::-webkit-progress-bar {
+	background: var(--surface-3);
+}
+.progress::-webkit-progress-value {
+	background: var(--agent);
+	transition: width var(--move-fill);
+}
+.progress::-moz-progress-bar {
+	background: var(--agent);
+}
+@media (forced-colors: active) {
+	.progress {
+		border: var(--space-05) solid ButtonText;
+		height: var(--space-2);
+	}
+	.progress::-webkit-progress-value {
+		background: Highlight;
+	}
+	.progress::-moz-progress-bar {
+		background: Highlight;
+	}
+}
+
+.empty {
+	display: grid;
+	justify-items: center;
+	gap: var(--space-2);
+	padding: var(--space-8) var(--space-5);
+	text-align: center;
+}
+.empty h2 {
+	font: var(--text-heading);
+	text-wrap: balance;
+}
+.empty p {
+	max-width: var(--measure-text);
+	color: var(--muted);
+	text-wrap: balance;
+}
+.empty[data-failed] p {
+	color: var(--ink);
+}
+.empty > div {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: var(--space-2);
+	padding-top: var(--space-4);
+}
