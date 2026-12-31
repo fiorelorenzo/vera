@@ -4,9 +4,13 @@
 //! product, never the person's, and says what happens as [`Event`]s of our own.
 //!
 //! No tool that takes a path or an address reaches [`Setup::data`], where settings and everybody's conversations are:
-//! this is checked before each call, of the job and of its helpers. It is the first wall. The second is the one of
-//! [`Setup::wall`], around the whole process of omp and everything it starts, shell commands and code tools
-//! included: `vera-runner` builds it, and says what it holds on each system. Without it each command is asked.
+//! this is checked before each call, of the job and of its helpers. It is the first wall. Under that check another
+//! compares where omp says a `write` or an `edit` wrote with what the check had taken the call to mean. It sees after
+//! the fact: it stops the job, and does not prevent the write.
+//!
+//! Neither rests on reading a path right alone: [`Setup::wall`] goes around the whole process of omp and everything it
+//! starts, shell commands and code tools included. `vera-runner` builds it, and says what it holds on each system.
+//! Without it each command is asked.
 
 mod event;
 mod process;

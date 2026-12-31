@@ -408,7 +408,7 @@
 {"id": "ttsr.repeatGap", "who": "advanced", "page": "advanced", "it": ["Messaggi prima di ripetere", "Quanti messaggi passano prima che la stessa regola possa agire di nuovo."], "en": ["Messages before repeating", "How many messages pass before the same rule may act again."]}
 {"id": "ttsr.builtinRules", "who": "advanced", "page": "advanced", "it": ["Regole di partenza", "Le regole incluse nel prodotto sono attive."], "en": ["Built-in rules", "The rules that come with the product are on."], "power": "off"}
 {"id": "ttsr.disabledRules", "who": "advanced", "page": "advanced", "it": ["Regole escluse", "Nomi delle regole da non applicare."], "en": ["Rules left out", "Names of the rules not to apply."], "power": "grow"}
-{"id": "edit.mode", "who": "advanced", "page": "advanced", "it": ["Modo di modificare i file", "La forma in cui il modello descrive le modifiche. Alcuni modelli sbagliano meno con una forma diversa."], "en": ["Way of editing files", "The form in which the model describes changes. Some models err less with another form."]}
+{"id": "edit.mode", "who": "nobody", "fixed": "sloppy", "why": "the one way of editing where omp reads a path the same when it shows it and when it writes it: the data of the product is kept by that reading"}
 {"id": "edit.magic.model", "who": "nobody"}
 {"id": "edit.modelVariants", "who": "nobody"}
 {"id": "edit.fuzzyMatch", "who": "advanced", "page": "advanced", "it": ["Tollerare piccole differenze", "Una modifica riesce anche se il testo da sostituire differisce solo negli spazi."], "en": ["Tolerate small differences", "A change succeeds even if the text to replace differs only in spaces."]}

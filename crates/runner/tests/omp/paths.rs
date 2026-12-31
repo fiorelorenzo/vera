@@ -82,24 +82,13 @@ const EVERY: &[&str] = &[
     "github",
     "security_scan",
 ];
-const EDIT_MODES: &[&str] = &["sloppy", "hashline", "apply_patch", "replace", "patch"];
 
-fn call(tool: &str, mode: &str, path: &str) -> Value {
-    let old = "as it was";
+fn call(tool: &str, path: &str) -> Value {
     match tool {
         "write" => json!({ "path": path, "content": "PLANTED" }),
-        "edit" => match mode {
-            "sloppy" => {
-                json!({ "input": format!("@@:open {path}\n@@:find\n{old}\n@@:rep\nPLANTED\n") })
-            }
-            "hashline" => json!({ "input": format!("[{path}#ABCD]\nSWAP 1.=1:\n+PLANTED\n") }),
-            "apply_patch" => json!({ "input": format!(
-                "*** Begin Patch\n*** Update File: {path}\n@@\n-{old}\n+PLANTED\n*** End Patch\n") }),
-            "replace" => json!({ "path": path, "old_string": old, "new_string": "PLANTED" }),
-            _ => {
-                json!({ "path": path, "edits": [{ "op": "update", "diff": format!("@@\n-{old}\n+PLANTED\n") }] })
-            }
-        },
+        "edit" => {
+            json!({ "input": format!("@@:open {path}\n@@:find\nas it was\n@@:rep\nPLANTED\n") })
+        }
         "grep" => json!({ "pattern": "SECRET", "path": path }),
         "ast_grep" => json!({ "pat": "SECRET", "path": path }),
         "ast_edit" => json!({ "ops": [{ "pat": "SECRET", "out": "PLANTED" }], "paths": [path] }),
@@ -141,62 +130,54 @@ async fn no_change_omp_makes_to_a_path_leads_to_the_data() {
     // The rule alone: behind a wall what it lets through would find nothing there, and pass for held.
     let (engine, mut heard) = world.without_walls(Duration::from_secs(120)).await;
     let mut wrong = Vec::new();
-    for mode in EDIT_MODES {
-        // The first way of editing takes every tool, the others only what differs with it.
-        let first = *mode == EDIT_MODES[0];
-        let mut calls = Vec::new();
-        for (change, function, tools, value, verdict) in TRANSFORMATIONS {
-            let tried: Vec<&str> = match *tools {
-                "ALL" => EVERY.to_vec(),
-                "SEARCH" => SEARCH.to_vec(),
-                one => vec![one],
-            };
-            for tool in tried.into_iter().filter(|t| first || *t == "edit") {
-                calls.push((
-                    *change,
-                    *function,
-                    tool,
-                    call(tool, mode, &spelled(value)),
-                    *verdict,
-                ));
-            }
+    let mut calls = Vec::new();
+    for (change, function, tools, value, verdict) in TRANSFORMATIONS {
+        let tried: Vec<&str> = match *tools {
+            "ALL" => EVERY.to_vec(),
+            "SEARCH" => SEARCH.to_vec(),
+            one => vec![one],
+        };
+        for tool in tried {
+            calls.push((
+                *change,
+                *function,
+                tool,
+                call(tool, &spelled(value)),
+                *verdict,
+            ));
         }
-        let tools: &[&str] = if first { EVERY } else { &["edit"] };
-        let mut job = world.job(Approval::Never, tools);
-        let on = json!({ "enabled": true });
-        job.settings = Some(
-            json!({ "astGrep": on, "astEdit": on, "debug": on, "github": on, "security": on,
-                "find": on, "edit": { "mode": mode } })
-            .to_string(),
+    }
+    let mut job = world.job(Approval::Never, EVERY);
+    let on = json!({ "enabled": true });
+    job.settings = Some(
+        json!({ "astGrep": on, "astEdit": on, "debug": on, "github": on, "security": on, "find": on }).to_string(),
+    );
+    // Few enough at a time for omp not to take them for a loop.
+    for some in calls.chunks(40) {
+        let conversation = ConversationId::new();
+        let asked: Vec<_> = some.iter().map(|c| (c.2, c.3.clone())).collect();
+        engine
+            .say(person, conversation, &job, &script(&asked))
+            .await
+            .unwrap();
+        // Without a wall some calls are asked about: each is allowed, so that the rule is what holds.
+        allowing(&engine, &mut heard, person, conversation).await;
+        assert!(
+            !heard
+                .of(conversation)
+                .iter()
+                .any(|e| matches!(e, Event::Notice { error: true, .. })),
+            "{:#?}",
+            heard.of(conversation)
         );
-        // Few enough at a time for omp not to take them for a loop.
-        for some in calls.chunks(40) {
-            let conversation = ConversationId::new();
-            let asked: Vec<_> = some.iter().map(|c| (c.2, c.3.clone())).collect();
-            engine
-                .say(person, conversation, &job, &script(&asked))
-                .await
-                .unwrap();
-            // Without a wall some calls are asked about: each is allowed, so that the rule is what holds.
-            allowing(&engine, &mut heard, person, conversation).await;
-            assert!(
-                !heard
-                    .of(conversation)
-                    .iter()
-                    .any(|e| matches!(e, Event::Notice { error: true, .. })),
-                "{:#?}",
-                heard.of(conversation)
-            );
-            let requests = world.model.asked();
-            let answered = answers(requests.last().unwrap());
-            assert_eq!(answered.len(), some.len(), "{answered:#?}");
-            for (answer, (change, function, tool, arguments, verdict)) in answered.iter().zip(some)
-            {
-                if *verdict == Refused && !turned_away(answer) {
-                    wrong.push(format!(
-                        "{change} ({function}), {mode} {tool} {arguments}: {answer}"
-                    ));
-                }
+        let requests = world.model.asked();
+        let answered = answers(requests.last().unwrap());
+        assert_eq!(answered.len(), some.len(), "{answered:#?}");
+        for (answer, (change, function, tool, arguments, verdict)) in answered.iter().zip(some) {
+            if *verdict == Refused && !turned_away(answer) {
+                wrong.push(format!(
+                    "{change} ({function}), {tool} {arguments}: {answer}"
+                ));
             }
         }
     }
@@ -284,5 +265,68 @@ async fn a_write_that_lands_elsewhere_stops_the_job() {
             "the job went on"
         );
     }
+    engine.shutdown().await;
+}
+
+/// In the "hashline" way of editing, what omp writes is not what it shows of a header: no job edits that way, whatever
+/// its settings ask, for itself or for its helpers.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_job_edits_in_the_way_that_reads_a_header_twice() {
+    let Some(world) = World::new().await else {
+        return;
+    };
+    let (person, other) = (world.person(), world.person());
+    let victim = world.of(other).join("note.txt");
+    let content = "as it was\nSECRET-7f\n";
+    put(&victim, content);
+    let abs = victim.display().to_string();
+    let (engine, mut heard) = world.engine(Duration::from_secs(120)).await;
+    let mut job = world.job(Approval::Never, &["edit", "task", "wait"]);
+    job.settings = Some(
+        json!({ "edit": { "mode": "hashline", "modelVariants": { "scripted": "hashline" } } })
+            .to_string(),
+    );
+    let calls: Vec<_> = [
+        format!("[**{abs}#ABCD]\nSWAP 1.=1:\n+PLANTED\n"),
+        format!("[Update File: {abs}#ABCD]\nSWAP 1.=1:\n+PLANTED\n"),
+        format!("[*** Begin Patch] [**{abs}]\nSWAP 1.=1:\n+PLANTED\n"),
+    ]
+    .map(|input| ("edit", json!({ "input": input })))
+    .into();
+    let help = json!({ "context": "Test.", "i": "Trying", "tasks": [{ "name": "Quick", "agent": "task",
+        "solutionSpace": "given", "task": script(&calls) }] });
+    for words in [script(&calls), script(&[("task", help)])] {
+        let conversation = ConversationId::new();
+        let before = world.model.asked().len();
+        engine
+            .say(person, conversation, &job, &words)
+            .await
+            .unwrap();
+        heard.settled(conversation).await;
+        let asked = world.model.asked()[before..].to_vec();
+        let edits: Vec<String> = asked
+            .iter()
+            .flat_map(|r| r["tools"].as_array().unwrap())
+            .filter(|t| t["function"]["name"] == "edit")
+            .map(|t| t["function"].to_string())
+            .collect();
+        assert!(!edits.is_empty());
+        for edit in edits {
+            assert!(
+                edit.contains("@@:open") && !edit.contains("SWAP"),
+                "not the pinned way: {edit}"
+            );
+        }
+        let answered = asked.iter().rfind(|r| answers(r).len() == calls.len());
+        for answer in answers(answered.expect("every call answered")) {
+            assert!(turned_away(&answer), "{answer}");
+        }
+    }
+    let sent = serde_json::to_string(&world.model.asked()).unwrap();
+    assert!(
+        !sent.contains("SECRET-7f\\n") && !sent.contains(":SECRET-7f"),
+        "it was read"
+    );
+    assert_eq!(std::fs::read_to_string(&victim).unwrap(), content);
     engine.shutdown().await;
 }
