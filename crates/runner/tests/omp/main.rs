@@ -7,6 +7,7 @@ mod engine;
 mod guard;
 mod model;
 mod paths;
+mod place;
 mod terminal;
 mod walls;
 

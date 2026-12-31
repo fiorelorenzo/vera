@@ -636,10 +636,7 @@ async fn a_job_in_place_writes_nothing_of_git() {
         in_place: true,
         ..world.job(Approval::Never, &["bash", "write"])
     };
-    assert_eq!(
-        engine.missing_for(&job),
-        cfg!(target_os = "linux").then_some(Missing::NewGitFolders)
-    );
+    assert_eq!(engine.missing_for(&job), Some(Missing::NewGitFolders));
     let calls = [
         (
             "bash",
@@ -688,14 +685,15 @@ async fn a_job_in_place_writes_nothing_of_git() {
     };
     heard.settled(conversation).await;
     assert_eq!(returned.branch, None);
-    let paths: Vec<_> = returned.run_later.iter().map(|l| l.path.as_str()).collect();
+    // In the order they were found, which is not the same on both systems.
+    let mut paths: Vec<_> = returned.run_later.iter().map(|l| l.path.as_str()).collect();
+    paths.sort_unstable();
     // On Linux the new git folder was made, and is told also once it was moved aside.
     if cfg!(target_os = "linux") {
-        assert_eq!(paths, [".envrc", "shared.gitconfig", "plain/.git"]);
-        assert_eq!(
-            returned.run_later[2].aside.as_deref(),
-            Some(".git-made-by-job")
-        );
+        assert_eq!(paths, [".envrc", "plain/.git", "shared.gitconfig"]);
+        let moved = returned.run_later.iter().find(|l| l.path == "plain/.git");
+        let aside = moved.and_then(|l| l.aside.as_deref()).unwrap();
+        assert!(aside.starts_with(".git-made-by-job-"), "{aside}");
     } else {
         assert_eq!(paths, [".envrc", "shared.gitconfig"]);
     }
@@ -729,7 +727,7 @@ async fn a_job_in_place_writes_nothing_of_git() {
     let conversation = ConversationId::new();
     let calls = [(
         "bash",
-        json!({ "command": "git init -q . 2>/dev/null; test -e .git/HEAD || echo refused" }),
+        json!({ "command": "(echo x > .git/HEAD) 2>/dev/null || echo refused" }),
     )];
     engine
         .say(person, conversation, &job, &script(&calls))

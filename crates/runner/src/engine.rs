@@ -4,7 +4,7 @@
 
 use crate::{
     journal::Journal,
-    wall::{Ground, Missing, Place, Walls, private},
+    wall::{Ground, Missing, Place, Walls, left_behind, private, unchecked},
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -22,7 +22,7 @@ use std::{
 };
 use tokio::sync::{Mutex as AsyncMutex, Notify, OwnedMutexGuard, mpsc};
 use uuid::Uuid;
-use vera_omp::{Answer, Approval, Decision, Event, Note, Running, Saved, Session, Setup};
+use vera_omp::{Answer, Approval, Decision, Event, Note, Returned, Running, Saved, Session, Setup};
 use vera_protocol::{AccountId, ConversationId};
 
 /// How many times in a row a lost turn is taken up again, so that one that brings omp down does not go round for ever.
@@ -190,6 +190,7 @@ impl Engine {
             closed: AtomicBool::new(false),
             opened: AtomicU64::new(1),
         }));
+        engine.look_back();
         let unfinished: Vec<_> = locked(&engine.0.conversations)
             .values()
             .filter(|c| locked(&c.journal).unfinished())
@@ -201,6 +202,36 @@ impl Engine {
             tokio::spawn(engine.clone().take_up(conversation, live));
         }
         Ok((engine, received))
+    }
+
+    /// Compares the folders a runner that was stopped had not the time to, and tells what it finds. Before any job
+    /// goes on in them: each holds the lock of its conversation meanwhile.
+    fn look_back(&self) {
+        for conversation in self.all() {
+            let Ok(live) = conversation.live.clone().try_lock_owned() else {
+                continue;
+            };
+            let engine = self.clone();
+            tokio::spawn(async move {
+                let folder = conversation.folder.clone();
+                let left = tokio::task::spawn_blocking(move || left_behind(&folder)).await;
+                drop(live);
+                let Ok((later, lost)) = left else {
+                    return;
+                };
+                if !later.is_empty() {
+                    let returned = Returned {
+                        branch: None,
+                        commit: None,
+                        run_later: later,
+                    };
+                    engine.tell(&conversation, Event::Returned(returned)).await;
+                }
+                if !lost.is_empty() {
+                    engine.tell(&conversation, notice(unchecked(&lost))).await;
+                }
+            });
+        }
     }
 
     /// Why commands are not walled in on this computer, for the app to show. Nothing when they are.
@@ -564,7 +595,7 @@ impl Engine {
                 cut = Some(open.session.stop().await.unwrap_or_default());
             }
             open.session.close().await;
-            open.place.finish();
+            self.leave(conversation, &open.place).await;
             *live = None;
         }
         if self.0.closed.load(Ordering::SeqCst) {
@@ -648,6 +679,7 @@ impl Engine {
         // The journal is kept as events come, whether or not somebody reads them yet.
         let mut unread = VecDeque::new();
         let mut over = false;
+        let mut halted = false;
         while !over || !unread.is_empty() {
             tokio::select! {
                 event = events.recv(), if !over && unread.len() < WAITING => match event {
@@ -657,18 +689,29 @@ impl Engine {
                         {
                             unread.push_back(notice(Error::Data(error).to_string()));
                         }
-                        // After each command and each write, what it left of git is taken out of sight.
-                        if matches!(event, Event::Stepped { .. } | Event::Closed(_)) {
+                        // After each command and each write, what appeared of git is taken out of sight.
+                        let mut lost = Vec::new();
+                        if matches!(event, Event::Stepped { .. }) {
                             let place = place.clone();
                             // A walk of the folder of the job, not work for the runtime.
-                            let _ = tokio::task::spawn_blocking(move || place.sweep()).await;
+                            lost = tokio::task::spawn_blocking(move || place.sweep())
+                                .await
+                                .unwrap_or_default();
                         }
-                        if matches!(event, Event::Settled(_)) {
+                        // At the end of a turn, and of a process however it ends.
+                        if matches!(event, Event::Settled(_) | Event::Closed(_)) {
                             match place.returned().await {
-                                Ok(Some(returned)) => unread.push_back(Event::Returned(returned)),
-                                Ok(None) => {}
+                                Ok((returned, unseen)) => {
+                                    unread.extend(returned.map(Event::Returned));
+                                    lost.extend(unseen);
+                                }
                                 Err(error) => unread.push_back(notice(error.to_string())),
                             }
+                        }
+                        if !lost.is_empty() && !halted {
+                            halted = true;
+                            unread.push_back(notice(unchecked(&lost)));
+                            tokio::spawn(self.clone().halt(conversation.clone(), number));
                         }
                         if matches!(event, Event::Closed(Some(_))) {
                             tokio::spawn(self.clone().lost(conversation.clone(), number));
@@ -731,9 +774,13 @@ impl Engine {
     }
 
     async fn tell(&self, conversation: &Conversation, event: Event) {
+        self.send(conversation.person, conversation.id, event).await;
+    }
+
+    async fn send(&self, person: AccountId, conversation: ConversationId, event: Event) {
         let happened = Happened {
-            person: conversation.person,
-            conversation: conversation.id,
+            person,
+            conversation,
             event,
         };
         // Nobody may be listening any more.
@@ -748,8 +795,48 @@ impl Engine {
         };
         if free(&open.session).await {
             open.session.close().await;
-            open.place.finish();
+            self.leave(&conversation, &open.place).await;
             *live = None;
+        }
+    }
+
+    /// Ends the place of a process that is gone, and tells what of its folder could not be checked.
+    async fn leave(&self, conversation: &Conversation, place: &Arc<Place>) {
+        let place = place.clone();
+        // A walk of the folder of the job, not work for the runtime.
+        let lost = tokio::task::spawn_blocking(move || place.finish()).await;
+        if let Ok(lost) = lost
+            && !lost.is_empty()
+        {
+            // Whoever reads what happens may be waiting for the one who calls this.
+            let (engine, text) = (self.clone(), unchecked(&lost));
+            let (person, id) = (conversation.person, conversation.id);
+            tokio::spawn(async move { engine.send(person, id, notice(text)).await });
+        }
+    }
+
+    /// Stops a job whose folder could not be checked, and tells where.
+    async fn halt(self, conversation: Arc<Conversation>, number: u64) {
+        let mut live = conversation.live.lock().await;
+        let Some(open) = live.as_ref().filter(|l| l.number == number) else {
+            return;
+        };
+        conversation.current.store(0, Ordering::SeqCst);
+        // One that cannot be stopped is ended all the same.
+        let _ = open.session.stop().await;
+        open.session.close().await;
+        open.place.finish();
+        *live = None;
+        let cleared = self.record(&conversation, |j| {
+            j.working = false;
+            j.pending.clear();
+            j.notes.clear();
+            j.helpers.clear();
+            j.lost = 0;
+        });
+        if let Err(error) = cleared {
+            self.tell(&conversation, notice(Error::Data(error).to_string()))
+                .await;
         }
     }
 

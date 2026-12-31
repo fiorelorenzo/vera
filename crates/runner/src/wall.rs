@@ -4,6 +4,7 @@
 //!
 //! The rules on the arguments of the tools, in `vera-omp`, stay in front of it.
 
+mod folder;
 mod git;
 #[cfg(target_os = "linux")]
 mod linux;
@@ -13,12 +14,12 @@ mod proxy;
 mod rules;
 
 use crate::engine::{Error, Job};
-use git::{Copy, Entry, Survey};
+use folder::{Entry, Folder, of};
+use git::Copy;
 use proxy::{Gate, Listener, Proxy};
 use rules::Rules;
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::BTreeMap,
     ffi::OsString,
     hash::{DefaultHasher, Hash, Hasher},
     io,
@@ -35,6 +36,14 @@ use tokio::{
 };
 use uuid::Uuid;
 use vera_omp::{Later, Returned};
+
+/// What the person is told when part of the folder of a job could not be moved or looked at.
+pub(crate) fn unchecked(lost: &[String]) -> String {
+    format!(
+        "Vera could not check all of the folder of this job. Look there before you use git in it: {}",
+        lost.join("; ")
+    )
+}
 
 #[cfg(target_os = "linux")]
 pub use linux::inside;
@@ -62,8 +71,8 @@ pub enum Missing {
     System { system: String },
     #[error("the wall was turned off")]
     Off,
-    /// Linux, a job in place: it cannot write in the git folders that are there, and a new one deeper in the folder is
-    /// moved out of git's sight after each step instead of being refused. A job on a copy has neither limit.
+    /// A job in place: it cannot write in the git folders that are there, and a new repository in the folder can appear,
+    /// moved out of git's sight after the step that made it instead of being refused. A job on a copy has neither limit.
     #[error(
         "in a folder as it is, a new git folder is moved aside after it appears and not refused"
     )]
@@ -163,88 +172,73 @@ pub(crate) struct Place {
     pub walled: bool,
     /// Runner's own, beside what the job writes.
     conversation: PathBuf,
-    watched: tokio::sync::Mutex<Watched>,
-    /// What is still to be undone in a folder worked in place.
-    left: Mutex<Option<InPlace>>,
-    /// Git folders moved aside and not yet told.
-    moved: Mutex<Vec<Later>>,
+    /// The copy the job works on, when it works on one.
+    copy: Option<tokio::sync::Mutex<Copy>>,
+    /// The folder the job works in as it is, when it does.
+    watched: Mutex<Option<Folder>>,
     _held: Option<std::fs::File>,
     proxy: Proxy,
     made: Vec<PathBuf>,
 }
 
-/// How what the job does to git and to the files that run later is followed.
-enum Watched {
-    Copy(Box<Copy>),
-    Folder(Survey),
+/// Where the folder a job works in as it is, and what is still to be told of it, are kept in a conversation.
+const RECORD: &str = "in-place.json";
+const UNTOLD: &str = "untold.json";
+
+fn read<T: serde::de::DeserializeOwned>(record: &Path) -> Option<T> {
+    serde_json::from_slice(&std::fs::read(record).ok()?).ok()
 }
 
-/// A folder a job works in as it is, behind a wall: what of git is in it when the process starts.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct InPlace {
-    folder: PathBuf,
-    known: Vec<Entry>,
-    /// The empty `.git` the runner put at the root of a folder that had none.
-    put: Option<Entry>,
+/// Written whole or not at all.
+fn write(record: &Path, kept: &impl Serialize) -> io::Result<()> {
+    let new = record.with_extension("new");
+    std::fs::write(&new, serde_json::to_vec(kept)?)?;
+    std::fs::rename(new, record)
 }
 
-impl InPlace {
-    /// Moves aside what appeared, on the system that cannot refuse it.
-    fn sweep(&self) -> Vec<Later> {
-        if cfg!(target_os = "linux") {
-            git::sweep(&self.folder, &self.known)
-        } else {
-            Vec::new()
-        }
-    }
-
-    /// Gives what it moved aside.
-    fn end(&self) -> Vec<Later> {
-        let moved = self.sweep();
-        if let Some(put) = self.put {
-            let mut shown = shown();
-            let others = shown.get_mut(&put).map(|n| {
-                *n = n.saturating_sub(1);
-                *n
-            });
-            // Another job in the same folder may still be behind a wall that shows it.
-            if others.is_none_or(|n| n == 0) {
-                shown.remove(&put);
-                let root = self.folder.join(".git");
-                if git::entry(&root) == Some(put) {
-                    // Only an empty one goes.
-                    let _ = std::fs::remove_dir(root);
-                }
-            }
-        }
-        moved
-    }
-}
-
-/// The empty `.git` folders the runner put at the root of folders, with how many jobs each is shown to.
-fn shown() -> std::sync::MutexGuard<'static, BTreeMap<Entry, usize>> {
-    static SHOWN: Mutex<BTreeMap<Entry, usize>> = Mutex::new(BTreeMap::new());
-    SHOWN.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-fn read_moved(record: &Path) -> Vec<Later> {
-    std::fs::read(record)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default()
-}
-
-/// Keeps what was moved aside, to be told with what the next turn returns.
-fn keep_moved(conversation: &Path, moved: Vec<Later>) {
-    if moved.is_empty() {
+/// Keeps what is to be told with what the next turn returns.
+fn untold(conversation: &Path, later: Vec<Later>) {
+    if later.is_empty() {
         return;
     }
-    let record = conversation.join("moved.json");
-    let mut all = read_moved(&record);
-    all.extend(moved);
-    if let Ok(bytes) = serde_json::to_vec(&all) {
-        let _ = std::fs::write(record, bytes);
+    let record = conversation.join(UNTOLD);
+    let mut all: Vec<Later> = read(&record).unwrap_or_default();
+    all.extend(later);
+    // Nothing can be done when it cannot be written but to go on: the folder is as it was left.
+    let _ = write(&record, &all);
+}
+
+/// What was found for the person and never told, taken to be told now.
+fn take_untold(conversation: &Path) -> Vec<Later> {
+    let record = conversation.join(UNTOLD);
+    let all = read(&record).unwrap_or_default();
+    let _ = std::fs::remove_file(record);
+    all
+}
+
+/// Compares a folder whose job's process is gone with what was in it, and leaves it. What could not be moved or looked
+/// at is given back, and the folder stays on record: it is compared again before a job goes on in it.
+fn leave(conversation: &Path, mut folder: Folder) -> Vec<String> {
+    let (later, look) = folder.compare();
+    untold(conversation, later);
+    folder.end();
+    let record = conversation.join(RECORD);
+    // Another folder at the same path is not waited for: nothing of it is the job's.
+    if look.lost.is_empty() || look.gone {
+        let _ = std::fs::remove_file(record);
+    } else {
+        let _ = write(&record, &folder);
     }
+    look.lost
+}
+
+/// Compares the folder a conversation left behind, when the runner was stopped before it could: what appeared is moved
+/// aside, what changed is kept to be told.
+pub(crate) fn left_behind(conversation: &Path) -> (Vec<Later>, Vec<String>) {
+    let lost = read::<Folder>(&conversation.join(RECORD))
+        .map(|folder| leave(conversation, folder))
+        .unwrap_or_default();
+    (take_untold(conversation), lost)
 }
 
 impl Place {
@@ -273,16 +267,14 @@ impl Place {
 
     /// Makes the files of a new copy be there, by git inside the wall.
     pub(crate) async fn ready(&self) -> Result<(), Error> {
-        if !matches!(*self.watched.lock().await, Watched::Copy(_))
-            || self.folder.join(".git/index").symlink_metadata().is_ok()
-        {
+        if self.copy.is_none() || self.folder.join(".git/index").symlink_metadata().is_ok() {
             return Ok(());
         }
-        let out = self
-            .inside(Path::new(git::GIT))
-            .args(["reset", "--quiet", "--hard"])
-            .output()
-            .await?;
+        let mut reset = self.inside(Path::new(git::GIT));
+        reset.args(["reset", "--quiet", "--hard"]);
+        let out = timeout(Duration::from_secs(600), reset.output())
+            .await
+            .map_err(|_| wrong("git did not finish the copy of the repository"))??;
         if out.status.success() {
             Ok(())
         } else {
@@ -293,57 +285,59 @@ impl Place {
         }
     }
 
-    /// Moves aside the git folders that appeared in a folder worked in place.
-    pub(crate) fn sweep(&self) {
-        let left = self.left.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(left) = left.as_ref() {
-            let moved = left.sweep();
-            self.moved
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .extend(moved);
-        }
+    fn watched(&self) -> std::sync::MutexGuard<'_, Option<Folder>> {
+        self.watched.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Moves aside the repositories that appeared in a folder worked in place, and gives what could not be: with any
+    /// the job is not to go on.
+    pub(crate) fn sweep(&self) -> Vec<String> {
+        let watched = self.watched();
+        // Without a wall nothing is moved: each command was allowed by the person.
+        let Some(folder) = watched.as_ref().filter(|_| self.walled) else {
+            return Vec::new();
+        };
+        let look = folder.look(false);
+        untold(&self.conversation, look.moved);
+        look.lost
     }
 
     /// What the job has done that the person has to know before taking it: the commits of a copy, brought into their
-    /// repository, and the files that run later which it changed.
-    pub(crate) async fn returned(&self) -> Result<Option<Returned>, Error> {
-        self.sweep();
-        // What was moved as the last process of this conversation ended is told now.
-        let record = self.conversation.join("moved.json");
-        let mut moved = read_moved(&record);
-        let _ = std::fs::remove_file(&record);
-        moved.append(&mut self.moved.lock().unwrap_or_else(PoisonError::into_inner));
-        let mut watched = self.watched.lock().await;
-        let returned = match &mut *watched {
-            Watched::Copy(copy) => {
-                let bundle = self.conversation.join("returned.bundle");
-                if !self.bundle(copy, &bundle).await? {
-                    None
-                } else {
-                    let received = copy.receive(&bundle).await;
-                    let _ = tokio::fs::remove_file(&bundle).await;
-                    received?.map(|(commit, run_later)| Returned {
-                        branch: Some(copy.branch().to_owned()),
-                        commit: Some(commit),
-                        run_later,
-                    })
-                }
+    /// repository, and what may run later which it changed. With it, what of the folder could not be looked at.
+    pub(crate) async fn returned(&self) -> Result<(Option<Returned>, Vec<String>), Error> {
+        let mut lost = Vec::new();
+        if let Some(folder) = self.watched().as_mut() {
+            let (later, look) = folder.compare();
+            untold(&self.conversation, later);
+            write(&self.conversation.join(RECORD), folder)?;
+            lost = look.lost;
+        }
+        let mut returned = None;
+        if let Some(copy) = &self.copy {
+            let mut copy = copy.lock().await;
+            let bundle = self.conversation.join("returned.bundle");
+            if self.bundle(&copy, &bundle).await? {
+                let received = copy.receive(&bundle).await;
+                let _ = tokio::fs::remove_file(&bundle).await;
+                returned = received?.map(|(commit, run_later)| Returned {
+                    branch: Some(copy.branch().to_owned()),
+                    commit: Some(commit),
+                    run_later,
+                });
             }
-            Watched::Folder(before) => {
-                let mut now = git::survey(&self.folder);
-                now.track(&self.folder, before.included.clone());
-                let mut run_later = before.changed(&now);
-                *before = now;
-                run_later.extend(moved);
-                (!run_later.is_empty()).then_some(Returned {
+        }
+        let later = take_untold(&self.conversation);
+        if !later.is_empty() {
+            returned
+                .get_or_insert_with(|| Returned {
                     branch: None,
                     commit: None,
-                    run_later,
+                    run_later: Vec::new(),
                 })
-            }
-        };
-        Ok(returned)
+                .run_later
+                .extend(later);
+        }
+        Ok((returned, lost))
     }
 
     /// Writes into `to` the bundle git makes of the copy, inside the wall. Nothing when there is no new commit.
@@ -412,20 +406,12 @@ impl Place {
     }
 
     /// Ends the proxy and what the place does to the folder of the job, once its processes are gone.
-    pub(crate) fn finish(&self) {
+    pub(crate) fn finish(&self) -> Vec<String> {
         self.proxy.stop();
-        let left = self
-            .left
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
-        if let Some(left) = left {
-            let mut moved =
-                std::mem::take(&mut *self.moved.lock().unwrap_or_else(PoisonError::into_inner));
-            moved.extend(left.end());
-            keep_moved(&self.conversation, moved);
-            let _ = std::fs::remove_file(self.conversation.join("in-place.json"));
-        }
+        let folder = self.watched().take();
+        folder
+            .map(|folder| leave(&self.conversation, folder))
+            .unwrap_or_default()
     }
 }
 
@@ -525,8 +511,7 @@ impl Ground {
         if self.missing.is_some() {
             return self.missing.clone();
         }
-        (cfg!(target_os = "linux") && !self.copies(&job.folder, job))
-            .then_some(Missing::NewGitFolders)
+        (!self.copies(&job.folder, job)).then_some(Missing::NewGitFolders)
     }
 
     /// Makes a wall around a program that does nothing, as one of a job is made.
@@ -709,12 +694,11 @@ impl Ground {
         }
         link(&blobs, &home.join("agent/blobs"))?;
         // What a process that was not ended in order left in a folder it worked in.
-        let record = conversation.join("in-place.json");
-        if let Ok(bytes) = std::fs::read(&record) {
-            if let Ok(left) = serde_json::from_slice::<InPlace>(&bytes) {
-                keep_moved(conversation, left.end());
+        if let Some(left) = read::<Folder>(&conversation.join(RECORD)) {
+            let lost = leave(conversation, left);
+            if !lost.is_empty() {
+                return Err(wrong(unchecked(&lost)));
             }
-            std::fs::remove_file(&record)?;
         }
 
         // While the probe makes its own, nothing is missing yet.
@@ -796,76 +780,57 @@ impl Ground {
                     .to_string_lossy();
                 format!("vera/{name}")
             });
-            Some(Copy::of(&folder, conversation, &branch).await?)
+            Some(Copy::of(&folder, conversation, &branch, self.home.as_deref()).await?)
         } else {
             None
         };
         let works = copy.as_ref().map_or(&folder, |c| &c.at).clone();
         // Held from here to the moment the wall shows it, and checked there.
         let held = std::fs::File::open(&works)?;
-        let mut left = None;
-        let (watched, told) = match &copy {
-            Some(copy) => (
-                Watched::Copy(Box::new(copy.clone())),
-                format!(
-                    "You work in a copy of the repository, on the branch {}, made from its last commit: what the person had not committed is not in it. Commit your work: your commits are what comes back to them.",
-                    copy.branch()
-                ),
+        let mut watched = None;
+        let mut kept = Vec::new();
+        let told = match &copy {
+            Some(copy) => format!(
+                "You work in a copy of the repository, on the branch {}, made from its last commit: what the person had not committed is not in it. Commit your work: your commits are what comes back to them.",
+                copy.branch()
             ),
             None => {
-                let mut survey = git::survey(&works);
-                survey.follow(&works).await;
-                (
-                    Watched::Folder(survey),
-                    if walled {
-                        "You work in the folder as it is. Nothing of git can be written here, so you cannot commit: say so when a commit is asked.".to_owned()
-                    } else {
-                        String::new()
-                    },
-                )
-            }
-        };
-        let wall = if walled {
-            let mut allowed = self.allowed(&works, &[&saved, &cache, &home], &work, &temporary)?;
-            allowed.held = git::entry(&works).map(|entry| (entry, works.clone()));
-            match (&copy, &watched) {
-                (Some(copy), _) => allowed.read.extend(copy.shared.clone()),
-                (None, Watched::Folder(survey)) => {
-                    let mut in_place = InPlace {
-                        folder: works.clone(),
-                        known: Vec::new(),
-                        put: None,
-                    };
-                    let mut kept: Vec<_> = survey.gits.clone();
-                    // Most prompts and editors look at the root first: there is always one there that is not the job's.
-                    let root = works.join(".git");
-                    if cfg!(target_os = "linux") {
-                        let mut shown = shown();
-                        if root.symlink_metadata().is_err() {
-                            private(&root)?;
-                            if let Some(put) = git::entry(&root) {
-                                shown.insert(put, 1);
-                                in_place.put = Some(put);
-                            }
-                            kept.push(root);
-                        } else if let Some(put) = git::entry(&root)
-                            && let Some(jobs) = shown.get_mut(&put)
-                        {
-                            // Put there for another job in this folder.
-                            *jobs += 1;
-                            in_place.put = Some(put);
-                        }
-                    }
-                    kept.extend(survey.included.iter().cloned());
-                    in_place.known = kept.iter().filter_map(|p| git::entry(p)).collect();
+                let (mut there, look) = Folder::start(&works, walled);
+                there.watch(git::configured(&works, &look.gits, self.home.as_deref()).await);
+                if walled {
+                    there.put_placeholder()?;
+                    kept = there.kept(look.gits);
                     for path in &kept {
                         // A wall holds what is there, not where a link leads or whether the link stays.
                         if path.is_symlink() {
+                            there.end();
                             return Err(wrong(format!(
                                 "{} is a link: what git would read there cannot be kept from the job",
                                 path.display()
                             )));
                         }
+                    }
+                    there.holds(&kept);
+                }
+                write(&conversation.join(RECORD), &there)?;
+                watched = Some(there);
+                if walled {
+                    "You work in the folder as it is. Nothing of git can be written here, so you cannot commit: say so when a commit is asked.".to_owned()
+                } else {
+                    String::new()
+                }
+            }
+        };
+        let wall = if walled {
+            let mut allowed = self.allowed(&works, &[&saved, &cache, &home], &work, &temporary)?;
+            allowed.held = held
+                .metadata()
+                .ok()
+                .map(|found| (of(&found), works.clone()));
+            match &copy {
+                Some(copy) => allowed.read.extend(copy.shared.clone()),
+                None => {
+                    for path in &kept {
                         allowed.pinned.extend(
                             path.ancestors()
                                 .skip(1)
@@ -873,14 +838,11 @@ impl Ground {
                                 .map(Path::to_owned),
                         );
                     }
-                    std::fs::write(&record, serde_json::to_vec(&in_place).map_err(wrong)?)?;
-                    left = Some(in_place);
                     allowed.pinned.sort_unstable();
                     allowed.pinned.dedup();
                     allowed.keep = kept;
                     allowed.no_git = Some(works.clone());
                 }
-                (None, Watched::Copy(_)) => {}
             }
             self.wall(&allowed, &network, &temporary, &sockets)?
         } else {
@@ -912,9 +874,8 @@ impl Ground {
             env,
             walled,
             conversation: conversation.to_owned(),
-            watched: tokio::sync::Mutex::new(watched),
-            left: Mutex::new(left),
-            moved: Mutex::default(),
+            copy: copy.map(tokio::sync::Mutex::new),
+            watched: Mutex::new(watched),
             _held: Some(held),
             proxy,
             made: made.keep(),

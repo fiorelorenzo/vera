@@ -6,14 +6,15 @@
 //!
 //! A job in place works in the folder as it is, and nothing of git in it can be written.
 
+use super::folder::now;
 use crate::engine::Error;
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeSet,
     io,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     process::Stdio,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::Duration,
 };
 use tokio::{process::Command, time::timeout};
 use vera_omp::Later;
@@ -23,8 +24,6 @@ pub(super) const GIT: &str = "/usr/bin/git";
 pub(super) const BUNDLE: u64 = 512 * 1024 * 1024;
 /// How long one command of git outside may take.
 const LONG: Duration = Duration::from_secs(600);
-/// What an empty git folder at the root of a job in place is replaced by when it appears from the job.
-const ASIDE: &str = ".git-made-by-job";
 
 fn wrong(why: impl std::fmt::Display) -> Error {
     Error::Wall(why.to_string())
@@ -93,19 +92,153 @@ pub(super) async fn identity() -> Vec<(&'static str, String)> {
     found
 }
 
-/// Whether `folder` is the root of a repository. An empty `.git`, as the one the runner puts there, is none.
+/// Whether `folder` is the root of a repository. The empty one the runner puts there is none.
 pub(super) fn is_repository(folder: &Path) -> bool {
     let git = folder.join(".git");
-    git.symlink_metadata()
-        .is_ok_and(|m| m.is_file() || (m.is_dir() && git.join("HEAD").is_file()))
+    !super::folder::is_placeholder(folder)
+        && git
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_file() || (m.is_dir() && git.join("HEAD").is_file()))
 }
 
-/// The seconds since 1970, now.
-fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or_default()
+/// What the person's git reads or runs from inside `folder`, named from it, there or not: the files its settings
+/// include, its hooks, and the programs named in them. `gits` are the git folders and files of the folder, and `home`
+/// the person's, where their own settings are.
+pub(super) async fn configured(
+    folder: &Path,
+    gits: &[PathBuf],
+    home: Option<&Path>,
+) -> Vec<PathBuf> {
+    // A file of settings, and the folder its relative hooks and programs are named from.
+    let mut open: Vec<(PathBuf, PathBuf, usize)> = Vec::new();
+    let above = folder
+        .ancestors()
+        .skip(1)
+        .map(|a| a.join(".git"))
+        .find(|g| g.is_dir());
+    for git in gits.iter().cloned().chain(above) {
+        let worktree = git.parent().unwrap_or(folder).to_owned();
+        // A `.git` file leads to the folder that holds the settings.
+        let named = git
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_file() && m.len() < 4096)
+            .then(|| std::fs::read_to_string(&git).ok())
+            .flatten();
+        let at = match named.as_deref().and_then(|n| n.strip_prefix("gitdir:")) {
+            Some(to) => worktree.join(to.trim()),
+            None => git.clone(),
+        };
+        for name in ["config", "config.worktree"] {
+            open.push((at.join(name), worktree.clone(), 0));
+        }
+    }
+    let settings = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| home.map(|h| h.join(".config")));
+    let own = [
+        home.map(|h| h.join(".gitconfig")),
+        settings.map(|s| s.join("git/config")),
+    ];
+    for file in own.into_iter().flatten() {
+        open.push((file, folder.to_owned(), 0));
+    }
+
+    let mut found = BTreeSet::new();
+    let mut read = BTreeSet::new();
+    while let Some((file, worktree, depth)) = open.pop() {
+        // Only a file: what waits to be written to would not end.
+        if depth > 8 || !file.is_file() || !read.insert((file.clone(), worktree.clone())) {
+            continue;
+        }
+        let mut list = Command::new(GIT);
+        list.args(["config", "--no-includes", "--null", "--list", "--file"])
+            .arg(&file)
+            .stdin(Stdio::null())
+            .kill_on_drop(true);
+        let Ok(listed) = said(list).await else {
+            continue;
+        };
+        let base = file.parent().unwrap_or(folder);
+        for one in listed.split('\0') {
+            let Some((key, value)) = one.split_once('\n') else {
+                continue;
+            };
+            let key = key.to_ascii_lowercase();
+            let include =
+                key == "include.path" || key.starts_with("includeif.") && key.ends_with(".path");
+            let mut named = Vec::new();
+            if include {
+                let path = resolve(base, value, home);
+                open.push((path.clone(), worktree.clone(), depth + 1));
+                named.push(path);
+            } else if key == "core.hookspath" {
+                named.push(resolve(&worktree, value, home));
+            } else if runs(&key) {
+                // A command, or an alias of one: what in it looks like a path.
+                named.extend(
+                    value
+                        .split_whitespace()
+                        .map(|word| word.trim_matches(['!', '"', '\'', ';']))
+                        .filter(|word| word.contains('/'))
+                        .map(|word| resolve(&worktree, word, home)),
+                );
+            }
+            found.extend(named.iter().filter_map(|path| {
+                let relative = path.strip_prefix(folder).ok()?;
+                (!relative.as_os_str().is_empty()).then(|| relative.to_owned())
+            }));
+        }
+    }
+    found.into_iter().collect()
+}
+
+/// Whether git runs the value of this setting.
+fn runs(key: &str) -> bool {
+    matches!(
+        key,
+        "core.fsmonitor"
+            | "core.sshcommand"
+            | "core.pager"
+            | "core.editor"
+            | "core.askpass"
+            | "sequence.editor"
+            | "credential.helper"
+            | "diff.external"
+            | "gpg.program"
+    ) || [
+        (&"alias.", &""),
+        (&"filter.", &".clean"),
+        (&"filter.", &".smudge"),
+        (&"filter.", &".process"),
+        (&"diff.", &".command"),
+        (&"diff.", &".textconv"),
+        (&"merge.", &".driver"),
+        (&"credential.", &".helper"),
+    ]
+    .iter()
+    .any(|(start, end)| key.starts_with(**start) && key.ends_with(**end))
+}
+
+/// Where a path of a setting leads, also when nothing is there yet.
+fn resolve(base: &Path, value: &str, home: Option<&Path>) -> PathBuf {
+    let path = match (value.strip_prefix("~/"), home) {
+        (Some(rest), Some(home)) => home.join(rest),
+        _ => base.join(value),
+    };
+    if let Ok(there) = path.canonicalize() {
+        return there;
+    }
+    let mut folded = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                folded.pop();
+            }
+            part => folded.push(part),
+        }
+    }
+    folded
 }
 
 /// What is kept of a copy beside it, where the job does not write.
@@ -116,6 +249,9 @@ struct Kept {
     branch: String,
     /// Where the branch was last put: it is moved only while it is still there.
     at: Option<String>,
+    /// What of the repository the person's git reads or runs, named from its root.
+    #[serde(default)]
+    watched: Vec<PathBuf>,
 }
 
 /// The copy of a repository a job works on.
@@ -138,6 +274,7 @@ impl Copy {
         repository: &Path,
         conversation: &Path,
         branch: &str,
+        home: Option<&Path>,
     ) -> Result<Self, Error> {
         let at = conversation.join("copy");
         let record = conversation.join("copy.json");
@@ -164,10 +301,12 @@ impl Copy {
                 let base = ask(repository, &["rev-parse", "--verify", "HEAD^{commit}"]).await?;
                 let format = ask(repository, &["rev-parse", "--show-object-format"]).await?;
                 lay_out(&at, &common, &shared, branch, &base, &format)?;
+                let watched = configured(repository, &[repository.join(".git")], home).await;
                 let kept = Kept {
                     base,
                     branch: branch.to_owned(),
                     at: None,
+                    watched,
                 };
                 write(&record, &kept)?;
                 kept
@@ -294,7 +433,10 @@ impl Copy {
         .await?;
         let later = changed
             .split('\0')
-            .filter(|path| runs_later(Path::new(path)))
+            .filter(|path| {
+                let path = Path::new(path);
+                runs_later(path) || self.kept.watched.iter().any(|w| path.starts_with(w))
+            })
             .map(|path| Later {
                 path: path.to_owned(),
                 at: now(),
@@ -387,6 +529,12 @@ pub(super) fn runs_later(path: &Path) -> bool {
         ".gitattributes",
         ".gitmodules",
         ".mcp.json",
+        ".mise.toml",
+        ".npmrc",
+        ".pnpmfile.cjs",
+        "mise.toml",
+        "compose.yml",
+        "docker-compose.yaml",
         ".pre-commit-config.yaml",
         "build.gradle",
         "build.gradle.kts",
@@ -412,6 +560,7 @@ pub(super) fn runs_later(path: &Path) -> bool {
         ".githooks",
         ".husky",
         ".idea",
+        ".omp",
         ".vscode",
         "workflows",
     ];
@@ -421,255 +570,6 @@ pub(super) fn runs_later(path: &Path) -> bool {
         return false;
     };
     FILES.contains(&file) || parts.iter().any(|part| FOLDERS.contains(part))
-}
-
-/// What a file was, to tell later whether it changed: a time the job cannot set among it.
-type Seen = (u64, i64, i64, u64);
-
-/// What a folder holds of git, and of files that run later.
-#[derive(Debug, Default)]
-pub(super) struct Survey {
-    /// Git folders and `.git` files, at any depth, and folders that are repositories without the name.
-    pub gits: Vec<PathBuf>,
-    /// Files and folders that a git config of the folder includes.
-    pub included: Vec<PathBuf>,
-    bare: BTreeSet<PathBuf>,
-    later: BTreeMap<PathBuf, Seen>,
-}
-
-#[cfg(unix)]
-fn seen(found: &std::fs::Metadata) -> Seen {
-    use std::os::unix::fs::MetadataExt;
-    (
-        found.len(),
-        found.mtime_nsec(),
-        found.ctime() * 1_000_000_000 + found.ctime_nsec(),
-        found.ino(),
-    )
-}
-#[cfg(not(unix))]
-fn seen(found: &std::fs::Metadata) -> Seen {
-    (found.len(), 0, 0, 0)
-}
-
-/// Looks through `folder` without following a link.
-pub(super) fn survey(folder: &Path) -> Survey {
-    let mut survey = Survey::default();
-    let mut open = vec![folder.to_owned()];
-    while let Some(at) = open.pop() {
-        let Ok(entries) = std::fs::read_dir(&at) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let Ok(kind) = entry.file_type() else {
-                continue;
-            };
-            if entry.file_name().eq_ignore_ascii_case(".git") {
-                survey.gits.push(path);
-            } else if kind.is_dir() {
-                // One the runner moved aside is out of git's sight, and nothing to tell twice.
-                if entry.file_name().to_string_lossy().starts_with(ASIDE) {
-                } else if bare(&path) {
-                    if let Ok(relative) = path.strip_prefix(folder) {
-                        survey.bare.insert(relative.to_owned());
-                    }
-                    survey.gits.push(path);
-                } else {
-                    open.push(path);
-                }
-            } else if let Ok(relative) = path.strip_prefix(folder)
-                && runs_later(relative)
-                && let Ok(found) = entry.metadata()
-            {
-                survey.later.insert(relative.to_owned(), seen(&found));
-            }
-        }
-    }
-    survey.gits.sort_unstable();
-    survey
-}
-
-fn bare(folder: &Path) -> bool {
-    folder.join("HEAD").is_file() && folder.join("objects").is_dir() && folder.join("refs").is_dir()
-}
-
-impl Survey {
-    /// Adds what the git configs of the folder, and of the repository it is in, bring in from inside it: an included file
-    /// is read as settings, and a `.git` file leads to a git folder elsewhere.
-    pub(super) async fn follow(&mut self, folder: &Path) {
-        let above = folder
-            .ancestors()
-            .skip(1)
-            .map(|a| a.join(".git"))
-            .find(|g| g.is_dir());
-        let mut gits = Vec::new();
-        for git in self.gits.iter().cloned().chain(above) {
-            if git.symlink_metadata().is_ok_and(|m| m.is_file())
-                && let Ok(named) = std::fs::read_to_string(&git)
-                && let Some(to) = named.strip_prefix("gitdir:")
-                && let Some(base) = git.parent()
-                && let Ok(to) = base.join(to.trim()).canonicalize()
-            {
-                if to.starts_with(folder) {
-                    gits.push(to);
-                }
-            } else {
-                gits.push(git);
-            }
-        }
-        for git in &gits {
-            let mut list = Command::new(GIT);
-            list.args(["config", "--no-includes", "--file"])
-                .arg(git.join("config"))
-                .args(["--get-regexp", r"^include(if\..*)?\.path$"])
-                .stdin(Stdio::null())
-                .kill_on_drop(true);
-            let Ok(listed) = said(list).await else {
-                continue;
-            };
-            for line in listed.lines() {
-                if let Some((_, named)) = line.split_once(' ')
-                    && let Ok(path) = git.join(named).canonicalize()
-                    && path.starts_with(folder)
-                {
-                    self.included.push(path);
-                }
-            }
-        }
-        self.gits
-            .extend(gits.into_iter().filter(|g| g.starts_with(folder)));
-        self.gits.sort_unstable();
-        self.gits.dedup();
-        let included = std::mem::take(&mut self.included);
-        self.track(folder, included);
-    }
-
-    /// Watches the included files as those that run later. On Linux a wall holds a file, not its name: one replaced from
-    /// outside while a job runs can be written, and this is how the person sees it.
-    pub(super) fn track(&mut self, folder: &Path, included: Vec<PathBuf>) {
-        for path in &included {
-            if let Ok(relative) = path.strip_prefix(folder)
-                && let Ok(found) = path.symlink_metadata()
-                && found.is_file()
-            {
-                self.later.insert(relative.to_owned(), seen(&found));
-            }
-        }
-        self.included = included;
-    }
-
-    /// What of the files that run later is new or changed in `now`, and the repositories without the name that are new.
-    pub(super) fn changed(&self, after: &Survey) -> Vec<Later> {
-        let later = |path: &PathBuf, at: u64| Later {
-            path: path.display().to_string(),
-            at,
-            aside: None,
-        };
-        let files = after
-            .later
-            .iter()
-            .filter(|(path, seen)| self.later.get(*path) != Some(seen))
-            // The time of the last change of the file itself, which the job cannot set.
-            .map(|(path, seen)| {
-                later(
-                    path,
-                    u64::try_from(seen.2 / 1_000_000_000).unwrap_or_default(),
-                )
-            });
-        let gone = self.later.keys().filter(|p| !after.later.contains_key(*p));
-        let others = gone.chain(after.bare.difference(&self.bare));
-        files.chain(others.map(|p| later(p, now()))).collect()
-    }
-}
-
-/// A git entry, by what stays the same when it is moved.
-pub(super) type Entry = (u64, u64);
-
-#[cfg(unix)]
-pub(super) fn entry(path: &Path) -> Option<Entry> {
-    use std::os::unix::fs::MetadataExt;
-    let found = path.symlink_metadata().ok()?;
-    Some((found.dev(), found.ino()))
-}
-#[cfg(not(unix))]
-pub(super) fn entry(_: &Path) -> Option<Entry> {
-    None
-}
-
-/// Moves every `.git` of `folder` that is not one of `known` out of git's sight, and says where each was. A job may be
-/// writing meanwhile: each folder is opened without following a link, and the entry is renamed within it.
-#[cfg(unix)]
-pub(super) fn sweep(folder: &Path, known: &[Entry]) -> Vec<Later> {
-    let mut moved = Vec::new();
-    let flags =
-        rustix::fs::OFlags::RDONLY | rustix::fs::OFlags::DIRECTORY | rustix::fs::OFlags::NOFOLLOW;
-    if let Ok(root) = rustix::fs::open(folder, flags, rustix::fs::Mode::empty()) {
-        sweep_in(&root, Path::new(""), known, &mut moved);
-    }
-    moved
-}
-
-#[cfg(unix)]
-fn sweep_in(at: &std::os::fd::OwnedFd, relative: &Path, known: &[Entry], moved: &mut Vec<Later>) {
-    use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags, openat, renameat, statat};
-    use std::os::unix::ffi::OsStrExt;
-    let Ok(entries) = Dir::read_from(at) else {
-        return;
-    };
-    for found in entries.flatten() {
-        let name = found.file_name();
-        if matches!(name.to_bytes(), b"." | b"..") {
-            continue;
-        }
-        let Ok(stat) = statat(at, name, AtFlags::SYMLINK_NOFOLLOW) else {
-            continue;
-        };
-        let path = relative.join(std::ffi::OsStr::from_bytes(name.to_bytes()));
-        #[allow(clippy::useless_conversion)]
-        let entry: Entry = (
-            u64::try_from(stat.st_dev).unwrap_or_default(),
-            u64::from(stat.st_ino),
-        );
-        if name.to_bytes().eq_ignore_ascii_case(b".git") {
-            if known.contains(&entry) {
-                continue;
-            }
-            let free = (0..1000)
-                .map(|n| {
-                    if n == 0 {
-                        ASIDE.to_owned()
-                    } else {
-                        format!("{ASIDE}-{n}")
-                    }
-                })
-                .find(|to| statat(at, to.as_str(), AtFlags::SYMLINK_NOFOLLOW).is_err());
-            if let Some(to) = free
-                && renameat(at, name, at, to.as_str()).is_ok()
-            {
-                // Read before the rename, which changes it.
-                moved.push(Later {
-                    path: path.display().to_string(),
-                    at: u64::try_from(stat.st_ctime).unwrap_or_default(),
-                    aside: Some(to),
-                });
-            }
-        } else if FileType::from_raw_mode(stat.st_mode) == FileType::Directory
-            && !known.contains(&entry)
-            && let Ok(below) = openat(
-                at,
-                name,
-                OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW,
-                Mode::empty(),
-            )
-        {
-            sweep_in(&below, &path, known, moved);
-        }
-    }
-}
-#[cfg(not(unix))]
-pub(super) fn sweep(_: &Path, _: &[Entry]) -> Vec<Later> {
-    Vec::new()
 }
 
 #[cfg(all(test, unix))]
@@ -699,7 +599,9 @@ mod tests {
         run(&person, &["init", "-q", "-b", "main"]).await;
         run(&person, &["commit", "-q", "--allow-empty", "-m", "first"]).await;
         let main = run(&person, &["rev-parse", "main"]).await;
-        let mut copy = Copy::of(&person, &conversation, "vera/one").await.unwrap();
+        let mut copy = Copy::of(&person, &conversation, "vera/one", None)
+            .await
+            .unwrap();
         // A bundle of another repository that names the person's main and a tag, as a job could write one.
         run(&root, &["clone", "-q", person.to_str().unwrap(), "job"]).await;
         run(&job, &["commit", "-q", "--allow-empty", "-m", "planted"]).await;
@@ -737,31 +639,6 @@ mod tests {
         // A link and what is not a file are no bundle.
         std::os::unix::fs::symlink(&bundle, root.join("linked")).unwrap();
         assert!(copy.receive(&root.join("linked")).await.is_err());
-        std::fs::remove_dir_all(&root).unwrap();
-    }
-
-    #[test]
-    fn a_new_git_folder_is_moved_without_following_links() {
-        let root = std::env::temp_dir().join(format!("vera-sweep-{}", uuid::Uuid::new_v4()));
-        let (folder, elsewhere) = (root.join("folder"), root.join("elsewhere"));
-        for one in [
-            folder.join("kept/.git"),
-            folder.join("new/.git"),
-            elsewhere.join(".git"),
-        ] {
-            std::fs::create_dir_all(one).unwrap();
-        }
-        std::os::unix::fs::symlink(&elsewhere, folder.join("link")).unwrap();
-        let known = [entry(&folder.join("kept/.git")).unwrap()];
-        let moved = sweep(&folder, &known);
-        assert_eq!(moved.len(), 1);
-        assert_eq!(
-            (moved[0].path.as_str(), moved[0].aside.as_deref()),
-            ("new/.git", Some(ASIDE))
-        );
-        assert!(moved[0].at > 0);
-        assert!(folder.join("kept/.git").is_dir() && elsewhere.join(".git").is_dir());
-        assert!(folder.join("new").join(ASIDE).is_dir());
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

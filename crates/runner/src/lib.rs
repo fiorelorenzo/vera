@@ -22,9 +22,9 @@
 //!   committed is not in it): its objects are borrowed from the repository and only read, and its git folder is the
 //!   job's. No git runs on the copy outside the wall. Its commits come back as a bundle made inside, checked, into one
 //!   branch ([`Job::branch`]), moved only from where the job left it. A job in place ([`Job::in_place`], or a folder
-//!   that is no repository) writes nothing of git. Either way [`Returned::run_later`] lists the files the job changed
-//!   that the person, their editor or their tools may run later (`.envrc`, editor tasks, package scripts, hooks of
-//!   husky), for the app to show before the work is accepted.
+//!   that is no repository) writes nothing of git: see below. Either way [`Returned::run_later`] lists what the job
+//!   changed that the person, their editor or their tools may run later (`.envrc`, editor tasks, package scripts,
+//!   hooks, what the person's git takes from the folder), for the app to show before the work is accepted.
 //! - A job is given the name and the email of the person's global git settings, and nothing else of them.
 //!
 //! When a system cannot give this, [`Engine::missing`] says why, in a value an app can show, and every command and every
@@ -33,15 +33,31 @@
 //!
 //! | System | Made with | What holds | What does not |
 //! |---|---|---|---|
-//! | Linux | bubblewrap (user, mount, network, process, IPC namespaces) and seccomp filters for the kernel's keyring, vsock, `io_uring` and the x32 calls. Needs `bubblewrap` installed where only an administrator writes, and namespaces allowed to users: Ubuntu 24.04 and later want an AppArmor profile for it, put there once by an administrator | All of the above. The job has a network of its own, so servers it starts are its own on any port. A port of this computer in [`Job::reach`] that something listens on is at the same address inside (below 1024, through the proxy only). At most 4096 processes, and half the computer's memory where the user's systemd runs | **A job in place** ([`Missing::NewGitFolders`]): a new `.git` below the root of the folder can be made, and is moved aside after each command and write and listed in [`Returned::run_later`] with when it was made, not refused; a command left running can make one that stays until the next step. A `.git` file, or a git config the folder includes, replaced from outside while the job runs can be written by it until its next process: a changed included file is in [`Returned::run_later`]. A socket of a program outside in a folder the job reads can be talked to. A job may make namespaces of its own inside, which leaves the kernel more to defend. No memory limit without systemd. No limit on disk |
+//! | Linux | bubblewrap (user, mount, network, process, IPC namespaces) and seccomp filters for the kernel's keyring, vsock, `io_uring` and the x32 calls. Needs `bubblewrap` installed where only an administrator writes, and namespaces allowed to users: Ubuntu 24.04 and later want an AppArmor profile for it, put there once by an administrator | All of the above. The job has a network of its own, so servers it starts are its own on any port. A port of this computer in [`Job::reach`] that something listens on is at the same address inside (below 1024, through the proxy only). At most 4096 processes, and half the computer's memory where the user's systemd runs | A socket of a program outside in a folder the job reads can be talked to. A job may make namespaces of its own inside, which leaves the kernel more to defend. No memory limit without systemd. No limit on disk |
 //! | macOS | a Seatbelt profile given to `sandbox-exec`, which Apple calls deprecated and ships, and which Codex, Claude Code and Bazel use; Chrome uses the same sandbox | All of the above, without administrator rights and with nothing to install | A server a job starts is reached only on a port written in [`Job::reach`] (`localhost:3000`), or on any with `localhost:*`, which opens every server of this computer. "localhost" means every address of the computer to the system, so such a port is also open to the job's network. **Certificates are not checked by the system's service**, which fetches addresses outside the sandbox: Go programs (`gh`) fail on TLS; curl, git, cargo, node, python and npm work. A process that detaches itself outlives the session, walled as before. No limit on memory, processes or disk. POSIX semaphores and `/psm_` shared memory are shared with the person's programs. Names, sizes and dates of files outside can be asked for. Programs that write in `/tmp` itself are refused: `$TMPDIR` is the job's |
 //! | Windows | nothing yet | Nothing: [`Missing::System`] | What it would take: an AppContainer (or Microsoft's MXC process container, whose build sends telemetry) with access granted to the folders above, no network capability but a loopback exemption for the proxy (which wants an administrator once), and a job object for the processes. Not built, because it cannot be tried here |
 //!
+//! **A folder worked in as it is** ([`Missing::NewGitFolders`], on both systems). The git folders and files that are
+//! there, and what the person's git settings include or run from inside the folder, cannot be written. A folder with no
+//! `.git` at its root is shown an empty repository there, so that git stops at it (also for one inside a larger
+//! repository, whose history neither the job nor the person sees from it meanwhile). What appears anyway, a `.git` or
+//! a folder git would take for a repository, is moved out of git's sight after each command and write, its `HEAD`
+//! renamed, and listed in [`Returned::run_later`]; when the runner cannot move or look at something, the job stops and
+//! the person is told where. What was there is written down in the conversation, so it is compared also when omp or the
+//! runner died. What this does not hold:
+//! - A repository a job makes is usable until its command ends, and a command left running can make one that stays
+//!   until the next step.
+//! - A `.git` the person makes or clones there during a job is taken for the job's: renamed, with its `HEAD`, and listed.
+//! - On Linux a `.git` file, or an included config, replaced from outside while the job runs can be written by it until
+//!   its next process: a changed included file is listed.
+//! - A hook or program the person's git settings name that is not there yet is listed when the job makes it, not
+//!   refused. Settings that reach the folder in other ways (an environment variable, a setting of a tool) are not read.
+//! - What a symlinked folder of an editor leads to is not listed, only the link.
+//!
 //! On every system, an allowed address is trusted whole: what else it serves is reached too, another name behind the
 //! same address of a `CONNECT` included. Keys written in the settings of a job ([`Job::settings`]) are inside: only
-//! those of the models are kept out. Files a job writes in `node_modules` and the like are not in
-//! [`Returned::run_later`], and in place a repository without the name `.git` that the job makes is listed there, not
-//! refused.
+//! those of the models are kept out. A job on a copy can read every object of the repository, stashes and other
+//! branches too. Files a job writes under `node_modules` are not in [`Returned::run_later`].
 //!
 //! What it cost on 1 January 2027, the same job walled and not, on a Mac busy with other work: a session starts in about
 //! 0.55 s against 0.42 s, 5,000 small files written, read three times and removed take 2.2 s against 1.5 to 1.9 s, and
