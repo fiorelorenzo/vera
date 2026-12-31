@@ -80,6 +80,8 @@ struct Reading {
     /// Since when nothing has been on its way.
     since: Instant,
     wait: Duration,
+    /// The server said `Later`: it was answered, and what arrives now is not its answer.
+    put_off: bool,
 }
 
 /// A `Welcome` that is still coming in parts.
@@ -803,8 +805,14 @@ impl Engine {
                 }
                 self.forget(conversation, why)
             }
-            // The answers to a `Read`. After `Later` it is asked again when the wait for its answer is over.
-            Asked::Conversation { .. } if why == Refusal::Later => Ok(()),
+            // The answers to a `Read`. After `Later` it is asked again once its wait is over, whatever else arrives.
+            Asked::Conversation { conversation } if why == Refusal::Later => {
+                if let Some(reading) = self.reading.get_mut(&conversation) {
+                    reading.put_off = true;
+                    reading.since = Instant::now();
+                }
+                Ok(())
+            }
             Asked::Conversation { conversation } if why == Refusal::Unknown => {
                 self.forget(conversation, why)
             }
@@ -894,32 +902,32 @@ impl Engine {
                 after: chat.held,
                 since: Instant::now(),
                 wait: ASK_AGAIN,
+                put_off: false,
             };
             self.reading.insert(id, reading);
         }
     }
 
-    /// Makes again the requests that had no answer, unless an answer may still be on its way.
+    /// Makes again the requests that had no answer, unless an answer may still be on its way, and those put off.
     fn ask_again(&mut self) {
         let Some(out) = &self.out else { return };
         let received = out.received();
         let arriving = received - self.received >= ARRIVING;
         self.received = received;
         let now = Instant::now();
-        if arriving {
-            self.reading.values_mut().for_each(|r| r.since = now);
-            if let Some((_, since)) = &mut self.sending {
-                *since = now;
-            }
-            return;
+        if arriving && let Some((_, since)) = &mut self.sending {
+            *since = now;
         }
         for (id, reading) in &mut self.reading {
-            if reading.since.elapsed() >= reading.wait
+            if arriving && !reading.put_off {
+                reading.since = now;
+            } else if reading.since.elapsed() >= reading.wait
                 && let Some(chat) = self.chats.get(id)
             {
                 reading.after = chat.held;
                 reading.since = now;
                 reading.wait *= 2;
+                reading.put_off = false;
                 out.send(&FromDevice::Read {
                     conversation: *id,
                     after: chat.held,

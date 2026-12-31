@@ -878,6 +878,32 @@ async fn a_conversation_of_ten_thousand_events_opens_from_the_copy() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_read_put_off_is_made_again_while_others_are_busy() {
+    let stand = Stand::new(1);
+    let talk = stand.talk("Sito");
+    let other = stand.talk("Catalogo");
+    let folder = Folder::new();
+    let device = start(&stand, &folder, "phone");
+    joined(&device, &mut List::of(&device), 2).await;
+    let mut page = Page::open(&device, talk);
+    // Written while the device is away, so that it has to ask, and the first time it is put off.
+    stand.world().unreachable = true;
+    stand.cut(None);
+    stand.said(talk, "eccomi");
+    stand.world().later_reads = 1;
+    stand.world().unreachable = false;
+    device.network_back();
+    let busy = stand.clone();
+    tokio::spawn(async move {
+        loop {
+            sleep(Duration::from_millis(200)).await;
+            busy.said(other, &"intanto ".repeat(100));
+        }
+    });
+    until("it has arrived", || page.texts() == ["eccomi"]).await;
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_slow_page_is_asked_for_once() {
     let stand = Stand::new(1);
     let talk = stand.talk("Lunga");

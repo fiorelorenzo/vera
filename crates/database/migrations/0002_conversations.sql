@@ -22,17 +22,30 @@ grant select, insert, update, delete on session to vera_gate;
 create table conversation (
 	id uuid primary key,
 	space_id uuid not null references space on delete cascade,
-	-- No cascade: what becomes of what somebody started in a team is for whoever erases accounts to decide.
-	author_id uuid not null references account,
+	-- Nobody when the account is erased: what was started in a team stays with the team. A private one is then
+	-- nobody's to see.
+	author_id uuid references account on delete set null,
 	title text not null check (char_length(title) <= 200),
-	reach text not null check (reach in ('private', 'space', 'opened')),
+	reach text not null check (reach in ('private', 'space')),
 	-- The number of its last event. Raising it takes the row, which is what leaves no gap between numbers.
 	last bigint not null default 0,
 	-- The message of the answer being written, if there is one.
 	writing uuid,
-	at timestamptz not null default now()
+	at timestamptz not null default now(),
+	unique (id, space_id)
 );
 create index conversation_space on conversation (space_id);
+
+-- One conversation shown to one guest of its space, by name. It goes with the guest's membership.
+create table opening (
+	conversation_id uuid not null,
+	space_id uuid not null,
+	account_id uuid not null,
+	primary key (conversation_id, account_id),
+	foreign key (conversation_id, space_id) references conversation (id, space_id) on delete cascade,
+	foreign key (space_id, account_id) references membership (space_id, account_id) on delete cascade
+);
+create index opening_member on opening (space_id, account_id);
 
 create table event (
 	conversation_id uuid not null references conversation on delete cascade,
@@ -58,29 +71,38 @@ create unique index event_ended on event (conversation_id, message_id) where wha
 -- The text so far of the answer being written, in the parts it arrived in. Gone when the answer ends.
 create table draft (
 	conversation_id uuid not null references conversation on delete cascade,
+	message_id uuid not null,
 	-- How many bytes of UTF-8 come before it.
 	from_byte bigint not null check (from_byte >= 0),
 	text text not null check (text <> ''),
 	primary key (conversation_id, from_byte)
 );
 
+-- The one thing a guest sees. It reads past the rules of `opening`, which themselves look at `conversation`.
+create function opened_to_me(conversation uuid) returns boolean language sql stable security definer
+	set search_path = public, pg_temp
+	as $$ select exists (select from opening where conversation_id = conversation and account_id = me()) $$;
+
 -- access::allows, said again for the database. A null, from somebody who is not in the space, is a no.
-create function may_read(space uuid, author uuid, reach text) returns boolean language sql stable
-	as $$ select case reach
-		when 'private' then author = me() and my_role(space) in ('owner', 'admin', 'member')
-		when 'space' then my_role(space) in ('owner', 'admin', 'member')
+create function may_read(conversation uuid, space uuid, author uuid, reach text) returns boolean language sql stable
+	as $$ select case
+		when my_role(space) = 'guest' then opened_to_me(conversation)
+		when reach = 'private' then author = me() and my_role(space) is not null
 		else my_role(space) is not null
 	end $$;
 create function may_write(space uuid, author uuid, reach text) returns boolean language sql stable
 	as $$ select my_role(space) in ('owner', 'admin', 'member') and (author = me() or reach <> 'private') $$;
-revoke execute on function may_read(uuid, uuid, text), may_write(uuid, uuid, text) from public;
-grant execute on function may_read(uuid, uuid, text), may_write(uuid, uuid, text) to vera_app;
+revoke execute on function opened_to_me(uuid), may_read(uuid, uuid, uuid, text), may_write(uuid, uuid, text)
+	from public;
+grant execute on function opened_to_me(uuid), may_read(uuid, uuid, uuid, text), may_write(uuid, uuid, text)
+	to vera_app;
 
 alter table conversation enable row level security;
 alter table event enable row level security;
 alter table draft enable row level security;
+alter table opening enable row level security;
 
-create policy seen on conversation for select to vera_app using (may_read(space_id, author_id, reach));
+create policy seen on conversation for select to vera_app using (may_read(id, space_id, author_id, reach));
 create policy started on conversation for insert to vera_app
 	with check (author_id = me() and may_write(space_id, author_id, reach));
 create policy written on conversation for update to vera_app using (may_write(space_id, author_id, reach));
@@ -100,19 +122,39 @@ create policy added on event for insert to vera_app with check (
 create policy seen on draft for select to vera_app
 	using (exists (select from conversation c where c.id = conversation_id));
 create policy added on draft for insert to vera_app with check (
-	exists (select from conversation c where c.id = conversation_id and may_write(c.space_id, c.author_id, c.reach))
+	exists (
+		select from conversation c
+		where c.id = conversation_id and may_write(c.space_id, c.author_id, c.reach) and c.writing = message_id
+	)
 );
 create policy dropped on draft for delete to vera_app using (
+	exists (select from conversation c where c.id = conversation_id and may_write(c.space_id, c.author_id, c.reach))
+);
+
+-- Who may write in a conversation shows it to a guest, and to nobody else.
+create policy seen on opening for select to vera_app using (
+	account_id = me()
+	or exists (select from conversation c where c.id = conversation_id and may_write(c.space_id, c.author_id, c.reach))
+);
+create policy made on opening for insert to vera_app with check (
+	exists (select from conversation c where c.id = conversation_id and may_write(c.space_id, c.author_id, c.reach))
+	and exists (
+		select from membership m
+		where m.space_id = opening.space_id and m.account_id = opening.account_id and m.role = 'guest'
+	)
+);
+create policy unmade on opening for delete to vera_app using (
 	exists (select from conversation c where c.id = conversation_id and may_write(c.space_id, c.author_id, c.reach))
 );
 
 -- `vera_gate` gets nothing here: it knows who people are and cannot read what they write.
 grant select, insert on conversation, event to vera_app;
 grant update (last, writing, at) on conversation to vera_app;
-grant select, insert, delete on draft to vera_app;
+grant select, insert, delete on draft, opening to vera_app;
 
 -- Server processes tell each other what changed with NOTIFY, sent by the tables themselves so that no way of writing
--- forgets it. Ids and numbers only, never what people wrote: any role of this database could listen.
+-- forgets it. Ids and numbers only, never what people wrote: any role of this database could listen. The space is in
+-- them so that a connection knows at once what cannot concern it.
 create function tell_conversation() returns trigger language plpgsql as $$
 declare
 	it conversation;
@@ -127,17 +169,30 @@ create trigger tell_changed after update of title, reach, space_id on conversati
 
 create function tell_event() returns trigger language plpgsql as $$
 begin
-	perform pg_notify('vera', format('event %s', new.conversation_id));
+	perform pg_notify('vera', format('event %s %s',
+		(select space_id from conversation where id = new.conversation_id), new.conversation_id));
 	return null;
 end $$;
 create trigger tell after insert on event for each row execute function tell_event();
 
 create function tell_draft() returns trigger language plpgsql as $$
 begin
-	perform pg_notify('vera', format('piece %s %s', new.conversation_id, new.from_byte));
+	perform pg_notify('vera', format('piece %s %s %s %s',
+		(select space_id from conversation where id = new.conversation_id),
+		new.conversation_id, new.message_id, new.from_byte));
 	return null;
 end $$;
 create trigger tell after insert on draft for each row execute function tell_draft();
+
+create function tell_opening() returns trigger language plpgsql as $$
+declare
+	it opening;
+begin
+	if tg_op = 'DELETE' then it := old; else it := new; end if;
+	perform pg_notify('vera', format('opening %s %s', it.conversation_id, it.account_id));
+	return null;
+end $$;
+create trigger tell after insert or delete on opening for each row execute function tell_opening();
 
 create function tell_membership() returns trigger language plpgsql as $$
 begin
@@ -155,5 +210,6 @@ end $$;
 -- Closing is deleting. A change of the end of a session is seen when a device connects.
 create trigger tell after delete on session for each row execute function tell_session();
 -- Triggers need nobody's right to call them.
-revoke execute on function tell_conversation(), tell_event(), tell_draft(), tell_membership(), tell_session() from public;
+revoke execute on function tell_conversation(), tell_event(), tell_draft(), tell_opening(), tell_membership(),
+	tell_session() from public;
 reset role;

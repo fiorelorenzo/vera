@@ -35,11 +35,8 @@ impl Word for Role {
     ];
 }
 impl Word for Reach {
-    const ALL: &'static [(Self, &'static str)] = &[
-        (Self::Private, "private"),
-        (Self::Space, "space"),
-        (Self::Opened, "opened"),
-    ];
+    const ALL: &'static [(Self, &'static str)] =
+        &[(Self::Private, "private"), (Self::Space, "space")];
 }
 impl Word for Ending {
     const ALL: &'static [(Self, &'static str)] = &[

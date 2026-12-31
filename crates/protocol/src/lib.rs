@@ -134,7 +134,8 @@ pub enum Role {
     Guest,
 }
 
-/// Who else in its space may see a record.
+/// Who else in its space may see a record. A guest of the space sees only what is opened to them, one record at a
+/// time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
@@ -143,8 +144,6 @@ pub enum Reach {
     Private,
     /// The members of the space.
     Space,
-    /// The members and the guests.
-    Opened,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

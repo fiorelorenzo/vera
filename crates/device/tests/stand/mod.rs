@@ -88,6 +88,8 @@ pub struct World {
     pub in_a_part: usize,
     /// Events in one answer to `Read`.
     pub in_a_page: usize,
+    /// This many requests to `Read` are refused with `Later`.
+    pub later_reads: usize,
     /// Says are read and not answered.
     pub mute: bool,
     /// Bytes a second in each direction, 0 for no limit.
@@ -126,6 +128,7 @@ impl Stand {
             refuse: Vec::new(),
             in_a_part: 2,
             in_a_page: 7,
+            later_reads: 0,
             mute: false,
             slow: 0,
             garble: None,
@@ -449,6 +452,14 @@ impl World {
                     });
                     return;
                 };
+                if self.later_reads > 0 {
+                    self.later_reads -= 1;
+                    reply(ToDevice::Refused {
+                        asked: Asked::Conversation { conversation },
+                        why: Refusal::Later,
+                    });
+                    return;
+                }
                 let mut rest = talk.events.iter().filter(|e| e.n > after);
                 let events: Vec<Event> = rest.by_ref().take(self.in_a_page).cloned().collect();
                 let more = rest.next().is_some();
