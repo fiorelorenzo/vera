@@ -1,0 +1,87 @@
+import type { Refusal } from "@vera/client";
+import { announce, Button, Icon, useWords, words } from "@vera/ui";
+import look from "./Refused.module.css";
+
+const all = words({
+	it: {
+		message: "Messaggio non inviato",
+		conversation: "Conversazione non avviata",
+		outdated: "Questa versione di Vera è troppo vecchia per il server. Aggiornala, poi invia di nuovo.",
+		unknown: "La conversazione non esiste più, oppure non hai più accesso. Puoi copiare il testo.",
+		notAllowed: "Non hai il permesso di scrivere qui. Chiedi l'accesso a chi gestisce lo spazio.",
+		tooLong: "Il testo supera la lunghezza massima. Modificalo e invialo di nuovo.",
+		later: "Il server è occupato. Invia di nuovo tra poco.",
+		edit: "Modifica",
+		again: "Scrivi di nuovo",
+		copy: "Copia",
+		copied: "Copiato",
+		copyFailed: "Non è stato possibile copiare",
+		remove: "Elimina",
+	},
+	en: {
+		message: "Message not sent",
+		conversation: "Conversation not started",
+		outdated: "This version of Vera is too old for the server. Update it, then send again.",
+		unknown: "The conversation no longer exists, or you no longer have access. You can copy the text.",
+		notAllowed: "You are not allowed to write here. Ask whoever manages the space for access.",
+		tooLong: "The text is longer than allowed. Edit it and send it again.",
+		later: "The server is busy. Send it again in a moment.",
+		edit: "Edit",
+		again: "Write again",
+		copy: "Copy",
+		copied: "Copied",
+		copyFailed: "It could not be copied",
+		remove: "Delete",
+	},
+});
+
+const REASONS = {
+	outdated: "outdated",
+	unknown: "unknown",
+	not_allowed: "notAllowed",
+	too_long: "tooLong",
+	later: "later",
+} as const satisfies Record<Refusal, keyof (typeof all)["en"]>;
+
+/** What the server refused, with why and what can be done. The text is shown whole: it is the person's. */
+export function Refused({
+	of,
+	text,
+	why,
+	onRewrite,
+	onRemove,
+}: {
+	of: "message" | "conversation";
+	text: string;
+	why: Refusal;
+	/** Puts the text back where it can be written again. */
+	onRewrite(): void;
+	onRemove(): void;
+}) {
+	const say = useWords(all);
+	const copy = () =>
+		navigator.clipboard.writeText(text).then(
+			() => announce(say.copied),
+			() => announce(say.copyFailed),
+		);
+	return (
+		<div className={look.refused}>
+			<p className={look.title}>
+				<Icon name="warning" />
+				<strong>{say[of]}</strong>
+			</p>
+			<p className={look.text}>{text}</p>
+			<p>{say[REASONS[why]]}</p>
+			<div className={look.actions}>
+				<Button kind="quiet" onClick={onRemove}>
+					{say.remove}
+				</Button>
+				<Button onClick={copy}>{say.copy}</Button>
+				{/* Sending it again, or shorter, cannot help where there is no leave to write. */}
+				{((why !== "unknown" && why !== "not_allowed") || of === "conversation") && (
+					<Button onClick={onRewrite}>{of === "message" ? say.edit : say.again}</Button>
+				)}
+			</div>
+		</div>
+	);
+}

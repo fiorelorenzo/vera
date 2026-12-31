@@ -17,7 +17,7 @@ use vera_protocol::{
 use crate::Error;
 use crate::link::{FromLink, Out};
 use crate::store::{Item, Store};
-use crate::view::{Change, Connection, Held, Listed, Listing, Returned, changes};
+use crate::view::{Change, Connection, Draft, Held, Listed, Listing, Returned, changes};
 
 /// The page is told at most once in this time: once a picture.
 const FRAME: Duration = Duration::from_millis(16);
@@ -46,6 +46,8 @@ pub(crate) enum Command {
         oneshot::Sender<Result<MessageId, Error>>,
     ),
     Dismiss(Asked, oneshot::Sender<Result<(), Error>>),
+    Drafts(oneshot::Sender<Result<Vec<Draft>, Error>>),
+    SetDraft(Draft, oneshot::Sender<Result<(), Error>>),
 }
 
 /// An item of the queue: its conversation and its own id.
@@ -223,7 +225,20 @@ impl Engine {
                 drop(reply.send(self.say(conversation, text)));
             }
             Command::Dismiss(asked, reply) => drop(reply.send(self.dismiss(asked))),
+            Command::Drafts(reply) => drop(reply.send(self.store.drafts())),
+            Command::SetDraft(draft, reply) => drop(reply.send(self.set_draft(draft))),
         }
+    }
+
+    fn set_draft(&mut self, draft: Draft) -> Result<(), Error> {
+        // A conversation that is gone leaves nothing behind, also when its field was still open.
+        if draft
+            .conversation
+            .is_some_and(|id| !self.chats.contains_key(&id))
+        {
+            return Err(Error::Unknown);
+        }
+        self.store.draft(&draft)
     }
 
     fn open(
@@ -984,12 +999,20 @@ impl Engine {
     }
 
     fn listing(&self) -> Listing {
+        let mut unsent: HashMap<ConversationId, u32> = HashMap::new();
+        for item in &self.queue {
+            if item.to_send() && !item.is_start() {
+                *unsent.entry(item.conversation()).or_default() += 1;
+            }
+        }
         let mut conversations: Vec<Listed> = self
             .chats
             .values()
             .map(|chat| Listed {
                 summary: chat.summary.clone(),
                 waiting: self.starting(chat.summary.id),
+                unsent: unsent.get(&chat.summary.id).copied().unwrap_or_default(),
+                behind: chat.held < chat.known,
             })
             .collect();
         conversations.sort_unstable_by_key(|listed| {

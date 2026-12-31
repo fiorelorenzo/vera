@@ -11,6 +11,7 @@
 	},
 	"dependencies": {
 		"@vera/client": "workspace:*",
+		"@vera/conversation": "workspace:*",
 		"@vera/ui": "workspace:*",
 		"react": "catalog:",
 		"react-dom": "catalog:"
@@ -18,10 +19,12 @@
 	"devDependencies": {
 		"@tauri-apps/cli": "2.13.1",
 		"@testing-library/react": "16.3.3",
+		"@types/node": "catalog:",
 		"@types/react": "catalog:",
 		"@types/react-dom": "catalog:",
 		"@vitejs/plugin-react": "6.4.0",
-		"happy-dom": "catalog:",
+		"axe-core": "4.14.1",
+		"puppeteer-core": "26.3.0",
 		"typescript": "catalog:",
 		"vite": "8.4.6",
 		"vitest": "catalog:"

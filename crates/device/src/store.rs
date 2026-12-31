@@ -21,6 +21,7 @@ use vera_protocol::{
 };
 
 use crate::Error;
+use crate::view::Draft;
 
 /// The secret that opens a copy. The caller keeps it, in the keychain of the system.
 #[derive(Clone)]
@@ -117,6 +118,8 @@ const TABLES: &str = "
         seq INTEGER PRIMARY KEY, id BLOB NOT NULL, conversation BLOB NOT NULL, body BLOB NOT NULL,
         taken INTEGER, refused TEXT, UNIQUE (conversation, id)
     );
+    -- What was begun and not sent. The nil id is the field that starts a new conversation.
+    CREATE TABLE IF NOT EXISTS draft (conversation BLOB PRIMARY KEY, body BLOB NOT NULL) WITHOUT ROWID;
 ";
 
 /// Seals and opens values. Each is bound to the row it is in, so that it cannot be moved to another.
@@ -255,6 +258,15 @@ impl Store {
         Ok(())
     }
 
+    /// Keeps a draft, or forgets it when nothing is in it. It is written at each key the person presses, so without
+    /// waiting for the disk, like text that arrives: it survives the app being stopped.
+    pub fn draft(&mut self, draft: &Draft) -> Result<(), Error> {
+        self.db.execute_batch("PRAGMA synchronous = NORMAL")?;
+        let done = self.write(|copy| copy.draft(draft));
+        self.db.execute_batch("PRAGMA synchronous = FULL")?;
+        done
+    }
+
     /// Leaves nothing of what was erased in the log beside the database.
     pub fn scrub(&self) -> Result<(), Error> {
         self.db
@@ -359,6 +371,24 @@ impl Store {
         Ok(all)
     }
 
+    pub fn drafts(&self) -> Result<Vec<Draft>, Error> {
+        let mut select = self.db.prepare("SELECT conversation, body FROM draft")?;
+        let mut rows = select.query([])?;
+        let mut all = Vec::new();
+        while let Some(row) = rows.next()? {
+            let id: [u8; 16] = row.get(0)?;
+            let blob: Vec<u8> = row.get(1)?;
+            let id = Uuid::from_bytes(id);
+            all.push(Draft {
+                conversation: (!id.is_nil()).then_some(ConversationId(id)),
+                text: self
+                    .seal
+                    .open(&Seal::place("draft", id.as_bytes(), 0), &blob)?,
+            });
+        }
+        Ok(all)
+    }
+
     /// In the order they were written.
     pub fn queue(&self) -> Result<Vec<Item>, Error> {
         let mut select = self
@@ -443,9 +473,26 @@ impl Writing<'_> {
         self.run("UPDATE conversation SET unread = NULL WHERE id = ?", id)
     }
 
+    fn draft(&self, draft: &Draft) -> Result<(), Error> {
+        let id = draft.conversation.map_or(Uuid::nil(), |id| id.0);
+        let id = id.as_bytes();
+        if draft.text.is_empty() {
+            return self.run("DELETE FROM draft WHERE conversation = ?", [id]);
+        }
+        let blob = self.seal.close(&Seal::place("draft", id, 0), &draft.text)?;
+        self.run(
+            "INSERT OR REPLACE INTO draft (conversation, body) VALUES (?, ?)",
+            params![id, blob],
+        )
+    }
+
     /// Erases a conversation and what is held of it.
     pub fn forget(&self, conversation: ConversationId) -> Result<(), Error> {
         self.empty(conversation)?;
+        self.run(
+            "DELETE FROM draft WHERE conversation = ?",
+            [conversation.0.as_bytes()],
+        )?;
         self.run(
             "DELETE FROM conversation WHERE id = ?",
             [conversation.0.as_bytes()],

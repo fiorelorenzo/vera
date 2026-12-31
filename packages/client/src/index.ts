@@ -5,6 +5,7 @@ import type { Asked } from "./generated/Asked";
 import type { Change } from "./generated/Change";
 import type { Connection } from "./generated/Connection";
 import type { ConversationId } from "./generated/ConversationId";
+import type { Draft } from "./generated/Draft";
 import type { Listing } from "./generated/Listing";
 import type { Message } from "./generated/Message";
 import type { MessageId } from "./generated/MessageId";
@@ -19,6 +20,7 @@ export type { Asked } from "./generated/Asked";
 export type { Author } from "./generated/Author";
 export type { Connection } from "./generated/Connection";
 export type { ConversationId } from "./generated/ConversationId";
+export type { Draft } from "./generated/Draft";
 export type { Ending } from "./generated/Ending";
 export type { Listed } from "./generated/Listed";
 export type { Listing } from "./generated/Listing";
@@ -128,3 +130,18 @@ export const say = (conversation: ConversationId, text: string) => invoke<Messag
 
 /** Removes what is waiting, or what was refused. */
 export const dismiss = (asked: Asked) => invoke<void>("dismiss", { asked });
+
+/** What was begun and not sent, kept by the core with the rest of the copy. */
+export const drafts = () => invoke<Draft[]>("drafts");
+
+/** `null` is the field that starts a new conversation. An empty text forgets the draft. */
+export const setDraft = (conversation: ConversationId | null, text: string) =>
+	invoke<void>("set_draft", { conversation, text });
+
+/** The longest message, in bytes of UTF-8, and the longest title, in characters. */
+export type Limits = { message: number; title: number };
+
+export const limits = () => invoke<Limits>("limits");
+
+/** Hands an address to the system's browser or mail program. The core takes only the web and mail. */
+export const openLink = (address: string) => invoke<void>("open_link", { address });

@@ -1,0 +1,238 @@
+import type { Message } from "@vera/client";
+import { announce, Button, Dialog, Icon, type Look, plural, useWords, words } from "@vera/ui";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { LinkContext } from "./Markdown";
+import { GROUP, Messages } from "./Messages";
+import look from "./Thread.module.css";
+
+const all = words({
+	it: {
+		messages: "Messaggi",
+		end: "Vai alla fine",
+		fresh: plural({ one: "{n} nuovo messaggio", other: "{n} nuovi messaggi" }),
+		answered: "Risposta completata",
+		leaving: "Aprire questo indirizzo?",
+		open: "Apri",
+		cancel: "Annulla",
+	},
+	en: {
+		messages: "Messages",
+		end: "Go to the end",
+		fresh: plural({ one: "{n} new message", other: "{n} new messages" }),
+		answered: "The answer is complete",
+		leaving: "Open this address?",
+		open: "Open",
+		cancel: "Cancel",
+	},
+});
+
+/** Closer to the end than this is at the end: a finger rarely stops on the last dot. */
+const AT_END = 8;
+
+/** When the browser has nothing better to do, or soon where it cannot say. */
+const later = (work: () => void): (() => void) => {
+	if (typeof requestIdleCallback === "function") {
+		const id = requestIdleCallback(work, { timeout: 200 });
+		return () => cancelIdleCallback(id);
+	}
+	const id = setTimeout(work, 16);
+	return () => clearTimeout(id);
+};
+
+/** How far down the scrolled text a part of it is, whatever is on the screen. */
+const offsetOf = (part: Element, scroller: HTMLElement) =>
+	part.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+
+/** The first message that is at least partly on the screen, and where it is in the text. */
+function firstSeen(scroller: HTMLElement): { row: Element; offset: number } | undefined {
+	const groups = scroller.querySelector("[data-groups]")?.children;
+	if (!groups) return undefined;
+	const top = scroller.getBoundingClientRect().top;
+	// Thousands of messages are a few hundred groups, and the one wanted is found by halving.
+	let [low, high] = [0, groups.length];
+	while (low < high) {
+		const middle = (low + high) >> 1;
+		if ((groups[middle] as Element).getBoundingClientRect().bottom > top) high = middle;
+		else low = middle + 1;
+	}
+	for (const row of groups[low]?.children ?? []) {
+		if (row.getBoundingClientRect().bottom > top) return { row, offset: offsetOf(row, scroller) };
+	}
+	return undefined;
+}
+
+/**
+ * The scrolling part of a conversation. It stays at the end only for who is at the end; otherwise what they are reading
+ * stays where it is while text grows above or below it. All of it is in the page, so it can be selected, searched and
+ * read by a screen reader; what is off the screen is only not laid out. A long one is built from the end, a group at a
+ * time, without keeping the person waiting.
+ */
+export function Thread({
+	messages,
+	agent,
+	face,
+	sent = 0,
+	onOpenLink,
+	onCancel,
+	children,
+}: {
+	messages: readonly Message[];
+	agent: string;
+	face?: Look | undefined;
+	/** Grows each time the person sends: they want to see what they sent. */
+	sent?: number;
+	/** Opens an address the person has read and confirmed. */
+	onOpenLink(address: string): void;
+	onCancel?: ((message: Message) => void) | undefined;
+	/** What follows the last message: what was refused, what is still to come. */
+	children?: ReactNode;
+}) {
+	const say = useWords(all);
+	const scroller = useRef<HTMLElement>(null);
+	const content = useRef<HTMLDivElement>(null);
+	const stuck = useRef(true);
+	/** The last position seen: a smaller one that nothing of ours asked for is the person scrolling up. */
+	const at = useRef(0);
+	const anchor = useRef<{ row: Element; offset: number }>(undefined);
+	/** How many messages there were when the person left the end, nothing while they are there. */
+	const [left, setLeft] = useState<number>();
+	const [address, setAddress] = useState<string>();
+
+	const groups = Math.ceil(messages.length / GROUP);
+	/** The first group that is drawn. */
+	const [from, setFrom] = useState<number>();
+	if (from === undefined && groups > 0) setFrom(Math.max(0, groups - 2));
+	const first = Math.min(from ?? 0, Math.max(0, groups - 1));
+
+	const count = useRef(messages.length);
+	count.current = messages.length;
+
+	const measure = useCallback(() => {
+		const node = scroller.current;
+		return node ? node.scrollHeight - node.clientHeight - node.scrollTop < AT_END : true;
+	}, []);
+	const remember = useCallback(() => {
+		const node = scroller.current;
+		if (node) anchor.current = stuck.current ? undefined : firstSeen(node);
+	}, []);
+	const leave = useCallback((away: boolean) => {
+		stuck.current = !away;
+		setLeft((was) => (away ? (was ?? count.current) : undefined));
+	}, []);
+	/** Puts the screen back where the person had it, after anything changed its height. */
+	const hold = useCallback(() => {
+		const node = scroller.current;
+		if (!node) return;
+		// Scrolled up, and not heard of yet: theirs, not ours to undo.
+		if (stuck.current && node.scrollTop < at.current - 1 && !measure()) leave(true);
+		if (stuck.current) node.scrollTop = node.scrollHeight;
+		else {
+			// Where the browser holds the place by itself it is left to it, which does not stop a finger's scrolling. It
+			// does not at the very top, where older messages arrive.
+			const mine = !CSS.supports("overflow-anchor", "auto") || node.scrollTop < 1;
+			if (mine && anchor.current?.row.isConnected) {
+				const moved = offsetOf(anchor.current.row, node) - anchor.current.offset;
+				if (Math.abs(moved) >= 1) node.scrollTop += moved;
+			}
+			remember();
+		}
+		at.current = node.scrollTop;
+	}, [measure, remember, leave]);
+
+	const sentBefore = useRef(sent);
+	useLayoutEffect(() => {
+		if (sent !== sentBefore.current) {
+			sentBefore.current = sent;
+			leave(false);
+			at.current = 0;
+		}
+		hold();
+	});
+	useLayoutEffect(() => {
+		const resized = new ResizeObserver(hold);
+		if (scroller.current) resized.observe(scroller.current);
+		if (content.current) resized.observe(content.current);
+		return () => resized.disconnect();
+	}, [hold]);
+
+	// The older groups, one at a time.
+	useEffect(() => {
+		if (!first) return;
+		return later(() => {
+			remember();
+			setFrom(first - 1);
+		});
+	}, [first, remember]);
+
+	// An answer that ends is told to whoever does not see the screen; each piece of it would be noise.
+	const last = messages.at(-1);
+	const writing = useRef<string>(undefined);
+	useEffect(() => {
+		if (last && writing.current === last.id && last.state !== "writing") announce(say.answered);
+		writing.current = last?.state === "writing" ? last.id : undefined;
+	}, [last, say]);
+
+	const cancel = useRef(onCancel);
+	cancel.current = onCancel;
+	const takeBack = useCallback((message: Message) => cancel.current?.(message), []);
+
+	const fresh = left === undefined ? 0 : Math.max(0, messages.length - left);
+	return (
+		<div className={look.thread}>
+			{/* Focusable, so that the arrows and the page keys scroll it. */}
+			<section
+				ref={scroller}
+				className={look.scroller}
+				aria-label={say.messages}
+				// biome-ignore lint/a11y/noNoninteractiveTabindex: a part that scrolls has to be reached
+				tabIndex={0}
+				onScroll={() => {
+					const node = scroller.current as HTMLElement;
+					if (measure()) leave(false);
+					else if (node.scrollTop < at.current - 1) leave(true);
+					at.current = node.scrollTop;
+					remember();
+				}}
+			>
+				<div ref={content} className={look.content}>
+					<LinkContext value={setAddress}>
+						<Messages messages={messages} agent={agent} face={face} from={first} onCancel={onCancel && takeBack} />
+					</LinkContext>
+					{children}
+				</div>
+			</section>
+			{left !== undefined && (
+				<Button
+					className={look.jump ?? ""}
+					onClick={() => {
+						leave(false);
+						at.current = 0;
+						hold();
+						// The button goes away with the focus: it goes to what was scrolled.
+						scroller.current?.focus({ preventScroll: true });
+					}}
+				>
+					<Icon name="chevron" />
+					{fresh ? say.fresh(fresh) : say.end}
+				</Button>
+			)}
+			<Dialog open={address !== undefined} onClose={() => setAddress(undefined)} title={say.leaving}>
+				<p className={look.address}>{address}</p>
+				<div className={look.actions}>
+					<Button kind="quiet" data-autofocus="" onClick={() => setAddress(undefined)}>
+						{say.cancel}
+					</Button>
+					<Button
+						kind="main"
+						onClick={() => {
+							if (address) onOpenLink(address);
+							setAddress(undefined);
+						}}
+					>
+						{say.open}
+					</Button>
+				</div>
+			</Dialog>
+		</div>
+	);
+}

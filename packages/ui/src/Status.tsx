@@ -1,6 +1,6 @@
 import { type ReactNode, useId } from "react";
 import { Button } from "./Button";
-import { Icon } from "./Icon";
+import { Icon, type IconName } from "./Icon";
 import look from "./Status.module.css";
 
 /**
@@ -14,15 +14,18 @@ export function Notice({
 	title,
 	children,
 	action,
+	icon = tone === "bar" ? "offline" : "warning",
 }: {
 	tone: "bar" | "warning" | "danger";
+	/** When the drawing of the tone would say something else, as for a connection that is back. */
+	icon?: IconName;
 	title?: string;
 	children: ReactNode;
 	action?: { label: string; onAct(): void; busy?: boolean } | undefined;
 }) {
 	return (
 		<div className={look.notice} data-tone={tone}>
-			<Icon name={tone === "bar" ? "offline" : "warning"} />
+			<Icon name={icon} />
 			<p>
 				{title && <strong>{title} </strong>}
 				{children}

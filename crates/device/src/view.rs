@@ -41,6 +41,19 @@ pub struct Listed {
     pub summary: Summary,
     /// Started here and not on the server yet.
     pub waiting: bool,
+    /// How many messages written here have not reached the server yet.
+    pub unsent: u32,
+    /// The server has more of it than the copy: it is being caught up, or will be.
+    pub behind: bool,
+}
+
+/// What the person had begun to write and not sent. It stays on the device.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct Draft {
+    /// Nothing for the field that starts a new conversation.
+    pub conversation: Option<ConversationId>,
+    pub text: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]

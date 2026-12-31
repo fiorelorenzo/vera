@@ -28,7 +28,7 @@ use store::Store;
 
 pub use link::{Dialing, Network, Stream, Tcp};
 pub use store::Key;
-pub use view::{Change, Connection, Listed, Listing, Problem, Returned};
+pub use view::{Change, Connection, Draft, Listed, Listing, Problem, Returned};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -169,6 +169,21 @@ impl Device {
         text: String,
     ) -> Result<MessageId, Error> {
         self.ask(|reply| Command::Say(conversation, text, reply))
+            .await
+    }
+
+    /// Everything that was begun and not sent.
+    pub async fn drafts(&self) -> Result<Vec<Draft>, Error> {
+        self.ask(Command::Drafts).await
+    }
+
+    /// Keeps what is in the field of a conversation, or of the one that starts a new one. An empty text forgets it.
+    pub async fn set_draft(
+        &self,
+        conversation: Option<ConversationId>,
+        text: String,
+    ) -> Result<(), Error> {
+        self.ask(|reply| Command::SetDraft(Draft { conversation, text }, reply))
             .await
     }
 

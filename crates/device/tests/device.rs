@@ -585,6 +585,86 @@ async fn what_the_person_no_longer_sees_is_erased_from_the_copy() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_draft_survives_the_app_and_goes_with_its_conversation() {
+    let stand = Stand::new(1);
+    let talk = stand.talk("Sito");
+    let folder = Folder::new();
+    let device = start(&stand, &folder, "phone");
+    let mut list = List::of(&device);
+    joined(&device, &mut list, 1).await;
+    device
+        .set_draft(Some(talk), "mezza frase".into())
+        .await
+        .unwrap();
+    device
+        .set_draft(None, "nuova richiesta".into())
+        .await
+        .unwrap();
+    device.close().await;
+    let held = "SELECT COUNT(*) FROM draft WHERE conversation = ?";
+    assert_eq!(rows(&folder, held, talk), 1);
+
+    let device = start(&stand, &folder, "phone");
+    let mut list = List::of(&device);
+    joined(&device, &mut list, 1).await;
+    let mut drafts = device.drafts().await.unwrap();
+    drafts.sort_by_key(|draft| draft.conversation.is_some());
+    let shown: Vec<_> = drafts
+        .iter()
+        .map(|d| (d.conversation, d.text.as_str()))
+        .collect();
+    assert_eq!(
+        shown,
+        [(None, "nuova richiesta"), (Some(talk), "mezza frase")]
+    );
+    // It is never sent.
+    assert!(says(&stand).is_empty());
+
+    device.set_draft(None, String::new()).await.unwrap();
+    stand.gone(talk);
+    until("it leaves the list", || {
+        list.read().conversations.is_empty()
+    })
+    .await;
+    assert!(device.drafts().await.unwrap().is_empty());
+    let late = device.set_draft(Some(talk), "troppo tardi".into()).await;
+    assert!(matches!(late, Err(Error::Unknown)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_list_says_what_has_not_left_and_what_is_still_to_come() {
+    let stand = Stand::new(1);
+    let talk = stand.talk("Sito");
+    let folder = Folder::new();
+    let device = start(&stand, &folder, "phone");
+    let mut list = List::of(&device);
+    joined(&device, &mut list, 1).await;
+    stand.world().mute = true;
+    device.say(talk, "uno".into()).await.unwrap();
+    device.say(talk, "due".into()).await.unwrap();
+    until("both are counted", || {
+        list.read().conversations[0].unsent == 2
+    })
+    .await;
+    assert!(!list.now.conversations[0].behind);
+    stand.world().mute = false;
+    until("they have left", || {
+        list.read().conversations[0].unsent == 0
+    })
+    .await;
+
+    // Written by others while the device was away, on a line that brings it slowly.
+    stand.cut(None);
+    for i in 0..30 {
+        stand.said(talk, &format!("da leggere {i}"));
+    }
+    stand.world().slow = 500;
+    device.network_back();
+    until("it is behind", || list.read().conversations[0].behind).await;
+    until("it has caught up", || !list.read().conversations[0].behind).await;
+}
+
+#[tokio::test(start_paused = true)]
 async fn the_file_holds_no_text_and_another_key_does_not_open_it() {
     let stand = Stand::new(1);
     let talk = stand.talk("Listino riservato");
@@ -598,6 +678,10 @@ async fn the_file_holds_no_text_and_another_key_does_not_open_it() {
         .say(talk, "e questa è papavero".into())
         .await
         .unwrap();
+    device
+        .set_draft(Some(talk), "e una bozza di tulipano".into())
+        .await
+        .unwrap();
     let answering = stand.clone();
     tokio::spawn(async move { answering.answer(talk, 3, Duration::from_secs(5)).await });
     // The message that waits stays at the end: the answer is the one before it.
@@ -605,7 +689,14 @@ async fn the_file_holds_no_text_and_another_key_does_not_open_it() {
         page.read().len() == 3 && !page.messages[1].text.is_empty()
     })
     .await;
-    let words = ["girasole", "papavero", "già 0", "Listino", "Studio Nord"];
+    let words = [
+        "girasole",
+        "papavero",
+        "tulipano",
+        "già 0",
+        "Listino",
+        "Studio Nord",
+    ];
     let holds = |needle: &str| {
         std::fs::read_dir(&folder.0).unwrap().any(|file| {
             let bytes = std::fs::read(file.unwrap().path()).unwrap();
