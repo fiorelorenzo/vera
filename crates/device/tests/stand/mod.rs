@@ -15,11 +15,12 @@ use tokio::time::sleep;
 use tokio_tungstenite::tungstenite::Message as Frame;
 use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
 use tokio_tungstenite::tungstenite::http::StatusCode;
+use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use vera_device::{Config, Dialing, Key, Network, Stream};
 use vera_domain::conversation::{Conversation, Message};
 use vera_protocol::{
     AccountId, AgentId, Asked, Author, ConversationId, Ending, Event, FromDevice, MessageId, Piece,
-    Reach, Refusal, Role, Space, SpaceId, SpaceKind, Summary, ToDevice, What,
+    Reach, Refusal, Role, Space, SpaceId, SpaceKind, Summary, TOO_MANY_CONNECTIONS, ToDevice, What,
 };
 
 pub const TOKEN: &str = "a-token-for-tests";
@@ -62,6 +63,8 @@ enum Down {
     Cut,
     /// The line stays and nothing passes, as in a tunnel.
     Silence,
+    /// Closed as one connection too many.
+    PutOut,
 }
 
 struct Line {
@@ -238,6 +241,10 @@ impl Stand {
         self.end(device, || Down::Cut);
     }
 
+    pub fn put_out(&self, device: &str) {
+        self.end(Some(device), || Down::PutOut);
+    }
+
     pub fn silence(&self, device: Option<&str>) {
         self.end(device, || Down::Silence);
     }
@@ -323,6 +330,14 @@ impl Stand {
                 Some(next) = to_send.recv() => match next {
                     Down::Cut => return,
                     Down::Silence => pending::<()>().await,
+                    Down::PutOut => {
+                        let close = CloseFrame {
+                            code: TOO_MANY_CONNECTIONS.into(),
+                            reason: "too many".into(),
+                        };
+                        let _ = socket.send(Frame::Close(Some(close))).await;
+                        return;
+                    }
                     Down::Say(say) => {
                         let (wait, times) = {
                             let mut world = self.world();

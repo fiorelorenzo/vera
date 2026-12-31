@@ -10,10 +10,11 @@ use tokio::{
     sync::{OnceCell, Semaphore, watch},
     time::Instant,
 };
+use vera_database::{Session, SessionId};
 use vera_protocol::{AccountId, ConversationId, MessageId, Piece};
 
-/// Connections of one account. A person has a few devices, and one that lost its line connects again before the old
-/// connection is found dead: so one more is let in and the oldest is closed.
+/// Connections of one account. A new one of a session takes the place of its old one, which a device that lost its
+/// line leaves behind. Past this many sessions the oldest connection is closed, and that device stays away.
 const PER_ACCOUNT: usize = 8;
 /// Connections of the process. Past this it refuses new ones, and another process takes them.
 const IN_ALL: usize = 4096;
@@ -106,7 +107,7 @@ impl Account {
 struct Entry {
     account: Arc<Account>,
     /// The oldest first.
-    open: Vec<(u64, watch::Sender<Option<Closing>>)>,
+    open: Vec<(u64, SessionId, watch::Sender<Option<Closing>>)>,
 }
 
 #[derive(Default)]
@@ -138,7 +139,8 @@ pub struct Seat {
 
 impl Shared {
     /// `None` when the process has no room.
-    pub fn seat(self: &Arc<Self>, of: AccountId, too_many: Closing) -> Option<Seat> {
+    pub fn seat(self: &Arc<Self>, session: Session, too_many: Closing) -> Option<Seat> {
+        let of = session.account;
         let closing = watch::channel(None).0;
         let mut places = lock(&self.places);
         if places.taken >= IN_ALL {
@@ -151,11 +153,14 @@ impl Shared {
             account: Arc::new(Account::new()),
             open: Vec::new(),
         });
-        if entry.open.len() >= PER_ACCOUNT {
-            let (_, oldest) = entry.open.remove(0);
-            close(&oldest, too_many);
+        // Its own old place first: coming back pushes out nobody else.
+        let own = entry.open.iter().position(|(_, of, _)| *of == session.id);
+        let out = own.or((entry.open.len() >= PER_ACCOUNT).then_some(0));
+        if let Some(out) = out {
+            let (_, _, out) = entry.open.remove(out);
+            close(&out, too_many);
         }
-        entry.open.push((number, closing.clone()));
+        entry.open.push((number, session.id, closing.clone()));
         Some(Seat {
             shared: self.clone(),
             of,
@@ -196,7 +201,7 @@ impl Drop for Seat {
         let mut places = lock(&self.shared.places);
         places.taken -= 1;
         if let Some(entry) = places.accounts.get_mut(&self.of) {
-            entry.open.retain(|(number, _)| *number != self.number);
+            entry.open.retain(|(number, ..)| *number != self.number);
         }
     }
 }
@@ -234,11 +239,16 @@ mod tests {
     #[test]
     fn a_process_has_only_so_many_places() {
         let shared = Arc::new(Shared::default());
+        let somebody = || Session {
+            id: SessionId(Default::default()),
+            account: AccountId::new(),
+            lasts: Duration::ZERO,
+        };
         let seats: Vec<_> = (0..IN_ALL)
-            .map(|_| shared.seat(AccountId::new(), (1, "more")).unwrap())
+            .map(|_| shared.seat(somebody(), (1, "more")).unwrap())
             .collect();
-        assert!(shared.seat(AccountId::new(), (1, "more")).is_none());
+        assert!(shared.seat(somebody(), (1, "more")).is_none());
         drop(seats);
-        assert!(shared.seat(AccountId::new(), (1, "more")).is_some());
+        assert!(shared.seat(somebody(), (1, "more")).is_some());
     }
 }

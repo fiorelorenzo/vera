@@ -926,7 +926,7 @@ impl Engine {
             {
                 reading.after = chat.held;
                 reading.since = now;
-                reading.wait *= 2;
+                reading.wait = (reading.wait * 2).min(LONGEST_LATER);
                 reading.put_off = false;
                 out.send(&FromDevice::Read {
                     conversation: *id,

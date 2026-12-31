@@ -40,7 +40,7 @@ pub async fn connect(
     let session = session.ok_or(StatusCode::UNAUTHORIZED)?;
     let seat = app
         .shared
-        .seat(session.account, device::TOO_MANY)
+        .seat(session, device::TOO_MANY)
         .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
     Ok(upgrade
         .max_message_size(LARGEST)

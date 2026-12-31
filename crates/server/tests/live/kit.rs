@@ -99,6 +99,11 @@ pub async fn person(t: &Fresh, name: &str) -> (AccountId, String) {
     (account, token)
 }
 
+/// Another session of the account, as another of its devices has.
+pub async fn session(t: &Fresh, account: AccountId) -> String {
+    t.db.open_session(account).await.unwrap().1
+}
+
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 /// The socket, or the status of the answer that refused it.
@@ -233,6 +238,20 @@ impl Device {
             seen.push(message);
         }
         seen
+    }
+
+    /// Reads until the connection is closed, and gives the code it was closed with.
+    pub async fn closed_with(&mut self) -> Option<u16> {
+        loop {
+            let frame = time::timeout(PATIENCE, self.socket.next())
+                .await
+                .expect("the connection was not closed");
+            match frame {
+                Some(Ok(Message::Close(frame))) => return frame.map(|f| f.code.into()),
+                Some(Ok(_)) => {}
+                _ => return None,
+            }
+        }
     }
 
     /// Why the request just sent was refused.

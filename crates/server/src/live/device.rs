@@ -31,7 +31,8 @@ use tokio::{
 };
 use vera_database::{Database, Error, Note, Session};
 use vera_protocol::{
-    Asked, ConversationId, FromDevice, LONGEST_MESSAGE, LONGEST_TITLE, Refusal, ToDevice, VERSION,
+    Asked, ConversationId, FromDevice, LONGEST_MESSAGE, LONGEST_TITLE, Refusal,
+    TOO_MANY_CONNECTIONS, ToDevice, VERSION,
 };
 
 const HELLO_WITHIN: Duration = Duration::from_secs(10);
@@ -50,7 +51,7 @@ const BUSY_AGAIN: Duration = Duration::from_millis(500);
 
 /// The device connects again, and the next `Welcome` says what is so then.
 const AGAIN: Closing = (close_code::RESTART, "connect again");
-pub const TOO_MANY: Closing = (close_code::POLICY, "too many connections of this account");
+pub const TOO_MANY: Closing = (TOO_MANY_CONNECTIONS, "too many connections of this account");
 
 /// Why a connection ends.
 enum End {
