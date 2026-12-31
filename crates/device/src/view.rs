@@ -198,7 +198,12 @@ pub(crate) fn work_changes(
     }
     if same != page.len() || same != work.len() {
         page.truncate(same);
-        page.extend(work[same..].iter().zip(&revisions[same..]).map(|(w, &r)| (w.n, r)));
+        page.extend(
+            work[same..]
+                .iter()
+                .zip(&revisions[same..])
+                .map(|(w, &r)| (w.n, r)),
+        );
         changes.push(WorkChange::From {
             from: same as u32,
             work: work[same..].to_vec(),

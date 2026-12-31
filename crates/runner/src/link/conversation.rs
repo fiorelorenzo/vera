@@ -22,9 +22,7 @@ use vera_protocol::{
     AccountId, ActionId, Ask, Author, Choice, ConversationId, Decision, Doing, Ending, HelperNow,
     HelperState, LONGEST_MESSAGE, MessageId, Paid, Piece, Progress, Query, Reply, RequestId,
     Running, Usage, What,
-    runner::{
-        FromRunner, Hold, LONGEST_PART, LONGEST_SHORT, LONGEST_WHOLE, Order, Part, Report,
-    },
+    runner::{FromRunner, Hold, LONGEST_PART, LONGEST_SHORT, LONGEST_WHOLE, Order, Part, Report},
 };
 
 /// Pieces of an answer are gathered for this long, so that a fast model does not flood the phones.
@@ -91,6 +89,8 @@ pub(super) struct Conversation {
     sent: i64,
     /// A part of a whole is on its way.
     storing: bool,
+    /// When pieces and progress last left: they are gathered from then.
+    gathered: Instant,
     text: Text,
     progress: Progress,
     progress_sent: Option<Progress>,
@@ -130,6 +130,7 @@ impl Conversation {
             started: false,
             sent: 0,
             storing: false,
+            gathered: Instant::now(),
             text: Text {
                 so_far: String::new(),
                 sent: 0,
@@ -146,17 +147,16 @@ impl Conversation {
 
     pub(super) async fn run(mut self, mut inbox: mpsc::UnboundedReceiver<In>) {
         let mut waiting = VecDeque::new();
-        let mut pieces = time::interval(PIECES_EVERY);
-        pieces.set_missed_tick_behavior(time::MissedTickBehavior::Delay);
         loop {
             let look = self.look.unwrap_or_else(Instant::now);
+            let next = self.gathered + PIECES_EVERY;
             tokio::select! {
                 got = inbox.recv(), if waiting.is_empty() => match got {
                     Some(got) => waiting.push_back(got),
                     None => return,
                 },
                 () = std::future::ready(()), if !waiting.is_empty() => {}
-                _ = pieces.tick() => {}
+                () = time::sleep_until(next), if self.gathering() => {}
                 () = time::sleep_until(look), if self.look.is_some() => self.look_behind().await,
             }
             // All that has arrived is seen before the first of it is done.
@@ -175,15 +175,18 @@ impl Conversation {
         }
     }
 
+    /// Something that leaves in groups is waiting.
+    fn gathering(&self) -> bool {
+        self.hold.is_some()
+            && (self.book.open.is_some() && self.text.sent < self.text.so_far.len()
+                || self.progress_sent.as_ref() != Some(&self.progress))
+    }
+
     async fn take(&mut self, got: In, waiting: &VecDeque<In>) {
         match got {
             In::Held(hold) => self.held(hold).await,
             In::Lost => self.lost().await,
-            In::Order {
-                lease,
-                order,
-                what,
-            } => self.order(lease, order, what, waiting).await,
+            In::Order { lease, order, what } => self.order(lease, order, what, waiting).await,
             In::Ack { lease, seq } => {
                 if lease == self.book.lease {
                     self.book.confirm(seq);
@@ -214,12 +217,16 @@ impl Conversation {
             // Given anew: nothing of an earlier time is this computer's to say or to do.
             if self.book.lease != 0 {
                 if let Err(error) = self.engine.let_go(self.person, self.id).await {
-                    tracing::warn!("{}: the earlier work could not be ended: {error}", self.id.0);
+                    tracing::warn!(
+                        "{}: the earlier work could not be ended: {error}",
+                        self.id.0
+                    );
                 }
                 self.forget();
             }
             self.book.lease = hold.lease;
         }
+        self.book.agent = Some(hold.agent);
         self.book.number_after(hold.reported);
         self.sent = hold.reported;
         self.storing = false;
@@ -289,7 +296,10 @@ impl Conversation {
             return;
         }
         if let Err(error) = self.book.write(&self.books, self.id.0) {
-            tracing::error!("{}: what is to be remembered could not be written: {error}", self.id.0);
+            tracing::error!(
+                "{}: what is to be remembered could not be written: {error}",
+                self.id.0
+            );
             self.changed = true;
         }
     }
@@ -326,7 +336,12 @@ impl Conversation {
             self.sent = *seq;
         }
         // Words first: what belongs to a report follows it, and a long output waits for both.
-        if let Some(message) = self.book.open
+        let due = self.gathered.elapsed() >= PIECES_EVERY;
+        if due && self.gathering() {
+            self.gathered = Instant::now();
+        }
+        if due
+            && let Some(message) = self.book.open
             && self.text.sent < self.text.so_far.len()
         {
             let piece = Piece {
@@ -343,7 +358,8 @@ impl Conversation {
             }
             self.text.sent = self.text.so_far.len();
         }
-        if self.progress_sent.as_ref() != Some(&self.progress)
+        if due
+            && self.progress_sent.as_ref() != Some(&self.progress)
             && self.out.send(FromRunner::Progress {
                 conversation,
                 lease,
@@ -389,7 +405,8 @@ impl Conversation {
                 Order::TakeBack { message } => self.take_back(message).await,
                 Order::Stop => self.stop().await,
                 Order::Decide { request, decision } => {
-                    self.verdict(request, false, Verdict::Decide(decision)).await;
+                    self.verdict(request, false, Verdict::Decide(decision))
+                        .await;
                 }
                 Order::Answer { request, answers } => {
                     self.verdict(request, true, Verdict::Answer(answers)).await;
@@ -625,8 +642,9 @@ impl Conversation {
         }
         let message = MessageId::new();
         self.book.open = Some(message);
-        if let Some(hold) = &self.hold {
-            let author = Author::Agent(hold.agent);
+        // Known from the first time the server held it, also while the line is down.
+        if let Some(agent) = self.book.agent {
+            let author = Author::Agent(agent);
             self.add(What::Began { message, author });
         }
         message
@@ -771,7 +789,10 @@ impl Conversation {
             }
             Event::Helper(helper) => self.helper(helper),
             Event::Permission(permission) => {
-                let call = permission.step.as_ref().and_then(|step| self.calls.get(step));
+                let call = permission
+                    .step
+                    .as_ref()
+                    .and_then(|step| self.calls.get(step));
                 let (tool, print) = match call {
                     Some((tool, input)) => (Some(tool.clone()), format!("{tool}\n{input}")),
                     None => (None, permission.call.clone()),
@@ -859,7 +880,11 @@ impl Conversation {
             steps: helper.steps,
             doing: helper.doing,
         };
-        let working = self.progress.helpers.iter().position(|h| h.helper == helper.id);
+        let working = self
+            .progress
+            .helpers
+            .iter()
+            .position(|h| h.helper == helper.id);
         match (working, state) {
             (Some(at), HelperState::Working) => self.progress.helpers[at] = now,
             (None, HelperState::Working) => self.progress.helpers.push(now),

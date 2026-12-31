@@ -5,8 +5,7 @@
 //! conversation is its own, with the lease it was given.
 
 use crate::{
-    Database, Error, Result,
-    answers,
+    Database, Error, Result, answers,
     conversations::{append, json, parsed, place, standing},
     requests::LONGEST_ID,
     secret,

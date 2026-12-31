@@ -336,14 +336,8 @@ impl Link {
             } => {
                 let upto = turn!(
                     self,
-                    self.db.whole(
-                        self.runner,
-                        conversation,
-                        lease,
-                        (&step, part),
-                        from,
-                        &text
-                    )
+                    self.db
+                        .whole(self.runner, conversation, lease, (&step, part), from, &text)
                 )?;
                 let answer = match upto {
                     Some(upto) => ToRunner::Stored {

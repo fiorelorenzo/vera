@@ -600,7 +600,6 @@ impl Device {
         self.send(&taken).await
     }
 
-
     /// Tells the device why its request was not done. Anything else that went wrong ends the connection.
     async fn refuse(&mut self, asked: Asked, error: Error) -> Result<(), End> {
         let why = match error {

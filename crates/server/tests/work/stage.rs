@@ -173,7 +173,10 @@ impl Shown {
     }
 
     pub fn working(&self) -> bool {
-        self.state.now.as_ref().is_some_and(|now| now.progress.working)
+        self.state
+            .now
+            .as_ref()
+            .is_some_and(|now| now.progress.working)
     }
 }
 

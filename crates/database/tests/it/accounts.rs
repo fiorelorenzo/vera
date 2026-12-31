@@ -635,8 +635,8 @@ async fn signing_a_device_out_names_the_computers_it_had_let_in() {
     let stay = t.db.sign_out(luca, phone).await.unwrap().unwrap();
     let names: Vec<_> = stay.iter().map(|computer| computer.name.as_str()).collect();
     assert_eq!(names, ["Server"]);
-    let listed = t.db.sessions(luca, desk).await.unwrap();
-    assert!(listed.iter().any(|device| device.id == stay[0].id));
+    let listed = t.db.computers(luca).await.unwrap();
+    assert!(listed.iter().any(|computer| computer.id == stay[0].id));
     // Every other one at once: what is signed out with them is not named as still in.
     assert_eq!(t.db.sign_out_others(luca, desk).await.unwrap(), []);
     t.end().await;

@@ -50,7 +50,10 @@ pub async fn run(omp: PathBuf, serve: Serve) -> anyhow::Result<()> {
     let token = std::env::var("VERA_COMPUTER_TOKEN").context("set VERA_COMPUTER_TOKEN")?;
     let read = |path: Option<PathBuf>| path.map(std::fs::read_to_string).transpose();
     let job = Job {
-        folder: serve.folder.canonicalize().context("the folder of the jobs")?,
+        folder: serve
+            .folder
+            .canonicalize()
+            .context("the folder of the jobs")?,
         settings: read(serve.settings)?,
         models: read(serve.models)?,
         model: serve.model,

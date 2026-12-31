@@ -76,7 +76,8 @@ impl Out {
     /// False when it did not leave: there is no line, or too much waits on it.
     pub(crate) fn send(&self, message: FromRunner) -> bool {
         let line = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        line.as_ref().is_some_and(|line| line.try_send(message).is_ok())
+        line.as_ref()
+            .is_some_and(|line| line.try_send(message).is_ok())
     }
 
     fn set(&self, line: Option<mpsc::Sender<FromRunner>>) {
@@ -123,9 +124,7 @@ impl Conversations {
 
     async fn hear(&mut self, said: ToRunner) -> Result<(), Failed> {
         match said {
-            ToRunner::Welcome {
-                account, holds, ..
-            } => {
+            ToRunner::Welcome { account, holds, .. } => {
                 self.person = Some(account);
                 let held: Vec<ConversationId> = holds.iter().map(|h| h.conversation).collect();
                 // What this computer had and has no more: it must not go on by itself.
@@ -149,14 +148,7 @@ impl Conversations {
                 lease,
                 order,
                 what,
-            } => self.tell(
-                conversation,
-                In::Order {
-                    lease,
-                    order,
-                    what,
-                },
-            ),
+            } => self.tell(conversation, In::Order { lease, order, what }),
             ToRunner::Ack {
                 conversation,
                 lease,
@@ -330,12 +322,18 @@ enum Over {
 /// Connects again and again. It returns only when the server will not have this computer.
 async fn connect(server: Server, out: Out, news: mpsc::Sender<FromLine>) -> Failed {
     let mut wait = FIRST_WAIT;
+    let mut put_out = false;
     loop {
         let began = Instant::now();
         match session(&server, &out, &news).await {
             Over::Failed(failed) => return failed,
-            Over::Lost => {}
-            Over::PutOut => wait = LONGEST_WAIT,
+            Over::Lost => put_out = false,
+            // Asked at once whether it was removed; put out again, it waits, so that two runners with one token do
+            // not push each other out all the time.
+            Over::PutOut => {
+                wait = if put_out { LONGEST_WAIT } else { FIRST_WAIT };
+                put_out = true;
+            }
         }
         out.set(None);
         if news.send(FromLine::Cut).await.is_err() {
@@ -363,7 +361,9 @@ async fn session(server: &Server, out: &Out, news: &mpsc::Sender<FromLine>) -> O
     });
     let socket = match opened.await {
         Ok(Ok((socket, _))) => socket,
-        Ok(Err(tungstenite::Error::Http(answer))) if answer.status() == StatusCode::UNAUTHORIZED => {
+        Ok(Err(tungstenite::Error::Http(answer)))
+            if answer.status() == StatusCode::UNAUTHORIZED =>
+        {
             return Over::Failed(Failed::Removed);
         }
         _ => return Over::Lost,

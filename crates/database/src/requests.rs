@@ -79,7 +79,13 @@ impl Database {
                 .bind(conversation.0)
                 .fetch_one(&mut *tx)
                 .await?;
-        remember(&mut tx, conversation, action, placed.then_some(&Order::Stop)).await?;
+        remember(
+            &mut tx,
+            conversation,
+            action,
+            placed.then_some(&Order::Stop),
+        )
+        .await?;
         tx.commit().await?;
         Ok(())
     }
@@ -342,7 +348,11 @@ impl Database {
             on,
             since,
         });
-        let progress: Progress = progress.as_deref().map(parsed).transpose()?.unwrap_or_default();
+        // Nothing is going on in a computer that is off, whatever it last said.
+        let progress: Progress = match (&computer, progress) {
+            (Some(computer), Some(progress)) if computer.on => parsed(&progress)?,
+            _ => Progress::default(),
+        };
         Ok(Some(Now { computer, progress }))
     }
 

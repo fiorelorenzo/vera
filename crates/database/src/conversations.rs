@@ -545,9 +545,11 @@ impl Database {
         let n = append(&mut tx, conversation, &said).await?;
         if talk.agent.is_some() {
             let by = match talk.shared {
-                true => sqlx::query_scalar("select my_name()")
-                    .fetch_one(&mut *tx)
-                    .await?,
+                true => {
+                    sqlx::query_scalar("select my_name()")
+                        .fetch_one(&mut *tx)
+                        .await?
+                }
                 false => None,
             };
             let text = text.into();

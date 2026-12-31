@@ -3,4 +3,4 @@
 /**
  * What a signed-in device is.
  */
-export type DeviceKind = "desktop" | "phone" | "headless";
+export type DeviceKind = "desktop" | "phone";

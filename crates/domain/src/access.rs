@@ -1,6 +1,6 @@
 //! The one function that decides who may do what. The rules of the database are a second wall behind it.
 
-use vera_protocol::{DeviceKind, Reach, Role, SpaceKind};
+use vera_protocol::{Reach, Role, SpaceKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
@@ -75,12 +75,6 @@ pub fn may_invite(role: Option<Role>, kind: SpaceKind, as_role: Role) -> bool {
         agent: None,
     };
     kind == SpaceKind::Team && as_role != Role::Owner && allows(who, Reach::Space, Action::Manage)
-}
-
-/// Whether a device may change how its person signs in, let others in and invite: it has a person in front of it. A
-/// computer with no browser runs agents, and nothing of the account is theirs to change.
-pub fn acts_for_the_person(kind: DeviceKind) -> bool {
-    kind != DeviceKind::Headless
 }
 
 #[cfg(test)]

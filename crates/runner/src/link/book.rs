@@ -9,7 +9,7 @@ use std::{
 };
 use uuid::Uuid;
 use vera_protocol::{
-    ActionId, Decision, HelperState, MessageId, Reply, RequestId, Running,
+    ActionId, AgentId, Decision, HelperState, MessageId, Reply, RequestId, Running,
     runner::{Part, Report},
 };
 
@@ -20,6 +20,8 @@ const REMEMBERED: usize = 2000;
 pub(crate) struct Book {
     /// The server's, of when this computer was given the conversation.
     pub lease: i64,
+    /// The agent that works in it.
+    pub agent: Option<AgentId>,
     /// The number of the next report.
     next: i64,
     /// Reports the server has not confirmed, in order.

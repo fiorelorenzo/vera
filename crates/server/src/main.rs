@@ -67,7 +67,10 @@ enum Command {
         #[arg(long)]
         name: String,
         /// As `Face` draws it: colour, shape and eyes.
-        #[arg(long, default_value = r#"{"colour":"coral","shape":"circle","eyes":"two"}"#)]
+        #[arg(
+            long,
+            default_value = r#"{"colour":"coral","shape":"circle","eyes":"two"}"#
+        )]
         look: String,
     },
     /// For development, until computers join with a code: lets in a computer of the person and prints its token. As
@@ -140,8 +143,9 @@ async fn main() -> anyhow::Result<()> {
         }
         Command::DevAgent { email, name, look } => {
             local("dev-agent")?;
-            let look = serde_json::from_str(&look)
-                .context("the look is like {\"colour\":\"blue\",\"shape\":\"leaf\",\"eyes\":\"one\"}")?;
+            let look = serde_json::from_str(&look).context(
+                "the look is like {\"colour\":\"blue\",\"shape\":\"leaf\",\"eyes\":\"one\"}",
+            )?;
             let db = database().await?;
             let account = account(&db, &email).await?;
             println!("{}", db.add_agent(account, &name, &look, None).await?.0);

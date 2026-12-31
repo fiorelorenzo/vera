@@ -1,5 +1,11 @@
 set local role vera_keeper;
 
+-- A computer let in by its code is a computer, with a token of its own, and never a sign-in of its person.
+delete from session where kind = 'headless';
+alter table session drop constraint session_kind_check;
+alter table session add constraint session_kind_check check (kind in ('desktop', 'phone'));
+alter table session drop column let_in_by;
+
 -- An agent belongs to a person or to a space. It acts for a person with their rights, never more.
 create table agent (
 	id uuid primary key,
@@ -29,6 +35,9 @@ create table computer (
 	name text not null check (name <> '' and char_length(name) <= 100),
 	token bytea not null unique check (octet_length(token) = 32),
 	made_at timestamptz not null default now(),
+	-- The sign-in of the device that let it in by its code. No reference: it has to be known after that one is signed
+	-- out. Nothing for one the server's administrator let in.
+	let_in_by uuid,
 	-- The connection that holds it, while it is on.
 	line uuid,
 	seen_at timestamptz not null default now(),

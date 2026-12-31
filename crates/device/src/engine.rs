@@ -11,8 +11,8 @@ use uuid::Uuid;
 use vera_domain::conversation::{Conversation, Message, Outcome, State, breaks, fresh, place};
 use vera_protocol::{
     AccountId, ActionId, AgentId, Asked, Author, ConversationId, Event, FromDevice,
-    LONGEST_MESSAGE, LONGEST_TITLE, MessageId, Now, Piece, Reach, Refusal, Space, SpaceId,
-    Summary, ToDevice, VERSION, What,
+    LONGEST_MESSAGE, LONGEST_TITLE, MessageId, Now, Piece, Reach, Refusal, Space, SpaceId, Summary,
+    ToDevice, VERSION, What,
 };
 
 use crate::Error;
@@ -56,11 +56,7 @@ pub(crate) enum Command {
     Act(Act, oneshot::Sender<Result<(), Error>>),
     Work(ConversationId, mpsc::UnboundedSender<Vec<WorkChange>>),
     Team(mpsc::UnboundedSender<Team>),
-    Detail(
-        ConversationId,
-        String,
-        oneshot::Sender<Option<Detail>>,
-    ),
+    Detail(ConversationId, String, oneshot::Sender<Option<Detail>>),
 }
 
 /// Something the person does in a conversation besides writing: the action it becomes, once its id is chosen.
@@ -298,7 +294,10 @@ impl Engine {
                     conversation,
                     step: step.clone(),
                 });
-                self.details.entry((conversation, step)).or_default().push(reply);
+                self.details
+                    .entry((conversation, step))
+                    .or_default()
+                    .push(reply);
             }
         }
     }
