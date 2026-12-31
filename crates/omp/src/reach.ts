@@ -39,6 +39,15 @@ const KEPT = "This is in, or reaches into, the data Vera keeps for itself and fo
 const plainly = (why: string) =>
 	`This path can be read in more than one way: ${why}. Write the path plainly: an absolute or "./" path, or an address that starts with its "scheme://".`;
 
+/**
+ * Whether a value is an address, and of which scheme, as it is written. omp reads a scheme without regard to its
+ * case, so one with a capital can be read two ways and is refused by the rule: whoever compares the answer with a
+ * scheme does so after it.
+ */
+export function addressOf(value: string): string | undefined {
+	return /^([a-z][a-z0-9+.-]+):\/\//i.exec(value)?.[1];
+}
+
 /** Why the call is refused, or nothing when it may run. */
 export async function refused(
 	tool: string,
@@ -100,7 +109,7 @@ export async function refused(
 		if (!value) return undefined;
 		const why = twoWays(value);
 		if (why) return plainly(why);
-		const address = /^([a-z][a-z0-9+.-]+):\/\//.exec(value)?.[1];
+		const address = addressOf(value);
 		if (address && address !== "file") {
 			if (ASKED.includes(address) || (LOOKED.includes(address) && reading)) return undefined;
 			return `${address}:// cannot be used here.`;
@@ -154,8 +163,9 @@ function twoWays(value: string): string | undefined {
 			// A pattern, or a name in brackets.
 		}
 	}
-	const named = /^[a-z][a-z0-9+.-]+:\//i.test(value) || extractUriScheme(value) !== undefined;
-	if (named && !/^[a-z][a-z0-9+.-]+:\/\//.test(value))
+	const address = addressOf(value);
+	if (address && address !== address.toLowerCase()) return "its scheme has a capital";
+	if (!address && (/^[a-z][a-z0-9+.-]+:\//i.test(value) || extractUriScheme(value) !== undefined))
 		return 'it starts with a word and ":" that is not followed by "//"';
 	return undefined;
 }
