@@ -6,4 +6,4 @@ mod conversations;
 mod fresh;
 mod people;
 
-pub use fresh::{Fresh, ROLES};
+pub use fresh::{Fresh, alone_with_roles};

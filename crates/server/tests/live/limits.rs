@@ -1,7 +1,7 @@
 //! What one account, or a crowd of changes, can do to the server and to other people's connections.
 
 use crate::{
-    fresh::{Fresh, ROLES},
+    fresh::{Fresh, alone_with_roles},
     kit::{Device, Held, Server, person, program},
 };
 use sqlx::{ConnectOptions, Connection, PgConnection};
@@ -326,7 +326,7 @@ async fn a_piece_is_read_once_for_all_who_watch() {
 #[tokio::test]
 async fn migrating_logs_nothing_of_the_passwords() {
     let t = Fresh::new().await;
-    let _alone = ROLES.lock().await;
+    let alone = alone_with_roles().await;
     let done = program(&t)
         .env("VERA_ADMIN_DATABASE", t.place.to_url_lossy().as_str())
         .env("RUST_LOG", "trace")
@@ -337,6 +337,6 @@ async fn migrating_logs_nothing_of_the_passwords() {
     let log = String::from_utf8_lossy(&done.stderr);
     assert!(log.contains("up to date"), "{log}");
     assert!(!log.contains("SCRAM-SHA-256$"), "{log}");
-    drop(_alone);
+    drop(alone);
     t.end().await;
 }

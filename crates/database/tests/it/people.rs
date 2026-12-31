@@ -1,4 +1,4 @@
-use crate::{Fresh, ROLES};
+use crate::{Fresh, alone_with_roles};
 use sqlx::ConnectOptions;
 use vera_database::{Error, migrate};
 use vera_protocol::{Refusal, Role, Space, SpaceId, SpaceKind};
@@ -93,9 +93,9 @@ async fn the_database_hides_what_a_query_forgets() {
 #[tokio::test]
 async fn migrating_twice_changes_nothing() {
     let t = Fresh::new().await;
-    let _alone = ROLES.lock().await;
+    let alone = alone_with_roles().await;
     migrate(&t.place, &t.passwords).await.unwrap();
-    drop(_alone);
+    drop(alone);
     t.db.ping().await.unwrap();
     t.end().await;
 }

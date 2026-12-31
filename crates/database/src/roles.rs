@@ -126,13 +126,13 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
-    use crate::fresh::{Fresh, ROLES};
+    use crate::fresh::{Fresh, alone_with_roles};
     use sqlx::{ConnectOptions, Connection};
 
     #[tokio::test]
     async fn a_keeper_or_a_login_with_more_power_stops_the_migration() {
         let t = Fresh::new().await;
-        let _alone = ROLES.lock().await;
+        let alone = alone_with_roles().await;
         let mut db = t.place.connect().await.unwrap();
         for (change, role) in [
             ("alter role vera_app createrole", "vera_app"),
@@ -152,14 +152,14 @@ mod tests {
             );
             tx.rollback().await.unwrap();
         }
-        drop(_alone);
+        drop(alone);
         t.end().await;
     }
 
     #[tokio::test]
     async fn a_role_with_too_much_power_stops_the_migration() {
         let t = Fresh::new().await;
-        let _alone = ROLES.lock().await;
+        let alone = alone_with_roles().await;
         let mut db = t.place.connect().await.unwrap();
         // Roles are of the whole cluster, which others share: the change is undone before anybody else sees it.
         let mut tx = db.begin().await.unwrap();
@@ -173,7 +173,7 @@ mod tests {
             "{refused:?}"
         );
         tx.rollback().await.unwrap();
-        drop(_alone);
+        drop(alone);
         t.end().await;
     }
 }
