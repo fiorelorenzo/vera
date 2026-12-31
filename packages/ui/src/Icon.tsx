@@ -1,0 +1,25 @@
+import look from "./Icon.module.css";
+
+const PATHS = {
+	check: "M3 10.5l4.5 4.5L17 5",
+	send: "M10 17V3M4 9l6-6 6 6",
+	back: "M12.5 3.5L6 10l6.5 6.5",
+	close: "M5 5l10 10M15 5L5 15",
+	plus: "M10 3v14M3 10h14",
+	mic: "M10 2.5a2.5 2.5 0 0 1 2.5 2.5v5a2.5 2.5 0 0 1-5 0V5A2.5 2.5 0 0 1 10 2.5zM5 9.5a5 5 0 0 0 10 0M10 14.5v3",
+	warning: "M10 3l8 14H2zM10 8.5v3.5M10 14.5v.1",
+	offline: "M3 3l14 14M2.5 8a11 11 0 0 1 4-2.6M17.5 8A11 11 0 0 0 9 5.1M5.5 11.5a7 7 0 0 1 3-1.7M10 15.5v.1",
+	expand: "M11.5 3H17v5.5M17 3l-5.5 5.5M8.5 17H3v-5.5M3 17l5.5-5.5",
+	chevron: "M5 7.5l5 5 5-5",
+};
+
+export type IconName = keyof typeof PATHS;
+
+/** A drawing beside a word, or in a button that has a name of its own: never read aloud. */
+export function Icon({ name }: { name: IconName }) {
+	return (
+		<svg className={look.icon} viewBox="0 0 20 20" aria-hidden="true">
+			<path d={PATHS[name]} />
+		</svg>
+	);
+}

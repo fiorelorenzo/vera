@@ -17,7 +17,8 @@
 - A migration that is on `main` is never edited: add another. Its tables belong to `vera_keeper`.
 - **The protocol is Rust.** Change `crates/protocol`, run `pnpm types`, commit what it writes. `packages/client/src/generated` is never edited.
 - The omp the product runs is `vera_omp::VERSION`, exactly that one.
-- No component writes a colour or a size: they are tokens in `packages/ui/src/tokens.css`. Every text is in Italian and English, beside the component that shows it, through `words`.
+- No component writes a colour or a size: they are tokens in `packages/ui/src/tokens.css`. Every text is in Italian and English, beside the component that shows it, through `words`. `packages/ui/check.ts` and biome fail when either is broken; a text that one language lacks does not compile.
+- A new shared component goes in the gallery in every state: `apps/gallery/src/gallery.test.ts` checks there accessibility in both themes, sizes at phone width, the keyboard, and that nothing moves without end.
 - Comments say why, not what. A type or a test is better than a comment.
 
 ## Checks

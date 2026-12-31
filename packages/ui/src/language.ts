@@ -1,7 +1,7 @@
 import { createContext, useContext } from "react";
 
 export type Language = "it" | "en";
-/** The same words in every language: one that is missing does not compile. */
+/** The same words in every language. */
 export type Words<T> = Record<Language, T>;
 
 /** The first language of the person that the product speaks, otherwise English. */
@@ -13,6 +13,8 @@ export function languageOf(preferred: readonly string[]): Language {
 	return "en";
 }
 
+/** Changing its value changes every text on the screen, with no restart. */
 export const LanguageContext = createContext<Language>("en");
-export const words = <T>(all: Words<T>): Words<T> => all;
+/** A text that one language lacks does not compile. English says which texts there are. */
+export const words = <T>(all: { en: T } & Words<NoInfer<T>>): Words<T> => all;
 export const useWords = <T>(all: Words<T>): T => all[useContext(LanguageContext)];

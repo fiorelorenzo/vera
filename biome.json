@@ -18,5 +18,16 @@
 		"domains": { "react": "recommended", "project": "recommended" },
 		"rules": { "suspicious": { "noConsole": "error" } }
 	},
-	"overrides": [{ "includes": ["scripts/**"], "linter": { "rules": { "suspicious": { "noConsole": "off" } } } }]
+	"overrides": [
+		{ "includes": ["scripts/**"], "linter": { "rules": { "suspicious": { "noConsole": "off" } } } },
+		{ "includes": ["**/*.module.css"], "linter": { "rules": { "style": { "noDescendingSpecificity": "off" } } } },
+		{
+			"includes": ["packages/*/src/**/*.tsx", "apps/app/src/**/*.tsx", "!**/*.test.tsx"],
+			"linter": {
+				"rules": {
+					"style": { "noJsxLiterals": { "level": "error", "options": { "allowedStrings": ["Vera"] } } }
+				}
+			}
+		}
+	]
 }

@@ -1,7 +1,9 @@
 /* The look approved on 29 December 2026: a light grey ground, solid surfaces with no borders and no shadows, and one
-   colour for each agent. Every colour and size of the interface has its name here, and no component writes its own. */
+   colour for each agent. Every colour, size and duration of the interface has its name here, and no component writes
+   its own: `check.mjs` fails when one does. Sizes are in rem, so a bigger text makes everything bigger with it. */
 :root {
 	color-scheme: light;
+
 	--ground: #e8ebed;
 	--surface: #fff;
 	--surface-2: #eef1f3;
@@ -11,34 +13,123 @@
 	--danger: #b3261e;
 	--good: #11713f;
 	--warning: #8a5200;
+	/* What covers the page behind a dialog or a sheet. */
+	--scrim: #0c0f1176;
+	/* Grows over a button while it is held. */
+	--hold-fill: #14171a38;
+	/* Only what floats over the page, a menu, has a shadow. */
+	--lift: 0 0.375rem 1.375rem #14171a2e;
 
-	/* The person's words are written on the colour of the agent, which is light in both themes. */
-	--agent: #6e9fff;
-	--on-agent: #14171a;
+	/* The colours a person chooses from for an agent: light in both themes, so what is written on them is dark. */
+	--agent-yellow: #ffc535;
+	--agent-blue: #6e9fff;
+	--agent-coral: #ff8468;
+	--agent-green: #5ccb8a;
+	--agent-pink: #f08cc0;
+	--agent-cyan: #4fc3d9;
+	--agent-sand: #d6b08c;
+	--agent-olive: #b8c94a;
+	/* The face of a stopped agent. */
+	--agent-stopped: #aeb7bd;
+	--on-colour: #14171a;
+	--eye-white: #fff;
+	--eye-pupil: #14171a;
+
+	/* The colour of whoever is acting. Where no agent is, it is the ink. */
+	--agent: var(--ink);
+	--on-agent: var(--surface);
+	/* Around the field that is being written in. */
+	--ring: var(--ink);
+	/* Under the pointer: white on the ground, grey on a white surface. */
+	--hover: var(--surface);
 
 	--family: "Instrument Sans Variable", system-ui, sans-serif;
 	--text-body: 400 1.0625rem / 1.45 var(--family);
 	--text-small: 400 0.9375rem / 1.4 var(--family);
+	--text-caption: 400 0.875rem / 1.3 var(--family);
 	--text-title: 600 1.875rem / 1.15 var(--family);
+	--text-heading: 600 1.5rem / 1.2 var(--family);
+	--text-number: 600 2.75rem / 1.05 var(--family);
 	--tracking-title: -0.015em;
+	--weight-medium: 550;
+	--weight-strong: 600;
 
+	--space-05: 0.125rem;
 	--space-1: 0.25rem;
+	--space-1-5: 0.375rem;
 	--space-2: 0.5rem;
+	--space-2-5: 0.625rem;
 	--space-3: 0.75rem;
+	--space-3-5: 0.875rem;
 	--space-4: 1rem;
+	--space-5: 1.25rem;
+	--space-5-5: 1.375rem;
 	--space-6: 1.5rem;
-	--measure: 42rem;
+	--space-8: 2rem;
+	--space-12: 3rem;
 
 	--radius-tail: 0.3125rem;
+	--radius-chip: 0.75rem;
+	--radius-item: 0.8125rem;
+	--radius-button: 0.875rem;
+	--radius-field: 1rem;
+	--radius-row: 1.125rem;
 	--radius-bubble: 1.25rem;
 	--radius-panel: 1.375rem;
+	--radius-composer: 1.6875rem;
+	--radius-sheet: 1.875rem;
+	--radius-pill: 62rem;
+
+	/* The least a finger has to hit. */
 	--touch: 2.75rem;
+	--button: 3rem;
+	--button-tall: 3.375rem;
+	--row: 4rem;
+	--measure: 40rem;
+	--measure-text: 26rem;
+	--menu: 13.75rem;
+	--dialog: 38.75rem;
+	--card-min: 9rem;
+	--sheet-height: 82dvh;
+	/* A phone drawn on a large screen. */
+	--phone: 24.375rem;
+	--phone-tall: 52.75rem;
+	--field-max: 10.625rem;
+	--line: 1.5rem;
+	--face-small: 1.625rem;
+	--face: 2.25rem;
+	--face-large: 3.25rem;
+	--face-hero: 8.25rem;
+	--avatar-small: 1.75rem;
+	--avatar: 2.5rem;
+	--icon: 1.25rem;
+	--mark: 0.6875rem;
+	--check: 1.375rem;
+	--switch-width: 3.25rem;
+	--switch-height: 2rem;
+	--switch-knob: 1.25rem;
+	--thumb: 1.5rem;
+	--track: 0.25rem;
+	--grabber: 2.75rem;
+	--stroke: 0.125rem;
 	--focus-width: 0.125rem;
 
+	/* Motion answers a change. The longer two belong to an agent that waits for the person, or is writing. */
+	--ease: cubic-bezier(0.2, 0.9, 0.25, 1);
+	--move-quick: 0.12s;
+	--move-fade: 0.18s;
+	--move-in: 0.2s;
+	--move-sheet: 0.28s;
+	--move-rise: 0.38s;
+	--move-hop: 0.7s;
+	--move-orbit: 1.1s;
+	--move-fill: 0.8s;
+	--move-nod: 3.2s;
 	--blink: 1.1s;
 }
 :root[data-theme="dark"] {
 	color-scheme: dark;
+
 	--ground: #101214;
 	--surface: #1c2023;
 	--surface-2: #282d31;
@@ -49,8 +140,34 @@
 	--good: #6fd69c;
 	--warning: #ffc861;
 }
-@media (prefers-reduced-motion: reduce) {
-	:root {
-		--blink: 0s;
-	}
+
+/* An element of an agent takes its colour: <section data-colour="blue">. */
+[data-colour] {
+	--on-agent: var(--on-colour);
+	/* The colour of the agent alone is too faint to be seen as a ring on white: half ink keeps it above 3 to 1. */
+	--ring: color-mix(in srgb, var(--agent) 55%, var(--ink));
+}
+[data-colour="yellow"] {
+	--agent: var(--agent-yellow);
+}
+[data-colour="blue"] {
+	--agent: var(--agent-blue);
+}
+[data-colour="coral"] {
+	--agent: var(--agent-coral);
+}
+[data-colour="green"] {
+	--agent: var(--agent-green);
+}
+[data-colour="pink"] {
+	--agent: var(--agent-pink);
+}
+[data-colour="cyan"] {
+	--agent: var(--agent-cyan);
+}
+[data-colour="sand"] {
+	--agent: var(--agent-sand);
+}
+[data-colour="olive"] {
+	--agent: var(--agent-olive);
 }

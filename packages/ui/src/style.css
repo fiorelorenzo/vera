@@ -23,3 +23,20 @@ textarea {
 	outline: var(--focus-width) solid var(--ink);
 	outline-offset: var(--focus-width);
 }
+/* Read by a screen reader, not seen. */
+.unseen {
+	position: absolute;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+@media (prefers-reduced-motion: reduce) {
+	*,
+	::before,
+	::after {
+		/* Over every component, whatever the weight of its selector. */
+		/* biome-ignore lint/complexity/noImportantStyles: a person who asked for no motion gets none */
+		animation: none !important;
+		/* biome-ignore lint/complexity/noImportantStyles: a person who asked for no motion gets none */
+		transition: none !important;
+	}
+}

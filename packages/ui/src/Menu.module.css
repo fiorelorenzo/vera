@@ -1,0 +1,55 @@
+.menu {
+	position: relative;
+	display: inline-flex;
+}
+.list {
+	position: absolute;
+	top: calc(100% + var(--space-2));
+	left: 0;
+	z-index: 5;
+	display: grid;
+	min-width: var(--menu);
+	max-width: calc(100vw - var(--space-8));
+	border-radius: var(--radius-bubble);
+	background: var(--surface);
+	box-shadow: var(--lift);
+	padding: var(--space-2);
+	--hover: var(--surface-2);
+	animation: in var(--move-in) var(--ease);
+}
+.list[data-up] {
+	top: auto;
+	bottom: calc(100% + var(--space-2));
+}
+.list[data-end] {
+	left: auto;
+	right: 0;
+}
+.list button {
+	display: flex;
+	align-items: center;
+	gap: var(--space-3);
+	min-height: var(--button);
+	border: 0;
+	border-radius: var(--radius-item);
+	background: none;
+	padding: var(--space-1) var(--space-3-5);
+	text-align: left;
+	cursor: pointer;
+}
+.list button:hover,
+.list button:focus-visible,
+.list button[aria-checked="true"] {
+	background: var(--hover);
+}
+.list small {
+	display: block;
+	font: var(--text-caption);
+	color: var(--muted);
+}
+@keyframes in {
+	from {
+		opacity: 0;
+		translate: 0 var(--space-2);
+	}
+}

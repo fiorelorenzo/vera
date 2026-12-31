@@ -12,7 +12,7 @@ You need [Rust](https://rustup.rs), [Node.js](https://nodejs.org) 24 or later wi
 pnpm build
 ```
 
-It installs what is missing and builds everything: the interface, the app, the server and the runner. `pnpm check` and `pnpm test` are what a pull request must pass; the tests start a Postgres in Docker. `pnpm dev` opens the app.
+It installs what is missing and builds everything: the interface, the app, the server and the runner. `pnpm check` and `pnpm test` are what a pull request must pass; the tests start a Postgres in Docker and drive the gallery in the Chrome you have installed. `pnpm dev` opens the app.
 
 |Folder|What it is|
 |---|---|
@@ -23,9 +23,10 @@ It installs what is missing and builds everything: the interface, the app, the s
 |`crates/omp`|Drives omp, the engine of every agent|
 |`crates/runner`|Runs a person's agents on one computer|
 |`packages/client`|The door between the interface and the Rust core|
-|`packages/ui`|Tokens and shared components|
+|`packages/ui`|Tokens, shared components, and the words and formats of the two languages|
 |`packages/conversation`|A conversation on the screen|
 |`apps/app`|The app, one for desktop and phone|
+|`apps/gallery`|Every component in every state: `pnpm --filter @vera/gallery dev`|
 
 ## The trials
 

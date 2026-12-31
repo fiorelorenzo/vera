@@ -1,0 +1,104 @@
+.field {
+	display: grid;
+	gap: var(--space-1);
+}
+.box {
+	display: flex;
+	align-items: center;
+	gap: var(--space-1);
+	border-radius: var(--radius-field);
+	background: var(--surface-2);
+	padding-right: var(--space-1);
+}
+.box:focus-within {
+	box-shadow: 0 0 0 var(--stroke) var(--ring);
+}
+.box:has([aria-invalid="true"]) {
+	box-shadow: 0 0 0 var(--stroke) var(--danger);
+}
+.box input,
+.box textarea {
+	flex: 1;
+	min-width: 0;
+	min-height: var(--button);
+	border: 0;
+	background: none;
+	outline: 0;
+	padding: var(--space-3) var(--space-4);
+	resize: none;
+}
+.box ::placeholder,
+.message ::placeholder {
+	color: var(--muted);
+	opacity: 1;
+}
+.box :disabled {
+	color: var(--muted);
+}
+.error {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2);
+	font: var(--text-small);
+	color: var(--danger);
+}
+
+.message {
+	display: flex;
+	align-items: flex-end;
+	gap: var(--space-05);
+	min-height: var(--button-tall);
+	border-radius: var(--radius-composer);
+	background: var(--surface);
+	padding: var(--space-1-5);
+}
+.message:has(textarea:focus) {
+	box-shadow: 0 0 0 var(--stroke) var(--ring);
+}
+.grow {
+	flex: 1;
+	min-width: 0;
+	display: grid;
+	max-height: var(--field-max);
+	overflow-y: auto;
+}
+.grow::after,
+.grow textarea {
+	grid-area: 1 / 1;
+	min-width: 0;
+	padding: var(--space-2-5) var(--space-1-5);
+	line-height: var(--line);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+.grow::after {
+	/* The space keeps the last empty line. */
+	content: attr(data-value) " ";
+	visibility: hidden;
+}
+.grow:first-child {
+	padding-left: var(--space-3);
+}
+.grow textarea {
+	width: 100%;
+	min-height: var(--touch);
+	border: 0;
+	background: none;
+	outline: 0;
+	resize: none;
+	overflow: hidden;
+}
+.message .send,
+.message .send:hover:not(:disabled) {
+	background: var(--agent);
+	color: var(--on-agent);
+}
+.message .send:disabled {
+	background: var(--surface-3);
+	color: var(--muted);
+}
+.message .talk,
+.message .talk:hover {
+	background: var(--ink);
+	color: var(--surface);
+}

@@ -1,0 +1,79 @@
+.controls {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--space-3);
+	padding: var(--space-4) var(--space-4) 0;
+}
+.controls h1 {
+	flex: 1;
+	font: var(--text-title);
+	letter-spacing: var(--tracking-title);
+}
+.phone {
+	display: block;
+	width: min(100%, var(--phone));
+	height: var(--phone-tall);
+	margin: var(--space-4) auto;
+	border: 0;
+	border-radius: var(--radius-sheet);
+	box-shadow: var(--lift);
+}
+.page {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--space-8);
+	max-width: var(--measure);
+	margin: 0 auto;
+	padding: var(--space-4) var(--space-4) var(--space-12);
+}
+.section {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--space-3);
+}
+.section > h2 {
+	font: var(--text-small);
+	font-weight: var(--weight-strong);
+	color: var(--muted);
+}
+.surface,
+.ground {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--space-3);
+}
+.surface {
+	border-radius: var(--radius-panel);
+	background: var(--surface);
+	padding: var(--space-4);
+	--hover: var(--surface-2);
+}
+.line {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--space-2);
+}
+.faces {
+	display: grid;
+	grid-template-columns: repeat(6, minmax(0, 1fr));
+	gap: var(--space-4) var(--space-1);
+	justify-items: center;
+	text-align: center;
+}
+.faces figure {
+	display: grid;
+	justify-items: center;
+	gap: var(--space-1-5);
+}
+.faces figcaption {
+	font: var(--text-caption);
+	color: var(--muted);
+	overflow-wrap: anywhere;
+}
+@media (max-width: 30rem) {
+	.faces {
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+	}
+}
