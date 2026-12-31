@@ -4,7 +4,8 @@
 - **This branch is the new Vera, written from zero.** The first one is on `legacy`, still in use, with rules of its own. Nothing here imports from it, and a pull request for it has `legacy` as its base.
 - **Tags `v*` and the images `ghcr.io/letsrebase/vera-*` belong to `legacy`.** Installations of the first Vera look for updates there and would take one of ours for theirs. Ours are named `app-v*` and `ghcr.io/letsrebase/app-*`.
 - Text is in English, no em dashes. The interface of the product will be in Italian and English.
-- Decisions and cards live in the team's tracker, not here. A fact a contributor needs goes in this file or in the README beside the code.
+- **`docs/architecture.md` and `docs/experience.md` are binding.** A surface follows its section of the second. A change to one of those behaviours changes the page in the same pull request, and a difference is agreed with the owner before it is built. They are the public version: costs, risks and judgements on others stay in the tracker.
+- Cards live in the team's tracker, not here. A fact a contributor needs goes in this file or in the README beside the code.
 - `spikes/NN-name/` is a trial: one question, the smallest code that answers it, a README with what was measured and what stays unknown. A trial is never imported by the product.
 - `third_party/omp-rpc` is a copy of omp's own Rust client (MIT), from the tag written in its `ORIGIN`. Take a new copy when omp is updated, do not edit it.
 - Never use a self-hosted runner for this repository: anybody can open a pull request.
