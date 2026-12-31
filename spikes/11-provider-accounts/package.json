@@ -1,0 +1,12 @@
+{
+	"name": "provider-accounts",
+	"private": true,
+	"type": "module",
+	"scripts": { "check": "tsc" },
+	"dependencies": {
+		"@oh-my-pi/pi-ai": "19.9.1",
+		"@oh-my-pi/pi-catalog": "19.9.1",
+		"@oh-my-pi/pi-utils": "19.9.1"
+	},
+	"devDependencies": { "@types/bun": "1.4.4", "typescript": "7.1.2" }
+}
