@@ -1202,6 +1202,20 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 			await page.waitForFunction(() => /Vai alla fine|Go to the end/.test(document.body.innerText));
 		},
 	},
+	"too-complex": {
+		seed: {
+			state: world({
+				messages: {
+					c2: [mine("m3", "Mandami tutto"), theirs("m4", "- una voce dell'inventario\n".repeat(3000))],
+				},
+			}),
+		},
+		go: (page) => openTalk(page, "Visita al cantiere"),
+	},
+	"too-many-devices": {
+		seed: { state: world({ connection: "too_many_devices" }) },
+		go: (page) => openTalk(page, "Visita al cantiere"),
+	},
 	"in-use": { seed: { fails: { watch_list: "in_use", watch_connection: "in_use", drafts: "in_use" } } },
 	"signed-out": { seed: { fails: { watch_list: "signed_out", watch_connection: "signed_out", drafts: "signed_out" } } },
 };
