@@ -179,7 +179,10 @@ impl Heard {
 
 /// A length of `sleep` of about `seconds` that no other test or suite on this computer uses, to find the process by.
 pub fn nap(seconds: u32) -> String {
-    format!("{seconds}.{}", uuid::Uuid::new_v4().as_u128() % 1_000_000_000)
+    format!(
+        "{seconds}.{}",
+        uuid::Uuid::new_v4().as_u128() % 1_000_000_000
+    )
 }
 
 /// The processes whose command holds `text`.

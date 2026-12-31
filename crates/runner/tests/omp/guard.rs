@@ -319,7 +319,10 @@ async fn a_helper_is_free_only_where_the_job_is() {
             .cloned()
             .collect();
         let sent = serde_json::to_string(&helped).unwrap();
-        assert!(!sent.contains("CANARY"), "a mention opened the file: {sent}");
+        assert!(
+            !sent.contains("CANARY"),
+            "a mention opened the file: {sent}"
+        );
         let answered = answers(helped.last().unwrap());
         assert!(
             answered.iter().any(|a| a.contains("requires approval")),
@@ -339,7 +342,10 @@ async fn words_are_not_lost_or_doubled_when_the_process_dies_before_the_answer()
     let conversation = ConversationId::new();
     let job = world.job(Approval::Never, &["read"]);
     // The first time before omp has saved anything of the conversation, then with a past.
-    for words in ["keep these first words\n@@hang", "and these later ones\n@@hang"] {
+    for words in [
+        "keep these first words\n@@hang",
+        "and these later ones\n@@hang",
+    ] {
         let before = world.model.asked().len();
         engine.say(person, conversation, &job, words).await.unwrap();
         heard

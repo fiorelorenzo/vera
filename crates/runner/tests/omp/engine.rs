@@ -227,12 +227,7 @@ async fn a_message_can_enter_wait_be_taken_back_and_the_work_stopped() {
             )
             .await;
     }
-    assert!(
-        engine
-            .take_back(person, conversation, back)
-            .await
-            .unwrap()
-    );
+    assert!(engine.take_back(person, conversation, back).await.unwrap());
     let waiting = engine.stop(person, conversation).await.unwrap();
     assert_eq!(waiting, ["read this later"]);
     assert_eq!(heard.settled(conversation).await.ending, Ending::Stopped);
@@ -524,10 +519,12 @@ async fn what_runs_behind_keeps_the_process_and_ends_with_it() {
     let conversation = ConversationId::new();
     let job = world.job(Approval::Never, &["bash"]);
     let slept = nap(603);
-    let leave = format!(
-        "@@bash {{\"command\":\"/bin/sleep {slept} >/dev/null 2>&1 &\"}}\n@@say it runs"
-    );
-    engine.say(person, conversation, &job, &leave).await.unwrap();
+    let leave =
+        format!("@@bash {{\"command\":\"/bin/sleep {slept} >/dev/null 2>&1 &\"}}\n@@say it runs");
+    engine
+        .say(person, conversation, &job, &leave)
+        .await
+        .unwrap();
     heard.settled(conversation).await;
     let behind = heard.of(conversation).into_iter().any(|e| {
         matches!(e, Event::Behind(running) if running.iter().any(|r| r.label.contains(&slept) && !r.wakes))
