@@ -12,6 +12,7 @@ import { secrets, type Site, smallest, type State } from "./packet";
 import { Browser, type Phone } from "./phone";
 import { allowed } from "./gate";
 import { invented, PERSON } from "./invented";
+import { screen } from "./relay";
 import { newSpace, Page, VIEW } from "./space";
 import { Vault } from "./vault";
 
@@ -252,7 +253,7 @@ const checks: Record<string, () => Promise<string>> = {
 			await here.go(world.site("session").url);
 			const write = box.cdp.write;
 			let lost = 0;
-			Object.assign(box.cdp, { write: (m: string) => (m.includes('"Runtime.evaluate"') && !lost++ ? undefined : write(m)) });
+			Object.assign(box.cdp, { write: async (m: string) => (m.includes('"Runtime.evaluate"') && !lost++ ? undefined : write(m)) });
 			need((await within(30_000, here.look())).at.endsWith("/login") && lost, "the page was not looked at again");
 		} finally {
 			await box.close();
@@ -263,7 +264,7 @@ const checks: Record<string, () => Promise<string>> = {
 		const page = await startPage("annul", ["local"], { lose: "Target.getTargets" });
 		try {
 			await page.ask("api/open", { site: "local" });
-			await Bun.sleep(3000);
+			for (let i = 0; i < 600 && !page.output().includes("lost on purpose"); i++) await Bun.sleep(100);
 			need((await page.state()).phase === "opening", "it was not held");
 			await page.ask("api/cancel", {});
 			need((await page.state()).phase === "idle", "Annulla did nothing while opening");
@@ -314,6 +315,74 @@ const checks: Record<string, () => Promise<string>> = {
 			await page.stop();
 		}
 		return "the phone is told the host it went to; the record holds origin and path only";
+	},
+	async "a browser taken away at any moment reaches nothing else"() {
+		const loose: string[] = [];
+		const heard = (e: Error) => void loose.push(e.message);
+		process.on("uncaughtException", heard).on("unhandledRejection", heard);
+		try {
+			for (let i = 0; i < 12; i++) {
+				const box = await openBox(vault, world.site("session").url);
+				const page = await Page.open(box.cdp, await newSpace(box.cdp));
+				await page.navigate(world.site("session").url);
+				const view = screen(box.cdp, page, { ...VIEW });
+				view.watch({ send: d => typeof d !== "string" && view.message(JSON.stringify({ type: "got", n: d.readUInt32BE(0) })), close: () => {} });
+				view.message(JSON.stringify({ type: "size", h: 700 }));
+				// One question that lasts, so that the beat beats, and short ones one after the other.
+				const long = page.run("new Promise(done => setTimeout(done, 40000))", 60_000).catch(() => "gone");
+				const short = (async () => {
+					for (;;) await page.run("location.href"), view.message(JSON.stringify({ type: "tap", x: 100, y: 100 }));
+				})().catch(() => "gone");
+				await Bun.sleep(Math.random() * 6000);
+				if (i % 3 === 2) await box.close();
+				else Bun.spawn(["docker", ...(i % 3 ? ["rm", "-f"] : ["kill"]), box.name], { stdout: "ignore", stderr: "ignore" });
+				need((await within(20_000, Promise.all([long, short]))).join() === "gone,gone", `round ${i}: a question went on`);
+				await view.stop();
+				await box.close();
+			}
+			await Bun.sleep(4000);
+			need(!loose.length, `it reached the program: ${loose}`);
+		} finally {
+			process.off("uncaughtException", heard).off("unhandledRejection", heard);
+		}
+		return "killed, removed or closed with questions, beats and pictures on their way: every question ends as gone and nothing else is thrown";
+	},
+	async "the page stays up whatever happens to its browser, and says it"() {
+		const page = await startPage("killed", ["local", "session"]);
+		const kill = async () => {
+			for (let i = 0; i < 200 && !running(page.vault); i++) await Bun.sleep(50);
+			need(running(page.vault), "there was no browser to kill");
+			Bun.spawnSync(["docker", "kill", ...running(page.vault).split("\n")]);
+		};
+		const another = async (when: string) => {
+			need(page.server.exitCode === null, `the program ended with the browser killed while ${when}: ${page.output()}`);
+			await page.ask("api/open", { site: "session" });
+			await page.until("signing", 90);
+			await page.ask("api/cancel", {});
+			await page.until("idle");
+		};
+		try {
+			// While opening: it is started again by itself, or said.
+			await page.ask("api/open", { site: "local" });
+			await kill();
+			for (let i = 0; i < 900 && (await page.state()).phase === "opening"; i++) await Bun.sleep(100);
+			need((await page.state()).phase === "signing" || (await page.state()).message, "nothing was said");
+			await page.ask("api/cancel", {});
+			await another("opening");
+			for (const when of ["signing", "checking"]) {
+				await page.ask("api/open", { site: "local" });
+				await page.until("signing", 90);
+				if (when === "checking") await page.ask("api/done", {}), await Bun.sleep(3000);
+				await kill();
+				const said = await page.until("idle", 90);
+				need(said.message && said.message !== "Annullato.", `killed while ${when}, it said: ${said.message}`);
+				await another(when);
+			}
+			need(!page.output().includes("nobody caught"), `something got through: ${page.output()}`);
+		} finally {
+			await page.stop();
+		}
+		return "killed while opening, signing and checking, it says so and opens another site";
 	},
 	async "a second page on the same vault does not take the place of the first"() {
 		const first = await startPage("twice", ["local"]);

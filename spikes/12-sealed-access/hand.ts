@@ -190,7 +190,8 @@ export class Hand {
 	async #mouse(type: string, x: number, y: number, held: boolean) {
 		const sent = this.cdp.send("Input.dispatchMouseEvent", { type, x, y, button: held || type !== "mouseMoved" ? "left" : "none", buttons: held ? 1 : 0, clickCount: type === "mouseMoved" ? 0 : 1 }, this.#now.session);
 		const tab = this.#now;
-		await Promise.race([sent, (async () => { while (!tab.dialog) await Bun.sleep(20); })()]);
+		let over = false;
+		await Promise.race([sent, (async () => { while (!over && !tab.dialog) await Bun.sleep(20); })()]).finally(() => (over = true));
 	}
 	async #step(s: Step) {
 		const { cdp } = this;

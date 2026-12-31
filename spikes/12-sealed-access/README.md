@@ -53,6 +53,7 @@ On 31 December the page stayed on "Apro…" for more than five minutes on a real
 - **Every wait of the person has a longest time,** 90 seconds to open and 6 minutes to check, then the page says what happened. "Annulla" is there while opening and checking too.
 - **Opening waits only for the page to start showing:** the person sees it load.
 - **A listener or a message that cannot be read no longer ends the reading** of everything after it.
+- **A browser that goes takes nothing else with it.** A beat written to one already gone once ended the whole program with a broken pipe. A write that fails now ends the channel like a silence does, and the page stays up and says it.
 - **The program writes each step with its time** and why it failed, with no more of an address than origin and path.
 
 Under load a browser once took more than 30 seconds to start; it now has 60.

@@ -125,6 +125,8 @@ async function inOrigins(cdp: Cdp, context: string, origins: string[], code: (pa
 					if (session === helper.session && method === "Page.loadEventFired") clearTimeout(late), heard(), done();
 				});
 			});
+			// Should the next line fail, nobody comes to hear that this one did too.
+			loaded.catch(() => {});
 			await helper.send("Page.navigate", { url: `${origin}/.packet` });
 			await loaded;
 			await code(helper, origin);

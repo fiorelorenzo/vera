@@ -208,8 +208,11 @@ export function screen(cdp: Cdp, first: Page, view: View) {
 			if (!watching.size) void page("Page.stopScreencast").catch(() => {});
 		},
 		message(raw: string) {
-			const m = JSON.parse(raw);
-			void Promise.resolve(does[m.type]?.(m)).catch(() => {});
+			// What a gesture asks of a browser that has gone, or a gesture that cannot be read, is let go.
+			void (async () => {
+				const m = JSON.parse(raw);
+				await does[m.type]?.(m);
+			})().catch(() => {});
 		},
 		/** Before the browser is asked anything else: no more pictures. */
 		async stop() {

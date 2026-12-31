@@ -16,6 +16,8 @@ import { Vault } from "./vault";
 import { removeAll } from "./wipe";
 
 const PERSON = "person";
+/** A browser that is already gone cannot be closed any better. */
+const let_go = (e: Error) => record(`closing a browser: ${e.message}`);
 const PORT = Number(process.env.VERA_SEALED_PORT ?? 8812);
 const vault = new Vault();
 // The optional ones last, whatever the order of the file.
@@ -26,6 +28,8 @@ if (other) {
 	process.exit(1);
 }
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, () => process.exit(0));
+// The last net: the page stays up and says what it let through. The checks fail on these words.
+for (const kind of ["uncaughtException", "unhandledRejection"]) process.on(kind, (e: Error) => record(`an error nobody caught: ${e.message}`));
 // Better now than at the first sign-in.
 checkImage();
 await tidy(vault);
@@ -85,8 +89,8 @@ const giveUp = async (why: string) => {
 	become({ at: "idle" });
 	message = why;
 	const signing = was.at === "signing" || was.at === "checking" ? was.signing : undefined;
-	await signing?.screen.stop();
-	await signing?.cancel();
+	await signing?.screen.stop().catch(let_go);
+	await signing?.cancel().catch(let_go);
 };
 
 /** A step that takes long runs by itself; the page asks how it goes. */
@@ -120,11 +124,13 @@ const open = (id: string) => {
 		const made: Signing = { ...signing, view, where, screen: screen(signing.box.cdp, signing.page, view) };
 		for (const w of watching) made.screen.watch(w);
 		become({ at: "signing", site: id, signing: made });
-		void signing.box.cdp.ended.then(() => {
-			if (phase.at !== "signing" || phase.signing !== made) return;
-			record(`${id}: failed while signing: the browser is gone`);
-			return giveUp("Il browser si è chiuso mentre entravi. Accedi di nuovo.");
-		});
+		void signing.box.cdp.ended
+			.then(() => {
+				if (phase.at !== "signing" || phase.signing !== made) return;
+				record(`${id}: failed while signing: the browser is gone`);
+				return giveUp("Il browser si è chiuso mentre entravi. Accedi di nuovo.");
+			})
+			.catch(let_go);
 	});
 };
 
@@ -185,7 +191,7 @@ const cancel = async () => {
 
 // A sign-in left open holds a browser and keeps the others waiting. The repeat check runs while the program does.
 setInterval(() => {
-	if (Date.now() - acted > 20 * 60_000) void cancel();
+	if (Date.now() - acted > 20 * 60_000) void cancel().catch(let_go);
 }, 60_000);
 const repeat = async () => {
 	if (phase.at !== "idle" && phase.at !== "closed") return;

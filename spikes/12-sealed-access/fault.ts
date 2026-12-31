@@ -15,9 +15,11 @@ const send = Cdp.prototype.send;
 Cdp.prototype.send = function (this: Cdp, ...args: Parameters<typeof send>) {
 	if (lose === "answers" && args[0] === "Target.getTargets") (deaf = this), (lose = undefined);
 	if (args[0] !== lose) return send.apply(this, args);
+	// The checks wait for this: on a busy computer the browser can take long to get there.
+	console.log(`lost on purpose: ${lose}`);
 	lose = undefined;
 	const write = this.write;
-	Object.assign(this, { write: () => {} });
+	Object.assign(this, { write: async () => {} });
 	const asked = send.apply(this, args);
 	Object.assign(this, { write });
 	return asked;

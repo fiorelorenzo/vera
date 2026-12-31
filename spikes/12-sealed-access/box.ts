@@ -36,7 +36,11 @@ export class Cdp {
 	#ending = Promise.withResolvers<void>();
 	/** Settles when the channel is no more. */
 	readonly ended = this.#ending.promise;
-	constructor(readonly write: (message: string) => void) {}
+	constructor(readonly write: (message: string) => Promise<unknown>) {}
+	/** Writing to a browser that has gone ends the channel, as not hearing from it does. It never reaches the program. */
+	#put(message: object) {
+		this.write(JSON.stringify(message)).catch(() => this.end());
+	}
 	/** Nothing in here may throw: it would end the reading, and every later question would wait for its time. */
 	receive(message: string) {
 		let m: any;
@@ -84,7 +88,7 @@ export class Cdp {
 		for (const [id, w] of this.#waiting) if (now > w.until) this.#waiting.delete(id), w.fail(new Unanswered(w.method));
 		if (!this.#waiting.size) return this.#quiet();
 		// Its answer is nobody's: that it came is all that matters.
-		this.write(JSON.stringify({ id: ++this.#id, method: "Browser.getVersion" }));
+		this.#put({ id: ++this.#id, method: "Browser.getVersion" });
 	}
 	send(method: string, params: object = {}, session = "", longest = 20_000): Promise<any> {
 		if (this.#gone) return Promise.reject(this.#gone);
@@ -92,7 +96,7 @@ export class Cdp {
 		return new Promise((done, fail) => {
 			this.#waiting.set(id, { method, until: Date.now() + longest, done, fail });
 			this.#beating ??= setInterval(() => this.#beat(), BEAT);
-			this.write(JSON.stringify({ id, method, params, ...(session && { sessionId: session }) }));
+			this.#put({ id, method, params, ...(session && { sessionId: session }) });
 		});
 	}
 }
@@ -165,8 +169,11 @@ export async function openBox(vault: Vault, url: string, { folder, headless = fa
 	let complaint = "";
 	void (async () => {
 		for await (const chunk of stderr) complaint = (complaint + new TextDecoder().decode(chunk)).slice(-600);
-	})();
-	cdp = new Cdp(message => void (stdin.write(`${message}\0`), stdin.flush()));
+	})().catch(() => {});
+	cdp = new Cdp(async message => {
+		await stdin.write(`${message}\0`);
+		await stdin.flush();
+	});
 	void (async () => {
 		const text = new TextDecoder();
 		let pieces: string[] = [];
@@ -199,7 +206,7 @@ export async function openBox(vault: Vault, url: string, { folder, headless = fa
 			release();
 		}
 	};
-	const abandon = () => void close();
+	const abandon = () => void close().catch(e => console.error(`closing the browser: ${e.message}`));
 	given?.addEventListener("abort", abandon);
 	const started = await cdp.send("Browser.getVersion", {}, "", 60_000).then(() => true, () => false);
 	if (!started) {
