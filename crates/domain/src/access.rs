@@ -1,6 +1,6 @@
 //! The one function that decides who may do what. The rules of the database are a second wall behind it.
 
-use vera_protocol::{Reach, Role};
+use vera_protocol::{DeviceKind, Reach, Role, SpaceKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
@@ -44,11 +44,52 @@ pub fn allows(who: Who, reach: Reach, action: Action) -> bool {
     }
 }
 
+/// Who may invite somebody to a space as `as_role`: whoever runs a team. A personal space is of one person, and a team
+/// is not given away by an invitation.
+pub fn may_invite(role: Option<Role>, kind: SpaceKind, as_role: Role) -> bool {
+    let who = Who {
+        role,
+        author: false,
+        opened: false,
+    };
+    kind == SpaceKind::Team && as_role != Role::Owner && allows(who, Reach::Space, Action::Manage)
+}
+
+/// Whether a device may change how its person signs in, let others in and invite: it has a person in front of it. A
+/// computer with no browser runs agents, and nothing of the account is theirs to change.
+pub fn acts_for_the_person(kind: DeviceKind) -> bool {
+    kind != DeviceKind::Headless
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const ROLES: [Role; 4] = [Role::Owner, Role::Admin, Role::Member, Role::Guest];
+
+    #[test]
+    fn only_who_runs_a_team_invites_and_never_an_owner() {
+        let roles = [
+            None,
+            Some(Role::Owner),
+            Some(Role::Admin),
+            Some(Role::Member),
+            Some(Role::Guest),
+        ];
+        for role in roles {
+            for kind in [SpaceKind::Personal, SpaceKind::Team] {
+                for as_role in ROLES {
+                    let runs = matches!(role, Some(Role::Owner | Role::Admin));
+                    let expected = runs && kind == SpaceKind::Team && as_role != Role::Owner;
+                    assert_eq!(
+                        may_invite(role, kind, as_role),
+                        expected,
+                        "{role:?} {kind:?} {as_role:?}"
+                    );
+                }
+            }
+        }
+    }
     const REACHES: [Reach; 2] = [Reach::Private, Reach::Space];
     const ACTIONS: [Action; 6] = [
         Action::Read,

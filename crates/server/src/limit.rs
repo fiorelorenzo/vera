@@ -1,0 +1,175 @@
+//! How often something may be done. Each process counts for itself.
+//!
+//! A limit is on whoever does the thing: an address on the network for who is not signed in, an account for who is.
+//! Never on what they name, such as the address of a mailbox, or anybody could use it up to keep somebody else out.
+
+use std::{
+    collections::HashMap,
+    hash::Hash,
+    net::IpAddr,
+    sync::{Mutex, MutexGuard, PoisonError},
+};
+use tokio::time::Instant;
+use vera_protocol::AccountId;
+
+/// Kept at once. Past this the ones that are full again are forgotten, and if none is, all are: forgetting gives
+/// somebody a new burst, while refusing whoever is not kept yet would let one machine shut everybody out.
+const KEPT: usize = 100_000;
+
+/// Nothing is done while holding a lock that could leave it half changed.
+pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[derive(Clone, Copy)]
+pub struct Rate {
+    pub burst: f64,
+    pub a_second: f64,
+}
+
+pub struct Bucket {
+    rate: Rate,
+    left: f64,
+    at: Instant,
+}
+
+impl Bucket {
+    pub fn new(rate: Rate, now: Instant) -> Self {
+        Self {
+            rate,
+            left: rate.burst,
+            at: now,
+        }
+    }
+
+    fn left(&self, now: Instant) -> f64 {
+        let back = now.duration_since(self.at).as_secs_f64() * self.rate.a_second;
+        (self.left + back).min(self.rate.burst)
+    }
+
+    pub fn take(&mut self, now: Instant) -> bool {
+        self.left = self.left(now);
+        self.at = now;
+        let there = self.left >= 1.0;
+        if there {
+            self.left -= 1.0;
+        }
+        there
+    }
+}
+
+/// What is limited, with who does it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Doing {
+    /// Anything a page or the app does before being signed in.
+    Entering(IpAddr),
+    /// A computer asking for a code, which stays for ten minutes.
+    AskingToJoin(IpAddr),
+    /// A computer asking whether its code was typed.
+    Waiting(IpAddr),
+    /// Typing the code of a computer: the only thing here that can be guessed.
+    Approving(AccountId),
+    /// Each invitation is a mail to somebody.
+    Inviting(AccountId),
+    /// The same mailbox from the same account.
+    InvitingAgain(AccountId, String),
+    AskingForPages(AccountId),
+}
+
+impl Doing {
+    fn rate(&self) -> Rate {
+        let (burst, a_minute) = match self {
+            Self::Entering(_) => (60.0, 60.0),
+            Self::AskingToJoin(_) => (10.0, 1.0),
+            Self::Waiting(_) => (200.0, 60.0),
+            Self::Approving(_) => (10.0, 1.0),
+            Self::Inviting(_) => (20.0, 1.0),
+            Self::InvitingAgain(..) => (3.0, 0.1),
+            Self::AskingForPages(_) => (10.0, 2.0),
+        };
+        Rate {
+            burst,
+            a_second: a_minute / 60.0,
+        }
+    }
+}
+
+/// The address a limit is kept on. An IPv6 machine has as many addresses as it likes in its own network.
+pub fn network(address: IpAddr) -> IpAddr {
+    match address {
+        IpAddr::V6(six) => match six.to_ipv4_mapped() {
+            Some(four) => four.into(),
+            None => IpAddr::V6((u128::from(six) & (u128::MAX << 64)).into()),
+        },
+        four => four,
+    }
+}
+
+#[derive(Default)]
+pub struct Limits(Mutex<HashMap<Doing, Bucket>>);
+
+impl Limits {
+    /// Whether this may be done now, and counts it.
+    pub fn may(&self, doing: Doing) -> bool {
+        let now = Instant::now();
+        let mut kept = lock(&self.0);
+        if kept.len() >= KEPT && !kept.contains_key(&doing) {
+            kept.retain(|_, bucket| bucket.left(now) < bucket.rate.burst);
+            if kept.len() >= KEPT {
+                kept.clear();
+            }
+        }
+        let rate = doing.rate();
+        kept.entry(doing)
+            .or_insert_with(|| Bucket::new(rate, now))
+            .take(now)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn requests_come_back_with_time() {
+        let start = Instant::now();
+        let rate = Rate {
+            burst: 3.0,
+            a_second: 2.0,
+        };
+        let mut bucket = Bucket::new(rate, start);
+        let asked = [(); 4].map(|()| bucket.take(start));
+        assert_eq!(asked, [true, true, true, false]);
+        let later = start + Duration::from_millis(500);
+        assert_eq!([bucket.take(later), bucket.take(later)], [true, false]);
+        // Never more than the burst, however long it waited.
+        let much_later = start + Duration::from_secs(3600);
+        let asked = [(); 4].map(|()| bucket.take(much_later));
+        assert_eq!(asked, [true, true, true, false]);
+    }
+
+    #[test]
+    fn whoever_tries_too_much_stops_only_themselves() {
+        let limits = Limits::default();
+        let one: IpAddr = "203.0.113.5".parse().unwrap();
+        let other: IpAddr = "203.0.113.6".parse().unwrap();
+        while limits.may(Doing::Entering(one)) {}
+        assert!(limits.may(Doing::Entering(other)));
+        let (luca, sara) = (AccountId::new(), AccountId::new());
+        let mail = || "giulia@example.com".to_string();
+        while limits.may(Doing::InvitingAgain(luca, mail())) {}
+        // Nobody else is kept from inviting that address.
+        assert!(limits.may(Doing::InvitingAgain(sara, mail())));
+    }
+
+    #[test]
+    fn one_network_of_ipv6_counts_as_one() {
+        let of = |text: &str| network(text.parse().unwrap());
+        assert_eq!(of("2001:db8:1:2:aaaa::1"), of("2001:db8:1:2::2"));
+        assert_ne!(of("2001:db8:1:2::1"), of("2001:db8:1:3::1"));
+        assert_eq!(of("::ffff:203.0.113.5"), of("203.0.113.5"));
+    }
+}

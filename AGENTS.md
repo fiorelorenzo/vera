@@ -17,6 +17,7 @@
 - **Everything people write is read and written inside `Database::seen_by`.** A new table gets row-level security, a policy for `vera_app`, and a test where the query forgets its condition and still returns nothing of others.
 - A migration that is on `main` is never edited: add another. Its tables belong to `vera_keeper`. A new function is revoked from `public` and granted to who calls it.
 - The roles belong to the whole Postgres cluster and not to one database: a cluster holds one installation.
+- Mails leave through `lettre`, whose async `timeout` bounds only the connecting: a server that accepts and then says nothing is waited for without end, so `mail::Mail` bounds each send itself. In a test, a command of the server that talks to a stand-in on the test's runtime is waited for off it (`spawn_blocking`), or both wait for ever.
 - Several server processes may run. What a device has to hear of is told by a trigger of the table with `pg_notify`, ids and numbers only, and read again for each device as its person. An agent's answer is written through `begin`, `piece` and `end` of `Database`.
 - A secret is kept through `Database::add_secret` and opened through `use_secret`, which writes down who did. A value is never in a list, a log or an error, and what decides where it may be sent belongs inside the sealed value. To replace a master key, follow `crates/database/src/rotation.rs`.
 - Passwords of sites are not stored: they wait for the lock with the person's passkey, since today the server can open everything it keeps.

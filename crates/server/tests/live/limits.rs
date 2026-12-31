@@ -8,8 +8,8 @@ use sqlx::{ConnectOptions, Connection, PgConnection};
 use std::time::Duration;
 use tokio::time;
 use vera_protocol::{
-    AccountId, AgentId, ConversationId, FromDevice, MessageId, Piece, Reach, Refusal, Role,
-    TOO_MANY_CONNECTIONS, ToDevice,
+    AccountId, AgentId, ConversationId, DeviceKind, FromDevice, MessageId, Piece, Reach, Refusal,
+    Role, TOO_MANY_CONNECTIONS, ToDevice,
 };
 
 fn say(conversation: ConversationId, text: &str) -> FromDevice {
@@ -187,7 +187,10 @@ async fn a_closed_session_is_not_served_its_backlog() {
     let t = Fresh::new().await;
     let (luca, _) = person(&t, "Luca").await;
     let (sara, _) = person(&t, "Sara").await;
-    let (session, token) = t.db.open_session(luca).await.unwrap();
+    let (session, token) =
+        t.db.open_session(luca, "Portatile", DeviceKind::Desktop)
+            .await
+            .unwrap();
     let server = Server::start(&t);
     let mut device = Device::connect(&server, &token).await;
     let own = device.spaces[0].id;
@@ -215,7 +218,7 @@ async fn a_closed_session_is_not_served_its_backlog() {
             .await
             .unwrap();
     }
-    t.db.close_session(session).await.unwrap();
+    t.db.sign_out(luca, session).await.unwrap();
     time::sleep(Duration::from_secs(1)).await;
     held.rollback().await.unwrap();
     device.closed().await;

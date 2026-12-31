@@ -8,13 +8,16 @@ mod conversations;
 #[cfg(test)]
 #[path = "../tests/it/fresh.rs"]
 mod fresh;
+mod invites;
 mod notes;
 mod openings;
 mod people;
 mod roles;
 mod rotation;
+mod secret;
 mod secrets;
 mod sessions;
+mod sign_ins;
 mod tokens;
 #[cfg(test)]
 mod vault_walls;
@@ -23,17 +26,19 @@ mod walls;
 mod words;
 
 pub use conversations::Page;
+pub use invites::{Invitation, InvitedTo};
 pub use notes::{Listener, Note};
 use roles::{APP, GATE, KEYS};
 pub use rotation::{Resealed, Rewrapped};
 pub use secrets::{Deed, RECORD_PAGE, Record, Secret, SecretId};
-pub use sessions::{Session, SessionId};
+pub use sessions::Session;
+pub use sign_ins::{AccountInfo, Join, Way};
 pub use sqlx::postgres::PgConnectOptions;
 use sqlx::{ConnectOptions, PgPool, Postgres, Transaction, postgres::PgPoolOptions};
 use std::time::Duration;
 pub use tokens::{Grant, LONGEST_TOKEN, Thing, TokenId, TokenInfo};
 use vera_domain::access::{self, Action, Who};
-use vera_protocol::{AccountId, Reach, Refusal};
+use vera_protocol::{AccountId, Reach, Refusal, Role, SpaceKind};
 
 /// The tests of this crate use their own address like any other program.
 #[cfg(test)]
@@ -94,6 +99,15 @@ fn may(who: Who, reach: Reach, action: Action) -> bool {
         return true;
     }
     access::allows(who, reach, action)
+}
+
+/// The first wall of an invitation: [`access::may_invite`].
+fn may_invite(role: Option<Role>, kind: SpaceKind, as_role: Role) -> bool {
+    #[cfg(test)]
+    if walls::FIRST_IS_DOWN.get() {
+        return true;
+    }
+    access::may_invite(role, kind, as_role)
 }
 
 /// The passwords of the three roles that log in.
