@@ -19,7 +19,9 @@ use tokio_tungstenite::tungstenite::handshake::client::Request;
 use tokio_tungstenite::tungstenite::http::{HeaderValue, StatusCode, header};
 use tokio_tungstenite::tungstenite::{self, Message};
 use tokio_tungstenite::{Connector, client_async_tls_with_config};
-use vera_protocol::{AccountId, Asked, FromDevice, Refusal, Space, Summary, ToDevice, VERSION};
+use vera_protocol::{
+    AccountId, Asked, FromDevice, Refusal, Space, Summary, TOO_MANY_CONNECTIONS, ToDevice, VERSION,
+};
 
 use crate::Error;
 use crate::view::Connection;
@@ -249,6 +251,8 @@ enum End {
     Again,
     SignedOut,
     Outdated,
+    /// The server closed it as one too many.
+    PutOut,
     /// Nobody listens any more.
     Closed,
 }
@@ -289,6 +293,7 @@ pub(crate) async fn run(
             End::Closed => return,
             End::SignedOut => Connection::SignedOut,
             End::Outdated => Connection::Outdated,
+            End::PutOut => Connection::TooManyDevices,
             End::Lost | End::Again => Connection::Offline,
         };
         if core.send(FromLink::State(state)).await.is_err() {
@@ -297,6 +302,23 @@ pub(crate) async fn run(
         match end {
             End::Closed => return,
             End::Again => tries = 0,
+            // Coming back by itself would push out another device, which would push out a third, for ever. It tries
+            // again when somebody looks at it again, which being looked at already is not, or when the system says
+            // that the network is back.
+            End::PutOut => {
+                seen.mark_unchanged();
+                loop {
+                    tokio::select! {
+                        () = back.notified() => break,
+                        Ok(()) = seen.changed() => {
+                            if *seen.borrow_and_update() {
+                                break;
+                            }
+                        }
+                    }
+                }
+                tries = 0;
+            }
             // Trying again by itself would give the same answer.
             End::SignedOut | End::Outdated => {
                 back.notified().await;
@@ -436,6 +458,11 @@ async fn session(
     loop {
         let text = match stream.next().await {
             Some(Ok(Message::Text(text))) => text,
+            Some(Ok(Message::Close(Some(close))))
+                if u16::from(close.code) == TOO_MANY_CONNECTIONS =>
+            {
+                return End::PutOut;
+            }
             Some(Ok(Message::Close(_)) | Err(_)) | None => return End::Lost,
             Some(Ok(_)) => continue,
         };

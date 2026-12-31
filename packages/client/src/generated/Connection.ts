@@ -3,4 +3,4 @@
 /**
  * Where the connection to the server stands.
  */
-export type Connection = "connecting" | "online" | "offline" | "signed_out" | "outdated";
+export type Connection = "connecting" | "online" | "offline" | "signed_out" | "outdated" | "too_many_devices";
