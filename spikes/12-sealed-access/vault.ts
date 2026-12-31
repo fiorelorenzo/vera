@@ -66,6 +66,7 @@ export class Vault {
 	#key(person: string) {
 		const path = join(this.keys, `${named(person)}.key`);
 		if (!existsSync(path)) {
+			this.#alive();
 			mkdirSync(this.keys, { recursive: true, mode: 0o700 });
 			// "wx": two at once do not make two keys.
 			try {

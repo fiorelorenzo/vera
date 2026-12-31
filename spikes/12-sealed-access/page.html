@@ -16,7 +16,7 @@
 	.site h2 { font-size: 18px; margin: 0 }
 	.site button { float: right; margin-left: 8px }
 	.small { font-size: 14px; color: #4b5563 }
-	.warning { font-size: 14px; color: #92400e }
+	.warning, .notice { font-size: 14px; color: #92400e }
 	.end { display: flex; gap: 8px; margin: 16px 0 }
 	.end button { flex: 1 }
 	#end { display: grid; place-content: center; text-align: center; padding: 24px; position: fixed; inset: 0; margin: 0 auto; max-width: 480px; background: #fff }
@@ -36,8 +36,12 @@
 	#confirm img { display: block; max-width: 100%; max-height: 55vh; margin: 8px auto; border: 1px solid #d1d5db; border-radius: 12px }
 	#busy { display: grid; place-content: center; text-align: center; padding: 24px }
 </style>
-<main id="list" hidden><h1>Siti collegati</h1><p id="message" hidden></p><div id="sites"></div>
-<p class="small">Entri una volta, sulla pagina vera del sito. Quello che scrivi non viene salvato: resta solo l'accesso, cifrato.</p>
+<main id="list" hidden><h1 id="title">Siti collegati</h1><p id="message" hidden></p>
+<p id="closed" hidden>Da questo indirizzo non si può più entrare in un sito né guardare uno schermo. Conservalo: qui trovi lo stato dei siti e «Cancella tutto». Se non risponde più, chi usa il computer cancella tutto con il comando <code>bun wipe.ts</code>.</p>
+<p class="notice">Quello che conservo può essere letto da ogni programma che gira su questo computer con lo stesso utente, agenti compresi. Per Google significa posta e file.</p>
+<p class="notice">Ogni sito collegato viene aperto una volta al giorno da questo server, finché non premi «Cancella tutto».</p>
+<div id="sites"></div>
+<p id="how" class="small">Entri una volta, sulla pagina vera del sito. Quello che scrivi non viene salvato: resta solo l'accesso, cifrato.</p>
 <div class="end"><button id="finish">Ho finito</button><button id="wipe">Cancella tutto</button></div></main>
 <div id="end" hidden><p id="ending"></p></div>
 <div id="browse" hidden>
@@ -127,7 +131,11 @@ function show(s) {
 	app.phase = s.phase;
 	current = s.site;
 	for (const site of s.sites) names[site.id] = site.name;
-	$("#list").hidden = s.phase !== "idle";
+	const done = s.phase === "closed";
+	$("#list").hidden = s.phase !== "idle" && !done;
+	$("#closed").hidden = !done;
+	$("#how").hidden = $("#finish").hidden = done;
+	$("#title").textContent = done ? "Hai finito" : "Siti collegati";
 	$("#browse").hidden = s.phase !== "signing";
 	$("#busy").hidden = s.phase !== "opening" && s.phase !== "checking";
 	$("#confirm").hidden = s.phase !== "confirm";
@@ -136,9 +144,9 @@ function show(s) {
 	$("#done").textContent = s.stayed ? "Sono dentro, controlla" : "Sono dentro";
 	for (const [at, text] of [[$("#message"), s.message], [$("#note"), s.phase === "signing" ? app.note || s.message || HINT : ""]]) at.hidden = !text, (at.textContent = text);
 	$("#sites").replaceChildren(...s.sites.map(site => make("div", { className: "site", id: `site-${site.id}` },
-		make("button", { textContent: site.kept?.connected ? "Accedi di nuovo" : "Accedi", onclick: () => ((app.note = ""), post("open", { site: site.id })) }),
+		...(done ? [] : [make("button", { textContent: site.kept?.connected ? "Accedi di nuovo" : "Accedi", onclick: () => ((app.note = ""), post("open", { site: site.id })) })]),
 		make("h2", { textContent: site.optional ? `${site.name} (facoltativo)` : site.name }),
-		...(site.warning ? [make("p", { className: "warning", textContent: site.warning })] : []),
+		...(done ? [] : [...(site.warning ? [make("p", { className: "warning", textContent: site.warning })] : []), make("p", { className: "warning", textContent: "Non usare «Continua con Google» o GitHub, a meno che anche quell'account possa essere conservato." })]),
 		make("p", { className: "small", textContent: site.kept?.text ?? "Non collegato." }),
 		make("p", { className: "small", textContent: (site.kept?.checks ?? []).map(c => `${c.when}: ${c.in === "failed" ? "non controllato" : c.in === null ? "non si può dire" : c.in ? "dentro" : "fuori"}`).join(" · ") }),
 	)));
@@ -146,7 +154,7 @@ function show(s) {
 		if (socket?.readyState === 1) size();
 		else connect();
 	}
-	if (changed && (s.phase === "idle" || s.phase === "confirm")) socket?.close(), (app.note = "");
+	if (changed && (s.phase === "idle" || s.phase === "confirm" || done)) socket?.close(), (app.note = "");
 	if (changed && s.phase !== "signing") keys.blur(), secret.blur(), (keys.value = secret.value = ""), (sheet.hidden = true);
 	if (changed && s.phase === "confirm") fetch("api/picture").then(r => r.blob()).then(b => ($("#picture").src = URL.createObjectURL(b)));
 }
@@ -162,7 +170,7 @@ function end(text) {
 	$("#ending").textContent = text;
 	$("#end").hidden = false;
 }
-$("#finish").onclick = () => post("finish").then(() => end("La pagina è chiusa: questo indirizzo non risponde più. Gli accessi restano cifrati sul computer. Puoi chiudere la scheda."));
+$("#finish").onclick = () => post("finish").then(() => ($("#list").scrollTop = 0));
 /** Asked once, then done. */
 $("#wipe").onclick = () => {
 	sheet.replaceChildren(make("p", { textContent: "Cancello tutti gli accessi conservati, le chiavi e le cartelle. Non si può annullare. Dai siti si esce dalle loro impostazioni." }),

@@ -1,7 +1,8 @@
 /** One Chromium in a container of its own, with a window on a virtual screen. Only the process that started it can speak to it. */
-import { randomBytes } from "node:crypto";
-import { rmSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { readFileSync, rmSync } from "node:fs";
 import { networkInterfaces } from "node:os";
+import { join } from "node:path";
 import type { Vault } from "./vault";
 
 export const IMAGE = "vera-next-sealed";
@@ -53,12 +54,26 @@ function pack(profile: string) {
 	return out.stdout;
 }
 
+const read = (file: string) => readFileSync(join(import.meta.dir, file), "utf8");
+/**
+ * An image built before `gate.ts` changed would run the browser with an older gate, or none. So the Dockerfile has a label
+ * that is the hash of what goes in the image, and an image with another one is not used.
+ */
+export function checkImage(image = IMAGE) {
+	const hash = createHash("sha256");
+	for (const file of ["Dockerfile", "inside.ts", "gate.ts"]) hash.update(read(file).replace(/^LABEL .*$/m, ""));
+	const now = hash.digest("hex").slice(0, 12);
+	if (!read("Dockerfile").includes(`LABEL vera.sealed="${now}"`)) throw new Error(`The files of the image changed: write LABEL vera.sealed="${now}" in the Dockerfile and build it again.`);
+	if (docker("image", "inspect", "-f", '{{ index .Config.Labels "vera.sealed" }}', image) !== now) throw new Error(`The image is not built from these files: docker build -t ${IMAGE} .`);
+}
+
 /**
  * Starts the browser. There is one at a time for a vault: whoever asks second waits. Its folder is in memory and lives
  * no longer than its turn. `url` says where it is going: the invented sites of the checks are on this computer, and
  * only for them one port of it opens. `folder` is a sealed site's own, taken out of the vault.
  */
 export async function openBox(vault: Vault, url: string, { folder, headless = false }: { folder?: Buffer | undefined; headless?: boolean } = {}) {
+	checkImage();
 	const release = await vault.hold("browser");
 	const name = `${vault.containers}${randomBytes(4).toString("hex")}`;
 	let profile = "";
@@ -129,7 +144,7 @@ export async function openBox(vault: Vault, url: string, { folder, headless = fa
 	const started = await within(30_000, cdp.send("Browser.getVersion").then(() => true, () => false));
 	if (!started) {
 		await close();
-		throw new Error(`The browser did not start. Is the image built? docker build -t ${IMAGE} . ${complaint}`);
+		throw new Error(`The browser did not start. ${complaint}`);
 	}
 	return { name, cdp, close };
 }

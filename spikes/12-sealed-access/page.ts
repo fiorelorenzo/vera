@@ -3,10 +3,9 @@
  * in a file. The address holds a random code, new at each start, and nothing that is typed is kept or written down.
  */
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { rmSync } from "node:fs";
 import { join } from "node:path";
 import type { ServerWebSocket } from "bun";
-import { tidy } from "./box";
+import { checkImage, tidy } from "./box";
 import { type Connected, signIn } from "./connect";
 import { daily } from "./daily";
 import { listed } from "./list";
@@ -26,12 +25,16 @@ if (other) {
 	process.exit(1);
 }
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, () => process.exit(0));
+// Better now than at the first sign-in.
+checkImage();
 await tidy(vault);
 const code = Buffer.from(randomBytes(18).toString("base64url"));
 
 type Signing = Awaited<ReturnType<typeof signIn>> & { view: View; screen: ReturnType<typeof screen> };
 type Phase =
 	| { at: "idle" }
+	/** The person is done: the address still shows how the sites are doing and removes everything, and nothing else. */
+	| { at: "closed" }
 	| { at: "opening" | "checking"; site: string }
 	| { at: "signing"; site: string; signing: Signing; stayed?: boolean }
 	| { at: "confirm"; site: string; connected: Connected };
@@ -43,7 +46,7 @@ const watching = new Set<ServerWebSocket<undefined>>();
 /** Where there is nothing to watch nobody stays connected. */
 const become = (next: Phase) => {
 	phase = next;
-	if (next.at === "idle" || next.at === "confirm") for (const w of watching) w.close();
+	if (next.at === "idle" || next.at === "closed" || next.at === "confirm") for (const w of watching) w.close();
 };
 
 const PARTS: Record<string, string> = { cookies: "cookie", local: "archivio locale", idb: "IndexedDB", workers: "service worker" };
@@ -144,7 +147,7 @@ setInterval(() => {
 	if (Date.now() - acted > 20 * 60_000) void cancel();
 }, 60_000);
 const repeat = async () => {
-	if (phase.at !== "idle") return;
+	if (phase.at !== "idle" && phase.at !== "closed") return;
 	await daily(vault, sites).catch(e => console.error((e as Error).message));
 };
 setInterval(repeat, 3600_000);
@@ -166,7 +169,7 @@ const fromElsewhere = (r: Request, must: boolean) => {
 	return !from || URL.parse(`${from.protocol}//${host}`)?.host !== from.host;
 };
 
-const server = Bun.serve({
+Bun.serve({
 	hostname: "127.0.0.1",
 	port: PORT,
 	async fetch(r, server) {
@@ -179,7 +182,7 @@ const server = Bun.serve({
 		if (fromElsewhere(r, r.method !== "GET" || path === "screen")) return new Response("Forbidden", { status: 403 });
 		if (path === "screen") {
 			// One screen, and only while there is something on it.
-			if (watching.size || phase.at === "idle" || phase.at === "confirm") return new Response("busy", { status: 409 });
+			if (watching.size || phase.at === "idle" || phase.at === "closed" || phase.at === "confirm") return new Response("busy", { status: 409 });
 			return server.upgrade(r, { data: undefined }) ? undefined : new Response("no", { status: 400 });
 		}
 		if (path === "") return new Response(html, { headers: { ...headers, "content-type": "text/html; charset=utf-8" } });
@@ -193,9 +196,9 @@ const server = Bun.serve({
 		else if (path === "api/confirm") confirm(!!body.yes);
 		else if (path === "api/cancel") await cancel();
 		else if (path === "api/finish") {
-			// The person is done: nothing listens any more. The repeat check goes on.
+			// No more sign-ins and no more screens from this address. The repeat check goes on.
 			await cancel();
-			setTimeout(close, 300);
+			if (phase.at === "idle") become({ at: "closed" }), (message = "");
 		} else if (path === "api/wipe") {
 			await cancel();
 			const left = removeAll(vault);
@@ -226,11 +229,6 @@ const server = Bun.serve({
 		},
 	},
 });
-const close = () => {
-	server.stop(true);
-	rmSync(address, { force: true });
-	console.log("The page is closed. The daily check goes on until this is stopped.");
-};
 // Written once the port is ours, so that a start that fails touches nothing.
 vault.write(join(vault.home, "page.pid"), String(process.pid));
 vault.write(address, `http://127.0.0.1:${PORT}/${code}/\n`);

@@ -57,6 +57,7 @@ This is a net, not a wall. A value that the page shows changed, cut in pieces or
 - A site may ask for proof, sign the person out or restrict an account that is used from a server. The list can say so beside each site.
 - A mailbox opened in this browser to fetch a code is captured with the rest, and can be sealed with it. Paste the link received instead.
 - The address of the page is all it takes to drive it while it is open. Use a private proxy, and press “Ho finito” when done.
+- "Continue with Google" or with GitHub on a site can put that account in the packet too.
 
 ## What this does not prove
 
@@ -80,9 +81,11 @@ The page for real sites takes its list from `~/.config/vera-sealed-access/sites.
 docker build -t vera-next-sealed . && bun page.ts
 ```
 
+The image carries a label with the hash of `Dockerfile`, `inside.ts` and `gate.ts`, and an image with another one is not used, or the browser could run behind an older gate. Whoever changes one of the three writes the new hash in the `Dockerfile`: the program says which.
+
 It writes the address, `http://127.0.0.1:8812/<code>/`, in a file only this user reads and prints where that file is. The code is new at every start. A proxy can serve the page under any host and path; it has to pass the host name it was asked for, in `Host` or `X-Forwarded-Host`, or requests are refused. Start it from your own terminal, not through an agent or a service that keeps logs.
 
-On the page, "Ho finito" closes the address: the program stays and checks each packet once a day until it is stopped or its terminal closes. A site that signed the person out is not asked again. `bun daily.ts` does the same check once, by hand (`--all` also what was checked today). It writes down only in, out or not checked, and the size.
+On the page, "Ho finito" ends the sign-ins: from then on the same address only shows how the sites are doing and "Cancella tutto", with no sign-in and no screen. To connect another site, stop the program and start it again. The program checks each packet once a day until it is stopped or its terminal closes. A site that signed the person out is not asked again. `bun daily.ts` does the same check once, by hand (`--all` also what was checked today). It writes down only in, out or not checked, and the size.
 
 ```sh
 bun wipe.ts

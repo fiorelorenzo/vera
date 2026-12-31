@@ -18,7 +18,8 @@ export type Rules = {
 	own?: string[];
 	find?: (name: string) => Promise<{ address: string }[]>;
 };
-export const refused = (address: string, own: string[] = []) => PRIVATE.check(address, isIP(address) === 6 ? "ipv6" : "ipv4") || own.includes(address);
+// A short address written the long way would slip past the computer's own, which are compared as written.
+export const refused = (address: string, own: string[] = []) => PRIVATE.check(address, isIP(address) === 6 ? "ipv6" : "ipv4") || /^::ffff:/i.test(address) || own.includes(address);
 
 /** The address to connect to, or nothing. It is the one that was looked at: the name is not asked a second time. */
 export async function allowed(host: string, port: number, { invented, own = [], find = name => lookup(name, { all: true }) }: Rules) {

@@ -2,7 +2,7 @@
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openBox } from "./box";
+import { checkImage, IMAGE, openBox } from "./box";
 import { signIn } from "./connect";
 import { daily } from "./daily";
 import { Hand } from "./hand";
@@ -172,7 +172,7 @@ const checks: Record<string, () => Promise<string>> = {
 		const find = async (name: string) => (names[name] ?? []).map(address => ({ address }));
 		const asked = (host: string, port = 443) => allowed(host, port, { invented: 5000, own: ["203.0.113.7"], find });
 		need((await asked("public.example")) === "93.184.215.14" && (await asked("8.8.8.8")) === "8.8.8.8", "a public address is refused");
-		for (const host of ["127.0.0.1", "0.0.0.0", "10.0.0.1", "172.17.0.1", "192.168.0.10", "169.254.169.254", "100.64.0.1", "100.127.255.254", "224.0.0.1", "[::1]", "[::]", "[fd7a:115c::1]", "[fe80::1]", "[::ffff:127.0.0.1]", "[64:ff9b::a00:1]", "localhost", "a.localhost.", "inside.example", "tail.example", "half.example", "own.example", "203.0.113.7", "nowhere.example"]) need((await asked(host)) === null, `${host} opens`);
+		for (const host of ["127.0.0.1", "0.0.0.0", "10.0.0.1", "172.17.0.1", "192.168.0.10", "169.254.169.254", "100.64.0.1", "100.127.255.254", "224.0.0.1", "[::1]", "[::]", "[fd7a:115c::1]", "[fe80::1]", "[::ffff:127.0.0.1]", "[::ffff:203.0.113.7]", "[::ffff:cb00:7107]", "[64:ff9b::a00:1]", "localhost", "a.localhost.", "inside.example", "tail.example", "half.example", "own.example", "203.0.113.7", "nowhere.example"]) need((await asked(host)) === null, `${host} opens`);
 		need((await asked("a.localhost", 5000)) === "127.0.0.1" && (await asked("127.0.0.1", 5000)) === null, "the invented sites' port");
 		// And from the browser: something listens on this computer, and a page tries every way to it.
 		let hits = 0, packets = 0;
@@ -421,6 +421,35 @@ const checks: Record<string, () => Promise<string>> = {
 	async "the person's page, from a phone, behind a proxy"() {
 		return fromAPhone();
 	},
+	async "an image not built from these files is not used"() {
+		checkImage();
+		const old = `${IMAGE}-old`;
+		Bun.spawnSync(["docker", "build", "-q", "-t", old, "-"], { stdin: Buffer.from(`FROM ${IMAGE}\nLABEL vera.sealed="older"`) });
+		try {
+			for (const image of [old, "debian:trixie-slim", "nothing-built-here"]) {
+				let used = false;
+				try {
+					checkImage(image);
+					used = true;
+				} catch {}
+				need(!used, `${image} is taken for ours`);
+			}
+		} finally {
+			Bun.spawnSync(["docker", "rmi", old]);
+		}
+		return "an older image, one without the label and a missing one are refused";
+	},
+	async "after everything is removed no key is made again"() {
+		const gone = new Vault(join(scratch, "gone", "vault"), join(scratch, "gone", "keys"));
+		gone.removed();
+		let sealed = false;
+		try {
+			gone.seal(who, "session", "packet", Buffer.from("x"));
+			sealed = true;
+		} catch {}
+		need(!sealed && !existsSync(gone.keys), "a step that was still running left a key behind");
+		return "a check caught just before sealing makes no key";
+	},
 	async "one command removes everything"() {
 		await connected("session");
 		const wiped = Bun.spawnSync(["bun", join(import.meta.dir, "wipe.ts")], { env: process.env });
@@ -509,7 +538,9 @@ async function fromAPhone() {
 		await phone.until(`document.querySelector("#site-local")`);
 		await shot("list");
 		const list: string[] = await phone.run(`return [...document.querySelectorAll(".site")].map(e => e.textContent)`);
-		need(list[0]!.startsWith("Accedi") && list[0]!.includes("Archivio locale") && list[1]!.includes("(facoltativo)") && list[1]!.includes(embed.warning), `the list: ${list}`);
+		need(list[0]!.startsWith("Accedi") && list[0]!.includes("Archivio locale") && list[1]!.includes("(facoltativo)") && list[1]!.includes(embed.warning) && list.every(e => e.includes("Continua con Google")), `the list: ${list}`);
+		const start: string = await phone.run(`return document.querySelector("#list").innerText`);
+		need(start.includes("agenti compresi") && start.includes("posta e file") && start.includes("una volta al giorno da questo server"), `the start: ${start}`);
 		await press(`document.querySelector("#site-local button")`);
 		await phone.until(`app.phase === "signing" && app.pictures > 0 && app.fields.length === 2`);
 		await shot("local-login");
@@ -560,28 +591,25 @@ async function fromAPhone() {
 		said.push(`what was typed is in none of the ${written.length} files it wrote nor in its output; without the code every address is not found`);
 
 		await press(`document.querySelector("#finish")`);
-		await phone.until(`document.querySelector("#end").textContent.includes("La pagina è chiusa")`);
+		await phone.until(`app.phase === "closed" && document.querySelector("#title").textContent === "Hai finito"`);
 		await shot("finished");
-		await Bun.sleep(1000);
-		need(await fetch(page.url).then(() => false, () => true), "the address still answers");
-		need(page.server.exitCode === null && !existsSync(page.file), "after finishing the daily check does not go on, or the address stayed");
-		said.push("“Ho finito” closes the address and the daily check goes on");
-		const wiped = Bun.spawnSync(["bun", join(import.meta.dir, "wipe.ts")], { env: page.env }).stdout.toString();
-		need(wiped.startsWith("Nothing is left") && (await page.server.exited) === 0, `wipe with the program running: ${wiped}`);
+		const closing: string = await phone.run(`return document.querySelector("#list").innerText`);
+		need(closing.includes("una volta al giorno da questo server") && closing.includes("agenti compresi") && closing.includes("Cancella tutto") && !closing.includes("Accedi"), `the closing screen: ${closing}`);
+		for (const what of ["api/open", "api/done", "api/confirm"]) need(((await (await page.ask(what, { site: "local", yes: false })).json()) as any).phase === "closed", `after finishing, ${what} still does something`);
+		need(!(await screenAt(page.url)) && (await page.ask("api/picture")).status === 404, "after finishing there is still a screen to watch");
+		need(page.vault.meta("person", "local")?.connected, "a refused request removed an access");
+		await press(`document.querySelector("#wipe")`);
+		need(existsSync(page.vault.path("person", "local", "packet")), "it removed without asking");
+		await press(`document.querySelector("#really")`);
+		await phone.until(`document.querySelector("#end").textContent.includes("Non resta nulla")`);
+		need((await page.server.exited) === 0 && [page.vault.home, page.vault.keys, page.vault.ram].every(p => !existsSync(p)), "something is still there");
+		said.push("after “Ho finito” the address shows the sites and “Cancella tutto”, which asks, removes everything and stops the program; no sign-in and no screen any more");
 
-		// And from the page itself, asked once.
+		// The command does the same with the program running.
 		const again = await startPage("phone", ["local"]);
-		const phone2 = await view.phone();
-		await phone2.open(again.url);
-		await phone2.until(`document.querySelector("#wipe")`);
-		again.vault.seal("person", "local", "packet", Buffer.from("{}"));
-		await phone2.run(`document.querySelector("#wipe").click()`);
-		need(existsSync(again.vault.path("person", "local", "packet")), "it removed without asking");
-		await phone2.run(`document.querySelector("#really").click()`);
-		await phone2.until(`document.querySelector("#end").textContent.includes("Non resta nulla")`);
-		need((await again.server.exited) === 0 && [again.vault.home, again.vault.keys, again.vault.ram].every(p => !existsSync(p)), "something is still there");
+		const wiped = Bun.spawnSync(["bun", join(import.meta.dir, "wipe.ts")], { env: again.env }).stdout.toString();
+		need(wiped.startsWith("Nothing is left") && (await again.server.exited) === 0, `wipe with the program running: ${wiped}`);
 		await again.stop();
-		said.push("“Cancella tutto” asks, removes everything and stops the program");
 		return said.join("\n     ");
 	} finally {
 		front.stop(true);
