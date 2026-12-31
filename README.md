@@ -13,7 +13,8 @@ Nothing here is a product yet. The design is decided and the risky parts are bei
 |[`spikes/05-memory`](spikes/05-memory/README.md)|Is our own Postgres enough for the memory, without a separate service?|Yes. It answered as well as Hindsight on a real memory. Things that change need a design of their own|
 |[`spikes/06-slow-network`](spikes/06-slow-network/README.md)|Can the app feel immediate on a phone with a slow network that comes and goes?|Yes, in a browser of the size of a phone. A real phone is still to try|
 |[`spikes/07-agent-browser`](spikes/07-agent-browser/README.md)|Which tool should an agent use to drive our browser?|A small one of ours: same work, never more expensive, and the agent never holds the connection|
-|[`spikes/08-one-app`](spikes/08-one-app/README.md)|Can one interface run on desktops and phones with Tauri?|Yes on Windows, Linux and both simulated phones. A Mac's desktop and real phones are still to measure|
-|[`spikes/09-watch-browser`](spikes/09-watch-browser/README.md)|Can a person watch and use the agent's browser from a phone?|Yes, without a remote desktop. A touch shows its effect in a fifth of a second on 4G|
+|[`spikes/08-one-app`](spikes/08-one-app/README.md)|Can one interface run on desktops and phones with Tauri?|Yes, on Windows, macOS, Linux and phones: 120 pictures a second on a real Pixel. A cheap phone is still to measure|
+|[`spikes/09-watch-browser`](spikes/09-watch-browser/README.md)|Can a person watch and use the agent's browser from a phone?|Yes, without a remote desktop. A touch shows its effect in 0.13 seconds on 4G, and the page scrolls as the phone's own|
+|[`spikes/10-learned-sites`](spikes/10-learned-sites/README.md)|Can the agent learn the sites people use, and share it safely?|Yes, where things are hard to find: half the time, and a cheap model goes from 7 to 11 right of 12. A simple site gains nothing|
 
 Licensed under [AGPL-3.0](LICENSE). `third_party/` keeps its own licenses.

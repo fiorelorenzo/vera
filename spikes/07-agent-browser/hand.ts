@@ -28,9 +28,13 @@ export const handTools = [
 		},
 	},
 ];
+/** The same, where something is known of the sites. */
+export const learnedTools = handTools.map(t => (t.name === "browser_look" ? { ...t, parameters: { ...t.parameters, properties: { ...t.parameters.properties, known: text("Words, also similar ones, to find on which page of this site something is. Quicker than going through its menus") } } } : t));
 type Step = { do: string; at?: string; to?: string; text?: string };
 type Frame = { session: string; world: number; id: string; base: number; dx: number; dy: number };
 type Tab = { target: string; session: string; dialog: string; busy: Map<string, { frame: string; loader: string }>; parts: Map<string, string> };
+/** Something that learns from what is done on a site, and says what is known of a page. See spikes/10-learned-sites. */
+export type Notes = { did(url: string, title: string, step: { do: string; kind?: string; name?: string }): void; about(url: string, names: string[]): string; search(url: string, words: string): string };
 class Stop extends Error {}
 const ROOM = 9000;
 
@@ -41,10 +45,10 @@ export class Hand {
 	#frames: Frame[] = [];
 	#bases = new Map<string, number>();
 	#seen: { url: string; lines: string[] } = { url: "", lines: [] };
-	constructor(readonly cdp: Cdp) {}
+	constructor(readonly cdp: Cdp, readonly notes?: Notes) {}
 
-	static async start(socket: string) {
-		const hand = new Hand(await Cdp.open(socket));
+	static async start(socket: string, notes?: Notes) {
+		const hand = new Hand(await Cdp.open(socket), notes);
 		const { cdp } = hand;
 		cdp.on = (method, p, session) => {
 			const tab = hand.#tabs.find(t => t.session === session || [...t.parts.values()].includes(session));
@@ -225,6 +229,10 @@ export class Hand {
 			if (!s.at) throw new Stop(`${s.do} needs \`at\`.`);
 			const { f, x, y } = await this.#find(s.at);
 			const at = JSON.stringify(s.at);
+			if (this.notes) {
+				const here = await this.#in(this.#frames[0], "({ url: location.href, title: document.title })");
+				this.notes.did(here.url, here.title, { do: s.do, ...(await this.#in(f, `agent.name(${at})`)) });
+			}
 			if (s.do === "drag") {
 				if (!s.to) throw new Stop("drag needs `to`.");
 				await this.#mouse("mouseMoved", x, y, false);
@@ -260,8 +268,9 @@ export class Hand {
 			}
 		}
 	}
-	async look(a: { find?: string; from?: number }) {
+	async look(a: { find?: string; from?: number; known?: string }) {
 		const p = await this.#read();
+		if (a.known && this.notes) return this.notes.search(p.url, a.known);
 		const numbered = p.lines.map((l: string, n: number) => [n, l] as const);
 		if (a.find) {
 			const words = a.find.toLowerCase().split(/\s+/);
@@ -269,7 +278,13 @@ export class Hand {
 			return found.length ? found.map(([, l]: any) => l).join("\n").slice(0, ROOM) : "No line has these words.";
 		}
 		await this.#keep(p);
-		return this.#show(p, a.from ?? 0);
+		return `${this.#show(p, a.from ?? 0)}${a.from ? "" : await this.#known(p.url)}`;
+	}
+	async #known(url: string) {
+		if (!this.notes) return "";
+		const names = await Promise.all(this.#frames.map(f => this.#in(f, "agent.names()").catch(() => [])));
+		const about = this.notes.about(url, names.flat());
+		return about && `\n\n${about}`;
 	}
 	async #keep(p: any) {
 		this.#seen = { url: p.url, lines: p.lines };
@@ -305,7 +320,7 @@ export class Hand {
 		const moved = !fresh.length && !gone.length && this.#seen.lines.join("\n") !== p.lines.join("\n");
 		const same = this.#seen.url === p.url && !moved && fresh.length + gone.length < p.lines.length * 0.6;
 		await this.#keep(p);
-		if (!same) return `${did}${opened}${this.#show(p)}`;
+		if (!same) return `${did}${opened}${this.#show(p)}${await this.#known(p.url)}`;
 		if (!fresh.length && !gone.length) return `${did}Nothing changed on the page.`;
 		return `${did}Changed on the page:\n${[...gone.slice(0, 15).map(l => `- ${l}`), ...fresh.map((l: string) => `+ ${l}`)].join("\n").slice(0, ROOM)}`;
 	}

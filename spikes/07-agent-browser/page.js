@@ -117,6 +117,17 @@
 			const p = box(e), over = top(p.x, p.y);
 			return { covered: clean(over?.innerText).slice(0, 80) || "something without words" };
 		},
+		/** What the site calls this control, never what is written in it. Nothing for what is not a control. */
+		name(at) {
+			const e = find(at)?.closest?.("a,button,input,select,textarea,summary,[role]");
+			if (!e) return null;
+			const by = e.getAttribute("aria-labelledby")?.split(" ").map(i => e.getRootNode().getElementById(i)?.textContent).join(" ");
+			const label = e.labels?.[0]?.cloneNode(true);
+			label?.querySelectorAll("input,select,textarea").forEach(x => x.remove());
+			const kind = told(e)?.match(/^\[\d+ (\w+)/)?.[1];
+			return kind ? { kind, name: clean(by || e.getAttribute("aria-label") || label?.textContent || (/^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName) ? e.placeholder || e.name : e.innerText)).slice(0, 60) } : null;
+		},
+		names: () => [...new Set([...document.querySelectorAll("a,button,input,select,textarea,summary,[role]")].filter(visible).map(e => globalThis.agent.name(String(id(e)))?.name).filter(Boolean))],
 		kind: at => {
 			const e = find(at);
 			return e?.tagName === "SELECT" ? "list" : /^(date|time|month|week|datetime-local|color|range)$/.test(e?.type) ? "value" : e?.matches?.("input,textarea,[contenteditable]") ? "text" : "";

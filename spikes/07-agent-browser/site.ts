@@ -14,9 +14,11 @@ export const products = Array.from({ length: 120 }, (_, i) => ({ code: `P-${1000
 export const invoices = Array.from({ length: 64 }, (_, i) => ({ number: `2026-${String(64 - i).padStart(3, "0")}`, day: `2026-${String(12 - Math.floor(i / 6)).padStart(2, "0")}-${String(28 - (i % 6) * 4).padStart(2, "0")}`, amount: 100 + ((i * 7919) % 90000) / 100, late: i % 9 === 4 }));
 
 export type State = { orders: any[]; cancelled: string[]; preferences: any[]; board: Record<string, string>; discounts: string[] };
-export function site() {
+/** `changed`: the same shop after a redesign, with other names on its controls. */
+export function site(changed = false) {
 	const state: State = { orders: [], cancelled: [], preferences: [], board: { "Print proofs": "To do", "Choose the paper": "To do", "Call Paolo Greco": "Doing", "Send the estimate": "Done" }, discounts: [] };
-	const html = (body: string) => new Response(body, { headers: { "content-type": "text/html; charset=utf-8" } });
+	const other = (body: string) => (changed ? body.replaceAll(">Continue<", ">Next step<").replaceAll("Deliver to ", "Address ").replaceAll(">Send the order<", ">Place it<").replaceAll(">Search ", ">Find ").replaceAll(">Search<", ">Go<") : body);
+	const html = (body: string) => new Response(other(body), { headers: { "content-type": "text/html; charset=utf-8" } });
 	const money = (n: number) => `€ ${n.toFixed(2).replace(".", ",")}`;
 	const slow = <T>(value: T) => Bun.sleep(400).then(() => value);
 	const server = Bun.serve({

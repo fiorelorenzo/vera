@@ -1,8 +1,8 @@
 # One interface on desktops and phones
 
-**Question.** Can the same interface and the same Rust part run on Windows, Linux, iPhone and Android with [Tauri](https://tauri.app), and stay smooth with a long conversation, a large diff and a terminal that never stops?
+**Question.** Can the same interface and the same Rust part run on Windows, macOS, Linux, iPhone and Android with [Tauri](https://tauri.app), and stay smooth with a long conversation, a large diff and a terminal that never stops?
 
-**Answer.** Yes, keep Tauri 2 everywhere. The same code runs on all four, with one correction for the iPhone's keyboard and one for a Linux without a graphics card. No line was written twice.
+**Answer.** Yes, keep Tauri 2 everywhere. The same code runs on all five, with one correction for the iPhone's keyboard and one for a Linux without a graphics card. No line was written twice.
 
 Run on 31 December 2026 with Tauri 2.13. The app measures itself: a conversation of 10,000 messages kept in SQLite on the Rust side, an answer that arrives 60 times a second, a diff of 5,000 lines and 40 terminal lines for every picture.
 
@@ -11,9 +11,11 @@ Run on 31 December 2026 with Tauri 2.13. The app measures itself: a conversation
 |Windows, GitHub's computer without a graphics card|0.6 s, 7 s the very first time|64|16 ms|126 MB|10.5 MB|
 |Linux, a busy server without a graphics card|1 to 2 s|52 to 89, terminal 33 to 50|141 ms|290 MB|10 MB|
 |iPhone 17, simulated|0.8 s|60|34 ms|not measured|not measured|
+|Mac with M4|0.4 s, 2.6 the first time|60|24 ms|175 MB|9 MB|
+|Android 17, a real Pixel 10|0.2 to 0.3 s, 0.5 the first time|120|25 ms|185 MB|10 MB|
 |Android 16, simulated Pixel 9|0.2 s, 0.7 the first time|58 to 60|17 ms, 100 just after the phone was switched on|93 to 110 MB|10 MB|
 
-Ten thousand messages enter the page in 40 to 80 ms.
+Ten thousand messages enter the page in 40 to 140 ms. On the real phone its keyboard was used too.
 
 ## What was learned
 
@@ -24,7 +26,7 @@ Ten thousand messages enter the page in 40 to 80 ms.
 
 ## What this does not prove
 
-A simulated phone uses the power of the computer it runs on: smoothness on a mid-range Android is still to measure, and so is the battery. The app on a Mac's desktop built in a minute but was not measured, because the only Mac at hand had its screen locked. Linux with NVIDIA and Wayland, voice through the Rust side, and notifications sent from a server, which need the accounts of Apple and Google, are still to try.
+The real phone is a recent and strong one: a cheap Android is still to measure, and so are an iPhone in the hand and the battery. Linux with a graphics card, with NVIDIA and with Wayland, voice through the Rust side, and notifications sent from a server, which need the accounts of Apple and Google, are still to try.
 
 ## Run it
 

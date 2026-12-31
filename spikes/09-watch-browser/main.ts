@@ -41,21 +41,22 @@ async function look(url: string, way: keyof typeof ways) {
 	return { box, screen, phone, first: box.ready + performance.now() - at };
 }
 /** A finger, as Chrome gives it to a page. */
-async function touch(phone: any, x: number, y: number) {
+async function touch(phone: any, x: number, onPage: number) {
+	const y = onPage - (await phone.run("return document.querySelector('#view').scrollTop"));
 	await view.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] }, phone.session);
 	await view.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }, phone.session);
 }
-const where = (screen: any, what: string) => screen.page("Runtime.evaluate", { expression: `(() => { const e = document.querySelector(${JSON.stringify(what)}); e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })()`, returnByValue: true }).then((r: any) => r.result.value);
+const where = (screen: any, what: string) => screen.page("Runtime.evaluate", { expression: `(() => { const e = document.querySelector(${JSON.stringify(what)}); e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 + scrollY } })()`, returnByValue: true }).then((r: any) => r.result.value);
 
 const checks: Record<string, () => Promise<string>> = {
 	async "a touch and its effect"() {
 		const said: string[] = [];
 		for (const way of Object.keys(ways) as (keyof typeof ways)[]) {
 			const { phone, screen, first, box } = await look(site.url, way);
-			await Bun.sleep(1200);
+			await Bun.sleep(way === "a bad line" ? 6000 : 1500);
 			const p = await where(screen, "#switch");
 			await Bun.sleep(800);
-			const light = await screen.page("Runtime.evaluate", { expression: "(() => { const r = light.getBoundingClientRect(); return { x: r.x + 20, y: r.y + 20 } })()", returnByValue: true }).then((r: any) => r.result.value);
+			const light = await screen.page("Runtime.evaluate", { expression: "(() => { const r = light.getBoundingClientRect(); return { x: r.x + 20, y: r.y + 20 + scrollY } })()", returnByValue: true }).then((r: any) => r.result.value);
 			const times: number[] = [];
 			for (let i = 0; i < 9; i++) {
 				await phone.run(`window.effect = app.effect(${light.x}, ${light.y})`);
@@ -66,6 +67,39 @@ const checks: Record<string, () => Promise<string>> = {
 			need(times.every(t => t > 0), `${way}: ${times.map(Math.round)}`);
 			const memory = docker("stats", "--no-stream", "--format", "{{.MemUsage}}", box.name).split(" /")[0];
 			said.push(`${way}: ${Math.round(middle(times))} ms, at worst ${Math.round(Math.max(...times))}; from nothing to the first picture ${(first / 1000).toFixed(1)} s; the browser takes ${memory}`);
+			screen.stop();
+		}
+		return said.join("\n     ");
+	},
+	async "the page scrolls as the phone's own"() {
+		const said: string[] = [];
+		for (const way of ["4G", "a bad line"] as const) {
+			const { phone, screen } = await look(site.url, way);
+			await Bun.sleep(2500);
+			await phone.run(`window.trace = []; const view = document.querySelector("#view"); (function look() { trace.push([performance.now(), view.scrollTop, app.at]); requestAnimationFrame(look) })()`);
+const swipe = async (y: number) => {
+				const at = (n: number) => [{ x: 200, y: 400 - y / 2 + (y * n) / 10 }];
+				await view.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(0) }, phone.session);
+				for (let n = 1; n <= 10; n++) await view.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(n) }, phone.session), await Bun.sleep(12);
+				await view.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }, phone.session);
+			};
+			const sharp = phone.run("return app.sharp(4)");
+			// Two quick ones down, without waiting for the pictures, then one up.
+			await swipe(-400), await swipe(-400);
+			await Bun.sleep(1200);
+			const half = await phone.run("return trace.length");
+			await swipe(400);
+			const seen = await sharp;
+			const stopped = performance.now();
+			await phone.until("Math.abs(document.querySelector('#view').scrollTop - app.at) < 3", 12);
+			const last = (performance.now() - stopped) / 1000;
+			await Bun.sleep(1500);
+			const trace: number[][] = await phone.run("return trace");
+			const back = (list: number[][], sign: number) => list.slice(1).filter((t, i) => (t[1] - list[i][1]) * sign < -1).length;
+			need(back(trace.slice(0, half), 1) === 0 && back(trace.slice(half), -1) === 0, `${way}: the page jumped, ${back(trace.slice(0, half), 1)} times down and ${back(trace.slice(half), -1)} up`);
+			const [, top, at] = trace.at(-1)!;
+			need(top > 100 && Math.abs(top - at) < 3, `${way}: at the end the picture is at ${at} and the page at ${top}`);
+			said.push(`${way}: never backwards; ${seen.pictures} movements a second, longest wait ${seen.worst} ms; while it moves ${seen.sharp}% of the screen is sharp and the rest is the small picture; after it stops all is sharp within ${last < 0.2 ? "a moment" : `${last.toFixed(1)} s`}`);
 			screen.stop();
 		}
 		return said.join("\n     ");
@@ -102,14 +136,19 @@ const checks: Record<string, () => Promise<string>> = {
 		};
 		await go("#name");
 		need(await phone.run("return document.activeElement.id === 'keys'"), "the keyboard did not open");
-		for (const c of "Niccolò Però") await view.send("Input.insertText", { text: c }, phone.session), await Bun.sleep(40);
-		await phone.key("Backspace");
-		await view.send("Input.insertText", { text: "ò" }, phone.session);
+		const type = (text: string) => view.send("Input.insertText", { text }, phone.session);
+		const compose = (text: string, from = -1, to = -1) => view.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length, ...(from >= 0 && { replacementStart: from, replacementEnd: to }) }, phone.session);
+		// As a phone writes: a word grows while it is composed, then the keyboard puts the accent and a space by itself.
+		for (const t of ["N", "Ni", "Nic", "Nicc", "Nicco", "Niccol", "Niccolo"]) await compose(t), await Bun.sleep(40);
+		await type("Niccolò ");
+		for (const t of ["P", "Pe", "Per", "Pero"]) await compose(t), await Bun.sleep(40);
+		await type("Pero");
+		// And goes back to a word already written.
+		await compose("Però", 8, 12), await type("Però");
+		await phone.key("Backspace"), await type("ò");
 		await go("#notes");
-		// A word that the keyboard is still composing, as Android and accents on a Mac do.
-		for (const t of ["c", "ci", "cit", "citt", "citt`", "città"]) await view.send("Input.imeSetComposition", { text: t, selectionStart: t.length, selectionEnd: t.length }, phone.session), await Bun.sleep(50);
-		await view.send("Input.insertText", { text: "città" }, phone.session);
-		await view.send("Input.insertText", { text: " 😀 più tardi" }, phone.session);
+		for (const t of ["c", "ci", "cit", "citt", "citt`", "città"]) await compose(t), await Bun.sleep(40);
+		await type("città"), await type(" 😀 più"), await type(" tardi");
 		await go("#slot");
 		await phone.until("!document.querySelector('#sheet').hidden");
 		await phone.run("[...document.querySelectorAll('#sheet button')].find(b => b.textContent === 'Sera').click()");

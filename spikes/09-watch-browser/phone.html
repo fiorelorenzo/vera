@@ -5,30 +5,39 @@
 <title>Schermo</title>
 <style>
 	html, body { margin: 0; height: 100%; background: #e9ecee; font: 17px system-ui; overflow: hidden; overscroll-behavior: none }
-	#page { position: fixed; top: 0; left: 0; touch-action: none; transform-origin: 0 0; background: #fff }
+	#view { position: fixed; inset: 0; overflow: hidden auto; overscroll-behavior: contain; background: #fff; scrollbar-width: none }
+	#tall { position: relative; overflow: hidden }
+	#far, #page { position: absolute; top: 0; left: 0; width: 100% }
 	#keys { position: fixed; top: 40%; left: 0; width: 1px; height: 1px; opacity: 0.01; border: 0; padding: 0; font-size: 16px }
 	#sheet { position: fixed; inset: auto 0 0; background: #fff; border-radius: 22px 22px 0 0; padding: 20px 20px max(20px, env(safe-area-inset-bottom)) }
 	#sheet button { display: block; width: 100%; min-height: 48px; margin: 8px 0 0; border: 0; border-radius: 16px; background: #e9ecee; font: inherit }
 	#sheet button.first { background: #ffc535 }
 </style>
-<canvas id="page"></canvas>
+<div id="view"><div id="tall"><canvas id="far"></canvas><canvas id="page"></canvas></div></div>
 <textarea id="keys" autocapitalize="off" autocomplete="off" aria-label="Scrivi nella pagina"></textarea>
 <div id="sheet" hidden></div>
 <script type="module">
-const canvas = document.querySelector("#page"), keys = document.querySelector("#keys"), sheet = document.querySelector("#sheet"), brush = canvas.getContext("2d");
-const W = 390, H = 700;
+const $ = q => document.querySelector(q);
+const view = $("#view"), whole = $("#tall"), canvas = $("#page"), farther = $("#far"), keys = $("#keys"), sheet = $("#sheet"), brush = canvas.getContext("2d");
+// Laid out for a phone's width, and as tall as this very screen.
+const W = 390, H = Math.round(view.clientHeight / (innerWidth / W));
 canvas.width = W * 2, canvas.height = H * 2;
 const scale = innerWidth / W;
-canvas.style.width = `${W * scale}px`, canvas.style.height = `${H * scale}px`;
-const app = (window.app = { pictures: 0, bytes: 0, times: {}, fields: [], pixel: null });
-const socket = new WebSocket(`ws://${location.host}/screen`);
+const app = (window.app = { pictures: 0, bytes: 0, times: {}, fields: [], at: 0, mine: 0, sent: 0 });
+const socket = new WebSocket(window.screenAt ?? `ws://${location.host}/screen`);
 socket.binaryType = "arraybuffer";
 const send = m => socket.send(JSON.stringify(m));
+socket.onopen = () => send({ type: "size", h: H });
 let order = Promise.resolve();
 socket.onmessage = ({ data }) => {
 	if (typeof data === "string") {
 		const m = JSON.parse(data);
-		if (m.type === "fields") app.fields = m.fields;
+		if (m.type === "page") {
+			app.fields = m.fields;
+			whole.style.height = `${Math.max(H, m.tall) * scale}px`;
+			// The page moved by itself: the phone follows, but only what is said after its own last movement had arrived.
+			if (m.n === app.sent && performance.now() - app.mine > 300 && Math.abs(m.y * scale - view.scrollTop) > 2) (app.follow = m.y * scale), (view.scrollTop = app.follow);
+		}
 		if (m.type === "list") choose("", m.options, m.at, at => send({ type: "chosen", at }));
 		if (m.type === "question") choose(m.text, m.kind === "alert" ? ["Ho letto"] : ["Sì", "No"], 0, at => send({ type: "answer", yes: at === 0 }));
 		if (m.type === "file") choose("Quale file?", ["listino.txt"], 0, () => send({ type: "file", path: "/files/listino.txt" }));
@@ -36,72 +45,88 @@ socket.onmessage = ({ data }) => {
 	}
 	app.bytes += data.byteLength;
 	order = order.then(async () => {
-		const picture = await createImageBitmap(new Blob([data.slice(4)], { type: "image/jpeg" }));
+		const head = new DataView(data);
+		const picture = await createImageBitmap(new Blob([data.slice(8)], { type: "image/jpeg" }));
+		if (!head.getUint32(0)) {
+			farther.width = picture.width, farther.height = picture.height;
+			farther.getContext("2d").drawImage(picture, 0, 0);
+			return;
+		}
+		// Each picture lies where the page was when it was drawn. The phone scrolls all of them together, by itself.
+		app.at = head.getFloat32(4);
 		brush.drawImage(picture, 0, 0, canvas.width, canvas.height);
-		send({ type: "got", n: new DataView(data).getUint32(0) });
+		canvas.style.top = `${app.at * scale}px`;
+		send({ type: "got", n: head.getUint32(0) });
 		app.pictures++;
 		app.times.first ??= performance.now();
 		app.watch?.();
 	});
 };
+let asked = false;
+view.addEventListener("scroll", () => {
+	if (Math.abs(view.scrollTop - (app.follow ?? -9)) < 2) return void (app.follow = -9);
+	app.mine = performance.now();
+	if (asked) return;
+	asked = true;
+	requestAnimationFrame(() => ((asked = false), send({ type: "scroll", n: ++app.sent, y: view.scrollTop / scale })));
+}, { passive: true });
 /** Lists, questions and files belong to the system of the browser, which has no screen here: the app draws them. */
 function choose(title, names, at, done) {
 	keys.blur();
 	sheet.replaceChildren(Object.assign(document.createElement("div"), { textContent: title }), ...names.map((name, n) => Object.assign(document.createElement("button"), { textContent: name, className: n === at ? "first" : "", onclick: () => ((sheet.hidden = true), done(n)) })));
 	sheet.hidden = false;
 }
-let from = null;
-const place = e => ({ x: e.offsetX / scale, y: e.offsetY / scale });
-canvas.addEventListener("pointerdown", e => {
-	canvas.setPointerCapture(e.pointerId);
-	from = { ...place(e), moved: false };
-});
-canvas.addEventListener("pointermove", e => {
-	if (!from) return;
-	const p = place(e);
-	if (!from.moved && Math.hypot(p.x - from.x, p.y - from.y) < 8) return;
-	if (!from.moved) send({ type: "touch", phase: "touchStart", x: from.x, y: from.y });
-	from.moved = true;
-	send({ type: "touch", phase: "touchMove", ...p });
-});
-canvas.addEventListener("pointerup", e => {
-	if (!from) return;
-	const { moved } = from, p = place(e);
-	from = null;
-	if (moved) return send({ type: "touch", phase: "touchEnd" });
+// A click is what the phone itself calls a touch that was not a scroll. The keyboard opens only inside it.
+view.addEventListener("click", e => {
+	const p = { x: e.clientX / scale, y: (e.clientY - view.offsetTop + view.scrollTop) / scale };
 	const field = app.fields.find(f => p.x >= f.x && p.x <= f.x + f.w && p.y >= f.y && p.y <= f.y + f.h);
 	if (field?.kind === "list") return send({ type: "list", ...p });
 	send({ type: "tap", ...p });
-	// The keyboard opens only inside the touch itself: waiting for the page to answer would be too late.
-	if (field) (keys.style.top = `${e.offsetY}px`), keys.focus({ preventScroll: true });
-	else keys.blur();
+	if (field) {
+		// A copy of the field: the keyboard can complete, correct and go back in it as in any other.
+		keys.value = app.text = field.value;
+		keys.style.top = `${e.clientY}px`;
+		keys.focus({ preventScroll: true });
+		keys.setSelectionRange(keys.value.length, keys.value.length);
+	} else keys.blur();
 });
 // After a touch comes an imitated mouse, which would take the cursor away from the field.
-canvas.addEventListener("mousedown", e => e.preventDefault());
-// A letter in the field keeps Backspace alive on Android, which sends no key.
-const empty = () => (keys.value = "\u200b");
-let composing = false;
-keys.addEventListener("focus", empty);
-keys.addEventListener("compositionstart", () => (composing = true));
-keys.addEventListener("compositionupdate", e => send({ type: "compose", text: e.data }));
-keys.addEventListener("compositionend", e => ((composing = false), send({ type: "write", text: e.data }), empty()));
-keys.addEventListener("input", e => {
-	if (composing || e.inputType === "insertCompositionText") return;
-	const text = keys.value.replaceAll("\u200b", "");
-	if (e.inputType === "deleteContentBackward" || !keys.value) send({ type: "key", key: "Backspace" });
-	else if (e.inputType === "insertLineBreak") send({ type: "key", key: "Enter" });
-	else if (text) send({ type: "write", text });
-	empty();
+view.addEventListener("mousedown", e => e.preventDefault());
+/** What is different between before and now, whatever the keyboard did to get there. */
+keys.addEventListener("input", () => {
+	const was = app.text, now = keys.value;
+	if (now === was) return;
+	let from = 0, tail = 0;
+	while (from < was.length && was[from] === now[from]) from++;
+	while (tail < was.length - from && tail < now.length - from && was.at(-1 - tail) === now.at(-1 - tail)) tail++;
+	// Never between the two halves of an emoji.
+	if (/[\uD800-\uDBFF]/.test(was[from - 1] ?? "")) from--;
+	if (/[\uDC00-\uDFFF]/.test(now[now.length - tail] ?? "")) tail--;
+	app.text = now;
+	send({ type: "edit", from, to: was.length - tail, text: now.slice(from, now.length - tail), after: tail, tail: now.slice(now.length - tail) });
 });
-/** For the measure: from the touch to the picture in which that point has another colour. */
+/** For the measure: from the touch to the picture in which that point of the page has another colour. */
 app.effect = (x, y) => new Promise(done => {
-	const look = () => [...brush.getImageData(x * 2, y * 2, 1, 1).data];
+	const look = () => [...brush.getImageData(x * 2, (y - app.at) * 2, 1, 1).data];
 	const was = look();
 	const began = performance.now();
 	app.watch = () => {
 		const now = look();
 		if (Math.abs(now[0] - was[0]) + Math.abs(now[1] - was[1]) > 80) requestAnimationFrame(() => (app.watch = null, done(performance.now() - began)));
 	};
+});
+/** How much of what is on the screen is sharp, while it scrolls. The rest is the small picture, never nothing. */
+app.sharp = seconds => new Promise(done => {
+	const seen = [];
+	let was = performance.now(), worst = 0;
+	const end = was + seconds * 1000;
+	const look = now => {
+		worst = Math.max(worst, now - was), was = now;
+		seen.push(Math.max(0, 1 - Math.abs(app.at - view.scrollTop / scale) / H));
+		if (now < end) requestAnimationFrame(look);
+		else done({ sharp: Math.round((100 * seen.reduce((a, b) => a + b, 0)) / seen.length), pictures: Math.round(seen.length / seconds), worst: Math.round(worst) });
+	};
+	requestAnimationFrame(look);
 });
 </script>
 </html>
