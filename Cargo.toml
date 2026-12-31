@@ -13,6 +13,8 @@ publish = false
 [workspace.dependencies]
 vera-protocol = { path = "crates/protocol" }
 vera-database = { path = "crates/database" }
+vera-device = { path = "crates/device" }
+vera-domain = { path = "crates/domain" }
 vera-omp = { path = "crates/omp" }
 anyhow = "1"
 axum = "0.8"

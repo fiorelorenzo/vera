@@ -1,0 +1,1025 @@
+//! The one place where the state of a device lives. It hears the app and the server one thing at a time, writes to
+//! the copy first, then tells the page.
+
+use std::collections::{HashMap, HashSet};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use tokio::sync::{mpsc, oneshot, watch};
+use tokio::task::JoinSet;
+use tokio::time::{Instant, MissedTickBehavior, interval, sleep_until};
+use uuid::Uuid;
+use vera_domain::conversation::{Conversation, Message, Outcome, State, breaks, fresh, place};
+use vera_protocol::{
+    AccountId, Asked, Author, ConversationId, Event, FromDevice, LONGEST_MESSAGE, LONGEST_TITLE,
+    MessageId, Piece, Reach, Refusal, Space, SpaceId, Summary, ToDevice, VERSION, What,
+};
+
+use crate::Error;
+use crate::link::{FromLink, Out};
+use crate::store::{Item, Store};
+use crate::view::{Change, Connection, Held, Listed, Listing, Returned, changes};
+
+/// The page is told at most once in this time: once a picture.
+const FRAME: Duration = Duration::from_millis(16);
+/// Conversations read at the same time while catching up. The open ones are asked for beside these.
+const READS: usize = 4;
+/// A request without an answer is made again after this long.
+const ASK_AGAIN: Duration = Duration::from_secs(10);
+/// The longest wait after the server has said `Later` again and again.
+const LONGEST_LATER: Duration = Duration::from_secs(60);
+
+pub(crate) enum Command {
+    List(mpsc::UnboundedSender<Listing>),
+    Open(ConversationId, mpsc::UnboundedSender<Vec<Change>>),
+    Start(
+        SpaceId,
+        String,
+        Reach,
+        oneshot::Sender<Result<ConversationId, Error>>,
+    ),
+    Say(
+        ConversationId,
+        String,
+        oneshot::Sender<Result<MessageId, Error>>,
+    ),
+    Dismiss(Asked, oneshot::Sender<Result<(), Error>>),
+}
+
+/// An item of the queue: its conversation and its own id.
+type Key = (ConversationId, Uuid);
+
+struct Chat {
+    summary: Summary,
+    /// The number of the last event in the copy.
+    held: i64,
+    /// The highest number heard of. While it is above `held` something is missing.
+    known: i64,
+    /// The program that wrote events of it that it could not understand.
+    unread: Option<String>,
+}
+
+/// A conversation the page is looking at, and only those are kept in memory.
+struct Open {
+    id: ConversationId,
+    talk: Conversation,
+    watchers: Vec<Watcher>,
+}
+
+struct Watcher {
+    to: mpsc::UnboundedSender<Vec<Change>>,
+    /// Nothing until the first group has left.
+    page: Option<Vec<Held>>,
+}
+
+/// A `Welcome` that is still coming in parts.
+#[derive(Default)]
+struct Welcoming {
+    /// What must not be forgotten when the last part is here.
+    seen: HashSet<ConversationId>,
+    spaces: Vec<Space>,
+}
+
+pub(crate) struct Engine {
+    store: Store,
+    account: Option<AccountId>,
+    spaces: Vec<Space>,
+    chats: HashMap<ConversationId, Chat>,
+    /// What was asked for and is not confirmed, and what was refused, in the order it was written.
+    queue: Vec<Item>,
+    /// The answers being written, each with how many bytes of its text are here.
+    answers: HashMap<(ConversationId, MessageId), u64>,
+    /// The one opened last is at the end.
+    open: Vec<Open>,
+    lists: Vec<mpsc::UnboundedSender<Listing>>,
+    /// The list as the page has it, nothing when somebody new listens.
+    listed: Option<Listing>,
+    connection: watch::Sender<Connection>,
+    /// The line to the server, once it has said `Welcome`.
+    out: Option<Out>,
+    welcoming: Option<Welcoming>,
+    /// The conversations asked for and not answered.
+    reading: HashMap<ConversationId, Instant>,
+    /// The conversations whose text of an answer being written is to be asked for.
+    unfinished: HashSet<ConversationId>,
+    /// The conversations read again from the start on this connection: once is enough.
+    mended: HashSet<ConversationId>,
+    /// The head of the queue, while it waits for the server. One at a time: nothing overtakes it.
+    sending: Option<(Key, Instant)>,
+    /// When the queue may move again after `Later`, and how many times in a row that was said.
+    later: Option<Instant>,
+    postponed: u32,
+    changed: bool,
+    drawn: Instant,
+}
+
+impl Engine {
+    pub fn load(store: Store, connection: watch::Sender<Connection>) -> Result<Self, Error> {
+        let chats = store
+            .conversations()?
+            .into_iter()
+            .map(|(summary, held, unread)| {
+                let known = summary.last.max(held);
+                let chat = Chat {
+                    summary,
+                    held,
+                    known,
+                    unread,
+                };
+                (chat.summary.id, chat)
+            })
+            .collect();
+        let answers = store
+            .answers()?
+            .into_iter()
+            .map(|(conversation, message, until)| ((conversation, message), until))
+            .collect();
+        Ok(Self {
+            account: store.account()?,
+            spaces: store.spaces()?,
+            queue: store.queue()?,
+            chats,
+            answers,
+            store,
+            open: Vec::new(),
+            lists: Vec::new(),
+            listed: None,
+            connection,
+            out: None,
+            welcoming: None,
+            reading: HashMap::new(),
+            unfinished: HashSet::new(),
+            mended: HashSet::new(),
+            sending: None,
+            later: None,
+            postponed: 0,
+            changed: false,
+            // What is opened first is shown at once, not a picture later.
+            drawn: Instant::now()
+                .checked_sub(FRAME)
+                .unwrap_or_else(Instant::now),
+        })
+    }
+
+    /// Runs until the app lets go of the device. `link` is the task of the connection, which ends with this one.
+    pub async fn run(
+        mut self,
+        mut commands: mpsc::UnboundedReceiver<Command>,
+        mut news: mpsc::Receiver<FromLink>,
+        link: JoinSet<()>,
+    ) {
+        let mut tick = interval(Duration::from_secs(1));
+        tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        loop {
+            tokio::select! {
+                command = commands.recv() => {
+                    let Some(command) = command else { break };
+                    self.command(command);
+                    self.changed = true;
+                }
+                Some(news) = news.recv() => {
+                    if let Err(error) = self.hear(news) {
+                        tracing::error!(%error, "what the server said could not be kept");
+                    }
+                    self.changed = true;
+                }
+                _ = tick.tick() => self.tick(),
+                () = sleep_until(self.drawn + FRAME), if self.changed => self.draw(),
+            }
+            self.pump();
+        }
+        drop(link);
+    }
+
+    fn command(&mut self, command: Command) {
+        // A reply nobody waits for any more is not an error.
+        match command {
+            Command::List(to) => {
+                self.lists.push(to);
+                self.listed = None;
+            }
+            Command::Open(conversation, to) => {
+                if let Err(error) = self.open(conversation, to) {
+                    tracing::error!(%error, "a conversation could not be read from the copy");
+                }
+            }
+            Command::Start(space, title, reach, reply) => {
+                drop(reply.send(self.start(space, title, reach)));
+            }
+            Command::Say(conversation, text, reply) => {
+                drop(reply.send(self.say(conversation, text)));
+            }
+            Command::Dismiss(asked, reply) => drop(reply.send(self.dismiss(asked))),
+        }
+    }
+
+    fn open(
+        &mut self,
+        id: ConversationId,
+        to: mpsc::UnboundedSender<Vec<Change>>,
+    ) -> Result<(), Error> {
+        let mut open = match self.open.iter().position(|open| open.id == id) {
+            Some(at) => self.open.remove(at),
+            None => Open {
+                id,
+                talk: self.read(id)?,
+                watchers: Vec::new(),
+            },
+        };
+        open.watchers.push(Watcher { to, page: None });
+        self.open.push(open);
+        if self.answers.keys().any(|(of, _)| *of == id) {
+            self.unfinished.insert(id);
+        }
+        Ok(())
+    }
+
+    /// A conversation as the copy has it.
+    fn read(&self, id: ConversationId) -> Result<Conversation, Error> {
+        let mut talk = Conversation::default();
+        for event in self.store.events(id)? {
+            talk.event(event);
+        }
+        for &(conversation, message) in self.answers.keys() {
+            if conversation == id {
+                for piece in self.store.pieces(conversation, message)? {
+                    talk.piece(&piece);
+                }
+            }
+        }
+        Ok(talk)
+    }
+
+    fn start(
+        &mut self,
+        space: SpaceId,
+        title: String,
+        reach: Reach,
+    ) -> Result<ConversationId, Error> {
+        if title.chars().count() > LONGEST_TITLE {
+            return Err(Error::TooLong);
+        }
+        if !self.spaces.iter().any(|known| known.id == space) {
+            return Err(Error::Unknown);
+        }
+        let conversation = ConversationId::new();
+        let at = now();
+        let summary = Summary {
+            id: conversation,
+            space,
+            title: title.clone(),
+            reach,
+            last: 0,
+            at,
+        };
+        let item = Item {
+            send: FromDevice::Start {
+                conversation,
+                space,
+                title,
+                reach,
+            },
+            at,
+            taken: None,
+            refused: None,
+        };
+        self.store.write(|copy| {
+            copy.conversation(&summary)?;
+            copy.enqueue(&item)
+        })?;
+        self.queue.push(item);
+        let chat = Chat {
+            summary,
+            held: 0,
+            known: 0,
+            unread: None,
+        };
+        self.chats.insert(conversation, chat);
+        Ok(conversation)
+    }
+
+    fn say(&mut self, conversation: ConversationId, text: String) -> Result<MessageId, Error> {
+        if text.len() > LONGEST_MESSAGE {
+            return Err(Error::TooLong);
+        }
+        if !self.chats.contains_key(&conversation) {
+            return Err(Error::Unknown);
+        }
+        let message = MessageId::new();
+        let item = Item {
+            send: FromDevice::Say {
+                conversation,
+                message,
+                text,
+            },
+            at: now(),
+            taken: None,
+            refused: None,
+        };
+        self.store.write(|copy| copy.enqueue(&item))?;
+        self.queue.push(item);
+        Ok(message)
+    }
+
+    /// Takes something out of the queue, or out of what was refused. What had already left may still arrive.
+    fn dismiss(&mut self, asked: Asked) -> Result<(), Error> {
+        match asked {
+            Asked::Message {
+                conversation,
+                message,
+            } => {
+                let key = (conversation, message.0);
+                self.store.write(|copy| copy.dequeue(key))?;
+                self.unqueue(key);
+            }
+            // It only ever existed here, so it goes with everything written into it.
+            Asked::Conversation { conversation } if self.starting(conversation) => {
+                let all: Vec<Key> = self
+                    .queue
+                    .iter()
+                    .map(Item::key)
+                    .filter(|key| key.0 == conversation)
+                    .collect();
+                self.store.write(|copy| {
+                    copy.forget(conversation)?;
+                    all.iter().try_for_each(|key| copy.dequeue(*key))
+                })?;
+                all.into_iter().for_each(|key| self.unqueue(key));
+                self.drop_chat(conversation);
+            }
+            Asked::Conversation { conversation } => {
+                let key = (conversation, conversation.0);
+                self.store.write(|copy| copy.dequeue(key))?;
+                self.unqueue(key);
+            }
+            Asked::Hello => {}
+        }
+        self.store.scrub()
+    }
+
+    fn hear(&mut self, news: FromLink) -> Result<(), Error> {
+        match news {
+            FromLink::State(state) => {
+                if state != Connection::Online {
+                    self.out = None;
+                    self.forget_the_line();
+                }
+                self.connection.send_replace(state);
+                Ok(())
+            }
+            FromLink::Joined {
+                account,
+                spaces,
+                conversations,
+                more,
+                out,
+            } => {
+                self.forget_the_line();
+                self.store.write(|copy| copy.account(account))?;
+                self.account = Some(account);
+                self.out = Some(out);
+                self.unfinished = self.answers.keys().map(|(of, _)| *of).collect();
+                self.welcoming = Some(Welcoming::default());
+                self.connection.send_replace(Connection::Online);
+                self.welcome(spaces, conversations, more)
+            }
+            FromLink::Said(said) => match said {
+                ToDevice::Welcome {
+                    spaces,
+                    conversations,
+                    more,
+                    ..
+                } => self.welcome(spaces, conversations, more),
+                ToDevice::Events {
+                    conversation,
+                    events,
+                    draft,
+                    more,
+                } => {
+                    self.events(conversation, events, more)?;
+                    // The text so far starts from 0: if it does not fit, the end of the answer will decide.
+                    if let Some(draft) = draft {
+                        self.piece(conversation, &draft)?;
+                    }
+                    Ok(())
+                }
+                ToDevice::Piece {
+                    conversation,
+                    piece,
+                } => {
+                    if self.piece(conversation, &piece)? == Outcome::Hole {
+                        self.unfinished.insert(conversation);
+                    }
+                    Ok(())
+                }
+                ToDevice::Changed { conversation } => {
+                    self.seen(conversation.id);
+                    self.learn(vec![conversation])
+                }
+                ToDevice::Gone { conversation } => self.forget(conversation, Refusal::Unknown),
+                ToDevice::Started { conversation } => {
+                    self.seen(conversation);
+                    self.started(conversation)
+                }
+                ToDevice::Taken {
+                    conversation,
+                    message,
+                    n,
+                } => self.taken((conversation, message.0), n),
+                ToDevice::Refused { asked, why } => self.refused(asked, why),
+                ToDevice::Unknown => Ok(()),
+            },
+        }
+    }
+
+    /// What was waiting for an answer on the line that is gone waits no more.
+    fn forget_the_line(&mut self) {
+        self.welcoming = None;
+        self.reading.clear();
+        self.mended.clear();
+        self.sending = None;
+        self.later = None;
+        self.postponed = 0;
+    }
+
+    /// News of a conversation while the welcome is still coming: it may be too new to be in a part.
+    fn seen(&mut self, conversation: ConversationId) {
+        if let Some(welcoming) = &mut self.welcoming {
+            welcoming.seen.insert(conversation);
+        }
+    }
+
+    /// One part of everything the person may see. What was in none is forgotten after the last.
+    fn welcome(
+        &mut self,
+        spaces: Vec<Space>,
+        conversations: Vec<Summary>,
+        more: bool,
+    ) -> Result<(), Error> {
+        let Some(welcoming) = &mut self.welcoming else {
+            return Ok(());
+        };
+        welcoming
+            .seen
+            .extend(conversations.iter().map(|summary| summary.id));
+        for space in spaces {
+            if !welcoming.spaces.iter().any(|known| known.id == space.id) {
+                welcoming.spaces.push(space);
+            }
+        }
+        self.learn(conversations)?;
+        if more {
+            return Ok(());
+        }
+        let Some(Welcoming { seen, spaces }) = self.welcoming.take() else {
+            return Ok(());
+        };
+        self.store.write(|copy| copy.spaces(&spaces))?;
+        self.spaces = spaces;
+        let gone: Vec<ConversationId> = self
+            .chats
+            .keys()
+            .filter(|id| !seen.contains(id) && !self.starting(**id))
+            .copied()
+            .collect();
+        for id in gone {
+            self.forget(id, Refusal::Unknown)?;
+        }
+        // What an older program could not understand is read again by this one.
+        let reader = reader();
+        let stale: Vec<ConversationId> = self
+            .chats
+            .values()
+            .filter(|chat| chat.unread.as_ref().is_some_and(|by| *by != reader))
+            .map(|chat| chat.summary.id)
+            .collect();
+        stale.into_iter().try_for_each(|id| self.reset(id))
+    }
+
+    /// Takes in conversations as the server describes them.
+    fn learn(&mut self, mut summaries: Vec<Summary>) -> Result<(), Error> {
+        for summary in &mut summaries {
+            if let Some(chat) = self.chats.get(&summary.id) {
+                summary.last = summary.last.max(chat.held);
+            }
+        }
+        self.store.write(|copy| {
+            for summary in &summaries {
+                let known = self.chats.get(&summary.id);
+                if known.is_none_or(|chat| chat.summary != *summary) {
+                    copy.conversation(summary)?;
+                }
+            }
+            Ok(())
+        })?;
+        for summary in summaries {
+            let chat = self.chats.entry(summary.id).or_insert_with(|| Chat {
+                summary: summary.clone(),
+                held: 0,
+                known: 0,
+                unread: None,
+            });
+            chat.known = chat.known.max(summary.last);
+            chat.summary = summary;
+        }
+        Ok(())
+    }
+
+    /// Erases what is held of a conversation, which is then read again from the start.
+    fn reset(&mut self, conversation: ConversationId) -> Result<(), Error> {
+        self.store.write(|copy| copy.empty(conversation))?;
+        if let Some(chat) = self.chats.get_mut(&conversation) {
+            chat.held = 0;
+            chat.unread = None;
+        }
+        self.drop_text(conversation);
+        Ok(())
+    }
+
+    /// Erases a conversation the person no longer sees. What they wrote and had not left is given back.
+    fn forget(&mut self, conversation: ConversationId, why: Refusal) -> Result<(), Error> {
+        let of_it = || {
+            self.queue
+                .iter()
+                .filter(|item| item.conversation() == conversation && item.refused.is_none())
+        };
+        let back: Vec<Key> = of_it().filter(|i| i.to_send()).map(Item::key).collect();
+        let done: Vec<Key> = of_it()
+            .filter(|i| i.taken.is_some())
+            .map(Item::key)
+            .collect();
+        self.store.write(|copy| {
+            copy.forget(conversation)?;
+            back.iter().try_for_each(|key| copy.refused(*key, why))?;
+            done.iter().try_for_each(|key| copy.dequeue(*key))
+        })?;
+        for item in &mut self.queue {
+            if back.contains(&item.key()) {
+                item.refused = Some(why);
+            }
+        }
+        if self.sending.is_some_and(|(key, _)| back.contains(&key)) {
+            self.sending = None;
+        }
+        done.into_iter().for_each(|key| self.unqueue(key));
+        self.drop_chat(conversation);
+        self.store.scrub()
+    }
+
+    fn drop_chat(&mut self, conversation: ConversationId) {
+        self.chats.remove(&conversation);
+        self.drop_text(conversation);
+    }
+
+    /// Lets go of the text of a conversation in memory.
+    fn drop_text(&mut self, conversation: ConversationId) {
+        self.answers.retain(|(of, _), _| *of != conversation);
+        self.reading.remove(&conversation);
+        self.unfinished.remove(&conversation);
+        if let Some(open) = self.open.iter_mut().find(|open| open.id == conversation) {
+            open.talk = Conversation::default();
+        }
+    }
+
+    fn events(
+        &mut self,
+        conversation: ConversationId,
+        events: Vec<Event>,
+        more: bool,
+    ) -> Result<(), Error> {
+        let Some(chat) = self.chats.get_mut(&conversation) else {
+            return Ok(());
+        };
+        // What starts beyond the next number is news sent by itself, not the answer to a request.
+        let answer = events.first().is_none_or(|event| event.n <= chat.held + 1);
+        let reached = events.last().map_or(0, |event| event.n);
+        let empty = events.is_empty();
+        if answer && reached > chat.held {
+            let mut held = chat.held;
+            let mut unread = chat.unread.is_some();
+            let mut summary = chat.summary.clone();
+            let queue = &self.queue;
+            // The events that are new, each with whether its message was there before it.
+            let (new, broken) = self.store.write(|copy| {
+                let mut new: Vec<(&Event, bool)> = Vec::new();
+                let mut broken = false;
+                for event in &events {
+                    if place(held, event.n) != Outcome::Applied {
+                        continue;
+                    }
+                    let known = match &event.what {
+                        What::Said { message, .. }
+                        | What::Began { message, .. }
+                        | What::Ended { message, .. } => {
+                            copy.has_message(conversation, *message)?
+                        }
+                        What::Unknown => false,
+                    };
+                    if breaks(&event.what, known, unread) {
+                        broken = true;
+                        break;
+                    }
+                    copy.event(conversation, event)?;
+                    match &event.what {
+                        What::Said { message, .. } | What::Began { message, .. } => {
+                            let key = (conversation, message.0);
+                            if queue.iter().any(|item| item.key() == key) {
+                                copy.dequeue(key)?;
+                            }
+                            if !known && matches!(event.what, What::Began { .. }) {
+                                copy.answer_began(conversation, *message)?;
+                            }
+                        }
+                        What::Ended { message, .. } => {
+                            copy.answer_ended(conversation, *message)?;
+                        }
+                        What::Unknown => {
+                            unread = true;
+                            copy.unread(conversation, &reader())?;
+                        }
+                    }
+                    held = event.n;
+                    summary.at = summary.at.max(event.at);
+                    new.push((event, known));
+                }
+                summary.last = summary.last.max(held);
+                copy.conversation(&summary)?;
+                Ok((new, broken))
+            })?;
+            chat.summary = summary;
+            chat.held = held;
+            chat.known = chat.known.max(reached);
+            if unread && chat.unread.is_none() {
+                chat.unread = Some(reader());
+            }
+            for (event, known) in new {
+                match event.what {
+                    What::Said { message, .. } => self.unqueue((conversation, message.0)),
+                    What::Began { message, .. } => {
+                        self.unqueue((conversation, message.0));
+                        if !known {
+                            self.answers.insert((conversation, message), 0);
+                        }
+                    }
+                    What::Ended { message, .. } => {
+                        self.answers.remove(&(conversation, message));
+                    }
+                    What::Unknown => {}
+                }
+            }
+            if let Some(open) = self.open.iter_mut().find(|open| open.id == conversation) {
+                // It holds what the copy held before, and applies by the same rules.
+                for event in events.into_iter().filter(|event| event.n <= held) {
+                    open.talk.event(event);
+                }
+            }
+            if broken {
+                tracing::warn!("an answer ended that had not begun");
+                if self.mended.insert(conversation) {
+                    return self.reset(conversation);
+                }
+                // Read from the start already: the server's list is at fault, and asking again gives the same.
+                self.reading.remove(&conversation);
+                if let Some(chat) = self.chats.get_mut(&conversation) {
+                    chat.known = chat.held;
+                }
+                return Ok(());
+            }
+        }
+        let Some(chat) = self.chats.get_mut(&conversation) else {
+            return Ok(());
+        };
+        chat.known = chat.known.max(reached);
+        if more {
+            chat.known = chat.known.max(chat.held + 1);
+        }
+        if answer {
+            self.reading.remove(&conversation);
+            self.unfinished.remove(&conversation);
+            // The server has nothing further, whatever was said before.
+            if empty && !more {
+                chat.known = chat.held;
+            }
+        }
+        Ok(())
+    }
+
+    fn piece(&mut self, conversation: ConversationId, piece: &Piece) -> Result<Outcome, Error> {
+        // Not begun yet here, or over already: the events decide.
+        let Some(until) = self.answers.get_mut(&(conversation, piece.message)) else {
+            return Ok(Outcome::Known);
+        };
+        let more = match fresh(*until, piece) {
+            Ok(more) => more,
+            Err(outcome) => return Ok(outcome),
+        };
+        let next = *until + more.len() as u64;
+        self.store.piece(conversation, piece.message, next, more)?;
+        *until = next;
+        if let Some(open) = self.open.iter_mut().find(|open| open.id == conversation) {
+            open.talk.piece(piece);
+        }
+        Ok(Outcome::Applied)
+    }
+
+    fn started(&mut self, conversation: ConversationId) -> Result<(), Error> {
+        if self.starting(conversation) {
+            let key = (conversation, conversation.0);
+            self.store.write(|copy| copy.dequeue(key))?;
+            self.unqueue(key);
+            self.postponed = 0;
+        }
+        Ok(())
+    }
+
+    fn taken(&mut self, key: Key, n: i64) -> Result<(), Error> {
+        if self.sending.is_some_and(|(sending, _)| sending == key) {
+            self.sending = None;
+            self.postponed = 0;
+        }
+        let Some(chat) = self.chats.get_mut(&key.0) else {
+            return Ok(());
+        };
+        let Some(item) = self.queue.iter_mut().find(|item| item.key() == key) else {
+            return Ok(());
+        };
+        chat.known = chat.known.max(n);
+        if chat.held >= n {
+            self.store.write(|copy| copy.dequeue(key))?;
+            self.unqueue(key);
+        } else {
+            // It stays on the screen until its event is here.
+            self.store.write(|copy| copy.taken(key, n))?;
+            item.taken = Some(n);
+        }
+        Ok(())
+    }
+
+    fn refused(&mut self, asked: Asked, why: Refusal) -> Result<(), Error> {
+        match asked {
+            Asked::Message {
+                conversation,
+                message,
+            } => {
+                let key = (conversation, message.0);
+                if why == Refusal::Later {
+                    self.postpone(key);
+                    return Ok(());
+                }
+                if self.sending.is_some_and(|(sending, _)| sending == key) {
+                    self.sending = None;
+                }
+                if let Some(item) = self.queue.iter_mut().find(|item| item.key() == key) {
+                    self.store.write(|copy| copy.refused(key, why))?;
+                    item.refused = Some(why);
+                }
+                Ok(())
+            }
+            // It was not started, and what was written into it is refused with it.
+            Asked::Conversation { conversation } if self.starting(conversation) => {
+                if why == Refusal::Later {
+                    self.postpone((conversation, conversation.0));
+                    return Ok(());
+                }
+                self.forget(conversation, why)
+            }
+            // The answers to a `Read`. After `Later` it is asked again when the wait for its answer is over.
+            Asked::Conversation { .. } if why == Refusal::Later => Ok(()),
+            Asked::Conversation { conversation } if why == Refusal::Unknown => {
+                self.forget(conversation, why)
+            }
+            Asked::Conversation { conversation } => {
+                self.reading.remove(&conversation);
+                self.unfinished.remove(&conversation);
+                if let Some(chat) = self.chats.get_mut(&conversation) {
+                    chat.known = chat.held;
+                }
+                Ok(())
+            }
+            Asked::Hello => Ok(()),
+        }
+    }
+
+    /// The head of the queue stays where it is and leaves again after a wait that grows.
+    fn postpone(&mut self, key: Key) {
+        if self.sending.is_some_and(|(sending, _)| sending == key) {
+            self.sending = None;
+            let wait = Duration::from_secs(1 << self.postponed.min(6)).min(LONGEST_LATER);
+            self.later = Some(Instant::now() + wait);
+            self.postponed += 1;
+        }
+    }
+
+    /// Started here and not on the server yet.
+    fn starting(&self, conversation: ConversationId) -> bool {
+        self.queue
+            .iter()
+            .any(|item| item.is_start() && item.to_send() && item.conversation() == conversation)
+    }
+
+    /// Takes an item out of the queue in memory. The copy has already been told.
+    fn unqueue(&mut self, key: Key) {
+        self.queue.retain(|item| item.key() != key);
+        if self.sending.is_some_and(|(sending, _)| sending == key) {
+            self.sending = None;
+        }
+    }
+
+    /// Sends what can be sent: the head of the queue, and the requests for what is missing.
+    fn pump(&mut self) {
+        let Some(out) = &self.out else { return };
+        if self.sending.is_none()
+            && self.later.is_none_or(|at| at <= Instant::now())
+            && let Some(item) = self.queue.iter().find(|item| item.to_send())
+        {
+            out.send(&item.send);
+            self.sending = Some((item.key(), Instant::now()));
+        }
+        // The open conversations first, the one in front before the others.
+        for at in (0..self.open.len()).rev() {
+            let id = self.open[at].id;
+            if self.lacks(id) {
+                self.ask(id);
+            }
+        }
+        while self.reading.len() < READS {
+            let latest = self
+                .chats
+                .values()
+                .filter(|chat| self.lacks(chat.summary.id))
+                .max_by_key(|chat| chat.summary.at);
+            let Some(id) = latest.map(|chat| chat.summary.id) else {
+                break;
+            };
+            self.ask(id);
+        }
+    }
+
+    /// Whether something of a conversation has to be asked for.
+    fn lacks(&self, id: ConversationId) -> bool {
+        self.chats
+            .get(&id)
+            .is_some_and(|chat| chat.held < chat.known || self.unfinished.contains(&id))
+            && !self.reading.contains_key(&id)
+            && !self.starting(id)
+    }
+
+    fn ask(&mut self, id: ConversationId) {
+        if let (Some(out), Some(chat)) = (&self.out, self.chats.get(&id)) {
+            out.send(&FromDevice::Read {
+                conversation: id,
+                after: chat.held,
+            });
+            self.reading.insert(id, Instant::now());
+        }
+    }
+
+    fn tick(&mut self) {
+        self.reading.retain(|_, since| since.elapsed() < ASK_AGAIN);
+        if let Some((key, since)) = self.sending {
+            let length = self
+                .queue
+                .iter()
+                .find(|item| item.key() == key)
+                .map_or(0, |item| match &item.send {
+                    FromDevice::Say { text, .. } => text.len(),
+                    _ => 0,
+                });
+            // A long message on a slow line is given its time.
+            if since.elapsed() > ASK_AGAIN + Duration::from_secs(length as u64 / 4096) {
+                self.sending = None;
+            }
+        }
+        for open in &mut self.open {
+            open.watchers.retain(|watcher| !watcher.to.is_closed());
+        }
+        self.open.retain(|open| !open.watchers.is_empty());
+        self.lists.retain(|list| !list.is_closed());
+    }
+
+    /// Tells the page everything that changed since the last time.
+    fn draw(&mut self) {
+        self.changed = false;
+        self.drawn = Instant::now();
+        if !self.lists.is_empty() {
+            let listing = self.listing();
+            if self.listed.as_ref() != Some(&listing) {
+                self.lists.retain(|to| to.send(listing.clone()).is_ok());
+                self.listed = Some(listing);
+            }
+        }
+        for open in &mut self.open {
+            let waiting = waiting(&self.queue, self.account, open.id);
+            for watcher in &mut open.watchers {
+                let first = watcher.page.is_none();
+                let page = watcher.page.get_or_insert_default();
+                let mut group = changes(page, open.talk.messages(), &waiting);
+                // The first group is sent even for an empty conversation: the page learns that there is nothing.
+                if first && group.is_empty() {
+                    group.push(Change::From {
+                        from: 0,
+                        messages: Vec::new(),
+                    });
+                }
+                if !group.is_empty() {
+                    // A page that has gone is noticed at the next tick.
+                    drop(watcher.to.send(group));
+                }
+            }
+        }
+    }
+
+    fn listing(&self) -> Listing {
+        let mut conversations: Vec<Listed> = self
+            .chats
+            .values()
+            .map(|chat| Listed {
+                summary: chat.summary.clone(),
+                waiting: self.starting(chat.summary.id),
+            })
+            .collect();
+        conversations.sort_unstable_by_key(|listed| {
+            std::cmp::Reverse((listed.summary.at, listed.summary.id))
+        });
+        let returned = self
+            .queue
+            .iter()
+            .filter_map(|item| {
+                let why = item.refused?;
+                let (asked, text) = match &item.send {
+                    FromDevice::Say {
+                        conversation,
+                        message,
+                        text,
+                    } => (
+                        Asked::Message {
+                            conversation: *conversation,
+                            message: *message,
+                        },
+                        text,
+                    ),
+                    FromDevice::Start {
+                        conversation,
+                        title,
+                        ..
+                    } => (
+                        Asked::Conversation {
+                            conversation: *conversation,
+                        },
+                        title,
+                    ),
+                    FromDevice::Hello { .. } | FromDevice::Read { .. } => return None,
+                };
+                Some(Returned {
+                    asked,
+                    conversation: item.conversation(),
+                    text: text.clone(),
+                    why,
+                })
+            })
+            .collect();
+        Listing {
+            account: self.account,
+            spaces: self.spaces.clone(),
+            conversations,
+            returned,
+        }
+    }
+}
+
+/// The messages of a conversation that have not arrived back from the server, as the page draws them.
+fn waiting(
+    queue: &[Item],
+    account: Option<AccountId>,
+    conversation: ConversationId,
+) -> Vec<Message> {
+    // Nothing can be written before the server has said once who the person is.
+    let Some(account) = account else {
+        return Vec::new();
+    };
+    queue
+        .iter()
+        .filter(|item| item.refused.is_none() && item.conversation() == conversation)
+        .filter_map(|item| match &item.send {
+            FromDevice::Say { message, text, .. } => Some(Message {
+                id: *message,
+                author: Author::Person(account),
+                at: item.at,
+                text: text.clone(),
+                state: State::Waiting,
+            }),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The program that reads now, as written beside what it could not understand.
+fn reader() -> String {
+    format!("{VERSION} {}", env!("CARGO_PKG_VERSION"))
+}
+
+fn now() -> i64 {
+    // A clock before 1970 is a broken clock: the time is only shown until the server gives its own.
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_millis() as i64)
+}

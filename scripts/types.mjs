@@ -10,7 +10,19 @@ const made = check ? mkdtempSync(join(tmpdir(), "vera-types-")) : folder;
 if (!check) rmSync(folder, { recursive: true, force: true });
 execFileSync(
 	"cargo",
-	["test", "-q", "--locked", "-p", "vera-protocol", "-p", "vera-domain", "--lib", "export_bindings"],
+	[
+		"test",
+		"-q",
+		"--locked",
+		"-p",
+		"vera-protocol",
+		"-p",
+		"vera-domain",
+		"-p",
+		"vera-device",
+		"--lib",
+		"export_bindings",
+	],
 	{
 		stdio: ["ignore", "ignore", "inherit"],
 		env: { ...process.env, TS_RS_EXPORT_DIR: check ? made : join(process.cwd(), folder) },

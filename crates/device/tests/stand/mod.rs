@@ -1,0 +1,594 @@
+//! A stand-in for the server that follows the contract and can lose, delay, repeat and cut. It talks WebSocket over
+//! lines in memory, so that the clock of a test can be paused, or over a real socket.
+
+use std::collections::{BTreeMap, HashMap};
+use std::future::pending;
+use std::io;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
+
+use futures_util::{SinkExt, StreamExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::sync::mpsc;
+use tokio::time::sleep;
+use tokio_tungstenite::tungstenite::Message as Frame;
+use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
+use tokio_tungstenite::tungstenite::http::StatusCode;
+use vera_device::{Config, Dialing, Key, Network, Stream};
+use vera_domain::conversation::{Conversation, Message};
+use vera_protocol::{
+    AccountId, AgentId, Asked, Author, ConversationId, Ending, Event, FromDevice, MessageId, Piece,
+    Reach, Refusal, Role, Space, SpaceId, SpaceKind, Summary, ToDevice, What,
+};
+
+pub const TOKEN: &str = "a-token-for-tests";
+
+/// Chance with a seed, so that a failure can be run again.
+pub struct Chance(u64);
+
+impl Chance {
+    pub fn new(seed: u64) -> Self {
+        Self(seed.max(1))
+    }
+
+    pub fn below(&mut self, limit: u64) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0 % limit
+    }
+}
+
+#[derive(Default, Clone, Copy)]
+pub struct Faults {
+    /// Out of a hundred frames, in either direction. `Welcome`, `Changed`, `Gone` and `Refused` are never lost.
+    pub lose: u64,
+    pub repeat: u64,
+    /// The longest wait before a frame leaves the server, in milliseconds. Order is kept, as on a socket.
+    pub delay: u64,
+}
+
+pub struct Talk {
+    pub summary: Summary,
+    pub events: Vec<Event>,
+    /// The answer being written, with its text so far.
+    pub writing: Option<(MessageId, String)>,
+}
+
+enum Down {
+    Say(ToDevice),
+    /// The line drops.
+    Cut,
+    /// The line stays and nothing passes, as in a tunnel.
+    Silence,
+}
+
+struct Line {
+    device: String,
+    down: mpsc::UnboundedSender<Down>,
+}
+
+pub struct World {
+    pub account: AccountId,
+    pub space: Space,
+    pub talks: BTreeMap<ConversationId, Talk>,
+    lines: Vec<Line>,
+    pub faults: Faults,
+    chance: Chance,
+    /// Nobody can connect.
+    pub unreachable: bool,
+    /// Everything devices asked, with who asked.
+    pub heard: Vec<(String, FromDevice)>,
+    /// The `n` of each message taken.
+    taken: HashMap<(ConversationId, MessageId), i64>,
+    /// A `Say` whose text holds the word is refused this way, that many times.
+    pub refuse: Vec<(String, Refusal, usize)>,
+    /// Conversations in one part of `Welcome`.
+    pub in_a_part: usize,
+    /// Events in one answer to `Read`.
+    pub in_a_page: usize,
+    /// Says are read and not answered.
+    pub mute: bool,
+    /// Bytes a second in each direction, 0 for no limit.
+    pub slow: u64,
+}
+
+#[derive(Clone)]
+pub struct Stand(Arc<Mutex<World>>);
+
+impl Stand {
+    pub fn new(seed: u64) -> Self {
+        Self(Arc::new(Mutex::new(World {
+            account: AccountId::new(),
+            space: Space {
+                id: SpaceId::new(),
+                kind: SpaceKind::Team,
+                name: "Studio Nord".into(),
+                role: Role::Member,
+            },
+            talks: BTreeMap::new(),
+            lines: Vec::new(),
+            faults: Faults::default(),
+            chance: Chance::new(seed),
+            unreachable: false,
+            heard: Vec::new(),
+            taken: HashMap::new(),
+            refuse: Vec::new(),
+            in_a_part: 2,
+            in_a_page: 7,
+            mute: false,
+            slow: 0,
+        })))
+    }
+
+    pub fn world(&self) -> MutexGuard<'_, World> {
+        self.0.lock().unwrap()
+    }
+
+    /// The way of one device to this server.
+    pub fn network(&self, device: &str) -> Way {
+        Way {
+            stand: self.clone(),
+            device: device.into(),
+        }
+    }
+
+    /// A new conversation, told to whoever is connected.
+    pub fn talk(&self, title: &str) -> ConversationId {
+        let mut world = self.world();
+        let id = ConversationId::new();
+        let summary = Summary {
+            id,
+            space: world.space.id,
+            title: title.into(),
+            reach: Reach::Space,
+            last: 0,
+            at: 0,
+        };
+        world.insert(summary);
+        id
+    }
+
+    pub fn said(&self, talk: ConversationId, text: &str) -> MessageId {
+        let message = MessageId::new();
+        let author = Author::Person(AccountId::new());
+        self.world().happen(
+            talk,
+            What::Said {
+                message,
+                author,
+                text: text.into(),
+            },
+        );
+        message
+    }
+
+    /// An agent answers, piece by piece.
+    pub async fn answer(&self, talk: ConversationId, words: usize, between: Duration) {
+        let message = MessageId::new();
+        let author = Author::Agent(AgentId::new());
+        {
+            let mut world = self.world();
+            // One answer at a time in a conversation.
+            match world.talks.get_mut(&talk) {
+                Some(talk) if talk.writing.is_none() => {
+                    talk.writing = Some((message, String::new()));
+                }
+                _ => return,
+            }
+            world.happen(talk, What::Began { message, author });
+        }
+        for word in 0..words {
+            sleep(between).await;
+            let mut world = self.world();
+            let Some((_, text)) = world.talks.get_mut(&talk).and_then(|t| t.writing.as_mut())
+            else {
+                return;
+            };
+            let piece = Piece {
+                message,
+                from: text.len() as u64,
+                text: format!("già {word} "),
+            };
+            text.push_str(&piece.text);
+            world.tell(ToDevice::Piece {
+                conversation: talk,
+                piece,
+            });
+        }
+        let mut world = self.world();
+        let Some((_, text)) = world.talks.get_mut(&talk).and_then(|t| t.writing.take()) else {
+            return;
+        };
+        world.happen(
+            talk,
+            What::Ended {
+                message,
+                text,
+                how: Ending::Done,
+            },
+        );
+    }
+
+    pub fn gone(&self, talk: ConversationId) {
+        let mut world = self.world();
+        world.talks.remove(&talk);
+        world.tell(ToDevice::Gone { conversation: talk });
+    }
+
+    pub fn cut(&self, device: Option<&str>) {
+        self.end(device, || Down::Cut);
+    }
+
+    pub fn silence(&self, device: Option<&str>) {
+        self.end(device, || Down::Silence);
+    }
+
+    fn end(&self, device: Option<&str>, how: fn() -> Down) {
+        self.world().lines.retain(|line| {
+            let hit = device.is_none_or(|device| line.device == device);
+            if hit {
+                let _ = line.down.send(how());
+            }
+            !hit
+        });
+    }
+
+    /// What the server holds of a conversation, as a device should draw it.
+    pub fn messages(&self, talk: ConversationId) -> Vec<Message> {
+        let mut conversation = Conversation::default();
+        for event in &self.world().talks[&talk].events {
+            conversation.event(event.clone());
+        }
+        conversation.messages().to_vec()
+    }
+
+    pub fn reads(&self, device: &str) -> Vec<(ConversationId, i64)> {
+        self.world()
+            .heard
+            .iter()
+            .filter_map(|(who, said)| match said {
+                FromDevice::Read {
+                    conversation,
+                    after,
+                } if who == device => Some((*conversation, *after)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Serves one line until it ends.
+    pub async fn serve<S: AsyncRead + AsyncWrite + Unpin>(self, line: S, device: String) {
+        // The signature the library asks for.
+        #[allow(clippy::result_large_err)]
+        let check = |request: &Request, response: Response| {
+            let bearer = format!("Bearer {TOKEN}");
+            if request.uri().path() == "/live"
+                && request
+                    .headers()
+                    .get("authorization")
+                    .is_some_and(|given| given.as_bytes() == bearer.as_bytes())
+            {
+                Ok(response)
+            } else {
+                let mut refusal = ErrorResponse::new(None);
+                *refusal.status_mut() = StatusCode::UNAUTHORIZED;
+                Err(refusal)
+            }
+        };
+        let Ok(mut socket) = tokio_tungstenite::accept_hdr_async(line, check).await else {
+            return;
+        };
+        let (down, mut to_send) = mpsc::unbounded_channel();
+        self.world().lines.push(Line {
+            device: device.clone(),
+            down: down.clone(),
+        });
+        loop {
+            tokio::select! {
+                frame = socket.next() => {
+                    let Some(Ok(frame)) = frame else { return };
+                    let Frame::Text(text) = frame else { continue };
+                    let said: FromDevice = serde_json::from_str(&text).unwrap();
+                    let times = {
+                        let mut world = self.world();
+                        world.heard.push((device.clone(), said.clone()));
+                        if matches!(said, FromDevice::Hello { .. }) { 1 } else { world.times() }
+                    };
+                    for _ in 0..times {
+                        self.world().answer_to(&said, &down);
+                    }
+                }
+                Some(next) = to_send.recv() => match next {
+                    Down::Cut => return,
+                    Down::Silence => pending::<()>().await,
+                    Down::Say(say) => {
+                        let (wait, times) = {
+                            let mut world = self.world();
+                            let delay = world.faults.delay;
+                            let wait = if delay == 0 { 0 } else { world.chance.below(delay) };
+                            let firm = matches!(
+                                say,
+                                ToDevice::Welcome { .. }
+                                    | ToDevice::Changed { .. }
+                                    | ToDevice::Gone { .. }
+                                    | ToDevice::Refused { .. }
+                            );
+                            (wait, if firm { 1 } else { world.times() })
+                        };
+                        if wait > 0 {
+                            sleep(Duration::from_millis(wait)).await;
+                        }
+                        let json = serde_json::to_string(&say).unwrap();
+                        for _ in 0..times {
+                            if socket.send(Frame::text(json.clone())).await.is_err() {
+                                return;
+                            }
+                        }
+                    }
+                },
+            }
+        }
+    }
+}
+
+impl World {
+    /// How many times a frame arrives: not at all, once, or twice.
+    fn times(&mut self) -> usize {
+        let dice = self.chance.below(100);
+        if dice < self.faults.lose {
+            0
+        } else if dice < self.faults.lose + self.faults.repeat {
+            2
+        } else {
+            1
+        }
+    }
+
+    fn insert(&mut self, summary: Summary) {
+        self.tell(ToDevice::Changed {
+            conversation: summary.clone(),
+        });
+        self.talks.insert(
+            summary.id,
+            Talk {
+                summary,
+                events: Vec::new(),
+                writing: None,
+            },
+        );
+    }
+
+    /// Says something to every device.
+    pub fn tell(&mut self, say: ToDevice) {
+        self.lines
+            .retain(|line| line.down.send(Down::Say(say.clone())).is_ok());
+    }
+
+    /// Adds an event to a conversation and tells whoever is there.
+    pub fn happen(&mut self, talk: ConversationId, what: What) -> i64 {
+        let Some(held) = self.talks.get_mut(&talk) else {
+            return 0;
+        };
+        let n = held.summary.last + 1;
+        let event = Event {
+            n,
+            at: 1_798_761_600_000 + n,
+            what,
+        };
+        held.summary.last = n;
+        held.summary.at = event.at;
+        held.events.push(event.clone());
+        self.tell(ToDevice::Events {
+            conversation: talk,
+            events: vec![event],
+            draft: None,
+            more: false,
+        });
+        n
+    }
+
+    fn answer_to(&mut self, said: &FromDevice, down: &mpsc::UnboundedSender<Down>) {
+        let reply = |say| drop(down.send(Down::Say(say)));
+        match said {
+            FromDevice::Hello { .. } => {
+                let all: Vec<Summary> = self.talks.values().map(|t| t.summary.clone()).collect();
+                let mut parts: Vec<&[Summary]> = all.chunks(self.in_a_part).collect();
+                if parts.is_empty() {
+                    parts.push(&[]);
+                }
+                let count = parts.len();
+                for (at, part) in parts.into_iter().enumerate() {
+                    reply(ToDevice::Welcome {
+                        account: self.account,
+                        spaces: if at == 0 {
+                            vec![self.space.clone()]
+                        } else {
+                            Vec::new()
+                        },
+                        conversations: part.to_vec(),
+                        more: at + 1 < count,
+                    });
+                }
+            }
+            &FromDevice::Read {
+                conversation,
+                after,
+            } => {
+                let Some(talk) = self.talks.get(&conversation) else {
+                    reply(ToDevice::Refused {
+                        asked: Asked::Conversation { conversation },
+                        why: Refusal::Unknown,
+                    });
+                    return;
+                };
+                let mut rest = talk.events.iter().filter(|e| e.n > after);
+                let events: Vec<Event> = rest.by_ref().take(self.in_a_page).cloned().collect();
+                let more = rest.next().is_some();
+                let draft = talk
+                    .writing
+                    .as_ref()
+                    .filter(|_| !more)
+                    .map(|(message, text)| Piece {
+                        message: *message,
+                        from: 0,
+                        text: text.clone(),
+                    });
+                reply(ToDevice::Events {
+                    conversation,
+                    events,
+                    draft,
+                    more,
+                });
+            }
+            FromDevice::Start {
+                conversation,
+                space,
+                title,
+                reach,
+            } => {
+                if *space != self.space.id {
+                    reply(ToDevice::Refused {
+                        asked: Asked::Conversation {
+                            conversation: *conversation,
+                        },
+                        why: Refusal::Unknown,
+                    });
+                    return;
+                }
+                if !self.talks.contains_key(conversation) {
+                    self.insert(Summary {
+                        id: *conversation,
+                        space: *space,
+                        title: title.clone(),
+                        reach: *reach,
+                        last: 0,
+                        at: 0,
+                    });
+                }
+                reply(ToDevice::Started {
+                    conversation: *conversation,
+                });
+            }
+            FromDevice::Say {
+                conversation,
+                message,
+                text,
+            } => {
+                if self.mute {
+                    return;
+                }
+                let (conversation, message) = (*conversation, *message);
+                let asked = Asked::Message {
+                    conversation,
+                    message,
+                };
+                if let Some((_, why, left)) = self
+                    .refuse
+                    .iter_mut()
+                    .find(|(word, _, left)| *left > 0 && text.contains(word.as_str()))
+                {
+                    *left -= 1;
+                    let why = *why;
+                    reply(ToDevice::Refused { asked, why });
+                    return;
+                }
+                if !self.talks.contains_key(&conversation) {
+                    reply(ToDevice::Refused {
+                        asked,
+                        why: Refusal::Unknown,
+                    });
+                    return;
+                }
+                let n = match self.taken.get(&(conversation, message)) {
+                    Some(&n) => n,
+                    None => {
+                        let what = What::Said {
+                            message,
+                            author: Author::Person(self.account),
+                            text: text.clone(),
+                        };
+                        let n = self.happen(conversation, what);
+                        self.taken.insert((conversation, message), n);
+                        n
+                    }
+                };
+                reply(ToDevice::Taken {
+                    conversation,
+                    message,
+                    n,
+                });
+            }
+        }
+    }
+}
+
+pub struct Way {
+    stand: Stand,
+    device: String,
+}
+
+impl Network for Way {
+    fn dial(&self, _host: &str, _port: u16) -> Dialing {
+        let (stand, device) = (self.stand.clone(), self.device.clone());
+        Box::pin(async move {
+            let (unreachable, slow) = {
+                let world = stand.world();
+                (world.unreachable, world.slow)
+            };
+            if unreachable {
+                return Err(io::ErrorKind::ConnectionRefused.into());
+            }
+            let (here, mut there) = tokio::io::duplex(1 << 20);
+            if slow > 0 {
+                // A narrow road in the middle, with room to wait in as the buffers of a system have.
+                let (near, far) = tokio::io::duplex(1 << 20);
+                let (from_device, to_device) = tokio::io::split(there);
+                let (from_server, to_server) = tokio::io::split(near);
+                tokio::spawn(trickle(from_device, to_server, slow));
+                tokio::spawn(trickle(from_server, to_device, slow));
+                there = far;
+            }
+            tokio::spawn(stand.serve(there, device));
+            Ok(Box::new(here) as Box<dyn Stream>)
+        })
+    }
+}
+
+async fn trickle(mut from: impl AsyncRead + Unpin, mut to: impl AsyncWrite + Unpin, rate: u64) {
+    let mut part = [0; 1024];
+    while let Ok(count @ 1..) = from.read(&mut part).await {
+        sleep(Duration::from_micros(count as u64 * 1_000_000 / rate)).await;
+        if to.write_all(&part[..count]).await.is_err() {
+            return;
+        }
+    }
+}
+
+/// The folder of one device, removed at the end of the test.
+pub struct Folder(pub PathBuf);
+
+impl Folder {
+    pub fn new() -> Self {
+        let path = std::env::temp_dir().join(format!("vera-device-{}", MessageId::new().0));
+        std::fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+
+    pub fn config(&self) -> Config {
+        Config {
+            folder: self.0.clone(),
+            server: "http://server.example.com".into(),
+            account: "luca".into(),
+            token: TOKEN.into(),
+            key: Key::new([7; 32]),
+        }
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}

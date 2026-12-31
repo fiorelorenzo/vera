@@ -1,15 +1,122 @@
 /** The door between the interface and the Rust core. No other package knows that the core is reached through Tauri. */
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import type { About } from "./generated/About";
+import type { Asked } from "./generated/Asked";
+import type { Change } from "./generated/Change";
+import type { Connection } from "./generated/Connection";
+import type { ConversationId } from "./generated/ConversationId";
+import type { Listing } from "./generated/Listing";
+import type { Message } from "./generated/Message";
+import type { MessageId } from "./generated/MessageId";
+import type { Problem } from "./generated/Problem";
+import type { Reach } from "./generated/Reach";
+import type { SpaceId } from "./generated/SpaceId";
 
 export type { About } from "./generated/About";
 export type { AccountId } from "./generated/AccountId";
 export type { AgentId } from "./generated/AgentId";
+export type { Asked } from "./generated/Asked";
 export type { Author } from "./generated/Author";
+export type { Connection } from "./generated/Connection";
 export type { ConversationId } from "./generated/ConversationId";
 export type { Ending } from "./generated/Ending";
+export type { Listed } from "./generated/Listed";
+export type { Listing } from "./generated/Listing";
 export type { Message } from "./generated/Message";
 export type { MessageId } from "./generated/MessageId";
+export type { Problem } from "./generated/Problem";
+export type { Reach } from "./generated/Reach";
+export type { Refusal } from "./generated/Refusal";
+export type { Returned } from "./generated/Returned";
+export type { Role } from "./generated/Role";
+export type { Space } from "./generated/Space";
+export type { SpaceId } from "./generated/SpaceId";
+export type { SpaceKind } from "./generated/SpaceKind";
 export type { State } from "./generated/State";
+export type { Summary } from "./generated/Summary";
 
 export const about = () => invoke<About>("about");
+
+/** Ends a subscription. */
+export type Stop = () => void;
+/** Called instead of the listener when the core cannot do what was asked. */
+export type Failed = (problem: Problem) => void;
+
+function watch<T>(command: string, args: Record<string, unknown>, on: (value: T) => void, failed: Failed): Stop {
+	let stopped = false;
+	const to = new Channel<T>();
+	to.onmessage = (value) => {
+		if (!stopped) on(value);
+	};
+	const id = invoke<number>(command, { ...args, to });
+	id.catch((problem: Problem) => {
+		if (!stopped) failed(problem);
+	});
+	return () => {
+		stopped = true;
+		// The core may still be answering: it is told as soon as it has.
+		id.then(
+			(watch) => invoke("unwatch", { id: watch }),
+			() => {},
+		);
+	};
+}
+
+/** Tells the core not to wait any longer before it tries again. */
+export const networkBack = () => invoke<void>("network_back");
+
+/** Where the connection stands. While somebody watches, the core also hears when the system finds a network again. */
+export function watchConnection(on: (connection: Connection) => void, failed: Failed): Stop {
+	const back = () => void networkBack();
+	addEventListener("online", back);
+	const stop = watch("watch_connection", {}, on, failed);
+	return () => {
+		removeEventListener("online", back);
+		stop();
+	};
+}
+
+/** The list of conversations: the whole of it now, and again whenever it changes. */
+export const watchList = (on: (list: Listing) => void, failed: Failed): Stop => watch("watch_list", {}, on, failed);
+
+/**
+ * The messages of a conversation, those waiting at the end. A message that did not change is the same object as before,
+ * so that only what changed is drawn again. While it is watched, this conversation is brought up to date first.
+ */
+export function watchConversation(
+	conversation: ConversationId,
+	on: (messages: readonly Message[]) => void,
+	failed: Failed,
+): Stop {
+	let messages: readonly Message[] = [];
+	const apply = (changes: Change[]) => {
+		messages = changed(messages, changes);
+		on(messages);
+	};
+	return watch("watch_conversation", { conversation }, apply, failed);
+}
+
+function changed(messages: readonly Message[], changes: Change[]): Message[] {
+	const next = messages.slice();
+	for (const change of changes) {
+		if (change.change === "from") {
+			next.length = change.from;
+			for (const message of change.messages) next.push(message);
+		} else {
+			const at = next.findLastIndex((message) => message.id === change.message);
+			const message = next[at];
+			if (message) next[at] = { ...message, text: message.text + change.text };
+		}
+	}
+	return next;
+}
+
+/** Starts a conversation. It is in the list at once, waiting until the server has it. */
+export const start = (space: SpaceId, title: string, reach: Reach) =>
+	invoke<ConversationId>("start", { space, title, reach });
+
+/** Writes a message. It is safe on the device when this resolves, and leaves when it can. */
+export const say = (conversation: ConversationId, text: string) => invoke<MessageId>("say", { conversation, text });
+
+/** Removes what is waiting, or what was refused. */
+export const dismiss = (asked: Asked) => invoke<void>("dismiss", { asked });
