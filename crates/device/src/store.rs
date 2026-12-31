@@ -490,10 +490,6 @@ impl Writing<'_> {
     pub fn forget(&self, conversation: ConversationId) -> Result<(), Error> {
         self.empty(conversation)?;
         self.run(
-            "DELETE FROM draft WHERE conversation = ?",
-            [conversation.0.as_bytes()],
-        )?;
-        self.run(
             "DELETE FROM conversation WHERE id = ?",
             [conversation.0.as_bytes()],
         )

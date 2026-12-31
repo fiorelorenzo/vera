@@ -358,13 +358,9 @@ impl Engine {
             refused: None,
         };
         // Together, so that a stop in between cannot leave the text both waiting to leave and in its field.
-        let emptied = Draft {
-            conversation: field,
-            text: String::new(),
-        };
         self.store.write(|copy| {
             copy.enqueue(&item)?;
-            copy.draft(&emptied)
+            copy.draft(&emptied(field))
         })?;
         self.queue.push(item);
         Ok(message)
@@ -391,6 +387,7 @@ impl Engine {
                     .collect();
                 self.store.write(|copy| {
                     copy.forget(conversation)?;
+                    copy.draft(&emptied(Some(conversation)))?;
                     all.iter().try_for_each(|key| copy.dequeue(*key))
                 })?;
                 all.into_iter().for_each(|key| self.unqueue(key));
@@ -398,7 +395,14 @@ impl Engine {
             }
             Asked::Conversation { conversation } => {
                 let key = (conversation, conversation.0);
-                self.store.write(|copy| copy.dequeue(key))?;
+                // Of one that was refused, what was begun in it is kept until the refusal is let go.
+                let gone = !self.chats.contains_key(&conversation);
+                self.store.write(|copy| {
+                    if gone {
+                        copy.draft(&emptied(Some(conversation)))?;
+                    }
+                    copy.dequeue(key)
+                })?;
                 self.unqueue(key);
             }
             Asked::Hello => {}
@@ -598,8 +602,13 @@ impl Engine {
             .filter(|i| i.taken.is_some())
             .map(Item::key)
             .collect();
+        // Never on the server: what was begun in it is the person's and has no other copy.
+        let never_there = self.starting(conversation);
         self.store.write(|copy| {
             copy.forget(conversation)?;
+            if !never_there {
+                copy.draft(&emptied(Some(conversation)))?;
+            }
             back.iter().try_for_each(|key| copy.refused(*key, why))?;
             done.iter().try_for_each(|key| copy.dequeue(*key))
         })?;
@@ -1103,6 +1112,14 @@ impl Engine {
             returned,
             sent: self.sent,
         }
+    }
+}
+
+/// What a draft is written as to be forgotten.
+fn emptied(field: Option<ConversationId>) -> Draft {
+    Draft {
+        conversation: field,
+        text: String::new(),
     }
 }
 

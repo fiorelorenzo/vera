@@ -1,11 +1,10 @@
+/* The field sits at the bottom, as in a conversation, and asks: there is nothing else to say above it. */
 .home {
 	display: flex;
+	flex: 1;
 	flex-direction: column;
+	justify-content: flex-end;
 	min-height: 0;
-}
-/* On a phone the list is above the field and says it all. */
-.home h2 {
-	display: none;
 }
 .foot {
 	display: grid;
@@ -19,18 +18,4 @@
 .never {
 	font: var(--text-small);
 	color: var(--muted);
-}
-@container (min-width: 60rem) {
-	.home {
-		flex: 1;
-		justify-content: center;
-	}
-	.home h2 {
-		display: block;
-		padding: var(--space-4);
-		text-align: center;
-		font: var(--text-title);
-		letter-spacing: var(--tracking-title);
-		text-wrap: balance;
-	}
 }

@@ -65,35 +65,64 @@ const decode = (text: string) =>
 
 /* A short text can ask for millions of elements, and the lexer slows with the square of some marks. What would draw
    more than this, or cost more than that to read, is shown as written. */
-const MOST_NODES = 4000;
-const MOST_MARKS = 4000;
+const MOST_NODES = 20_000;
 const LONGEST_DRAWN = 100_000;
+const MOST_DEPTH = 100;
+const MOST_MARKS = 20_000;
+/** Marks are paired within one piece of running text, at a cost that grows with their square. */
+const MOST_PAIRING = 4_000_000;
 
-/** Seen before reading, on the text itself: the marks the lexer pairs up, and the cells a table would be padded to. */
-function tooMuchToRead(text: string): boolean {
+/**
+ * Seen before the lexer, which would already have built it all: how deep lists and quotes go, and how many cells the
+ * rows of a table would be padded to. It does not try to tell Markdown apart: every line counts, in a block of code too,
+ * since a wrong guess would skip what the lexer reads. Each look at a line is linear in its length.
+ */
+function tooMuchToHold(text: string): boolean {
 	if (text.length > LONGEST_DRAWN) return true;
-	let marks = 0;
-	let cells = 0;
 	let columns = 0;
-	let fence: string | undefined;
-	for (const line of text.split("\n")) {
-		const edge = /^\s{0,3}(`{3,}|~{3,})/.exec(line)?.[1];
-		if (fence) {
-			// Code is taken as it is, whatever it holds.
-			if (edge?.startsWith(fence)) fence = undefined;
-			continue;
-		}
-		if (edge) {
-			fence = edge;
-			continue;
-		}
-		marks += line.match(/[*_~[\]<`!]/g)?.length ?? 0;
-		if (/^[\s>]*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$/.test(line)) columns = line.split("|").length - 1;
-		else if (!line.trim()) columns = 0;
+	let cells = 0;
+	for (const line of text.split(/\r\n|\r|\n/)) {
+		const indent = /^[ \t]*/.exec(line)?.[0].length ?? 0;
+		const markers = /^(?:[ \t]*(?:>|[-*+][ \t]|\d{1,9}[.)][ \t]))*/.exec(line)?.[0] ?? "";
+		if (indent / 2 + (markers.match(/>|[-*+](?=[ \t])|[.)]/g)?.length ?? 0) > MOST_DEPTH) return true;
+		// What could be the line under the head of a table, which says how many columns every row below gets.
+		if (/^[\s>|:*+\-\d.)]*$/.test(line) && line.includes("-") && line.includes("|"))
+			columns = Math.max(columns, line.split("|").length);
+		else if (/^[ \t]*$/.test(line)) columns = 0;
 		cells += columns;
-		if (marks > MOST_MARKS || cells > MOST_NODES) return true;
+		if (cells > MOST_NODES) return true;
 	}
 	return false;
+}
+
+/** Whether pairing the marks of the running text would take too long, asked of the lexer's own blocks. */
+function tooMuchToPair(text: string): boolean {
+	let marks = 0;
+	let pairing = 0;
+	const look = (running: string) => {
+		const found = running.match(/[*_~[\]<`!]/g)?.length ?? 0;
+		marks += found;
+		pairing += found * found;
+	};
+	const walk = (tokens: readonly Token[]) => {
+		for (const token of tokens) {
+			if (marks > MOST_MARKS || pairing > MOST_PAIRING) return;
+			// Code and tags are taken as they are.
+			if (token.type === "code" || token.type === "html") continue;
+			if (token.type === "list") walk((token as Tokens.List).items);
+			else if (token.type === "table") {
+				const table = token as Tokens.Table;
+				for (const row of [table.header, ...table.rows]) for (const cell of row) look(cell.text);
+			} else {
+				const { tokens: inner, text: running } = token as Tokens.Generic;
+				// The blocks are read and the running text in them is not yet: it has no pieces of its own.
+				if (inner?.length) walk(inner);
+				else if (typeof running === "string") look(running);
+			}
+		}
+	};
+	walk(new marked.Lexer().blockTokens(text.replace(/\r\n|\r/g, "\n")));
+	return marks > MOST_MARKS || pairing > MOST_PAIRING;
 }
 
 /** How many elements the pieces would make, counted until it is too many. */
@@ -114,9 +143,10 @@ function count(tokens: readonly Token[], most: number): number {
 }
 
 /** The pieces of a text, or nothing when it is to be shown as written: it never takes the screen down. */
-function read(text: string): ReturnType<typeof marked.lexer> | undefined {
-	if (tooMuchToRead(text)) return undefined;
+export function read(text: string): ReturnType<typeof marked.lexer> | undefined {
+	if (tooMuchToHold(text)) return undefined;
 	try {
+		if (tooMuchToPair(text)) return undefined;
 		const tokens = marked.lexer(text);
 		return count(tokens, MOST_NODES) > MOST_NODES ? undefined : tokens;
 	} catch {

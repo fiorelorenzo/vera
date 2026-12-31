@@ -1130,6 +1130,73 @@ describe("older messages being built", () => {
 	}, 120_000);
 });
 
+describe("a second look", () => {
+	test("what was begun in a conversation that was not started comes back with it", async () => {
+		const conversation = "c7";
+		const page = await open({
+			state: world({
+				drafts: { c7: "e le maniglie nere" },
+				returned: [
+					{
+						asked: { kind: "conversation", conversation },
+						conversation,
+						text: "Preventivo cucina",
+						why: "not_allowed",
+					},
+					{
+						asked: { kind: "message", conversation, message: "r2" },
+						conversation,
+						text: "Preventivo cucina per Giulia Conti",
+						why: "not_allowed",
+					},
+				],
+			}),
+		});
+		await press(page, "Scrivi di nuovo");
+		await page.waitForFunction(
+			() => document.querySelector("textarea")?.value === "Preventivo cucina per Giulia Conti\ne le maniglie nere",
+		);
+		await page.done();
+	}, 30_000);
+
+	test("a note that changes is told again", async () => {
+		const page = await open({ state: world(), longest: 20, fails: { say: "storage" } });
+		await openTalk(page, "Visita al cantiere");
+		await page.type("textarea", "a".repeat(19));
+		await announced(page, "Vicino alla lunghezza massima di un messaggio.");
+		await page.keyboard.press("Enter");
+		await announced(page, "Il messaggio non è stato salvato sul dispositivo. Riprova.");
+		await page.done();
+	}, 30_000);
+
+	test("back in the header works after the app is loaded again with an address on show", async () => {
+		const page = await open({ state: world() }, { width: 390 });
+		await openTalk(page, "Catalogo di primavera");
+		await press(page, "la scheda", "a");
+		await page.waitForSelector("dialog[open]");
+		await page.reload({ waitUntil: "networkidle0" });
+		await page.waitForSelector('[data-message="m2"]');
+		await press(page, "Indietro");
+		await page.waitForFunction(() => document.querySelector("h1")?.textContent === "Vera");
+		await page.done();
+	}, 30_000);
+
+	test("lists inside lists too deep are shown as written, with nothing logged", async () => {
+		const deep = `${"- ".repeat(600)}in fondo`;
+		const page = await open({ state: world({ messages: { c2: [theirs("m1", deep)] } }) });
+		await openTalk(page, "Visita al cantiere");
+		await has(page, "Questo messaggio è troppo complesso da formattare");
+		await page.done();
+	}, 30_000);
+
+	test("the screen of a new conversation asks once, in its field", async () => {
+		const page = await open();
+		expect(await page.$eval("textarea", (e) => e.placeholder)).toBe("Cosa posso fare per te?");
+		expect((await text(page)).split("Cosa posso fare per te?")).toHaveLength(1);
+		await page.done();
+	}, 30_000);
+});
+
 // ---- Accessibility, both languages and themes, both widths, larger text.
 
 /** Every screen the app has, each reached the way a person reaches it. */

@@ -50,7 +50,6 @@ export function Home({
 	const space = spaces.find((s) => s.id === chosen) ?? spaces.find((s) => s.kind === "personal") ?? spaces[0];
 	return (
 		<div className={look.home}>
-			<h2>{say.ask}</h2>
 			<div className={look.foot}>
 				{!space && <p className={look.never}>{say.never}</p>}
 				{spaces.length > 1 && (

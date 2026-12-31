@@ -133,11 +133,12 @@ export function MessageField({
 	const written = value.trim() !== "";
 	const about = useId();
 	// A note that appears already written is often not read by itself, so it is said: once, not at each key.
-	const noted = !!note;
+	// What refuses counts as the person types, and is one thing to be told.
+	const told = refused ? true : note;
 	// biome-ignore lint/correctness/useExhaustiveDependencies: said when it appears or changes what it asks
 	useEffect(() => {
 		if (note) announce(note);
-	}, [noted, refused]);
+	}, [told]);
 	/** The press of the pointer on the microphone that has not been answered by its click yet. */
 	const press = useRef<{ at: number } | "done">(undefined);
 	const send = () => {

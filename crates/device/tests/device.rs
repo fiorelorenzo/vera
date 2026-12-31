@@ -648,6 +648,43 @@ async fn a_draft_survives_the_app_and_goes_with_its_conversation() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_start_that_is_refused_keeps_what_was_begun_in_it() {
+    let stand = Stand::new(1);
+    stand.talk("Sito");
+    let folder = Folder::new();
+    let device = start(&stand, &folder, "phone");
+    let mut list = List::of(&device);
+    joined(&device, &mut list, 1).await;
+    let space = list.read().spaces[0].id;
+    stand.world().unreachable = true;
+    stand.cut(None);
+    let talk = device
+        .start(space, "Preventivo".into(), Reach::Private)
+        .await
+        .unwrap();
+    device
+        .set_draft(Some(talk), "non ancora inviato".into())
+        .await
+        .unwrap();
+    // The person was moved out of the space meanwhile.
+    stand.world().space.id = SpaceId::new();
+    stand.world().unreachable = false;
+    device.network_back();
+    until("it comes back", || list.read().returned.len() == 1).await;
+    device.close().await;
+
+    let device = start(&stand, &folder, "phone");
+    let drafts = device.drafts().await.unwrap();
+    assert_eq!(drafts.len(), 1);
+    assert_eq!(drafts[0].text, "non ancora inviato");
+    device
+        .dismiss(Asked::Conversation { conversation: talk })
+        .await
+        .unwrap();
+    assert!(device.drafts().await.unwrap().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_message_said_takes_its_draft_with_it() {
     let stand = Stand::new(1);
     let talk = stand.talk("Sito");

@@ -87,7 +87,11 @@ export class Drafts {
 			if (this.read(field) === both) this.hold(field, there);
 			throw problem;
 		}
-		for (const asked of from) await dismiss(asked);
+		for (const asked of from) {
+			await dismiss(asked);
+			// The core let go of what was begun in a conversation that was never there, together with its refusal.
+			if (asked.kind === "conversation") this.hold(asked.conversation, "");
+		}
 	}
 
 	private hold(field: Field, text: string) {
