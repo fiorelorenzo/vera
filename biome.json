@@ -1,0 +1,22 @@
+{
+	"$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+	"files": {
+		"includes": [
+			"package.json",
+			"biome.json",
+			"scripts/**",
+			"packages/**",
+			"apps/**",
+			"!**/generated",
+			"!**/dist",
+			"!**/gen",
+			"!**/target"
+		]
+	},
+	"formatter": { "indentStyle": "tab", "lineWidth": 120 },
+	"linter": {
+		"domains": { "react": "recommended", "project": "recommended" },
+		"rules": { "suspicious": { "noConsole": "error" } }
+	},
+	"overrides": [{ "includes": ["scripts/**"], "linter": { "rules": { "suspicious": { "noConsole": "off" } } } }]
+}

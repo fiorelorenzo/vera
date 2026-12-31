@@ -1,0 +1,25 @@
+@import "@fontsource-variable/instrument-sans/standard.css";
+@import "./tokens.css";
+
+*,
+::before,
+::after {
+	box-sizing: border-box;
+	margin: 0;
+}
+body {
+	background: var(--ground);
+	color: var(--ink);
+	font: var(--text-body);
+	-webkit-font-smoothing: antialiased;
+}
+button,
+input,
+textarea {
+	font: inherit;
+	color: inherit;
+}
+:focus-visible {
+	outline: var(--focus-width) solid var(--ink);
+	outline-offset: var(--focus-width);
+}

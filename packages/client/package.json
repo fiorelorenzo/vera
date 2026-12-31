@@ -1,0 +1,16 @@
+{
+	"name": "@vera/client",
+	"private": true,
+	"type": "module",
+	"license": "AGPL-3.0-only",
+	"exports": "./src/index.ts",
+	"scripts": {
+		"check": "tsc"
+	},
+	"dependencies": {
+		"@tauri-apps/api": "2.13.0"
+	},
+	"devDependencies": {
+		"typescript": "catalog:"
+	}
+}

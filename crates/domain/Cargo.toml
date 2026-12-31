@@ -1,0 +1,16 @@
+[package]
+name = "vera-domain"
+description = "The rules of the product, with no network, no database and no clock"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+ts-rs.workspace = true
+vera-protocol.workspace = true

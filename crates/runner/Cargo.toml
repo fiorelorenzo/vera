@@ -1,0 +1,21 @@
+[package]
+name = "vera-runner"
+description = "Runs a person's agents on one computer: a laptop, a server or the cloud"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "vera-runner"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+tokio.workspace = true
+vera-omp.workspace = true

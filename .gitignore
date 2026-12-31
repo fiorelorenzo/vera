@@ -5,3 +5,5 @@ node_modules/
 *.log
 .DS_Store
 __pycache__/
+dist/
+apps/app/src-tauri/gen/schemas/
