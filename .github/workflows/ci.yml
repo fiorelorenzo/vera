@@ -115,7 +115,7 @@ jobs:
       - name: The omp the product runs
         run: |
           set -euo pipefail
-          pin() { sed -n "/pub const $1: /,/;/s/.*\"\(.*\)\".*/\1/p" crates/omp/src/lib.rs; }
+          pin() { grep -A1 "pub const $1: " crates/omp/src/lib.rs | grep -om1 '".*"' | tr -d '"'; }
           curl -fsSL -o "$RUNNER_TEMP/omp" "https://github.com/can1357/oh-my-pi/releases/download/v$(pin VERSION)/omp-linux-x64"
           echo "$(pin SHA256_LINUX_X64)  $RUNNER_TEMP/omp" | sha256sum -c -
           chmod +x "$RUNNER_TEMP/omp"
