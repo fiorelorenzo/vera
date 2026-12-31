@@ -87,6 +87,29 @@ impl Chat {
 const DEVELOPER: AccountId = AccountId(uuid::Uuid::nil());
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_job_gets_the_name_and_the_email_of_the_person_and_nothing_else_of_their_git() {
+    let Some(world) = World::new().await else {
+        return;
+    };
+    let theirs = world.data.parent().unwrap().join("theirs");
+    std::fs::create_dir_all(&theirs).unwrap();
+    std::fs::write(
+        theirs.join(".gitconfig"),
+        "[user]\n\tname = Paolo Greco\n\temail = paolo@example.com\n[alias]\n\tCANARY = status\n",
+    )
+    .unwrap();
+    let environment: [(&str, &Path); 1] = [("HOME", &theirs)];
+    let mut chat = Chat::start(&world, ConversationId::new(), "bash", &environment);
+    chat.line("@@bash {\"command\":\"git var GIT_AUTHOR_IDENT > who.txt; git config --list >> who.txt; true\"}")
+        .await;
+    chat.until("— done").await;
+    chat.leave().await;
+    let who = std::fs::read_to_string(world.folder.join("who.txt")).unwrap();
+    assert!(who.starts_with("Paolo Greco <paolo@example.com>"), "{who}");
+    assert!(!who.to_lowercase().contains("canary"), "{who}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_runner_that_is_killed_leaves_nothing_and_goes_on_at_its_next_start() {
     let Some(world) = World::new().await else {
         return;

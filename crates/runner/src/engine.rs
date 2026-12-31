@@ -45,6 +45,7 @@ pub struct Config {
 /// How the agent of a conversation works.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Job {
+    /// The folder itself, not a way to it through a link.
     pub folder: PathBuf,
     /// The settings of the run, see [`Setup::settings`]. [`vera_omp::SETTINGS`] when absent.
     pub settings: Option<String>,
@@ -57,6 +58,11 @@ pub struct Job {
     /// The addresses its commands may reach, besides the model service: `host`, `host:port` or `host:*`, where a host
     /// is a name, `*.name`, an address, or `localhost` for this computer. A name without a port means 80 and 443.
     pub reach: Vec<String>,
+    /// The branch of the person's repository the commits of a copy come back to: `vera/<conversation>` when absent.
+    pub branch: Option<String>,
+    /// Work in the folder as it is, also when it is a repository: by default a job on a repository works on a copy of
+    /// its own, made from its last commit. In place nothing of git can be written.
+    pub in_place: bool,
     /// Without a wall a job that would run commands unasked asks before each, see [`Engine::missing`].
     pub approval: Approval,
 }
@@ -132,7 +138,7 @@ impl Conversation {
 struct Live {
     session: Arc<Session>,
     /// The folders and the wall of its process.
-    _place: Place,
+    place: Arc<Place>,
     job: Job,
     /// Tells one process of the conversation from the next.
     number: u64,
@@ -200,6 +206,11 @@ impl Engine {
     /// Why commands are not walled in on this computer, for the app to show. Nothing when they are.
     pub fn missing(&self) -> Option<&Missing> {
         self.0.ground.missing()
+    }
+
+    /// The same for one job, which may be held by less than the computer can: a job in place, on Linux.
+    pub fn missing_for(&self, job: &Job) -> Option<Missing> {
+        self.0.ground.missing_for(job)
     }
 
     /// Says something to the agent of a conversation, which starts to work or takes it into its work.
@@ -447,6 +458,7 @@ impl Engine {
                 tokio::spawn(async move {
                     if let Some(live) = conversation.live.lock().await.take() {
                         live.session.close().await;
+                        live.place.finish();
                     }
                 })
             })
@@ -552,6 +564,7 @@ impl Engine {
                 cut = Some(open.session.stop().await.unwrap_or_default());
             }
             open.session.close().await;
+            open.place.finish();
             *live = None;
         }
         if self.0.closed.load(Ordering::SeqCst) {
@@ -559,14 +572,15 @@ impl Engine {
                 "the runner is stopping".into(),
             )));
         }
-        let place = self.0.ground.place(&conversation.folder, job).await?;
+        let place = Arc::new(self.0.ground.place(&conversation.folder, job).await?);
         let setup = Setup {
-            program: self.0.config.omp.clone(),
+            program: self.0.ground.omp().to_owned(),
             home: place.home.clone(),
             work: place.work.clone(),
             saved: place.saved.clone(),
             conversation: conversation.id.0,
-            folder: job.folder.clone(),
+            folder: place.folder.clone(),
+            told: place.told.clone(),
             settings: job
                 .settings
                 .clone()
@@ -574,10 +588,11 @@ impl Engine {
             models: place.models.clone(),
             model: job.model.clone(),
             tools: job.tools.clone(),
-            // Without a wall nothing but the question stands between a command and the computer.
-            approval: match job.approval {
-                Approval::Never if !place.walled => Approval::Commands,
-                approval => approval,
+            // Without a wall nothing but the question stands between a command or a write and the computer.
+            approval: if place.walled {
+                job.approval
+            } else {
+                Approval::Always
             },
             data: self.0.config.data.clone(),
             owner: self.0.owner.clone(),
@@ -590,13 +605,16 @@ impl Engine {
         let number = self.0.opened.fetch_add(1, Ordering::Relaxed);
         let touched = Arc::new(Notify::new());
         conversation.current.store(number, Ordering::SeqCst);
-        tokio::spawn(
-            self.clone()
-                .forward(conversation.clone(), number, events, touched.clone()),
-        );
+        tokio::spawn(self.clone().forward(
+            conversation.clone(),
+            number,
+            events,
+            touched.clone(),
+            place.clone(),
+        ));
         *live = Some(Live {
             session: session.clone(),
-            _place: place,
+            place: place.clone(),
             job: job.clone(),
             number,
             touched,
@@ -625,6 +643,7 @@ impl Engine {
         number: u64,
         mut events: mpsc::Receiver<Event>,
         touched: Arc<Notify>,
+        place: Arc<Place>,
     ) {
         // The journal is kept as events come, whether or not somebody reads them yet.
         let mut unread = VecDeque::new();
@@ -637,6 +656,19 @@ impl Engine {
                             && let Err(error) = self.keep(&conversation, &event)
                         {
                             unread.push_back(notice(Error::Data(error).to_string()));
+                        }
+                        // After each command and each write, what it left of git is taken out of sight.
+                        if matches!(event, Event::Stepped { .. } | Event::Closed(_)) {
+                            let place = place.clone();
+                            // A walk of the folder of the job, not work for the runtime.
+                            let _ = tokio::task::spawn_blocking(move || place.sweep()).await;
+                        }
+                        if matches!(event, Event::Settled(_)) {
+                            match place.returned().await {
+                                Ok(Some(returned)) => unread.push_back(Event::Returned(returned)),
+                                Ok(None) => {}
+                                Err(error) => unread.push_back(notice(error.to_string())),
+                            }
                         }
                         if matches!(event, Event::Closed(Some(_))) {
                             tokio::spawn(self.clone().lost(conversation.clone(), number));
@@ -716,6 +748,7 @@ impl Engine {
         };
         if free(&open.session).await {
             open.session.close().await;
+            open.place.finish();
             *live = None;
         }
     }

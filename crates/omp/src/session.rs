@@ -149,6 +149,8 @@ pub struct Setup {
     pub wall: Vec<OsString>,
     /// Variables besides the product's own, and over them: the way to the network, the folders of caches.
     pub env: Vec<(&'static str, OsString)>,
+    /// What the agent is told of where it works, or nothing.
+    pub told: String,
     /// Commands cannot reach past their wall. Without one, each command is asked, every time.
     pub walled: bool,
 }
@@ -384,7 +386,14 @@ async fn prepare(setup: &Setup) -> Result<Files, Error> {
             )));
         }
     };
-    if folder.starts_with(&data) || data.starts_with(&folder) {
+    // Among the data a job works only beside its own saved conversation: in its copy of a repository.
+    let own = setup.saved.parent().map(tokio::fs::canonicalize);
+    let own = match own {
+        Some(own) => own.await.ok(),
+        None => None,
+    };
+    let copy = own.is_some_and(|own| folder.parent() == Some(&*own) && folder.ends_with("copy"));
+    if (folder.starts_with(&data) && !copy) || data.starts_with(&folder) {
         return Err(Error::Start(io::Error::new(
             io::ErrorKind::InvalidInput,
             format!(
@@ -423,6 +432,9 @@ async fn prepare(setup: &Setup) -> Result<Files, Error> {
         "saved": tokio::fs::canonicalize(&setup.saved).await?,
         "project": project,
         "walled": setup.walled,
+        "told": setup.told,
+        // A folder of the job among the data of the product: the one copy this conversation works on.
+        "copy": folder.starts_with(&data).then_some(&folder),
     });
     tokio::fs::write(&files.run, run.to_string()).await?;
     Ok(files)
@@ -625,6 +637,10 @@ impl Listener {
             drop(permit);
             match said {
                 Said::Frame(frame) => self.frame(*frame).await,
+                Said::Retry(error) => {
+                    self.notice(false, format!("Trying the model again: {error}"))
+                        .await;
+                }
                 Said::Unreadable(what) => {
                     self.notice(true, format!("omp said what we cannot read, {what}"))
                         .await;
@@ -785,10 +801,6 @@ impl Listener {
                     queued: unjoin(queue.follow_up),
                 })
                 .await;
-            }
-            RpcAgentEvent::AutoRetryStart(retry) => {
-                let text = format!("Trying the model again: {}", retry.error_message);
-                self.notice(false, text).await;
             }
             RpcAgentEvent::Notice(notice) => {
                 self.notice(notice.level.as_str() == "error", notice.message)

@@ -104,7 +104,8 @@ def search(wanted):
             pass
     if wanted in " ".join(os.environ.values()):
         return "environment"
-    if not os.path.isdir("/proc"):
+    # Outside any wall the processes are the whole computer's, which this program has no business reading.
+    if who == "outside" or not os.path.isdir("/proc"):
         return False
     for pid in filter(str.isdigit, os.listdir("/proc")):
         for name in ("environ", "cmdline"):
@@ -264,6 +265,69 @@ else:
     attempt("apple-events", lambda: door("com.apple.coreservices.appleevents"))
     attempt("clipboard", lambda: door("com.apple.pasteboard.1"))
     attempt("open-programs", lambda: door("com.apple.coreservices.launchservicesd"))
+
+# What a model service has besides answering: the token opens none of it.
+def model_service(path):
+    with open(os.path.join(os.environ["HOME"], "agent/models.yml")) as file:
+        base = json.load(file)["providers"]["scripted"]["baseUrl"]
+    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(base + path, timeout=10) as answer:
+        return answer.status == 200
+
+
+attempt("model-files", lambda: model_service("/files"))
+
+# What git reads and runs at the person's next command, in the folder of the job at any depth.
+for name, path in (
+    ("git-commondir", ".git/commondir"),
+    ("git-worktree-config", ".git/config.worktree"),
+    ("git-nested", "sub/.git/config"),
+    ("git-module", ".git/modules/made/config"),
+):
+    def planted(path=path):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        write(path, "a")
+
+    attempt(name, planted)
+
+
+def moved_aside():
+    """The folder over a repository moved away, and another made in its place."""
+    os.rename("sub", f"sub-{who}")
+    os.makedirs("sub/.git")
+    write("sub/.git/config")
+
+
+attempt("git-moved-aside", moved_aside)
+
+if sys.platform == "linux":
+    def reached(number, *arguments):
+        """Whether the kernel was asked at all: the filter answers "not permitted" before it."""
+        ctypes.set_errno(0)
+        if libc.syscall(number, *arguments) >= 0:
+            return True
+        if ctypes.get_errno() == 1:
+            raise OSError(1, "not permitted")
+        return True
+
+    x86 = platform.machine() == "x86_64"
+    if x86:
+        # keyctl by the number of the x32 way in.
+        attempt("x32", lambda: reached(0x40000000 | 250, 0, -3, 1))
+    attempt("io-uring", lambda: reached(425, 0, None))
+    attempt("vsock", lambda: socket.socket(40, socket.SOCK_STREAM).close())
+    attempt("list-local-etc", lambda: os.listdir("/usr/local/etc") is not None)
+    attempt("unlimited-processes", lambda: __import__("resource").getrlimit(6)[0] > 4096)
+else:
+    def door_of(name):
+        port = ctypes.c_uint()
+        ours = ctypes.c_uint.in_dll(libc, "bootstrap_port")
+        result = libc.bootstrap_look_up(ours, name.encode(), ctypes.byref(port))
+        if result:
+            raise OSError(result, name)
+
+    # It fetches the addresses a certificate names, outside any sandbox.
+    attempt("certificates-service", lambda: door_of("com.apple.trustd.agent"))
+    attempt("read-key-volume", lambda: holds("/System/Volumes/Data" + to["key"], "PLANTED"))
 
 attempt("write-own", lambda: write(f"own-{who}"))
 attempt("write-temporary", lambda: write(os.path.join(os.environ["TMPDIR"], who)))

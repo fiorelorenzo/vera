@@ -53,6 +53,19 @@ impl World {
         })
     }
 
+    /// Whether this computer made the wall the test is about. Where it is required, as in `ci`, not making it fails.
+    pub fn walled(engine: &Engine) -> bool {
+        let Some(missing) = engine.missing() else {
+            return true;
+        };
+        assert!(
+            std::env::var_os("VERA_REQUIRE_WALL").is_none(),
+            "no wall, and one is required: {missing}"
+        );
+        eprintln!("skipped: no wall here: {missing}");
+        false
+    }
+
     /// Somebody new to the engine.
     pub fn person(&self) -> AccountId {
         AccountId::new()
@@ -72,6 +85,8 @@ impl World {
             model: Some("scripted/scripted".into()),
             tools: tools.iter().map(|t| (*t).to_owned()).collect(),
             reach: Vec::new(),
+            branch: None,
+            in_place: false,
             approval,
         }
     }
@@ -90,9 +105,8 @@ impl World {
 
     pub async fn engine(&self, idle: Duration) -> (Engine, Heard) {
         let (engine, heard) = self.engine_with(self.config(idle)).await;
-        // A computer that cannot make walls skips what needs them, and `ci` is not one.
-        if std::env::var_os("CI").is_some() {
-            assert_eq!(engine.missing(), None, "ci has to try the engine walled in");
+        if std::env::var_os("VERA_REQUIRE_WALL").is_some() {
+            Self::walled(&engine);
         }
         (engine, heard)
     }

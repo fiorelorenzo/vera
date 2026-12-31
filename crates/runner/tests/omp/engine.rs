@@ -153,7 +153,12 @@ async fn words_arrive_as_written() {
     }
     let asked = serde_json::to_string(&world.model.asked()).unwrap();
     assert!(!asked.contains("INSIDE-THE-FILE"), "a file was opened");
-    let files: Vec<_> = std::fs::read_dir(&world.folder).unwrap().collect();
+    // On Linux the runner shows an empty `.git` at the root while the job has a process.
+    let files: Vec<_> = std::fs::read_dir(&world.folder)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .filter(|name| name != ".git")
+        .collect();
     assert_eq!(files.len(), 1, "something ran: {files:?}");
     engine.shutdown().await;
 }

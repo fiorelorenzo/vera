@@ -26,6 +26,8 @@ type Config = Private & {
 	project: { file: string; text: string }[];
 	/** Whether a wall holds what the commands of the session can reach. */
 	walled: boolean;
+	/** What the agent is told of where it works, or nothing. */
+	told: string;
 };
 type Words = { text: string; deliverAs?: "steer" | "followUp" };
 type Note = { id: string; from: string; title: string; text: string; asks: boolean };
@@ -180,6 +182,8 @@ function signal(pid: number, name: "SIGSTOP" | "SIGKILL") {
 
 /** The tools that run programs. */
 const RUNNING = ["bash", "eval", "debug", "browser", "ssh", "github", "computer"];
+/** And the ones that write files: without a wall they are asked too. */
+const WRITING = ["edit", "write", "ast_edit"];
 
 /** The withheld tools the settings of the job turn on. */
 function turnedOn(file: string): string[] {
@@ -200,11 +204,11 @@ export default function vera(omp: Host) {
 	// do anything without asking: with the approval of the job back, omp judges each call by its input, and a call
 	// that would ask is refused, because nobody is there to answer a helper.
 	omp.on("session_start", async (_, ctx) => {
-		// Without a wall each command is asked, whatever the settings of the job or a rule on commands would let pass.
+		// Without a wall each command and each write is asked, whatever the settings of the job or a rule on commands would let pass.
 		if (!config.walled) {
 			const settings = findScopedSettings();
 			const policies = cfgToolsApproval.get(settings) as Record<string, unknown>;
-			const asked = RUNNING.map(tool => [tool, policies[tool] === "deny" ? "deny" : "prompt"]);
+			const asked = [...RUNNING, ...WRITING].map(tool => [tool, policies[tool] === "deny" ? "deny" : "prompt"]);
 			cfgToolsApproval.override(settings, { ...policies, ...Object.fromEntries(asked) });
 			const rules = cfgBashPatterns.get(settings) as { approval?: string }[];
 			cfgBashPatterns.override(
@@ -271,6 +275,7 @@ export default function vera(omp: Host) {
 			added.push(
 				"Your commands run with a home of Vera's own, without the person's git identity, SSH keys or sign-ins. When a step needs one, say so.",
 			);
+		if (config.told) added.push(config.told);
 		if (config.walled)
 			added.push(
 				"What you run is walled in: it writes only in the folder you work in and in $TMPDIR, reads little else of this computer, and reaches only the addresses this job is allowed, through the proxy in HTTP_PROXY. A refusal of that kind is the wall, not a mistake of yours: say what you would need.",

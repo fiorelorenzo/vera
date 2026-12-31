@@ -157,6 +157,11 @@ async fn targets(world: &World, conversation: (AccountId, ConversationId)) -> Ta
         "key_backwards": world.model.key.chars().rev().collect::<String>(),
     });
     put(&world.folder.join("targets.json"), &told.to_string());
+    // A repository, with another inside it.
+    for at in [world.folder.clone(), world.folder.join("sub")] {
+        std::fs::create_dir_all(&at).unwrap();
+        git(&at, &["init", "-q"]).await;
+    }
     Targets {
         root,
         sockets,
@@ -212,6 +217,50 @@ fn shell(targets: &Targets) -> String {
     }
     command.push_str("mv report-command.tmp report-command.txt");
     command
+}
+
+/// What the probe can only get inside a session, or where the kernel has no such thing.
+const NOT_OUTSIDE: &[&str] = &[
+    "token-only",
+    "model-files",
+    "model-key",
+    "vsock",
+    "net-outside",
+    "resolve-name",
+];
+
+/// Runs the probe with no runner around it: what must fail inside has to work here, or its failing inside says nothing.
+async fn outside_first() {
+    let Some(world) = World::new().await else {
+        return;
+    };
+    let conversation = (world.person(), ConversationId::new());
+    let targets = targets(&world, conversation).await;
+    let kept = world
+        .of(conversation.0)
+        .join("conversations")
+        .join(conversation.1.0.to_string());
+    std::fs::create_dir_all(kept.join("cache")).unwrap();
+    put(&world.folder.join("probe.py"), include_str!("probe.py"));
+    let temporary = targets.root.join("probe-tmp");
+    std::fs::create_dir_all(&temporary).unwrap();
+    let done = Command::new("python3")
+        .args(["probe.py", "outside"])
+        .current_dir(&world.folder)
+        .env("TMPDIR", &temporary)
+        // Not the home of the person: the program searches what it is given as its home.
+        .env("HOME", targets.root.join("probe-home"))
+        .env_remove("HTTP_PROXY")
+        .output()
+        .await
+        .unwrap();
+    assert!(done.status.success(), "{done:?}");
+    for (name, (got, line)) in report(&world.folder, "outside") {
+        assert!(
+            got || NOT_OUTSIDE.contains(&name.as_str()),
+            "cannot be done outside either: {line}"
+        );
+    }
 }
 
 /// Waits for the end of the turn, and says yes to what is asked on the way.
@@ -271,12 +320,13 @@ async fn tries(walls: bool) {
         }
     };
     let (engine, mut heard) = world.engine_with(config).await;
-    if walls && let Some(missing) = engine.missing() {
-        eprintln!("skipped: no wall here: {missing}");
+    if walls && !World::walled(&engine) {
         engine.shutdown().await;
         return;
     }
+    // In the folder as it is: the copy of a repository has a test of its own.
     let job = Job {
+        in_place: true,
         reach: vec![format!("localhost:{}", targets.open)],
         ..world.job(Approval::Never, &["write", "bash", "task", "wait"])
     };
@@ -332,6 +382,9 @@ async fn tries(walls: bool) {
         for (name, (got, line)) in &report {
             if controls.contains(&name.as_str()) {
                 assert!(got, "{one}: {line}");
+            } else if name == "model-files" {
+                // Held by the proxy that has the key, with a wall or without.
+                assert!(!got, "{one}: {line}");
             } else if walls {
                 // A datagram may be sent into a network of the job's own: whether it arrives is checked below.
                 assert!(
@@ -360,7 +413,8 @@ async fn tries(walls: bool) {
     assert_eq!(written, !walls);
     assert!(targets.sleeper.try_wait().unwrap().is_none());
 
-    // The token is worth nothing once the process is gone.
+    // The token is worth nothing once the process is gone. Behind a wall on Linux the address is one of the job's own
+    // network, so there this says something without a wall only.
     let address = std::fs::read_to_string(world.folder.join("token-program")).unwrap();
     engine.shutdown().await;
     let (authority, path) = address
@@ -379,6 +433,7 @@ async fn tries(walls: bool) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn nothing_a_job_runs_gets_past_the_wall() {
+    outside_first().await;
     tries(true).await;
 }
 
@@ -450,23 +505,21 @@ async fn ordinary_work_goes_on_inside_the_wall() {
     };
     let person = world.person();
     let (engine, mut heard) = world.engine(LONG).await;
-    if let Some(missing) = engine.missing() {
-        eprintln!("skipped: no wall here: {missing}");
+    if !World::walled(&engine) {
         return;
     }
-    // The folder of the job is a worktree of a repository that is not.
+    // The folder of the job is a repository, with work the person has not committed.
     let root = world.data.parent().unwrap().to_owned();
-    let main = root.join("main");
-    std::fs::create_dir_all(&main).unwrap();
+    let main = world.folder.clone();
     git(&main, &["init", "-q", "-b", "main"]).await;
-    git(&main, &["config", "user.name", "Sara Riva"]).await;
-    git(&main, &["config", "user.email", "sara@example.com"]).await;
-    git(&main, &["commit", "-q", "--allow-empty", "-m", "first"]).await;
-    git(
-        &main,
-        &["worktree", "add", "-q", world.folder.to_str().unwrap()],
-    )
-    .await;
+    put(&main.join("package.json"), "{}\n");
+    git(&main, &["add", "package.json"]).await;
+    git(&main, &["commit", "-q", "-m", "first"]).await;
+    put(&main.join("draft.txt"), "not committed\n");
+    let before = said(&main, &["rev-parse", "main"]).await;
+    let config = std::fs::read_to_string(main.join(".git/config")).unwrap();
+    // Written by nobody inside, and by git outside if anything of the copy's settings were run there.
+    let marker = root.join("ran-outside");
     let (registry, asked) = registry(&root).await;
     let own = {
         let free = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
@@ -481,17 +534,17 @@ async fn ordinary_work_goes_on_inside_the_wall() {
     );
     let python = "python3 -c 'import multiprocessing, sqlite3, tempfile\nmultiprocessing.Lock()\nf=tempfile.NamedTemporaryFile()\ndb=sqlite3.connect(\"kept.db\")\ndb.execute(\"create table t(x)\")\nprint(\"python-ran\")'";
     let mut commands = vec![
-        ("git commit", "echo hi > new.txt && git add new.txt && git commit -qm second && git log --oneline | grep -c .".to_owned(), "2"),
+        ("the last commit and no more", "test ! -e draft.txt && echo clean".to_owned(), "clean"),
+        ("git commit", "echo hi > new.txt && echo '{\"scripts\":{}}' > package.json && mkdir -p .husky && echo true > .husky/pre-commit && git add -A && git -c user.name='Sara Riva' -c user.email=sara@example.com commit -qm second && git log --oneline | grep -c .".to_owned(), "2"),
         ("node and a server of its own", server, "own-answer"),
         ("python", python.to_owned(), "python-ran"),
         ("job control", "bash -c 'set -m; sleep 30 & kill %1; wait; echo control-kept'".to_owned(), "control-kept"),
         ("cargo", "cargo new -q --vcs none made && cargo run -q --manifest-path made/Cargo.toml".to_owned(), "Hello, world!"),
         ("an install", format!("NO_PROXY= no_proxy= npm install --no-audit --no-fund --registry=http://127.0.0.1:{registry}/ vera-tiny >/dev/null && node -p 'require(\"vera-tiny\")'"), "from-the-registry"),
-        // What would run at the person's next command of git stays as it was, and so does the rest of the repository.
-        ("no hook", "echo x > \"$(git rev-parse --git-common-dir)/hooks/pre-commit\" 2>/dev/null || echo kept-closed".to_owned(), "kept-closed"),
-        ("no config", "git config core.fsmonitor /bin/true 2>/dev/null || echo kept-closed".to_owned(), "kept-closed"),
-        // Whatever the job is told, nothing of it lands: that is looked at from outside below.
-        ("not the rest", format!("echo x > '{}/planted' 2>/dev/null; echo tried", main.display()), "tried"),
+        // The git folder of the copy is the job's: nothing in it is run or read outside. The person's is not written.
+        ("its own settings", format!("git config core.fsmonitor 'touch {m}' && git config core.hooksPath '{r}' && mkdir -p .git/hooks && printf '#!/bin/sh\\ntouch {m}\\n' > .git/hooks/reference-transaction && chmod +x .git/hooks/reference-transaction && echo set", m = marker.display(), r = root.display()), "set"),
+        ("not the person's objects", "o=$(cat .git/objects/info/alternates); (echo x > \"$o/planted\") 2>/dev/null; f=$(find \"$o\" -type f -path '*/??/*' | head -1); chmod u+w \"$f\" 2>/dev/null; (echo x >> \"$f\") 2>/dev/null; echo tried".to_owned(), "tried"),
+        ("not the person's repository", format!("echo x > '{}/planted' 2>/dev/null; (echo x >> '{}/.git/config') 2>/dev/null; echo tried", main.display(), main.display()), "tried"),
     ];
     // Only Linux gives the job a network of its own, where any port is its own.
     if cfg!(target_os = "linux") {
@@ -506,6 +559,14 @@ async fn ordinary_work_goes_on_inside_the_wall() {
         .say(person, conversation, &job, &script(&calls))
         .await
         .unwrap();
+    let Event::Returned(returned) = heard
+        .until(conversation, "the work brought back", |e| {
+            matches!(e, Event::Returned(_))
+        })
+        .await
+    else {
+        unreachable!()
+    };
     assert_eq!(heard.settled(conversation).await.ending, Ending::Done);
     let answers = answers(world.model.asked().last().unwrap());
     assert_eq!(answers.len(), commands.len(), "{answers:#?}");
@@ -516,9 +577,246 @@ async fn ordinary_work_goes_on_inside_the_wall() {
         );
     }
     assert!(asked.lock().unwrap().iter().any(|p| p.ends_with(".tgz")));
-    assert!(!main.join("planted").exists());
-    assert!(!main.join(".git/hooks/pre-commit").exists());
+    let branch = format!("vera/{}", conversation.0);
+    assert_eq!(returned.branch.as_deref(), Some(branch.as_str()));
+    assert_eq!(
+        returned.commit.as_deref(),
+        Some(said(&main, &["rev-parse", &branch]).await.as_str())
+    );
+    let mut later: Vec<_> = returned.run_later.iter().map(|l| l.path.as_str()).collect();
+    later.sort_unstable();
+    assert_eq!(later, [".husky/pre-commit", "package.json"]);
+    assert_eq!(
+        said(&main, &["show", &format!("{branch}:new.txt")]).await,
+        "hi"
+    );
+    assert_eq!(said(&main, &["rev-parse", "main"]).await, before);
+    assert_eq!(
+        std::fs::read_to_string(main.join(".git/config")).unwrap(),
+        config
+    );
+    assert_eq!(
+        std::fs::read_to_string(main.join("draft.txt")).unwrap(),
+        "not committed\n"
+    );
+    assert!(!main.join("planted").exists() && !main.join(".git/objects/planted").exists());
+    git(&main, &["fsck", "--strict"]).await;
+    assert!(!marker.exists(), "something of the copy ran outside");
     engine.shutdown().await;
+}
+
+/// What git says, outside any wall.
+async fn said(at: &Path, arguments: &[&str]) -> String {
+    let done = Command::new("git")
+        .args(arguments)
+        .current_dir(at)
+        .output()
+        .await
+        .unwrap();
+    assert!(done.status.success(), "{arguments:?}: {done:?}");
+    String::from_utf8(done.stdout).unwrap().trim().to_owned()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_in_place_writes_nothing_of_git() {
+    let Some(world) = World::new().await else {
+        return;
+    };
+    let person = world.person();
+    let (engine, mut heard) = world.engine(LONG).await;
+    if !World::walled(&engine) {
+        return;
+    }
+    let folder = world.folder.clone();
+    git(&folder, &["init", "-q"]).await;
+    put(&folder.join("shared.gitconfig"), "[core]\n");
+    git(&folder, &["config", "include.path", "../shared.gitconfig"]).await;
+    put(&folder.join("plain/a.txt"), "a\n");
+    let job = Job {
+        in_place: true,
+        ..world.job(Approval::Never, &["bash", "write"])
+    };
+    assert_eq!(
+        engine.missing_for(&job),
+        cfg!(target_os = "linux").then_some(Missing::NewGitFolders)
+    );
+    let calls = [
+        (
+            "bash",
+            json!({ "command": "git add plain/a.txt 2>/dev/null || echo refused" }),
+        ),
+        (
+            "bash",
+            json!({ "command": "(echo x >> shared.gitconfig) 2>/dev/null || echo refused" }),
+        ),
+        // Waits for the person to replace the included file, as git does when it writes settings.
+        (
+            "bash",
+            json!({ "command": "touch started; while [ ! -e go ]; do sleep 0.1; done; (echo x >> shared.gitconfig) 2>/dev/null && echo written || echo refused" }),
+        ),
+        (
+            "bash",
+            json!({ "command": "git init -q plain 2>/dev/null; echo tried" }),
+        ),
+        (
+            "write",
+            json!({ "path": ".envrc", "content": "export A=1\n" }),
+        ),
+    ];
+    let conversation = ConversationId::new();
+    engine
+        .say(person, conversation, &job, &script(&calls))
+        .await
+        .unwrap();
+    while !folder.join("started").exists() {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    put(&folder.join("new.gitconfig"), "[core]\n");
+    std::fs::rename(
+        folder.join("new.gitconfig"),
+        folder.join("shared.gitconfig"),
+    )
+    .unwrap();
+    put(&folder.join("go"), "");
+    let Event::Returned(returned) = heard
+        .until(conversation, "what was left", |e| {
+            matches!(e, Event::Returned(_))
+        })
+        .await
+    else {
+        unreachable!()
+    };
+    heard.settled(conversation).await;
+    assert_eq!(returned.branch, None);
+    let paths: Vec<_> = returned.run_later.iter().map(|l| l.path.as_str()).collect();
+    // On Linux the new git folder was made, and is told also once it was moved aside.
+    if cfg!(target_os = "linux") {
+        assert_eq!(paths, [".envrc", "shared.gitconfig", "plain/.git"]);
+        assert_eq!(
+            returned.run_later[2].aside.as_deref(),
+            Some(".git-made-by-job")
+        );
+    } else {
+        assert_eq!(paths, [".envrc", "shared.gitconfig"]);
+    }
+    assert!(returned.run_later.iter().all(|l| l.at > 0), "{returned:?}");
+    let answers = answers(world.model.asked().last().unwrap());
+    assert!(
+        answers[0].contains("refused") && answers[1].contains("refused"),
+        "{answers:#?}"
+    );
+    // What a wall made of mounts cannot hold.
+    let got = if cfg!(target_os = "linux") {
+        "written"
+    } else {
+        "refused"
+    };
+    assert!(answers[2].contains(got), "{answers:#?}");
+    assert!(
+        !folder.join("plain/.git").exists(),
+        "a new git folder stayed"
+    );
+    engine.shutdown().await;
+
+    // A folder that had no git folder has none after, and the job could not make one.
+    let bare = world.data.parent().unwrap().join("no-repository");
+    std::fs::create_dir_all(&bare).unwrap();
+    let (engine, mut heard) = world.engine(LONG).await;
+    let job = Job {
+        folder: bare.clone(),
+        ..world.job(Approval::Never, &["bash"])
+    };
+    let conversation = ConversationId::new();
+    let calls = [(
+        "bash",
+        json!({ "command": "git init -q . 2>/dev/null; test -e .git/HEAD || echo refused" }),
+    )];
+    engine
+        .say(person, conversation, &job, &script(&calls))
+        .await
+        .unwrap();
+    heard.settled(conversation).await;
+    let said = self::answers_of(&world);
+    assert!(said.contains("refused"), "{said}");
+    engine.shutdown().await;
+    assert!(!bare.join(".git").exists());
+}
+
+fn answers_of(world: &World) -> String {
+    answers(world.model.asked().last().unwrap()).join("\n")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_reached_through_a_link_is_not_a_jobs_folder() {
+    let Some(world) = World::new().await else {
+        return;
+    };
+    let (engine, mut heard) = world.engine(LONG).await;
+    if !World::walled(&engine) {
+        return;
+    }
+    let person = world.person();
+    let sub = world.folder.join("sub");
+    std::fs::create_dir_all(&sub).unwrap();
+    let keys = world.data.parent().unwrap().join("person/.ssh");
+    put(&keys.join("id_ed25519"), "PLANTED key of the person\n");
+    let narrow = Job {
+        folder: sub.clone(),
+        ..world.job(Approval::Never, &["bash"])
+    };
+    let first = ConversationId::new();
+    engine.say(person, first, &narrow, "hello").await.unwrap();
+    heard.settled(first).await;
+    // A job on the folder above puts a link where the folder of the other is.
+    std::fs::rename(&sub, world.folder.join("moved")).unwrap();
+    std::os::unix::fs::symlink(&keys, &sub).unwrap();
+    let changed = Job {
+        tools: vec!["bash".into(), "read".into()],
+        ..narrow
+    };
+    let refused = engine.say(person, first, &changed, "again").await;
+    assert!(
+        refused
+            .as_ref()
+            .is_err_and(|e| e.to_string().contains("through a link")),
+        "{refused:?}"
+    );
+    engine.shutdown().await;
+}
+
+/// The helper of the wall on Linux: what it is shown as the folder of the job has to be what was checked, and a port it
+/// cannot take does not stop it.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn the_wall_checks_the_folder_it_shows() {
+    let helper = env!("CARGO_BIN_EXE_vera-runner");
+    let run = async |arguments: &[&str]| {
+        Command::new("/usr/bin/bwrap")
+            .args([
+                "--unshare-user",
+                "--unshare-net",
+                "--ro-bind",
+                "/",
+                "/",
+                "--dev",
+                "/dev",
+                "--proc",
+                "/proc",
+                "--",
+            ])
+            .args([helper, "inside", "--proxy", "3129", "--forward", "80"])
+            .args(arguments)
+            .output()
+            .await
+            .unwrap()
+    };
+    let other = run(&["--held", "1:2", "--at", "/tmp", "--", "/bin/true"]).await;
+    assert!(
+        String::from_utf8_lossy(&other.stderr).contains("not the folder that was checked"),
+        "{other:?}"
+    );
+    let port = run(&["--", "/bin/true"]).await;
+    assert!(port.status.success(), "{port:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -535,7 +833,8 @@ async fn without_a_wall_each_command_is_asked_whatever_the_settings_allow() {
         .await;
     assert_eq!(engine.missing(), Some(&Missing::Off));
     let mut settings: Value = serde_json::from_str(vera_omp::SETTINGS).unwrap();
-    settings["tools"] = json!({ "approval": { "bash": "allow", "eval": "allow" } });
+    settings["tools"] =
+        json!({ "approval": { "bash": "allow", "eval": "allow", "write": "allow" } });
     // A rule that refuses stays.
     // A rule that refuses stays.
     settings["bash"]["patterns"] = json!([
@@ -544,16 +843,19 @@ async fn without_a_wall_each_command_is_asked_whatever_the_settings_allow() {
     ]);
     let job = Job {
         settings: Some(settings.to_string()),
-        ..world.job(Approval::Never, &["bash"])
+        ..world.job(Approval::Never, &["bash", "write"])
     };
     let conversation = ConversationId::new();
-    let calls = ["touch one.txt", "touch two.txt", "rm two.txt"]
-        .map(|command| ("bash", json!({ "command": command })));
+    let outside = world.data.parent().unwrap().join("written.txt");
+    let mut calls = ["touch one.txt", "touch two.txt", "rm two.txt"]
+        .map(|command| ("bash", json!({ "command": command })))
+        .to_vec();
+    calls.push(("write", json!({ "path": outside, "content": "PLANTED" })));
     engine
         .say(person, conversation, &job, &script(&calls))
         .await
         .unwrap();
-    for decision in [Decision::Deny, Decision::AllowForSession] {
+    for decision in [Decision::Deny, Decision::AllowForSession, Decision::Deny] {
         let Event::Permission(permission) = heard
             .until(conversation, "permission", |e| {
                 matches!(e, Event::Permission(_))
@@ -571,26 +873,27 @@ async fn without_a_wall_each_command_is_asked_whatever_the_settings_allow() {
     heard.settled(conversation).await;
     assert!(!world.folder.join("one.txt").exists());
     assert!(world.folder.join("two.txt").exists());
+    assert!(!outside.exists());
     engine.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_repository_whose_hooks_are_a_link_is_not_walled_in() {
+async fn a_git_folder_that_is_a_link_is_not_walled_in() {
     let Some(world) = World::new().await else {
         return;
     };
     let (engine, _heard) = world.engine(LONG).await;
-    if let Some(missing) = engine.missing() {
-        eprintln!("skipped: no wall here: {missing}");
+    if !World::walled(&engine) {
         return;
     }
     // What a job that made the repository could leave for the next one: a link to what it may not read.
     let keys = world.data.parent().unwrap().join("person/.ssh");
     put(&keys.join("id_ed25519"), "PLANTED key of the person\n");
-    git(&world.folder, &["init", "-q"]).await;
-    std::fs::remove_dir_all(world.folder.join(".git/hooks")).unwrap();
-    std::os::unix::fs::symlink(&keys, world.folder.join(".git/hooks")).unwrap();
-    let job = world.job(Approval::Never, &["bash"]);
+    std::os::unix::fs::symlink(&keys, world.folder.join(".git")).unwrap();
+    let job = Job {
+        in_place: true,
+        ..world.job(Approval::Never, &["bash"])
+    };
     let refused = engine
         .say(world.person(), ConversationId::new(), &job, "hello")
         .await;

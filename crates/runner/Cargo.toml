@@ -35,6 +35,6 @@ libc = "0.2"
 # The calls of the kernel that no namespace holds: a filter is the one way, and this builds it without unsafe code.
 seccompiler.workspace = true
 
-[target.'cfg(unix)'.dev-dependencies]
-# Whether a process is still there.
-rustix = { version = "1", features = ["process"] }
+[target.'cfg(unix)'.dependencies]
+# Folders opened without following links, and the limits of a process, without unsafe code.
+rustix = { version = "1", features = ["fs", "process"] }

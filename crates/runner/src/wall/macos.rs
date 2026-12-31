@@ -78,11 +78,11 @@ const ALWAYS: &str = r##"(version 1)
     "kern.secure_kernel" "kern.tcsm_available" "kern.tcsm_enable" "kern.usrstack" "kern.usrstack64"
     "kern.version" "kern.willshutdown" "vm.loadavg" "sysctl.proc_cputype" "sysctl.proc_native"
     "sysctl.proc_translated" "security.mac.lockdown_mode_state"))
-; Who the user is, whether a certificate holds, and the log. No keychain, no Apple events, no pasteboard, no window.
+; Who the user is, and the log. No keychain, no Apple events, no pasteboard, no window. Not "trustd": it fetches the
+; addresses a certificate names, outside any sandbox.
 (allow mach-lookup
   (global-name "com.apple.system.opendirectoryd.libinfo")
   (global-name "com.apple.system.opendirectoryd.membership")
-  (global-name "com.apple.trustd.agent")
   (global-name "com.apple.system.notification_center")
   (global-name "com.apple.system.logger"))
 (allow ipc-posix-sem)
@@ -133,6 +133,14 @@ pub(crate) fn profile(allowed: &Allowed, network: &Network) -> String {
         &allowed.write,
     );
     rule(&mut profile, "deny file-write*", "subpath", &allowed.keep);
+    if let Some(folder) = &allowed.no_git {
+        profile.push_str(&format!(
+            "(deny file-write* (require-all (subpath {}) (regex #\"/\\.[Gg][Ii][Tt](/|$)\")))\n",
+            quoted(folder)
+        ));
+    }
+    // The same files by their other path.
+    profile.push_str("(deny file-read* (subpath \"/System/Volumes/Data\"))\n");
     // A folder the job may write in stays where it is: moved away, a link could take its place.
     rule(
         &mut profile,

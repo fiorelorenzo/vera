@@ -4,6 +4,7 @@
 //!
 //! The rules on the arguments of the tools, in `vera-omp`, stay in front of it.
 
+mod git;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
@@ -12,19 +13,28 @@ mod proxy;
 mod rules;
 
 use crate::engine::{Error, Job};
+use git::{Copy, Entry, Survey};
 use proxy::{Gate, Listener, Proxy};
 use rules::Rules;
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::BTreeMap,
     ffi::OsString,
     hash::{DefaultHasher, Hash, Hasher},
     io,
     path::{Path, PathBuf},
     process::Stdio,
+    sync::{Mutex, PoisonError},
     time::Duration,
 };
-use tokio::{net::TcpListener, process::Command, time::timeout};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::TcpListener,
+    process::Command,
+    time::timeout,
+};
 use uuid::Uuid;
+use vera_omp::{Later, Returned};
 
 #[cfg(target_os = "linux")]
 pub use linux::inside;
@@ -52,6 +62,12 @@ pub enum Missing {
     System { system: String },
     #[error("the wall was turned off")]
     Off,
+    /// Linux, a job in place: it cannot write in the git folders that are there, and a new one deeper in the folder is
+    /// moved out of git's sight after each step instead of being refused. A job on a copy has neither limit.
+    #[error(
+        "in a folder as it is, a new git folder is moved aside after it appears and not refused"
+    )]
+    NewGitFolders,
 }
 
 /// The folders a wall opens.
@@ -65,6 +81,12 @@ struct Allowed {
     keep: Vec<PathBuf>,
     /// Folders inside what is written that cannot be moved away, so that what is kept in them stays.
     pinned: Vec<PathBuf>,
+    /// The folder of a job in place: nothing named `.git` in it is written, at any depth, there or not.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    no_git: Option<PathBuf>,
+    /// The folder of the job, with what it is on the disk, held since it was checked.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    held: Option<(Entry, PathBuf)>,
 }
 
 struct Network {
@@ -116,6 +138,11 @@ pub(crate) struct Ground {
     omp: PathBuf,
     /// The home of the user of the runner.
     home: Option<PathBuf>,
+    /// The name and the email of that user, and nothing else of their settings of git.
+    identity: Vec<(&'static str, String)>,
+    /// What goes in front of a wall to bound the memory and the processes of a job, where the system does that.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    limits: Vec<OsString>,
     /// Where the short folders of each process are made, and how their names begin.
     temporary: PathBuf,
     prefix: String,
@@ -126,16 +153,285 @@ pub(crate) struct Place {
     pub home: PathBuf,
     pub work: PathBuf,
     pub saved: PathBuf,
+    /// Where the job works: its folder, or its copy of the repository there.
+    pub folder: PathBuf,
+    /// What the agent is told of where it works.
+    pub told: String,
     pub models: Option<String>,
     pub wall: Vec<OsString>,
     pub env: Vec<(&'static str, OsString)>,
     pub walled: bool,
-    _proxy: Proxy,
+    /// Runner's own, beside what the job writes.
+    conversation: PathBuf,
+    watched: tokio::sync::Mutex<Watched>,
+    /// What is still to be undone in a folder worked in place.
+    left: Mutex<Option<InPlace>>,
+    /// Git folders moved aside and not yet told.
+    moved: Mutex<Vec<Later>>,
+    _held: Option<std::fs::File>,
+    proxy: Proxy,
     made: Vec<PathBuf>,
+}
+
+/// How what the job does to git and to the files that run later is followed.
+enum Watched {
+    Copy(Box<Copy>),
+    Folder(Survey),
+}
+
+/// A folder a job works in as it is, behind a wall: what of git is in it when the process starts.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct InPlace {
+    folder: PathBuf,
+    known: Vec<Entry>,
+    /// The empty `.git` the runner put at the root of a folder that had none.
+    put: Option<Entry>,
+}
+
+impl InPlace {
+    /// Moves aside what appeared, on the system that cannot refuse it.
+    fn sweep(&self) -> Vec<Later> {
+        if cfg!(target_os = "linux") {
+            git::sweep(&self.folder, &self.known)
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// Gives what it moved aside.
+    fn end(&self) -> Vec<Later> {
+        let moved = self.sweep();
+        if let Some(put) = self.put {
+            let mut shown = shown();
+            let others = shown.get_mut(&put).map(|n| {
+                *n = n.saturating_sub(1);
+                *n
+            });
+            // Another job in the same folder may still be behind a wall that shows it.
+            if others.is_none_or(|n| n == 0) {
+                shown.remove(&put);
+                let root = self.folder.join(".git");
+                if git::entry(&root) == Some(put) {
+                    // Only an empty one goes.
+                    let _ = std::fs::remove_dir(root);
+                }
+            }
+        }
+        moved
+    }
+}
+
+/// The empty `.git` folders the runner put at the root of folders, with how many jobs each is shown to.
+fn shown() -> std::sync::MutexGuard<'static, BTreeMap<Entry, usize>> {
+    static SHOWN: Mutex<BTreeMap<Entry, usize>> = Mutex::new(BTreeMap::new());
+    SHOWN.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn read_moved(record: &Path) -> Vec<Later> {
+    std::fs::read(record)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+/// Keeps what was moved aside, to be told with what the next turn returns.
+fn keep_moved(conversation: &Path, moved: Vec<Later>) {
+    if moved.is_empty() {
+        return;
+    }
+    let record = conversation.join("moved.json");
+    let mut all = read_moved(&record);
+    all.extend(moved);
+    if let Ok(bytes) = serde_json::to_vec(&all) {
+        let _ = std::fs::write(record, bytes);
+    }
+}
+
+impl Place {
+    /// A command run inside the wall of the job, with what a command of the job has around it.
+    fn inside(&self, program: &Path) -> Command {
+        let mut command = match self.wall.split_first() {
+            Some((wall, arguments)) => {
+                let mut command = Command::new(wall);
+                command.args(arguments).arg(program);
+                command
+            }
+            None => Command::new(program),
+        };
+        command.env_clear();
+        if let Some(path) = std::env::var_os("PATH") {
+            command.env("PATH", path);
+        }
+        command
+            .env("HOME", &self.home)
+            .envs(self.env.iter().map(|(name, value)| (name, value)))
+            .current_dir(&self.folder)
+            .stdin(Stdio::null())
+            .kill_on_drop(true);
+        command
+    }
+
+    /// Makes the files of a new copy be there, by git inside the wall.
+    pub(crate) async fn ready(&self) -> Result<(), Error> {
+        if !matches!(*self.watched.lock().await, Watched::Copy(_))
+            || self.folder.join(".git/index").symlink_metadata().is_ok()
+        {
+            return Ok(());
+        }
+        let out = self
+            .inside(Path::new(git::GIT))
+            .args(["reset", "--quiet", "--hard"])
+            .output()
+            .await?;
+        if out.status.success() {
+            Ok(())
+        } else {
+            Err(wrong(format!(
+                "the copy of the repository could not be made: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            )))
+        }
+    }
+
+    /// Moves aside the git folders that appeared in a folder worked in place.
+    pub(crate) fn sweep(&self) {
+        let left = self.left.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(left) = left.as_ref() {
+            let moved = left.sweep();
+            self.moved
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .extend(moved);
+        }
+    }
+
+    /// What the job has done that the person has to know before taking it: the commits of a copy, brought into their
+    /// repository, and the files that run later which it changed.
+    pub(crate) async fn returned(&self) -> Result<Option<Returned>, Error> {
+        self.sweep();
+        // What was moved as the last process of this conversation ended is told now.
+        let record = self.conversation.join("moved.json");
+        let mut moved = read_moved(&record);
+        let _ = std::fs::remove_file(&record);
+        moved.append(&mut self.moved.lock().unwrap_or_else(PoisonError::into_inner));
+        let mut watched = self.watched.lock().await;
+        let returned = match &mut *watched {
+            Watched::Copy(copy) => {
+                let bundle = self.conversation.join("returned.bundle");
+                if !self.bundle(copy, &bundle).await? {
+                    None
+                } else {
+                    let received = copy.receive(&bundle).await;
+                    let _ = tokio::fs::remove_file(&bundle).await;
+                    received?.map(|(commit, run_later)| Returned {
+                        branch: Some(copy.branch().to_owned()),
+                        commit: Some(commit),
+                        run_later,
+                    })
+                }
+            }
+            Watched::Folder(before) => {
+                let mut now = git::survey(&self.folder);
+                now.track(&self.folder, before.included.clone());
+                let mut run_later = before.changed(&now);
+                *before = now;
+                run_later.extend(moved);
+                (!run_later.is_empty()).then_some(Returned {
+                    branch: None,
+                    commit: None,
+                    run_later,
+                })
+            }
+        };
+        Ok(returned)
+    }
+
+    /// Writes into `to` the bundle git makes of the copy, inside the wall. Nothing when there is no new commit.
+    async fn bundle(&self, copy: &Copy, to: &Path) -> Result<bool, Error> {
+        let mut made = self
+            .inside(Path::new(git::GIT))
+            .args([
+                "-c",
+                "core.hooksPath=/dev/null",
+                "-c",
+                "core.fsmonitor=false",
+            ])
+            .args(copy.bundle())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let (Some(mut out), Some(mut err)) = (made.stdout.take(), made.stderr.take()) else {
+            return Err(wrong("git could not be read"));
+        };
+        let _ = tokio::fs::remove_file(to).await;
+        let mut file = tokio::fs::File::create_new(to).await?;
+        let read = async {
+            let mut buffer = vec![0; 64 * 1024];
+            let mut size = 0;
+            let errors = async {
+                let mut said = Vec::new();
+                (&mut err).take(4096).read_to_end(&mut said).await?;
+                tokio::io::copy(&mut err, &mut tokio::io::sink()).await?;
+                io::Result::Ok(said)
+            };
+            let bytes = async {
+                loop {
+                    let read = out.read(&mut buffer).await?;
+                    if read == 0 {
+                        break;
+                    }
+                    size += read as u64;
+                    if size > git::BUNDLE {
+                        return Err(io::Error::other(
+                            "the commits of the job are too large to take",
+                        ));
+                    }
+                    file.write_all(&buffer[..read]).await?;
+                }
+                file.flush().await
+            };
+            let (said, ()) = tokio::try_join!(errors, bytes)?;
+            io::Result::Ok((made.wait().await?, said))
+        };
+        let (status, said) = timeout(Duration::from_secs(600), read)
+            .await
+            .map_err(|_| wrong("git did not finish the bundle of the job"))??;
+        if status.success() {
+            return Ok(true);
+        }
+        let _ = tokio::fs::remove_file(to).await;
+        let said = String::from_utf8_lossy(&said);
+        if said.contains("empty bundle") {
+            Ok(false)
+        } else {
+            Err(wrong(format!(
+                "the commits of the job could not be read: {}",
+                said.trim()
+            )))
+        }
+    }
+
+    /// Ends the proxy and what the place does to the folder of the job, once its processes are gone.
+    pub(crate) fn finish(&self) {
+        self.proxy.stop();
+        let left = self
+            .left
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some(left) = left {
+            let mut moved =
+                std::mem::take(&mut *self.moved.lock().unwrap_or_else(PoisonError::into_inner));
+            moved.extend(left.end());
+            keep_moved(&self.conversation, moved);
+            let _ = std::fs::remove_file(self.conversation.join("in-place.json"));
+        }
+    }
 }
 
 impl Drop for Place {
     fn drop(&mut self) {
+        self.finish();
         for folder in &self.made {
             // What stays is in nobody's way, and the next start of the runner takes it.
             let _ = std::fs::remove_dir_all(folder);
@@ -143,7 +439,19 @@ impl Drop for Place {
     }
 }
 
-/// The program `name` of the `PATH`.
+/// Whether a program or a folder of the system is one only an administrator writes.
+fn trusted(path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        path.metadata()
+            .is_ok_and(|m| m.uid() == 0 && m.mode() & 0o022 == 0)
+    }
+    #[cfg(not(unix))]
+    path.is_file()
+}
+
+/// The program `name` of the `PATH`: for omp, which the runner is told of.
 fn on_path(name: &str) -> Option<PathBuf> {
     std::env::split_paths(&std::env::var_os("PATH")?)
         .map(|folder| folder.join(name))
@@ -185,6 +493,8 @@ impl Ground {
             developer: developer().await,
             omp,
             home: std::env::var_os("HOME").and_then(|h| Path::new(&h).canonicalize().ok()),
+            identity: git::identity().await,
+            limits: limits().await,
             temporary,
             prefix,
         };
@@ -192,8 +502,31 @@ impl Ground {
         Ok(ground)
     }
 
+    /// The program itself, with no link on the way to it.
+    pub(crate) fn omp(&self) -> &Path {
+        &self.omp
+    }
+
     pub(crate) fn missing(&self) -> Option<&Missing> {
         self.missing.as_ref()
+    }
+
+    /// Whether `job` works on a copy of the repository in its folder: the way of a job on one, unless it was chosen
+    /// otherwise. Without a wall a copy holds nothing, and each command and write is asked in the folder itself.
+    fn copies(&self, folder: &Path, job: &Job) -> bool {
+        self.missing.is_none()
+            && !job.in_place
+            && trusted(Path::new(git::GIT))
+            && git::is_repository(folder)
+    }
+
+    /// What `job` is held by less than the walls of this computer give, for the app to show.
+    pub(crate) fn missing_for(&self, job: &Job) -> Option<Missing> {
+        if self.missing.is_some() {
+            return self.missing.clone();
+        }
+        (cfg!(target_os = "linux") && !self.copies(&job.folder, job))
+            .then_some(Missing::NewGitFolders)
     }
 
     /// Makes a wall around a program that does nothing, as one of a job is made.
@@ -220,6 +553,8 @@ impl Ground {
             model: None,
             tools: Vec::new(),
             reach: Vec::new(),
+            branch: None,
+            in_place: true,
             approval: vera_omp::Approval::Always,
         };
         let place = match self.place(&scratch, &job).await {
@@ -230,18 +565,26 @@ impl Ground {
         let Some((wall, arguments)) = place.wall.split_first() else {
             return Ok(None);
         };
+        // A program runs inside, and a file of the runner's that is not opened to it cannot be read.
+        let canary = scratch.join("canary");
+        std::fs::write(&canary, "outside the wall")?;
         let run = Command::new(wall)
             .args(arguments)
-            .arg(if cfg!(target_os = "macos") {
-                "/usr/bin/true"
-            } else {
-                "/bin/true"
-            })
+            .args([
+                "/bin/sh",
+                "-c",
+                "/bin/cat \"$1\" >/dev/null 2>&1 && exit 3; exit 0",
+                "sh",
+            ])
+            .arg(&canary)
             .stdin(Stdio::null())
             .kill_on_drop(true)
             .output();
         let why = match timeout(Duration::from_secs(30), run).await {
             Ok(Ok(output)) if output.status.success() => None,
+            Ok(Ok(output)) if output.status.code() == Some(3) => {
+                Some("it let a file outside the wall be read".to_owned())
+            }
             Ok(Ok(output)) => Some(String::from_utf8_lossy(&output.stderr).trim().to_owned()),
             Ok(Err(error)) => Some(error.to_string()),
             Err(_) => Some("it did not answer".to_owned()),
@@ -314,6 +657,19 @@ impl Ground {
             .folder
             .canonicalize()
             .map_err(|e| wrong(format!("there is no folder {}: {e}", job.folder.display())))?;
+        // A link put where the folder of a job was would open what it leads to.
+        if folder != job.folder {
+            return Err(wrong(format!(
+                "{} is reached through a link: a job is given the folder itself",
+                job.folder.display()
+            )));
+        }
+        if folder
+            .components()
+            .any(|c| c.as_os_str().eq_ignore_ascii_case(".git"))
+        {
+            return Err(wrong("a job cannot work inside a git folder"));
+        }
         let holds = [self.home.as_deref(), Some(&*self.temporary)]
             .into_iter()
             .flatten()
@@ -352,6 +708,14 @@ impl Ground {
             private(&blobs)?;
         }
         link(&blobs, &home.join("agent/blobs"))?;
+        // What a process that was not ended in order left in a folder it worked in.
+        let record = conversation.join("in-place.json");
+        if let Ok(bytes) = std::fs::read(&record) {
+            if let Ok(left) = serde_json::from_slice::<InPlace>(&bytes) {
+                keep_moved(conversation, left.end());
+            }
+            std::fs::remove_file(&record)?;
+        }
 
         // While the probe makes its own, nothing is missing yet.
         let walled = self.missing.is_none();
@@ -418,12 +782,116 @@ impl Ground {
             env.push((linux::TOKEN, token.clone().into()));
         }
 
+        env.extend(
+            self.identity
+                .iter()
+                .map(|(name, value)| (*name, value.into())),
+        );
+
+        let copy = if self.copies(&folder, job) {
+            let branch = job.branch.clone().unwrap_or_else(|| {
+                let name = conversation
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy();
+                format!("vera/{name}")
+            });
+            Some(Copy::of(&folder, conversation, &branch).await?)
+        } else {
+            None
+        };
+        let works = copy.as_ref().map_or(&folder, |c| &c.at).clone();
+        // Held from here to the moment the wall shows it, and checked there.
+        let held = std::fs::File::open(&works)?;
+        let mut left = None;
+        let (watched, told) = match &copy {
+            Some(copy) => (
+                Watched::Copy(Box::new(copy.clone())),
+                format!(
+                    "You work in a copy of the repository, on the branch {}, made from its last commit: what the person had not committed is not in it. Commit your work: your commits are what comes back to them.",
+                    copy.branch()
+                ),
+            ),
+            None => {
+                let mut survey = git::survey(&works);
+                survey.follow(&works).await;
+                (
+                    Watched::Folder(survey),
+                    if walled {
+                        "You work in the folder as it is. Nothing of git can be written here, so you cannot commit: say so when a commit is asked.".to_owned()
+                    } else {
+                        String::new()
+                    },
+                )
+            }
+        };
         let wall = if walled {
-            let allowed = self.allowed(&folder, &[&saved, &cache, &home], &work, &temporary)?;
+            let mut allowed = self.allowed(&works, &[&saved, &cache, &home], &work, &temporary)?;
+            allowed.held = git::entry(&works).map(|entry| (entry, works.clone()));
+            match (&copy, &watched) {
+                (Some(copy), _) => allowed.read.extend(copy.shared.clone()),
+                (None, Watched::Folder(survey)) => {
+                    let mut in_place = InPlace {
+                        folder: works.clone(),
+                        known: Vec::new(),
+                        put: None,
+                    };
+                    let mut kept: Vec<_> = survey.gits.clone();
+                    // Most prompts and editors look at the root first: there is always one there that is not the job's.
+                    let root = works.join(".git");
+                    if cfg!(target_os = "linux") {
+                        let mut shown = shown();
+                        if root.symlink_metadata().is_err() {
+                            private(&root)?;
+                            if let Some(put) = git::entry(&root) {
+                                shown.insert(put, 1);
+                                in_place.put = Some(put);
+                            }
+                            kept.push(root);
+                        } else if let Some(put) = git::entry(&root)
+                            && let Some(jobs) = shown.get_mut(&put)
+                        {
+                            // Put there for another job in this folder.
+                            *jobs += 1;
+                            in_place.put = Some(put);
+                        }
+                    }
+                    kept.extend(survey.included.iter().cloned());
+                    in_place.known = kept.iter().filter_map(|p| git::entry(p)).collect();
+                    for path in &kept {
+                        // A wall holds what is there, not where a link leads or whether the link stays.
+                        if path.is_symlink() {
+                            return Err(wrong(format!(
+                                "{} is a link: what git would read there cannot be kept from the job",
+                                path.display()
+                            )));
+                        }
+                        allowed.pinned.extend(
+                            path.ancestors()
+                                .skip(1)
+                                .take_while(|a| *a != works && a.starts_with(&works))
+                                .map(Path::to_owned),
+                        );
+                    }
+                    std::fs::write(&record, serde_json::to_vec(&in_place).map_err(wrong)?)?;
+                    left = Some(in_place);
+                    allowed.pinned.sort_unstable();
+                    allowed.pinned.dedup();
+                    allowed.keep = kept;
+                    allowed.no_git = Some(works.clone());
+                }
+                (None, Watched::Copy(_)) => {}
+            }
             self.wall(&allowed, &network, &temporary, &sockets)?
         } else {
             Vec::new()
         };
+        #[cfg(target_os = "linux")]
+        if walled && !self.limits.is_empty() {
+            if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR") {
+                env.push(("XDG_RUNTIME_DIR", runtime));
+            }
+        }
         let proxy = proxy::serve(
             listener,
             Gate {
@@ -432,17 +900,26 @@ impl Ground {
                 routes,
             },
         );
-        Ok(Place {
+        let place = Place {
             home,
             work,
             saved,
+            folder: works,
+            told,
             models,
             wall,
             env,
             walled,
-            _proxy: proxy,
+            conversation: conversation.to_owned(),
+            watched: tokio::sync::Mutex::new(watched),
+            left: Mutex::new(left),
+            moved: Mutex::default(),
+            _held: Some(held),
+            proxy,
             made: made.keep(),
-        })
+        };
+        place.ready().await?;
+        Ok(place)
     }
 
     /// Where the proxy of a session listens, and the port the session finds it on.
@@ -492,24 +969,6 @@ impl Ground {
         if !cfg!(target_os = "linux") {
             allowed.write.push(temporary.to_owned());
         }
-        if let Some(repository) = repository(folder, self.home.as_deref()) {
-            if cfg!(target_os = "linux") {
-                // A folder that is not there cannot be kept closed.
-                std::fs::create_dir_all(repository.join("hooks"))?;
-            }
-            for kept in ["hooks", "config"].map(|name| repository.join(name)) {
-                // A wall holds what is in a folder, not where a link there leads or whether the link stays.
-                if kept.is_symlink() {
-                    return Err(wrong(format!(
-                        "{} is a link: what git would run from there cannot be kept from the job",
-                        kept.display()
-                    )));
-                }
-                allowed.keep.push(kept);
-            }
-            allowed.pinned.push(repository.clone());
-            allowed.write.push(repository);
-        }
         Ok(allowed)
     }
 
@@ -530,7 +989,8 @@ impl Ground {
             let helper = helper
                 .canonicalize()
                 .map_err(|e| wrong(format!("{}: {e}", helper.display())))?;
-            let mut wall = vec![bwrap.into()];
+            let mut wall = self.limits.clone();
+            wall.push(bwrap.into());
             wall.extend(linux::arguments(
                 allowed,
                 network,
@@ -600,39 +1060,36 @@ async fn served(ports: Vec<u16>) -> Vec<u16> {
     served
 }
 
-/// The git folder a job in `folder` commits into, when it can be told that it is the one of its repository. The job may
-/// have written `.git` itself, so what it says is taken only when the repository says the same.
-fn repository(folder: &Path, home: Option<&Path>) -> Option<PathBuf> {
-    let root = folder
-        .ancestors()
-        .find(|a| a.join(".git").symlink_metadata().is_ok())?;
-    // The dot files of a home kept in git are not the project of a job inside it.
-    if root != folder && home.is_some_and(|home| home.starts_with(root)) {
-        return None;
+/// Bounds the memory and the processes of a job through the service manager of the user, on Linux where there is one:
+/// it needs no administrator.
+async fn limits() -> Vec<OsString> {
+    let program = Path::new("/usr/bin/systemd-run");
+    if !cfg!(target_os = "linux") || !trusted(program) {
+        return Vec::new();
     }
-    let git = root.join(".git");
-    let found = git.symlink_metadata().ok()?;
-    if found.is_dir() {
-        return git.canonicalize().ok();
+    let limits = [
+        program.as_os_str(),
+        "--user".as_ref(),
+        "--scope".as_ref(),
+        "--quiet".as_ref(),
+        "--collect".as_ref(),
+        "--property=MemoryMax=50%".as_ref(),
+        "--property=TasksMax=4096".as_ref(),
+        "--".as_ref(),
+    ]
+    .map(OsString::from)
+    .to_vec();
+    let tried = Command::new(program)
+        .args(&limits[1..])
+        .arg("/bin/true")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .status();
+    match timeout(Duration::from_secs(10), tried).await {
+        Ok(Ok(status)) if status.success() => limits,
+        _ => Vec::new(),
     }
-    if !found.is_file() {
-        return None;
-    }
-    // A worktree: its own folder is under the one of the repository, which names the worktree back.
-    let named = std::fs::read_to_string(&git).ok()?;
-    let own = root
-        .join(named.strip_prefix("gitdir:")?.trim())
-        .canonicalize()
-        .ok()?;
-    let worktrees = own.parent()?;
-    let common = worktrees.parent()?;
-    let back = std::fs::read_to_string(own.join("gitdir")).ok()?;
-    let ours = own.join(back.trim()).canonicalize().ok()?;
-    let real = worktrees.file_name()? == "worktrees"
-        && common.join("HEAD").is_file()
-        && common.join("objects").is_dir()
-        && ours == git.canonicalize().ok()?;
-    real.then(|| common.to_owned())
 }
 
 /// Folders made for a process that is still being made.
@@ -666,53 +1123,4 @@ fn link(to: &Path, at: &Path) -> io::Result<()> {
     return std::os::unix::fs::symlink(to, at);
     #[cfg(windows)]
     return std::os::windows::fs::symlink_dir(to, at);
-}
-
-#[cfg(all(test, unix))]
-#[allow(clippy::unwrap_used)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_job_commits_only_into_the_repository_that_names_it() {
-        let root = std::env::temp_dir().join(format!("vera-git-{}", Uuid::new_v4()));
-        let (main, tree) = (root.join("main"), root.join("tree"));
-        let own = main.join(".git/worktrees/tree");
-        for folder in [
-            &own,
-            &main.join(".git/objects"),
-            &tree,
-            &root.join("other/.git"),
-        ] {
-            std::fs::create_dir_all(folder).unwrap();
-        }
-        std::fs::write(main.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
-        std::fs::write(tree.join(".git"), format!("gitdir: {}\n", own.display())).unwrap();
-        std::fs::write(
-            own.join("gitdir"),
-            format!("{}\n", tree.join(".git").display()),
-        )
-        .unwrap();
-        let main = main.canonicalize().unwrap();
-        let tree = tree.canonicalize().unwrap();
-        assert_eq!(repository(&main, None), Some(main.join(".git")));
-        assert_eq!(repository(&tree, None), Some(main.join(".git")));
-        // What the job writes itself points nowhere else: not by the file, a link, or a repository that says no.
-        let other = root.canonicalize().unwrap().join("other");
-        std::fs::write(
-            tree.join(".git"),
-            format!("gitdir: {}\n", other.join(".git").display()),
-        )
-        .unwrap();
-        assert_eq!(repository(&tree, None), None);
-        std::fs::remove_file(tree.join(".git")).unwrap();
-        std::os::unix::fs::symlink(other.join(".git"), tree.join(".git")).unwrap();
-        assert_eq!(repository(&tree, None), None);
-        // A home under git does not hand its history to a job in a folder of it.
-        let inner = main.join("notes");
-        std::fs::create_dir_all(&inner).unwrap();
-        assert_eq!(repository(&inner, Some(&main)), None);
-        assert_eq!(repository(&inner, None), Some(main.join(".git")));
-        std::fs::remove_dir_all(&root).unwrap();
-    }
 }

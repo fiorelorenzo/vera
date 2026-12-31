@@ -20,6 +20,14 @@ use tokio_rustls::{
     rustls::{ClientConfig, RootCertStore, crypto::ring, pki_types::ServerName},
 };
 
+/// Connections of one session at a time: the runner's own are shared by all.
+const MOST: usize = 64;
+/// For a client to say what it wants.
+const SAYING: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 30 });
+/// Where a provider takes a key in a header.
+const PROOFS: &[&str] = &["authorization", "x-api-key", "api-key", "x-goog-api-key"];
+/// What comes before the calls of inference in the paths of the providers.
+const PREFIXES: &[&str] = &["", "/v1", "/v1beta", "/codex"];
 /// The longest head of a request or of an answer.
 const HEAD: usize = 64 * 1024;
 const CONNECT: Duration = Duration::from_secs(20);
@@ -151,6 +159,12 @@ pub(crate) enum Listener {
 #[derive(Debug)]
 pub(crate) struct Proxy(JoinHandle<()>);
 
+impl Proxy {
+    pub(crate) fn stop(&self) {
+        self.0.abort();
+    }
+}
+
 impl Drop for Proxy {
     fn drop(&mut self) {
         self.0.abort();
@@ -163,6 +177,10 @@ pub(crate) fn serve(listener: Listener, gate: Gate) -> Proxy {
         let mut open = JoinSet::new();
         loop {
             while open.try_join_next().is_some() {}
+            // Full: the next one waits to be taken.
+            while open.len() >= MOST {
+                open.join_next().await;
+            }
             let accepted = match &listener {
                 Listener::Tcp(listener) => listener.accept().await.map(|(stream, _)| {
                     open.spawn(handle(stream, gate.clone()));
@@ -284,7 +302,9 @@ async fn answer<S: AsyncRead + AsyncWrite + Unpin + Send>(
     client: &mut S,
     gate: &Gate,
 ) -> io::Result<()> {
-    let (mut head, rest) = head(client, Vec::new()).await?;
+    let (mut head, rest) = timeout(SAYING, head(client, Vec::new()))
+        .await
+        .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))??;
     let mut parts = head.first.split(' ');
     let (Some(method), Some(target), Some(version)) = (parts.next(), parts.next(), parts.next())
     else {
@@ -368,22 +388,13 @@ async fn forward<S: AsyncRead + AsyncWrite + Unpin + Send>(
     let Some((route, path)) = found else {
         return refuse(client, "403 Forbidden", "no model service of this job\n").await;
     };
-    // No "TRACE", which has a server say back what it was sent, the key included.
-    if !["GET", "POST"].contains(&method) {
+    if !inference(method, path.split('?').next().unwrap_or_default()) {
         return refuse(
             client,
-            "405 Method Not Allowed",
-            "a model is asked with GET or POST\n",
+            "403 Forbidden",
+            "this token asks a model and nothing else\n",
         )
         .await;
-    }
-    let plain = path
-        .split('?')
-        .next()
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    if plain.contains("%2e") || plain.split(['/', '\\']).any(|part| part == "..") {
-        return refuse(client, "403 Forbidden", "not a path of the model service\n").await;
     }
     let mut target = format!("{}{path}", route.path);
     if !target.starts_with('/') {
@@ -401,12 +412,18 @@ async fn forward<S: AsyncRead + AsyncWrite + Unpin + Send>(
     head.headers
         .push(("accept-encoding".into(), "identity".into()));
     if let Some(key) = &route.key {
-        target = target.replace(&gate.token, key);
-        for (_, value) in &mut head.headers {
-            if value.contains(&gate.token) {
-                *value = value.replace(&gate.token, key);
+        // The key goes where a provider takes it and nowhere else: put anywhere else the token was, a service that
+        // repeats it, cut or changed, would hand the key to the job.
+        for (name, value) in &mut head.headers {
+            if PROOFS.iter().any(|p| name.eq_ignore_ascii_case(p)) {
+                if *value == gate.token {
+                    value.clone_from(key);
+                } else if value.strip_prefix("Bearer ") == Some(&gate.token) {
+                    *value = format!("Bearer {key}");
+                }
             }
         }
+        target = keyed(&target, &gate.token, key);
     }
     head.headers.extend(route.headers.iter().cloned());
     head.first = format!("{method} {target} {version}");
@@ -438,6 +455,56 @@ async fn forward<S: AsyncRead + AsyncWrite + Unpin + Send>(
     let name = ServerName::try_from(route.host.clone()).map_err(io::Error::other)?;
     let service = tls()?.connect(name, service).await?;
     relay(client, service, head, rest, scrub).await
+}
+
+/// Whether a request asks a model: the paths of the providers omp speaks to, and the list of their models.
+fn inference(method: &str, path: &str) -> bool {
+    let Some(rest) = PREFIXES
+        .iter()
+        .rev()
+        .find_map(|p| path.strip_prefix(p).filter(|rest| rest.starts_with('/')))
+    else {
+        return false;
+    };
+    match method {
+        "GET" => rest == "/models" || rest == "/pi/models",
+        "POST" => {
+            [
+                "/chat/completions",
+                "/responses",
+                "/messages",
+                "/messages/count_tokens",
+                "/pi/stream",
+            ]
+            .contains(&rest)
+                || rest.strip_prefix("/models/").is_some_and(|model| {
+                    model.split_once(':').is_some_and(|(name, call)| {
+                        !name.contains('/')
+                            && ["generateContent", "streamGenerateContent", "countTokens"]
+                                .contains(&call)
+                    })
+                })
+        }
+        _ => false,
+    }
+}
+
+/// The target with the key in the place of the token, where a provider takes it in the address.
+fn keyed(target: &str, token: &str, key: &str) -> String {
+    let Some((path, query)) = target.split_once('?') else {
+        return target.to_owned();
+    };
+    let query: Vec<_> = query
+        .split('&')
+        .map(|part| {
+            if part.strip_prefix("key=") == Some(token) {
+                format!("key={key}")
+            } else {
+                part.to_owned()
+            }
+        })
+        .collect();
+    format!("{path}?{}", query.join("&"))
 }
 
 fn tls() -> io::Result<TlsConnector> {
@@ -505,7 +572,7 @@ async fn relay(
     };
     let answering = async {
         let mut read = Vec::new();
-        loop {
+        let chunked = loop {
             let (mut answer, rest) = head(&mut from_service, read).await?;
             let status = answer
                 .first
@@ -523,27 +590,45 @@ async fn relay(
                 answer.headers.push(("connection".into(), "close".into()));
             }
             to_client.write_all(&scrub.pass(&answer.write())).await?;
+            to_client.write_all(&scrub.rest()).await?;
             read = rest;
             if status != "100" {
+                break answer
+                    .get("transfer-encoding")
+                    .is_some_and(|how| how.to_ascii_lowercase().contains("chunked"));
+            }
+        };
+        // A key split between two chunks has their framing in its middle: it is looked for in what they hold, and what
+        // is passed on is framed again.
+        let mut chunks = chunked.then(Chunked::default);
+        let mut buffer = vec![0; 16 * 1024];
+        loop {
+            let (held, whole) = match &mut chunks {
+                Some(chunks) => chunks.take(&read)?,
+                None => (std::mem::take(&mut read), false),
+            };
+            let out = scrub.pass(&held);
+            send(&mut to_client, &out, chunked).await?;
+            to_client.flush().await?;
+            if whole {
+                send(&mut to_client, &scrub.rest(), chunked).await?;
+                to_client.write_all(b"0\r\n\r\n").await?;
                 break;
             }
-        }
-        let mut buffer = vec![0; 16 * 1024];
-        to_client.write_all(&scrub.pass(&read)).await?;
-        loop {
-            to_client.flush().await?;
-            let read = match from_service.read(&mut buffer).await {
-                Ok(read) => read,
+            let count = match from_service.read(&mut buffer).await {
+                Ok(count) => count,
                 // A service that closes without saying goodbye: what it sent is what there is.
                 Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => 0,
                 Err(error) => return Err(error),
             };
-            if read == 0 {
+            if count == 0 {
+                // Cut short: a chunked answer is left without its end, so that the client sees it was.
+                send(&mut to_client, &scrub.rest(), chunked).await?;
                 break;
             }
-            to_client.write_all(&scrub.pass(&buffer[..read])).await?;
+            read.clear();
+            read.extend_from_slice(&buffer[..count]);
         }
-        to_client.write_all(&scrub.rest()).await?;
         to_client.shutdown().await
     };
     tokio::pin!(sending, answering);
@@ -553,6 +638,85 @@ async fn relay(
             done = &mut answering => return done,
             () = &mut sending, if !sent => sent = true,
         }
+    }
+}
+
+async fn send(to: &mut (impl AsyncWrite + Unpin), bytes: &[u8], chunked: bool) -> io::Result<()> {
+    if bytes.is_empty() {
+        return Ok(());
+    }
+    if !chunked {
+        return to.write_all(bytes).await;
+    }
+    to.write_all(format!("{:x}\r\n", bytes.len()).as_bytes())
+        .await?;
+    to.write_all(bytes).await?;
+    to.write_all(b"\r\n").await
+}
+
+/// The data inside an answer in chunks, as it arrives.
+#[derive(Default)]
+struct Chunked {
+    /// Read and not yet taken apart: a size line, or the end of a chunk.
+    held: Vec<u8>,
+    /// How much of the chunk at hand is still to come.
+    left: usize,
+    /// The line break after a chunk is still to come.
+    after: bool,
+    /// The last chunk was read.
+    ended: bool,
+}
+
+impl Chunked {
+    /// The data of `read`, and whether the answer ended.
+    fn take(&mut self, read: &[u8]) -> io::Result<(Vec<u8>, bool)> {
+        let wrong = || io::Error::new(io::ErrorKind::InvalidData, "not an answer in chunks");
+        if self.ended {
+            return Ok((Vec::new(), true));
+        }
+        self.held.extend_from_slice(read);
+        let mut data = Vec::new();
+        let mut at = 0;
+        let ended = loop {
+            let rest = &self.held[at..];
+            if self.left > 0 {
+                let count = self.left.min(rest.len());
+                data.extend_from_slice(&rest[..count]);
+                at += count;
+                self.left -= count;
+                if self.left > 0 {
+                    break false;
+                }
+                self.after = true;
+                continue;
+            }
+            let Some(end) = rest.windows(2).position(|w| w == b"\r\n") else {
+                if rest.len() > HEAD {
+                    return Err(wrong());
+                }
+                break false;
+            };
+            if self.after {
+                if end != 0 {
+                    return Err(wrong());
+                }
+                self.after = false;
+                at += 2;
+                continue;
+            }
+            let line = std::str::from_utf8(&rest[..end]).map_err(|_| wrong())?;
+            let size = line.split(';').next().unwrap_or_default().trim();
+            let size = usize::from_str_radix(size, 16).map_err(|_| wrong())?;
+            at += end + 2;
+            // Whatever follows the last chunk is not passed on.
+            if size == 0 {
+                self.ended = true;
+                break true;
+            }
+            self.left = size;
+        };
+        self.held.drain(..at);
+        Ok((data, ended))
     }
 }
 
@@ -666,11 +830,24 @@ mod tests {
         };
         let _proxy = serve(Listener::Tcp(listener), gate);
         let request = |path: &str| {
-            format!("GET {path} HTTP/1.1\r\nhost: x\r\nauthorization: Bearer tok3n\r\n\r\n")
+            format!(
+                "POST {path} HTTP/1.1\r\nhost: x\r\nauthorization: Bearer tok3n\r\nx-mine: tok3n\r\n\r\n"
+            )
         };
-        let answer = ask(port, &request("/m/tok3n/0/chat?n=1")).await;
+        let answer = ask(
+            port,
+            &request("/m/tok3n/0/chat/completions?n=tok3n&key=tok3n"),
+        )
+        .await;
         // The service was sent the key and the headers, and said so: neither comes back.
-        assert!(answer.contains("GET /v1/chat?n=1 HTTP/1.1"), "{answer}");
+        let stars = "*".repeat(key.len());
+        assert!(
+            answer.contains(&format!(
+                "POST /v1/chat/completions?n=tok3n&key={stars} HTTP/1.1"
+            )),
+            "{answer}"
+        );
+        assert!(answer.contains("x-mine: tok3n\r\n"), "{answer}");
         assert!(
             answer.contains(&format!("authorization: Bearer {}", "*".repeat(key.len()))),
             "{answer}"
@@ -684,19 +861,22 @@ mod tests {
             answer.contains("connection: close\r\n") && !answer.contains("keep-alive"),
             "{answer}"
         );
-        let trace = request("/m/tok3n/0/chat").replacen("GET", "TRACE", 1);
-        assert!(ask(port, &trace).await.starts_with("HTTP/1.1 405"));
         for path in [
-            "/m/other/0/chat",
-            "/m/tok3n/1/chat",
-            "/m/tok3n/0/../admin",
-            "/m/tok3n/0/%2E%2e/admin",
+            "/m/other/0/chat/completions",
+            "/m/tok3n/1/chat/completions",
+            "/m/tok3n/0/files",
+            "/m/tok3n/0/batches",
+            "/m/tok3n/0/responses/abc",
+            "/m/tok3n/0/../chat/completions",
+            "/m/tok3n/0/%2E%2e/chat/completions",
         ] {
             assert!(
                 ask(port, &request(path)).await.starts_with("HTTP/1.1 403"),
                 "{path}"
             );
         }
+        let trace = request("/m/tok3n/0/chat/completions").replacen("POST", "TRACE", 1);
+        assert!(ask(port, &trace).await.starts_with("HTTP/1.1 403"));
         // The proxy itself serves only who has the token, and only what the rules allow.
         let through = format!("GET http://127.0.0.1:{service}/ HTTP/1.1\r\nhost: x\r\n\r\n");
         assert!(ask(port, &through).await.starts_with("HTTP/1.1 407"));
@@ -706,6 +886,44 @@ mod tests {
         );
         let answer = ask(port, &through.replace("\r\n\r\n", &format!("\r\n{proved}"))).await;
         assert!(answer.starts_with("HTTP/1.1 403"), "{answer}");
+    }
+
+    #[tokio::test]
+    async fn connections_that_say_nothing_are_let_go() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let gate = Gate {
+            token: "tok3n".into(),
+            rules: Rules::default(),
+            routes: Vec::new(),
+        };
+        let _proxy = serve(Listener::Tcp(listener), gate);
+        let mut idle = Vec::new();
+        for _ in 0..MOST {
+            idle.push(TcpStream::connect(("127.0.0.1", port)).await.unwrap());
+        }
+        // Full: it is answered once the silent ones are given up.
+        let answer = timeout(SAYING * 3, ask(port, "GET http://a/ HTTP/1.1\r\n\r\n"));
+        assert!(answer.await.unwrap().starts_with("HTTP/1.1 407"));
+    }
+
+    #[test]
+    fn a_key_split_between_two_chunks_is_taken_out() {
+        let echoed = "0123456789abcdef".to_owned();
+        let answer = b"a\r\nxx01234567\r\na\r\n89abcdefyy\r\n0\r\n\r\n";
+        for split in 0..answer.len() {
+            let (mut chunks, mut scrub) = (Chunked::default(), Scrub::new([&echoed].into_iter()));
+            let mut out = Vec::new();
+            let mut ended = false;
+            for part in [&answer[..split], &answer[split..]] {
+                let (data, end) = chunks.take(part).unwrap();
+                out.extend(scrub.pass(&data));
+                ended |= end;
+            }
+            out.extend(scrub.rest());
+            assert!(ended, "{split}");
+            assert_eq!(out, b"xx****************yy", "{split}");
+        }
     }
 
     #[test]

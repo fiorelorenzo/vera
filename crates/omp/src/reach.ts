@@ -18,7 +18,7 @@ import { editInspect } from "@oh-my-pi/pi-natives";
 import { splitPathAndSel } from "@oh-my-pi/pi-utils";
 import table from "./arguments.json";
 
-export type Private = { data: string; saved: string };
+export type Private = { data: string; saved: string; copy?: string | null };
 
 /** What the arguments of each tool hold, or "any" for one that takes no path whatever it is given. */
 const ARGUMENTS: Record<string, { paths?: string[]; other?: string[]; any?: boolean }> = table;
@@ -59,11 +59,13 @@ export function elsewhere(details: unknown, cwd: string, kept: Private, understo
 	type File = { path?: unknown; sourcePath?: unknown; move?: unknown; resolvedPath?: unknown };
 	const result = (details ?? {}) as File & { perFileResults?: File[] };
 	const data = identity(kept.data);
+	const copy = kept.copy ? identity(kept.copy) : undefined;
 	for (const file of [result, ...(result.perFileResults ?? [])]) {
 		for (const named of [file.resolvedPath, file.path, file.sourcePath, file.move]) {
 			if (typeof named !== "string" || addressOf(named)) continue;
 			const at = follow(resolve(cwd, named));
 			for (let above = at; ; above = dirname(above)) {
+				if (copy !== undefined && identity(above) === copy) break;
 				if (identity(above) === data) return named;
 				if (dirname(above) === above) break;
 			}
@@ -113,12 +115,14 @@ export async function refused(
 
 	const data = identity(kept.data);
 	const saved = identity(kept.saved);
+	const copy = kept.copy ? identity(kept.copy) : undefined;
 	/** Whether the path is in the data folder, and not in what the session may look at. */
 	const within = (path: string) => {
 		for (let at = path; ; at = dirname(at)) {
 			const found = identity(at);
 			if (found !== undefined) {
 				if (found === saved) return !READING.includes(tool);
+				if (found === copy) return false;
 				if (found === data) return true;
 			}
 			if (dirname(at) === at) return false;

@@ -33,6 +33,12 @@ pub struct Chat {
     /// For a sign-in of your own, run `omp auth-gateway` and give its address and token.
     #[arg(long)]
     models: Option<PathBuf>,
+    /// Work in the folder as it is, also when it is a repository: otherwise a copy, on a branch of its own.
+    #[arg(long)]
+    in_place: bool,
+    /// The branch of the repository the commits come back to.
+    #[arg(long)]
+    branch: Option<String>,
     /// An address the commands of the job may reach: `host`, `host:port` or `localhost:port`. Repeatable.
     #[arg(long)]
     allow: Vec<String>,
@@ -77,6 +83,8 @@ pub async fn run(omp: PathBuf, chat: Chat) -> anyhow::Result<()> {
         model: chat.model,
         tools: chat.tools,
         reach: chat.allow,
+        branch: chat.branch,
+        in_place: chat.in_place,
         approval: chat.approval,
     };
     let (engine, mut happened) = Engine::start(Config {
@@ -288,6 +296,21 @@ fn show(event: Event, asked: &mut Asked) -> std::io::Result<()> {
             .iter()
             .try_for_each(|r| writeln!(out, "still running: {}", r.label)),
         Event::Notice { text, .. } => writeln!(out, "! {text}"),
+        Event::Returned(returned) => {
+            if let (Some(branch), Some(commit)) = (returned.branch, returned.commit) {
+                writeln!(out, "commits are on the branch {branch}, up to {commit}")?;
+            }
+            for later in returned.run_later {
+                let aside = later.aside.map(|to| format!(", moved aside as {to}"));
+                writeln!(
+                    out,
+                    "look at this before you take the work, it may run later: {}{}",
+                    later.path,
+                    aside.unwrap_or_default()
+                )?;
+            }
+            Ok(())
+        }
         Event::Settled(turn) => {
             let ending = match turn.ending {
                 Ending::Done => "done",

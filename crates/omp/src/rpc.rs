@@ -66,6 +66,8 @@ impl Default for Limits {
 #[derive(Debug)]
 pub(crate) enum Said {
     Frame(Box<RpcNotification>),
+    /// A call to the model is tried again, after this error.
+    Retry(String),
     /// A frame the types of this omp do not read.
     Unreadable(String),
     /// Always the last one, with why when nobody asked for it.
@@ -485,35 +487,45 @@ impl Reading {
 
     async fn take(&mut self, value: Value, size: usize) -> Result<(), String> {
         let kind = value["type"].as_str().unwrap_or_default().to_owned();
-        let said = match RpcServerFrame::from_value(value) {
-            Ok(RpcServerFrame::Response(response)) => {
-                self.shared.answer(response);
-                return Ok(());
-            }
-            Ok(RpcServerFrame::RpcNotification(RpcNotification::Ready(ready))) => {
-                if let Some(tell) = self.ready.take() {
-                    let _ = tell.send(ready);
+        // Read here: the generated type holds the delay as a whole number, and omp can say it with a fraction.
+        let said = if kind == "auto_retry_start" {
+            Said::Retry(
+                value["errorMessage"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned(),
+            )
+        } else {
+            match RpcServerFrame::from_value(value) {
+                Ok(RpcServerFrame::Response(response)) => {
+                    self.shared.answer(response);
+                    return Ok(());
                 }
-                return Ok(());
-            }
-            Ok(RpcServerFrame::RpcNotification(RpcNotification::ExtensionUiRequest(
-                ExtensionUiRequest::SetStatus(status),
-            ))) => {
-                let mut waiting = self.shared.waiting();
-                if let Some(callers) = waiting.statuses.remove(status.status_key.as_str()) {
-                    let text = status.status_text.unwrap_or_default();
-                    for caller in callers {
-                        let _ = caller.send(text.clone());
+                Ok(RpcServerFrame::RpcNotification(RpcNotification::Ready(ready))) => {
+                    if let Some(tell) = self.ready.take() {
+                        let _ = tell.send(ready);
                     }
+                    return Ok(());
                 }
-                return Ok(());
+                Ok(RpcServerFrame::RpcNotification(RpcNotification::ExtensionUiRequest(
+                    ExtensionUiRequest::SetStatus(status),
+                ))) => {
+                    let mut waiting = self.shared.waiting();
+                    if let Some(callers) = waiting.statuses.remove(status.status_key.as_str()) {
+                        let text = status.status_text.unwrap_or_default();
+                        for caller in callers {
+                            let _ = caller.send(text.clone());
+                        }
+                    }
+                    return Ok(());
+                }
+                Ok(RpcServerFrame::RpcNotification(notification)) => {
+                    Said::Frame(Box::new(notification))
+                }
+                // We register no tool and no address of ours, so omp asks for none.
+                Ok(RpcServerFrame::RpcHostRequest(_) | RpcServerFrame::Unknown(_)) => return Ok(()),
+                Err(error) => Said::Unreadable(format!("{kind}: {error}")),
             }
-            Ok(RpcServerFrame::RpcNotification(notification)) => {
-                Said::Frame(Box::new(notification))
-            }
-            // We register no tool and no address of ours, so omp asks for none.
-            Ok(RpcServerFrame::RpcHostRequest(_) | RpcServerFrame::Unknown(_)) => return Ok(()),
-            Err(error) => Said::Unreadable(format!("{kind}: {error}")),
         };
         let share = u32::try_from(size.min(self.limits.backlog)).unwrap_or(u32::MAX);
         let permit = timeout(

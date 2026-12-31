@@ -126,6 +126,9 @@ jobs:
           chmod +x "$RUNNER_TEMP/omp"
           echo "VERA_OMP=$RUNNER_TEMP/omp" >> "$GITHUB_ENV"
       - run: cargo test --workspace --exclude vera-app --locked
+        env:
+          # A wall that cannot be made fails its tests instead of skipping them.
+          VERA_REQUIRE_WALL: 1
       # In the runner's Chrome, with the axe the interface is checked with, the one of apps/gallery.
       - name: The served pages have no accessibility violation
         env:

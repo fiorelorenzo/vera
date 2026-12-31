@@ -102,7 +102,9 @@ impl Rules {
             return Vec::new();
         }
         match tokio::net::lookup_host((host.as_str(), port)).await {
-            Ok(found) => found.filter(|a| public(a.ip()) || given(a.ip())).collect(),
+            Ok(found) => found
+                .filter(|a| given(a.ip()) || (public(a.ip()) && !own(a.ip())))
+                .collect(),
             Err(_) => Vec::new(),
         }
     }
@@ -158,6 +160,11 @@ fn rule(entry: &str) -> Result<(Host, Port), String> {
         return Err(wrong());
     };
     Ok((host, port))
+}
+
+/// Whether an address is one of this computer's, its public one too: only those can be listened on.
+fn own(ip: IpAddr) -> bool {
+    std::net::UdpSocket::bind((ip, 0)).is_ok()
 }
 
 /// Whether an address is one of the public network.
@@ -276,6 +283,12 @@ mod tests {
         ] {
             assert!(public(seen.parse().unwrap()), "{seen}");
         }
+    }
+
+    #[test]
+    fn an_address_of_this_computer_is_known_for_one() {
+        assert!(own("127.0.0.1".parse().unwrap()));
+        assert!(!own("1.1.1.1".parse().unwrap()));
     }
 
     #[test]

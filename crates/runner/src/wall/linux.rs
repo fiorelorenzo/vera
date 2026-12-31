@@ -4,6 +4,8 @@
 
 use super::{Allowed, Network, proxy};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+#[cfg(target_arch = "x86_64")]
+use seccompiler::sock_filter;
 use seccompiler::{
     BpfProgram, SeccompAction, SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompFilter,
     SeccompRule, apply_filter_all_threads,
@@ -12,7 +14,7 @@ use std::{
     ffi::OsString,
     io,
     net::{Ipv4Addr, Ipv6Addr, SocketAddr},
-    os::unix::process::ExitStatusExt,
+    os::unix::{fs::MetadataExt, process::ExitStatusExt},
     path::{Path, PathBuf},
 };
 use tokio::{
@@ -25,16 +27,31 @@ const SOCKET: &str = "/run/vera/proxy.sock";
 /// The variable that holds the token of the proxy for the program inside.
 pub(crate) const TOKEN: &str = "VERA_GATE";
 
-/// What every job reads of the system.
+/// What every job reads of the system: its programs and libraries. Not the whole of `/usr` or `/opt`, where services and
+/// products keep settings and data of theirs.
 pub(crate) const SYSTEM: &[&str] = &[
-    "/usr",
+    "/usr/bin",
+    "/usr/sbin",
+    "/usr/lib",
+    "/usr/lib32",
+    "/usr/lib64",
+    "/usr/libx32",
+    "/usr/libexec",
+    "/usr/share",
+    "/usr/include",
+    "/usr/local/bin",
+    "/usr/local/sbin",
+    "/usr/local/lib",
+    "/usr/local/libexec",
+    "/usr/local/share",
+    "/usr/local/include",
+    "/usr/local/go",
     "/bin",
     "/sbin",
     "/lib",
     "/lib32",
     "/lib64",
     "/libx32",
-    "/opt",
     "/nix/store",
 ];
 /// The settings of the system its programs ask for. Not the whole of `/etc`, where services keep keys of theirs.
@@ -69,15 +86,31 @@ const ETC: &[&str] = &[
     "terminfo",
     "timezone",
 ];
+/// The most processes and threads a job runs at once.
+const PROCESSES: u64 = 4096;
+/// On x86-64 the calls of the x32 way in carry numbers of their own, which the filter below does not name: none passes.
+#[cfg(target_arch = "x86_64")]
+const NATIVE: [sock_filter; 4] = {
+    const fn step(code: u16, jt: u8, jf: u8, k: u32) -> sock_filter {
+        sock_filter { code, jt, jf, k }
+    }
+    [
+        // The number of the call.
+        step(0x20, 0, 0, 0),
+        // At or over the bit of x32: refused.
+        step(0x35, 0, 1, 0x4000_0000),
+        step(0x06, 0, 0, 0x0005_0000 | libc::EPERM as u32),
+        step(0x06, 0, 0, 0x7fff_0000),
+    ]
+};
 const MACHINE: &[&str] = &["/sys/devices/system/cpu"];
 
-/// Where bubblewrap is, when it is installed.
+/// Where bubblewrap is, when it is installed: never looked for on the `PATH`, where anybody may put a program of that name.
 pub(crate) fn bubblewrap() -> Option<PathBuf> {
     ["/usr/bin/bwrap", "/bin/bwrap", "/usr/local/bin/bwrap"]
         .iter()
         .map(PathBuf::from)
-        .find(|p| p.is_file())
-        .or_else(|| super::on_path("bwrap"))
+        .find(|p| super::trusted(p))
 }
 
 /// The arguments of bubblewrap, up to the program the wall is around.
@@ -144,6 +177,10 @@ pub(crate) fn arguments(
     wall.0.push("--".into());
     wall.0.push(helper.into());
     wall.0.push("inside".into());
+    if let Some(((dev, ino), path)) = &allowed.held {
+        wall.two("--held", format!("{dev}:{ino}"));
+        wall.two("--at", path);
+    }
     wall.two("--proxy", network.proxy.to_string());
     for port in &network.local {
         wall.two("--forward", port.to_string());
@@ -175,7 +212,23 @@ impl Wall {
 
 /// Runs `command` inside the wall: lets it reach the proxy on `proxy` and the ports of this computer it is allowed on
 /// `forward`, closes the calls of the kernel that would get round the wall, and gives the status it ended with.
-pub async fn inside(proxy: u16, forward: &[u16], command: &[OsString]) -> io::Result<i32> {
+pub async fn inside(
+    proxy: u16,
+    forward: &[u16],
+    held: Option<(&str, &Path)>,
+    command: &[OsString],
+) -> io::Result<i32> {
+    // What the wall shows as the folder of the job is the one that was checked, and not what a link put there meanwhile
+    // leads to.
+    if let Some((what, at)) = held {
+        let shown = std::fs::symlink_metadata(at)?;
+        if format!("{}:{}", shown.dev(), shown.ino()) != what {
+            return Err(io::Error::other(format!(
+                "{} is not the folder that was checked",
+                at.display()
+            )));
+        }
+    }
     let Some((program, arguments)) = command.split_first() else {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -189,11 +242,20 @@ pub async fn inside(proxy: u16, forward: &[u16], command: &[OsString]) -> io::Re
         let ask = format!(
             "CONNECT localhost:{port} HTTP/1.1\r\nproxy-authorization: Basic {proof}\r\n\r\n"
         );
-        listen((Ipv4Addr::LOCALHOST, *port).into(), Some(ask.clone())).await?;
-        // A computer without the sixth version has nothing that asks there.
+        // A port below 1024 cannot be taken without rights the job has not: that one is reached through the proxy only,
+        // as on a computer without the sixth version.
+        let _ = listen((Ipv4Addr::LOCALHOST, *port).into(), Some(ask.clone())).await;
         let _ = listen((Ipv6Addr::LOCALHOST, *port).into(), Some(ask)).await;
     }
+    // Processes of this job alone: the kernel counts them in the namespace of the user the wall made.
+    let most = rustix::process::Rlimit {
+        current: Some(PROCESSES),
+        maximum: Some(PROCESSES),
+    };
+    rustix::process::setrlimit(rustix::process::Resource::Nproc, most)?;
     apply_filter_all_threads(&closed()?).map_err(io::Error::other)?;
+    #[cfg(target_arch = "x86_64")]
+    apply_filter_all_threads(&NATIVE).map_err(io::Error::other)?;
     let status = tokio::process::Command::new(program)
         .args(arguments)
         .status()

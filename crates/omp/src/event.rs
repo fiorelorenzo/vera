@@ -41,10 +41,35 @@ pub enum Event {
         error: bool,
         text: String,
     },
+    /// What the job has done that the person has to know before taking it. It comes before the end of the turn.
+    Returned(Returned),
     /// The turn is over, and nothing will start it again by itself.
     Settled(Turn),
     /// The process is gone. `None` when it was asked to.
     Closed(Option<String>),
+}
+
+/// What a turn left for the person to look at.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Returned {
+    /// The branch of their repository that now holds the commits of the job, and the last of them: none for a job in
+    /// place.
+    pub branch: Option<String>,
+    pub commit: Option<String>,
+    /// What the job changed that the person, their editor or their tools may run later: to look at before the work is
+    /// accepted. Every git folder that appeared in a folder worked in place is here, also once it was moved aside.
+    pub run_later: Vec<Later>,
+}
+
+/// Something that may run later.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Later {
+    /// As it is, or was, in the folder of the job or in the repository.
+    pub path: String,
+    /// When it was made or last changed, in seconds since 1970.
+    pub at: u64,
+    /// The name it has now beside where it was, when the runner moved it out of git's sight.
+    pub aside: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

@@ -20,7 +20,7 @@ enum Command {
     /// Says whether this computer can run agents.
     Check,
     /// For developers: one conversation in the terminal, to try the engine by hand. No interface for people.
-    Chat(chat::Chat),
+    Chat(Box<chat::Chat>),
     /// Finishes the wall of a job from inside it, and runs what follows. The runner starts it.
     #[cfg(target_os = "linux")]
     #[command(hide = true)]
@@ -29,6 +29,10 @@ enum Command {
         proxy: u16,
         #[arg(long)]
         forward: Vec<u16>,
+        #[arg(long, requires = "at")]
+        held: Option<String>,
+        #[arg(long, requires = "held")]
+        at: Option<std::path::PathBuf>,
         #[arg(last = true)]
         command: Vec<std::ffi::OsString>,
     },
@@ -46,9 +50,14 @@ async fn main() -> anyhow::Result<()> {
         Command::Inside {
             proxy,
             forward,
+            held,
+            at,
             command,
-        } => std::process::exit(vera_runner::inside(proxy, &forward, &command).await?),
-        Command::Chat(chat) => chat::run(arguments.omp, chat).await?,
+        } => {
+            let held = held.as_deref().zip(at.as_deref());
+            std::process::exit(vera_runner::inside(proxy, &forward, held, &command).await?)
+        }
+        Command::Chat(chat) => chat::run(arguments.omp, *chat).await?,
     }
     Ok(())
 }
