@@ -489,7 +489,8 @@ impl Database {
     }
 
     /// Adds a message of the person and gives its number. The same message again gives the same number. In a
-    /// conversation with an agent it goes to the agent, at once.
+    /// conversation with an agent it goes to the agent at once, when it is of the person the agent works for: what
+    /// others say is for the people.
     pub async fn say(
         &self,
         me: AccountId,
@@ -543,23 +544,20 @@ impl Database {
             text: text.into(),
         };
         let n = append(&mut tx, conversation, &said).await?;
+        // The agent works with its author's computer and accounts: nobody else's words reach it.
         if talk.agent.is_some() {
-            let by = match talk.shared {
-                true => {
-                    sqlx::query_scalar("select my_name()")
-                        .fetch_one(&mut *tx)
-                        .await?
-                }
-                false => None,
-            };
-            let text = text.into();
-            let order = match later {
-                true => Order::Queue { message, text, by },
-                false => Order::Say { message, text, by },
-            };
-            append(&mut tx, conversation, &What::Pending { message, later }).await?;
-            place(&mut tx, conversation).await?;
-            remember(&mut tx, conversation, ActionId(message.0), Some(&order)).await?;
+            if talk.author() {
+                let text = text.into();
+                let order = match later {
+                    true => Order::Queue { message, text },
+                    false => Order::Say { message, text },
+                };
+                append(&mut tx, conversation, &What::Pending { message, later }).await?;
+                place(&mut tx, conversation).await?;
+                remember(&mut tx, conversation, ActionId(message.0), Some(&order)).await?;
+            } else {
+                append(&mut tx, conversation, &What::Aside { message }).await?;
+            }
         }
         tx.commit().await?;
         Ok(n)

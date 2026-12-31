@@ -17,7 +17,11 @@ pending: Array<Pending>,
 /**
  * Messages it never read, because the work ended.
  */
-never_read: Array<MessageId>, behind: Array<Running>, 
+never_read: Array<MessageId>, 
+/**
+ * Messages for the people only: the agent was not given them.
+ */
+aside: Array<MessageId>, behind: Array<Running>, 
 /**
  * Nothing until the server has said it on this connection.
  */

@@ -130,14 +130,11 @@ pub enum Order {
     Say {
         message: MessageId,
         text: String,
-        /// The name of who wrote them, when more than one person writes in the conversation.
-        by: Option<String>,
     },
     /// Words that wait for the work in hand to be done.
     Queue {
         message: MessageId,
         text: String,
-        by: Option<String>,
     },
     /// A queued message enters the work now.
     SendNow {

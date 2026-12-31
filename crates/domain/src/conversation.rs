@@ -194,6 +194,8 @@ pub struct Conversation {
     pending: Vec<Pending>,
     /// Messages of people the agent never read, because the work ended.
     never_read: Vec<MessageId>,
+    /// Messages of people other than the one the agent works for: the agent was not given them.
+    aside: Vec<MessageId>,
     behind: Vec<Running>,
 }
 
@@ -222,6 +224,10 @@ impl Conversation {
 
     pub fn never_read(&self) -> &[MessageId] {
         &self.never_read
+    }
+
+    pub fn aside(&self) -> &[MessageId] {
+        &self.aside
     }
 
     pub fn behind(&self) -> &[Running] {
@@ -274,6 +280,7 @@ impl Conversation {
                     None => self.pending.push(Pending { message, later }),
                 }
             }
+            What::Aside { message } => self.aside.push(message),
             What::Heard { message } => self.pending.retain(|p| p.message != message),
             What::Removed { message } => {
                 self.pending.retain(|p| p.message != message);

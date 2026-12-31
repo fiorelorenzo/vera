@@ -64,7 +64,7 @@ export function watchWork(
 	failed: Failed,
 ): Stop {
 	let work: Work[] = [];
-	let state: WorkState = { pending: [], never_read: [], behind: [], now: null, sending: [], refused: [] };
+	let state: WorkState = { pending: [], never_read: [], aside: [], behind: [], now: null, sending: [], refused: [] };
 	const apply = (changes: WorkChange[]) => {
 		const next = work.slice();
 		for (const change of changes) {
