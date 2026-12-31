@@ -73,8 +73,9 @@ pub async fn serve(
     };
     let heard = AtomicBool::new(false);
     let (requests, waiting) = mpsc::channel(WAITING_REQUESTS);
+    // Only `run` ends the connection. Reading is stopped with it, work on the database is never stopped halfway.
     let ended = tokio::select! {
-        ended = read(incoming, requests, &heard) => ended,
+        never = read(incoming, requests, &heard) => match never {},
         ended = device.run(waiting, notes, &heard) => ended,
     };
     let Err(end) = ended;
@@ -94,39 +95,41 @@ pub async fn serve(
     let _ = device.put(Message::Close(Some(close))).await;
 }
 
-/// Reads what the device sends, which also answers its pings, and notes that it was heard.
+/// Reads what the device sends, which also answers its pings, and notes that it was heard. What ends the connection
+/// waits its turn behind the requests that came before.
 async fn read(
     mut incoming: SplitStream<WebSocket>,
-    requests: mpsc::Sender<FromDevice>,
+    requests: mpsc::Sender<Result<FromDevice, End>>,
     heard: &AtomicBool,
-) -> Result<Infallible, End> {
+) -> Infallible {
     loop {
         let frame = incoming.next().await;
         heard.store(true, Ordering::Relaxed);
         let request = match frame {
             Some(Ok(Message::Text(text))) => serde_json::from_str(&text)
-                .map_err(|_| End::Close(close_code::POLICY, "not a message of the protocol"))?,
+                .map_err(|_| End::Close(close_code::POLICY, "not a message of the protocol")),
             Some(Ok(Message::Ping(_) | Message::Pong(_))) => continue,
-            Some(Ok(Message::Binary(_))) => {
-                return Err(End::Close(close_code::UNSUPPORTED, "text only"));
-            }
-            Some(Ok(Message::Close(_)) | Err(_)) | None => return Err(End::Left),
+            Some(Ok(Message::Binary(_))) => Err(End::Close(close_code::UNSUPPORTED, "text only")),
+            Some(Ok(Message::Close(_)) | Err(_)) | None => Err(End::Left),
         };
-        // The other side of the channel lives as long as this does.
-        requests.send(request).await.map_err(|_| End::Left)?;
+        let last = request.is_err();
+        // Sending fails only when `run` is over, and then this is stopped too.
+        if requests.send(request).await.is_err() || last {
+            std::future::pending::<()>().await;
+        }
     }
 }
 
 impl Device {
     async fn run(
         &mut self,
-        mut requests: mpsc::Receiver<FromDevice>,
+        mut requests: mpsc::Receiver<Result<FromDevice, End>>,
         mut notes: broadcast::Receiver<Note>,
         heard: &AtomicBool,
     ) -> Result<Infallible, End> {
         let over = time::sleep(self.session.lasts);
         let first = time::timeout(HELLO_WITHIN, requests.recv()).await;
-        self.hello(first.ok().flatten().ok_or(End::Left)?).await?;
+        self.hello(first.ok().flatten().ok_or(End::Left)??).await?;
         self.welcome().await?;
         let mut ping = time::interval_at(Instant::now() + PING_EVERY, PING_EVERY);
         ping.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -134,7 +137,7 @@ impl Device {
         let mut over = std::pin::pin!(over);
         loop {
             tokio::select! {
-                request = requests.recv() => self.answer(request.ok_or(End::Left)?).await?,
+                request = requests.recv() => self.answer(request.ok_or(End::Left)??).await?,
                 note = notes.recv() => match note {
                     Ok(note) => self.tell(note).await?,
                     // Changes were lost, or this device fell too far behind.
