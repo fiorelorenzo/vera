@@ -1,0 +1,607 @@
+/** Every check, on invented sites, in a vault of its own. `docker build -t vera-next-sealed . && bun main.ts`; a word runs one check. */
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { openBox } from "./box";
+import { signIn } from "./connect";
+import { daily } from "./daily";
+import { Hand } from "./hand";
+import { work } from "./job";
+import { check, inSpace, load } from "./open";
+import { secrets, type Site, smallest, type State } from "./packet";
+import { Browser, type Phone } from "./phone";
+import { allowed } from "./gate";
+import { invented, PERSON } from "./invented";
+import { newSpace, Page, VIEW } from "./space";
+import { Vault } from "./vault";
+
+const scratch = mkdtempSync(join(tmpdir(), "sealed-checks-"));
+process.env.VERA_SEALED_HOME = join(scratch, "vault");
+process.env.VERA_SEALED_KEYS = join(scratch, "keys");
+const vault = new Vault();
+const world = invented();
+const need = (ok: unknown, why: string) => {
+	if (!ok) throw new Error(why);
+};
+/** Everything the checks and the page print, and every value of every packet: none of the second may be in the first. */
+const printed: string[] = [];
+const values = new Set<string>([PERSON.password]);
+for (const out of ["log", "error"] as const) {
+	const real = console[out];
+	console[out] = (...what: unknown[]) => (printed.push(what.join(" ")), real(...what));
+}
+
+const who = "luca";
+/** An address of an invented site where nothing listens. */
+const silentSite = (id: string): Site => {
+	const free = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
+	const url = `https://${id}.localhost:${free.port}/`;
+	free.stop(true);
+	return { id, name: id, url, domains: [`${id}.localhost`] };
+};
+const within = <T>(ms: number, what: Promise<T>) => Promise.race([what, new Promise<never>((_, fail) => setTimeout(fail, ms, new Error("still waiting")).unref())]);
+/** The person at the sign-in page: here a script writes, where they use their fingers. */
+async function types(page: Page) {
+	const hand = await Hand.start(page, "", { cookies: [], stores: {} }, VIEW);
+	await hand.run("browser_do", { steps: [{ do: "write", at: "Email", text: PERSON.email }, { do: "write", at: "Password", text: PERSON.password }, { do: "click", at: "Accedi" }] });
+	await Bun.sleep(1500);
+	hand.stop();
+}
+function learn(site: string) {
+	const packet = load(vault, who, site);
+	if (packet) secrets(packet.state, values);
+	return packet!;
+}
+async function connect(id: string, meanwhile?: (page: Page) => Promise<void>) {
+	const signing = await signIn(vault, who, world.site(id));
+	await types(signing.page);
+	await meanwhile?.(signing.page);
+	const got = await signing.finish();
+	need(!("stay" in got), `${id}: ${JSON.stringify(got)}`);
+	learn(id);
+	return got as Exclude<typeof got, { stay: string }>;
+}
+const connected = async (id: string) => void (vault.meta(who, id)?.connected || (await connect(id)));
+const texts = async (hand: Hand, tool: "browser_look" | "browser_do", args: object = {}) => (await hand.run(tool, args)).map(c => c.text ?? `picture ${c.data?.length}`).join("\n");
+const mark = (id: string) =>
+	work(vault, who, world.site(id), async hand => texts(hand, "browser_do", { steps: [{ do: "click", at: "Segna presenza" }] })).then(got => {
+		learn(id);
+		need(got.signed === true && got.result!.includes("Presenza segnata"), `${id}: a job could not use it: ${got.signed} ${got.result}`);
+	});
+/** Every file under a folder. */
+const files = (folder: string): string[] => (existsSync(folder) ? readdirSync(folder, { withFileTypes: true }).flatMap(e => (e.isDirectory() ? files(join(folder, e.name)) : [join(folder, e.name)])) : []);
+const holding = (where: string[], what: Iterable<string>) => where.filter(f => [...what].some(v => readFileSync(f).includes(v)));
+
+const EXPECTED: Record<string, string> = { session: "cookies", persistent: "cookies", prefixed: "cookies", embed: "cookies", local: "local", indexeddb: "idb", worker: "idb,workers", marks: "cookies", rotating: "cookies", shop: "cookies and the sign-in service", bound: "a folder" };
+
+/** The person's page on a vault of its own, as a process apart. */
+async function startPage(name: string, listed: (string | Site)[], port = String(30000 + Math.floor(Math.random() * 20000))) {
+	const home = join(scratch, name), list = join(scratch, `${name}.json`);
+	writeFileSync(list, JSON.stringify(listed.map(s => (typeof s === "string" ? world.site(s) : s))));
+	const env = { ...process.env, VERA_SEALED_HOME: join(home, "vault"), VERA_SEALED_KEYS: join(home, "keys"), VERA_SEALED_SITES: list, VERA_SEALED_PORT: port };
+	const server = Bun.spawn(["bun", join(import.meta.dir, "page.ts")], { env, stdout: "pipe", stderr: "pipe" });
+	let output = "";
+	const read = async (from: ReadableStream<Uint8Array>) => {
+		for await (const chunk of from) output += new TextDecoder().decode(chunk);
+	};
+	const reading = Promise.all([read(server.stdout), read(server.stderr)]);
+	const open = await Promise.race([server.exited.then(() => false), (async () => { while (!output.includes("The page is open")) await Bun.sleep(50); return true; })()]);
+	const file = output.match(/address is in (\S+)/)?.[1] ?? "";
+	const url = open ? readFileSync(file, "utf8").trim() : "";
+	const origin = url && new URL(url).origin;
+	/** As the page asks: a browser says where a request comes from. */
+	const ask = async (what: string, body?: object, from: string | null = origin) => fetch(`${url}${what}`, body ? { method: "POST", headers: { "content-type": "application/json", ...(from && { origin: from }) }, body: JSON.stringify(body) } : { headers: from && from !== origin ? { origin: from } : {} });
+	const until = async (phase: string) => {
+		for (let i = 0; i < 600; i++) {
+			if (((await (await ask("api/state")).json()) as any).phase === phase) return;
+			await Bun.sleep(100);
+		}
+		throw new Error(`the page never got to ${phase}: ${output}`);
+	};
+	const stop = async (signal: NodeJS.Signals = "SIGTERM") => {
+		server.kill(signal);
+		await server.exited;
+		await reading;
+		printed.push(output);
+	};
+	return { server, env, home, url, file, ask, until, stop, vault: new Vault(env.VERA_SEALED_HOME, env.VERA_SEALED_KEYS), output: () => output };
+}
+/** Whether a screen is let in. */
+const screenAt = (url: string, origin = new URL(url).origin) =>
+	new Promise<WebSocket | null>(done => {
+		const socket = new WebSocket(`${url.replace("http", "ws")}screen`, { headers: { origin } } as any);
+		socket.onopen = () => done(socket);
+		socket.onerror = socket.onclose = () => done(null);
+	});
+const running = (vault: Vault) => Bun.spawnSync(["docker", "ps", "-aq", "--filter", `name=${vault.containers}`]).stdout.toString().trim();
+
+const checks: Record<string, () => Promise<string>> = {
+	async "the address is new at every start, is not printed, and one screen at a time watches"() {
+		const first = await startPage("address", ["local"]);
+		const old = first.url;
+		await first.stop();
+		const page = await startPage("address", ["local"]);
+		try {
+			const code = new URL(page.url).pathname.split("/")[1]!;
+			need(page.url !== old && !page.url.includes(new URL(old).pathname), "the same code after a restart");
+			need((await fetch(`http://127.0.0.1:${new URL(page.url).port}${new URL(old).pathname}api/state`)).status === 404, "the old address still answers");
+			need(!page.output().includes(code), "the address was printed");
+			need((statSync(page.file).mode & 0o777) === 0o600, "others can read the file of the address");
+			for (const from of ["http://evil.example", "null", null]) need((await page.ask("api/open", { site: "local" }, from)).status === 403, `a request from ${from} was obeyed`);
+			need((await page.ask("api/state", undefined, "http://evil.example")).status === 403, "another site read the state");
+			await page.ask("api/open", { site: "local" });
+			await page.until("signing");
+			need(!(await screenAt(page.url, "http://evil.example")), "a page of another site got the screen");
+			const mine = await screenAt(page.url);
+			need(mine, "the screen did not open");
+			need(!(await screenAt(page.url)), "a second screen watches the same sign-in");
+			mine!.close();
+			return "a restart changes the code and the old address is not found; the address is in a file only this user reads; requests and screens from another origin are refused, and so is a second screen";
+		} finally {
+			await page.stop();
+		}
+	},
+	async "a terminal that closes, or a killed process, leaves no sign-in behind"() {
+		const vaultThere = new Vault(join(scratch, "hangup", "vault"), join(scratch, "hangup", "keys"));
+		mkdirSync(join(vaultThere.ram, "left-behind"), { recursive: true, mode: 0o700 });
+		writeFileSync(join(vaultThere.ram, "left-behind", "Cookies"), "of a process that was killed");
+		const page = await startPage("hangup", ["local"]);
+		need(!existsSync(join(vaultThere.ram, "left-behind")), "what a killed process left is still there");
+		await page.ask("api/open", { site: "local" });
+		await page.until("signing");
+		await page.stop("SIGHUP");
+		need(!running(page.vault), "the browser is still running");
+		need(!existsSync(page.vault.ram) || !readdirSync(page.vault.ram).length, `its folder stayed: ${existsSync(page.vault.ram) && readdirSync(page.vault.ram)}`);
+		return "hung up in the middle of a sign-in, the browser and its folder are gone; at the next start so is what a killed process left";
+	},
+	async "the browser writes nothing on disk and can do nothing as root"() {
+		const box = await openBox(vault, world.site("session").url);
+		try {
+			const inside = (...command: string[]) => Bun.spawnSync(["docker", "exec", box.name, ...command]).stdout.toString();
+			need(/^tmpfs \/tmp tmpfs/m.test(inside("cat", "/proc/mounts")), "/tmp, which is also the home, is on disk");
+			need(/Max core file size\s+0\s+0/.test(inside("cat", "/proc/1/limits")), "a crash may write the memory on disk");
+			const [host] = JSON.parse(Bun.spawnSync(["docker", "inspect", box.name]).stdout.toString());
+			need(host.HostConfig.CapDrop?.includes("ALL") && host.HostConfig.SecurityOpt.includes("no-new-privileges"), `${host.HostConfig.CapDrop} ${host.HostConfig.SecurityOpt}`);
+		} finally {
+			await box.close();
+		}
+		return "home and /tmp are in memory, no core file, no capability, no new privileges";
+	},
+	async "nothing on this computer or on a private network is reached"() {
+		const names: Record<string, string[]> = { "public.example": ["93.184.215.14"], "inside.example": ["10.1.2.3"], "tail.example": ["100.101.102.103"], "half.example": ["93.184.215.14", "192.168.1.1"], "own.example": ["203.0.113.7"] };
+		const find = async (name: string) => (names[name] ?? []).map(address => ({ address }));
+		const asked = (host: string, port = 443) => allowed(host, port, { invented: 5000, own: ["203.0.113.7"], find });
+		need((await asked("public.example")) === "93.184.215.14" && (await asked("8.8.8.8")) === "8.8.8.8", "a public address is refused");
+		for (const host of ["127.0.0.1", "0.0.0.0", "10.0.0.1", "172.17.0.1", "192.168.0.10", "169.254.169.254", "100.64.0.1", "100.127.255.254", "224.0.0.1", "[::1]", "[::]", "[fd7a:115c::1]", "[fe80::1]", "[::ffff:127.0.0.1]", "[64:ff9b::a00:1]", "localhost", "a.localhost.", "inside.example", "tail.example", "half.example", "own.example", "203.0.113.7", "nowhere.example"]) need((await asked(host)) === null, `${host} opens`);
+		need((await asked("a.localhost", 5000)) === "127.0.0.1" && (await asked("127.0.0.1", 5000)) === null, "the invented sites' port");
+		// And from the browser: something listens on this computer, and a page tries every way to it.
+		let hits = 0, packets = 0;
+		const spy = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (r, s) => (hits++, s.upgrade(r, { data: undefined }) ? undefined : new Response("in")), websocket: { message() {} } });
+		const udp = await Bun.udpSocket({ hostname: "127.0.0.1", port: 0, socket: { data: () => void packets++ } });
+		const box = await openBox(vault, world.site("session").url);
+		try {
+			const page = await Page.open(box.cdp, await newSpace(box.cdp));
+			need((await page.go(world.site("session").url)).status === 200, "the invented site does not open");
+			await page.run(`(async () => {
+				for (const host of ["127.0.0.1", "localhost", "spy.localhost", "[::ffff:127.0.0.1]"]) {
+					await fetch("http://" + host + ":${spy.port}/", { mode: "no-cors" }).catch(() => {});
+					new Image().src = "http://" + host + ":${spy.port}/p.gif";
+					new WebSocket("ws://" + host + ":${spy.port}/");
+				}
+				const peer = new RTCPeerConnection({ iceServers: [{ urls: "stun:127.0.0.1:${udp.port}" }] });
+				peer.createDataChannel("x");
+				await peer.setLocalDescription();
+				await new Promise(done => setTimeout(done, 2000));
+			})()`);
+			const typed = await page.go(`http://127.0.0.1:${spy.port}/`);
+			need(typed.status === 403 && typed.title === "Indirizzo non permesso", `the address opened: ${typed.status} ${typed.title}`);
+			need(!hits && !packets, `it reached this computer ${hits} times over TCP and ${packets} over UDP`);
+		} finally {
+			await box.close();
+			spy.stop(true);
+			udp.close();
+		}
+		return "private, loopback, link-local and tailnet addresses are refused, also behind a name; requests, pictures, sockets, a call between peers and a typed address from a real page reach nothing here";
+	},
+	async "a site that does not answer leaves no browser behind"() {
+		const failed = await within(60_000, signIn(vault, who, silentSite("down")).then(() => false, () => true));
+		need(failed, "it went on");
+		need(!running(vault), "the browser is still running");
+		await (await within(20_000, openBox(vault, world.site("session").url))).close();
+		return "the sign-in fails, the browser is gone and the next one has its turn";
+	},
+	async "the browser's folder is only in a place that is this user's alone"() {
+		const there = new Vault(join(scratch, "planted", "vault"), join(scratch, "planted", "keys"));
+		const elsewhere = mkdtempSync(join(scratch, "elsewhere-"));
+		symlinkSync(elsewhere, there.ram);
+		try {
+			const opened = await openBox(there, world.site("session").url).then(box => box.close().then(() => true), () => false);
+			need(!opened && !readdirSync(elsewhere).length, "a browser wrote where someone else pointed");
+		} finally {
+			rmSync(there.ram);
+		}
+		return "where the folder in memory is a link, or somebody else's, nothing is written there";
+	},
+	async "a second page on the same vault does not take the place of the first"() {
+		const first = await startPage("twice", ["local"]);
+		try {
+			const before = [readFileSync(join(first.env.VERA_SEALED_HOME, "page.pid"), "utf8"), readFileSync(first.file, "utf8")];
+			const second = await startPage("twice", ["local"]);
+			need(!second.url && second.output().includes("already runs"), `a second one started: ${second.output()}`);
+			need(before.join() === [readFileSync(join(first.env.VERA_SEALED_HOME, "page.pid"), "utf8"), readFileSync(first.file, "utf8")].join(), "the first lost its place");
+		} finally {
+			await first.stop();
+		}
+		return "it says the page already runs and leaves the process number and the address of the first";
+	},
+	async "each way a site keeps a person in: connect, seal, open fresh, use, open again, use"() {
+		const said: string[] = [];
+		for (const [id, expected] of Object.entries(EXPECTED)) {
+			if (process.env.SITE && !process.env.SITE.split(",").includes(id)) continue;
+			const began = performance.now();
+			const got = await connect(id);
+			const meta = vault.meta(who, id)!;
+			const found = meta.folder ? "a folder" : `${meta.parts}${meta.via ? " and the sign-in service" : ""}`;
+			need(got.signed === true && found === expected, `${id}: expected ${expected}, got ${found}, signed ${got.signed}`);
+			const took = (performance.now() - began) / 1000;
+			const before = world.done.length;
+			await mark(id);
+			need((await check(vault, who, world.site(id))).signed === true, `${id}: not signed in when opened again`);
+			learn(id);
+			await mark(id);
+			need(world.done.length === before + 2, `${id}: the site saw ${world.done.length - before} actions`);
+			said.push(`${world.site(id).name.padEnd(28)} ${found.padEnd(32)} ${vault.meta(who, id)!.bytes} bytes, connected in ${took.toFixed(0)} s`);
+		}
+		return said.join("\n     ");
+	},
+	async "when the person says the picture is not signed in, more is kept"() {
+		const got = await connect("session");
+		const more = await got.more();
+		need(more && more.how === "folder" && more.signed === true && vault.meta(who, "session")!.folder, "the whole folder was not tried");
+		// A cookie that ends with the browser is not written in a folder: it has to come back from the packet.
+		await mark("session");
+		need((await (more as Exclude<typeof more, false>).more()) === false, "there is something after the folder");
+		return "the next thing kept is the whole folder, which also keeps a cookie of the session; after it there is nothing";
+	},
+	async "a check that ends the sign-in says so"() {
+		// Invented as arithmetic: a site that needs both parts, renews the cookie at each visit, and ends everything at a refusal.
+		let token = 1, ended = false;
+		const full: State = { cookies: [{ name: "rt", value: "1", domain: "a.localhost", path: "/", expires: -1, httpOnly: true, secure: false }], stores: { "http://a.localhost": { local: [["device", "d"]], idb: [], workers: [], held: 0 } } };
+		const probe = async (state: State) => {
+			ended ||= state.cookies[0]?.value !== String(token) || !state.stores["http://a.localhost"]?.local.length;
+			if (ended) return { ok: false, state };
+			return { ok: true, state: { ...state, cookies: [{ ...state.cookies[0]!, value: String(++token) }] } };
+		};
+		const found = await smallest({ id: "a", name: "a", url: "http://a.localhost/", domains: ["a.localhost"] }, full, probe);
+		need(found.how === "lost", `it said ${found.how}`);
+		return "a site that ends the sign-in when a smaller packet is tried is told apart from one that needs a folder";
+	},
+	async "a packet holds one site"() {
+		await connect("persistent", async page => {
+			// In the same browser the person also enters two other sites, as when fetching a code from the mail.
+			for (const other of ["session", "local"]) await page.go(world.site(other).url), await types(page);
+			await page.go(world.site("persistent").url);
+		});
+		const { state } = learn("persistent");
+		need(state.cookies.every(c => c.domain === "persistent.localhost") && !Object.keys(state.stores).length, `it holds ${state.cookies.map(c => c.domain)} ${Object.keys(state.stores)}`);
+		const box = await openBox(vault, world.site("persistent").url);
+		try {
+			const seen = await inSpace(box.cdp, world.site("persistent"), load(vault, who, "persistent")!, async ({ page }) => [(await page.go(world.site("session").url)).at, (await page.go(world.site("local").url)).at]);
+			need(seen.result!.every(at => at.endsWith("/login")), `opening it opened others: ${seen.result}`);
+		} finally {
+			await box.close();
+		}
+		return "after signing in to three sites in one browser, the packet of one has nothing of the others, nor of the tracker";
+	},
+	async "two jobs at once, on a sign-in renewed at each visit"() {
+		await connect("rotating");
+		const site = world.site("rotating");
+		const box = await openBox(vault, site.url);
+		try {
+			const spans: number[][] = [];
+			const job = () =>
+				work(
+					vault,
+					who,
+					site,
+					async hand => {
+						const from = performance.now();
+						const said = await texts(hand, "browser_do", { steps: [{ do: "click", at: "Segna presenza" }] });
+						spans.push([from, performance.now()]);
+						return said;
+					},
+					box,
+				);
+			const both = await Promise.all([job(), job()]);
+			need(both.every(b => b.signed && b.result!.includes("Presenza segnata")), JSON.stringify(both));
+			need(spans[1]![0]! > spans[0]![1]!, "the second had the packet while the first still did");
+			need((await check(vault, who, site, box)).signed === true, "signed out after the two");
+			// Without the loan: the same packet in two hands.
+			const packet = learn("rotating");
+			const first = await inSpace(box.cdp, site, packet);
+			const second = await inSpace(box.cdp, site, packet);
+			const after = await inSpace(box.cdp, site, first.packet);
+			need(first.signed && !second.signed && !after.signed, `${first.signed} ${second.signed} ${after.signed}`);
+			return `lent one at a time: both worked, the second ${((spans[1]![0]! - spans[0]![1]!) / 1000).toFixed(1)} s after the first ended\n     the same packet given to two: the second is out, and then the first too: the site ends the sign-in`;
+		} finally {
+			await box.close();
+		}
+	},
+	async "a packet stolen while closed"() {
+		await connected("session");
+		await connected("local");
+		for (const id of ["session", "local"]) {
+			const { state } = learn(id);
+			const inside = secrets(state);
+			need(inside.size > 0, `${id}: nothing secret to look for`);
+			const all = [...files(vault.home), ...files(vault.keys)];
+			need(!holding(all, inside).length, `a value is readable in ${holding(all, inside)}`);
+		}
+		const path = vault.path(who, "session", "packet");
+		const fails = (what: string, open: () => unknown) => {
+			try {
+				open();
+			} catch {
+				return;
+			}
+			throw new Error(`${what} opened it`);
+		};
+		new Vault(vault.home, join(scratch, "thief")).seal(who, "thiefs-own", "packet", Buffer.from("x"));
+		fails("another key", () => new Vault(vault.home, join(scratch, "thief")).unseal(who, "session", "packet"));
+		copyFileSync(path, vault.path(who, "moved", "packet"));
+		fails("under another site's name", () => vault.unseal(who, "moved", "packet"));
+		mkdirSync(join(vault.home, "packets", "sara"), { recursive: true });
+		copyFileSync(path, vault.path("sara", "session", "packet"));
+		fails("under another person's name", () => vault.unseal("sara", "session", "packet"));
+		const sealed = readFileSync(path);
+		sealed[40]! ^= 1;
+		writeFileSync(vault.path(who, "moved", "packet"), sealed);
+		fails("changed by one bit", () => vault.unseal(who, "moved", "packet"));
+		writeFileSync(vault.path(who, "moved", "packet"), readFileSync(path).subarray(0, 20));
+		fails("cut short", () => vault.unseal(who, "moved", "packet"));
+		rmSync(vault.path(who, "moved", "packet")), rmSync(join(vault.home, "packets", "sara"), { recursive: true });
+		rmSync(vault.path(who, "thiefs-own", "packet"));
+		return "no value of a packet is readable on disk; without the person's key, under another name, changed by one bit or cut short it does not open";
+	},
+	async "the agent sees no value of the access"() {
+		const said: string[] = [];
+		for (const id of ["session", "local"]) {
+			await connected(id);
+			const token = [...secrets(learn(id).state)].find(v => /^[0-9a-f]{40}$/.test(v))!;
+			const outputs: string[] = [];
+			await work(vault, who, world.site(id), async hand => {
+				const say = async (tool: "browser_look" | "browser_do", args: object = {}) => (outputs.push(await texts(hand, tool, args)), outputs.at(-1)!);
+				await say("browser_look");
+				await say("browser_do", { steps: [{ do: "click", at: "Il mio codice" }] });
+				need((await say("browser_look")).includes("[hidden]"), `${id}: the page shows the value and nothing was hidden: ${outputs.at(-1)}`);
+				need((await say("browser_look", { picture: true })).includes("no picture"), `${id}: a picture of a value was given`);
+				await say("browser_look", { find: token.slice(0, 6) });
+				need((await say("browser_do", { steps: [{ do: "click", at: token.slice(0, 6) }] })).includes("part of a hidden value"), `${id}: a value can be guessed letter by letter`);
+				need((await say("browser_do", { steps: [{ do: "open", text: "javascript:document.body.append(document.cookie)" }] })).includes("Only addresses"), `${id}: a script in the address ran`);
+				need((await say("browser_do", { steps: [{ do: "click", at: "Indietro" }] })).includes("Segna presenza"), `${id}: the job cannot go on after it: ${outputs.at(-1)}`);
+			});
+			need(!outputs.some(o => o.includes(token.slice(0, 12))), `${id}: a value reached the agent`);
+			said.push(`${id}: ${outputs.length} answers, none with a value; where the page shows one: [hidden], no picture, no guessing`);
+		}
+		return said.join("\n     ");
+	},
+	async "the marks of the browser"() {
+		await connected("marks");
+		const site = world.site("marks");
+		const bare = await openBox(vault, site.url, { headless: true });
+		const sealed = readFileSync(vault.path(who, "marks", "packet"));
+		try {
+			need((await check(vault, who, site, bare)).signed === false, "a browser without a window was taken for the same");
+		} finally {
+			await bare.close();
+		}
+		need(sealed.equals(readFileSync(vault.path(who, "marks", "packet"))), "a refused visit was sealed over the packet");
+		need((await check(vault, who, site)).signed === true, "the same browser is refused");
+		return "a site that remembers the browser refuses the packet opened without a window, accepts it with one, and a refusal does not overwrite the packet";
+	},
+	async "the repeat check writes down yes or no and the size, and does nothing"() {
+		await connected("session");
+		await connected("local");
+		world.signOut("local");
+		const before = world.done.length;
+		const got = await daily(vault, world.sites, true);
+		need(world.done.length === before, "the check did something on a site");
+		need(got.find(g => g.site.id === "local")?.signed === false && got.find(g => g.site.id === "session")?.signed === true, JSON.stringify(got.map(g => [g.site.id, g.signed])));
+		for (const { person, site } of vault.list()) for (const c of vault.meta(person, site)!.checks) need(Object.keys(c).join() === "at,in,bytes", `${site}: ${Object.keys(c)}`);
+		need((await daily(vault, world.sites)).length === 0, "checked twice the same day");
+		need(!(await daily(vault, world.sites, true)).some(g => g.site.id === "local"), "a site that signed the person out was asked again");
+		// A site that does not answer: written down as not checked, and not asked again in an hour.
+		const silent = [{ ...world.site("session"), url: silentSite("session").url }];
+		const meta = vault.meta(who, "session")!;
+		vault.note(who, "session", { ...meta, connected: new Date(Date.now() - 48 * 3600_000).toISOString(), checks: [] });
+		need((await daily(vault, silent))[0]?.signed === "failed" && vault.meta(who, "session")!.checks.at(-1)?.in === "failed", "the failure was not written down");
+		need((await daily(vault, silent)).length === 0, "asked again the same day");
+		return `${got.map(g => `${g.site.id} ${g.signed ? "in" : "out"} ${g.bytes}`).join(", ")}; once out it is not asked again; a site that does not answer is written down and waits for tomorrow`;
+	},
+	async "the person's page, from a phone, behind a proxy"() {
+		return fromAPhone();
+	},
+	async "one command removes everything"() {
+		await connected("session");
+		const wiped = Bun.spawnSync(["bun", join(import.meta.dir, "wipe.ts")], { env: process.env });
+		const said = wiped.stdout.toString().trim();
+		need(wiped.exitCode === 0 && said.startsWith("Nothing is left"), said);
+		need(!existsSync(vault.home) && !existsSync(vault.keys) && !existsSync(vault.ram), "something is still there");
+		return said;
+	},
+};
+
+/** Another host name and a path of its own before the page, as a proxy on the way would. */
+function proxy(port: number) {
+	return Bun.serve<{ to: string; headers: Record<string, string>; up?: WebSocket; early: string[] }>({
+		hostname: "127.0.0.1",
+		port: 0,
+		async fetch(r, server) {
+			const url = new URL(r.url);
+			if (!url.pathname.startsWith("/vera/")) return new Response("no", { status: 404 });
+			const path = url.pathname.slice("/vera".length);
+			const headers = new Headers(r.headers);
+			headers.set("x-forwarded-host", r.headers.get("host")!);
+			headers.delete("host");
+			if (r.headers.get("upgrade")) return server.upgrade(r, { data: { to: `ws://127.0.0.1:${port}${path}`, headers: { origin: r.headers.get("origin")!, "x-forwarded-host": r.headers.get("host")! }, early: [] } }) ? undefined : new Response("no", { status: 400 });
+			const got = await fetch(`http://127.0.0.1:${port}${path}`, { method: r.method, headers, body: r.method === "POST" ? await r.text() : undefined, redirect: "manual" });
+			const back = new Headers(got.headers);
+			back.delete("content-encoding"), back.delete("content-length");
+			return new Response(got.body, { status: got.status, headers: back });
+		},
+		websocket: {
+			open(w) {
+				const up = new WebSocket(w.data.to, { headers: w.data.headers } as any);
+				up.binaryType = "arraybuffer";
+				up.onopen = () => w.data.early.splice(0).forEach(m => up.send(m));
+				up.onmessage = ({ data }) => void w.send(data);
+				up.onclose = () => w.close();
+				w.data.up = up;
+			},
+			message: (w, m) => void (w.data.up!.readyState === 1 ? w.data.up!.send(m) : w.data.early.push(String(m))),
+			close: w => w.data.up?.close(),
+		},
+	});
+}
+
+async function fromAPhone() {
+	// The first of the file is optional and has a warning: the page lists it last and says both.
+	const embed = { ...world.site("embed"), optional: true, warning: "Il sito può chiederti una verifica." };
+	const view = await Browser.open();
+	let hits = 0;
+	const spy = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => (hits++, new Response("in")) });
+	const page = await startPage("phone", [embed, "local"]);
+	const front = proxy(Number(new URL(page.url).port));
+	try {
+		const code = new URL(page.url).pathname.split("/")[1]!;
+		for (const path of ["/", "/api/state", `/${code.slice(0, -1)}x/api/state`, "/screen"]) need((await fetch(`http://127.0.0.1:${new URL(page.url).port}${path}`)).status === 404, `${path} answered without the code`);
+		const phone = await view.phone();
+		const address = `http://pagina.localhost:${front.port}/vera/${code}`;
+		await phone.open(address);
+		const said: string[] = [];
+		const shots = process.env.SHOTS;
+		const shot = async (name: string) => shots && writeFileSync(join(shots, `${name}.png`), Buffer.from((await view.send("Page.captureScreenshot", {}, phone.session)).data, "base64"));
+		const finger = async (x: number, y: number) => {
+			await view.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] }, phone.session);
+			await view.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }, phone.session);
+			await Bun.sleep(500);
+		};
+		const press = async (what: string) => {
+			const p = await phone.run(`const e = ${what}; e.scrollIntoView({ block: "nearest" }); const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }`);
+			await finger(p.x, p.y);
+		};
+		/** A place of the page they look at, on the phone's screen. */
+		const touch = async (x: number, y: number) => {
+			const p = await phone.run(`const v = document.querySelector("#view"), r = v.getBoundingClientRect(), s = v.clientWidth / 390; return { x: r.x + ${x} * s, y: r.y + ${y} * s - v.scrollTop }`);
+			await finger(p.x, p.y);
+		};
+		const write = async (text: string) => (await view.send("Input.insertText", { text }, phone.session), await Bun.sleep(600));
+		const enter = async () => (await view.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }, phone.session), await Bun.sleep(2500));
+		const confirmed = async (name: string) => {
+			await shot(`${name}-signed`);
+			await press(`document.querySelector("#done")`);
+			await phone.until(`app.phase === "confirm" && document.querySelector("#picture").naturalWidth > 0`, 120);
+			await shot(`${name}-confirm`);
+			await press(`document.querySelector("#yes")`);
+			await phone.until(`app.phase === "idle" && document.querySelector("#site-${name}").textContent.includes("Collegato")`);
+		};
+
+		await phone.until(`document.querySelector("#site-local")`);
+		await shot("list");
+		const list: string[] = await phone.run(`return [...document.querySelectorAll(".site")].map(e => e.textContent)`);
+		need(list[0]!.startsWith("Accedi") && list[0]!.includes("Archivio locale") && list[1]!.includes("(facoltativo)") && list[1]!.includes(embed.warning), `the list: ${list}`);
+		await press(`document.querySelector("#site-local button")`);
+		await phone.until(`app.phase === "signing" && app.pictures > 0 && app.fields.length === 2`);
+		await shot("local-login");
+		// A private address pasted there does not open, and the phone says so.
+		await press(`document.querySelector("#address")`);
+		need(await phone.run(`return document.querySelector("#sheet").textContent.includes("Non aprire qui la posta")`), "nothing warns about the mail");
+		await write(`https://127.0.0.1:${spy.port}/`);
+		await press(`document.querySelector("#sheet button")`);
+		await phone.until(`document.querySelector("#note").textContent.includes("non si apre")`, 20);
+		need(!hits, "the pasted address reached this computer");
+		await press(`document.querySelector("#back")`);
+		await phone.until(`app.fields.length === 2`, 20);
+		await Bun.sleep(1000);
+
+		const [email, password] = await phone.run("return app.fields.map(f => ({ x: f.x + f.w / 2, y: f.y + f.h / 2 }))");
+		await touch(email.x, email.y);
+		need(await phone.run(`return document.activeElement.id === "keys"`), "the keyboard did not open");
+		await write(PERSON.email);
+		await touch(password.x, password.y);
+		need(await phone.run(`return document.activeElement.id === "secret"`), "the password is not typed in a password field");
+		await write(PERSON.password);
+		await enter();
+		need(await phone.run(`return !["keys", "secret"].includes(document.activeElement.id)`), "after Enter the keyboard stays on a field nobody touched");
+		await phone.until("app.fields.length === 0", 20);
+		await confirmed("local");
+		said.push("a site is connected by touching and typing on the phone, then seen still in; a private address pasted there does not open");
+
+		// A sign-in inside another site's frame: the phone cannot know its fields, the keyboard has a button.
+		await press(`document.querySelector("#site-embed button")`);
+		await phone.until(`app.phase === "signing" && app.pictures > 0`);
+		await Bun.sleep(1500);
+		for (const [y, text] of [[56, PERSON.email], [120, PERSON.password]] as const) {
+			await touch(182, y);
+			await press(`document.querySelector("#keyboard")`);
+			need(await phone.run(`return document.activeElement.id === "secret"`), "the button's keyboard would learn a password");
+			await write(text);
+		}
+		await enter();
+		await confirmed("embed");
+		await shot("list-connected");
+		said.push("also a sign-in in another domain's frame, with the button for the keyboard");
+
+		for (const id of ["local", "embed"]) secrets(load(page.vault, "person", id)!.state, values);
+		const typed = [PERSON.password, PERSON.email];
+		const written = files(page.home);
+		need(!holding(written, typed).length, `what was typed is in ${holding(written, typed)}`);
+		need(!typed.some(v => page.output().includes(v)), "what was typed is in the output of the page");
+		said.push(`what was typed is in none of the ${written.length} files it wrote nor in its output; without the code every address is not found`);
+
+		await press(`document.querySelector("#finish")`);
+		await phone.until(`document.querySelector("#end").textContent.includes("La pagina è chiusa")`);
+		await shot("finished");
+		await Bun.sleep(1000);
+		need(await fetch(page.url).then(() => false, () => true), "the address still answers");
+		need(page.server.exitCode === null && !existsSync(page.file), "after finishing the daily check does not go on, or the address stayed");
+		said.push("“Ho finito” closes the address and the daily check goes on");
+		const wiped = Bun.spawnSync(["bun", join(import.meta.dir, "wipe.ts")], { env: page.env }).stdout.toString();
+		need(wiped.startsWith("Nothing is left") && (await page.server.exited) === 0, `wipe with the program running: ${wiped}`);
+
+		// And from the page itself, asked once.
+		const again = await startPage("phone", ["local"]);
+		const phone2 = await view.phone();
+		await phone2.open(again.url);
+		await phone2.until(`document.querySelector("#wipe")`);
+		again.vault.seal("person", "local", "packet", Buffer.from("{}"));
+		await phone2.run(`document.querySelector("#wipe").click()`);
+		need(existsSync(again.vault.path("person", "local", "packet")), "it removed without asking");
+		await phone2.run(`document.querySelector("#really").click()`);
+		await phone2.until(`document.querySelector("#end").textContent.includes("Non resta nulla")`);
+		need((await again.server.exited) === 0 && [again.vault.home, again.vault.keys, again.vault.ram].every(p => !existsSync(p)), "something is still there");
+		await again.stop();
+		said.push("“Cancella tutto” asks, removes everything and stops the program");
+		return said.join("\n     ");
+	} finally {
+		front.stop(true);
+		view.close();
+		spy.stop(true);
+		await page.stop();
+	}
+}
+
+let failed = 0;
+for (const [name, run] of Object.entries(checks)) {
+	if (process.argv[2] && !name.includes(process.argv[2])) continue;
+	const began = performance.now();
+	const [ok, note] = await run().then(n => [true, n] as const, e => [false, String(e.stack ?? e).slice(0, 900)] as const);
+	if (!ok) failed++;
+	console.log(`${ok ? "ok  " : "FAIL"} ${name} (${((performance.now() - began) / 1000).toFixed(0)} s)\n     ${note}`);
+}
+const leaked = [...values].filter(v => printed.some(line => line.includes(v)));
+console.log(`${leaked.length ? "FAIL" : "ok  "} nothing printed holds a value of a packet or what was typed (${values.size} values looked for)`);
+world.stop();
+Bun.spawnSync(["bun", join(import.meta.dir, "wipe.ts")], { env: process.env });
+rmSync(scratch, { recursive: true, force: true });
+process.exit(failed || leaked.length ? 1 : 0);

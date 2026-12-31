@@ -1,0 +1,238 @@
+/**
+ * The page a person opens from their phone or computer to connect their sites. `bun page.ts`, then the address it writes
+ * in a file. The address holds a random code, new at each start, and nothing that is typed is kept or written down.
+ */
+import { randomBytes, timingSafeEqual } from "node:crypto";
+import { rmSync } from "node:fs";
+import { join } from "node:path";
+import type { ServerWebSocket } from "bun";
+import { tidy } from "./box";
+import { type Connected, signIn } from "./connect";
+import { daily } from "./daily";
+import { listed } from "./list";
+import { screen } from "./relay";
+import { VIEW, type View } from "./space";
+import { Vault } from "./vault";
+import { removeAll } from "./wipe";
+
+const PERSON = "person";
+const PORT = Number(process.env.VERA_SEALED_PORT ?? 8812);
+const vault = new Vault();
+// The optional ones last, whatever the order of the file.
+const sites = listed().toSorted((a, b) => Number(!!a.optional) - Number(!!b.optional));
+const other = vault.page();
+if (other) {
+	console.error(`The page already runs (process ${other}): stop it first.`);
+	process.exit(1);
+}
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, () => process.exit(0));
+await tidy(vault);
+const code = Buffer.from(randomBytes(18).toString("base64url"));
+
+type Signing = Awaited<ReturnType<typeof signIn>> & { view: View; screen: ReturnType<typeof screen> };
+type Phase =
+	| { at: "idle" }
+	| { at: "opening" | "checking"; site: string }
+	| { at: "signing"; site: string; signing: Signing; stayed?: boolean }
+	| { at: "confirm"; site: string; connected: Connected };
+let phase: Phase = { at: "idle" };
+let message = "";
+/** When the person last did something. A page left open somewhere does nothing by itself. */
+let acted = Date.now();
+const watching = new Set<ServerWebSocket<undefined>>();
+/** Where there is nothing to watch nobody stays connected. */
+const become = (next: Phase) => {
+	phase = next;
+	if (next.at === "idle" || next.at === "confirm") for (const w of watching) w.close();
+};
+
+const PARTS: Record<string, string> = { cookies: "cookie", local: "archivio locale", idb: "IndexedDB", workers: "service worker" };
+const size = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
+const kept = (site: string) => {
+	const meta = vault.meta(PERSON, site);
+	if (!meta?.connected) return meta?.keepAll ? { connected: false, text: "Da ricollegare: terrò tutto.", checks: [] } : null;
+	const what = meta.folder ? "cartella propria" : `pacchetto con ${meta.parts.map(p => PARTS[p]).join(", ")}${meta.via ? ", anche del servizio di accesso" : ""}`;
+	const out = meta.checks.findLast(c => c.at > meta.connected)?.in === false;
+	return { connected: true, text: `Collegato il ${new Date(meta.connected).toLocaleDateString("it-IT")}: ${what}, ${size(meta.bytes)}.${out ? " Il sito ti ha disconnesso: non lo controllo più." : ""}`, checks: meta.checks.slice(-10).map(c => ({ when: new Date(c.at).toLocaleDateString("it-IT", { day: "numeric", month: "numeric" }), in: c.in })) };
+};
+const state = () => ({ phase: phase.at, site: "site" in phase ? phase.site : "", message, stayed: phase.at === "signing" && !!phase.stayed, sites: sites.map(s => ({ id: s.id, name: s.name, optional: !!s.optional, warning: s.warning ?? "", kept: kept(s.id) })) });
+
+/** A step that takes long runs by itself; the page asks how it goes. */
+const run = (site: string, step: () => Promise<void>) =>
+	step().catch(e => {
+		// Only what the program says: it never holds what was typed or what a site gave.
+		console.error(`${site}: ${(e as Error).message}`);
+		if (phase.at === "signing") void phase.signing.cancel();
+		become({ at: "idle" });
+		message = "Non è andata: il sito o il browser non hanno risposto. Riprova.";
+	});
+
+const open = (id: string) => {
+	const site = sites.find(s => s.id === id);
+	if (!site || phase.at !== "idle") return;
+	become({ at: "opening", site: id });
+	message = "";
+	void run(id, async () => {
+		const view = { ...VIEW };
+		const signing = await signIn(vault, PERSON, site, view);
+		const made: Signing = { ...signing, view, screen: screen(signing.box.cdp, signing.page, view) };
+		for (const w of watching) made.screen.watch(w);
+		become({ at: "signing", site: id, signing: made });
+	});
+};
+
+const done = () => {
+	if (phase.at !== "signing") return;
+	const { signing, site, stayed } = phase;
+	become({ at: "checking", site });
+	message = "";
+	void run(site, async () => {
+		await signing.screen.stop();
+		// Pressed again after "I see what a stranger sees": their eyes will judge the picture.
+		const got = await signing.finish({ anyway: stayed }).catch(e => (void signing.cancel(), Promise.reject(e)));
+		if ("stay" in got) {
+			// They go on where they were: a new view of the same browser, the old one is done with.
+			signing.screen = screen(signing.box.cdp, signing.page, signing.view);
+			for (const w of watching) signing.screen.watch(w);
+			message = got.stay === "refused" ? `Il sito ha rifiutato la pagina (${got.status}). Puoi riprovare o annullare.` : "Vedo la stessa pagina che vede uno sconosciuto. Finisci di entrare e premi di nuovo «Sono dentro».";
+			become({ at: "signing", site, signing, stayed: got.stay === "stranger" });
+		} else judged(site, got);
+	});
+};
+const judged = (site: string, got: Connected) => {
+	if (got.picture) become({ at: "confirm", site, connected: got });
+	else {
+		become({ at: "idle" });
+		message = got.how === "lost" ? "Il controllo ha chiuso l'accesso. Accedi di nuovo: terrò tutto." : "Questo sito non resta collegato con quello che si può conservare. Servirà il tuo computer.";
+	}
+};
+
+const confirm = (yes: boolean) => {
+	if (phase.at !== "confirm") return;
+	const { site, connected } = phase;
+	if (yes) {
+		become({ at: "idle" });
+		message = "Collegato.";
+		return;
+	}
+	become({ at: "checking", site });
+	void run(site, async () => {
+		const more = await connected.more();
+		if (more) return judged(site, more);
+		vault.remove(PERSON, site);
+		judged(site, { ...connected, how: "folder", picture: undefined });
+	});
+};
+
+const cancel = async () => {
+	if (phase.at === "signing") {
+		const { signing } = phase;
+		become({ at: "idle" });
+		message = "Annullato.";
+		await signing.screen.stop();
+		await signing.cancel();
+	} else if (phase.at === "confirm") {
+		// What was sealed and then not confirmed is not kept.
+		vault.remove(PERSON, phase.site);
+		become({ at: "idle" });
+		message = "Annullato.";
+	}
+};
+
+// A sign-in left open holds a browser and keeps the others waiting. The repeat check runs while the program does.
+setInterval(() => {
+	if (Date.now() - acted > 20 * 60_000) void cancel();
+}, 60_000);
+const repeat = async () => {
+	if (phase.at !== "idle") return;
+	await daily(vault, sites).catch(e => console.error((e as Error).message));
+};
+setInterval(repeat, 3600_000);
+
+const html = Bun.file(join(import.meta.dir, "page.html"));
+const address = join(vault.home, "page.address");
+/** The page holds nothing from elsewhere, and its address is never passed on. */
+const headers = { "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src blob: data:; base-uri 'none'; form-action 'none'" };
+
+/**
+ * A browser says which page a request comes from. It must be a page of the host it was sent to, as the proxy on the way
+ * passes it; what changes something, and the screen, must say it.
+ */
+const fromElsewhere = (r: Request, must: boolean) => {
+	const origin = r.headers.get("origin");
+	if (!origin) return must;
+	const from = URL.parse(origin);
+	const host = (r.headers.get("x-forwarded-host") ?? r.headers.get("host") ?? "").split(",")[0]!.trim();
+	return !from || URL.parse(`${from.protocol}//${host}`)?.host !== from.host;
+};
+
+const server = Bun.serve({
+	hostname: "127.0.0.1",
+	port: PORT,
+	async fetch(r, server) {
+		const [, first = "", ...rest] = new URL(r.url).pathname.split("/");
+		const given = Buffer.from(first);
+		if (given.length !== code.length || !timingSafeEqual(given, code)) return new Response("Not found", { status: 404 });
+		// Without the slash the addresses inside the page would lead elsewhere.
+		if (!rest.length) return new Response(null, { status: 302, headers: { location: `${first}/` } });
+		const path = rest.join("/");
+		if (fromElsewhere(r, r.method !== "GET" || path === "screen")) return new Response("Forbidden", { status: 403 });
+		if (path === "screen") {
+			// One screen, and only while there is something on it.
+			if (watching.size || phase.at === "idle" || phase.at === "confirm") return new Response("busy", { status: 409 });
+			return server.upgrade(r, { data: undefined }) ? undefined : new Response("no", { status: 400 });
+		}
+		if (path === "") return new Response(html, { headers: { ...headers, "content-type": "text/html; charset=utf-8" } });
+		if (path === "api/state") return Response.json(state(), { headers });
+		if (path === "api/picture") return phase.at === "confirm" ? new Response(new Uint8Array(phase.connected.picture!), { headers: { ...headers, "content-type": "image/jpeg" } }) : new Response("Not found", { status: 404 });
+		if (r.method !== "POST") return new Response("Not found", { status: 404 });
+		acted = Date.now();
+		const body: any = await r.json().catch(() => ({}));
+		if (path === "api/open") open(String(body.site));
+		else if (path === "api/done") done();
+		else if (path === "api/confirm") confirm(!!body.yes);
+		else if (path === "api/cancel") await cancel();
+		else if (path === "api/finish") {
+			// The person is done: nothing listens any more. The repeat check goes on.
+			await cancel();
+			setTimeout(close, 300);
+		} else if (path === "api/wipe") {
+			await cancel();
+			const left = removeAll(vault);
+			setTimeout(() => process.exit(left.length ? 1 : 0), 500);
+			return Response.json({ left }, { headers });
+		} else return new Response("Not found", { status: 404 });
+		return Response.json(state(), { headers });
+	},
+	websocket: {
+		// The page says it is there every ten seconds: a lost connection gives its place back soon.
+		idleTimeout: 30,
+		open(w) {
+			// Two may have asked at once: the second is sent away.
+			if (watching.size) return void w.close();
+			watching.add(w);
+			if (phase.at === "signing") phase.signing.screen.watch(w);
+		},
+		message(w, raw) {
+			if (!watching.has(w)) return;
+			const text = String(raw);
+			if (text.startsWith('{"type":"ping"')) return void w.send(JSON.stringify({ type: "pong" }));
+			// "got" is the page saying by itself that a picture arrived.
+			if (!text.startsWith('{"type":"got"')) acted = Date.now();
+			if (phase.at === "signing") phase.signing.screen.message(text);
+		},
+		close(w) {
+			if (watching.delete(w) && phase.at === "signing") phase.signing.screen.unwatch(w);
+		},
+	},
+});
+const close = () => {
+	server.stop(true);
+	rmSync(address, { force: true });
+	console.log("The page is closed. The daily check goes on until this is stopped.");
+};
+// Written once the port is ours, so that a start that fails touches nothing.
+vault.write(join(vault.home, "page.pid"), String(process.pid));
+vault.write(address, `http://127.0.0.1:${PORT}/${code}/\n`);
+console.log(`The page is open. Its address is in ${address}`);
+void repeat();

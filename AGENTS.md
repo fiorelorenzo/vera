@@ -44,6 +44,7 @@
 - `cd spikes/10-learned-sites && OMP_BIN=<real omp binary> bun main.ts 1 <model>` is paid. `PORTAL=1` uses the portal where things are buried.
 - `cd spikes/11-provider-accounts && bun install && OMP_BIN=<real omp binary> bun main.ts` signs in to every provider of omp against stand-ins and costs nothing. `bun main.ts table` remakes its list after an omp update, `bun main.ts page` is for real accounts.
 - **A stand-in for a model provider is passed to omp as its `fetch`.** Replacing `globalThis.fetch` is not enough: omp reaches Anthropic through a transport of its own, and a check would call the real provider.
+- `cd spikes/12-sealed-access && docker build -t vera-next-sealed . && bun main.ts` checks the sealed accesses on invented sites and costs nothing. `bun page.ts` there is the page where a person signs in to real sites: run it only when they ask, and never open a packet of theirs.
 - `cd spikes/08-one-app && npm install && npx tauri icon icon.png && npx tauri dev` opens the trial app, which measures itself.
 - **A paid run uses the login of whoever starts it, and omp takes their settings with it.** Memory, advisor and goals are switched off in the settings of each trial: without that, invented conversations end up in a real memory.
 - `OMP_BIN` must be the binary itself, not a version manager's shim: the checks give omp a home of its own and a shim does not work there.

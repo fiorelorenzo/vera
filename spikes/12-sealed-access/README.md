@@ -1,0 +1,91 @@
+# A sealed access instead of a whole browser
+
+**Question.** Can a person stay signed in to a site with a small sealed packet, opened in a fresh space of one Chromium for each job, instead of a browser profile kept for ever?
+
+**Answer.** Yes for ten of the eleven ways tried on invented sites. The eleventh, a key that cannot leave the browser, gets a folder of its own, and the check finds that by itself. **No real site has been tried signed in yet:** the page for it is ready.
+
+Run on 31 December 2026 with Chromium 156 in a container of its own, 1 GB at most, with a window on a virtual screen.
+
+## The invented sites
+
+For each one: sign in, seal, open in a fresh space, do something there, open again, do it again.
+
+|How the site keeps the person in|The smallest packet that works|Sealed size|
+|---|---|---|
+|A cookie of the session, or one that lasts|cookies|0.5 KB|
+|Cookies with `__Host-` and `__Secure-`|cookies|0.8 KB|
+|A partitioned cookie, set by a frame of another domain|cookies|0.6 KB|
+|A token in local storage|local storage|0.5 KB|
+|A token in IndexedDB|IndexedDB|0.6 KB|
+|A service worker that adds the token to every request|IndexedDB and the service worker's registration|0.6 KB|
+|A sign-in that remembers the browser|cookies, opened in the same kind of browser|0.5 KB|
+|A token renewed at each visit, an old one ends the sign-in|cookies, lent to one job at a time|0.5 KB|
+|A sign-in through another domain|cookies of the site **and of the sign-in service**|0.8 KB|
+|A key that cannot be taken out of the browser|none: a folder of its own|750 KB|
+
+Connecting a site takes 25 to 55 seconds, most of it starting browsers and opening the page again and again.
+
+## How it works
+
+- The person signs in on a Chromium with an empty folder in memory. What it holds for that site is captured, the browser is closed and the folder removed.
+- **The check** first opens a fresh space with everything. Then it adds one part at a time (cookies, local storage, IndexedDB, service worker), without the sign-in services first, and takes away what turns out not to be needed. When not even everything works, the folder is sealed instead.
+- **Signed in or not** is told by what differs between the person and a stranger on one page: the address, a field to sign in, the title, in this order. Where nothing differs the program says it cannot tell, keeps everything and asks the person to look.
+- **The packet** is AES-256-GCM with a key for each person, kept in another folder. The person, the site and the kind are sealed with it.
+- **Reading and writing what a site keeps** happens on an empty page served by us at the site's address: nothing is asked of the site, so nothing is renewed by mistake.
+
+## What was learned
+
+- **Every visit may change the access.** What the site left is sealed again after each use, and the search for the smallest packet always starts from the last visit that worked. Two copies of a renewed token are fatal: the second use signs out both.
+- **Lending means waiting.** The second job on a site starts when the first has ended, not only when it has stopped using the site.
+- **A sign-in through another domain puts that account in the packet.** To renew itself it needs the cookies of the sign-in service, which is that whole account.
+- **The browser is part of the access.** A site that remembers it refused the same packet opened without a window.
+- **A pipe to Chromium makes it declare itself automated** (`navigator.webdriver`); a port does not. The port stays inside the container and the messages leave through the container's own input and output.
+- **A page can reach the network of the computer it runs on** unless something stops it. All of the browser's traffic goes through a gate of ours in the container, which refuses this computer and private addresses, also behind a name. The flag that should keep calls between peers from going around it did not; the policy of the same name does.
+- **Docker would have written the whole access in its logs:** `--log-driver none`.
+- **Cookies with prefixes, secure and partitioned ones work on `http://*.localhost`,** so no certificate is needed for invented sites.
+- Opened once as a stranger on 31 December, six real sites served their page to this browser, through the gate. Some keep the address asked and draw the sign-in page seconds later, so the program waits until nothing loads and nothing changes.
+
+## The agent
+
+It gets trial 7's two tools on one space. Every answer is cleaned of the values of the packet and of those the site gives while the job works; a picture is refused where the page shows one; words that are part of a hidden value cannot be searched or clicked, or the value could be guessed a letter at a time; only `http` addresses open.
+
+This is a net, not a wall. A value that the page shows changed, cut in pieces or drawn in a picture passes. Values under 8 characters, and words in storage under 16 that are not named as a credential, are not hidden, or the agent could not read the person's own name.
+
+## Before signing in to a real site
+
+- **Sealed does not mean safe from this computer's own user.** The key and the packets are both files of theirs: any program running as them can open a packet, and so can a backup of their folder. Who can use Docker can look into the browser while a sign-in is open.
+- A site may ask for proof, sign the person out or restrict an account that is used from a server. The list can say so beside each site.
+- A mailbox opened in this browser to fetch a code is captured with the rest, and can be sealed with it. Paste the link received instead.
+- The address of the page is all it takes to drive it while it is open. Use a private proxy, and press “Ho finito” when done.
+
+## What this does not prove
+
+Real sites: whether they accept this browser at sign-in (some may not), whether they sign the person out the next day or after a week, whether they mind the address of a server. Not carried: session storage, the Cache API, files of the origin private file system, storage of frames of other sites. A passkey does not work in this browser. Choosing a file while signing in is not handled. A large IndexedDB is read at every call of the agent's tools, and how much that costs was not measured. In a folder kept for a site there is also what other sites stored if the person visited them while signing in. The key of a person is a file on the same computer: in the product it has to come from somewhere else. "Never on disk" is for the browser, whose folder and home are in memory: the memory of the program that serves the page can be swapped by the system.
+
+## Run it
+
+```sh
+docker build -t vera-next-sealed . && bun main.ts
+```
+
+Every check on invented sites, in a vault of its own. It needs Docker, Chrome and Bun, costs nothing and takes about twenty minutes. A word runs one check; `SITE=local,shop` chooses sites in the first, `SHOTS=<folder>` keeps pictures of the phone.
+
+The page for real sites takes its list from `~/.config/vera-sealed-access/sites.json`, which is the person's own and never in the repository. `url` is a page that only someone signed in sees; `domains` says whose cookies and storage belong to the site. `optional` and `warning` are shown on the page.
+
+```json
+[{ "id": "shop", "name": "Negozio", "url": "https://shop.example.com/account", "domains": ["example.com"], "optional": true, "warning": "Il sito può chiederti una verifica." }]
+```
+
+```sh
+docker build -t vera-next-sealed . && bun page.ts
+```
+
+It writes the address, `http://127.0.0.1:8812/<code>/`, in a file only this user reads and prints where that file is. The code is new at every start. A proxy can serve the page under any host and path; it has to pass the host name it was asked for, in `Host` or `X-Forwarded-Host`, or requests are refused. Start it from your own terminal, not through an agent or a service that keeps logs.
+
+On the page, "Ho finito" closes the address: the program stays and checks each packet once a day until it is stopped or its terminal closes. A site that signed the person out is not asked again. `bun daily.ts` does the same check once, by hand (`--all` also what was checked today). It writes down only in, out or not checked, and the size.
+
+```sh
+bun wipe.ts
+```
+
+Stops the program, removes every packet, key, folder and browser, and says that nothing is left; "Cancella tutto" on the page does the same. Packets are in `~/.local/state/vera-sealed-access`, keys in `~/.config/vera-sealed-access/keys`. The list of sites stays. Signing out on the sites is done on the sites.
