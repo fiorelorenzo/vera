@@ -190,8 +190,12 @@ impl Rpc {
                 ready: Some(ready),
             };
             async move {
-                let why = reading.run(stdout).await;
+                let mut stdout = stdout;
+                let why = reading.run(&mut stdout).await;
                 let _ = fail.send(why).await;
+                // Closed only now: omp dies of writing to a closed output, and the reason has to be there before its
+                // end is seen.
+                drop(stdout);
             }
         });
         let listener = tokio::spawn(listen(stderr, shared.clone()));
@@ -376,6 +380,10 @@ impl Supervised {
             _ = stopped.changed() => asked = true,
             reason = failed.recv() => why = reason,
         }
+        // Its end and the reason for it can be there at once, and either may be seen first.
+        if !asked && why.is_none() {
+            why = failed.try_recv().ok();
+        }
         // Closes omp's input: it saves what it has and leaves.
         self.writer.abort();
         if exit.is_none() {
@@ -448,7 +456,7 @@ struct Reading {
 
 impl Reading {
     /// Reads until omp stops talking, and says why it did.
-    async fn run(mut self, stdout: ChildStdout) -> String {
+    async fn run(mut self, stdout: &mut ChildStdout) -> String {
         let mut stdout = BufReader::new(stdout);
         let mut line = Vec::new();
         let mut chunks = Chunks::default();
