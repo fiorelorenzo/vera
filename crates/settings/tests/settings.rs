@@ -134,7 +134,6 @@ fn a_bad_value_is_refused_and_never_reaches_omp() {
         ("modelRoles", json!({"default": 1})),
         ("retry.fallbackChains", json!({"default": "a/b"})),
         ("tools.approval", json!({"bash": "yes"})),
-        ("session.maxCost", json!(0)),
         ("providers.maxInFlightRequests", json!({"anthropic": -1})),
         ("contextFiles.extra", json!(["CLAUDE.md"])),
         ("contextFiles.extra", json!(["notes/a.md"])),
@@ -190,6 +189,59 @@ fn what_is_hidden_decided_or_a_key_cannot_be_set() {
 }
 
 #[test]
+fn omps_money_limits_are_off_whatever_anybody_stored() {
+    let catalog = Catalog::pinned().unwrap();
+    for id in ["session.warnCost", "session.maxCost"] {
+        assert_eq!(
+            catalog
+                .may_set(id, &json!(5), Level::Team, None)
+                .unwrap_err(),
+            Refusal::Decided(id.into())
+        );
+    }
+    let mut layers = Layers::default();
+    layers
+        .team
+        .insert("session.maxCost".into(), rule(Mode::Locked, json!(5)));
+    let (effective, ignored) = catalog.effective(&layers);
+    assert_eq!(of(&effective, "session.maxCost"), (None, Source::Decided));
+    assert_eq!(ignored.len(), 1);
+    // Written as unset, so a limit in a file of the person does not come through.
+    assert_eq!(
+        written(&layers)["session"].get("maxCost"),
+        Some(&Value::Null)
+    );
+}
+
+#[test]
+fn the_reviewer_is_on_only_for_the_runs_that_need_it() {
+    let mut layers = Layers::default();
+    assert_eq!(written(&layers)["advisor"]["enabled"], json!(false));
+    layers.reviewer = true;
+    assert_eq!(written(&layers)["advisor"]["enabled"], json!(true));
+}
+
+#[test]
+fn the_engine_is_never_named_to_the_person() {
+    let catalog = Catalog::pinned().unwrap();
+    for setting in catalog.settings() {
+        let class = &setting.class;
+        let words = class
+            .it
+            .iter()
+            .chain(&class.en)
+            .chain(class.options.values())
+            .flatten();
+        for text in words {
+            let named = text
+                .split(|c: char| !c.is_alphanumeric())
+                .any(|word| word.eq_ignore_ascii_case("omp"));
+            assert!(!named, "{}: {text}", setting.id());
+        }
+    }
+}
+
+#[test]
 fn what_belongs_to_a_machine_is_written_only_once_set() {
     let catalog = Catalog::pinned().unwrap();
     assert_eq!(
@@ -207,7 +259,7 @@ fn what_belongs_to_a_machine_is_written_only_once_set() {
 #[test]
 fn a_setting_with_no_value_is_written_as_unset() {
     let file = written(&Layers::default());
-    assert_eq!(file["session"].get("maxCost"), Some(&Value::Null));
+    assert_eq!(file.get("modelPreset"), Some(&Value::Null));
     assert_eq!(file["todo"]["enabled"], json!(true));
 }
 
@@ -258,7 +310,7 @@ fn a_change_that_gives_more_power_is_told_apart() {
         ("tools.approvalMode", json!("always-ask"), json!("yolo")),
         ("web_search.enabled", json!(false), json!(true)),
         ("plan.defaultOnStartup", json!(true), json!(false)),
-        ("session.maxCost", json!(5), json!(50)),
+        ("tools.maxTimeout", json!(60), json!(600)),
         ("task.maxConcurrency", json!(8), json!(0)),
         ("task.maxRecursionDepth", json!(3), json!(-1)),
         ("disabledProviders", json!(["a"]), json!([])),
@@ -273,8 +325,9 @@ fn a_change_that_gives_more_power_is_told_apart() {
             assert!(!setting.gives_more_power(Some(&more), Some(&less)), "{id}");
         }
     }
-    let cap = catalog.get("session.maxCost").unwrap();
-    assert!(cap.gives_more_power(Some(&json!(5)), None));
+    // Taking a limit away is more than any number.
+    let cap = catalog.get("tools.maxTimeout").unwrap();
+    assert!(cap.gives_more_power(Some(&json!(60)), None));
 }
 
 #[test]

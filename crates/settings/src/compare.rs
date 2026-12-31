@@ -94,8 +94,15 @@ pub fn compare(before: &str, after: &str, classes: &str) -> Result<Changes, Load
 /// Whether a line says all that the product needs about its setting.
 fn complete(setting: &Setting) -> bool {
     let class = &setting.class;
-    let takes = |value: &Option<Value>| value.as_ref().is_none_or(|v| setting.validate(v).is_ok());
-    if !takes(&class.fixed) || !takes(&class.start) {
+    let takes = |value: &Option<Value>| {
+        value
+            .as_ref()
+            .is_none_or(|v| v.is_null() || setting.validate(v).is_ok())
+    };
+    if !takes(&class.fixed)
+        || !takes(&class.start)
+        || (class.fixed.is_some() && class.why.is_none())
+    {
         return false;
     }
     if class.who == Audience::Nobody {

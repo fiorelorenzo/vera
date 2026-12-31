@@ -93,6 +93,14 @@ fn omp_reads_back_what_the_file_says() {
         }
     }
 
+    // A file of the person that says otherwise: what the product writes wins over it, unset included.
+    fs::create_dir_all(home.join(".omp/agent")).unwrap();
+    fs::write(
+        home.join(".omp/agent/config.yml"),
+        r#"{"session": {"warnCost": 1, "maxCost": 2}, "memory": {"backend": "local"}}"#,
+    )
+    .unwrap();
+
     for (name, layers) in [("changed", &layers), ("untouched", &start)] {
         let (effective, ignored) = catalog.effective(layers);
         assert_eq!(ignored, [], "{name}");

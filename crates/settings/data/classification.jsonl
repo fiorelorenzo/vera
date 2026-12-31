@@ -11,8 +11,8 @@
 {"id": "modelRoleStorage", "who": "nobody"}
 {"id": "modelRoles", "who": "everyone", "page": "models", "it": ["Modelli per tipo di lavoro", "Il modello usato per ciascun tipo di lavoro: conversazione, lavori semplici, lavori complessi e gli altri."], "en": ["Models by kind of work", "The model used for each kind of work: conversation, simple work, complex work and the others."], "check": "string_values"}
 {"id": "judgment.attemptTimeoutMs", "who": "nobody"}
-{"id": "modelPresets", "who": "advanced", "page": "models", "it": ["Profili di modelli", "Gruppi salvati di modelli, uno per ogni tipo di lavoro, da scegliere insieme."], "en": ["Model profiles", "Saved groups of models, one for each kind of work, chosen together."], "check": "object_values"}
-{"id": "modelPreset", "who": "advanced", "page": "models", "it": ["Profilo dei nuovi lavori", "Il profilo di modelli con cui iniziano i nuovi lavori."], "en": ["Profile of new jobs", "The model profile new jobs start with."]}
+{"id": "modelPresets", "who": "everyone", "page": "models", "it": ["Profili di modelli", "Veloce, equilibrato, migliore: gruppi di modelli, uno per ogni tipo di lavoro, da scegliere insieme."], "en": ["Model profiles", "Fast, balanced, best: groups of models, one for each kind of work, chosen together."], "check": "object_values"}
+{"id": "modelPreset", "who": "everyone", "page": "models", "it": ["Profilo dei nuovi lavori", "Il profilo di modelli con cui iniziano i nuovi lavori."], "en": ["Profile of new jobs", "The model profile new jobs start with."]}
 {"id": "modelTags", "who": "nobody"}
 {"id": "modelProviderOrder", "who": "advanced", "page": "models", "it": ["Ordine dei fornitori", "Quando lo stesso modello è offerto da più fornitori, viene usato il primo di questo elenco."], "en": ["Order of providers", "When several providers offer the same model, the first one in this list is used."]}
 {"id": "cycleOrder", "who": "nobody"}
@@ -112,7 +112,7 @@
 {"id": "treeFilterMode", "who": "nobody"}
 {"id": "autocompleteMaxVisible", "who": "nobody"}
 {"id": "spelling.typoDetection", "who": "nobody"}
-{"id": "spelling.autocomplete", "who": "nobody"}
+{"id": "spelling.autocomplete", "who": "everyone", "page": "advanced", "it": ["Completare le parole con Tab", "Mentre scrivi, propone la fine della parola: Tab la accetta."], "en": ["Complete words with Tab", "While you write, offers the end of the word: Tab accepts it."], "options": {"off": ["No", "No"], "auto": ["Automatico", "Automatic"], "ngram": ["Dalle parole che scrivi", "From the words you write"], "smollm": ["Con un piccolo modello sul computer", "With a small model on the computer"], "apple": ["Con il dizionario di macOS", "With the macOS dictionary"]}}
 {"id": "composer.predictions", "who": "nobody"}
 {"id": "composer.predictionAlternatives", "who": "nobody"}
 {"id": "composer.predictionTimeoutMs", "who": "nobody"}
@@ -124,12 +124,12 @@
 {"id": "startup.modelScopeNotice", "who": "nobody"}
 {"id": "startup.showSplash", "who": "nobody"}
 {"id": "startup.setupWizard", "who": "nobody"}
-{"id": "startup.checkUpdate", "who": "nobody", "fixed": false}
+{"id": "startup.checkUpdate", "who": "nobody", "fixed": false, "why": "the product runs one exact version"}
 {"id": "update.channel", "who": "nobody"}
-{"id": "update.auto", "who": "nobody", "fixed": false}
-{"id": "marketplace.autoUpdate", "who": "nobody", "fixed": "off"}
+{"id": "update.auto", "who": "nobody", "fixed": false, "why": "the product runs one exact version"}
+{"id": "marketplace.autoUpdate", "who": "nobody", "fixed": "off", "why": "the product runs one exact version"}
 {"id": "startup.changelogMode", "who": "nobody"}
-{"id": "magicKeywords.enabled", "who": "nobody", "fixed": false}
+{"id": "magicKeywords.enabled", "who": "nobody", "fixed": false, "why": "what a person writes or hands over is never a command"}
 {"id": "magicKeywords.ultrathink", "who": "nobody"}
 {"id": "magicKeywords.chillax", "who": "nobody"}
 {"id": "magicKeywords.orchestrate", "who": "nobody"}
@@ -137,7 +137,7 @@
 {"id": "magicKeywords.jevify", "who": "nobody"}
 {"id": "completion.notify", "who": "nobody"}
 {"id": "error.notify", "who": "nobody"}
-{"id": "ask.timeout", "who": "administrator", "page": "autonomy", "it": ["Risposta automatica alle domande", "Dopo questi secondi senza risposta, viene presa la scelta consigliata. 0 aspetta sempre."], "en": ["Automatic answer to questions", "After these seconds without an answer the recommended choice is taken. 0 always waits."], "power": "any"}
+{"id": "ask.timeout", "who": "nobody", "fixed": 0, "why": "a card says when the agent goes on alone, and only for a choice that can be undone: omp would answer any question"}
 {"id": "ask.notify", "who": "nobody"}
 {"id": "pty.notify", "who": "nobody"}
 {"id": "recap.enabled", "who": "nobody"}
@@ -184,18 +184,18 @@
 {"id": "tier.google", "who": "administrator", "page": "spending", "it": ["Priorità presso Google", "Il livello di servizio delle richieste a Google. Un livello prioritario è più rapido e costa di più."], "en": ["Priority with Google", "The service level of requests to Google. A priority level is faster and costs more."], "power": "any"}
 {"id": "tier.devin", "who": "administrator", "page": "spending", "it": ["Priorità presso Devin", "Il livello di servizio delle richieste a Devin. Un livello prioritario è più rapido e costa di più."], "en": ["Priority with Devin", "The service level of requests to Devin. A priority level is faster and costs more."], "power": "any"}
 {"id": "tier.subagent", "who": "administrator", "page": "spending", "it": ["Priorità degli aiutanti", "Il livello di servizio delle richieste degli aiutanti. Quello prioritario costa di più."], "en": ["Priority of helpers", "The service level of helpers' requests. The priority one costs more."], "power": "any"}
-{"id": "tier.advisor", "who": "nobody"}
+{"id": "tier.advisor", "who": "administrator", "page": "spending", "it": ["Priorità del revisore", "Il livello di servizio delle richieste del revisore. Quello prioritario costa di più."], "en": ["Priority of the reviewer", "The service level of the reviewer's requests. The priority one costs more."], "power": "any"}
 {"id": "retry.enabled", "who": "advanced", "page": "models", "it": ["Riprovare dopo un errore", "Quando il fornitore dà un errore passeggero, la richiesta viene ripetuta da sola."], "en": ["Try again after an error", "When the provider returns a passing error, the request is repeated by itself."]}
 {"id": "retry.maxRetries", "who": "advanced", "page": "models", "it": ["Numero di tentativi", "Quante volte una richiesta viene ripetuta prima di rinunciare."], "en": ["Number of attempts", "How many times a request is repeated before giving up."]}
 {"id": "retry.baseDelayMs", "who": "nobody"}
 {"id": "retry.maxDelayMs", "who": "advanced", "page": "models", "it": ["Attesa massima tra i tentativi", "Il tempo più lungo, in millisecondi, per cui il lavoro aspetta prima di riprovare."], "en": ["Longest wait between attempts", "The longest time, in milliseconds, the work waits before trying again."]}
-{"id": "retry.waitForUsageReset", "who": "everyone", "page": "models", "it": ["Aspettare il rinnovo del limite", "Quando il limite di un abbonamento è esaurito, il lavoro aspetta il rinnovo, anche per ore, e poi riprende da solo."], "en": ["Wait for the limit to reset", "When a subscription limit is used up, the work waits for it to reset, even for hours, then goes on by itself."]}
-{"id": "retry.modelFallback", "who": "everyone", "page": "models", "it": ["Passare a un modello di riserva", "Quando un modello dà errore, il lavoro continua con un modello di riserva invece di fermarsi."], "en": ["Switch to a reserve model", "When a model fails, the work goes on with a reserve model instead of stopping."]}
+{"id": "retry.waitForUsageReset", "who": "nobody", "fixed": false, "why": "the server resumes the work when a subscription restarts, no process waits"}
+{"id": "retry.modelFallback", "who": "nobody", "fixed": true, "why": "a model that does not answer is replaced by its reserve, always"}
 {"id": "retry.fallbackOn", "who": "advanced", "page": "models", "it": ["Errori che cambiano modello", "Quali richieste non riuscite possono far passare a un modello di riserva."], "en": ["Errors that change model", "Which failed requests may move to a reserve model."]}
 {"id": "retry.rateLimitWalksChain", "who": "nobody"}
-{"id": "retry.usageAwareFallback", "who": "everyone", "page": "models", "it": ["Cambiare prima del limite", "Quando un abbonamento è vicino al limite, l'agente passa a un altro account o a un modello di riserva prima di bloccarsi."], "en": ["Switch before the limit", "When a subscription is close to its limit, the agent moves to another account or a reserve model before it gets blocked."]}
-{"id": "retry.usageReservePct", "who": "advanced", "page": "models", "it": ["Margine prima del limite", "Un abbonamento è considerato quasi esaurito sotto questa percentuale rimasta."], "en": ["Margin before the limit", "A subscription counts as nearly used up below this percentage left."], "power": "down"}
-{"id": "retry.usageReservePolicy", "who": "advanced", "page": "models", "it": ["Uso del margine", "Che cosa fare quando tutti gli account sono dentro il margine."], "en": ["Using the margin", "What to do when every account is inside the margin."], "power": {"order": ["fail-closed", "confirm", "auto"]}}
+{"id": "retry.usageAwareFallback", "who": "nobody", "fixed": false, "why": "near a limit the agent says so first and offers what to do"}
+{"id": "retry.usageReservePct", "who": "nobody"}
+{"id": "retry.usageReservePolicy", "who": "nobody"}
 {"id": "retry.fallbackChains", "who": "everyone", "page": "models", "it": ["Modelli di riserva", "Per ogni modello o tipo di lavoro, i modelli da usare, in ordine, quando il primo non risponde o ha raggiunto il limite."], "en": ["Reserve models", "For each model or kind of work, the models to use, in order, when the first one does not answer or has reached its limit."], "check": "string_list_values"}
 {"id": "retry.fallbackRevertPolicy", "who": "everyone", "page": "models", "it": ["Ritorno al modello principale", "Che cosa succede dopo il passaggio a un modello di riserva."], "en": ["Return to the main model", "What happens after switching to a reserve model."], "options": {"cooldown-expiry": ["Appena è di nuovo disponibile", "As soon as it is available again"], "never": ["Solo quando lo scegli tu", "Only when you choose it"]}}
 {"id": "providers.anthropic.serverSideFallback", "who": "advanced", "page": "models", "it": ["Riserva di Claude per le richieste bloccate", "Se i controlli di sicurezza di Claude bloccano una richiesta, il fornitore la riprova con un altro modello Claude."], "en": ["Claude fallback for blocked requests", "If Claude's safety checks block a request, the provider retries it on another Claude model."]}
@@ -269,15 +269,15 @@
 {"id": "thinkingBudgets.high", "who": "advanced", "page": "models", "it": ["Spazio per il ragionamento, livello alto", "Quanti token il modello può usare per ragionare al livello alto, con i fornitori che lo permettono."], "en": ["Room for reasoning, high level", "How many tokens the model may use to reason at the high level, with providers that allow it."], "power": "up", "only_set": true}
 {"id": "thinkingBudgets.xhigh", "who": "advanced", "page": "models", "it": ["Spazio per il ragionamento, livello molto alto", "Quanti token il modello può usare per ragionare al livello molto alto, con i fornitori che lo permettono."], "en": ["Room for reasoning, very high level", "How many tokens the model may use to reason at the very high level, with providers that allow it."], "power": "up", "only_set": true}
 {"id": "thinkingBudgets.max", "who": "advanced", "page": "models", "it": ["Spazio per il ragionamento, livello massimo", "Quanti token il modello può usare per ragionare al livello massimo, con i fornitori che lo permettono."], "en": ["Room for reasoning, maximum level", "How many tokens the model may use to reason at the maximum level, with providers that allow it."], "power": "up", "only_set": true}
-{"id": "session.warnCost", "who": "everyone", "page": "models", "it": ["Avviso di spesa", "Quando un lavoro supera questa cifra in dollari, ricevi un avviso. Riguarda i modelli pagati a consumo."], "en": ["Spending warning", "When a job passes this amount in dollars, you get a warning. It concerns models paid by use."], "power": "up", "check": "positive"}
-{"id": "session.maxCost", "who": "everyone", "page": "models", "it": ["Spesa massima per lavoro", "Raggiunta questa cifra in dollari, il lavoro non invia altre richieste ai modelli finché il limite non cambia."], "en": ["Maximum spend per job", "Once this amount in dollars is reached, the job sends no more requests to the models until the limit changes."], "power": "up", "check": "positive"}
-{"id": "telemetry.otlpExportEnabled", "who": "nobody", "fixed": false}
-{"id": "advisor.enabled", "who": "nobody", "fixed": false}
-{"id": "advisor.syncBacklog", "who": "nobody"}
+{"id": "session.warnCost", "who": "nobody", "fixed": null, "why": "omp prices every request at list price, subscriptions too: money limits count only what is paid by use, on the server"}
+{"id": "session.maxCost", "who": "nobody", "fixed": null, "why": "omp prices every request at list price, subscriptions too: money limits count only what is paid by use, on the server"}
+{"id": "telemetry.otlpExportEnabled", "who": "nobody", "fixed": false, "why": "a variable of a person's computer would receive the team's work"}
+{"id": "advisor.enabled", "who": "nobody", "fixed": false, "why": "the product switches the reviewer on for the runs that need it"}
+{"id": "advisor.syncBacklog", "who": "advanced", "page": "advanced", "it": ["Aspettare il revisore", "Se l'agente si ferma quando il revisore è indietro di troppi turni."], "en": ["Wait for the reviewer", "Whether the agent stops when the reviewer is too many turns behind."], "options": {"off": ["Mai", "Never"], "1": ["Fino a 30 secondi, se è indietro di 1 turno", "Up to 30 seconds, when 1 turn behind"], "3": ["Fino a 30 secondi, se è indietro di 3 turni", "Up to 30 seconds, when 3 turns behind"], "5": ["Fino a 30 secondi, se è indietro di 5 turni", "Up to 30 seconds, when 5 turns behind"], "strict": ["Sempre", "Always"]}}
 {"id": "advisor.immuneTurns", "who": "nobody"}
-{"id": "advisor.continueSeverity", "who": "nobody"}
-{"id": "advisor.reviewMode", "who": "nobody"}
-{"id": "advisor.reviewInterval", "who": "nobody"}
+{"id": "advisor.continueSeverity", "who": "advanced", "page": "advanced", "it": ["Che cosa riapre un lavoro finito", "Quale nota del revisore fa riprendere l'agente dopo la risposta finale."], "en": ["What reopens finished work", "Which note of the reviewer makes the agent take up the work after its final answer."], "options": {"nit": ["Anche un suggerimento", "A suggestion too"], "concern": ["Un problema o un blocco", "A problem or a blocker"], "blocker": ["Solo un blocco", "A blocker only"]}}
+{"id": "advisor.reviewMode", "who": "advanced", "page": "advanced", "it": ["Quando controlla il revisore", "Se il revisore legge ogni turno o solo alla fine del lavoro."], "en": ["When the reviewer checks", "Whether the reviewer reads every turn or only when the work ends."], "options": {"turn": ["A ogni turno", "Every turn"], "agent-end": ["Alla fine", "At the end"]}}
+{"id": "advisor.reviewInterval", "who": "advanced", "page": "advanced", "it": ["Ogni quanti turni controlla", "Quando il revisore controlla a ogni turno, può saltarne: legge un turno ogni tanti."], "en": ["How often it checks", "When the reviewer checks turns, it may skip some: it reads one turn in so many."]}
 {"id": "advisor.maxNotesPerUpdate", "who": "nobody"}
 {"id": "advisor.evictStaleResults", "who": "nobody"}
 {"id": "workspace.additionalDirectories", "who": "administrator", "page": "autonomy", "it": ["Altre cartelle di lavoro", "Cartelle oltre al progetto in cui l'agente lavora."], "en": ["More working folders", "Folders besides the project where the agent works."], "power": "grow", "machine": true}
@@ -319,8 +319,8 @@
 {"id": "snapcompact.shape", "who": "nobody"}
 {"id": "branchSummary.enabled", "who": "nobody"}
 {"id": "branchSummary.reserveTokens", "who": "nobody"}
-{"id": "memory.backend", "who": "nobody", "fixed": "off"}
-{"id": "memories.enabled", "who": "nobody", "fixed": false}
+{"id": "memory.backend", "who": "nobody", "fixed": "off", "why": "the product keeps its own memory, in its database"}
+{"id": "memories.enabled", "who": "nobody", "fixed": false, "why": "the product keeps its own memory, in its database"}
 {"id": "memories.maxRolloutsPerStartup", "who": "nobody"}
 {"id": "memories.maxRolloutAgeDays", "who": "nobody"}
 {"id": "memories.minRolloutIdleHours", "who": "nobody"}
@@ -340,8 +340,8 @@
 {"id": "sharpshooter.minPromptLength", "who": "nobody"}
 {"id": "sharpshooter.intervalMinutes", "who": "nobody"}
 {"id": "sharpshooter.injectionTokenLimit", "who": "nobody"}
-{"id": "autolearn.enabled", "who": "nobody", "fixed": false}
-{"id": "autolearn.autoContinue", "who": "nobody", "fixed": false}
+{"id": "autolearn.enabled", "who": "nobody", "fixed": false, "why": "what is learned goes to the product's memory and skills"}
+{"id": "autolearn.autoContinue", "who": "nobody", "fixed": false, "why": "what is learned goes to the product's memory and skills"}
 {"id": "autolearn.minToolCalls", "who": "nobody"}
 {"id": "autolearn.maxTurns", "who": "nobody"}
 {"id": "mnemopi.dbPath", "who": "nobody", "machine": true}
@@ -406,7 +406,7 @@
 {"id": "ttsr.interruptMode", "who": "advanced", "page": "advanced", "it": ["Quando interrompere", "Se una violazione interrompe subito la risposta o la corregge alla fine."], "en": ["When to interrupt", "Whether a violation stops the answer at once or corrects it at the end."]}
 {"id": "ttsr.repeatMode", "who": "advanced", "page": "advanced", "it": ["Ripetizione delle regole", "Se una regola agisce una sola volta per lavoro o di nuovo dopo un po'."], "en": ["Repeating rules", "Whether a rule acts once in a job or again after a while."]}
 {"id": "ttsr.repeatGap", "who": "advanced", "page": "advanced", "it": ["Messaggi prima di ripetere", "Quanti messaggi passano prima che la stessa regola possa agire di nuovo."], "en": ["Messages before repeating", "How many messages pass before the same rule may act again."]}
-{"id": "ttsr.builtinRules", "who": "advanced", "page": "advanced", "it": ["Regole di partenza", "Le regole incluse in omp sono attive."], "en": ["Built-in rules", "The rules that come with omp are on."], "power": "off"}
+{"id": "ttsr.builtinRules", "who": "advanced", "page": "advanced", "it": ["Regole di partenza", "Le regole incluse nel prodotto sono attive."], "en": ["Built-in rules", "The rules that come with the product are on."], "power": "off"}
 {"id": "ttsr.disabledRules", "who": "advanced", "page": "advanced", "it": ["Regole escluse", "Nomi delle regole da non applicare."], "en": ["Rules left out", "Names of the rules not to apply."], "power": "grow"}
 {"id": "edit.mode", "who": "advanced", "page": "advanced", "it": ["Modo di modificare i file", "La forma in cui il modello descrive le modifiche. Alcuni modelli sbagliano meno con una forma diversa."], "en": ["Way of editing files", "The form in which the model describes changes. Some models err less with another form."]}
 {"id": "edit.magic.model", "who": "nobody"}
@@ -467,7 +467,7 @@
 {"id": "media.enabled", "who": "administrator", "page": "spending", "it": ["Creare immagini, audio e video", "L'agente può generare immagini, voce, video e modelli 3D. Alcuni si pagano a consumo."], "en": ["Make images, audio and video", "The agent can generate images, speech, video and 3D models. Some are paid by use."], "power": "on"}
 {"id": "computer.enabled", "who": "administrator", "page": "autonomy", "it": ["Usare il computer", "L'agente può vedere lo schermo e usare mouse e tastiera."], "en": ["Use the computer", "The agent can see the screen and use mouse and keyboard."], "power": "on", "machine": true}
 {"id": "ratchet.enabled", "who": "nobody"}
-{"id": "archive.enabled", "who": "nobody", "fixed": false}
+{"id": "archive.enabled", "who": "nobody", "fixed": false, "why": "it reads the past sessions of every project of a computer, terminal ones included"}
 {"id": "commit.enabled", "who": "advanced", "page": "advanced", "it": ["Commit delle sole proprie modifiche", "L'agente registra in git solo le righe che ha scritto lui."], "en": ["Commit its own changes only", "The agent commits to git only the lines it wrote."], "power": "on"}
 {"id": "computer.display", "who": "advanced", "page": "computers", "it": ["Schermo da guardare", "Quale schermo vede l'agente quando usa il computer."], "en": ["Screen to look at", "Which screen the agent sees when it uses the computer."], "machine": true, "power": "any"}
 {"id": "computer.maxWidth", "who": "nobody"}
@@ -499,7 +499,7 @@
 {"id": "tools.commandDocs", "who": "nobody"}
 {"id": "tools.commandInline", "who": "nobody"}
 {"id": "tools.commandNotices", "who": "nobody"}
-{"id": "dev.autoqa", "who": "nobody", "fixed": false}
+{"id": "dev.autoqa", "who": "nobody", "fixed": false, "why": "nothing is sent to omp's own services"}
 {"id": "dev.autoqaPush.endpoint", "who": "nobody"}
 {"id": "dev.autoqaPush.token", "who": "nobody"}
 {"id": "dev.autoqaConsent", "who": "nobody"}
@@ -517,7 +517,7 @@
 {"id": "lsp.requestTimeout", "who": "advanced", "page": "advanced", "it": ["Attesa dei language server", "Quanti secondi aspettare una loro risposta."], "en": ["Wait for language servers", "How many seconds to wait for their answer."]}
 {"id": "shellPath", "who": "advanced", "page": "computers", "it": ["Programma dei comandi", "La shell con cui l'agente esegue i comandi su questo computer."], "en": ["Command shell", "The shell the agent runs commands with on this computer."], "machine": true, "power": "any"}
 {"id": "shellCommandPrefix", "who": "administrator", "page": "autonomy", "it": ["Testo aggiunto davanti a ogni comando", "Viene eseguito prima di ogni comando dell'agente su questo computer."], "en": ["Text run before every command", "Run before each of the agent's commands on this computer."], "power": "any", "machine": true}
-{"id": "bash.enabled", "who": "administrator", "page": "autonomy", "it": ["Comandi sul computer", "L'agente può eseguire comandi nel terminale."], "en": ["Commands on the computer", "The agent can run terminal commands."], "power": "on"}
+{"id": "bash.enabled", "who": "administrator", "page": "autonomy", "it": ["Comandi sul computer", "L'agente può eseguire comandi su questo computer."], "en": ["Commands on the computer", "The agent can run commands on this computer."], "power": "on"}
 {"id": "bash.allowCompoundCommands", "who": "administrator", "page": "autonomy", "it": ["Comandi concatenati", "Le regole valgono per ogni parte di un comando concatenato con &&, invece di chiedere per il tutto."], "en": ["Chained commands", "Rules apply to each part of a command chained with &&, instead of asking for the whole."], "power": "on"}
 {"id": "bash.gitGuard", "who": "administrator", "page": "autonomy", "it": ["Protezione del lavoro in git", "Rifiuta i comandi git che cancellano o spostano il lavoro nella cartella principale."], "en": ["Protect work in git", "Refuses git commands that discard or move work in the main checkout."], "power": "off"}
 {"id": "bash.patterns", "who": "administrator", "page": "autonomy", "it": ["Regole sui comandi", "Quali comandi sono permessi, richiedono conferma o sono vietati."], "en": ["Rules on commands", "Which commands are allowed, need confirmation or are forbidden."], "power": "any"}
@@ -565,7 +565,7 @@
 {"id": "task.maxConcurrency", "who": "administrator", "page": "spending", "it": ["Aiutanti nello stesso momento", "Quanti aiutanti possono lavorare insieme. 0 non pone limiti."], "en": ["Helpers at the same time", "How many helpers may work together. 0 sets no limit."], "power": "up", "unlimited": 0}
 {"id": "task.workerThreads", "who": "nobody"}
 {"id": "task.enableLsp", "who": "advanced", "page": "advanced", "it": ["Controllo del codice negli aiutanti", "Anche gli aiutanti ricevono errori e formattazione dai language server."], "en": ["Code checks in helpers", "Helpers also get errors and formatting from language servers."], "power": "on"}
-{"id": "task.crossInstance", "who": "nobody", "fixed": false}
+{"id": "task.crossInstance", "who": "nobody", "fixed": false, "why": "messages between jobs go through the server, omp's reach every session of a computer"}
 {"id": "task.peerMessaging", "who": "advanced", "page": "advanced", "it": ["Messaggi tra aiutanti", "Gli aiutanti di uno stesso lavoro possono scriversi tra loro."], "en": ["Messages between helpers", "Helpers of the same job can write to each other."]}
 {"id": "task.maxRecursionDepth", "who": "administrator", "page": "agents", "it": ["Aiutanti di aiutanti", "Fino a quante generazioni di aiutanti si può arrivare. 0 li vieta, -1 non pone limiti."], "en": ["Helpers of helpers", "How many generations of helpers are allowed. 0 forbids them, -1 sets no limit."], "power": "up", "unlimited": -1}
 {"id": "task.maxRuntimeMs", "who": "advanced", "page": "advanced", "it": ["Durata massima di un aiutante", "Dopo questo tempo, in millisecondi, un aiutante viene fermato. 0 non pone limiti."], "en": ["Longest run of a helper", "After this time, in milliseconds, a helper is stopped. 0 sets no limit."], "power": "up", "unlimited": 0}
@@ -597,7 +597,7 @@
 {"id": "plan.defaultOnStartup", "who": "everyone", "page": "advanced", "it": ["Piano prima di iniziare", "Ogni nuovo lavoro comincia da un piano da approvare: fino ad allora l'agente legge soltanto."], "en": ["Plan before starting", "Every new job starts with a plan to approve: until then the agent only reads."], "power": "off"}
 {"id": "plan.autosave", "who": "advanced", "page": "advanced", "it": ["Salvare i piani approvati", "Ogni piano approvato viene scritto in un file."], "en": ["Save approved plans", "Every approved plan is written to a file."]}
 {"id": "plan.autosaveDir", "who": "advanced", "page": "computers", "it": ["Cartella dei piani", "Dove vengono scritti i piani su questo computer."], "en": ["Folder of plans", "Where plans are written on this computer."], "machine": true}
-{"id": "goal.enabled", "who": "nobody", "fixed": false}
+{"id": "goal.enabled", "who": "advanced", "page": "advanced", "it": ["Lavorare fino a un obiettivo", "Si può dire all'agente quando il lavoro è finito: continua finché non ci arriva."], "en": ["Work until a goal", "The agent can be told when the work is finished: it goes on until it gets there."], "power": "on"}
 {"id": "goal.statusInFooter", "who": "nobody"}
 {"id": "goal.continuationModes", "who": "nobody"}
 {"id": "title.icons", "who": "nobody"}
@@ -611,8 +611,8 @@
 {"id": "skills.enabled", "who": "everyone", "page": "skills", "it": ["Usare le skill", "L'agente segue le istruzioni delle skill quando servono al lavoro."], "en": ["Use skills", "The agent follows the instructions of skills when the work calls for them."], "power": "on"}
 {"id": "skills.enableSkillCommands", "who": "nobody"}
 {"id": "skills.enableClaudeProject", "who": "administrator", "page": "agents", "it": ["Skill di Claude del progetto", "L'agente usa le skill che il progetto tiene nella cartella .claude."], "en": ["Project's Claude skills", "The agent uses the skills the project keeps in .claude."], "power": "on"}
-{"id": "skills.enablePiUser", "who": "administrator", "page": "agents", "it": ["Le tue skill di omp", "L'agente usa le skill della tua cartella di omp."], "en": ["Your omp skills", "The agent uses the skills of your omp folder."], "power": "on", "machine": true}
-{"id": "skills.enablePiProject", "who": "administrator", "page": "agents", "it": ["Skill di omp del progetto", "L'agente usa le skill che il progetto tiene nella cartella .omp."], "en": ["Project's omp skills", "The agent uses the skills the project keeps in .omp."], "power": "on"}
+{"id": "skills.enablePiUser", "who": "administrator", "page": "agents", "it": ["Le tue skill personali", "L'agente usa le skill che hai salvato per lui su questo computer."], "en": ["Your own skills", "The agent uses the skills you saved for it on this computer."], "power": "on", "machine": true}
+{"id": "skills.enablePiProject", "who": "administrator", "page": "agents", "it": ["Skill del progetto", "L'agente usa le skill che il progetto ha preparato per lui."], "en": ["Project's skills", "The agent uses the skills the project prepared for it."], "power": "on"}
 {"id": "skills.enableAgentsUser", "who": "administrator", "page": "agents", "it": ["Le tue skill condivise", "L'agente usa le skill della tua cartella .agent o .agents."], "en": ["Your shared skills", "The agent uses the skills of your .agent or .agents folder."], "power": "on", "machine": true}
 {"id": "skills.enableAgentsProject", "who": "administrator", "page": "agents", "it": ["Skill condivise del progetto", "L'agente usa le skill che il progetto tiene in .agent o .agents."], "en": ["Project's shared skills", "The agent uses the skills the project keeps in .agent or .agents."], "power": "on"}
 {"id": "skills.customDirectories", "who": "administrator", "page": "agents", "it": ["Altre cartelle di skill", "Cartelle di questo computer da cui caricare altre skill."], "en": ["More skill folders", "Folders of this computer to load more skills from."], "power": "grow", "machine": true}
@@ -637,7 +637,7 @@
 {"id": "searxng.engines", "who": "advanced", "page": "connectors", "it": ["Motori di SearXNG", "Quali motori usa il tuo SearXNG."], "en": ["SearXNG engines", "Which engines your SearXNG uses."]}
 {"id": "searxng.language", "who": "advanced", "page": "connectors", "it": ["Lingua di SearXNG", "La lingua dei risultati."], "en": ["SearXNG language", "The language of the results."]}
 {"id": "searxng.safesearch", "who": "advanced", "page": "connectors", "it": ["Filtro dei risultati di SearXNG", "Il livello del filtro per contenuti espliciti."], "en": ["SearXNG safe search", "The level of the filter for explicit content."]}
-{"id": "browser.enabled", "who": "nobody", "fixed": false}
+{"id": "browser.enabled", "who": "nobody", "fixed": false, "why": "the product has its own browser, where the agent never holds the connection"}
 {"id": "browser.cdpUrl", "who": "nobody", "machine": true}
 {"id": "browser.relay", "who": "nobody"}
 {"id": "browser.relayUrl", "who": "nobody", "machine": true}
@@ -688,7 +688,7 @@
 {"id": "collab.relayUrl", "who": "nobody"}
 {"id": "collab.webUrl", "who": "nobody"}
 {"id": "collab.displayName", "who": "nobody"}
-{"id": "collab.autoStart", "who": "nobody", "fixed": "off"}
+{"id": "collab.autoStart", "who": "nobody", "fixed": "off", "why": "sharing goes through the server"}
 {"id": "share.serverUrl", "who": "nobody"}
 {"id": "share.store", "who": "nobody"}
 {"id": "share.redactSecrets", "who": "nobody"}
@@ -714,7 +714,7 @@
 {"id": "gc.strip", "who": "nobody"}
 {"id": "gc.stripAfterDays", "who": "nobody"}
 {"id": "gc.autoCompress", "who": "nobody"}
-{"id": "spotlight.experiment.enabled", "who": "nobody", "fixed": false}
+{"id": "spotlight.experiment.enabled", "who": "nobody", "fixed": false, "why": "nothing is sent to omp's own services"}
 {"id": "spotlight.experiment.find", "who": "nobody"}
 {"id": "spotlight.experiment.holdout", "who": "nobody"}
 {"id": "spotlight.experiment.scoreFree", "who": "nobody"}
@@ -723,7 +723,7 @@
 {"id": "spotlight.model", "who": "nobody"}
 {"id": "spotlight.thinking", "who": "nobody"}
 {"id": "spotlight.timeoutMs", "who": "nobody"}
-{"id": "dev.perfSampling", "who": "nobody", "fixed": false}
+{"id": "dev.perfSampling", "who": "nobody", "fixed": false, "why": "nothing is sent to omp's own services"}
 {"id": "dev.perfPush.endpoint", "who": "nobody"}
 {"id": "dev.perfPush.token", "who": "nobody"}
 {"id": "models.noJudge", "who": "nobody"}

@@ -4,7 +4,7 @@
 //! `scripts/omp-settings.mjs`. `data/classification.jsonl` is ours, one line for each: who sees it, on which
 //! page, under which words, and what the product decides itself. A setting with no line is hidden.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, HashMap};
 
@@ -136,7 +136,6 @@ pub enum Power {
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Check {
-    Positive,
     PositiveValues,
     StringValues,
     StringListValues,
@@ -168,11 +167,19 @@ pub struct Class {
     /// omp behaves differently when this is configured at all, so it is written only when someone set it.
     #[serde(default)]
     pub only_set: bool,
-    /// What the product decides itself: nobody changes it.
+    /// What the product decides itself: nobody changes it. `null` decides that it has no value.
+    #[serde(default, deserialize_with = "present")]
     pub fixed: Option<Value>,
+    /// Why the product decides it.
+    pub why: Option<String>,
     /// Where the product starts, when not where omp does: it can be changed.
     pub start: Option<Value>,
     pub check: Option<Check>,
+}
+
+/// Tells a `null` that is written from a field that is not there.
+fn present<'de, D: Deserializer<'de>>(value: D) -> Result<Option<Value>, D::Error> {
+    Value::deserialize(value).map(Some)
 }
 
 #[derive(Debug)]
@@ -240,7 +247,6 @@ impl Setting {
         let Some(check) = self.class.check else {
             return Ok(());
         };
-        let positive = |v: &Value| v.as_f64().is_some_and(|v| v > 0.0);
         let all_entries = |test: &dyn Fn(&Value) -> bool| {
             value.as_object().is_some_and(|map| map.values().all(test))
         };
@@ -250,8 +256,10 @@ impl Setting {
                 .is_some_and(|list| list.iter().all(|v| v.as_str().is_some_and(test)))
         };
         let (holds, expected) = match check {
-            Check::Positive => (positive(value), "a number above zero"),
-            Check::PositiveValues => (all_entries(&positive), "a number above zero for each name"),
+            Check::PositiveValues => (
+                all_entries(&|v| v.as_f64().is_some_and(|v| v > 0.0)),
+                "a number above zero for each name",
+            ),
             Check::StringValues => (all_entries(&Value::is_string), "a text for each name"),
             Check::StringListValues => (
                 all_entries(&|v| v.as_array().is_some_and(|l| l.iter().all(Value::is_string))),
@@ -357,6 +365,8 @@ pub struct Layers {
     pub person: BTreeMap<String, Value>,
     /// The exceptions of the machine omp is about to run on.
     pub machine: BTreeMap<String, Value>,
+    /// Whether this run has the reviewer: the product decides it for each run.
+    pub reviewer: bool,
 }
 
 /// Why a setting has the value it has.
@@ -503,9 +513,14 @@ impl Catalog {
             .map(|setting| {
                 let class = &setting.class;
                 if let Some(fixed) = &class.fixed {
+                    let value = if layers.reviewer && setting.id() == "advisor.enabled" {
+                        Some(&Value::Bool(true))
+                    } else {
+                        Some(fixed).filter(|value| !value.is_null())
+                    };
                     return Effective {
                         setting,
-                        value: Some(fixed),
+                        value,
                         source: Source::Decided,
                     };
                 }
