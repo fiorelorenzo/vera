@@ -27,13 +27,16 @@
 .mine {
 	justify-self: end;
 	display: grid;
+	grid-template-columns: minmax(0, 1fr);
 	justify-items: end;
 	gap: var(--space-1);
 	max-width: 80%;
 }
 .mine p {
 	white-space: pre-wrap;
-	overflow-wrap: anywhere;
+	/* Not `anywhere`, which would have the browser try every letter of a long word as the width of the bubble: seconds
+	   for one of two hundred thousand. */
+	overflow-wrap: break-word;
 	text-wrap: pretty;
 	padding: var(--space-2-5) var(--space-4);
 	border-radius: var(--radius-bubble) var(--radius-bubble) var(--radius-tail) var(--radius-bubble);

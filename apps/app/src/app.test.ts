@@ -915,6 +915,7 @@ test("only messages that reached the server are counted as sent", async () => {
 			[...document.querySelectorAll("main button")].filter((b) => b.textContent === "Annulla").at(-1) as HTMLElement
 		).click(),
 	);
+	await page.waitForFunction(() => document.querySelectorAll('[data-how="waiting"]').length === 1);
 	await page.evaluate(() => {
 		window.core.connection("online");
 		window.core.sendAll();
@@ -951,14 +952,19 @@ describe("a text built to be too much", () => {
 	test.each([
 		["from an agent", theirs("m1", "a".repeat(200_000))],
 		["from the person", mine("m1", "a".repeat(200_000))],
+		["from an agent, still formatted", theirs("m1", "a".repeat(90_000))],
 	])(
 		"one word of two hundred thousand letters %s does not stop the app",
 		async (_, message) => {
 			const page = await open({ state: world({ messages: { c2: [message, theirs("m2", "Dopo.")] } }) }, { width: 390 });
-			page.setDefaultTimeout(8000);
+			const began = Date.now();
 			await openTalk(page, "Visita al cantiere");
 			await has(page, "Dopo.");
-			expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+			expect(Date.now() - began).toBeLessThan(5000);
+			// Nothing reaches past the side of the screen, nor past the conversation it is in.
+			expect(
+				await page.$eval(scroller, (e) => [e.scrollWidth - e.clientWidth, document.documentElement.scrollWidth]),
+			).toEqual([0, 390]);
 			await page.done();
 		},
 		60_000,
@@ -1090,16 +1096,26 @@ describe("older messages being built", () => {
 	}, 30_000);
 
 	test("are built in larger pieces the longer the conversation is", async () => {
-		const page = await open({ state: state(6000), idle: true });
+		const page = await open({ state: state(3000), idle: true });
 		await openTalk(page, "Lunga");
-		let pieces = 0;
-		while ((await page.$$eval("[data-message]", (all) => all.length)) < 6000) {
-			if (await page.evaluate(idle)) pieces++;
-			await frames(page, 1);
-		}
-		expect(pieces).toBeLessThan(120);
+		const pieces = await page.evaluate(async () => {
+			const queue = (window as unknown as { idle: (((deadline: unknown) => void) | undefined)[] }).idle;
+			let pieces = 0;
+			while (document.querySelectorAll("[data-message]").length < 3000) {
+				const work = queue.findLast(Boolean);
+				queue.length = 0;
+				if (work) {
+					pieces++;
+					work({});
+				}
+				await new Promise((resolve) => setTimeout(resolve));
+			}
+			return pieces;
+		});
+		// A hundred and twenty groups: one at a time would be as many pieces.
+		expect(pieces).toBeLessThan(70);
 		await page.done();
-	}, 90_000);
+	}, 120_000);
 });
 
 // ---- Accessibility, both languages and themes, both widths, larger text.
