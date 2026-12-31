@@ -6,15 +6,21 @@ use vera_protocol::{Reach, Role};
 pub enum Action {
     Read,
     Write,
-    /// People, limits and rules of the space.
+    /// People, limits and rules of the space, and what was shared in it.
     Manage,
+    /// Change who else may see it.
+    Share,
 }
 
 /// `role` is what the person is in the space of the record, or `None` when they are not in it.
 pub fn allows(role: Option<Role>, author: bool, reach: Reach, action: Action) -> bool {
     let Some(role) = role else { return false };
     match action {
-        Action::Manage => matches!(role, Role::Owner | Role::Admin),
+        // Somebody else's private record is out of reach, or whoever runs the space could open it and read it.
+        Action::Manage => {
+            matches!(role, Role::Owner | Role::Admin) && (author || reach != Reach::Private)
+        }
+        Action::Share => author && role != Role::Guest,
         Action::Read => match reach {
             Reach::Private => author && role != Role::Guest,
             Reach::Space => role != Role::Guest,
@@ -30,7 +36,7 @@ mod tests {
 
     const ROLES: [Role; 4] = [Role::Owner, Role::Admin, Role::Member, Role::Guest];
     const REACHES: [Reach; 3] = [Reach::Private, Reach::Space, Reach::Opened];
-    const ACTIONS: [Action; 3] = [Action::Read, Action::Write, Action::Manage];
+    const ACTIONS: [Action; 4] = [Action::Read, Action::Write, Action::Manage, Action::Share];
 
     #[test]
     fn a_stranger_can_do_nothing() {
@@ -45,10 +51,22 @@ mod tests {
     }
 
     #[test]
-    fn nobody_reads_the_private_chat_of_somebody_else() {
+    fn nobody_touches_the_private_chat_of_somebody_else() {
         for role in ROLES {
-            assert!(!allows(Some(role), false, Reach::Private, Action::Read));
-            assert!(!allows(Some(role), false, Reach::Private, Action::Write));
+            for action in ACTIONS {
+                assert!(!allows(Some(role), false, Reach::Private, action));
+            }
+        }
+    }
+
+    #[test]
+    fn only_its_author_says_who_else_sees_a_record() {
+        for role in ROLES {
+            for reach in REACHES {
+                assert!(!allows(Some(role), false, reach, Action::Share));
+                let own = allows(Some(role), true, reach, Action::Share);
+                assert_eq!(own, role != Role::Guest);
+            }
         }
     }
 
