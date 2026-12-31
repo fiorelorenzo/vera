@@ -6,6 +6,7 @@
 mod engine;
 mod guard;
 mod model;
+mod paths;
 mod terminal;
 
 use model::Model;

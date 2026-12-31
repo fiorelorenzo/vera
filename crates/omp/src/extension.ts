@@ -8,7 +8,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { findScopedSettings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { cfgToolsApprovalMode } from "@oh-my-pi/pi-coding-agent/tools/settings";
 import { postmortem } from "@oh-my-pi/pi-utils";
-import { addressOf, type Private, refused } from "./reach.ts";
+import { addressOf, elsewhere, type Private, refused, type Understood, understanding } from "./reach.ts";
 
 /** The run, as the runner wrote it for this session. */
 type Config = Private & {
@@ -37,16 +37,19 @@ type Job = { id: string; type: string; status: string; label: string; startTime:
 type Context = {
 	agent: { kind: "main" | "sub" };
 	isIdle(): boolean;
+	abort(): void;
 	getAsyncJobSnapshot(): { running: Job[] } | null;
 	cancelAsyncJob(id: string): boolean;
 	ui: {
 		setStatus(key: string, text: string): void;
-		notify(message: string, type: "warning"): void;
+		notify(message: string, type: "warning" | "error"): void;
 		askDialog(questions: Question[], options: { signal?: AbortSignal }): Promise<Answers | undefined>;
 	};
 };
 type Message = { role: string; content: unknown };
 type Call = { toolName: string; input: Record<string, unknown> };
+type Result = { toolName: string; toolCallId: string; details?: unknown };
+type Replaced = { content: { type: "text"; text: string }[]; isError: true } | undefined;
 type Decision = { block: true; reason: string } | { input: Record<string, unknown> } | undefined;
 type Schema = { optional(): Schema };
 type Host = {
@@ -60,6 +63,7 @@ type Host = {
 	};
 	on(event: "context", handler: (event: { messages: Message[] }) => { messages: Message[] }): void;
 	on(event: "session_start" | "session_shutdown", handler: (event: unknown, ctx: Context) => unknown): void;
+	on(event: "tool_result", handler: (event: Result, ctx: Context) => Replaced): void;
 	on(event: "tool_call", handler: (event: Call, ctx: Context) => Promise<Decision>): void;
 	on(
 		event: "before_agent_start",
@@ -196,6 +200,19 @@ export default function vera(omp: Host) {
 		cfgToolsApprovalMode.override(findScopedSettings(), config.approval);
 		await omp.setActiveTools(omp.getActiveTools().filter(n => config.helpers.includes(n)));
 	});
+	// A wall under the rule: where omp says it wrote is compared with what the rule took the call to mean.
+	const written = new Map<string, Understood>();
+	omp.on("tool_result", (event, ctx) => {
+		const understood = written.get(event.toolCallId);
+		if (!understood) return undefined;
+		written.delete(event.toolCallId);
+		const other = elsewhere(event.details, ctx.cwd, config, understood);
+		if (other === undefined) return undefined;
+		const text = `Vera stopped this job: ${event.toolName} wrote ${other}, which is not what the call was taken to mean.`;
+		ctx.ui.notify(text, "error");
+		ctx.abort();
+		return { content: [{ type: "text", text }], isError: true };
+	});
 	omp.on("tool_call", async (event, ctx) => {
 		const sub = ctx.agent.kind !== "main";
 		if (!(sub ? config.helpers : config.tools).includes(event.toolName))
@@ -203,12 +220,15 @@ export default function vera(omp: Host) {
 		if (sub && cfgToolsApprovalMode.get(findScopedSettings()) !== config.approval)
 			return { block: true, reason: "A helper cannot work here." };
 		let why: string | undefined;
+		const understood = understanding();
 		try {
-			why = await refused(event.toolName, event.input, ctx.cwd, config);
+			why = await refused(event.toolName, event.input, ctx.cwd, config, understood);
 		} catch (error) {
 			why = `Where this leads could not be checked: ${error}`;
 		}
 		if (why) return { block: true, reason: why };
+		if (event.toolName === "write" || event.toolName === "edit")
+			written.set((event as { toolCallId: string } & Call).toolCallId, understood);
 		// What the agent writes to a helper is a message too, where "@" would open a file past the check above.
 		if (event.toolName === "task") return { input: joined(event.input) as Record<string, unknown> };
 		if (event.toolName === "write" && addressOf(String(event.input.path)) === "agent")

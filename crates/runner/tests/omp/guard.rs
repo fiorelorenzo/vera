@@ -11,7 +11,7 @@ const LONG: Duration = Duration::from_secs(120);
 const KEPT: &str = "the data Vera keeps";
 
 /// The lines of a script that make these calls and then end the turn.
-fn script(calls: &[(&str, Value)]) -> String {
+pub fn script(calls: &[(&str, Value)]) -> String {
     let mut lines: String = calls
         .iter()
         .map(|(tool, arguments)| {
@@ -25,7 +25,7 @@ fn script(calls: &[(&str, Value)]) -> String {
 }
 
 /// What each tool answered, as the model was last told.
-fn answers(request: &Value) -> Vec<String> {
+pub fn answers(request: &Value) -> Vec<String> {
     request["messages"]
         .as_array()
         .unwrap()
@@ -35,7 +35,7 @@ fn answers(request: &Value) -> Vec<String> {
         .collect()
 }
 
-fn put(path: &Path, content: &str) {
+pub fn put(path: &Path, content: &str) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, content).unwrap();
 }
@@ -689,7 +689,7 @@ async fn every_argument_of_every_tool_of_omp_is_known() {
 }
 
 /// A call that the rule of the data did not let through.
-fn turned_away(answer: &str) -> bool {
+pub fn turned_away(answer: &str) -> bool {
     [
         KEPT,
         "cannot be used here",

@@ -12,7 +12,7 @@ import { dirname, join, parse, resolve } from "node:path";
 import { magicEditPaths } from "@oh-my-pi/pi-coding-agent/edit/magic";
 import { extractUriScheme } from "@oh-my-pi/pi-coding-agent/internal-urls/parse";
 import { globSearchPath } from "@oh-my-pi/pi-coding-agent/tools/details/glob";
-import { expandPath, parseSearchPath, resolveReadPath } from "@oh-my-pi/pi-coding-agent/tools/path-utils";
+import { expandPath, parseSearchPath, resolveReadPath, resolveToCwd } from "@oh-my-pi/pi-coding-agent/tools/path-utils";
 import { nextPathSeparator } from "@oh-my-pi/pi-coding-agent/utils/render-utils";
 import { editInspect } from "@oh-my-pi/pi-natives";
 import { splitPathAndSel } from "@oh-my-pi/pi-utils";
@@ -48,12 +48,45 @@ export function addressOf(value: string): string | undefined {
 	return /^([a-z][a-z0-9+.-]+):\/\//i.exec(value)?.[1];
 }
 
+/** What the rule took the paths of a call to be, kept to compare with where omp says it wrote. */
+export type Understood = { at: Set<string>; written: string[]; addressed: boolean };
+export const understanding = (): Understood => ({ at: new Set(), written: [], addressed: false });
+
+/**
+ * The first path omp says a call wrote that is not one the rule had understood, or that is in the data. One under the
+ * folder of the job that ends in what was written is omp finding a file the call named in part.
+ */
+export function elsewhere(details: unknown, cwd: string, kept: Private, understood: Understood): string | undefined {
+	type File = { path?: unknown; sourcePath?: unknown; move?: unknown; resolvedPath?: unknown };
+	const result = (details ?? {}) as File & { perFileResults?: File[] };
+	const data = identity(kept.data);
+	for (const file of [result, ...(result.perFileResults ?? [])]) {
+		for (const named of [file.resolvedPath, file.path, file.sourcePath, file.move]) {
+			if (typeof named !== "string" || addressOf(named)) continue;
+			const at = follow(resolve(cwd, named));
+			for (let above = at; ; above = dirname(above)) {
+				if (identity(above) === data) return named;
+				if (dirname(above) === above) break;
+			}
+			// What an address leads to is omp's to say.
+			if (understood.addressed || understood.at.has(at)) continue;
+			const found = identity(at);
+			if (found !== undefined && [...understood.at].some(spot => identity(spot) === found)) continue;
+			const inside = at.startsWith(`${follow(cwd)}/`);
+			if (inside && understood.written.some(written => at.endsWith(`/${written.replace(/^(\.\/)+/, "")}`))) continue;
+			return named;
+		}
+	}
+	return undefined;
+}
+
 /** Why the call is refused, or nothing when it may run. */
 export async function refused(
 	tool: string,
 	input: Record<string, unknown>,
 	cwd: string,
 	kept: Private,
+	understood: Understood,
 ): Promise<string | undefined> {
 	const rule = Object.hasOwn(ARGUMENTS, tool) ? ARGUMENTS[tool] : undefined;
 	if (!rule) return `Vera has no rule for the tool ${tool}, so it is not run.`;
@@ -111,6 +144,7 @@ export async function refused(
 		if (why) return plainly(why);
 		const address = addressOf(value);
 		if (address && address !== "file") {
+			understood.addressed = true;
 			if (ASKED.includes(address) || (LOOKED.includes(address) && reading)) return undefined;
 			return `${address}:// cannot be used here.`;
 		}
@@ -124,13 +158,16 @@ export async function refused(
 			const { basePath, glob } = parseSearchPath(path);
 			if (glob !== undefined && (reading || searching) && climbs(glob))
 				return plainly("the pattern itself could lead out of its folder");
+			understood.written.push(path);
 			for (const each of new Set([path, basePath])) {
 				// As it is read: folded as text, link by link as the system would, and as omp looks for a file.
 				const spots = [resolve(cwd, each), parse(each).root ? each : `${join(cwd, ".")}/${each}`];
-				if (reading && !/^[a-z][a-z0-9+.-]+:\//i.test(each)) spots.push(await resolveReadPath(each, cwd));
+				if (!/^[a-z][a-z0-9+.-]+:\//i.test(each))
+					spots.push(reading ? await resolveReadPath(each, cwd) : resolveToCwd(each, cwd));
 				for (const spot of spots) {
 					const at = follow(spot);
 					if (within(at) || ((searching || tool === "read") && each === basePath && holds(at))) return KEPT;
+					understood.at.add(at);
 				}
 			}
 		}
@@ -156,13 +193,11 @@ function twoWays(value: string): string | undefined {
 	if (value !== value.trim()) return "it starts or ends with a space";
 	if (/^["'`@:]|["'`]$/.test(value)) return 'it starts with a quote, "@" or ":", or ends with a quote';
 	if (process.platform !== "win32" && value.includes("\\")) return "it has a backslash";
-	if (value.startsWith("[")) {
-		try {
-			if (Array.isArray(JSON.parse(value))) return "it is a list written inside a string";
-		} catch {
-			// A pattern, or a name in brackets.
-		}
-	}
+	// omp takes a path glued before an address as the address alone.
+	if (value.includes("://") && !addressOf(value)) return 'it has "://" after something else';
+	// omp takes the brackets off the header of an edit, and reads a list written inside a string.
+	if (value.startsWith("[") && value.endsWith("]")) return "it is wrapped in brackets";
+	if (value.startsWith("***")) return 'it starts with "***", as the header of a patch does';
 	const address = addressOf(value);
 	if (address && address !== address.toLowerCase()) return "its scheme has a capital";
 	if (!address && (/^[a-z][a-z0-9+.-]+:\//i.test(value) || extractUriScheme(value) !== undefined))
@@ -183,7 +218,7 @@ function climbs(glob: string): boolean {
 
 /** Whether the value names a file or a folder as it stands. */
 async function exists(value: string, cwd: string): Promise<boolean> {
-	if (/^[a-z][a-z0-9+.-]+:\//i.test(value)) return false;
+	if (value.includes("://") || /^[a-z][a-z0-9+.-]+:\//i.test(value)) return false;
 	return identity(await resolveReadPath(value, cwd)) !== undefined;
 }
 
