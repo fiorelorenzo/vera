@@ -6,7 +6,7 @@ import { provider } from "./provider";
 
 const here = import.meta.dir;
 await $`cargo build --quiet`.cwd(here);
-const box = `accounts-${process.pid}`;
+const box = `vera-next-accounts-${process.pid}`;
 await $`docker run -d --rm --name ${box} -e POSTGRES_PASSWORD=trial -p 127.0.0.1:0:5432 postgres:18-alpine`.quiet();
 let chrome: Browser | undefined;
 const outside = provider();
@@ -41,6 +41,13 @@ try {
 		need(!done, "the server did not start");
 		text += new TextDecoder().decode(value);
 	}
+	void (async () => {
+		for (;;) {
+			const { value, done } = await reader.read();
+			if (done) return;
+			text += new TextDecoder().decode(value);
+		}
+	})();
 	const origin = /READY (.*)/.exec(text)![1];
 	const first = /INVITE (.*)/.exec(text)![1];
 	const [luca, sara, paolo] = [await chrome.person(origin), await chrome.person(origin), await chrome.person(origin)];
@@ -65,7 +72,16 @@ try {
 	// Two teams. Sara is a member of the first, Paolo a guest of it. The second is only Luca's.
 	const studio = is(await luca.call("POST", "/spaces", { name: "Studio Nord" }), 200, "team").id;
 	const other = is(await luca.call("POST", "/spaces", { name: "Alveare" }), 200, "other team").id;
-	const invite = async (email: string, role: string, space = studio) => is(await luca.call("POST", `/spaces/${space}/invites`, { email, role }), 200, "invite").token as string;
+	/** The link is read from the mail, the way the invited person gets it. */
+	const invite = async (email: string, role: string, space = studio) => {
+		const from = text.length;
+		const answer = is(await luca.call("POST", `/spaces/${space}/invites`, { email, role }), 200, "invite");
+		const mail = () => new RegExp(`MAIL ${email} (\\S+)\n`).exec(text.slice(from))?.[1];
+		for (let i = 0; i < 50 && !mail(); i++) await Bun.sleep(20);
+		const token = mail();
+		need(token && !JSON.stringify(answer).includes(token), "whoever invites sees the link meant for somebody else");
+		return token!;
+	};
 	const forSara = await invite("sara@example.com", "member");
 	const seen = is(await sara.call("GET", `/invites/${forSara}`), 200, "looking at the invite");
 	need(seen.space === "Studio Nord" && seen.by === "Luca" && seen.email === "sara@example.com", JSON.stringify(seen));

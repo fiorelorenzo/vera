@@ -127,7 +127,7 @@ async function real(name: string) {
 		const says = plain ? `${now}\n\n${r.says}` : r.says;
 		const answer = await session.run(says);
 		const seconds = ((Date.now() - began) / 1000).toFixed(1);
-		const wrong = r.right(answer, world);
+		const wrong = answer.trim() ? r.right(answer, world) : ["no answer, the provider may have refused"];
 		if (language(answer) !== r.language) wrong.push("wrong language");
 		const left = plain ? [] : foreign(await sent(), [now, says, words.instructions]);
 		for (const s of left) if (!i) rows.push(`not ours, in every request: ${s}`);

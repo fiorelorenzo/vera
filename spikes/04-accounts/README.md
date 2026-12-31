@@ -13,7 +13,7 @@ A real Chrome with one authenticator for each of three invented people, a real P
 - An invite opens an account with a passkey, and the passkey alone opens it again.
 - An answer, an invite, a code and a signature work once. Four people who accept the same invite together: one gets in.
 - An outside account opens or joins an account and never takes one over: an address nobody checked, an address that already has an account, a token made for another sign-in are all refused.
-- Only who may invite does, an invite is only for its address, and nobody can be invited into a personal space.
+- Only who may invite does, the link goes to the mailbox and never to who invites, an invite is only for its address, and nobody can be invited into a personal space.
 - Two teams and a personal space stay apart by the database's own rules. The query for notes does not say which space, on purpose, and each person still gets only their own, also with 150 mixed requests on few connections.
 - A computer joins with a short code, proves itself with its own key and is cut off at once.
 - A removed person sees nothing more. Another site cannot act for somebody.
@@ -32,6 +32,10 @@ Then the code was broken on purpose in 12 ways: 11 are caught. The one that is n
 |Build after a change|10 s|
 |Release build|114 s, one file of 12 MB|
 |Memory after the walk|21 MB, debug build|
+
+## What this does not prove
+
+The time says little, because an agent wrote it. What matters more is what we now own and a TypeScript library would have given us tested by others: sessions and their end, invites, joining an outside account to an existing one, protection from other sites, limits on repeated attempts (still missing) and the way back in after losing every passkey (still missing). It is about 600 lines that a second person has to review before real people sign in. Three mistakes in it were found by reading and not by the walk: a link that added an outside account, an invite link shown to whoever invites, and invites into a personal space. All three now have a check. `openidconnect` is used at 4.1, since 5.0 is still an alpha.
 
 ## Left out
 

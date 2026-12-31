@@ -42,10 +42,11 @@ pub async fn invite(State(server): Shared, Person(me): Person, Path(space): Path
 	}
 	let (token, hash) = secret();
 	let mut tx = seen_by(&server, me.account).await?;
-	sqlx::query("insert into invite (id, space_id, email, role, token, made_by) values ($1, $2, $3, $4, $5, $6)").bind(Uuid::new_v4()).bind(space).bind(body.email).bind(body.role).bind(hash).bind(me.account).execute(&mut *tx).await.map_err(refused)?;
+	sqlx::query("insert into invite (id, space_id, email, role, token, made_by) values ($1, $2, $3, $4, $5, $6)").bind(Uuid::new_v4()).bind(space).bind(&body.email).bind(body.role).bind(hash).bind(me.account).execute(&mut *tx).await.map_err(refused)?;
 	tx.commit().await?;
-	// The real product sends it by mail and never shows it here.
-	Ok(Json(json!({ "token": token })))
+	// Only the mailbox gets the link. Whoever invites could otherwise open an account with somebody else's address.
+	println!("MAIL {} {token}", body.email);
+	Ok(Json(json!({ "sent": true })))
 }
 
 const GONE: Fail = no(StatusCode::GONE, "this invite is no longer valid");
