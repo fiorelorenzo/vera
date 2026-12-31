@@ -35,16 +35,29 @@ const BACK_MS = 4000;
 type Shown = "offline" | "connecting" | "signed_out" | "outdated" | "too_many_devices" | "back" | undefined;
 
 /** The state of the connection, in one sentence and only when it matters. */
-export function ConnectionBar({ connection, unsent }: { connection: Connection; unsent: number }) {
+export function ConnectionBar({
+	connection,
+	unsent,
+	sent,
+}: {
+	connection: Connection;
+	/** Messages waiting to leave. */
+	unsent: number;
+	/** Messages that have reached the server since the app started. */
+	sent: number;
+}) {
 	const say = useWords(all);
 	const [slow, setSlow] = useState(false);
 	/** Cut off: the tries in between do not change what is said. */
 	const [down, setDown] = useState(false);
-	const [sent, setSent] = useState(0);
-	/** The most that was waiting while cut off. */
-	const waited = useRef(0);
-	if (connection === "offline" && !down) setDown(true);
-	if (down) waited.current = Math.max(waited.current, unsent);
+	/** How many of the messages that waited have left, once it is back. */
+	const [left, setLeft] = useState(0);
+	/** What had reached the server when the line was lost. */
+	const before = useRef(0);
+	if (connection === "offline" && !down) {
+		setDown(true);
+		before.current = sent;
+	}
 
 	useEffect(() => {
 		if (connection !== "connecting") return;
@@ -58,14 +71,13 @@ export function ConnectionBar({ connection, unsent }: { connection: Connection; 
 	useEffect(() => {
 		if (!down || connection !== "online" || unsent > 0) return;
 		setDown(false);
-		setSent(waited.current);
-		waited.current = 0;
-	}, [down, connection, unsent]);
+		setLeft(sent - before.current);
+	}, [down, connection, unsent, sent]);
 	useEffect(() => {
-		if (!sent) return;
-		const timer = window.setTimeout(() => setSent(0), BACK_MS);
+		if (!left) return;
+		const timer = window.setTimeout(() => setLeft(0), BACK_MS);
 		return () => window.clearTimeout(timer);
-	}, [sent]);
+	}, [left]);
 
 	// Every state of the connection has its case: a new one does not compile until it is said here.
 	const shown = ((): Shown => {
@@ -79,7 +91,7 @@ export function ConnectionBar({ connection, unsent }: { connection: Connection; 
 			case "connecting":
 				return down ? "offline" : slow ? "connecting" : undefined;
 			case "online":
-				return sent ? "back" : undefined;
+				return left ? "back" : undefined;
 			default:
 				return connection satisfies never;
 		}
@@ -90,7 +102,7 @@ export function ConnectionBar({ connection, unsent }: { connection: Connection; 
 		signed_out: say.signedOut,
 		outdated: say.outdated,
 		too_many_devices: say.tooMany,
-		back: `${say.back} ${say.sent(sent)}`,
+		back: `${say.back} ${say.sent(left)}`,
 	};
 	const spoken = shown && text[shown];
 	useEffect(() => {

@@ -1,7 +1,6 @@
 import {
 	type Connection,
 	type ConversationId,
-	dismiss,
 	drafts as keptDrafts,
 	type Limits,
 	type Listing,
@@ -43,8 +42,6 @@ export function App() {
 	const [stopped, setStopped] = useState<Why>();
 	const [connection, setConnection] = useState<Connection>("connecting");
 	const [since, setSince] = useState<number>();
-	/** Changes when a text is put in the field of a new conversation from outside it. */
-	const [filled, setFilled] = useState(0);
 	const { talk, open, close } = useRoute();
 
 	useEffect(() => {
@@ -89,12 +86,24 @@ export function App() {
 	const drafts = core?.drafts;
 	const rewriteAsNew = useCallback(
 		(back: Returned) => {
-			drafts?.restore(null, back.text).catch(() => {});
-			setFilled((n) => n + 1);
-			dismiss(back.asked);
+			// A conversation that was not started comes back with what was written into it: its own text is only the name
+			// made from the first message.
+			const all =
+				back.asked.kind === "conversation"
+					? (list?.returned.filter((other) => other.conversation === back.conversation) ?? [back])
+					: [back];
+			const messages = all.filter((other) => other.asked.kind === "message");
+			const text = (messages.length ? messages : all).map((other) => other.text).join("\n");
+			drafts
+				?.reclaim(
+					null,
+					text,
+					all.map((other) => other.asked),
+				)
+				.catch(() => {});
 			close();
 		},
-		[drafts, close],
+		[list, drafts, close],
 	);
 
 	// Escape goes back to the list, unless something in front of the page took it.
@@ -122,7 +131,7 @@ export function App() {
 	if (stopped) return <Stopped why={stopped} />;
 	if (!list || !core) return null;
 
-	const unsent = list.conversations.reduce((n, c) => n + c.unsent + (c.waiting ? 1 : 0), 0);
+	const unsent = list.conversations.reduce((n, c) => n + c.unsent, 0);
 	return (
 		<div className={look.app} data-talk={talk ? "" : undefined}>
 			<header>
@@ -141,7 +150,7 @@ export function App() {
 					</h1>
 				</div>
 				<div className={look.bar}>
-					<ConnectionBar connection={connection} unsent={unsent} />
+					<ConnectionBar connection={connection} unsent={unsent} sent={list.sent} />
 				</div>
 			</header>
 			<div className={look.columns}>
@@ -172,7 +181,6 @@ export function App() {
 							spaces={list.spaces}
 							drafts={core.drafts}
 							limits={core.limits}
-							filled={filled}
 							focus={keyboardAtHand()}
 							onStarted={(conversation) => {
 								fresh.current = conversation;

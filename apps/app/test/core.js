@@ -19,6 +19,15 @@
 	const watches = new Map();
 	const calls = [];
 	let next = 1;
+	state.sent ??= 0;
+	/* The idle time of the browser, given out by the test one piece at a time. */
+	if (seed.idle) {
+		window.idle = [];
+		window.requestIdleCallback = (work) => window.idle.push(work);
+		window.cancelIdleCallback = (id) => {
+			window.idle[id - 1] = undefined;
+		};
+	}
 
 	const tell = (watch, message) => callbacks.get(watch.channel)?.({ index: watch.sent++, message });
 	const listing = () => ({
@@ -33,6 +42,7 @@
 			}))
 			.sort((a, b) => b.at - a.at),
 		returned: state.returned,
+		sent: state.sent,
 	});
 	const each = (what, say) => {
 		for (const watch of watches.values()) if (watch.what === what) tell(watch, say(watch));
@@ -62,9 +72,12 @@
 		watch_list: ({ to }) => watch({ what: "list", channel: to.id }, listing()),
 		watch_connection: ({ to }) => watch({ what: "connection", channel: to.id }, state.connection),
 		watch_conversation: ({ conversation, to }) =>
-			watch({ what: "talk", conversation, channel: to.id }, [
-				{ change: "from", from: 0, messages: state.messages[conversation] ?? [] },
-			]),
+			watch(
+				{ what: "talk", conversation, channel: to.id },
+				seed.unreadable
+					? [{ change: "unreadable" }]
+					: [{ change: "from", from: 0, messages: state.messages[conversation] ?? [] }],
+			),
 		unwatch: ({ id }) => void watches.delete(id),
 		start: ({ space, title, reach }) => {
 			const id = `c${Date.now()}-${next++}`;
@@ -73,7 +86,10 @@
 			listed();
 			return id;
 		},
-		say: ({ conversation, text }) => {
+		/* The message is kept and the field it came from is emptied together. */
+		say: ({ conversation, text, field }) => {
+			delete state.drafts[field ?? ""];
+			if (!offline()) state.sent++;
 			state.messages[conversation] ??= [];
 			const messages = state.messages[conversation];
 			const id = `m${Date.now()}-${next++}`;
@@ -128,7 +144,10 @@
 			calls.push([command, args]);
 			if (seed.silent?.includes(command)) return new Promise(() => {});
 			if (seed.fails?.[command]) throw seed.fails[command];
-			return commands[command](args);
+			const answer = commands[command](args);
+			const wait = seed.slow?.[command];
+			if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+			return answer;
 		},
 	};
 
@@ -147,6 +166,7 @@
 				messages.forEach((message, at) => {
 					if (message.state !== "waiting") return;
 					messages[at] = { ...message, state: { over: "done" } };
+					state.sent++;
 					first ??= at;
 				});
 				if (first !== undefined) from(conversation, first);

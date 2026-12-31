@@ -7,6 +7,8 @@ import look from "./Markdown.module.css";
    HTML: it is read into pieces, and each piece is drawn by us. What looks like a tag is shown as written. An image is
    never loaded, and a link goes nowhere by itself: the person is shown the address first. */
 
+const SHOWN_MS = 2000;
+
 const all = words({
 	it: {
 		copy: "Copia",
@@ -17,6 +19,7 @@ const all = words({
 		todo: "Da fare",
 		image: "Immagine",
 		copyFailed: "Non è stato possibile copiare",
+		tooMuch: "Questo messaggio è troppo complesso da formattare: è mostrato come testo.",
 	},
 	en: {
 		copy: "Copy",
@@ -27,6 +30,7 @@ const all = words({
 		todo: "To do",
 		image: "Image",
 		copyFailed: "It could not be copied",
+		tooMuch: "This message is too complex to format: it is shown as text.",
 	},
 });
 
@@ -37,6 +41,8 @@ export const LinkContext = createContext<(address: string) => void>(() => {});
 export function safeAddress(href: string): string | undefined {
 	try {
 		const url = new URL(href);
+		// A name or a password before the host makes the address read as another one.
+		if (url.username || url.password) return undefined;
 		return ["https:", "http:", "mailto:"].includes(url.protocol) ? url.href : undefined;
 	} catch {
 		return undefined;
@@ -57,34 +63,126 @@ const decode = (text: string) =>
 			})
 		: text;
 
-/** A text built to be read too deep, or one the lexer fails on, is shown as written: it never takes the screen down. */
-function read(text: string): Token[] {
+/* A short text can ask for millions of elements, and the lexer slows with the square of some marks. What would draw
+   more than this, or cost more than that to read, is shown as written. */
+const MOST_NODES = 4000;
+const MOST_MARKS = 4000;
+const LONGEST_DRAWN = 100_000;
+
+/** Seen before reading, on the text itself: the marks the lexer pairs up, and the cells a table would be padded to. */
+function tooMuchToRead(text: string): boolean {
+	if (text.length > LONGEST_DRAWN) return true;
+	let marks = 0;
+	let cells = 0;
+	let columns = 0;
+	let fence: string | undefined;
+	for (const line of text.split("\n")) {
+		const edge = /^\s{0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+		if (fence) {
+			// Code is taken as it is, whatever it holds.
+			if (edge?.startsWith(fence)) fence = undefined;
+			continue;
+		}
+		if (edge) {
+			fence = edge;
+			continue;
+		}
+		marks += line.match(/[*_~[\]<`!]/g)?.length ?? 0;
+		if (/^[\s>]*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$/.test(line)) columns = line.split("|").length - 1;
+		else if (!line.trim()) columns = 0;
+		cells += columns;
+		if (marks > MOST_MARKS || cells > MOST_NODES) return true;
+	}
+	return false;
+}
+
+/** How many elements the pieces would make, counted until it is too many. */
+function count(tokens: readonly Token[], most: number): number {
+	let nodes = 0;
+	for (const token of tokens) {
+		if (nodes > most) break;
+		nodes++;
+		const inner =
+			token.type === "list"
+				? (token as Tokens.List).items
+				: token.type === "table"
+					? [...(token as Tokens.Table).header, ...(token as Tokens.Table).rows.flat()]
+					: ((token as Tokens.Generic).tokens ?? []);
+		nodes += count(inner as Token[], most - nodes);
+	}
+	return nodes;
+}
+
+/** The pieces of a text, or nothing when it is to be shown as written: it never takes the screen down. */
+function read(text: string): ReturnType<typeof marked.lexer> | undefined {
+	if (tooMuchToRead(text)) return undefined;
 	try {
-		return marked.lexer(text);
+		const tokens = marked.lexer(text);
+		return count(tokens, MOST_NODES) > MOST_NODES ? undefined : tokens;
 	} catch {
-		return [{ type: "html", raw: text, text, block: true, pre: false }];
+		// Nested too deep for the lexer.
+		return undefined;
 	}
 }
 
 export const Markdown = memo(function Markdown({ text }: { text: string }) {
 	const tokens = useMemo(() => read(text), [text]);
+	if (!tokens) return <Written text={text} />;
+	// A link may be written before the address it points to, which comes further down.
+	const links = JSON.stringify(tokens.links);
 	return (
 		<div className={look.markdown}>
 			{tokens.map((token, at) => (
 				// Blocks only come at the end while a text grows, so their place names them.
 				// biome-ignore lint/suspicious/noArrayIndexKey: see above
-				<Block key={at} token={token} />
+				<Block key={at} token={token} links={links} />
 			))}
 		</div>
 	);
 });
 
+function Copy({ text }: { text: string }) {
+	const say = useWords(all);
+	const [copied, setCopied] = useState(false);
+	useEffect(() => {
+		if (!copied) return;
+		const timer = window.setTimeout(() => setCopied(false), SHOWN_MS);
+		return () => window.clearTimeout(timer);
+	}, [copied]);
+	const copy = () =>
+		navigator.clipboard.writeText(text).then(
+			() => {
+				setCopied(true);
+				announce(say.copied);
+			},
+			() => announce(say.copyFailed),
+		);
+	return (
+		<Button kind="quiet" onClick={copy}>
+			{copied ? say.copied : say.copy}
+		</Button>
+	);
+}
+
+/** A text too much to format: as it was written, with a way to take it elsewhere. */
+function Written({ text }: { text: string }) {
+	const say = useWords(all);
+	return (
+		<div className={look.written}>
+			<p>{say.tooMuch}</p>
+			<Copy text={text} />
+			{/* biome-ignore lint/a11y/noNoninteractiveTabindex: a part that scrolls has to be reached */}
+			<pre tabIndex={0}>{text}</pre>
+		</div>
+	);
+}
+
 /** A block that reads the same is not drawn again, so that a long answer grows without being redone. */
 const Block = memo(
-	function Block({ token }: { token: Token }) {
+	function Block({ token }: { token: Token; links: string }) {
 		return block(token, 0);
 	},
-	(a, b) => a.token.raw === b.token.raw,
+	(a, b) => a.token.raw === b.token.raw && (a.links === b.links || !a.token.raw.includes("[")),
 );
 
 const blocks = (tokens: readonly Token[]) =>
@@ -230,31 +328,13 @@ function Task({ done }: { done: boolean }) {
 	);
 }
 
-const SHOWN_MS = 2000;
-
 function CodeBlock({ text, language }: { text: string; language: string | undefined }) {
 	const say = useWords(all);
-	const [copied, setCopied] = useState(false);
-	useEffect(() => {
-		if (!copied) return;
-		const timer = window.setTimeout(() => setCopied(false), SHOWN_MS);
-		return () => window.clearTimeout(timer);
-	}, [copied]);
-	const copy = () =>
-		navigator.clipboard.writeText(text).then(
-			() => {
-				setCopied(true);
-				announce(say.copied);
-			},
-			() => announce(say.copyFailed),
-		);
 	return (
 		<figure className={look.code}>
 			<figcaption>
 				<span>{language || say.code}</span>
-				<Button kind="quiet" onClick={copy}>
-					{copied ? say.copied : say.copy}
-				</Button>
+				<Copy text={text} />
 			</figcaption>
 			{/* Scrolls sideways alone, and the keys can scroll it. */}
 			{/* biome-ignore lint/a11y/noNoninteractiveTabindex: a part that scrolls has to be reached */}

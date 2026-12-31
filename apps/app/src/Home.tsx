@@ -36,15 +36,12 @@ export function Home({
 	spaces,
 	drafts,
 	limits,
-	filled,
 	focus,
 	onStarted,
 }: {
 	spaces: readonly Space[];
 	drafts: Drafts;
 	limits: Limits;
-	/** Changes when a text was put in the field from outside it. */
-	filled: number;
 	focus: boolean;
 	onStarted(conversation: ConversationId): void;
 }) {
@@ -65,7 +62,6 @@ export function Home({
 					/>
 				)}
 				<Composer
-					key={filled}
 					drafts={drafts}
 					field={null}
 					limits={limits}
@@ -78,7 +74,7 @@ export function Home({
 						const conversation = await start(space.id, nameOf(text, limits.title), "private");
 						// The conversation is there also when the message was not saved: the text goes with it, to be sent
 						// from its field.
-						await send(conversation, text).catch(() => drafts.write(conversation, text));
+						await send(conversation, text, null).catch(() => drafts.write(conversation, text));
 						onStarted(conversation);
 					}}
 				/>

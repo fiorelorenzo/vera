@@ -35,6 +35,8 @@ pub struct Listing {
     pub conversations: Vec<Listed>,
     /// What the server refused, kept until the page dismisses it.
     pub returned: Vec<Returned>,
+    /// How many messages written here have reached the server since the core started.
+    pub sent: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -78,6 +80,8 @@ pub enum Change {
     From { from: u32, messages: Vec<Message> },
     /// More text at the end of a message that is being written.
     Grew { message: MessageId, text: String },
+    /// The conversation cannot be read from the copy: nothing else will be said of it.
+    Unreadable,
 }
 
 /// Why something the page asked for was not done.

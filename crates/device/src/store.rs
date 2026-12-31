@@ -473,7 +473,7 @@ impl Writing<'_> {
         self.run("UPDATE conversation SET unread = NULL WHERE id = ?", id)
     }
 
-    fn draft(&self, draft: &Draft) -> Result<(), Error> {
+    pub fn draft(&self, draft: &Draft) -> Result<(), Error> {
         let id = draft.conversation.map_or(Uuid::nil(), |id| id.0);
         let id = id.as_bytes();
         if draft.text.is_empty() {

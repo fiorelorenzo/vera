@@ -43,6 +43,7 @@ pub(crate) enum Command {
     Say(
         ConversationId,
         String,
+        Option<ConversationId>,
         oneshot::Sender<Result<MessageId, Error>>,
     ),
     Dismiss(Asked, oneshot::Sender<Result<(), Error>>),
@@ -122,6 +123,8 @@ pub(crate) struct Engine {
     mended: HashSet<ConversationId>,
     /// The head of the queue, while it waits for the server. One at a time: nothing overtakes it.
     sending: Option<(Key, Instant)>,
+    /// Messages of the queue the server has taken since the core started.
+    sent: u32,
     /// When the queue may move again after `Later`, and how many times in a row that was said.
     later: Option<Instant>,
     postponed: u32,
@@ -168,6 +171,7 @@ impl Engine {
             unfinished: HashSet::new(),
             mended: HashSet::new(),
             sending: None,
+            sent: 0,
             later: None,
             postponed: 0,
             changed: false,
@@ -191,8 +195,9 @@ impl Engine {
             tokio::select! {
                 command = commands.recv() => {
                     let Some(command) = command else { break };
+                    // Nothing on the screen comes from a draft, and one is written at each key.
+                    self.changed |= !matches!(command, Command::Drafts(_) | Command::SetDraft(..));
                     self.command(command);
-                    self.changed = true;
                 }
                 Some(news) = news.recv() => {
                     if let Err(error) = self.hear(news) {
@@ -216,15 +221,16 @@ impl Engine {
                 self.listed = None;
             }
             Command::Open(conversation, to) => {
-                if let Err(error) = self.open(conversation, to) {
+                if let Err(error) = self.open(conversation, to.clone()) {
                     tracing::error!(%error, "a conversation could not be read from the copy");
+                    drop(to.send(vec![Change::Unreadable]));
                 }
             }
             Command::Start(space, title, reach, reply) => {
                 drop(reply.send(self.start(space, title, reach)));
             }
-            Command::Say(conversation, text, reply) => {
-                drop(reply.send(self.say(conversation, text)));
+            Command::Say(conversation, text, field, reply) => {
+                drop(reply.send(self.say(conversation, text, field)));
             }
             Command::Dismiss(asked, reply) => drop(reply.send(self.dismiss(asked))),
             Command::Drafts(reply) => drop(reply.send(self.store.drafts())),
@@ -328,7 +334,12 @@ impl Engine {
         Ok(conversation)
     }
 
-    fn say(&mut self, conversation: ConversationId, text: String) -> Result<MessageId, Error> {
+    fn say(
+        &mut self,
+        conversation: ConversationId,
+        text: String,
+        field: Option<ConversationId>,
+    ) -> Result<MessageId, Error> {
         if text.len() > LONGEST_MESSAGE {
             return Err(Error::TooLong);
         }
@@ -346,7 +357,15 @@ impl Engine {
             taken: None,
             refused: None,
         };
-        self.store.write(|copy| copy.enqueue(&item))?;
+        // Together, so that a stop in between cannot leave the text both waiting to leave and in its field.
+        let emptied = Draft {
+            conversation: field,
+            text: String::new(),
+        };
+        self.store.write(|copy| {
+            copy.enqueue(&item)?;
+            copy.draft(&emptied)
+        })?;
         self.queue.push(item);
         Ok(message)
     }
@@ -691,7 +710,10 @@ impl Engine {
             }
             for (event, known) in new {
                 match event.what {
-                    What::Said { message, .. } => self.unqueue((conversation, message.0)),
+                    What::Said { message, .. } => {
+                        self.count_sent((conversation, message.0));
+                        self.unqueue((conversation, message.0));
+                    }
                     What::Began { message, .. } => {
                         self.unqueue((conversation, message.0));
                         if !known {
@@ -781,6 +803,9 @@ impl Engine {
             return Ok(());
         };
         chat.known = chat.known.max(n);
+        if item.to_send() {
+            self.sent += 1;
+        }
         if chat.held >= n {
             self.store.write(|copy| copy.dequeue(key))?;
             self.unqueue(key);
@@ -840,6 +865,14 @@ impl Engine {
                 Ok(())
             }
             Asked::Hello => Ok(()),
+        }
+    }
+
+    /// Counts a message that the server is now known to have, once.
+    fn count_sent(&mut self, key: Key) {
+        let waited = |item: &Item| item.key() == key && item.to_send() && !item.is_start();
+        if self.queue.iter().any(waited) {
+            self.sent += 1;
         }
     }
 
@@ -1068,6 +1101,7 @@ impl Engine {
             spaces: self.spaces.clone(),
             conversations,
             returned,
+            sent: self.sent,
         }
     }
 }

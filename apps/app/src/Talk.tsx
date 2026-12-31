@@ -86,41 +86,31 @@ export function Talk({
 	const [messages, setMessages] = useState<readonly Message[]>();
 	const [unreadable, setUnreadable] = useState(false);
 	const [sent, setSent] = useState(0);
-	/** Makes the field again when its text is put there from outside it. */
-	const [filled, setFilled] = useState(0);
 	const [notOpened, setNotOpened] = useState(false);
 
 	useEffect(() => watchConversation(id, setMessages, () => setUnreadable(true)), [id]);
 
 	const behind = !gone && !!listed && !listed.waiting && (listed.behind || (messages?.length === 0 && listed.last > 0));
 	const catching = useLasting(behind, 600);
+	const fetching = connection === "online" ? say.catching : say.later;
+	useEffect(() => {
+		if (catching) announce(fetching);
+	}, [catching, fetching]);
 
+	// Nothing written is thrown away by one press: it goes back to the field. What cannot be saved there stays where it
+	// is, and the field says so.
 	const cancel = (message: Message) => {
-		dismiss({ kind: "message", conversation: id, message: message.id }).then(() => {
-			// Nothing written is thrown away by one press: it goes back to the field, unless something is there.
-			if (drafts.read(id)) return;
-			drafts.write(id, message.text).catch(() => {});
-			setFilled((n) => n + 1);
-		});
+		drafts.reclaim(id, message.text, [{ kind: "message", conversation: id, message: message.id }]).catch(() => {});
 	};
 	const rewrite = (back: Returned) => {
-		if (gone) {
-			onRewriteAsNew(back);
-			return;
-		}
-		drafts.restore(id, back.text).catch(() => {});
-		setFilled((n) => n + 1);
-		dismiss(back.asked);
+		if (gone) onRewriteAsNew(back);
+		else drafts.reclaim(id, back.text, [back.asked]).catch(() => {});
 	};
 	// The messages of a gone conversation come back with it, and are shown as refused.
 	const shown = gone ? [] : (messages ?? []);
 	const after = (
 		<>
-			{catching && (
-				<p className={look.quiet} role="status">
-					{connection === "online" ? say.catching : say.later}
-				</p>
-			)}
+			{catching && <p className={look.quiet}>{fetching}</p>}
 			{returned.map((back) => (
 				<Refused
 					key={back.asked.kind === "message" ? back.asked.message : back.conversation}
@@ -168,14 +158,13 @@ export function Talk({
 				)}
 				{!gone && (
 					<Composer
-						key={filled}
 						drafts={drafts}
 						field={id}
 						limits={limits}
 						placeholder={say.write}
 						focus={focus}
 						onSend={async (text) => {
-							await send(id, text);
+							await send(id, text, id);
 							setSent((n) => n + 1);
 						}}
 					/>

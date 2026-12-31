@@ -148,8 +148,9 @@ pub async fn say(
     door: State<'_, Door>,
     conversation: ConversationId,
     text: String,
+    field: Option<ConversationId>,
 ) -> Result<MessageId, Problem> {
-    let said = door.device()?.say(conversation, text).await;
+    let said = door.device()?.say(conversation, text, field).await;
     said.map_err(|error| Problem::from(&error))
 }
 
@@ -196,7 +197,9 @@ pub fn limits() -> Limits {
 /// mail, whatever the page checked before.
 fn web_or_mail(address: &str) -> Option<Url> {
     let url = Url::parse(address).ok()?;
-    matches!(url.scheme(), "https" | "http" | "mailto").then_some(url)
+    // A name or a password before the host makes the address read as another one.
+    let named = !url.username().is_empty() || url.password().is_some();
+    (matches!(url.scheme(), "https" | "http" | "mailto") && !named).then_some(url)
 }
 
 #[tauri::command]
@@ -243,6 +246,9 @@ mod tests {
             "data:text/html,x",
             "ssh://example.com",
             "vera://x",
+            "https://luca@example.com",
+            "https://luca:x@example.com",
+            "https://www.example.com%2Faccesso@evil.example/x",
             "example.com",
             "",
         ] {

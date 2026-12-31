@@ -47,6 +47,7 @@ impl Page {
                     let grown = self.messages.iter_mut().find(|m| m.id == message);
                     grown.expect("more text of nothing").text.push_str(&text);
                 }
+                Change::Unreadable => panic!("the copy could not be read"),
             }
         }
     }
@@ -253,7 +254,10 @@ async fn ten_minutes_of_cuts_leave_every_device_with_the_same_conversation() {
             match chance.below(20) {
                 0..=7 => {
                     let text = format!("{name} scrive {}", said.len());
-                    let id = people[who].device.say(talks[talk], text.clone()).await;
+                    let id = people[who]
+                        .device
+                        .say(talks[talk], text.clone(), Some(talks[talk]))
+                        .await;
                     said.push((talks[talk], id.unwrap(), text));
                 }
                 8 | 9 => {
@@ -379,7 +383,7 @@ async fn what_is_written_waits_on_disk_and_leaves_once_in_order() {
     stand.cut(None);
     let mut page = Page::open(&device, talk);
     for text in ["uno", "due", "tre"] {
-        device.say(talk, text.into()).await.unwrap();
+        device.say(talk, text.into(), Some(talk)).await.unwrap();
     }
     until("they are shown waiting", || page.read().len() == 3).await;
     assert!(page.read().iter().all(|m| m.state == State::Waiting));
@@ -395,7 +399,10 @@ async fn what_is_written_waits_on_disk_and_leaves_once_in_order() {
     stand.world().unreachable = false;
     device.network_back();
     online(&device).await;
-    device.say(talk, "quattro".into()).await.unwrap();
+    device
+        .say(talk, "quattro".into(), Some(talk))
+        .await
+        .unwrap();
     sleep(Duration::from_secs(25)).await;
     let heard = says(&stand);
     assert!(
@@ -428,9 +435,12 @@ async fn a_refusal_gives_the_text_back_and_later_is_tried_again() {
     ];
     let mut page = Page::open(&device, talk);
     let began = Instant::now();
-    let refused = device.say(talk, "vietato".into()).await.unwrap();
-    device.say(talk, "dopo".into()).await.unwrap();
-    device.say(talk, "infine".into()).await.unwrap();
+    let refused = device
+        .say(talk, "vietato".into(), Some(talk))
+        .await
+        .unwrap();
+    device.say(talk, "dopo".into(), Some(talk)).await.unwrap();
+    device.say(talk, "infine".into(), Some(talk)).await.unwrap();
     until("the rest arrives", || server_texts(&stand, talk).len() == 2).await;
     assert_eq!(server_texts(&stand, talk), ["dopo", "infine"]);
     assert_eq!(says(&stand), ["vietato", "dopo", "dopo", "dopo", "infine"]);
@@ -454,7 +464,10 @@ async fn a_refusal_gives_the_text_back_and_later_is_tried_again() {
         .start(space, "Preventivo".into(), Reach::Space)
         .await
         .unwrap();
-    device.say(started, "dentro".into()).await.unwrap();
+    device
+        .say(started, "dentro".into(), Some(started))
+        .await
+        .unwrap();
     stand.world().space.id = SpaceId::new();
     stand.world().unreachable = false;
     device.network_back();
@@ -493,7 +506,10 @@ async fn a_conversation_started_offline_takes_its_messages_with_it() {
         .start(space, "Preventivo".into(), Reach::Private)
         .await
         .unwrap();
-    device.say(talk, "prima riga".into()).await.unwrap();
+    device
+        .say(talk, "prima riga".into(), Some(talk))
+        .await
+        .unwrap();
     until("it is listed as waiting", || {
         list.read()
             .conversations
@@ -552,7 +568,7 @@ async fn what_the_person_no_longer_sees_is_erased_from_the_copy() {
     until("all are read", || stand.reads("phone").len() == 3).await;
     stand.world().mute = true;
     device
-        .say(talks[1], "non ancora partito".into())
+        .say(talks[1], "non ancora partito".into(), Some(talks[1]))
         .await
         .unwrap();
 
@@ -632,6 +648,103 @@ async fn a_draft_survives_the_app_and_goes_with_its_conversation() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_message_said_takes_its_draft_with_it() {
+    let stand = Stand::new(1);
+    let talk = stand.talk("Sito");
+    let folder = Folder::new();
+    let device = start(&stand, &folder, "phone");
+    joined(&device, &mut List::of(&device), 1).await;
+    stand.world().mute = true;
+    device.set_draft(Some(talk), "parte".into()).await.unwrap();
+    device
+        .set_draft(None, "per una nuova".into())
+        .await
+        .unwrap();
+    device.say(talk, "parte".into(), Some(talk)).await.unwrap();
+    // The app is stopped before the page has emptied its field.
+    drop(device);
+    sleep(Duration::from_millis(1)).await;
+    let device = start(&stand, &folder, "phone");
+    let drafts = device.drafts().await.unwrap();
+    assert_eq!(drafts.len(), 1);
+    assert_eq!(drafts[0].conversation, None);
+
+    // The field that starts a conversation goes with its first message too.
+    device
+        .say(talk, "per una nuova".into(), None)
+        .await
+        .unwrap();
+    assert!(device.drafts().await.unwrap().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn only_what_reached_the_server_is_counted_as_sent() {
+    let stand = Stand::new(1);
+    let talk = stand.talk("Sito");
+    stand.world().refuse = vec![("vietato".into(), Refusal::NotAllowed, 1)];
+    let folder = Folder::new();
+    let device = start(&stand, &folder, "phone");
+    let mut list = List::of(&device);
+    joined(&device, &mut list, 1).await;
+    stand.world().unreachable = true;
+    stand.cut(None);
+    let space = list.read().spaces[0].id;
+    device
+        .start(space, "Nuova".into(), Reach::Private)
+        .await
+        .unwrap();
+    device.say(talk, "uno".into(), Some(talk)).await.unwrap();
+    device
+        .say(talk, "vietato".into(), Some(talk))
+        .await
+        .unwrap();
+    let taken_back = device
+        .say(talk, "ripreso".into(), Some(talk))
+        .await
+        .unwrap();
+    device
+        .dismiss(Asked::Message {
+            conversation: talk,
+            message: taken_back,
+        })
+        .await
+        .unwrap();
+    stand.world().unreachable = false;
+    device.network_back();
+    until("all is settled", || {
+        list.read().returned.len() == 1 && list.now.conversations.iter().all(|c| c.unsent == 0)
+    })
+    .await;
+    assert_eq!(list.read().sent, 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_conversation_that_cannot_be_read_says_so() {
+    let stand = Stand::new(1);
+    let talk = stand.talk("Sito");
+    stand.said(talk, "una riga");
+    let folder = Folder::new();
+    let device = start(&stand, &folder, "phone");
+    let mut page = Page::open(&device, talk);
+    until("it is here", || page.read().len() == 1).await;
+    device.close().await;
+    let file = std::fs::read_dir(&folder.0)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| path.extension().is_some_and(|e| e == "db"))
+        .unwrap();
+    Sqlite::open(file)
+        .unwrap()
+        .execute("UPDATE event SET body = x'00'", [])
+        .unwrap();
+
+    stand.world().unreachable = true;
+    let device = start(&stand, &folder, "phone");
+    let mut changes = device.conversation(talk);
+    assert_eq!(changes.recv().await, Some(vec![Change::Unreadable]));
+}
+
+#[tokio::test(start_paused = true)]
 async fn the_list_says_what_has_not_left_and_what_is_still_to_come() {
     let stand = Stand::new(1);
     let talk = stand.talk("Sito");
@@ -640,8 +753,8 @@ async fn the_list_says_what_has_not_left_and_what_is_still_to_come() {
     let mut list = List::of(&device);
     joined(&device, &mut list, 1).await;
     stand.world().mute = true;
-    device.say(talk, "uno".into()).await.unwrap();
-    device.say(talk, "due".into()).await.unwrap();
+    device.say(talk, "uno".into(), Some(talk)).await.unwrap();
+    device.say(talk, "due".into(), Some(talk)).await.unwrap();
     until("both are counted", || {
         list.read().conversations[0].unsent == 2
     })
@@ -675,7 +788,7 @@ async fn the_file_holds_no_text_and_another_key_does_not_open_it() {
     until("it is here", || page.read().len() == 1).await;
     stand.world().mute = true;
     device
-        .say(talk, "e questa è papavero".into())
+        .say(talk, "e questa è papavero".into(), Some(talk))
         .await
         .unwrap();
     device
@@ -771,7 +884,10 @@ async fn a_long_message_on_a_slow_line_is_not_silence() {
     let mut page = Page::open(&device, talk);
     // 120 KB down and 100 KB up at 8 KB a second: each far longer than the four seconds of silence.
     until("the long one arrives", || page.read().len() == 1).await;
-    device.say(talk, "x".repeat(100 * 1024)).await.unwrap();
+    device
+        .say(talk, "x".repeat(100 * 1024), Some(talk))
+        .await
+        .unwrap();
     until("the long one leaves", || {
         page.read().len() == 2 && page.messages[1].state != State::Waiting
     })
@@ -922,7 +1038,7 @@ async fn over_a_socket_with_a_token() {
     let device = Device::open(config("http", TOKEN)).unwrap();
     let mut list = List::of(&device);
     joined(&device, &mut list, 1).await;
-    device.say(talk, "ciao".into()).await.unwrap();
+    device.say(talk, "ciao".into(), Some(talk)).await.unwrap();
     until("it arrives", || server_texts(&stand, talk) == ["ciao"]).await;
     device.close().await;
 
@@ -1040,7 +1156,10 @@ async fn what_arrives_during_a_long_upload_does_not_cut_it() {
         }
     });
     let mut page = Page::open(&device, talk);
-    device.say(talk, "x".repeat(200 * 1024)).await.unwrap();
+    device
+        .say(talk, "x".repeat(200 * 1024), Some(talk))
+        .await
+        .unwrap();
     until("it has left", || {
         page.read().len() == 1 && page.messages[0].state != State::Waiting
     })
@@ -1129,7 +1248,7 @@ async fn a_server_that_welcomes_and_drops_is_not_hammered() {
     joined(&device, &mut List::of(&device), 1).await;
     // Every line is dropped as soon as something is said on it.
     stand.world().drop_on_say = true;
-    device.say(talk, "ciao".into()).await.unwrap();
+    device.say(talk, "ciao".into(), Some(talk)).await.unwrap();
     sleep(Duration::from_secs(60)).await;
     let tries = says(&stand).len();
     assert!(tries > 5 && tries < 30, "{tries} tries in a minute");

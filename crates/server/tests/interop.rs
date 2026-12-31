@@ -152,6 +152,7 @@ fn open_page(app: &Device, id: ConversationId, wrong: Arc<Mutex<Vec<String>>>) -
                             None => wrong.lock().unwrap().push("Grew of nothing".into()),
                         }
                     }
+                    Change::Unreadable => wrong.lock().unwrap().push("Unreadable".into()),
                 }
             }
         }
@@ -364,7 +365,10 @@ async fn ten_minutes_of_faults_leave_the_app_and_the_server_the_same() {
                             asked_in.insert(talk, space == north);
                             started += 1;
                             // Written at once, before the server has the conversation.
-                            let message = screen.app.say(talk, format!("primo {turn}")).await;
+                            let message = screen
+                                .app
+                                .say(talk, format!("primo {turn}"), Some(talk))
+                                .await;
                             sent.push((who, talk, message.unwrap(), turn));
                         }
                         Err(_) => refused_here += 1,
@@ -375,7 +379,7 @@ async fn ten_minutes_of_faults_leave_the_app_and_the_server_the_same() {
             2 if turn.is_multiple_of(5) => {
                 let long = "à".repeat(100_000);
                 if let Some(talk) = screen.any_talk() {
-                    match screen.app.say(talk, long).await {
+                    match screen.app.say(talk, long, Some(talk)).await {
                         Ok(message) => sent.push((who, talk, message, turn)),
                         Err(_) => refused_here += 1,
                     }
@@ -383,7 +387,11 @@ async fn ten_minutes_of_faults_leave_the_app_and_the_server_the_same() {
             }
             _ => {
                 if let Some(talk) = screen.any_talk() {
-                    match screen.app.say(talk, format!("messaggio {turn}")).await {
+                    match screen
+                        .app
+                        .say(talk, format!("messaggio {turn}"), Some(talk))
+                        .await
+                    {
                         Ok(message) => sent.push((who, talk, message, turn)),
                         Err(_) => refused_here += 1,
                     }

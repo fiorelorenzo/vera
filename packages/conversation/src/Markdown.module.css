@@ -126,3 +126,25 @@
 		background: CanvasText;
 	}
 }
+
+.written {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	justify-items: start;
+	gap: var(--space-2);
+}
+.written p {
+	font: var(--text-small);
+	color: var(--muted);
+}
+.written pre {
+	justify-self: stretch;
+	max-height: var(--dialog);
+	overflow: auto;
+	border-radius: var(--radius-field);
+	background: var(--surface);
+	padding: var(--space-3) var(--space-4);
+	font: var(--text-code);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}

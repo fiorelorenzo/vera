@@ -1,4 +1,5 @@
-import { type ComponentProps, type ReactNode, type Ref, useId, useRef } from "react";
+import { type ComponentProps, type ReactNode, type Ref, useEffect, useId, useRef } from "react";
+import { announce } from "./announce";
 import { IconButton } from "./Button";
 import look from "./Field.module.css";
 import { Icon } from "./Icon";
@@ -131,6 +132,12 @@ export function MessageField({
 	const say = useWords(all);
 	const written = value.trim() !== "";
 	const about = useId();
+	// A note that appears already written is often not read by itself, so it is said: once, not at each key.
+	const noted = !!note;
+	// biome-ignore lint/correctness/useExhaustiveDependencies: said when it appears or changes what it asks
+	useEffect(() => {
+		if (note) announce(note);
+	}, [noted, refused]);
 	/** The press of the pointer on the microphone that has not been answered by its click yet. */
 	const press = useRef<{ at: number } | "done">(undefined);
 	const send = () => {
@@ -140,7 +147,7 @@ export function MessageField({
 	return (
 		<div className={look.composer}>
 			{note && (
-				<p id={about} className={refused ? look.error : look.note} role="status">
+				<p id={about} className={refused ? look.error : look.note}>
 					{refused && <Icon name="warning" />}
 					{note}
 				</p>

@@ -56,7 +56,15 @@ afterAll(async () => {
 
 // ---- What the world holds.
 
-type Seeded = { state?: object; silent?: string[]; fails?: Record<string, string>; longest?: number };
+type Seeded = {
+	state?: object;
+	silent?: string[];
+	fails?: Record<string, string>;
+	slow?: Record<string, number>;
+	longest?: number;
+	idle?: boolean;
+	unreadable?: boolean;
+};
 type Said = { id: string; author: { kind: string; id: string }; at: number; text: string; state: unknown };
 
 const NOW = Date.now();
@@ -807,6 +815,291 @@ describe("a long conversation", () => {
 		expect(found).toEqual({ selected: true, found: true, text: true });
 		await page.done();
 	}, 120_000);
+});
+
+// ---- What an independent review found.
+
+/** What a screen reader is told, which is not what is on the screen. */
+const announced = (page: Page, text: string) =>
+	page.waitForFunction(
+		(text) =>
+			[...document.querySelectorAll('body > [role="status"], dialog > [role="status"]')].some(
+				(region) => region.textContent === text,
+			),
+		{},
+		text,
+	);
+
+describe("the person's words are never lost", () => {
+	const refused = (why: string) => ({
+		asked: { kind: "message", conversation: "c2", message: "r1" },
+		conversation: "c2",
+		text: "Sposta a venerdì",
+		why,
+	});
+
+	test("a cancelled message goes under what is already in the field", async () => {
+		const page = await open({
+			state: world({
+				connection: "offline",
+				messages: { c2: [mine("m5", "Da annullare", "waiting")] },
+				drafts: { c2: "altro" },
+			}),
+		});
+		await openTalk(page, "Visita al cantiere");
+		await press(page, "Annulla", "main button");
+		await page.waitForFunction(() => document.querySelector("textarea")?.value === "altro\nDa annullare");
+		expect(await page.evaluate(() => window.core.state.drafts.c2)).toBe("altro\nDa annullare");
+		await page.done();
+	}, 30_000);
+
+	test("nothing is dismissed while its text is not saved elsewhere", async () => {
+		const page = await open({ state: world({ returned: [refused("too_long")] }), fails: { set_draft: "storage" } });
+		await openTalk(page, "Visita al cantiere");
+		await press(page, "Modifica", "main button");
+		await has(page, "La bozza non viene salvata sul dispositivo.");
+		expect(await calls(page, "dismiss")).toEqual([]);
+		await has(page, "Messaggio non inviato");
+		await page.done();
+	}, 30_000);
+
+	test("a conversation that was not started is written again with what was written into it", async () => {
+		const conversation = "c7";
+		const start = { asked: { kind: "conversation", conversation }, conversation, text: "Preventivo cucina…" };
+		const message = { asked: { kind: "message", conversation, message: "r2" }, conversation };
+		const page = await open({
+			state: world({
+				returned: [
+					{ ...start, why: "not_allowed" },
+					{ ...message, text: "Preventivo cucina per Giulia Conti, con le misure", why: "not_allowed" },
+				],
+			}),
+		});
+		await press(page, "Scrivi di nuovo");
+		await page.waitForFunction(
+			() => document.querySelector("textarea")?.value === "Preventivo cucina per Giulia Conti, con le misure",
+		);
+		await page.waitForFunction(() => !document.body.innerText.includes("non avviata"));
+		expect((await calls(page, "dismiss")).map((args) => args.asked)).toEqual([start.asked, message.asked]);
+		await page.done();
+	}, 30_000);
+
+	test("a send that is on its way does not take what is written meanwhile, and is not made twice", async () => {
+		const page = await open({ state: world(), slow: { say: 1500 } });
+		await openTalk(page, "Visita al cantiere");
+		await page.type("textarea", "Prima");
+		await page.keyboard.press("Enter");
+		await openTalk(page, "Catalogo di primavera");
+		await openTalk(page, "Visita al cantiere");
+		await page.focus("textarea");
+		await page.keyboard.press("Enter");
+		await page.type("textarea", "Seconda");
+		await sleep(2000);
+		expect(await field(page)).toBe("Seconda");
+		expect((await calls(page, "say")).map((args) => args.text)).toEqual(["Prima"]);
+		expect(await page.evaluate(() => window.core.state.drafts.c2)).toBe("Seconda");
+		await page.done();
+	}, 30_000);
+});
+
+test("only messages that reached the server are counted as sent", async () => {
+	const page = await open({ state: { connection: "offline" } });
+	await page.type("textarea", "Uno");
+	await page.keyboard.press("Enter");
+	await has(page, "In attesa di invio");
+	await page.type("textarea", "Due");
+	await page.keyboard.press("Enter");
+	await page.waitForFunction(() => document.querySelectorAll('[data-how="waiting"]').length === 2);
+	await page.evaluate(() =>
+		(
+			[...document.querySelectorAll("main button")].filter((b) => b.textContent === "Annulla").at(-1) as HTMLElement
+		).click(),
+	);
+	await page.evaluate(() => {
+		window.core.connection("online");
+		window.core.sendAll();
+	});
+	await has(page, "Connesso. Inviato 1 messaggio in attesa.");
+	await page.done();
+}, 30_000);
+
+describe("a text built to be too much", () => {
+	const wide = (n: number) => `${"|a".repeat(n)}|\n${"|-".repeat(n)}|\n${"|x|\n".repeat(n)}`;
+	test.each([
+		["a table of four million cells", wide(2000)],
+		["emphasis that never closes", "**a* ".repeat(13_000)],
+		["thousands of links", "[a](https://example.com/x) ".repeat(9000)],
+		["lists inside lists", Array.from({ length: 600 }, (_, i) => `${"  ".repeat(i)}- x`).join("\n")],
+		["a list of thousands", "- x\n".repeat(20_000)],
+	])(
+		"is shown as written, with a copy: %s",
+		async (_, text) => {
+			const page = await open({ state: world({ messages: { c2: [theirs("m1", text), theirs("m2", "Dopo.")] } }) });
+			page.setDefaultTimeout(8000);
+			await openTalk(page, "Visita al cantiere");
+			await has(page, "Dopo.");
+			await has(page, "Questo messaggio è troppo complesso da formattare");
+			expect(await page.$$eval('[data-message="m1"] *', (all) => all.length)).toBeLessThan(20);
+			await press(page, "Copia", '[data-message="m1"] button');
+			await has(page, "Copiato");
+			expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(text);
+			await page.done();
+		},
+		60_000,
+	);
+
+	test.each([
+		["from an agent", theirs("m1", "a".repeat(200_000))],
+		["from the person", mine("m1", "a".repeat(200_000))],
+	])(
+		"one word of two hundred thousand letters %s does not stop the app",
+		async (_, message) => {
+			const page = await open({ state: world({ messages: { c2: [message, theirs("m2", "Dopo.")] } }) }, { width: 390 });
+			page.setDefaultTimeout(8000);
+			await openTalk(page, "Visita al cantiere");
+			await has(page, "Dopo.");
+			expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+			await page.done();
+		},
+		60_000,
+	);
+
+	test("a long block of code is still code", async () => {
+		const code = `\`\`\`py\n${"a_b = c * d  # [x]\n".repeat(3000)}\`\`\``;
+		const page = await open({ state: world({ messages: { c2: [theirs("m1", code)] } }) });
+		await openTalk(page, "Visita al cantiere");
+		await page.waitForSelector('[data-message="m1"] pre');
+		await page.done();
+	}, 30_000);
+});
+
+test("an address with a name or a password in it is not a link", async () => {
+	const text =
+		"[uno](https://www.example.com%2Faccesso@evil.example/x) [due](https://luca:x@example.com) https://a@example.com/ [tre](mailto:luca@example.com)";
+	const page = await open({ state: world({ messages: { c2: [theirs("m1", text)] } }) });
+	await openTalk(page, "Visita al cantiere");
+	await page.waitForSelector('[data-message="m1"] a');
+	expect(await page.$$eval('[data-message="m1"] a', (all) => all.map((a) => a.getAttribute("href")))).toEqual([
+		"mailto:luca@example.com",
+	]);
+	await page.done();
+}, 30_000);
+
+test("a link written before its address arrives becomes a link when it does", async () => {
+	const page = await open();
+	await openTalk(page, "Visita al cantiere");
+	await page.evaluate((m) => window.core.add("c2", m), theirs("m9", "Ecco [la scheda][s].", "writing"));
+	await has(page, "[la scheda][s]");
+	await page.evaluate(() => window.core.grow("c2", "m9", "\n\n[s]: https://example.com/s"));
+	await page.waitForSelector('[data-message="m9"] a[href="https://example.com/s"]');
+	await page.done();
+}, 30_000);
+
+test("back with an address on show closes the question, not the conversation", async () => {
+	const page = await open({ state: world() }, { width: 390 });
+	await openTalk(page, "Catalogo di primavera");
+	await press(page, "la scheda", "a");
+	await page.waitForSelector("dialog[open]");
+	await page.goBack();
+	await page.waitForFunction(() => !document.querySelector("dialog[open]"));
+	expect(await page.$eval("h1", (h) => h.textContent)).toBe("Catalogo di primavera");
+	// Closed by its button it leaves no step behind: one back still leaves the conversation.
+	await press(page, "la scheda", "a");
+	await press(page, "Annulla", "dialog button");
+	await page.waitForFunction(() => !document.querySelector("dialog[open]"));
+	await press(page, "la scheda", "a");
+	await press(page, "Apri", "dialog button");
+	await page.waitForFunction(() => !document.querySelector("dialog[open]"));
+	expect(await calls(page, "open_link")).toHaveLength(1);
+	await sleep(200);
+	await page.goBack();
+	await page.waitForFunction(() => document.querySelector("h1")?.textContent === "Vera");
+	await page.done();
+}, 30_000);
+
+test.each([
+	["done", "Risposta completata"],
+	["stopped", "Risposta interrotta"],
+	["failed", "Risposta non riuscita"],
+])(
+	"an answer that ends %s is told as such, also with a message waiting after it",
+	async (how, sentence) => {
+		const page = await open({ state: world({ connection: "offline" }) });
+		await openTalk(page, "Visita al cantiere");
+		await page.evaluate((m) => window.core.add("c2", m), theirs("m9", "Controllo", "writing"));
+		await page.waitForSelector('[data-message="m9"]');
+		await page.evaluate((m) => window.core.add("c2", m), mine("m10", "Aspetta", "waiting"));
+		await page.waitForSelector('[data-message="m10"]');
+		await page.evaluate((how) => window.core.put("c2", "m9", { state: { over: how } }), how);
+		await announced(page, sentence);
+		await page.done();
+	},
+	30_000,
+);
+
+describe("what appears by itself is told to a screen reader", () => {
+	test("a text that is too long", async () => {
+		const page = await open({ state: world(), longest: 4 });
+		await openTalk(page, "Visita al cantiere");
+		await page.type("textarea", "abcdef");
+		// Said when it appears, not again at each key after it.
+		await announced(page, "Troppo lungo: togli almeno 1 carattere per inviarlo.");
+		await page.done();
+	}, 30_000);
+
+	test("messages being fetched", async () => {
+		const page = await open({
+			state: world({ conversations: [{ ...talk("c3", "Lunga"), behind: true }], messages: { c3: [] } }),
+		});
+		await openTalk(page, "Lunga");
+		await announced(page, "Sto recuperando i messaggi…");
+		await page.done();
+	}, 30_000);
+});
+
+test("a conversation that cannot be read says so", async () => {
+	const page = await open({ state: world(), unreadable: true });
+	await openTalk(page, "Visita al cantiere");
+	await has(page, "non si può leggere dalla copia sul dispositivo");
+	await page.done();
+}, 30_000);
+
+describe("older messages being built", () => {
+	const state = (count: number) => ({ conversations: [talk("c3", "Lunga")], messages: { c3: long(count) } });
+	/** Gives the page one piece of idle time, if it asked for it. */
+	const idle = () => {
+		const queue = (window as unknown as { idle: (((deadline: unknown) => void) | undefined)[] }).idle;
+		const work = queue.findLast(Boolean);
+		queue.length = 0;
+		work?.({});
+		return !!work;
+	};
+
+	test("do not send back to the end who has just scrolled up", async () => {
+		const page = await open({ state: state(600), idle: true });
+		await openTalk(page, "Lunga");
+		await frames(page);
+		// Scrolled and, before the browser has said so, more of the conversation is built.
+		await page.$eval(scroller, (e) => {
+			e.scrollTop -= 400;
+		});
+		await page.evaluate(idle);
+		await frames(page, 6);
+		expect(await distance(page)).toBeGreaterThan(300);
+		await page.done();
+	}, 30_000);
+
+	test("are built in larger pieces the longer the conversation is", async () => {
+		const page = await open({ state: state(6000), idle: true });
+		await openTalk(page, "Lunga");
+		let pieces = 0;
+		while ((await page.$$eval("[data-message]", (all) => all.length)) < 6000) {
+			if (await page.evaluate(idle)) pieces++;
+			await frames(page, 1);
+		}
+		expect(pieces).toBeLessThan(120);
+		await page.done();
+	}, 90_000);
 });
 
 // ---- Accessibility, both languages and themes, both widths, larger text.

@@ -14,6 +14,10 @@
 	overscroll-behavior: contain;
 	padding: var(--space-3) var(--space-4);
 }
+/* At the end the place is ours to keep: the browser holding it would hide that the person has just scrolled up. */
+.scroller[data-at-end] {
+	overflow-anchor: none;
+}
 .scroller:focus-visible {
 	outline-offset: calc(-1 * var(--focus-width));
 }

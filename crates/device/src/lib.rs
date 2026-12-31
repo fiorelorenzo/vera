@@ -162,13 +162,15 @@ impl Device {
             .await
     }
 
-    /// Writes a message. When this returns it is in the copy and will leave, in the order it was written.
+    /// Writes a message. When this returns it is in the copy and will leave, in the order it was written, and the
+    /// draft of the field it was written in is gone with it: `field` is `None` for the one that starts a conversation.
     pub async fn say(
         &self,
         conversation: ConversationId,
         text: String,
+        field: Option<ConversationId>,
     ) -> Result<MessageId, Error> {
-        self.ask(|reply| Command::Say(conversation, text, reply))
+        self.ask(|reply| Command::Say(conversation, text, field, reply))
             .await
     }
 

@@ -100,6 +100,7 @@ export function watchConversation(
 ): Stop {
 	let messages: readonly Message[] = [];
 	const apply = (changes: Change[]) => {
+		if (changes.some((change) => change.change === "unreadable")) return failed("storage");
 		messages = changed(messages, changes);
 		on(messages);
 	};
@@ -112,7 +113,7 @@ function changed(messages: readonly Message[], changes: Change[]): Message[] {
 		if (change.change === "from") {
 			next.length = change.from;
 			for (const message of change.messages) next.push(message);
-		} else {
+		} else if (change.change === "grew") {
 			const at = next.findLastIndex((message) => message.id === change.message);
 			const message = next[at];
 			if (message) next[at] = { ...message, text: message.text + change.text };
@@ -125,8 +126,12 @@ function changed(messages: readonly Message[], changes: Change[]): Message[] {
 export const start = (space: SpaceId, title: string, reach: Reach) =>
 	invoke<ConversationId>("start", { space, title, reach });
 
-/** Writes a message. It is safe on the device when this resolves, and leaves when it can. */
-export const say = (conversation: ConversationId, text: string) => invoke<MessageId>("say", { conversation, text });
+/**
+ * Writes a message. It is safe on the device when this resolves, and leaves when it can; the draft of the field it was
+ * written in is gone with it. `null` is the field that starts a new conversation.
+ */
+export const say = (conversation: ConversationId, text: string, field: ConversationId | null) =>
+	invoke<MessageId>("say", { conversation, text, field });
 
 /** Removes what is waiting, or what was refused. */
 export const dismiss = (asked: Asked) => invoke<void>("dismiss", { asked });

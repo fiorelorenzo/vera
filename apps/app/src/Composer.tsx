@@ -1,6 +1,6 @@
 import type { Limits } from "@vera/client";
 import { MessageField, plural, useWords, words } from "@vera/ui";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Drafts, Field } from "./drafts";
 
 const all = words({
@@ -48,27 +48,23 @@ export function Composer({
 	disabled?: boolean;
 	/** Takes the focus when it appears: where there is a keyboard, not where it would cover the screen. */
 	focus?: boolean;
+	/** Resolves once the text is safe in the core. */
 	onSend(text: string): Promise<void>;
 }) {
 	const say = useWords(all);
-	const [text, setText] = useState(() => drafts.read(field));
-	const [busy, setBusy] = useState(false);
-	const [failed, setFailed] = useState<"notSent" | "notKept">();
-	const latest = useRef(text);
+	const text = useSyncExternalStore(drafts.subscribe, () => drafts.read(field));
+	const busy = useSyncExternalStore(drafts.subscribe, () => drafts.isSending(field));
+	const unsaved = useSyncExternalStore(drafts.subscribe, () => drafts.unsaved(field));
+	const [notSent, setNotSent] = useState(false);
 	const area = useRef<HTMLTextAreaElement>(null);
 	useEffect(() => {
-		if (focus) area.current?.focus({ preventScroll: true });
+		const node = area.current;
+		if (!focus || !node) return;
+		node.focus({ preventScroll: true });
+		// After what was left there, where the person stopped.
+		node.setSelectionRange(node.value.length, node.value.length);
 	}, [focus]);
 
-	const write = (next: string) => {
-		latest.current = next;
-		setText(next);
-		setFailed(undefined);
-		drafts.write(field, next).catch((problem) => {
-			// A conversation that has just gone keeps no draft, and there is nothing to say about it.
-			if (problem !== "unknown") setFailed("notKept");
-		});
-	};
 	// Counted only when it can matter: a character is three bytes at the most.
 	const size = text.length * 3 > limits.message * 0.9 ? bytes.encode(text).length : 0;
 	const over = size - limits.message;
@@ -78,22 +74,28 @@ export function Composer({
 			label={say.message}
 			placeholder={placeholder}
 			value={text}
-			onChange={write}
+			onChange={(next) => {
+				setNotSent(false);
+				// What cannot be saved is said under the field.
+				drafts.write(field, next).catch(() => {});
+			}}
 			disabled={disabled}
 			busy={busy}
 			refused={over > 0}
-			note={over > 0 ? say.over(over) : failed ? say[failed] : size > limits.message * 0.9 ? say.near : undefined}
+			note={
+				over > 0
+					? say.over(over)
+					: notSent
+						? say.notSent
+						: unsaved
+							? say.notKept
+							: size > limits.message * 0.9
+								? say.near
+								: undefined
+			}
 			onSend={() => {
-				setBusy(true);
-				onSend(text)
-					.then(
-						// What was written meanwhile stays, without what has just left.
-						() => {
-							if (latest.current.startsWith(text)) write(latest.current.slice(text.length));
-						},
-						() => setFailed("notSent"),
-					)
-					.finally(() => setBusy(false));
+				setNotSent(false);
+				drafts.send(field, onSend).catch(() => setNotSent(true));
 			}}
 		/>
 	);
