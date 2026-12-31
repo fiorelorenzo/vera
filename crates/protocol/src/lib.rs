@@ -8,7 +8,8 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-/// Grows when an older app could no longer understand the server.
+/// Grows when an older app could no longer understand the server. New kinds of event and of message do not need it: an
+/// app that does not know them reads `Unknown` and goes on.
 pub const VERSION: u32 = 1;
 
 /// What a program says of itself.
@@ -94,6 +95,10 @@ pub enum What {
         text: String,
         how: Ending,
     },
+    /// Something this app is too old to understand. It still counts as an event, so that the list has no hole, and the
+    /// app reads the conversation again once it is updated.
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -177,8 +182,11 @@ pub struct Summary {
     pub at: i64,
 }
 
-/// From a device to the server. Everything that writes carries an id chosen by the device, and sending it again
-/// answers the same without doing it twice.
+/// From a device to the server.
+///
+/// Everything that writes carries an id chosen by the device, and sending it again answers the same without doing it
+/// twice. The id of a conversation is one in the whole of Vera, the id of a message is one in its conversation. An id
+/// that already belongs to somebody else is `Refused` as `Unknown`: nothing says that it exists.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "do", rename_all = "snake_case")]
 #[ts(export)]
@@ -209,12 +217,14 @@ pub enum FromDevice {
 #[serde(tag = "is", rename_all = "snake_case")]
 #[ts(export)]
 pub enum ToDevice {
-    /// Everything the person may see today. The device forgets a conversation that is not here: it was deleted, or the
-    /// person was removed from its space.
+    /// Everything the person may see today, in one or more parts. After the last part the device forgets every
+    /// conversation that was in none: it was deleted, or the person was removed from its space.
     Welcome {
         account: AccountId,
         spaces: Vec<Space>,
         conversations: Vec<Summary>,
+        /// Another part follows.
+        more: bool,
     },
     /// A conversation that is new, or whose title or reach changed.
     Changed { conversation: Summary },
@@ -236,22 +246,31 @@ pub enum ToDevice {
     Started { conversation: ConversationId },
     /// The message is in the conversation, as event `n`.
     Taken {
+        conversation: ConversationId,
         message: MessageId,
         #[ts(type = "number")]
         n: i64,
     },
-    /// Trying again gives the same answer.
+    /// Trying again gives the same answer, except for `Refusal::Later`.
     Refused { asked: Asked, why: Refusal },
+    /// Something this app is too old to understand. It is ignored.
+    #[serde(other)]
+    Unknown,
 }
 
 /// Which request a refusal is about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(tag = "kind", content = "id", rename_all = "snake_case")]
+#[serde(tag = "kind", rename_all = "snake_case")]
 #[ts(export)]
 pub enum Asked {
     Hello,
-    Conversation(ConversationId),
-    Message(MessageId),
+    Conversation {
+        conversation: ConversationId,
+    },
+    Message {
+        conversation: ConversationId,
+        message: MessageId,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -265,6 +284,8 @@ pub enum Refusal {
     /// The person sees it but may not do this.
     NotAllowed,
     TooLong,
+    /// Not now: the server is busy, or this device asks too much. What was refused can be sent again.
+    Later,
 }
 
 /// The longest text of one message, in bytes of UTF-8.
@@ -307,10 +328,22 @@ mod tests {
             serde_json::json!({ "do": "read", "conversation": conversation, "after": 12 })
         );
         let refused = ToDevice::Refused {
-            asked: Asked::Conversation(conversation),
+            asked: Asked::Conversation { conversation },
             why: Refusal::NotAllowed,
         };
         let json = serde_json::to_string(&refused).unwrap();
         assert_eq!(serde_json::from_str::<ToDevice>(&json).unwrap(), refused);
+    }
+
+    #[test]
+    fn an_older_app_survives_what_it_does_not_know() {
+        let event = r#"{"n":3,"at":5,"what":"painted","colour":"red"}"#;
+        let read: Event = serde_json::from_str(event).unwrap();
+        assert_eq!((read.n, read.what), (3, What::Unknown));
+        let message = r#"{"is":"weather","sky":["clear"]}"#;
+        assert_eq!(
+            serde_json::from_str::<ToDevice>(message).unwrap(),
+            ToDevice::Unknown
+        );
     }
 }
