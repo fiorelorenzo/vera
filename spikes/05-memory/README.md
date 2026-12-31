@@ -22,7 +22,8 @@ A round moves by two or three answers, so these numbers say "as good", not "bett
 
 ||Hindsight|Postgres in this trial|
 |---|---|---|
-|Space on disk|2.4 GB|475 MB, facts and text|
+|Space of the memories with their text and search|609 MB, 84,000 memories|475 MB, 66,000 memories|
+|Space of what is built around them|1.6 GB: links between memories, summaries and their history|None|
 |Work for a model in a day|42 million tokens in, 6 million out|Only taking out facts, if we keep them|
 
 Of the tokens in, a twentieth went into taking facts out of the text. The rest rearranged what was already there: merging, summaries, corrections. That day also had a clean-up of the memory, so an ordinary one is lighter.
