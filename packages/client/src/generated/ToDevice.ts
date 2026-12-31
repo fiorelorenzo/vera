@@ -12,8 +12,12 @@ import type { Summary } from "./Summary";
 /**
  * From the server to a device.
  */
-export type ToDevice = { "is": "welcome", account: AccountId, spaces: Array<Space>, conversations: Array<Summary>, } | { "is": "changed", conversation: Summary, } | { "is": "gone", conversation: ConversationId, } | { "is": "events", conversation: ConversationId, events: Array<Event>, 
+export type ToDevice = { "is": "welcome", account: AccountId, spaces: Array<Space>, conversations: Array<Summary>, 
+/**
+ * Another part follows.
+ */
+more: boolean, } | { "is": "changed", conversation: Summary, } | { "is": "gone", conversation: ConversationId, } | { "is": "events", conversation: ConversationId, events: Array<Event>, 
 /**
  * The text so far of an answer that is being written, with the last events only.
  */
-draft: Piece | null, more: boolean, } | { "is": "piece", conversation: ConversationId, piece: Piece, } | { "is": "started", conversation: ConversationId, } | { "is": "taken", message: MessageId, n: number, } | { "is": "refused", asked: Asked, why: Refusal, };
+draft: Piece | null, more: boolean, } | { "is": "piece", conversation: ConversationId, piece: Piece, } | { "is": "started", conversation: ConversationId, } | { "is": "taken", conversation: ConversationId, message: MessageId, n: number, } | { "is": "refused", asked: Asked, why: Refusal, } | { "is": "unknown" };
