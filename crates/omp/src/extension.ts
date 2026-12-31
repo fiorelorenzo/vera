@@ -55,7 +55,7 @@ type Host = {
 	};
 	on(event: "context", handler: (event: { messages: Message[] }) => { messages: Message[] }): void;
 	on(event: "session_start" | "session_shutdown", handler: (event: unknown, ctx: Context) => unknown): void;
-	on(event: "tool_call", handler: (event: Call, ctx: Context) => Decision): void;
+	on(event: "tool_call", handler: (event: Call, ctx: Context) => Promise<Decision>): void;
 	on(
 		event: "before_agent_start",
 		handler: (event: { systemPrompt: string[] }) => { systemPrompt: string[] },
@@ -174,7 +174,7 @@ export default function vera(omp: Host) {
 		cfgToolsApprovalMode.override(findScopedSettings(), config.approval);
 		await omp.setActiveTools(omp.getActiveTools().filter(n => config.helpers.includes(n)));
 	});
-	omp.on("tool_call", (event, ctx) => {
+	omp.on("tool_call", async (event, ctx) => {
 		const sub = ctx.agent.kind !== "main";
 		if (!(sub ? config.helpers : config.tools).includes(event.toolName))
 			return { block: true, reason: "This tool cannot be used here." };
@@ -182,7 +182,7 @@ export default function vera(omp: Host) {
 			return { block: true, reason: "A helper cannot work here." };
 		let why: string | undefined;
 		try {
-			why = refused(event.toolName, event.input, ctx.cwd, config);
+			why = await refused(event.toolName, event.input, ctx.cwd, config);
 		} catch (error) {
 			why = `Where this leads could not be checked: ${error}`;
 		}

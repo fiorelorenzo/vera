@@ -21,6 +21,10 @@ pub use process::end_owned;
 pub use saved::{Saved, saved};
 pub use session::{SETTINGS, Session, Setup};
 
+/// The arguments of omp's tools the rule of [`Setup::data`] knows: the ones that hold paths or addresses, and the
+/// others. A call with an argument that is not here is refused.
+pub const ARGUMENTS: &str = include_str!("arguments.json");
+
 use std::{io, path::Path, process::Stdio, time::Duration};
 use tokio::{process::Command, time::timeout};
 

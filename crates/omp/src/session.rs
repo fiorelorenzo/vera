@@ -381,6 +381,7 @@ async fn prepare(setup: &Setup) -> Result<Files, Error> {
     let beside = &files.work;
     write(beside, &files.extension, EXTENSION).await?;
     write(beside, &files.work.join("reach.ts"), REACH).await?;
+    write(beside, &files.work.join("arguments.json"), crate::ARGUMENTS).await?;
     write(beside, &files.needed, NEEDED).await?;
     write(beside, &files.settings, &setup.settings).await?;
     if let Some(models) = &setup.models {

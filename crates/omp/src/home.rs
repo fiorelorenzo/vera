@@ -53,7 +53,7 @@ const ROOT: &[&str] = &[
 const STATE: &[&str] = &["blobs", "cache", "sessions", "terminal-sessions"];
 const DATABASES: &[&str] = &["agent.db", "history.db", "models.db", "transcripts.db"];
 /// Ours, in the folder omp is started from.
-const OURS: &[&str] = &["extension.ts", "needed.yml", "reach.ts"];
+const OURS: &[&str] = &["arguments.json", "extension.ts", "needed.yml", "reach.ts"];
 
 /// Instructions of a folder are read this far.
 const LONGEST: u64 = 64 * 1024;
@@ -61,39 +61,56 @@ const LONGEST: u64 = 64 * 1024;
 /// Removes every file omp would take as configuration from `home`. `models` keeps the list of models, which is
 /// written over right after.
 pub(crate) async fn tidy(home: &Path, models: bool) -> io::Result<()> {
+    let ours = home.join("vera");
     for name in HOME {
-        remove(&home.join(name)).await?;
+        remove(&home.join(name), &ours).await?;
     }
     for name in ROOT {
-        remove(&home.join(".omp").join(name)).await?;
+        remove(&home.join(".omp").join(name), &ours).await?;
     }
-    keep_only(&home.join("agent"), |name| {
+    keep_only(&home.join("agent"), &ours, |name| {
         STATE.contains(&name)
             || DATABASES.iter().any(|d| name.starts_with(d))
             || (models && name == "models.yml")
     })
     .await?;
-    keep_only(&home.join("vera"), |name| {
+    let mut left = tokio::fs::read_dir(&ours).await?;
+    while let Some(entry) = left.next_entry().await? {
+        let ours_to_write = entry.file_name().to_string_lossy().starts_with("tmp.");
+        if ours_to_write && entry.file_type().await?.is_dir() {
+            let _ = tokio::fs::remove_dir_all(entry.path()).await;
+        }
+    }
+    keep_only(&ours, &ours, |name| {
         // Other sessions of this person write theirs meanwhile.
         OURS.contains(&name) || name.starts_with("run-") || name.starts_with("tmp.")
     })
     .await
 }
 
-async fn keep_only(folder: &Path, kept: impl Fn(&str) -> bool) -> io::Result<()> {
+async fn keep_only(folder: &Path, ours: &Path, kept: impl Fn(&str) -> bool) -> io::Result<()> {
     let mut entries = tokio::fs::read_dir(folder).await?;
     while let Some(entry) = entries.next_entry().await? {
         if !entry.file_name().to_str().is_some_and(&kept) {
-            remove(&entry.path()).await?;
+            remove(&entry.path(), ours).await?;
         }
     }
     Ok(())
 }
 
-/// Removes a file, a link or a folder that may not be there.
-async fn remove(path: &Path) -> io::Result<()> {
+/// Removes a file, a link or a folder that may not be there. Another session of the person may be writing in a folder,
+/// so it leaves its place at once, into `ours`, and is deleted there as far as it can be.
+async fn remove(path: &Path, ours: &Path) -> io::Result<()> {
     let removed = match tokio::fs::symlink_metadata(path).await {
-        Ok(found) if found.is_dir() => tokio::fs::remove_dir_all(path).await,
+        Ok(found) if found.is_dir() => {
+            let away = ours.join(format!("tmp.{}", uuid::Uuid::new_v4()));
+            let moved = tokio::fs::rename(path, &away).await;
+            if moved.is_ok() {
+                // What stays is in nobody's way, and is tried again by a later start.
+                let _ = tokio::fs::remove_dir_all(&away).await;
+            }
+            moved
+        }
         Ok(_) => tokio::fs::remove_file(path).await,
         Err(error) => Err(error),
     };

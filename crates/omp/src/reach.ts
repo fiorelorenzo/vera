@@ -2,21 +2,32 @@
  * What no tool of a session or of its helpers may reach: the data folder of the product, which holds the sign-ins, the
  * settings and everybody's conversations. The conversation's own session folder in it can be read. Commands of a shell
  * or of a code tool get round this, until they run contained.
+ *
+ * The rule does not guess how omp reads a value: only one that can be read in a single way is let through, a plain
+ * path or glob, or an address that starts with a known "scheme://". Everything else is refused, to be written plainly,
+ * and so is an argument or a tool that `arguments.json` does not name.
  */
 import { lstatSync, readlinkSync, statSync } from "node:fs";
 import { dirname, join, parse, resolve } from "node:path";
 import { magicEditPaths } from "@oh-my-pi/pi-coding-agent/edit/magic";
-import { expandPath } from "@oh-my-pi/pi-coding-agent/tools/path-utils";
+import { extractUriScheme } from "@oh-my-pi/pi-coding-agent/internal-urls/parse";
+import { globSearchPath } from "@oh-my-pi/pi-coding-agent/tools/details/glob";
+import { expandPath, parseSearchPath, resolveReadPath } from "@oh-my-pi/pi-coding-agent/tools/path-utils";
+import { nextPathSeparator } from "@oh-my-pi/pi-coding-agent/utils/render-utils";
 import { editInspect } from "@oh-my-pi/pi-natives";
+import { splitPathAndSel } from "@oh-my-pi/pi-utils";
+import table from "./arguments.json";
 
 export type Private = { data: string; saved: string };
 
+/** What the arguments of each tool hold, or "any" for one that takes no path whatever it is given. */
+const ARGUMENTS: Record<string, { paths?: string[]; other?: string[]; any?: boolean }> = table;
 /** Tools that only look. */
 const READING = ["read", "grep", "glob", "ast_grep", "find"];
 /** Tools that go into the folders under the path they are given. */
 const SEARCHING = ["grep", "glob", "ast_grep", "ast_edit", "find"];
-/** The names a tool we do not know may give a path or an address. */
-const NAMED = /^(path|paths|file|files|cwd|dir|directory|url|uri|program|target)$/i;
+/** Tools that may take several paths written in one string. */
+const LISTING = ["read", "grep", "glob", "ast_grep", "ast_edit"];
 /** Addresses omp itself asks the person for, or that lead to no file. */
 const ASKED = ["http", "https", "ssh", "agent", "proc", "issue", "pr", "mr", "conflict"];
 /** Addresses that only give something of this session or of omp itself. */
@@ -24,17 +35,40 @@ const LOOKED = ["local", "history", "artifact", "omp", "help", "attachment", "cf
 const EDIT_MODES = ["apply_patch", "hashline", "patch", "replace", "sloppy"];
 const SEPARATOR = process.platform === "win32" ? /[\\/]/ : "/";
 
+const KEPT = "This is in, or reaches into, the data Vera keeps for itself and for people. No tool may use it.";
+const plainly = (why: string) =>
+	`This path can be read in more than one way: ${why}. Write the path plainly: an absolute or "./" path, or an address that starts with its "scheme://".`;
+
 /** Why the call is refused, or nothing when it may run. */
-export function refused(tool: string, input: Record<string, unknown>, cwd: string, kept: Private): string | undefined {
-	let given: string[];
+export async function refused(
+	tool: string,
+	input: Record<string, unknown>,
+	cwd: string,
+	kept: Private,
+): Promise<string | undefined> {
+	const rule = Object.hasOwn(ARGUMENTS, tool) ? ARGUMENTS[tool] : undefined;
+	if (!rule) return `Vera has no rule for the tool ${tool}, so it is not run.`;
+	if (rule.any) return undefined;
+	const paths = rule.paths ?? [];
+	const unknown = Object.keys(input).filter(n => n !== "i" && !paths.includes(n) && !rule.other?.includes(n));
+	if (unknown.length) return `Vera does not know the argument ${unknown.join(", ")} of ${tool}: leave it out.`;
+
+	const given: string[] = [];
+	for (const name of paths) {
+		const value = input[name];
+		if (value === undefined || value === null) continue;
+		for (const one of Array.isArray(value) ? value : [value]) {
+			if (typeof one !== "string") return plainly(`"${name}" is not a string or a list of strings`);
+			given.push(one);
+		}
+	}
 	if (tool === "edit") {
-		given = edited(input);
+		for (const path of edited(input)) given.push(path);
 		if (!given.length) return "Which files this edits cannot be told, so it is not run.";
-	} else if (tool === "read" || tool === "write") given = strings(input.path);
-	else if (tool === "bash") given = strings(input.cwd);
-	else if (tool === "ast_edit") given = strings(input.paths ?? ".");
-	else if (SEARCHING.includes(tool)) given = strings(input.path ?? ".");
-	else given = Object.entries(input).flatMap(([name, value]) => (NAMED.test(name) ? strings(value) : []));
+	}
+	// omp puts the two together before it looks.
+	if (tool === "glob" && typeof input.pattern === "string") given.push(globSearchPath(input) ?? "");
+	if (SEARCHING.includes(tool) && !given.length) given.push(".");
 
 	const data = identity(kept.data);
 	const saved = identity(kept.saved);
@@ -58,35 +92,108 @@ export function refused(tool: string, input: Record<string, unknown>, cwd: strin
 			if (dirname(at) === at) return false;
 		}
 	};
-	const whole = tool === "read" || SEARCHING.includes(tool);
-	const reason = "This is in, or reaches into, the data Vera keeps for itself and for people. No tool may use it.";
+	const reading = READING.includes(tool);
+	const searching = SEARCHING.includes(tool);
 
-	for (const written of given) {
-		for (const piece of pieces(written)) {
-			const address = /^[\s"']*([a-z][a-z0-9+.-]+):\//i.exec(piece)?.[1]?.toLowerCase();
-			if (address) {
-				if (ASKED.includes(address) || (LOOKED.includes(address) && READING.includes(tool))) continue;
-				return `${address}:// cannot be used here.`;
-			}
-			for (const path of spelled(piece)) {
-				const fixed = fixedPart(path);
-				if (fixed === undefined) return "Where this pattern leads cannot be told, so it is not run.";
-				for (const each of new Set([path, fixed])) {
-					// As it is read: first folded as text, and link by link as the system would.
-					const absolute = parse(each).root ? each : join(cwd, ".") + "/" + each;
-					for (const at of [follow(resolve(cwd, each)), follow(absolute)]) {
-						if (within(at) || (whole && each === fixed && holds(at))) return reason;
-					}
+	/** Why this one path or address is refused. */
+	const one = async (value: string): Promise<string | undefined> => {
+		if (!value) return undefined;
+		const why = twoWays(value);
+		if (why) return plainly(why);
+		const address = /^([a-z][a-z0-9+.-]+):\/\//.exec(value)?.[1];
+		if (address && address !== "file") {
+			if (ASKED.includes(address) || (LOOKED.includes(address) && reading)) return undefined;
+			return `${address}:// cannot be used here.`;
+		}
+		const read = expandPath(value);
+		const names = new Set([value, read, splitPathAndSel(read).path]);
+		// A member of an archive or a database, or a question about a file, follows its name.
+		for (let at = 1; at < read.length; at++) if (read[at] === ":" || read[at] === "?") names.add(read.slice(0, at));
+		for (const name of names) {
+			// A bare "/" is the folder of the job for omp.
+			const path = /^\/+$/.test(name) ? "." : name;
+			const { basePath, glob } = parseSearchPath(path);
+			if (glob !== undefined && (reading || searching) && climbs(glob))
+				return plainly("the pattern itself could lead out of its folder");
+			for (const each of new Set([path, basePath])) {
+				// As it is read: folded as text, link by link as the system would, and as omp looks for a file.
+				const spots = [resolve(cwd, each), parse(each).root ? each : `${join(cwd, ".")}/${each}`];
+				if (reading && !/^[a-z][a-z0-9+.-]+:\//i.test(each)) spots.push(await resolveReadPath(each, cwd));
+				for (const spot of spots) {
+					const at = follow(spot);
+					if (within(at) || ((searching || tool === "read") && each === basePath && holds(at))) return KEPT;
 				}
 			}
+		}
+		return undefined;
+	};
+
+	for (const value of given) {
+		const items = [value];
+		// omp takes a string that names nothing for a list of paths.
+		if (LISTING.includes(tool) && !(await exists(value, cwd))) items.push(...listed(value));
+		for (const item of items) {
+			const why = await one(item);
+			if (why) return why;
 		}
 	}
 	return undefined;
 }
 
+/** Why a value could be taken for something else than the path or the address it looks like. */
+function twoWays(value: string): string | undefined {
+	if (/[\p{Cc}\p{Cf}]/u.test(value)) return "it has a control or an invisible character";
+	if (/[^\S ]/u.test(value)) return "it has a space that is not the plain one";
+	if (value !== value.trim()) return "it starts or ends with a space";
+	if (/^["'`@:]|["'`]$/.test(value)) return 'it starts with a quote, "@" or ":", or ends with a quote';
+	if (process.platform !== "win32" && value.includes("\\")) return "it has a backslash";
+	if (value.startsWith("[")) {
+		try {
+			if (Array.isArray(JSON.parse(value))) return "it is a list written inside a string";
+		} catch {
+			// A pattern, or a name in brackets.
+		}
+	}
+	const named = /^[a-z][a-z0-9+.-]+:\//i.test(value) || extractUriScheme(value) !== undefined;
+	if (named && !/^[a-z][a-z0-9+.-]+:\/\//.test(value))
+		return 'it starts with a word and ":" that is not followed by "//"';
+	return undefined;
+}
+
+/** Whether the pattern part of a glob can leave the folder before it. */
+function climbs(glob: string): boolean {
+	let depth = 0;
+	for (const char of glob) {
+		if (char === "{") depth++;
+		else if (char === "}") depth--;
+		else if (char === "/" && depth > 0) return true;
+	}
+	return glob.includes("..");
+}
+
+/** Whether the value names a file or a folder as it stands. */
+async function exists(value: string, cwd: string): Promise<boolean> {
+	if (/^[a-z][a-z0-9+.-]+:\//i.test(value)) return false;
+	return identity(await resolveReadPath(value, cwd)) !== undefined;
+}
+
+/** The parts of a list written in one string, split where omp may split it. */
+function listed(value: string): string[] {
+	if (nextPathSeparator(value, "mixed") < 0) return [];
+	const parts: string[] = [];
+	for (let from = 0; from <= value.length; ) {
+		const next = nextPathSeparator(value, "mixed", from);
+		const end = next < 0 ? value.length : next;
+		const part = value.slice(from, end);
+		if (part) parts.push(part);
+		from = end + 1;
+	}
+	return parts;
+}
+
 /** The files an edit writes, whatever the way of editing omp is set to. */
 function edited(input: Record<string, unknown>): string[] {
-	const found = new Set([...strings(input.path), ...strings(input.paths)]);
+	const found = new Set<string>();
 	const json = JSON.stringify(input);
 	for (const mode of EDIT_MODES) {
 		try {
@@ -102,56 +209,6 @@ function edited(input: Record<string, unknown>): string[] {
 	}
 	if (typeof input.input === "string") for (const path of magicEditPaths(input.input)) found.add(path);
 	return [...found];
-}
-
-function strings(value: unknown): string[] {
-	if (typeof value === "string") return [value];
-	if (Array.isArray(value)) return value.flatMap(strings);
-	return [];
-}
-
-/** The value, and each part of it, as omp may take a list written in one string. */
-function pieces(value: string): Set<string> {
-	return new Set(
-		[value, ...value.split(";"), ...value.split(","), ...value.split(/[;,\s]+/)]
-			.map(piece => piece.trim())
-			.filter(Boolean),
-	);
-}
-
-/** The paths a piece may stand for: without quotes, selectors or escapes, and with each choice of its braces. */
-function spelled(piece: string): Set<string> {
-	const found = new Set<string>();
-	const unquoted = piece.replace(/^["']+|["']+$/g, "");
-	for (const written of new Set([piece, unquoted, unquoted.replace(/\\([ \t"'(){}[\]])/g, "$1")])) {
-		const path = expandPath(written);
-		const cuts = [path.length];
-		for (let at = 1; at < path.length; at++) if (":?#".includes(path[at] as string)) cuts.push(at);
-		for (const cut of cuts) {
-			for (const choice of braces(path.slice(0, cut))) {
-				// A bare "/" is the folder of the job for omp.
-				found.add(/^\/+$/.test(choice) && /^\/+$/.test(path) ? "." : choice);
-			}
-		}
-	}
-	return found;
-}
-
-function braces(path: string, depth = 0): string[] {
-	const group = depth < 4 ? /\{([^{}]*,[^{}]*)\}/.exec(path) : null;
-	if (!group) return [path];
-	const before = path.slice(0, group.index);
-	const after = path.slice(group.index + group[0].length);
-	return (group[1] as string).split(",").flatMap(choice => braces(before + choice + after, depth + 1));
-}
-
-/** The part of a path before its first pattern. Undefined when the pattern itself could climb out. */
-function fixedPart(path: string): string | undefined {
-	const parts = path.split(SEPARATOR);
-	const first = parts.findIndex(part => /[*?[{]/.test(part));
-	if (first < 0) return path;
-	if (parts.slice(first).some(part => part.includes(".."))) return undefined;
-	return parts.slice(0, first).join("/") || (parse(path).root ? "/" : ".");
 }
 
 /** Where a path leads, link by link, also when its end does not exist yet. */

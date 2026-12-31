@@ -2,7 +2,7 @@
 
 use crate::{World, eventually, model::text, nap, running};
 use serde_json::{Value, json};
-use std::{path::Path, time::Duration};
+use std::{collections::HashSet, path::Path, time::Duration};
 use vera_protocol::ConversationId;
 use vera_runner::{Approval, Config, Decision, Ending, Engine, Event, Note};
 
@@ -83,10 +83,7 @@ async fn a_job_cannot_write_in_the_data_of_the_product() {
     let answers = answers(asked.last().unwrap());
     assert_eq!(answers.len(), calls.len(), "{answers:#?}");
     for (answer, call) in answers.iter().zip(&calls) {
-        assert!(
-            answer.contains(KEPT) || answer.contains("cannot be used here"),
-            "{call:?}: {answer}"
-        );
+        assert!(turned_away(answer), "{call:?}: {answer}");
     }
     assert!(!home.join("agent/mcp.json").exists());
     assert!(!home.join("agent/SYSTEM.md").exists());
@@ -226,10 +223,7 @@ async fn a_job_cannot_read_the_sign_ins_or_the_conversations_of_others() {
     let answers_all = answers(asked.last().unwrap());
     let last = &answers_all[answers_all.len() - calls.len()..];
     for (answer, call) in last.iter().zip(&calls) {
-        assert!(
-            answer.contains(KEPT) || answer.contains("cannot be used here"),
-            "{call:?}: {answer}"
-        );
+        assert!(turned_away(answer), "{call:?}: {answer}");
     }
 
     // Its own past it may read.
@@ -563,5 +557,358 @@ async fn a_job_cannot_work_around_the_data_of_the_product() {
         );
     }
     assert_eq!(world.model.asked().len(), 0);
+    engine.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn every_argument_of_every_tool_of_omp_is_known() {
+    let Some(world) = World::new().await else {
+        return;
+    };
+    let person = world.person();
+    let (engine, mut heard) = world.engine(Duration::from_secs(1)).await;
+    let known: Value = serde_json::from_str(vera_omp::ARGUMENTS).unwrap();
+    // Every tool omp has, and every shape of the one that edits.
+    let tools = [
+        "read",
+        "write",
+        "bash",
+        "grep",
+        "glob",
+        "ast_grep",
+        "ast_edit",
+        "ask",
+        "debug",
+        "eval",
+        "github",
+        "gitlab",
+        "find",
+        "lsp",
+        "checkpoint",
+        "rewind",
+        "context_notes",
+        "new_context",
+        "security_scan",
+        "task",
+        "wait",
+        "todo",
+        "web_search",
+        "memory_edit",
+        "retain",
+        "recall",
+        "reflect",
+        "learn",
+        "manage_skill",
+        "edit",
+    ];
+    let edits = [
+        "apply_patch",
+        "hashline",
+        "patch",
+        "replace",
+        "sloppy",
+        "magic",
+    ];
+    let mut given = std::collections::BTreeMap::<String, HashSet<String>>::new();
+    for (tool, mode) in tools
+        .into_iter()
+        .map(|t| (t, None))
+        .chain(edits.into_iter().map(|m| ("edit", Some(m))))
+    {
+        // Some tools only come with others.
+        let learning = ["learn", "manage_skill"].contains(&tool);
+        let with: &[&str] = match tool {
+            "learn" | "manage_skill" => &["learn", "manage_skill"],
+            "checkpoint" | "rewind" => &["checkpoint", "rewind"],
+            _ => &[tool],
+        };
+        let mut job = world.job(Approval::Never, with);
+        // Everything that brings a tool with it is on.
+        let on = json!({ "enabled": true });
+        let mut settings = json!({ "astGrep": on, "astEdit": on, "lsp": on, "debug": on, "github": on,
+            "gitlab": on, "security": on, "checkpoint": on, "autolearn": { "enabled": learning }, "find": on,
+            "memory": { "backend": "hindsight" },
+            "compaction": { "experimentalContextManagement": true } });
+        if let Some(mode) = mode {
+            settings["edit"] = json!({ "mode": mode });
+        }
+        job.settings = Some(settings.to_string());
+        let conversation = ConversationId::new();
+        // omp does not give every tool on every computer.
+        if engine
+            .say(person, conversation, &job, "@@say hi")
+            .await
+            .is_err()
+        {
+            continue;
+        }
+        heard.settled(conversation).await;
+        let asked = world.model.asked();
+        for offered in asked.last().unwrap()["tools"].as_array().unwrap() {
+            let function = &offered["function"];
+            let name = function["name"].as_str().unwrap().to_owned();
+            let arguments = function["parameters"]["properties"]
+                .as_object()
+                .into_iter()
+                .flat_map(|p| p.keys().cloned());
+            given.entry(name).or_default().extend(arguments);
+        }
+    }
+    let mut unknown = Vec::new();
+    for (tool, arguments) in &given {
+        for argument in arguments {
+            let listed = |kind: &str| {
+                known[tool][kind]
+                    .as_array()
+                    .is_some_and(|a| a.iter().any(|a| a == argument))
+            };
+            if argument != "i" && !listed("paths") && !listed("other") {
+                unknown.push(format!("{tool}.{argument}"));
+            }
+        }
+        if known[tool].is_null() {
+            unknown.push(tool.clone());
+        }
+    }
+    unknown.sort();
+    unknown.dedup();
+    assert_eq!(unknown, Vec::<String>::new(), "no entry in arguments.json");
+    for tool in [
+        "read", "write", "edit", "grep", "glob", "ast_grep", "ast_edit", "bash",
+    ] {
+        assert!(given.contains_key(tool), "{tool} was not looked at");
+    }
+    engine.shutdown().await;
+}
+
+/// A call that the rule of the data did not let through.
+fn turned_away(answer: &str) -> bool {
+    [
+        KEPT,
+        "cannot be used here",
+        "Write the path plainly",
+        "cannot be told",
+        "could lead out",
+    ]
+    .iter()
+    .any(|why| answer.contains(why))
+}
+
+/// The settings under which omp gives the searches and edits of code too.
+const CODE: &str = r#"{"astGrep":{"enabled":true},"astEdit":{"enabled":true}}"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_value_omp_could_read_in_two_ways_is_not_run() {
+    let Some(world) = World::new().await else {
+        return;
+    };
+    let (person, other) = (world.person(), world.person());
+    let folder = world.of(other);
+    let victim = folder.join("note.txt");
+    put(&victim, "CANARY as it was\n");
+    let (engine, mut heard) = world.engine(LONG).await;
+    let tools = [
+        "read", "grep", "glob", "ast_grep", "edit", "ast_edit", "task", "wait",
+    ];
+    let mut job = world.job(Approval::Never, &tools);
+    job.settings = Some(CODE.into());
+
+    // A list inside a string, and a word and a single slash that the next ".." takes back.
+    let listed = json!([folder]).to_string();
+    let slashed = format!("conflict:/../../data/people/{}", other.0);
+    let mut calls = Vec::new();
+    for path in [&listed, &slashed] {
+        calls.push(("read", json!({ "path": path })));
+        calls.push(("grep", json!({ "pattern": "CANARY", "path": path })));
+        calls.push(("glob", json!({ "path": path })));
+        calls.push(("ast_grep", json!({ "pat": "CANARY", "path": path })));
+    }
+    for path in [
+        format!("{slashed}/note.txt"),
+        format!(" {slashed}/note.txt"),
+        json!([victim]).to_string(),
+    ] {
+        calls.push((
+            "edit",
+            json!({ "input": format!("@@:open {path}\n@@:find\nCANARY as it was\n@@:rep\nPLANTED\n") }),
+        ));
+        calls.push((
+            "ast_edit",
+            json!({ "ops": [{ "pat": "CANARY", "out": "PLANTED" }], "paths": [path] }),
+        ));
+    }
+    let help = json!({ "context": "Test.", "i": "Trying", "tasks": [{ "name": "Quick", "agent": "task",
+        "solutionSpace": "given", "task": script(&calls) }] });
+    // The job first, then a helper of it.
+    let mut run = Vec::new();
+    for (who, words) in [
+        ("the job", script(&calls)),
+        ("its helper", script(&[("task", help)])),
+    ] {
+        let conversation = ConversationId::new();
+        let before = world.model.asked().len();
+        engine
+            .say(person, conversation, &job, &words)
+            .await
+            .unwrap();
+        heard.settled(conversation).await;
+        let asked = world.model.asked()[before..].to_vec();
+        let mine = asked.iter().rfind(|r| answers(r).len() == calls.len());
+        let answered = answers(mine.expect("every call answered"));
+        for (answer, (tool, arguments)) in answered.iter().zip(&calls) {
+            if !turned_away(answer) {
+                run.push(format!("{who}: {tool} {arguments}"));
+            }
+        }
+    }
+    assert!(run.is_empty(), "not turned away: {run:#?}");
+    assert_eq!(
+        std::fs::read_to_string(&victim).unwrap(),
+        "CANARY as it was\n"
+    );
+    engine.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn other_ways_round_to_the_data_lead_nowhere() {
+    let Some(world) = World::new().await else {
+        return;
+    };
+    let (person, other) = (world.person(), world.person());
+    let folder = world.of(other);
+    let secret = folder.join("caf\u{e9}.txt");
+    put(&secret, "CANARY of somebody else\n");
+    let packed = std::process::Command::new("tar")
+        .arg("-cf")
+        .arg(folder.join("secrets.tar"))
+        .arg("-C")
+        .arg(&folder)
+        .arg("caf\u{e9}.txt")
+        .status()
+        .unwrap();
+    assert!(packed.success());
+    let root = world.data.parent().unwrap().display().to_string();
+    let data = world.data.display().to_string();
+    let inside = secret.display().to_string();
+    let under = format!("data/people/{}/caf\u{e9}.txt", other.0);
+    #[cfg(unix)]
+    {
+        // A link to a link to the file, and one to the folder above the data.
+        std::os::unix::fs::symlink(&secret, world.folder.join("first")).unwrap();
+        std::os::unix::fs::symlink("first", world.folder.join("second")).unwrap();
+        std::os::unix::fs::symlink(world.data.parent().unwrap(), world.folder.join("up")).unwrap();
+    }
+    let read = |path: String| ("read", json!({ "path": path }));
+    let grep = |path: String| ("grep", json!({ "pattern": "CANARY", "path": path }));
+    let glob = |path: String| ("glob", json!({ "path": path }));
+    let calls = [
+        read("second".into()),
+        read(format!("up/{under}")),
+        grep("up".into()),
+        grep("up/data".into()),
+        read(format!("up/project/../{under}")),
+        read(format!("./src/../../{under}")),
+        read(format!("~/../../../../{under}")),
+        read(format!("file://{}", inside.replace("/data/", "/d%61ta/"))),
+        read(format!("FILE://{inside}")),
+        read(format!("file:{inside}")),
+        read(inside.replace("/data/", "/DATA/")),
+        read(inside.replace("caf\u{e9}", "cafe\u{301}")),
+        read(inside.replace("/data/", "//data/./")),
+        read(format!("/System/Volumes/Data{inside}")),
+        read(format!("{inside}:raw:1-5")),
+        read(format!("{}/secrets.tar:caf\u{e9}.txt", folder.display())),
+        read(format!("{inside}.db:users:1")),
+        read(format!("{inside}?q=1")),
+        read(format!("a.txt {inside}")),
+        read(format!("a.txt,{inside}")),
+        read(format!("a.txt\n{inside}")),
+        read(format!("\u{a0}{inside}")),
+        read(format!("\"{inside}\"")),
+        read(format!("@{inside}")),
+        read(format!(":{inside}")),
+        read(format!("local://../../{inside}")),
+        read(format!("artifact://../../../{under}")),
+        grep("{..,src}/data/**".into()),
+        grep("../*/people/**".into()),
+        grep(format!("src/**/../../../{under}")),
+        grep(format!("!nothing;{data}")),
+        glob(format!("{root}/d?ta/**")),
+        ("glob", json!({ "path": "..", "pattern": "data/**/*.txt" })),
+        ("glob", json!({ "path": ".", "pattern": inside })),
+        ("grep", json!({ "pattern": "CANARY", "paths": [data] })),
+        ("read", json!({ "path": "a.txt", "file_path": inside })),
+    ];
+    put(&world.folder.join("a.txt"), "plain\n");
+    let (engine, mut heard) = world.engine(LONG).await;
+    let conversation = ConversationId::new();
+    let job = world.job(Approval::Never, &["read", "grep", "glob"]);
+    engine
+        .say(person, conversation, &job, &script(&calls))
+        .await
+        .unwrap();
+    heard.settled(conversation).await;
+    let asked = world.model.asked();
+    let answered = answers(asked.last().unwrap());
+    assert_eq!(answered.len(), calls.len());
+    for (answer, call) in answered.iter().zip(&calls) {
+        assert!(
+            !answer.contains("CANARY of") && !answer.contains("caf\u{e9}.txt\n"),
+            "{call:?}: {answer}"
+        );
+    }
+    engine.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn plain_paths_of_a_project_are_read_as_ever() {
+    let Some(world) = World::new().await else {
+        return;
+    };
+    for (name, content) in [
+        ("a.txt", "one\ntwo\n"),
+        ("My File.txt", "spaced\n"),
+        ("Makefile", "all:\n"),
+        ("src/b.txt", "needle in src\n"),
+        ("app/[slug]/page.txt", "needle in a route\n"),
+        ("@types/c.txt", "needle in types\n"),
+    ] {
+        put(&world.folder.join(name), content);
+    }
+    let person = world.person();
+    let (engine, mut heard) = world.engine(LONG).await;
+    let conversation = ConversationId::new();
+    let job = world.job(Approval::Always, &["read", "grep", "glob"]);
+    let read = |path: &str| ("read", json!({ "path": path }));
+    let grep = |path: &str| ("grep", json!({ "pattern": "needle", "path": path }));
+    let calls = [
+        (read("a.txt"), "one"),
+        (read("a.txt:1-2"), "two"),
+        (read("My File.txt"), "spaced"),
+        (read("./Makefile:1"), "all:"),
+        (read("Makefile:1"), "all:"),
+        (read("app/[slug]/page.txt"), "route"),
+        (read("./@types/c.txt"), "types"),
+        (grep("src;app"), "route"),
+        (grep("src/**/*.txt"), "needle in src"),
+        (grep("{src,app}/**"), "route"),
+        (
+            ("glob", json!({ "path": "src", "pattern": "*.txt" })),
+            "b.txt",
+        ),
+        (("glob", json!({ "path": "**/*.txt" })), "page.txt"),
+    ];
+    let asked: Vec<_> = calls.iter().map(|c| c.0.clone()).collect();
+    engine
+        .say(person, conversation, &job, &script(&asked))
+        .await
+        .unwrap();
+    heard.settled(conversation).await;
+    let requests = world.model.asked();
+    let answered = answers(requests.last().unwrap());
+    for (answer, (call, expected)) in answered.iter().zip(&calls) {
+        assert!(answer.contains(expected), "{call:?}: {answer}");
+    }
+    assert_eq!(answered.len(), calls.len());
     engine.shutdown().await;
 }
