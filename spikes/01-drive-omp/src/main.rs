@@ -68,7 +68,8 @@ fn need(ok: bool, why: impl Into<String>) -> Result<(), Fail> {
 
 /// Quiet defaults: nothing is sent out, nobody hears other sessions of the computer.
 fn quiet() -> Value {
-	json!({"dev": {"autoqa": false}, "task": {"crossInstance": false}, "tools": {"approvalMode": "yolo"}})
+	// A real turn runs on the person's login, and omp takes their settings with it.
+	json!({"dev": {"autoqa": false}, "memory": {"backend": "off"}, "advisor": {"enabled": false}, "goal": {"enabled": false}, "task": {"crossInstance": false}, "tools": {"approvalMode": "yolo"}})
 }
 
 fn merged(mut base: Value, over: Value) -> Value {

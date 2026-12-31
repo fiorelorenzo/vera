@@ -11,4 +11,6 @@
 
 - `cd spikes/01-drive-omp && OMP_BIN=<real omp binary> cargo run` drives a real omp with a scripted model and costs nothing. `-- --real <model>` adds one paid turn on the person's own login. `-- --only <words>` runs one check.
 - `cd spikes/02-move-a-job && docker build -t move-a-job . && OMP_BIN=<real omp binary> bun main.ts` moves a job between two containers. It needs Docker and costs nothing.
+- `cd spikes/03-assistant && OMP_BIN=<real omp binary> bun main.ts` checks what the model of an assistant receives and costs nothing. A model as argument adds eleven paid conversations.
+- **A paid run uses the login of whoever starts it, and omp takes their settings with it.** Memory, advisor and goals are switched off in the settings of each trial: without that, invented conversations end up in a real memory.
 - `OMP_BIN` must be the binary itself, not a version manager's shim: the checks give omp a home of its own and a shim does not work there.

@@ -121,7 +121,9 @@ export class Ahead {
 		for (const [path, size] of list) {
 			if (this.stop) break;
 			if (this.have.get(path) === Number(size)) continue;
-			const data = await Promise.race([from.bytes(`cat '${folder}/${path}'`), Bun.sleep(3000).then(() => null)]);
+			// A sleeping computer either never answers or refuses at once.
+			const read = from.bytes(`cat '${folder}/${path}'`).catch(() => null);
+			const data = await Promise.race([read, Bun.sleep(3000).then(() => null)]);
 			if (!data) break;
 			sent += data.length;
 			await Bun.sleep(Math.max(0, (sent * 8) / (megabits * 1000) - (performance.now() - at)));

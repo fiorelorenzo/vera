@@ -16,7 +16,8 @@ const text = (content: unknown): string =>
 let serial = 0;
 function reply(messages: Message[]) {
 	const at = messages.findLastIndex(m => m.role !== "assistant" && m.role !== "tool" && /^@@/m.test(text(m.content)));
-	if (at < 0) return { say: "ok" };
+	// A request for a summary quotes old scripts, it does not run them.
+	if (at < 0 || text(messages[at].content).includes("</conversation>")) return { say: "ok" };
 	const steps = text(messages[at].content).split("\n").filter(line => line.startsWith("@@"));
 	const done = messages.slice(at + 1).filter(m => m.role === "assistant" && m.tool_calls?.length).length;
 	const step = steps[done];

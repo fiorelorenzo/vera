@@ -102,7 +102,7 @@ export class Job {
 	async run(message: string, images?: object[]) {
 		const from = this.frames.length;
 		await this.call("prompt", { message, images });
-		await this.wait(from, "end of the work", f => f.type === "session_settled" || (f.type === "prompt_result" && f.sessionSettled), 60);
+		await this.wait(from, "end of the work", f => f.type === "session_settled", 60);
 	}
 	async messages(): Promise<{ role: string; text: string; raw: string }[]> {
 		const { messages } = await this.call("get_messages");

@@ -8,5 +8,6 @@ Nothing here is a product yet. The design is decided and the risky parts are bei
 |---|---|---|
 |[`spikes/01-drive-omp`](spikes/01-drive-omp/README.md)|Can our program drive [omp](https://github.com/can1357/oh-my-pi) through everything a job needs, and can jobs talk to each other?|Yes, with a small extension of ours in every session|
 |[`spikes/02-move-a-job`](spikes/02-move-a-job/README.md)|Can a job change computer while it works, with nothing lost and nothing done twice?|Yes between two containers. Two real computers and the subscriptions are still to try|
+|[`spikes/03-assistant`](spikes/03-assistant/README.md)|Can omp be an everyday assistant, with none of its rules for coders left?|Yes, with one extension and settings of our own. Sonnet did ten requests out of ten|
 
 Licensed under [AGPL-3.0](LICENSE). `third_party/` keeps its own licenses.
