@@ -111,6 +111,15 @@ jobs:
       # Before the tests, which write the types again and would hide old ones.
       - name: The types of the interface are the ones of the protocol
         run: node scripts/types.mjs --check
+      # For the tests of the engine, which fail here without it. The version and its checksum are the ones of the crate.
+      - name: The omp the product runs
+        run: |
+          set -euo pipefail
+          pin() { grep -A1 "pub const $1: " crates/omp/src/lib.rs | grep -om1 '".*"' | tr -d '"'; }
+          curl -fsSL -o "$RUNNER_TEMP/omp" "https://github.com/can1357/oh-my-pi/releases/download/v$(pin VERSION)/omp-linux-x64"
+          echo "$(pin SHA256_LINUX_X64)  $RUNNER_TEMP/omp" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/omp"
+          echo "VERA_OMP=$RUNNER_TEMP/omp" >> "$GITHUB_ENV"
       - run: cargo test --workspace --exclude vera-app --locked
       - name: The server and the runner do not carry the app
         run: |

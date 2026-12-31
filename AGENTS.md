@@ -25,6 +25,7 @@
 - **The protocol is Rust.** Change `crates/protocol`, or a type the page reads in `crates/domain` or `crates/device`, run `pnpm types`, commit what it writes. `packages/client/src/generated` is never edited.
 - The omp the product runs is `vera_omp::VERSION`, exactly that one.
 - When that version changes, run `bun scripts/omp-settings.mjs` (by hand, with bun's own binary), compare with the data file of before (`cargo run -p vera-settings --example compare -- <before.json>`) and give the new settings their line in `crates/settings/data/classification.jsonl`. One without a line stays hidden.
+- Then go through omp's source again for every change a path undergoes between a tool's argument and the file or address it reaches, and bring the table `TRANSFORMATIONS` in `crates/runner/tests/omp/paths.rs` and the rule in `crates/omp/src/reach.ts` up to date.
 - That omp reads what the product writes is proved with the real binary: `OMP_BIN=<omp> cargo test -p vera-settings --test omp -- --ignored`, free.
 - No component writes a colour or a size: they are tokens in `packages/ui/src/tokens.css`. Every text is in Italian and English, beside the component that shows it, through `words`. `packages/ui/check.ts` and biome fail when either is broken; a text that one language lacks does not compile.
 - A new shared component goes in the gallery in every state: `apps/gallery/src/gallery.test.ts` checks there accessibility in both themes, sizes at phone width, the keyboard, and that nothing moves without end.
@@ -34,6 +35,7 @@
 
 - `pnpm check` and `pnpm test` are what `ci` runs. `ci` is one required check: a pull request runs only the parts it changes, `main` runs all of them and builds the app on Linux, macOS and Windows.
 - `pnpm test` starts a Postgres in Docker. With `VERA_TEST_DATABASE` it uses that one, and each test makes and drops a database of its own.
+- The tests of the engine drive the real omp with a scripted model and cost nothing: `VERA_OMP=<omp of vera_omp::VERSION> cargo test -p vera-runner`. Without `VERA_OMP` they do nothing, except in `ci`, where they fail. `vera-runner chat --data <folder>` tries the engine by hand.
 - The app is built with `pnpm --filter @vera/app tauri build --debug --no-bundle`. Built by `cargo` alone it opens an empty window, because it looks for the development server.
 - On a small machine set `CARGO_BUILD_JOBS`: the first build compiles about 500 crates.
 - `cd spikes/01-drive-omp && OMP_BIN=<real omp binary> cargo run` drives a real omp with a scripted model and costs nothing. `-- --real <model>` adds one paid turn on the person's own login. `-- --only <words>` runs one check.
