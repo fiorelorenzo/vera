@@ -39,6 +39,35 @@ async fn the_development_command_opens_an_account_that_connects() {
     t.end().await;
 }
 
+#[tokio::test]
+async fn the_development_command_is_refused_on_a_server_that_others_reach() {
+    let t = Fresh::new().await;
+    let arguments = [
+        "dev-session",
+        "--name",
+        "Luca",
+        "--email",
+        "luca@example.com",
+    ];
+    for url in [
+        Some("https://vera.example.com"),
+        Some("http://vera.example.com"),
+        None,
+    ] {
+        let mut command = program(&t);
+        match url {
+            Some(url) => command.env("VERA_URL", url),
+            None => command.env_remove("VERA_URL"),
+        };
+        let done = command.args(arguments).output().unwrap();
+        assert!(!done.status.success(), "{url:?}");
+        assert!(done.stdout.is_empty(), "{url:?}");
+    }
+    // Nothing was opened on the way.
+    assert!(t.db.open_account("Luca", "luca@example.com").await.is_ok());
+    t.end().await;
+}
+
 #[cfg(unix)]
 fn ask_to_stop(server: &Server) {
     let id = server.process.id().to_string();

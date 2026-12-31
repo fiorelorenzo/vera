@@ -8,24 +8,29 @@ mod conversations;
 #[cfg(test)]
 #[path = "../tests/it/fresh.rs"]
 mod fresh;
+mod invites;
 mod notes;
 mod openings;
 mod people;
 mod roles;
+mod secret;
 mod sessions;
+mod sign_ins;
 #[cfg(test)]
 mod walls;
 mod words;
 
 pub use conversations::Page;
+pub use invites::{Invitation, InvitedTo};
 pub use notes::{Listener, Note};
 use roles::{APP, GATE};
-pub use sessions::{Session, SessionId};
+pub use sessions::Session;
+pub use sign_ins::{AccountInfo, Join, Way};
 pub use sqlx::postgres::PgConnectOptions;
 use sqlx::{ConnectOptions, PgPool, Postgres, Transaction, postgres::PgPoolOptions};
 use std::time::Duration;
 use vera_domain::access::{self, Action, Who};
-use vera_protocol::{AccountId, Reach, Refusal};
+use vera_protocol::{AccountId, Reach, Refusal, Role, SpaceKind};
 
 /// The tests of this crate use their own address like any other program.
 #[cfg(test)]
@@ -83,6 +88,15 @@ fn may(who: Who, reach: Reach, action: Action) -> bool {
         return true;
     }
     access::allows(who, reach, action)
+}
+
+/// The first wall of an invitation: [`access::may_invite`].
+fn may_invite(role: Option<Role>, kind: SpaceKind, as_role: Role) -> bool {
+    #[cfg(test)]
+    if walls::FIRST_IS_DOWN.get() {
+        return true;
+    }
+    access::may_invite(role, kind, as_role)
 }
 
 /// The passwords of the two roles that log in.

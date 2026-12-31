@@ -7,8 +7,8 @@ use crate::{
 use sqlx::ConnectOptions;
 use std::collections::BTreeSet;
 use vera_protocol::{
-    AgentId, ConversationId, FromDevice, LONGEST_MESSAGE, LONGEST_TITLE, MessageId, Piece, Reach,
-    Refusal, Role, ToDevice, VERSION,
+    AgentId, ConversationId, DeviceKind, FromDevice, LONGEST_MESSAGE, LONGEST_TITLE, MessageId,
+    Piece, Reach, Refusal, Role, ToDevice, VERSION,
 };
 
 /// The conversations that any of these messages speaks of.
@@ -240,7 +240,10 @@ async fn a_session_that_is_not_there_opens_nothing() {
     assert_eq!(open(&server, Some("not a token")).await.err(), Some(401));
 
     // Closed while connected.
-    let (session, closing) = t.db.open_session(luca).await.unwrap();
+    let (session, closing) =
+        t.db.open_session(luca, "Portatile", DeviceKind::Desktop)
+            .await
+            .unwrap();
     let mut device = Device::connect(&server, &closing).await;
     let mut other = Device::connect(&server, &token).await;
     t.db.close_session(session).await.unwrap();
@@ -250,7 +253,10 @@ async fn a_session_that_is_not_there_opens_nothing() {
     other.start(own, Reach::Private).await;
 
     // Over while connected.
-    let (_, short) = t.db.open_session(luca).await.unwrap();
+    let (_, short) =
+        t.db.open_session(luca, "Portatile", DeviceKind::Desktop)
+            .await
+            .unwrap();
     let mut db = t.place.connect().await.unwrap();
     sqlx::query(
         "update session set expires_at = now() + interval '2 seconds'

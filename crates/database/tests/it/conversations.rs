@@ -2,8 +2,8 @@ use crate::Fresh;
 use sqlx::{AssertSqlSafe, ConnectOptions};
 use vera_database::{Database, Error};
 use vera_protocol::{
-    AccountId, AgentId, Author, ConversationId, Ending, LONGEST_MESSAGE, LONGEST_TITLE, MessageId,
-    Piece, Reach, Refusal, Role, SpaceId, What,
+    AccountId, AgentId, Author, ConversationId, DeviceKind, Ending, LONGEST_MESSAGE, LONGEST_TITLE,
+    MessageId, Piece, Reach, Refusal, Role, SpaceId, What,
 };
 
 struct Team {
@@ -368,7 +368,10 @@ async fn texts_too_long_are_refused() {
 async fn a_session_opens_until_it_is_closed_or_over() {
     let t = Fresh::new().await;
     let s = team(&t.db).await;
-    let (id, token) = t.db.open_session(s.luca).await.unwrap();
+    let (id, token) =
+        t.db.open_session(s.luca, "Portatile", DeviceKind::Desktop)
+            .await
+            .unwrap();
     let found = t.db.session(&token).await.unwrap().unwrap();
     assert_eq!((found.id, found.account), (id, s.luca));
     assert!(found.lasts.as_secs() > 29 * 24 * 60 * 60);
@@ -382,7 +385,10 @@ async fn a_session_opens_until_it_is_closed_or_over() {
     assert_eq!(kept.len(), 32);
     assert_ne!(kept, token.as_bytes());
 
-    let (_, over) = t.db.open_session(s.sara).await.unwrap();
+    let (_, over) =
+        t.db.open_session(s.sara, "Portatile", DeviceKind::Desktop)
+            .await
+            .unwrap();
     sqlx::query("update session set expires_at = now() where account_id = $1")
         .bind(s.sara.0)
         .execute(&mut db)
