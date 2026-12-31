@@ -1,7 +1,7 @@
 use crate::{Fresh, ROLES};
 use sqlx::ConnectOptions;
 use vera_database::{Error, migrate};
-use vera_protocol::{Role, Space, SpaceKind};
+use vera_protocol::{Refusal, Role, Space, SpaceId, SpaceKind};
 
 #[tokio::test]
 async fn an_account_sees_its_spaces_and_no_other() {
@@ -41,6 +41,15 @@ async fn nobody_enters_a_personal_space() {
         let refused = t.db.join(own, sara, role).await;
         assert!(matches!(refused, Err(Error::Conflict(_))), "{role:?}");
     }
+    t.end().await;
+}
+
+#[tokio::test]
+async fn nobody_enters_a_space_that_is_not_there() {
+    let t = Fresh::new().await;
+    let (luca, _) = t.db.open_account("Luca", "luca@example.com").await.unwrap();
+    let joined = t.db.join(SpaceId::new(), luca, Role::Member).await;
+    assert!(matches!(joined, Err(Error::No(Refusal::Unknown))));
     t.end().await;
 }
 

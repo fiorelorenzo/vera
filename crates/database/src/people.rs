@@ -1,42 +1,7 @@
 //! Accounts, spaces and who is in them.
 
-use crate::{Database, Error, Result};
-use vera_protocol::{AccountId, Role, Space, SpaceId, SpaceKind};
-
-/// How a value is written in its column.
-trait Word: Copy + 'static {
-    const ALL: &'static [(Self, &'static str)];
-
-    fn word(self) -> &'static str
-    where
-        Self: PartialEq,
-    {
-        Self::ALL
-            .iter()
-            .find(|(value, _)| *value == self)
-            .map_or("", |(_, word)| word)
-    }
-
-    /// The tables allow only these words, so another one means that this program is older than the database.
-    fn read(word: &str) -> Result<Self> {
-        let known = Self::ALL.iter().find(|(_, known)| *known == word);
-        known.map(|(value, _)| *value).ok_or_else(|| {
-            Error::Database(sqlx::Error::Decode(format!("unknown word {word:?}").into()))
-        })
-    }
-}
-impl Word for SpaceKind {
-    const ALL: &'static [(Self, &'static str)] =
-        &[(Self::Personal, "personal"), (Self::Team, "team")];
-}
-impl Word for Role {
-    const ALL: &'static [(Self, &'static str)] = &[
-        (Self::Owner, "owner"),
-        (Self::Admin, "admin"),
-        (Self::Member, "member"),
-        (Self::Guest, "guest"),
-    ];
-}
+use crate::{Database, Error, Result, words::Word};
+use vera_protocol::{AccountId, Refusal, Role, Space, SpaceId, SpaceKind};
 
 impl Database {
     /// A new account has a space of its own from the start.
@@ -63,14 +28,34 @@ impl Database {
 
     /// Whoever calls it has already decided that this person may enter. Somebody already inside keeps their role.
     pub async fn join(&self, space: SpaceId, account: AccountId, role: Role) -> Result<()> {
-        sqlx::query(
-            "insert into membership (space_id, space_kind, account_id, role)
-             select id, kind, $2, $3 from space where id = $1
-             on conflict (space_id, account_id) do nothing",
+        let there: bool = sqlx::query_scalar(
+            "with place as (select id, kind from space where id = $1),
+             added as (
+                 insert into membership (space_id, space_kind, account_id, role)
+                 select id, kind, $2, $3 from place
+                 on conflict (space_id, account_id) do nothing
+             )
+             select exists (select from place)",
         )
         .bind(space.0)
         .bind(account.0)
         .bind(role.word())
+        .fetch_one(&self.gate)
+        .await?;
+        if !there {
+            return Err(Error::No(Refusal::Unknown));
+        }
+        Ok(())
+    }
+
+    /// Takes somebody out of a team, at once. Whoever calls it has already decided that they leave. A personal space
+    /// keeps its person.
+    pub async fn remove(&self, space: SpaceId, account: AccountId) -> Result<()> {
+        sqlx::query(
+            "delete from membership where space_id = $1 and account_id = $2 and space_kind = 'team'",
+        )
+        .bind(space.0)
+        .bind(account.0)
         .execute(&self.gate)
         .await?;
         Ok(())
