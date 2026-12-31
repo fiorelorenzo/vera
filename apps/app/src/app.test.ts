@@ -14,6 +14,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 declare global {
 	interface Window {
 		axe: typeof axe;
+		__seed: Seeded;
 		core: {
 			state: {
 				drafts: Record<string, string>;
@@ -191,6 +192,12 @@ const openTalk = async (page: Page, title: string) => {
 		(row as HTMLElement).click();
 	}, title);
 	await page.waitForFunction((title) => document.querySelector("h1")?.textContent === title, {}, title);
+	// The messages arrive after the screen: what a test does next is done to them.
+	await page.waitForFunction(() => {
+		const row = document.querySelector("nav [aria-current]")?.closest("li");
+		const held = window.core.state.messages[row?.id.replace("talk-", "") ?? ""]?.length;
+		return !held || window.__seed.unreadable || !!document.querySelector("main [data-message]");
+	});
 };
 const field = (page: Page) => page.$eval("textarea", (e) => e.value);
 const rows = (page: Page) =>
@@ -647,10 +654,14 @@ describe("the shell", () => {
 		await tabTo("Catalogo");
 		await page.keyboard.press("Enter");
 		await page.waitForFunction(() => document.activeElement?.tagName === "TEXTAREA");
+		// The messages arrive after the field: tabbing before they are there would not find what is in them. And the
+		// part that scrolls holds the words of the link too, so the link itself is waited for.
+		await page.waitForSelector('[data-message="m2"] a');
+		const onLink = async () => (await focused()) === "la scheda";
 		await page.keyboard.down("Shift");
-		for (let i = 0; i < 20 && !(await focused()).includes("la scheda"); i++) await page.keyboard.press("Tab");
+		for (let i = 0; i < 20 && !(await onLink()); i++) await page.keyboard.press("Tab");
 		await page.keyboard.up("Shift");
-		await tabTo("la scheda");
+		expect(await focused()).toBe("la scheda");
 		await page.keyboard.press("Enter");
 		await page.waitForSelector("dialog[open]");
 		await page.keyboard.press("Escape");
