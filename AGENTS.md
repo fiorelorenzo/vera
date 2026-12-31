@@ -25,6 +25,7 @@
 
 - `pnpm check` and `pnpm test` are what `ci` runs. `ci` is one required check: a pull request runs only the parts it changes, `main` runs all of them and builds the app on Linux, macOS and Windows.
 - `pnpm test` starts a Postgres in Docker. With `VERA_TEST_DATABASE` it uses that one, and each test makes and drops a database of its own.
+- The tests of the engine drive the real omp with a scripted model and cost nothing: `VERA_OMP=<omp of vera_omp::VERSION> cargo test -p vera-runner`. Without `VERA_OMP` they do nothing, except in `ci`, where they fail. `vera-runner chat --data <folder>` tries the engine by hand.
 - The app is built with `pnpm --filter @vera/app tauri build --debug --no-bundle`. Built by `cargo` alone it opens an empty window, because it looks for the development server.
 - On a small machine set `CARGO_BUILD_JOBS`: the first build compiles about 500 crates.
 - `cd spikes/01-drive-omp && OMP_BIN=<real omp binary> cargo run` drives a real omp with a scripted model and costs nothing. `-- --real <model>` adds one paid turn on the person's own login. `-- --only <words>` runs one check.
