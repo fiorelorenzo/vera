@@ -594,3 +594,9 @@ test("what a screen says about a held button is added to how to use it", async (
 	expect(described).toContain("Hold to confirm Add a card first");
 	await page.close();
 }, 30_000);
+
+test("a message that has not left yet says that it is waiting", async () => {
+	const page = await open("en", "light");
+	expect(await page.$eval('li[data-how="waiting"]', (row) => row.textContent)).toContain("Waiting");
+	await page.close();
+}, 30_000);

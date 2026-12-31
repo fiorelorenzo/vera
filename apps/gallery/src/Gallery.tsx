@@ -155,6 +155,7 @@ const all = words({
 		answer: "Yes: on 19 March everything is ready. I wrote the reply, read it before it leaves.",
 		thanks: "Send it",
 		writingText: "I am checking the calendar",
+		offlineText: "And book the room for Friday",
 		stoppedText: "Here are the first three drafts",
 		failedText: "I could not reach the calendar",
 		next: "Next state",
@@ -273,6 +274,7 @@ const all = words({
 		answer: "Sì: il 19 marzo è tutto pronto. Ho scritto la risposta, leggila prima che parta.",
 		thanks: "Inviala",
 		writingText: "Sto controllando il calendario",
+		offlineText: "E prenota la sala per venerdì",
 		stoppedText: "Ecco le prime tre bozze",
 		failedText: "Non sono riuscito ad aprire il calendario",
 		next: "Stato successivo",
@@ -881,6 +883,8 @@ function Conversation() {
 					message("4", "agent", say.stoppedText, { over: "stopped" }),
 					message("5", "agent", say.failedText, { over: "failed" }),
 					message("6", "agent", say.writingText, "writing"),
+					// Written with no connection: it leaves when there is one.
+					message("10", "person", say.offlineText, "waiting"),
 				]}
 			/>
 			<Messages agent="Teo" messages={[message("7", "person", say.draft), message("8", "agent", say.answer)]} />
