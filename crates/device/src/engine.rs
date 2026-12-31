@@ -23,8 +23,11 @@ use crate::view::{Change, Connection, Held, Listed, Listing, Returned, changes};
 const FRAME: Duration = Duration::from_millis(16);
 /// Conversations read at the same time while catching up. The open ones are asked for beside these.
 const READS: usize = 4;
-/// A request without an answer is made again after this long.
+/// A request without an answer is made again after this long on a line where nothing is arriving, and then after twice
+/// as long each time.
 const ASK_AGAIN: Duration = Duration::from_secs(10);
+/// Bytes in a second that are more than signs of life: something long is on its way, and the answer may be behind it.
+const ARRIVING: u64 = 256;
 /// The longest wait after the server has said `Later` again and again.
 const LONGEST_LATER: Duration = Duration::from_secs(60);
 
@@ -71,6 +74,14 @@ struct Watcher {
     page: Option<Vec<Held>>,
 }
 
+/// A `Read` that has not been answered.
+struct Reading {
+    after: i64,
+    /// Since when nothing has been on its way.
+    since: Instant,
+    wait: Duration,
+}
+
 /// A `Welcome` that is still coming in parts.
 #[derive(Default)]
 struct Welcoming {
@@ -98,7 +109,9 @@ pub(crate) struct Engine {
     out: Option<Out>,
     welcoming: Option<Welcoming>,
     /// The conversations asked for and not answered.
-    reading: HashMap<ConversationId, Instant>,
+    reading: HashMap<ConversationId, Reading>,
+    /// How many bytes had arrived on the line at the last tick.
+    received: u64,
     /// The conversations whose text of an answer being written is to be asked for.
     unfinished: HashSet<ConversationId>,
     /// The conversations read again from the start on this connection: once is enough.
@@ -147,6 +160,7 @@ impl Engine {
             out: None,
             welcoming: None,
             reading: HashMap::new(),
+            received: 0,
             unfinished: HashSet::new(),
             mended: HashSet::new(),
             sending: None,
@@ -376,6 +390,7 @@ impl Engine {
                 self.forget_the_line();
                 self.store.write(|copy| copy.account(account))?;
                 self.account = Some(account);
+                self.received = out.received();
                 self.out = Some(out);
                 self.unfinished = self.answers.keys().map(|(of, _)| *of).collect();
                 self.welcoming = Some(Welcoming::default());
@@ -589,11 +604,17 @@ impl Engine {
         let Some(chat) = self.chats.get_mut(&conversation) else {
             return Ok(());
         };
-        // What starts beyond the next number is news sent by itself, not the answer to a request.
-        let answer = events.first().is_none_or(|event| event.n <= chat.held + 1);
+        // Only what starts right after the number asked for, or is empty, answers the request that is waiting. News
+        // sent by itself and the late answer to an older request leave it waiting.
+        let answer = self.reading.get(&conversation).is_some_and(|reading| {
+            events
+                .first()
+                .is_none_or(|event| event.n == reading.after + 1)
+        });
+        let joins = events.first().is_some_and(|event| event.n <= chat.held + 1);
         let reached = events.last().map_or(0, |event| event.n);
         let empty = events.is_empty();
-        if answer && reached > chat.held {
+        if joins && reached > chat.held {
             let mut held = chat.held;
             let mut unread = chat.unread.is_some();
             let mut summary = chat.summary.clone();
@@ -869,12 +890,46 @@ impl Engine {
                 conversation: id,
                 after: chat.held,
             });
-            self.reading.insert(id, Instant::now());
+            let reading = Reading {
+                after: chat.held,
+                since: Instant::now(),
+                wait: ASK_AGAIN,
+            };
+            self.reading.insert(id, reading);
+        }
+    }
+
+    /// Makes again the requests that had no answer, unless an answer may still be on its way.
+    fn ask_again(&mut self) {
+        let Some(out) = &self.out else { return };
+        let received = out.received();
+        let arriving = received - self.received >= ARRIVING;
+        self.received = received;
+        let now = Instant::now();
+        if arriving {
+            self.reading.values_mut().for_each(|r| r.since = now);
+            if let Some((_, since)) = &mut self.sending {
+                *since = now;
+            }
+            return;
+        }
+        for (id, reading) in &mut self.reading {
+            if reading.since.elapsed() >= reading.wait
+                && let Some(chat) = self.chats.get(id)
+            {
+                reading.after = chat.held;
+                reading.since = now;
+                reading.wait *= 2;
+                out.send(&FromDevice::Read {
+                    conversation: *id,
+                    after: chat.held,
+                });
+            }
         }
     }
 
     fn tick(&mut self) {
-        self.reading.retain(|_, since| since.elapsed() < ASK_AGAIN);
+        self.ask_again();
         if let Some((key, since)) = self.sending {
             let length = self
                 .queue

@@ -78,12 +78,15 @@ pub enum Problem {
     Storage,
     /// The keychain of the system did not give the key of the copy.
     Keychain,
+    /// Another program has the copy open.
+    InUse,
 }
 
 impl From<&Error> for Problem {
     fn from(error: &Error) -> Self {
         match error {
             Error::WrongKey => Self::WrongKey,
+            Error::InUse => Self::InUse,
             Error::Unknown => Self::Unknown,
             Error::TooLong => Self::TooLong,
             Error::Address => Self::SignedOut,

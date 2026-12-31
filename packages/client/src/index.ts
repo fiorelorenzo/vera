@@ -65,6 +65,14 @@ function watch<T>(command: string, args: Record<string, unknown>, on: (value: T)
 /** Tells the core not to wait any longer before it tries again. */
 export const networkBack = () => invoke<void>("network_back");
 
+/** Tells the core whether the window can be seen, now and on every change: a phone is not kept awake for nobody. */
+export function followVisibility(): Stop {
+	const tell = () => void invoke("in_view", { inView: document.visibilityState === "visible" });
+	document.addEventListener("visibilitychange", tell);
+	tell();
+	return () => document.removeEventListener("visibilitychange", tell);
+}
+
 /** Where the connection stands. While somebody watches, the core also hears when the system finds a network again. */
 export function watchConnection(on: (connection: Connection) => void, failed: Failed): Stop {
 	const back = () => void networkBack();

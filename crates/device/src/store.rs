@@ -6,10 +6,13 @@
 
 use std::fmt;
 use std::path::Path;
+use std::time::Duration;
 
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use rusqlite::{
+    Connection, ErrorCode, OptionalExtension, Transaction, TransactionBehavior, params,
+};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -164,13 +167,33 @@ pub(crate) struct Store {
 
 impl Store {
     pub fn open(path: &Path, key: &Key) -> Result<Self, Error> {
+        Self::open_locked(path, key).map_err(|error| match &error {
+            Error::Storage(cause)
+                if matches!(
+                    cause.sqlite_error_code(),
+                    Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked)
+                ) =>
+            {
+                Error::InUse
+            }
+            _ => error,
+        })
+    }
+
+    /// Takes the copy for this process alone, before anything of it is read: two would each keep their own queue and
+    /// count, and write over one another.
+    fn open_locked(path: &Path, key: &Key) -> Result<Self, Error> {
         let mut db = Connection::open(path)?;
         let seal = Seal(XChaCha20Poly1305::new(&key.0.into()));
+        // A program that is just closing is given a moment.
+        db.busy_timeout(Duration::from_secs(1))?;
         // What is erased is overwritten, and a commit is on disk before anything is said about it.
         db.execute_batch(
-            "PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA secure_delete = ON;",
+            "PRAGMA locking_mode = EXCLUSIVE; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;
+             PRAGMA secure_delete = ON;",
         )?;
-        let tx = db.transaction()?;
+        // In this mode the lock that the first writer takes stays until the connection closes.
+        let tx = db.transaction_with_behavior(TransactionBehavior::Exclusive)?;
         tx.execute_batch(TABLES)?;
         let place = Seal::place("about", b"check", 0);
         let check: Option<Vec<u8>> = tx

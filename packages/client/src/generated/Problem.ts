@@ -3,4 +3,4 @@
 /**
  * Why something the page asked for was not done.
  */
-export type Problem = "signed_out" | "wrong_key" | "unknown" | "too_long" | "storage" | "keychain";
+export type Problem = "signed_out" | "wrong_key" | "unknown" | "too_long" | "storage" | "keychain" | "in_use";

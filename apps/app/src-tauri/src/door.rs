@@ -162,3 +162,10 @@ pub fn network_back(door: State<'_, Door>) {
         device.network_back();
     }
 }
+
+#[tauri::command]
+pub fn in_view(door: State<'_, Door>, in_view: bool) {
+    if let Ok(device) = door.device() {
+        device.in_view(in_view);
+    }
+}

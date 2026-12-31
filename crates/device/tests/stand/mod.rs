@@ -92,6 +92,15 @@ pub struct World {
     pub mute: bool,
     /// Bytes a second in each direction, 0 for no limit.
     pub slow: u64,
+    /// A text of `Welcome` that is changed on its way into another.
+    pub garble: Option<(String, String)>,
+    /// The line drops after this many parts of `Welcome`.
+    pub welcome_cut_after: Option<usize>,
+    /// The line drops when a `Say` arrives.
+    pub drop_on_say: bool,
+    /// The signs of life devices asked for, and the lines they tried to open.
+    pub pings: usize,
+    pub dials: usize,
 }
 
 #[derive(Clone)]
@@ -119,6 +128,11 @@ impl Stand {
             in_a_page: 7,
             mute: false,
             slow: 0,
+            garble: None,
+            welcome_cut_after: None,
+            drop_on_say: false,
+            pings: 0,
+            dials: 0,
         })))
     }
 
@@ -289,6 +303,9 @@ impl Stand {
             tokio::select! {
                 frame = socket.next() => {
                     let Some(Ok(frame)) = frame else { return };
+                    if matches!(frame, Frame::Ping(_)) {
+                        self.world().pings += 1;
+                    }
                     let Frame::Text(text) = frame else { continue };
                     let said: FromDevice = serde_json::from_str(&text).unwrap();
                     let times = {
@@ -320,7 +337,12 @@ impl Stand {
                         if wait > 0 {
                             sleep(Duration::from_millis(wait)).await;
                         }
-                        let json = serde_json::to_string(&say).unwrap();
+                        let mut json = serde_json::to_string(&say).unwrap();
+                        if matches!(say, ToDevice::Welcome { .. })
+                            && let Some((from, to)) = &self.world().garble
+                        {
+                            json = json.replace(from, to);
+                        }
                         for _ in 0..times {
                             if socket.send(Frame::text(json.clone())).await.is_err() {
                                 return;
@@ -400,6 +422,10 @@ impl World {
                 }
                 let count = parts.len();
                 for (at, part) in parts.into_iter().enumerate() {
+                    if self.welcome_cut_after == Some(at) {
+                        let _ = down.send(Down::Cut);
+                        return;
+                    }
                     reply(ToDevice::Welcome {
                         account: self.account,
                         spaces: if at == 0 {
@@ -476,7 +502,10 @@ impl World {
                 message,
                 text,
             } => {
-                if self.mute {
+                if self.drop_on_say {
+                    let _ = down.send(Down::Cut);
+                }
+                if self.mute || self.drop_on_say {
                     return;
                 }
                 let (conversation, message) = (*conversation, *message);
@@ -534,7 +563,8 @@ impl Network for Way {
         let (stand, device) = (self.stand.clone(), self.device.clone());
         Box::pin(async move {
             let (unreachable, slow) = {
-                let world = stand.world();
+                let mut world = stand.world();
+                world.dials += 1;
                 (world.unreachable, world.slow)
             };
             if unreachable {
@@ -579,7 +609,7 @@ impl Folder {
     pub fn config(&self) -> Config {
         Config {
             folder: self.0.clone(),
-            server: "http://server.example.com".into(),
+            server: "http://127.0.0.1:1".into(),
             account: "luca".into(),
             token: TOKEN.into(),
             key: Key::new([7; 32]),

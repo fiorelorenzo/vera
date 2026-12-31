@@ -3,6 +3,10 @@
 //!
 //! Everything is written to the copy before the page hears of it, so that closing the app at any moment loses nothing
 //! that was on the screen.
+//!
+//! A copy belongs to one account on one server, and [`Config::account`] names it. Once sign-in exists that name is the
+//! account id and never the token: a token changes, and a copy named after it would be left behind with whatever still
+//! waited in it.
 
 mod engine;
 mod link;
@@ -32,6 +36,8 @@ pub enum Error {
     WrongKey,
     #[error("the copy on this device is damaged")]
     Damaged,
+    #[error("the copy on this device is open in another program")]
+    InUse,
     #[error("the copy on this device could not be read or written")]
     Storage(#[from] rusqlite::Error),
     #[error("the folder of the copy could not be made")]
@@ -51,9 +57,10 @@ pub enum Error {
 pub struct Config {
     /// Where the copies are kept.
     pub folder: PathBuf,
-    /// `https://` or `http://`, the host and the port.
+    /// `https://`, the host and the port. `http://` only towards this machine itself.
     pub server: String,
-    /// Who this is, as the caller tells people apart. With the server it names the copy.
+    /// Who this is, as the caller tells people apart: with the server it names the copy. The account id once there is
+    /// sign-in, never the token.
     pub account: String,
     pub token: String,
     /// The key of this copy.
@@ -82,6 +89,7 @@ pub struct Device {
     commands: mpsc::UnboundedSender<Command>,
     connection: watch::Receiver<Connection>,
     back: Arc<Notify>,
+    seen: watch::Sender<bool>,
     engine: JoinHandle<()>,
 }
 
@@ -103,18 +111,21 @@ impl Device {
         let (commands, commanded) = mpsc::unbounded_channel();
         let (news, heard) = mpsc::channel(64);
         let back = Arc::new(Notify::new());
+        let (seen, looking) = watch::channel(true);
         let mut link = JoinSet::new();
         link.spawn(link::run(
             server,
             Arc::new(network),
             news,
             back.clone(),
+            looking,
             account,
         ));
         Ok(Self {
             commands,
             connection: watching,
             back,
+            seen,
             engine: tokio::spawn(engine.run(commanded, heard, link)),
         })
     }
@@ -169,6 +180,13 @@ impl Device {
     /// The system says that the network is back: there is no reason to wait any longer.
     pub fn network_back(&self) {
         self.back.notify_one();
+    }
+
+    /// Whether somebody is looking at the app. While nobody is, the line is kept with rare questions, so that a phone
+    /// is not kept awake.
+    pub fn in_view(&self, seen: bool) {
+        self.seen
+            .send_if_modified(|was| std::mem::replace(was, seen) != seen);
     }
 
     /// Stops and lets go of the copy.

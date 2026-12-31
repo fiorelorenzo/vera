@@ -17,7 +17,17 @@ fn about() -> About {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tracing_subscriber::fmt::init();
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // First of all plugins: a second copy of the app has to leave before it touches the keychain or the copy.
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
+        if let Some(window) = app.get_webview_window("main") {
+            // Showing the window that is there is a kindness: nothing depends on it.
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+        }
+    }));
+    builder
         .setup(|app| {
             let door = Door::open(app.path().app_data_dir()?);
             app.manage(door);
@@ -40,6 +50,7 @@ pub fn run() {
             door::say,
             door::dismiss,
             door::network_back,
+            door::in_view,
         ])
         .run(tauri::generate_context!())
         .expect("the app did not start");

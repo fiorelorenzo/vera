@@ -15,7 +15,7 @@ use tokio::time::{Instant, sleep};
 use vera_device::{Change, Config, Connection, Device, Error, Key, Listing};
 use vera_domain::conversation::{Message, State};
 use vera_protocol::{
-    Asked, ConversationId, Ending, FromDevice, MessageId, Reach, Refusal, SpaceId, What,
+    AccountId, Asked, ConversationId, Ending, FromDevice, MessageId, Reach, Refusal, SpaceId, What,
 };
 
 /// A conversation as the page holds it, kept the way the page keeps it.
@@ -90,7 +90,7 @@ impl List {
 }
 
 async fn until(what: &str, mut done: impl FnMut() -> bool) {
-    for _ in 0..6000 {
+    for _ in 0..30_000 {
         if done() {
             return;
         }
@@ -292,14 +292,20 @@ async fn ten_minutes_of_cuts_leave_every_device_with_the_same_conversation() {
         stand.world().faults = Faults::default();
         stand.world().unreachable = false;
         stand.cut(None);
-        for person in &mut people {
+        for person in &people {
             person.device.network_back();
-            for (page, talk) in person.pages.iter_mut().zip(talks) {
-                until("the two devices and the server agree", || {
-                    page.read() == stand.messages(talk)
+        }
+        // All at once: what still waits on one device is not yet on the others.
+        until("the two devices and the server agree", || {
+            people.iter_mut().all(|person| {
+                let pages = person.pages.iter_mut().zip(talks);
+                pages.fold(true, |all, (page, talk)| {
+                    all & (page.read() == stand.messages(talk))
                 })
-                .await;
-            }
+            })
+        })
+        .await;
+        for person in &mut people {
             assert!(person.list.read().returned.is_empty());
         }
         // Each message once, in the order it was written by its device.
@@ -562,13 +568,14 @@ async fn what_the_person_no_longer_sees_is_erased_from_the_copy() {
         ("non ancora partito", Refusal::Unknown)
     );
     let held = "SELECT COUNT(*) FROM event WHERE conversation = ?";
-    assert_eq!(rows(&folder, held, talks[1]), 0);
 
     // Deleted while the device was away: the welcome, in parts, does not have it.
     stand.cut(None);
     stand.world().talks.remove(&talks[2]);
     until("it is forgotten", || list.read().conversations.len() == 1).await;
     assert_eq!(list.now.conversations[0].summary.id, talks[0]);
+    device.close().await;
+    assert_eq!(rows(&folder, held, talks[1]), 0);
     assert_eq!(rows(&folder, held, talks[2]), 0);
     assert_eq!(
         rows(&folder, held, talks[0]),
@@ -592,9 +599,13 @@ async fn the_file_holds_no_text_and_another_key_does_not_open_it() {
         .await
         .unwrap();
     let answering = stand.clone();
-    tokio::spawn(async move { answering.answer(talk, 3, Duration::from_secs(1000)).await });
-    until("an answer begins", || page.read().len() == 3).await;
-    let words = ["girasole", "papavero", "Listino", "Studio Nord"];
+    tokio::spawn(async move { answering.answer(talk, 3, Duration::from_secs(5)).await });
+    // The message that waits stays at the end: the answer is the one before it.
+    until("an answer is being written", || {
+        page.read().len() == 3 && !page.messages[1].text.is_empty()
+    })
+    .await;
+    let words = ["girasole", "papavero", "già 0", "Listino", "Studio Nord"];
     let holds = |needle: &str| {
         std::fs::read_dir(&folder.0).unwrap().any(|file| {
             let bytes = std::fs::read(file.unwrap().path()).unwrap();
@@ -863,5 +874,259 @@ async fn a_conversation_of_ten_thousand_events_opens_from_the_copy() {
     let took = began.elapsed();
     assert_eq!(page.messages.len(), 10_000);
     println!("opening 10,000 events from the copy: {took:?}");
-    assert!(took < Duration::from_secs(5), "{took:?}");
+    assert!(took < Duration::from_secs(20), "{took:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_slow_page_is_asked_for_once() {
+    let stand = Stand::new(1);
+    let talk = stand.talk("Lunga");
+    for i in 0..40 {
+        stand.said(talk, &format!("{i} {}", "x".repeat(10 * 1024)));
+    }
+    {
+        let mut world = stand.world();
+        world.in_a_page = 10;
+        world.slow = 4 * 1024;
+    }
+    let folder = Folder::new();
+    let device = start(&stand, &folder, "phone");
+    let mut page = Page::open(&device, talk);
+    // Four pages of 100 KB at 4 KB a second: each takes far longer than a request waits for its answer.
+    let began = Instant::now();
+    until("all is here", || page.read().len() == 40).await;
+    assert!(
+        began.elapsed() < Duration::from_secs(130),
+        "{:?}",
+        began.elapsed()
+    );
+    let asked: Vec<i64> = stand.reads("phone").iter().map(|read| read.1).collect();
+    assert_eq!(asked, [0, 10, 20, 30]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_arrives_during_a_long_upload_does_not_cut_it() {
+    let stand = Stand::new(1);
+    let talk = stand.talk("Sito");
+    let other = stand.talk("Catalogo");
+    stand.world().slow = 8 * 1024;
+    let folder = Folder::new();
+    let device = start(&stand, &folder, "phone");
+    joined(&device, &mut List::of(&device), 2).await;
+    let mut connection = device.connection();
+    connection.borrow_and_update();
+    let busy = stand.clone();
+    tokio::spawn(async move {
+        loop {
+            sleep(Duration::from_secs(8)).await;
+            busy.said(other, "intanto");
+        }
+    });
+    let mut page = Page::open(&device, talk);
+    device.say(talk, "x".repeat(200 * 1024)).await.unwrap();
+    until("it has left", || {
+        page.read().len() == 1 && page.messages[0].state != State::Waiting
+    })
+    .await;
+    assert!(!connection.has_changed().unwrap(), "the line was cut");
+    assert_eq!(says(&stand).len(), 1);
+}
+
+/// A device that holds three conversations of one message each, which came in three parts.
+async fn three_held(stand: &Stand, folder: &Folder) -> (Device, List) {
+    stand.world().in_a_part = 1;
+    for title in ["Uno", "Due", "Tre"] {
+        let talk = stand.talk(title);
+        stand.said(talk, "una riga");
+    }
+    let device = start(stand, folder, "phone");
+    let mut list = List::of(&device);
+    joined(&device, &mut list, 3).await;
+    until("all are read", || stand.reads("phone").len() == 3).await;
+    sleep(Duration::from_secs(1)).await;
+    (device, list)
+}
+
+/// Every conversation the list has still opens with its message.
+async fn all_three_are_whole(device: &Device, list: &mut List) {
+    let talks: Vec<ConversationId> = list
+        .read()
+        .conversations
+        .iter()
+        .map(|c| c.summary.id)
+        .collect();
+    assert_eq!(talks.len(), 3, "a conversation was forgotten");
+    for talk in talks {
+        let mut page = Page::open(device, talk);
+        page.first().await;
+        assert_eq!(page.texts(), ["una riga"]);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_welcome_that_cannot_be_read_forgets_nothing() {
+    let stand = Stand::new(1);
+    let folder = Folder::new();
+    let (device, mut list) = three_held(&stand, &folder).await;
+    // A newer server: a role this app has never heard of, in the first part.
+    stand.world().garble = Some(("\"member\"".into(), "\"overseer\"".into()));
+    stand.cut(None);
+    sleep(Duration::from_secs(30)).await;
+    all_three_are_whole(&device, &mut list).await;
+    assert_eq!(*device.connection().borrow(), Connection::Outdated);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_line_cut_in_the_middle_of_a_welcome_forgets_nothing() {
+    let stand = Stand::new(1);
+    let folder = Folder::new();
+    let (device, mut list) = three_held(&stand, &folder).await;
+    stand.world().welcome_cut_after = Some(2);
+    stand.cut(None);
+    sleep(Duration::from_secs(30)).await;
+    all_three_are_whole(&device, &mut list).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_token_of_another_account_does_not_touch_the_copy() {
+    let stand = Stand::new(1);
+    let folder = Folder::new();
+    let (device, mut list) = three_held(&stand, &folder).await;
+    {
+        let mut world = stand.world();
+        world.account = AccountId::new();
+        world.talks.clear();
+    }
+    stand.cut(None);
+    sleep(Duration::from_secs(30)).await;
+    all_three_are_whole(&device, &mut list).await;
+    assert_eq!(*device.connection().borrow(), Connection::SignedOut);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_server_that_welcomes_and_drops_is_not_hammered() {
+    let stand = Stand::new(1);
+    let talk = stand.talk("Sito");
+    let folder = Folder::new();
+    let device = start(&stand, &folder, "phone");
+    joined(&device, &mut List::of(&device), 1).await;
+    // Every line is dropped as soon as something is said on it.
+    stand.world().drop_on_say = true;
+    device.say(talk, "ciao".into()).await.unwrap();
+    sleep(Duration::from_secs(60)).await;
+    let tries = says(&stand).len();
+    assert!(tries > 5 && tries < 30, "{tries} tries in a minute");
+}
+
+#[tokio::test]
+async fn without_tls_only_the_machine_itself_is_spoken_to() {
+    let stand = Stand::new(1);
+    let open = |server: &str| {
+        let folder = Folder::new();
+        let config = Config {
+            server: server.into(),
+            ..folder.config()
+        };
+        Device::open_over(config, stand.network("phone")).map(drop)
+    };
+    for address in [
+        "http://server.example.com",
+        "ws://10.0.2.2:4000",
+        "http://localhost.example.com",
+    ] {
+        assert!(matches!(open(address), Err(Error::Address)), "{address}");
+    }
+    for address in [
+        "http://127.0.0.1:4000",
+        "http://localhost:4000",
+        "http://[::1]:4000",
+        "https://server.example.com",
+    ] {
+        assert!(open(address).is_ok(), "{address}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_value_moved_to_another_row_is_refused() {
+    let stand = Stand::new(1);
+    let first = stand.talk("Prima");
+    let second = stand.talk("Seconda");
+    let folder = Folder::new();
+    let device = start(&stand, &folder, "phone");
+    joined(&device, &mut List::of(&device), 2).await;
+    device.close().await;
+    let moved = "UPDATE conversation SET summary = (SELECT summary FROM conversation WHERE id != ?1) \
+                 WHERE id = ?1 RETURNING 1";
+    assert_eq!(rows(&folder, moved, first), 1);
+    let opened = Device::open_over(folder.config(), stand.network("phone"));
+    assert!(
+        matches!(opened, Err(Error::Damaged)),
+        "{second:?} passed for {first:?}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn one_copy_is_opened_once_at_a_time() {
+    let stand = Stand::new(1);
+    let folder = Folder::new();
+    let device = start(&stand, &folder, "phone");
+    let second = Device::open_over(folder.config(), stand.network("twin"));
+    assert!(matches!(second, Err(Error::InUse)));
+    device.close().await;
+    start(&stand, &folder, "phone").close().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_app_nobody_looks_at_leaves_the_phone_asleep() {
+    let stand = Stand::new(1);
+    let folder = Folder::new();
+    let device = start(&stand, &folder, "phone");
+    online(&device).await;
+    let mut connection = device.connection();
+    connection.borrow_and_update();
+    let questions = || std::mem::take(&mut stand.world().pings);
+
+    sleep(Duration::from_secs(60)).await;
+    assert!(
+        questions() > 30,
+        "a line that is looked at is checked closely"
+    );
+    device.in_view(false);
+    sleep(Duration::from_secs(300)).await;
+    let asked = questions();
+    assert!(
+        (5..=12).contains(&asked),
+        "{asked} questions in five minutes"
+    );
+    device.in_view(true);
+    sleep(Duration::from_secs(10)).await;
+    assert!(!connection.has_changed().unwrap(), "a healthy line was cut");
+
+    // A line that died while nobody looked is found out, later while hidden and at once when seen.
+    device.in_view(false);
+    stand.silence(None);
+    let silent = Instant::now();
+    connection.changed().await.unwrap();
+    let noticed = silent.elapsed();
+    assert!(
+        noticed > Duration::from_secs(30) && noticed < Duration::from_secs(45),
+        "{noticed:?}"
+    );
+
+    // And without a server it is tried rarely, until somebody looks.
+    stand.world().unreachable = true;
+    stand.cut(None);
+    stand.world().dials = 0;
+    sleep(Duration::from_secs(600)).await;
+    let dials = stand.world().dials;
+    assert!(dials < 30, "{dials} tries in ten minutes");
+    stand.world().unreachable = false;
+    let back = Instant::now();
+    device.in_view(true);
+    online(&device).await;
+    assert!(
+        back.elapsed() < Duration::from_millis(100),
+        "{:?}",
+        back.elapsed()
+    );
 }

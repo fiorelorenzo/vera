@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { type Message, watchConversation } from "./index";
+import { followVisibility, type Message, watchConversation } from "./index";
 
 const core = vi.hoisted(() => ({
 	invoke: vi.fn(),
@@ -42,6 +42,21 @@ test("changes make the conversation, and what did not change stays the same obje
 	]);
 	expect(seen[1]?.[0]).toBe(seen[0]?.[0]);
 	expect(seen[1]?.[1]).not.toBe(seen[0]?.[1]);
+});
+
+test("the core hears when the window is hidden and when it is seen again", () => {
+	const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+	const stop = followVisibility();
+	visibility.mockReturnValue("hidden");
+	document.dispatchEvent(new Event("visibilitychange"));
+	stop();
+	visibility.mockReturnValue("visible");
+	document.dispatchEvent(new Event("visibilitychange"));
+	expect(core.invoke.mock.calls).toEqual([
+		["in_view", { inView: true }],
+		["in_view", { inView: false }],
+	]);
+	visibility.mockRestore();
 });
 
 test("stopping ends the watch in the core, even when stopped before the core answered", async () => {
