@@ -5,7 +5,7 @@ mod live;
 use anyhow::Context;
 use axum::{Json, Router, extract::State, http::StatusCode, routing::get};
 use clap::{Parser, Subcommand};
-use std::{net::SocketAddr, str::FromStr, time::Duration};
+use std::{net::SocketAddr, str::FromStr, sync::Arc, time::Duration};
 use tokio::{net::TcpListener, sync::mpsc, time};
 use vera_database::{Database, Passwords, PgConnectOptions};
 use vera_protocol::About;
@@ -43,6 +43,7 @@ enum Command {
 struct App {
     db: Database,
     hub: live::Hub,
+    shared: Arc<live::Shared>,
 }
 
 /// How long requests under way may take once the server is asked to stop.
@@ -108,7 +109,12 @@ async fn serve(listen: SocketAddr) -> anyhow::Result<()> {
     let listener = TcpListener::bind(listen).await?;
     tracing::info!("listening on {}", listener.local_addr()?);
     let (stop, stopping) = tokio::sync::oneshot::channel::<()>();
-    let server = axum::serve(listener, routes(App { db, hub }))
+    let app = App {
+        db,
+        hub,
+        shared: Arc::default(),
+    };
+    let server = axum::serve(listener, routes(app))
         .with_graceful_shutdown(async move {
             let _ = stopping.await;
         })

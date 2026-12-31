@@ -21,7 +21,8 @@ use vera_vault::{DataKey, Keyring, Kind, Owner, Place, Wrapped};
 pub struct Resealed {
     /// Secrets still under an older key, the skipped ones among them.
     pub left: u64,
-    /// The ones this step could not open. They keep their old key, which stays for them: change or remove them.
+    /// The ones this step could not open. They keep their old key, which stays for them. One whose master key is not
+    /// open comes back by opening that key; change or remove only what is damaged.
     pub skipped: Vec<SecretId>,
 }
 

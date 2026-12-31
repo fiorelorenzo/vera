@@ -7,4 +7,4 @@ mod fresh;
 mod people;
 mod vault;
 
-pub use fresh::{Fresh, ROLES};
+pub use fresh::{Fresh, alone_with_roles};

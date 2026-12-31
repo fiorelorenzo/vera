@@ -39,22 +39,25 @@ async fn fifty_at_once_leave_no_gap_and_no_double() {
     let s = team(&t.db).await;
     let chat = talk(&t.db, s.luca, s.space, Reach::Space).await;
     let messages: Vec<_> = (0..50).map(|_| MessageId::new()).collect();
-    // Each one twice, as a device that did not hear the answer does.
-    let sends: Vec<_> = messages
-        .iter()
-        .flat_map(|&message| [message, message])
-        .map(|message| {
-            let db = t.db.clone();
-            let who = s.luca;
-            tokio::spawn(
-                async move { (message, db.say(who, chat, message, "Ciao").await.unwrap()) },
-            )
-        })
-        .collect();
     let mut given = std::collections::HashMap::new();
-    for send in sends {
-        let (message, n) = send.await.unwrap();
-        assert_eq!(*given.entry(message).or_insert(n), n);
+    // Ten at a time, each twice, as a device that did not hear the answer does: as many as there are connections to
+    // the database.
+    for ten in messages.chunks(10) {
+        let sends: Vec<_> = ten
+            .iter()
+            .flat_map(|&message| [message, message])
+            .map(|message| {
+                let db = t.db.clone();
+                let who = s.luca;
+                tokio::spawn(
+                    async move { (message, db.say(who, chat, message, "Ciao").await.unwrap()) },
+                )
+            })
+            .collect();
+        for send in sends {
+            let (message, n) = send.await.unwrap();
+            assert_eq!(*given.entry(message).or_insert(n), n);
+        }
     }
     // The same new conversation asked for on many connections at once.
     let id = ConversationId::new();
@@ -161,12 +164,17 @@ async fn an_answer_grows_and_then_is_whole() {
         why(t.db.piece(s.luca, chat, &piece(20, "?")).await),
         Some(Refusal::NotAllowed)
     );
+    // In the middle of a character: what the sender holds is not what is here.
+    assert_eq!(
+        why(t.db.piece(s.luca, chat, &piece(9, "é!")).await),
+        Some(Refusal::NotAllowed)
+    );
     let page = t.db.read(s.sara, chat, 1).await.unwrap();
     assert!(page.events.is_empty());
     assert_eq!(page.draft, Some(piece(0, "Perché no")));
     // "Perché" is 7 bytes.
     assert_eq!(
-        t.db.piece_at(s.sara, chat, 7).await.unwrap(),
+        t.db.pieces(s.sara, chat, message, 7, 7).await.unwrap(),
         Some(piece(7, " no"))
     );
 
@@ -280,6 +288,41 @@ async fn a_long_conversation_comes_in_pages() {
     t.end().await;
 }
 
+/// Erasing an account is another part's work: nothing here may stand in its way, or take the team's things with it.
+#[tokio::test]
+async fn an_erased_author_leaves_the_team_its_conversations() {
+    let t = Fresh::new().await;
+    let s = team(&t.db).await;
+    let shared = talk(&t.db, s.luca, s.space, Reach::Space).await;
+    let private = talk(&t.db, s.luca, s.space, Reach::Private).await;
+    for chat in [shared, private] {
+        t.db.say(s.luca, chat, MessageId::new(), "Ciao")
+            .await
+            .unwrap();
+    }
+    let mut db = t.place.connect().await.unwrap();
+    sqlx::query("delete from account where id = $1")
+        .bind(s.luca.0)
+        .execute(&mut db)
+        .await
+        .unwrap();
+    let listed = t.db.summaries(s.sara).await.unwrap();
+    assert_eq!(listed.iter().map(|c| c.id).collect::<Vec<_>>(), [shared]);
+    assert_eq!(t.db.read(s.sara, shared, 0).await.unwrap().events.len(), 1);
+    let hidden = t.db.read(s.sara, private, 0).await;
+    assert_eq!(why(hidden), Some(Refusal::Unknown));
+    t.db.say(s.sara, shared, MessageId::new(), "Avanti")
+        .await
+        .unwrap();
+    // Both are still there, of nobody.
+    let kept: i64 = sqlx::query_scalar("select count(*) from conversation where author_id is null")
+        .fetch_one(&mut db)
+        .await
+        .unwrap();
+    assert_eq!(kept, 2);
+    t.end().await;
+}
+
 #[tokio::test]
 async fn texts_too_long_are_refused() {
     let t = Fresh::new().await;
@@ -362,7 +405,8 @@ async fn the_tables_refuse_what_the_program_forgets() {
             .unwrap();
     t.db.join(s.space, giulia, Role::Guest).await.unwrap();
     let private = talk(&t.db, s.luca, s.space, Reach::Private).await;
-    let opened = talk(&t.db, s.luca, s.space, Reach::Opened).await;
+    let opened = talk(&t.db, s.luca, s.space, Reach::Space).await;
+    t.db.open_to(s.luca, opened, giulia).await.unwrap();
     for chat in [private, opened] {
         t.db.say(s.luca, chat, MessageId::new(), "Ciao")
             .await
@@ -379,17 +423,26 @@ async fn the_tables_refuse_what_the_program_forgets() {
         t.db.piece(s.luca, chat, &piece).await.unwrap();
     }
     for (who, seen) in [
-        (s.luca, [2, 4, 2]),
-        (s.sara, [1, 2, 1]),
-        (giulia, [1, 2, 1]),
+        (s.luca, [2, 4, 2, 1]),
+        (s.sara, [1, 2, 1, 1]),
+        (giulia, [1, 2, 1, 1]),
     ] {
         let mut tx = t.db.seen_by(who).await.unwrap();
-        for (table, expected) in ["conversation", "event", "draft"].into_iter().zip(seen) {
+        for (table, expected) in ["conversation", "event", "draft", "opening"]
+            .into_iter()
+            .zip(seen)
+        {
             let query = AssertSqlSafe(format!("select count(*) from {table}"));
             let count: i64 = sqlx::query_scalar(query).fetch_one(&mut *tx).await.unwrap();
             assert_eq!(count, expected, "{table}");
         }
     }
+    let show = |conversation: ConversationId, guest: AccountId| {
+        format!(
+            "insert into opening (conversation_id, space_id, account_id) values ('{}', '{}', '{}')",
+            conversation.0, s.space.0, guest.0
+        )
+    };
     let said = |conversation: ConversationId, author: AccountId| {
         format!(
             "insert into event (conversation_id, n, what, message_id, author_kind, author_id, text)
@@ -409,7 +462,11 @@ async fn the_tables_refuse_what_the_program_forgets() {
                 opened.0
             ),
         ),
-        (s.sara, "update conversation set reach = 'opened'".into()),
+        (s.sara, "update conversation set reach = 'private'".into()),
+        // A guest shows nothing, and a member neither what is not theirs to write nor anything to a member.
+        (giulia, show(opened, giulia)),
+        (s.sara, show(private, giulia)),
+        (s.sara, show(opened, s.luca)),
         (s.sara, "delete from event".into()),
         (s.sara, "select * from session".into()),
     ] {
@@ -421,7 +478,11 @@ async fn the_tables_refuse_what_the_program_forgets() {
         assert!(matches!(answer, Err(Error::Refused)), "{write}: {answer:?}");
     }
     let mut tx = t.db.seen_by(giulia).await.unwrap();
-    for write in ["update conversation set last = 99", "delete from draft"] {
+    for write in [
+        "update conversation set last = 99",
+        "delete from draft",
+        "delete from opening",
+    ] {
         let done = sqlx::query(write).execute(&mut *tx).await.unwrap();
         assert_eq!(done.rows_affected(), 0, "{write}");
     }
@@ -439,7 +500,7 @@ async fn the_tables_refuse_what_the_program_forgets() {
     // Who knows who people are cannot read what they write.
     let gate = t.place.clone().username("vera_gate");
     let mut db = gate.password(&t.passwords.gate).connect().await.unwrap();
-    for table in ["conversation", "event", "draft"] {
+    for table in ["conversation", "event", "draft", "opening"] {
         let query = AssertSqlSafe(format!("select count(*) from {table}"));
         let answer = sqlx::query(query)
             .execute(&mut db)

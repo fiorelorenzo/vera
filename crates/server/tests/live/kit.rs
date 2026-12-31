@@ -6,6 +6,7 @@ use sqlx::ConnectOptions;
 use std::{
     io::{BufRead, BufReader},
     process::{Child, Command, Stdio},
+    sync::{Arc, Mutex},
     time::Duration,
 };
 use tokio::{net::TcpStream, time};
@@ -26,6 +27,8 @@ const PATIENCE: Duration = Duration::from_secs(20);
 pub struct Server {
     pub process: Child,
     pub address: String,
+    /// What it wrote in its log.
+    pub log: Arc<Mutex<Vec<String>>>,
 }
 
 pub fn program(t: &Fresh) -> Command {
@@ -42,7 +45,12 @@ pub fn program(t: &Fresh) -> Command {
 
 impl Server {
     pub fn start(t: &Fresh) -> Self {
+        Self::logging(t, "info")
+    }
+
+    pub fn logging(t: &Fresh, filter: &str) -> Self {
         let mut process = program(t)
+            .env("RUST_LOG", filter)
             .args(["serve", "--listen", "127.0.0.1:0"])
             .stderr(Stdio::piped())
             .spawn()
@@ -59,8 +67,21 @@ impl Server {
             }
         };
         // The pipe has to be emptied, or the server would stop at a full one.
-        std::thread::spawn(move || lines.map_while(Result::ok).for_each(|l| eprintln!("{l}")));
-        Self { process, address }
+        let log: Arc<Mutex<Vec<String>>> = Arc::default();
+        let kept = log.clone();
+        std::thread::spawn(move || {
+            for line in lines.map_while(Result::ok) {
+                if !line.contains("sqlx::query") {
+                    eprintln!("{line}");
+                }
+                kept.lock().unwrap().push(line);
+            }
+        });
+        Self {
+            process,
+            address,
+            log,
+        }
     }
 }
 
@@ -77,6 +98,11 @@ pub async fn person(t: &Fresh, name: &str) -> (AccountId, String) {
     let (account, _) = t.db.open_account(name, &email).await.unwrap();
     let (_, token) = t.db.open_session(account).await.unwrap();
     (account, token)
+}
+
+/// Another session of the account, as another of its devices has.
+pub async fn session(t: &Fresh, account: AccountId) -> String {
+    t.db.open_session(account).await.unwrap().1
 }
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
@@ -213,6 +239,20 @@ impl Device {
             seen.push(message);
         }
         seen
+    }
+
+    /// Reads until the connection is closed, and gives the code it was closed with.
+    pub async fn closed_with(&mut self) -> Option<u16> {
+        loop {
+            let frame = time::timeout(PATIENCE, self.socket.next())
+                .await
+                .expect("the connection was not closed");
+            match frame {
+                Some(Ok(Message::Close(frame))) => return frame.map(|f| f.code.into()),
+                Some(Ok(_)) => {}
+                _ => return None,
+            }
+        }
     }
 
     /// Why the request just sent was refused.

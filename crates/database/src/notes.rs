@@ -7,7 +7,7 @@ use sqlx::{
 };
 use std::time::Duration;
 use tokio::{task::JoinHandle, time};
-use vera_protocol::{AccountId, ConversationId, SpaceId};
+use vera_protocol::{AccountId, ConversationId, MessageId, SpaceId};
 
 /// A connection that was cut without a word looks like one where nothing happens. A ping of our own tells them apart.
 const PING_EVERY: Duration = Duration::from_secs(5);
@@ -21,11 +21,21 @@ pub enum Note {
         space: SpaceId,
         conversation: ConversationId,
     },
+    /// It was shown to a guest, or taken back.
+    Opening {
+        conversation: ConversationId,
+        account: AccountId,
+    },
     /// It has events that were not there.
-    Event { conversation: ConversationId },
+    Event {
+        space: SpaceId,
+        conversation: ConversationId,
+    },
     /// The answer being written in it has more text, from this byte.
     Piece {
+        space: SpaceId,
         conversation: ConversationId,
+        message: MessageId,
         from: u64,
     },
     /// The spaces of this person, or what they are in one, changed.
@@ -38,24 +48,31 @@ impl Note {
     fn read(payload: &str) -> Option<Self> {
         let mut words = payload.split(' ');
         let kind = words.next()?;
-        let id: Uuid = words.next()?.parse().ok()?;
+        let mut id = || words.next()?.parse::<Uuid>().ok();
         Some(match kind {
             "conversation" => Self::Conversation {
-                space: SpaceId(id),
-                conversation: ConversationId(words.next()?.parse().ok()?),
+                space: SpaceId(id()?),
+                conversation: ConversationId(id()?),
+            },
+            "opening" => Self::Opening {
+                conversation: ConversationId(id()?),
+                account: AccountId(id()?),
             },
             "event" => Self::Event {
-                conversation: ConversationId(id),
+                space: SpaceId(id()?),
+                conversation: ConversationId(id()?),
             },
             "piece" => Self::Piece {
-                conversation: ConversationId(id),
+                space: SpaceId(id()?),
+                conversation: ConversationId(id()?),
+                message: MessageId(id()?),
                 from: words.next()?.parse().ok()?,
             },
             "membership" => Self::Membership {
-                account: AccountId(id),
+                account: AccountId(id()?),
             },
             "session" => Self::Session {
-                session: SessionId(id),
+                session: SessionId(id()?),
             },
             _ => return None,
         })
@@ -81,14 +98,18 @@ impl Database {
         // Connecting again by itself would hide that something was missed.
         listener.eager_reconnect(false);
         listener.listen("vera").await?;
-        let gate = self.gate.clone();
+        // Its own connection too: the others may all be busy for longer than a silence is bearable.
+        let own = PgPoolOptions::new()
+            .max_connections(1)
+            .connect_with((*self.gate.connect_options()).clone())
+            .await?;
         let pings = tokio::spawn(async move {
             let mut every = time::interval(PING_EVERY);
             loop {
                 every.tick().await;
                 // A database that does not answer shows as silence to the listener.
                 let _ = sqlx::query("select pg_notify('vera', 'ping')")
-                    .execute(&gate)
+                    .execute(&own)
                     .await;
             }
         });
@@ -112,5 +133,28 @@ impl Listener {
 impl Drop for Listener {
     fn drop(&mut self) {
         self.pings.abort();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+    use crate::fresh::Fresh;
+
+    /// Whoever asks to sign in takes connections of the gate: the listener's sign of life must not wait for one.
+    #[tokio::test]
+    async fn a_busy_gate_does_not_look_like_a_lost_listener() {
+        let t = Fresh::new().await;
+        let mut listener = t.db.listen().await.unwrap();
+        let mut busy = Vec::new();
+        for _ in 0..t.db.gate.options().get_max_connections() {
+            busy.push(t.db.gate.acquire().await.unwrap());
+        }
+        let heard = time::timeout(SILENCE + PING_EVERY, listener.next()).await;
+        assert!(heard.is_err(), "the listener gave up: {heard:?}");
+        drop((busy, listener));
+        t.end().await;
     }
 }

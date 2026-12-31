@@ -4,12 +4,9 @@
 #![allow(clippy::unwrap_used)]
 
 use crate::{
-    Database, Error, Result, Secret, SecretId, Thing, TokenId,
-    fresh::{Fresh, ROLES},
-    roles,
-    walls::FIRST_IS_DOWN,
+    Database, Error, Result, Secret, SecretId, Thing, TokenId, fresh::Fresh, walls::FIRST_IS_DOWN,
 };
-use sqlx::{ConnectOptions, Connection, postgres::PgPoolOptions, types::Uuid};
+use sqlx::{postgres::PgPoolOptions, types::Uuid};
 use std::{fmt::Debug, time::Duration};
 use vera_protocol::{AccountId, Role, SpaceId};
 use vera_vault::{Keyring, Kind, Owner};
@@ -458,26 +455,5 @@ async fn the_tables_refuse_what_nobody_may_keep() {
     assert!(
         matches!(shared.map_err(Error::from), Err(Error::Conflict(rule)) if rule == "provider_account_is_one_persons")
     );
-    t.end().await;
-}
-
-#[tokio::test]
-async fn a_role_of_rotation_with_more_power_stops_the_migration() {
-    let t = Fresh::new().await;
-    let _alone = ROLES.lock().await;
-    let mut db = t.place.connect().await.unwrap();
-    // Roles are of the whole cluster, which others share: the change is undone before anybody else sees it.
-    let mut tx = db.begin().await.unwrap();
-    sqlx::query("grant pg_monitor to vera_keys")
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-    let refused = roles::set_up(&mut tx, &t.passwords).await;
-    assert!(
-        matches!(refused, Err(Error::Role("vera_keys"))),
-        "{refused:?}"
-    );
-    tx.rollback().await.unwrap();
-    drop(_alone);
     t.end().await;
 }

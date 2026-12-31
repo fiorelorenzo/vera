@@ -1,6 +1,9 @@
 //! A database of its own for each test. Also used by the tests inside this crate and by those of the server.
 
-use sqlx::{AssertSqlSafe, ConnectOptions, postgres::PgConnectOptions};
+use sqlx::{
+    AssertSqlSafe, ConnectOptions, Connection,
+    postgres::{PgConnectOptions, PgConnection},
+};
 use std::str::FromStr;
 use vera_database::{Database, Passwords, migrate};
 
@@ -13,14 +16,26 @@ pub struct Fresh {
     name: String,
 }
 
-/// Roles belong to the whole cluster, so two tests may not change them together.
-pub static ROLES: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+fn cluster() -> PgConnectOptions {
+    let address = std::env::var("VERA_TEST_DATABASE")
+        .expect("VERA_TEST_DATABASE is not set: run `pnpm test`, which starts a Postgres");
+    PgConnectOptions::from_str(&address).unwrap()
+}
+
+/// Roles belong to the whole cluster, which every test and every test run beside this one share: whoever changes them
+/// holds the connection this gives until they are done.
+pub async fn alone_with_roles() -> PgConnection {
+    let mut db = cluster().connect().await.unwrap();
+    sqlx::query("select pg_advisory_lock(hashtext('vera tests change roles'))")
+        .execute(&mut db)
+        .await
+        .unwrap();
+    db
+}
 
 impl Fresh {
     pub async fn new() -> Self {
-        let address = std::env::var("VERA_TEST_DATABASE")
-            .expect("VERA_TEST_DATABASE is not set: run `pnpm test`, which starts a Postgres");
-        let admin = PgConnectOptions::from_str(&address).unwrap();
+        let admin = cluster();
         let name = format!("vera_test_{}", uuid::Uuid::new_v4().simple());
         let mut db = admin.connect().await.unwrap();
         sqlx::query(AssertSqlSafe(format!("create database {name}")))
@@ -33,10 +48,9 @@ impl Fresh {
             app: "app".into(),
             keys: "keys".into(),
         };
-        {
-            let _alone = ROLES.lock().await;
-            migrate(&place, &passwords).await.unwrap();
-        }
+        let alone = alone_with_roles().await;
+        migrate(&place, &passwords).await.unwrap();
+        alone.close().await.unwrap();
         let db = Database::connect(&place, &passwords).await.unwrap();
         Self {
             db,

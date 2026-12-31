@@ -49,13 +49,17 @@ pub(crate) async fn set_up(db: &mut PgConnection, passwords: &Passwords) -> Resu
             }
         }
     }
-    // A role that was there before may be more than ours: then the rules of the tables would not hold for it.
-    for role in [GATE, APP, KEYS] {
+    // A role that was there before may be more than ours: then the rules of the tables would not hold for it. The one
+    // that owns the tables is not held by them at all, so nobody may log in as it.
+    for role in [KEEPER, GATE, APP, KEYS] {
         let too_much: bool = sqlx::query_scalar(
-            "select rolsuper or rolbypassrls or exists (select from pg_auth_members where member = r.oid)
+            "select rolsuper or rolbypassrls or rolcreaterole or rolcreatedb or rolreplication
+                 or (rolname = $2 and rolcanlogin)
+                 or exists (select from pg_auth_members where member = r.oid)
              from pg_roles r where rolname = $1",
         )
         .bind(role)
+        .bind(KEEPER)
         .fetch_one(&mut *db)
         .await?;
         if too_much {
@@ -128,13 +132,41 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
-    use crate::fresh::{Fresh, ROLES};
+    use crate::fresh::{Fresh, alone_with_roles};
     use sqlx::{ConnectOptions, Connection};
+
+    #[tokio::test]
+    async fn a_keeper_or_a_login_with_more_power_stops_the_migration() {
+        let t = Fresh::new().await;
+        let alone = alone_with_roles().await;
+        let mut db = t.place.connect().await.unwrap();
+        for (change, role) in [
+            ("alter role vera_app createrole", "vera_app"),
+            ("alter role vera_gate replication", "vera_gate"),
+            ("alter role vera_gate createdb", "vera_gate"),
+            ("alter role vera_keys createrole", "vera_keys"),
+            ("alter role vera_keeper login", "vera_keeper"),
+            ("alter role vera_keeper bypassrls", "vera_keeper"),
+            ("grant pg_monitor to vera_keeper", "vera_keeper"),
+        ] {
+            // Roles are of the whole cluster, which others share: the change is undone before anybody sees it.
+            let mut tx = db.begin().await.unwrap();
+            sqlx::query(change).execute(&mut *tx).await.unwrap();
+            let refused = set_up(&mut tx, &t.passwords).await;
+            assert!(
+                matches!(refused, Err(Error::Role(named)) if named == role),
+                "{change}: {refused:?}"
+            );
+            tx.rollback().await.unwrap();
+        }
+        drop(alone);
+        t.end().await;
+    }
 
     #[tokio::test]
     async fn a_role_with_too_much_power_stops_the_migration() {
         let t = Fresh::new().await;
-        let _alone = ROLES.lock().await;
+        let alone = alone_with_roles().await;
         let mut db = t.place.connect().await.unwrap();
         // Roles are of the whole cluster, which others share: the change is undone before anybody else sees it.
         let mut tx = db.begin().await.unwrap();
@@ -148,7 +180,7 @@ mod tests {
             "{refused:?}"
         );
         tx.rollback().await.unwrap();
-        drop(_alone);
+        drop(alone);
         t.end().await;
     }
 }

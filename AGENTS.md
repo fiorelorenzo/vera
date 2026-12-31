@@ -20,6 +20,8 @@
 - Several server processes may run. What a device has to hear of is told by a trigger of the table with `pg_notify`, ids and numbers only, and read again for each device as its person. An agent's answer is written through `begin`, `piece` and `end` of `Database`.
 - A secret is kept through `Database::add_secret` and opened through `use_secret`, which writes down who did. A value is never in a list, a log or an error, and what decides where it may be sent belongs inside the sealed value. To replace a master key, follow `crates/database/src/rotation.rs`.
 - Passwords of sites are not stored: they wait for the lock with the person's passkey, since today the server can open everything it keeps.
+- A guest sees only what was opened to them, one conversation at a time (`Database::open_to`). `access::allows` and the policies of the database both say it.
+- `cargo test -p vera-server --test interop -- --ignored --nocapture` runs the app's core against real servers for ten minutes with cuts, stalls, restarts and removals. Run it after a change to how either side speaks; it needs `VERA_TEST_DATABASE`.
 - **The protocol is Rust.** Change `crates/protocol`, or a type the page reads in `crates/domain` or `crates/device`, run `pnpm types`, commit what it writes. `packages/client/src/generated` is never edited.
 - The omp the product runs is `vera_omp::VERSION`, exactly that one.
 - When that version changes, run `bun scripts/omp-settings.mjs` (by hand, with bun's own binary), compare with the data file of before (`cargo run -p vera-settings --example compare -- <before.json>`) and give the new settings their line in `crates/settings/data/classification.jsonl`. One without a line stays hidden.
@@ -42,6 +44,8 @@
 - `cd spikes/06-slow-network && bun main.ts` uses the app through a bad network. It needs Chrome and costs nothing. Its times depend on how busy the machine is.
 - `cd spikes/07-agent-browser` needs `docker build -t vera-next-harness .` once, and every run is paid. `cd spikes/09-watch-browser && docker build -t vera-next-watch . && bun main.ts` costs nothing.
 - `cd spikes/10-learned-sites && OMP_BIN=<real omp binary> bun main.ts 1 <model>` is paid. `PORTAL=1` uses the portal where things are buried.
+- `cd spikes/11-provider-accounts && bun install && OMP_BIN=<real omp binary> bun main.ts` signs in to every provider of omp against stand-ins and costs nothing. `bun main.ts table` remakes its list after an omp update, `bun main.ts page` is for real accounts.
+- **A stand-in for a model provider is passed to omp as its `fetch`.** Replacing `globalThis.fetch` is not enough: omp reaches Anthropic through a transport of its own, and a check would call the real provider.
 - `cd spikes/08-one-app && npm install && npx tauri icon icon.png && npx tauri dev` opens the trial app, which measures itself.
 - **A paid run uses the login of whoever starts it, and omp takes their settings with it.** Memory, advisor and goals are switched off in the settings of each trial: without that, invented conversations end up in a real memory.
 - `OMP_BIN` must be the binary itself, not a version manager's shim: the checks give omp a home of its own and a shim does not work there.

@@ -64,10 +64,13 @@ impl Database {
     /// The spaces an account is in: its own first, then the teams by name.
     pub async fn spaces(&self, account: AccountId) -> Result<Vec<Space>> {
         let mut tx = self.seen_by(account).await?;
-        let rows: Vec<(sqlx::types::Uuid, String, String, String)> =
-            sqlx::query_as("select id, kind, name, my_role(id) from space order by kind, name")
-                .fetch_all(&mut *tx)
-                .await?;
+        let rows: Vec<(sqlx::types::Uuid, String, String, String)> = sqlx::query_as(
+            "select s.id, s.kind, s.name, m.role
+             from space s join membership m on m.space_id = s.id and m.account_id = me()
+             order by s.kind, s.name",
+        )
+        .fetch_all(&mut *tx)
+        .await?;
         rows.into_iter()
             .map(|(id, kind, name, role)| {
                 Ok(Space {

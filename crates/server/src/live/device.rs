@@ -1,7 +1,12 @@
-//! One device's connection. Reading goes on while the server works, so that a ping is answered at once. Requests are
-//! done one at a time: a few wait in the connection and the rest in the network, and what changes waits in the hub,
-//! which has a limit too. A device that cannot keep up is let go: it connects again and asks for what it lacks.
+//! One device's connection. Three things go on together: reading what the device sends, which also answers its
+//! pings; hearing what changes; and serving, one request or change at a time. A few requests wait in the connection
+//! and the rest in the network, and changes are gathered in `News`, so that a device that cannot keep up holds back
+//! nothing but itself. Only serving ends a connection, and never halfway through work on the database.
 
+use super::{
+    news::{Job, News},
+    shared::{Account, Closing, Seat, Shared, close, lock},
+};
 use axum::{
     body::Bytes,
     extract::ws::{CloseFrame, Message, WebSocket, close_code},
@@ -11,33 +16,48 @@ use futures_util::{
     stream::{SplitSink, SplitStream},
 };
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     convert::Infallible,
-    sync::atomic::{AtomicBool, Ordering},
+    future,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 use tokio::{
-    sync::{broadcast, mpsc},
+    sync::{Notify, SemaphorePermit, broadcast, mpsc, watch},
     time::{self, Instant, MissedTickBehavior},
 };
 use vera_database::{Database, Error, Note, Session};
-use vera_protocol::{Asked, ConversationId, FromDevice, Refusal, SpaceId, ToDevice, VERSION};
+use vera_protocol::{
+    Asked, ConversationId, FromDevice, LONGEST_MESSAGE, LONGEST_TITLE, Refusal,
+    TOO_MANY_CONNECTIONS, ToDevice, VERSION,
+};
 
 const HELLO_WITHIN: Duration = Duration::from_secs(10);
 /// How long a device may take to receive one message.
 const PATIENCE: Duration = Duration::from_secs(30);
+/// How long a closing connection waits to say why.
+const LAST_WORDS: Duration = Duration::from_secs(5);
 /// A device that answered none of two of these is gone.
 const PING_EVERY: Duration = Duration::from_secs(30);
 /// Requests read and not yet done. With this many the device is not read any more until one is done.
-const WAITING_REQUESTS: usize = 16;
+const WAITING_REQUESTS: usize = 4;
 /// Conversations in one part of a `Welcome`.
 const WELCOME_PART: usize = 500;
+/// The wait before a change is passed on again, when the database had no room for it.
+const BUSY_AGAIN: Duration = Duration::from_millis(500);
+
+/// The device connects again, and the next `Welcome` says what is so then.
+const AGAIN: Closing = (close_code::RESTART, "connect again");
+pub const TOO_MANY: Closing = (TOO_MANY_CONNECTIONS, "too many connections of this account");
 
 /// Why a connection ends.
 enum End {
     /// The device is gone, or cannot be reached.
     Left,
-    Close(u16, &'static str),
+    Close(Closing),
     Failed(Error),
 }
 
@@ -47,12 +67,67 @@ impl From<Error> for End {
     }
 }
 
+/// What waits to be answered. What is too long is not kept while it waits.
+#[derive(Debug, PartialEq)]
+enum Queued {
+    Request(FromDevice),
+    TooLong(Asked),
+}
+
+fn admit(request: FromDevice) -> Queued {
+    match request {
+        FromDevice::Say {
+            conversation,
+            message,
+            ref text,
+        } if text.len() > LONGEST_MESSAGE => Queued::TooLong(Asked::Message {
+            conversation,
+            message,
+        }),
+        FromDevice::Start {
+            conversation,
+            ref title,
+            ..
+        } if title.chars().count() > LONGEST_TITLE => {
+            Queued::TooLong(Asked::Conversation { conversation })
+        }
+        request => Queued::Request(request),
+    }
+}
+
+/// Which request a refusal of this one is about.
+fn asked(request: &FromDevice) -> Asked {
+    match *request {
+        FromDevice::Hello { .. } => Asked::Hello,
+        FromDevice::Read { conversation, .. } | FromDevice::Start { conversation, .. } => {
+            Asked::Conversation { conversation }
+        }
+        FromDevice::Say {
+            conversation,
+            message,
+            ..
+        } => Asked::Message {
+            conversation,
+            message,
+        },
+    }
+}
+
+/// The changes gathered for one device, and the word that there are some.
+#[derive(Default)]
+struct Inbox {
+    news: Mutex<News>,
+    some: Notify,
+}
+
 struct Device {
     socket: SplitSink<WebSocket, Message>,
     db: Database,
     session: Session,
-    /// The spaces its person is in. A change to them ends the connection.
-    spaces: HashSet<SpaceId>,
+    shared: Arc<Shared>,
+    account: Arc<Account>,
+    /// Set from outside the queue of requests and changes, so that it holds before the next of either.
+    closing: watch::Receiver<Option<Closing>>,
     /// What its person may see, with the number of the last event the device was told of in each.
     told: HashMap<ConversationId, i64>,
 }
@@ -62,44 +137,54 @@ pub async fn serve(
     db: Database,
     session: Session,
     notes: broadcast::Receiver<Note>,
+    shared: Arc<Shared>,
+    seat: Seat,
 ) {
     let (socket, incoming) = socket.split();
     let mut device = Device {
         socket,
         db,
         session,
-        spaces: HashSet::new(),
+        shared,
+        account: seat.account.clone(),
+        closing: seat.closing.subscribe(),
         told: HashMap::new(),
     };
+    let inbox = Inbox::default();
     let heard = AtomicBool::new(false);
     let (requests, waiting) = mpsc::channel(WAITING_REQUESTS);
-    // Only `run` ends the connection. Reading is stopped with it, work on the database is never stopped halfway.
     let ended = tokio::select! {
         never = read(incoming, requests, &heard) => match never {},
-        ended = device.run(waiting, notes, &heard) => ended,
+        never = hear(notes, session, &inbox, &seat.closing) => match never {},
+        ended = device.run(waiting, &inbox, &heard) => ended,
     };
     let Err(end) = ended;
     let (code, reason) = match end {
         End::Left => return,
-        End::Close(code, reason) => (code, reason),
+        End::Close(closing) => closing,
+        // What the person may do changed while their request was being done. The device asks again.
+        End::Failed(Error::Refused) => {
+            tracing::warn!("refused by the database halfway: the connection is closed");
+            AGAIN
+        }
         End::Failed(error) => {
             tracing::error!("a connection failed: {error}");
             (close_code::ERROR, "connect again")
         }
     };
-    let close = CloseFrame {
+    let last = Message::Close(Some(CloseFrame {
         code,
         reason: reason.into(),
-    };
+    }));
     // It is over whether or not the device hears it.
-    let _ = device.put(Message::Close(Some(close))).await;
+    let _ = time::timeout(LAST_WORDS, device.socket.send(last)).await;
 }
 
 /// Reads what the device sends, which also answers its pings, and notes that it was heard. What ends the connection
 /// waits its turn behind the requests that came before.
 async fn read(
     mut incoming: SplitStream<WebSocket>,
-    requests: mpsc::Sender<Result<FromDevice, End>>,
+    requests: mpsc::Sender<Result<Queued, End>>,
     heard: &AtomicBool,
 ) -> Infallible {
     loop {
@@ -107,42 +192,82 @@ async fn read(
         heard.store(true, Ordering::Relaxed);
         let request = match frame {
             Some(Ok(Message::Text(text))) => serde_json::from_str(&text)
-                .map_err(|_| End::Close(close_code::POLICY, "not a message of the protocol")),
+                .map(admit)
+                .map_err(|_| End::Close((close_code::POLICY, "not a message of the protocol"))),
             Some(Ok(Message::Ping(_) | Message::Pong(_))) => continue,
-            Some(Ok(Message::Binary(_))) => Err(End::Close(close_code::UNSUPPORTED, "text only")),
+            Some(Ok(Message::Binary(_))) => Err(End::Close((close_code::UNSUPPORTED, "text only"))),
             Some(Ok(Message::Close(_)) | Err(_)) | None => Err(End::Left),
         };
         let last = request.is_err();
         // Sending fails only when `run` is over, and then this is stopped too.
         if requests.send(request).await.is_err() || last {
-            std::future::pending::<()>().await;
+            future::pending::<()>().await;
         }
     }
+}
+
+/// Takes every change as it comes, whatever the device is busy with, and says when the connection has to end: the
+/// session is closed or over, or what the person is in a space changed.
+async fn hear(
+    mut notes: broadcast::Receiver<Note>,
+    session: Session,
+    inbox: &Inbox,
+    closing: &watch::Sender<Option<Closing>>,
+) -> Infallible {
+    let over = time::sleep(session.lasts);
+    let mut over = std::pin::pin!(over);
+    let why = loop {
+        let note = tokio::select! {
+            note = notes.recv() => note,
+            () = &mut over => break (close_code::POLICY, "the session is over"),
+        };
+        // Changes were lost.
+        let Ok(note) = note else { break AGAIN };
+        match note {
+            Note::Session { session: closed } if closed == session.id => {
+                break (close_code::POLICY, "the session is closed");
+            }
+            Note::Membership { account } if account == session.account => break AGAIN,
+            note => {
+                if lock(&inbox.news).hear(note, session.account) {
+                    inbox.some.notify_one();
+                }
+            }
+        }
+    };
+    close(closing, why);
+    future::pending().await
+}
+
+/// Waits for a turn of the account in the database.
+async fn turn(account: &Account) -> SemaphorePermit<'_> {
+    account.turns.acquire().await.expect("it is never closed")
 }
 
 impl Device {
     async fn run(
         &mut self,
-        mut requests: mpsc::Receiver<Result<FromDevice, End>>,
-        mut notes: broadcast::Receiver<Note>,
+        mut requests: mpsc::Receiver<Result<Queued, End>>,
+        inbox: &Inbox,
         heard: &AtomicBool,
     ) -> Result<Infallible, End> {
-        let over = time::sleep(self.session.lasts);
         let first = time::timeout(HELLO_WITHIN, requests.recv()).await;
         self.hello(first.ok().flatten().ok_or(End::Left)??).await?;
-        self.welcome().await?;
+        self.welcome(inbox).await?;
         let mut ping = time::interval_at(Instant::now() + PING_EVERY, PING_EVERY);
         ping.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let mut unanswered = 0;
-        let mut over = std::pin::pin!(over);
         loop {
+            self.still()?;
             tokio::select! {
-                request = requests.recv() => self.answer(request.ok_or(End::Left)??).await?,
-                note = notes.recv() => match note {
-                    Ok(note) => self.tell(note).await?,
-                    // Changes were lost, or this device fell too far behind.
-                    Err(_) => return Err(End::Close(close_code::RESTART, "connect again")),
-                },
+                // The top of the loop says why.
+                _ = self.closing.changed() => {}
+                request = requests.recv() => {
+                    let request = request.ok_or(End::Left)??;
+                    self.still()?;
+                    self.answer(request).await?;
+                }
+                () = inbox.some.notified() => self.pass_on(inbox).await?,
                 _ = ping.tick() => {
                     if heard.swap(false, Ordering::Relaxed) {
                         unanswered = 0;
@@ -153,15 +278,38 @@ impl Device {
                     unanswered += 1;
                     self.put(Message::Ping(Bytes::new())).await?;
                 }
-                () = &mut over => return Err(End::Close(close_code::POLICY, "the session is over")),
             }
         }
     }
 
+    /// Fails once the connection has to end.
+    fn still(&self) -> Result<(), End> {
+        match *self.closing.borrow() {
+            Some(why) => Err(End::Close(why)),
+            None => Ok(()),
+        }
+    }
+
     async fn put(&mut self, message: Message) -> Result<(), End> {
-        match time::timeout(PATIENCE, self.socket.send(message)).await {
-            Ok(Ok(())) => Ok(()),
-            _ => Err(End::Left),
+        self.still()?;
+        let closing = &mut self.closing;
+        let why = async {
+            let why = closing
+                .wait_for(Option::is_some)
+                .await
+                .ok()
+                .and_then(|why| *why);
+            match why {
+                Some(why) => why,
+                None => future::pending().await,
+            }
+        };
+        tokio::select! {
+            sent = time::timeout(PATIENCE, self.socket.send(message)) => match sent {
+                Ok(Ok(())) => Ok(()),
+                _ => Err(End::Left),
+            },
+            why = why => Err(End::Close(why)),
         }
     }
 
@@ -170,26 +318,38 @@ impl Device {
         self.put(Message::Text(text.into())).await
     }
 
-    async fn hello(&mut self, first: FromDevice) -> Result<(), End> {
+    async fn hello(&mut self, first: Queued) -> Result<(), End> {
         match first {
-            FromDevice::Hello { protocol } if protocol >= VERSION => Ok(()),
-            FromDevice::Hello { .. } => {
+            Queued::Request(FromDevice::Hello { protocol }) if protocol >= VERSION => Ok(()),
+            Queued::Request(FromDevice::Hello { .. }) => {
                 let refused = ToDevice::Refused {
                     asked: Asked::Hello,
                     why: Refusal::Outdated,
                 };
                 self.send(&refused).await?;
-                Err(End::Close(close_code::POLICY, "update the app"))
+                Err(End::Close((close_code::POLICY, "update the app")))
             }
-            _ => Err(End::Close(close_code::POLICY, "hello comes first")),
+            _ => Err(End::Close((close_code::POLICY, "hello comes first"))),
         }
     }
 
-    async fn welcome(&mut self) -> Result<(), End> {
+    async fn welcome(&mut self, inbox: &Inbox) -> Result<(), End> {
         let account = self.session.account;
-        let spaces = self.db.spaces(account).await?;
-        self.spaces = spaces.iter().map(|space| space.id).collect();
-        let mut rest = self.db.summaries(account).await?;
+        let (spaces, mut rest) = loop {
+            self.still()?;
+            let all = async {
+                let _turn = turn(&self.account).await;
+                let spaces = self.db.spaces(account).await?;
+                // Before the list is read, so that no change after it is taken for somebody else's.
+                lock(&inbox.news).spaces = spaces.iter().map(|space| space.id).collect();
+                Ok::<_, Error>((spaces, self.db.summaries(account).await?))
+            };
+            match all.await {
+                Ok(all) => break all,
+                Err(Error::Busy) => time::sleep(BUSY_AGAIN).await,
+                Err(error) => return Err(error.into()),
+            }
+        };
         self.told = rest.iter().map(|c| (c.id, c.last)).collect();
         loop {
             let later = rest.split_off(rest.len().min(WELCOME_PART));
@@ -208,74 +368,94 @@ impl Device {
         }
     }
 
-    async fn answer(&mut self, request: FromDevice) -> Result<(), End> {
+    async fn answer(&mut self, queued: Queued) -> Result<(), End> {
         let account = self.session.account;
+        let request = match queued {
+            Queued::Request(request) => request,
+            Queued::TooLong(asked) => {
+                let why = Refusal::TooLong;
+                return self.send(&ToDevice::Refused { asked, why }).await;
+            }
+        };
+        if !self
+            .account
+            .may_ask(matches!(request, FromDevice::Start { .. }))
+        {
+            let refused = ToDevice::Refused {
+                asked: asked(&request),
+                why: Refusal::Later,
+            };
+            return self.send(&refused).await;
+        }
+        let asked = asked(&request);
         match request {
-            FromDevice::Hello { .. } => Err(End::Close(close_code::POLICY, "hello comes once")),
+            FromDevice::Hello { .. } => Err(End::Close((close_code::POLICY, "hello comes once"))),
             FromDevice::Read {
                 conversation,
                 after,
-            } => match self.db.read(account, conversation, after.max(0)).await {
-                Ok(page) => {
-                    // Up to the end: what it holds now need not be sent again by itself.
-                    if !page.more
-                        && let Some(last) = page.events.last()
-                        && let Some(told) = self.told.get_mut(&conversation)
-                    {
-                        *told = last.n.max(*told);
+            } => {
+                let page = {
+                    let _turn = turn(&self.account).await;
+                    self.db.read(account, conversation, after.max(0)).await
+                };
+                match page {
+                    Ok(page) => {
+                        // Up to the end: what it holds now need not be sent again by itself.
+                        if !page.more
+                            && let Some(last) = page.events.last()
+                            && let Some(told) = self.told.get_mut(&conversation)
+                        {
+                            *told = last.n.max(*told);
+                        }
+                        let events = ToDevice::Events {
+                            conversation,
+                            events: page.events,
+                            draft: page.draft,
+                            more: page.more,
+                        };
+                        self.send(&events).await
                     }
-                    let events = ToDevice::Events {
-                        conversation,
-                        events: page.events,
-                        draft: page.draft,
-                        more: page.more,
-                    };
-                    self.send(&events).await
+                    Err(error) => self.refuse(asked, error).await,
                 }
-                Err(error) => {
-                    self.refuse(Asked::Conversation { conversation }, error)
-                        .await
-                }
-            },
+            }
             FromDevice::Start {
                 conversation,
                 space,
                 title,
                 reach,
             } => {
-                let started = self
-                    .db
-                    .start(account, conversation, space, &title, reach)
-                    .await;
+                let started = {
+                    let _turn = turn(&self.account).await;
+                    self.db
+                        .start(account, conversation, space, &title, reach)
+                        .await
+                };
                 match started {
                     Ok(()) => self.send(&ToDevice::Started { conversation }).await,
-                    Err(error) => {
-                        self.refuse(Asked::Conversation { conversation }, error)
-                            .await
-                    }
+                    Err(error) => self.refuse(asked, error).await,
                 }
             }
             FromDevice::Say {
                 conversation,
                 message,
                 text,
-            } => match self.db.say(account, conversation, message, &text).await {
-                Ok(n) => {
-                    let taken = ToDevice::Taken {
-                        conversation,
-                        message,
-                        n,
-                    };
-                    self.send(&taken).await
+            } => {
+                let said = {
+                    let _turn = turn(&self.account).await;
+                    self.db.say(account, conversation, message, &text).await
+                };
+                match said {
+                    Ok(n) => {
+                        let taken = ToDevice::Taken {
+                            conversation,
+                            message,
+                            n,
+                        };
+                        self.send(&taken).await
+                    }
+                    Err(error) => self.refuse(asked, error).await,
                 }
-                Err(error) => {
-                    let asked = Asked::Message {
-                        conversation,
-                        message,
-                    };
-                    self.refuse(asked, error).await
-                }
-            },
+            }
         }
     }
 
@@ -289,32 +469,38 @@ impl Device {
         self.send(&ToDevice::Refused { asked, why }).await
     }
 
-    /// Passes a change on to the device, if it concerns what its person may see.
-    async fn tell(&mut self, note: Note) -> Result<(), End> {
+    /// Passes on one of the changes gathered. When the database has no room it is tried again: that says nothing
+    /// against this connection.
+    async fn pass_on(&mut self, inbox: &Inbox) -> Result<(), End> {
+        let job = {
+            let mut news = lock(&inbox.news);
+            let job = news.next();
+            if !news.is_empty() {
+                inbox.some.notify_one();
+            }
+            job
+        };
+        let Some(job) = job else { return Ok(()) };
+        match self.tell(job, inbox).await {
+            Err(End::Failed(Error::Busy)) => {
+                time::sleep(BUSY_AGAIN).await;
+                lock(&inbox.news).again(job);
+                inbox.some.notify_one();
+                Ok(())
+            }
+            done => done,
+        }
+    }
+
+    async fn tell(&mut self, job: Job, inbox: &Inbox) -> Result<(), End> {
         let account = self.session.account;
-        match note {
-            Note::Event { conversation } if self.told.contains_key(&conversation) => {
-                self.events(conversation).await
-            }
-            Note::Piece { conversation, from } if self.told.contains_key(&conversation) => {
-                match self.db.piece_at(account, conversation, from).await {
-                    Ok(Some(piece)) => {
-                        let piece = ToDevice::Piece {
-                            conversation,
-                            piece,
-                        };
-                        self.send(&piece).await
-                    }
-                    // The answer is over, or the conversation is gone: another change says so.
-                    Ok(None) | Err(Error::No(_)) => Ok(()),
-                    Err(error) => Err(error.into()),
-                }
-            }
-            Note::Conversation {
-                space,
-                conversation,
-            } if self.spaces.contains(&space) || self.told.contains_key(&conversation) => {
-                match self.db.summary(account, conversation).await? {
+        match job {
+            Job::Changed(conversation) => {
+                let summary = {
+                    let _turn = turn(&self.account).await;
+                    self.db.summary(account, conversation).await?
+                };
+                match summary {
                     Some(summary) => {
                         self.told.entry(conversation).or_insert(summary.last);
                         let changed = ToDevice::Changed {
@@ -325,14 +511,32 @@ impl Device {
                     None => self.gone(conversation).await,
                 }
             }
-            // The next `Welcome` says what is so now.
-            Note::Membership { account: whose } if whose == account => {
-                Err(End::Close(close_code::RESTART, "connect again"))
+            Job::Events(conversation) => self.events(conversation).await,
+            Job::Piece(conversation, message, from, upto) => {
+                if !self.told.contains_key(&conversation) {
+                    return Ok(());
+                }
+                let key = (conversation, message, from, upto);
+                let read = async {
+                    let _turn = turn(&self.account).await;
+                    self.db
+                        .pieces(account, conversation, message, from, upto)
+                        .await
+                };
+                match self.shared.piece(key, read).await {
+                    // It may have been closed to the person while it was read, perhaps by somebody else.
+                    Ok(Some(piece)) if !lock(&inbox.news).is_changed(conversation) => {
+                        let piece = ToDevice::Piece {
+                            conversation,
+                            piece,
+                        };
+                        self.send(&piece).await
+                    }
+                    // The answer is over, or the conversation is gone: another change says so.
+                    Ok(_) | Err(Error::No(_)) => Ok(()),
+                    Err(error) => Err(error.into()),
+                }
             }
-            Note::Session { session } if session == self.session.id => {
-                Err(End::Close(close_code::POLICY, "the session is closed"))
-            }
-            _ => Ok(()),
         }
     }
 
@@ -342,11 +546,13 @@ impl Device {
             return Ok(());
         };
         loop {
-            let page = match self
-                .db
-                .read(self.session.account, conversation, after)
-                .await
-            {
+            let page = {
+                let _turn = turn(&self.account).await;
+                self.db
+                    .read(self.session.account, conversation, after)
+                    .await
+            };
+            let page = match page {
                 Ok(page) => page,
                 Err(Error::No(_)) => return self.gone(conversation).await,
                 Err(error) => return Err(error.into()),
@@ -375,5 +581,36 @@ impl Device {
             Some(_) => self.send(&ToDevice::Gone { conversation }).await,
             None => Ok(()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vera_protocol::{MessageId, Reach, SpaceId};
+
+    #[test]
+    fn what_is_too_long_is_not_kept_while_it_waits() {
+        let (conversation, message) = (ConversationId::new(), MessageId::new());
+        let say = |length| FromDevice::Say {
+            conversation,
+            message,
+            text: "a".repeat(length),
+        };
+        let longest = say(LONGEST_MESSAGE);
+        assert_eq!(admit(longest.clone()), Queued::Request(longest));
+        let refused = Queued::TooLong(Asked::Message {
+            conversation,
+            message,
+        });
+        assert_eq!(admit(say(LONGEST_MESSAGE + 1)), refused);
+        let start = FromDevice::Start {
+            conversation,
+            space: SpaceId::new(),
+            title: "à".repeat(LONGEST_TITLE + 1),
+            reach: Reach::Private,
+        };
+        let refused = Queued::TooLong(Asked::Conversation { conversation });
+        assert_eq!(admit(start), refused);
     }
 }

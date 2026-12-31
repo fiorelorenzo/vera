@@ -9,6 +9,7 @@ mod conversations;
 #[path = "../tests/it/fresh.rs"]
 mod fresh;
 mod notes;
+mod openings;
 mod people;
 mod roles;
 mod rotation;
@@ -29,9 +30,10 @@ pub use secrets::{Deed, RECORD_PAGE, Record, Secret, SecretId};
 pub use sessions::{Session, SessionId};
 pub use sqlx::postgres::PgConnectOptions;
 use sqlx::{ConnectOptions, PgPool, Postgres, Transaction, postgres::PgPoolOptions};
+use std::time::Duration;
 pub use tokens::{Grant, LONGEST_TOKEN, Thing, TokenId, TokenInfo};
-use vera_domain::access::{self, Action};
-use vera_protocol::{AccountId, Reach, Refusal, Role};
+use vera_domain::access::{self, Action, Who};
+use vera_protocol::{AccountId, Reach, Refusal};
 
 /// The tests of this crate use their own address like any other program.
 #[cfg(test)]
@@ -46,9 +48,7 @@ pub enum Error {
     #[error("not allowed here")]
     Refused,
     /// A role of the server exists with more power than it may have.
-    #[error(
-        "the role {0} of the database is a superuser, passes the rules of the tables or belongs to another role"
-    )]
+    #[error("the role {0} of the database has more power than it may have")]
     Role(&'static str),
     /// No connection came free in time. The same request can be made again.
     #[error("the database is busy")]
@@ -88,12 +88,12 @@ impl From<sqlx::Error> for Error {
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
 /// The first wall: [`access::allows`]. The tests of the second one take it down, to see that it holds alone.
-fn may(role: Option<Role>, author: bool, reach: Reach, action: Action) -> bool {
+fn may(who: Who, reach: Reach, action: Action) -> bool {
     #[cfg(test)]
     if walls::FIRST_IS_DOWN.get() {
         return true;
     }
-    access::allows(role, author, reach, action)
+    access::allows(who, reach, action)
 }
 
 /// The passwords of the three roles that log in.
@@ -106,7 +106,8 @@ pub struct Passwords {
 
 /// Makes the roles and brings the tables up to date. `admin` may create roles; the server never uses it.
 pub async fn migrate(admin: &PgConnectOptions, passwords: &Passwords) -> Result<()> {
-    let mut db = admin.connect().await?;
+    // Our own client would log the statements that set the passwords.
+    let mut db = admin.clone().disable_statement_logging().connect().await?;
     roles::set_up(&mut db, passwords).await?;
     sqlx::migrate!().run(&mut db).await?;
     Ok(())
@@ -128,6 +129,8 @@ impl Database {
         let pool = |role, password: &str, most| {
             PgPoolOptions::new()
                 .max_connections(most)
+                // Past this a request is told to come back later.
+                .acquire_timeout(Duration::from_secs(10))
                 .connect_with(place.clone().username(role).password(password))
         };
         Ok(Self {

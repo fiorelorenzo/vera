@@ -2,7 +2,7 @@
 
 use crate::{Database, Error, Result, may, words::Word};
 use sqlx::{PgConnection, types::Uuid};
-use vera_domain::access::Action;
+use vera_domain::access::{Action, Who};
 use vera_protocol::{
     AccountId, AgentId, Author, ConversationId, Ending, Event, LONGEST_MESSAGE, LONGEST_TITLE,
     MessageId, Piece, Reach, Refusal, Role, SpaceId, Summary, What,
@@ -23,8 +23,7 @@ pub struct Page {
 
 /// A conversation as the account of a transaction stands to it.
 pub(crate) struct Standing {
-    role: Option<Role>,
-    author: bool,
+    who: Who,
     reach: Reach,
     last: i64,
     writing: Option<Uuid>,
@@ -32,7 +31,7 @@ pub(crate) struct Standing {
 
 impl Standing {
     pub(crate) fn may(&self, action: Action) -> bool {
-        may(self.role, self.author, self.reach, action)
+        may(self.who, self.reach, action)
     }
 }
 
@@ -40,6 +39,7 @@ impl Standing {
 struct StandingRow {
     role: Option<String>,
     author: bool,
+    opened: bool,
     reach: String,
     last: i64,
     writing: Option<Uuid>,
@@ -51,7 +51,8 @@ pub(crate) async fn standing(
     conversation: ConversationId,
 ) -> Result<Standing> {
     let found: Option<StandingRow> = sqlx::query_as(
-        "select my_role(space_id) as role, author_id = me() as author, reach, last, writing
+        "select my_role(space_id) as role, coalesce(author_id = me(), false) as author, opened_to_me(id) as opened,
+             reach, last, writing
          from conversation where id = $1",
     )
     .bind(conversation.0)
@@ -59,8 +60,11 @@ pub(crate) async fn standing(
     .await?;
     let found = found.ok_or(Error::No(Refusal::Unknown))?;
     let standing = Standing {
-        role: found.role.as_deref().map(Role::read).transpose()?,
-        author: found.author,
+        who: Who {
+            role: found.role.as_deref().map(Role::read).transpose()?,
+            author: found.author,
+            opened: found.opened,
+        },
         reach: Reach::read(&found.reach)?,
         last: found.last,
         writing: found.writing,
@@ -92,12 +96,14 @@ pub(crate) async fn append(
     conversation: ConversationId,
     what: &What,
 ) -> Result<i64> {
-    let n: i64 = sqlx::query_scalar(
+    // No row when the person was removed since the conversation was held: the rules of the database see it at once.
+    let n: Option<i64> = sqlx::query_scalar(
         "update conversation set last = last + 1, at = clock_timestamp() where id = $1 returning last",
     )
     .bind(conversation.0)
-    .fetch_one(&mut *tx)
+    .fetch_optional(&mut *tx)
     .await?;
+    let n = n.ok_or(Error::Refused)?;
     let (word, message, author, text, how) = match what {
         What::Said {
             message,
@@ -187,23 +193,37 @@ pub(crate) fn fits(text: &str) -> Result<()> {
     }
 }
 
-/// Whether the person has started this conversation in this space. An id that is somebody else's, or that is theirs
-/// somewhere else, is refused; one that they cannot see looks free.
+/// Whether the person has started this conversation in this space and still sees it. An id that is somebody else's,
+/// or that is theirs somewhere else, is refused; one that they cannot see looks free.
 async fn started(
     tx: &mut PgConnection,
     conversation: ConversationId,
     space: SpaceId,
 ) -> Result<bool> {
-    let same: Option<bool> = sqlx::query_scalar(
-        "select author_id = me() and space_id = $2 from conversation where id = $1",
+    let found: Option<(String, bool, bool, String)> = sqlx::query_as(
+        "select m.role, coalesce(c.author_id = me(), false), c.space_id = $2, c.reach
+         from conversation c join membership m on m.space_id = c.space_id and m.account_id = me()
+         where c.id = $1",
     )
     .bind(conversation.0)
     .bind(space.0)
     .fetch_optional(tx)
     .await?;
-    match same {
-        Some(false) => Err(Error::No(Refusal::Unknown)),
-        found => Ok(found.is_some()),
+    let Some((role, author, here, reach)) = found else {
+        return Ok(false);
+    };
+    let who = Who {
+        role: Some(Role::read(&role)?),
+        author,
+        opened: false,
+    };
+    if !may(who, Reach::read(&reach)?, Action::Read) {
+        return Ok(false);
+    }
+    if author && here {
+        Ok(true)
+    } else {
+        Err(Error::No(Refusal::Unknown))
     }
 }
 
@@ -259,6 +279,7 @@ struct SummaryRow {
     last: i64,
     at_ms: i64,
     author: bool,
+    opened: bool,
     role: String,
 }
 
@@ -266,8 +287,12 @@ impl SummaryRow {
     /// The summary, when the person may see it.
     fn summary(self) -> Result<Option<Summary>> {
         let reach = Reach::read(&self.reach)?;
-        let role = Role::read(&self.role)?;
-        if !may(Some(role), self.author, reach, Action::Read) {
+        let who = Who {
+            role: Some(Role::read(&self.role)?),
+            author: self.author,
+            opened: self.opened,
+        };
+        if !may(who, reach, Action::Read) {
             return Ok(None);
         }
         Ok(Some(Summary {
@@ -285,7 +310,8 @@ macro_rules! summaries {
     ($rest:literal) => {
         concat!(
             "select c.id, c.space_id, c.title, c.reach, c.last, (extract(epoch from c.at) * 1000)::bigint as at_ms,
-                 c.author_id = me() as author, m.role
+                 coalesce(c.author_id = me(), false) as author,
+                 case when m.role = 'guest' then opened_to_me(c.id) else false end as opened, m.role
              from conversation c join membership m on m.space_id = c.space_id and m.account_id = me() ",
             $rest
         )
@@ -317,7 +343,12 @@ impl Database {
             .await?;
         let role = role.as_deref().map(Role::read).transpose()?;
         // Its author may write in it whatever its reach, so this is the question of who may start one here.
-        if !may(role, true, reach, Action::Write) {
+        let who = Who {
+            role,
+            author: true,
+            opened: false,
+        };
+        if !may(who, reach, Action::Write) {
             let why = match role {
                 Some(_) => Refusal::NotAllowed,
                 None => Refusal::Unknown,

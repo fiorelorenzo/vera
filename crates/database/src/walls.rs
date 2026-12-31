@@ -17,21 +17,26 @@ thread_local! {
 }
 
 struct Story {
+    /// Owner, administrator, member and two guests of one team, and somebody of another team where Sara is too.
     luca: AccountId,
+    anna: AccountId,
     sara: AccountId,
-    paolo: AccountId,
     giulia: AccountId,
-    /// Luca's team, with Sara as a member and Giulia as a guest.
+    marco: AccountId,
+    paolo: AccountId,
     north: SpaceId,
-    /// In Luca's team: his alone, the team's, and opened to guests.
+    /// Luca's in his team: his alone, the team's, shown to Giulia, and shown to Marco.
     private: ConversationId,
     team: ConversationId,
-    opened: ConversationId,
-    /// In Paolo's team, where Sara is too.
+    shown: ConversationId,
+    theirs: ConversationId,
+    /// Sara's alone, in Luca's team.
+    hers: ConversationId,
+    /// In Paolo's team.
     other: ConversationId,
-    /// Being written in the private and in the opened one.
+    /// Being written in the private one and in the one shown to Giulia.
     hidden: MessageId,
-    shown: MessageId,
+    visible: MessageId,
 }
 
 async fn story(db: &Database) -> Story {
@@ -40,12 +45,16 @@ async fn story(db: &Database) -> Story {
         db.open_account(name, &email).await.unwrap().0
     };
     let luca = open("Luca").await;
+    let anna = open("Anna").await;
     let sara = open("Sara").await;
-    let paolo = open("Paolo").await;
     let giulia = open("Giulia").await;
+    let marco = open("Marco").await;
+    let paolo = open("Paolo").await;
     let north = db.make_team(luca, "Studio Nord").await.unwrap();
+    db.join(north, anna, Role::Admin).await.unwrap();
     db.join(north, sara, Role::Member).await.unwrap();
     db.join(north, giulia, Role::Guest).await.unwrap();
+    db.join(north, marco, Role::Guest).await.unwrap();
     let riva = db.make_team(paolo, "Officina Riva").await.unwrap();
     db.join(riva, sara, Role::Member).await.unwrap();
 
@@ -61,8 +70,12 @@ async fn story(db: &Database) -> Story {
     };
     let private = start(luca, north, Reach::Private).await;
     let team = start(luca, north, Reach::Space).await;
-    let opened = start(luca, north, Reach::Opened).await;
+    let shown = start(luca, north, Reach::Space).await;
+    let theirs = start(luca, north, Reach::Space).await;
+    let hers = start(sara, north, Reach::Private).await;
     let other = start(paolo, riva, Reach::Space).await;
+    db.open_to(luca, shown, giulia).await.unwrap();
+    db.open_to(luca, theirs, marco).await.unwrap();
     let answer = async |conversation| {
         let message = MessageId::new();
         db.begin(luca, conversation, message, AgentId::new())
@@ -78,16 +91,20 @@ async fn story(db: &Database) -> Story {
     };
     Story {
         luca,
+        anna,
         sara,
-        paolo,
         giulia,
+        marco,
+        paolo,
         north,
         private,
         team,
-        opened,
+        shown,
+        theirs,
+        hers,
         other,
         hidden: answer(private).await,
-        shown: answer(opened).await,
+        visible: answer(shown).await,
     }
 }
 
@@ -99,56 +116,78 @@ fn refused<T: Debug>(result: Result<T>) {
     );
 }
 
+async fn listed(db: &Database, who: AccountId) -> Vec<ConversationId> {
+    let mut ids: Vec<_> = db
+        .summaries(who)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|c| c.id)
+        .collect();
+    ids.sort();
+    ids
+}
+
+fn sorted(mut ids: Vec<ConversationId>) -> Vec<ConversationId> {
+    ids.sort();
+    ids
+}
+
+/// Nothing of it: not read, not written in, not heard of.
+async fn shut(db: &Database, who: AccountId, conversation: ConversationId) {
+    refused(db.read(who, conversation, 0).await);
+    refused(db.pieces(who, conversation, MessageId::new(), 0, 0).await);
+    refused(db.say(who, conversation, MessageId::new(), "Io").await);
+    assert_eq!(db.summary(who, conversation).await.unwrap(), None);
+}
+
 /// Everything here holds with either wall alone.
 async fn nobody_crosses(db: &Database, s: &Story) {
-    let listed = async |who| {
-        let mut ids: Vec<_> = db
-            .summaries(who)
-            .await
-            .unwrap()
-            .into_iter()
-            .map(|c| c.id)
-            .collect();
-        ids.sort();
-        ids
+    let lists = async || {
+        let expected = [
+            (s.luca, vec![s.private, s.team, s.shown, s.theirs]),
+            (s.anna, vec![s.team, s.shown, s.theirs]),
+            (s.sara, vec![s.team, s.shown, s.theirs, s.hers, s.other]),
+            (s.giulia, vec![s.shown]),
+            (s.marco, vec![s.theirs]),
+            (s.paolo, vec![s.other]),
+        ];
+        for (who, expected) in expected {
+            assert_eq!(listed(db, who).await, sorted(expected));
+        }
     };
-    let sorted = |mut ids: Vec<ConversationId>| {
-        ids.sort();
-        ids
-    };
-    assert_eq!(
-        listed(s.luca).await,
-        sorted(vec![s.private, s.team, s.opened])
-    );
-    assert_eq!(
-        listed(s.sara).await,
-        sorted(vec![s.team, s.opened, s.other])
-    );
-    assert_eq!(listed(s.paolo).await, [s.other]);
-    assert_eq!(listed(s.giulia).await, [s.opened]);
+    lists().await;
+    for (who, spaces) in [(s.sara, 3), (s.anna, 2), (s.giulia, 2), (s.paolo, 2)] {
+        assert_eq!(db.spaces(who).await.unwrap().len(), spaces);
+    }
 
     for (who, conversation) in [
         (s.sara, s.private),
         (s.paolo, s.private),
         (s.paolo, s.team),
-        (s.paolo, s.opened),
+        (s.paolo, s.shown),
         (s.luca, s.other),
+        (s.luca, s.hers),
+        (s.anna, s.private),
+        (s.anna, s.hers),
         (s.giulia, s.private),
         (s.giulia, s.team),
+        (s.giulia, s.theirs),
+        (s.giulia, s.hers),
         (s.giulia, s.other),
+        (s.marco, s.shown),
+        (s.marco, s.team),
     ] {
-        refused(db.read(who, conversation, 0).await);
-        refused(db.piece_at(who, conversation, 0).await);
-        refused(db.say(who, conversation, MessageId::new(), "Io").await);
-        assert_eq!(db.summary(who, conversation).await.unwrap(), None);
+        shut(db, who, conversation).await;
     }
-    // The guest reads what was opened and does nothing else there.
-    let page = db.read(s.giulia, s.opened, 0).await.unwrap();
+    // A guest reads what was shown to them, and does nothing else there.
+    let page = db.read(s.giulia, s.shown, 0).await.unwrap();
     assert_eq!(page.draft.unwrap().text, "Quarantotto");
     for (who, conversation, message) in [
-        (s.giulia, s.opened, s.shown),
-        (s.paolo, s.opened, s.shown),
+        (s.giulia, s.shown, s.visible),
+        (s.paolo, s.shown, s.visible),
         (s.sara, s.private, s.hidden),
+        (s.anna, s.private, s.hidden),
     ] {
         let piece = Piece {
             message,
@@ -172,8 +211,26 @@ async fn nobody_crosses(db: &Database, s: &Story) {
                 .await,
         );
     }
+
+    // Only who may write shows a conversation to a guest, never somebody else's private one.
+    for (who, conversation, guest) in [
+        (s.sara, s.private, s.giulia),
+        (s.anna, s.private, s.giulia),
+        (s.luca, s.hers, s.giulia),
+        (s.giulia, s.shown, s.marco),
+        (s.paolo, s.shown, s.marco),
+    ] {
+        refused(db.open_to(who, conversation, guest).await);
+    }
+    // Nor does anybody else take it back.
+    for who in [s.marco, s.giulia, s.paolo] {
+        // Refused by the function, or nothing to delete for the database.
+        let _ = db.close_to(who, s.shown, s.giulia).await;
+    }
+    lists().await;
+
     // Nothing got in, and what is allowed still works.
-    for conversation in [s.private, s.opened] {
+    for conversation in [s.private, s.shown] {
         let page = db.read(s.luca, conversation, 0).await.unwrap();
         assert_eq!(page.events.len(), 2);
         assert_eq!(page.draft.unwrap().text, "Quarantotto");
@@ -181,6 +238,38 @@ async fn nobody_crosses(db: &Database, s: &Story) {
     db.say(s.sara, s.team, MessageId::new(), "Ci sono")
         .await
         .unwrap();
+    // His own private one he may show; taken back, it is shut again.
+    db.open_to(s.luca, s.private, s.giulia).await.unwrap();
+    db.read(s.giulia, s.private, 0).await.unwrap();
+    db.close_to(s.luca, s.private, s.giulia).await.unwrap();
+    shut(db, s.giulia, s.private).await;
+
+    // A guest who leaves and comes back finds nothing shown to them any more.
+    db.remove(s.north, s.giulia).await.unwrap();
+    db.join(s.north, s.giulia, Role::Guest).await.unwrap();
+    assert_eq!(listed(db, s.giulia).await, []);
+    shut(db, s.giulia, s.shown).await;
+
+    // Who leaves sees nothing from that moment, what they wrote included.
+    db.remove(s.north, s.sara).await.unwrap();
+    assert_eq!(listed(db, s.sara).await, [s.other]);
+    for conversation in [s.hers, s.team, s.shown, s.private] {
+        shut(db, s.sara, conversation).await;
+    }
+    // Nor does the same request as before say that it is still there.
+    refused(
+        db.start(
+            s.sara,
+            s.hers,
+            s.north,
+            "Il catalogo di primavera",
+            Reach::Private,
+        )
+        .await,
+    );
+    for who in [s.luca, s.anna] {
+        shut(db, who, s.hers).await;
+    }
 }
 
 #[tokio::test]

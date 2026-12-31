@@ -5,8 +5,11 @@
 
 mod device;
 mod hub;
+mod news;
+mod shared;
 
 pub use hub::Hub;
+pub use shared::Shared;
 
 use crate::App;
 use axum::{
@@ -35,8 +38,14 @@ pub async fn connect(
         StatusCode::SERVICE_UNAVAILABLE
     })?;
     let session = session.ok_or(StatusCode::UNAUTHORIZED)?;
+    let seat = app
+        .shared
+        .seat(session, device::TOO_MANY)
+        .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
     Ok(upgrade
         .max_message_size(LARGEST)
         .max_frame_size(LARGEST)
-        .on_upgrade(move |socket| device::serve(socket, app.db, session, notes)))
+        // Most of what a device sends is small, and every connection holds one.
+        .read_buffer_size(16 * 1024)
+        .on_upgrade(move |socket| device::serve(socket, app.db, session, notes, app.shared, seat)))
 }

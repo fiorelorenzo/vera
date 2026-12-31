@@ -3,7 +3,7 @@
 
 use crate::{Database, Error, Result, may, rotation::sealing_key, words::Word};
 use sqlx::{PgConnection, types::Uuid};
-use vera_domain::access::Action;
+use vera_domain::access::{Action, Who};
 use vera_protocol::{AccountId, Reach, Refusal, Role, SpaceId};
 use vera_vault::{Keyring, Kind, MasterId, Owner, Place, Plain, Wrapped};
 
@@ -57,9 +57,18 @@ fn may_hold(
     match owner {
         Owner::Person(person) => {
             let role = (person == actor).then_some(Role::Owner);
-            may(role, true, Reach::Private, action)
+            may(who(role, true), Reach::Private, action)
         }
-        Owner::Space(_) => may(role, author, Reach::Space, action),
+        Owner::Space(_) => may(who(role, author), Reach::Space, action),
+    }
+}
+
+/// Nothing of the vault is opened to a guest.
+pub(crate) fn who(role: Option<Role>, author: bool) -> Who {
+    Who {
+        role,
+        author,
+        opened: false,
     }
 }
 

@@ -1,6 +1,6 @@
 //! The tokens of runners: given to one, naming what it may ask for, until an end or until taken back.
 
-use crate::{Database, Error, Result, SecretId, may};
+use crate::{Database, Error, Result, SecretId, may, secrets::who};
 use sqlx::types::Uuid;
 use std::time::Duration;
 use vera_domain::access::Action;
@@ -52,7 +52,7 @@ struct Row {
 /// A token is a private record of whoever gave it.
 fn may_hold(actor: AccountId, gave: Option<Uuid>, action: Action) -> bool {
     let role = gave.filter(|gave| *gave == actor.0).map(|_| Role::Owner);
-    may(role, true, Reach::Private, action)
+    may(who(role, true), Reach::Private, action)
 }
 
 impl Database {

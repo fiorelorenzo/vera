@@ -8,7 +8,10 @@ use crate::{
     conversations::{append, draft, first_of, fits, hold, standing},
 };
 use sqlx::{PgConnection, Postgres, Transaction};
-use vera_domain::access::Action;
+use vera_domain::{
+    access::Action,
+    conversation::{Outcome, fresh},
+};
 use vera_protocol::{
     AccountId, AgentId, Author, ConversationId, Ending, LONGEST_MESSAGE, MessageId, Piece, Refusal,
     What,
@@ -86,21 +89,22 @@ impl Database {
         .fetch_optional(&mut *tx)
         .await?;
         let have = have.unwrap_or(0).unsigned_abs();
-        if piece.from > have {
-            return Err(Error::No(Refusal::NotAllowed));
-        }
-        let fresh = usize::try_from(have - piece.from)
-            .ok()
-            .and_then(|known| piece.text.get(known..))
-            .filter(|fresh| !fresh.is_empty());
-        let Some(fresh) = fresh else { return Ok(()) };
-        if have + fresh.len() as u64 > LONGEST_MESSAGE as u64 {
+        let more = match fresh(have, piece) {
+            Ok(more) => more,
+            Err(Outcome::Known) => return Ok(()),
+            // A hole, also one in the middle of a character: the sender holds something else than what is here.
+            Err(_) => return Err(Error::No(Refusal::NotAllowed)),
+        };
+        if have + more.len() as u64 > LONGEST_MESSAGE as u64 {
             return Err(Error::No(Refusal::TooLong));
         }
-        sqlx::query("insert into draft (conversation_id, from_byte, text) values ($1, $2, $3)")
-            .bind(conversation.0)
-            .bind(have.cast_signed())
-            .bind(fresh)
+        sqlx::query(
+            "insert into draft (conversation_id, message_id, from_byte, text) values ($1, $2, $3, $4)",
+        )
+        .bind(conversation.0)
+        .bind(piece.message.0)
+        .bind(have.cast_signed())
+        .bind(more)
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
@@ -129,28 +133,36 @@ impl Database {
         Ok(n)
     }
 
-    /// The part of the answer being written that starts at byte `from`, while it is there.
-    pub async fn piece_at(
+    /// The text of an answer from byte `from` up to the end of the part that starts at byte `upto`, while the answer
+    /// is being written. Parts never change, so whoever may see the conversation reads the same.
+    pub async fn pieces(
         &self,
         me: AccountId,
         conversation: ConversationId,
+        message: MessageId,
         from: u64,
+        upto: u64,
     ) -> Result<Option<Piece>> {
         let mut tx = self.seen_by(me).await?;
         standing(&mut tx, conversation).await?;
-        let found: Option<(sqlx::types::Uuid, String)> = sqlx::query_as(
-            "select c.writing, d.text from draft d join conversation c on c.id = d.conversation_id
-             where d.conversation_id = $1 and d.from_byte = $2 and c.writing is not null",
+        let found: (Option<i64>, Option<String>) = sqlx::query_as(
+            "select min(from_byte), string_agg(text, '' order by from_byte) from draft
+             where conversation_id = $1 and message_id = $2 and from_byte between $3 and $4",
         )
         .bind(conversation.0)
+        .bind(message.0)
         .bind(from.cast_signed())
-        .fetch_optional(&mut *tx)
+        .bind(upto.cast_signed())
+        .fetch_one(&mut *tx)
         .await?;
-        Ok(found.map(|(message, text)| Piece {
-            message: MessageId(message),
-            from,
-            text,
-        }))
+        Ok(match found {
+            (Some(first), Some(text)) if first == from.cast_signed() => Some(Piece {
+                message,
+                from,
+                text,
+            }),
+            _ => None,
+        })
     }
 }
 

@@ -878,6 +878,32 @@ async fn a_conversation_of_ten_thousand_events_opens_from_the_copy() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_read_put_off_is_made_again_while_others_are_busy() {
+    let stand = Stand::new(1);
+    let talk = stand.talk("Sito");
+    let other = stand.talk("Catalogo");
+    let folder = Folder::new();
+    let device = start(&stand, &folder, "phone");
+    joined(&device, &mut List::of(&device), 2).await;
+    let mut page = Page::open(&device, talk);
+    // Written while the device is away, so that it has to ask, and the first time it is put off.
+    stand.world().unreachable = true;
+    stand.cut(None);
+    stand.said(talk, "eccomi");
+    stand.world().later_reads = 1;
+    stand.world().unreachable = false;
+    device.network_back();
+    let busy = stand.clone();
+    tokio::spawn(async move {
+        loop {
+            sleep(Duration::from_millis(200)).await;
+            busy.said(other, &"intanto ".repeat(100));
+        }
+    });
+    until("it has arrived", || page.texts() == ["eccomi"]).await;
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_slow_page_is_asked_for_once() {
     let stand = Stand::new(1);
     let talk = stand.talk("Lunga");
@@ -1129,4 +1155,57 @@ async fn an_app_nobody_looks_at_leaves_the_phone_asleep() {
         "{:?}",
         back.elapsed()
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_device_too_many_stays_away_until_somebody_looks_at_it_again() {
+    let stand = Stand::new(1);
+    let folder = Folder::new();
+    let device = start(&stand, &folder, "phone");
+    online(&device).await;
+    let connection = device.connection();
+    stand.world().dials = 0;
+    stand.put_out("phone");
+    until("it says why", || {
+        *connection.borrow() == Connection::TooManyDevices
+    })
+    .await;
+    // Being looked at already is not looking again, and being put away is not either.
+    sleep(Duration::from_secs(600)).await;
+    device.in_view(false);
+    sleep(Duration::from_secs(600)).await;
+    assert_eq!(stand.world().dials, 0);
+    device.in_view(true);
+    online(&device).await;
+    assert_eq!(stand.world().dials, 1);
+
+    // The system saying that the network is back is a reason to try too.
+    stand.put_out("phone");
+    until("it is away again", || {
+        *connection.borrow() == Connection::TooManyDevices
+    })
+    .await;
+    device.network_back();
+    online(&device).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_read_put_off_again_and_again_never_waits_more_than_a_minute() {
+    let stand = Stand::new(1);
+    let talk = stand.talk("Sito");
+    let folder = Folder::new();
+    let device = start(&stand, &folder, "phone");
+    joined(&device, &mut List::of(&device), 1).await;
+    let mut page = Page::open(&device, talk);
+    stand.world().unreachable = true;
+    stand.cut(None);
+    stand.said(talk, "eccomi");
+    stand.world().later_reads = 6;
+    stand.world().unreachable = false;
+    device.network_back();
+    let began = Instant::now();
+    until("it has arrived", || page.texts() == ["eccomi"]).await;
+    // Ten, twenty, forty seconds, and then a minute each time.
+    let taken = began.elapsed();
+    assert!(taken < Duration::from_secs(270), "{taken:?}");
 }

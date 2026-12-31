@@ -5003,6 +5003,7 @@ dependencies = [
  "tracing-subscriber",
  "uuid",
  "vera-database",
+ "vera-device",
  "vera-domain",
  "vera-protocol",
 ]

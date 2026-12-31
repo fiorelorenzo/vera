@@ -30,4 +30,5 @@ vera-protocol.workspace = true
 sqlx.workspace = true
 tokio-tungstenite.workspace = true
 uuid.workspace = true
+vera-device.workspace = true
 vera-domain.workspace = true

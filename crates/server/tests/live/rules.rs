@@ -7,8 +7,8 @@ use crate::{
 use sqlx::ConnectOptions;
 use std::collections::BTreeSet;
 use vera_protocol::{
-    ConversationId, FromDevice, LONGEST_MESSAGE, LONGEST_TITLE, MessageId, Reach, Refusal, Role,
-    ToDevice, VERSION,
+    AgentId, ConversationId, FromDevice, LONGEST_MESSAGE, LONGEST_TITLE, MessageId, Piece, Reach,
+    Refusal, Role, ToDevice, VERSION,
 };
 
 /// The conversations that any of these messages speaks of.
@@ -67,8 +67,9 @@ async fn two_people_in_overlapping_teams_see_their_own() {
     luca_device.say(shared, "Per la squadra").await;
     let other = paolo_device.start(riva, Reach::Space).await;
     paolo_device.say(other, "In officina").await;
-    let opened = luca_device.start(north, Reach::Opened).await;
+    let opened = luca_device.start(north, Reach::Space).await;
     luca_device.say(opened, "Anche per gli ospiti").await;
+    t.db.open_to(luca, opened, giulia).await.unwrap();
     luca_device.say(private, "Ancora mio").await;
     luca_device.say(opened, "Fine").await;
 
@@ -129,6 +130,63 @@ async fn two_people_in_overlapping_teams_see_their_own() {
 }
 
 #[tokio::test]
+async fn a_guest_is_shown_and_shut_out_while_connected() {
+    let t = Fresh::new().await;
+    let (luca, luca_token) = person(&t, "Luca").await;
+    let (giulia, giulia_token) = person(&t, "Giulia").await;
+    let (marco, marco_token) = person(&t, "Marco").await;
+    let north = t.db.make_team(luca, "Studio Nord").await.unwrap();
+    t.db.join(north, giulia, Role::Guest).await.unwrap();
+    t.db.join(north, marco, Role::Guest).await.unwrap();
+    let (one, two) = (Server::start(&t), Server::start(&t));
+    let mut luca_device = Device::connect(&one, &luca_token).await;
+    let chat = luca_device.start(north, Reach::Space).await;
+    luca_device.say(chat, "Prima").await;
+    let theirs = luca_device.start(north, Reach::Space).await;
+    let mut guest = Device::connect(&two, &giulia_token).await;
+    let mut other = Device::connect(&one, &marco_token).await;
+    assert_eq!(guest.listed(), []);
+
+    t.db.open_to(luca, theirs, marco).await.unwrap();
+    t.db.open_to(luca, chat, giulia).await.unwrap();
+    let changed = |m: &ToDevice| match m {
+        ToDevice::Changed { conversation } => Some(conversation.id),
+        _ => None,
+    };
+    let (shown, before) = guest.until(changed).await;
+    assert_eq!((shown, before.len()), (chat, 1));
+    let mut held = Held::default();
+    held.read(&mut guest, chat).await;
+    held.follow(&mut guest, chat, |c| c.last() == 1).await;
+    luca_device.say(chat, "Seconda").await;
+    held.follow(&mut guest, chat, |c| c.last() == 2).await;
+    let answer = MessageId::new();
+    t.db.begin(luca, chat, answer, AgentId::new())
+        .await
+        .unwrap();
+    held.follow(&mut guest, chat, |c| c.last() == 3).await;
+
+    t.db.close_to(luca, chat, giulia).await.unwrap();
+    let gone = ToDevice::Gone { conversation: chat };
+    guest.until(|m| (*m == gone).then_some(())).await;
+    // Nothing of it arrives any more: the next thing heard is another conversation.
+    let piece = Piece {
+        message: answer,
+        from: 0,
+        text: "Segreto".into(),
+    };
+    t.db.piece(luca, chat, &piece).await.unwrap();
+    luca_device.say(chat, "Dopo").await;
+    t.db.open_to(luca, theirs, giulia).await.unwrap();
+    let (next, between) = guest.until(changed).await;
+    assert_eq!((next, between.len()), (theirs, 1));
+    // The other guest was shown their own, and never heard of this one.
+    let (_, seen) = other.until(changed).await;
+    assert_eq!(mentioned(&seen), [theirs].into());
+    t.end().await;
+}
+
+#[tokio::test]
 async fn a_person_removed_loses_the_conversations_at_once() {
     let t = Fresh::new().await;
     let (luca, luca_token) = person(&t, "Luca").await;
@@ -166,6 +224,8 @@ async fn a_person_removed_loses_the_conversations_at_once() {
     // Entering again is told the same way: by closing, and a `Welcome` with what is so now.
     t.db.join(north, sara, Role::Member).await.unwrap();
     back.closed().await;
+    // The other process hears of it a moment apart, and would close a connection made in between once more.
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
     let back = Device::connect(&one, &sara_token).await;
     assert_eq!(back.listed(), [shared]);
     t.end().await;
