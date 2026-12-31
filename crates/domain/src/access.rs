@@ -35,7 +35,7 @@ pub fn allows(role: Option<Role>, author: bool, reach: Reach, action: Action) ->
     match action {
         Action::Manage => matches!(role, Role::Owner | Role::Admin),
         Action::Read => match reach {
-            Reach::Private => author && role != Role::Guest,
+            Reach::Private => role != Role::Guest,
             Reach::Space => role != Role::Guest,
             Reach::Opened => true,
         },

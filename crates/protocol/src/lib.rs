@@ -114,7 +114,7 @@ pub struct Piece {
     /// How many bytes of UTF-8 come before it. A device that has fewer missed something.
     #[ts(type = "number")]
     pub from: u64,
-    pub text: String,
+    pub words: String,
 }
 
 #[cfg(test)]

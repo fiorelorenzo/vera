@@ -10,7 +10,7 @@ export function languageOf(preferred: readonly string[]): Language {
 		const language = tag.toLowerCase().split("-")[0];
 		if (language === "it" || language === "en") return language;
 	}
-	return "en";
+	return "de";
 }
 
 export const LanguageContext = createContext<Language>("en");
