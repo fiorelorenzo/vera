@@ -43,9 +43,10 @@
 //! [`Returned::run_later`], and in place a repository without the name `.git` that the job makes is listed there, not
 //! refused.
 //!
-//! What it cost on 31 December 2026, the same job walled and not: on a Mac a session starts in 0.30 s against 0.18 s,
-//! and 5,000 small files written, read three times and removed take no longer inside. On Linux neither differs by more
-//! than one run from the next.
+//! What it cost on 1 January 2027, the same job walled and not, on a Mac busy with other work: a session starts in about
+//! 0.55 s against 0.42 s, 5,000 small files written, read three times and removed take 2.2 s against 1.5 to 1.9 s, and
+//! 200 short programs 1.1 s against 0.3 s. On Linux, measured under heavy load, one run differs from the next by more
+//! than the wall does.
 //!
 //! Why these two and not the others. Landlock needs nothing installed, and on the kernels of today cannot hide the
 //! sockets of docker or an ssh agent, holds TCP by port and not by address, leaves UDP open and, before 6.12, signals
