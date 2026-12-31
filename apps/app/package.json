@@ -1,0 +1,29 @@
+{
+	"name": "@vera/app",
+	"private": true,
+	"type": "module",
+	"license": "AGPL-3.0-only",
+	"scripts": {
+		"dev": "vite",
+		"build": "vite build",
+		"check": "tsc",
+		"tauri": "tauri"
+	},
+	"dependencies": {
+		"@vera/client": "workspace:*",
+		"@vera/ui": "workspace:*",
+		"react": "catalog:",
+		"react-dom": "catalog:"
+	},
+	"devDependencies": {
+		"@tauri-apps/cli": "2.13.1",
+		"@testing-library/react": "16.3.3",
+		"@types/react": "catalog:",
+		"@types/react-dom": "catalog:",
+		"@vitejs/plugin-react": "6.4.0",
+		"happy-dom": "catalog:",
+		"typescript": "catalog:",
+		"vite": "8.4.6",
+		"vitest": "catalog:"
+	}
+}

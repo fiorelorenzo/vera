@@ -1,4 +1,6 @@
-# One job, named `ci`: it is the check every pull request needs. Hosted runners only, because anybody can open a pull request here.
+# One required check, named `ci`: it is green when every job that had something to do is green. A pull request builds only
+# what it changes, `main` builds everything on the three desktop systems. Hosted runners only, because anybody can open
+# a pull request here.
 name: ci
 on:
   pull_request:
@@ -10,10 +12,39 @@ permissions:
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: always
 jobs:
-  ci:
+  changes:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 5
+    outputs:
+      rust: ${{ steps.what.outputs.rust }}
+      web: ${{ steps.what.outputs.web }}
+      app: ${{ steps.what.outputs.app }}
+      trials: ${{ steps.what.outputs.trials }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: what
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if [ -n "$BASE" ]; then git diff --name-only "$BASE...HEAD" > changed; else echo .github/workflows/ci.yml > changed; fi
+          cat changed
+          # A change to the checks themselves runs all of them.
+          is() { if grep -qE "^(\.github/workflows/ci\.yml$|$2)" changed; then echo "$1=true"; else echo "$1=false"; fi >> "$GITHUB_OUTPUT"; }
+          is rust 'crates/|Cargo\.|\.cargo/|clippy\.toml|rust-toolchain|scripts/|packages/client/src/generated/'
+          is web 'packages/|apps/|scripts/|package\.json|pnpm-|biome\.json|tsconfig|vitest'
+          is app 'apps/|crates/(protocol|domain)/|Cargo\.|\.cargo/|rust-toolchain'
+          is trials 'spikes/'
+
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     env:
       GITLEAKS_VERSION: 8.30.1
       GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
@@ -33,6 +64,89 @@ jobs:
       - name: No key in what this pull request adds
         if: github.event_name == 'pull_request'
         run: '"$RUNNER_TEMP/gitleaks" git . --redact --no-banner --log-opts "origin/${{ github.base_ref }}..HEAD --first-parent"'
+
+  web:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check:web
+      - run: pnpm test:web
+      - run: pnpm --filter @vera/app build
+
+  rust:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -h 127.0.0.1 -U postgres" --health-interval 2s --health-retries 30
+    env:
+      VERA_TEST_DATABASE: postgres://postgres:test@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo fmt --check
+      - run: cargo clippy --workspace --exclude vera-app --all-targets --locked
+      - run: cargo test --workspace --exclude vera-app --locked
+      - name: The types of the interface are the ones of the protocol
+        run: node scripts/types.mjs --check
+      - name: The server and the runner do not carry the app
+        run: |
+          for program in vera-server vera-runner; do
+            if cargo tree --locked -p "$program" -e normal | grep -E "tauri|wry"; then echo "$program depends on Tauri"; exit 1; fi
+          done
+
+  app:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        # A pull request tries the app on one system, `main` on all three.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest", "windows-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - name: What Tauri needs on Linux
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libwebkit2gtk-4.1-dev librsvg2-dev
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @vera/app build
+      - run: cargo clippy -p vera-app --all-targets --locked
+      - run: cargo build -p vera-app --locked
+
+  trials:
+    needs: changes
+    if: needs.changes.outputs.trials == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
       - name: The trial app still type-checks
         working-directory: spikes/08-one-app
         run: npm ci --no-audit --no-fund && npx tsc
@@ -42,3 +156,17 @@ jobs:
             [ -f "$m" ] || continue
             cargo fmt --manifest-path "$m" --check
           done
+
+  ci:
+    needs: [changes, secrets, web, rust, app, trials]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Every job that had something to do is green
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do [ "$result" = success ] || [ "$result" = skipped ] || exit 1; done
+          [ "${{ needs.changes.result }}" = success ] && [ "${{ needs.secrets.result }}" = success ]

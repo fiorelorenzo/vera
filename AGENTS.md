@@ -9,9 +9,22 @@
 - `third_party/omp-rpc` is a copy of omp's own Rust client (MIT), from the tag written in its `ORIGIN`. Take a new copy when omp is updated, do not edit it.
 - Never use a self-hosted runner for this repository: anybody can open a pull request.
 
+## Shape
+
+- The README lists the folders. `server` and `runner` never depend on Tauri, and only `packages/client` knows that the core is reached through it. `ci` checks the first.
+- **A rule goes in `crates/domain`, once.** Server and app both use it. Who may do what is `access::allows`; the rules of the database are a second wall behind it, never the only one and never left out.
+- **Everything people write is read and written inside `Database::seen_by`.** A new table gets row-level security, a policy for `vera_app`, and a test where the query forgets its condition and still returns nothing of others.
+- A migration that is on `main` is never edited: add another. Its tables belong to `vera_keeper`.
+- **The protocol is Rust.** Change `crates/protocol`, run `pnpm types`, commit what it writes. `packages/client/src/generated` is never edited.
+- The omp the product runs is `vera_omp::VERSION`, exactly that one.
+- No component writes a colour or a size: they are tokens in `packages/ui/src/tokens.css`. Every text is in Italian and English, beside the component that shows it, through `words`.
+- Comments say why, not what. A type or a test is better than a comment.
+
 ## Checks
 
-- `ci` runs on every pull request and is required: no key in the files or in the commits, the trial app type-checks, Rust is formatted.
+- `pnpm check` and `pnpm test` are what `ci` runs. `ci` is one required check: a pull request runs only the parts it changes, `main` runs all of them and builds the app on Linux, macOS and Windows.
+- `pnpm test` starts a Postgres in Docker. With `VERA_TEST_DATABASE` it uses that one, and each test makes and drops a database of its own.
+- On a small machine set `CARGO_BUILD_JOBS`: the first build compiles about 500 crates.
 - `cd spikes/01-drive-omp && OMP_BIN=<real omp binary> cargo run` drives a real omp with a scripted model and costs nothing. `-- --real <model>` adds one paid turn on the person's own login. `-- --only <words>` runs one check.
 - `cd spikes/02-move-a-job && docker build -t move-a-job . && OMP_BIN=<real omp binary> bun main.ts` moves a job between two containers. It needs Docker and costs nothing.
 - `cd spikes/03-assistant && OMP_BIN=<real omp binary> bun main.ts` checks what the model of an assistant receives and costs nothing. A model as argument adds eleven paid conversations.

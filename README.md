@@ -2,7 +2,34 @@
 
 An app where people and their agents work together: every job is a coding or assistant session that runs on your computer, on a server or in the cloud, and can be followed from anywhere.
 
-Nothing here is a product yet. The design is decided and the risky parts are being tried one at a time, in `spikes/`. The Rust and web applications start once the spikes have answered.
+It is being built, and there is nothing to install yet.
+
+## Build it
+
+You need [Rust](https://rustup.rs), [Node.js](https://nodejs.org) 24 or later with [pnpm](https://pnpm.io), and [what Tauri asks of your system](https://tauri.app/start/prerequisites/). Then:
+
+```sh
+pnpm build
+```
+
+It installs what is missing and builds everything: the interface, the app, the server and the runner. `pnpm check` and `pnpm test` are what a pull request must pass; the tests start a Postgres in Docker. `pnpm dev` opens the app.
+
+|Folder|What it is|
+|---|---|
+|`crates/protocol`|What the app, the server and the runner say to each other. The types of the interface are made from it|
+|`crates/domain`|The rules of the product, with no network, no database and no clock|
+|`crates/database`|Postgres: tables, roles, and the one way in|
+|`crates/server`|The server|
+|`crates/omp`|Drives omp, the engine of every agent|
+|`crates/runner`|Runs a person's agents on one computer|
+|`packages/client`|The door between the interface and the Rust core|
+|`packages/ui`|Tokens and shared components|
+|`packages/conversation`|A conversation on the screen|
+|`apps/app`|The app, one for desktop and phone|
+
+## The trials
+
+The risky parts were tried one at a time before starting, in `spikes/`. A trial is never imported by the product.
 
 |Trial|Question|Answer|
 |---|---|---|

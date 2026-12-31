@@ -1,0 +1,23 @@
+[package]
+name = "vera-app"
+description = "The app of the desktop and of the phone"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+name = "vera_app"
+# The phones load it as a library.
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[lints]
+workspace = true
+
+[build-dependencies]
+tauri-build = "2.8"
+
+[dependencies]
+tauri = "2.13"
+vera-protocol.workspace = true

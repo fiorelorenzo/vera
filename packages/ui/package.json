@@ -1,0 +1,21 @@
+{
+	"name": "@vera/ui",
+	"private": true,
+	"type": "module",
+	"license": "AGPL-3.0-only",
+	"exports": {
+		".": "./src/index.ts",
+		"./style.css": "./src/style.css"
+	},
+	"scripts": {
+		"check": "tsc"
+	},
+	"dependencies": {
+		"@fontsource-variable/instrument-sans": "6.0.1",
+		"react": "catalog:"
+	},
+	"devDependencies": {
+		"@types/react": "catalog:",
+		"typescript": "catalog:"
+	}
+}

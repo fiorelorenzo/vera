@@ -1,0 +1,20 @@
+.page {
+	min-height: 100dvh;
+	display: grid;
+	place-content: center;
+	justify-items: center;
+	gap: var(--space-2);
+	padding: var(--space-6);
+	text-align: center;
+}
+.page h1 {
+	font: var(--text-title);
+	letter-spacing: var(--tracking-title);
+}
+.page p,
+.page footer {
+	color: var(--muted);
+}
+.page footer {
+	font: var(--text-small);
+}

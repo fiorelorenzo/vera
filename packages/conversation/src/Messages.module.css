@@ -1,0 +1,44 @@
+.list {
+	list-style: none;
+	padding: 0;
+	display: grid;
+	gap: var(--space-4);
+	width: 100%;
+	max-width: var(--measure);
+}
+.list p {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	text-wrap: pretty;
+}
+.mine {
+	justify-self: end;
+	max-width: 80%;
+	padding: var(--space-2) var(--space-4);
+	border-radius: var(--radius-bubble) var(--radius-bubble) var(--radius-tail) var(--radius-bubble);
+	background: var(--agent);
+	color: var(--on-agent);
+}
+/* Who speaks is seen from the side and the colour, and read by who does not see them. */
+.author {
+	position: absolute;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+.writing {
+	display: inline-block;
+	width: var(--space-2);
+	height: var(--space-4);
+	border-radius: var(--radius-tail);
+	background: var(--agent);
+	animation: blink var(--blink) ease-in-out infinite alternate;
+}
+.ending {
+	font: var(--text-small);
+	color: var(--muted);
+}
+@keyframes blink {
+	to {
+		opacity: 0.25;
+	}
+}
