@@ -38,6 +38,7 @@ pub fn program(t: &Fresh) -> Command {
         .env("VERA_GATE_PASSWORD", &t.passwords.gate)
         .env("VERA_APP_PASSWORD", &t.passwords.app)
         .env("VERA_URL", "http://localhost:8740")
+        .env("VERA_KEYS_PASSWORD", &t.passwords.keys)
         .env("NO_COLOR", "1")
         .env("RUST_LOG", "info");
     command

@@ -13,9 +13,14 @@ mod notes;
 mod openings;
 mod people;
 mod roles;
+mod rotation;
 mod secret;
+mod secrets;
 mod sessions;
 mod sign_ins;
+mod tokens;
+#[cfg(test)]
+mod vault_walls;
 #[cfg(test)]
 mod walls;
 mod words;
@@ -23,12 +28,15 @@ mod words;
 pub use conversations::Page;
 pub use invites::{Invitation, InvitedTo};
 pub use notes::{Listener, Note};
-use roles::{APP, GATE};
+use roles::{APP, GATE, KEYS};
+pub use rotation::{Resealed, Rewrapped};
+pub use secrets::{Deed, RECORD_PAGE, Record, Secret, SecretId};
 pub use sessions::Session;
 pub use sign_ins::{AccountInfo, Join, Way};
 pub use sqlx::postgres::PgConnectOptions;
 use sqlx::{ConnectOptions, PgPool, Postgres, Transaction, postgres::PgPoolOptions};
 use std::time::Duration;
+pub use tokens::{Grant, LONGEST_TOKEN, Thing, TokenId, TokenInfo};
 use vera_domain::access::{self, Action, Who};
 use vera_protocol::{AccountId, Reach, Refusal, Role, SpaceKind};
 
@@ -57,6 +65,9 @@ pub enum Error {
     Database(sqlx::Error),
     #[error(transparent)]
     Migration(#[from] sqlx::migrate::MigrateError),
+    /// A key or a sealed value. It says nothing of what is in them.
+    #[error(transparent)]
+    Vault(#[from] vera_vault::Error),
 }
 
 impl From<sqlx::Error> for Error {
@@ -99,11 +110,12 @@ fn may_invite(role: Option<Role>, kind: SpaceKind, as_role: Role) -> bool {
     access::may_invite(role, kind, as_role)
 }
 
-/// The passwords of the two roles that log in.
+/// The passwords of the three roles that log in.
 #[derive(Clone)]
 pub struct Passwords {
     pub gate: String,
     pub app: String,
+    pub keys: String,
 }
 
 /// Makes the roles and brings the tables up to date. `admin` may create roles; the server never uses it.
@@ -121,6 +133,8 @@ pub struct Database {
     gate: PgPool,
     /// Reads and writes what people make, always for one account.
     app: PgPool,
+    /// Moves sealed values from one key to the next. Reads no name and nothing outside the vault.
+    rotation: PgPool,
 }
 
 impl Database {
@@ -136,6 +150,7 @@ impl Database {
         Ok(Self {
             gate: pool(GATE, &passwords.gate, 5).await?,
             app: pool(APP, &passwords.app, 20).await?,
+            rotation: pool(KEYS, &passwords.keys, 2).await?,
         })
     }
 
@@ -161,6 +176,7 @@ impl Database {
     pub async fn ping(&self) -> Result<()> {
         sqlx::query("select 1").execute(&self.gate).await?;
         sqlx::query("select 1").execute(&self.app).await?;
+        sqlx::query("select 1").execute(&self.rotation).await?;
         Ok(())
     }
 }

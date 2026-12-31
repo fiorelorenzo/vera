@@ -12,6 +12,8 @@ pub enum Action {
     Manage,
     /// Change its reach.
     Share,
+    /// Replace or remove what somebody added for others to use, and read the record of its use.
+    Change,
 }
 
 /// What a person is to one record.
@@ -35,6 +37,10 @@ pub fn allows(who: Who, reach: Reach, action: Action) -> bool {
         Action::Read | Action::Write | Action::Open => within,
         Action::Manage => within && matches!(role, Role::Owner | Role::Admin),
         Action::Share => who.author,
+        // Its author, and whoever runs the space unless it is somebody's private record.
+        Action::Change => {
+            who.author || (reach != Reach::Private && matches!(role, Role::Owner | Role::Admin))
+        }
     }
 }
 
@@ -85,12 +91,13 @@ mod tests {
         }
     }
     const REACHES: [Reach; 2] = [Reach::Private, Reach::Space];
-    const ACTIONS: [Action; 5] = [
+    const ACTIONS: [Action; 6] = [
         Action::Read,
         Action::Write,
         Action::Open,
         Action::Manage,
         Action::Share,
+        Action::Change,
     ];
     const FLAGS: [bool; 2] = [false, true];
 
@@ -129,6 +136,18 @@ mod tests {
                     assert!(!allows(who(role, false, opened), Reach::Private, action));
                 }
             }
+        }
+    }
+
+    #[test]
+    fn what_somebody_added_to_a_space_is_changed_by_them_and_by_who_runs_it() {
+        for (author, expected) in [
+            (false, [true, true, false, false]),
+            (true, [true, true, true, false]),
+        ] {
+            let may =
+                ROLES.map(|role| allows(who(role, author, false), Reach::Space, Action::Change));
+            assert_eq!(may, expected);
         }
     }
 
