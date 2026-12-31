@@ -986,3 +986,158 @@ async fn what_the_wall_costs() {
         engine.shutdown().await;
     }
 }
+
+/// The runner starts its own programs by where they are, never by a name anybody can put first on the `PATH`.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_of_the_path_is_never_run_outside_the_wall() {
+    use std::os::unix::fs::PermissionsExt;
+    const FAKES: &str = "VERA_TEST_FAKES";
+    const NAMES: [&str; 4] = ["bwrap", "sandbox-exec", "systemd-run", "git"];
+    if std::env::var_os(FAKES).is_some() {
+        return walled_beside_false_programs().await;
+    }
+    let fakes = std::env::temp_dir().join(format!("vera-fakes-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&fakes).unwrap();
+    let ran = fakes.join("ran");
+    for name in NAMES {
+        let fake = fakes.join(name);
+        put(
+            &fake,
+            &format!("#!/bin/sh\necho \"$0\" >> '{}'\n", ran.display()),
+        );
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let path = std::env::join_paths(
+        [fakes.clone()]
+            .into_iter()
+            .chain(std::env::split_paths(&path)),
+    )
+    .unwrap();
+    // The try works: a program looked for by its name is the false one.
+    for name in NAMES {
+        let status = Command::new(name)
+            .env("PATH", &path)
+            .status()
+            .await
+            .unwrap();
+        assert!(status.success());
+    }
+    assert_eq!(
+        std::fs::read_to_string(&ran).unwrap().lines().count(),
+        NAMES.len()
+    );
+    std::fs::remove_file(&ran).unwrap();
+    // This same test again in a process of its own, whose `PATH` is that one.
+    let child = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "walls::a_program_of_the_path_is_never_run_outside_the_wall",
+            "--nocapture",
+        ])
+        .env("PATH", &path)
+        .env(FAKES, &fakes)
+        .output()
+        .await
+        .unwrap();
+    let outside = std::fs::read_to_string(&ran).unwrap_or_default();
+    std::fs::remove_dir_all(&fakes).unwrap();
+    assert!(
+        outside.is_empty(),
+        "run by its name, outside the wall: {outside}"
+    );
+    let said = String::from_utf8_lossy(&child.stdout);
+    assert!(
+        child.status.success() && said.contains("1 passed"),
+        "{said}"
+    );
+}
+
+#[cfg(unix)]
+async fn walled_beside_false_programs() {
+    let Some(world) = World::new().await else {
+        return;
+    };
+    let (engine, mut heard) = world.engine(LONG).await;
+    if !World::walled(&engine) {
+        return;
+    }
+    let conversation = ConversationId::new();
+    let job = world.job(Approval::Never, &["bash"]);
+    let calls = [(
+        "bash",
+        json!({ "command": "(echo x > ../past-the-wall) 2>/dev/null || echo refused" }),
+    )];
+    engine
+        .say(world.person(), conversation, &job, &script(&calls))
+        .await
+        .unwrap();
+    heard.settled(conversation).await;
+    let said = answers_of(&world);
+    assert!(said.contains("refused"), "{said}");
+    assert!(
+        !world
+            .folder
+            .parent()
+            .unwrap()
+            .join("past-the-wall")
+            .exists()
+    );
+    engine.shutdown().await;
+}
+
+/// A job may be allowed a port of this computer below 1024, which nothing inside its network can take.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_port_below_1024_does_not_stop_a_session() {
+    let own_network = || {
+        let mut command = Command::new("/usr/bin/bwrap");
+        command.args([
+            "--unshare-user",
+            "--unshare-net",
+            "--dev-bind",
+            "/",
+            "/",
+            "--",
+        ]);
+        command
+    };
+    let made = own_network().arg("/bin/true").status().await;
+    if !made.is_ok_and(|status| status.success()) {
+        assert!(
+            std::env::var_os("VERA_REQUIRE_WALL").is_none(),
+            "no wall, and one is required"
+        );
+        return;
+    }
+    // The try fails there, as the test needs.
+    let taken = own_network()
+        .args(["python3", "-c"])
+        .arg("import socket; socket.socket().bind(('127.0.0.1', 80))")
+        .output()
+        .await
+        .unwrap();
+    let why = String::from_utf8_lossy(&taken.stderr);
+    assert!(why.contains("PermissionError"), "{why}");
+    let ran = own_network()
+        .arg(env!("CARGO_BIN_EXE_vera-runner"))
+        .args([
+            "inside",
+            "--proxy",
+            "20001",
+            "--forward",
+            "80",
+            "--",
+            "/bin/echo",
+            "started",
+        ])
+        .output()
+        .await
+        .unwrap();
+    assert!(
+        ran.status.success() && ran.stdout == b"started\n",
+        "{}",
+        String::from_utf8_lossy(&ran.stderr)
+    );
+}
