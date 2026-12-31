@@ -314,13 +314,13 @@ impl Ground {
             .folder
             .canonicalize()
             .map_err(|e| wrong(format!("there is no folder {}: {e}", job.folder.display())))?;
-        if self
-            .home
-            .as_ref()
-            .is_some_and(|home| home.starts_with(&folder))
-        {
+        let holds = [self.home.as_deref(), Some(&*self.temporary)]
+            .into_iter()
+            .flatten()
+            .any(|kept| kept.starts_with(&folder));
+        if holds {
             return Err(wrong(format!(
-                "a job cannot work in {}, which holds your home and its keys",
+                "a job cannot work in {}, which holds your home and its keys, or what other jobs keep for a moment",
                 folder.display()
             )));
         }

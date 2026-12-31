@@ -23,13 +23,18 @@
 //!
 //! | System | Made with | What holds | What does not |
 //! |---|---|---|---|
-//! | Linux | bubblewrap (user, mount, network, process, IPC namespaces) and a seccomp filter for the kernel's keyring and vsock. Needs `bubblewrap` installed and namespaces allowed to users: Ubuntu 24.04 and later want an AppArmor profile for it, put there once by an administrator | All of the above. The job has a network of its own, so servers it starts are its own on any port. A port of this computer in [`Job::reach`] that something listens on when the process starts is at the same address inside; `localhost:*` is reached through the proxy only | A socket of a program outside that sits in a folder the job may read can be talked to. Addresses that are not HTTP or `CONNECT` cannot be reached, but for ports of this computer |
+//! | Linux | bubblewrap (user, mount, network, process, IPC namespaces) and a seccomp filter for the kernel's keyring and vsock. Needs `bubblewrap` installed and namespaces allowed to users: Ubuntu 24.04 and later want an AppArmor profile for it, put there once by an administrator | All of the above. The job has a network of its own, so servers it starts are its own on any port. A port of this computer in [`Job::reach`] that something listens on when the process starts is at the same address inside; `localhost:*` is reached through the proxy only | A socket of a program outside that sits in a folder the job may read can be talked to. Addresses that are not HTTP or `CONNECT` cannot be reached, but for ports of this computer. A job may make namespaces of its own inside, which leaves the kernel more to defend |
 //! | macOS | a Seatbelt profile given to `sandbox-exec`, which Apple calls deprecated and ships, and which Codex, Claude Code and Bazel use; Chrome uses the same sandbox | All of the above, without administrator rights and with nothing to install | A server a job starts is reached only on a port written in [`Job::reach`] (`localhost:3000`), or on any with `localhost:*`, which opens every server of this computer. "localhost" means every address of the computer to the system, so such a port is also open to the job's network. The names, sizes and dates of files outside can be asked for, not their content. Programs that write in `/tmp` itself are refused: `$TMPDIR` is the job's |
 //! | Windows | nothing yet | Nothing: [`Missing::System`], every command is asked | What it would take: an AppContainer (or Microsoft's MXC process container, whose build sends telemetry) with access granted to the folders above, no network capability but a loopback exemption for the proxy (which wants an administrator once), and a job object for the processes. Not built, because it cannot be tried here |
 //!
 //! What it cost on 31 December 2026, the same job walled and not: on a Mac a session starts in 0.30 s against 0.18 s,
 //! and 5,000 small files written, read three times and removed take no longer inside (0.7 s against 1.0 s). On Linux
 //! neither differs by more than one run from the next (a start between 1.1 and 1.5 s on a busy server either way).
+//!
+//! On every system, an allowed address is trusted whole: what else it serves is reached too, another name behind the
+//! same address of a `CONNECT` included. Git's folder of a submodule, or of a repository the job makes itself, keeps no
+//! part of it closed. Keys written in the settings of a job ([`Job::settings`]) are inside: only those of the models
+//! are kept out.
 //!
 //! Why these two and not the others. Landlock needs nothing installed, and on the kernels of today cannot hide the
 //! sockets of docker or an ssh agent, holds TCP by port and not by address, leaves UDP open and, before 6.12, signals

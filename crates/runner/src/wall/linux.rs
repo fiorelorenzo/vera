@@ -69,7 +69,7 @@ const ETC: &[&str] = &[
     "terminfo",
     "timezone",
 ];
-const MACHINE: &[&str] = &["/sys/devices/system/cpu", "/sys/fs/cgroup"];
+const MACHINE: &[&str] = &["/sys/devices/system/cpu"];
 
 /// Where bubblewrap is, when it is installed.
 pub(crate) fn bubblewrap() -> Option<PathBuf> {
@@ -244,6 +244,8 @@ fn closed() -> io::Result<BpfProgram> {
         (libc::SYS_add_key, vec![]),
         (libc::SYS_request_key, vec![]),
         (libc::SYS_socket, vec![vsock]),
+        // It opens sockets without the call that opens sockets. Programs that try it go on without it.
+        (libc::SYS_io_uring_setup, vec![]),
     ];
     SeccompFilter::new(
         rules.into_iter().collect(),
