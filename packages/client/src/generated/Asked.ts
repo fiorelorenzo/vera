@@ -5,4 +5,4 @@ import type { MessageId } from "./MessageId";
 /**
  * Which request a refusal is about.
  */
-export type Asked = { "kind": "hello" } | { "kind": "conversation", "id": ConversationId } | { "kind": "message", "id": MessageId };
+export type Asked = { "kind": "hello" } | { "kind": "conversation", conversation: ConversationId, } | { "kind": "message", conversation: ConversationId, message: MessageId, };

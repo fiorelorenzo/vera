@@ -3,4 +3,4 @@ import type { Author } from "./Author";
 import type { Ending } from "./Ending";
 import type { MessageId } from "./MessageId";
 
-export type What = { "what": "said", message: MessageId, author: Author, text: string, } | { "what": "began", message: MessageId, author: Author, } | { "what": "ended", message: MessageId, text: string, how: Ending, };
+export type What = { "what": "said", message: MessageId, author: Author, text: string, } | { "what": "began", message: MessageId, author: Author, } | { "what": "ended", message: MessageId, text: string, how: Ending, } | { "what": "unknown" };

@@ -11,4 +11,4 @@ n: number,
 /**
  * Milliseconds since 1970, by the server's clock.
  */
-at: number, } & ({ "what": "said", message: MessageId, author: Author, text: string, } | { "what": "began", message: MessageId, author: Author, } | { "what": "ended", message: MessageId, text: string, how: Ending, });
+at: number, } & ({ "what": "said", message: MessageId, author: Author, text: string, } | { "what": "began", message: MessageId, author: Author, } | { "what": "ended", message: MessageId, text: string, how: Ending, } | { "what": "unknown" });

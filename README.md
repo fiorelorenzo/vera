@@ -28,6 +28,8 @@ It installs what is missing and builds everything: the interface, the app, the s
 |`packages/conversation`|A conversation on the screen|
 |`apps/app`|The app, one for desktop and phone|
 
+What the product does and how it is made: [the experience](docs/experience.md) and [the architecture](docs/architecture.md).
+
 ## The trials
 
 The risky parts were tried one at a time before starting, in `spikes/`. A trial is never imported by the product.
