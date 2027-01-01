@@ -3,12 +3,13 @@
 use crate::{chat::interrupted, words::Language};
 use anyhow::Context;
 use std::{
-    ffi::OsString,
     path::{Path, PathBuf},
+    pin::Pin,
+    sync::Arc,
     time::Duration,
 };
 use tokio::{
-    sync::{mpsc, oneshot, watch},
+    sync::{Notify, mpsc, oneshot, watch},
     task::JoinSet,
     time::{self, MissedTickBehavior},
 };
@@ -167,6 +168,10 @@ pub async fn join(omp: Option<PathBuf>, args: Join, say: Language) -> anyhow::Re
         return Ok(Exit::Failed);
     };
     let data = args.at.make()?;
+    if !data.claim()? {
+        eprintln!("{}", say.not_ours(&data.0));
+        return Ok(Exit::Failed);
+    }
     let old = data.record()?;
     if let (Some(old), Some(token)) = (&old, data.token()?) {
         // Only a server that says it does not know the computer lets it join again over itself.
@@ -183,7 +188,7 @@ pub async fn join(omp: Option<PathBuf>, args: Join, say: Language) -> anyhow::Re
         name: args
             .service
             .or_else(|| old.as_ref().map(|old| old.service.clone()))
-            .unwrap_or_else(|| service::default_name().to_owned()),
+            .unwrap_or_else(|| service::name_for(&data)),
         data: data.0.clone(),
     };
     if !args.no_service
@@ -201,6 +206,15 @@ pub async fn join(omp: Option<PathBuf>, args: Join, say: Language) -> anyhow::Re
             error => return Err(error.into()),
         });
     }
+    // Looked at before anything is asked of the server.
+    let models = args
+        .models
+        .map(|models| {
+            models
+                .canonicalize()
+                .with_context(|| models.display().to_string())
+        })
+        .transpose()?;
     let given = omp.map(|omp| omp.canonicalize().unwrap_or(omp));
     let program = match &given {
         Some(omp) => omp.clone(),
@@ -233,27 +247,10 @@ pub async fn join(omp: Option<PathBuf>, args: Join, say: Language) -> anyhow::Re
         () = interrupted() => return Ok(Exit::Failed),
     };
 
-    let home = computer::home().context("there is no home folder")?;
-    let kept = old
-        .as_ref()
-        .map(|old| old.work.clone())
-        .filter(|work| computer::given(work, &home, &data).is_ok());
-    let work = match kept {
-        Some(work) => work,
-        None => computer::new_work(&home)?,
-    };
-    let models = args
-        .models
-        .map(|models| {
-            models
-                .canonicalize()
-                .with_context(|| models.display().to_string())
-        })
-        .transpose()?;
     let mut record = Record {
         server,
         name,
-        work,
+        work: PathBuf::new(),
         reads: old
             .as_ref()
             .map(|old| old.reads.clone())
@@ -262,11 +259,13 @@ pub async fn join(omp: Option<PathBuf>, args: Join, say: Language) -> anyhow::Re
         model: args.model.or_else(|| old.as_ref()?.model.clone()),
         models: models.or_else(|| old.as_ref()?.models.clone()),
         omp: given,
-        lingering: old.is_some_and(|old| old.lingering),
+        lingering: old.as_ref().is_some_and(|old| old.lingering),
     };
-    // The token last: with it the computer is connected, and everything it needs is there.
-    data.keep(&record)?;
-    data.keep_token(&token)?;
+    if let Err(error) = keep(&data, &mut record, old, &token) {
+        // The server has the computer already, and this one cannot be it: taken away, if the server will.
+        let _ = join::leave(&record.server, &token).await;
+        return Err(error);
+    }
     println!("{}", say.connected(&record.name, &record.work));
     if args.no_service {
         println!("{}", say.start_by_hand(&data.0));
@@ -279,6 +278,22 @@ pub async fn join(omp: Option<PathBuf>, args: Join, say: Language) -> anyhow::Re
             Ok(Exit::Failed)
         }
     }
+}
+
+/// Gives the jobs their folder, the one of before when there was one, and keeps everything. The token last: with it the
+/// computer is connected, and everything it needs is there.
+fn keep(data: &Data, record: &mut Record, old: Option<Record>, token: &str) -> anyhow::Result<()> {
+    let home = computer::home().context("there is no home folder")?;
+    record.work = match old
+        .map(|old| old.work)
+        .filter(|work| computer::given(work, &home, data).is_ok())
+    {
+        Some(work) => work,
+        None => computer::new_work(&home)?,
+    };
+    data.keep(record)?;
+    data.keep_token(token)?;
+    Ok(())
 }
 
 fn cannot(say: Language, server: &str, error: &join::Error) -> Exit {
@@ -460,18 +475,23 @@ pub async fn remove(at: Place, say: Language) -> anyhow::Result<Exit> {
         return Ok(Exit::NotConnected);
     }
     let data = Data(path.canonicalize()?);
+    if !data.claimed() {
+        println!("{}", say.not_connected());
+        return Ok(Exit::NotConnected);
+    }
     let record = data.record()?;
+    // A service is installed only for a computer with a record.
     let service = Service {
         name: record
             .as_ref()
-            .map_or_else(|| service::default_name().to_owned(), |r| r.service.clone()),
+            .map_or_else(|| service::name_for(&data), |r| r.service.clone()),
         data: data.0.clone(),
     };
-    match service::available().await {
-        Ok(()) => service.remove().await?,
-        // Nothing was installed where no service can be.
-        Err(service::Error::NoSystemd | service::Error::NotYet) => {}
-        Err(error) => return Err(error.into()),
+    if record.is_some() && service.installed() {
+        // Where the system cannot be asked to take it away, nothing is removed: a service left behind with its program
+        // gone would fail for ever.
+        service::available().await?;
+        service.remove().await?;
     }
     if let Ok(lock) = std::fs::File::open(data.0.join("lock"))
         && lock.try_lock().is_err()
@@ -539,8 +559,13 @@ enum Again {
     Update { program: PathBuf, version: String },
 }
 
-/// Says what the computer is like, now and each time something of it changes.
-async fn describe(data: Data, record: Record, machine: watch::Sender<Option<Machine>>) {
+/// Says what the computer is like, now and each time something of it changes: every minute, and when `changed` says.
+async fn describe(
+    data: Data,
+    record: Record,
+    machine: watch::Sender<Option<Machine>>,
+    changed: Arc<Notify>,
+) {
     let system = machine::system().await;
     let folders: Vec<SharedFolder> = std::iter::once((&record.work, true))
         .chain(record.reads.iter().map(|folder| (folder, false)))
@@ -566,7 +591,10 @@ async fn describe(data: Data, record: Record, machine: watch::Sender<Option<Mach
             }
             changed
         });
-        time::sleep(DESCRIBE_EVERY).await;
+        tokio::select! {
+            () = time::sleep(DESCRIBE_EVERY) => {}
+            () = changed.notified() => {}
+        }
     }
 }
 
@@ -624,27 +652,35 @@ fn again(program: &Path) -> anyhow::Result<Exit> {
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
-        let words: Vec<OsString> = std::env::args_os().skip(1).collect();
-        let error = std::process::Command::new(program).args(words).exec();
+        let error = std::process::Command::new(program)
+            .args(std::env::args_os().skip(1))
+            .exec();
         Err(anyhow::Error::new(error).context(program.display().to_string()))
     }
     #[cfg(not(unix))]
-    {
-        let _: Vec<OsString> = Vec::new();
-        anyhow::bail!(
-            "{} is not started again on this system yet",
-            program.display()
-        )
-    }
+    anyhow::bail!(
+        "{} is not started again on this system yet",
+        program.display()
+    )
 }
+
+/// The wait for the system to ask the runner to end. Made once and polled for as long as the runner runs: one made anew
+/// would miss what was asked in between.
+type Asked<'a> = Pin<&'a mut (dyn Future<Output = ()> + Send)>;
 
 /// Tries the new runner as this computer, once the old one let go of everything. It takes this one's place when it
 /// reports, and this one goes on when it does not.
-async fn switch(data: &Data, own: &Path, program: &Path, version: &str) -> anyhow::Result<Exit> {
+async fn switch(
+    data: &Data,
+    own: &Path,
+    program: &Path,
+    version: &str,
+    asked: Asked<'_>,
+) -> anyhow::Result<Exit> {
     tracing::info!("trying the runner {version}");
     let tried = tokio::select! {
         tried = update::trial(program, data, version, update::REPORT_WITHIN) => tried,
-        () = interrupted() => return Ok(Exit::Done),
+        () = asked => return Ok(Exit::Done),
     };
     match tried {
         Ok(()) => {
@@ -681,20 +717,17 @@ pub async fn work(at: Place, trial: bool) -> anyhow::Result<Exit> {
         Some(omp) => omp.clone(),
         None => omp::install(&data, &mut |_, _| {}).await?,
     };
+    // Given as it was chosen: the wall refuses a link put in its place.
     if !record.work.exists() {
-        std::fs::create_dir_all(&record.work)?;
+        std::fs::create_dir_all(&record.work).with_context(|| record.work.display().to_string())?;
     }
-    let work = record
-        .work
-        .canonicalize()
-        .with_context(|| record.work.display().to_string())?;
     let models = record
         .models
         .as_ref()
         .map(|path| std::fs::read_to_string(path).with_context(|| path.display().to_string()))
         .transpose()?;
     let job = Job {
-        folder: work,
+        folder: record.work.clone(),
         settings: None,
         models,
         model: record.model.clone(),
@@ -728,8 +761,9 @@ pub async fn work(at: Place, trial: bool) -> anyhow::Result<Exit> {
     }));
     let mut tasks = JoinSet::new();
     let mut getting = JoinSet::new();
+    let took = Arc::new(Notify::new());
     if !trial {
-        tasks.spawn(describe(data.clone(), record.clone(), said));
+        tasks.spawn(describe(data.clone(), record.clone(), said, took.clone()));
     }
 
     let mut engine: Option<Engine> = None;
@@ -737,10 +771,11 @@ pub async fn work(at: Place, trial: bool) -> anyhow::Result<Exit> {
     let mut ready: Option<Again> = None;
     let mut look = time::interval(LOOK_EVERY);
     look.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut asked = std::pin::pin!(interrupted());
     let ended = loop {
         tokio::select! {
             ended = &mut running => break ended?,
-            () = interrupted() => {
+            () = &mut asked => {
                 let _ = stop.send(());
                 running.await??;
                 return Ok(Exit::Done);
@@ -760,8 +795,10 @@ pub async fn work(at: Place, trial: bool) -> anyhow::Result<Exit> {
                 }
             }
             Some(got) = getting.join_next() => {
-                if let Some(got) = got? {
-                    ready = Some(got);
+                match got? {
+                    Some(got) => ready = Some(got),
+                    // A release that was left is said at once.
+                    None => took.notify_one(),
                 }
             }
             _ = look.tick(), if !trial => {
@@ -799,16 +836,30 @@ pub async fn work(at: Place, trial: bool) -> anyhow::Result<Exit> {
             while let Ok(last) = heard.try_recv() {
                 offered = last.update;
             }
-            if let Some(wanted) = offered
-                && would_move(&data, &own, &wanted)
-                && let Some(Again::Update { program, version }) = get(data.clone(), wanted).await
-            {
-                return switch(&data, &own, &program, &version).await;
+            // One that is being brought already is waited for: two would write the same file.
+            let brought = async {
+                match (ready, getting.join_next().await) {
+                    (Some(ready @ Again::Update { .. }), _) => Ok(Some(ready)),
+                    (_, Some(got)) => got,
+                    (_, None) => Ok(match offered {
+                        Some(wanted) if would_move(&data, &own, &wanted) => {
+                            get(data.clone(), wanted).await
+                        }
+                        _ => None,
+                    }),
+                }
+            };
+            let brought = tokio::select! {
+                brought = brought => brought?,
+                () = &mut asked => return Ok(Exit::Done),
+            };
+            if let Some(Again::Update { program, version }) = brought {
+                return switch(&data, &own, &program, &version, asked).await;
             }
             tracing::warn!("this runner is too old for the server: asking again later");
             tokio::select! {
                 () = time::sleep(OUTDATED_AGAIN) => again(&own),
-                () = interrupted() => Ok(Exit::Done),
+                () = &mut asked => Ok(Exit::Done),
             }
         }
         Err(error) => Err(error.into()),
@@ -822,7 +873,7 @@ pub async fn work(at: Place, trial: bool) -> anyhow::Result<Exit> {
         }
         Ok(()) => match ready {
             Some(Again::Update { program, version }) => {
-                switch(&data, &own, &program, &version).await
+                switch(&data, &own, &program, &version, asked).await
             }
             Some(Again::Reload) => again(&own),
             None => Ok(Exit::Done),

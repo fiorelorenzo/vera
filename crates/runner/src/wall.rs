@@ -824,10 +824,14 @@ impl Ground {
         let held = std::fs::File::open(&works)?;
         let mut watched = None;
         let mut kept = Vec::new();
-        let reads = match &self.walls {
+        // Only the folder itself, as it was chosen: one replaced by a link would open what the link leads to, and a job
+        // can put one where a folder inside its own was.
+        let reads: Vec<PathBuf> = match &self.walls {
             Walls::System { reads, .. } => reads
                 .iter()
-                .filter_map(|path| self.readable(path))
+                .filter(|path| self.readable(path).as_ref() == Some(*path))
+                .filter(|path| !path.starts_with(&folder) && !self.temporary.starts_with(path))
+                .cloned()
                 .collect(),
             Walls::Off => Vec::new(),
         };

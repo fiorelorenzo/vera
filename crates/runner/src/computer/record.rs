@@ -13,8 +13,11 @@ const FOLDER: &str = "com.letsrebase.vera.runner";
 #[cfg(not(target_os = "macos"))]
 const FOLDER: &str = "vera-runner";
 
+/// Says a folder is a runner's: [`Data::clear`] takes nothing from one without it.
+const MARK: &str = "vera-runner.folder";
 /// Everything the runner makes in its data folder: what [`Data::clear`] takes away, and nothing else.
 const MADE: &[&str] = &[
+    MARK,
     "token",
     "token.new",
     "computer.json",
@@ -91,6 +94,22 @@ impl Data {
         Ok(Self(folder.canonicalize()?))
     }
 
+    /// Marks the folder as the runner's, unless something that is not the runner's is in it already: then nothing is
+    /// written there and it is not to be used, since leaving would take away folders of the same names.
+    pub fn claim(&self) -> io::Result<bool> {
+        if !self.claimed() {
+            if std::fs::read_dir(&self.0)?.next().is_some() {
+                return Ok(false);
+            }
+            std::fs::write(self.0.join(MARK), "The data of vera-runner.\n")?;
+        }
+        Ok(true)
+    }
+
+    pub fn claimed(&self) -> bool {
+        self.0.join(MARK).is_file()
+    }
+
     /// The runner's own copy of itself: what its service runs.
     pub fn program(&self) -> PathBuf {
         self.0.join("bin").join("vera-runner")
@@ -159,9 +178,13 @@ impl Data {
     }
 
     /// Takes away everything the runner made in the folder, and the folder when nothing else is in it. A folder that
-    /// was somebody's already keeps what was theirs.
+    /// is not marked as the runner's is left as it is.
     pub fn clear(&self) -> io::Result<()> {
-        for name in MADE {
+        if !self.claimed() {
+            return Ok(());
+        }
+        // The mark last: cut in the middle, it is taken up again.
+        for name in MADE.iter().skip(1).chain(&[MARK]) {
             let path = self.0.join(name);
             let removed = match std::fs::symlink_metadata(&path) {
                 Ok(found) if found.is_dir() => std::fs::remove_dir_all(&path),
@@ -305,6 +328,17 @@ mod tests {
             std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
             assert!(data.token().is_err());
         }
+        // A folder with something in it is not taken, and nothing of it is removed.
+        std::fs::remove_file(folder.join("token")).unwrap();
+        std::fs::create_dir(folder.join("bin")).unwrap();
+        assert!(!data.claim().unwrap());
+        data.clear().unwrap();
+        assert!(folder.join("bin").exists());
+        std::fs::remove_dir(folder.join("bin")).unwrap();
+
+        assert!(data.claim().unwrap());
+        assert!(data.claim().unwrap());
+        data.keep_token("secret").unwrap();
         std::fs::create_dir_all(data.0.join("people/x")).unwrap();
         std::fs::write(data.0.join("theirs.txt"), "theirs").unwrap();
         data.clear().unwrap();
@@ -314,6 +348,7 @@ mod tests {
             .collect();
         assert_eq!(left, ["theirs.txt"]);
         std::fs::remove_file(folder.join("theirs.txt")).unwrap();
+        assert!(data.claim().unwrap());
         data.clear().unwrap();
         assert!(!folder.exists());
     }

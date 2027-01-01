@@ -177,7 +177,9 @@ impl Asked {
                     return Ok(token);
                 }
                 StatusCode::ACCEPTED => {}
-                StatusCode::GONE if self.until - Instant::now().min(self.until) <= NEARLY => {
+                StatusCode::GONE
+                    if self.until.saturating_duration_since(Instant::now()) <= NEARLY =>
+                {
                     return Err(Error::Expired);
                 }
                 StatusCode::GONE => return Err(Error::Refused),

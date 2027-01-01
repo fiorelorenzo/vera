@@ -26,15 +26,40 @@ cargo run -p vera-server -- dev-session --name "Luca Ferri" --email luca@example
 
 The last one prints a token, and is refused when `VERA_URL` names anything but this machine. A device connects to `ws://127.0.0.1:8740/live` with `Authorization: Bearer <token>`.
 
-A computer runs a person's agent for them. Until the app can make both, the server's machine does:
+A computer runs a person's agent for them. Until the app can make agents, the server's machine does:
 
 ```sh
 cargo run -p vera-server -- dev-agent --email luca@example.com --name Elia
-cargo run -p vera-server -- dev-computer --email luca@example.com --name Portatile
-cargo run -p vera-runner -- run --server http://127.0.0.1:8740 --data <its own folder> --folder <where the agent works> --model <provider/model>
 ```
 
-`dev-computer` prints the computer's token: the runner reads it from the file `token` in its `--data` folder, which only you may read (`chmod 600`), or from standard input. `remove-computer` with the same two arguments takes the computer away at once.
+## Add a computer or a server
+
+One command, on the computer itself. It opens no port: the runner connects to the server. Until there are releases, build the program first with `cargo build --release -p vera-runner` and copy `target/release/vera-runner` where you like.
+
+```sh
+vera-runner join https://vera.example.com
+```
+
+It downloads the one omp the product runs into a folder of its own, shows a code, and waits for its person to type it in Vera on a device where they are signed in. Then it installs itself as a service of that user, not of the system: a launchd agent on macOS, a `systemd --user` unit on Linux (it asks to stay when you are signed out, and says how an administrator grants it when the system refuses). Where there is no systemd it refuses; `--no-service` connects without one, and `vera-runner work` runs it. Windows is not supported yet. On Linux commands are isolated with `bubblewrap`; where it is missing, or Ubuntu's AppArmor stops it, the runner says so and what to do, and asks before each command.
+
+Until the app has the screen that takes the code, a signed-in session says yes through the server:
+
+```sh
+curl -s https://vera.example.com/api/join/look -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"code":"ABCD-2345"}'
+curl -s https://vera.example.com/api/join/approve -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"request":"<from the first answer>"}'
+```
+
+Agents work in a new folder, `~/Vera`, and see no other folder of yours. `vera-runner folders work <folder>` moves where they work, `folders add <folder>` lets them read one more. `status`, `stop`, `start` and `install` look after the service (what it says is in `journalctl --user -u vera-runner` on Linux, and in `log/runner.log` of its data folder on macOS); `remove` takes away the service, the runner's data, its token and its record on the server, and leaves your folders. A computer removed in Vera stops by itself. Until the account service gives models, `join --model <provider/model>` and `--models <models.yml>` name them.
+
+### Updates of the runner
+
+A server says which runner it wants with `VERA_RUNNER_VERSION` and `VERA_RUNNER_DOWNLOADS`. A runner moves only to a newer version, at a moment when no agent is working, after trying it: one that does not reach the server within a minute is left and the old one goes on. The releases are at `<VERA_RUNNER_DOWNLOADS>/app-v<version>/`, each `vera-runner-<linux|darwin>-<x64|arm64>` with a `.minisig` of [minisign](https://jedisct1.github.io/minisign/) beside it whose trusted comment is `app-v<version> <file name>`:
+
+```sh
+minisign -S -H -s runner.key -m vera-runner-linux-x64 -t "app-v0.2.0 vera-runner-linux-x64"
+```
+
+A released runner is built with `VERA_RUNNER_VERSION` and with the public key in `VERA_RUNNER_PUBLIC_KEY`; one built without a key never updates itself.
 
 A server that people reach takes, beside those:
 
@@ -44,6 +69,7 @@ A server that people reach takes, beside those:
 |`VERA_BEHIND_PROXY`|`true` behind a proxy that writes the client's address in `X-Forwarded-For`, `false` without one. The server does not start without it: behind a proxy, `false` would count every person as one for the limits|
 |`VERA_SMTP`, `VERA_MAIL_FROM`|The mail server, as `smtps://user:password@host` or `smtp://user:password@host:587?tls=required`, and the sender. The server does not start without them: invitations and the notices of a changed account are mails|
 |`VERA_OIDC_ISSUER`, `VERA_OIDC_CLIENT_ID`, `VERA_OIDC_CLIENT_SECRET`, `VERA_OIDC_NAME`|An OpenID Connect provider to sign in with, if any. For Google the issuer is `https://accounts.google.com`, the name is `Google`, and the redirect address to register is `<VERA_URL>/outside/back`|
+|`VERA_RUNNER_VERSION`, `VERA_RUNNER_DOWNLOADS`|The version of the runner the computers are to have and the address of its releases, if any. See [updates of the runner](#updates-of-the-runner)|
 
 The first person is invited from the server's machine with `vera-server invite --email …`, which mails them the link. The others are invited by who runs their team.
 

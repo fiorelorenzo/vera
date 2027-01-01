@@ -42,6 +42,18 @@ impl Language {
         }
     }
 
+    pub fn not_ours(self, folder: &Path) -> String {
+        let folder = folder.display();
+        match self {
+            English => format!(
+                "{folder} holds other files. Give the runner a folder of its own with --data."
+            ),
+            Italian => format!(
+                "{folder} contiene altri file. Dai al runner una cartella tutta sua con --data."
+            ),
+        }
+    }
+
     pub fn already(self, server: &str, name: &str) -> String {
         match self {
             English => format!(

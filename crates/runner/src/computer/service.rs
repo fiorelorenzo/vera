@@ -2,6 +2,8 @@
 //! `systemd --user` on Linux. It starts with the session, comes back ten seconds after a crash and stays down after the
 //! runner leaves by itself, as when the computer was removed in the app.
 
+use super::Data;
+use sha2::{Digest, Sha256};
 use std::{
     ffi::OsStr,
     io,
@@ -66,13 +68,23 @@ fn system() -> Result<System, Error> {
     }
 }
 
-/// The name of the service unless another is given.
-pub fn default_name() -> &'static str {
-    if cfg!(target_os = "macos") {
-        "com.letsrebase.vera.runner"
+/// The name of the service of the runner of `data`, unless another is given: the plain one for the system's data folder,
+/// and one of its own for any other, so that a second runner never takes the place of the first.
+pub fn name_for(data: &Data) -> String {
+    let (plain, joint) = if cfg!(target_os = "macos") {
+        ("com.letsrebase.vera.runner", '.')
     } else {
-        "vera-runner"
+        ("vera-runner", '-')
+    };
+    let usual = super::default_data().and_then(|folder| folder.canonicalize().ok());
+    if usual.as_ref() == Some(&data.0) {
+        return plain.to_owned();
     }
+    let hash = Sha256::digest(data.0.as_os_str().as_encoded_bytes());
+    format!(
+        "{plain}{joint}{:08x}",
+        u32::from_be_bytes([hash[0], hash[1], hash[2], hash[3]])
+    )
 }
 
 /// Whether a runner can be kept running here at all.
@@ -148,11 +160,11 @@ pub struct Service {
 
 impl Service {
     fn program(&self) -> PathBuf {
-        super::Data(self.data.clone()).program()
+        Data(self.data.clone()).program()
     }
 
     fn log(&self) -> PathBuf {
-        super::Data(self.data.clone()).log()
+        Data(self.data.clone()).log()
     }
 
     /// Where the system reads what the service is.
@@ -179,6 +191,12 @@ impl Service {
         (domain, target)
     }
 
+    /// Whether its definition is where the system reads it.
+    pub fn installed(&self) -> bool {
+        self.definition()
+            .is_ok_and(|definition| definition.is_file())
+    }
+
     fn unit(&self) -> String {
         format!("{}.service", self.name)
     }
@@ -190,7 +208,10 @@ impl Service {
         available().await?;
         let program = self.program();
         crate::wall::private(program.parent().unwrap_or(&self.data))?;
-        crate::wall::private(self.log().parent().unwrap_or(&self.data))?;
+        // On Linux what the runner says goes to the journal, as of any unit.
+        if matches!(system, System::Launchd) {
+            crate::wall::private(self.log().parent().unwrap_or(&self.data))?;
+        }
         if runner.canonicalize()? != program {
             let new = program.with_extension("new");
             std::fs::copy(runner, &new)?;
