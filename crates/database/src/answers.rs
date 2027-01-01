@@ -1,7 +1,7 @@
 //! An answer of an agent while it is written: it begins, grows in pieces and ends.
 //!
-//! These are for the runner, which will call them with the account of the person its agent works for: an agent has
-//! that person's rights and no more.
+//! The reports of a runner go through the same steps, see [`crate::runner`], with the account of the person its agent
+//! works for and the limits of the agent: it has that person's rights and no more.
 
 use crate::{
     Database, Error, Result,
@@ -42,25 +42,7 @@ impl Database {
         agent: AgentId,
     ) -> Result<i64> {
         let (mut tx, writing) = self.writer(me, conversation).await?;
-        let author = Author::Agent(agent);
-        if let Some(first) = first_of(&mut tx, conversation, message).await? {
-            return if first.author == author {
-                Ok(first.n)
-            } else {
-                Err(Error::No(Refusal::Unknown))
-            };
-        }
-        if let Some(left) = writing {
-            let text = draft(&mut tx, conversation).await?;
-            finish(&mut tx, conversation, left, text, Ending::Failed).await?;
-        }
-        let began = What::Began { message, author };
-        let n = append(&mut tx, conversation, &began).await?;
-        sqlx::query("update conversation set writing = $2 where id = $1")
-            .bind(conversation.0)
-            .bind(message.0)
-            .execute(&mut *tx)
-            .await?;
+        let n = begin(&mut tx, conversation, writing, message, agent).await?;
         tx.commit().await?;
         Ok(n)
     }
@@ -73,40 +55,8 @@ impl Database {
         conversation: ConversationId,
         piece: &Piece,
     ) -> Result<()> {
-        fits(&piece.text)?;
         let (mut tx, writing) = self.writer(me, conversation).await?;
-        if writing != Some(piece.message) {
-            return match ended(&mut tx, conversation, piece.message).await? {
-                Some(_) => Ok(()),
-                None => Err(Error::No(Refusal::Unknown)),
-            };
-        }
-        let have: Option<i64> = sqlx::query_scalar(
-            "select from_byte + octet_length(text) from draft where conversation_id = $1
-             order by from_byte desc limit 1",
-        )
-        .bind(conversation.0)
-        .fetch_optional(&mut *tx)
-        .await?;
-        let have = have.unwrap_or(0).unsigned_abs();
-        let more = match fresh(have, piece) {
-            Ok(more) => more,
-            Err(Outcome::Known) => return Ok(()),
-            // A hole, also one in the middle of a character: the sender holds something else than what is here.
-            Err(_) => return Err(Error::No(Refusal::NotAllowed)),
-        };
-        if have + more.len() as u64 > LONGEST_MESSAGE as u64 {
-            return Err(Error::No(Refusal::TooLong));
-        }
-        sqlx::query(
-            "insert into draft (conversation_id, message_id, from_byte, text) values ($1, $2, $3, $4)",
-        )
-        .bind(conversation.0)
-        .bind(piece.message.0)
-        .bind(have.cast_signed())
-        .bind(more)
-            .execute(&mut *tx)
-            .await?;
+        add_piece(&mut tx, conversation, writing, piece).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -120,15 +70,8 @@ impl Database {
         text: &str,
         how: Ending,
     ) -> Result<i64> {
-        fits(text)?;
         let (mut tx, writing) = self.writer(me, conversation).await?;
-        if let Some(n) = ended(&mut tx, conversation, message).await? {
-            return Ok(n);
-        }
-        if writing != Some(message) {
-            return Err(Error::No(Refusal::Unknown));
-        }
-        let n = finish(&mut tx, conversation, message, text.into(), how).await?;
+        let n = end(&mut tx, conversation, writing, message, text, how).await?;
         tx.commit().await?;
         Ok(n)
     }
@@ -164,6 +107,112 @@ impl Database {
             _ => None,
         })
     }
+}
+
+/// [`Database::begin`] in a transaction that holds the conversation.
+pub(crate) async fn begin(
+    tx: &mut PgConnection,
+    conversation: ConversationId,
+    writing: Option<MessageId>,
+    message: MessageId,
+    agent: AgentId,
+) -> Result<i64> {
+    let author = Author::Agent(agent);
+    if let Some(first) = first_of(tx, conversation, message).await? {
+        return if first.author == author {
+            Ok(first.n)
+        } else {
+            Err(Error::No(Refusal::Unknown))
+        };
+    }
+    if let Some(left) = writing {
+        let text = draft(tx, conversation).await?;
+        finish(tx, conversation, left, text, Ending::Failed).await?;
+    }
+    let n = append(tx, conversation, &What::Began { message, author }).await?;
+    sqlx::query("update conversation set writing = $2 where id = $1")
+        .bind(conversation.0)
+        .bind(message.0)
+        .execute(tx)
+        .await?;
+    Ok(n)
+}
+
+/// [`Database::piece`] in a transaction that holds the conversation.
+pub(crate) async fn add_piece(
+    tx: &mut PgConnection,
+    conversation: ConversationId,
+    writing: Option<MessageId>,
+    piece: &Piece,
+) -> Result<()> {
+    fits(&piece.text)?;
+    if writing != Some(piece.message) {
+        return match ended(tx, conversation, piece.message).await? {
+            Some(_) => Ok(()),
+            None => Err(Error::No(Refusal::Unknown)),
+        };
+    }
+    let have: Option<i64> = sqlx::query_scalar(
+        "select from_byte + octet_length(text) from draft where conversation_id = $1
+         order by from_byte desc limit 1",
+    )
+    .bind(conversation.0)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let have = have.unwrap_or(0).unsigned_abs();
+    let more = match fresh(have, piece) {
+        Ok(more) => more,
+        Err(Outcome::Known) => return Ok(()),
+        // A hole, also one in the middle of a character: the sender holds something else than what is here.
+        Err(_) => return Err(Error::No(Refusal::NotAllowed)),
+    };
+    if have + more.len() as u64 > LONGEST_MESSAGE as u64 {
+        return Err(Error::No(Refusal::TooLong));
+    }
+    sqlx::query(
+        "insert into draft (conversation_id, message_id, from_byte, text) values ($1, $2, $3, $4)",
+    )
+    .bind(conversation.0)
+    .bind(piece.message.0)
+    .bind(have.cast_signed())
+    .bind(more)
+    .execute(tx)
+    .await?;
+    Ok(())
+}
+
+/// [`Database::end`] in a transaction that holds the conversation.
+pub(crate) async fn end(
+    tx: &mut PgConnection,
+    conversation: ConversationId,
+    writing: Option<MessageId>,
+    message: MessageId,
+    text: &str,
+    how: Ending,
+) -> Result<i64> {
+    fits(text)?;
+    if let Some(n) = ended(tx, conversation, message).await? {
+        return Ok(n);
+    }
+    if writing != Some(message) {
+        return Err(Error::No(Refusal::Unknown));
+    }
+    finish(tx, conversation, message, text.into(), how).await
+}
+
+/// Ends an answer that will not be finished with the text it had. Nothing when it is over already or never began.
+pub(crate) async fn cut(
+    tx: &mut PgConnection,
+    conversation: ConversationId,
+    writing: Option<MessageId>,
+    message: MessageId,
+    how: Ending,
+) -> Result<()> {
+    if writing == Some(message) {
+        let text = draft(tx, conversation).await?;
+        finish(tx, conversation, message, text, how).await?;
+    }
+    Ok(())
 }
 
 async fn ended(

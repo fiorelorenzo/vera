@@ -2,7 +2,7 @@
 
 use crate::{
     Answer, Approval, Asked, Choice, Decision, Ending, Error, Event, Helper, HelperState, Note,
-    Outside, Paid, Permission, Question, Running, Step, Turn, Usage, process, project,
+    Notice, Outside, Paid, Permission, Question, Running, Step, Turn, Usage, process, project,
     rpc::{Inbox, Limits, Rpc, Said},
     words::{joined, unjoined},
 };
@@ -345,6 +345,13 @@ impl Session {
         dismiss(&self.rpc, id.to_owned())
     }
 
+    /// Stops one thing that runs behind the job.
+    pub async fn cancel(&self, id: &str) -> Result<(), Error> {
+        locked(&self.shared.left).remove(id);
+        let named = json!({ "id": id });
+        self.rpc.run(format!("/vera-cancel {named}")).await
+    }
+
     /// What runs behind the job now.
     pub async fn running(&self) -> Result<Vec<Running>, Error> {
         running(&self.rpc, &self.shared).await
@@ -655,13 +662,12 @@ impl Listener {
             drop(permit);
             match said {
                 Said::Frame(frame) => self.frame(*frame).await,
-                Said::Retry(error) => {
-                    self.notice(false, format!("Trying the model again: {error}"))
-                        .await;
+                Said::Retry(why) => {
+                    self.notice(Notice::Retrying { why }).await;
                 }
                 Said::Unreadable(what) => {
-                    self.notice(true, format!("omp said what we cannot read, {what}"))
-                        .await;
+                    let why = format!("omp said what we cannot read, {what}");
+                    self.notice(Notice::Failed { why }).await;
                 }
                 Said::Ended(why) => {
                     self.tell(Event::Closed(why)).await;
@@ -676,8 +682,8 @@ impl Listener {
         let _ = self.events.send(event).await;
     }
 
-    async fn notice(&self, error: bool, text: String) {
-        self.tell(Event::Notice { error, text }).await;
+    async fn notice(&self, notice: Notice) {
+        self.tell(Event::Notice(notice)).await;
     }
 
     async fn frame(&mut self, frame: RpcNotification) {
@@ -733,11 +739,11 @@ impl Listener {
                 }
             }
             RpcNotification::ExtensionError(error) => {
-                self.notice(true, error.error).await;
+                let why = error.error;
+                self.notice(Notice::Failed { why }).await;
             }
             RpcNotification::RpcFrameError(_) => {
-                self.notice(true, "omp had to leave out something too large".into())
-                    .await;
+                self.notice(Notice::TooLarge).await;
             }
             _ => {}
         }
@@ -821,12 +827,12 @@ impl Listener {
                 .await;
             }
             RpcAgentEvent::Notice(notice) => {
-                self.notice(notice.level.as_str() == "error", notice.message)
-                    .await;
+                let error = notice.level.as_str() == "error";
+                let text = notice.message;
+                self.notice(Notice::Said { error, text }).await;
             }
             RpcAgentEvent::RetryFallbackApplied(fallback) => {
-                let text = format!("Answering with {} instead", fallback.to);
-                self.notice(false, text).await;
+                self.notice(Notice::FellBack { to: fallback.to }).await;
             }
             _ => {}
         }
@@ -880,7 +886,10 @@ impl Listener {
         }
         match running(&self.rpc, &self.shared).await {
             Ok(behind) => self.tell(Event::Behind(behind)).await,
-            Err(error) => self.notice(true, error.to_string()).await,
+            Err(error) => {
+                let why = error.to_string();
+                self.notice(Notice::Failed { why }).await;
+            }
         }
         if let Some((provider, _)) = turn.model.as_deref().and_then(|m| m.split_once('/')) {
             let command = GetLogoutAccountsCommand {
@@ -978,7 +987,12 @@ impl Listener {
             }
             ExtensionUiRequest::Notify(notify) => {
                 let error = notify.notify_type.is_some_and(|t| t.as_str() == "error");
-                self.notice(error, notify.message).await;
+                // Vera's extension names a kind of notice; anything else is the program's own words.
+                let notice = serde_json::from_str(&notify.message).unwrap_or(Notice::Said {
+                    error,
+                    text: notify.message,
+                });
+                self.notice(notice).await;
                 Ok(())
             }
             // A dialog we do not show would wait for ever.
@@ -990,7 +1004,8 @@ impl Listener {
             _ => Ok(()),
         };
         if let Err(error) = answered {
-            self.notice(true, error.to_string()).await;
+            let why = error.to_string();
+            self.notice(Notice::Failed { why }).await;
         }
     }
 }

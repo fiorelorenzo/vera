@@ -217,9 +217,11 @@ async fn a_computer_with_no_browser_is_looked_at_before_it_is_let_in() {
     let (status, session) = poll(&world).await;
     assert_eq!(status, 200);
     assert_eq!(poll(&world).await.0, 410);
-    // It runs agents: it reads no conversation, and nothing of the account is its to see or change.
+    // It is a computer and no sign-in: its token opens the runner's line only, and nothing of the account.
     let token = session["token"].as_str().unwrap();
-    assert_eq!(refused_live(&world, token).await, Some(403));
+    let computer = world.t.db.runner(token).await.unwrap().unwrap();
+    assert_eq!(computer.account, me.account);
+    assert_eq!(refused_live(&world, token).await, Some(401));
     for (method, path, body) in [
         ("GET", "/api/devices", None),
         ("DELETE", "/api/devices", None),
@@ -237,7 +239,7 @@ async fn a_computer_with_no_browser_is_looked_at_before_it_is_let_in() {
         ),
     ] {
         let status = world.api(method, path, Some(token), body).await.0;
-        assert_eq!(status, 403, "{method} {path}");
+        assert_eq!(status, 401, "{method} {path}");
     }
 
     // Codes are not to be guessed: after a few wrong ones that account waits.

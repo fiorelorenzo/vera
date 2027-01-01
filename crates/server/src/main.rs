@@ -13,7 +13,7 @@ use clap::{Parser, Subcommand};
 use std::{net::SocketAddr, str::FromStr, sync::Arc, time::Duration};
 use tokio::{net::TcpListener, sync::mpsc, time};
 use vera_database::{Database, Passwords, PgConnectOptions};
-use vera_protocol::{About, DeviceKind};
+use vera_protocol::{About, AccountId, DeviceKind};
 use webauthn_rs::{Webauthn, WebauthnBuilder};
 
 /// Where the database is and its passwords come from the environment only, never from arguments, which everybody on
@@ -60,6 +60,34 @@ enum Command {
         #[arg(long)]
         email: String,
     },
+    /// For development, until the app makes agents: an agent of the person's own. Prints its id. As `dev-session`.
+    DevAgent {
+        #[arg(long)]
+        email: String,
+        #[arg(long)]
+        name: String,
+        /// As `Face` draws it: colour, shape and eyes.
+        #[arg(
+            long,
+            default_value = r#"{"colour":"coral","shape":"circle","eyes":"two"}"#
+        )]
+        look: String,
+    },
+    /// For development, until computers join with a code: lets in a computer of the person and prints its token. As
+    /// `dev-session`.
+    DevComputer {
+        #[arg(long)]
+        email: String,
+        #[arg(long)]
+        name: String,
+    },
+    /// Takes away a computer of the person, by its name, at once.
+    RemoveComputer {
+        #[arg(long)]
+        email: String,
+        #[arg(long)]
+        name: String,
+    },
 }
 
 /// What every request is served with.
@@ -105,9 +133,7 @@ async fn main() -> anyhow::Result<()> {
             }
         }
         Command::DevSession { name, email } => {
-            if !config::Public::from_env()?.is_local() {
-                bail!("dev-session is for a server on this machine only: VERA_URL says otherwise");
-            }
+            local("dev-session")?;
             let db = database().await?;
             let (account, _) = db.open_account(&name, &email).await?;
             let (_, token) = db
@@ -115,8 +141,53 @@ async fn main() -> anyhow::Result<()> {
                 .await?;
             println!("{token}");
         }
+        Command::DevAgent { email, name, look } => {
+            local("dev-agent")?;
+            let look = serde_json::from_str(&look).context(
+                "the look is like {\"colour\":\"blue\",\"shape\":\"leaf\",\"eyes\":\"one\"}",
+            )?;
+            let db = database().await?;
+            let account = account(&db, &email).await?;
+            println!("{}", db.add_agent(account, &name, &look, None).await?.0);
+        }
+        Command::DevComputer { email, name } => {
+            local("dev-computer")?;
+            let db = database().await?;
+            let account = account(&db, &email).await?;
+            println!("{}", db.add_computer(account, &name).await?.1);
+        }
+        Command::RemoveComputer { email, name } => {
+            let db = database().await?;
+            let account = account(&db, &email).await?;
+            let named: Vec<_> = db
+                .computers(account)
+                .await?
+                .into_iter()
+                .filter(|computer| computer.name == name)
+                .collect();
+            if named.is_empty() {
+                bail!("the person has no computer with that name");
+            }
+            for computer in named {
+                db.remove_computer(account, computer.id).await?;
+            }
+        }
     }
     Ok(())
+}
+
+/// A command that stands in for what people do in the app runs on the server's own machine only.
+fn local(command: &str) -> anyhow::Result<()> {
+    if !config::Public::from_env()?.is_local() {
+        bail!("{command} is for a server on this machine only: VERA_URL says otherwise");
+    }
+    Ok(())
+}
+
+async fn account(db: &Database, email: &str) -> anyhow::Result<AccountId> {
+    db.account_of(email.trim())
+        .await?
+        .context("no account has that address")
 }
 
 fn variable(name: &str) -> anyhow::Result<String> {
@@ -184,6 +255,7 @@ async fn serve(listen: SocketAddr) -> anyhow::Result<()> {
     let hub = live::Hub::start(db.clone())
         .await
         .context("the database's changes cannot be heard")?;
+    tokio::spawn(live::watch_computers(db.clone()));
     let mut stops = stops()?;
     let listener = TcpListener::bind(listen).await?;
     tracing::info!("listening on {}", listener.local_addr()?);
@@ -222,6 +294,7 @@ fn routes(app: App) -> Router {
     Router::new()
         .route("/health", get(health))
         .route("/live", get(live::connect))
+        .route("/runner", get(live::computer))
         .merge(accounts::routes(app.clone()))
         .with_state(app)
 }

@@ -165,6 +165,7 @@ impl Stand {
             reach: Reach::Space,
             last: 0,
             at: 0,
+            agent: None,
         };
         world.insert(summary);
         id
@@ -499,6 +500,7 @@ impl World {
                 space,
                 title,
                 reach,
+                ..
             } => {
                 if *space != self.space.id {
                     reply(ToDevice::Refused {
@@ -517,6 +519,7 @@ impl World {
                         reach: *reach,
                         last: 0,
                         at: 0,
+                        agent: None,
                     });
                 }
                 reply(ToDevice::Started {
@@ -575,6 +578,8 @@ impl World {
                     n,
                 });
             }
+            // What only a server with agents answers.
+            _ => {}
         }
     }
 }

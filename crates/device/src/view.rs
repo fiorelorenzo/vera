@@ -1,9 +1,12 @@
 //! What the page is told.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use ts_rs::TS;
-use vera_domain::conversation::{Message, State};
-use vera_protocol::{AccountId, Asked, ConversationId, MessageId, Refusal, Space, Summary};
+use vera_domain::conversation::{Did, Message, Pending, State, Work};
+use vera_protocol::{
+    AccountId, Agent, Ask, Asked, Computer, ConversationId, FromDevice, MessageId, Now, Refusal,
+    Running, Space, Summary,
+};
 
 use crate::Error;
 
@@ -67,6 +70,63 @@ pub enum Change {
     Grew { message: MessageId, text: String },
 }
 
+/// The agents the person can give work to, and their computers.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Team {
+    pub agents: Vec<Agent>,
+    pub computers: Vec<Computer>,
+}
+
+/// How what an agent does in a conversation changed. Applied in order to what the page holds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(tag = "change", rename_all = "snake_case")]
+#[ts(export)]
+pub enum WorkChange {
+    /// Everything from place `from` on is now `work`.
+    From { from: u32, work: Vec<Work> },
+    /// The one at place `at` changed.
+    Set { at: u32, work: Work },
+    /// What comes before all the page holds. A long conversation is drawn from its end, then a part at a time.
+    Earlier { work: Vec<Work> },
+    /// What stands beside the list, whole.
+    State { state: WorkState },
+}
+
+/// What stands now in a conversation with an agent, beside what was done.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct WorkState {
+    /// Messages the agent has not read.
+    pub pending: Vec<Pending>,
+    /// Messages it never read, because the work ended.
+    pub never_read: Vec<MessageId>,
+    /// Messages for the people only: the agent was not given them.
+    pub aside: Vec<MessageId>,
+    pub behind: Vec<Running>,
+    /// Nothing until the server has said it on this connection.
+    pub now: Option<Now>,
+    /// Actions written on this device and not confirmed by the server yet: not sent yet, never done.
+    pub sending: Vec<FromDevice>,
+    /// Actions the server refused, until the page dismisses them.
+    pub refused: Vec<RefusedAction>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct RefusedAction {
+    pub send: FromDevice,
+    pub why: Refusal,
+}
+
+/// The whole input and output of a step.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct Detail {
+    pub input: Option<String>,
+    pub output: Option<String>,
+}
+
 /// Why something the page asked for was not done.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -119,6 +179,113 @@ impl Held {
     }
 }
 
+/// The most things, and roughly the most bytes of them, that travel to the page in one part.
+const PART_WORK: usize = 100;
+const PART_BYTES: usize = 128 * 1024;
+
+/// What the page holds of the work: the number and revision of each thing from place `start` to the end.
+#[derive(Default)]
+pub(crate) struct WorkPage {
+    pub start: usize,
+    held: Vec<(i64, u32)>,
+}
+
+/// Where the part that ends before place `end` begins.
+fn part(work: &[Work], end: usize) -> usize {
+    let mut bytes = 0;
+    let mut start = end;
+    while start > 0 && end - start < PART_WORK && bytes < PART_BYTES {
+        start -= 1;
+        bytes += weight(&work[start]);
+    }
+    start
+}
+
+/// About how many bytes one takes: its long texts, and what every one has.
+fn weight(work: &Work) -> usize {
+    256 + match &work.did {
+        Did::Step { input, result, .. } => {
+            input.len() + result.as_ref().map_or(0, |result| result.output.len())
+        }
+        Did::Request {
+            ask: Ask::Permission { call, .. },
+            ..
+        } => call.len(),
+        _ => 0,
+    }
+}
+
+impl WorkPage {
+    /// A page that is to show the end of `work` first.
+    pub fn end_of(work: &[Work]) -> Self {
+        Self {
+            start: part(work, work.len()),
+            held: Vec::new(),
+        }
+    }
+
+    /// The part before what the page holds, when there is one.
+    pub fn earlier(&mut self, work: &[Work], revisions: &[u32]) -> Option<WorkChange> {
+        if self.start == 0 {
+            return None;
+        }
+        let start = part(work, self.start);
+        let numbers = work[start..self.start]
+            .iter()
+            .zip(&revisions[start..self.start])
+            .map(|(one, &revision)| (one.n, revision));
+        self.held.splice(0..0, numbers);
+        let part = work[start..self.start].to_vec();
+        self.start = start;
+        Some(WorkChange::Earlier { work: part })
+    }
+}
+
+/// Brings `page` up to `work`.
+pub(crate) fn work_changes(
+    page: &mut WorkPage,
+    work: &[Work],
+    revisions: &[u32],
+) -> Vec<WorkChange> {
+    let mut changes = Vec::new();
+    // The conversation was read again and is another list: the page starts over from its end.
+    let first = work.get(page.start).map(|one| one.n);
+    if page.start > work.len() || page.held.first().is_some_and(|held| Some(held.0) != first) {
+        *page = WorkPage::end_of(work);
+    }
+    let start = page.start;
+    let (work, revisions) = (&work[start..], &revisions[start..]);
+    let page = &mut page.held;
+    let mut same = 0;
+    for ((held, one), &revision) in page.iter_mut().zip(work).zip(revisions) {
+        if held.0 != one.n {
+            break;
+        }
+        if held.1 != revision {
+            held.1 = revision;
+            changes.push(WorkChange::Set {
+                at: same as u32,
+                work: one.clone(),
+            });
+        }
+        same += 1;
+    }
+    if same != page.len() || same != work.len() {
+        page.truncate(same);
+        page.extend(
+            work[same..]
+                .iter()
+                .zip(&revisions[same..])
+                .map(|(w, &r)| (w.n, r)),
+        );
+        changes.push(WorkChange::From {
+            from: same as u32,
+            work: work[same..].to_vec(),
+        });
+    }
+    changes
+}
+
 /// Brings `page` up to `messages` followed by `waiting`, and says what has to be sent for that.
 pub(crate) fn changes(
     page: &mut Vec<Held>,
@@ -166,4 +333,68 @@ pub(crate) fn changes(
         });
     }
     changes
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+    use vera_protocol::AccountId;
+
+    fn steps(count: i64) -> Vec<Work> {
+        let step = |n| Work {
+            n,
+            at: n,
+            after: None,
+            did: Did::Stop {
+                by: AccountId::new(),
+            },
+        };
+        (1..=count).map(step).collect()
+    }
+
+    /// What a page holds after `changes`, as the app applies them.
+    fn apply(page: &mut Vec<Work>, changes: Vec<WorkChange>) {
+        for change in changes {
+            match change {
+                WorkChange::From { from, work } => {
+                    page.truncate(from as usize);
+                    page.extend(work);
+                }
+                WorkChange::Set { at, work } => page[at as usize] = work,
+                WorkChange::Earlier { work } => drop(page.splice(0..0, work)),
+                WorkChange::State { .. } => {}
+            }
+        }
+    }
+
+    #[test]
+    fn a_long_conversation_is_drawn_from_its_end_and_then_a_part_at_a_time() {
+        let mut work = steps(1000);
+        let mut revisions = vec![0; 1000];
+        let mut held = WorkPage::end_of(&work);
+        let mut page = Vec::new();
+        apply(&mut page, work_changes(&mut held, &work, &revisions));
+        assert_eq!(page, &work[900..]);
+        let mut parts = 0;
+        while let Some(part) = held.earlier(&work, &revisions) {
+            assert!(matches!(&part, WorkChange::Earlier { work } if work.len() <= PART_WORK));
+            apply(&mut page, vec![part]);
+            parts += 1;
+            // What changes meanwhile is told at its place in what the page holds.
+            revisions[999] += 1;
+            apply(&mut page, work_changes(&mut held, &work, &revisions));
+            assert_eq!(page, &work[work.len() - page.len()..]);
+        }
+        assert_eq!((parts, &page), (9, &work));
+        // Read again from the start, and shorter: it is drawn over from its end.
+        work = steps(300);
+        for one in &mut work {
+            one.n += 5000;
+        }
+        revisions = vec![0; 300];
+        apply(&mut page, work_changes(&mut held, &work, &revisions));
+        assert_eq!(page, &work[200..]);
+    }
 }

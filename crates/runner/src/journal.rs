@@ -3,8 +3,16 @@
 
 use crate::Job;
 use serde::{Deserialize, Serialize};
-use std::{io, path::Path};
+use std::{
+    collections::{BTreeSet, VecDeque},
+    io,
+    path::Path,
+};
+use uuid::Uuid;
 use vera_omp::{Note, Saved};
+
+/// How many ids of words are remembered, to take the same words once.
+const REMEMBERED: usize = 1000;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Journal {
@@ -17,8 +25,23 @@ pub(crate) struct Journal {
     pub notes: Vec<Note>,
     /// Helpers at work.
     pub helpers: Vec<String>,
-    /// How many times in a row the turn was lost.
+    /// How many times in a row the work was taken up after a crash and nothing new came of it.
     pub lost: u8,
+    /// How many calls had ended when the work was last taken up: more now, and it went on since.
+    #[serde(default)]
+    pub ended: usize,
+    /// The calls found cut when the work was taken up, whose end omp writes by itself.
+    #[serde(default)]
+    pub cut: BTreeSet<String>,
+    /// The runner was stopped in good order: taking the work up again is not a try.
+    #[serde(default)]
+    pub stopped: bool,
+    /// The ids of the last words taken, so that the same again changes nothing.
+    #[serde(default)]
+    pub given: VecDeque<Uuid>,
+    /// A call or a question waits for the person, and nothing of it has happened.
+    #[serde(default)]
+    pub waiting: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -28,6 +51,9 @@ pub(crate) struct Words {
     before: usize,
     /// The agent took them in. It saves them with its first answer.
     pub heard: bool,
+    /// Theirs, when whoever said them gave them one.
+    #[serde(default)]
+    pub id: Option<Uuid>,
 }
 
 impl Journal {
@@ -39,6 +65,11 @@ impl Journal {
             notes: Vec::new(),
             helpers: Vec::new(),
             lost: 0,
+            ended: 0,
+            cut: BTreeSet::new(),
+            stopped: false,
+            given: VecDeque::new(),
+            waiting: false,
         }
     }
 
@@ -48,20 +79,42 @@ impl Journal {
     }
 
     /// Writes down words that are about to be said to a conversation that holds `saved`.
-    pub(crate) fn said(&mut self, text: &str, saved: &Saved) {
+    pub(crate) fn said(&mut self, text: &str, saved: &Saved, id: Option<Uuid>) {
         let held = saved.words.iter().filter(|w| *w == text).count();
         let waiting = self.pending.iter().filter(|w| w.text == text).count();
         self.pending.push(Words {
             text: text.to_owned(),
             before: held + waiting,
             heard: false,
+            id,
         });
+        if let Some(id) = id {
+            if self.given.len() == REMEMBERED {
+                self.given.pop_front();
+            }
+            self.given.push_back(id);
+        }
+    }
+
+    /// The words of this id that the agent has not read.
+    pub(crate) fn unread(&self, id: Uuid) -> Option<&Words> {
+        self.pending.iter().find(|w| w.id == Some(id) && !w.heard)
     }
 
     pub(crate) fn heard(&mut self, text: &str) {
         if let Some(words) = self.pending.iter_mut().find(|w| !w.heard && w.text == text) {
             words.heard = true;
         }
+    }
+
+    /// Forgets all the words that were still to be said. Those the agent had not taken in may be given again.
+    pub(crate) fn drop_words(&mut self) {
+        let pending = std::mem::take(&mut self.pending);
+        self.given.retain(|given| {
+            !pending
+                .iter()
+                .any(|words| words.id == Some(*given) && !words.heard)
+        });
     }
 
     /// Words that are not to be said after all: taken back, given back or refused.

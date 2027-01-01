@@ -10,14 +10,18 @@ use tokio::time::{Instant, MissedTickBehavior, interval, sleep_until};
 use uuid::Uuid;
 use vera_domain::conversation::{Conversation, Message, Outcome, State, breaks, fresh, place};
 use vera_protocol::{
-    AccountId, Asked, Author, ConversationId, Event, FromDevice, LONGEST_MESSAGE, LONGEST_TITLE,
-    MessageId, Piece, Reach, Refusal, Space, SpaceId, Summary, ToDevice, VERSION, What,
+    AccountId, ActionId, AgentId, Asked, Author, ConversationId, Event, FromDevice,
+    LONGEST_MESSAGE, LONGEST_TITLE, MessageId, Now, Piece, Reach, Refusal, Space, SpaceId, Summary,
+    ToDevice, VERSION, What,
 };
 
 use crate::Error;
 use crate::link::{FromLink, Out};
 use crate::store::{Item, Store};
-use crate::view::{Change, Connection, Held, Listed, Listing, Returned, changes};
+use crate::view::{
+    Change, Connection, Detail, Held, Listed, Listing, RefusedAction, Returned, Team, WorkChange,
+    WorkPage, WorkState, changes, work_changes,
+};
 
 /// The page is told at most once in this time: once a picture.
 const FRAME: Duration = Duration::from_millis(16);
@@ -38,14 +42,27 @@ pub(crate) enum Command {
         SpaceId,
         String,
         Reach,
+        Option<AgentId>,
         oneshot::Sender<Result<ConversationId, Error>>,
     ),
+    /// With `true` it waits for the agent's work in hand.
     Say(
         ConversationId,
         String,
+        bool,
         oneshot::Sender<Result<MessageId, Error>>,
     ),
     Dismiss(Asked, oneshot::Sender<Result<(), Error>>),
+    Act(Act, oneshot::Sender<Result<(), Error>>),
+    Work(ConversationId, mpsc::UnboundedSender<Vec<WorkChange>>),
+    Team(mpsc::UnboundedSender<Team>),
+    Detail(ConversationId, String, oneshot::Sender<Option<Detail>>),
+}
+
+/// Something the person does in a conversation besides writing: the action it becomes, once its id is chosen.
+pub(crate) struct Act {
+    pub conversation: ConversationId,
+    pub send: Box<dyn FnOnce(ConversationId, ActionId) -> FromDevice + Send>,
 }
 
 /// An item of the queue: its conversation and its own id.
@@ -66,6 +83,14 @@ struct Open {
     id: ConversationId,
     talk: Conversation,
     watchers: Vec<Watcher>,
+    work: Vec<WorkWatcher>,
+}
+
+struct WorkWatcher {
+    to: mpsc::UnboundedSender<Vec<WorkChange>>,
+    /// Nothing until the first group has left.
+    page: Option<WorkPage>,
+    state: WorkState,
 }
 
 struct Watcher {
@@ -125,6 +150,14 @@ pub(crate) struct Engine {
     postponed: u32,
     changed: bool,
     drawn: Instant,
+    team: Team,
+    teams: Vec<mpsc::UnboundedSender<Team>>,
+    /// The team as the page has it, nothing when somebody new listens.
+    teamed: Option<Team>,
+    /// What the server said is happening, on this connection.
+    now: HashMap<ConversationId, Now>,
+    /// Who waits for the whole of a step.
+    details: HashMap<(ConversationId, String), Vec<oneshot::Sender<Option<Detail>>>>,
 }
 
 impl Engine {
@@ -151,6 +184,7 @@ impl Engine {
         Ok(Self {
             account: store.account()?,
             spaces: store.spaces()?,
+            team: store.team()?,
             queue: store.queue()?,
             chats,
             answers,
@@ -173,6 +207,10 @@ impl Engine {
             drawn: Instant::now()
                 .checked_sub(FRAME)
                 .unwrap_or_else(Instant::now),
+            teams: Vec::new(),
+            teamed: None,
+            now: HashMap::new(),
+            details: HashMap::new(),
         })
     }
 
@@ -214,38 +252,110 @@ impl Engine {
                 self.listed = None;
             }
             Command::Open(conversation, to) => {
-                if let Err(error) = self.open(conversation, to) {
+                let watched = self.open(conversation).map(|open| {
+                    open.watchers.push(Watcher { to, page: None });
+                });
+                if let Err(error) = watched {
                     tracing::error!(%error, "a conversation could not be read from the copy");
                 }
             }
-            Command::Start(space, title, reach, reply) => {
-                drop(reply.send(self.start(space, title, reach)));
+            Command::Work(conversation, to) => {
+                let watched = self.open(conversation).map(|open| {
+                    let watcher = WorkWatcher {
+                        to,
+                        page: None,
+                        state: WorkState::default(),
+                    };
+                    open.work.push(watcher);
+                });
+                if let Err(error) = watched {
+                    tracing::error!(%error, "a conversation could not be read from the copy");
+                }
             }
-            Command::Say(conversation, text, reply) => {
-                drop(reply.send(self.say(conversation, text)));
+            Command::Team(to) => {
+                self.teams.push(to);
+                self.teamed = None;
+            }
+            Command::Start(space, title, reach, agent, reply) => {
+                drop(reply.send(self.start(space, title, reach, agent)));
+            }
+            Command::Say(conversation, text, later, reply) => {
+                drop(reply.send(self.say(conversation, text, later)));
             }
             Command::Dismiss(asked, reply) => drop(reply.send(self.dismiss(asked))),
+            Command::Act(act, reply) => drop(reply.send(self.act(act))),
+            Command::Detail(conversation, step, reply) => {
+                let Some(out) = &self.out else {
+                    // Nothing to say without a line.
+                    drop(reply.send(None));
+                    return;
+                };
+                out.send(&FromDevice::Open {
+                    conversation,
+                    step: step.clone(),
+                });
+                self.details
+                    .entry((conversation, step))
+                    .or_default()
+                    .push(reply);
+            }
         }
     }
 
-    fn open(
-        &mut self,
-        id: ConversationId,
-        to: mpsc::UnboundedSender<Vec<Change>>,
-    ) -> Result<(), Error> {
-        let mut open = match self.open.iter().position(|open| open.id == id) {
+    /// The conversation in memory, the one opened last.
+    fn open(&mut self, id: ConversationId) -> Result<&mut Open, Error> {
+        let open = match self.open.iter().position(|open| open.id == id) {
             Some(at) => self.open.remove(at),
             None => Open {
                 id,
                 talk: self.read(id)?,
                 watchers: Vec::new(),
+                work: Vec::new(),
             },
         };
-        open.watchers.push(Watcher { to, page: None });
-        self.open.push(open);
         if self.answers.keys().any(|(of, _)| *of == id) {
             self.unfinished.insert(id);
         }
+        self.open.push(open);
+        let last = self.open.len() - 1;
+        Ok(&mut self.open[last])
+    }
+
+    /// Queues something the person does in a conversation besides writing.
+    fn act(&mut self, act: Act) -> Result<(), Error> {
+        if !self.chats.contains_key(&act.conversation) {
+            return Err(Error::Unknown);
+        }
+        let mut send = (act.send)(act.conversation, ActionId::new());
+        // A stop is for the work there is on this screen now.
+        if let FromDevice::Stop { after, .. } = &mut send {
+            *after = self.chats[&act.conversation].held;
+        }
+        // Words taken back before they left never leave.
+        if let FromDevice::TakeBack {
+            conversation,
+            message,
+            ..
+        } = send
+        {
+            let key = (conversation, message.0);
+            if self.queue.iter().any(|item| item.key() == key) {
+                self.store.write(|copy| copy.dequeue(key))?;
+                self.unqueue(key);
+            }
+        }
+        self.enqueue(send)
+    }
+
+    fn enqueue(&mut self, send: FromDevice) -> Result<(), Error> {
+        let item = Item {
+            send,
+            at: now(),
+            taken: None,
+            refused: None,
+        };
+        self.store.write(|copy| copy.enqueue(&item))?;
+        self.queue.push(item);
         Ok(())
     }
 
@@ -270,6 +380,7 @@ impl Engine {
         space: SpaceId,
         title: String,
         reach: Reach,
+        agent: Option<AgentId>,
     ) -> Result<ConversationId, Error> {
         if title.chars().count() > LONGEST_TITLE {
             return Err(Error::TooLong);
@@ -286,6 +397,7 @@ impl Engine {
             reach,
             last: 0,
             at,
+            agent,
         };
         let item = Item {
             send: FromDevice::Start {
@@ -293,6 +405,7 @@ impl Engine {
                 space,
                 title,
                 reach,
+                agent,
             },
             at,
             taken: None,
@@ -313,7 +426,12 @@ impl Engine {
         Ok(conversation)
     }
 
-    fn say(&mut self, conversation: ConversationId, text: String) -> Result<MessageId, Error> {
+    fn say(
+        &mut self,
+        conversation: ConversationId,
+        text: String,
+        later: bool,
+    ) -> Result<MessageId, Error> {
         if text.len() > LONGEST_MESSAGE {
             return Err(Error::TooLong);
         }
@@ -321,18 +439,19 @@ impl Engine {
             return Err(Error::Unknown);
         }
         let message = MessageId::new();
-        let item = Item {
-            send: FromDevice::Say {
+        let send = match later {
+            false => FromDevice::Say {
                 conversation,
                 message,
                 text,
             },
-            at: now(),
-            taken: None,
-            refused: None,
+            true => FromDevice::Queue {
+                conversation,
+                message,
+                text,
+            },
         };
-        self.store.write(|copy| copy.enqueue(&item))?;
-        self.queue.push(item);
+        self.enqueue(send)?;
         Ok(message)
     }
 
@@ -364,6 +483,14 @@ impl Engine {
             }
             Asked::Conversation { conversation } => {
                 let key = (conversation, conversation.0);
+                self.store.write(|copy| copy.dequeue(key))?;
+                self.unqueue(key);
+            }
+            Asked::Action {
+                conversation,
+                action,
+            } => {
+                let key = (conversation, action.0);
                 self.store.write(|copy| copy.dequeue(key))?;
                 self.unqueue(key);
             }
@@ -443,6 +570,34 @@ impl Engine {
                     n,
                 } => self.taken((conversation, message.0), n),
                 ToDevice::Refused { asked, why } => self.refused(asked, why),
+                ToDevice::Done {
+                    conversation,
+                    action,
+                } => self.done((conversation, action.0)),
+                ToDevice::Detail {
+                    conversation,
+                    step,
+                    input,
+                    output,
+                } => {
+                    let waiting = self.details.remove(&(conversation, step));
+                    for reply in waiting.into_iter().flatten() {
+                        let detail = Detail {
+                            input: input.clone(),
+                            output: output.clone(),
+                        };
+                        drop(reply.send(Some(detail)));
+                    }
+                    Ok(())
+                }
+                ToDevice::Now { conversation, now } => {
+                    self.now.insert(conversation, now);
+                    Ok(())
+                }
+                ToDevice::Team { agents, computers } => {
+                    self.team = Team { agents, computers };
+                    self.store.write(|copy| copy.team(&self.team))
+                }
                 ToDevice::Unknown => Ok(()),
             },
         }
@@ -456,6 +611,10 @@ impl Engine {
         self.sending = None;
         self.later = None;
         self.postponed = 0;
+        self.now.clear();
+        for reply in std::mem::take(&mut self.details).into_values().flatten() {
+            drop(reply.send(None));
+        }
     }
 
     /// News of a conversation while the welcome is still coming: it may be too new to be in a part.
@@ -559,9 +718,13 @@ impl Engine {
                 .iter()
                 .filter(|item| item.conversation() == conversation && item.refused.is_none())
         };
-        let back: Vec<Key> = of_it().filter(|i| i.to_send()).map(Item::key).collect();
+        // Actions have nothing of the person's to give back.
+        let back: Vec<Key> = of_it()
+            .filter(|i| i.to_send() && i.action().is_none())
+            .map(Item::key)
+            .collect();
         let done: Vec<Key> = of_it()
-            .filter(|i| i.taken.is_some())
+            .filter(|i| i.taken.is_some() || i.action().is_some())
             .map(Item::key)
             .collect();
         self.store.write(|copy| {
@@ -635,7 +798,7 @@ impl Engine {
                         | What::Ended { message, .. } => {
                             copy.has_message(conversation, *message)?
                         }
-                        What::Unknown => false,
+                        _ => false,
                     };
                     if breaks(&event.what, known, unread) {
                         broken = true;
@@ -659,6 +822,7 @@ impl Engine {
                             unread = true;
                             copy.unread(conversation, &reader())?;
                         }
+                        _ => {}
                     }
                     held = event.n;
                     summary.at = summary.at.max(event.at);
@@ -686,7 +850,28 @@ impl Engine {
                     What::Ended { message, .. } => {
                         self.answers.remove(&(conversation, message));
                     }
-                    What::Unknown => {}
+                    _ => {}
+                }
+            }
+            // A stop still waiting here for work that has ended since is not sent.
+            let turned = events
+                .iter()
+                .rev()
+                .find(|e| e.n <= held && matches!(e.what, What::Turn { .. }))
+                .map(|e| e.n);
+            if let Some(turned) = turned {
+                let over: Vec<Key> = self
+                    .queue
+                    .iter()
+                    .filter(|item| {
+                        item.conversation() == conversation
+                            && matches!(item.send, FromDevice::Stop { after, .. } if after < turned)
+                    })
+                    .map(Item::key)
+                    .collect();
+                for key in over {
+                    self.store.write(|copy| copy.dequeue(key))?;
+                    self.unqueue(key);
                 }
             }
             if let Some(open) = self.open.iter_mut().find(|open| open.id == conversation) {
@@ -777,8 +962,43 @@ impl Engine {
         Ok(())
     }
 
+    /// The server has an action.
+    fn done(&mut self, key: Key) -> Result<(), Error> {
+        if self.sending.is_some_and(|(sending, _)| sending == key) {
+            self.sending = None;
+            self.postponed = 0;
+        }
+        self.store.write(|copy| copy.dequeue(key))?;
+        self.unqueue(key);
+        Ok(())
+    }
+
     fn refused(&mut self, asked: Asked, why: Refusal) -> Result<(), Error> {
         match asked {
+            Asked::Action {
+                conversation,
+                action,
+            } => {
+                let key = (conversation, action.0);
+                match why {
+                    Refusal::Later => {
+                        self.postpone(key);
+                        Ok(())
+                    }
+                    // Answered elsewhere, or about something that is not there: the events say what is so.
+                    Refusal::Answered | Refusal::Unknown => self.done(key),
+                    _ => {
+                        if self.sending.is_some_and(|(sending, _)| sending == key) {
+                            self.sending = None;
+                        }
+                        if let Some(item) = self.queue.iter_mut().find(|item| item.key() == key) {
+                            self.store.write(|copy| copy.refused(key, why))?;
+                            item.refused = Some(why);
+                        }
+                        Ok(())
+                    }
+                }
+            }
             Asked::Message {
                 conversation,
                 message,
@@ -943,10 +1163,8 @@ impl Engine {
                 .queue
                 .iter()
                 .find(|item| item.key() == key)
-                .map_or(0, |item| match &item.send {
-                    FromDevice::Say { text, .. } => text.len(),
-                    _ => 0,
-                });
+                .and_then(Item::words)
+                .map_or(0, |(_, text)| text.len());
             // A long message on a slow line is given its time.
             if since.elapsed() > ASK_AGAIN + Duration::from_secs(length as u64 / 4096) {
                 self.sending = None;
@@ -954,9 +1172,12 @@ impl Engine {
         }
         for open in &mut self.open {
             open.watchers.retain(|watcher| !watcher.to.is_closed());
+            open.work.retain(|watcher| !watcher.to.is_closed());
         }
-        self.open.retain(|open| !open.watchers.is_empty());
+        self.open
+            .retain(|open| !open.watchers.is_empty() || !open.work.is_empty());
         self.lists.retain(|list| !list.is_closed());
+        self.teams.retain(|team| !team.is_closed());
     }
 
     /// Tells the page everything that changed since the last time.
@@ -988,6 +1209,36 @@ impl Engine {
                     drop(watcher.to.send(group));
                 }
             }
+            if open.work.is_empty() {
+                continue;
+            }
+            let state = work_state(&self.queue, &self.now, open);
+            for watcher in &mut open.work {
+                let first = watcher.page.is_none();
+                let page = watcher
+                    .page
+                    .get_or_insert_with(|| WorkPage::end_of(open.talk.work()));
+                let mut group = work_changes(page, open.talk.work(), open.talk.revisions());
+                // What is left before it follows, a part a picture.
+                if !first && let Some(part) = page.earlier(open.talk.work(), open.talk.revisions())
+                {
+                    group.push(part);
+                }
+                self.changed |= page.start > 0;
+                if first || watcher.state != state {
+                    watcher.state.clone_from(&state);
+                    group.push(WorkChange::State {
+                        state: state.clone(),
+                    });
+                }
+                if !group.is_empty() {
+                    drop(watcher.to.send(group));
+                }
+            }
+        }
+        if !self.teams.is_empty() && self.teamed.as_ref() != Some(&self.team) {
+            self.teams.retain(|to| to.send(self.team.clone()).is_ok());
+            self.teamed = Some(self.team.clone());
         }
     }
 
@@ -1013,6 +1264,11 @@ impl Engine {
                         conversation,
                         message,
                         text,
+                    }
+                    | FromDevice::Queue {
+                        conversation,
+                        message,
+                        text,
                     } => (
                         Asked::Message {
                             conversation: *conversation,
@@ -1030,7 +1286,8 @@ impl Engine {
                         },
                         title,
                     ),
-                    FromDevice::Hello { .. } | FromDevice::Read { .. } => return None,
+                    // Actions refused are beside the work of their conversation.
+                    _ => return None,
                 };
                 Some(Returned {
                     asked,
@@ -1062,17 +1319,45 @@ fn waiting(
     queue
         .iter()
         .filter(|item| item.refused.is_none() && item.conversation() == conversation)
-        .filter_map(|item| match &item.send {
-            FromDevice::Say { message, text, .. } => Some(Message {
-                id: *message,
+        .filter_map(|item| {
+            let (message, text) = item.words()?;
+            Some(Message {
+                id: message,
                 author: Author::Person(account),
                 at: item.at,
-                text: text.clone(),
+                text: text.into(),
                 state: State::Waiting,
-            }),
-            _ => None,
+            })
         })
         .collect()
+}
+
+/// What stands beside the work of an open conversation.
+fn work_state(queue: &[Item], now: &HashMap<ConversationId, Now>, open: &Open) -> WorkState {
+    let actions = || {
+        queue
+            .iter()
+            .filter(|item| item.conversation() == open.id && item.action().is_some())
+    };
+    WorkState {
+        pending: open.talk.pending().to_vec(),
+        never_read: open.talk.never_read().to_vec(),
+        aside: open.talk.aside().to_vec(),
+        behind: open.talk.behind().to_vec(),
+        now: now.get(&open.id).cloned(),
+        sending: actions()
+            .filter(|item| item.to_send())
+            .map(|item| item.send.clone())
+            .collect(),
+        refused: actions()
+            .filter_map(|item| {
+                Some(RefusedAction {
+                    send: item.send.clone(),
+                    why: item.refused?,
+                })
+            })
+            .collect(),
+    }
 }
 
 /// The program that reads now, as written beside what it could not understand.

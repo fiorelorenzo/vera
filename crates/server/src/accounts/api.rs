@@ -15,11 +15,11 @@ use axum::{
 use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
 use sha2::{Digest, Sha256};
 use vera_database::{Error, Join, Session};
-use vera_domain::{access, person};
+use vera_domain::person;
 use vera_protocol::{
-    Account, AccountId, Approve, Approved, AskJoin, DeviceKind, DeviceSession, Exchange, Invite,
-    InviteId, JoinAsking, JoinCode, JoinSecret, JoinStarted, NewSession, OutsideAccount, Page,
-    PendingInvite, Refusal, SessionId, SignedOut, SpaceId,
+    Account, AccountId, Approve, Approved, AskJoin, DeviceSession, Exchange, Invite, InviteId,
+    JoinAsking, JoinCode, JoinSecret, JoinStarted, NewSession, OutsideAccount, Page, PendingInvite,
+    Refusal, SessionId, SignedOut, SpaceId,
 };
 
 /// Whoever holds the token of a session.
@@ -38,31 +38,12 @@ impl FromRequestParts<App> for Signed {
     }
 }
 
-/// A device with its person in front of it, which may change their account.
-pub struct Person(Session);
-
-impl FromRequestParts<App> for Person {
-    type Rejection = Fail;
-
-    async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self, Fail> {
-        let Signed(session) = Signed::from_request_parts(parts, app).await?;
-        if !access::acts_for_the_person(session.kind) {
-            return Err(NOT_ALLOWED);
-        }
-        Ok(Self(session))
-    }
-}
-
 pub async fn exchange(
     State(app): State<App>,
     client: Client,
     Json(body): Json<Exchange>,
 ) -> Result<Json<NewSession>, Fail> {
     entering(&app, &client)?;
-    // A computer with no browser never gets here: it is let in by its code.
-    if body.kind == DeviceKind::Headless {
-        return Err(NOT_ALLOWED);
-    }
     let name = person::name(&body.name).ok_or(NAME_NEEDED)?;
     let kept = app.db.look("return", &body.code).await?.ok_or(GONE)?;
     let Returning { account, challenge } = serde_json::from_str(&kept).map_err(Fail::fault)?;
@@ -76,7 +57,7 @@ pub async fn exchange(
     Ok(Json(NewSession { token, account }))
 }
 
-pub async fn account(State(app): State<App>, Person(me): Person) -> Result<Json<Account>, Fail> {
+pub async fn account(State(app): State<App>, Signed(me): Signed) -> Result<Json<Account>, Fail> {
     let info = app.db.account(me.account).await?.ok_or(SIGNED_OUT)?;
     let outside = app.outside.as_ref().map(|outside| OutsideAccount {
         provider: outside.name.clone(),
@@ -93,7 +74,7 @@ pub async fn account(State(app): State<App>, Person(me): Person) -> Result<Json<
 
 pub async fn devices(
     State(app): State<App>,
-    Person(me): Person,
+    Signed(me): Signed,
 ) -> Result<Json<Vec<DeviceSession>>, Fail> {
     Ok(Json(app.db.sessions(me.account, me.id).await?))
 }
@@ -108,7 +89,7 @@ pub async fn sign_out_this(State(app): State<App>, Signed(me): Signed) -> Result
 /// one of their own.
 pub async fn sign_out(
     State(app): State<App>,
-    Person(me): Person,
+    Signed(me): Signed,
     Path(id): Path<SessionId>,
 ) -> Result<Json<SignedOut>, Fail> {
     let computers = app.db.sign_out(me.account, id).await?.ok_or(UNKNOWN)?;
@@ -117,14 +98,14 @@ pub async fn sign_out(
 
 pub async fn sign_out_others(
     State(app): State<App>,
-    Person(me): Person,
+    Signed(me): Signed,
 ) -> Result<Json<SignedOut>, Fail> {
     let computers = app.db.sign_out_others(me.account, me.id).await?;
     Ok(Json(SignedOut { computers }))
 }
 
 /// A page to add a way of signing in, for the browser of this device.
-pub async fn page(State(app): State<App>, Person(me): Person) -> Result<Json<Page>, Fail> {
+pub async fn page(State(app): State<App>, Signed(me): Signed) -> Result<Json<Page>, Fail> {
     may(&app, Doing::AskingForPages(me.account))?;
     let state = serde_json::to_string(&ForAccount {
         account: me.account,
@@ -170,7 +151,7 @@ pub async fn joined(
 /// here that can be guessed, and each look counts.
 pub async fn look(
     State(app): State<App>,
-    Person(me): Person,
+    Signed(me): Signed,
     Json(body): Json<JoinCode>,
 ) -> Result<Json<JoinAsking>, Fail> {
     may(&app, Doing::Approving(me.account))?;
@@ -185,7 +166,7 @@ pub async fn look(
 
 pub async fn approve(
     State(app): State<App>,
-    Person(me): Person,
+    Signed(me): Signed,
     Json(body): Json<Approve>,
 ) -> Result<Json<Approved>, Fail> {
     let name = app.db.approve(me.id, body.request).await?.ok_or(GONE)?;
@@ -207,7 +188,7 @@ fn refused(error: Error) -> Fail {
 /// that address has an account.
 pub async fn invite(
     State(app): State<App>,
-    Person(me): Person,
+    Signed(me): Signed,
     Path(space): Path<SpaceId>,
     Json(body): Json<Invite>,
 ) -> Result<StatusCode, Fail> {
@@ -259,7 +240,7 @@ async fn send(
 
 pub async fn invites(
     State(app): State<App>,
-    Person(me): Person,
+    Signed(me): Signed,
     Path(space): Path<SpaceId>,
 ) -> Result<Json<Vec<PendingInvite>>, Fail> {
     Ok(Json(
@@ -269,7 +250,7 @@ pub async fn invites(
 
 pub async fn take_back(
     State(app): State<App>,
-    Person(me): Person,
+    Signed(me): Signed,
     Path(id): Path<InviteId>,
 ) -> Result<StatusCode, Fail> {
     app.db.take_back(me.account, id).await.map_err(refused)?;

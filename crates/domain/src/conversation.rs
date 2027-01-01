@@ -1,11 +1,17 @@
 //! A conversation as a device holds it: built from the events, and never with a hole in it.
+//!
+//! The words are its [`Message`]s. What an agent did besides writing is its [`Conversation::work`], each thing placed
+//! after a message.
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 
 use serde::Serialize;
 use ts_rs::TS;
-use vera_protocol::{Author, Ending, Event, MessageId, Piece, What};
+use vera_protocol::{
+    AccountId, Ask, Author, Ending, Event, HelperState, How, Later, MessageId, Notice, Paid, Piece,
+    RequestId, Running, Usage, What, Where,
+};
 
 /// What the page draws.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -28,6 +34,107 @@ pub enum State {
     Waiting,
     Writing,
     Over(Ending),
+}
+
+/// Something an agent did, or that happened to its work.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct Work {
+    /// The number of the event that began it.
+    #[ts(type = "number")]
+    pub n: i64,
+    /// Milliseconds since 1970.
+    #[ts(type = "number")]
+    pub at: i64,
+    /// The message it comes after. Nothing before the first one.
+    pub after: Option<MessageId>,
+    #[serde(flatten)]
+    #[ts(flatten)]
+    pub did: Did,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(tag = "did", rename_all = "snake_case")]
+#[ts(export)]
+pub enum Did {
+    Step {
+        step: String,
+        tool: String,
+        intent: Option<String>,
+        input: String,
+        /// The input was shortened.
+        more: bool,
+        /// Nothing while it runs.
+        result: Option<StepResult>,
+    },
+    Helper {
+        helper: String,
+        kind: String,
+        about: Option<String>,
+        state: HelperState,
+    },
+    /// A permission or a question.
+    Request {
+        request: RequestId,
+        ask: Ask,
+        /// Nothing while it waits for the person.
+        closed: Option<Closed>,
+    },
+    Stop {
+        by: AccountId,
+    },
+    Turn {
+        ending: Ending,
+        error: Option<String>,
+        model: Option<String>,
+        usage: Usage,
+        paid: Option<Paid>,
+    },
+    Notice {
+        notice: Notice,
+    },
+    RunsLater {
+        files: Vec<Later>,
+    },
+    /// Something this app is too old to understand: the page says that something is there.
+    Unknown,
+}
+
+/// What a step gave.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct StepResult {
+    pub ok: bool,
+    pub output: String,
+    pub more: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct Closed {
+    pub how: How,
+    pub by: Option<Where>,
+    #[ts(type = "number")]
+    pub at: i64,
+}
+
+/// A message of a person the agent has not read yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct Pending {
+    pub message: MessageId,
+    /// It waits for the work in hand to be done.
+    pub later: bool,
+    /// The work it waited for was stopped, or could not go on: it leaves only when its author sends it.
+    pub held: bool,
+}
+
+/// What tells apart the things that later events add to.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum Key {
+    Step(String),
+    Helper(String),
+    Request(RequestId),
 }
 
 /// What became of something that arrived.
@@ -81,6 +188,16 @@ pub struct Conversation {
     places: HashMap<MessageId, usize>,
     /// It has an event this app could not read.
     unread: bool,
+    work: Vec<Work>,
+    /// How many times each thing of `work` changed, so that a page is told only of those.
+    revisions: Vec<u32>,
+    keys: HashMap<Key, usize>,
+    pending: Vec<Pending>,
+    /// Messages of people the agent never read, because the work ended.
+    never_read: Vec<MessageId>,
+    /// Messages of people other than the one the agent works for: the agent was not given them.
+    aside: Vec<MessageId>,
+    behind: Vec<Running>,
 }
 
 impl Conversation {
@@ -91,6 +208,31 @@ impl Conversation {
 
     pub fn messages(&self) -> &[Message] {
         &self.messages
+    }
+
+    pub fn work(&self) -> &[Work] {
+        &self.work
+    }
+
+    /// One number for each thing of [`Conversation::work`], which grows when it changes.
+    pub fn revisions(&self) -> &[u32] {
+        &self.revisions
+    }
+
+    pub fn pending(&self) -> &[Pending] {
+        &self.pending
+    }
+
+    pub fn never_read(&self) -> &[MessageId] {
+        &self.never_read
+    }
+
+    pub fn aside(&self) -> &[MessageId] {
+        &self.aside
+    }
+
+    pub fn behind(&self) -> &[Running] {
+        &self.behind
     }
 
     pub fn event(&mut self, event: Event) -> Outcome {
@@ -133,9 +275,181 @@ impl Conversation {
                     message.state = State::Over(how);
                 }
             }
-            What::Unknown => self.unread = true,
+            What::Pending { message, later } => {
+                let pending = self.pending_of(message);
+                pending.later = later;
+                pending.held = false;
+            }
+            What::Held { message } => self.pending_of(message).held = true,
+            What::Aside { message } => self.aside.push(message),
+            What::Heard { message } => self.pending.retain(|p| p.message != message),
+            What::Removed { message } => {
+                self.pending.retain(|p| p.message != message);
+                self.remove(message);
+            }
+            What::Unread { message } => {
+                self.pending.retain(|p| p.message != message);
+                self.never_read.push(message);
+            }
+            What::Step {
+                step,
+                tool,
+                intent,
+                input,
+                more,
+            } => self.did(
+                Some(Key::Step(step.clone())),
+                event.n,
+                at,
+                Did::Step {
+                    step,
+                    tool,
+                    intent,
+                    input,
+                    more,
+                    result: None,
+                },
+            ),
+            What::Stepped {
+                step,
+                ok,
+                output,
+                more,
+            } => self.change(&Key::Step(step), |did| {
+                if let Did::Step { result, .. } = did {
+                    *result = Some(StepResult { ok, output, more });
+                }
+            }),
+            What::Helper {
+                helper,
+                kind,
+                about,
+                state,
+            } => {
+                let key = Key::Helper(helper.clone());
+                if self.keys.contains_key(&key) {
+                    self.change(&key, |did| {
+                        if let Did::Helper { state: now, .. } = did {
+                            *now = state;
+                        }
+                    });
+                } else {
+                    let did = Did::Helper {
+                        helper,
+                        kind,
+                        about,
+                        state,
+                    };
+                    self.did(Some(key), event.n, at, did);
+                }
+            }
+            What::Asked { request, ask } => self.did(
+                Some(Key::Request(request)),
+                event.n,
+                at,
+                Did::Request {
+                    request,
+                    ask,
+                    closed: None,
+                },
+            ),
+            What::Closed { request, how, by } => self.change(&Key::Request(request), |did| {
+                if let Did::Request { closed, .. } = did {
+                    *closed = Some(Closed { how, by, at });
+                }
+            }),
+            What::Behind { running } => self.behind = running,
+            What::Stop { by } => self.did(None, event.n, at, Did::Stop { by }),
+            What::Turn {
+                ending,
+                error,
+                model,
+                usage,
+                paid,
+            } => self.did(
+                None,
+                event.n,
+                at,
+                Did::Turn {
+                    ending,
+                    error,
+                    model,
+                    usage,
+                    paid,
+                },
+            ),
+            What::Notice { notice } => {
+                self.did(None, event.n, at, Did::Notice { notice });
+            }
+            What::RunsLater { files } => {
+                self.did(None, event.n, at, Did::RunsLater { files });
+            }
+            What::Unknown => {
+                self.unread = true;
+                self.did(None, event.n, at, Did::Unknown);
+            }
         }
         Outcome::Applied
+    }
+
+    /// What is said of a message the agent has not read, begun now when nothing was.
+    fn pending_of(&mut self, message: MessageId) -> &mut Pending {
+        let at = match self.pending.iter().position(|p| p.message == message) {
+            Some(at) => at,
+            None => {
+                self.pending.push(Pending {
+                    message,
+                    later: false,
+                    held: false,
+                });
+                self.pending.len() - 1
+            }
+        };
+        &mut self.pending[at]
+    }
+
+    fn did(&mut self, key: Option<Key>, n: i64, at: i64, did: Did) {
+        if let Some(key) = key {
+            match self.keys.entry(key) {
+                // Told twice: the first stays.
+                Entry::Occupied(_) => return,
+                Entry::Vacant(place) => {
+                    place.insert(self.work.len());
+                }
+            }
+        }
+        let after = self.messages.last().map(|m| m.id);
+        self.work.push(Work { n, at, after, did });
+        self.revisions.push(0);
+    }
+
+    fn change(&mut self, key: &Key, change: impl FnOnce(&mut Did)) {
+        if let Some(&at) = self.keys.get(key)
+            && let Some(work) = self.work.get_mut(at)
+        {
+            change(&mut work.did);
+            self.revisions[at] += 1;
+        }
+    }
+
+    /// Takes a message away: it was never read.
+    fn remove(&mut self, id: MessageId) {
+        let Some(place) = self.places.remove(&id) else {
+            return;
+        };
+        self.messages.remove(place);
+        for other in self.places.values_mut() {
+            if *other > place {
+                *other -= 1;
+            }
+        }
+        let before = place.checked_sub(1).map(|at| self.messages[at].id);
+        for (work, revision) in self.work.iter_mut().zip(&mut self.revisions) {
+            if work.after == Some(id) {
+                work.after = before;
+                *revision += 1;
+            }
+        }
     }
 
     /// An id that is there already does not make a second message.
@@ -204,6 +518,66 @@ mod tests {
             from,
             text: text.into(),
         }
+    }
+
+    #[test]
+    fn what_the_agent_did_is_placed_after_the_message_before_it() {
+        let mut talk = Conversation::default();
+        let message = MessageId::new();
+        let author = Author::Person(AccountId::new());
+        let request = RequestId::new();
+        let happen = |talk: &mut Conversation, what| {
+            let n = talk.last() + 1;
+            assert_eq!(talk.event(Event { n, at: n, what }), Outcome::Applied);
+        };
+        let text = "Elenca le pagine".into();
+        happen(
+            &mut talk,
+            What::Said {
+                message,
+                author,
+                text,
+            },
+        );
+        happen(
+            &mut talk,
+            What::Pending {
+                message,
+                later: true,
+            },
+        );
+        let ask = Ask::Permission {
+            step: None,
+            call: "bash ls".into(),
+            input: r#"{"command":"ls"}"#.into(),
+            for_session: false,
+            reaches: Vec::new(),
+            cut: None,
+        };
+        happen(&mut talk, What::Asked { request, ask });
+        assert_eq!(talk.work()[0].after, Some(message));
+        happen(
+            &mut talk,
+            What::Closed {
+                request,
+                how: How::Withdrawn,
+                by: None,
+            },
+        );
+        assert!(matches!(
+            talk.work()[0].did,
+            Did::Request {
+                closed: Some(_),
+                ..
+            }
+        ));
+        assert_eq!(talk.revisions(), [1]);
+        // Taken back: it is gone, and what came after it is after nothing.
+        happen(&mut talk, What::Removed { message });
+        assert!(talk.messages().is_empty() && talk.pending().is_empty());
+        assert_eq!(talk.work()[0].after, None);
+        happen(&mut talk, What::Unknown);
+        assert_eq!(talk.work()[1].did, Did::Unknown);
     }
 
     #[test]
