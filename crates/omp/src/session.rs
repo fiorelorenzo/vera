@@ -299,13 +299,12 @@ impl Session {
 
     /// Lets a call of a [`Gate`] run, or not.
     pub fn pass(&self, id: &str, allowed: bool) -> Result<(), Error> {
-        let chosen = if allowed { "Allow" } else { "Deny" };
-        let answer = Answer {
-            id: GATE.to_owned(),
-            chosen: vec![chosen.to_owned()],
-            other: None,
-        };
-        self.answer(id, vec![answer])
+        let value = if allowed { "Allow" } else { "Deny" };
+        self.rpc
+            .send(&ExtensionUiResponse::ValueUiResponse(ValueUiResponse {
+                id: id.to_owned(),
+                value: value.to_owned(),
+            }))
     }
 
     pub fn decide(&self, id: &str, decision: Decision) -> Result<(), Error> {
@@ -926,19 +925,22 @@ impl Listener {
                 self.tell(Event::Permission(permission)).await;
                 Ok(())
             }
-            // Ours, not the agent's: the extension keeps the name to itself.
-            ExtensionUiRequest::Ask(ask)
-                if ask.questions.len() == 1 && ask.questions[0].id == GATE =>
-            {
-                match serde_json::from_str::<Facts>(&ask.questions[0].question) {
+            // Ours: the extension asks whether a call may run.
+            ExtensionUiRequest::Select(SelectUiRequest {
+                id,
+                title,
+                approval: None,
+                ..
+            }) if title.starts_with(GATE) => {
+                match serde_json::from_str::<Facts>(&title[GATE.len()..]) {
                     Ok(mut facts) => {
                         // The extension joins what the agent writes to a helper, after this.
                         unjoin_all(&mut facts.input);
-                        self.tell(Event::Gate(Gate { id: ask.id, facts })).await;
+                        self.tell(Event::Gate(Gate { id, facts })).await;
                         Ok(())
                     }
                     // A call that cannot be read is not run.
-                    Err(_) => dismiss(&self.rpc, ask.id),
+                    Err(_) => dismiss(&self.rpc, id),
                 }
             }
             ExtensionUiRequest::Ask(ask) => {

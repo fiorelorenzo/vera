@@ -50,6 +50,7 @@ type Context = {
 		setStatus(key: string, text: string): void;
 		notify(message: string, type: "warning" | "error"): void;
 		askDialog(questions: Question[], options: { signal?: AbortSignal }): Promise<Answers | undefined>;
+		select(title: string, options: string[]): Promise<string | undefined>;
 	};
 };
 type Message = { role: string; content: unknown };
@@ -183,7 +184,7 @@ function signal(pid: number, name: "SIGSTOP" | "SIGKILL") {
 /** The question the runner reads as a call it is to decide on: the agent cannot ask one with this name. */
 const GATE = "vera:gate";
 /** Calls of the agent that only steer itself: nothing to decide. A helper's calls are decided one by one. */
-const OWN = ["ask", "todo", "wait", "yield", "resolve", "reject", "task"];
+const OWN = ["ask", "todo", "wait", "yield", "resolve", "reject"];
 type Asking = (facts: object) => Promise<boolean>;
 declare global {
 	/** Where the session of the job leaves its way to the runner: helpers have no one to ask. */
@@ -230,14 +231,10 @@ export default function vera(omp: Host) {
 			);
 		}
 		if (ctx.agent.kind !== "sub") {
-			globalThis.veraGate = async facts => {
-				const answers = await ctx.ui.askDialog(
-					[{ id: GATE, question: JSON.stringify(facts), options: [{ label: "Allow" }, { label: "Deny" }] }],
-					{},
-				);
-				const chosen = answers?.results?.[0]?.selectedOptions ?? [];
-				return chosen.length === 1 && chosen[0] === "Allow";
-			};
+			// `select` is looked up when it is called: the `askDialog` of this context is the one of this moment, before
+			// the runner has asked for it.
+			globalThis.veraGate = async facts =>
+				(await ctx.ui.select(`${GATE}\n${JSON.stringify(facts)}`, ["Allow", "Deny"])) === "Allow";
 			// omp has two ways out when the program that drives it is gone: its input ends, and the session shuts down
 			// (below), or a write of its own fails first, and it leaves through here without ending the session.
 			if (mark) postmortem.register("vera", () => end(mark));
@@ -450,8 +447,7 @@ export default function vera(omp: Host) {
 			_update: unknown,
 			ctx: Context,
 		) {
-			const questions = params.questions.map(q => (q.id === GATE ? { ...q, id: "question" } : q));
-			const answers = await ctx.ui.askDialog(questions, { signal });
+			const answers = await ctx.ui.askDialog(params.questions, { signal });
 			const said = answers?.results?.map(
 				r => `${r.question}\n${[...r.selectedOptions, ...(r.customInput ? [r.customInput] : [])].join(", ")}`,
 			);

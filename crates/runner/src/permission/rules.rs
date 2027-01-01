@@ -31,8 +31,9 @@ pub(super) fn look(facts: &Facts, folder: &Path) -> Option<Grounds> {
         let kept = facts.writes.iter().any(|path| sensitive(path));
         return (inside && !kept).then_some(Grounds::Folder);
     }
-    // A search is read by the search engine alone, as when the agent searches while it writes.
-    if tool == "web_search" {
+    // A search is read by the search engine alone, as when the agent searches while it writes. Every call of a helper
+    // is looked at as it comes.
+    if tool == "web_search" || tool == "task" {
         return Some(Grounds::Harmless);
     }
     if tool != "bash" {
