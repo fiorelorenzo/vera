@@ -1,5 +1,5 @@
 import type { Listing, SpaceId, Standing } from "@vera/client";
-import { Field, useWords, words } from "@vera/ui";
+import { Dialog, Field, useWords, words } from "@vera/ui";
 import { useEffect, useRef, useState } from "react";
 import { Devices } from "./Devices";
 import { Models } from "./Models";
@@ -13,6 +13,7 @@ const all = words({
 		pages: "Pagine delle impostazioni",
 		search: "Cerca nelle impostazioni",
 		none: "Nessuna pagina parla di questo.",
+		licences: "Licenze di terze parti",
 		models: "Modelli e account",
 		modelsMore: "abbonamento claude chatgpt gemini copilot chiave api fornitore accesso limite consumo piano team",
 		devices: "Dispositivi",
@@ -24,6 +25,7 @@ const all = words({
 		pages: "Settings pages",
 		search: "Search settings",
 		none: "No page is about this.",
+		licences: "Third-party licences",
 		models: "Models and accounts",
 		modelsMore: "subscription claude chatgpt gemini copilot api key provider sign in limit usage plan team",
 		devices: "Devices",
@@ -62,6 +64,16 @@ export function Settings({
 	const found = PAGES.filter((id) => `${say[id]} ${say[`${id}More`]}`.toLocaleLowerCase().includes(asked));
 	const shown = page ?? "models";
 
+	// Read apart from the app, for they are long. A build that is given to nobody has none, and no line for them.
+	const [notices, setNotices] = useState("");
+	const [reading, setReading] = useState(false);
+	useEffect(() => {
+		import("virtual:notices").then(
+			(found) => setNotices(found.default),
+			() => {},
+		);
+	}, []);
+
 	// A page chosen is read from its name.
 	const heading = useRef<HTMLHeadingElement>(null);
 	useEffect(() => {
@@ -82,6 +94,16 @@ export function Settings({
 					))}
 				</ul>
 				{found.length === 0 && <p role="status">{say.none}</p>}
+				{notices && (
+					<button type="button" className={look.licences} onClick={() => setReading(true)}>
+						{say.licences}
+					</button>
+				)}
+				<Dialog open={reading} onClose={() => setReading(false)} title={say.licences}>
+					<pre className={look.notices} lang="en">
+						{notices}
+					</pre>
+				</Dialog>
 			</nav>
 			<section className={look.page} aria-labelledby="settings-page">
 				<h2 id="settings-page" ref={heading} tabIndex={-1}>

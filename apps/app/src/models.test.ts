@@ -228,6 +228,13 @@ test("goes from a notice to where its account is, and for a team to the yes itse
 }, 60_000);
 
 describe("accounts", () => {
+	test("shows no team's yes until the yeses are read", async () => {
+		const page = await onModels({ state: models({ plans: ["s2"] }), fails: { team_plans: "failed" } });
+		await page.waitForSelector("article");
+		expect(await page.$("input[role=switch]")).toBeNull();
+		await page.done();
+	}, 60_000);
+
 	test("without the account service, what is connected can still be removed and a team's yes taken back", async () => {
 		const page = await onModels({ state: models({ plans: ["s2"] }), fails: { model_providers: "failed" } });
 		await page.waitForSelector("article button[aria-label=Scollega]");
