@@ -206,7 +206,7 @@ export function App() {
 							</>
 						)
 					)}
-					{talk && agent && (
+					{!settings && !making && talk && agent && (
 						<Face
 							look={agent.look}
 							state={listed?.stands ? FACE[listed.stands] : "ready"}
