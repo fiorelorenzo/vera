@@ -15,7 +15,9 @@ export function redacted(line, home) {
 		.replace(/postgres(ql)?:\/\/[^\s"'@]*@/g, "postgres://<hidden>@")
 		.replace(/\b(Bearer\s+\S+|sk-[\w-]{8,}|eyJ[\w-]+\.[\w-]+\.[\w-]+)/g, "<key>")
 		// Long runs of letters and digits are keys or tokens, but not ids of ours, which help to follow a fault.
-		.replace(/(?<![\w-])[A-Za-z0-9_+=-]{28,}(?![\w-])/g, (run) => (/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(run) ? run : "<key>"))
+		.replace(/(?<![\w-])[A-Za-z0-9_+=-]{28,}(?![\w-])/g, (run) =>
+			/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(run) ? run : "<key>",
+		)
 		// What is quoted in an error is what somebody wrote or is called.
 		.replace(/"(?:[^"\\]|\\.)*"/g, '"…"')
 		.replace(/(?<![a-z])'(?:[^'\\]|\\.)*'/g, "'…'");

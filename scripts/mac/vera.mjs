@@ -86,7 +86,8 @@ const WORDS = {
 		build: "Building Vera",
 		postgres: "Getting the database ready",
 		start: "Starting the services",
-		invite: "Opening the app and the invitation in the browser. Make your passkey there, then press Sign in in the app.",
+		invite:
+			"Opening the app and the invitation in the browser. Make your passkey there, then press Sign in in the app.",
 		back: "Your data is here already: open the app and sign in with your passkey.",
 		done: (programs) => `Done. For status, logs and removal: "${programs}/vera" status | logs | remove`,
 		updating: "Updating Vera",
@@ -169,7 +170,10 @@ function config(options) {
 		id: options.id ?? kept?.id ?? "com.letsrebase.vera",
 		port,
 		ports: { server: port, accounts: port + 1, postgres: port + 2 },
-		source: path.resolve(options.source ?? (exists(path.join(HERE, "../../Cargo.toml")) ? path.join(HERE, "../..") : (kept?.source ?? "."))),
+		source: path.resolve(
+			options.source ??
+				(exists(path.join(HERE, "../../Cargo.toml")) ? path.join(HERE, "../..") : (kept?.source ?? ".")),
+		),
 		lang: kept?.lang ?? language(),
 		installed: !!kept && !kept.removed,
 	};
@@ -177,7 +181,10 @@ function config(options) {
 
 function keepConfig(cfg, more = {}) {
 	const { data, programs, id, port, source, lang } = cfg;
-	write(path.join(data, "install.json"), `${JSON.stringify({ data, programs, id, port, source, lang, ...more }, null, "\t")}\n`);
+	write(
+		path.join(data, "install.json"),
+		`${JSON.stringify({ data, programs, id, port, source, lang, ...more }, null, "\t")}\n`,
+	);
 }
 
 function secrets(cfg) {
@@ -215,9 +222,15 @@ const sql = (cfg, database, query) =>
 function scripts(cfg) {
 	const bin = (name) => path.join(cfg.programs, "bin", name);
 	const env = (name) => path.join(cfg.data, "secrets", `${name}.env`);
-	const exported = (values) => Object.entries(values).map(([k, v]) => `${k}=${quoted(v)}\n`).join("");
+	const exported = (values) =>
+		Object.entries(values)
+			.map(([k, v]) => `${k}=${quoted(v)}\n`)
+			.join("");
 	write(env("server"), exported(serverEnv(cfg)));
-	write(env("accounts"), exported({ VERA_ACCOUNTS_SECRET: secrets(cfg).accounts, VERA_ACCOUNTS_PORT: cfg.ports.accounts }));
+	write(
+		env("accounts"),
+		exported({ VERA_ACCOUNTS_SECRET: secrets(cfg).accounts, VERA_ACCOUNTS_PORT: cfg.ports.accounts }),
+	);
 
 	const sh = (name, text) => write(bin(name), `#!/bin/sh\n${text}`, 0o755);
 	// A fast stop on a signal: by default Postgres waits for every client to leave.
@@ -291,14 +304,21 @@ function plist(cfg, name) {
 	const app = appBundle(cfg);
 	const program =
 		name === "app"
-			? [path.join(app, "Contents/MacOS", out("plutil", ["-extract", "CFBundleExecutable", "raw", path.join(app, "Contents/Info.plist")]))]
+			? [
+					path.join(
+						app,
+						"Contents/MacOS",
+						out("plutil", ["-extract", "CFBundleExecutable", "raw", path.join(app, "Contents/Info.plist")]),
+					),
+				]
 			: [path.join(cfg.programs, "bin", `${name}.sh`)];
 	const log = path.join(cfg.data, "logs", `${name}.log`);
-	const keys = {
-		// Started at login, and again after a crash. The app stays closed once its person quits it.
-		app: "<key>RunAtLoad</key><true/><key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict><key>LimitLoadToSessionType</key><string>Aqua</string><key>ProcessType</key><string>Interactive</string>",
-		backup: "<key>RunAtLoad</key><true/><key>StartInterval</key><integer>3600</integer>",
-	}[name] ?? "<key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>ExitTimeOut</key><integer>30</integer>";
+	const keys =
+		{
+			// Started at login, and again after a crash. The app stays closed once its person quits it.
+			app: "<key>RunAtLoad</key><true/><key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict><key>LimitLoadToSessionType</key><string>Aqua</string><key>ProcessType</key><string>Interactive</string>",
+			backup: "<key>RunAtLoad</key><true/><key>StartInterval</key><integer>3600</integer>",
+		}[name] ?? "<key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>ExitTimeOut</key><integer>30</integer>";
 	return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -387,9 +407,15 @@ async function startAll(cfg) {
 		env: { ...process.env, ...serverEnv(cfg), VERA_ADMIN_DATABASE: admin },
 	});
 	await start(cfg, "server");
-	await until("the server did not start", async () => (await answers(`http://127.0.0.1:${cfg.ports.server}/health`)) === 200);
+	await until(
+		"the server did not start",
+		async () => (await answers(`http://127.0.0.1:${cfg.ports.server}/health`)) === 200,
+	);
 	await start(cfg, "accounts");
-	await until("the account service did not start", async () => !!(await answers(`http://127.0.0.1:${cfg.ports.accounts}/`)));
+	await until(
+		"the account service did not start",
+		async () => !!(await answers(`http://127.0.0.1:${cfg.ports.accounts}/`)),
+	);
 	await start(cfg, "backup");
 	if (joined(cfg)) {
 		run(runnerProgram(cfg), ["install", "--data", runnerData(cfg)]);
@@ -427,14 +453,16 @@ async function postgres(cfg, stage) {
 	const [arch, hash] = POSTGRES[process.arch];
 	const to = path.join(stage, "postgres");
 	const here = path.join(cfg.programs, "postgres");
-	const version = (folder) => (exists(path.join(folder, "VERSION")) ? fs.readFileSync(path.join(folder, "VERSION"), "utf8") : "");
+	const version = (folder) =>
+		exists(path.join(folder, "VERSION")) ? fs.readFileSync(path.join(folder, "VERSION"), "utf8") : "";
 	if (version(here) === POSTGRES.version) return fs.cpSync(here, to, { recursive: true, verbatimSymlinks: true });
 	const name = `postgresql-${POSTGRES.version}-${arch}-apple-darwin`;
 	const url = `https://github.com/theseus-rs/postgresql-binaries/releases/download/${POSTGRES.version}/${name}.tar.gz`;
 	const got = await fetch(url);
 	if (!got.ok) throw new Stop(`${url}: ${got.status}`);
 	const bytes = Buffer.from(await got.arrayBuffer());
-	if (createHash("sha256").update(bytes).digest("hex") !== hash) throw new Stop(`${url}: not the file this installer takes`);
+	if (createHash("sha256").update(bytes).digest("hex") !== hash)
+		throw new Stop(`${url}: not the file this installer takes`);
 	const archive = path.join(stage, "postgres.tar.gz");
 	fs.writeFileSync(archive, bytes);
 	run("tar", ["-xzf", archive, "-C", stage]);
@@ -450,13 +478,18 @@ async function build(cfg, stage) {
 	fs.mkdirSync(path.join(stage, "bin"), { recursive: true });
 	run("pnpm", ["install", "--frozen-lockfile"], at);
 	run("cargo", ["build", "--release", "--locked", "-p", "vera-server", "-p", "vera-runner"], at);
-	const target = JSON.parse(out("cargo", ["metadata", "--format-version", "1", "--no-deps"], { ...at, maxBuffer: 1 << 26 })).target_directory;
+	const target = JSON.parse(
+		out("cargo", ["metadata", "--format-version", "1", "--no-deps"], { ...at, maxBuffer: 1 << 26 }),
+	).target_directory;
 	const triple = out("rustc", ["-vV"], at).match(/^host: (.*)$/m)[1];
 	const sidecars = path.join(cfg.source, "apps/app/src-tauri/binaries");
 	fs.mkdirSync(sidecars, { recursive: true });
 	fs.copyFileSync(path.join(target, "release/vera-runner"), path.join(sidecars, `vera-runner-${triple}`));
 	// The runner goes inside the app, beside it; the app signs in to this server and keeps everything in this folder.
-	const override = { identifier: cfg.id, bundle: { externalBin: ["binaries/vera-runner"], macOS: { signingIdentity: "-" } } };
+	const override = {
+		identifier: cfg.id,
+		bundle: { externalBin: ["binaries/vera-runner"], macOS: { signingIdentity: "-" } },
+	};
 	run("pnpm", ["--filter", "@vera/app", "tauri", "build", "--bundles", "app", "--config", JSON.stringify(override)], {
 		...at,
 		env: { ...process.env, VERA_SERVER: `http://localhost:${cfg.ports.server}`, VERA_DATA_HOME: cfg.data },
@@ -469,7 +502,8 @@ async function build(cfg, stage) {
 	await postgres(cfg, stage);
 	const tools = path.join(stage, "tools");
 	fs.mkdirSync(tools, { recursive: true });
-	for (const file of ["vera.mjs", "redact.mjs"]) fs.copyFileSync(path.join(cfg.source, "scripts/mac", file), path.join(tools, file));
+	for (const file of ["vera.mjs", "redact.mjs"])
+		fs.copyFileSync(path.join(cfg.source, "scripts/mac", file), path.join(tools, file));
 }
 
 function database(cfg) {
@@ -477,10 +511,22 @@ function database(cfg) {
 	if (!exists(path.join(folder, "PG_VERSION"))) {
 		const password = path.join(cfg.data, "secrets/postgres.password");
 		write(password, secrets(cfg).postgres);
-		run(pg(cfg, "initdb"), [
-			"-D", folder, "-U", "postgres", `--pwfile=${password}`, "--auth=scram-sha-256", "--encoding=UTF8",
-			"--locale=C", "--locale-provider=builtin", "--builtin-locale=C.UTF-8",
-		], { stdio: ["ignore", "ignore", "inherit"] });
+		run(
+			pg(cfg, "initdb"),
+			[
+				"-D",
+				folder,
+				"-U",
+				"postgres",
+				`--pwfile=${password}`,
+				"--auth=scram-sha-256",
+				"--encoding=UTF8",
+				"--locale=C",
+				"--locale-provider=builtin",
+				"--builtin-locale=C.UTF-8",
+			],
+			{ stdio: ["ignore", "ignore", "inherit"] },
+		);
 		remove(password);
 		fs.appendFileSync(path.join(folder, "postgresql.conf"), "\ninclude = 'vera.conf'\n");
 	}
@@ -695,23 +741,40 @@ async function status(cfg) {
 
 /** What is running, and with `logs` the last lines of each log, clean of what is the person's. */
 async function report(cfg, logs) {
-	const lines = [`Vera ${cfg.id}, ${new Date().toISOString()}, macOS ${out("sw_vers", ["-productVersion"])} ${process.arch}`];
+	const lines = [
+		`Vera ${cfg.id}, ${new Date().toISOString()}, macOS ${out("sw_vers", ["-productVersion"])} ${process.arch}`,
+	];
 	for (const name of SERVICES) {
 		const is = agent(cfg, name);
-		lines.push(`${name}: ${is ? `${is.state}${is.pid ? ` (pid ${is.pid})` : ""}, last exit ${is.exit ?? "-"}` : "not loaded"}`);
+		lines.push(
+			`${name}: ${is ? `${is.state}${is.pid ? ` (pid ${is.pid})` : ""}, last exit ${is.exit ?? "-"}` : "not loaded"}`,
+		);
 	}
 	lines.push(`server /health: ${(await answers(`http://127.0.0.1:${cfg.ports.server}/health`)) ?? "no answer"}`);
 	if (joined(cfg)) {
 		const runner = spawnSync(runnerProgram(cfg), ["status", "--data", runnerData(cfg)], { encoding: "utf8" });
-		lines.push(...`${runner.stdout}${runner.stderr}`.trim().split("\n").map((line) => redacted(line, HOME)));
+		lines.push(
+			...`${runner.stdout}${runner.stderr}`
+				.trim()
+				.split("\n")
+				.map((line) => redacted(line, HOME)),
+		);
 	} else lines.push("runner: this computer is not connected");
 	const free = freeBytes(cfg.data);
 	lines.push(`disk: ${gb(free)} GB free${free < LOW_DISK ? ` — ${say.low}` : ""}`);
-	const backups = exists(path.join(cfg.data, "backups")) ? fs.readdirSync(path.join(cfg.data, "backups")).filter((f) => f.endsWith(".dump")).sort() : [];
+	const backups = exists(path.join(cfg.data, "backups"))
+		? fs
+				.readdirSync(path.join(cfg.data, "backups"))
+				.filter((f) => f.endsWith(".dump"))
+				.sort()
+		: [];
 	lines.push(`backups: ${backups.length}, last ${backups.at(-1) ?? "none"}`);
 	if (exists(marker(cfg))) lines.push(say.half);
 	if (!logs) return lines;
-	const files = [...["postgres", "server", "accounts", "app", "backup"].map((n) => path.join(cfg.data, "logs", `${n}.log`)), path.join(runnerData(cfg), "log/runner.log")];
+	const files = [
+		...["postgres", "server", "accounts", "app", "backup"].map((n) => path.join(cfg.data, "logs", `${n}.log`)),
+		path.join(runnerData(cfg), "log/runner.log"),
+	];
 	for (const file of files) {
 		if (!exists(file)) continue;
 		// The end of a log is what says why: a whole one can be huge.
@@ -727,7 +790,10 @@ async function report(cfg, logs) {
 
 async function logs(cfg, options) {
 	if (!cfg.installed) throw new Stop(say.notInstalled);
-	const file = path.resolve(options.out ?? path.join(cfg.data, "logs", `report-${new Date().toISOString().slice(0, 16).replaceAll(":", "")}.txt`));
+	const file = path.resolve(
+		options.out ??
+			path.join(cfg.data, "logs", `report-${new Date().toISOString().slice(0, 16).replaceAll(":", "")}.txt`),
+	);
 	write(file, `${(await report(cfg, true)).join("\n")}\n`);
 	console.log(say.report(file));
 	if (!options.out && !options["no-open"]) ok("open", ["-R", file]);
