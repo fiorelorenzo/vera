@@ -576,7 +576,7 @@ pub async fn prepare(at: Place) -> anyhow::Result<Exit> {
 
 /// Whether nothing of any conversation is at work, so that the runner can be started again without cutting anything.
 async fn idle(engine: &Engine) -> bool {
-    if !engine.unfinished().is_empty() {
+    if engine.any_at_work() {
         return false;
     }
     for (person, conversation, _) in engine.processes().await {

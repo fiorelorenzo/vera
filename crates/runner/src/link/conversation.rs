@@ -367,7 +367,7 @@ impl Conversation {
         // Still so when the work was taken up; no more when there was none after all.
         self.left = self
             .engine
-            .is_unfinished(self.person, self.id)
+            .is_at_work(self.person, self.id)
             .unwrap_or(false);
     }
 
