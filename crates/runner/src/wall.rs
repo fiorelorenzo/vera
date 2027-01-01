@@ -178,6 +178,8 @@ pub(crate) struct Place {
     watched: Mutex<Option<Folder>>,
     _held: Option<std::fs::File>,
     /// What marks that the job is alive in its folder.
+    /// The git of the runner's own commands inside the wall.
+    git: PathBuf,
     beat: Option<tokio::task::AbortHandle>,
     proxy: Proxy,
     made: Vec<PathBuf>,
@@ -283,7 +285,7 @@ impl Place {
         if self.copy.is_none() || self.folder.join(".git/index").symlink_metadata().is_ok() {
             return Ok(());
         }
-        let mut reset = self.inside(Path::new(git::GIT));
+        let mut reset = self.inside(&self.git);
         reset.args(["reset", "--quiet", "--hard"]);
         let out = timeout(Duration::from_secs(600), reset.output())
             .await
@@ -356,7 +358,7 @@ impl Place {
     /// Writes into `to` the bundle git makes of the copy, inside the wall. Nothing when there is no new commit.
     async fn bundle(&self, copy: &Copy, to: &Path) -> Result<bool, Error> {
         let mut made = self
-            .inside(Path::new(git::GIT))
+            .inside(&self.git)
             .args([
                 "-c",
                 "core.hooksPath=/dev/null",
@@ -523,6 +525,16 @@ impl Ground {
         };
         ground.missing = ground.probe().await?;
         Ok(ground)
+    }
+
+    /// The git run inside a wall: on macOS the real one. The one in `/usr/bin` asks Xcode where that is, and in the
+    /// fresh temporary folder of a job nothing of the answer is kept: each command took a search of seconds, and of
+    /// minutes when many ran at once, with everything a job says waiting behind it.
+    fn git(&self) -> PathBuf {
+        match &self.developer {
+            Some(tools) => tools.join("git"),
+            None => git::GIT.into(),
+        }
     }
 
     /// The program itself, with no link on the way to it.
@@ -965,6 +977,7 @@ impl Ground {
             walled,
             conversation: conversation.to_owned(),
             copy: copy.map(tokio::sync::Mutex::new),
+            git: self.git(),
             watched: Mutex::new(watched),
             _held: Some(held),
             beat,
