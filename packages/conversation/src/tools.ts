@@ -42,6 +42,19 @@ export const toolWords = words({
 		ask: "Fa una domanda",
 		plan: "Aggiorna il piano",
 		other: "Usa uno strumento",
+		ran: {
+			command: "Ha eseguito un comando",
+			write: "Ha scritto un file",
+			edit: "Ha modificato un file",
+			read: "Ha letto un file",
+			search: "Ha cercato nei file",
+			web: "Ha letto dal web",
+			helper: "Ha avviato un aiutante",
+			wait: "Ha aspettato",
+			ask: "Ha fatto una domanda",
+			plan: "Ha aggiornato il piano",
+			other: "Ha usato uno strumento",
+		},
 		steps: plural({ one: "{n} passaggio", other: "{n} passaggi" }),
 		failed: plural({ one: "{n} non riuscito", other: "{n} non riusciti" }),
 	},
@@ -57,11 +70,31 @@ export const toolWords = words({
 		ask: "Asking a question",
 		plan: "Updating the plan",
 		other: "Using a tool",
+		ran: {
+			command: "Ran a command",
+			write: "Wrote a file",
+			edit: "Edited a file",
+			read: "Read a file",
+			search: "Searched the files",
+			web: "Read from the web",
+			helper: "Started a helper",
+			wait: "Waited",
+			ask: "Asked a question",
+			plan: "Updated the plan",
+			other: "Used a tool",
+		},
 		steps: plural({ one: "{n} step", other: "{n} steps" }),
 		failed: plural({ one: "{n} failed", other: "{n} failed" }),
 	},
 });
 
-/** One plain sentence of a step: the agent's own words when it gave them. */
-export const sentence = (say: (typeof toolWords)["en"], tool: string, intent: string | null): string =>
-	intent?.trim() || (familyOf(tool) === "other" ? `${say.other}: ${tool}` : say[familyOf(tool)]);
+/** The longest a line of one sentence is. */
+const LONGEST = 200;
+
+/** One plain sentence of a step: the agent's own words when it gave them, in the past once it is over. */
+export function sentence(say: (typeof toolWords)["en"], tool: string, intent: string | null, over = false): string {
+	const own = intent?.trim();
+	if (own) return own.length > LONGEST ? `${own.slice(0, LONGEST)}…` : own;
+	const words = over ? say.ran : say;
+	return familyOf(tool) === "other" ? `${words.other}: ${tool}` : words[familyOf(tool)];
+}

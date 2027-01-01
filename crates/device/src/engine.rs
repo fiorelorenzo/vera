@@ -435,6 +435,7 @@ impl Engine {
             last: 0,
             at,
             agent,
+            yours: true,
         };
         let item = Item {
             send: FromDevice::Start {
@@ -1057,6 +1058,19 @@ impl Engine {
         Ok(())
     }
 
+    /// Whether an item of the queue is the person's answer to a request.
+    fn answering(&self, key: (ConversationId, uuid::Uuid)) -> bool {
+        self.queue.iter().any(|item| {
+            item.key() == key
+                && matches!(
+                    item.send,
+                    FromDevice::Decide { .. }
+                        | FromDevice::Answer { .. }
+                        | FromDevice::Dismiss { .. }
+                )
+        })
+    }
+
     fn refused(&mut self, asked: Asked, why: Refusal) -> Result<(), Error> {
         match asked {
             Asked::Action {
@@ -1069,8 +1083,10 @@ impl Engine {
                         self.postpone(key);
                         Ok(())
                     }
-                    // Answered elsewhere, or about something that is not there: the events say what is so.
-                    Refusal::Answered | Refusal::Unknown => self.done(key),
+                    // About something that is not there: the events say what is so.
+                    Refusal::Unknown => self.done(key),
+                    // Somebody answered first: an answer of the person's is said not to be the one that counted.
+                    Refusal::Answered if !self.answering(key) => self.done(key),
                     _ => {
                         if self.sending.is_some_and(|(sending, _)| sending == key) {
                             self.sending = None;
@@ -1338,10 +1354,12 @@ impl Engine {
     fn stands(&self, chat: &Chat) -> Option<Stands> {
         let id = chat.summary.id;
         chat.summary.agent?;
-        if self
-            .asking
-            .get(&id)
-            .is_some_and(|waiting| !waiting.is_empty())
+        // A question to somebody else does not wait for this person.
+        if chat.summary.yours
+            && self
+                .asking
+                .get(&id)
+                .is_some_and(|waiting| !waiting.is_empty())
         {
             return Some(Stands::Asks);
         }

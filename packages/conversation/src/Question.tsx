@@ -1,8 +1,10 @@
 import type { Query, Reply, RequestId } from "@vera/client";
 import { Button, Check, ChoiceCards, Field, Panel, plural, useWords, words } from "@vera/ui";
-import { useEffect, useId, useState } from "react";
+import { type MouseEvent, useEffect, useId, useRef, useState } from "react";
 import { useLive } from "./context";
+import { focused } from "./focus";
 import look from "./Request.module.css";
+import { useStill } from "./still";
 
 const all = words({
 	it: {
@@ -12,6 +14,7 @@ const all = words({
 		confirm: plural({ one: "Conferma la risposta", other: "Conferma le risposte" }),
 		leave: "Lascia senza risposta",
 		missing: "Rispondi a ogni domanda per confermare.",
+		theirs: "Risponde chi ha avviato il lavoro.",
 		onWay: "Invio della risposta…",
 		offline: "La risposta parte quando torna la connessione.",
 		refused: "La risposta non è stata accettata. Riprova.",
@@ -24,6 +27,7 @@ const all = words({
 		confirm: plural({ one: "Confirm the answer", other: "Confirm the answers" }),
 		leave: "Leave without an answer",
 		missing: "Answer every question to confirm.",
+		theirs: "Who gave the work answers.",
 		onWay: "Sending the answer…",
 		offline: "The answer leaves when the connection is back.",
 		refused: "The answer was not accepted. Try again.",
@@ -31,12 +35,16 @@ const all = words({
 	},
 });
 
-type Draft = { chosen: string[]; other: string };
+/** `own` when the last thing the person did was to write: what they wrote then takes the place of one option. */
+type Draft = { chosen: string[]; other: string; own: boolean };
+
+/* What was begun and not confirmed stays while the app runs, also when the card is drawn again. */
+const kept = new Map<RequestId, Record<string, Draft>>();
 
 /** The advised option is chosen from the start. */
 const start = (query: Query): Draft => {
 	const advised = query.recommended === null ? undefined : query.options[query.recommended]?.label;
-	return { chosen: advised === undefined ? [] : [advised], other: "" };
+	return { chosen: advised === undefined ? [] : [advised], other: "", own: false };
 };
 
 /** Questions with options, the advised one selected with its reason, and an answer of one's own. */
@@ -44,18 +52,31 @@ export function QuestionCard({ request, questions }: { request: RequestId; quest
 	const say = useWords(all);
 	const live = useLive();
 	const named = useId();
-	const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+	const [drafts, setDrafts] = useState<Record<string, Draft>>(() => kept.get(request) ?? {});
 	const [pressed, setPressed] = useState(false);
 	const [notSaved, setNotSaved] = useState(false);
+	const card = useRef<HTMLDivElement>(null);
+	const still = useStill(card);
 	const onWay = live.sending.has(request);
-	const refused = live.refused.has(request);
+	const refusal = live.refused.get(request);
 	useEffect(() => {
-		if (refused) setPressed(false);
-	}, [refused]);
+		if (onWay || refusal) setPressed(false);
+	}, [onWay, refusal]);
 	const busy = onWay || pressed;
 	const of = (query: Query) => drafts[query.id] ?? start(query);
-	const set = (query: Query, draft: Draft) => setDrafts((was) => ({ ...was, [query.id]: draft }));
-	const complete = questions.every((query) => of(query).chosen.length > 0 || of(query).other.trim() !== "");
+	const set = (query: Query, draft: Draft) =>
+		setDrafts((was) => {
+			const next = { ...was, [query.id]: draft };
+			kept.set(request, next);
+			return next;
+		});
+	/** One's own words, where they are what answers. */
+	const written = (query: Query) => {
+		const draft = of(query);
+		return query.multi || draft.own || !draft.chosen.length ? draft.other.trim() : "";
+	};
+	const picked = (query: Query) => (!query.multi && written(query) ? [] : of(query).chosen);
+	const complete = questions.every((query) => picked(query).length > 0 || written(query) !== "");
 
 	const send = (doing: () => Promise<void>) => {
 		if (busy) return;
@@ -66,40 +87,62 @@ export function QuestionCard({ request, questions }: { request: RequestId; quest
 			setNotSaved(true);
 		});
 	};
-	const confirm = () => {
-		if (!complete) return;
-		const replies: Reply[] = questions.map((query) => {
-			const draft = of(query);
-			return { id: query.id, chosen: draft.chosen, other: draft.other.trim() || null };
-		});
+	const confirm = (event: MouseEvent) => {
+		if (!complete || !still.accepts(event)) return;
+		const replies: Reply[] = questions.map((query) => ({
+			id: query.id,
+			chosen: picked(query),
+			other: written(query) || null,
+		}));
 		send(() => live.actions.answer(request, replies));
 	};
 
 	return (
-		<div data-request={request}>
+		// biome-ignore lint/a11y/noStaticElementInteractions: not a control, it only watches where a press begins and who has the focus
+		<div
+			ref={card}
+			data-request={request}
+			data-waiting=""
+			tabIndex={-1}
+			onFocus={() => {
+				focused.request = request;
+			}}
+			onPointerDownCapture={still.onPointerDownCapture}
+		>
 			<Panel
 				namedBy={named}
 				stacked
 				title={say.title(questions.length)}
 				foot={
-					<>
-						<Button
-							kind="quiet"
-							aria-disabled={busy || undefined}
-							onClick={() => send(() => live.actions.leave(request))}
-						>
-							{say.leave}
-						</Button>
-						<Button kind="main" aria-disabled={busy || !complete || undefined} onClick={confirm}>
-							{say.confirm(questions.length)}
-						</Button>
-					</>
+					live.yours && (
+						<>
+							<Button
+								kind="quiet"
+								aria-disabled={busy || undefined}
+								onClick={(event) => {
+									if (still.accepts(event)) send(() => live.actions.leave(request));
+								}}
+							>
+								{say.leave}
+							</Button>
+							<Button kind="main" aria-disabled={busy || !complete || undefined} onClick={confirm}>
+								{say.confirm(questions.length)}
+							</Button>
+						</>
+					)
 				}
 			>
 				<span id={named} className="unseen">
 					{questions[0]?.text}
 				</span>
-				{questions.map((query, at) => {
+				{questions.map((asked, at) => {
+					// A model may give the same option twice: it is one answer.
+					const query = {
+						...asked,
+						options: asked.options.filter(
+							(option, index) => asked.options.findIndex((other) => other.label === option.label) === index,
+						),
+					};
 					const draft = of(query);
 					const detail = (description: string | null, index: number) =>
 						[index === query.recommended ? say.advised : undefined, description].filter(Boolean).join(". ");
@@ -133,8 +176,8 @@ export function QuestionCard({ request, questions }: { request: RequestId; quest
 										label: option.label,
 										detail: detail(option.description, index),
 									}))}
-									value={draft.chosen[0]}
-									onChange={(label) => set(query, { chosen: [label], other: "" })}
+									value={picked(query)[0]}
+									onChange={(label) => set(query, { chosen: [label], other: draft.other, own: false })}
 								/>
 							) : (
 								<p>{query.text}</p>
@@ -143,16 +186,16 @@ export function QuestionCard({ request, questions }: { request: RequestId; quest
 								label={say.other}
 								name={`other-${at}`}
 								value={draft.other}
-								// One answer of one's own takes the place of the option.
-								onChange={(other) => set(query, { chosen: query.multi || !other ? draft.chosen : [], other })}
+								onChange={(other) => set(query, { chosen: draft.chosen, other, own: other !== "" })}
 							/>
 						</div>
 					);
 				})}
-				{!complete && <p className={look.why}>{say.missing}</p>}
+				{!live.yours && <p className={look.why}>{say.theirs}</p>}
+				{live.yours && !complete && <p className={look.why}>{say.missing}</p>}
 				<p role="status" className={look.why}>
 					{onWay ? (live.offline ? say.offline : say.onWay) : ""}
-					{refused ? say.refused : ""}
+					{refusal ? say.refused : ""}
 					{notSaved ? say.notSaved : ""}
 				</p>
 			</Panel>

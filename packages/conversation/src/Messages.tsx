@@ -9,7 +9,7 @@ const all = words({
 	it: {
 		you: "Tu",
 		writing: "Sta scrivendo",
-		stopped: "Interrotto",
+		stopped: "Fermato",
 		failed: "Non riuscito",
 		waiting: "In attesa di invio",
 		cancel: "Annulla",

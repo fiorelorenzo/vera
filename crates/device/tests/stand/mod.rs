@@ -166,6 +166,7 @@ impl Stand {
             last: 0,
             at: 0,
             agent: None,
+            yours: true,
         };
         world.insert(summary);
         id
@@ -520,6 +521,7 @@ impl World {
                         last: 0,
                         at: 0,
                         agent: None,
+                        yours: true,
                     });
                 }
                 reply(ToDevice::Started {

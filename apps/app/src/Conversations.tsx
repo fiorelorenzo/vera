@@ -28,7 +28,7 @@ const all = words({
 		asks: "Aspetta te",
 		working: "Al lavoro",
 		done: "Completato",
-		stopped: "Interrotto",
+		stopped: "Fermato",
 		failed: "Non riuscito",
 	},
 	en: {

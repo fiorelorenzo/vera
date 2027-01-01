@@ -33,4 +33,8 @@ at: number,
 /**
  * The agent that works in it, when one does.
  */
-agent: AgentId | null, };
+agent: AgentId | null, 
+/**
+ * The person this is told to started it: its agent works for them, and they alone steer it.
+ */
+yours: boolean, };

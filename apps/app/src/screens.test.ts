@@ -148,6 +148,20 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 		},
 		go: (page) => openTalk(page, "Catalogo di primavera"),
 	},
+	"agent-asks-long": {
+		seed: {
+			state: atWork([
+				permission("m2", "r1", { input: `{"command":"echo ${"una riga lunga della chiamata; ".repeat(60)}"}` }),
+			]),
+		},
+	},
+	"agent-of-a-colleague": {
+		seed: {
+			state: atWork([permission("m2", "r1"), question("m2", "r2")], undefined, {
+				conversations: [{ ...talk("c1", "Catalogo di primavera"), agent: "a1", yours: false }],
+			}),
+		},
+	},
 	"agent-asks-question": {
 		seed: { state: atWork([question("m2", "r2")]) },
 		go: (page) => openTalk(page, "Catalogo di primavera"),

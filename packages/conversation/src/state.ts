@@ -53,12 +53,29 @@ export function tasksOf(work: readonly Work[]): Map<string, string> {
 	return tasks;
 }
 
-/** The state of the face, from the real state of the work. */
-export function faceOf(work: readonly Work[], state: WorkState): FaceState {
-	if (asking(work)) return "waiting";
-	if (state.now?.working) return "working";
-	if (state.now?.computer && !state.now.computer.on) return "asleep";
+/** What the work of a conversation is doing. Nothing when there is nothing to say. */
+export type Standing = "asks" | "off" | "working" | "done" | "stopped" | "failed" | undefined;
+
+/**
+ * The one answer to what the work is doing, from the facts: the step line, the line of now and the face say it, and the
+ * list says the same from the core. What waits for the person is never running, nor what is on a computer that is off.
+ * `working` is what the server said last, also while there is no line.
+ */
+export function standingOf(work: readonly Work[], state: WorkState, working: boolean): Standing {
+	if (asking(work)) return "asks";
+	if (state.now?.computer && !state.now.computer.on) return "off";
+	if (working) return "working";
 	const last = work.findLast((one) => one.did === "turn");
-	if (last?.did !== "turn" || state.pending.some((one) => !one.held)) return "ready";
-	return last.ending === "done" ? "done" : "stopped";
+	if (last?.did !== "turn" || state.pending.some((one) => !one.held)) return;
+	return last.ending;
 }
+
+export const FACES: Record<NonNullable<Standing> | "ready", FaceState> = {
+	ready: "ready",
+	asks: "waiting",
+	off: "asleep",
+	working: "working",
+	done: "done",
+	stopped: "stopped",
+	failed: "stopped",
+};

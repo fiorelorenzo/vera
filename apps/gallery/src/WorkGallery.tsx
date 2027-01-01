@@ -120,7 +120,8 @@ const live = (more: Partial<Live> = {}): Live => ({
 	offline: false,
 	computer: PORTATILE.name,
 	sending: new Set(),
-	refused: new Set(),
+	refused: new Map(),
+	yours: true,
 	helpers: [{ helper: "h1", steps: 4, doing: "read" }],
 	tasks: new Map(),
 	behind: [

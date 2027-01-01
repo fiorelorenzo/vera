@@ -30,7 +30,7 @@ import {
 	asking,
 	Behind,
 	ComputerLines,
-	faceOf,
+	FACES,
 	type Live,
 	LiveContext,
 	type Marked,
@@ -38,6 +38,9 @@ import {
 	NowLine,
 	onWay,
 	Refused,
+	type Status,
+	StatusContext,
+	standingOf,
 	Thread,
 	tasksOf,
 } from "@vera/conversation";
@@ -215,30 +218,41 @@ export function Talk({
 	useEffect(() => {
 		if (waitsFor) announce(say.asks);
 	}, [waitsFor, say]);
-	// The way to the card is offered only while the card is not on the screen.
-	const [away, setAway] = useState(false);
+	// The way to a card is offered while one that waits is not on the screen, and goes to the first such.
+	const [away, setAway] = useState<string>();
 	useEffect(() => {
-		setAway(false);
+		setAway(undefined);
 		if (!waitsFor) return;
+		const seen = new Map<Element, boolean>();
 		let watch: IntersectionObserver | undefined;
-		// The card is drawn a picture after the work that has it.
+		// A card is drawn a picture after the work that has it.
 		const frame = requestAnimationFrame(() => {
-			const card = document.querySelector(`[data-request="${waitsFor}"]`);
-			if (!card) return setAway(true);
-			watch = new IntersectionObserver((entries) => setAway(!entries.at(-1)?.isIntersecting));
-			watch.observe(card);
+			const cards = work.flatMap((one) => (one.did === "request" && !one.closed ? [one.request as string] : []));
+			const drawn = [...document.querySelectorAll<HTMLElement>("[data-waiting]")];
+			const missing = cards.find((id) => !drawn.some((card) => card.dataset.request === id));
+			if (missing) return setAway(missing);
+			watch = new IntersectionObserver((entries) => {
+				for (const entry of entries) seen.set(entry.target, entry.isIntersecting);
+				setAway(drawn.find((card) => seen.get(card) === false)?.dataset.request);
+			});
+			for (const card of drawn) watch.observe(card);
 		});
 		return () => {
 			cancelAnimationFrame(frame);
 			watch?.disconnect();
 		};
-	}, [waitsFor]);
+	}, [waitsFor, work]);
 	// Not for the moment the conversation takes to follow its end.
-	const farAway = useLasting(away, 400);
+	const farAway = useLasting(!!away, 400);
 
 	const going = useMemo(() => onWay(state), [state]);
-	const working = !!state.now?.working;
 	const offline = connection !== "online";
+	// Without a line the server says nothing of now: what it said last stays, so that words meant to wait still wait.
+	const known = useRef(false);
+	if (state.now) known.current = state.now.working;
+	else if (!offline) known.current = false;
+	const working = known.current;
+	const yours = listed?.yours !== false;
 
 	// A stop is over when the work says it stopped. One that finds the work over says so: nothing else would.
 	const [stopAsked, setStopAsked] = useState<number>();
@@ -257,6 +271,15 @@ export function Talk({
 		if (working) setMissed(false);
 	}, [working]);
 
+	useEffect(() => {
+		for (const { send } of state.refused) {
+			// A stop that was refused is not waited for any more.
+			if (send.do === "stop") setStopAsked(undefined);
+			// What was not taken back can be asked again.
+			if (send.do === "take_back") drafts.release({ kind: "message", conversation: id, message: send.message });
+		}
+	}, [state.refused, drafts, id]);
+
 	const [notDone, setNotDone] = useState(false);
 	const act = (doing: Promise<unknown>) => {
 		setNotDone(false);
@@ -265,9 +288,10 @@ export function Talk({
 			announce(say.notDone);
 		});
 	};
-	const stoppable = !gone && !!agent && (working || !!waitsFor);
+	const stoppable = !gone && !!agent && yours && (working || !!waitsFor);
 	const stop = () => {
-		if (going.stop) return;
+		// One is enough: each one asked is written down.
+		if (going.stop || stopAsked !== undefined) return;
 		setStopAsked(work.at(-1)?.n ?? 0);
 		act(stopWork(id));
 	};
@@ -278,7 +302,7 @@ export function Talk({
 		const key = (event: KeyboardEvent) => {
 			if (event.key !== "." || !(event.ctrlKey || event.metaKey) || event.defaultPrevented) return;
 			event.preventDefault();
-			stopNow.current();
+			if (!event.repeat) stopNow.current();
 		};
 		addEventListener("keydown", key);
 		return () => removeEventListener("keydown", key);
@@ -337,19 +361,28 @@ export function Talk({
 			offline,
 			computer: state.now?.computer?.name,
 			sending: going.requests,
-			refused: new Set(
-				state.refused.flatMap(({ send }): RequestId[] =>
-					send.do === "decide" || send.do === "answer" || send.do === "dismiss" ? [send.request] : [],
+			refused: new Map(
+				state.refused.flatMap(({ send }): [RequestId, string][] =>
+					send.do === "decide" || send.do === "answer" || send.do === "dismiss" ? [[send.request, send.action]] : [],
 				),
 			),
+			yours,
 			helpers: state.now?.helpers ?? [],
 			tasks,
 			behind: state.behind,
 			stopping: going.running,
 		}),
-		[actions, agent, say, offline, state, going, tasks],
+		[actions, agent, say, offline, state, going, tasks, yours],
 	);
-	const face = faceOf(work, state);
+	const standing = standingOf(work, state, working);
+	const waitingSteps = work
+		.flatMap((one) => (one.did === "request" && !one.closed && one.ask.kind === "permission" ? [one.ask.step] : []))
+		.join("\n");
+	const running = standing === "working" || standing === "asks";
+	const status: Status = useMemo(
+		() => ({ waiting: new Set(waitingSteps.split("\n")), running }),
+		[waitingSteps, running],
+	);
 	const [later, setLater] = useState<"now" | "after">("now");
 	const queued = stoppable && later === "after";
 	const rewrite = (back: Returned) => {
@@ -362,7 +395,7 @@ export function Talk({
 		<>
 			{catching && <p className={look.quiet}>{fetching}</p>}
 			{/* While it waits for the person the card says so, not what it was doing. */}
-			{!gone && agent && !waitsFor && <NowLine agent={agent} state={face} now={state.now} />}
+			{!gone && agent && standing === "working" && <NowLine agent={agent} state={FACES[standing]} now={state.now} />}
 			{returned.map((back) => (
 				<Refused
 					key={back.asked.kind === "message" ? back.asked.message : back.conversation}
@@ -398,16 +431,21 @@ export function Talk({
 			{!gone && agent && <ComputerLines agent={agent.name} computers={computers} now={state.now} />}
 			{notDone && <Notice tone="warning">{say.notDone}</Notice>}
 			{missed && <p className={look.quiet}>{say.missed}</p>}
-			{lateToTake && <p className={look.quiet}>{say.read}</p>}
+			{lateToTake && (
+				<Notice tone="warning" action={{ label: say.close, onAct: () => setTookBack(new Set()) }}>
+					{say.read}
+				</Notice>
+			)}
 			{going.stop && <p className={look.quiet}>{offline ? say.stopOffline : say.stopLeaving}</p>}
 			{!gone && waitsFor && farAway && (
 				<div className={look.asks}>
 					<span>{say.asks}</span>
 					<Button
 						onClick={() => {
-							const card = document.querySelector(`[data-request="${waitsFor}"]`);
-							card?.scrollIntoView({ block: "center" });
-							card?.querySelector<HTMLElement>("input, button")?.focus({ preventScroll: true });
+							const card = document.querySelector<HTMLElement>(`[data-request="${away}"]`);
+							card?.scrollIntoView({ block: "start" });
+							// The card and no button of it: a key still down would press one.
+							card?.focus({ preventScroll: true });
 						}}
 					>
 						{say.go}
@@ -419,71 +457,73 @@ export function Talk({
 	);
 	return (
 		<LiveContext value={live}>
-			<div className={look.talk}>
-				{/* The cards in the conversation have headings of their own, under this one. */}
-				<h2 className="unseen">{say.messages}</h2>
-				{unreadable ? (
-					<EmptyState failed title={say.goneTitle}>
-						{say.unreadable}
-					</EmptyState>
-				) : (
-					<Thread
-						messages={shown}
-						agent={agent?.name ?? say.agent}
-						face={agent?.look}
-						work={gone ? undefined : work}
-						marked={marked}
-						sent={sent}
-						onCancel={letGo}
-						onOpenLink={(address) => {
-							setNotOpened(false);
-							openLink(address).catch(() => {
-								setNotOpened(true);
-								announce(say.notOpened);
-							});
-						}}
-					>
-						{gone && <EmptyState title={say.goneTitle}>{say.gone}</EmptyState>}
-						{!gone && messages?.length === 0 && !behind && returned.length === 0 && (
-							<p className={look.quiet}>{say.empty}</p>
-						)}
-						{after}
-					</Thread>
-				)}
-				<div className={look.foot}>
-					{notOpened && (
-						<Notice tone="warning" action={{ label: say.close, onAct: () => setNotOpened(false) }}>
-							{say.notOpened}
-						</Notice>
-					)}
-					{foot}
-					{stoppable && (
-						<Segmented
-							label={say.when}
-							options={[
-								{ value: "now", label: say.now },
-								{ value: "after", label: say.after },
-							]}
-							value={later}
-							onChange={setLater}
-						/>
-					)}
-					{!gone && (
-						<Composer
-							drafts={drafts}
-							field={id}
-							limits={limits}
-							placeholder={queued ? say.writeLater : stoppable ? say.writeWorking : say.write}
-							stop={stoppable ? { label: say.stop, shortcut: STOP_KEYS, onStop: stop } : undefined}
-							focus={focus}
-							onSend={async (text) => {
-								await (queued ? queue : send)(id, text, id);
-								setSent((n) => n + 1);
+			<StatusContext value={status}>
+				<div className={look.talk}>
+					{/* The cards in the conversation have headings of their own, under this one. */}
+					<h2 className="unseen">{say.messages}</h2>
+					{unreadable ? (
+						<EmptyState failed title={say.goneTitle}>
+							{say.unreadable}
+						</EmptyState>
+					) : (
+						<Thread
+							messages={shown}
+							agent={agent?.name ?? say.agent}
+							face={agent?.look}
+							work={gone ? undefined : work}
+							marked={marked}
+							sent={sent}
+							onCancel={letGo}
+							onOpenLink={(address) => {
+								setNotOpened(false);
+								openLink(address).catch(() => {
+									setNotOpened(true);
+									announce(say.notOpened);
+								});
 							}}
-						/>
+						>
+							{gone && <EmptyState title={say.goneTitle}>{say.gone}</EmptyState>}
+							{!gone && messages?.length === 0 && !behind && returned.length === 0 && (
+								<p className={look.quiet}>{say.empty}</p>
+							)}
+							{after}
+						</Thread>
 					)}
+					<div className={look.foot}>
+						{notOpened && (
+							<Notice tone="warning" action={{ label: say.close, onAct: () => setNotOpened(false) }}>
+								{say.notOpened}
+							</Notice>
+						)}
+						{foot}
+						{stoppable && (
+							<Segmented
+								label={say.when}
+								options={[
+									{ value: "now", label: say.now },
+									{ value: "after", label: say.after },
+								]}
+								value={later}
+								onChange={setLater}
+							/>
+						)}
+						{!gone && (
+							<Composer
+								drafts={drafts}
+								field={id}
+								limits={limits}
+								placeholder={queued ? say.writeLater : stoppable ? say.writeWorking : say.write}
+								stop={stoppable ? { label: say.stop, shortcut: STOP_KEYS, onStop: stop } : undefined}
+								focus={focus}
+								onSend={async (text) => {
+									await (queued ? queue : send)(id, text, id);
+									setSent((n) => n + 1);
+								}}
+							/>
+						)}
+					</div>
 				</div>
-			</div>
+			</StatusContext>
 		</LiveContext>
 	);
 }

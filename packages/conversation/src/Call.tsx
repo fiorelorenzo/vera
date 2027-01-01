@@ -1,5 +1,5 @@
 import { Button, useWords, words } from "@vera/ui";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { indented } from "./gate";
 import { type Part, parts, patch, visible } from "./parts";
 import look from "./Request.module.css";
@@ -175,10 +175,11 @@ function Fields({ of, say }: { of: [string, Part][]; say: Words }) {
 export function Call({ input }: { input: string }) {
 	const say = useWords(all);
 	const [exact, setExact] = useState(false);
-	const read = parts(input);
+	const read = useMemo(() => parts(input), [input]);
+	const laid = useMemo(() => (exact || read?.kind !== "fields" ? indented(visible(input)) : ""), [input, exact, read]);
 	const text = (
 		<figure className={look.input} aria-label={say.exactName}>
-			<pre>{indented(visible(input))}</pre>
+			<pre>{laid}</pre>
 		</figure>
 	);
 	if (read?.kind !== "fields") return <div data-call="">{text}</div>;

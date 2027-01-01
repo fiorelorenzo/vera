@@ -388,6 +388,7 @@ impl SummaryRow {
             last: self.last,
             at: self.at_ms,
             agent: self.agent_id.map(AgentId),
+            yours: self.author,
         }))
     }
 }

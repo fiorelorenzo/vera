@@ -1,14 +1,16 @@
 import type { Detail, Work } from "@vera/client";
 import { Button, Icon, useWords, words } from "@vera/ui";
-import { memo, useState } from "react";
+import { memo, useContext, useState } from "react";
 import { Call } from "./Call";
-import { useLive } from "./context";
+import { StatusContext, useLive } from "./context";
 import { sentence, toolWords } from "./tools";
 import look from "./Work.module.css";
 
 const all = words({
 	it: {
 		running: "In corso",
+		waiting: "Aspetta il tuo sì",
+		halted: "Fermo a metà",
 		failed: "Non riuscito",
 		done: "Completato",
 		input: "Richiesta",
@@ -20,6 +22,8 @@ const all = words({
 	},
 	en: {
 		running: "Running",
+		waiting: "Waiting for your yes",
+		halted: "Stopped halfway",
 		failed: "Failed",
 		done: "Done",
 		input: "Input",
@@ -38,6 +42,25 @@ const PAGE = 100;
 
 const failed = (step: Step) => step.result?.ok === false;
 
+type State = "running" | "waiting" | "halted" | "done" | "failed";
+
+const ICONS = { running: "busy", waiting: "lock", halted: "stop", done: "check", failed: "warning" } as const;
+
+/** A step with no result runs only while something runs and nothing of it waits for the person. */
+function useStateOf() {
+	const status = useContext(StatusContext);
+	return (step: Step): State =>
+		step.result
+			? step.result.ok
+				? "done"
+				: "failed"
+			: status.waiting.has(step.step)
+				? "waiting"
+				: status.running
+					? "running"
+					: "halted";
+}
+
 /** One step, which opens to its input and result. */
 const One = memo(function One({ step }: { step: Step }) {
 	const say = useWords(all);
@@ -46,7 +69,7 @@ const One = memo(function One({ step }: { step: Step }) {
 	const [open, setOpen] = useState(false);
 	const [detail, setDetail] = useState<Detail>();
 	const [noLine, setNoLine] = useState(false);
-	const state = !step.result ? "running" : step.result.ok ? "done" : "failed";
+	const state = useStateOf()(step);
 	const more = step.more || !!step.result?.more;
 	const show = () => {
 		setNoLine(false);
@@ -64,8 +87,8 @@ const One = memo(function One({ step }: { step: Step }) {
 				aria-expanded={open}
 				onClick={() => setOpen(!open)}
 			>
-				<Icon name={state === "running" ? "busy" : state === "done" ? "check" : "warning"} />
-				<span>{sentence(tools, step.tool, step.intent)}</span>
+				<Icon name={ICONS[state]} />
+				<span>{sentence(tools, step.tool, step.intent, state === "done" || state === "failed")}</span>
 				<span className="unseen">{say[state]}</span>
 			</button>
 			{open && (
@@ -73,7 +96,7 @@ const One = memo(function One({ step }: { step: Step }) {
 					<p>{say.input}</p>
 					<Call input={detail?.input ?? step.input} />
 					<p>{say.output}</p>
-					<pre>{detail?.output ?? (step.result ? step.result.output || say.empty : say.running)}</pre>
+					<pre>{detail?.output ?? (step.result ? step.result.output || say.empty : say[state])}</pre>
 					{more && !detail && <Button onClick={show}>{say.whole}</Button>}
 					{noLine && <p role="status">{say.noLine}</p>}
 				</div>
@@ -91,29 +114,31 @@ export function Steps({ steps }: { steps: readonly Step[] }) {
 	const tools = useWords(toolWords);
 	const [open, setOpen] = useState(false);
 	const [shown, setShown] = useState(PAGE);
+	const stateOf = useStateOf();
 	let failures = 0;
 	let lastFailed: Step | undefined;
-	let running: Step | undefined;
+	let unfinished: Step | undefined;
 	for (const step of steps) {
 		if (failed(step)) {
 			failures++;
 			lastFailed = step;
-		} else if (!step.result) running = step;
+		} else if (!step.result) unfinished = step;
 	}
 	const only = steps.length === 1 ? (steps[0] as Step) : undefined;
-	const named = running ?? lastFailed ?? only;
+	const named = unfinished ?? lastFailed ?? only;
+	const state = named && stateOf(named);
 	return (
 		<div className={look.steps} data-failed={failures > 0 || undefined}>
 			<button type="button" className={look.fold} aria-expanded={open} onClick={() => setOpen(!open)}>
-				<Icon name={running ? "busy" : failures ? "warning" : "check"} />
+				<Icon name={unfinished ? ICONS[stateOf(unfinished)] : failures ? "warning" : "check"} />
 				<span>
 					{!only && <strong>{tools.steps(steps.length)}</strong>}
 					{!only && failures > 0 && <strong className={look.bad}>{`, ${tools.failed(failures)}`}</strong>}
 					{named && (
 						<span className={failed(named) ? look.bad : undefined}>
 							{only ? "" : ". "}
-							{failed(named) ? `${say.failed}: ` : named === running ? `${say.running}: ` : ""}
-							{sentence(tools, named.tool, named.intent)}
+							{state && state !== "done" ? `${say[state]}: ` : ""}
+							{sentence(tools, named.tool, named.intent, !!named.result)}
 						</span>
 					)}
 				</span>

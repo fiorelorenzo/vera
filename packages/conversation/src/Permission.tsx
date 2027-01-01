@@ -1,10 +1,13 @@
 import type { Ask, Decision, RequestId } from "@vera/client";
 import { Button, Icon, Panel, useWords, words } from "@vera/ui";
-import { useEffect, useId, useRef, useState } from "react";
+import { type MouseEvent, useEffect, useId, useRef, useState } from "react";
 import { Call } from "./Call";
 import { useLive } from "./context";
+import { focused } from "./focus";
 import { held, sha256 } from "./gate";
 import look from "./Request.module.css";
+import { useSeenWhole } from "./seen";
+import { useStill } from "./still";
 import { type Family, familyOf } from "./tools";
 
 const all = words({
@@ -59,7 +62,8 @@ const all = words({
 		call: "La chiamata esatta",
 		cut: "Qui c'è solo una parte della chiamata. Apri il resto prima di dire sì.",
 		never: "La chiamata completa non è disponibile: si può solo rifiutare.",
-		unseen: "Scorri fino alla fine della chiamata per dire sì.",
+		unseen: "Leggi tutta la chiamata, dall'inizio alla fine, per dire sì.",
+		theirs: "Decide chi ha avviato il lavoro.",
 		show: "Mostra tutto",
 		noLine: "Per vedere il resto serve la connessione.",
 		other_call: "Il testo ricevuto non corrisponde alla chiamata: si può solo rifiutare.",
@@ -89,7 +93,8 @@ const all = words({
 		call: "The exact call",
 		cut: "Only a part of the call is here. Open the rest before saying yes.",
 		never: "The whole call is not available: it can only be refused.",
-		unseen: "Scroll to the end of the call to say yes.",
+		unseen: "Read the whole call, from its start to its end, to say yes.",
+		theirs: "Who gave the work decides.",
 		show: "Show all",
 		noLine: "To see the rest a connection is needed.",
 		other_call: "What arrived does not match the call: it can only be refused.",
@@ -135,33 +140,26 @@ export function PermissionCard({
 	const [problem, setProblem] = useState<"noLine" | "other_call" | "notSaved">();
 	const [opening, setOpening] = useState(false);
 	const [pressed, setPressed] = useState(false);
-	const [seen, setSeen] = useState<string>();
 	const whole = opened?.of === ask ? opened.text : undefined;
 	const shown = whole ?? ask.input;
-	const end = useRef<HTMLSpanElement>(null);
-	useEffect(() => {
-		const node = end.current;
-		if (!node) return;
-		if (typeof IntersectionObserver !== "function") return setSeen(shown);
-		const watch = new IntersectionObserver((entries) => {
-			if (entries.some((entry) => entry.isIntersecting)) setSeen(shown);
-		});
-		watch.observe(node);
-		return () => watch.disconnect();
-	}, [shown]);
+	const call = useRef<HTMLDivElement>(null);
+	const seen = useSeenWhole(call, shown);
+	const card = useRef<HTMLDivElement>(null);
+	const still = useStill(card);
 
 	const onWay = live.sending.has(request);
-	const refused = live.refused.has(request);
+	const refusal = live.refused.get(request);
+	// The press is held until the core says that the answer is on its way, which holds it from then on.
 	useEffect(() => {
-		if (refused) setPressed(false);
-	}, [refused]);
+		if (onWay || refusal) setPressed(false);
+	}, [onWay, refusal]);
 	const why = held(ask.input, ask.cut, whole, seen);
 	const family = familyOf(tool);
 	const [title, yes, no, session] = verbs(say, family);
 	const busy = onWay || pressed;
 
-	const decide = (decision: Decision) => {
-		if (busy || (decision !== "deny" && why)) return;
+	const decide = (event: MouseEvent, decision: Decision) => {
+		if (busy || !still.accepts(event) || (decision !== "deny" && why)) return;
 		setPressed(true);
 		setProblem(undefined);
 		live.actions.decide(request, decision).catch(() => {
@@ -173,11 +171,16 @@ export function PermissionCard({
 		if (!ask.step || opening) return;
 		setOpening(true);
 		setProblem(undefined);
+		// The person reads from here: the conversation stops following its end.
+		card.current?.dispatchEvent(new CustomEvent("vera-reading", { bubbles: true }));
 		try {
 			const detail = await live.actions.openStep(ask.step);
 			if (detail?.input == null) setProblem("noLine");
 			else if ((await sha256(detail.input)) !== ask.cut) setProblem("other_call");
-			else setOpened({ of: ask, text: detail.input });
+			else {
+				setOpened({ of: ask, text: detail.input });
+				card.current?.scrollIntoView({ block: "start" });
+			}
 		} catch {
 			setProblem("noLine");
 		} finally {
@@ -186,34 +189,46 @@ export function PermissionCard({
 	};
 
 	return (
-		<div data-request={request}>
+		// biome-ignore lint/a11y/noStaticElementInteractions: not a control, it only watches where a press begins and who has the focus
+		<div
+			ref={card}
+			data-request={request}
+			data-waiting=""
+			tabIndex={-1}
+			onFocus={() => {
+				focused.request = request;
+			}}
+			onPointerDownCapture={still.onPointerDownCapture}
+		>
 			<Panel
 				namedBy={named}
 				stacked
 				title={`${live.agent} ${title}${tool && family === "other" ? ` ${tool}` : ""}`}
 				foot={
-					<>
-						<Button kind="quiet" aria-disabled={busy || undefined} onClick={() => decide("deny")}>
-							{no}
-						</Button>
-						{ask.for_session && (
+					live.yours && (
+						<>
+							<Button kind="quiet" aria-disabled={busy || undefined} onClick={(event) => decide(event, "deny")}>
+								{no}
+							</Button>
+							{ask.for_session && (
+								<Button
+									aria-disabled={busy || !!why || undefined}
+									aria-describedby={why ? reason : undefined}
+									onClick={(event) => decide(event, "allow_for_session")}
+								>
+									{family === "other" ? `${session} ${tool ?? ""} ${say.session}` : session}
+								</Button>
+							)}
 							<Button
+								kind="main"
 								aria-disabled={busy || !!why || undefined}
 								aria-describedby={why ? reason : undefined}
-								onClick={() => decide("allow_for_session")}
+								onClick={(event) => decide(event, "allow")}
 							>
-								{family === "other" ? `${session} ${tool ?? ""} ${say.session}` : session}
+								{yes}
 							</Button>
-						)}
-						<Button
-							kind="main"
-							aria-disabled={busy || !!why || undefined}
-							aria-describedby={why ? reason : undefined}
-							onClick={() => decide("allow")}
-						>
-							{yes}
-						</Button>
-					</>
+						</>
+					)
 				}
 			>
 				{live.computer && (
@@ -241,21 +256,25 @@ export function PermissionCard({
 				<p id={named} className={shown ? "unseen" : look.call}>
 					{ask.call}
 				</p>
-				{shown && <Call input={shown} />}
-				<span ref={end} data-end="" />
-				{ask.cut && !whole && ask.step && (
+				{shown && (
+					<div ref={call}>
+						<Call input={shown} />
+					</div>
+				)}
+				{live.yours && ask.cut && !whole && ask.step && (
 					<Button busy={opening} onClick={show}>
 						{say.show}
 					</Button>
 				)}
-				{why && (
+				{!live.yours && <p className={look.why}>{say.theirs}</p>}
+				{live.yours && why && (
 					<p id={reason} className={look.why}>
 						{say[why === "never" || (!ask.step && why === "cut") ? "never" : why]}
 					</p>
 				)}
 				<p role="status" className={look.why}>
 					{onWay ? (live.offline ? say.offline : say.onWay) : ""}
-					{refused ? say.refused : ""}
+					{refusal ? say.refused : ""}
 					{problem ? say[problem] : ""}
 				</p>
 			</Panel>

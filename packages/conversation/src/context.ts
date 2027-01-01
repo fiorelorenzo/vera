@@ -23,8 +23,10 @@ export type Live = {
 	computer: string | undefined;
 	/** Requests answered here, on their way to the server. */
 	sending: ReadonlySet<RequestId>;
-	/** Requests whose answer the server refused. */
-	refused: ReadonlySet<RequestId>;
+	/** Requests whose answer the server refused, with the refusal's own id: a second one is news again. */
+	refused: ReadonlyMap<RequestId, string>;
+	/** The work is the person's to steer: only who gave it may answer, stop or send. */
+	yours: boolean;
 	helpers: readonly HelperNow[];
 	/** The first line of what each helper was asked, by its name. */
 	tasks: ReadonlyMap<string, string>;
@@ -32,6 +34,16 @@ export type Live = {
 	/** What is stopping, on its way to the server. */
 	stopping: ReadonlySet<string>;
 };
+
+/** What tells a step without a result from one that runs. It changes seldom, so that steps are not drawn for nothing. */
+export type Status = {
+	/** Steps a request of the person is open about. */
+	waiting: ReadonlySet<string>;
+	/** Something is running now. */
+	running: boolean;
+};
+
+export const StatusContext = createContext<Status>({ waiting: new Set(), running: true });
 
 export const LiveContext = createContext<Live | null>(null);
 

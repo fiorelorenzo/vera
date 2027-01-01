@@ -3,7 +3,8 @@
 //! a yes back.
 
 use super::conversation::{sha256, shortened, visible};
-use vera_protocol::Ask;
+use vera_protocol::runner::Report;
+use vera_protocol::{Ask, Notice, Progress, What};
 
 /// The longest call, input and list of places a permission shows, in bytes.
 const LONGEST: usize = 16 * 1024;
@@ -91,6 +92,118 @@ pub(super) fn outside(tool: &str, reaches: &[String]) -> Ask {
     }
 }
 
+fn plain(text: &mut String) {
+    *text = visible(text);
+}
+
+fn plain_some(text: &mut Option<String>) {
+    if let Some(text) = text {
+        plain(text);
+    }
+}
+
+/// What a person reads of what a tool, a model or a file name said, written so that it reads as it is: the one place
+/// everything a runner reports goes through. The ids stay as they are, since an order names them back, and so does the
+/// text of an answer and the output of a step, which are shown as long texts of their own.
+pub(super) fn readable(report: &mut Report) {
+    match report {
+        Report::Add { what } => readable_event(what),
+        Report::Asked { ask, .. } => readable_ask(ask),
+        Report::Cut { .. } | Report::Withdrawn { .. } | Report::Done { .. } | Report::Broke => {}
+    }
+}
+
+fn readable_event(what: &mut What) {
+    match what {
+        What::Step {
+            tool,
+            intent,
+            input,
+            ..
+        } => {
+            plain(tool);
+            plain_some(intent);
+            plain(input);
+        }
+        What::Helper { kind, about, .. } => {
+            plain(kind);
+            plain_some(about);
+        }
+        What::Behind { running } => {
+            for one in running {
+                plain(&mut one.kind);
+                plain(&mut one.label);
+            }
+        }
+        What::RunsLater { files } => {
+            for file in files {
+                plain(&mut file.path);
+            }
+        }
+        What::Notice { notice } => readable_notice(notice),
+        What::Asked { ask, .. } => readable_ask(ask),
+        _ => {}
+    }
+}
+
+fn readable_notice(notice: &mut Notice) {
+    match notice {
+        Notice::NotResumed { why }
+        | Notice::NotDelivered { why, .. }
+        | Notice::Failed { why }
+        | Notice::Retrying { why } => plain(why),
+        Notice::FellBack { to } => plain(to),
+        Notice::Said { text, .. } => plain(text),
+        Notice::ToolsMissing { tools } => tools.iter_mut().for_each(plain),
+        Notice::JobStopped { tool, wrote } => {
+            plain(tool);
+            plain(wrote);
+        }
+        Notice::Committed { branch, commit } => {
+            plain(branch);
+            plain(commit);
+        }
+        Notice::Unchecked { places } => {
+            for place in places {
+                plain(&mut place.path);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The input of a permission is already written so, before it is hashed.
+fn readable_ask(ask: &mut Ask) {
+    match ask {
+        Ask::Permission { call, reaches, .. } => {
+            plain(call);
+            reaches.iter_mut().for_each(plain);
+        }
+        Ask::Question { questions } => {
+            for query in questions {
+                plain(&mut query.text);
+                plain_some(&mut query.header);
+                for option in &mut query.options {
+                    plain(&mut option.label);
+                    plain_some(&mut option.description);
+                }
+            }
+        }
+        Ask::Unknown => {}
+    }
+}
+
+/// The same for what is said of the work while it runs.
+pub(super) fn readable_progress(progress: &mut Progress) {
+    if let Some(doing) = &mut progress.doing {
+        plain(&mut doing.tool);
+        plain_some(&mut doing.intent);
+    }
+    for helper in &mut progress.helpers {
+        plain_some(&mut helper.doing);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -149,5 +262,27 @@ mod tests {
                 assert_eq!(cut.is_some(), visible(one).len() > LONGEST, "seed {seed}");
             }
         }
+    }
+
+    #[test]
+    fn what_a_tool_or_a_model_wrote_cannot_hide_itself() {
+        let mut report = Report::Add {
+            what: What::Step {
+                step: "s1".into(),
+                tool: "bash".into(),
+                intent: Some("Togli \u{202e}txt.exe".into()),
+                input: "{}".into(),
+                more: false,
+            },
+        };
+        readable(&mut report);
+        let Report::Add {
+            what: What::Step { intent, step, .. },
+        } = report
+        else {
+            unreachable!()
+        };
+        assert_eq!(intent.as_deref(), Some("Togli \\u202etxt.exe"));
+        assert_eq!(step, "s1");
     }
 }

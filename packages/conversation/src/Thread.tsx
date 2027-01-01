@@ -12,7 +12,7 @@ const all = words({
 		end: "Vai alla fine",
 		fresh: plural({ one: "{n} nuovo messaggio", other: "{n} nuovi messaggi" }),
 		done: "Risposta completata",
-		stopped: "Risposta interrotta",
+		stopped: "Risposta fermata",
 		failed: "Risposta non riuscita",
 		leaving: "Aprire questo indirizzo?",
 		open: "Apri",
@@ -188,14 +188,34 @@ export function Thread({
 			changes.current.any = false;
 		}
 	}, []);
+	/** The requests whose card has been placed once. */
+	const placed = useRef(new Set<string>());
+	useEffect(() => {
+		const node = scroller.current;
+		const reading = () => leave(true);
+		node?.addEventListener("vera-reading", reading);
+		return () => node?.removeEventListener("vera-reading", reading);
+	}, [leave]);
 	/** Puts the screen back where the person had it, after anything changed its height. */
 	const hold = useCallback(() => {
 		const node = scroller.current;
 		if (!node) return;
 		// Scrolled up, and not heard of yet: theirs, not ours to undo.
 		if (stuck.current && scrolledUp(node) && !measure()) leave(true);
-		if (stuck.current) node.scrollTop = node.scrollHeight;
-		else {
+		if (stuck.current) {
+			node.scrollTop = node.scrollHeight;
+			// A card that has just come and does not fit is read from its top, and the end is not followed meanwhile.
+			const card = [...node.querySelectorAll<HTMLElement>("[data-waiting]")].at(-1);
+			const request = card?.dataset.request;
+			if (card && request && !placed.current.has(request)) {
+				placed.current.add(request);
+				const top = offsetOf(card, node);
+				if (top < node.scrollTop - 1) {
+					node.scrollTop = top;
+					leave(true);
+				}
+			}
+		} else {
 			// Where the browser holds the place by itself it is left to it, which does not stop a finger's scrolling. It
 			// does not at the very top, where older messages arrive.
 			const mine = !CSS.supports("overflow-anchor", "auto") || node.scrollTop < 1;
@@ -252,9 +272,13 @@ export function Thread({
 
 	const by = useMemo(() => segments(work ?? []), [work]);
 	// What comes after a message that is not here yet, or no more, is not lost.
+	// Not for each piece of an answer: which ids there are changes only when messages come or go.
+	const many = messages.length;
+	const newest = messages.at(-1)?.id;
+	// biome-ignore lint/correctness/useExhaustiveDependencies: the count and the newest id stand for the list
 	const ids = useMemo(
 		() => (by.size ? new Set<string | null>(messages.map((message) => message.id)) : undefined),
-		[messages, by],
+		[many, newest, by],
 	);
 	const orphans = [...by].filter(([after]) => after !== null && !ids?.has(after)).flatMap(([, items]) => items);
 	const head = first === 0 ? by.get(null) : undefined;

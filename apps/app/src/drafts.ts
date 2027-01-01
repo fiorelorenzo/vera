@@ -127,6 +127,11 @@ export class Drafts {
 		});
 	}
 
+	/** What was refused after it was taken can be taken again. */
+	release(from: Asked): void {
+		this.taken.delete(JSON.stringify(from));
+	}
+
 	/** Waits until nothing is on its way out of or into a field. */
 	async settled(field: Field): Promise<void> {
 		while (this.moving.has(field)) await this.moving.get(field)?.catch(() => {});

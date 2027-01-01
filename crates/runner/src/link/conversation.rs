@@ -340,7 +340,8 @@ impl Conversation {
         job
     }
 
-    fn report(&mut self, report: Report) {
+    fn report(&mut self, mut report: Report) {
+        consent::readable(&mut report);
         self.book.report(report);
         self.changed = true;
     }
@@ -423,7 +424,11 @@ impl Conversation {
             && self.out.send(FromRunner::Progress {
                 conversation,
                 lease,
-                progress: self.progress.clone(),
+                progress: {
+                    let mut progress = self.progress.clone();
+                    consent::readable_progress(&mut progress);
+                    progress
+                },
             })
         {
             self.progress_sent = Some(self.progress.clone());

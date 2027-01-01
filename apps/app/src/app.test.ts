@@ -256,7 +256,7 @@ describe("the text of an agent", () => {
 		await page.evaluate(() => window.core.grow("c2", "m9", " l'agenda e **confermo**."));
 		await has(page, "Controllo l'agenda e confermo.");
 		await page.evaluate(() => window.core.put("c2", "m9", { state: { over: "stopped" } }));
-		await has(page, "Interrotto");
+		await has(page, "Fermato");
 		expect(await page.$('[data-message="m9"][aria-busy="true"]')).toBeNull();
 		await page.done();
 	}, 30_000);
@@ -680,7 +680,7 @@ test("back with an address on show closes the question, not the conversation", a
 
 test.each([
 	["done", "Risposta completata"],
-	["stopped", "Risposta interrotta"],
+	["stopped", "Risposta fermata"],
 	["failed", "Risposta non riuscita"],
 ])(
 	"an answer that ends %s is told as such, also with a message waiting after it",

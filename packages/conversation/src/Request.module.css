@@ -42,7 +42,8 @@
 	font: var(--text-small);
 	color: var(--muted);
 }
-.why:empty {
+/* Not the line that says what happens: a region has to be there before something is said in it. */
+.why:empty:not([role="status"]) {
 	display: none;
 }
 .query {

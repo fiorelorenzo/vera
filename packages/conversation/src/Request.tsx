@@ -1,6 +1,8 @@
 import type { Ask, Closed, RequestId } from "@vera/client";
 import { Icon, useFormats, useWords, words } from "@vera/ui";
+import { useEffect, useRef } from "react";
 import { Call } from "./Call";
+import { focused } from "./focus";
 import { PermissionCard } from "./Permission";
 import { QuestionCard } from "./Question";
 import look from "./Request.module.css";
@@ -48,6 +50,13 @@ export function Request({
 }) {
 	const say = useWords(all);
 	const format = useFormats();
+	const summary = useRef<HTMLElement>(null);
+	useEffect(() => {
+		if (!closed || focused.request !== request) return;
+		focused.request = undefined;
+		// Only where the card left it: a person who has gone elsewhere stays there.
+		if (!document.activeElement || document.activeElement === document.body) summary.current?.focus();
+	}, [closed, request]);
 	if (!closed) {
 		if (ask.kind === "permission") return <PermissionCard request={request} ask={ask} tool={tool} />;
 		if (ask.kind === "question") return <QuestionCard request={request} questions={ask.questions} />;
@@ -68,7 +77,7 @@ export function Request({
 	const where = closed.by ? `${say.from} ${closed.by.device}, ${format.time(closed.at)}` : format.time(closed.at);
 	return (
 		<details className={look.done} data-request={request}>
-			<summary>
+			<summary ref={summary}>
 				<Icon name={yes ? "check" : "close"} />
 				<span>
 					{word} <small>{where}</small>

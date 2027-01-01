@@ -3,6 +3,7 @@
 /// <reference types="node" />
 /* What the person does about an agent's work, in the built app: permissions and questions, writing while it works,
    stopping, and a conversation of ten thousand steps. */
+import { setTimeout as sleep } from "node:timers/promises";
 import type { Page } from "puppeteer-core";
 import { expect, test } from "vitest";
 import {
@@ -25,6 +26,7 @@ import {
 	press,
 	question,
 	type Seeded,
+	scroller,
 	serveApp,
 	step,
 	text,
@@ -77,6 +79,9 @@ test("a permission is answered once, with the keyboard, and says that the answer
 
 test("an answer with no line says that it is waiting", async () => {
 	const page = await catalogue({ state: atWork([permission("m2", "r1")], beside(), { connection: "offline" }) }, 390);
+	await page.waitForSelector("[data-request] footer button");
+	// A card takes a press once it has been still.
+	await sleep(700);
 	await press(page, "Non eseguire");
 	await has(page, "La risposta parte quando torna la connessione.");
 	await page.done();
@@ -104,8 +109,16 @@ test("a call that is cut takes no yes until the whole was opened and seen", asyn
 	expect(await calls(page, "decide")).toEqual([]);
 	await press(page, "Mostra tutto");
 	await has(page, "--access public");
+	// Read from its start to its end, half a screen at a time.
+	await page.$eval(scroller, async (view) => {
+		view.scrollTop = 0;
+		while (view.scrollTop + view.clientHeight < view.scrollHeight - 1) {
+			view.scrollBy(0, view.clientHeight / 2);
+			await new Promise((resolve) => setTimeout(resolve, 60));
+		}
+	});
 	await page.waitForFunction((yes) => !document.querySelector(yes)?.hasAttribute("aria-disabled"), {}, yes);
-	await page.$eval(yes, (e) => e.scrollIntoView());
+	await sleep(700);
 	await page.click(yes);
 	await page.waitForFunction(() => window.core.calls.some(([name]) => name === "decide"));
 	await page.done();
@@ -279,7 +292,7 @@ test("the end is kept when a line goes away for a moment, as the system moves th
 	await page.done();
 }, 30_000);
 
-test("a conversation of ten thousand steps draws a few and stays quick", async () => {
+test("a conversation of ten thousand steps draws only a few of them", async () => {
 	const messages = Array.from({ length: 600 }, (_, i) =>
 		i % 2 ? theirs(`t${i}`, `Passo ${i}`) : mine(`t${i}`, `Continua ${i}`),
 	);
