@@ -128,7 +128,10 @@ export function Top({
 							aria-current={current === "today" ? "page" : undefined}
 							onClick={() => choose(onToday)}
 						>
-							<span>
+							<span className={look.date} aria-hidden="true">
+								{new Date().getDate()}
+							</span>
+							<span className={look.name}>
 								{say.today}
 								<small>{say.todayMore}</small>
 							</span>
@@ -147,7 +150,7 @@ export function Top({
 										onClick={() => choose(() => onAgent(state.agent.id))}
 									>
 										<Face look={state.agent.look} state={face(state, false)} />
-										<span>
+										<span className={look.name}>
 											{state.agent.name}
 											<small>{told(state)}</small>
 										</span>

@@ -19,7 +19,7 @@
 	border: 0;
 	border-radius: var(--radius-pill);
 	background: none;
-	padding: var(--space-1-5) var(--space-3-5) var(--space-1-5) var(--space-1-5);
+	padding: var(--space-1) var(--space-3-5) var(--space-1) var(--space-1);
 	font-weight: var(--weight-medium);
 	color: var(--muted);
 	cursor: pointer;
@@ -71,7 +71,7 @@
 .sheet button {
 	display: flex;
 	align-items: center;
-	gap: var(--space-3-5);
+	gap: var(--space-4);
 	width: 100%;
 	min-height: var(--row);
 	border: 0;
@@ -86,7 +86,23 @@
 .sheet button[aria-current] {
 	background: var(--surface-2);
 }
-.sheet button > span:not(.count) {
+/* The faces of the list, and the day beside Today, in one column. */
+.sheet button > [data-state] {
+	width: var(--face-list);
+	height: var(--face-list);
+}
+.date {
+	display: grid;
+	flex: none;
+	place-items: center;
+	width: var(--face-list);
+	height: var(--face-list);
+	border-radius: var(--radius-button);
+	background: var(--ink);
+	font-weight: var(--weight-strong);
+	color: var(--surface);
+}
+.name {
 	flex: 1;
 	min-width: 0;
 	overflow-wrap: anywhere;

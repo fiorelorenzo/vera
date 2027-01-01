@@ -122,8 +122,11 @@
 	--phone-tall: 52.75rem;
 	--field-max: 10.625rem;
 	--line: 1.5rem;
-	--face-small: 1.625rem;
-	--face: 2.25rem;
+	--face-small: 1.75rem;
+	/* The drawing of a character leaves room around itself: the box is larger than what is seen. */
+	--face: 2.5rem;
+	/* Where an agent is chosen from a list. */
+	--face-list: 2.75rem;
 	--face-large: 3.25rem;
 	--face-hero: 8.25rem;
 	--avatar-small: 1.75rem;
