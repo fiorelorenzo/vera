@@ -6708,6 +6708,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "uuid",
+ "vera-domain",
  "vera-omp",
  "vera-protocol",
  "webpki-roots 1.0.12",
