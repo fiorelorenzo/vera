@@ -453,6 +453,16 @@ pub struct Summary {
     pub at: i64,
     /// The agent that works in it, when one does.
     pub agent: Option<AgentId>,
+    /// The person this is told to started it: its agent works for them, and they alone steer it.
+    #[serde(default = "mine")]
+    pub yours: bool,
+    /// Who works in it, told to who did not start it: their team may not have that agent.
+    #[serde(default)]
+    pub worker: Option<Box<work::Agent>>,
+}
+
+fn mine() -> bool {
+    true
 }
 
 /// From a device to the server.

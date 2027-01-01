@@ -98,9 +98,10 @@ export class Drafts {
 
 	/**
 	 * The one way the person's words leave where they were kept: first they are in a field, under what is there, and
-	 * saved; only then is the other place let go. One that cannot be saved, or let go, stays where it was.
+	 * saved; only then is the other place let go, by `letGo` or by dismissing it. One that cannot be saved, or let go,
+	 * stays where it was.
 	 */
-	async reclaim(field: Field, text: string, from?: Asked): Promise<void> {
+	async reclaim(field: Field, text: string, from?: Asked, letGo?: () => Promise<void>): Promise<void> {
 		// A send from the field holds the words it took until it is over: nothing can be saved there before.
 		// Not through `settled`: between its end and what follows another one could begin.
 		while (this.moving.has(field)) await this.moving.get(field)?.catch(() => {});
@@ -113,7 +114,7 @@ export class Drafts {
 			try {
 				if (text) await this.write(field, both);
 				if (!from) return;
-				await dismiss(from);
+				await (letGo ? letGo() : dismiss(from));
 			} catch (problem) {
 				if (key) this.taken.delete(key);
 				// It is still where it was, so it is taken out of the field again, with what was typed after it left there.
@@ -124,6 +125,11 @@ export class Drafts {
 			// The core let go of what was begun in a conversation that was never there, together with its refusal.
 			if (from.kind === "conversation") this.hold(from.conversation, "");
 		});
+	}
+
+	/** What was refused after it was taken can be taken again. */
+	release(from: Asked): void {
+		this.taken.delete(JSON.stringify(from));
 	}
 
 	/** Waits until nothing is on its way out of or into a field. */
