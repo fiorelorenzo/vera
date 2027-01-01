@@ -17,8 +17,8 @@ use tokio_tungstenite::{
 };
 use vera_database::Thing;
 use vera_protocol::{
-    Colour, ComputerId, ConversationId, DeviceKind, Eyes, Fault, Look, Mark, MessageId, Notice,
-    Reach, Role, Shape, SpaceId, SpaceKind, VERSION, What,
+    Character, Colour, ComputerId, ConversationId, DeviceKind, Fault, Figure, Look, MessageId,
+    Notice, Reach, Role, SpaceId, SpaceKind, VERSION, What,
     runner::{FromRunner, Models, ToRunner},
 };
 
@@ -156,10 +156,12 @@ async fn good(world: &World, token: &str) -> bool {
 async fn agent(world: &World, person: &Person, space: Option<SpaceId>) -> vera_protocol::AgentId {
     let look = Look {
         colour: Colour::Coral,
-        shape: Shape::Circle,
-        mark: Mark::Eyes(Eyes::Two),
+        figure: Figure::Character(Character::Pebble),
     };
-    let added = world.t.db.add_agent(person.account, "Elia", &look, space);
+    let added = world
+        .t
+        .db
+        .add_agent(person.account, "Elia", Some(&look), space);
     added.await.unwrap()
 }
 

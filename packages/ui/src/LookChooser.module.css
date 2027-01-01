@@ -1,0 +1,87 @@
+.chooser {
+	display: grid;
+	gap: var(--space-4);
+}
+.preview {
+	display: grid;
+	justify-items: center;
+}
+.figures,
+.colours {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-1);
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+.figures legend,
+.colours legend {
+	margin-bottom: var(--space-2);
+	padding: 0;
+	color: var(--muted);
+	font: var(--text-small);
+}
+.option,
+.swatch {
+	position: relative;
+	display: grid;
+	place-items: center;
+	width: var(--button);
+	height: var(--button);
+	border-radius: var(--radius-button);
+	cursor: pointer;
+}
+/* The input covers its choice: a finger, a pointer and a screen reader all find it there. */
+.option input,
+.swatch input {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	margin: 0;
+	opacity: 0;
+	cursor: pointer;
+}
+.option:hover,
+.swatch:hover {
+	background: var(--hover);
+}
+.option:has(input:checked),
+.option[data-checked],
+.swatch:has(input:checked) {
+	box-shadow: inset 0 0 0 var(--focus-width) var(--ink);
+	background: var(--surface-2);
+}
+.option:has(input:focus-visible),
+.swatch:has(input:focus-visible) {
+	outline: var(--focus-width) solid var(--ring);
+	outline-offset: var(--focus-width);
+}
+.swatch span {
+	width: var(--thumb);
+	height: var(--thumb);
+	border-radius: var(--radius-pill);
+	background: var(--agent);
+}
+/* A plus, for a picture still to be chosen. */
+.add {
+	width: var(--icon);
+	height: var(--icon);
+	background:
+		linear-gradient(var(--muted), var(--muted)) center / 100% var(--stroke) no-repeat,
+		linear-gradient(var(--muted), var(--muted)) center / var(--stroke) 100% no-repeat;
+}
+@media (forced-colors: active) {
+	.option:has(input:checked),
+	.option[data-checked],
+	.swatch:has(input:checked) {
+		outline: var(--focus-width) solid Highlight;
+	}
+	.swatch span {
+		forced-color-adjust: none;
+	}
+	.add {
+		forced-color-adjust: none;
+	}
+}

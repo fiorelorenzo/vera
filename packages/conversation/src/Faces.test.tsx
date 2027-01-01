@@ -23,7 +23,7 @@ test("a screen that builds the face anew each time does not redraw the messages"
 		},
 	};
 	const messages = [message];
-	const face = (): Look => ({ colour: "blue", shape: "square", eyes: "one" });
+	const face = (): Look => ({ colour: "blue", character: "owl" });
 	const { rerender } = render(<Messages agent="Ada" messages={messages} face={face()} />);
 	const drawn = read;
 	rerender(<Messages agent="Ada" messages={messages} face={face()} />);
@@ -35,8 +35,10 @@ test("a screen that builds the face anew each time does not redraw the messages"
 test("the face is by the first message of a run, not by every one", () => {
 	const messages = [said("1", "agent"), said("2", "agent"), said("3", "person"), said("4", "agent")];
 	const { container } = render(
-		<Messages agent="Ada" messages={messages} face={{ colour: "blue", shape: "square", eyes: "one" }} />,
+		<Messages agent="Ada" messages={messages} face={{ colour: "blue", character: "owl" }} />,
 	);
-	const faces = [...container.querySelectorAll("[role=listitem]")].map((row) => row.querySelectorAll("svg").length);
+	const faces = [...container.querySelectorAll("[role=listitem]")].map(
+		(row) => row.querySelectorAll("[data-character]").length,
+	);
 	expect(faces).toEqual([1, 0, 0, 1]);
 });

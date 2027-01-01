@@ -5,7 +5,8 @@ use sqlx::{PgConnection, types::Uuid};
 use vera_domain::access::{self, Action, Limit, Who};
 use vera_protocol::{
     AccountId, ActionId, Agent, AgentId, Author, ConversationId, Ending, Event, LONGEST_MESSAGE,
-    LONGEST_TITLE, MessageId, Piece, Reach, Refusal, Role, SpaceId, Summary, What, runner::Order,
+    LONGEST_TITLE, Look, MessageId, Piece, Reach, Refusal, Role, SpaceId, Summary, What,
+    runner::Order,
 };
 
 /// One page of a conversation holds this many events at most, and stops after this much text.
@@ -175,6 +176,11 @@ pub(crate) async fn append(
 /// As a column keeps a value of the protocol.
 pub(crate) fn json(value: &impl serde::Serialize) -> Result<String> {
     serde_json::to_string(value).map_err(|error| Error::Database(sqlx::Error::Encode(error.into())))
+}
+
+/// The stored look of an agent, or the one of an agent nobody chose for when it cannot be drawn any more.
+pub(crate) fn looked(stored: &str, id: AgentId) -> Look {
+    parsed(stored).unwrap_or_else(|_| Look::of(id))
 }
 
 pub(crate) fn parsed<T: serde::de::DeserializeOwned>(json: &str) -> Result<T> {
@@ -392,7 +398,7 @@ impl SummaryRow {
             (Some(id), Some(name), Some(look)) => Some(Box::new(Agent {
                 id: AgentId(id),
                 name,
-                look: parsed(&look)?,
+                look: looked(&look, AgentId(id)),
                 space: self.worker_space.map(SpaceId),
             })),
             _ => None,

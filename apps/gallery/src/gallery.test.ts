@@ -162,6 +162,28 @@ test("switching language changes every text at once, without loading again", asy
 	await fresh.close();
 }, 30_000);
 
+test("a face at rest blinks now and then, and not for who asked for less motion", async () => {
+	/* A blink is the shut eyes shown for a moment: an animation of their layer, and nothing of the drawing. */
+	const blinked = (page: Page) =>
+		page.waitForFunction(
+			() =>
+				document
+					.getAnimations()
+					.some((a) => a.effect instanceof KeyframeEffect && a.effect.target?.hasAttribute("data-lids")),
+			{ polling: 40, timeout: 8000 },
+		);
+	const page = await open("en", "light");
+	await page.$eval("[data-character]", (e) => e.scrollIntoView());
+	await page.bringToFront();
+	await blinked(page);
+	await page.close();
+	const still = await open("en", "light", 1280, "reduce");
+	await still.$eval("[data-character]", (e) => e.scrollIntoView());
+	await still.bringToFront();
+	await expect(blinked(still)).rejects.toThrow();
+	await still.close();
+}, 40_000);
+
 test("nothing moves without end, except what waits for the person or is being written", async () => {
 	const endless = (page: Page) =>
 		page.evaluate(() =>
