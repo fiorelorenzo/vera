@@ -791,3 +791,58 @@ describe("a second look", () => {
 		await page.done();
 	}, 30_000);
 });
+
+// ---- The frame: an agent's chat, its jobs beside it, Today.
+
+const framed = () => {
+	const agent = { id: "a1", name: "Elia", look: { colour: "coral", shape: "leaf", eyes: "two" }, space: null };
+	return world({
+		team: { agents: [agent], computers: [] },
+		conversations: [
+			{ ...talk("c2", "Sito dello studio"), agent: "a1" },
+			{ ...talk("c1", "Elia", NOW - 90_000_000), agent: "a1" },
+		],
+	});
+};
+
+describe("the frame", () => {
+	test("opens an agent's oldest conversation as their chat, lists the others as jobs, and starts a new one", async () => {
+		const page = await open({ state: framed() });
+		const jobs = () => page.$$eval("[data-list] li", (all) => all.map((row) => row.textContent));
+		expect(await jobs()).toEqual([expect.stringContaining("Sito dello studio")]);
+		await page.keyboard.down("Alt");
+		await page.keyboard.press("Digit1");
+		await page.keyboard.up("Alt");
+		await page.waitForFunction(() => document.querySelector("main")?.dataset.talk === "c1");
+		expect(await page.$eval('header [data-agent="a1"]', (e) => e.getAttribute("aria-current"))).toBe("page");
+		// A job of the same agent, from the list: Alt and N.
+		await page.keyboard.down("Alt");
+		await page.keyboard.press("KeyN");
+		await page.keyboard.up("Alt");
+		await page.waitForSelector('main textarea[placeholder="Che lavoro vuoi dare?"]');
+		await page.type("textarea", "Orari di gennaio");
+		await page.keyboard.press("Enter");
+		await page.waitForFunction(() => document.querySelector("h1")?.textContent === "Orari di gennaio");
+		expect((await calls(page, "start_with"))[0]).toMatchObject({ agent: "a1", title: "Orari di gennaio" });
+		await page.keyboard.down("Alt");
+		await page.keyboard.press("Digit0");
+		await page.keyboard.up("Alt");
+		await page.waitForFunction(() => document.querySelector("h1")?.textContent === "Vera");
+		await page.done();
+	}, 30_000);
+
+	test("has the chooser and the jobs behind a button on a phone, and back closes them", async () => {
+		const page = await open({ state: framed() }, { width: 390 });
+		await page.focus('header button[aria-haspopup="dialog"]');
+		await page.keyboard.press("Enter");
+		await page.waitForSelector("dialog[open]");
+		await press(page, "EliaPronto", "dialog button");
+		await page.waitForFunction(() => document.querySelector("main")?.dataset.talk === "c1");
+		await press(page, "Lavori", "header button");
+		await page.waitForFunction(() => (document.querySelector("[data-list]") as HTMLElement).offsetParent);
+		await page.goBack();
+		await page.waitForFunction(() => !(document.querySelector("[data-list]") as HTMLElement).offsetParent);
+		expect(await page.$eval("main", (e) => e.dataset.talk)).toBe("c1");
+		await page.done();
+	}, 30_000);
+});
