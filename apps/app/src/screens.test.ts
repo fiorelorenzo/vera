@@ -301,6 +301,15 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 			await has(page, lang === "it" ? "Riprova" : "Try again");
 		},
 	},
+	search: {
+		seed: { state: atWork([]) },
+		go: async (page, lang) => {
+			await press(page, lang === "it" ? "Cerca" : "Search", "header button");
+			await page.waitForSelector("dialog[open] input");
+			await page.type("dialog[open] input", "ca");
+			await has(page, "Catalogo di primavera");
+		},
+	},
 	"agent-trouble": {
 		seed: {
 			state: atWork(

@@ -26,9 +26,10 @@ import { ConnectionBar } from "./ConnectionBar";
 import { Drafts, type Field } from "./drafts";
 import { chatsOf } from "./frame";
 import { Jobs, rowId } from "./Jobs";
-import { held } from "./keys";
+import { held, KEY } from "./keys";
 import { Warnings } from "./Recovery";
 import { useRoute } from "./route";
+import { Search } from "./Search";
 import { Settings } from "./Settings";
 import { Start } from "./Start";
 import { ANSWER_MS, reason, Stopped, type Why } from "./Stopped";
@@ -42,6 +43,7 @@ const all = words({
 		close: "Chiudi",
 		job: "Nuovo lavoro",
 		jobs: "Lavori",
+		search: "Cerca",
 		conversation: "Conversazione",
 		you: "Il tuo menu",
 		settings: "Impostazioni",
@@ -52,6 +54,7 @@ const all = words({
 		close: "Close",
 		job: "New job",
 		jobs: "Jobs",
+		search: "Search",
 		conversation: "Conversation",
 		you: "Your menu",
 		settings: "Settings",
@@ -63,6 +66,8 @@ const all = words({
 const ACCOUNT_MS = 5 * 60 * 1000;
 
 /** A keyboard is at hand, so a field can take the focus without one rising over the screen. */
+const SEARCH_KEYS = KEY === "Meta" ? "⌘K" : "Ctrl+K";
+
 const keyboardAtHand = () => matchMedia("(pointer: fine)").matches;
 
 /** Marks what has more below its cut, so that its edge can show it. */
@@ -102,6 +107,7 @@ export function App() {
 	/** Who is signed in, for the person to see. */
 	const [me, setMe] = useState<Account>();
 	const route = useRoute();
+	const [searching, setSearching] = useState(false);
 	const { settings, jobs, open, close, openJobs, openSettings, openPage, openModels, closeSettings } = route;
 
 	useEffect(() => {
@@ -231,6 +237,18 @@ export function App() {
 		addEventListener("keydown", key);
 		return () => removeEventListener("keydown", key);
 	}, [team.agents, open, close, newJob]);
+
+	// Ctrl and K, or Command, looks for something.
+	useEffect(() => {
+		const key = (event: KeyboardEvent) => {
+			if (event.code !== "KeyK" || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+			if (document.querySelector("dialog[open]")) return;
+			event.preventDefault();
+			setSearching(true);
+		};
+		addEventListener("keydown", key);
+		return () => removeEventListener("keydown", key);
+	}, []);
 
 	// Into settings and out of them, the button that was pressed is gone: the focus goes to the title.
 	const inSettings = !!settings;
@@ -364,6 +382,13 @@ export function App() {
 						onAgent={(id) => open({ agent: id })}
 					/>
 					<div className={look.right}>
+						<IconButton
+							icon="search"
+							className={look.find ?? ""}
+							label={say.search}
+							tip={`${say.search} (${SEARCH_KEYS})`}
+							onClick={() => setSearching(true)}
+						/>
 						{!settings && (
 							<Button
 								className={look.jobs}
@@ -394,6 +419,12 @@ export function App() {
 										]
 									: []),
 								{
+									id: "search",
+									label: say.search,
+									art: <Icon name="search" />,
+									onSelect: () => setSearching(true),
+								},
+								{
 									id: "settings",
 									label: say.settings,
 									art: <Icon name="gear" />,
@@ -415,6 +446,19 @@ export function App() {
 					<ConnectionBar connection={connection} unsent={unsent} sent={list.sent} />
 				</div>
 			</header>
+			{/* Outside the header: a dialog has one of its own. */}
+			<Search
+				open={searching}
+				onClose={() => setSearching(false)}
+				list={list}
+				agents={team.agents}
+				onAgent={(id) => open({ agent: id })}
+				onTalk={openTalk}
+				onPage={(page) => {
+					openSettings();
+					openPage(page);
+				}}
+			/>
 			<div className={settings ? look.sheet : look.columns}>
 				{settings ? (
 					<main className={look.stage}>

@@ -47,6 +47,10 @@
 	.jobs span {
 		display: none;
 	}
+	/* No room for it on the line: it is in the person's menu. */
+	.find {
+		display: none;
+	}
 }
 .me {
 	display: grid;
