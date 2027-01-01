@@ -64,7 +64,7 @@ pub(crate) const ROOTS: &[&str] = &[
 ];
 pub(crate) const ROOTS_FILE: &str = "roots.pem";
 /// Apple's Python is built on a LibreSSL that reads no variable: it is told the file from inside.
-const SITE: &str = r#"import os, ssl
+const SITE: &str = r#"import os, ssl, sys
 
 _roots = os.environ.get("SSL_CERT_FILE")
 if _roots and ssl.OPENSSL_VERSION.startswith("LibreSSL"):
@@ -76,11 +76,21 @@ if _roots and ssl.OPENSSL_VERSION.startswith("LibreSSL"):
             self.load_verify_locations(_roots)
 
     ssl.SSLContext.load_default_certs = load_default_certs
+
+# Python imports one sitecustomize: the one this stands in front of, as Homebrew's that adds its packages, still runs.
+_here = os.path.dirname(__file__)
+sys.path[:] = [p for p in sys.path if p != _here]
+del sys.modules["sitecustomize"]
+try:
+    import sitecustomize
+except ImportError as error:
+    if error.name != "sitecustomize":
+        raise
 "#;
 
 /// Writes into `folder` what a job needs to check certificates by itself. Behind the wall the system cannot be asked:
 /// what answers fetches the addresses a certificate names, outside any sandbox. The file holds the public roots the
-/// system comes with and the ones of `/etc/ssl`, read from the system's own files: no keychain of a person or of the
+/// system comes with, the ones of `/etc/ssl` and of Homebrew, read from files: no keychain of a person or of the
 /// computer.
 pub(crate) async fn certificates(folder: &Path) -> io::Result<()> {
     let found = Command::new("/usr/bin/security")
@@ -92,6 +102,14 @@ pub(crate) async fn certificates(folder: &Path) -> io::Result<()> {
         .await?;
     let mut roots = found.stdout;
     roots.extend(tokio::fs::read("/private/etc/ssl/cert.pem").await?);
+    // Homebrew keeps a file of its own, which may hold a company's root: the programs told of this one no longer read it.
+    for brew in ["/opt/homebrew", "/usr/local"] {
+        match tokio::fs::read(Path::new(brew).join("etc/ca-certificates/cert.pem")).await {
+            Ok(more) => roots.extend(more),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+    }
     tokio::fs::create_dir_all(folder).await?;
     // Whole or not at all: a job of another start of the runner may be reading it.
     let new = folder.join("roots.new");

@@ -1354,6 +1354,12 @@ for curl in /usr/bin/curl /opt/homebrew/opt/curl/bin/curl /usr/local/opt/curl/bi
 done
 for python in /usr/bin/python3 /opt/homebrew/bin/python3 /usr/local/bin/python3 "$(found python3)"; do
   try python "$python" -c "$fetch"
+  # The packages a Python finds are the ones it finds without what the wall tells it.
+  try packages "$python" -c "import os, subprocess, sys
+ask = 'import sys; print([p for p in sys.path if p.endswith(\"-packages\")])'
+bare = {k: v for k, v in os.environ.items() if k != 'PYTHONPATH'}
+told, untold = (subprocess.check_output([sys.executable, '-c', ask], env=e) for e in (os.environ, bare))
+assert told == untold, (told, untold)"
 done
 for node in /opt/homebrew/bin/node /usr/local/bin/node "$(found node)"; do
   try node "$node" -e "fetch('$site').then(r => r.text()).catch(e => { console.error(e.cause ?? e); process.exit(1) })"

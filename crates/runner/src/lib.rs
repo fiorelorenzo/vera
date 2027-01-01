@@ -42,7 +42,7 @@
 //!   [`Job::reach`]. What a command left behind sends in the last half minute is not on record when the runner is stopped.
 //! - **Certificates.** On macOS the system cannot be asked about one from inside: what answers (`trustd`, and
 //!   `TrustEvaluationAgent` which asks it) fetches the addresses a certificate names, outside any sandbox. The runner
-//!   writes the public roots the system comes with, and those of `/etc/ssl`, in a file a job reads, tells curl, git,
+//!   writes the public roots the system comes with, and those of `/etc/ssl` and of Homebrew, in a file a job reads, tells curl, git,
 //!   cargo and Python where it is, unless the person told them of another, and Apple's Python, which reads no variable,
 //!   by a `sitecustomize` of its own. No keychain is read. Not held: a root an administrator added to the computer is
 //!   not in the file; a root the system trusts only partly is trusted whole; Go programs (`gh`) ask the system and
