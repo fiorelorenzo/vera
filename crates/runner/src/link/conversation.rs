@@ -94,6 +94,24 @@ pub(super) struct Conversation {
     /// The accounts of its person, when the server has any.
     accounts: Option<Accounts>,
     /// Words that wait for an account that can answer them, as the server asked them.
+    ///
+    /// Words of a person can be in these places of this computer, each leaving it in these ways:
+    ///
+    /// - on the line, not taken yet: a take back behind them removes them before they are given;
+    /// - here, in `waiting`: never given to the engine, and their order not done;
+    /// - in `book.words` (and in the engine's journal): given, and not known to be read;
+    /// - in `set_aside`: said to be held in the turn underway, until the agent says after all that it took them.
+    ///
+    /// | | `waiting` | `book.words` |
+    /// |---|---|---|
+    /// | stop | held, order done | read, or held if the engine gives them back or never saved them |
+    /// | not delivered | not there yet | held |
+    /// | take back | removed, order done | removed, unless the agent may have read them |
+    /// | send now | said instead of queued | the engine hurries them |
+    /// | line lost, then back | dropped: the server asks again | kept |
+    /// | moved to another computer, or this one removed | dropped | dropped |
+    ///
+    /// Read or not is never judged without asking what omp saved, see `ask_saved`.
     waiting: Vec<(ActionId, Order)>,
     books: PathBuf,
     out: Out,
@@ -296,6 +314,8 @@ impl Conversation {
         self.text.sent = 0;
         self.progress_sent = None;
         self.told_busy = None;
+        // Their orders are not done: the server gives them again, and may have held or removed them meanwhile.
+        self.waiting.clear();
         self.changed = true;
         self.shared = hold.shared;
         // A stop asked while this computer was away, for work it has not ended: before anything is taken up again.
@@ -573,6 +593,7 @@ impl Conversation {
                     self.words(order, message, text, true, waiting).await;
                 }
                 Order::SendNow { message } => {
+                    self.say_instead(message);
                     if let Err(error) = self.engine.hurry(self.person, self.id, message.0).await {
                         self.failed(&error);
                     }
@@ -580,6 +601,8 @@ impl Conversation {
                 Order::TakeBack { message } => self.take_back(message).await,
                 // Work whose turn ended after the server's last report was what it was meant for: it is over.
                 Order::Stop { reported } => {
+                    // The server holds all that was not read when it was asked, whatever turn is over since.
+                    self.hold_waiting();
                     if self.book.turned <= reported {
                         self.stop().await;
                     }
@@ -782,7 +805,31 @@ impl Conversation {
         }
     }
 
+    /// Words that wait for an account are not given after a stop: they are their author's to send again.
+    fn hold_waiting(&mut self) {
+        for (order, _) in std::mem::take(&mut self.waiting) {
+            self.book.done.insert(order);
+            self.report(Report::Held { order });
+            self.report(Report::Done { order });
+        }
+    }
+
+    fn say_instead(&mut self, hurried: MessageId) {
+        for (_, what) in &mut self.waiting {
+            if let Order::Queue { message, text } = what
+                && *message == hurried
+            {
+                let text = std::mem::take(text);
+                *what = Order::Say {
+                    message: hurried,
+                    text,
+                };
+            }
+        }
+    }
+
     async fn stop(&mut self) {
+        self.hold_waiting();
         let mut returned = match self.engine.stop(self.person, self.id).await {
             Ok(returned) => returned,
             Err(error) => return self.failed(&error),
@@ -1658,10 +1705,15 @@ mod tests {
     /// A conversation of a computer of its own, with `given` among the words its engine was given, and the line.
     async fn one(given: &[MessageId]) -> Option<(Conversation, PathBuf, Out)> {
         let omp = std::env::var_os("VERA_OMP")?;
-        let folder = std::env::temp_dir().join(format!("vera-link-{}", Uuid::new_v4()));
+        // A job is given the folder itself, and the temporary folder of a Mac is reached through a link.
+        let temporary = std::env::temp_dir().canonicalize().unwrap();
+        let folder = temporary.join(format!("vera-link-{}", Uuid::new_v4()));
         let (person, id) = (AccountId::new(), ConversationId::new());
+        // Apart from the data of Vera, which no job may work in.
+        let worked = folder.with_extension("job");
+        std::fs::create_dir_all(&worked).unwrap();
         let job = Job {
-            folder: folder.clone(),
+            folder: worked,
             settings: None,
             models: None,
             model: None,
@@ -1894,6 +1946,205 @@ mod tests {
             assert_eq!(told, read, "{said:?}");
         }
         end(one, folder).await;
+    }
+
+    fn accounts(there: bool) -> Accounts {
+        Accounts {
+            // A model that is not there: omp takes the words, and no answer comes.
+            listing: there.then(|| {
+                serde_json::json!({ "providers": { "scripted": {
+                    "baseUrl": "http://127.0.0.1:9/v1",
+                    "apiKey": "none",
+                    "api": "openai-completions",
+                    "models": [{ "id": "scripted", "name": "Scripted", "reasoning": false,
+                        "cost": { "input": 1, "output": 2, "cacheRead": 0, "cacheWrite": 0 } }],
+                } } })
+                .to_string()
+            }),
+            model: there.then(|| "scripted/scripted".into()),
+        }
+    }
+
+    fn held_again(one: &Conversation) -> Hold {
+        Hold {
+            conversation: one.id,
+            lease: 1,
+            reported: 0,
+            agent: AgentId::new(),
+            shared: false,
+            stop: None,
+            models: None,
+        }
+    }
+
+    /// Without an account, held by the server under lease 1.
+    async fn without_account() -> Option<(Conversation, PathBuf, Out)> {
+        let (mut one, folder, out) = one(&[]).await?;
+        one.book.lease = 1;
+        one.known = true;
+        let hold = held_again(&one);
+        one.held(hold).await;
+        one.accounts(accounts(false), &VecDeque::new()).await;
+        Some((one, folder, out))
+    }
+
+    fn say(message: MessageId) -> Order {
+        Order::Say {
+            message,
+            text: "ciao".into(),
+        }
+    }
+
+    #[tokio::test]
+    async fn words_that_waited_for_an_account_are_not_given_after_a_stop() {
+        // Also a stop that comes after its turn is over: the server held the words all the same.
+        for over in [false, true] {
+            let Some((mut one, folder, _)) = without_account().await else {
+                return;
+            };
+            let (order, message) = (ActionId::new(), MessageId::new());
+            let none = VecDeque::new();
+            one.order(1, order, say(message), &none).await;
+            one.book.turned = i64::from(over);
+            let stop = Order::Stop { reported: 0 };
+            one.order(1, ActionId::new(), stop, &none).await;
+            one.accounts(accounts(true), &none).await;
+            assert!(!one.engine.has_taken(one.person, one.id, message.0).unwrap());
+            assert!(one.book.words.is_empty());
+            let held = one
+                .book
+                .outbox
+                .iter()
+                .any(|(_, r)| *r == Report::Held { order });
+            assert!(held, "{:?}", one.book.outbox);
+            end(one, folder).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn words_given_after_the_line_was_down_do_not_wait_still() {
+        let Some((mut one, folder, _)) = without_account().await else {
+            return;
+        };
+        let (order, message) = (ActionId::new(), MessageId::new());
+        let none = VecDeque::new();
+        one.order(1, order, say(message), &none).await;
+        one.take(In::Cut, &none).await;
+        // The account is connected meanwhile, and the server asks again.
+        one.accounts(accounts(true), &none).await;
+        let hold = held_again(&one);
+        one.held(hold).await;
+        one.order(1, order, say(message), &none).await;
+        assert!(one.waiting.is_empty(), "{:?}", one.waiting);
+        end(one, folder).await;
+    }
+
+    /// Accounts that come and go, among everything else that moves words, in an order drawn from a seed. A word the
+    /// person was told is held or removed is never the agent's, and none is in two places.
+    #[tokio::test]
+    async fn wherever_words_are_what_is_said_of_them_is_true() {
+        for seed in 1..=6u64 {
+            let Some((mut one, folder, _)) = without_account().await else {
+                return;
+            };
+            let mut state = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+            let mut some = move |below: u64| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                state % below
+            };
+            let none = VecDeque::new();
+            // As the server keeps them: the orders it still asks for, and the messages it told are not the agent's.
+            let mut asked: Vec<(ActionId, MessageId, Order)> = Vec::new();
+            let mut not_given: Vec<MessageId> = Vec::new();
+            let mut there = false;
+            for step in 0..60 {
+                match some(8) {
+                    0..=2 => {
+                        let message = MessageId::new();
+                        let text = format!("parola {step}");
+                        let what = match some(2) {
+                            0 => Order::Say { message, text },
+                            _ => Order::Queue { message, text },
+                        };
+                        let order = ActionId(message.0);
+                        asked.push((order, message, what.clone()));
+                        one.order(1, order, what, &none).await;
+                    }
+                    3 => {
+                        there = !there;
+                        one.accounts(accounts(there), &none).await;
+                    }
+                    // The line drops and comes back: the server asks again for what is not done.
+                    4 => {
+                        one.take(In::Cut, &none).await;
+                        if some(2) == 0 {
+                            there = !there;
+                            one.accounts(accounts(there), &none).await;
+                        }
+                        let hold = held_again(&one);
+                        one.held(hold).await;
+                        for (order, _, what) in asked.clone() {
+                            one.order(1, order, what, &none).await;
+                        }
+                    }
+                    5 => {
+                        let waited: Vec<MessageId> = one.waiting.iter().filter_map(of).collect();
+                        not_given.extend(waited);
+                        let stop = Order::Stop { reported: 0 };
+                        one.order(1, ActionId::new(), stop, &none).await;
+                        asked.clear();
+                    }
+                    6 if !asked.is_empty() => {
+                        let (_, message, _) = asked[some(asked.len() as u64) as usize];
+                        if one.waiting.iter().filter_map(of).any(|m| m == message) {
+                            not_given.push(message);
+                        }
+                        let take_back = Order::TakeBack { message };
+                        one.order(1, ActionId::new(), take_back, &none).await;
+                    }
+                    7 if !asked.is_empty() => {
+                        let (_, message, _) = asked[some(asked.len() as u64) as usize];
+                        let hurry = Order::SendNow { message };
+                        one.order(1, ActionId::new(), hurry, &none).await;
+                    }
+                    _ => {}
+                }
+                let done: Vec<ActionId> = one
+                    .book
+                    .outbox
+                    .iter()
+                    .filter_map(|(_, report)| match report {
+                        Report::Done { order } => Some(*order),
+                        _ => None,
+                    })
+                    .collect();
+                asked.retain(|(order, ..)| !done.contains(order));
+                for message in &not_given {
+                    let has = one.engine.has_taken(one.person, one.id, message.0).unwrap();
+                    assert!(!has, "seed {seed}, step {step}: given after all");
+                }
+                for message in one.waiting.iter().filter_map(of) {
+                    assert!(
+                        !one.book.words.contains_key(&message),
+                        "seed {seed}, step {step}: in two places"
+                    );
+                    assert!(
+                        !one.engine.has_taken(one.person, one.id, message.0).unwrap(),
+                        "seed {seed}, step {step}: waits and was given"
+                    );
+                }
+            }
+            end(one, folder).await;
+        }
+    }
+
+    fn of((_, what): &(ActionId, Order)) -> Option<MessageId> {
+        match what {
+            Order::Say { message, .. } | Order::Queue { message, .. } => Some(*message),
+            _ => None,
+        }
     }
 
     async fn end(one: Conversation, folder: PathBuf) {
