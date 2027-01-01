@@ -11,7 +11,7 @@ use std::{
 };
 use vera_device::{Change, Config, Device, Key, Listing, Team, WorkChange, WorkState};
 use vera_domain::conversation::{Did, Message, Work};
-use vera_protocol::{AccountId, AgentId, Colour, ConversationId, Eyes, Look, Mark, Reach, Shape};
+use vera_protocol::{AccountId, AgentId, Character, Colour, ConversationId, Figure, Look, Reach};
 
 /// Long enough for a busy machine and omp starting several times; a test that waits it out has failed.
 pub const PATIENCE: Duration = Duration::from_secs(60);
@@ -408,9 +408,11 @@ pub async fn with_agent(t: &Fresh, name: &str) -> (AccountId, String, AgentId) {
     let (account, token) = kit::person(t, name).await;
     let look = Look {
         colour: Colour::Coral,
-        shape: Shape::Circle,
-        mark: Mark::Eyes(Eyes::Two),
+        figure: Figure::Character(Character::Pebble),
     };
-    let agent = t.db.add_agent(account, "Elia", &look, None).await.unwrap();
+    let agent =
+        t.db.add_agent(account, "Elia", Some(&look), None)
+            .await
+            .unwrap();
     (account, token, agent)
 }

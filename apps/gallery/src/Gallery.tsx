@@ -4,12 +4,12 @@ import {
 	Avatar,
 	announce,
 	Button,
+	CHARACTERS,
 	Check,
 	ChoiceCards,
 	COLOURS,
 	Dialog,
 	EmptyState,
-	EYES,
 	Face,
 	type FaceState,
 	Field,
@@ -18,6 +18,7 @@ import {
 	IconButton,
 	List,
 	type Look,
+	LookChooser,
 	Menu,
 	MessageField,
 	Notice,
@@ -26,7 +27,6 @@ import {
 	plural,
 	Row,
 	Segmented,
-	SHAPES,
 	Slider,
 	Switch,
 	stateWords,
@@ -294,18 +294,11 @@ const all = words({
 	},
 });
 
-const ADA: Look = { colour: "yellow", shape: "circle", eyes: "one" };
-const TEO: Look = { colour: "blue", shape: "square", eyes: "one" };
-const IRIS: Look = { colour: "coral", shape: "leaf", eyes: "one" };
-const STATES: FaceState[] = ["ready", "working", "waiting", "done", "stopped", "asleep"];
+const ADA: Look = { colour: "yellow", character: "pebble" };
+const TEO: Look = { colour: "blue", character: "crystal" };
+const IRIS: Look = { colour: "coral", character: "axolotl" };
+const STATES: FaceState[] = ["ready", "working", "waiting", "done", "stopped", "asleep", "listening"];
 /** Three very different looks: eyes, an abstract mark, a picture. */
-const LOOKS: Look[] = [
-	ADA,
-	{ colour: "green", shape: "arch", eyes: "two" },
-	{ colour: "cyan", shape: "hexagon", eyes: "visor" },
-	{ colour: "olive", shape: "diamond", mark: "M" },
-	{ colour: "pink", shape: "square", picture },
-];
 
 function Section({ name, children }: { name: string; children: ReactNode }) {
 	const id = useId();
@@ -845,40 +838,37 @@ function Faces() {
 	const states = useWords(stateWords);
 	const [at, setAt] = useState(0);
 	const state = STATES[at % STATES.length] as FaceState;
+	const [chosen, setChosen] = useState<Look>(ADA);
 	return (
 		<Section name="Face">
 			<div className={look.surface}>
-				{LOOKS.map((face) => (
-					<div key={face.shape} className={look.faces}>
-						{STATES.map((each) => (
-							<figure key={each}>
-								<Face look={face} state={each} size="large" name="Ada" />
-								<figcaption>{states[each]}</figcaption>
-							</figure>
-						))}
-					</div>
-				))}
+				<div className={look.faces}>
+					{STATES.map((each) => (
+						<figure key={each}>
+							<Face look={ADA} state={each} size="large" name="Ada" />
+							<figcaption>{states[each]}</figcaption>
+						</figure>
+					))}
+				</div>
 				<div className={look.line}>
 					<Face look={ADA} state={state} size="hero" name="Ada" />
 					<Button onClick={() => setAt(at + 1)}>{say.next}</Button>
 				</div>
+				{(["large", "medium", "small"] as const).map((size) => (
+					<div key={size} className={look.line}>
+						{CHARACTERS.map((character, i) => (
+							<Face key={character} look={{ colour: COLOURS[i % COLOURS.length] ?? "yellow", character }} size={size} />
+						))}
+					</div>
+				))}
 				<div className={look.line}>
-					{SHAPES.map((shape) => (
-						<Face key={shape} look={{ colour: "green", shape, eyes: "one" }} />
-					))}
+					<Face look={{ colour: "coral", mark: "A" }} />
+					<Face look={{ colour: "sand", mark: "S" }} state="waiting" />
+					<Face look={{ colour: "coral", picture }} />
+					<Face look={{ colour: "green", mark: "L" }} state="done" />
+					<Face look={{ colour: "green", picture }} state="stopped" />
 				</div>
-				<div className={look.line}>
-					{EYES.map((eyes) => (
-						<Face key={eyes} look={{ colour: "coral", shape: "circle", eyes }} />
-					))}
-					<Face look={{ colour: "coral", shape: "circle", mark: "A" }} />
-					<Face look={{ colour: "coral", shape: "circle", picture }} />
-				</div>
-				<div className={look.line}>
-					{COLOURS.map((colour) => (
-						<Face key={colour} look={{ colour, shape: "square", eyes: "one" }} size="small" />
-					))}
-				</div>
+				<LookChooser look={chosen} onChange={setChosen} name="Ada" />
 			</div>
 		</Section>
 	);
