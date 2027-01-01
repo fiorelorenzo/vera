@@ -4,7 +4,7 @@ use crate::{
     Database, Error, Result,
     conversations::{append, hold, json, parsed},
     requests::in_order,
-    runner::close_work,
+    runner::{close_work, ended},
     secret,
 };
 use sqlx::{PgConnection, types::Uuid};
@@ -311,6 +311,17 @@ pub(crate) async fn leave(
 /// it had not taken wait for the next one.
 pub(crate) async fn let_go(tx: &mut PgConnection, conversation: ConversationId) -> Result<()> {
     let writing = hold(tx, conversation).await?;
+    // Whether something was under way, which stops here: a computer also loses conversations at rest.
+    let at_work: bool = sqlx::query_scalar(
+        "select writing is not null or coalesce((progress::jsonb ->> 'working')::boolean, false)
+             or exists (select from step where conversation_id = $1 and not ended)
+             or exists (select from helper where conversation_id = $1)
+             or exists (select from request where conversation_id = $1 and not closed)
+         from conversation where id = $1",
+    )
+    .bind(conversation.0)
+    .fetch_one(&mut *tx)
+    .await?;
     close_work(tx, conversation, writing, Ending::Stopped).await?;
     let open: Vec<Uuid> = sqlx::query_scalar(
         "update request set closed = true where conversation_id = $1 and not closed returning id",
@@ -368,7 +379,10 @@ pub(crate) async fn let_go(tx: &mut PgConnection, conversation: ConversationId) 
     .await?;
     sqlx::query("update conversation set turned = last where id = $1")
         .bind(conversation.0)
-        .execute(tx)
+        .execute(&mut *tx)
         .await?;
+    if at_work {
+        ended(tx, conversation, Ending::Stopped).await?;
+    }
     Ok(())
 }

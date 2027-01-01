@@ -1,0 +1,562 @@
+//! The chat of a person with each agent, where a job comes from, and what ended and was not shown yet.
+
+use crate::{Fresh, alone_with_roles};
+use sqlx::{AssertSqlSafe, ConnectOptions, Connection, postgres::PgConnectOptions};
+use std::{path::Path, str::FromStr};
+use vera_database::{Database, Error, StartWith};
+use vera_domain::conversation::chat_id;
+use vera_protocol::{
+    AccountId, AgentId, Colour, ConversationId, Ending, Eyes, Look, Mark, MessageId, Reach,
+    Refusal, Role, Shape, SpaceId, SpaceKind, Summary, Unseen, What, runner::Report,
+};
+
+struct Story {
+    luca: AccountId,
+    sara: AccountId,
+    giulia: AccountId,
+    /// Luca's own space.
+    own: SpaceId,
+    north: SpaceId,
+    /// Luca's own agent, and one of the team.
+    elia: AgentId,
+    mattia: AgentId,
+}
+
+fn look() -> Look {
+    Look {
+        colour: Colour::Blue,
+        shape: Shape::Circle,
+        mark: Mark::Eyes(Eyes::Two),
+    }
+}
+
+async fn own_space(db: &Database, who: AccountId) -> SpaceId {
+    let spaces = db.spaces(who).await.unwrap();
+    let own = spaces.iter().find(|s| s.kind == SpaceKind::Personal);
+    own.unwrap().id
+}
+
+async fn story(db: &Database) -> Story {
+    let (luca, _) = db.open_account("Luca", "luca@example.com").await.unwrap();
+    let (sara, _) = db.open_account("Sara", "sara@example.com").await.unwrap();
+    let (giulia, _) = db
+        .open_account("Giulia", "giulia@example.com")
+        .await
+        .unwrap();
+    let north = db.make_team(luca, "Studio Nord").await.unwrap();
+    db.join(north, sara, Role::Member).await.unwrap();
+    db.join(north, giulia, Role::Guest).await.unwrap();
+    let elia = db.add_agent(luca, "Elia", &look(), None).await.unwrap();
+    let mattia = db
+        .add_agent(luca, "Mattia", &look(), Some(north))
+        .await
+        .unwrap();
+    Story {
+        luca,
+        sara,
+        giulia,
+        own: own_space(db, luca).await,
+        north,
+        elia,
+        mattia,
+    }
+}
+
+fn why<T: std::fmt::Debug>(result: Result<T, Error>) -> Refusal {
+    match result {
+        Err(Error::No(why)) => why,
+        other => panic!("{other:?}"),
+    }
+}
+
+async fn open_chat(
+    db: &Database,
+    who: AccountId,
+    id: ConversationId,
+    space: SpaceId,
+    agent: AgentId,
+) -> Result<(), Error> {
+    let with = StartWith {
+        agent: Some(agent),
+        chat: true,
+        origin: None,
+    };
+    db.start_with(who, id, space, "", Reach::Private, with)
+        .await
+}
+
+async fn job(
+    db: &Database,
+    who: AccountId,
+    space: SpaceId,
+    reach: Reach,
+    agent: Option<AgentId>,
+    origin: Option<ConversationId>,
+) -> ConversationId {
+    let id = ConversationId::new();
+    let with = StartWith {
+        agent,
+        chat: false,
+        origin,
+    };
+    db.start_with(who, id, space, "Il listino", reach, with)
+        .await
+        .unwrap();
+    id
+}
+
+async fn summary(db: &Database, who: AccountId, id: ConversationId) -> Summary {
+    db.summary(who, id).await.unwrap().unwrap()
+}
+
+#[tokio::test]
+async fn two_devices_that_start_the_chat_at_once_end_with_one() {
+    let t = Fresh::new().await;
+    let s = story(&t.db).await;
+    // Many agents, each a new race of the same two devices.
+    for round in 0..25 {
+        let agent =
+            t.db.add_agent(s.luca, &format!("Agente {round}"), &look(), None)
+                .await
+                .unwrap();
+        let id = chat_id(s.luca, agent);
+        let device = || {
+            let (db, who, own) = (t.db.clone(), s.luca, s.own);
+            tokio::spawn(async move {
+                open_chat(&db, who, id, own, agent).await.unwrap();
+                db.say(who, id, MessageId::new(), "Ci sei?").await.unwrap()
+            })
+        };
+        let (first, second) = (device(), device());
+        let mut numbers = vec![first.await.unwrap(), second.await.unwrap()];
+        numbers.sort();
+        // Both words are there, each with its own events: a message and that it waits for the agent.
+        assert_eq!(numbers, [1, 3], "round {round}");
+        let seen = summary(&t.db, s.luca, id).await;
+        assert!(seen.chat && seen.title.is_empty() && seen.reach == Reach::Private);
+        let all = t.db.summaries(s.luca).await.unwrap();
+        let with_it = all.iter().filter(|c| c.agent == Some(agent)).count();
+        assert_eq!(with_it, 1, "round {round}");
+    }
+    t.end().await;
+}
+
+#[tokio::test]
+async fn a_chat_is_one_for_each_person_and_agent_and_private() {
+    let t = Fresh::new().await;
+    let s = story(&t.db).await;
+    let luca = chat_id(s.luca, s.mattia);
+    let sara = chat_id(s.sara, s.mattia);
+    // Nobody takes the id of another's chat, as a job or as their own chat, before or after it is there.
+    let squat = async || {
+        let as_job =
+            t.db.start(s.sara, luca, s.north, "Mio", Reach::Private)
+                .await;
+        assert_eq!(why(as_job), Refusal::NotAllowed);
+        let as_chat = open_chat(&t.db, s.sara, luca, s.north, s.mattia).await;
+        assert_eq!(why(as_chat), Refusal::NotAllowed);
+    };
+    squat().await;
+    open_chat(&t.db, s.luca, luca, s.north, s.mattia)
+        .await
+        .unwrap();
+    open_chat(&t.db, s.sara, sara, s.north, s.mattia)
+        .await
+        .unwrap();
+    squat().await;
+    for (who, mine, theirs) in [(s.luca, luca, sara), (s.sara, sara, luca)] {
+        assert!(summary(&t.db, who, mine).await.chat);
+        assert_eq!(t.db.summary(who, theirs).await.unwrap(), None);
+        assert_eq!(why(t.db.read(who, theirs, 0).await), Refusal::Unknown);
+    }
+    // Private, with no id but its own, in the agent's space or the person's own, and shown to no guest.
+    let open = StartWith {
+        agent: Some(s.elia),
+        chat: true,
+        origin: None,
+    };
+    let shared =
+        t.db.start_with(
+            s.luca,
+            chat_id(s.luca, s.elia),
+            s.own,
+            "",
+            Reach::Space,
+            open,
+        )
+        .await;
+    assert_eq!(why(shared), Refusal::NotAllowed);
+    let other = open_chat(&t.db, s.luca, ConversationId::new(), s.own, s.elia).await;
+    assert_eq!(why(other), Refusal::NotAllowed);
+    let away = open_chat(&t.db, s.luca, chat_id(s.luca, s.elia), s.north, s.elia).await;
+    assert_eq!(why(away), Refusal::Unknown);
+    let shown = t.db.open_to(s.luca, luca, s.giulia).await;
+    assert_eq!(why(shown), Refusal::NotAllowed);
+
+    // The database says the same by itself.
+    let mut tx = t.db.seen_by(s.luca).await.unwrap();
+    let guest = sqlx::query(
+        "insert into opening (conversation_id, space_id, account_id) values ($1, $2, $3)",
+    )
+    .bind(luca.0)
+    .bind(s.north.0)
+    .bind(s.giulia.0)
+    .execute(&mut *tx)
+    .await;
+    assert!(
+        guest.is_err(),
+        "a chat was shown to a guest past the program"
+    );
+    drop(tx);
+    // A second chat with the same agent, under an id made like a chat's.
+    let forged = ConversationId(uuid::Uuid::new_v8([7; 16]));
+    for (id, reach, chat) in [
+        (forged, "private", true),
+        (ConversationId::new(), "private", true),
+        (forged, "private", false),
+    ] {
+        let mut tx = t.db.seen_by(s.luca).await.unwrap();
+        let added = sqlx::query(
+            "insert into conversation (id, space_id, author_id, title, reach, agent_id, chat)
+             values ($1, $2, $3, '', $4, $5, $6)",
+        )
+        .bind(id.0)
+        .bind(s.north.0)
+        .bind(s.luca.0)
+        .bind(reach)
+        .bind(s.mattia.0)
+        .bind(chat)
+        .execute(&mut *tx)
+        .await;
+        assert!(added.is_err(), "{id:?} {chat}");
+    }
+
+    // It cannot be deleted: nothing of a conversation can. Without its agent it stays, and is nobody's chat.
+    let mut tx = t.db.seen_by(s.luca).await.unwrap();
+    let deleted = sqlx::query("delete from conversation where id = $1")
+        .bind(luca.0)
+        .execute(&mut *tx)
+        .await;
+    assert!(deleted.is_err());
+    drop(tx);
+    t.db.say(s.luca, luca, MessageId::new(), "Restano")
+        .await
+        .unwrap();
+    let mut tx = t.db.seen_by(s.luca).await.unwrap();
+    sqlx::query("delete from agent where id = $1")
+        .bind(s.mattia.0)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let left = summary(&t.db, s.luca, luca).await;
+    assert!(!left.chat && left.agent.is_none() && left.last > 0);
+    // A device that never heard of it starting it again is answered, and loses nothing.
+    open_chat(&t.db, s.luca, luca, s.north, s.mattia)
+        .await
+        .unwrap();
+    t.end().await;
+}
+
+#[tokio::test]
+async fn the_oldest_private_conversation_with_an_agent_becomes_the_chat() {
+    let t = Fresh::new().await;
+    // A database of before chats, with conversations in it, brought up to date.
+    let admin = std::env::var("VERA_TEST_DATABASE").unwrap();
+    let admin = PgConnectOptions::from_str(&admin).unwrap();
+    let name = format!("vera_test_{}", uuid::Uuid::new_v4().simple());
+    let mut cluster = admin.connect().await.unwrap();
+    sqlx::query(AssertSqlSafe(format!("create database {name}")))
+        .execute(&mut cluster)
+        .await
+        .unwrap();
+    let mut db = admin.clone().database(&name).connect().await.unwrap();
+    let migrations = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/migrations"));
+    let migrator = sqlx::migrate::Migrator::new(migrations).await.unwrap();
+    let alone = alone_with_roles().await;
+    migrator.run_to(13, &mut db).await.unwrap();
+
+    let id = |n: u8| uuid::Uuid::from_u128(u128::from(n));
+    let [luca, own, north, elia, silvia, mattia] = [1, 2, 3, 4, 5, 6].map(id);
+    let seed = format!(
+        "insert into account (id, name, email) values ('{luca}', 'Luca', 'luca@example.com');
+         insert into space (id, kind, name) values ('{own}', 'personal', 'Luca'), ('{north}', 'team', 'Studio Nord');
+         insert into membership values ('{own}', 'personal', '{luca}', 'owner'), ('{north}', 'team', '{luca}', 'owner');
+         insert into agent (id, name, look, account_id) values ('{elia}', 'Elia', '{{}}', '{luca}'),
+             ('{silvia}', 'Silvia', '{{}}', '{luca}');
+         insert into agent (id, name, look, space_id) values ('{mattia}', 'Mattia', '{{}}', '{north}');"
+    );
+    sqlx::raw_sql(AssertSqlSafe(seed))
+        .execute(&mut db)
+        .await
+        .unwrap();
+    // Each with the day its first words were said, which is not the order of the ids.
+    let conversations = [
+        (10, own, Some(elia), "private", Some(3)),
+        (11, own, Some(elia), "private", Some(2)),
+        (12, own, Some(elia), "space", Some(1)),
+        (13, own, Some(silvia), "private", None),
+        (14, own, None, "private", Some(1)),
+        (15, north, Some(mattia), "private", Some(1)),
+        (16, north, Some(elia), "private", Some(1)),
+    ];
+    for (n, space, agent, reach, day) in conversations {
+        sqlx::query(
+            "insert into conversation (id, space_id, author_id, title, reach, agent_id)
+             values ($1, $2, $3, 'Il listino', $4, $5)",
+        )
+        .bind(id(n))
+        .bind(space)
+        .bind(luca)
+        .bind(reach)
+        .bind(agent)
+        .execute(&mut db)
+        .await
+        .unwrap();
+        if let Some(day) = day {
+            sqlx::query(
+                "insert into event (conversation_id, n, at, what, message_id, author_kind, author_id, text)
+                 values ($1, 1, make_date(2026, 12, $2), 'said', $1, 'person', $3, 'Ciao')",
+            )
+            .bind(id(n))
+            .bind(day)
+            .bind(luca)
+            .execute(&mut db)
+            .await
+            .unwrap();
+        }
+    }
+    migrator.run_to(14, &mut db).await.unwrap();
+    alone.close().await.unwrap();
+
+    let chats: Vec<uuid::Uuid> =
+        sqlx::query_scalar("select id from conversation where chat order by id")
+            .fetch_all(&mut db)
+            .await
+            .unwrap();
+    assert_eq!(chats, [id(11), id(13)]);
+    db.close().await.unwrap();
+    sqlx::query(AssertSqlSafe(format!("drop database {name} with (force)")))
+        .execute(&mut cluster)
+        .await
+        .unwrap();
+    t.end().await;
+}
+
+#[tokio::test]
+async fn where_a_job_comes_from_is_told_only_to_who_reads_both() {
+    let t = Fresh::new().await;
+    let s = story(&t.db).await;
+    let chat = chat_id(s.luca, s.mattia);
+    open_chat(&t.db, s.luca, chat, s.north, s.mattia)
+        .await
+        .unwrap();
+    let shared = job(&t.db, s.luca, s.north, Reach::Space, None, None).await;
+    let from_chat = job(&t.db, s.luca, s.north, Reach::Space, None, Some(chat)).await;
+    let from_shared = job(&t.db, s.sara, s.north, Reach::Space, None, Some(shared)).await;
+    // From what the person cannot read: the job starts, and says nothing of it.
+    let blind = job(&t.db, s.sara, s.north, Reach::Space, None, Some(chat)).await;
+    let nowhere = job(
+        &t.db,
+        s.sara,
+        s.north,
+        Reach::Space,
+        None,
+        Some(ConversationId::new()),
+    )
+    .await;
+
+    for who in [s.luca, s.sara] {
+        let origin = async |id| summary(&t.db, who, id).await.origin;
+        assert_eq!(origin(from_shared).await, Some(shared));
+        assert_eq!(origin(blind).await, None);
+        assert_eq!(origin(nowhere).await, None);
+        let mine = (who == s.luca).then_some(chat);
+        assert_eq!(origin(from_chat).await, mine);
+        let listed = t.db.summaries(who).await.unwrap();
+        let listed = listed.iter().find(|c| c.id == from_chat).unwrap();
+        assert_eq!(listed.origin, mine);
+        // The database by itself, asked with no condition at all.
+        let mut tx = t.db.seen_by(who).await.unwrap();
+        let rows: Vec<(uuid::Uuid, uuid::Uuid)> =
+            sqlx::query_as("select conversation_id, from_id from origin")
+                .fetch_all(&mut *tx)
+                .await
+                .unwrap();
+        let mut expected = vec![(from_shared.0, shared.0)];
+        expected.extend(mine.map(|chat| (from_chat.0, chat.0)));
+        expected.sort();
+        let mut rows = rows;
+        rows.sort();
+        assert_eq!(rows, expected);
+    }
+    // Nor does it let one be written that points at what is not seen, or is said of another's.
+    let own_job = job(&t.db, s.sara, s.north, Reach::Space, None, None).await;
+    for (job, from) in [(own_job, chat), (shared, from_shared)] {
+        let mut tx = t.db.seen_by(s.sara).await.unwrap();
+        let added = sqlx::query("insert into origin (conversation_id, from_id) values ($1, $2)")
+            .bind(job.0)
+            .bind(from.0)
+            .execute(&mut *tx)
+            .await;
+        assert!(added.is_err(), "{job:?} {from:?}");
+    }
+    t.end().await;
+}
+
+/// A job of Luca with a computer, which ends turns in it.
+struct Working {
+    id: ConversationId,
+    runner: vera_database::Runner,
+    lease: i64,
+    reported: i64,
+}
+
+async fn computer(t: &Fresh, s: &Story) -> vera_database::Runner {
+    let (_, token) = t.db.add_computer(s.luca, "Portatile").await.unwrap();
+    t.db.runner(&token).await.unwrap().unwrap()
+}
+
+impl Working {
+    async fn new(t: &Fresh, s: &Story, runner: vera_database::Runner) -> Self {
+        let id = job(&t.db, s.luca, s.north, Reach::Space, Some(s.mattia), None).await;
+        t.db.say(s.luca, id, MessageId::new(), "Prepara il listino")
+            .await
+            .unwrap();
+        let held = t.db.holds(runner).await.unwrap();
+        let lease = held.iter().find(|h| h.conversation == id).unwrap().lease;
+        Self {
+            id,
+            runner,
+            lease,
+            reported: 0,
+        }
+    }
+
+    async fn report(&mut self, t: &Fresh, what: What) {
+        self.reported += 1;
+        let report = Report::Add { what };
+        t.db.report(self.runner, self.id, self.lease, self.reported, &report)
+            .await
+            .unwrap();
+    }
+
+    /// Ends a turn and gives the number it ended with.
+    async fn turn(&mut self, t: &Fresh, s: &Story, ending: Ending) -> i64 {
+        let turn = What::Turn {
+            ending,
+            error: None,
+            model: None,
+            usage: Default::default(),
+            paid: None,
+        };
+        self.report(t, turn).await;
+        summary(&t.db, s.luca, self.id).await.last
+    }
+}
+
+#[tokio::test]
+async fn an_end_stays_in_front_of_each_person_until_they_see_it() {
+    let t = Fresh::new().await;
+    let s = story(&t.db).await;
+    let runner = computer(&t, &s).await;
+    let mut job = Working::new(&t, &s, runner).await;
+    let id = job.id;
+    let unseen = async |who| summary(&t.db, who, id).await.unseen;
+    assert_eq!(unseen(s.luca).await, None);
+
+    let n = job.turn(&t, &s, Ending::Done).await;
+    let done = Some(Unseen {
+        ending: Ending::Done,
+        n,
+    });
+    assert_eq!((unseen(s.luca).await, unseen(s.sara).await), (done, done));
+    // Shown up to before the end: still news. Up to it: no longer, for that person alone.
+    t.db.mark_seen(s.luca, id, n - 1).await.unwrap();
+    assert_eq!(unseen(s.luca).await, done);
+    t.db.mark_seen(s.luca, id, n).await.unwrap();
+    assert_eq!((unseen(s.luca).await, unseen(s.sara).await), (None, done));
+    // A device that is behind does not bring it back.
+    t.db.mark_seen(s.luca, id, 0).await.unwrap();
+    assert_eq!(unseen(s.luca).await, None);
+    // Nor does one that claims to be ahead hide what comes later.
+    t.db.mark_seen(s.luca, id, i64::MAX).await.unwrap();
+    let n = job.turn(&t, &s, Ending::Failed).await;
+    let failed = Some(Unseen {
+        ending: Ending::Failed,
+        n,
+    });
+    assert_eq!(unseen(s.luca).await, failed);
+
+    // Many devices at once, in any order: the furthest counts. Many times.
+    for round in 0..25 {
+        let n = job.turn(&t, &s, Ending::Done).await;
+        let all: Vec<_> = [n, n - 1, 0, n - 2]
+            .into_iter()
+            .map(|upto| {
+                let (db, who) = (t.db.clone(), s.luca);
+                tokio::spawn(async move { db.mark_seen(who, id, upto).await.unwrap() })
+            })
+            .collect();
+        for one in all {
+            one.await.unwrap();
+        }
+        assert_eq!(unseen(s.luca).await, None, "round {round}");
+    }
+
+    // Nobody sees for another, nor reads how far another has seen.
+    t.db.mark_seen(s.sara, id, 1).await.unwrap();
+    assert_eq!(why(t.db.mark_seen(s.giulia, id, n).await), Refusal::Unknown);
+    let mut tx = t.db.seen_by(s.sara).await.unwrap();
+    let rows: Vec<uuid::Uuid> = sqlx::query_scalar("select account_id from seen")
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(rows, [s.sara.0]);
+    let forged = sqlx::query("update seen set n = 1000 where account_id = $1")
+        .bind(s.luca.0)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(forged.rows_affected(), 0);
+    let forged =
+        sqlx::query("insert into seen (conversation_id, account_id, n) values ($1, $2, 1000)")
+            .bind(id.0)
+            .bind(s.giulia.0)
+            .execute(&mut *tx)
+            .await;
+    assert!(forged.is_err());
+    t.end().await;
+}
+
+#[tokio::test]
+async fn a_computer_that_loses_work_stops_it_and_one_at_rest_says_nothing() {
+    let t = Fresh::new().await;
+    let s = story(&t.db).await;
+    let runner = computer(&t, &s).await;
+    let mut resting = Working::new(&t, &s, runner).await;
+    let done = Some(Unseen {
+        n: resting.turn(&t, &s, Ending::Done).await,
+        ending: Ending::Done,
+    });
+    let mut working = Working::new(&t, &s, runner).await;
+    working
+        .report(
+            &t,
+            What::Step {
+                step: "1".into(),
+                tool: "read".into(),
+                intent: None,
+                input: "{}".into(),
+                more: false,
+            },
+        )
+        .await;
+    let removed = t.db.remove_computer(s.luca, runner.computer).await;
+    assert!(removed.unwrap());
+    // What was at rest ended as it had: nothing says that it was stopped.
+    assert_eq!(summary(&t.db, s.luca, resting.id).await.unseen, done);
+    let stopped = summary(&t.db, s.luca, working.id).await.unseen.unwrap();
+    assert_eq!(stopped.ending, Ending::Stopped);
+    t.end().await;
+}

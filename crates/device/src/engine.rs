@@ -8,19 +8,21 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinSet;
 use tokio::time::{Instant, MissedTickBehavior, interval, sleep_until};
 use uuid::Uuid;
-use vera_domain::conversation::{Conversation, Message, Outcome, State, breaks, fresh, place};
+use vera_domain::conversation::{
+    Conversation, Message, Outcome, State, breaks, chat_id, fresh, place,
+};
 use vera_protocol::{
     AccountId, ActionId, AgentId, Asked, Author, ConversationId, Ending, Event, FromDevice,
     LONGEST_MESSAGE, LONGEST_TITLE, MessageId, Now, Piece, Reach, Refusal, RequestId, Space,
-    SpaceId, Summary, ToDevice, VERSION, What,
+    SpaceId, SpaceKind, Summary, ToDevice, VERSION, What,
 };
 
 use crate::Error;
 use crate::link::{FromLink, Out};
 use crate::store::{Item, Store};
 use crate::view::{
-    Change, Connection, Detail, Draft, Held, Listed, Listing, RefusedAction, Returned, Stands,
-    Team, WorkChange, WorkPage, WorkState, changes, work_changes,
+    Change, Connection, Detail, Draft, Held, Listed, ListedComputer, Listing, RefusedAction,
+    Returned, Stands, Team, WorkChange, WorkPage, WorkState, changes, work_changes,
 };
 
 /// The page is told at most once in this time: once a picture.
@@ -38,13 +40,8 @@ const LONGEST_LATER: Duration = Duration::from_secs(60);
 pub(crate) enum Command {
     List(mpsc::UnboundedSender<Listing>),
     Open(ConversationId, mpsc::UnboundedSender<Vec<Change>>),
-    Start(
-        SpaceId,
-        String,
-        Reach,
-        Option<AgentId>,
-        oneshot::Sender<Result<ConversationId, Error>>,
-    ),
+    Start(New, oneshot::Sender<Result<ConversationId, Error>>),
+    Chat(AgentId, oneshot::Sender<Result<ConversationId, Error>>),
     /// With `true` it waits for the agent's work in hand.
     Say(
         ConversationId,
@@ -60,6 +57,15 @@ pub(crate) enum Command {
     Work(ConversationId, mpsc::UnboundedSender<Vec<WorkChange>>),
     Team(mpsc::UnboundedSender<Team>),
     Detail(ConversationId, String, oneshot::Sender<Option<Detail>>),
+}
+
+/// A conversation the person starts.
+pub(crate) struct New {
+    pub space: SpaceId,
+    pub title: String,
+    pub reach: Reach,
+    pub agent: Option<AgentId>,
+    pub origin: Option<ConversationId>,
 }
 
 /// Something the person does in a conversation besides writing: the action it becomes, once its id is chosen.
@@ -296,9 +302,10 @@ impl Engine {
                 self.teams.push(to);
                 self.teamed = None;
             }
-            Command::Start(space, title, reach, agent, reply) => {
-                drop(reply.send(self.start(space, title, reach, agent)));
+            Command::Start(new, reply) => {
+                drop(reply.send(self.start(ConversationId::new(), new, false)));
             }
+            Command::Chat(agent, reply) => drop(reply.send(self.chat(agent))),
             Command::Say(conversation, text, field, later, reply) => {
                 drop(reply.send(self.say(conversation, text, field, later)));
             }
@@ -364,6 +371,16 @@ impl Engine {
         if let FromDevice::Stop { after, .. } = &mut send {
             *after = self.chats[&act.conversation].held;
         }
+        if let FromDevice::Seen { n, .. } = &mut send {
+            let chat = &self.chats[&act.conversation];
+            // Nothing to say without news, when it was said already, or while the end is not on this device.
+            match chat.summary.unseen {
+                Some(end) if end.n <= chat.held && !self.shown(act.conversation, end.n) => {
+                    *n = chat.held;
+                }
+                _ => return Ok(()),
+            }
+        }
         // Words taken back before they left never leave.
         if let FromDevice::TakeBack {
             conversation,
@@ -412,20 +429,63 @@ impl Engine {
         Ok(talk)
     }
 
+    /// Whether the server is going to hear that the conversation was shown up to `end` at least.
+    fn shown(&self, conversation: ConversationId, end: i64) -> bool {
+        self.queue.iter().any(|item| {
+            matches!(item.send, FromDevice::Seen { conversation: of, n, .. } if of == conversation && n >= end)
+        })
+    }
+
+    fn chat(&mut self, agent: AgentId) -> Result<ConversationId, Error> {
+        // The one the server told of, which may have an id of before there were chats.
+        let known = self
+            .chats
+            .values()
+            .find(|chat| chat.summary.chat && chat.summary.agent == Some(agent));
+        if let Some(chat) = known {
+            return Ok(chat.summary.id);
+        }
+        let id = chat_id(self.account.ok_or(Error::Unknown)?, agent);
+        if self.chats.contains_key(&id) {
+            return Ok(id);
+        }
+        let agent = self.team.agents.iter().find(|known| known.id == agent);
+        let agent = agent.ok_or(Error::Unknown)?;
+        let own = || self.spaces.iter().find(|s| s.kind == SpaceKind::Personal);
+        let space = agent.space.or_else(|| own().map(|space| space.id));
+        let new = New {
+            space: space.ok_or(Error::Unknown)?,
+            title: String::new(),
+            reach: Reach::Private,
+            agent: Some(agent.id),
+            origin: None,
+        };
+        // A start that was refused before makes way for this one. What was written then is still given back.
+        let key = (id, id.0);
+        self.store.write(|copy| copy.dequeue(key))?;
+        self.unqueue(key);
+        self.start(id, new, true)
+    }
+
     fn start(
         &mut self,
-        space: SpaceId,
-        title: String,
-        reach: Reach,
-        agent: Option<AgentId>,
+        conversation: ConversationId,
+        new: New,
+        chat: bool,
     ) -> Result<ConversationId, Error> {
+        let New {
+            space,
+            title,
+            reach,
+            agent,
+            origin,
+        } = new;
         if title.chars().count() > LONGEST_TITLE {
             return Err(Error::TooLong);
         }
         if !self.spaces.iter().any(|known| known.id == space) {
             return Err(Error::Unknown);
         }
-        let conversation = ConversationId::new();
         let at = now();
         let summary = Summary {
             id: conversation,
@@ -435,6 +495,9 @@ impl Engine {
             last: 0,
             at,
             agent,
+            chat,
+            origin,
+            unseen: None,
             yours: true,
             worker: None,
         };
@@ -445,6 +508,8 @@ impl Engine {
                 title,
                 reach,
                 agent,
+                chat,
+                origin,
             },
             at,
             taken: None,
@@ -455,13 +520,13 @@ impl Engine {
             copy.enqueue(&item)
         })?;
         self.queue.push(item);
-        let chat = Chat {
+        let kept = Chat {
             summary,
             held: 0,
             known: 0,
             unread: None,
         };
-        self.chats.insert(conversation, chat);
+        self.chats.insert(conversation, kept);
         Ok(conversation)
     }
 
@@ -1054,7 +1119,23 @@ impl Engine {
             self.sending = None;
             self.postponed = 0;
         }
-        self.store.write(|copy| copy.dequeue(key))?;
+        // What was shown stays shown, without waiting to be told so.
+        let shown = self.queue.iter().find(|item| item.key() == key);
+        let shown = match shown.map(|item| &item.send) {
+            Some(&FromDevice::Seen { n, .. }) => self.chats.get_mut(&key.0).filter(|chat| {
+                let end = chat.summary.unseen;
+                end.is_some_and(|end| end.n <= n)
+            }),
+            _ => None,
+        };
+        let shown = shown.map(|chat| {
+            chat.summary.unseen = None;
+            &chat.summary
+        });
+        self.store.write(|copy| {
+            shown.map_or(Ok(()), |summary| copy.conversation(summary))?;
+            copy.dequeue(key)
+        })?;
         self.unqueue(key);
         Ok(())
     }
@@ -1383,12 +1464,27 @@ impl Engine {
         let mut conversations: Vec<Listed> = self
             .chats
             .values()
-            .map(|chat| Listed {
-                summary: chat.summary.clone(),
-                waiting: self.starting(chat.summary.id),
-                unsent: unsent.get(&chat.summary.id).copied().unwrap_or_default(),
-                behind: chat.held < chat.known,
-                stands: self.stands(chat),
+            .map(|chat| {
+                let id = chat.summary.id;
+                let mut summary = chat.summary.clone();
+                // Shown here, and the server has still to hear it.
+                summary.unseen = summary.unseen.filter(|end| !self.shown(id, end.n));
+                // A conversation that is gone from here is not pointed at.
+                summary.origin = summary.origin.filter(|from| self.chats.contains_key(from));
+                let now = self.now.get(&id);
+                let computer = now.and_then(|now| now.computer.as_ref());
+                Listed {
+                    summary,
+                    waiting: self.starting(id),
+                    unsent: unsent.get(&id).copied().unwrap_or_default(),
+                    behind: chat.held < chat.known,
+                    computer: computer.map(|computer| ListedComputer {
+                        id: computer.id,
+                        name: computer.name.clone(),
+                        on: computer.on,
+                    }),
+                    stands: self.stands(chat),
+                }
             })
             .collect();
         conversations.sort_unstable_by_key(|listed| {
@@ -1483,10 +1579,13 @@ fn waiting(
 
 /// What stands beside the work of an open conversation.
 fn work_state(queue: &[Item], now: &HashMap<ConversationId, Now>, open: &Open) -> WorkState {
+    // That a conversation was shown is not something done in it.
     let actions = || {
-        queue
-            .iter()
-            .filter(|item| item.conversation() == open.id && item.action().is_some())
+        queue.iter().filter(|item| {
+            item.conversation() == open.id
+                && item.action().is_some()
+                && !matches!(item.send, FromDevice::Seen { .. })
+        })
     };
     WorkState {
         pending: open.talk.pending().to_vec(),

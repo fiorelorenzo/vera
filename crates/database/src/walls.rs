@@ -4,7 +4,7 @@
 
 #![allow(clippy::unwrap_used)]
 
-use crate::{Database, Error, Result, fresh::Fresh};
+use crate::{Database, Error, Result, StartWith, fresh::Fresh};
 use sqlx::postgres::PgPoolOptions;
 use std::{cell::Cell, fmt::Debug};
 use vera_protocol::{
@@ -243,6 +243,20 @@ async fn nobody_crosses(db: &Database, s: &Story) {
     db.read(s.giulia, s.private, 0).await.unwrap();
     db.close_to(s.luca, s.private, s.giulia).await.unwrap();
     shut(db, s.giulia, s.private).await;
+
+    // A job says where it comes from only to who reads that conversation too.
+    let job = ConversationId::new();
+    let with = StartWith {
+        origin: Some(s.private),
+        ..StartWith::default()
+    };
+    db.start_with(s.luca, job, s.north, "Dal mio", Reach::Space, with)
+        .await
+        .unwrap();
+    for (who, expected) in [(s.luca, Some(s.private)), (s.sara, None), (s.anna, None)] {
+        let summary = db.summary(who, job).await.unwrap().unwrap();
+        assert_eq!(summary.origin, expected);
+    }
 
     // A guest who leaves and comes back finds nothing shown to them any more.
     db.remove(s.north, s.giulia).await.unwrap();
