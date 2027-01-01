@@ -120,7 +120,7 @@ pub use link::consent;
 mod models;
 mod wall;
 
-pub use engine::{Config, Engine, Error, Happened, Job};
+pub use engine::{Config, Engine, Error, Happened, Job, Kept};
 pub use models::listing as model_listing;
 pub use vera_omp::{
     Answer, Approval, Asked, Choice, Decision, Ending, Event, Helper, HelperState, Later, Note,
