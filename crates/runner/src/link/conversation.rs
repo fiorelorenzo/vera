@@ -4,6 +4,7 @@
 use super::{
     Out,
     book::{Asking, Book, Verdict, Whole, Word, hashed, step_name},
+    consent,
 };
 use crate::{Approval, Engine, Event, Job};
 use sha2::{Digest, Sha256};
@@ -31,8 +32,7 @@ const PIECES_EVERY: Duration = Duration::from_millis(150);
 const IN_FLIGHT: i64 = 64;
 /// How often what runs behind is looked at, while something does.
 const LOOK_EVERY: Duration = Duration::from_secs(1);
-/// The longest call shown, and the longest of the other texts a report carries, in bytes.
-const LONGEST_CALL: usize = 16 * 1024;
+
 /// How many times words are tried on the agent before they are held for their person, and the wait before the second.
 const DELIVERIES: u32 = 3;
 const DELIVER_AGAIN: Duration = Duration::from_millis(300);
@@ -978,50 +978,18 @@ impl Conversation {
                     Some((_, tool, input)) => (Some(tool.clone()), format!("{tool}\n{input}")),
                     None => (None, permission.call.clone()),
                 };
-                // The title omp gives leaves things out, some without saying: what is allowed is the input.
-                let (input, cut) = match &call {
-                    Some((_, _, input)) => {
-                        let input = visible(input);
-                        let (shown, more) = shortened(&input, LONGEST_CALL);
-                        (shown, more.then(|| sha256(&input)))
-                    }
-                    // A call that was never seen: it can only be refused.
-                    None => (String::new(), Some(String::new())),
-                };
-                let ask = Ask::Permission {
-                    step: call.map(|(name, ..)| name),
-                    call: shortened(&visible(&permission.call), LONGEST_CALL).0,
-                    input,
-                    for_session: permission.for_session && !self.shared,
-                    reaches: Vec::new(),
-                    cut,
-                };
+                let ask = consent::call(
+                    call.as_ref().map(|(name, ..)| name.clone()),
+                    &permission.call,
+                    call.as_ref().map(|(.., input)| input.as_str()),
+                    permission.for_session && !self.shared,
+                );
                 self.asked(permission.id, tool, print, ask).await;
             }
             Event::Outside(outside) => {
                 let print = format!("{}\n{}", outside.tool, outside.reaches.join("\n"));
                 let tool = Some(format!("outside {}", outside.tool));
-                let whole: usize = outside.reaches.iter().map(String::len).sum();
-                // Nothing holds the whole of a list too long to show: then it can only be refused.
-                let cut = (whole > LONGEST_CALL).then(String::new);
-                let mut room = LONGEST_CALL;
-                let mut reaches = Vec::new();
-                for reach in &outside.reaches {
-                    if room < 64 {
-                        break;
-                    }
-                    let (shown, _) = shortened(&clean(reach), room);
-                    room = room.saturating_sub(shown.len());
-                    reaches.push(shown);
-                }
-                let ask = Ask::Permission {
-                    step: None,
-                    call: shortened(&clean(&outside.tool), LONGEST_SHORT).0,
-                    input: String::new(),
-                    for_session: false,
-                    reaches,
-                    cut,
-                };
+                let ask = consent::outside(&outside.tool, &outside.reaches);
                 self.asked(outside.id, tool, print, ask).await;
             }
             Event::Returned(returned) => self.returned(returned),
@@ -1302,7 +1270,7 @@ impl Conversation {
 }
 
 /// The SHA-256 of a text, in hexadecimal, as the database writes it.
-fn sha256(text: &str) -> String {
+pub(super) fn sha256(text: &str) -> String {
     Sha256::digest(text.as_bytes())
         .iter()
         .map(|byte| format!("{byte:02x}"))
@@ -1349,7 +1317,7 @@ fn clean(text: &str) -> String {
 
 /// What a person is asked to allow, as it is safe to read: a character that would hide text or show it in another
 /// order is written `\uXXXX`, which in JSON means the same. The joiner of an emoji stays.
-fn visible(text: &str) -> String {
+pub(super) fn visible(text: &str) -> String {
     let mut safe = String::with_capacity(text.len());
     // The last character that shows by itself: a selector or a skin tone belongs to it.
     let mut base = None;
@@ -1398,7 +1366,7 @@ fn floor(text: &str, bytes: usize) -> usize {
 }
 
 /// The text within `longest` bytes, with its start and its end when it is longer, and whether it was.
-fn shortened(text: &str, longest: usize) -> (String, bool) {
+pub(super) fn shortened(text: &str, longest: usize) -> (String, bool) {
     if text.len() <= longest {
         return (text.to_owned(), false);
     }

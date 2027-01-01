@@ -2,6 +2,7 @@
 //! conversation the server gives to this computer has a task of its own, see [`conversation`].
 
 mod book;
+mod consent;
 mod conversation;
 
 use crate::{Config, Engine, Error, Happened, Job};
