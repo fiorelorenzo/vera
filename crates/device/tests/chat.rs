@@ -292,6 +292,9 @@ async fn an_end_that_is_not_on_the_device_yet_is_not_marked_as_shown() {
 async fn the_list_says_which_computer_works_while_there_is_a_line() {
     let stand = Stand::new(1);
     let talk = stand.talk("Il listino");
+    // Where the work stands is said of a conversation with an agent.
+    let agent = stand.agent();
+    stand.world().talks.get_mut(&talk).unwrap().summary.agent = Some(agent);
     let folder = Folder::new();
     let phone = start(&stand, &folder, "phone");
     let mut list = List::of(&phone);
