@@ -142,7 +142,8 @@ async function serve(client: net.Socket, head: string, rest: Buffer, rules: Rule
 	client.on("error", () => there.destroy());
 	there.on("error", () => client.destroy());
 	client.on("close", () => there.destroy());
-	there.on("close", () => client.destroy());
+	// Ended, not destroyed: what is still on its way to the caller arrives.
+	there.on("close", () => client.end());
 	if (tunnel) client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
 	else {
 		// One request per connection, so that each one names where it goes.
@@ -153,7 +154,17 @@ async function serve(client: net.Socket, head: string, rest: Buffer, rules: Rule
 	}
 	if (rest.length) there.write(rest);
 	client.pipe(there);
-	there.pipe(client);
+	if (tunnel) there.pipe(client);
+	// The answer says too that this connection is done with: a caller that kept it would send its next request here,
+	// for the same server and unread by the door.
+	else
+		there.once("data", (first: Buffer) => {
+			const line = first.indexOf("\r\n") + 2;
+			client.write(first.subarray(0, line));
+			client.write("connection: close\r\n");
+			client.write(first.subarray(line));
+			there.pipe(client);
+		});
 	client.resume();
 }
 

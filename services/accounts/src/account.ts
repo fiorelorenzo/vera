@@ -131,7 +131,7 @@ export async function modelsOf(
 ): Promise<Model<Api>[]> {
 	const whose =
 		credential.type === "api_key" ? credential.key : (credential.email ?? credential.accountId ?? credential.refresh);
-	const key = `${account} ${Bun.hash(whose)}`;
+	const key = `${account} ${provider} ${Bun.hash(whose)}`;
 	for (const [old, { at }] of discovered) if (Date.now() - at >= DISCOVERY_LASTS) discovered.delete(old);
 	const known = discovered.get(key);
 	if (known) return known.models;

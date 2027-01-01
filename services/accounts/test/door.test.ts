@@ -175,3 +175,50 @@ test("the door opens to who has its secret only", async () => {
 	door.close();
 	provider.server.close();
 });
+
+test("a connection through the door is never one to send a second request on", async () => {
+	// A server that answers without a word about closing, and closes a moment later, as one told to may.
+	const reached: string[] = [];
+	const server = net.createServer((socket) => {
+		socket.on("data", (data) => {
+			reached.push(data.toString().split("\r\n")[0]!);
+			if (reached.length === 1) socket.write("HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok");
+			else socket.end("HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok");
+		});
+	});
+	const listening = Promise.withResolvers<void>();
+	server.listen(0, "127.0.0.1", listening.resolve);
+	await listening.promise;
+	const at = `127.0.0.1:${(server.address() as net.AddressInfo).port}`;
+	const door = await openDoor({ allow: [at] });
+	const through = (path: string) =>
+		fetch(`http://${at}/${path}`, { proxy: door.url, signal: AbortSignal.timeout(3_000) } as RequestInit).then(
+			(response) => response.text(),
+			(error) => error.name,
+		);
+	expect([await through("one"), await through("two")]).toEqual(["ok", "ok"]);
+	expect(reached).toEqual(["GET /one HTTP/1.1", "GET /two HTTP/1.1"]);
+	door.close();
+	server.close();
+});
+
+test("the door hands over all of an answer before it closes, however slowly it is read", async () => {
+	const size = 16 << 20;
+	const server = net.createServer((socket) => {
+		socket.once("data", () => {
+			socket.end(`HTTP/1.1 200 OK\r\ncontent-length: ${size}\r\nconnection: close\r\n\r\n${"a".repeat(size)}`);
+		});
+	});
+	const listening = Promise.withResolvers<void>();
+	server.listen(0, "127.0.0.1", listening.resolve);
+	await listening.promise;
+	const at = `127.0.0.1:${(server.address() as net.AddressInfo).port}`;
+	const door = await openDoor({ allow: [at] });
+	const response = await fetch(`http://${at}/`, { proxy: door.url } as RequestInit);
+	let read = 0;
+	await Bun.sleep(300);
+	for await (const piece of response.body!) read += piece.length;
+	expect(read).toBe(size);
+	door.close();
+	server.close();
+});

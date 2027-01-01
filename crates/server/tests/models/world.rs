@@ -93,7 +93,8 @@ impl Service {
     pub fn server(&self, t: &Fresh) -> Server {
         let mut command = program(t);
         command
-            .env("RUST_LOG", "debug")
+            // All that the server and what it calls say, less the connections themselves, which drown a failure.
+            .env("RUST_LOG", "debug,hyper=info,hyper_util=info,h2=info")
             .env("VERA_ACCOUNTS_URL", &self.url)
             .env("VERA_ACCOUNTS_SECRET", &self.secret)
             .env("VERA_MASTER_KEYS", self.folder.join("master"))

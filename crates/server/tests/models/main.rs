@@ -94,12 +94,17 @@ async fn every_kind_of_sign_in_from_a_desktop_and_a_phone() {
         ("deepseek", &[]),
         ("cloudflare-workers-ai", &[]),
         ("kiro", &["2"]),
-        ("openai", &[]),
     ];
     for (way, answers) in kinds {
         let view = world.walk(&sara, "sara", way, answers, json!({})).await;
         assert_eq!(view["status"], "connected", "{way}: {view}");
     }
+    // Somebody else's, since one person starts ten sign-ins at once and then two a minute.
+    let luca = world.person("Luca").await;
+    world.connect(&luca, "luca", "openai").await;
+    let lucas = world.accounts(&luca).await;
+    assert_eq!(lucas[0]["connection"], "key");
+    assert_eq!(lucas[0]["plan"], false);
     let accounts = world.accounts(&sara).await;
     let of = |provider: &str| {
         accounts
@@ -109,8 +114,6 @@ async fn every_kind_of_sign_in_from_a_desktop_and_a_phone() {
     };
     assert_eq!(of("anthropic")["who"], "sara@example.com");
     assert_eq!(of("anthropic")["plan"], true);
-    assert_eq!(of("openai")["connection"], "key");
-    assert_eq!(of("openai")["plan"], false);
     // The site and the code of ChatGPT are one provider, and both connected the same person once.
     assert_eq!(
         accounts
@@ -862,6 +865,23 @@ async fn a_renewed_sign_in_is_written_before_anything_else_however_long_it_takes
     assert!(answer.text().await.unwrap().contains("hello from sara"));
     assert_eq!(renewals().await - before, 1, "the old token is spent once");
     assert_eq!(world.accounts(&sara).await[0]["state"], "ok");
+    world.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_app_asks_about_a_sign_in_as_often_as_it_likes() {
+    let world = World::new().await;
+    let sara = world.person("Sara").await;
+    let view = world
+        .start_sign_in(&sara, json!({ "way": "anthropic" }))
+        .await;
+    // Only starting one is limited. A phone and a desktop that look every second for all its ten minutes ask 1200
+    // times.
+    let path = format!("/api/models/sign-ins/{}", view["id"].as_str().unwrap());
+    for _ in 0..1200 {
+        let (status, said) = world.api(&sara.session, "GET", &path, None).await;
+        assert_eq!(status, 200, "{said}");
+    }
     world.end().await;
 }
 

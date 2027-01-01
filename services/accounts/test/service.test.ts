@@ -103,6 +103,16 @@ test("only whoever has the secret is served", async () => {
 	expect((await service("/providers")).status).toBe(200);
 });
 
+/** The sign-ins made so far: what one test connected, another does not connect again. */
+const signed = new Map<string, SignInState>();
+async function signedIn(way: string, name: string) {
+	const key = `${way} ${name}`;
+	// Kiro asks first which of its ways to sign in.
+	const state = signed.get(key) ?? (await connect(way, name, way === "kiro" ? ["2"] : []));
+	signed.set(key, state);
+	return state.done!;
+}
+
 test("every provider of omp is connected by a sign-in that reaches its end, or says why not", async () => {
 	const listed = (await (await service("/providers")).json()) as Provider[];
 	const { facts } = await standIn();
@@ -119,6 +129,7 @@ test("every provider of omp is connected by a sign-in that reaches its end, or s
 				// Kiro asks first which of its ways to sign in.
 				const state = await connect(way, "sara", way === "kiro" ? ["2"] : []);
 				if (state.status !== "connected") failed.push(`${way}: ${state.error}`);
+				else signed.set(`${way} sara`, state);
 			}
 		}),
 	);
@@ -258,6 +269,7 @@ const chat = (
 	done: { provider: string; credential: object },
 	model: string,
 	account = `${person}-${done.provider}`,
+	words = "the same words",
 ) => {
 	const sealed = new TextEncoder().encode(JSON.stringify(done.credential));
 	const body = {
@@ -266,7 +278,7 @@ const chat = (
 		prompt_cache_key: "the-same-key",
 		messages: [
 			{ role: "system", content: "Answer briefly." },
-			{ role: "user", content: "the same words" },
+			{ role: "user", content: words },
 		],
 	};
 	return service("/model/v1/chat/completions", {
@@ -286,40 +298,49 @@ const chat = (
 
 test("two people with the same key and the same words share nothing, through any provider", async () => {
 	const listed = (await (await service("/providers")).json()) as Provider[];
-	const reached: string[] = [];
+	const reached = new Set<string>();
 	const crossed: string[] = [];
+	const modelOf = async (done: { provider: string; credential: object }, account: string) =>
+		((await (await post("/models", done, account)).json()) as { id: string }[])[0]?.id;
+	const ask = async (name: string, ...call: Parameters<typeof chat>) => {
+		const answer = await (await chat(...call)).text().catch(() => "");
+		const other = name === "sara" ? "luca" : "sara";
+		if (answer.includes(other)) crossed.push(`${call[1].provider}: ${name} was answered for ${other}`);
+		if (answer.includes(`hello from ${name}`)) reached.add(call[1].provider);
+	};
+
+	// Two people, each with a process of their account: Sara, then Luca with the same key and words, then Sara again.
+	// One provider for each of the forms a call is translated into, since a process is the same wall for all of them.
+	await Promise.all(
+		["anthropic", "deepseek", "openai", "openai-codex", "cursor"].map(async (way) => {
+			const [sara, luca] = await Promise.all([signedIn(way, "sara"), signedIn(way, "luca")]);
+			const model = (await modelOf(sara, `sara-${sara.provider}`))!;
+			await ask("sara", "sara", sara, model);
+			await ask("luca", "luca", luca, model);
+			await ask("sara", "sara", sara, model);
+		}),
+	);
+	// Two accounts of one person, a work one and a home one, share no more than two people do.
+	const [work, home] = await Promise.all([signedIn("deepseek", "sara"), signedIn("deepseek", "luca")]);
+	const first = (await modelOf(work, "work"))!;
+	await ask("sara", "sara", work, first, "work");
+	await ask("luca", "sara", home, first, "home");
+
+	// Every provider once. The wall between accounts is proven above, so one process, kept warm, serves them all: six
+	// at a time, since several wait a while for a list of models that no stand-in has.
 	let next = 0;
 	await Promise.all(
 		Array.from({ length: 6 }, async () => {
 			while (next < listed.length) {
-				const provider = listed[next++]!;
-				const way = provider.ways[0]?.id;
+				const way = listed[next++]!.ways[0]?.id;
 				if (!way) continue;
-				const answers = way === "kiro" ? ["2"] : [];
-				const people: [string, NonNullable<SignInState["done"]>][] = [];
-				for (const name of ["sara", "luca"]) people.push([name, (await connect(way, name, answers)).done!]);
-				const models = (await (await post("/models", people[0]![1], `sara-${provider.provider}`)).json()) as {
-					id: string;
-				}[];
-				if (!models.length) continue;
-				// Sara, then Luca with the same key and words, then Sara again.
-				for (const [name, done] of [people[0]!, people[1]!, people[0]!]) {
-					const answer = await (await chat(name, done, models[0]!.id)).text().catch(() => "");
-					const other = name === "sara" ? "luca" : "sara";
-					if (answer.includes(other)) crossed.push(`${provider.provider}: ${name} was answered for ${other}`);
-					if (answer.includes(`hello from ${name}`)) reached.push(provider.provider);
-				}
+				const done = await signedIn(way, "sara");
+				const model = await modelOf(done, "every-provider");
+				if (model) await ask("sara", "sara", done, model, "every-provider", "other words");
 			}
 		}),
 	);
-	// Two accounts of one person, a work one and a home one, share no more than two people do.
-	const [work, home] = [(await connect("deepseek", "sara")).done!, (await connect("deepseek", "luca")).done!];
-	const [first] = (await (await post("/models", work, "work")).json()) as { id: string }[];
-	for (const [account, done] of [
-		["work", work],
-		["home", home],
-	] as const)
-		await (await chat("sara", done, first!.id, account)).text();
+
 	const { calls } = await standIn();
 	for (const call of calls) {
 		const other = call.account === "sara" ? "luca" : "sara";
@@ -327,8 +348,8 @@ test("two people with the same key and the same words share nothing, through any
 		if (call.body.includes(`seen-by-${other}`)) crossed.push(`${call.host}: ${call.account} sent what was ${other}'s`);
 	}
 	expect([...new Set(crossed)].slice(0, 8)).toEqual([]);
-	expect(new Set(reached)).toContain("cursor");
-	expect(new Set(reached).size).toBeGreaterThan(60);
+	expect(reached).toContain("cursor");
+	expect(reached.size).toBeGreaterThan(60);
 }, 240_000);
 
 test("a renewal whose caller leaves runs to its end, and keeps its place while it does", async () => {

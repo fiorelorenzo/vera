@@ -52,7 +52,8 @@ export class InUse {
 export function logClean(inUse: InUse): void {
 	setLogForwarder({
 		emit: ({ level, message, context, timestamp }) => {
-			if (level === "debug") return;
+			// omp says this of its own list of models, hundreds of lines at a time, and nothing can be done about it here.
+			if (level === "debug" || message === "model discovery skipped a model that failed to build") return;
 			const line = JSON.stringify({ timestamp, level, message, ...context });
 			process.stderr.write(`${redact(hide(line, inUse))}\n`);
 		},
