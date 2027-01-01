@@ -85,13 +85,15 @@ pub enum Doing {
     AskingForPages(AccountId),
     /// Each sign-in to a model provider is a process of the account service.
     SigningIn(AccountId),
+    /// A recovery code typed, or a mail asked for, by somebody who lost every way in.
+    ComingBack(IpAddr),
 }
 
 impl Doing {
     fn by_address(&self) -> bool {
         matches!(
             self,
-            Self::Entering(_) | Self::AskingToJoin(_) | Self::Waiting(_)
+            Self::Entering(_) | Self::AskingToJoin(_) | Self::Waiting(_) | Self::ComingBack(_)
         )
     }
 
@@ -105,6 +107,7 @@ impl Doing {
             Self::InvitingAgain(..) => (3.0, 0.1),
             Self::AskingForPages(_) => (10.0, 2.0),
             Self::SigningIn(_) => (10.0, 2.0),
+            Self::ComingBack(_) => (10.0, 1.0),
         };
         Rate {
             burst,

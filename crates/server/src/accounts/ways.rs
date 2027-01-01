@@ -1,12 +1,14 @@
 //! Taking a way of signing in away, on the page of an account. Adding one is in `passkey` and `outside`.
 
-use super::{Client, Fail, Happened, LAST_WAY, NOT_PROVEN, entering, is_token, proven, tell};
+use super::{
+    Client, Fail, Happened, LAST_WAY, NOT_PROVEN, entering, is_token, proved_by, proven, tell,
+};
 use crate::App;
 use axum::{Json, extract::State, http::HeaderMap};
 use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use vera_database::{Error, Gone};
+use vera_database::{Error, Which};
 use vera_protocol::{APP_SCHEME, Refusal};
 
 #[derive(Deserialize)]
@@ -36,7 +38,7 @@ pub async fn remove(
             id = BASE64_URL_SAFE_NO_PAD
                 .decode(passkey)
                 .map_err(|_| NOT_PROVEN)?;
-            (Gone::Passkey(&id), Happened::PasskeyRemoved)
+            (Which::Passkey(&id), Happened::PasskeyRemoved)
         }
         (None, Some(issuer)) => {
             // As the person knows it, when it is the one of this server.
@@ -47,13 +49,13 @@ pub async fn remove(
                 .map_or_else(|| issuer.clone(), |outside| outside.name.clone());
             id = issuer.into_bytes();
             let issuer = std::str::from_utf8(&id).map_err(Fail::fault)?;
-            (Gone::Outside(issuer), Happened::OutsideRemoved(name))
+            (Which::Outside(issuer), Happened::OutsideRemoved(name))
         }
         _ => return Err(NOT_PROVEN),
     };
     let issuer = app.outside.as_ref().map(|outside| outside.issuer());
     app.db
-        .remove_way(account, way, issuer, proof.token)
+        .remove_way(account, way, issuer, proof.token, proved_by(&app, &proof))
         .await
         .map_err(|error| match error {
             Error::No(Refusal::NotAllowed) => LAST_WAY,

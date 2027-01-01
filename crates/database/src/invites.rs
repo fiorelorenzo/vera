@@ -41,6 +41,9 @@ impl Database {
         email: &str,
         role: Role,
     ) -> Result<(InviteId, String)> {
+        if self.held_since(actor).await?.is_some() {
+            return Err(Error::Held);
+        }
         let mut tx = self.seen_by(actor).await?;
         let found: Option<(String, String)> = sqlx::query_as(
             "select s.kind, m.role from space s
@@ -121,6 +124,9 @@ impl Database {
 
     /// Takes a team's invitation back: its link stops working.
     pub async fn take_back(&self, actor: AccountId, id: InviteId) -> Result<()> {
+        if self.held_since(actor).await?.is_some() {
+            return Err(Error::Held);
+        }
         let mut tx = self.seen_by(actor).await?;
         let space: Option<Uuid> = sqlx::query_scalar("select space_id from invite where id = $1")
             .bind(id.0)

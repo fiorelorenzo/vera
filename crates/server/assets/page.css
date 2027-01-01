@@ -78,6 +78,80 @@ p {
 	max-width: var(--measure-text);
 	font: var(--text-small);
 }
+h2 {
+	margin-top: var(--space-4);
+	font: var(--text-body);
+	font-weight: var(--weight-strong);
+}
+.quiet {
+	display: inline-flex;
+	align-items: center;
+	min-height: var(--touch);
+	color: var(--muted);
+	font: var(--text-small);
+}
+.icons {
+	display: flex;
+	justify-content: center;
+	gap: var(--space-2);
+}
+.icon {
+	position: relative;
+	width: var(--button-tall);
+	padding: 0;
+	user-select: none;
+	-webkit-touch-callout: none;
+}
+.icon svg {
+	width: var(--space-6);
+	height: var(--space-6);
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.5;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+.icon:hover::before,
+.icon:focus-visible::before,
+.icon.tip::before {
+	content: attr(data-tip);
+	position: absolute;
+	bottom: calc(100% + var(--space-1));
+	border-radius: var(--radius-field);
+	padding: var(--space-1) var(--space-2);
+	background: var(--ink);
+	color: var(--surface);
+	font: var(--text-caption);
+	white-space: nowrap;
+	pointer-events: none;
+}
+.icon[aria-busy="true"]::after {
+	content: none;
+}
+.check {
+	display: flex;
+	align-items: center;
+	gap: var(--space-3);
+	min-height: var(--touch);
+	color: var(--muted);
+	font: var(--text-small);
+	text-align: left;
+}
+.check input {
+	flex: none;
+	width: var(--space-5);
+	height: var(--space-5);
+	min-height: 0;
+	accent-color: var(--ink);
+}
+@media print {
+	footer,
+	#codes .actions,
+	#codes .icons,
+	#codes [role="status"] {
+		display: none;
+	}
+}
 .card {
 	width: 100%;
 	padding: var(--space-2);
@@ -93,6 +167,13 @@ p {
 	min-height: var(--row);
 	padding: var(--space-2) var(--space-3);
 	overflow-wrap: anywhere;
+}
+/* Short lines to copy, not rows to press. */
+.codes li {
+	min-height: 0;
+	align-items: center;
+	padding-block: var(--space-1-5);
+	font-variant-numeric: tabular-nums;
 }
 .card small {
 	display: block;

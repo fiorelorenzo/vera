@@ -711,6 +711,19 @@ impl Gate {
     }
 
     /// Says no to the computer that was looked at: it is told at once that it was not let in.
+    /// "It was not me", to a request to come back into the account by mail.
+    pub async fn stop_way_back(&self) -> Result<(), Failure> {
+        let session = self.session().ok_or(Failure::SignedOut)?;
+        let api = Api::new(&session.server)?;
+        let answer = api
+            .hand(Method::DELETE, "/api/way-back", &session.token, &())
+            .await;
+        if matches!(answer, Err(Failure::SignedOut)) {
+            self.ended(&session.token).await;
+        }
+        answer
+    }
+
     pub async fn refuse_computer(&self, request: Uuid) -> Result<(), Failure> {
         // One that is gone may have been let in from another device: that is not "refused".
         let body = Approve { request };
