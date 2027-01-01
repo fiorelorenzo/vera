@@ -33,7 +33,7 @@ describe("the way in", () => {
 		await page.evaluate(() => window.core.access({ is: "waiting", note: "expired" }));
 		await has(page, "Il ritorno dal browser non era più valido");
 		await press(page, "Annulla");
-		await title(page, "Vera");
+		await title(page, "Il tuo primo agente ti aspetta");
 		// The core says what becomes of it: the link, then the app.
 		await page.evaluate(() => window.core.access({ is: "entering" }));
 		await title(page, "Accesso in corso…");
@@ -92,7 +92,7 @@ describe("settings", () => {
 		await settings(page);
 		await has(page, "iPhone");
 		await press(page, "Accesso", "[data-settings-pages] button");
-		await has(page, "Gestisci nel browser");
+		await has(page, "Gestisci");
 		await press(page, "Dispositivi", "[data-settings-pages] button");
 		await page.type("input[type=search]", "passkey");
 		expect(await page.$$eval("[data-settings-pages] li", (all) => all.map((e) => e.textContent))).toEqual(["Accesso"]);
@@ -260,7 +260,7 @@ describe("devices", () => {
 		expect(await calls(page, "sign_out")).toEqual([]);
 		await press(page, "Esci da questo dispositivo");
 		await press(page, "Esci", "dialog[open] button");
-		await title(page, "Vera");
+		await title(page, "Il tuo primo agente ti aspetta");
 		await has(page, "Accedi dal browser");
 		expect(await calls(page, "sign_out")).toHaveLength(1);
 		await page.done();

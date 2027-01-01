@@ -1,5 +1,5 @@
 import { type Account, type Failure, openWays, account as readAccount } from "@vera/client";
-import { Button, Notice, plural, useWords, words } from "@vera/ui";
+import { Button, Icon, Notice, plural, useWords, words } from "@vera/ui";
 import { useCallback, useEffect, useState } from "react";
 import { failureOf, failures } from "./failures";
 import { useShown } from "./shown";
@@ -17,6 +17,7 @@ const all = words({
 		apart: "non collegato",
 		change: "Per aggiungere o togliere un modo di entrare si apre la pagina del server nel browser.",
 		open: "Gestisci nel browser",
+		manage: "Gestisci",
 	},
 	en: {
 		loading: "Loading your account…",
@@ -29,6 +30,7 @@ const all = words({
 		apart: "not connected",
 		change: "To add or remove a way of signing in, the server's page opens in the browser.",
 		open: "Manage in the browser",
+		manage: "Manage",
 	},
 });
 
@@ -68,7 +70,7 @@ export function Ways() {
 	return (
 		<div className={look.ways}>
 			{failed && (
-				<Notice tone="warning" action={{ label: say.retry, onAct: load }}>
+				<Notice tone="warning" action={{ label: say.retry, icon: "renew", onAct: load }}>
 					{said[failed]}
 				</Notice>
 			)}
@@ -90,8 +92,9 @@ export function Ways() {
 				</dl>
 			)}
 			<p className={look.loading}>{say.change}</p>
-			<Button kind="main" busy={opening} onClick={open}>
-				{say.open}
+			<Button kind="main" aria-label={say.open} tip={say.open} busy={opening} onClick={open}>
+				<Icon name="external" />
+				{say.manage}
 			</Button>
 		</div>
 	);

@@ -1,5 +1,5 @@
 import { type Access, type AccessNote, cancelSignIn, type Failure, signIn } from "@vera/client";
-import { announce, Button, Notice, useWords, words } from "@vera/ui";
+import { announce, Button, Face, Notice, useWords, words } from "@vera/ui";
 import { useEffect, useRef, useState } from "react";
 import { failureOf, failures } from "./failures";
 import look from "./SignIn.module.css";
@@ -7,7 +7,7 @@ import { useShown } from "./shown";
 
 const all = words({
 	it: {
-		title: "Vera",
+		title: "Il tuo primo agente ti aspetta",
 		what: "Accedi dal browser con il tuo account.",
 		sign: "Accedi",
 		waiting: "Continua nel browser",
@@ -23,7 +23,7 @@ const all = words({
 		expired: "Il ritorno dal browser non era più valido. Apri di nuovo il browser e rifai l'accesso.",
 	},
 	en: {
-		title: "Vera",
+		title: "Your first agent is waiting",
 		what: "Sign in with your account in the browser.",
 		sign: "Sign in",
 		waiting: "Continue in the browser",
@@ -76,6 +76,7 @@ export function SignIn({ access }: { access: Exclude<Access, { is: "signed_in" |
 
 	return (
 		<main className={look.way}>
+			<Face look={{ colour: "sand", shape: "circle", eyes: "two" }} state="asleep" size="hero" />
 			<h1 ref={heading} tabIndex={-1}>
 				{step === "waiting" ? say.waiting : step === "entering" ? say.entering : say.title}
 			</h1>
@@ -84,7 +85,7 @@ export function SignIn({ access }: { access: Exclude<Access, { is: "signed_in" |
 			{why && <Notice tone="warning">{why}</Notice>}
 			<div className={look.actions}>
 				{step === "signed_out" && (
-					<Button kind="main" busy={opening} onClick={open}>
+					<Button className={look.enter ?? ""} busy={opening} onClick={open}>
 						{say.sign}
 					</Button>
 				)}

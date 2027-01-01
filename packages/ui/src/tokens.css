@@ -49,6 +49,8 @@
 	--text-caption: 400 0.875rem / 1.3 var(--family);
 	--text-title: 600 1.875rem / 1.15 var(--family);
 	--text-heading: 600 1.5rem / 1.2 var(--family);
+	/* The one line of a screen that holds nothing else. */
+	--text-hero: 600 2.375rem / 1.1 var(--family);
 	--text-number: 600 2.75rem / 1.05 var(--family);
 	--text-code: 400 0.875rem / 1.5 ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
 	--tracking-title: -0.015em;
@@ -99,6 +101,8 @@
 	--pages: 15.625rem;
 	/* The widest a surface over the whole of a large screen is. */
 	--sheet-wide: 67.5rem;
+	/* The buttons of the way in. */
+	--entry: 22.5rem;
 	--sheet-height: 82dvh;
 	/* The height a group of messages is given before it has been laid out. */
 	--group-estimate: 90rem;
