@@ -12,6 +12,7 @@ mod account;
 mod engine;
 mod gate;
 mod link;
+mod models;
 mod standing;
 mod store;
 mod view;
@@ -35,6 +36,7 @@ use store::Store;
 pub use account::Failure;
 pub use gate::{Access, Gate, Note as AccessNote, Settings, Using, Vault};
 pub use link::{Dialing, Network, Stream, Tcp};
+pub use models::{SigningIn, Started};
 pub use standing::{Standing, Todo, Unfinished};
 pub use store::Key;
 pub use view::{

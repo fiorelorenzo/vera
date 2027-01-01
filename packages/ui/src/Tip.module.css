@@ -1,0 +1,29 @@
+/* The outer box touches the button and its padding is the space between them: a mouse can go from one to the other. */
+.tip {
+	position: fixed;
+	inset: auto;
+	z-index: 10;
+	width: max-content;
+	max-width: min(var(--measure-text), 100vw);
+	margin: 0;
+	border: 0;
+	background: none;
+	padding: var(--space-1);
+	overflow: visible;
+	color: var(--surface);
+	text-align: center;
+}
+.tip > span {
+	display: block;
+	border-radius: var(--radius-chip);
+	background: var(--ink);
+	box-shadow: var(--lift);
+	padding: var(--space-1-5) var(--space-2-5);
+	font: var(--text-small);
+	overflow-wrap: anywhere;
+}
+@media (forced-colors: active) {
+	.tip > span {
+		border: var(--stroke) solid CanvasText;
+	}
+}

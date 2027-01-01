@@ -36,6 +36,7 @@ const live: Live = {
 	sending: new Set(),
 	refused: new Map(),
 	yours: true,
+	openModels: () => {},
 	helpers: [],
 	tasks: new Map(),
 	behind: [],
