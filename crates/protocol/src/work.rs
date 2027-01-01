@@ -212,7 +212,8 @@ pub enum Notice {
     /// The person has no model account connected: their words wait until they connect one.
     NoAccount,
     /// The conversation is a team's and the team cannot pay yet: the words wait until their author says their own
-    /// plan may serve the team's conversations (`POST /api/spaces/{space}/plan`). Asked once for each team.
+    /// plan may serve the team's conversations (`POST /api/spaces/{space}/plan`, taken back with `DELETE`). Asked once
+    /// for each team, and again after it is taken back or they leave the team.
     AskPlan { space: SpaceId },
     /// An account of theirs cannot answer. Another of theirs goes on in its place when `other` says so; with none,
     /// the words wait or the work stops there.

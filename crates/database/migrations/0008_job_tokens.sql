@@ -41,5 +41,26 @@ create table plan_yes (
 );
 alter table plan_yes enable row level security;
 create policy mine on plan_yes to vera_app using (account_id = me()) with check (account_id = me());
-grant select, insert on plan_yes to vera_app;
+grant select, insert, delete on plan_yes to vera_app;
+
+-- The yes goes with the membership: who leaves a team and comes back is asked again.
+create function take_plan_yes() returns trigger language plpgsql security definer set search_path = public, pg_temp
+as $$
+begin
+	delete from plan_yes where account_id = old.account_id and space_id = old.space_id;
+	return null;
+end $$;
+revoke execute on function take_plan_yes() from public;
+create trigger take_plan_yes after delete on membership for each row execute function take_plan_yes();
+
+-- Taken back, however it went, it stops the answers under way on it.
+create function take_team_tokens() returns trigger language plpgsql security definer set search_path = public, pg_temp
+as $$
+begin
+	delete from runner_token t using conversation c
+	where t.conversation_id = c.id and t.account_id = old.account_id and c.space_id = old.space_id;
+	return null;
+end $$;
+revoke execute on function take_team_tokens() from public;
+create trigger take_team_tokens after delete on plan_yes for each row execute function take_team_tokens();
 reset role;

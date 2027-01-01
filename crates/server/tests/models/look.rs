@@ -10,7 +10,7 @@ use std::{
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
-use tokio::{task::JoinHandle, time};
+use tokio::{sync::mpsc, task::JoinHandle, time};
 use tokio_tungstenite::{
     connect_async,
     tungstenite::{Message, client::IntoClientRequest, http::header::AUTHORIZATION},
@@ -18,7 +18,7 @@ use tokio_tungstenite::{
 use vera_database::Thing;
 use vera_protocol::{
     Colour, ComputerId, ConversationId, DeviceKind, Eyes, Fault, Look, Mark, MessageId, Notice,
-    Reach, Shape, SpaceId, SpaceKind, VERSION, What,
+    Reach, Role, Shape, SpaceId, SpaceKind, VERSION, What,
     runner::{FromRunner, Models, ToRunner},
 };
 
@@ -27,6 +27,8 @@ const PATIENCE: Duration = Duration::from_secs(30);
 type Given = Arc<Mutex<HashMap<ConversationId, Models>>>;
 
 struct Computer {
+    /// What it says of its conversations.
+    says: mpsc::UnboundedSender<FromRunner>,
     id: ComputerId,
     /// What each conversation was last given.
     given: Given,
@@ -56,11 +58,17 @@ impl Computer {
         socket.send(Message::text(hello)).await.unwrap();
         let given = Given::default();
         let heard = given.clone();
+        let (says, mut said) = mpsc::unbounded_channel::<FromRunner>();
         let line = tokio::spawn(async move {
             let mut pings = time::interval(Duration::from_secs(2));
             loop {
                 let frame = tokio::select! {
                     frame = socket.next() => frame,
+                    Some(say) = said.recv() => {
+                        let say = serde_json::to_string(&say).unwrap();
+                        socket.send(Message::text(say)).await.unwrap();
+                        continue;
+                    }
                     _ = pings.tick() => {
                         socket.send(Message::Ping("".into())).await.unwrap();
                         continue;
@@ -90,7 +98,21 @@ impl Computer {
                 heard.lock().unwrap().extend(now);
             }
         });
-        Self { id, given, line }
+        Self {
+            says,
+            id,
+            given,
+            line,
+        }
+    }
+
+    fn busy(&self, conversation: ConversationId, lease: i64, busy: bool) {
+        let said = FromRunner::Busy {
+            conversation,
+            lease,
+            busy,
+        };
+        self.says.send(said).unwrap();
     }
 
     fn token(&self, conversation: ConversationId) -> Option<String> {
@@ -212,8 +234,8 @@ async fn tokens(world: &World, computer: ComputerId) -> i64 {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn whatever_takes_a_token_the_computer_gets_another_or_the_conversation_says_why() {
-    // A look every half second.
-    let world = World::with(&[("VERA_MODEL_TOKEN_SECONDS", "2")]).await;
+    // A look every second.
+    let world = World::with(&[("VERA_MODEL_TOKEN_SECONDS", "4")]).await;
     let sara = world.person("Sara").await;
     let account = world.connect(&sara, "sara", "anthropic").await;
     let db = &world.t.db;
@@ -293,20 +315,25 @@ async fn whatever_takes_a_token_the_computer_gets_another_or_the_conversation_sa
     world.connect(&sara, "sara", "anthropic").await;
     token = computer.new_token(conversation, Some(&token)).await;
 
-    // Nothing left to say: no token. Words again: one again.
-    sql(
-        &world,
-        "update command set done = true; update conversation set turned = last".into(),
-    )
-    .await;
+    // The computer has done with the words and says so, or not yet: the token follows what it says.
+    let lease: i64 = sqlx::query_scalar("select lease from conversation where id = $1")
+        .bind(conversation.0)
+        .fetch_one(&mut world.t.place.connect().await.unwrap())
+        .await
+        .unwrap();
+    computer.busy(conversation, lease, true);
+    sql(&world, "update command set done = true".into()).await;
+    computer.listen(Duration::from_millis(2500)).await;
+    assert_eq!(computer.token(conversation), Some(token.clone()));
+    assert!(good(&world, &token).await, "at work, with nothing ordered");
+    computer.busy(conversation, lease, false);
     let end = Instant::now() + PATIENCE;
     while tokens(&world, computer.id).await > 0 {
         assert!(Instant::now() < end, "an idle conversation keeps its token");
         computer.listen(Duration::from_millis(200)).await;
     }
-    db.say(sara.account, conversation, MessageId::new(), "Ancora")
-        .await
-        .unwrap();
+    // Woken by itself, as by something behind.
+    computer.busy(conversation, lease, true);
     token = computer.new_token(conversation, Some(&token)).await;
 
     // Gone from the computer: the token goes, and none is given.
@@ -320,6 +347,9 @@ async fn whatever_takes_a_token_the_computer_gets_another_or_the_conversation_sa
     db.give(sara.account, conversation, computer.id)
         .await
         .unwrap();
+    db.say(sara.account, conversation, MessageId::new(), "Eccomi")
+        .await
+        .unwrap();
     token = computer.new_token(conversation, Some(&token)).await;
     assert!(db.remove_computer(sara.account, computer.id).await.unwrap());
     assert!(!good(&world, &token).await, "removed");
@@ -329,7 +359,7 @@ async fn whatever_takes_a_token_the_computer_gets_another_or_the_conversation_sa
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_teams_words_spend_their_authors_plan_only_after_one_yes() {
-    let world = World::with(&[("VERA_MODEL_TOKEN_SECONDS", "2")]).await;
+    let world = World::with(&[("VERA_MODEL_TOKEN_SECONDS", "4")]).await;
     let (sara, luca) = (world.person("Sara").await, world.person("Luca").await);
     world.connect(&sara, "sara", "anthropic").await;
     let db = &world.t.db;
@@ -352,7 +382,33 @@ async fn a_teams_words_spend_their_authors_plan_only_after_one_yes() {
     computer.new_token(first, None).await;
     // Once for the team, not for each conversation.
     let second = asked(&world, &sara, team, id).await;
-    computer.new_token(second, None).await;
+    let token = computer.new_token(second, None).await;
     assert!(notices(&world, &sara, second).await.is_empty());
+
+    // Taken back: the answers under way lose their token at once.
+    let (status, _) = world.api(&sara.session, "DELETE", &path, None).await;
+    assert_eq!(status, 204);
+    assert!(!good(&world, &token).await, "withdrawn");
+    computer.listen(Duration::from_millis(1500)).await;
+    assert_eq!(tokens(&world, id).await, 0);
+    assert!(
+        notices(&world, &sara, second)
+            .await
+            .contains(&Notice::AskPlan { space: team })
+    );
+
+    // Leaving the team takes the yes with it.
+    let (status, _) = world.api(&luca.session, "POST", &path, None).await;
+    assert_eq!(status, 404);
+    db.join(team, luca.account, Role::Member).await.unwrap();
+    let (status, _) = world.api(&luca.session, "POST", &path, None).await;
+    assert_eq!(status, 204);
+    db.remove(team, luca.account).await.unwrap();
+    let kept: i64 = sqlx::query_scalar("select count(*) from plan_yes where account_id = $1")
+        .bind(luca.account.0)
+        .fetch_one(&mut world.t.place.connect().await.unwrap())
+        .await
+        .unwrap();
+    assert_eq!(kept, 0);
     world.end().await;
 }

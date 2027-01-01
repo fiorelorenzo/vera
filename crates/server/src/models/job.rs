@@ -175,6 +175,10 @@ impl Models {
                     })
             }),
         };
+        // With no model to name, words wait as with no account.
+        if model.is_none() && !pending {
+            providers.clear();
+        }
         Plan {
             providers,
             model,

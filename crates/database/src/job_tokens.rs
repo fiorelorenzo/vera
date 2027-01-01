@@ -14,7 +14,8 @@ use std::{
 use vera_protocol::{AccountId, ComputerId, ConversationId, Fault, Notice, Refusal, SpaceId, What};
 use vera_vault::Token;
 
-/// Its id, model, team, whether its author said yes to it, whether it is busy, and where its last turn ended.
+/// Its id, model, team, whether its author said yes to it, whether something asked is not done, and where its last turn
+/// ended.
 type LookedRow = (Uuid, Option<String>, Option<Uuid>, bool, bool, i64);
 
 /// A conversation of a computer, as far as its token and accounts go.
@@ -24,8 +25,9 @@ pub struct Looked {
     pub model: Option<String>,
     /// The team it is of, when its author has not yet said their own plan may serve it.
     pub asks: Option<SpaceId>,
-    /// Something is to be said: words or an answer wait for the computer, or a turn is under way.
-    pub busy: bool,
+    /// Something asked is not done: the token is there before the computer hears of it. What the computer has to do
+    /// after that it says itself.
+    pub ordered: bool,
     /// The event its last turn ended with.
     pub turned: i64,
 }
@@ -144,20 +146,25 @@ impl Database {
         Ok(ids.into_iter().map(TokenId).collect())
     }
 
-    /// Takes back the tokens of what the computer holds no more, and clears the ones that ran out.
+    /// Takes back the tokens of what the computer holds no more and of what has nothing to do, and clears the ones
+    /// that ran out.
     pub async fn drop_job_tokens(
         &self,
         actor: AccountId,
         computer: ComputerId,
         held: &[ConversationId],
+        idle: &[ConversationId],
     ) -> Result<()> {
         let held: Vec<Uuid> = held.iter().map(|c| c.0).collect();
+        let idle: Vec<Uuid> = idle.iter().map(|c| c.0).collect();
         let mut tx = self.seen_by(actor).await?;
         sqlx::query(
-            "delete from runner_token where computer_id = $1 and (conversation_id <> all($2) or expires_at <= now())",
+            "delete from runner_token where computer_id = $1
+                 and (conversation_id <> all($2) or conversation_id = any($3) or expires_at <= now())",
         )
         .bind(computer.0)
         .bind(held)
+        .bind(idle)
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
@@ -183,12 +190,7 @@ impl Database {
         let rows: Vec<LookedRow> = sqlx::query_as(
             "select c.id, a.model, case when s.kind = 'team' then s.id end,
                     exists (select from plan_yes y where y.space_id = s.id and y.account_id = me()),
-                    exists (select from command k where k.conversation_id = c.id and not k.done)
-                    or exists (select from event e where e.conversation_id = c.id and e.n > c.turned
-                        and e.what in ('began', 'ended', 'work')
-                        -- Words given stay of the turn until it ends: a computer has done with their order before it says
-                        -- the agent read them. What else the server or a person wrote is not the computer at work.
-                        and coalesce(e.body, '') !~ '^.\"what\":\"(notice|aside|removed|held|unread|stop)\"'),
+                    exists (select from command k where k.conversation_id = c.id and not k.done),
                     c.turned
              from conversation c join space s on s.id = c.space_id join agent a on a.id = c.agent_id
              where c.computer_id = $1 and c.author_id = me()",
@@ -198,16 +200,27 @@ impl Database {
         .await?;
         Ok(rows
             .into_iter()
-            .map(|(id, model, team, yes, busy, turned)| {
+            .map(|(id, model, team, yes, ordered, turned)| {
                 let looked = Looked {
                     model,
                     asks: team.filter(|_| !yes).map(SpaceId),
-                    busy,
+                    ordered,
                     turned,
                 };
                 (ConversationId(id), looked)
             })
             .collect())
+    }
+
+    /// Takes the yes back: the team's conversations lose their tokens at once, and are asked about again.
+    pub async fn withdraw_plan(&self, actor: AccountId, space: SpaceId) -> Result<()> {
+        let mut tx = self.seen_by(actor).await?;
+        sqlx::query("delete from plan_yes where account_id = me() and space_id = $1")
+            .bind(space.0)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
     }
 
     /// The person's yes to their own plan serving their words in the team's conversations.
@@ -352,7 +365,7 @@ mod tests {
         assert!(t.db.token_lasts(sara, id).await.unwrap().is_none());
         // Nor held for one the computer no longer holds.
         let (id, _) = give(sara, second).await.unwrap();
-        t.db.drop_job_tokens(sara, second, &[]).await.unwrap();
+        t.db.drop_job_tokens(sara, second, &[], &[]).await.unwrap();
         assert!(t.db.token_lasts(sara, id).await.unwrap().is_none());
         t.end().await;
     }

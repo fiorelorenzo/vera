@@ -114,6 +114,8 @@ struct Link {
     /// What each conversation the computer holds was given to run on.
     jobs: HashMap<ConversationId, Job>,
     listed: Listed,
+    /// Whether the computer has something to do for a conversation, as it last said under a lease.
+    said: HashMap<ConversationId, (i64, bool)>,
 }
 
 /// What one look at the jobs reads once, however many they are.
@@ -159,6 +161,7 @@ async fn serve(
         models,
         jobs: HashMap::new(),
         listed: Listed::new(came),
+        said: HashMap::new(),
     };
     let Err(end) = link.run(notes, &mut lists).await;
     let (code, reason) = match end {
@@ -333,6 +336,8 @@ impl Link {
         let held: HashSet<ConversationId> = holds.iter().map(|hold| hold.conversation).collect();
         self.jobs
             .retain(|conversation, _| held.contains(conversation));
+        self.said
+            .retain(|conversation, _| held.contains(conversation));
         let before: Vec<Option<runner::Models>> = holds
             .iter()
             .map(|hold| {
@@ -371,9 +376,15 @@ impl Link {
         };
         let mut keep = Vec::new();
         let mut named = Vec::new();
+        // Only what is known to have nothing to do, or no account to do it with, loses its tokens: until the computer
+        // says, those of an earlier connection run out by themselves.
+        let mut back = Vec::new();
         let mut given = Vec::with_capacity(holds.len());
         for hold in holds {
-            given.push(self.job(models, &look, hold, &mut keep, &mut named).await?);
+            given.push(
+                self.job(models, &look, hold, &mut keep, &mut named, &mut back)
+                    .await?,
+            );
         }
         if !keep.is_empty() {
             turn!(
@@ -382,15 +393,21 @@ impl Link {
                     .keep_job_tokens(person, &keep, &named, models.job_lasts)
             )?;
         }
-        // Those of an earlier connection stay while there is something to say: a turn under way still uses one.
-        let with: Vec<ConversationId> = self
-            .jobs
-            .keys()
-            .filter(|c| look.looked.get(c).is_some_and(|l| l.busy))
-            .copied()
-            .collect();
-        turn!(self, self.db.drop_job_tokens(person, computer, &with))?;
+        let all: Vec<ConversationId> = self.jobs.keys().copied().collect();
+        turn!(self, self.db.drop_job_tokens(person, computer, &all, &back))?;
         Ok(given)
+    }
+
+    /// Whether there is something to do for a conversation: asked and not done, or as the computer says. Nothing when
+    /// it has not said.
+    fn activity(&self, look: &Look, conversation: &ConversationId, lease: i64) -> Option<bool> {
+        if look.looked.get(conversation).is_some_and(|l| l.ordered) {
+            return Some(true);
+        }
+        self.said
+            .get(conversation)
+            .filter(|(said, _)| *said == lease)
+            .map(|(_, busy)| *busy)
     }
 
     async fn job(
@@ -400,6 +417,7 @@ impl Link {
         hold: &Hold,
         keep: &mut Vec<TokenId>,
         named: &mut Vec<String>,
+        back: &mut Vec<ConversationId>,
     ) -> Result<runner::Models, End> {
         let (person, computer, conversation) =
             (self.runner.account, self.runner.computer, hold.conversation);
@@ -418,8 +436,14 @@ impl Link {
             token: None,
             told: before.as_ref().and_then(|job| job.told.clone()),
         };
-        // Nothing to be said, no token.
-        let Some(looked) = look.looked.get(&conversation).filter(|l| l.busy) else {
+        // Nothing to do, no token; and what it had, unrenewed, while the computer has not said.
+        let activity = self.activity(look, &conversation, hold.lease);
+        let (Some(true), Some(looked)) = (activity, look.looked.get(&conversation)) else {
+            match (activity, before) {
+                (Some(false), _) => back.push(conversation),
+                (None, Some(before)) => job = before,
+                _ => {}
+            }
             let given = job.given.clone();
             self.jobs.insert(conversation, job);
             return Ok(given);
@@ -490,6 +514,9 @@ impl Link {
                 job.given.token = Some(token);
                 job.token = Some(held);
             }
+            if job.token.is_none() {
+                back.push(conversation);
+            }
             job.given.providers = plan.providers;
             job.given.model = plan.model;
             if let Some(notice) = plan.notice {
@@ -534,6 +561,21 @@ impl Link {
     async fn take(&mut self, said: FromRunner) -> Result<(), End> {
         match said {
             FromRunner::Hello { .. } => Err(End::Close(close_code::POLICY, "hello comes once")),
+            FromRunner::Busy {
+                conversation,
+                lease,
+                busy,
+            } => {
+                // Only of what it holds, so that it cannot fill the memory of this connection.
+                let held = self
+                    .jobs
+                    .get(&conversation)
+                    .is_some_and(|j| j.lease == lease);
+                if held && self.said.insert(conversation, (lease, busy)) != Some((lease, busy)) {
+                    self.keep_jobs().await?;
+                }
+                Ok(())
+            }
             FromRunner::Stale {
                 conversation,
                 lease,

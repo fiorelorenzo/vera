@@ -49,6 +49,14 @@ pub enum FromRunner {
     },
     /// What the folder of the runner holds of this conversation is behind what the server was told: it was deleted,
     /// or brought back from a copy. The server gives the conversation anew.
+    /// Whether the computer has something to do for a conversation it holds: words to give or answer, a turn, a
+    /// helper, something behind that will wake it, a request waiting for its person, work left to take up. Said on
+    /// each connection and at every change, before the reports that follow from it. Its token is given by this.
+    Busy {
+        conversation: ConversationId,
+        lease: i64,
+        busy: bool,
+    },
     Stale {
         conversation: ConversationId,
         lease: i64,

@@ -110,6 +110,12 @@ pub(super) struct Conversation {
     shared: bool,
     /// What was left to do has been taken up.
     started: bool,
+    /// The journal holds work cut short, which is still to be taken up.
+    left: bool,
+    /// A turn is over and what runs behind it has not been looked at.
+    unlooked: bool,
+    /// Whether there is something to do, as last said on this connection.
+    told_busy: Option<bool>,
     /// The last report put on the line.
     sent: i64,
     /// A part of a whole is on its way.
@@ -158,6 +164,9 @@ impl Conversation {
             hold: None,
             shared: false,
             started: false,
+            left: false,
+            unlooked: false,
+            told_busy: None,
             sent: 0,
             storing: false,
             gathered: Instant::now(),
@@ -283,6 +292,7 @@ impl Conversation {
         self.storing = false;
         self.text.sent = 0;
         self.progress_sent = None;
+        self.told_busy = None;
         self.changed = true;
         self.shared = hold.shared;
         // A stop asked while this computer was away, for work it has not ended: before anything is taken up again.
@@ -293,12 +303,11 @@ impl Conversation {
         }
         self.started = true;
         // Read only when something may be missing: a conversation at rest costs nothing at a start.
-        let unfinished = self.left_open()
-            || !self.book.words.is_empty()
-            || self
-                .engine
-                .is_unfinished(self.person, self.id)
-                .unwrap_or(true);
+        self.left = self
+            .engine
+            .is_unfinished(self.person, self.id)
+            .unwrap_or(true);
+        let unfinished = self.left_open() || !self.book.words.is_empty() || self.left;
         if !self.known || unfinished {
             match self.engine.saved(self.person, self.id) {
                 Ok(saved) if self.known => self.reconcile(&saved),
@@ -323,6 +332,23 @@ impl Conversation {
         if let Err(error) = self.engine.take_up_left(self.person, self.id).await {
             tracing::warn!("{}: {error}", self.id.0);
         }
+        // Still so when the work was taken up; no more when there was none after all.
+        self.left = self
+            .engine
+            .is_unfinished(self.person, self.id)
+            .unwrap_or(false);
+    }
+
+    /// Whether there is something to do, which a model may be asked for: see `FromRunner::Busy`.
+    fn busy(&self) -> bool {
+        !self.waiting.is_empty()
+            || !self.book.words.is_empty()
+            || !self.book.requests.is_empty()
+            || self.progress.working
+            || !self.progress.helpers.is_empty()
+            || self.left
+            || self.unlooked
+            || self.left_open()
     }
 
     fn waits_for_account(&self) -> bool {
@@ -373,6 +399,8 @@ impl Conversation {
         self.waiting.clear();
         self.known = false;
         self.started = false;
+        self.left = false;
+        self.unlooked = false;
         self.progress = Progress::default();
         self.look = None;
         self.clear_text();
@@ -416,6 +444,19 @@ impl Conversation {
     /// Puts on the line what may leave.
     fn pump(&mut self) {
         let Some(hold) = &self.hold else { return };
+        let (conversation, lease) = (hold.conversation, hold.lease);
+        // Before any report that follows from it: the server keeps the token by this.
+        let busy = self.busy();
+        if self.told_busy != Some(busy) {
+            if !self.out.send(FromRunner::Busy {
+                conversation,
+                lease,
+                busy,
+            }) {
+                return;
+            }
+            self.told_busy = Some(busy);
+        }
         // The next look at what gathers is a while from now, whatever keeps it from leaving now: a full line or a full
         // disk must not have this run round and round.
         let due = self.gathered.elapsed() >= PIECES_EVERY;
@@ -426,7 +467,6 @@ impl Conversation {
         if self.changed {
             return;
         }
-        let (conversation, lease) = (hold.conversation, hold.lease);
         let confirmed = self
             .book
             .outbox
@@ -1118,9 +1158,12 @@ impl Conversation {
                 });
                 self.stopping = false;
                 self.progress = Progress::default();
+                self.left = false;
+                self.unlooked = true;
                 self.look = Some(Instant::now());
             }
             Event::Closed(why) => {
+                self.left = false;
                 // Lost, not closed: what omp saved may hold more than was passed on.
                 if why.is_some() {
                     self.stopping = false;
@@ -1239,6 +1282,7 @@ impl Conversation {
             // A process that is ending says so by itself.
             Err(error) => tracing::debug!("{}: {error}", self.id.0),
         }
+        self.unlooked = false;
     }
 
     /// Says what became of the words the agent will not say anything about: the work they were in was stopped, or the
@@ -1552,6 +1596,97 @@ mod tests {
         one.gathered = Instant::now() - PIECES_EVERY * 2;
         one.pump();
         assert!(one.gathering() && one.gathered + PIECES_EVERY > Instant::now());
+        engine.shutdown().await;
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    /// The server keeps a job's token while this holds, so everything that can have a model asked makes it so, from
+    /// before the model is asked.
+    #[tokio::test]
+    async fn whatever_can_start_a_turn_is_something_to_do() {
+        // The engine needs omp, as the tests of the whole path do.
+        let Some(omp) = std::env::var_os("VERA_OMP") else {
+            return;
+        };
+        let folder = std::env::temp_dir().join(format!("vera-link-{}", Uuid::new_v4()));
+        let config = crate::Config {
+            omp: omp.into(),
+            data: folder.clone(),
+            idle: Duration::from_secs(1),
+            walls: crate::Walls::Off,
+        };
+        let (engine, _heard) = Engine::start_held(config).await.unwrap();
+        let job = Job {
+            folder: folder.clone(),
+            settings: None,
+            models: None,
+            model: None,
+            tools: Vec::new(),
+            reach: Vec::new(),
+            branch: None,
+            in_place: false,
+            approval: Approval::Always,
+        };
+        let new = || {
+            Conversation::new(
+                engine.clone(),
+                AccountId::new(),
+                ConversationId::new(),
+                job.clone(),
+                folder.clone(),
+                Out::default(),
+            )
+        };
+        assert!(!new().busy());
+        type Start = fn(&mut Conversation);
+        let starts: [(&str, Start); 8] = [
+            ("words given and not read, with the model silent", |c| {
+                let word = Word {
+                    text: "ciao".into(),
+                    before: 0,
+                    given: true,
+                    heard: false,
+                };
+                c.book.words.insert(MessageId::new(), word);
+            }),
+            ("words waiting for an account", |c| {
+                let words = Order::Say {
+                    message: MessageId::new(),
+                    text: "ciao".into(),
+                };
+                c.waiting.push((ActionId::new(), words));
+            }),
+            ("a turn under way", |c| c.progress.working = true),
+            ("a turn cut short", |c| c.left = true),
+            ("a helper", |c| {
+                c.book.helpers.insert("a".into(), HelperState::Working);
+            }),
+            ("something behind that wakes it", |c| {
+                c.book.behind.push(vera_protocol::Running {
+                    id: "a".into(),
+                    kind: "bash".into(),
+                    label: "cargo test".into(),
+                    since: 0,
+                    wakes: true,
+                });
+            }),
+            ("a turn over and not looked behind", |c| c.unlooked = true),
+            ("a request waiting for its person", |c| {
+                c.book.requests.push(Asking {
+                    request: RequestId::new(),
+                    question: false,
+                    print: String::new(),
+                    tool: None,
+                    live: None,
+                    verdict: None,
+                });
+            }),
+        ];
+        for (name, start) in starts {
+            let mut one = new();
+            start(&mut one);
+            assert!(one.busy(), "{name}");
+        }
         engine.shutdown().await;
         std::fs::remove_dir_all(folder).unwrap();
     }

@@ -236,7 +236,10 @@ async fn two_computers_answer_with_their_own_persons_plan_past_the_end_of_a_toke
         .unwrap()
         .to_owned();
     let chosen = world.model(&sara, &account, "haiku").await;
-    world.set(serde_json::json!({ "slowMs": 10_000 })).await;
+    // Silent for longer than many looks take, before the first word.
+    world
+        .set(serde_json::json!({ "thinkMs": 7000, "slowMs": 10_000 }))
+        .await;
     let started = Instant::now();
     let long = say(&world, &sara, "Tell me at length", Some(&chosen)).await;
     let events = until(&world, &sara, long, turned).await;

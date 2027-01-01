@@ -162,6 +162,20 @@ pub async fn accept_plan(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// The yes taken back.
+pub async fn withdraw_plan(
+    State(app): State<App>,
+    Signed(me): Signed,
+    Path(space): Path<uuid::Uuid>,
+) -> Result<StatusCode, Fail> {
+    models_of(&app)?;
+    app.db
+        .withdraw_plan(me.account, SpaceId(space))
+        .await
+        .map_err(known)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// An account of the person, ready to be used: renewed first when due.
 async fn ready(
     app: &App,
