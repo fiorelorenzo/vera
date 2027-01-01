@@ -56,6 +56,19 @@ document.title = "Area riservata"; document.querySelector("#page").innerHTML = $
 			const marks = () => [r.headers.get("user-agent"), r.headers.get("accept-language"), r.headers.get("sec-ch-ua")].join("\n");
 			if (host === "tracker") return new Response("", { headers: { "set-cookie": `trk=${token()}; Max-Age=86400; Path=/; SameSite=None; Secure` } });
 
+			// Four ways a page scrolls, in rows of many colours: by itself, in a box under a bar that stays, in a sheet over
+			// the page, and with more at the end each time the end is near.
+			if (["long", "inner", "sheet", "more"].includes(host)) {
+				const rows = (n: number) => Array.from({ length: n }, (_, i) => `<p style="margin:0;padding:${14 + ((i * 7) % 23)}px;background:hsl(${(i * 47) % 360} 60% 75%)">riga ${i}</p>`).join("");
+				const still = "<style>body{overflow:hidden;padding:0}</style>";
+				const body = {
+					long: rows(60),
+					inner: `${still}<header style="height:60px;background:#222"></header><main style="height:calc(100vh - 60px);overflow:auto">${rows(60)}</main>`,
+					sheet: `${still}${rows(60)}<div style="position:fixed;inset:120px 0 0;overflow:auto;background:#fff">${rows(60)}</div>`,
+					more: rows(30),
+				}[host]!;
+				return html("Righe", body, host === "more" ? `addEventListener("scroll", () => { if (innerHeight + scrollY > document.body.scrollHeight - 300 && document.querySelectorAll("p").length < 200) document.body.insertAdjacentHTML("beforeend", ${JSON.stringify(rows(20))}) })` : "");
+			}
 			// Somewhere else to go.
 			if (host === "arrived") return html("Arrivato", "<p>eccomi</p>");
 			// An app of the weight of the big real ones: once someone is in, its one page holds 700 MB. "greedy" never stops.
@@ -203,6 +216,10 @@ document.title = "Area riservata"; document.querySelector("#page").innerHTML = $
 		site("heavy", "Pesante"),
 		site("heavier", "Pesante, il secondo"),
 		site("greedy", "Senza fondo"),
+		site("long", "Lunga"),
+		site("inner", "Riquadro interno"),
+		site("sheet", "Foglio sopra"),
+		site("more", "Senza fine"),
 	];
 	/** As a site does from "sign out everywhere". */
 	const signOut = (id: string) => given.forEach((it, t) => it.site === id && ended.add(t));

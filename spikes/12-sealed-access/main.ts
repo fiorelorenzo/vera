@@ -666,6 +666,54 @@ const checks: Record<string, () => Promise<string>> = {
 		need((await daily(vault, silent)).length === 0, "asked again the same day");
 		return `${got.map(g => `${g.site.id} ${g.signed ? "in" : "out"} ${g.bytes}`).join(", ")}; once out it is not asked again; a site that does not answer is written down and waits for tomorrow`;
 	},
+	async "a finger scrolls, the page follows, and nothing jumps"() {
+		const ids = ["long", "inner", "sheet", "more"];
+		const page = await startPage("scroll", ids);
+		const browser = await Browser.open();
+		try {
+			const phone = await browser.phone();
+			await phone.open(page.url);
+			const picture = async () => (await browser.send("Page.captureScreenshot", {}, phone.session)).data as string;
+			/** How different two pictures of the phone are, below what stays at the top of a page: 0 the same, 255 opposite. */
+			const differ = (a: string, b: string) =>
+				phone.run(`const read = async data => { const picture = await createImageBitmap(new Blob([Uint8Array.fromBase64(data)])); const c = new OffscreenCanvas(39, 84).getContext("2d"); c.drawImage(picture, 0, 0, 39, 84); return c.getImageData(0, 35, 39, 49).data };
+const a = await read(${JSON.stringify(a)}), b = await read(${JSON.stringify(b)}); return a.reduce((sum, v, i) => sum + Math.abs(v - b[i]), 0) / a.length`);
+			const top = () => phone.run(`return document.querySelector("#view").scrollTop`);
+			const said: string[] = [];
+			for (const id of ids) {
+				await phone.until(`document.querySelector("#site-${id} button") && app.phase === "idle"`);
+				await phone.run(`document.querySelector("#site-${id} button").click()`);
+				await phone.until(`app.phase === "signing" && app.pictures > 0 && document.querySelector("#tall").offsetHeight > document.querySelector("#view").clientHeight`);
+				await Bun.sleep(2500);
+				const first = await picture();
+				let was = 0;
+				const moved: number[] = [];
+				for (let n = 0; n < 3; n++) {
+					// A real touch, which the phone scrolls as its own, slow at the end so that it does not glide.
+					const at = (y: number) => [{ x: 195, y }];
+					await browser.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(700) }, phone.session);
+					for (let i = 1; i <= 12; i++) await browser.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(700 - Math.min(i, 10) * 40) }, phone.session), await Bun.sleep(30);
+					await browser.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }, phone.session);
+					await Bun.sleep(700);
+					const led = await top(), seen = await picture();
+					await Bun.sleep(3000);
+					const later = await top(), now = await picture();
+					const change = await differ(seen, now);
+					need(led > was + 100 && Math.abs(later - led) < 3, `${id}: the finger got to ${led} from ${was}, and it ended at ${later}`);
+					need(change < 12, `${id}: what is on the screen jumped, by ${change.toFixed(0)}`);
+					moved.push(await differ(first, now));
+					was = later;
+				}
+				need(Math.max(...moved) > 25, `${id}: the pictures never moved: ${moved.map(Math.round)}`);
+				said.push(`${id}: three swipes, to ${Math.round(was)} px, and it stays there`);
+				await phone.run(`document.querySelector("#cancel").click()`);
+			}
+			return said.join("\n     ");
+		} finally {
+			browser.close();
+			await page.stop();
+		}
+	},
 	async "the person's page, from a phone, behind a proxy"() {
 		return fromAPhone();
 	},

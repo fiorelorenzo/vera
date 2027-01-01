@@ -2,7 +2,7 @@
 
 **Question.** Can a person stay signed in to a site with a small sealed packet, opened in a fresh space of one Chromium for each job, instead of a browser profile kept for ever?
 
-**Answer.** Yes for ten of the eleven ways tried on invented sites. The eleventh, a key that cannot leave the browser, gets a folder of its own, and the check finds that by itself. **No real site has been tried signed in yet:** the page for it is ready.
+**Answer.** Yes for ten of the eleven ways tried on invented sites. The eleventh, a key that cannot leave the browser, gets a folder of its own, and the check finds that by itself. **Four real sites, two of them heavy, were connected on 1 January with a small packet each.** How long they stay signed in is being measured.
 
 Run on 31 December 2026 with Chromium 156 in a container of its own, 1 GB at most then and 2 GB since 1 January (see below), with a window on a virtual screen.
 
@@ -24,6 +24,34 @@ For each one: sign in, seal, open in a fresh space, do something there, open aga
 |A key that cannot be taken out of the browser|none: a folder of its own|750 KB|
 
 Connecting a site takes 25 to 55 seconds, most of it starting browsers and opening the page again and again.
+
+## Four real sites
+
+Signed in once by their owner from a phone, on 1 January. Three were entered with Google; the fourth is a Google account. Each was then found signed in when opened in a fresh space with its packet alone.
+
+|Site|What is kept|Sealed size|Google kept for it|The check took|Most the browser held|
+|---|---|---|---|---|---|
+|A service for developers|cookies|30 KB|no|72 s|1 GB of 1 GB, then 770 MB|
+|The Google account itself|cookies|9 KB|it is the site|85 s|830 MB of 1 GB, then 590 MB|
+|A heavy app|cookies and local storage|8 MB|no|169 s|1.05 GB of 2 GB|
+|A second heavy site|cookies|11 KB|no|93 s|1.25 GB of 2 GB|
+
+So the sign-in service was kept in none of three, and no site needed a folder. The two heavy ones failed once with 1 GB (see Memory) and passed with 2 GB.
+
+Days to come: each packet is opened once a day from this server, and the page shows in or out.
+
+|Day|Developers' service|Google account|Heavy app|Second heavy site|
+|---|---|---|---|---|
+|1 January, connected|in|in|in|in|
+|2 January|||||
+|3 January|||||
+|4 January|||||
+|5 January|||||
+|8 January, a week|||||
+
+## Scrolling from the phone
+
+The person found that a scroll was smooth and then jumped back to where it began. The page of this trial had lost, in copying it from trial 9, the part that says where the phone scrolled to, so the browser never moved and its answer put the phone back. Put back, and two things trial 9 does not do either are now done: what moves is the box under the finger that scrolls by itself (an app with a bar that stays, a sheet over the page), and nothing moves the page while a finger is on it. A check swipes with a real touch on four invented pages and compares the screen before and after the true pictures arrive. On the same four pages trial 9 handles the plain page and the one that grows, not the inner box or the sheet.
 
 ## How it works
 
@@ -107,7 +135,7 @@ This is a net, not a wall. A value that the page shows changed, cut in pieces or
 
 ## What this does not prove
 
-Real sites: whether they accept this browser at sign-in (some may not), whether they sign the person out the next day or after a week, whether they mind the address of a server. Not carried: session storage, the Cache API, files of the origin private file system, storage of frames of other sites. A passkey does not work in this browser. Choosing a file while signing in is not handled. A large IndexedDB is read at every call of the agent's tools, and how much that costs was not measured. In a folder kept for a site there is also what other sites stored if the person visited them while signing in. The key of a person is a file on the same computer: in the product it has to come from somewhere else. "Never on disk" is for the browser, whose folder and home are in memory: the memory of the program that serves the page can be swapped by the system.
+Real sites beyond the first day: whether they sign the person out the next day or after a week, whether they mind the address of a server. Not carried: session storage, the Cache API, files of the origin private file system, storage of frames of other sites. A passkey does not work in this browser. Choosing a file while signing in is not handled. A large IndexedDB is read at every call of the agent's tools, and how much that costs was not measured. In a folder kept for a site there is also what other sites stored if the person visited them while signing in. The key of a person is a file on the same computer: in the product it has to come from somewhere else. "Never on disk" is for the browser, whose folder and home are in memory: the memory of the program that serves the page can be swapped by the system.
 
 ## Run it
 

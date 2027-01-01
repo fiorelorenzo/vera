@@ -80,7 +80,8 @@ function connect() {
 	socket.binaryType = "arraybuffer";
 	const mine = socket;
 	let let_in = false;
-	socket.onopen = () => ((let_in = true), (app.note = ""), size());
+	// The other side counts from nothing again.
+	socket.onopen = () => ((let_in = true), (app.note = ""), (app.sent = 0), (view.scrollTop = 0), size());
 	socket.onclose = () => {
 		if (mine !== socket || (app.phase !== "signing" && app.phase !== "checking")) return;
 		if (!let_in && app.phase === "signing") app.note = "Lo schermo è aperto altrove, o il collegamento è caduto. Riprovo.";
@@ -94,7 +95,7 @@ function connect() {
 				app.fields = m.fields;
 				whole.style.height = `${Math.max(view.clientHeight / scale, m.tall) * scale}px`;
 				// The page moved by itself: the phone follows, but only what is said after its own last movement had arrived.
-				if (m.n === app.sent && performance.now() - app.mine > 300 && Math.abs(m.y * scale - view.scrollTop) > 2) (app.follow = m.y * scale), (view.scrollTop = app.follow);
+				if (m.n === app.sent && !app.touching && performance.now() - app.mine > 300 && Math.abs(m.y * scale - view.scrollTop) > 2) (app.follow = m.y * scale), (view.scrollTop = app.follow);
 			}
 			if (m.type === "list") choose("", m.options, m.at, at => send({ type: "chosen", at }));
 			if (m.type === "note") app.note = m.text;
@@ -212,6 +213,22 @@ function write(into, value, y, replace = false) {
 	field.focus({ preventScroll: true });
 	field.setSelectionRange(value.length, value.length);
 }
+// The phone scrolls by itself, at once, and says where it got: the page follows and the pictures catch up.
+let asked = false;
+view.addEventListener("scroll", () => {
+	if (Math.abs(view.scrollTop - (app.follow ?? -9)) < 2) return void (app.follow = -9);
+	app.mine = performance.now();
+	if (asked) return;
+	asked = true;
+	requestAnimationFrame(() => ((asked = false), send({ type: "scroll", n: ++app.sent, y: view.scrollTop / scale })));
+}, { passive: true });
+// While a finger is on the page it leads: nothing moves the page under it.
+view.addEventListener("touchstart", e => {
+	app.touching = true;
+	const box = view.getBoundingClientRect();
+	send({ type: "finger", x: (e.touches[0].clientX - box.left) / scale, y: (e.touches[0].clientY - box.top) / scale });
+}, { passive: true });
+for (const done of ["touchend", "touchcancel"]) view.addEventListener(done, () => ((app.touching = false), (app.mine = performance.now())), { passive: true });
 // A click is what the phone itself calls a touch that was not a scroll. The keyboard opens only inside it.
 view.addEventListener("click", e => {
 	const box = view.getBoundingClientRect();

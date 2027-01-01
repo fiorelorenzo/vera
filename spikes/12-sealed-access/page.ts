@@ -129,7 +129,7 @@ const open = (id: string) => {
 	run(id, "opening", async given => {
 		const view = { ...VIEW };
 		const where = { at: "" };
-		const signing = await signIn(vault, PERSON, site, view, at => ((where.at = at), record(`${id}: the page is at ${at}`)));
+		const signing = await signIn(vault, PERSON, site, view, at => ((where.at = at), phase.at !== "checking" && record(`${id}: the page is at ${at}`)));
 		if (given.aborted) return signing.cancel();
 		const made: Signing = { ...signing, view, where, screen: screen(signing.box.cdp, signing.page, view) };
 		for (const w of watching) made.screen.watch(w);

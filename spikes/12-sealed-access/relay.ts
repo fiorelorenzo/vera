@@ -7,8 +7,29 @@ import { Page, type View } from "./space";
 
 export type Watcher = { send(data: string | Buffer): unknown; close(): unknown };
 
+/**
+ * What moves when a finger does, at a place of the screen: the box under it that scrolls by itself, as in an app with a
+ * bar that stays or a sheet over the page, and otherwise the page. Where the page itself is held still, its largest box.
+ */
+const PICK = `(x, y) => {
+	const moves = e => e.scrollHeight > e.clientHeight + 1 && /auto|scroll|overlay/.test(getComputedStyle(e).overflowY);
+	let under = document.elementFromPoint(x, y);
+	while (under?.shadowRoot?.elementFromPoint(x, y) && under.shadowRoot.elementFromPoint(x, y) !== under) under = under.shadowRoot.elementFromPoint(x, y);
+	for (let e = under; e && e !== document.body && e !== document.documentElement; e = e.parentElement ?? e.getRootNode().host) if (moves(e)) return e;
+	const page = document.scrollingElement;
+	if (page.scrollHeight > page.clientHeight + 1 && ![page, document.body].some(e => e && getComputedStyle(e).overflowY === "hidden")) return page;
+	const area = e => e.clientWidth * e.clientHeight;
+	return [...document.querySelectorAll("body *")].filter(moves).sort((a, b) => area(b) - area(a))[0] ?? page;
+}`;
 /** What in the page needs something of ours: a field needs the keyboard, a list of the system is drawn by the app. */
-const FIELDS = `(() => ({ tall: document.documentElement.scrollHeight, y: scrollY, fields: [...document.querySelectorAll("input,textarea,select,[contenteditable]")].map(e => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y + scrollY, w: r.width, h: r.height, kind: e.tagName === "SELECT" ? "list" : /^(checkbox|radio|button|submit|file|range|color|hidden)$/.test(e.type) ? "" : e.type === "password" ? "password" : "text", value: e.type === "password" ? "" : e.value ?? "" } }).filter(r => r.kind && r.w) }))()`;
+const FIELDS = (x: number, y: number) => `(() => {
+	const box = globalThis.__box = (${PICK})(${x}, ${y}), page = box === document.scrollingElement, at = page ? scrollY : box.scrollTop;
+	const tall = page ? box.scrollHeight : box.scrollHeight - box.clientHeight + innerHeight;
+	const fields = [...document.querySelectorAll("input,textarea,select,[contenteditable]")].map(e => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y + at, w: r.width, h: r.height, kind: e.tagName === "SELECT" ? "list" : /^(checkbox|radio|button|submit|file|range|color|hidden)$/.test(e.type) ? "" : e.type === "password" ? "password" : "text", value: e.type === "password" ? "" : e.value ?? "" } }).filter(r => r.kind && r.w);
+	return { tall, y: at, inside: !page, fields };
+})()`;
+/** Where what moves is now. */
+const WHERE = `(!globalThis.__box?.isConnected || __box === document.scrollingElement ? scrollY : __box.scrollTop)`;
 const KEYS: Record<string, number> = { Enter: 13, Backspace: 8, Tab: 9, Escape: 27 };
 
 export function screen(cdp: Cdp, first: Page, view: View) {
@@ -28,12 +49,15 @@ export function screen(cdp: Cdp, first: Page, view: View) {
 	const fields = async () => {
 		if (dialog) return;
 		const n = reached;
-		const { result } = await page("Runtime.evaluate", { expression: FIELDS, returnByValue: true }).catch(() => ({ result: {} }));
+		const { result } = await page("Runtime.evaluate", { expression: FIELDS(finger.x, finger.y), returnByValue: true }).catch(() => ({ result: {} }));
 		if (!result.value) return;
+		(inside = result.value.inside), (where = result.value.y);
 		tell({ type: "page", n, ...result.value });
 		if (result.value.tall !== tall) (tall = result.value.tall), clearTimeout(drawing), (drawing = setTimeout(far, 250));
 	};
 	let tall = 0, drawing: Timer | undefined;
+	/** The last place a finger touched, the middle of the screen before that. `inside`: what moves is a box of the page. */
+	let finger = { x: view.width / 2, y: view.height / 2 }, inside = false, where = 0;
 	/** The whole page, small. The phone scrolls it at once, by itself, and the sharp picture covers it when it arrives. */
 	const far = async () => {
 		if (dialog || !watching.size) return;
@@ -48,7 +72,9 @@ export function screen(cdp: Cdp, first: Page, view: View) {
 		while (goal >= 0) {
 			const y = goal, n = asked;
 			goal = -1;
-			await page("Runtime.evaluate", { expression: `scrollTo({ top: ${y}, behavior: "instant" })` }).catch(() => {});
+			// A picture of the way there is placed where it is going.
+			where = y;
+			await page("Runtime.evaluate", { expression: `(globalThis.__box?.isConnected ? __box : document.scrollingElement).scrollTo({ top: ${y}, behavior: "instant" }), ${WHERE}`, returnByValue: true }).then(({ result }) => (where = result.value ?? y), () => {});
 			reached = n;
 			// Whatever happens to the pictures on the way, the last one is of where the page is.
 			clearTimeout(still);
@@ -57,7 +83,7 @@ export function screen(cdp: Cdp, first: Page, view: View) {
 		going = false;
 	};
 	/** The phone speaks of places on the page, the browser of places on the screen. */
-	const onScreen = async (y: number) => y - (((await page("Runtime.evaluate", { expression: "scrollY", returnByValue: true })).result.value as number) || 0);
+	const onScreen = async (y: number) => y - (((await page("Runtime.evaluate", { expression: WHERE, returnByValue: true })).result.value as number) || 0);
 	let last = 0, soon: Timer | undefined;
 	/** A touch and a photograph never at the same time: see trial 9. */
 	let turn: Promise<unknown> = Promise.resolve(), touched = 0;
@@ -86,7 +112,7 @@ export function screen(cdp: Cdp, first: Page, view: View) {
 	let still: Timer | undefined, drawn = 0;
 	const sharp = async () => {
 		if (dialog || !watching.size) return;
-		const got = await Promise.all([photograph({ format: "jpeg", quality: light ? 40 : 55 }), page("Runtime.evaluate", { expression: "scrollY", returnByValue: true })]).catch(() => null);
+		const got = await Promise.all([photograph({ format: "jpeg", quality: light ? 40 : 55 }), page("Runtime.evaluate", { expression: WHERE, returnByValue: true })]).catch(() => null);
 		if (!got) return;
 		const [{ data }, { result }] = got;
 		drawn = result.value;
@@ -102,7 +128,8 @@ export function screen(cdp: Cdp, first: Page, view: View) {
 		}
 		if (session !== current().session) return;
 		if (method === "Page.screencastFrame") {
-			drawn = p.metadata.scrollOffsetY ?? 0;
+			// The browser says how far the page is, not a box inside it.
+			drawn = inside ? where : (p.metadata.scrollOffsetY ?? 0);
 			show(++serial, drawn, p.data);
 			flying.set(serial, Date.now());
 			// Chrome draws the next one when this is acknowledged: at once while there is room, otherwise when one arrives.
@@ -125,7 +152,7 @@ export function screen(cdp: Cdp, first: Page, view: View) {
 			await page("Page.startScreencast", { format: "jpeg", quality: light ? 30 : 55, maxWidth: view.width * (light ? 1 : 2), maxHeight: view.height * (light ? 1 : 2) });
 		}).catch(() => {});
 	const shownAgain = async () => {
-		(tall = 0), (dialog = false), (asked = reached = 0);
+		(tall = 0), (dialog = false), (asked = reached = 0), (inside = false), (where = 0);
 		if (!watching.size) return;
 		await page("Page.bringToFront").catch(() => {});
 		await start();
@@ -157,6 +184,8 @@ export function screen(cdp: Cdp, first: Page, view: View) {
 			setTimeout(fields, 300);
 		},
 		scroll: m => ((goal = Math.max(0, Number(m.y))), (asked = Number(m.n)), go()),
+		/** A finger came down here: what it will move is found before it moves. */
+		finger: m => ((finger = { x: Number(m.x), y: Number(m.y) }), fields()),
 		/** The keyboard of a phone rewrites what is already there, so what comes is which part changed, and into what. */
 		edit: m =>
 			(writing = writing.then(async () => {
@@ -172,7 +201,7 @@ export function screen(cdp: Cdp, first: Page, view: View) {
 			}).catch(() => {})),
 		key: m => (writing = writing.then(() => press(m.key)).catch(() => {})),
 		list: async m => {
-			const { result } = await page("Runtime.evaluate", { expression: `(() => { const e = document.elementFromPoint(${Number(m.x)}, ${Number(m.y)} - scrollY); if (e?.tagName !== "SELECT") return null; globalThis.__list = e; return { at: e.selectedIndex, options: [...e.options].map(o => o.text) } })()`, returnByValue: true });
+			const { result } = await page("Runtime.evaluate", { expression: `(() => { const e = document.elementFromPoint(${Number(m.x)}, ${Number(m.y)} - ${WHERE}); if (e?.tagName !== "SELECT") return null; globalThis.__list = e; return { at: e.selectedIndex, options: [...e.options].map(o => o.text) } })()`, returnByValue: true });
 			if (result.value) tell({ type: "list", ...result.value });
 		},
 		chosen: m => page("Runtime.evaluate", { expression: `(() => { const e = globalThis.__list; e.selectedIndex = ${Number(m.at)}; e.dispatchEvent(new Event("input", { bubbles: true })); e.dispatchEvent(new Event("change", { bubbles: true })) })()` }),
