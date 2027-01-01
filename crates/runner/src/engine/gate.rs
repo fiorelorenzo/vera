@@ -205,10 +205,7 @@ impl Engine {
     /// The mode of a conversation, which is ask where no wall holds its commands.
     fn permissions(&self, conversation: &Conversation, walled: bool) -> Permissions {
         let told = locked(&self.0.permissions).get(&conversation.id).cloned();
-        let mut permissions = told.unwrap_or(Permissions {
-            mode: Mode::Ask,
-            model: None,
-        });
+        let mut permissions = told.unwrap_or(Permissions { mode: Mode::Ask });
         if !walled {
             permissions.mode = Mode::Ask;
         }
@@ -371,7 +368,7 @@ impl Engine {
             judge: &self.0.judge,
             listing,
             token: &token,
-            chosen: permissions.model.as_deref(),
+            chain: &job.chains.check,
             fallback: job.model.as_deref(),
             within: LOOK_WITHIN,
         });

@@ -20,8 +20,8 @@ use tokio::time::{self, sleep};
 use ts_rs::TS;
 use uuid::Uuid;
 use vera_protocol::{
-    AccountLabel, ModelAccount, ModelProvider, ModelSignIn, ModelUsage, SignInStatus, SignInTyped,
-    SpaceId, StartSignIn,
+    AccountLabel, AgentId, ModelAccount, ModelChoice, ModelChoices, ModelProvider, ModelSignIn,
+    ModelUsage, SignInStatus, SignInTyped, SpaceId, StartSignIn,
 };
 
 use crate::account::{Api, Failure, refusal};
@@ -93,6 +93,13 @@ impl Following {
     }
 }
 
+fn choices_of(agent: Option<AgentId>) -> String {
+    match agent {
+        Some(agent) => format!("/api/models/choices?agent={}", agent.0),
+        None => "/api/models/choices".into(),
+    }
+}
+
 const FIRST_PAUSE: Duration = Duration::from_millis(500);
 const LONGEST_PAUSE: Duration = Duration::from_secs(5);
 
@@ -138,6 +145,27 @@ impl Gate {
         let path = format!("/api/spaces/{}/plan", space.0);
         let method = if yes { Method::POST } else { Method::DELETE };
         self.done(method, &path, None::<&()>).await
+    }
+
+    /// Which models do each kind of work, for the person, or for one of their agents.
+    pub async fn model_choices(&self, agent: Option<AgentId>) -> Result<ModelChoices, Failure> {
+        self.ask(Method::GET, &choices_of(agent), None::<&()>).await
+    }
+
+    /// Takes a choice, and says what each kind of work gets from it.
+    pub async fn set_model_choice(
+        &self,
+        agent: Option<AgentId>,
+        choice: &ModelChoice,
+    ) -> Result<ModelChoices, Failure> {
+        self.ask(Method::PUT, &choices_of(agent), Some(choice))
+            .await
+    }
+
+    /// The agent takes the person's own choice again.
+    pub async fn forget_model_choice(&self, agent: AgentId) -> Result<(), Failure> {
+        self.done(Method::DELETE, &choices_of(Some(agent)), None::<&()>)
+            .await
     }
 
     /// The sign-ins under way and the ones that ended and were not dismissed, now and after every change.

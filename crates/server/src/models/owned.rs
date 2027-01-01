@@ -1,0 +1,239 @@
+//! A person's accounts as a choice of models sees them: how omp names each, which of them can answer, and the chain each
+//! kind of work gets from what the person chose.
+
+use super::{Models, lists::Known};
+use std::collections::HashMap;
+use vera_database::{ProviderAccount, SecretId};
+use vera_domain::models::{Source, suggested};
+use vera_protocol::{Fault, ModelChoice, ModelKind, ModelPick, ModelShown, ModelState};
+
+/// How many of the last hexadecimal digits of an account's id tell it from another of its provider.
+const DIGITS: usize = 12;
+
+fn digits(account: SecretId) -> String {
+    let id = account.0.simple().to_string();
+    id[id.len() - DIGITS..].to_owned()
+}
+
+/// A person's accounts, less those closed when their account was come back to by mail, which serve nobody; with what
+/// each has, as far as it is known.
+pub struct Owned<'a> {
+    models: &'a Models,
+    /// As they were connected.
+    pub accounts: Vec<&'a ProviderAccount>,
+    pub known: HashMap<SecretId, Known>,
+}
+
+/// What a kind of work runs on.
+pub struct Chain {
+    /// Those that can answer, first choice first.
+    pub picks: Vec<ModelPick>,
+    /// The first choice the person made by hand, whether it can answer or not.
+    pub chosen: Option<ModelPick>,
+}
+
+/// The account omp calls `name`: a provider's own name is its first connected account, and `provider~digits` another.
+pub fn resolve<'a>(
+    accounts: impl IntoIterator<Item = &'a ProviderAccount>,
+    name: &str,
+) -> Option<&'a ProviderAccount> {
+    let (provider, suffix) = name
+        .split_once('~')
+        .map_or((name, None), |(provider, suffix)| (provider, Some(suffix)));
+    accounts
+        .into_iter()
+        .filter(|a| a.provider == provider && !a.held)
+        .filter(|a| suffix.is_none_or(|suffix| digits(a.id) == suffix))
+        .min_by_key(|a| (a.made_at, a.id.0))
+}
+
+impl<'a> Owned<'a> {
+    pub fn new(
+        models: &'a Models,
+        accounts: &'a [ProviderAccount],
+        known: impl FnMut(&'a ProviderAccount) -> Option<Known>,
+    ) -> Self {
+        let mut accounts: Vec<&ProviderAccount> = accounts.iter().filter(|a| !a.held).collect();
+        accounts.sort_by_key(|a| (a.made_at, a.id.0));
+        let mut known = known;
+        let known = accounts
+            .iter()
+            .filter_map(|a| Some((a.id, known(a)?)))
+            .collect();
+        Self {
+            models,
+            accounts,
+            known,
+        }
+    }
+
+    pub fn account(&self, id: SecretId) -> Option<&'a ProviderAccount> {
+        self.accounts.iter().copied().find(|a| a.id == id)
+    }
+
+    /// As omp is to name the account.
+    pub fn name(&self, account: &ProviderAccount) -> String {
+        let first = resolve(self.accounts.iter().copied(), &account.provider);
+        if first.is_some_and(|first| first.id == account.id) {
+            account.provider.clone()
+        } else {
+            format!("{}~{}", account.provider, digits(account.id))
+        }
+    }
+
+    /// `name/model` of a pick whose account is there.
+    pub fn selector(&self, pick: &ModelPick) -> Option<String> {
+        let account = self.account(SecretId(pick.account))?;
+        Some(format!("{}/{}", self.name(account), pick.model))
+    }
+
+    /// The pick omp means by `name/model`, whatever became of it.
+    pub fn picked(&self, selector: &str) -> Option<ModelPick> {
+        let (name, model) = selector.split_once('/')?;
+        let account = resolve(self.accounts.iter().copied(), name)?;
+        Some(ModelPick {
+            account: account.id.0,
+            model: model.to_owned(),
+        })
+    }
+
+    /// Whether it serves: one at its limit does, and the model service says when it comes back.
+    pub fn usable(&self, account: &ProviderAccount) -> bool {
+        matches!(
+            self.models.fault(account),
+            None | Some(Fault::Limited { .. })
+        )
+    }
+
+    pub fn state(&self, pick: &ModelPick) -> ModelState {
+        let Some(account) = self.account(SecretId(pick.account)) else {
+            return ModelState::Removed;
+        };
+        match self.models.fault(account) {
+            Some(Fault::Off) => ModelState::Off,
+            Some(Fault::Limited { .. }) => ModelState::Limited,
+            Some(_) => ModelState::Expired,
+            None => match self.known.get(&account.id) {
+                Some(Known::Found(catalog))
+                    if !catalog.models.iter().any(|m| m.id == pick.model) =>
+                {
+                    ModelState::Gone
+                }
+                _ => ModelState::Ready,
+            },
+        }
+    }
+
+    fn serves(&self, pick: &ModelPick) -> bool {
+        matches!(self.state(pick), ModelState::Ready | ModelState::Limited)
+    }
+
+    /// The accounts that can answer and have said which models they have.
+    fn sources(&self) -> Vec<Source<'_>> {
+        self.accounts
+            .iter()
+            .filter(|a| self.usable(a))
+            .filter_map(|a| match self.known.get(&a.id)? {
+                Known::Found(catalog) => Some(Source {
+                    account: a.id.0,
+                    provider: &a.provider,
+                    by_use: catalog.by_use,
+                    connected_at: a.made_at,
+                    models: &catalog.models,
+                }),
+                Known::Asking | Known::Failed => None,
+            })
+            .collect()
+    }
+
+    /// What the choice gives a kind of work: what the person put there by hand, and else what the profile takes. With
+    /// nothing of theirs left that can answer, the profile's: the work goes on, and they are told.
+    pub fn chain(&self, choice: &ModelChoice, kind: ModelKind) -> Chain {
+        let chosen = choice.chains.get(&kind);
+        let mut picks: Vec<ModelPick> = chosen
+            .into_iter()
+            .flatten()
+            .filter(|pick| self.serves(pick))
+            .cloned()
+            .collect();
+        if picks.is_empty() {
+            picks = suggested(choice.profile, kind, &self.sources());
+        }
+        Chain {
+            picks,
+            chosen: chosen.and_then(|chain| chain.first()).cloned(),
+        }
+    }
+
+    pub fn by_use(&self, account: SecretId) -> bool {
+        self.models
+            .lists
+            .kept(account)
+            .is_some_and(|catalog| catalog.by_use)
+    }
+
+    /// The model's own name, where its account said it.
+    fn model_name(&self, pick: &ModelPick) -> String {
+        self.models
+            .lists
+            .kept(SecretId(pick.account))
+            .and_then(|catalog| {
+                let model = catalog.models.iter().find(|m| m.id == pick.model)?;
+                Some(model.name.clone())
+            })
+            .unwrap_or_else(|| pick.model.clone())
+    }
+
+    /// What tells the account from another of its provider: its name, or else its place among them as they were
+    /// connected. Nothing when it is the only one.
+    fn apart(&self, account: &ProviderAccount) -> Option<String> {
+        let mut of = self
+            .accounts
+            .iter()
+            .filter(|a| a.provider == account.provider);
+        let place = of.clone().position(|a| a.id == account.id)?;
+        of.nth(1)?;
+        Some(
+            account
+                .label
+                .clone()
+                .unwrap_or_else(|| format!("account {}", place + 1)),
+        )
+    }
+
+    /// A pick as a line of a conversation says it, which others of a team may read: no address of the account.
+    pub fn said(&self, pick: &ModelPick) -> String {
+        let name = self.model_name(pick);
+        match self
+            .account(SecretId(pick.account))
+            .and_then(|a| self.apart(a))
+        {
+            Some(account) => format!("{name} ({account})"),
+            None => name,
+        }
+    }
+
+    pub fn shown(&self, pick: ModelPick) -> ModelShown {
+        let account = self.account(SecretId(pick.account));
+        let back_at = account.and_then(|a| a.limited_until);
+        ModelShown {
+            provider: account.map(|a| a.provider.clone()).unwrap_or_default(),
+            name: self.model_name(&pick),
+            // On the person's own page the address tells two accounts apart best.
+            account: account.and_then(|a| {
+                let apart = self.apart(a)?;
+                Some(
+                    a.label
+                        .as_ref()
+                        .or(a.who.as_ref())
+                        .cloned()
+                        .unwrap_or(apart),
+                )
+            }),
+            state: self.state(&pick),
+            back_at,
+            by_use: self.by_use(SecretId(pick.account)),
+            pick,
+        }
+    }
+}

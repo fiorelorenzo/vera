@@ -1251,7 +1251,6 @@ async fn yolo_opens_what_is_near_but_for_mail() {
         conversation,
         vera_runner::Permissions {
             mode: vera_runner::Mode::Yolo,
-            model: None,
         },
     );
     let looks = crate::permission::Looks::start().await;

@@ -17,7 +17,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 use vera_protocol::{
     APP_SCHEME, Account, AccountId, Approve, Approved, DeviceKind, DeviceSession, Exchange,
-    JoinAsking, JoinCode, NewSession, Page, PermissionSettings, Permissions,
+    JoinAsking, JoinCode, NewSession, Page, Permissions,
 };
 
 use crate::account::{Api, Failure};
@@ -697,8 +697,8 @@ impl Gate {
         Ok(devices)
     }
 
-    /// What new conversations take, and the models that can decide in auto.
-    pub async fn permissions(&self) -> Result<PermissionSettings, Failure> {
+    /// What new conversations take.
+    pub async fn permissions(&self) -> Result<Permissions, Failure> {
         self.ask(Method::GET, "/api/permissions", None::<&()>).await
     }
 

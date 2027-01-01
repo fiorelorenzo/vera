@@ -371,6 +371,7 @@ export function App() {
 					<main className={look.stage}>
 						{heads}
 						<Settings
+							agents={team.agents}
 							page={settings.page}
 							team={settings.team}
 							onPage={openPage}

@@ -15,7 +15,6 @@ use tokio_tungstenite::{
     connect_async,
     tungstenite::{Message, client::IntoClientRequest, http::header::AUTHORIZATION},
 };
-use vera_database::Thing;
 use vera_protocol::{
     Character, Colour, ComputerId, ConversationId, DeviceKind, Fault, Figure, Look, MessageId,
     Notice, Reach, Role, SpaceId, SpaceKind, VERSION, What,
@@ -148,9 +147,7 @@ async fn sql(world: &World, query: String) {
 }
 
 async fn good(world: &World, token: &str) -> bool {
-    let provider = Thing::Provider("anthropic".into());
-    let grant = world.t.db.token_grant(token, &provider).await.unwrap();
-    grant.is_some()
+    world.t.db.model_reach(token).await.unwrap().is_some()
 }
 
 async fn agent(world: &World, person: &Person, space: Option<SpaceId>) -> vera_protocol::AgentId {
@@ -308,7 +305,6 @@ async fn whatever_takes_a_token_the_computer_gets_another_or_the_conversation_sa
     let ended = Notice::Account {
         provider: "anthropic".into(),
         fault: Fault::Ended,
-        other: false,
     };
     told(&world, &sara, &computer, conversation, ended).await;
     // What the computer is told follows what the conversation says.
@@ -448,13 +444,13 @@ async fn a_list_that_fails_after_a_reconnection_gives_no_token_and_takes_none_aw
     let token = computer.new_token(conversation, None).await;
     drop(computer);
 
-    // The account service is gone, so a new connection cannot learn which models there are.
+    // The account service is gone, so a server started anew cannot learn which models there are.
     world.service.stop();
+    world.server = world.service.server(&world.t);
     let computer = Computer::connect(&world, id, &secret).await;
     let unlisted = Notice::Account {
         provider: "anthropic".into(),
         fault: Fault::Unreachable,
-        other: false,
     };
     told(&world, &sara, &computer, conversation, unlisted).await;
     computer.listen(Duration::from_millis(1500)).await;

@@ -166,23 +166,14 @@ impl Database {
         conversation: Option<ConversationId>,
     ) -> Result<Vec<Hold>> {
         let mut tx = self.seen_by(runner.account).await?;
-        type Row = (
-            Uuid,
-            i64,
-            i64,
-            Uuid,
-            bool,
-            Option<String>,
-            String,
-            Option<String>,
-        );
+        type Row = (Uuid, i64, i64, Uuid, bool, Option<String>, String);
         let rows: Vec<Row> = sqlx::query_as(
             "select c.id, c.lease, c.reported, c.agent_id,
                     c.reach = 'space' and s.kind = 'team',
                     (select k.what from command k
                      where k.conversation_id = c.id and not k.done and k.what like '{\"do\":\"stop\"%'
                      order by k.seq desc limit 1),
-                    c.mode, (select model from permission_default where account_id = me())
+                    c.mode
              from conversation c join space s on s.id = c.space_id
              where c.computer_id = $1 and c.author_id = me() and c.agent_id is not null
                  and not limited(c.agent_id, c.space_id) and ($2::uuid is null or c.id = $2)
@@ -193,7 +184,7 @@ impl Database {
         .fetch_all(&mut *tx)
         .await?;
         rows.into_iter()
-            .map(|(id, lease, reported, agent, shared, stop, mode, model)| {
+            .map(|(id, lease, reported, agent, shared, stop, mode)| {
                 let stop = match stop.map(|what| parsed(&what)).transpose()? {
                     Some(Order::Stop { reported }) => Some(reported),
                     _ => None,
@@ -206,7 +197,6 @@ impl Database {
                     shared,
                     permissions: Permissions {
                         mode: crate::permissions::mode(&mode)?,
-                        model,
                     },
                     stop,
                     models: None,
@@ -840,6 +830,11 @@ pub(crate) async fn close_work(
 
 /// Keeps what a later end of the work has to close.
 async fn begun(tx: &mut PgConnection, conversation: ConversationId, what: &What) -> Result<bool> {
+    if let What::Notice { notice } = what
+        && crate::job_tokens::said_before(tx, conversation, notice).await?
+    {
+        return Ok(false);
+    }
     match what {
         // Ended once, also when its computer says it twice.
         What::Stepped { step, .. } => {

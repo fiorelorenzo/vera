@@ -23,6 +23,8 @@ const HELD_AT_MOST = 30_000;
 
 export type Call = {
 	provider: string;
+	/** What the runner calls the provider: its own name, or `provider~id` for a further account of it. */
+	name: string;
 	/** Names the account, for what is remembered of it in memory. */
 	account: string;
 	credential: AuthCredential;
@@ -63,7 +65,7 @@ function wordsOf(data: string | undefined): string | undefined {
 }
 
 export async function model(call: Call, upstream: typeof fetch | undefined, inUse: InUse): Promise<Response> {
-	const { provider, account, credential, request } = call;
+	const { provider, name, account, credential, request } = call;
 	const path = new URL(request.url).pathname;
 	if (!ROUTES[`${request.method} ${path}`]) return failure(404, "not_found_error", "no such route");
 
@@ -85,10 +87,11 @@ export async function model(call: Call, upstream: typeof fetch | undefined, inUs
 		storage,
 		...(upstream && { fetch: upstream }),
 		resolveModel: (id, options) => {
-			const found = list.find((m) => `${provider}/${m.id}` === id);
+			const found = list.find((m) => `${name}/${m.id}` === id);
 			return found && (options?.accepts?.(found) ?? true) ? found : undefined;
 		},
-		listModels: () => list,
+		// omp takes of a provider's list what says it is that provider's.
+		listModels: () => (name === provider ? list : list.map((m) => ({ ...m, provider: name }))),
 	});
 	let closed = false;
 	const close = () => {
@@ -102,7 +105,7 @@ export async function model(call: Call, upstream: typeof fetch | undefined, inUs
 	const scope: AuthGatewayClientScope = {
 		name: account,
 		limitsModels: true,
-		allows: (m) => m.provider === provider,
+		allows: (m) => m.provider === provider || m.provider === name,
 		allowsProvider: () => false,
 		credentialSessionId: (_provider, session) => session,
 		retain: () => () => {},

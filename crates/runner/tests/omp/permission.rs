@@ -138,14 +138,11 @@ fn bash(command: &str) -> (&'static str, Value) {
 }
 
 fn auto() -> Permissions {
-    Permissions {
-        mode: Mode::Auto,
-        model: None,
-    }
+    Permissions { mode: Mode::Auto }
 }
 
 fn mode(mode: Mode) -> Permissions {
-    Permissions { mode, model: None }
+    Permissions { mode }
 }
 
 fn job(world: &World, looks: Option<&Looks>, tools: &[&str]) -> Job {

@@ -103,7 +103,7 @@ pub struct Judge {
     listed: Mutex<HashMap<String, (Instant, Vec<Spec>)>>,
 }
 
-/// Where a call is looked at: the models of the job and the token that opens them, and which model decides.
+/// Where a call is looked at: the models of the job and the token that opens them, and which models decide.
 #[derive(Debug, Clone, Copy)]
 pub struct Look<'a> {
     pub judge: &'a Judge,
@@ -111,8 +111,8 @@ pub struct Look<'a> {
     pub listing: &'a str,
     /// What a listing of the server asks with, see [`crate::listing`].
     pub token: &'a str,
-    /// The person's choice, `provider/model`: when absent or not there, a small fast one.
-    pub chosen: Option<&'a str>,
+    /// The chain of the job, `provider/model`, first choice first: with none that is there, a small fast one.
+    pub chain: &'a [String],
     /// The model of the job, when nothing small is found.
     pub fallback: Option<&'a str>,
     pub within: Duration,
@@ -527,7 +527,7 @@ impl Look<'_> {
         all
     }
 
-    /// The model's words and what they cost, asked once.
+    /// The words of the first model of the chain that answers, and what they cost.
     async fn ask(
         self,
         policy: &str,
@@ -539,18 +539,39 @@ impl Look<'_> {
             name.split_once('/')
                 .is_some_and(|(provider, _)| providers.contains_key(provider))
         };
-        let chosen = match self.chosen.filter(|m| usable(m)) {
-            Some(chosen) => Some(chosen.to_owned()),
-            None => choose(self.models(&providers).await.iter().map(String::as_str))
-                .map(str::to_owned)
-                .or_else(|| self.fallback.filter(|m| usable(m)).map(str::to_owned)),
-        };
-        let chosen = chosen.ok_or("no model of the person's accounts can be asked")?;
-        let provider = chosen
-            .split_once('/')
-            .and_then(|(name, _)| providers.get(name))
-            .ok_or("the model's provider is not there")?;
-        *model = Some(chosen.clone());
+        let mut chain: Vec<String> = self.chain.iter().filter(|m| usable(m)).cloned().collect();
+        if chain.is_empty() {
+            chain.extend(
+                choose(self.models(&providers).await.iter().map(String::as_str))
+                    .map(str::to_owned)
+                    .or_else(|| self.fallback.filter(|m| usable(m)).map(str::to_owned)),
+            );
+        }
+        let mut failed = "no model of the person's accounts can be asked".to_owned();
+        for chosen in chain {
+            let Some(provider) = chosen
+                .split_once('/')
+                .and_then(|(name, _)| providers.get(name))
+            else {
+                continue;
+            };
+            *model = Some(chosen.clone());
+            match self.asked(provider, &chosen, policy, text).await {
+                Ok(said) => return Ok(said),
+                Err(why) => failed = why,
+            }
+        }
+        Err(failed)
+    }
+
+    /// The model's words and what they cost, asked once.
+    async fn asked(
+        self,
+        provider: &Provider,
+        chosen: &str,
+        policy: &str,
+        text: &str,
+    ) -> Result<(String, u64), String> {
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_millis());

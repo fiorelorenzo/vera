@@ -286,11 +286,11 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 				did("m2", { did: "notice", notice: { notice: "ask_plan", space: "s1" } }),
 				did("m2", {
 					did: "notice",
-					notice: { notice: "account", provider: "anthropic", fault: { is: "ended" }, other: false },
+					notice: { notice: "account", provider: "anthropic", fault: { is: "ended" } },
 				}),
 				did("m2", {
 					did: "notice",
-					notice: { notice: "account", provider: "openai", fault: { is: "unreachable" }, other: true },
+					notice: { notice: "account", provider: "openai", fault: { is: "unreachable" } },
 				}),
 			]),
 		},
@@ -351,7 +351,7 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 		},
 	},
 	"settings-permissions": {
-		seed: { state: world({ permissions: { mode: "yolo", model: null } }) },
+		seed: { state: world({ permissions: { mode: "yolo" } }) },
 		async go(page, lang) {
 			await settings(page, lang);
 			await press(page, lang === "it" ? "Permessi" : "Permissions", "[data-settings-pages] button");

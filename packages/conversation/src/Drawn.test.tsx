@@ -74,7 +74,8 @@ const NOTICES: { [K in Notice["notice"]]: Extract<Notice, { notice: K }> } = {
 	failed: { notice: "failed", why: "why-3" },
 	skipped: { notice: "skipped" },
 	retrying: { notice: "retrying", why: "why-4" },
-	fell_back: { notice: "fell_back", to: "model-5" },
+	fell_back: { notice: "fell_back", from: "model-4", to: "model-5", why: { is: "limited", back_at: null }, paid: false },
+	back: { notice: "back", to: "model-6" },
 	said: { notice: "said", error: true, text: "text-6" },
 	too_large: { notice: "too_large" },
 	committed: { notice: "committed", branch: "branch-7", commit: "abc1234" },
@@ -87,7 +88,7 @@ const NOTICES: { [K in Notice["notice"]]: Extract<Notice, { notice: K }> } = {
 	more_runs_later: { notice: "more_runs_later", more: 17 },
 	no_account: { notice: "no_account" },
 	ask_plan: { notice: "ask_plan", space: "s" },
-	account: { notice: "account", provider: "provider-13", fault: { is: "ended" }, other: false },
+	account: { notice: "account", provider: "provider-13", fault: { is: "ended" } },
 	unknown: { notice: "unknown" },
 };
 

@@ -168,9 +168,22 @@ pub struct Models {
     /// Opens these providers at the server while the computer holds the conversation, which keeps it going. Nothing
     /// when no account of the person can answer now: their words wait.
     pub token: Option<String>,
+    /// The names omp is given for the accounts of the chains, one for each: a provider's own, or `provider~id` for a
+    /// further account of it.
     pub providers: Vec<String>,
-    /// As omp names it, `provider/model`: the agent's, or else the first that works.
-    pub model: Option<String>,
+    /// The models of each kind of work, as omp names them, `name/model`, first choice first.
+    pub chains: Chains,
+}
+
+/// The chain of each kind of work of one conversation.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Chains {
+    /// The conversation's own turns: a chat's or a job's.
+    pub own: Vec<String>,
+    pub complex: Vec<String>,
+    pub simple: Vec<String>,
+    pub reviewer: Vec<String>,
+    pub check: Vec<String>,
 }
 
 /// Never the token: a message is written in logs as it is.
@@ -179,7 +192,7 @@ impl std::fmt::Debug for Models {
         f.debug_struct("Models")
             .field("token", &self.token.as_ref().map(|_| "…"))
             .field("providers", &self.providers)
-            .field("model", &self.model)
+            .field("chains", &self.chains)
             .finish()
     }
 }

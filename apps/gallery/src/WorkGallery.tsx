@@ -102,7 +102,9 @@ const NOTICES: Notice[] = [
 	{ notice: "failed", why: "no space left on device" },
 	{ notice: "skipped" },
 	{ notice: "retrying", why: "529 overloaded" },
-	{ notice: "fell_back", to: "anthropic/claude-haiku-5-5" },
+	{ notice: "fell_back", from: "Claude Opus 5.6", to: "Claude Sonnet 5.6", why: { is: "limited", back_at: AT }, paid: false },
+	{ notice: "fell_back", from: "Claude Sonnet 5.6", to: "DeepSeek V4 Pro", why: { is: "ended" }, paid: true },
+	{ notice: "back", to: "Claude Opus 5.6" },
 	{ notice: "said", error: false, text: "Context was summarised." },
 	{ notice: "too_large" },
 	{ notice: "committed", branch: "vera/catalogo", commit: "3f1c9a2b7d4e8f10" },
@@ -118,8 +120,8 @@ const NOTICES: Notice[] = [
 	{ notice: "job_stopped", tool: "write", wrote: "/home/luca/.profile" },
 	{ notice: "no_account" },
 	{ notice: "ask_plan", space: "s1" },
-	{ notice: "account", provider: "anthropic", fault: { is: "limited", back_at: AT }, other: false },
-	{ notice: "account", provider: "anthropic", fault: { is: "unreachable" }, other: true },
+	{ notice: "account", provider: "anthropic", fault: { is: "limited", back_at: AT } },
+	{ notice: "account", provider: "anthropic", fault: { is: "unreachable" } },
 	{ notice: "unknown" },
 ];
 

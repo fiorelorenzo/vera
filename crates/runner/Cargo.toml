@@ -36,6 +36,7 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 uuid.workspace = true
 sha2.workspace = true
+vera-domain.workspace = true
 vera-omp.workspace = true
 vera-protocol.workspace = true
 webpki-roots.workspace = true

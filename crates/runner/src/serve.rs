@@ -85,6 +85,7 @@ pub async fn run(omp: PathBuf, serve: Serve) -> anyhow::Result<()> {
         settings: read(serve.settings)?,
         models: read(serve.models)?,
         model: serve.model,
+        chains: Default::default(),
         tools: serve.tools,
         reach: serve.allow,
         branch: None,

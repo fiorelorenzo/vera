@@ -1,0 +1,165 @@
+/* The upper half of Models and accounts, as in the prototype: three profiles side by side, then one line for each kind
+   of work with its chain. */
+.choices {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--space-2);
+}
+.choices h3:not(:global(.unseen)) {
+	margin-top: var(--space-3);
+	font: var(--text-body);
+	font-weight: var(--weight-strong);
+}
+.quiet {
+	color: var(--muted);
+	font: var(--text-small);
+}
+.whose {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--space-2);
+}
+.presets {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: var(--space-2);
+}
+.presets button {
+	display: grid;
+	align-content: start;
+	gap: var(--space-1);
+	min-width: 0;
+	border: 0;
+	border-radius: var(--radius-bubble);
+	background: var(--surface);
+	padding: var(--space-4) var(--space-5);
+	text-align: left;
+	overflow-wrap: anywhere;
+	cursor: pointer;
+}
+.presets button[aria-pressed="true"] {
+	box-shadow: inset 0 0 0 var(--stroke) var(--ink);
+}
+.presets b {
+	font-weight: var(--weight-strong);
+}
+.presets span {
+	color: var(--muted);
+	font: var(--text-small);
+}
+.presets i {
+	display: flex;
+	gap: var(--space-1);
+	margin-top: var(--space-2);
+}
+.presets u {
+	flex: 1;
+	height: var(--space-1-5);
+	border-radius: var(--radius-pill);
+	background: var(--surface-3);
+}
+.presets u[data-on] {
+	background: var(--ink);
+}
+.rows {
+	display: grid;
+	gap: var(--space-1);
+}
+.row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 2.5fr);
+	align-items: center;
+	gap: var(--space-3);
+	min-height: var(--row);
+	padding: var(--space-1-5) 0;
+}
+.row b {
+	display: block;
+	font-weight: var(--weight-medium);
+}
+.row > span small {
+	display: block;
+	color: var(--muted);
+	font: var(--text-caption);
+}
+.chain {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--space-1-5);
+	min-width: 0;
+}
+.link {
+	display: flex;
+	align-items: center;
+	gap: var(--space-1-5);
+	min-width: 0;
+	max-width: 100%;
+}
+/* What passes the work on: a short line before each reserve. */
+.link + .link::before {
+	content: "";
+	flex: none;
+	width: var(--space-3);
+	height: var(--stroke);
+	background: var(--muted);
+}
+.chip,
+.add {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2);
+	min-height: var(--touch);
+	max-width: 100%;
+	border: 0;
+	border-radius: var(--radius-item);
+	background: var(--surface);
+	cursor: pointer;
+}
+.chip {
+	padding: var(--space-1) var(--space-3);
+	font: var(--text-small);
+	font-weight: var(--weight-medium);
+	text-align: left;
+	overflow-wrap: anywhere;
+}
+.chip > span {
+	min-width: 0;
+}
+.chip small {
+	display: block;
+	color: var(--muted);
+	font: var(--text-caption);
+}
+.chip[data-reserve] {
+	color: var(--muted);
+}
+.chip[data-state="expired"] small,
+.chip[data-state="gone"] small,
+.chip[data-state="removed"] small {
+	color: var(--danger);
+}
+.chip[data-state="limited"] small,
+.chip[data-state="off"] small {
+	color: var(--warning);
+}
+.add {
+	justify-content: center;
+	width: var(--touch);
+}
+.chip:hover,
+.add:hover,
+.presets button:hover {
+	background: var(--surface-2);
+}
+
+@container (max-width: 40rem) {
+	.presets {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.row {
+		grid-template-columns: minmax(0, 1fr);
+		gap: var(--space-1);
+	}
+}

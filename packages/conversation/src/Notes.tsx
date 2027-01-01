@@ -19,7 +19,17 @@ const all = words({
 		failedNotice: "Non è stato possibile farlo:",
 		skipped: "Qualcosa detto dal computer non si è potuto conservare: nella conversazione manca.",
 		retrying: "Il modello non risponde e viene riprovato:",
-		fellBack: "Ora risponde il modello di riserva",
+		gone: "non c'è più.",
+		fellEnded: (model: string) => `L'accesso di ${model} è scaduto`,
+		fellLimited: (model: string) => `${model} ha raggiunto il limite`,
+		fellLimitedUntil: (model: string, time: string) => `${model} ha raggiunto il limite, che riparte il ${time}`,
+		fellRemoved: (model: string) => `L'account di ${model} è stato scollegato`,
+		fellOff: (model: string) => `${model} è spento`,
+		fellGone: (model: string) => `${model} non c'è più`,
+		fellSilent: (model: string) => `${model} non risponde`,
+		goesOn: (model: string) => `continua ${model}`,
+		paidByUse: "Si paga a consumo.",
+		back: (model: string) => `${model} risponde di nuovo.`,
 		tooLarge: "Qualcosa di troppo grande è stato lasciato fuori.",
 		committed: "Le modifiche sono sul ramo",
 		upTo: "fino a",
@@ -55,7 +65,6 @@ const all = words({
 		another: "Collega un altro account in Impostazioni, Modelli e account.",
 		unreachable: "non risponde, e non si sa quali modelli abbia.",
 		later: "Riprova tra poco, oppure usa un altro account da Impostazioni, Modelli e account.",
-		goesOn: "Intanto va avanti un altro dei tuoi account.",
 		newer: "Qui c'è qualcosa che questa versione di Vera non sa mostrare. Aggiorna l'app.",
 		stop: "Lavoro fermato",
 		stoppedAt: "alle",
@@ -81,7 +90,17 @@ const all = words({
 		failedNotice: "It could not be done:",
 		skipped: "Something the computer said could not be kept: the conversation lacks it.",
 		retrying: "The model did not answer and is tried again:",
-		fellBack: "The reserve model answers now",
+		gone: "is not there any more.",
+		fellEnded: (model: string) => `The sign-in of ${model} has ended`,
+		fellLimited: (model: string) => `${model} has reached its limit`,
+		fellLimitedUntil: (model: string, time: string) => `${model} has reached its limit, which starts again ${time}`,
+		fellRemoved: (model: string) => `The account of ${model} was disconnected`,
+		fellOff: (model: string) => `${model} is switched off`,
+		fellGone: (model: string) => `${model} is not there any more`,
+		fellSilent: (model: string) => `${model} does not answer`,
+		goesOn: (model: string) => `${model} goes on`,
+		paidByUse: "Paid by use.",
+		back: (model: string) => `${model} answers again.`,
 		tooLarge: "Something too large was left out.",
 		committed: "The changes are on the branch",
 		upTo: "up to",
@@ -117,7 +136,6 @@ const all = words({
 		another: "Connect another account in Settings, Models and accounts.",
 		unreachable: "does not answer, and which models it has is not known.",
 		later: "Try again in a moment, or use another account from Settings, Models and accounts.",
-		goesOn: "Meanwhile another of your accounts goes on.",
 		newer: "There is something here that this version of Vera cannot show. Update the app.",
 		stop: "Work stopped",
 		stoppedAt: "at",
@@ -171,7 +189,7 @@ export function NoticeLine({ notice }: { notice: Notice }) {
 		);
 	};
 	/** What happened to an account, and what the person can do about it. */
-	const account = ({ provider, fault, other }: Extract<Notice, { notice: "account" }>) => {
+	const account = ({ provider, fault }: Extract<Notice, { notice: "account" }>) => {
 		const [happened, todo] = ((): [string, string] => {
 			switch (fault.is) {
 				case "ended":
@@ -187,12 +205,40 @@ export function NoticeLine({ notice }: { notice: Notice }) {
 					return [say.off, say.another];
 				case "unreachable":
 					return [say.unreachable, say.later];
+				case "gone":
+					return [say.gone, say.another];
 				default:
 					fault satisfies never;
 					return [say.unreachable, say.later];
 			}
 		})();
-		return there(`${say.account} ${provider} ${happened} ${other ? say.goesOn : todo}`);
+		return there(`${say.account} ${provider} ${happened} ${todo}`);
+	};
+	/** Which model stopped, why, and which one goes on: one line. */
+	const fellBack = ({ from, to, why, paid }: Extract<Notice, { notice: "fell_back" }>) => {
+		const happened = ((): string => {
+			switch (why?.is) {
+				case "ended":
+					return say.fellEnded(from);
+				case "limited":
+					return why.back_at === null
+						? say.fellLimited(from)
+						: say.fellLimitedUntil(from, format.dateTime(why.back_at));
+				case "removed":
+					return say.fellRemoved(from);
+				case "off":
+					return say.fellOff(from);
+				case "gone":
+					return say.fellGone(from);
+				case "unreachable":
+				case undefined:
+					return say.fellSilent(from);
+				default:
+					why satisfies never;
+					return say.fellSilent(from);
+			}
+		})();
+		return `${happened}: ${say.goesOn(to)}.${paid ? ` ${say.paidByUse}` : ""}`;
 	};
 	const text = (): React.ReactNode => {
 		switch (notice.notice) {
@@ -209,7 +255,9 @@ export function NoticeLine({ notice }: { notice: Notice }) {
 			case "retrying":
 				return `${say.retrying} ${notice.why}`;
 			case "fell_back":
-				return `${say.fellBack} ${notice.to}.`;
+				return fellBack(notice);
+			case "back":
+				return say.back(notice.to);
 			case "said":
 				return notice.text;
 			case "too_large":

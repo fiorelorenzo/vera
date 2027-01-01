@@ -23,7 +23,9 @@ use vera_protocol::{
     AccountId, ActionId, Ask, Author, Choice, ConversationId, Decision, Doing, Ending, HelperNow,
     HelperState, LONGEST_MESSAGE, Later, MessageId, Notice, Paid, Piece, Progress, Query, Reply,
     RequestId, Running, Usage, What, Why,
-    runner::{FromRunner, Hold, LONGEST_PART, LONGEST_SHORT, LONGEST_WHOLE, Order, Part, Report},
+    runner::{
+        Chains, FromRunner, Hold, LONGEST_PART, LONGEST_SHORT, LONGEST_WHOLE, Order, Part, Report,
+    },
 };
 
 /// Pieces of an answer are gathered for this long, so that a fast model does not flood the phones.
@@ -46,7 +48,7 @@ const LONGEST_PATH: usize = 1024;
 pub(super) struct Accounts {
     /// The models of a job, see [`crate::model_listing`]. Nothing when no account can answer: words wait.
     pub listing: Option<String>,
-    pub model: Option<String>,
+    pub chains: Chains,
 }
 
 /// What reaches a conversation.
@@ -455,7 +457,8 @@ impl Conversation {
         let mut job = self.job.clone();
         if let Some(accounts) = &self.accounts {
             job.models.clone_from(&accounts.listing);
-            job.model.clone_from(&accounts.model);
+            job.model = accounts.chains.own.first().cloned();
+            job.chains.clone_from(&accounts.chains);
         }
         // Others write in it: nothing is changed before its person says yes.
         if self.shared {
@@ -1668,7 +1671,11 @@ fn clipped(mut notice: Notice) -> Notice {
         | Notice::NotDelivered { why, .. }
         | Notice::Failed { why }
         | Notice::Retrying { why } => clip(why),
-        Notice::FellBack { to } => clip(to),
+        Notice::FellBack { from, to, .. } => {
+            clip(from);
+            clip(to);
+        }
+        Notice::Back { to } => clip(to),
         Notice::Said { text, .. } => clip(text),
         Notice::ToolsMissing { tools } => tools.iter_mut().for_each(clip),
         Notice::JobStopped { tool, wrote } => {
@@ -1852,6 +1859,7 @@ mod tests {
             settings: None,
             models: None,
             model: None,
+            chains: Default::default(),
             tools: Vec::new(),
             reach: Vec::new(),
             branch: None,
@@ -2110,7 +2118,13 @@ mod tests {
                 } } })
                 .to_string()
             }),
-            model: there.then(|| "scripted/scripted".into()),
+            chains: Chains {
+                own: there
+                    .then(|| "scripted/scripted".into())
+                    .into_iter()
+                    .collect(),
+                ..Chains::default()
+            },
         }
     }
 
@@ -2687,6 +2701,7 @@ mod tests {
             settings: None,
             models: None,
             model: None,
+            chains: Default::default(),
             tools: Vec::new(),
             reach: Vec::new(),
             branch: None,
@@ -2783,6 +2798,7 @@ mod tests {
             settings: None,
             models: None,
             model: None,
+            chains: Default::default(),
             tools: Vec::new(),
             reach: Vec::new(),
             branch: None,

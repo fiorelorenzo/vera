@@ -1,4 +1,5 @@
 import {
+	type Agent,
 	type Failure,
 	type ModelAccount,
 	type ModelLimit,
@@ -38,8 +39,9 @@ import {
 	words,
 } from "@vera/ui";
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Choices } from "./Choices";
 import { failureOf, failures } from "./failures";
-import { logoOf } from "./logos";
+import { Mark } from "./Mark";
 import look from "./Models.module.css";
 import { SettingNote, SignIn } from "./SignIns";
 
@@ -49,7 +51,7 @@ const all = words({
 		accounts: "I tuoi account",
 		loading: "Carico i tuoi account…",
 		retry: "Riprova",
-		none: "Nessun account collegato. Collegane uno qui sotto.",
+		none: "Nessun account collegato. Prima collegane uno qui sotto: poi scegli i modelli di ogni lavoro.",
 		works: "Funziona",
 		expired: "Accesso scaduto",
 		limited: "Limite raggiunto",
@@ -111,7 +113,7 @@ const all = words({
 		accounts: "Your accounts",
 		loading: "Loading your accounts…",
 		retry: "Retry",
-		none: "No account connected. Connect one below.",
+		none: "No account connected. First connect one below: then you choose the models for each kind of work.",
 		works: "Working",
 		expired: "Sign-in expired",
 		limited: "Limit reached",
@@ -230,7 +232,15 @@ type Problem = { where: "accounts" | "connect" | "teams"; why: Failure };
 type Start = { way: string; replaces: string | null };
 
 /** Models and accounts: what the person has connected, what they can connect, and their yes for a team. */
-export function Models({ spaces, team }: { spaces: readonly Space[]; team?: SpaceId | undefined }) {
+export function Models({
+	spaces,
+	agents,
+	team,
+}: {
+	spaces: readonly Space[];
+	agents: readonly Agent[];
+	team?: SpaceId | undefined;
+}) {
 	const say = useWords(all);
 	const said = useWords(failures);
 	const kind = useWords(kinds);
@@ -395,6 +405,11 @@ export function Models({ spaces, team }: { spaces: readonly Space[]; team?: Spac
 			{!accounts && !failed && <p className={look.quiet}>{say.loading}</p>}
 			{accounts && (
 				<>
+					<Choices
+						agents={agents}
+						connected={accounts.length > 0}
+						changed={accounts.map((a) => `${a.id} ${a.state}`).join()}
+					/>
 					<section aria-labelledby="accounts">
 						<h3 id="accounts">{say.accounts}</h3>
 						{problem?.where === "accounts" && <Notice tone="warning">{said[problem.why]}</Notice>}
@@ -544,16 +559,6 @@ export function Models({ spaces, team }: { spaces: readonly Space[]; team?: Spac
 				{naming && <Name key={naming.id} account={naming} onSave={rename} onCancel={() => setNaming(undefined)} />}
 			</Dialog>
 		</div>
-	);
-}
-
-/** The first letters of a provider, where a logo would be. */
-function Mark({ provider, name }: { provider: string; name: string }) {
-	const logo = logoOf(provider);
-	return (
-		<span className={look.mark} aria-hidden="true">
-			{logo ? <i style={{ maskImage: `url("${logo}")`, WebkitMaskImage: `url("${logo}")` }} /> : name.slice(0, 2)}
-		</span>
 	);
 }
 

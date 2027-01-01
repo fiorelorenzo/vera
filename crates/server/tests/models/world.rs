@@ -391,7 +391,7 @@ impl World {
     /// One model call of a runner, in the wire form of the provider.
     pub async fn ask(&self, server: &Server, token: &str, model: &str) -> reqwest::Response {
         let (provider, _) = model.split_once('/').unwrap();
-        let path = if provider == "anthropic" {
+        let path = if provider.split('~').next() == Some("anthropic") {
             "v1/messages"
         } else {
             "v1/chat/completions"

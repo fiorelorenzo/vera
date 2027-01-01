@@ -1,8 +1,9 @@
-//! The model, as a runner reaches it: its token in, the answer streamed out. The token names providers of one person;
-//! what pays is an account of that person and of nobody else. Taken back, over, its account removed or its provider
-//! switched off, the answer under way ends at once, without the words that close a whole one.
+//! The model, as a runner reaches it: its token in, the answer streamed out. The token of a job opens the accounts of
+//! its chains, that of a person's device the providers it names; what pays is an account of that person and of nobody
+//! else. Taken back, over, its account removed or its provider switched off, the answer under way ends at once,
+//! without the words that close a whole one.
 
-use super::{LARGEST_REQUEST, Models, Running, SENDS_WITHIN, Stop, Unusable};
+use super::{LARGEST_REQUEST, Models, Running, SENDS_WITHIN, Stop, Unusable, owned::resolve};
 use crate::{App, limit::lock};
 use axum::{
     Json,
@@ -22,7 +23,7 @@ use tokio::{
     sync::{broadcast, mpsc},
     time::{self, Instant},
 };
-use vera_database::{Connected, Database, ProviderAccount, SecretId, Thing, TokenId};
+use vera_database::{Connected, Database, ModelReach, ProviderAccount, SecretId, TokenId};
 use vera_protocol::{AccountId, ConversationId, Fault, Notice};
 
 /// What a runner may ask, and nothing else of the account: a model, and the list of them.
@@ -85,13 +86,20 @@ fn unusable(provider: &str, why: Unusable) -> Response {
     }
 }
 
-/// What is told in the conversation of a job when its account cannot answer. A token of no conversation tells nobody.
+/// What is told in the conversation of a job when its account cannot answer and no other takes over. A token of no
+/// conversation tells nobody.
 #[derive(Clone)]
 struct Teller {
     db: Database,
     models: Arc<Models>,
     person: AccountId,
     conversation: Option<ConversationId>,
+    /// The accounts the job's token opens.
+    accounts: Vec<SecretId>,
+    /// The conversation's own chain has a model to pass to.
+    reserved: bool,
+    /// The name the runner asks by, which the conversation says the account by.
+    name: Arc<str>,
 }
 
 impl Teller {
@@ -100,18 +108,28 @@ impl Teller {
             return;
         };
         let told = async {
+            let accounts = self.db.provider_accounts(self.person).await?;
+            let free = accounts.iter().any(|a| {
+                a.id != account
+                    && self.accounts.contains(&a.id)
+                    && !a.held
+                    && self.models.fault(a).is_none()
+            });
+            // Who takes over says it, naming both, once omp has moved.
+            if free || (self.accounts.len() <= 1 && self.reserved) {
+                return Ok(());
+            }
             let notice = Notice::Account {
                 provider: provider.to_owned(),
                 fault,
-                other: self
-                    .models
-                    .other(&self.db, self.person, provider, account)
-                    .await?,
             };
             self.db.notice_once(self.person, conversation, notice).await
         };
         if let Err(error) = told.await {
-            tracing::warn!("a conversation was not told of its account: {error}");
+            tracing::warn!(
+                "a conversation was not told of the account of {}: {error}",
+                self.name
+            );
         }
     }
 }
@@ -173,7 +191,23 @@ fn chosen(
     mine.into_iter().next()
 }
 
+/// The account that answers for `name`, with this token: a job's by the account the name stands for, among those of
+/// its chains; a device's by a provider it names.
+fn answers(
+    models: &Models,
+    reach: &ModelReach,
+    accounts: Vec<ProviderAccount>,
+    name: &str,
+) -> Option<ProviderAccount> {
+    if reach.providers.iter().any(|p| p == name) {
+        return chosen(models, accounts, name);
+    }
+    let account = resolve(&accounts, name)?;
+    (reach.accounts.contains(&account.id) && !models.off(&account.way)).then(|| account.clone())
+}
+
 struct Request {
+    name: Arc<str>,
     method: Method,
     path: String,
     headers: reqwest::header::HeaderMap,
@@ -197,6 +231,7 @@ async fn send(
             actor,
             account.id,
             provider,
+            &request.name,
             credential,
             request.body.clone(),
         )
@@ -436,7 +471,7 @@ fn relay(
 /// The body is read only once the token was good: nobody else can have the server hold one.
 pub async fn model(
     State(app): State<App>,
-    Path((provider, path)): Path<(String, String)>,
+    Path((name, path)): Path<(String, String)>,
     incoming: Incoming,
 ) -> Response {
     let (parts, body) = incoming.into_parts();
@@ -456,12 +491,20 @@ pub async fn model(
     }
     // Heard from before the token is looked at: what is taken back after it is not missed.
     let stops = models.stops.subscribe();
-    let thing = Thing::Provider(provider.clone());
-    let grant = match app.db.token_grant(token, &thing).await {
-        Ok(Some(grant)) => grant,
+    let reach = match app.db.model_reach(token).await {
+        Ok(Some(reach)) => reach,
         Ok(None) => return not_valid(),
         Err(error) => return fault(error),
     };
+    let grant = reach.grant;
+    let provider = name
+        .split_once('~')
+        .map_or(name.as_str(), |(p, _)| p)
+        .to_owned();
+    // A device's token opens the providers it names and nothing else.
+    if reach.accounts.is_empty() && !reach.providers.contains(&provider) {
+        return not_valid();
+    }
     if models.off(&provider) {
         let message = format!("{provider} is switched off on this server");
         return refuse(StatusCode::FORBIDDEN, "permission_error", &message);
@@ -470,15 +513,19 @@ pub async fn model(
         Ok(accounts) => accounts,
         Err(error) => return fault(error),
     };
+    let Some(account) = answers(&models, &reach, accounts, &name) else {
+        let message = format!("no account of {provider} is connected");
+        return refuse(StatusCode::UNAUTHORIZED, "authentication_error", &message);
+    };
+    let name: Arc<str> = name.into();
     let teller = Teller {
         db: app.db.clone(),
         models: models.clone(),
         person: grant.account,
         conversation: grant.conversation,
-    };
-    let Some(account) = chosen(&models, accounts, &provider) else {
-        let message = format!("no account of {provider} is connected");
-        return refuse(StatusCode::UNAUTHORIZED, "authentication_error", &message);
+        accounts: reach.accounts,
+        reserved: reach.reserved,
+        name: name.clone(),
     };
     let running = match models.start(account.id) {
         Ok(running) => running,
@@ -538,6 +585,7 @@ pub async fn model(
         Err(Unread::NoRoom) => return fault("too many requests are being read at once"),
     };
     let request = Request {
+        name,
         method,
         path,
         headers: PASSED
