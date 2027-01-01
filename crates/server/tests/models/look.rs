@@ -557,3 +557,35 @@ async fn a_yes_said_while_leaving_the_team_leaves_none() {
     assert_eq!(kept, 0);
     world.end().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_signed_out_while_it_asks_for_a_token_gets_none() {
+    let world = World::new().await;
+    let sara = world.person("Sara").await;
+    world.connect(&sara, "sara", "anthropic").await;
+    let db = &world.t.db;
+    let space = own(&world, &sara).await;
+
+    // The gate: the session has been checked, and the request stops where it reads the accounts.
+    let mut gate = world.t.place.connect().await.unwrap();
+    let mut held = gate.begin().await.unwrap();
+    sqlx::query("lock table provider_account in access exclusive mode")
+        .execute(&mut *held)
+        .await
+        .unwrap();
+    let body = json!({ "space": space.0 });
+    let asked = world.api(&sara.session, "POST", "/api/models/token", Some(body));
+    let sign_out = async {
+        reached(&world).await;
+        sqlx::query("delete from session where account_id = $1")
+            .bind(sara.account.0)
+            .execute(&mut *held)
+            .await
+            .unwrap();
+        held.commit().await.unwrap();
+    };
+    let ((status, _), ()) = tokio::join!(asked, sign_out);
+    assert_eq!(status, 401);
+    assert!(db.tokens(sara.account).await.unwrap().is_empty());
+    world.end().await;
+}

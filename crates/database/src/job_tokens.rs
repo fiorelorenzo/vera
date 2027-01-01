@@ -400,4 +400,60 @@ mod tests {
         assert!(t.db.token_lasts(sara, id).await.unwrap().is_none());
         t.end().await;
     }
+
+    /// Taking out somebody whose work there holds a token ends that work and them in one go: in two, each would wait
+    /// for the other for good.
+    #[tokio::test]
+    async fn a_member_with_a_yes_and_a_token_is_taken_out_at_once() {
+        let t = Fresh::new().await;
+        let (luca, _) = t.db.open_account("Luca", "luca@example.com").await.unwrap();
+        let (sara, _) = t.db.open_account("Sara", "sara@example.com").await.unwrap();
+        let team = t.db.make_team(luca, "Studio").await.unwrap();
+        t.db.join(team, sara, vera_protocol::Role::Member)
+            .await
+            .unwrap();
+        let look = Look {
+            colour: Colour::Coral,
+            shape: Shape::Circle,
+            mark: Mark::Eyes(Eyes::Two),
+        };
+        let agent = t.db.add_agent(sara, "Elia", &look, None).await.unwrap();
+        let conversation = ConversationId::new();
+        t.db.start_with(sara, conversation, team, "", Reach::Private, Some(agent))
+            .await
+            .unwrap();
+        let (computer, _) = t.db.add_computer(sara, "Portatile").await.unwrap();
+        t.db.give(sara, conversation, computer).await.unwrap();
+        t.db.accept_plan(sara, team).await.unwrap();
+        let (id, _) =
+            t.db.give_job_token(
+                sara,
+                computer,
+                conversation,
+                1,
+                &["anthropic".into()],
+                Duration::from_secs(60),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+
+        tokio::time::timeout(Duration::from_secs(20), t.db.remove(team, sara))
+            .await
+            .expect("taking them out waits for itself")
+            .unwrap();
+        assert!(t.db.token_lasts(sara, id).await.unwrap().is_none());
+        assert!(
+            t.db.spaces(sara)
+                .await
+                .unwrap()
+                .iter()
+                .all(|s| s.id != team)
+        );
+        assert!(
+            t.db.accept_plan(sara, team).await.is_err(),
+            "the yes of somebody outside"
+        );
+        t.end().await;
+    }
 }
