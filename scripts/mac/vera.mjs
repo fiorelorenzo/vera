@@ -266,8 +266,8 @@ today="$data/backups/vera-$(date +%Y-%m-%d).dump"
 if [ ! -f "$today" ] || [ "$1" = now ]; then
 	export PGPASSWORD=${quoted(secrets(cfg).postgres)}
 	until ${quoted(pg(cfg, "pg_isready"))} -q -U postgres -h 127.0.0.1 -p ${cfg.ports.postgres}; do sleep 1; done
-	if ${quoted(pg(cfg, "pg_dump"))} -Fc -h 127.0.0.1 -p ${cfg.ports.postgres} -U postgres -f "$today.part" vera; then
-		mv "$today.part" "$today"
+	if ${quoted(pg(cfg, "pg_dump"))} -Fc -h 127.0.0.1 -p ${cfg.ports.postgres} -U postgres -f "$today.part" vera && mv -f "$today.part" "$today"; then
+		:
 	else
 		rm -f "$today.part"
 		${notify(words.copyFailed)}
