@@ -72,7 +72,23 @@ impl Database {
                 .execute(&mut *tx)
                 .await?;
         }
+        let authors: Vec<Uuid> = match word {
+            None => Vec::new(),
+            Some(_) => {
+                sqlx::query_scalar("select worked_by($1, $2)")
+                    .bind(agent.0)
+                    .bind(space.0)
+                    .fetch_all(&mut *tx)
+                    .await?
+            }
+        };
         tx.commit().await?;
+        // The limit holds from here: what the agent had begun on each person's computer ends in the log, as them.
+        for author in authors {
+            let mut tx = self.seen_by(AccountId(author)).await?;
+            leave(&mut tx, space, Some(agent)).await?;
+            tx.commit().await?;
+        }
         Ok(())
     }
 
@@ -228,15 +244,21 @@ pub(crate) async fn computer(
     Ok((id, token))
 }
 
-/// The conversations of somebody who leaves a team stop being their computer's: what it asked is withdrawn, and words
+/// The conversations of somebody who leaves a team, or those an agent limited there works in, stop being their computer's: what it asked is withdrawn, and words
 /// not read will not be, also if they come back.
-pub(crate) async fn leave(tx: &mut PgConnection, space: SpaceId) -> Result<()> {
+pub(crate) async fn leave(
+    tx: &mut PgConnection,
+    space: SpaceId,
+    agent: Option<AgentId>,
+) -> Result<()> {
     let theirs: Vec<Uuid> = sqlx::query_scalar(
         "select c.id from conversation c join space s on s.id = c.space_id
-         where c.space_id = $1 and s.kind = 'team' and c.author_id = me() and c.agent_id is not null
+         where c.space_id = $1 and c.author_id = me() and c.agent_id is not null
+             and case when $2::uuid is null then s.kind = 'team' else c.agent_id = $2 end
          order by c.id",
     )
     .bind(space.0)
+    .bind(agent.map(|agent| agent.0))
     .fetch_all(&mut *tx)
     .await?;
     for conversation in theirs.into_iter().map(ConversationId) {
@@ -290,6 +312,20 @@ pub(crate) async fn let_go(tx: &mut PgConnection, conversation: ConversationId) 
     .await?;
     for message in in_order(taken) {
         append(tx, conversation, &What::Unread { message }).await?;
+    }
+    // A held message whose removal this computer was asked is removed: nobody else can have it.
+    let removed: Vec<(i64, Uuid)> = sqlx::query_as(
+        r#"update command w set fate = 'removed', held = false, what = null
+           where conversation_id = $1 and held and fate is null and exists (
+               select from command k where k.conversation_id = w.conversation_id and not k.done
+                   and k.what = format('{"do":"take_back","message":"%s"}', w.id))
+           returning seq, id"#,
+    )
+    .bind(conversation.0)
+    .fetch_all(&mut *tx)
+    .await?;
+    for message in in_order(removed) {
+        append(tx, conversation, &What::Removed { message }).await?;
     }
     // Nobody can be asked any more about the words held: they are the server's alone.
     sqlx::query("update command set sent = false where conversation_id = $1 and held")

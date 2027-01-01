@@ -5,6 +5,11 @@
 use super::conversation::{sha256, shortened, visible};
 use vera_protocol::Ask;
 
+/// A text as it may be put on a screen: nothing in it hides, moves the cursor or changes the order it is read in.
+pub fn plain(text: &str) -> String {
+    visible(text)
+}
+
 /// The longest call, input and list of places a permission shows, in bytes.
 const LONGEST: usize = 16 * 1024;
 
@@ -53,12 +58,7 @@ impl Shown<Vec<String>> {
 
 /// A yes or a no to a call of a tool. What is allowed is its `input`, which the step holds whole and can be opened:
 /// omp's `title` may leave out anything. A call that was never seen has none, and can only be refused.
-pub(super) fn call(
-    step: Option<String>,
-    title: &str,
-    input: Option<&str>,
-    for_session: bool,
-) -> Ask {
+pub fn call(step: Option<String>, title: &str, input: Option<&str>, for_session: bool) -> Ask {
     let input = input.map(Shown::text);
     let cut = match &input {
         Some(input) if input.complete() => None,
@@ -77,7 +77,7 @@ pub(super) fn call(
 
 /// A yes or a no, for one call, to a tool reaching outside its job. Nothing else holds these places: when they are not
 /// all shown, as they are, the call can only be refused.
-pub(super) fn outside(tool: &str, reaches: &[String]) -> Ask {
+pub fn outside(tool: &str, reaches: &[String]) -> Ask {
     let tool = Shown::text(tool);
     let reaches = Shown::list(reaches);
     let cut = (!tool.complete() || !reaches.complete()).then(String::new);
