@@ -83,6 +83,13 @@ pub fn pays_with_own_account(space: SpaceKind) -> bool {
     space == SpaceKind::Personal
 }
 
+/// Whether words may be answered on the model accounts of whoever the agent works for: only words that person wrote.
+/// A conversation shared with a team never spends one person's plan on the team's words, so what anybody else writes
+/// there does not reach the agent (`docs/experience.md`, Who pays).
+pub fn answered_on_own_account(who: Who) -> bool {
+    who.author && who.agent.is_none()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -247,5 +254,17 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn only_the_words_of_who_the_agent_works_for_are_answered_on_their_own_accounts() {
+        let theirs = who(Role::Member, true, true);
+        assert!(answered_on_own_account(theirs));
+        // A colleague in a conversation the team sees, or an agent writing for its person, spends nobody's plan.
+        assert!(!answered_on_own_account(who(Role::Member, false, true)));
+        assert!(!answered_on_own_account(Who {
+            agent: Some(Limit::AsPerson),
+            ..theirs
+        }));
     }
 }

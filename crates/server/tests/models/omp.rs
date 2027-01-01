@@ -1,51 +1,197 @@
-//! The real omp in the wall, answering with a person's plan through the server. `VERA_OMP` names the omp of the pinned
-//! version: without it this does nothing, except in `ci`, where it fails.
+//! The real omp in the wall, on a computer of each of two people, answering with their own plans through the server.
+//! `VERA_OMP` names the omp of the pinned version: without it this does nothing, except in `ci`, where it fails. It
+//! runs the `vera-runner` built beside `vera-server`: `cargo test --workspace` builds both.
 
-use crate::world::World;
+use crate::world::{Person, World};
+use sqlx::ConnectOptions;
 use std::{
+    io::{BufRead, BufReader},
     path::{Path, PathBuf},
-    time::Duration,
+    process::{Child, Command, Stdio},
+    time::{Duration, Instant},
 };
 use tokio::time;
-use vera_protocol::ConversationId;
-use vera_runner::{Approval, Config, Engine, Event, Job, Walls, model_listing};
+use vera_protocol::{
+    Colour, ConversationId, Ending, Eyes, Look, Mark, MessageId, Notice, Reach, Shape, SpaceKind,
+    What,
+};
 
-/// The runner's program, which is the helper of the wall on Linux: built beside the server's.
-fn helper() -> PathBuf {
-    let runner = Path::new(env!("CARGO_BIN_EXE_vera-server")).with_file_name("vera-runner");
-    assert!(
-        !cfg!(target_os = "linux") || runner.is_file(),
-        "no {}: build the workspace first",
-        runner.display()
-    );
-    runner
+const PATIENCE: Duration = Duration::from_secs(60);
+
+/// A computer of a person, with its runner.
+struct Computer {
+    root: PathBuf,
+    runner: Child,
 }
 
-fn holds(folder: &Path, words: &[&str]) -> Vec<PathBuf> {
-    let mut found = Vec::new();
-    let Ok(entries) = std::fs::read_dir(folder) else {
-        return found;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        match entry.file_type() {
-            Ok(kind) if kind.is_dir() => found.extend(holds(&path, words)),
-            Ok(kind) if kind.is_file() => {
-                let bytes = std::fs::read(&path).unwrap_or_default();
-                let has = |word: &&str| bytes.windows(word.len()).any(|w| w == word.as_bytes());
-                if words.iter().any(has) {
-                    found.push(path);
-                }
+impl Computer {
+    async fn new(world: &World, person: &Person, omp: &Path) -> Self {
+        let program = Path::new(env!("CARGO_BIN_EXE_vera-server")).with_file_name("vera-runner");
+        assert!(
+            program.is_file(),
+            "no {}: build the workspace first",
+            program.display()
+        );
+        let (_, token) = world
+            .t
+            .db
+            .add_computer(person.account, "Portatile")
+            .await
+            .unwrap();
+        let root = std::env::temp_dir().join(format!("vera-models-job-{}", uuid::Uuid::new_v4()));
+        let (data, folder) = (root.join("data"), root.join("project"));
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::create_dir_all(&folder).unwrap();
+        let (data, folder) = (data.canonicalize().unwrap(), folder.canonicalize().unwrap());
+        let mut runner = Command::new(program)
+            .arg("run")
+            .args(["--omp".as_ref(), omp.as_os_str()])
+            .args(["--server", &format!("http://{}", world.server.address)])
+            .args(["--data".as_ref(), data.as_os_str()])
+            .args(["--folder".as_ref(), folder.as_os_str()])
+            .args(["--tools", "read", "--approval", "always"])
+            .env("NO_COLOR", "1")
+            .env("RUST_LOG", "info")
+            .stdin(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        // The token of the computer, on its first line.
+        std::io::Write::write_all(
+            runner.stdin.as_mut().unwrap(),
+            format!("{token}\n").as_bytes(),
+        )
+        .unwrap();
+        let lines = BufReader::new(runner.stderr.take().unwrap()).lines();
+        std::thread::spawn(move || {
+            for line in lines.map_while(Result::ok) {
+                eprintln!("runner: {line}");
             }
-            _ => {}
-        }
+        });
+        Self { root, runner }
     }
-    found
+
+    /// Whether anything the runner keeps on disk holds `words`.
+    fn keeps(&self, words: &str) -> bool {
+        fn within(folder: &Path, words: &[u8]) -> bool {
+            let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+            entries.map(|entry| entry.path()).any(|path| {
+                if path.is_symlink() {
+                    false
+                } else if path.is_dir() {
+                    within(&path, words)
+                } else {
+                    let bytes = std::fs::read(&path).unwrap_or_default();
+                    bytes.windows(words.len()).any(|w| w == words)
+                }
+            })
+        }
+        within(&self.root, words.as_bytes())
+    }
+}
+
+impl Drop for Computer {
+    fn drop(&mut self) {
+        let _ = self.runner.kill();
+        let _ = self.runner.wait();
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+/// The person starts a conversation with an agent of theirs and says `text` to it.
+async fn say(world: &World, person: &Person, text: &str, model: Option<&str>) -> ConversationId {
+    let db = &world.t.db;
+    let look = Look {
+        colour: Colour::Coral,
+        shape: Shape::Circle,
+        mark: Mark::Eyes(Eyes::Two),
+    };
+    let agent = db
+        .add_agent(person.account, "Elia", &look, None)
+        .await
+        .unwrap();
+    if let Some(model) = model {
+        sqlx::query("update agent set model = $2 where id = $1")
+            .bind(agent.0)
+            .bind(model)
+            .execute(&mut world.t.place.connect().await.unwrap())
+            .await
+            .unwrap();
+    }
+    let spaces = db.spaces(person.account).await.unwrap();
+    let own = spaces
+        .iter()
+        .find(|s| s.kind == SpaceKind::Personal)
+        .unwrap();
+    let conversation = ConversationId::new();
+    db.start_with(
+        person.account,
+        conversation,
+        own.id,
+        "Il catalogo",
+        Reach::Private,
+        Some(agent),
+    )
+    .await
+    .unwrap();
+    db.say(person.account, conversation, MessageId::new(), text)
+        .await
+        .unwrap();
+    conversation
+}
+
+/// What happened in the conversation, once `done` holds of it.
+async fn until(
+    world: &World,
+    person: &Person,
+    conversation: ConversationId,
+    done: impl Fn(&[What]) -> bool,
+) -> Vec<What> {
+    let end = Instant::now() + PATIENCE;
+    loop {
+        let page = world
+            .t
+            .db
+            .read(person.account, conversation, 0)
+            .await
+            .unwrap();
+        let events: Vec<What> = page.events.into_iter().map(|event| event.what).collect();
+        if done(&events) {
+            return events;
+        }
+        assert!(Instant::now() < end, "never: {events:#?}");
+        time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+fn turned(events: &[What]) -> bool {
+    events.iter().any(|e| matches!(e, What::Turn { .. }))
+}
+
+/// The turn ended well, and the agent said the words of the stand-in for `name`'s account.
+fn answered(events: &[What], name: &str) {
+    let hello = format!("hello from {name}");
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, What::Ended { text, .. } if text.starts_with(&hello))),
+        "{events:#?}"
+    );
+    assert!(
+        events.iter().any(|e| matches!(
+            e,
+            What::Turn {
+                ending: Ending::Done,
+                ..
+            }
+        )),
+        "{events:#?}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_real_omp_in_the_wall_answers_with_the_persons_plan_and_holds_no_key_to_it() {
-    let Some(omp) = std::env::var_os("VERA_OMP") else {
+async fn two_computers_answer_with_their_own_persons_plan_past_the_end_of_a_token() {
+    let Some(omp) = std::env::var_os("VERA_OMP").map(PathBuf::from) else {
         assert!(
             std::env::var_os("CI").is_none(),
             "VERA_OMP is not set: ci has to try omp through the server"
@@ -53,94 +199,72 @@ async fn a_real_omp_in_the_wall_answers_with_the_persons_plan_and_holds_no_key_t
         eprintln!("skipped: VERA_OMP does not name the pinned omp");
         return;
     };
-    let world = World::new().await;
-    let sara = world.person("Sara").await;
-    let account = world.connect(&sara, "sara", "anthropic").await;
-    let model = world.model(&sara, &account, "haiku").await;
+    // A token that holds a few seconds, unless the server keeps it going.
+    let world = World::with(&[("VERA_MODEL_TOKEN_SECONDS", "4")]).await;
+    let (sara, luca) = (world.person("Sara").await, world.person("Luca").await);
+    world.connect(&sara, "sara", "anthropic").await;
+    let (saras, lucas) = (
+        Computer::new(&world, &sara, &omp).await,
+        Computer::new(&world, &luca, &omp).await,
+    );
 
-    // What the runner does: a token from the server, and the models of the job from it.
-    let given = world.token(&sara).await;
-    let token = given["token"].as_str().unwrap();
-    let server = format!("http://{}", world.server.address);
-    let models = model_listing(&server, &given.to_string()).unwrap().unwrap();
-
-    let root = std::env::temp_dir().join(format!("vera-models-job-{}", uuid::Uuid::new_v4()));
-    let (data, folder) = (root.join("data"), root.join("project"));
-    std::fs::create_dir_all(&data).unwrap();
-    std::fs::create_dir_all(&folder).unwrap();
-    let (data, folder) = (data.canonicalize().unwrap(), folder.canonicalize().unwrap());
-    let (engine, mut happened) = Engine::start(Config {
-        omp: omp.into(),
-        data: data.clone(),
-        idle: Duration::from_secs(120),
-        walls: Walls::System {
-            helper: helper(),
-            reads: Vec::new(),
-        },
-    })
-    .await
-    .unwrap();
-    if std::env::var_os("VERA_REQUIRE_WALL").is_some() {
-        assert!(engine.missing().is_none(), "{:?}", engine.missing());
-    }
-    let job = Job {
-        folder,
-        settings: None,
-        models: Some(models),
-        model: Some(model.clone()),
-        tools: vec!["read".into()],
-        reach: Vec::new(),
-        branch: None,
-        in_place: false,
-        approval: Approval::Always,
+    // Luca has no account: he is told, once, and his words wait for one.
+    let waiting = say(&world, &luca, "Say hello", None).await;
+    let told = |events: &[What]| {
+        events.iter().any(|e| {
+            matches!(
+                e,
+                What::Notice {
+                    notice: Notice::NoAccount
+                }
+            )
+        })
     };
-    let conversation = ConversationId::new();
-    engine
-        .say(sara.account, conversation, &job, "Say hello")
-        .await
-        .unwrap();
-    let mut said = Vec::new();
-    loop {
-        let next = time::timeout(Duration::from_secs(120), happened.recv());
-        match next.await.expect("no end of the turn").unwrap().event {
-            Event::Settled(turn) => {
-                assert_eq!(turn.model.as_deref(), Some(model.as_str()), "{said:?}");
-                break;
-            }
-            event => said.push(event),
-        }
-    }
-    assert!(
-        said.contains(&Event::Said("hello from sara".into())),
-        "{said:?}"
-    );
-    let bearer = world.bearers().await.pop().unwrap();
+    until(&world, &luca, waiting, told).await;
+    world.connect(&luca, "luca", "anthropic").await;
+    let events = until(&world, &luca, waiting, turned).await;
+    answered(&events, "luca");
+    let notices = events
+        .iter()
+        .filter(|e| matches!(e, What::Notice { .. }))
+        .count();
+    assert_eq!(notices, 1, "{events:#?}");
 
-    // The person's access is nowhere on the runner's computer. Its token is only in what the runner itself
-    // remembers of the job, which the wall keeps from the session.
-    assert_eq!(holds(&data, &[&bearer]), Vec::<PathBuf>::new());
-    let holding = holds(&data, &[token]);
+    // Sara's agent has a model of its own, and her answer takes far longer than her token holds.
+    let account = world.accounts(&sara).await[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let chosen = world.model(&sara, &account, "haiku").await;
+    // Silent for longer than many looks take, before the first word.
+    world
+        .set(serde_json::json!({ "thinkMs": 7000, "slowMs": 10_000 }))
+        .await;
+    let started = Instant::now();
+    let long = say(&world, &sara, "Tell me at length", Some(&chosen)).await;
+    let events = until(&world, &sara, long, turned).await;
     assert!(
-        holding.iter().all(|file| file.ends_with("journal.json")),
-        "{holding:?}"
+        started.elapsed() > Duration::from_secs(9),
+        "the answer was not long"
     );
-    // Taken back, the job asks nothing more.
-    let calls = world.bearers().await.len();
-    let path = format!("/api/models/tokens/{}", given["id"].as_str().unwrap());
-    let (status, _) = world.api(&sara.session, "DELETE", &path, None).await;
-    assert_eq!(status, 204);
-    engine
-        .say(sara.account, conversation, &job, "Say hello again")
-        .await
-        .unwrap();
-    loop {
-        let next = time::timeout(Duration::from_secs(120), happened.recv());
-        if let Event::Settled(_) = next.await.expect("no end of the turn").unwrap().event {
-            break;
+    answered(&events, "sara");
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, What::Turn { model: Some(model), .. } if *model == chosen)),
+        "not the model of the agent: {events:#?}"
+    );
+
+    // Each computer was answered with its own person's plan, and keeps no token on disk.
+    let bearers = world.bearers().await;
+    assert_eq!(bearers.len(), 2, "a cut answer is asked again: {bearers:?}");
+    for computer in [&saras, &lucas] {
+        assert!(!computer.keeps("vera_run_"));
+        for bearer in &bearers {
+            assert!(!computer.keeps(bearer));
         }
     }
-    assert_eq!(world.bearers().await.len(), calls);
-    engine.shutdown().await;
-    let _ = std::fs::remove_dir_all(&root);
+
+    drop((saras, lucas));
     world.end().await;
 }

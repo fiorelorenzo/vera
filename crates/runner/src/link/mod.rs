@@ -6,7 +6,7 @@ pub mod consent;
 mod conversation;
 
 use crate::{Config, Engine, Error, Happened, Job};
-use conversation::{Conversation, In};
+use conversation::{Accounts, Conversation, In};
 use futures_util::{SinkExt, StreamExt};
 use std::{
     collections::HashMap,
@@ -32,7 +32,7 @@ use tokio_tungstenite::{
 use vera_omp::Event;
 use vera_protocol::{
     AccountId, ConversationId, Ending, Machine, Missing, Update, VERSION,
-    runner::{FromRunner, ToRunner},
+    runner::{FromRunner, Hold, Models, ToRunner},
 };
 
 /// The server is asked for a sign of life this often, and the line given up when none has come for longer.
@@ -132,6 +132,8 @@ enum FromLine {
 /// The conversations of the computer and their tasks.
 struct Conversations {
     engine: Engine,
+    /// Where the server is, as the models of a job name it.
+    server: String,
     job: Job,
     books: PathBuf,
     out: Out,
@@ -160,6 +162,27 @@ impl Conversations {
         let _ = to.send(what);
     }
 
+    /// The accounts the server gave a conversation: its token is held in memory, the rest goes with its job.
+    fn accounts(&mut self, conversation: ConversationId, models: Models) {
+        let listing = models.token.map(|token| {
+            self.engine.hold_token(conversation, &token);
+            crate::models::listing(&self.server, &models.providers)
+        });
+        let accounts = Accounts {
+            listing,
+            model: models.model,
+        };
+        self.tell(conversation, In::Accounts(accounts));
+    }
+
+    /// What is given is heard with its accounts first: nothing starts without them.
+    fn held(&mut self, mut hold: Hold) {
+        if let Some(models) = hold.models.take() {
+            self.accounts(hold.conversation, models);
+        }
+        self.tell(hold.conversation, In::Held(hold));
+    }
+
     async fn hear(&mut self, said: ToRunner) -> Result<(), Failed> {
         match said {
             ToRunner::Welcome { account, holds, .. } => {
@@ -177,10 +200,15 @@ impl Conversations {
                     }
                 }
                 for hold in holds {
-                    self.tell(hold.conversation, In::Held(hold));
+                    self.held(hold);
                 }
             }
-            ToRunner::Give { hold } => self.tell(hold.conversation, In::Held(hold)),
+            ToRunner::Give { hold } => self.held(hold),
+            ToRunner::Models {
+                conversation,
+                models,
+                ..
+            } => self.accounts(conversation, models),
             ToRunner::Order {
                 conversation,
                 lease,
@@ -244,6 +272,7 @@ pub async fn run(link: Link, stop: impl Future<Output = ()>) -> Result<(), Faile
     let out = Out::default();
     let mut conversations = Conversations {
         engine,
+        server: link.server.trim_end_matches('/').to_owned(),
         job: link.job,
         books,
         out: out.clone(),

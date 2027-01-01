@@ -2,7 +2,7 @@
 
 use crate::{Database, Error, Result, may, words::Word};
 use sqlx::{PgConnection, types::Uuid};
-use vera_domain::access::{Action, Limit, Who};
+use vera_domain::access::{self, Action, Limit, Who};
 use vera_protocol::{
     AccountId, ActionId, Agent, AgentId, Author, ConversationId, Ending, Event, LONGEST_MESSAGE,
     LONGEST_TITLE, MessageId, Piece, Reach, Refusal, Role, SpaceId, Summary, What, runner::Order,
@@ -41,6 +41,11 @@ impl Standing {
     /// The person of the transaction started it: its agent works on their computer and they answer for it.
     pub(crate) fn author(&self) -> bool {
         self.who.author
+    }
+
+    /// See [`access::answered_on_own_account`].
+    pub(crate) fn answered(&self) -> bool {
+        access::answered_on_own_account(self.who)
     }
 }
 
@@ -562,7 +567,7 @@ impl Database {
         let n = append(&mut tx, conversation, &said).await?;
         // The agent works with its author's computer and accounts: nobody else's words reach it.
         if talk.agent.is_some() {
-            if talk.author() {
+            if talk.answered() {
                 let text = text.into();
                 let order = match later {
                     true => Order::Queue { message, text },

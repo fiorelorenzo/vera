@@ -1,33 +1,47 @@
-//! The models of a job: its person's connected accounts, as the server gave them to this runner. omp is told to ask
-//! the server for each provider, in its own protocol and with the server's token; the wall keeps both from the
-//! session, which holds only a token of the runner's proxy.
+//! The models of a job: its person's connected accounts, reached through the server. omp is told to ask the server
+//! for each provider, in its own protocol; the token that opens them is the server's to change while the job works, so
+//! it is not part of the job. The runner holds it in memory and puts it in on the way out of the wall.
 
-use serde::Deserialize;
 use serde_json::{Map, json};
+use std::sync::{Arc, Mutex, PoisonError};
 
-/// What the server answers at `POST /api/models/token`.
-#[derive(Deserialize)]
-struct Given {
-    token: Option<String>,
-    providers: Vec<String>,
+/// In the listing of a job, the key that is the conversation's token of the moment.
+pub(crate) const HELD: &str = "the token of this conversation";
+
+/// The token of one conversation, as it is now.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Held(Arc<Mutex<String>>);
+
+impl Held {
+    pub(crate) fn set(&self, token: &str) {
+        token.clone_into(&mut self.0.lock().unwrap_or_else(PoisonError::into_inner));
+    }
+
+    pub(crate) fn now(&self) -> String {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
 }
 
-/// [`crate::Job::models`] for `answer`, the server's answer to `POST /api/models/token`, with `server` the address the
-/// runner reaches it at. Nothing when the person has no account connected: omp then has none but its own.
-///
-/// The listing holds the token, so the same answer gives the same listing: a job goes on in its process until it is
-/// given another token.
-pub fn listing(server: &str, answer: &str) -> Result<Option<String>, serde_json::Error> {
-    let Given { token, providers } = serde_json::from_str(answer)?;
-    let Some(token) = token else { return Ok(None) };
+impl PartialEq for Held {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+/// [`crate::Job::models`] for these providers of the server at `server`, each answered with the token given for the
+/// conversation with [`crate::Engine::hold_token`].
+pub fn listing(server: &str, providers: &[String]) -> String {
     let server = server.trim_end_matches('/');
     let providers: Map<_, _> = providers
-        .into_iter()
+        .iter()
         .map(|provider| {
             let at = format!("{server}/model/{provider}");
-            let told = json!({ "baseUrl": at, "apiKey": token, "transport": "pi-native" });
-            (provider, told)
+            let told = json!({ "baseUrl": at, "apiKey": HELD, "transport": "pi-native" });
+            (provider.clone(), told)
         })
         .collect();
-    Ok(Some(json!({ "providers": providers }).to_string()))
+    json!({ "providers": providers }).to_string()
 }

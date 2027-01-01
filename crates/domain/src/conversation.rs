@@ -284,7 +284,11 @@ impl Conversation {
                 pending.removing = false;
             }
             What::Removing { message } => self.pending_of(message).removing = true,
-            What::Held { message } => self.pending_of(message).held = true,
+            What::Held { message } => {
+                let pending = self.pending_of(message);
+                pending.held = true;
+                pending.removing = false;
+            }
             What::Aside { message } => self.aside.push(message),
             What::Heard { message } => self.pending.retain(|p| p.message != message),
             What::Removed { message } => {

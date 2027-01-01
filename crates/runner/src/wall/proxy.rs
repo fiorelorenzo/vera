@@ -6,6 +6,7 @@
 //! model is in anything a job can read.
 
 use super::rules::Rules;
+use crate::models::{self, Held};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::Value;
 use std::{io, net::SocketAddr, sync::Arc, time::Duration};
@@ -41,8 +42,24 @@ pub(crate) struct Route {
     /// The `Host` of its requests.
     authority: String,
     path: String,
-    key: Option<String>,
+    key: Option<Key>,
     headers: Vec<(String, String)>,
+}
+
+/// What opens a model service: written in the listing, or the token of the conversation, as it is when asked.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Key {
+    Written(String),
+    Held(Held),
+}
+
+impl Key {
+    fn now(&self) -> String {
+        match self {
+            Self::Written(key) => key.clone(),
+            Self::Held(held) => held.now(),
+        }
+    }
 }
 
 /// Puts the runner between the session and every model service of `listing`, omp's `models.yml` written as JSON. Each
@@ -51,6 +68,7 @@ pub(crate) fn behind(
     listing: &str,
     base: &str,
     token: &str,
+    held: &Held,
 ) -> Result<(String, Vec<Route>), String> {
     let mut listing: Value = serde_json::from_str(listing)
         .map_err(|e| format!("the models of the job are not written as JSON: {e}"))?;
@@ -85,7 +103,10 @@ pub(crate) fn behind(
         let mut route = route(address)
             .ok_or_else(|| format!("{address} is not an address of a model service"))?;
         if let Some(key) = provider.remove("apiKey") {
-            route.key = Some(key.as_str().ok_or("a key is not a string")?.to_owned());
+            route.key = Some(match key.as_str().ok_or("a key is not a string")? {
+                models::HELD => Key::Held(held.clone()),
+                written => Key::Written(written.to_owned()),
+            });
             provider.insert("apiKey".into(), token.into());
         }
         if let Some(headers) = provider.remove("headers") {
@@ -411,7 +432,8 @@ async fn forward<S: AsyncRead + AsyncWrite + Unpin + Send>(
     // The answer is read for the key on its way back, so it must come as it is.
     head.headers
         .push(("accept-encoding".into(), "identity".into()));
-    if let Some(key) = &route.key {
+    let key = route.key.as_ref().map(Key::now);
+    if let Some(key) = &key {
         // The key goes where a provider takes it and nowhere else: put anywhere else the token was, a service that
         // repeats it, cut or changed, would hand the key to the job.
         for (name, value) in &mut head.headers {
@@ -428,9 +450,7 @@ async fn forward<S: AsyncRead + AsyncWrite + Unpin + Send>(
     head.headers.extend(route.headers.iter().cloned());
     head.first = format!("{method} {target} {version}");
     let scrub = Scrub::new(
-        route
-            .key
-            .iter()
+        key.iter()
             .chain(route.headers.iter().map(|(_, value)| value)),
     );
     let Ok(addresses) = tokio::net::lookup_host((route.host.as_str(), route.port)).await else {
@@ -814,7 +834,13 @@ mod tests {
         let listing = format!(
             r#"{{"providers":{{"one":{{"baseUrl":"http://127.0.0.1:{service}/v1","apiKey":"{key}","headers":{{"x-team":"a-team-secret"}}}}}}}}"#
         );
-        let (given, routes) = behind(&listing, "http://127.0.0.1:1/m/tok3n", "tok3n").unwrap();
+        let (given, routes) = behind(
+            &listing,
+            "http://127.0.0.1:1/m/tok3n",
+            "tok3n",
+            &Held::default(),
+        )
+        .unwrap();
         assert!(
             !given.contains(key)
                 && !given.contains("a-team-secret")
@@ -949,7 +975,7 @@ mod tests {
             r#"{"providers":{"one":{"baseUrl":"http://a","modelOverrides":{"m":{"headers":{}}}}}}"#,
         ] {
             assert!(
-                behind(listing, "http://127.0.0.1:1", "t").is_err(),
+                behind(listing, "http://127.0.0.1:1", "t", &Held::default()).is_err(),
                 "{listing}"
             );
         }

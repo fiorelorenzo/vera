@@ -11,6 +11,7 @@ mod kit;
 #[path = "../../../database/tests/it/fresh.rs"]
 mod fresh;
 
+mod look;
 mod omp;
 mod world;
 
@@ -22,7 +23,9 @@ use tokio::{
     net::{TcpListener, TcpStream},
     time,
 };
-use vera_protocol::SpaceKind;
+use vera_protocol::{
+    Colour, ConversationId, Eyes, Fault, Look, Mark, Notice, Reach, Shape, SpaceKind, What,
+};
 use world::{Person, World, drain};
 
 /// A desktop app that listens where the provider sends the browser back, and hands the address over.
@@ -997,5 +1000,108 @@ async fn a_renewal_runs_to_its_end_when_whoever_asked_has_left() {
         "the new token was not written"
     );
     assert_eq!(world.accounts(&sara).await[0]["state"], "ok");
+    world.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_whose_account_cannot_answer_says_so_in_its_conversation() {
+    let world = World::new().await;
+    let sara = world.person("Sara").await;
+    // Two accounts of one provider.
+    let first = world.connect(&sara, "sara", "anthropic").await;
+    world.connect(&sara, "sara-work", "anthropic").await;
+    let model = world.model(&sara, &first, "haiku").await;
+
+    let db = &world.t.db;
+    let look = Look {
+        colour: Colour::Coral,
+        shape: Shape::Circle,
+        mark: Mark::Eyes(Eyes::Two),
+    };
+    let agent = db
+        .add_agent(sara.account, "Elia", &look, None)
+        .await
+        .unwrap();
+    let spaces = db.spaces(sara.account).await.unwrap();
+    let own = spaces
+        .iter()
+        .find(|s| s.kind == SpaceKind::Personal)
+        .unwrap();
+    let conversation = ConversationId::new();
+    db.start_with(
+        sara.account,
+        conversation,
+        own.id,
+        "",
+        Reach::Private,
+        Some(agent),
+    )
+    .await
+    .unwrap();
+    let (computer, _) = db.add_computer(sara.account, "Portatile").await.unwrap();
+    db.give(sara.account, conversation, computer).await.unwrap();
+    let (_, token) = db
+        .give_job_token(
+            sara.account,
+            computer,
+            conversation,
+            &["anthropic".into()],
+            Duration::from_secs(600),
+        )
+        .await
+        .unwrap();
+    let token = token.expose();
+    let notices = || async {
+        let page = db.read(sara.account, conversation, 0).await.unwrap();
+        page.events
+            .into_iter()
+            .filter_map(|event| match event.what {
+                What::Notice { notice } => Some(notice),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let limited = |notice: &Notice| match notice {
+        Notice::Account {
+            provider,
+            fault: Fault::Limited { back_at: Some(_) },
+            other,
+        } => (provider == "anthropic").then_some(*other),
+        _ => None,
+    };
+
+    // The first reaches its limit: the other one of hers goes on.
+    world.set(json!({ "limited": true })).await;
+    assert_eq!(world.answered(token, &model).await.0, 429);
+    assert_eq!(limited(&notices().await[0]), Some(true));
+    // And then that one too.
+    assert_eq!(world.answered(token, &model).await.0, 429);
+    assert_eq!(limited(&notices().await[1]), Some(false));
+    // Refused again before either is back: said already.
+    assert_eq!(world.answered(token, &model).await.0, 429);
+    assert_eq!(notices().await.len(), 2, "{:?}", notices().await);
+
+    // Removed in the middle of an answer.
+    world.set(json!({ "limited": false, "slowMs": 8000 })).await;
+    sqlx::query("update provider_account set limited_until = null")
+        .execute(&mut world.t.place.connect().await.unwrap())
+        .await
+        .unwrap();
+    let answer = running(&world, token, &model).await;
+    let removed = Instant::now();
+    let path = format!("/api/models/accounts/{first}");
+    let (status, _) = world.api(&sara.session, "DELETE", &path, None).await;
+    assert_eq!(status, 204);
+    cut(answer, removed, Duration::from_millis(1500)).await;
+    let end = Instant::now() + Duration::from_secs(10);
+    let gone = Notice::Account {
+        provider: "anthropic".into(),
+        fault: Fault::Removed,
+        other: true,
+    };
+    while !notices().await.contains(&gone) {
+        assert!(Instant::now() < end, "{:?}", notices().await);
+        time::sleep(Duration::from_millis(100)).await;
+    }
     world.end().await;
 }

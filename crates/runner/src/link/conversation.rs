@@ -6,7 +6,7 @@ use super::{
     book::{Asking, Book, Verdict, Whole, Word, hashed, step_name},
     consent,
 };
-use crate::{Approval, Engine, Event, Job};
+use crate::{Approval, Engine, Event, Job, journal::told_by};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, VecDeque},
@@ -40,8 +40,17 @@ const DELIVER_AGAIN: Duration = Duration::from_millis(300);
 const FILES_A_NOTICE: usize = 100;
 const LONGEST_PATH: usize = 1024;
 
+/// The accounts of the conversation's person, as the server gave them.
+pub(super) struct Accounts {
+    /// The models of a job, see [`crate::model_listing`]. Nothing when no account can answer: words wait.
+    pub listing: Option<String>,
+    pub model: Option<String>,
+}
+
 /// What reaches a conversation.
 pub(super) enum In {
+    /// Nothing is sent when the server has no accounts: then the jobs use what this computer was set up with.
+    Accounts(Accounts),
     /// The server says that it is this computer's, on a new connection or just now.
     Held(Hold),
     /// It is not any more.
@@ -82,6 +91,10 @@ pub(super) struct Conversation {
     id: ConversationId,
     /// How jobs run on this computer.
     job: Job,
+    /// The accounts of its person, when the server has any.
+    accounts: Option<Accounts>,
+    /// Words that wait for an account that can answer them, as the server asked them.
+    waiting: Vec<(ActionId, Order)>,
     books: PathBuf,
     out: Out,
     book: Book,
@@ -97,6 +110,12 @@ pub(super) struct Conversation {
     shared: bool,
     /// What was left to do has been taken up.
     started: bool,
+    /// The journal holds work cut short, which is still to be taken up.
+    left: bool,
+    /// A turn is over and what runs behind it has not been looked at.
+    unlooked: bool,
+    /// Whether there is something to do, as last said on this connection.
+    told_busy: Option<bool>,
     /// The last report put on the line.
     sent: i64,
     /// A part of a whole is on its way.
@@ -134,6 +153,8 @@ impl Conversation {
             person,
             id,
             job,
+            accounts: None,
+            waiting: Vec::new(),
             books,
             out,
             book: read.unwrap_or_default(),
@@ -143,6 +164,9 @@ impl Conversation {
             hold: None,
             shared: false,
             started: false,
+            left: false,
+            unlooked: false,
+            told_busy: None,
             sent: 0,
             storing: false,
             gathered: Instant::now(),
@@ -199,6 +223,7 @@ impl Conversation {
 
     async fn take(&mut self, got: In, waiting: &VecDeque<In>) {
         match got {
+            In::Accounts(accounts) => self.accounts(accounts, waiting).await,
             In::Held(hold) => self.held(hold).await,
             In::Lost => self.lost().await,
             In::Order { lease, order, what } => self.order(lease, order, what, waiting).await,
@@ -270,6 +295,7 @@ impl Conversation {
         self.storing = false;
         self.text.sent = 0;
         self.progress_sent = None;
+        self.told_busy = None;
         self.changed = true;
         self.shared = hold.shared;
         // A stop asked while this computer was away, for work it has not ended: before anything is taken up again.
@@ -279,13 +305,13 @@ impl Conversation {
             return;
         }
         self.started = true;
+        self.forget_never_given();
         // Read only when something may be missing: a conversation at rest costs nothing at a start.
-        let unfinished = self.left_open()
-            || !self.book.words.is_empty()
-            || self
-                .engine
-                .is_unfinished(self.person, self.id)
-                .unwrap_or(true);
+        self.left = self
+            .engine
+            .is_unfinished(self.person, self.id)
+            .unwrap_or(true);
+        let unfinished = self.left_open() || !self.book.words.is_empty() || self.left;
         if !self.known || unfinished {
             match self.engine.saved(self.person, self.id) {
                 Ok(saved) if self.known => self.reconcile(&saved),
@@ -300,6 +326,13 @@ impl Conversation {
         if stop {
             self.stop().await;
         }
+        if !self.waits_for_account() {
+            self.take_up_left().await;
+        }
+        self.look = Some(Instant::now() + LOOK_EVERY);
+    }
+
+    async fn take_up_left(&mut self) {
         let job = self.job();
         if let Err(error) = self
             .engine
@@ -308,7 +341,55 @@ impl Conversation {
         {
             tracing::warn!("{}: {error}", self.id.0);
         }
-        self.look = Some(Instant::now() + LOOK_EVERY);
+        // Still so when the work was taken up; no more when there was none after all.
+        self.left = self
+            .engine
+            .is_unfinished(self.person, self.id)
+            .unwrap_or(false);
+    }
+
+    /// Whether there is something to do, which a model may be asked for: see `FromRunner::Busy`.
+    fn busy(&self) -> bool {
+        !self.waiting.is_empty()
+            || !self.book.words.is_empty()
+            || !self.book.requests.is_empty()
+            || self.progress.working
+            || !self.progress.helpers.is_empty()
+            || self.left
+            || self.unlooked
+            || self.book.underway
+            || self.book.open.is_some()
+            || self
+                .book
+                .helpers
+                .values()
+                .any(|state| *state == HelperState::Working)
+            // A command left running that wakes nobody, such as a server, asks no model.
+            || self.book.behind.iter().any(|running| running.wakes)
+    }
+
+    fn waits_for_account(&self) -> bool {
+        self.accounts
+            .as_ref()
+            .is_some_and(|accounts| accounts.listing.is_none())
+    }
+
+    /// With an account again, what waited goes on: the work left over first, then the words.
+    async fn accounts(&mut self, accounts: Accounts, later: &VecDeque<In>) {
+        let waited = self.waits_for_account();
+        self.accounts = Some(accounts);
+        if !waited || self.waits_for_account() {
+            return;
+        }
+        if self.started {
+            self.take_up_left().await;
+        }
+        let Some(lease) = self.hold.as_ref().map(|hold| hold.lease) else {
+            return;
+        };
+        for (order, what) in std::mem::take(&mut self.waiting) {
+            self.order(lease, order, what, later).await;
+        }
     }
 
     async fn lost(&mut self) {
@@ -332,8 +413,11 @@ impl Conversation {
         self.book.helpers.clear();
         self.book.underway = false;
         self.book.turned = 0;
+        self.waiting.clear();
         self.known = false;
         self.started = false;
+        self.left = false;
+        self.unlooked = false;
         self.progress = Progress::default();
         self.look = None;
         self.clear_text();
@@ -341,6 +425,10 @@ impl Conversation {
 
     fn job(&self) -> Job {
         let mut job = self.job.clone();
+        if let Some(accounts) = &self.accounts {
+            job.models.clone_from(&accounts.listing);
+            job.model.clone_from(&accounts.model);
+        }
         // Others write in it: nothing is changed before its person says yes.
         if self.shared {
             job.approval = Approval::Always;
@@ -374,17 +462,29 @@ impl Conversation {
     /// Puts on the line what may leave.
     fn pump(&mut self) {
         let Some(hold) = &self.hold else { return };
+        let (conversation, lease) = (hold.conversation, hold.lease);
         // The next look at what gathers is a while from now, whatever keeps it from leaving now: a full line or a full
         // disk must not have this run round and round.
         let due = self.gathered.elapsed() >= PIECES_EVERY;
         if due && self.gathering() {
             self.gathered = Instant::now();
         }
+        // Before any report that follows from it: the server keeps the token by this.
+        let busy = self.busy();
+        if self.told_busy != Some(busy) {
+            if !self.out.send(FromRunner::Busy {
+                conversation,
+                lease,
+                busy,
+            }) {
+                return;
+            }
+            self.told_busy = Some(busy);
+        }
         // Not before it is on disk.
         if self.changed {
             return;
         }
-        let (conversation, lease) = (hold.conversation, hold.lease);
         let confirmed = self
             .book
             .outbox
@@ -463,6 +563,13 @@ impl Conversation {
             return;
         }
         if !self.book.done.contains(&order) {
+            // Not done, so that the server asks again after a cut or a restart.
+            if self.waits_for_account() && matches!(what, Order::Say { .. } | Order::Queue { .. }) {
+                if !self.waiting.iter().any(|(of, _)| *of == order) {
+                    self.waiting.push((order, what));
+                }
+                return;
+            }
             match what {
                 Order::Say { message, text } => {
                     self.words(order, message, text, false, waiting).await;
@@ -539,7 +646,7 @@ impl Conversation {
             .has_taken(self.person, self.id, message.0)
             .unwrap_or(false);
         if taken_back && !given {
-            self.book.words.remove(&message);
+            self.unwaited(message);
             self.add(What::Removed { message });
             return;
         }
@@ -553,11 +660,12 @@ impl Conversation {
                 .saved(self.person, self.id)
                 .map(|saved| saved.words.iter().filter(|w| **w == text).count())
                 .unwrap_or_default();
-            let ahead = self.book.words.values().filter(|w| w.text == text).count();
+            let earlier = self.book.words.values().filter(|w| w.text == text);
+            let before = told_by(held, earlier.map(|w| w.before));
             let word = Word {
                 order,
                 text: text.clone(),
-                before: held + ahead,
+                before,
                 given: false,
                 heard: false,
                 lost: false,
@@ -597,21 +705,68 @@ impl Conversation {
 
     /// Says that the agent has not read a message and will not by itself: it is its author's to send again.
     fn hold_words(&mut self, message: MessageId) {
-        let word = self.book.words.remove(&message);
+        // One the agent has is not held. Who holds one without the file to ask knows the agent has not got it.
+        self.ask_saved();
+        let Some(word) = self.unwaited(message) else {
+            return;
+        };
         // Also of words omp had taken in and never saved: its author may send them again.
         if let Err(error) = self.engine.forget_given(self.person, self.id, message.0) {
             self.failed(&error);
         }
-        if let Some(word) = word {
-            // The order is over with that: asked again before the server knows, it gives the agent nothing.
-            self.book.done.insert(word.order);
-            self.report(Report::Held { order: word.order });
-            self.set_aside.push((message, word));
+        // The order is over with that: asked again before the server knows, it gives the agent nothing.
+        self.book.done.insert(word.order);
+        self.report(Report::Held { order: word.order });
+        self.set_aside.push((message, word));
+    }
+
+    /// Takes a message out of those that wait, not read: the same words after it are told by one copy fewer.
+    fn unwaited(&mut self, message: MessageId) -> Option<Word> {
+        let gone = self.book.words.remove(&message)?;
+        for word in self.book.words.values_mut() {
+            if word.text == gone.text && word.before > gone.before {
+                word.before -= 1;
+            }
+        }
+        Some(gone)
+    }
+
+    /// The runner was lost after it wrote these and before the engine had them: nothing said of the same words is of
+    /// them. The server gives them again, unless it has held them since.
+    fn forget_never_given(&mut self) {
+        let never: Vec<MessageId> = self
+            .book
+            .words
+            .iter()
+            .filter(|(message, word)| {
+                !word.given
+                    && matches!(
+                        self.engine.has_taken(self.person, self.id, message.0),
+                        Ok(false)
+                    )
+            })
+            .map(|(message, _)| *message)
+            .collect();
+        for message in never {
+            self.unwaited(message);
         }
     }
 
     async fn take_back(&mut self, message: MessageId) {
+        let of = |what: &Order| matches!(what, Order::Say { message: m, .. } | Order::Queue { message: m, .. } if *m == message);
+        if let Some(at) = self.waiting.iter().position(|(_, what)| of(what)) {
+            let (order, _) = self.waiting.remove(at);
+            self.book.done.insert(order);
+            self.add(What::Removed { message });
+            self.report(Report::Done { order });
+            return;
+        }
         // Not one the agent may still come to read: held, or never arrived. Of one it read the server was told before.
+        let waited = self.book.words.contains_key(&message);
+        // Read already, whatever was seen of it: that has just been said.
+        if !self.ask_saved() || (waited && !self.book.words.contains_key(&message)) {
+            return;
+        }
         match self.book.words.get(&message) {
             None => {
                 self.add(What::Removed { message });
@@ -623,7 +778,7 @@ impl Conversation {
         }
         match self.engine.withdraw(self.person, self.id, message.0).await {
             Ok(true) => {
-                self.book.words.remove(&message);
+                self.unwaited(message);
                 self.add(What::Removed { message });
             }
             // The agent has it: it says so.
@@ -637,11 +792,14 @@ impl Conversation {
             Ok(returned) => returned,
             Err(error) => return self.failed(&error),
         };
-        // What the agent's queue still had is held. The others are told by what it says until the turn is over.
-        let waiting: Vec<MessageId> = self
-            .book
-            .words
-            .iter()
+        // Says so where what omp saved cannot be read.
+        self.ask_saved();
+        // What the agent's queue still had is held. The others are told by what it says until the turn is over. Of the
+        // same words the queue holds the latest given.
+        let mut latest: Vec<(&MessageId, &Word)> = self.book.words.iter().collect();
+        latest.sort_by_key(|(_, word)| std::cmp::Reverse((word.order.0, word.before)));
+        let waiting: Vec<MessageId> = latest
+            .into_iter()
             .filter(|(_, word)| {
                 let at = returned.iter().position(|text| *text == word.text);
                 at.map(|at| returned.swap_remove(at)).is_some()
@@ -969,13 +1127,23 @@ impl Conversation {
             }
             // Not said to be read yet: the process can still be lost, or stopped, before the model is asked.
             Event::Heard(text) => {
-                let mut waiting = self.book.words.values_mut();
-                if let Some(word) = waiting.find(|w| !w.heard && w.text == text) {
+                // Of the same words, the first given is taken in first.
+                let waiting = self.book.words.values_mut();
+                let first = waiting
+                    .filter(|w| !w.heard && w.text == text)
+                    .min_by_key(|w| w.before);
+                if let Some(word) = first {
                     word.heard = true;
                     self.changed = true;
                 } else if let Some(at) = self.set_aside.iter().position(|(_, w)| w.text == text) {
                     let (message, mut word) = self.set_aside.swap_remove(at);
                     word.heard = true;
+                    // It is back among them: those after it are told by one copy more again.
+                    for later in self.book.words.values_mut() {
+                        if later.text == word.text && later.before >= word.before {
+                            later.before += 1;
+                        }
+                    }
                     self.book.words.insert(message, word);
                     self.changed = true;
                 }
@@ -1086,9 +1254,12 @@ impl Conversation {
                 });
                 self.stopping = false;
                 self.progress = Progress::default();
+                self.left = false;
+                self.unlooked = true;
                 self.look = Some(Instant::now());
             }
             Event::Closed(why) => {
+                self.left = false;
                 // Lost, not closed: what omp saved may hold more than was passed on.
                 if why.is_some() {
                     self.stopping = false;
@@ -1193,11 +1364,17 @@ impl Conversation {
                 }
             })
             .collect();
+        let woke = self.book.behind.iter().any(|one| one.wakes);
         if running != self.book.behind {
             self.book.behind.clone_from(&running);
             self.add(What::Behind { running });
         }
         self.look = (!self.book.behind.is_empty()).then(|| Instant::now() + LOOK_EVERY);
+        // What would wake the agent has ended: the turn it starts may not have said so yet.
+        if woke && !self.book.behind.iter().any(|one| one.wakes) {
+            self.unlooked = true;
+            self.look = Some(Instant::now() + Duration::from_millis(200));
+        }
     }
 
     async fn look_behind(&mut self) {
@@ -1206,6 +1383,11 @@ impl Conversation {
             Ok(running) => self.behind(running),
             // A process that is ending says so by itself.
             Err(error) => tracing::debug!("{}: {error}", self.id.0),
+        }
+        // Busy until the engine is at rest: what ran behind may have ended with its turn still to begin.
+        self.unlooked = matches!(self.engine.is_idle(self.person, self.id).await, Ok(false));
+        if self.unlooked {
+            self.look = Some(Instant::now() + Duration::from_millis(500));
         }
     }
 
@@ -1229,26 +1411,31 @@ impl Conversation {
         if lost.is_empty() {
             return;
         }
-        let saved = match self.engine.saved(self.person, self.id) {
-            Ok(saved) => saved,
-            Err(error) => return tracing::warn!("{}: {error}", self.id.0),
-        };
+        // Where it cannot be told which the agent has, they wait on.
+        if !self.ask_saved() {
+            return;
+        }
         for message in lost {
-            let Some(word) = self.book.words.get(&message) else {
-                continue;
-            };
-            if saved.words.iter().filter(|s| **s == word.text).count() > word.before {
-                self.book.words.remove(&message);
-                self.add(What::Heard { message });
-            } else {
-                self.hold_words(message);
+            self.hold_words(message);
+        }
+    }
+
+    /// Asks what omp saved which of the words that wait the agent has, and says so. Nothing else says what it has not
+    /// read without asking this first. False when it cannot be asked.
+    fn ask_saved(&mut self) -> bool {
+        match self.engine.saved(self.person, self.id) {
+            Ok(saved) => {
+                self.read_in(&saved);
+                true
+            }
+            Err(error) => {
+                self.failed(&error);
+                false
             }
         }
     }
 
-    /// Reports what omp saved of the conversation and was not passed on: the process, or the whole runner, was lost
-    /// before it could.
-    fn reconcile(&mut self, saved: &Saved) {
+    fn read_in(&mut self, saved: &Saved) {
         let read: Vec<MessageId> = self
             .book
             .words
@@ -1260,6 +1447,12 @@ impl Conversation {
             self.book.words.remove(&message);
             self.add(What::Heard { message });
         }
+    }
+
+    /// Reports what omp saved of the conversation and was not passed on: the process, or the whole runner, was lost
+    /// before it could.
+    fn reconcile(&mut self, saved: &Saved) {
+        self.read_in(saved);
         let from = self.book.missed(&saved.history);
         let passed = self.book.said.clone();
         let mut seen: HashMap<u64, u32> = HashMap::new();
@@ -1339,7 +1532,13 @@ fn clipped(mut notice: Notice) -> Notice {
                 }
             }
         }
-        Notice::GaveUp { .. } | Notice::Skipped | Notice::TooLarge | Notice::Unknown => {}
+        Notice::Account { provider, .. } => clip(provider),
+        Notice::GaveUp { .. }
+        | Notice::Skipped
+        | Notice::TooLarge
+        | Notice::NoAccount
+        | Notice::AskPlan { .. }
+        | Notice::Unknown => {}
     }
     notice
 }
@@ -1464,7 +1663,7 @@ mod tests {
     use vera_protocol::AgentId;
 
     /// A conversation of a computer of its own, with `given` among the words its engine was given, and the line.
-    async fn one(given: Option<MessageId>) -> Option<(Conversation, PathBuf, Out)> {
+    async fn one(given: &[MessageId]) -> Option<(Conversation, PathBuf, Out)> {
         let omp = std::env::var_os("VERA_OMP")?;
         let folder = std::env::temp_dir().join(format!("vera-link-{}", Uuid::new_v4()));
         let (person, id) = (AccountId::new(), ConversationId::new());
@@ -1479,7 +1678,7 @@ mod tests {
             in_place: false,
             approval: Approval::Always,
         };
-        if let Some(given) = given {
+        if !given.is_empty() {
             let kept = folder
                 .join("people")
                 .join(person.0.to_string())
@@ -1487,7 +1686,9 @@ mod tests {
                 .join(id.0.to_string());
             std::fs::create_dir_all(&kept).unwrap();
             let mut journal = crate::journal::Journal::new(job.clone());
-            journal.said("ciao", &Saved::default(), Some(given.0));
+            for given in given {
+                journal.said("ciao", &Saved::default(), Some(given.0));
+            }
             journal.write(&kept).unwrap();
         }
         let config = crate::Config {
@@ -1513,6 +1714,194 @@ mod tests {
         }
     }
 
+    fn session(one: &Conversation, folder: &std::path::Path) -> PathBuf {
+        folder
+            .join("people")
+            .join(one.person.0.to_string())
+            .join("conversations")
+            .join(one.id.0.to_string())
+            .join("session")
+    }
+
+    /// omp has written the words to its session, and the journal has not marked them taken in yet.
+    fn omp_saved(one: &Conversation, folder: &std::path::Path, words: &str) {
+        let session = session(one, folder);
+        std::fs::create_dir_all(&session).unwrap();
+        let line =
+            serde_json::json!({"type": "message", "message": {"role": "user", "content": words}});
+        std::fs::write(session.join("1.jsonl"), format!("{line}\n")).unwrap();
+    }
+
+    #[tokio::test]
+    async fn words_omp_has_saved_are_never_held_by_a_stop_or_said_removed() {
+        for stop in [true, false] {
+            let message = MessageId::new();
+            let Some((mut one, folder, _)) = one(&[message]).await else {
+                return;
+            };
+            let word = Word {
+                heard: false,
+                ..taken_in()
+            };
+            one.book.words.insert(message, word);
+            omp_saved(&one, &folder, "ciao");
+            if stop {
+                one.stop().await;
+            } else {
+                one.take_back(message).await;
+            }
+            let said: Vec<&Report> = one.book.outbox.iter().map(|(_, report)| report).collect();
+            let heard = What::Heard { message };
+            assert!(
+                said.iter()
+                    .any(|r| matches!(r, Report::Add { what } if *what == heard)),
+                "{said:?}"
+            );
+            assert!(
+                !said.iter().any(|r| matches!(r, Report::Held { .. })),
+                "{said:?}"
+            );
+            // Given again they would reach the model twice.
+            assert!(one.engine.has_taken(one.person, one.id, message.0).unwrap());
+            end(one, folder).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn the_same_words_twice_are_told_apart_when_one_is_taken_back() {
+        let (first, second) = (MessageId::new(), MessageId::new());
+        let Some((mut one, folder, _)) = one(&[first, second]).await else {
+            return;
+        };
+        for (message, before) in [(first, 0), (second, 1)] {
+            let word = Word {
+                before,
+                heard: false,
+                ..taken_in()
+            };
+            one.book.words.insert(message, word);
+        }
+        one.take_back(first).await;
+        omp_saved(&one, &folder, "ciao");
+        one.stop().await;
+        let said: Vec<&Report> = one.book.outbox.iter().map(|(_, report)| report).collect();
+        let heard = What::Heard { message: second };
+        assert!(
+            said.iter()
+                .any(|r| matches!(r, Report::Add { what } if *what == heard)),
+            "{said:?}"
+        );
+        assert!(one.engine.has_taken(one.person, one.id, second.0).unwrap());
+        end(one, folder).await;
+    }
+
+    #[tokio::test]
+    async fn a_stop_stops_and_says_nothing_it_cannot_know_when_the_saved_file_cannot_be_read() {
+        for broken in ["cut", "big", "folder"] {
+            let message = MessageId::new();
+            let Some((mut one, folder, _)) = one(&[message]).await else {
+                return;
+            };
+            let word = Word {
+                heard: false,
+                ..taken_in()
+            };
+            one.book.words.insert(message, word);
+            omp_saved(&one, &folder, "ciao");
+            let file = session(&one, &folder).join("1.jsonl");
+            match broken {
+                // Cut in the middle of a letter: what is whole is still read.
+                "cut" => {
+                    let mut bytes = std::fs::read(&file).unwrap();
+                    bytes.extend_from_slice(b"{\"type\":\"mess\xc3");
+                    std::fs::write(&file, bytes).unwrap();
+                }
+                "big" => std::fs::File::options()
+                    .write(true)
+                    .open(&file)
+                    .unwrap()
+                    .set_len(257 * 1024 * 1024)
+                    .unwrap(),
+                _ => {
+                    std::fs::remove_file(&file).unwrap();
+                    std::fs::create_dir(&file).unwrap();
+                }
+            }
+            one.take_back(message).await;
+            one.stop().await;
+            assert!(!one.engine.is_unfinished(one.person, one.id).unwrap());
+            let said: Vec<&Report> = one.book.outbox.iter().map(|(_, report)| report).collect();
+            let heard = What::Heard { message };
+            let read = said
+                .iter()
+                .any(|r| matches!(r, Report::Add { what } if *what == heard));
+            assert_eq!(read, broken == "cut", "{broken}: {said:?}");
+            // Not known: neither held nor removed, and not given again by itself.
+            assert!(
+                !said.iter().any(|r| matches!(
+                    r,
+                    Report::Held { .. }
+                        | Report::Add {
+                            what: What::Removed { .. }
+                        }
+                )),
+                "{broken}: {said:?}"
+            );
+            assert!(one.engine.has_taken(one.person, one.id, message.0).unwrap());
+            if broken != "cut" {
+                let notices = said.iter().any(|r| {
+                    matches!(
+                        r,
+                        Report::Add {
+                            what: What::Notice { .. }
+                        }
+                    )
+                });
+                assert!(notices, "{broken}: {said:?}");
+            }
+            end(one, folder).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn words_the_engine_was_never_given_take_nothing_said_of_the_same_words() {
+        // The runner was killed after it wrote the first in its book and before the engine had it.
+        let (never, given) = (MessageId::new(), MessageId::new());
+        let Some((mut one, folder, _)) = one(&[given]).await else {
+            return;
+        };
+        for (message, before, had) in [(never, 0, false), (given, 0, true)] {
+            let word = Word {
+                before,
+                given: had,
+                heard: false,
+                ..taken_in()
+            };
+            one.book.words.insert(message, word);
+        }
+        one.book.lease = 1;
+        one.known = true;
+        omp_saved(&one, &folder, "ciao");
+        let hold = Hold {
+            conversation: one.id,
+            lease: 1,
+            reported: 0,
+            agent: AgentId::new(),
+            shared: false,
+            stop: None,
+        };
+        one.held(hold).await;
+        let said: Vec<&Report> = one.book.outbox.iter().map(|(_, report)| report).collect();
+        for (message, read) in [(never, false), (given, true)] {
+            let heard = What::Heard { message };
+            let told = said
+                .iter()
+                .any(|r| matches!(r, Report::Add { what } if *what == heard));
+            assert_eq!(told, read, "{said:?}");
+        }
+        end(one, folder).await;
+    }
+
     async fn end(one: Conversation, folder: PathBuf) {
         one.engine.shutdown().await;
         std::fs::remove_dir_all(folder).unwrap();
@@ -1521,7 +1910,7 @@ mod tests {
     #[tokio::test]
     async fn words_held_can_be_given_to_the_engine_again() {
         let message = MessageId::new();
-        let Some((mut one, folder, _)) = one(Some(message)).await else {
+        let Some((mut one, folder, _)) = one(&[message]).await else {
             return;
         };
         let word = taken_in();
@@ -1537,7 +1926,7 @@ mod tests {
     #[tokio::test]
     async fn what_a_lost_process_took_in_is_not_taken_as_read_by_the_next() {
         let message = MessageId::new();
-        let Some((mut one, folder, _)) = one(Some(message)).await else {
+        let Some((mut one, folder, _)) = one(&[message]).await else {
             return;
         };
         one.book.words.insert(message, taken_in());
@@ -1552,7 +1941,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_conversation_whose_data_is_lost_waits_for_room_on_the_line_to_say_so() {
-        let Some((mut one, folder, out)) = one(None).await else {
+        let Some((mut one, folder, out)) = one(&[]).await else {
             return;
         };
         let (line, mut leaving) = mpsc::channel(1);
@@ -1564,6 +1953,7 @@ mod tests {
             agent: AgentId::new(),
             shared: false,
             stop: None,
+            models: None,
         };
         // Something else fills the line.
         assert!(out.send(FromRunner::Stale {
@@ -1627,6 +2017,7 @@ mod tests {
             agent: AgentId::new(),
             shared: false,
             stop: None,
+            models: None,
         });
         one.book.report(Report::Broke);
         one.book.open = Some(MessageId::new());
@@ -1634,6 +2025,137 @@ mod tests {
         one.gathered = Instant::now() - PIECES_EVERY * 2;
         one.pump();
         assert!(one.gathering() && one.gathered + PIECES_EVERY > Instant::now());
+        engine.shutdown().await;
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    fn running(wakes: bool) -> vera_protocol::Running {
+        vera_protocol::Running {
+            id: "a".into(),
+            kind: "bash".into(),
+            label: "pnpm dev".into(),
+            since: 0,
+            wakes,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_server_left_running_lets_the_token_go() {
+        let Some((mut one, folder, _)) = one(None).await else {
+            return;
+        };
+        one.book.behind.push(running(false));
+        assert!(!one.busy());
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_job_that_ends_behind_is_something_to_do_until_the_engine_is_at_rest() {
+        // The engine still has words to answer, as when the job's end has reached it and its turn has not begun.
+        for at_work in [true, false] {
+            let Some((mut one, folder, _)) = one(at_work.then(MessageId::new)).await else {
+                return;
+            };
+            one.book.behind.push(running(true));
+            // The look finds it gone.
+            one.behind(Vec::new());
+            assert!(one.busy(), "before the engine was asked");
+            one.look_behind().await;
+            assert_eq!(one.busy(), at_work);
+            assert_eq!(one.look.is_some(), at_work);
+            std::fs::remove_dir_all(folder).unwrap();
+        }
+    }
+
+    /// The server keeps a job's token while this holds, so everything that can have a model asked makes it so, from
+    /// before the model is asked.
+    #[tokio::test]
+    async fn whatever_can_start_a_turn_is_something_to_do() {
+        // The engine needs omp, as the tests of the whole path do.
+        let Some(omp) = std::env::var_os("VERA_OMP") else {
+            return;
+        };
+        let folder = std::env::temp_dir().join(format!("vera-link-{}", Uuid::new_v4()));
+        let config = crate::Config {
+            omp: omp.into(),
+            data: folder.clone(),
+            idle: Duration::from_secs(1),
+            walls: crate::Walls::Off,
+        };
+        let (engine, _heard) = Engine::start_held(config).await.unwrap();
+        let job = Job {
+            folder: folder.clone(),
+            settings: None,
+            models: None,
+            model: None,
+            tools: Vec::new(),
+            reach: Vec::new(),
+            branch: None,
+            in_place: false,
+            approval: Approval::Always,
+        };
+        let new = || {
+            Conversation::new(
+                engine.clone(),
+                AccountId::new(),
+                ConversationId::new(),
+                job.clone(),
+                folder.clone(),
+                Out::default(),
+            )
+        };
+        assert!(!new().busy());
+        type Start = fn(&mut Conversation);
+        let starts: [(&str, Start); 8] = [
+            ("words given and not read, with the model silent", |c| {
+                let word = Word {
+                    order: ActionId::new(),
+                    lost: false,
+                    text: "ciao".into(),
+                    before: 0,
+                    given: true,
+                    heard: false,
+                };
+                c.book.words.insert(MessageId::new(), word);
+            }),
+            ("words waiting for an account", |c| {
+                let words = Order::Say {
+                    message: MessageId::new(),
+                    text: "ciao".into(),
+                };
+                c.waiting.push((ActionId::new(), words));
+            }),
+            ("a turn under way", |c| c.progress.working = true),
+            ("a turn cut short", |c| c.left = true),
+            ("a helper", |c| {
+                c.book.helpers.insert("a".into(), HelperState::Working);
+            }),
+            ("something behind that wakes it", |c| {
+                c.book.behind.push(vera_protocol::Running {
+                    id: "a".into(),
+                    kind: "bash".into(),
+                    label: "cargo test".into(),
+                    since: 0,
+                    wakes: true,
+                });
+            }),
+            ("a turn over and not looked behind", |c| c.unlooked = true),
+            ("a request waiting for its person", |c| {
+                c.book.requests.push(Asking {
+                    request: RequestId::new(),
+                    question: false,
+                    print: String::new(),
+                    tool: None,
+                    live: None,
+                    verdict: None,
+                });
+            }),
+        ];
+        for (name, start) in starts {
+            let mut one = new();
+            start(&mut one);
+            assert!(one.busy(), "{name}");
+        }
         engine.shutdown().await;
         std::fs::remove_dir_all(folder).unwrap();
     }
