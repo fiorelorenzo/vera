@@ -26,6 +26,7 @@ import { ConnectionBar } from "./ConnectionBar";
 import { Drafts, type Field } from "./drafts";
 import { chatsOf } from "./frame";
 import { Jobs, rowId } from "./Jobs";
+import { Warnings } from "./Recovery";
 import { useRoute } from "./route";
 import { Settings } from "./Settings";
 import { Start } from "./Start";
@@ -57,6 +58,9 @@ const all = words({
 	},
 });
 
+/** How often the account is read again while the app is open: a request to come back waits a day. */
+const ACCOUNT_MS = 5 * 60 * 1000;
+
 /** A keyboard is at hand, so a field can take the focus without one rising over the screen. */
 const keyboardAtHand = () => matchMedia("(pointer: fine)").matches;
 
@@ -76,7 +80,7 @@ export function App() {
 	/** Who is signed in, for the person to see. */
 	const [me, setMe] = useState<Account>();
 	const route = useRoute();
-	const { settings, jobs, open, close, openJobs, openSettings, openPage, closeSettings } = route;
+	const { settings, jobs, open, close, openJobs, openSettings, openPage, openModels, closeSettings } = route;
 
 	useEffect(() => {
 		let live = true;
@@ -108,10 +112,22 @@ export function App() {
 		};
 	}, []);
 
-	// Once there is a line, and until it is known: offline there is nobody to ask.
+	// With a line: offline there is nobody to ask. Again on coming back to the app and every so often, for what happens
+	// to the account from elsewhere.
+	const online = connection === "online";
+	const readMe = useCallback(() => {
+		readAccount().then(setMe, () => {});
+	}, []);
 	useEffect(() => {
-		if (connection === "online" && !me) readAccount().then(setMe, () => {});
-	}, [connection, me]);
+		if (!online) return;
+		readMe();
+		addEventListener("focus", readMe);
+		const timer = window.setInterval(readMe, ACCOUNT_MS);
+		return () => {
+			removeEventListener("focus", readMe);
+			window.clearInterval(timer);
+		};
+	}, [online, readMe]);
 
 	const ready = !!list && !!core;
 	useEffect(() => {
@@ -342,13 +358,21 @@ export function App() {
 				</div>
 				<div className={look.bar}>
 					<ConnectionBar connection={connection} unsent={unsent} sent={list.sent} />
+					{me && <Warnings me={me} onChanged={readMe} />}
 				</div>
 			</header>
 			<div className={settings ? look.sheet : look.columns}>
 				{settings ? (
 					<main className={look.stage}>
 						{heads}
-						<Settings page={settings.page} onPage={openPage} list={list} drafts={drafted.size} standing={standing} />
+						<Settings
+							page={settings.page}
+							team={settings.team}
+							onPage={openPage}
+							list={list}
+							drafts={drafted.size}
+							standing={standing}
+						/>
 					</main>
 				) : (
 					<>
@@ -379,6 +403,7 @@ export function App() {
 									connection={connection}
 									focus={keyboardAtHand()}
 									onRewriteAsNew={rewriteAsNew}
+									onModels={openModels}
 								/>
 							) : route.fresh ? (
 								<div className={look.start}>
@@ -399,8 +424,9 @@ export function App() {
 										connection={connection}
 										onOpen={(id) => open({ talk: id })}
 										onUnsent={openJobs}
+										onModels={openModels}
 									/>
-									<Start {...start} />
+									<Start {...start} me={me} />
 								</>
 							)}
 						</main>

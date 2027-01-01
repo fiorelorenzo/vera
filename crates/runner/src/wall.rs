@@ -20,8 +20,10 @@ use crate::engine::{Error, Job};
 use crate::models::Held;
 use folder::{Entry, Folder, of};
 use git::Copy;
-use proxy::{Gate, Listener, Proxy};
-use rules::Rules;
+pub(crate) use proxy::NETWORK;
+use proxy::{Asks, Gate, Listener, Log, Proxy};
+pub use rules::INTERNET;
+use rules::{Rules, Seen};
 use serde::{Deserialize, Serialize};
 use std::{
     ffi::OsString,
@@ -29,17 +31,19 @@ use std::{
     io,
     path::{Path, PathBuf},
     process::Stdio,
-    sync::{Mutex, PoisonError},
+    sync::{Arc, Mutex, PoisonError},
     time::Duration,
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpListener,
     process::Command,
+    sync::mpsc,
     time::timeout,
 };
 use uuid::Uuid;
-use vera_omp::{Later, Returned, Unchecked};
+use vera_omp::{Decision, Event, Later, Returned, Unchecked};
+use vera_protocol::Traffic;
 
 #[cfg(target_os = "linux")]
 pub use linux::inside;
@@ -137,6 +141,8 @@ const LOCAL: &str = "localhost,127.0.0.1,::1";
 
 /// What every wall of one runner stands on.
 pub(crate) struct Ground {
+    /// The addresses the server sees this computer at, for the proxy of every session.
+    seen: Seen,
     missing: Option<Missing>,
     walls: Walls,
     data: PathBuf,
@@ -182,6 +188,12 @@ pub(crate) struct Place {
     git: PathBuf,
     beat: Option<tokio::task::AbortHandle>,
     proxy: Proxy,
+    /// What the job asks to reach, and where it connected.
+    asks: Arc<Asks>,
+    log: Arc<Log>,
+    /// Others write in the conversation: a yes lasts for the turn it was asked in.
+    shared: bool,
+    asked: Mutex<Option<mpsc::UnboundedReceiver<Event>>>,
     made: Vec<PathBuf>,
 }
 
@@ -217,14 +229,30 @@ fn untold(conversation: &Path, later: Vec<Later>) {
         return;
     }
     let record = conversation.join(UNTOLD);
-    let mut all: Vec<Later> = read(&record).unwrap_or_default();
+    let (mut all, mut more): (Vec<Later>, u32) = read(&record).unwrap_or_default();
     all.extend(later);
+    more = more.saturating_add(cap(&mut all));
     // Nothing can be done when it cannot be written but to go on: the folder is as it was left.
-    let _ = write(&record, &all);
+    let _ = write(&record, &(all, more));
+}
+
+/// The most files that may run later kept and told of one job at a time.
+const LATER: usize = 1000;
+
+/// Leaves out what is over the most and says how many it left out. Last of all what was moved aside, and then what is
+/// deepest: a job cannot push the files at the top of the folder out with a heap of its own.
+fn cap(all: &mut Vec<Later>) -> u32 {
+    if all.len() <= LATER {
+        return 0;
+    }
+    all.sort_by_key(|later| (later.aside.is_none(), later.path.matches('/').count()));
+    let more = all.len() - LATER;
+    all.truncate(LATER);
+    u32::try_from(more).unwrap_or(u32::MAX)
 }
 
 /// What was found for the person and never told, taken to be told now.
-fn take_untold(conversation: &Path) -> Vec<Later> {
+fn take_untold(conversation: &Path) -> (Vec<Later>, u32) {
     let record = conversation.join(UNTOLD);
     let all = read(&record).unwrap_or_default();
     let _ = std::fs::remove_file(record);
@@ -249,7 +277,7 @@ fn leave(conversation: &Path, mut folder: Folder, alive: Option<u64>) -> Vec<Unc
 
 /// Compares the folder a conversation left behind, when the runner was stopped before it could: what appeared is moved
 /// aside, what changed is kept to be told.
-pub(crate) fn left_behind(conversation: &Path) -> (Vec<Later>, Vec<Unchecked>) {
+pub(crate) fn left_behind(conversation: &Path) -> ((Vec<Later>, u32), Vec<Unchecked>) {
     let lost = read::<Folder>(&conversation.join(RECORD))
         .map(|folder| leave(conversation, folder, last_alive(conversation)))
         .unwrap_or_default();
@@ -278,6 +306,39 @@ impl Place {
             .stdin(Stdio::null())
             .kill_on_drop(true);
         command
+    }
+
+    /// What the proxy has to ask the person, to be taken once.
+    pub(crate) fn asked(&self) -> Option<mpsc::UnboundedReceiver<Event>> {
+        self.asked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+    }
+
+    /// The answer to one of those. Whether the id was one of them.
+    pub(crate) fn decide(&self, id: &str, decision: Decision) -> bool {
+        self.asks.decide(id, decision != Decision::Deny)
+    }
+
+    /// Forgets the yeses given on networks the computer has left, and closes what they opened.
+    pub(crate) fn moved(&self) {
+        self.asks.moved();
+    }
+
+    /// A turn is over, or with `ended` the process: gives the asks that nobody can answer any more.
+    pub(crate) fn turn_over(&self, ended: bool) -> Vec<String> {
+        self.asks.over(ended || self.shared)
+    }
+
+    /// After a turn's connections are told: makes room for the places of the next.
+    pub(crate) fn start_again(&self) {
+        self.log.forget();
+    }
+
+    /// Where the job connected since this was last asked.
+    pub(crate) fn connected(&self) -> Vec<Traffic> {
+        self.log.take()
     }
 
     /// Makes the files of a new copy be there, by git inside the wall.
@@ -338,19 +399,23 @@ impl Place {
                     branch: Some(copy.branch().to_owned()),
                     commit: Some(commit),
                     run_later,
+                    more: 0,
                 });
             }
         }
-        let later = take_untold(&self.conversation);
-        if !later.is_empty() {
-            returned
-                .get_or_insert_with(|| Returned {
-                    branch: None,
-                    commit: None,
-                    run_later: Vec::new(),
-                })
-                .run_later
-                .extend(later);
+        let (later, more) = take_untold(&self.conversation);
+        if !later.is_empty() || more > 0 {
+            let all = returned.get_or_insert_with(|| Returned {
+                branch: None,
+                commit: None,
+                run_later: Vec::new(),
+                more: 0,
+            });
+            all.run_later.extend(later);
+            all.more = more;
+        }
+        if let Some(all) = &mut returned {
+            all.more = all.more.saturating_add(cap(&mut all.run_later));
         }
         Ok((returned, lost))
     }
@@ -511,6 +576,7 @@ impl Ground {
         let natives = data.join("natives");
         vera_omp::unpack(&omp, &natives, &data.join("unpack")).await?;
         let mut ground = Self {
+            seen: Seen::default(),
             missing: None,
             walls,
             data: data.into(),
@@ -589,6 +655,7 @@ impl Ground {
             reach: Vec::new(),
             branch: None,
             in_place: true,
+            shared: false,
             approval: vera_omp::Approval::Always,
         };
         let place = match self.place(&scratch, &job, &Held::default()).await {
@@ -695,13 +762,17 @@ impl Ground {
     }
 
     /// The folders and the wall of the next process of the conversation in `conversation`.
+    pub(crate) fn seen_at(&self, address: std::net::IpAddr) {
+        self.seen.at(address);
+    }
+
     pub(crate) async fn place(
         &self,
         conversation: &Path,
         job: &Job,
         held: &Held,
     ) -> Result<Place, Error> {
-        let rules = Rules::read(&job.reach).map_err(wrong)?;
+        let rules = Rules::read(&job.reach).map_err(wrong)?.seen(&self.seen);
         let folder = job
             .folder
             .canonicalize()
@@ -946,11 +1017,15 @@ impl Ground {
         {
             env.push(("XDG_RUNTIME_DIR", runtime));
         }
+        let (asks, asked) = Asks::new();
+        let log = Arc::new(Log::default());
         let proxy = proxy::serve(
             listener,
             Gate {
                 token,
                 rules,
+                asks: asks.clone(),
+                log: log.clone(),
                 routes,
             },
         );
@@ -982,6 +1057,10 @@ impl Ground {
             _held: Some(held),
             beat,
             proxy,
+            asks,
+            log,
+            shared: job.shared,
+            asked: Mutex::new(Some(asked)),
             made: made.keep(),
         };
         place.ready().await?;
@@ -1189,4 +1268,26 @@ fn link(to: &Path, at: &Path) -> io::Result<()> {
     return std::os::unix::fs::symlink(to, at);
     #[cfg(windows)]
     return std::os::windows::fs::symlink_dir(to, at);
+}
+
+#[cfg(test)]
+mod cap_tests {
+    use super::*;
+
+    #[test]
+    fn the_files_at_the_top_of_the_folder_are_listed_however_many_others_there_are() {
+        let later = |path: String, aside: Option<&str>| Later {
+            path,
+            at: 0,
+            aside: aside.map(str::to_owned),
+        };
+        let mut all: Vec<_> = (0..LATER + 10)
+            .map(|n| later(format!("a/a/{n}/package.json"), None))
+            .collect();
+        all.push(later("package.json".into(), None));
+        all.push(later("z/z/z/z/.git".into(), Some("aside")));
+        assert_eq!(cap(&mut all), 12);
+        let first = (all[0].path.as_str(), all[1].path.as_str());
+        assert_eq!(first, ("z/z/z/z/.git", "package.json"));
+    }
 }

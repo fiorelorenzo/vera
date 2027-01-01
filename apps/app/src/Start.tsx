@@ -1,4 +1,5 @@
 import {
+	type Account,
 	type Agent,
 	type AgentId,
 	type ConversationId,
@@ -13,6 +14,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { begin } from "./actions";
 import { Composer } from "./Composer";
 import type { Drafts } from "./drafts";
+import { CodesReminder } from "./Recovery";
 import look from "./Start.module.css";
 
 const all = words({
@@ -50,6 +52,7 @@ export function Start({
 	fixed,
 	job = false,
 	origin,
+	me,
 	drafts,
 	limits,
 	focus,
@@ -62,6 +65,8 @@ export function Start({
 	job?: boolean;
 	/** The chat the job was asked from. */
 	origin?: ConversationId | undefined;
+	/** Who is signed in, on Today, where what they should keep is said. */
+	me?: Account | undefined;
 	drafts: Drafts;
 	limits: Limits;
 	focus: boolean;
@@ -90,6 +95,7 @@ export function Start({
 	const placed = job || !agent;
 	return (
 		<div className={look.foot}>
+			{me && <CodesReminder key={me.id} me={me} />}
 			{!space && <p className={look.never}>{say.never}</p>}
 			{placed && !fixed?.space && spaces.length > 1 && (
 				<Segmented

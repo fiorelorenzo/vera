@@ -29,7 +29,7 @@ fn browser() -> Option<String> {
         .flatten()
 }
 
-fn browse(app: &AppHandle, address: &str) -> Result<(), Failure> {
+pub(crate) fn browse(app: &AppHandle, address: &str) -> Result<(), Failure> {
     let opened = match browser() {
         Some(program) => std::process::Command::new(program)
             .arg(address)
@@ -118,6 +118,11 @@ pub async fn remove_computer(
     name: String,
 ) -> Result<bool, Failure> {
     Ok(door.gate.remove_computer(computer, name).await)
+}
+
+#[tauri::command]
+pub async fn stop_way_back(door: State<'_, Door>) -> Result<(), Failure> {
+    door.gate.stop_way_back().await
 }
 
 #[tauri::command]

@@ -90,7 +90,8 @@ describe("settings", () => {
 	test("shows the list beside the first page where there is room, searches it, and one back leaves", async () => {
 		const page = await open({ state: world() });
 		await settings(page);
-		await has(page, "iPhone");
+		// The first page of the list is the one on show.
+		await has(page, "Nessun account collegato");
 		await press(page, "Accesso", "[data-settings-pages] button");
 		await has(page, "Gestisci");
 		await press(page, "Dispositivi", "[data-settings-pages] button");
@@ -269,6 +270,7 @@ describe("devices", () => {
 	test("offline, this device can still be left", async () => {
 		const page = await open({ state: world(), fails: { devices: "offline" } });
 		await settings(page);
+		await press(page, "Dispositivi", "[data-settings-pages] button");
 		await has(page, "Il server non risponde");
 		await press(page, "Esci da questo dispositivo");
 		await press(page, "Esci", "dialog[open] button");

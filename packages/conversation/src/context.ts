@@ -1,4 +1,4 @@
-import type { Decision, Detail, HelperNow, Reply, RequestId, Running } from "@vera/client";
+import type { Decision, Detail, HelperNow, Reply, RequestId, Running, SpaceId } from "@vera/client";
 import type { Look } from "@vera/ui";
 import { createContext, useContext } from "react";
 
@@ -27,6 +27,8 @@ export type Live = {
 	refused: ReadonlyMap<RequestId, string>;
 	/** The work is the person's to steer: only who gave it may answer, stop or send. */
 	yours: boolean;
+	/** Goes where the person's model accounts are; with a team, to their yes for it. */
+	openModels(team?: SpaceId): void;
 	helpers: readonly HelperNow[];
 	/** The first line of what each helper was asked, by its name. */
 	tasks: ReadonlyMap<string, string>;

@@ -14,6 +14,7 @@ import { afterAll, beforeAll, expect } from "vitest";
 declare global {
 	interface Window {
 		axe: typeof axe;
+		__bridge(command: string, args: object): Promise<{ ok: unknown[]; err?: string }>;
 		__seed: Seeded;
 		core: {
 			state: {
@@ -32,6 +33,7 @@ declare global {
 			team(team: object): void;
 			list(change: object): void;
 			gone(conversation: string): void;
+			signIns(signIns: object[]): void;
 		};
 	}
 }
@@ -79,6 +81,8 @@ export type Seeded = {
 	longest?: number;
 	idle?: boolean;
 	unreadable?: boolean;
+	/** The model commands go to a real core outside the page, at `window.__bridge`. */
+	bridge?: boolean;
 };
 export type Said = { id: string; author: { kind: string; id: string }; at: number; text: string; state: unknown };
 
@@ -169,6 +173,7 @@ export const permission = (after: string, request: string, more: object = {}) =>
 			input: '{"command":"pnpm publish --filter catalogo"}',
 			for_session: true,
 			reaches: [],
+			lasts: null,
 			cut: null,
 			...more,
 		},
@@ -237,7 +242,15 @@ export const atWork = (work: unknown[], standing: object = beside(), more: objec
 
 // ---- Opening the app.
 
-export type Shown = { lang?: "it" | "en"; theme?: "light" | "dark"; width?: number; height?: number; phone?: boolean };
+export type Shown = {
+	lang?: "it" | "en";
+	theme?: "light" | "dark";
+	width?: number;
+	height?: number;
+	phone?: boolean;
+	/** Done to the page before it loads. */
+	before?(page: Page): Promise<void>;
+};
 
 export async function open(seed: Seeded = { state: world() }, shown: Shown = {}) {
 	const { lang = "it", theme = "light", width = 1280, height = 800, phone = width < 600 } = shown;
@@ -260,6 +273,7 @@ export async function open(seed: Seeded = { state: world() }, shown: Shown = {})
 		Object.defineProperty(navigator, "languages", { get: () => [${JSON.stringify(lang)}] });
 		${stand}`,
 	);
+	await shown.before?.(page);
 	await page.goto(address, { waitUntil: "networkidle0" });
 	await page.waitForSelector("main");
 	await page.evaluate(() => document.fonts.ready.then(() => {}));
@@ -359,3 +373,48 @@ export const announced = (page: Page, text: string) =>
 		{},
 		text,
 	);
+
+/** What the accessibility checker finds wrong. */
+export async function violations(page: Page) {
+	await settle(page);
+	return page.evaluate(async () => {
+		const result = await window.axe.run(document);
+		return result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`);
+	});
+}
+
+/** What a finger would miss. */
+export const tooSmall = (page: Page) =>
+	page.evaluate(() =>
+		[...document.querySelectorAll<HTMLElement>("button, textarea, fieldset label")]
+			.filter((e) => e.offsetParent)
+			.map((e) => ({ name: e.getAttribute("aria-label") ?? e.textContent, box: e.getBoundingClientRect() }))
+			.filter(({ box }) => box.width < 43.5 || box.height < 43.5)
+			.map(({ name, box }) => `${name} ${box.width}x${box.height}`),
+	);
+
+/** What does not fit, or stands in two columns. */
+export const misfits = (page: Page) =>
+	page.evaluate(() => {
+		const found: string[] = [];
+		if (document.documentElement.scrollWidth > innerWidth) found.push("the page scrolls sideways");
+		for (const e of document.querySelectorAll<HTMLElement>("button, label, h2, h3, p, strong")) {
+			if (!e.offsetParent || e.matches(".unseen") || e.closest("pre, table")) continue;
+			const box = e.getBoundingClientRect();
+			if (e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 0) found.push(`cut: ${e.textContent}`);
+			if (box.right > innerWidth + 1 || box.left < -1) found.push(`off the screen: ${e.textContent}`);
+		}
+		// What is written in and pressed to send stays on the screen.
+		const field = document.querySelector("textarea")?.getBoundingClientRect();
+		if (field && (field.bottom > innerHeight || field.top < 0)) found.push("the field is off the screen");
+		const [list, stage] = [...document.querySelectorAll<HTMLElement>("nav, main")];
+		if (list?.offsetParent && stage && list.tagName === "NAV") {
+			if (Math.abs(list.getBoundingClientRect().x - stage.getBoundingClientRect().x) > 1) found.push("two columns");
+		}
+		return found;
+	});
+
+export const scheme = async (page: Page, theme: "light" | "dark") => {
+	await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: theme }]);
+	await frames(page);
+};

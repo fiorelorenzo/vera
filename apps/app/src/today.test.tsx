@@ -78,7 +78,16 @@ test("what a press on Today sends is what was on the card under it", async () =>
 					returned: [],
 					conversations: [...talks].sort((a, b) => b.at - a.at).map((talk) => ({ ...talk })),
 				} as unknown as Listing;
-				root.render(<Today list={list} agents={[]} connection="online" onOpen={() => {}} onUnsent={() => {}} />);
+				root.render(
+					<Today
+						list={list}
+						agents={[]}
+						connection="online"
+						onOpen={() => {}}
+						onUnsent={() => {}}
+						onModels={() => {}}
+					/>,
+				);
 			});
 		const tell = (id: string) =>
 			act(async () => {

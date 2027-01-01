@@ -1,7 +1,7 @@
-import type { AgentId, ConversationId } from "@vera/client";
+import type { AgentId, ConversationId, SpaceId } from "@vera/client";
 import { useCallback, useEffect, useState } from "react";
 
-export type SettingsPage = "devices" | "ways";
+export type SettingsPage = "models" | "devices" | "ways";
 
 /** What is in view: a conversation, the chat with an agent, a new job, or with none of them Today. */
 export type Where = {
@@ -16,8 +16,9 @@ type Step =
 	| (Where & {
 			/** The list of jobs is over it, where there is no room for it beside. */
 			jobs?: boolean;
-			/** Settings are on show: the page chosen, or the list of pages. `deep` when the list is a step of its own. */
-			settings?: { page: SettingsPage | null; deep: boolean };
+			/** Settings are on show: the page chosen, or the list of pages. `deep` when the list is a step of its own.
+			 * `team` is whose yes the person was sent to. */
+			settings?: { page: SettingsPage | null; deep: boolean; team?: SpaceId };
 			/** A question about an address is on show, which has a step of the history to itself. */
 			asking?: boolean;
 	  })
@@ -86,9 +87,17 @@ export function useRoute() {
 		},
 		[go],
 	);
+	// One step over where the person was, so that back returns there.
+	const openModels = useCallback(
+		(team?: SpaceId) => {
+			const settings = { page: "models" as const, deep: false, ...(team ? { team } : {}) };
+			go({ ...where(), settings }, true);
+		},
+		[go],
+	);
 	const closeSettings = useCallback(() => {
 		const settings = step()?.settings;
 		if (settings) history.go(settings.deep ? -2 : -1);
 	}, []);
-	return { ...route, open, close, openJobs, openSettings, openPage, closeSettings };
+	return { ...route, open, close, openJobs, openSettings, openPage, openModels, closeSettings };
 }

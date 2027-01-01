@@ -30,9 +30,11 @@ impl About {
     }
 }
 
+mod models;
 pub mod runner;
 mod work;
 
+pub use models::*;
 pub use work::*;
 
 macro_rules! ids {
@@ -122,6 +124,30 @@ pub struct Account {
     pub passkeys: u32,
     /// Nothing when the server has no outside accounts.
     pub outside: Option<OutsideAccount>,
+    /// Recovery codes never used; nothing while none were ever made.
+    pub codes_left: Option<u32>,
+    /// Somebody asked to come back by mail and waits: every device says so and can say it was not them.
+    pub asked_back: Option<AskedBack>,
+    /// Until when the vault of before is closed, after coming back by mail. Milliseconds since 1970.
+    #[ts(type = "number | null")]
+    pub held_until: Option<i64>,
+    /// When a recovery code was used, in the last week. Milliseconds since 1970.
+    #[ts(type = "number | null")]
+    pub code_used_at: Option<i64>,
+}
+
+/// A request to come back by mail that waits. Times are milliseconds since 1970.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct AskedBack {
+    #[ts(type = "number")]
+    pub asked_at: i64,
+    /// When its link leaves.
+    #[ts(type = "number")]
+    pub ready_at: i64,
+    /// From where it was asked.
+    pub address: String,
+    pub browser: Option<String>,
 }
 
 /// The provider of outside accounts of a server, and whether this account is joined to one.

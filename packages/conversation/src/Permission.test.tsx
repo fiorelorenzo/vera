@@ -54,6 +54,7 @@ test("no order of events lets a yes leave for a call whose whole was not on scre
 			input,
 			for_session: true,
 			reaches: [],
+			lasts: null,
 			cut,
 		});
 		let current = ask();
@@ -96,6 +97,7 @@ test("no order of events lets a yes leave for a call whose whole was not on scre
 			sending: new Set(),
 			refused: new Map(),
 			yours: true,
+			openModels: () => {},
 			helpers: [],
 			tasks: new Map(),
 			behind: [],

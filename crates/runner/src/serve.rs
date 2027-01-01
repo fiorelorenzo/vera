@@ -89,6 +89,7 @@ pub async fn run(omp: PathBuf, serve: Serve) -> anyhow::Result<()> {
         reach: serve.allow,
         branch: None,
         in_place: serve.in_place,
+        shared: false,
         approval: serve.approval,
     };
     let link = Link {

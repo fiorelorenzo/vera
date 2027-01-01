@@ -580,6 +580,7 @@ mod tests {
             input: r#"{"command":"ls"}"#.into(),
             for_session: false,
             reaches: Vec::new(),
+            lasts: None,
             cut: None,
         };
         happen(&mut talk, What::Asked { request, ask });

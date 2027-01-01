@@ -17,6 +17,7 @@ import {
 	has,
 	long,
 	mine,
+	misfits,
 	NOW,
 	open,
 	openTalk,
@@ -26,12 +27,15 @@ import {
 	question,
 	type Seeded,
 	type Shown,
+	scheme,
 	scroller,
 	serveApp,
 	settle,
 	step,
 	talk,
 	theirs,
+	tooSmall,
+	violations,
 	working,
 	world,
 } from "../test/harness";
@@ -326,6 +330,56 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 			await has(page, "luca@example.com");
 		},
 	},
+	"recovery-asked": {
+		seed: {
+			state: {
+				...world(),
+				account_of: {
+					id: "luca",
+					name: "Luca Ferri",
+					email: "luca@example.com",
+					passkeys: 1,
+					outside: null,
+					codes_left: null,
+					asked_back: {
+						asked_at: 1798000000000,
+						ready_at: 1798086400000,
+						address: "203.0.113.7",
+						browser: "Chrome, Windows",
+					},
+					held_until: null,
+					code_used_at: null,
+				},
+			},
+		},
+		async go(page, lang) {
+			await has(page, lang === "it" ? "Non sono io" : "Not me");
+			await has(page, "passkey");
+			await press(page, lang === "it" ? "Non sono io" : "Not me");
+			await has(page, "203.0.113.7 (Chrome, Windows)");
+		},
+	},
+	"recovery-held": {
+		seed: {
+			state: {
+				...world(),
+				account_of: {
+					id: "luca",
+					name: "Luca Ferri",
+					email: "luca@example.com",
+					passkeys: 1,
+					outside: null,
+					codes_left: 7,
+					asked_back: null,
+					held_until: 1798600000000,
+					code_used_at: 1798000000000,
+				},
+			},
+		},
+		async go(page, lang) {
+			await has(page, lang === "it" ? "cassaforte" : "vault");
+		},
+	},
 	"sign-out-asked": {
 		seed: {
 			state: world({
@@ -414,46 +468,6 @@ async function device(page: Page, lang: "it" | "en") {
 	await has(page, "iPhone");
 }
 
-/** What the accessibility checker finds wrong. */
-async function violations(page: Page) {
-	await settle(page);
-	return page.evaluate(async () => {
-		const result = await window.axe.run(document);
-		return result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`);
-	});
-}
-
-/** What a finger would miss. */
-const tooSmall = (page: Page) =>
-	page.evaluate(() =>
-		[...document.querySelectorAll<HTMLElement>("button, textarea, fieldset label")]
-			.filter((e) => e.offsetParent)
-			.map((e) => ({ name: e.getAttribute("aria-label") ?? e.textContent, box: e.getBoundingClientRect() }))
-			.filter(({ box }) => box.width < 43.5 || box.height < 43.5)
-			.map(({ name, box }) => `${name} ${box.width}x${box.height}`),
-	);
-
-/** What does not fit, or stands in two columns. */
-const misfits = (page: Page) =>
-	page.evaluate(() => {
-		const found: string[] = [];
-		if (document.documentElement.scrollWidth > innerWidth) found.push("the page scrolls sideways");
-		for (const e of document.querySelectorAll<HTMLElement>("button, label, h2, h3, p, strong")) {
-			if (!e.offsetParent || e.matches(".unseen") || e.closest("pre, table")) continue;
-			const box = e.getBoundingClientRect();
-			if (e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 0) found.push(`cut: ${e.textContent}`);
-			if (box.right > innerWidth + 1 || box.left < -1) found.push(`off the screen: ${e.textContent}`);
-		}
-		// What is written in and pressed to send stays on the screen.
-		const field = document.querySelector("textarea")?.getBoundingClientRect();
-		if (field && (field.bottom > innerHeight || field.top < 0)) found.push("the field is off the screen");
-		const [list, stage] = [...document.querySelectorAll<HTMLElement>("nav, main")];
-		if (list?.offsetParent && stage && list.tagName === "NAV") {
-			if (Math.abs(list.getBoundingClientRect().x - stage.getBoundingClientRect().x) > 1) found.push("two columns");
-		}
-		return found;
-	});
-
 async function show(name: string, shown: Shown) {
 	const screen = SCREENS[name] as (typeof SCREENS)[string];
 	const page = await open(screen.seed, shown);
@@ -462,11 +476,6 @@ async function show(name: string, shown: Shown) {
 	await settle(page);
 	return page;
 }
-
-const scheme = async (page: Page, theme: "light" | "dark") => {
-	await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: theme }]);
-	await frames(page);
-};
 
 // A screen is loaded once for each language and width, and looked at in every way: loading is what takes the time.
 // In two halves: on a slowed processor all of them in one take longer than a test is given.

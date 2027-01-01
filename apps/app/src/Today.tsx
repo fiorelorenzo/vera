@@ -1,4 +1,4 @@
-import type { Agent, Connection, ConversationId, Listed, Listing } from "@vera/client";
+import type { Agent, Connection, ConversationId, Listed, Listing, SpaceId } from "@vera/client";
 import { Button, Face, List, plural, Row, useWords, words } from "@vera/ui";
 import { Fragment, useState } from "react";
 import { Asked } from "./Asked";
@@ -44,6 +44,7 @@ export function Today({
 	connection,
 	onOpen,
 	onUnsent,
+	onModels,
 }: {
 	list: Listing;
 	agents: readonly Agent[];
@@ -51,6 +52,7 @@ export function Today({
 	onOpen(conversation: ConversationId): void;
 	/** Shows what was refused with its conversation, where there is no room for it beside. */
 	onUnsent(): void;
+	onModels(team?: SpaceId): void;
 }) {
 	const say = useWords(all);
 	const mine = list.conversations.filter((talk) => talk.yours);
@@ -78,6 +80,7 @@ export function Today({
 			name={say.agent}
 			connection={connection}
 			over={over}
+			onModels={onModels}
 		/>
 	);
 	const row = (talk: Listed) => {

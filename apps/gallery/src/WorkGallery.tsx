@@ -86,6 +86,7 @@ const permission = (more: Partial<Extract<Ask, { kind: "permission" }>> = {}): A
 	input: '{"command":"pnpm publish --filter catalogo","timeout":600}',
 	for_session: true,
 	reaches: [],
+	lasts: null,
 	cut: null,
 	...more,
 });
@@ -136,6 +137,7 @@ const live = (more: Partial<Live> = {}): Live => ({
 	sending: new Set(),
 	refused: new Map(),
 	yours: true,
+	openModels: () => {},
 	helpers: [{ helper: "h1", steps: 4, doing: "read" }],
 	tasks: new Map(),
 	behind: [

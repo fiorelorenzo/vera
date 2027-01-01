@@ -1,4 +1,4 @@
-import type { Notice, Work } from "@vera/client";
+import type { Notice, SpaceId, Work } from "@vera/client";
 import { Icon, plural, useFormats, useWords, words } from "@vera/ui";
 import { useContext } from "react";
 import { LiveContext } from "./context";
@@ -6,6 +6,8 @@ import look from "./Work.module.css";
 
 const all = words({
 	it: {
+		/** Where model accounts are looked after, as the sentences below name it. */
+		models: "Impostazioni, Modelli e account",
 		gaveUp: plural({
 			one: "Il lavoro si è interrotto {n} volta senza nulla di nuovo ed è stato lasciato lì.",
 			other: "Il lavoro si è interrotto {n} volte di fila senza nulla di nuovo ed è stato lasciato lì.",
@@ -25,6 +27,16 @@ const all = words({
 		replaced: "al suo posto c'è un'altra cartella",
 		tooDeep: "troppo in profondità",
 		toolsMissing: "Vera non dà ancora questi strumenti, e l'agente lavora senza:",
+		connected: "Si è collegato a:",
+		sent: "inviati",
+		received: "ricevuti",
+		tooManyAsks: "Troppe richieste di collegamento aspettano risposta: rifiutato senza chiedere",
+		askedAgain: "In questo turno è già stato chiesto troppe volte: rifiutato senza chiedere",
+		tooManyPlaces: "Il lavoro ha provato troppi indirizzi: rifiutato",
+		moreRunsLater: plural({
+			one: "C'è anche {n} altro file da controllare, non elencato.",
+			other: "Ci sono anche {n} altri file da controllare, non elencati.",
+		}),
 		jobStopped: "Lavoro fermato: lo strumento",
 		wroteElsewhere: "ha scritto in un posto diverso da quello atteso:",
 		noAccount:
@@ -57,6 +69,7 @@ const all = words({
 		under: "meno di",
 	},
 	en: {
+		models: "Settings, Models and accounts",
 		gaveUp: plural({
 			one: "The work was cut off {n} time with nothing new and was left there.",
 			other: "The work was cut off {n} times in a row with nothing new and was left there.",
@@ -76,6 +89,16 @@ const all = words({
 		replaced: "another folder is at its place",
 		tooDeep: "too deep",
 		toolsMissing: "Vera does not give these tools yet, and the agent works without them:",
+		connected: "It connected to:",
+		sent: "sent",
+		received: "received",
+		tooManyAsks: "Too many connections already wait for an answer: refused without asking",
+		askedAgain: "Asked too many times in this turn: refused without asking",
+		tooManyPlaces: "The work tried too many addresses: refused",
+		moreRunsLater: plural({
+			one: "There is also {n} more file to look at, not listed.",
+			other: "There are also {n} more files to look at, not listed.",
+		}),
 		jobStopped: "Work stopped: the tool",
 		wroteElsewhere: "wrote somewhere else than expected:",
 		noAccount:
@@ -108,14 +131,45 @@ const all = words({
 	},
 });
 
+/** Bytes as a person reads them. */
+const size = (bytes: number) =>
+	bytes < 1000
+		? `${bytes} B`
+		: bytes < 1_000_000
+			? `${Math.round(bytes / 1000)} kB`
+			: `${Math.round(bytes / 1_000_000)} MB`;
+
 type Of<D extends Work["did"]> = Extract<Work, { did: D }>;
 
 /** What the agent or its computer has to say, in one sentence with its values. */
 export function NoticeLine({ notice }: { notice: Notice }) {
 	const say = useWords(all);
 	const format = useFormats();
+	const live = useContext(LiveContext);
 	// Outside a conversation there is nobody else it could be for.
-	const yours = useContext(LiveContext)?.yours !== false;
+	const yours = live?.yours !== false;
+	/** The sentence, where the place it names is the way there. */
+	const there = (sentence: string, team?: SpaceId) => {
+		const at = sentence.indexOf(say.models);
+		if (!live || at < 0) return sentence;
+		return (
+			<>
+				{sentence.slice(0, at)}
+				{/* It goes somewhere, and back returns: a link, though the app has no address for its places. */}
+				{/* biome-ignore lint/a11y/useValidAnchor: see above */}
+				<a
+					href="#models"
+					onClick={(event) => {
+						event.preventDefault();
+						live.openModels(team);
+					}}
+				>
+					{say.models}
+				</a>
+				{sentence.slice(at + say.models.length)}
+			</>
+		);
+	};
 	/** What happened to an account, and what the person can do about it. */
 	const account = ({ provider, fault, other }: Extract<Notice, { notice: "account" }>) => {
 		const [happened, todo] = ((): [string, string] => {
@@ -138,7 +192,7 @@ export function NoticeLine({ notice }: { notice: Notice }) {
 					return [say.unreachable, say.later];
 			}
 		})();
-		return `${say.account} ${provider} ${happened} ${other ? say.goesOn : todo}`;
+		return there(`${say.account} ${provider} ${happened} ${other ? say.goesOn : todo}`);
 	};
 	const text = (): React.ReactNode => {
 		switch (notice.notice) {
@@ -181,14 +235,34 @@ export function NoticeLine({ notice }: { notice: Notice }) {
 						</ul>
 					</>
 				);
+			case "connected":
+				return (
+					<>
+						{say.connected}
+						<ul>
+							{notice.to.map((one) => (
+								<li key={`${one.host}:${one.port}`}>
+									<code>{`${one.host}:${one.port}`}</code>
+									{`: ${size(one.sent)} ${say.sent}, ${size(one.received)} ${say.received}`}
+								</li>
+							))}
+						</ul>
+					</>
+				);
+			case "too_many_places":
+				return `${say.tooManyPlaces}: ${notice.to}.`;
+			case "more_runs_later":
+				return say.moreRunsLater(notice.more);
+			case "too_many_asks":
+				return `${notice.again ? say.askedAgain : say.tooManyAsks}: ${notice.to}.`;
 			case "tools_missing":
 				return `${say.toolsMissing} ${notice.tools.join(", ")}.`;
 			case "job_stopped":
 				return `${say.jobStopped} ${notice.tool} ${say.wroteElsewhere} ${notice.wrote}`;
 			case "no_account":
-				return yours ? say.noAccount : say.theirAccount;
+				return yours ? there(say.noAccount) : say.theirAccount;
 			case "ask_plan":
-				return yours ? say.askPlan : say.theirAccount;
+				return yours ? there(say.askPlan, notice.space) : say.theirAccount;
 			case "account":
 				return yours ? account(notice) : say.theirAccount;
 			case "unknown":

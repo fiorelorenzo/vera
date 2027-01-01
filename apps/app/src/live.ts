@@ -36,6 +36,7 @@ export function useLive(
 		state,
 		offline,
 		yours,
+		openModels,
 	}: {
 		/** The name of the agent, and how it looks when it is still there. */
 		name: string;
@@ -44,6 +45,8 @@ export function useLive(
 		state: WorkState;
 		offline: boolean;
 		yours: boolean;
+		/** To the person's model accounts. */
+		openModels: Live["openModels"];
 	},
 ): Live {
 	const actions: Actions = useMemo(
@@ -72,10 +75,11 @@ export function useLive(
 				),
 			),
 			yours,
+			openModels,
 			helpers: state.now?.helpers ?? [],
 			tasks,
 			behind: state.behind,
 			stopping: going.running,
 		};
-	}, [actions, name, look, offline, state, tasks, yours]);
+	}, [actions, name, look, offline, state, tasks, yours, openModels]);
 }

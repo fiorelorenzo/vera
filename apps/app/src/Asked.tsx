@@ -4,6 +4,7 @@ import {
 	dismiss,
 	type Listed,
 	type RequestId,
+	type SpaceId,
 	type Work,
 	type WorkState,
 	watchWork,
@@ -27,6 +28,7 @@ export function Asked({
 	name,
 	connection,
 	over,
+	onModels,
 }: {
 	talk: Listed;
 	agent: Agent | undefined;
@@ -35,6 +37,7 @@ export function Asked({
 	connection: Connection;
 	/** The screen has moved on: only what became of its request is said. */
 	over: boolean;
+	onModels(team?: SpaceId): void;
 }) {
 	const say = useWords(all);
 	const [{ work, state }, setWork] = useState<{ work: readonly Work[]; state: WorkState }>({
@@ -58,6 +61,7 @@ export function Asked({
 		state,
 		offline: connection !== "online",
 		yours: talk.yours,
+		openModels: onModels,
 	});
 
 	/** The request on the card, and the one that was there before it. */
