@@ -19,6 +19,10 @@
 			email: "luca@example.com",
 			passkeys: 2,
 			outside: { provider: "Google", joined: false },
+			codes_left: 8,
+			asked_back: null,
+			held_until: null,
+			code_used_at: null,
 		},
 		devices: [
 			{ id: "d1", name: "studio", kind: "desktop", used_at: Date.now(), made_at: 0, current: true },
@@ -249,6 +253,10 @@
 		cancel_sign_in: () => access({ is: "signed_out", note: null }),
 		sign_out: () => access({ is: "signed_out", note: null }),
 		account: () => state.account_of,
+		stop_way_back: () => {
+			state.account_of.asked_back = null;
+			return null;
+		},
 		devices: () => state.devices,
 		watch_standing: ({ to }) => watch({ what: "standing", channel: to.id }, structuredClone(state.todo)),
 		watch_team: ({ to }) =>
