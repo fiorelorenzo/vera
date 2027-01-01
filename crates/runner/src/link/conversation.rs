@@ -1097,7 +1097,12 @@ impl Conversation {
     async fn happened(&mut self, event: Event) {
         // Nothing of a conversation that is not this computer's any more. What was found in a folder while the runner
         // was away is the person's to see all the same.
-        if !self.started && !matches!(event, Event::Returned(_) | Event::Unchecked(_)) {
+        if !self.started
+            && !matches!(
+                event,
+                Event::Returned(_) | Event::Unchecked(_) | Event::Connected(_)
+            )
+        {
             return;
         }
         // The model answers: it has what omp had taken in before it was asked.
@@ -1189,6 +1194,10 @@ impl Conversation {
             }
             Event::Returned(returned) => self.returned(returned),
             Event::Unchecked(places) => self.notice(Notice::Unchecked { places }),
+            Event::Connected(mut to) => {
+                to.sort_by_key(|c| std::cmp::Reverse(c.sent));
+                self.notice(Notice::Connected { to, more: 0 });
+            }
             Event::Question(question) => {
                 let questions: Vec<Query> = question.questions.into_iter().map(query).collect();
                 let print = serde_json::to_string(&questions).unwrap_or_default();
@@ -1515,6 +1524,12 @@ fn clipped(mut notice: Notice) -> Notice {
         Notice::Committed { branch, commit } => {
             clip(branch);
             clip(commit);
+        }
+        Notice::Connected { to, more } => {
+            let over = to.len().saturating_sub(FILES_A_NOTICE);
+            *more = more.saturating_add(u32::try_from(over).unwrap_or(u32::MAX));
+            to.truncate(FILES_A_NOTICE);
+            to.iter_mut().for_each(|c| clip(&mut c.host));
         }
         Notice::Unchecked { places } => {
             places.truncate(FILES_A_NOTICE);

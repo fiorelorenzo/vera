@@ -678,8 +678,15 @@ impl Engine {
         id: &str,
         decision: Decision,
     ) -> Result<(), Error> {
-        if let Some((_, session)) = self.live(person, conversation).await? {
-            session.decide(id, decision)?;
+        let Some(found) = self.find(person, conversation)? else {
+            return Ok(());
+        };
+        if let Some(live) = &*found.live.lock().await {
+            live.touched.notify_one();
+            // What the proxy of its process asked, or omp.
+            if !live.place.decide(id, decision) {
+                live.session.decide(id, decision)?;
+            }
         }
         Ok(())
     }
@@ -965,6 +972,7 @@ impl Engine {
         let mut unread = VecDeque::new();
         let mut over = false;
         let mut halted = false;
+        let mut asked = place.asked();
         while !over || !unread.is_empty() {
             tokio::select! {
                 event = events.recv(), if !over && unread.len() < WAITING => match event {
@@ -985,6 +993,10 @@ impl Engine {
                         }
                         // At the end of a turn, and of a process however it ends.
                         if matches!(event, Event::Settled(_) | Event::Closed(_)) {
+                            let to = place.connected();
+                            if !to.is_empty() {
+                                unread.push_back(Event::Connected(to));
+                            }
                             match place.returned().await {
                                 Ok((returned, unseen)) => {
                                     unread.extend(returned.map(Event::Returned));
@@ -1005,6 +1017,14 @@ impl Engine {
                     }
                     None => over = true,
                 },
+                Some(event) = async { asked.as_mut()?.recv().await }, if !over => {
+                    if conversation.current.load(Ordering::SeqCst) == number
+                        && let Err(error) = self.keep(&conversation, &event)
+                    {
+                        unread.push_back(failed(Error::Data(error).to_string()));
+                    }
+                    unread.push_back(event);
+                }
                 room = self.0.happened.reserve(), if !unread.is_empty() => match room {
                     Ok(room) => {
                         if let Some(event) = unread.pop_front() {
@@ -1039,7 +1059,7 @@ impl Engine {
                     j.helpers.push(helper.id.clone());
                 }
             }
-            Event::Permission(_) | Event::Question(_) => j.waiting = true,
+            Event::Permission(_) | Event::Question(_) | Event::Outside(_) => j.waiting = true,
             Event::Stepped { .. } if !closing => j.waiting = false,
             Event::Settled(_) if !closing => {
                 j.working = false;
@@ -1092,6 +1112,13 @@ impl Engine {
     async fn leave(&self, conversation: &Conversation, place: &Arc<Place>) {
         let place = place.clone();
         // A walk of the folder of the job, not work for the runtime.
+        // What passed after the last turn: a command left behind may have gone on.
+        let to = place.connected();
+        if !to.is_empty() {
+            let engine = self.clone();
+            let (person, id) = (conversation.person, conversation.id);
+            tokio::spawn(async move { engine.send(person, id, Event::Connected(to)).await });
+        }
         let lost = tokio::task::spawn_blocking(move || place.finish()).await;
         if let Ok(lost) = lost
             && !lost.is_empty()

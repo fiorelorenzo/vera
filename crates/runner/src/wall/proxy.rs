@@ -5,14 +5,26 @@
 //! one and puts the key in on the way: the session holds only a token that means nothing anywhere else, so no key of a
 //! model is in anything a job can read.
 
-use super::rules::Rules;
+use super::rules::{Rules, Verdict};
 use crate::models::{self, Held};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::Value;
-use std::{io, net::SocketAddr, sync::Arc, time::Duration};
+use std::{
+    collections::{BTreeMap, HashMap},
+    io,
+    net::{IpAddr, SocketAddr},
+    pin::Pin,
+    sync::{
+        Arc, Mutex, PoisonError,
+        atomic::{AtomicU64, Ordering},
+    },
+    task::{Context, Poll},
+    time::Duration,
+};
 use tokio::{
-    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
+    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf},
     net::{TcpListener, TcpStream},
+    sync::{Semaphore, mpsc, watch},
     task::{JoinHandle, JoinSet},
     time::timeout,
 };
@@ -20,6 +32,9 @@ use tokio_rustls::{
     TlsConnector,
     rustls::{ClientConfig, RootCertStore, crypto::ring, pki_types::ServerName},
 };
+use uuid::Uuid;
+use vera_omp::{Event, Outside};
+use vera_protocol::Traffic;
 
 /// Connections of one session at a time: the runner's own are shared by all.
 const MOST: usize = 64;
@@ -160,11 +175,230 @@ fn authority_of(authority: &str, otherwise: u16) -> Option<(String, u16)> {
     Some((host.to_owned(), port))
 }
 
+/// Destinations one process of a job may ask about, and connections that may wait for answers at a time: waiting ones
+/// must not use up the proxy, and a job that tries a whole network is refused.
+const ASKS: usize = 8;
+const WAITING: usize = 16;
+/// For the person to answer.
+const ANSWER: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 600 });
+
+/// A destination that was asked about.
+#[derive(Debug)]
+struct Destination {
+    id: String,
+    /// What was asked about: a yes opens these and no others, whatever the name answers later.
+    addresses: Vec<SocketAddr>,
+    answer: watch::Sender<Option<bool>>,
+}
+
+/// What a job asks to reach beyond the internet, and what the person said.
+#[derive(Debug)]
+pub(crate) struct Asks {
+    tell: mpsc::UnboundedSender<Event>,
+    asked: Mutex<HashMap<(String, u16), Destination>>,
+    waiting: Semaphore,
+}
+
+impl Asks {
+    /// The asks, and what they say to the person.
+    pub(crate) fn new() -> (Arc<Self>, mpsc::UnboundedReceiver<Event>) {
+        let (tell, told) = mpsc::unbounded_channel();
+        let asks = Self {
+            tell,
+            asked: Mutex::default(),
+            waiting: Semaphore::new(WAITING),
+        };
+        (Arc::new(asks), told)
+    }
+
+    /// The answer of the person to the ask of this `id`. Whether it was one of these.
+    pub(crate) fn decide(&self, id: &str, yes: bool) -> bool {
+        let asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(destination) = asked.values().find(|d| d.id == id) else {
+            return false;
+        };
+        destination.answer.send_replace(Some(yes));
+        true
+    }
+
+    /// Where a connection to `host` may go once the person has answered: nowhere on a no, or on none in time.
+    async fn settle(&self, host: &str, port: u16, found: Vec<SocketAddr>) -> Vec<SocketAddr> {
+        let Ok(_waiting) = self.waiting.try_acquire() else {
+            return Vec::new();
+        };
+        let key = (host.to_ascii_lowercase(), port);
+        let (id, addresses, mut answer) = {
+            let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+            if !asked.contains_key(&key) {
+                if asked.len() >= ASKS {
+                    return Vec::new();
+                }
+                let id = format!("net-{}", Uuid::new_v4());
+                let there: Vec<_> = found.iter().map(|a| a.ip().to_string()).collect();
+                let literal = host.parse::<IpAddr>().ok();
+                let mut reaches = match literal {
+                    Some(IpAddr::V6(_)) => format!("[{host}]:{port}"),
+                    _ => format!("{host}:{port}"),
+                };
+                if literal.is_none_or(|ip| found.iter().any(|a| a.ip() != ip)) {
+                    reaches = format!("{reaches} ({})", there.join(", "));
+                }
+                // Nobody is listening when the process is ending.
+                let _ = self.tell.send(Event::Outside(Outside {
+                    id: id.clone(),
+                    tool: "network".into(),
+                    reaches: vec![reaches],
+                }));
+                let destination = Destination {
+                    id,
+                    addresses: found,
+                    answer: watch::Sender::new(None),
+                };
+                asked.insert(key.clone(), destination);
+            }
+            let Some(destination) = asked.get(&key) else {
+                return Vec::new();
+            };
+            (
+                destination.id.clone(),
+                destination.addresses.clone(),
+                destination.answer.subscribe(),
+            )
+        };
+        let said = timeout(ANSWER, answer.wait_for(Option::is_some))
+            .await
+            .map(|said| said.is_ok_and(|yes| *yes == Some(true)));
+        match said {
+            Ok(true) => addresses,
+            Ok(false) => Vec::new(),
+            Err(_) => {
+                let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+                // Only the one that takes it away says so.
+                if asked.get(&key).is_some_and(|d| d.id == id) {
+                    asked.remove(&key);
+                    let _ = self.tell.send(Event::Withdrawn(id));
+                }
+                Vec::new()
+            }
+        }
+    }
+}
+
+/// The bytes of one destination, counted as they pass.
+#[derive(Debug, Default)]
+struct Counts {
+    sent: AtomicU64,
+    received: AtomicU64,
+}
+
+/// Where a job connected and how much went each way: never what.
+#[derive(Debug, Default)]
+pub(crate) struct Log(Mutex<BTreeMap<(String, u16), Logged>>);
+
+#[derive(Debug, Default)]
+struct Logged {
+    counts: Arc<Counts>,
+    /// What was told already, and nothing when the destination never was.
+    told: Option<(u64, u64)>,
+}
+
+impl Log {
+    fn open(&self, host: &str, port: u16) -> Arc<Counts> {
+        let mut log = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let key = (host.to_ascii_lowercase(), port);
+        log.entry(key).or_default().counts.clone()
+    }
+
+    /// The destinations that are new, or to or from which more passed, since this was last asked.
+    pub(crate) fn take(&self) -> Vec<Traffic> {
+        let mut log = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        log.iter_mut()
+            .filter_map(|((host, port), logged)| {
+                let sent = logged.counts.sent.load(Ordering::Relaxed);
+                let received = logged.counts.received.load(Ordering::Relaxed);
+                let before = logged.told.replace((sent, received));
+                (before != Some((sent, received))).then(|| {
+                    let (was_sent, was_received) = before.unwrap_or_default();
+                    Traffic {
+                        host: host.clone(),
+                        port: *port,
+                        sent: sent - was_sent,
+                        received: received - was_received,
+                    }
+                })
+            })
+            .collect()
+    }
+}
+
+/// A connection to a service, counted.
+struct Counted {
+    service: TcpStream,
+    counts: Arc<Counts>,
+}
+
+impl AsyncRead for Counted {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        context: &mut Context<'_>,
+        buffer: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        let before = buffer.filled().len();
+        let read = Pin::new(&mut self.service).poll_read(context, buffer);
+        let more = (buffer.filled().len() - before) as u64;
+        self.counts.received.fetch_add(more, Ordering::Relaxed);
+        read
+    }
+}
+
+impl AsyncWrite for Counted {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        context: &mut Context<'_>,
+        bytes: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        let written = Pin::new(&mut self.service).poll_write(context, bytes);
+        if let Poll::Ready(Ok(n)) = written {
+            self.counts.sent.fetch_add(n as u64, Ordering::Relaxed);
+        }
+        written
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.service).poll_flush(context)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.service).poll_shutdown(context)
+    }
+}
+
+/// A connection to `host`, if the job may make it: asked of the person first when it is to be.
+async fn reach(gate: &Gate, host: &str, port: u16) -> Result<Counted, (&'static str, String)> {
+    let addresses = match gate.rules.check(host, port).await {
+        Verdict::Open(addresses) => addresses,
+        Verdict::Ask(found) => gate.asks.settle(host, port, found).await,
+        Verdict::Closed => Vec::new(),
+    };
+    if addresses.is_empty() {
+        return Err(("403 Forbidden", closed_to(host, port)));
+    }
+    let service = dial(&addresses)
+        .await
+        .map_err(|_| ("502 Bad Gateway", "nobody answers there\n".to_owned()))?;
+    let counts = gate.log.open(host, port);
+    Ok(Counted { service, counts })
+}
+
 /// What the proxy of one session holds.
 #[derive(Debug)]
 pub(crate) struct Gate {
     pub token: String,
     pub rules: Rules,
+    /// What the person is asked about.
+    pub asks: Arc<Asks>,
+    /// Where the job connected.
+    pub log: Arc<Log>,
     pub routes: Vec<Route>,
 }
 
@@ -350,12 +584,9 @@ async fn answer<S: AsyncRead + AsyncWrite + Unpin + Send>(
         let Some((host, port)) = authority_of(&target, 443) else {
             return refuse(client, "400 Bad Request", "not an address\n").await;
         };
-        let addresses = gate.rules.addresses(&host, port).await;
-        if addresses.is_empty() {
-            return refuse(client, "403 Forbidden", &closed_to(&host, port)).await;
-        }
-        let Ok(mut service) = dial(&addresses).await else {
-            return refuse(client, "502 Bad Gateway", "nobody answers there\n").await;
+        let mut service = match reach(gate, &host, port).await {
+            Ok(service) => service,
+            Err((status, why)) => return refuse(client, status, &why).await,
         };
         client
             .write_all(b"HTTP/1.1 200 Connection established\r\n\r\n")
@@ -377,12 +608,9 @@ async fn answer<S: AsyncRead + AsyncWrite + Unpin + Send>(
     let Some((host, port)) = authority_of(authority, 80) else {
         return refuse(client, "400 Bad Request", "not an address\n").await;
     };
-    let addresses = gate.rules.addresses(&host, port).await;
-    if addresses.is_empty() {
-        return refuse(client, "403 Forbidden", &closed_to(&host, port)).await;
-    }
-    let Ok(service) = dial(&addresses).await else {
-        return refuse(client, "502 Bad Gateway", "nobody answers there\n").await;
+    let service = match reach(gate, &host, port).await {
+        Ok(service) => service,
+        Err((status, why)) => return refuse(client, status, &why).await,
     };
     let slash = if path.starts_with('/') { "" } else { "/" };
     head.first = format!("{method} {slash}{path} {version}");
@@ -827,6 +1055,121 @@ mod tests {
         String::from_utf8(answer).unwrap()
     }
 
+    /// A proxy of a job, with what it is asked and where it connected.
+    async fn proxy(
+        reach: &[&str],
+    ) -> (
+        u16,
+        Arc<Asks>,
+        mpsc::UnboundedReceiver<Event>,
+        Arc<Log>,
+        Proxy,
+    ) {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (asks, asked) = Asks::new();
+        let log = Arc::<Log>::default();
+        let reach: Vec<_> = reach.iter().map(|r| (*r).to_owned()).collect();
+        let gate = Gate {
+            token: "tok3n".into(),
+            rules: Rules::read(&reach).unwrap(),
+            asks: asks.clone(),
+            log: log.clone(),
+            routes: Vec::new(),
+        };
+        let proxy = serve(Listener::Tcp(listener), gate);
+        (port, asks, asked, log, proxy)
+    }
+
+    fn get(to: u16) -> String {
+        let proof = STANDARD.encode("vera:tok3n");
+        format!(
+            "GET http://127.0.0.1:{to}/x HTTP/1.1\r\nhost: x\r\nproxy-authorization: Basic {proof}\r\n\r\n"
+        )
+    }
+
+    async fn outside(asked: &mut mpsc::UnboundedReceiver<Event>) -> Outside {
+        match asked.recv().await {
+            Some(Event::Outside(outside)) => outside,
+            other => panic!("not asked: {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn what_is_near_waits_for_the_person_and_is_counted() {
+        let (service, other) = (echo().await, echo().await);
+        let (port, asks, mut asked, log, _proxy) = proxy(&["*"]).await;
+        // Two at once are asked once, and both go on with the yes.
+        let first = tokio::spawn(async move { ask(port, &get(service)).await });
+        let second = tokio::spawn(async move { ask(port, &get(service)).await });
+        let one = outside(&mut asked).await;
+        assert_eq!(one.tool, "network");
+        assert_eq!(one.reaches, [format!("127.0.0.1:{service}")]);
+        assert!(!asks.decide("net-of-another", true));
+        assert!(asks.decide(&one.id, true));
+        for answer in [first.await.unwrap(), second.await.unwrap()] {
+            assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+        }
+        assert!(asked.try_recv().is_err());
+        let to = log.take();
+        assert_eq!((to[0].host.as_str(), to[0].port), ("127.0.0.1", service));
+        assert!(to[0].sent > 40 && to[0].received > 40, "{to:?}");
+        // Told once, and then only what passed since.
+        assert!(log.take().is_empty());
+        ask(port, &get(service)).await;
+        assert_eq!(log.take()[0].sent, to[0].sent / 2);
+
+        // A no stays, and what was refused was not connected to.
+        let refused = tokio::spawn(async move { ask(port, &get(other)).await });
+        assert!(asks.decide(&outside(&mut asked).await.id, false));
+        assert!(refused.await.unwrap().starts_with("HTTP/1.1 403"));
+        assert!(ask(port, &get(other)).await.starts_with("HTTP/1.1 403"));
+        assert!(asked.try_recv().is_err() && log.take().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_ask_nobody_answers_is_withdrawn() {
+        let service = echo().await;
+        let (port, _asks, mut asked, _log, _proxy) = proxy(&["*"]).await;
+        let answer = ask(port, &get(service)).await;
+        assert!(answer.starts_with("HTTP/1.1 403"), "{answer}");
+        let one = outside(&mut asked).await;
+        assert!(matches!(asked.recv().await, Some(Event::Withdrawn(id)) if id == one.id));
+    }
+
+    #[tokio::test]
+    async fn a_yes_opens_what_was_shown_whatever_a_name_says_later() {
+        let (asks, mut asked) = Asks::new();
+        let at = |ip: &str| vec![SocketAddr::new(ip.parse().unwrap(), 80)];
+        let first = tokio::spawn({
+            let (asks, found) = (asks.clone(), at("10.0.0.1"));
+            async move { asks.settle("Near.Example.com", 80, found).await }
+        });
+        let one = outside(&mut asked).await;
+        assert_eq!(one.reaches, ["Near.Example.com:80 (10.0.0.1)"]);
+        asks.decide(&one.id, true);
+        assert_eq!(first.await.unwrap(), at("10.0.0.1"));
+        let later = asks.settle("near.example.com", 80, at("10.9.9.9")).await;
+        assert_eq!(later, at("10.0.0.1"));
+    }
+
+    #[tokio::test]
+    async fn a_job_cannot_try_a_whole_network_and_a_list_asks_nothing() {
+        let (asks, mut asked) = Asks::new();
+        for port in 1..=20 {
+            let asks = asks.clone();
+            let found = vec![SocketAddr::from(([10, 0, 0, 1], port))];
+            tokio::spawn(async move { asks.settle("10.0.0.1", port, found).await });
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(std::iter::from_fn(|| asked.try_recv().ok()).count(), ASKS);
+
+        let service = echo().await;
+        let (port, _asks, mut asked, _log, _proxy) = proxy(&["example.com"]).await;
+        assert!(ask(port, &get(service)).await.starts_with("HTTP/1.1 403"));
+        assert!(asked.try_recv().is_err());
+    }
+
     #[tokio::test]
     async fn the_key_goes_out_and_never_comes_back() {
         let service = echo().await;
@@ -852,6 +1195,8 @@ mod tests {
         let gate = Gate {
             token: "tok3n".into(),
             rules: Rules::default(),
+            asks: Asks::new().0,
+            log: Arc::default(),
             routes,
         };
         let _proxy = serve(Listener::Tcp(listener), gate);
@@ -921,6 +1266,8 @@ mod tests {
         let gate = Gate {
             token: "tok3n".into(),
             rules: Rules::default(),
+            asks: Asks::new().0,
+            log: Arc::default(),
             routes: Vec::new(),
         };
         let _proxy = serve(Listener::Tcp(listener), gate);

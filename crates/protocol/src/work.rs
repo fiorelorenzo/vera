@@ -118,6 +118,18 @@ pub struct Later {
     pub aside: Option<String>,
 }
 
+/// A place a job connected to, and the bytes that went each way.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Traffic {
+    pub host: String,
+    pub port: u16,
+    #[ts(type = "number")]
+    pub sent: u64,
+    #[ts(type = "number")]
+    pub received: u64,
+}
+
 /// A place in the folder of a job that the runner could not check.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -270,6 +282,9 @@ pub enum Notice {
     Said { error: bool, text: String },
     /// Something the agent's program said or sent was too large and was left out.
     TooLarge,
+    /// Where the job connected since this was last said, the ones it sent most to first, and how many more are not
+    /// listed. Never what was sent.
+    Connected { to: Vec<Traffic>, more: u32 },
     /// The commits of the job are on a branch of the person's repository, up to this one.
     Committed { branch: String, commit: String },
     /// Part of the folder of the job could not be moved or looked at: the job is stopped, and the person is to look

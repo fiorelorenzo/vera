@@ -20,7 +20,8 @@ use crate::engine::{Error, Job};
 use crate::models::Held;
 use folder::{Entry, Folder, of};
 use git::Copy;
-use proxy::{Gate, Listener, Proxy};
+use proxy::{Asks, Gate, Listener, Log, Proxy};
+pub use rules::INTERNET;
 use rules::Rules;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -29,17 +30,19 @@ use std::{
     io,
     path::{Path, PathBuf},
     process::Stdio,
-    sync::{Mutex, PoisonError},
+    sync::{Arc, Mutex, PoisonError},
     time::Duration,
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpListener,
     process::Command,
+    sync::mpsc,
     time::timeout,
 };
 use uuid::Uuid;
-use vera_omp::{Later, Returned, Unchecked};
+use vera_omp::{Decision, Event, Later, Returned, Unchecked};
+use vera_protocol::Traffic;
 
 #[cfg(target_os = "linux")]
 pub use linux::inside;
@@ -180,6 +183,10 @@ pub(crate) struct Place {
     /// What marks that the job is alive in its folder.
     beat: Option<tokio::task::AbortHandle>,
     proxy: Proxy,
+    /// What the job asks to reach, and where it connected.
+    asks: Arc<Asks>,
+    log: Arc<Log>,
+    asked: Mutex<Option<mpsc::UnboundedReceiver<Event>>>,
     made: Vec<PathBuf>,
 }
 
@@ -278,6 +285,24 @@ impl Place {
             .stdin(Stdio::null())
             .kill_on_drop(true);
         command
+    }
+
+    /// What the proxy has to ask the person, to be taken once.
+    pub(crate) fn asked(&self) -> Option<mpsc::UnboundedReceiver<Event>> {
+        self.asked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+    }
+
+    /// The answer to one of those. Whether the id was one of them.
+    pub(crate) fn decide(&self, id: &str, decision: Decision) -> bool {
+        self.asks.decide(id, decision != Decision::Deny)
+    }
+
+    /// Where the job connected since this was last asked.
+    pub(crate) fn connected(&self) -> Vec<Traffic> {
+        self.log.take()
     }
 
     /// Makes the files of a new copy be there, by git inside the wall.
@@ -936,11 +961,15 @@ impl Ground {
         {
             env.push(("XDG_RUNTIME_DIR", runtime));
         }
+        let (asks, asked) = Asks::new();
+        let log = Arc::new(Log::default());
         let proxy = proxy::serve(
             listener,
             Gate {
                 token,
                 rules,
+                asks: asks.clone(),
+                log: log.clone(),
                 routes,
             },
         );
@@ -971,6 +1000,9 @@ impl Ground {
             _held: Some(held),
             beat,
             proxy,
+            asks,
+            log,
+            asked: Mutex::new(Some(asked)),
             made: made.keep(),
         };
         place.ready().await?;

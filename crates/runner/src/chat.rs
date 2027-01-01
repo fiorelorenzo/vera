@@ -40,8 +40,9 @@ pub struct Chat {
     /// The branch of the repository the commits come back to.
     #[arg(long)]
     branch: Option<String>,
-    /// An address the commands of the job may reach: `host`, `host:port` or `localhost:port`. Repeatable.
-    #[arg(long)]
+    /// What the commands of the job may reach: `*`, the whole internet, `host`, `host:port` or `localhost:port`.
+    /// Repeatable: what is given takes the place of `*`.
+    #[arg(long, default_value = vera_runner::INTERNET)]
     allow: Vec<String>,
     #[arg(
         long,
@@ -329,6 +330,13 @@ fn describe(mut out: &mut impl Write, event: Event, asked: &mut Asked) -> std::i
             asked.permission = Some(outside.id);
             permission(&mut out, ask, asked)
         }
+        Event::Connected(to) => to.iter().try_for_each(|c| {
+            writeln!(
+                out,
+                "· connected to {}:{}, {} bytes sent, {} received",
+                c.host, c.port, c.sent, c.received
+            )
+        }),
         Event::Unchecked(places) => places.iter().try_for_each(|place| {
             let why = match &place.why {
                 Why::Replaced => "another folder is there, nothing in it was touched",

@@ -13,9 +13,21 @@
 //!   toolchains, the folder of the job, the folders its person chose to let it read ([`Walls::System`]), what belongs to
 //!   the conversation. Nothing else of the home. Written: the folder of the job, the conversation's own session, caches
 //!   and home, and a temporary folder of its own.
-//! - **Network.** One proxy of the runner for each process, which lets through the addresses of [`Job::reach`]. Names
-//!   reach the public network only: this computer, its public address included, and private networks are closed unless
-//!   written.
+//! - **Network.** One proxy of the runner for each process, which lets through what [`Job::reach`] says: by default
+//!   [`INTERNET`], the whole internet, unasked; or a list of addresses. Never unasked: this computer, its public address
+//!   included, the networks it is on whatever their addresses, private, link local, unique local, shared (an overlay as
+//!   Tailscale too), multicast and cloud metadata addresses, names that answer with any of them, and the ports of mail
+//!   (25, 465, 587). With the internet open these are asked of the person ([`Event::Outside`], tool `network`); with a
+//!   list they are refused. A yes opens what was asked about for as long as the process lives, at the addresses shown.
+//!   Every other port is open, ssh and databases among them: work reaches them, and closing them would not keep a job
+//!   from sending, which any port can. Only what goes through the proxy gets out: a program that asks none (`ssh`,
+//!   `psql`) is told to with a proxy command, or reaches nothing.
+//!   [`Event::Connected`] says after each turn where the job connected, port and bytes each way, never what; model
+//!   services are not in it.
+//! - **What the open internet gives up.** An agent that reads a page with hidden orders can send out whatever it can
+//!   read: the folder it works in, its conversation, and on a copy the whole history of the repository. What still holds:
+//!   the keys of the model accounts are not in its reach, nor are other folders, this computer or its network, and where
+//!   it connected is on record.
 //! - **Sign-ins.** No key of a model is inside: the session is given an address of the proxy and a token that ends with
 //!   the process and asks a model, nothing else of the service. The key goes where a provider takes it, a header or
 //!   `key=`, and is taken out of what comes back.
@@ -71,6 +83,9 @@
 //! - A job in a folder below a linked worktree does not read the settings of that repository.
 //! - A job that cannot start after taking over an empty repository left behind leaves it until the runner restarts.
 //!
+//! Without a wall (Windows too) the open internet changes nothing: each command, write and web address is still asked,
+//! since nothing there would keep a connection from this computer's network.
+//!
 //! On every system, an allowed address is trusted whole: what else it serves is reached too, another name behind the
 //! same address of a `CONNECT` included. Keys written in the settings of a job ([`Job::settings`]) are inside: only
 //! those of the models are kept out. A job on a copy can read every object of the repository, stashes and other
@@ -97,9 +112,9 @@ pub use engine::{Config, Engine, Error, Happened, Job};
 pub use models::listing as model_listing;
 pub use vera_omp::{
     Answer, Approval, Asked, Choice, Decision, Ending, Event, Helper, HelperState, Later, Note,
-    Notice, Outside, Paid, Permission, Question, Returned, Running, Step, Turn, Unchecked, Usage,
-    Why,
+    Notice, Outside, Paid, Permission, Question, Returned, Running, Step, Traffic, Turn, Unchecked,
+    Usage, Why,
 };
 #[cfg(target_os = "linux")]
 pub use wall::inside;
-pub use wall::{Missing, Walls, clear_temporary};
+pub use wall::{INTERNET, Missing, Walls, clear_temporary};
