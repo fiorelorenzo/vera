@@ -435,7 +435,10 @@ impl Engine {
             }
             Err(error) => {
                 self.record(&conversation, |j| {
-                    j.forget(text);
+                    match words {
+                        Some(words) => j.forget_id(words),
+                        None => j.forget(text),
+                    }
                     j.given.retain(|given| Some(*given) != words);
                 })?;
                 Err(error)
@@ -506,6 +509,7 @@ impl Engine {
             return Ok(false);
         };
         let live = found.live.lock().await;
+        self.read_saved(&found)?;
         let Some(text) = locked(&found.journal).unread(id).map(|w| w.text.clone()) else {
             return Ok(false);
         };
@@ -514,9 +518,17 @@ impl Engine {
             None => true,
         };
         if taken {
-            self.record(&found, |j| j.forget(&text))?;
+            self.record(&found, |j| j.forget_id(id))?;
         }
         Ok(taken)
+    }
+
+    /// Brings the journal up to what omp saved, which can be ahead of what it was seen to take in. Asked before
+    /// anything is judged as not read.
+    fn read_saved(&self, conversation: &Conversation) -> Result<(), Error> {
+        let saved = conversation.saved()?;
+        self.record(conversation, |j| j.held(&saved))?;
+        Ok(())
     }
 
     /// Moves queued words of this id into the work, if they still wait.
@@ -627,18 +639,23 @@ impl Engine {
             return Ok(Vec::new());
         };
         let live = conversation.live.lock().await;
+        // Nothing here waits on what can be read: the work stops first, whatever became of the saved file.
         let waiting = match &*live {
             Some(open) => {
                 open.touched.notify_one();
                 open.session.stop().await?
             }
-            // Without a process, everything that was still to be said.
-            None => locked(&conversation.journal)
-                .pending
-                .iter()
-                .map(|w| w.text.clone())
-                .collect(),
+            // Without a process, everything that was still to be said: not known where the file cannot be read.
+            None => match self.read_saved(&conversation) {
+                Ok(()) => locked(&conversation.journal)
+                    .pending
+                    .iter()
+                    .map(|w| w.text.clone())
+                    .collect(),
+                Err(_) => Vec::new(),
+            },
         };
+        let saved = known(&conversation);
         self.record(&conversation, |j| {
             j.working = false;
             j.helpers.clear();
@@ -646,7 +663,7 @@ impl Engine {
             j.waiting = false;
             // What the agent had not read is dropped with the work, also when omp did not say it was waiting. What
             // it read is in what omp saved.
-            j.drop_words();
+            j.drop_words(saved.as_deref());
             if live.is_none() {
                 j.notes.clear();
             }
@@ -925,8 +942,9 @@ impl Engine {
                 session.queue(&text).await?;
             }
         }
-        let saved = conversation.saved()?;
-        self.record(conversation, |j| j.held(&saved))?;
+        if let Some(saved) = known(conversation) {
+            self.record(conversation, |j| j.held(&saved))?;
+        }
         let notes = locked(&conversation.journal).notes.clone();
         for note in &notes {
             session.note(note).await?;
@@ -1036,8 +1054,8 @@ impl Engine {
             event,
             Event::Said(_) | Event::Step(_) | Event::Stepped { .. } | Event::Settled(_)
         ) && locked(&conversation.journal).waits_for_omp()
+            && let Some(saved) = known(conversation)
         {
-            let saved = conversation.saved()?;
             self.record(conversation, |j| j.held(&saved))?;
         }
         Ok(())
@@ -1097,9 +1115,10 @@ impl Engine {
         open.session.close().await;
         open.place.finish();
         *live = None;
+        let saved = known(&conversation);
         let cleared = self.record(&conversation, |j| {
             j.working = false;
-            j.drop_words();
+            j.drop_words(saved.as_deref());
             j.notes.clear();
             j.helpers.clear();
             j.lost = 0;
@@ -1154,7 +1173,8 @@ impl Engine {
         conversation: &Arc<Conversation>,
         live: &mut Option<Live>,
     ) -> Result<(), Error> {
-        let saved = conversation.saved()?;
+        let read = known(conversation);
+        let saved = read.clone().unwrap_or_default();
         // A call that was cut gets a result from omp when it opens again, saying so: that is nothing new.
         let cut = locked(&conversation.journal).cut.clone();
         let mut open = HashSet::new();
@@ -1172,9 +1192,11 @@ impl Engine {
             }
         }
         self.record(conversation, |j| {
-            j.held(&saved);
-            // What the lost process had taken in and not saved, it has lost.
-            j.pending.iter_mut().for_each(|w| w.heard = false);
+            if read.is_some() {
+                j.held(&saved);
+                // What the lost process had taken in and not saved, it has lost.
+                j.pending.iter_mut().for_each(|w| w.heard = false);
+            }
             // The work went on since the last time: the count starts again.
             if ended > j.ended {
                 j.lost = 0;
@@ -1186,7 +1208,7 @@ impl Engine {
         if journal.lost >= TRIES && !journal.stopped {
             self.record(conversation, |j| {
                 j.working = false;
-                j.drop_words();
+                j.drop_words(read.as_deref());
                 j.notes.clear();
                 j.helpers.clear();
                 j.lost = 0;
@@ -1305,6 +1327,14 @@ fn found(data: &Path) -> io::Result<HashMap<ConversationId, Arc<Conversation>>> 
         }
     }
     Ok(found)
+}
+
+/// What omp saved of a conversation, or nothing where it cannot be read: then nothing is judged by it.
+fn known(conversation: &Conversation) -> Option<Arc<Saved>> {
+    conversation
+        .saved()
+        .inspect_err(|error| tracing::warn!("{}: what was saved: {error}", conversation.id.0))
+        .ok()
 }
 
 #[cfg(test)]

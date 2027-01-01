@@ -777,3 +777,33 @@ async fn words_sent_again_are_not_held_by_what_is_said_late_of_the_delivery_befo
     assert_eq!(now.iter().filter(|w| **w == held).count(), 2, "{now:#?}");
     s.t.end().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_removal_is_asked_once_and_is_not_left_on_a_message_its_computer_held() {
+    let s = by_hand().await;
+    let db = &s.t.db;
+    let removing = What::Removing { message: s.message };
+    let take_back = || db.take_back_words(s.luca, s.talk, ActionId::new(), s.message);
+    take_back().await.unwrap();
+    take_back().await.unwrap();
+    let said = events(&s.t, s.luca, s.talk).await;
+    assert_eq!(
+        said.iter().filter(|w| **w == removing).count(),
+        1,
+        "{said:#?}"
+    );
+    // A stop holds it while the removal still waits: it is held and being removed.
+    db.stop(s.luca, s.talk, ActionId::new(), i64::MAX)
+        .await
+        .unwrap();
+    let said = events(&s.t, s.luca, s.talk).await;
+    let held = What::Held { message: s.message };
+    assert_eq!(said[said.len() - 2..], [held, removing], "{said:#?}");
+    let orders = db.orders(s.runner, &|_, _| false).await.unwrap();
+    let removals = orders
+        .iter()
+        .filter(|(.., order)| matches!(order, Order::TakeBack { .. }))
+        .count();
+    assert_eq!(removals, 1, "{orders:?}");
+    s.t.end().await;
+}

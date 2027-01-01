@@ -81,10 +81,11 @@ impl Journal {
     /// Writes down words that are about to be said to a conversation that holds `saved`.
     pub(crate) fn said(&mut self, text: &str, saved: &Saved, id: Option<Uuid>) {
         let held = saved.words.iter().filter(|w| *w == text).count();
-        let waiting = self.pending.iter().filter(|w| w.text == text).count();
+        let earlier = self.pending.iter().filter(|w| w.text == text);
+        let before = told_by(held, earlier.map(|w| w.before));
         self.pending.push(Words {
             text: text.to_owned(),
-            before: held + waiting,
+            before,
             heard: false,
             id,
         });
@@ -107,9 +108,17 @@ impl Journal {
         }
     }
 
-    /// Forgets all the words that were still to be said. Those the agent had not taken in may be given again.
-    pub(crate) fn drop_words(&mut self) {
+    /// Forgets all the words that were still to be said. Those the agent had not taken in may be given again: what
+    /// `saved` holds it has, marked so or not.
+    /// Where what omp saved cannot be read it is not known which it has: all stay as taken.
+    pub(crate) fn drop_words(&mut self, saved: Option<&Saved>) {
+        if let Some(saved) = saved {
+            self.held(saved);
+        }
         let pending = std::mem::take(&mut self.pending);
+        if saved.is_none() {
+            return;
+        }
         self.given.retain(|given| {
             !pending
                 .iter()
@@ -117,10 +126,27 @@ impl Journal {
         });
     }
 
-    /// Words that are not to be said after all: taken back, given back or refused.
+    /// Words without an id that are not to be said after all: the last of that text.
     pub(crate) fn forget(&mut self, text: &str) {
         if let Some(at) = self.pending.iter().rposition(|w| w.text == text) {
-            self.pending.remove(at);
+            self.remove(at);
+        }
+    }
+
+    /// The words of this id are not to be said after all.
+    pub(crate) fn forget_id(&mut self, id: Uuid) {
+        if let Some(at) = self.pending.iter().position(|w| w.id == Some(id)) {
+            self.remove(at);
+        }
+    }
+
+    /// One of the same words leaves without being saved: those after it are now told by one copy fewer.
+    fn remove(&mut self, at: usize) {
+        let gone = self.pending.remove(at);
+        for words in &mut self.pending {
+            if words.text == gone.text && words.before > gone.before {
+                words.before -= 1;
+            }
         }
     }
 
@@ -162,12 +188,43 @@ impl Journal {
     }
 }
 
+/// How many copies of the same words what omp saves holds before these: those it `held` when they were said, and
+/// one for each said earlier that it does not hold yet. One it holds already is not counted again.
+pub(crate) fn told_by(held: usize, earlier: impl Iterator<Item = usize>) -> usize {
+    earlier.map(|before| before + 1).fold(held, usize::max)
+}
+
 #[cfg(all(test, unix))]
 mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
+    use std::{os::unix::fs::PermissionsExt, path::PathBuf};
+
+    #[test]
+    fn the_same_words_saved_before_the_runner_heard_of_them_are_not_counted_twice() {
+        let job = Job {
+            folder: PathBuf::new(),
+            settings: None,
+            models: None,
+            model: None,
+            tools: Vec::new(),
+            reach: Vec::new(),
+            branch: None,
+            in_place: true,
+            approval: vera_omp::Approval::Always,
+        };
+        let mut journal = Journal::new(job);
+        journal.said("ok", &Saved::default(), None);
+        // omp has saved the first, which still waits here to be marked.
+        let saved = Saved {
+            words: vec!["ok".into()],
+            ..Saved::default()
+        };
+        journal.said("ok", &saved, None);
+        let places: Vec<usize> = journal.pending.iter().map(|w| w.before).collect();
+        assert_eq!(places, [0, 1]);
+    }
 
     #[test]
     fn what_a_job_keeps_is_for_the_runners_user_alone() {
