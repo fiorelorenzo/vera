@@ -90,10 +90,12 @@ h2 {
 	color: var(--muted);
 	font: var(--text-small);
 }
-.codes {
-	padding-inline: var(--space-4);
+/* Short lines to copy, not rows to press. */
+.codes li {
+	min-height: 0;
+	align-items: center;
+	padding-block: var(--space-1-5);
 	font-variant-numeric: tabular-nums;
-	text-align: center;
 }
 @media print {
 	footer,

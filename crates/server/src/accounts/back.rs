@@ -3,8 +3,8 @@
 //! account.
 
 use super::{
-    AGAIN, Back, Ceremony, Client, Fail, GONE, Happened, NEW_WAY, NOT_PROVEN, Signed, UNKNOWN,
-    WRONG_CODE, back_to_app, begin, cookie, is_challenge, is_token, may,
+    AGAIN, Back, Ceremony, Client, Fail, GONE, Happened, NEW_WAY, NOT_PROVEN, OVER, Signed,
+    UNKNOWN, WRONG_CODE, back_to_app, begin, cookie, is_challenge, is_token, may,
     passkey::{Started, discoverable},
     proven, set_cookie, tell,
 };
@@ -202,9 +202,10 @@ pub async fn stop_by_mail(
 ) -> Result<StatusCode, Fail> {
     super::entering(&app, &client)?;
     if !is_token(&body.stop) {
-        return Err(GONE);
+        return Err(OVER);
     }
-    let account = app.db.stop_by_mail(&body.stop).await?.ok_or(GONE)?;
+    // Never "stopped" for a request that is over: it may have let somebody in.
+    let account = app.db.stop_by_mail(&body.stop).await?.ok_or(OVER)?;
     tell(&app, account, Happened::Stopped, false);
     Ok(StatusCode::NO_CONTENT)
 }
