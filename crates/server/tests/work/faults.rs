@@ -550,7 +550,8 @@ impl Tally {
             if told_read != was_read {
                 self.untrue += 1;
                 eprintln!(
-                    "FAULTS told {fate:?}, the model read it: {was_read}: {}",
+                    "FAULTS told {fate:?}, the model read it: {was_read}, omp saved it: {}: {}",
+                    saved.words.contains(&one.text),
                     one.text
                 );
             }

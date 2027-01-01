@@ -34,9 +34,9 @@ pub(crate) struct Book {
     pub words: BTreeMap<MessageId, Word>,
     /// Orders done.
     pub done: Ring<ActionId>,
-    /// What omp saved up to here was passed on: the last call reported, and how many times each text of the agent
-    /// was since, by its hash. What omp saved after these and was not is reported after a restart.
-    pub mark: Option<String>,
+    /// What omp saved up to here was passed on: how many calls of the conversation, and how many times each text of
+    /// the agent was since the last of them, by its hash. What omp saved after these is reported after a restart.
+    pub calls: u64,
     pub said: BTreeMap<u64, u32>,
     /// A turn was reported as begun, by anything it did, and not as over.
     pub underway: bool,
@@ -85,6 +85,8 @@ pub(crate) struct Word {
     pub before: usize,
     /// The engine was given them: from then on, when it holds them no more, they are read or they are not.
     pub given: bool,
+    /// omp took them in: the model has them once it answers.
+    pub heard: bool,
 }
 
 /// A permission or a question of the agent that the person has not seen the end of.
@@ -134,38 +136,42 @@ impl Book {
         (self.next - 1).max(0)
     }
 
-    /// A call was passed on: everything omp saved before it was too.
-    pub fn passed_call(&mut self, id: &str) {
-        self.mark = Some(id.to_owned());
+    /// A call begins now: everything omp saved before it was passed on. Gives the name of its step.
+    pub fn next_call(&mut self, id: &str) -> String {
+        self.passed(self.calls + 1);
+        step_name(id, self.calls)
+    }
+
+    /// The first `calls` calls were passed on, and so was everything omp saved before the last of them.
+    pub fn passed(&mut self, calls: u64) {
+        self.calls = calls;
         self.said.clear();
     }
 
-    /// What omp saved that may not have been passed on: all that follows the last call that was. Nothing when omp
-    /// does not hold that call: it was lost before it saved it, and what it holds is older.
-    pub fn missed<'a>(&self, history: &'a [Written]) -> &'a [Written] {
-        let Some(mark) = &self.mark else {
-            return history;
+    /// Where in what omp saved the things that may not have been passed on begin: after the last call that was.
+    /// At the end when omp does not hold that call: it was lost before it saved it, and what it holds is older.
+    pub fn missed(&self, history: &[Written]) -> usize {
+        let Some(passed) = self.calls.checked_sub(1) else {
+            return 0;
         };
-        match history
+        let mut calls = history
             .iter()
-            .rposition(|one| matches!(one, Written::Call { id, .. } if id == mark))
-        {
-            Some(at) => &history[at + 1..],
-            None => &[],
+            .enumerate()
+            .filter(|(_, one)| matches!(one, Written::Call { .. }));
+        match calls.nth(usize::try_from(passed).unwrap_or(usize::MAX)) {
+            Some((at, _)) => at + 1,
+            None => history.len(),
         }
     }
 
     /// Takes everything omp saved as passed on.
     pub fn learn(&mut self, history: &[Written]) {
-        self.said.clear();
-        self.mark = None;
-        let last = history
+        let calls = history
             .iter()
-            .rposition(|one| matches!(one, Written::Call { .. }));
-        if let Some(Written::Call { id, .. }) = last.map(|at| &history[at]) {
-            self.mark = Some(id.clone());
-        }
-        for one in &history[last.map_or(0, |at| at + 1)..] {
+            .filter(|one| matches!(one, Written::Call { .. }))
+            .count();
+        self.passed(calls as u64);
+        for one in &history[self.missed(history)..] {
             if let Written::Said(text) = one {
                 *self.said.entry(hashed(text)).or_default() += 1;
             }
@@ -210,6 +216,16 @@ impl Book {
     }
 }
 
+/// The name of the step of the `n`th call of a conversation, which omp knows as `id`. A model may give two calls one
+/// id: each is a step of its own, and its input is kept, and allowed, as its own.
+pub(crate) fn step_name(id: &str, n: u64) -> String {
+    let mut end = id.len().min(150);
+    while !id.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}~{n}", &id[..end])
+}
+
 /// The same for the same text, in this and in every later run of the program.
 pub(crate) fn hashed(text: &str) -> u64 {
     let mut hasher = DefaultHasher::new();
@@ -237,13 +253,13 @@ mod tests {
             history.push(Written::Said("ok".into()));
             *book.said.entry(hashed("ok")).or_default() += 1;
             history.push(call(at));
-            book.passed_call(&format!("call_{at}"));
+            book.next_call(&format!("call_{at}"));
         }
-        assert!(book.missed(&history).is_empty());
+        assert_eq!(book.missed(&history), history.len());
         // What came after it is what is left to say.
         history.push(Written::Said("fatto".into()));
         history.push(call(5000));
-        assert_eq!(book.missed(&history), &history[10_000..]);
+        assert_eq!(book.missed(&history), 10_000);
         // And what is remembered for that does not grow with the conversation.
         assert!(serde_json::to_vec(&book).unwrap().len() < 1000);
     }
@@ -257,7 +273,7 @@ mod tests {
         ];
         let mut book = Book::default();
         book.learn(&history);
-        assert_eq!(book.mark.as_deref(), Some("call_1"));
+        assert_eq!(book.calls, 1);
         assert_eq!(book.said.get(&hashed("due")), Some(&1));
         assert_eq!(book.said.get(&hashed("uno")), None);
     }

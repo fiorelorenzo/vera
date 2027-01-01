@@ -7,6 +7,7 @@ use crate::{
     stage::with_agent,
 };
 use futures_util::{SinkExt, StreamExt};
+use sha2::{Digest, Sha256};
 use sqlx::Connection;
 use std::time::Duration;
 use tokio::{net::TcpStream, time};
@@ -162,6 +163,7 @@ async fn story() -> Story {
     let ask = Ask::Permission {
         step: None,
         call: "bash rm listino.txt".into(),
+        input: r#"{"command":"rm listino.txt"}"#.into(),
         for_session: false,
         reaches: Vec::new(),
         cut: None,
@@ -514,6 +516,83 @@ async fn an_agent_does_no_more_than_its_person_and_less_where_it_is_limited() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_yes_is_for_the_input_of_its_own_permission() {
+    let mut s = story().await;
+    let talk = s.talk;
+    let kept = r#"{"command":"ls"}"#;
+    let step = What::Step {
+        step: "call_1".into(),
+        tool: "bash".into(),
+        intent: None,
+        input: "ls".into(),
+        more: true,
+    };
+    s.fake.report(talk, 1, 2, step).await;
+    assert!(s.fake.confirmed().await);
+    s.fake
+        .send(&FromRunner::Whole {
+            conversation: talk,
+            lease: 1,
+            step: "call_1".into(),
+            part: vera_protocol::runner::Part::Input,
+            from: 0,
+            text: kept.into(),
+        })
+        .await;
+    s.fake
+        .until(|said| matches!(said, ToRunner::Stored { .. }).then_some(()))
+        .await;
+    let hash = |text: &str| -> String {
+        Sha256::digest(text)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    };
+    let mut luca = Device::connect(&s.server, &s.luca_token).await;
+    // The step holds another input than the one of the first permission, and the one of the second.
+    for (seq, input, may) in [(3, r#"{"command":"rm -r ."}"#, false), (4, kept, true)] {
+        let request = RequestId::new();
+        let ask = Ask::Permission {
+            step: Some("call_1".into()),
+            call: "bash".into(),
+            input: String::new(),
+            for_session: false,
+            reaches: Vec::new(),
+            cut: Some(hash(input)),
+        };
+        s.fake
+            .send(&FromRunner::Report {
+                conversation: talk,
+                lease: 1,
+                seq,
+                report: Report::Asked { request, ask },
+            })
+            .await;
+        assert!(s.fake.confirmed().await);
+        let (opened, _) = s.t.db.detail(s.luca, talk, "call_1").await.unwrap();
+        assert_eq!(opened.as_deref(), Some(kept));
+        let action = ActionId::new();
+        luca.send(&FromDevice::Decide {
+            conversation: talk,
+            action,
+            request,
+            decision: Decision::Allow,
+        })
+        .await;
+        if may {
+            luca.until(|m| {
+                matches!(m, vera_protocol::ToDevice::Done { action: done, .. } if *done == action)
+                    .then_some(())
+            })
+            .await;
+        } else {
+            assert_eq!(luca.refusal().await, Refusal::NotAllowed);
+        }
+    }
+    s.t.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn whoever_leaves_a_team_takes_their_computer_out_of_it() {
     let mut s = story().await;
     let talk = s.talk;
@@ -596,6 +675,48 @@ async fn a_computer_fills_only_so_much_and_holds_only_so_many_lines() {
     assert!(s.fake.confirmed().await);
     let all = events(&s.t, s.luca, talk).await;
     assert!(!all.contains(&step("tardi")) && !all.contains(&notice(&"n".repeat(100))));
+
+    // An answer that began always ends, and its text is counted: nothing begins after it.
+    let keeps = async |kept: i64| {
+        let mut admin = sqlx::PgConnection::connect_with(&s.t.place).await.unwrap();
+        sqlx::query("update conversation set kept = $2 where id = $1")
+            .bind(talk.0)
+            .bind(kept)
+            .execute(&mut admin)
+            .await
+            .unwrap();
+        admin
+    };
+    keeps(vera_database::MOST_KEPT - 2000).await;
+    let agent = s.fake.holds[0].agent;
+    let began = |message| What::Began {
+        message,
+        author: Author::Agent(agent),
+    };
+    let (first, second) = (MessageId::new(), MessageId::new());
+    let ended = What::Ended {
+        message: first,
+        text: "t".repeat(5000),
+        how: vera_protocol::Ending::Done,
+    };
+    for (seq, what) in [(5, began(first)), (6, ended.clone()), (7, began(second))] {
+        s.fake.report(talk, 1, seq, what).await;
+        assert!(s.fake.confirmed().await);
+    }
+    let all = events(&s.t, s.luca, talk).await;
+    assert!(all.contains(&ended) && !all.contains(&began(second)));
+
+    // The same for all the conversations of the account, however empty this one.
+    let mut admin = keeps(0).await;
+    sqlx::query("update account_kept set kept = $2 where account_id = $1")
+        .bind(s.luca.0)
+        .bind(vera_database::MOST_KEPT_BY_ACCOUNT - 100)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    s.fake.report(talk, 1, 8, notice("troppo")).await;
+    assert!(s.fake.confirmed().await);
+    assert!(!events(&s.t, s.luca, talk).await.contains(&notice("troppo")));
 
     // Nine computers of one person at once: the first that connected is put out, and only it.
     let mut lines = Vec::new();

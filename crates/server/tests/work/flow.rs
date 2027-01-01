@@ -6,7 +6,7 @@ use crate::{
     model::Model,
     stage::{Computer, Line, PATIENCE, Screen, Shown, omp, until, with_agent},
 };
-use serde_json::json;
+use serde_json::{Value, json};
 use vera_domain::conversation::{Did, State};
 use vera_protocol::{
     Ask, Decision, DeviceKind, Ending, HelperState, How, LONGEST_MESSAGE, Reach, Reply,
@@ -119,13 +119,13 @@ async fn where_others_write_every_change_is_asked_and_never_for_the_whole_sessio
                 ask:
                     Ask::Permission {
                         step,
-                        call,
+                        input,
                         cut: Some(_),
                         ..
                     },
                 closed: None,
                 ..
-            } => Some((step.clone().unwrap(), call.clone())),
+            } => Some((step.clone().unwrap(), input.clone())),
             _ => None,
         })
         .expect("the call is not marked as cut");
@@ -180,6 +180,172 @@ async fn where_others_write_every_change_is_asked_and_never_for_the_whole_sessio
             s.waiting().is_empty() && !s.working() && file(name).exists()
         })
         .await;
+    }
+    t.end().await;
+}
+
+/// The input of the permission waiting on a screen, and whether part of it is left out.
+fn waiting_input(shown: &Shown) -> Option<(String, String, bool)> {
+    shown.work.iter().find_map(|w| match &w.did {
+        Did::Request {
+            ask: Ask::Permission {
+                step, input, cut, ..
+            },
+            closed: None,
+            ..
+        } => Some((
+            step.clone().unwrap_or_default(),
+            input.clone(),
+            cut.is_some(),
+        )),
+        _ => None,
+    })
+}
+
+/// Every tool a job is given is called, where others write: whatever of its input the person is not shown with the
+/// permission is behind the mark that holds the yes until they open it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_permission_shows_the_input_of_every_tool_or_says_that_it_does_not() {
+    let Some(omp) = omp() else { return };
+    let t = Fresh::new().await;
+    let model = Model::start().await;
+    let server = Server::start(&t);
+    let (luca, token, agent) = with_agent(&t, "Luca").await;
+    let north = t.db.make_team(luca, "Studio Nord").await.unwrap();
+    let mut computer = Computer::new(&t, luca, &model, &omp).await;
+    computer.tools = "read,glob,grep,edit,ast_edit,write,bash,ask,task,wait";
+    computer.run(&server.address);
+    let desk = Screen::new(&server.address, "desk", &token);
+    desk.ready().await;
+    until(
+        "the team",
+        || desk.list.lock().unwrap().spaces.len() == 2,
+        || (),
+    )
+    .await;
+    std::fs::write(computer.folder.0.join("a.js"), "uno();\ndue();\n").unwrap();
+    let start = async || {
+        desk.app
+            .start_with(north, "Il listino".into(), Reach::Space, agent)
+            .await
+            .unwrap()
+    };
+    let first = start().await;
+    desk.app.say(first, "@@say pronto".into()).await.unwrap();
+    desk.until(first, "ready", |s| s.turns() == 1).await;
+    let offered: Vec<Value> = model.asked()[0]["tools"].as_array().unwrap().clone();
+
+    let change = "cambiato-".repeat(40);
+    for tool in &offered {
+        let name = tool["function"]["name"].as_str().unwrap();
+        let (arguments, asks) = match name {
+            "bash" => (json!({ "command": "echo uno", "i": "Working" }), true),
+            "write" => (
+                json!({ "path": "b.txt", "content": change, "i": "Working" }),
+                true,
+            ),
+            "edit" => (
+                json!({ "input": format!("@@:open a.js\n@@:find\nuno();\n@@:rep\n{change}\n"), "i": "Working" }),
+                true,
+            ),
+            "ast_edit" => (
+                json!({ "ops": [{ "pat": "uno()", "out": "tre()" }, { "pat": "due()", "out": change }],
+                    "paths": ["a.js"], "i": "Working" }),
+                true,
+            ),
+            "task" => (
+                json!({ "context": "Test.", "i": "Trying", "tasks": [{ "name": "Quick", "agent": "task",
+                    "solutionSpace": "given", "task": "@@say trovato" }] }),
+                true,
+            ),
+            // Applies what an earlier call, asked about with its input, set aside.
+            "resolve" | "reject" => (json!({ "reason": "done", "i": "Working" }), false),
+            // These change nothing and are not asked.
+            "read" | "glob" | "grep" | "ask" | "wait" => continue,
+            other => panic!("a job is given {other}, which this test does not try: {tool:#}"),
+        };
+        let talk = start().await;
+        // An `@` in a person's words is kept from omp, and would reach the tool changed.
+        let script = format!("@@{name} {}", arguments.to_string().replace('@', r"\u0040"));
+        desk.app
+            .say(talk, format!("{script}\n@@say fine"))
+            .await
+            .unwrap();
+        desk.until(talk, name, |s| waiting_input(s).is_some() || s.turns() == 1)
+            .await;
+        let Some((_, input, cut)) = waiting_input(&desk.shown(talk)) else {
+            assert!(
+                !asks,
+                "{name} was not asked: {tool:#}\n{:#?}",
+                desk.shown(talk)
+            );
+            continue;
+        };
+        if !cut {
+            let shown: Value = serde_json::from_str(&input).unwrap();
+            for (key, value) in arguments.as_object().unwrap() {
+                // The intent is shown beside the call.
+                if key != "i" {
+                    assert!(
+                        shown[key] == *value || input.contains(&value.to_string()),
+                        "{name}: {key} is not shown in {input}"
+                    );
+                }
+            }
+        }
+        let request = desk.shown(talk).waiting()[0];
+        desk.app
+            .decide(talk, request, Decision::Deny)
+            .await
+            .unwrap();
+        desk.until(talk, "denied", |s| s.turns() == 1).await;
+    }
+    t.end().await;
+}
+
+/// A model may give two calls one id: each is a step of its own, and a yes is for what its own input holds.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_repeated_call_id_does_not_show_an_earlier_input() {
+    let Some(omp) = omp() else { return };
+    let t = Fresh::new().await;
+    let model = Model::start().await;
+    let server = Server::start(&t);
+    let (luca, token, agent) = with_agent(&t, "Luca").await;
+    let mut computer = Computer::new(&t, luca, &model, &omp).await;
+    computer.run(&server.address);
+    let desk = Screen::new(&server.address, "desk", &token);
+    desk.ready().await;
+    let talk = desk.start(agent).await;
+    for (turn, word) in ["primo", "secondo"].into_iter().enumerate() {
+        let command = format!("echo {word} {}", "x".repeat(20_000));
+        let words = format!(
+            "@@bash#stesso {}\n@@say fine",
+            json!({ "command": command, "i": "Working" })
+        );
+        desk.app.say(talk, words).await.unwrap();
+        desk.until(talk, word, |s| waiting_input(s).is_some()).await;
+        let (step, _, cut) = waiting_input(&desk.shown(talk)).unwrap();
+        assert!(cut);
+        let end = std::time::Instant::now() + PATIENCE;
+        loop {
+            let detail = desk.app.open_step(talk, step.clone()).await.unwrap();
+            let input = detail.and_then(|detail| detail.input).unwrap_or_default();
+            if input.ends_with('}') {
+                assert!(input.contains(word), "the input of another call");
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < end,
+                "the whole input never came"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        let request = desk.shown(talk).waiting()[0];
+        desk.app
+            .decide(talk, request, Decision::Allow)
+            .await
+            .unwrap();
+        desk.until(talk, "done", |s| s.turns() == turn + 1).await;
     }
     t.end().await;
 }

@@ -33,7 +33,7 @@ pub use invites::{Invitation, InvitedTo};
 pub use notes::{Listener, Note};
 use roles::{APP, GATE, KEYS};
 pub use rotation::{Resealed, Rewrapped};
-pub use runner::{MOST_KEPT, Runner, Taken};
+pub use runner::{MOST_KEPT, MOST_KEPT_BY_ACCOUNT, Runner, Taken};
 pub use secrets::{Deed, RECORD_PAGE, Record, Secret, SecretId};
 pub use sessions::Session;
 pub use sign_ins::{AccountInfo, Asking, Gone, Join, PasskeyInfo, Way, Ways};

@@ -192,7 +192,12 @@ fn events(reply: &Reply) -> String {
         Reply::Hang(_) => unreachable!("answered above"),
         Reply::Call(tool, arguments) => {
             let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let call = json!({ "index": 0, "id": format!("call_{call}"), "type": "function",
+            // `@@tool#id` calls it with that id, as a model that gives one again does.
+            let (tool, id) = match tool.split_once('#') {
+                Some((tool, id)) => (tool, id.to_owned()),
+                None => (tool.as_str(), format!("call_{call}")),
+            };
+            let call = json!({ "index": 0, "id": id, "type": "function",
                 "function": { "name": tool, "arguments": arguments } });
             (
                 json!({ "role": "assistant", "tool_calls": [call] }),

@@ -3,9 +3,10 @@
 
 use super::{
     Out,
-    book::{Asking, Book, Verdict, Whole, Word, hashed},
+    book::{Asking, Book, Verdict, Whole, Word, hashed, step_name},
 };
 use crate::{Approval, Engine, Event, Job};
+use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, VecDeque},
     path::PathBuf,
@@ -89,7 +90,7 @@ pub(super) struct Conversation {
     /// The server was told that the folder holds less than it should: what it gives next starts anew.
     stale: bool,
     /// Words said to be held in the turn underway: the agent may say after all that it had taken them.
-    set_aside: Vec<(String, MessageId)>,
+    set_aside: Vec<(MessageId, Word)>,
     /// What the server said of it, on the connection that is there.
     hold: Option<Hold>,
     /// Others write in it, as last said: also while the line is down.
@@ -105,8 +106,8 @@ pub(super) struct Conversation {
     text: Text,
     progress: Progress,
     progress_sent: Option<Progress>,
-    /// The tool and the input of each call of this run.
-    calls: HashMap<String, (String, String)>,
+    /// Each call of this run, by the id omp gives it: the name of its step, its tool and its input.
+    calls: HashMap<String, (String, String, String)>,
     /// The person stopped the work, and the turn is not over yet.
     stopping: bool,
     changed: bool,
@@ -539,6 +540,7 @@ impl Conversation {
                 text: text.clone(),
                 before: held + ahead,
                 given: false,
+                heard: false,
             };
             self.book.words.insert(message, word);
             self.changed = true;
@@ -576,7 +578,7 @@ impl Conversation {
     /// Says that the agent has not read a message and will not by itself: it is its author's to send again.
     fn hold_words(&mut self, message: MessageId) {
         if let Some(word) = self.book.words.remove(&message) {
-            self.set_aside.push((word.text, message));
+            self.set_aside.push((message, word));
         }
         self.add(What::Held { message });
     }
@@ -863,7 +865,6 @@ impl Conversation {
     }
 
     fn step(&mut self, step: String, tool: String, intent: Option<String>, input: &str) {
-        self.book.passed_call(&step);
         self.book.underway = true;
         let input = clean(input);
         let (short, more) = shortened(&input, LONGEST_SHORT);
@@ -909,21 +910,35 @@ impl Conversation {
         if !self.started && !matches!(event, Event::Returned(_) | Event::Unchecked(_)) {
             return;
         }
+        // The model answers: it has what omp had taken in before it was asked.
+        if matches!(
+            event,
+            Event::Text(_)
+                | Event::Said(_)
+                | Event::Step(_)
+                | Event::Permission(_)
+                | Event::Question(_)
+                | Event::Outside(_)
+        ) {
+            self.read_by_the_model();
+        }
         match event {
             Event::Working => {
                 self.progress.working = true;
                 self.book.underway = true;
                 self.changed = true;
             }
+            // Not said to be read yet: the process can still be lost, or stopped, before the model is asked.
             Event::Heard(text) => {
-                let heard = self.book.words.iter().find(|(_, w)| w.text == text);
-                let message = heard.map(|(message, _)| *message).or_else(|| {
-                    let at = self.set_aside.iter().position(|(held, _)| *held == text)?;
-                    Some(self.set_aside.swap_remove(at).1)
-                });
-                if let Some(message) = message {
-                    self.book.words.remove(&message);
-                    self.add(What::Heard { message });
+                let mut waiting = self.book.words.values_mut();
+                if let Some(word) = waiting.find(|w| !w.heard && w.text == text) {
+                    word.heard = true;
+                    self.changed = true;
+                } else if let Some(at) = self.set_aside.iter().position(|(_, w)| w.text == text) {
+                    let (message, mut word) = self.set_aside.swap_remove(at);
+                    word.heard = true;
+                    self.book.words.insert(message, word);
+                    self.changed = true;
                 }
             }
             Event::Text(more) => self.write(&clean(&more)),
@@ -934,15 +949,17 @@ impl Conversation {
                     tool: step.tool.clone(),
                     intent: step.intent.clone(),
                 });
+                let name = self.book.next_call(&step.id);
                 self.calls
-                    .insert(step.id.clone(), (step.tool.clone(), input.clone()));
-                self.step(step.id, step.tool, step.intent, &input);
+                    .insert(step.id, (name.clone(), step.tool.clone(), input.clone()));
+                self.step(name, step.tool, step.intent, &input);
                 self.look = Some(Instant::now() + LOOK_EVERY / 2);
             }
             Event::Stepped { id, ok, output } => {
                 self.progress.doing = None;
-                self.calls.remove(&id);
-                self.stepped(id, ok, &output);
+                if let Some((name, ..)) = self.calls.remove(&id) {
+                    self.stepped(name, ok, &output);
+                }
                 self.look = Some(Instant::now() + Duration::from_millis(200));
             }
             Event::Helper(helper) => self.helper(helper),
@@ -953,29 +970,23 @@ impl Conversation {
                     .and_then(|step| self.calls.get(step))
                     .cloned();
                 let (tool, print) = match &call {
-                    Some((tool, input)) => (Some(tool.clone()), format!("{tool}\n{input}")),
+                    Some((_, tool, input)) => (Some(tool.clone()), format!("{tool}\n{input}")),
                     None => (None, permission.call.clone()),
                 };
-                let (shown, cut) = shortened(&clean(&permission.call), LONGEST_CALL);
-                // omp itself leaves out the end of long arguments, and says how much: "[…8000ch elided…]".
-                let cut = cut || permission.call.contains("ch elided\u{2026}]");
-                // The whole of such a call is in its step's input, which has to be there to be opened.
-                let cut = cut.then(|| match (&permission.step, call) {
-                    (Some(step), Some((_, input))) => {
-                        let input = clean(&input);
-                        let kept = input.len();
-                        if kept <= LONGEST_SHORT {
-                            let step = step.clone();
-                            self.whole(&step, Part::Input, &input);
-                        }
-                        kept as u64
+                // The title omp gives leaves things out, some without saying: what is allowed is the input.
+                let (input, cut) = match &call {
+                    Some((_, _, input)) => {
+                        let input = clean(input);
+                        let (shown, more) = shortened(&input, LONGEST_CALL);
+                        (shown, more.then(|| sha256(&input)))
                     }
-                    // Nothing holds the whole: it can only be refused.
-                    _ => permission.call.len() as u64,
-                });
+                    // A call that was never seen: it can only be refused.
+                    None => (String::new(), Some(String::new())),
+                };
                 let ask = Ask::Permission {
-                    step: permission.step,
-                    call: shown,
+                    step: call.map(|(name, ..)| name),
+                    call: shortened(&clean(&permission.call), LONGEST_CALL).0,
+                    input,
                     for_session: permission.for_session && !self.shared,
                     reaches: Vec::new(),
                     cut,
@@ -987,7 +998,7 @@ impl Conversation {
                 let tool = Some(format!("outside {}", outside.tool));
                 let whole: usize = outside.reaches.iter().map(String::len).sum();
                 // Nothing holds the whole of a list too long to show: then it can only be refused.
-                let cut = (whole > LONGEST_CALL).then_some(whole as u64);
+                let cut = (whole > LONGEST_CALL).then(String::new);
                 let mut room = LONGEST_CALL;
                 let mut reaches = Vec::new();
                 for reach in &outside.reaches {
@@ -1001,6 +1012,7 @@ impl Conversation {
                 let ask = Ask::Permission {
                     step: None,
                     call: shortened(&clean(&outside.tool), LONGEST_SHORT).0,
+                    input: String::new(),
                     for_session: false,
                     reaches,
                     cut,
@@ -1105,6 +1117,20 @@ impl Conversation {
                 })
                 .collect();
             self.add(What::RunsLater { files });
+        }
+    }
+
+    fn read_by_the_model(&mut self) {
+        let read: Vec<MessageId> = self
+            .book
+            .words
+            .iter()
+            .filter(|(_, word)| word.heard)
+            .map(|(message, _)| *message)
+            .collect();
+        for message in read {
+            self.book.words.remove(&message);
+            self.add(What::Heard { message });
         }
     }
 
@@ -1227,10 +1253,20 @@ impl Conversation {
             self.book.words.remove(&message);
             self.add(What::Heard { message });
         }
-        let missed = self.book.missed(&saved.history);
+        let from = self.book.missed(&saved.history);
         let passed = self.book.said.clone();
         let mut seen: HashMap<u64, u32> = HashMap::new();
-        for written in missed {
+        // Each call is a step named by its place among all of them; its result is of the last call with its id.
+        let mut calls = 0;
+        let mut names: HashMap<&String, String> = HashMap::new();
+        for (at, written) in saved.history.iter().enumerate() {
+            if let Written::Call { id, .. } = written {
+                calls += 1;
+                names.insert(id, step_name(id, calls));
+            }
+            if at < from {
+                continue;
+            }
             match written {
                 Written::Said(text) => {
                     let hash = hashed(text);
@@ -1243,16 +1279,29 @@ impl Conversation {
                     }
                 }
                 Written::Call { id, tool, input } => {
+                    self.book.passed(calls);
                     let input = input.to_string();
-                    self.step(id.clone(), tool.clone(), None, &input);
+                    self.step(names[id].clone(), tool.clone(), None, &input);
                 }
                 // One the server has as ended already it takes once.
-                Written::Result { id, ok, output } => self.stepped(id.clone(), *ok, output),
+                Written::Result { id, ok, output } => {
+                    if let Some(name) = names.get(id) {
+                        self.stepped(name.clone(), *ok, output);
+                    }
+                }
             }
         }
         self.book.learn(&saved.history);
         self.broke();
     }
+}
+
+/// The SHA-256 of a text, in hexadecimal, as the database writes it.
+fn sha256(text: &str) -> String {
+    Sha256::digest(text.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 /// The notice with its texts short enough for an event, and without what the database cannot keep.

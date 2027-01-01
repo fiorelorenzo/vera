@@ -624,6 +624,7 @@ async fn a_yes_offered_for_one_call_is_not_taken_for_the_session() {
     let ask = Ask::Permission {
         step: None,
         call: "read".into(),
+        input: String::new(),
         for_session: false,
         reaches: vec!["/elsewhere".into()],
         cut: None,

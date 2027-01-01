@@ -66,6 +66,8 @@ pub struct Computer {
     pub token: String,
     pub data: Folder,
     pub folder: Folder,
+    /// The tools its jobs are given.
+    pub tools: &'static str,
     models: PathBuf,
     omp: PathBuf,
     pub runner: Option<Child>,
@@ -82,6 +84,7 @@ impl Computer {
             token,
             data,
             folder: Folder::new("project"),
+            tools: "read,glob,grep,write,bash,ask,task,wait",
             models,
             omp: omp.into(),
             runner: None,
@@ -108,7 +111,7 @@ impl Computer {
             .args(["--folder".as_ref(), self.folder.0.as_os_str()])
             .args(["--models".as_ref(), self.models.as_os_str()])
             .args(["--model", "scripted/scripted"])
-            .args(["--tools", "read,glob,grep,write,bash,ask,task,wait"])
+            .args(["--tools", self.tools])
             .args(["--approval", "commands", "--idle", "5"])
             .env("NO_COLOR", "1")
             .env("RUST_LOG", "info")
