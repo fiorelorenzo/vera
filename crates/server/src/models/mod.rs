@@ -445,6 +445,7 @@ pub fn routes(app: App) -> Router<App> {
             "/api/models/sign-ins/{id}",
             get(signin::show).post(signin::tell).delete(signin::cancel),
         )
+        .route("/api/spaces/{space}/plan", post(api::accept_plan))
         .route("/api/models/token", post(api::token))
         .route("/api/models/tokens", delete(api::take_back_all))
         .route("/api/models/tokens/{id}", delete(api::take_back))

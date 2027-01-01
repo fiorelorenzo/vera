@@ -148,6 +148,20 @@ pub async fn remove(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// The person's yes to their own plan serving their words in the conversations of a team.
+pub async fn accept_plan(
+    State(app): State<App>,
+    Signed(me): Signed,
+    Path(space): Path<uuid::Uuid>,
+) -> Result<StatusCode, Fail> {
+    models_of(&app)?;
+    app.db
+        .accept_plan(me.account, SpaceId(space))
+        .await
+        .map_err(known)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// An account of the person, ready to be used: renewed first when due.
 async fn ready(
     app: &App,

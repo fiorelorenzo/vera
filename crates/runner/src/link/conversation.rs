@@ -1376,6 +1376,7 @@ fn clipped(mut notice: Notice) -> Notice {
         | Notice::Skipped
         | Notice::TooLarge
         | Notice::NoAccount
+        | Notice::AskPlan { .. }
         | Notice::Unknown => {}
     }
     notice

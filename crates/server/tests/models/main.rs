@@ -11,6 +11,7 @@ mod kit;
 #[path = "../../../database/tests/it/fresh.rs"]
 mod fresh;
 
+mod look;
 mod omp;
 mod world;
 
@@ -1076,6 +1077,9 @@ async fn a_job_whose_account_cannot_answer_says_so_in_its_conversation() {
     // And then that one too.
     assert_eq!(world.answered(token, &model).await.0, 429);
     assert_eq!(limited(&notices().await[1]), Some(false));
+    // Refused again before either is back: said already.
+    assert_eq!(world.answered(token, &model).await.0, 429);
+    assert_eq!(notices().await.len(), 2, "{:?}", notices().await);
 
     // Removed in the middle of an answer.
     world.set(json!({ "limited": false, "slowMs": 8000 })).await;

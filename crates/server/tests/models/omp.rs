@@ -12,15 +12,14 @@ use std::{
 };
 use tokio::time;
 use vera_protocol::{
-    Colour, ComputerId, ConversationId, Ending, Eyes, Look, Mark, MessageId, Notice, Reach, Shape,
-    SpaceKind, What,
+    Colour, ConversationId, Ending, Eyes, Look, Mark, MessageId, Notice, Reach, Shape, SpaceKind,
+    What,
 };
 
 const PATIENCE: Duration = Duration::from_secs(60);
 
 /// A computer of a person, with its runner.
 struct Computer {
-    id: ComputerId,
     root: PathBuf,
     runner: Child,
 }
@@ -33,7 +32,7 @@ impl Computer {
             "no {}: build the workspace first",
             program.display()
         );
-        let (id, token) = world
+        let (_, token) = world
             .t
             .db
             .add_computer(person.account, "Portatile")
@@ -69,7 +68,7 @@ impl Computer {
                 eprintln!("runner: {line}");
             }
         });
-        Self { id, root, runner }
+        Self { root, runner }
     }
 
     /// Whether anything the runner keeps on disk holds `words`.
@@ -263,24 +262,6 @@ async fn two_computers_answer_with_their_own_persons_plan_past_the_end_of_a_toke
         }
     }
 
-    // A computer taken away has its tokens taken back at once.
-    let tokens = || async {
-        sqlx::query_scalar::<_, i64>("select count(*) from runner_token where computer_id = $1")
-            .bind(saras.id.0)
-            .fetch_one(&mut world.t.place.connect().await.unwrap())
-            .await
-            .unwrap()
-    };
-    assert!(tokens().await > 0);
-    assert!(
-        world
-            .t
-            .db
-            .remove_computer(sara.account, saras.id)
-            .await
-            .unwrap()
-    );
-    assert_eq!(tokens().await, 0);
     drop((saras, lucas));
     world.end().await;
 }

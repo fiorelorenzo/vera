@@ -2,13 +2,69 @@
 //! the person can answer. A computer never asks for one: the server gives it, keeps it going while the computer holds
 //! the conversation, and takes it back the moment it does not.
 
-use crate::{Database, Error, Result, conversations::append, conversations::json};
-use sqlx::types::Uuid;
-use std::time::Duration;
-use vera_protocol::{AccountId, AgentId, ComputerId, ConversationId, Notice, Refusal, What};
+use crate::{
+    Database, Error, Result, Runner, TokenId,
+    conversations::{append, json, parsed},
+};
+use sqlx::{PgConnection, types::Uuid};
+use std::{
+    collections::{HashMap, HashSet},
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+use vera_protocol::{AccountId, ComputerId, ConversationId, Fault, Notice, Refusal, SpaceId, What};
 use vera_vault::Token;
 
-use crate::TokenId;
+/// A conversation of a computer, as far as its token and accounts go.
+#[derive(Debug, Clone)]
+pub struct Looked {
+    /// The model chosen for its agent.
+    pub model: Option<String>,
+    /// The team it is of, when its author has not yet said their own plan may serve it.
+    pub asks: Option<SpaceId>,
+    /// Something is to be said: words or an answer wait for the computer, or a turn is under way.
+    pub busy: bool,
+    /// The event its last turn ended with.
+    pub turned: i64,
+}
+
+/// Whether the conversation already says of a limit of `provider` that has not ended.
+async fn limit_said(
+    tx: &mut PgConnection,
+    conversation: ConversationId,
+    provider: &str,
+    other: bool,
+) -> Result<bool> {
+    let bodies: Vec<String> = sqlx::query_scalar(
+        "select body from event where conversation_id = $1 and what = 'work' and body like '{\"what\":\"notice\"%'
+         order by n desc limit 50",
+    )
+    .bind(conversation.0)
+    .fetch_all(tx)
+    .await?;
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_millis());
+    for body in bodies {
+        if let What::Notice {
+            notice:
+                Notice::Account {
+                    provider: of,
+                    fault:
+                        Fault::Limited {
+                            back_at: Some(back_at),
+                        },
+                    other: said,
+                },
+        } = parsed(&body)?
+            && of == provider
+            && said == other
+            && u128::try_from(back_at).is_ok_and(|back_at| back_at > now)
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
 
 impl Database {
     /// A token for the job of one conversation the computer holds, naming the providers of its person.
@@ -44,28 +100,45 @@ impl Database {
         Ok((TokenId(id), token))
     }
 
-    /// Keeps the token of a job going, naming these providers now. Those of an earlier connection run out by
+    /// Keeps these tokens of jobs going, naming these providers now. Those of an earlier connection run out by
     /// themselves.
-    pub async fn keep_job_token(
+    pub async fn keep_job_tokens(
         &self,
         actor: AccountId,
-        id: TokenId,
+        ids: &[TokenId],
         providers: &[String],
         lasts: Duration,
     ) -> Result<()> {
+        let ids: Vec<Uuid> = ids.iter().map(|id| id.0).collect();
         let mut tx = self.seen_by(actor).await?;
         // Made anew in the record, so that no token ever reaches past the half day the table allows.
         sqlx::query(
             "update runner_token set providers = $2, made_at = now(), expires_at = now() + make_interval(secs => $3)
-             where id = $1 and expires_at > now()",
+             where id = any($1) and expires_at > now()",
         )
-        .bind(id.0)
+        .bind(ids)
         .bind(providers)
         .bind(lasts.as_secs_f64())
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
         Ok(())
+    }
+
+    /// The tokens of jobs on the computer that are still good. Whatever took one, it is not among them.
+    pub async fn job_tokens(
+        &self,
+        actor: AccountId,
+        computer: ComputerId,
+    ) -> Result<HashSet<TokenId>> {
+        let mut tx = self.seen_by(actor).await?;
+        let ids: Vec<Uuid> = sqlx::query_scalar(
+            "select id from runner_token where computer_id = $1 and expires_at > now()",
+        )
+        .bind(computer.0)
+        .fetch_all(&mut *tx)
+        .await?;
+        Ok(ids.into_iter().map(TokenId).collect())
     }
 
     /// Takes back the tokens of what the computer holds no more, and clears the ones that ran out.
@@ -101,30 +174,63 @@ impl Database {
         Ok(seconds.map(|s| Duration::from_secs_f64(s.max(0.0))))
     }
 
-    /// The model the person chose for the agent, as omp names it.
-    pub async fn agent_model(&self, actor: AccountId, agent: AgentId) -> Result<Option<String>> {
-        let mut tx = self.seen_by(actor).await?;
-        let model: Option<Option<String>> =
-            sqlx::query_scalar("select model from agent where id = $1")
-                .bind(agent.0)
-                .fetch_optional(&mut *tx)
-                .await?;
-        Ok(model.flatten())
-    }
-
-    /// Whether words of the person wait for the computer of this conversation to take them.
-    pub async fn words_wait(&self, actor: AccountId, conversation: ConversationId) -> Result<bool> {
-        let mut tx = self.seen_by(actor).await?;
-        Ok(sqlx::query_scalar(
-            "select exists (select from command
-             where conversation_id = $1 and words and not done and fate is null)",
+    /// What decides the token and the accounts of each conversation of the computer, all at once.
+    pub async fn looked(&self, runner: Runner) -> Result<HashMap<ConversationId, Looked>> {
+        let mut tx = self.seen_by(runner.account).await?;
+        let rows: Vec<(Uuid, Option<String>, Option<Uuid>, bool, bool, i64)> = sqlx::query_as(
+            "select c.id, a.model, case when s.kind = 'team' then s.id end,
+                    exists (select from plan_yes y where y.space_id = s.id and y.account_id = me()),
+                    exists (select from command k where k.conversation_id = c.id and not k.done)
+                    or exists (select from event e where e.conversation_id = c.id and e.n > c.turned
+                        and e.what in ('began', 'ended', 'work')
+                        -- Words given stay of the turn until it ends: a computer has done with their order before it says
+                        -- the agent read them. What else the server or a person wrote is not the computer at work.
+                        and coalesce(e.body, '') !~ '^.\"what\":\"(notice|aside|removed|held|unread|stop)\"'),
+                    c.turned
+             from conversation c join space s on s.id = c.space_id join agent a on a.id = c.agent_id
+             where c.computer_id = $1 and c.author_id = me()",
         )
-        .bind(conversation.0)
-        .fetch_one(&mut *tx)
-        .await?)
+        .bind(runner.computer.0)
+        .fetch_all(&mut *tx)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(id, model, team, yes, busy, turned)| {
+                let looked = Looked {
+                    model,
+                    asks: team.filter(|_| !yes).map(SpaceId),
+                    busy,
+                    turned,
+                };
+                (ConversationId(id), looked)
+            })
+            .collect())
     }
 
-    /// Says a notice in the conversation once, until a turn ends after it.
+    /// The person's yes to their own plan serving their words in the team's conversations.
+    pub async fn accept_plan(&self, actor: AccountId, space: SpaceId) -> Result<()> {
+        let mut tx = self.seen_by(actor).await?;
+        let team: bool = sqlx::query_scalar(
+            "select exists (select from space where id = $1 and kind = 'team' and my_role(id) is not null)",
+        )
+        .bind(space.0)
+        .fetch_one(&mut *tx)
+        .await?;
+        if !team {
+            return Err(Error::No(Refusal::Unknown));
+        }
+        sqlx::query(
+            "insert into plan_yes (account_id, space_id) values (me(), $1) on conflict do nothing",
+        )
+        .bind(space.0)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Says a notice in the conversation once: until a turn ends after it, and one of a limit until that limit ends,
+    /// whatever time each refusal gave.
     pub async fn notice_once(
         &self,
         actor: AccountId,
@@ -144,6 +250,18 @@ impl Database {
         let Some(turned) = turned else {
             return Ok(());
         };
+        if let What::Notice {
+            notice:
+                Notice::Account {
+                    provider,
+                    fault: Fault::Limited { back_at: Some(_) },
+                    other,
+                },
+        } = &what
+            && limit_said(&mut tx, conversation, provider, *other).await?
+        {
+            return Ok(());
+        }
         let said: bool = sqlx::query_scalar(
             "select exists (select from event where conversation_id = $1 and n > $2 and body = $3)",
         )
@@ -211,9 +329,14 @@ mod tests {
         );
 
         // Kept going it lasts again, and it never names what was taken out.
-        t.db.keep_job_token(sara, id, &["openai".to_owned()], Duration::from_secs(600))
-            .await
-            .unwrap();
+        t.db.keep_job_tokens(
+            sara,
+            &[id],
+            &["openai".to_owned()],
+            Duration::from_secs(600),
+        )
+        .await
+        .unwrap();
         assert!(t.db.token_lasts(sara, id).await.unwrap().unwrap() > lasts);
         let gone =
             t.db.token_grant(token.expose(), &Thing::Provider("anthropic".into()))

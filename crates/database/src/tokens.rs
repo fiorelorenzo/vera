@@ -10,7 +10,7 @@ use vera_vault::Token;
 /// The longest a token lives. A runner that goes on asks for a new one.
 pub const LONGEST_TOKEN: Duration = Duration::from_secs(12 * 60 * 60);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TokenId(pub Uuid);
 
 /// One thing a token opens. Named by what cannot be mistaken: two secrets may have the same name.

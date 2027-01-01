@@ -6,7 +6,7 @@
 use super::{Shared, shared::Seat};
 use crate::{
     App,
-    models::{Listed, Models, Unusable},
+    models::{Listed, Models},
 };
 use axum::{
     extract::{
@@ -23,13 +23,13 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    sync::broadcast,
+    sync::{broadcast, mpsc},
     time::{self, Instant, MissedTickBehavior},
 };
 use uuid::Uuid;
-use vera_database::{Database, Error, Note, Runner, Taken, TokenId};
+use vera_database::{Database, Error, Looked, Note, ProviderAccount, Runner, Taken, TokenId};
 use vera_protocol::{
-    ActionId, ConversationId, Refusal, VERSION,
+    ActionId, ConversationId, Notice, Refusal, VERSION,
     runner::{self, FromRunner, Hold, ToRunner},
 };
 
@@ -116,6 +116,14 @@ struct Link {
     listed: Listed,
 }
 
+/// What one look at the jobs reads once, however many they are.
+struct Look {
+    accounts: Vec<ProviderAccount>,
+    looked: HashMap<ConversationId, Looked>,
+    /// The tokens of jobs that are still good.
+    tokens: HashSet<TokenId>,
+}
+
 /// What a conversation was given to run on, on this connection.
 #[derive(Clone)]
 struct Job {
@@ -123,6 +131,8 @@ struct Job {
     given: runner::Models,
     /// The token's id, and when it ends if it is not kept going.
     token: Option<(TokenId, Instant)>,
+    /// What the conversation was last told, and after which turn.
+    told: Option<(i64, Notice)>,
 }
 
 async fn serve(
@@ -138,6 +148,7 @@ async fn serve(
         // No room in this process: the runner tries again.
         return;
     };
+    let (came, mut lists) = mpsc::channel(1);
     let mut link = Link {
         socket,
         db,
@@ -147,9 +158,9 @@ async fn serve(
         sent: HashSet::new(),
         models,
         jobs: HashMap::new(),
-        listed: Listed::new(),
+        listed: Listed::new(came),
     };
-    let Err(end) = link.run(notes).await;
+    let Err(end) = link.run(notes, &mut lists).await;
     let (code, reason) = match end {
         End::Left => (None, ""),
         End::Close(code, reason) => (Some(code), reason),
@@ -197,6 +208,7 @@ impl Link {
     async fn run(
         &mut self,
         mut notes: broadcast::Receiver<Note>,
+        lists: &mut mpsc::Receiver<()>,
     ) -> Result<std::convert::Infallible, End> {
         let first = time::timeout(HELLO_WITHIN, self.next()).await;
         let missing = match first.map_err(|_| End::Left)??.map(|(said, _)| said) {
@@ -216,9 +228,7 @@ impl Link {
             return Err(End::Close(close_code::POLICY, "this computer was removed"));
         }
         let mut holds = turn!(self, self.db.holds(self.runner))?;
-        for hold in &mut holds {
-            self.equip(hold).await?;
-        }
+        self.equip(&mut holds).await?;
         let welcome = ToRunner::Welcome {
             computer: self.runner.computer,
             account: self.runner.account,
@@ -256,7 +266,11 @@ impl Link {
                     }
                     self.still_mine().await?;
                 }
-                _ = jobs.tick(), if self.models.is_some() => self.keep_jobs().await?,
+                _ = jobs.tick(), if self.models.is_some() => {
+                    self.listed.again();
+                    self.keep_jobs().await?;
+                }
+                Some(()) = lists.recv() => self.keep_jobs().await?,
             }
         }
     }
@@ -272,10 +286,8 @@ impl Link {
         let mine = self.runner.computer;
         match note {
             Note::Command { computer, .. } if computer == mine => {
-                // Words that waited for an account go with it, not a while later.
-                if self.jobs.values().any(|job| job.given.token.is_none()) {
-                    self.keep_jobs().await?;
-                }
+                // Words go with their token and accounts, not a while after.
+                self.keep_jobs().await?;
                 self.give_orders().await
             }
             Note::Given {
@@ -283,10 +295,11 @@ impl Link {
             } if to == mine => {
                 self.sent.retain(|(of, _)| *of != conversation);
                 let holds = turn!(self, self.db.held(self.runner, Some(conversation)))?;
-                for mut hold in holds {
-                    // Taken back from it meanwhile, or moved: what it had goes with its lease.
-                    self.jobs.remove(&conversation);
-                    self.equip(&mut hold).await?;
+                let mut holds = holds;
+                // Taken back from it meanwhile, or moved: what it had goes with its lease.
+                self.jobs.remove(&conversation);
+                self.equip(&mut holds).await?;
+                for hold in holds {
                     self.send(&ToRunner::Give { hold }).await?;
                 }
                 self.give_orders().await
@@ -299,35 +312,37 @@ impl Link {
         }
     }
 
-    /// Puts on a hold the accounts its job runs on, with a token of its own.
-    async fn equip(&mut self, hold: &mut Hold) -> Result<(), End> {
+    /// Puts on each hold the accounts its job runs on, with a token of its own when something is to be said.
+    async fn equip(&mut self, holds: &mut [Hold]) -> Result<(), End> {
         let Some(models) = self.models.clone() else {
             return Ok(());
         };
-        hold.models = Some(self.job(&models, hold).await?);
+        let given = self.look(&models, holds).await?;
+        for (hold, given) in holds.iter_mut().zip(given) {
+            hold.models = Some(given);
+        }
         Ok(())
     }
 
-    /// Keeps the token of every conversation the computer holds, takes back the others, and says what changed.
+    /// Keeps the token of every conversation that has something to say, takes back the others, and says what changed.
     async fn keep_jobs(&mut self) -> Result<(), End> {
         let Some(models) = self.models.clone() else {
             return Ok(());
         };
         let holds = turn!(self, self.db.held(self.runner, None))?;
-        let held: Vec<ConversationId> = holds.iter().map(|hold| hold.conversation).collect();
-        turn!(
-            self,
-            self.db
-                .drop_job_tokens(self.runner.account, self.runner.computer, &held)
-        )?;
+        let held: HashSet<ConversationId> = holds.iter().map(|hold| hold.conversation).collect();
         self.jobs
             .retain(|conversation, _| held.contains(conversation));
-        for hold in holds {
-            let before = self
-                .jobs
-                .get(&hold.conversation)
-                .map(|job| job.given.clone());
-            let now = self.job(&models, &hold).await?;
+        let before: Vec<Option<runner::Models>> = holds
+            .iter()
+            .map(|hold| {
+                self.jobs
+                    .get(&hold.conversation)
+                    .map(|job| job.given.clone())
+            })
+            .collect();
+        let now = self.look(&models, &holds).await?;
+        for ((hold, before), now) in holds.into_iter().zip(before).zip(now) {
             if before.as_ref() != Some(&now) {
                 let news = ToRunner::Models {
                     conversation: hold.conversation,
@@ -340,8 +355,52 @@ impl Link {
         Ok(())
     }
 
-    /// What the job of a conversation runs on now, its token given or kept going, and what its person is to know.
-    async fn job(&mut self, models: &Arc<Models>, hold: &Hold) -> Result<runner::Models, End> {
+    /// What the job of each of these conversations runs on now, its token given or kept going, and what its person is
+    /// to know. What it reads and writes at once does not grow with them; only a token newly given or something newly
+    /// told costs of its own. It never waits for a provider.
+    async fn look(
+        &mut self,
+        models: &Arc<Models>,
+        holds: &[Hold],
+    ) -> Result<Vec<runner::Models>, End> {
+        let (person, computer) = (self.runner.account, self.runner.computer);
+        let look = Look {
+            accounts: turn!(self, self.db.provider_accounts(person))?,
+            looked: turn!(self, self.db.looked(self.runner))?,
+            tokens: turn!(self, self.db.job_tokens(person, computer))?,
+        };
+        let mut keep = Vec::new();
+        let mut named = Vec::new();
+        let mut given = Vec::with_capacity(holds.len());
+        for hold in holds {
+            given.push(self.job(models, &look, hold, &mut keep, &mut named).await?);
+        }
+        if !keep.is_empty() {
+            turn!(
+                self,
+                self.db
+                    .keep_job_tokens(person, &keep, &named, models.job_lasts)
+            )?;
+        }
+        // Those of an earlier connection stay while there is something to say: a turn under way still uses one.
+        let with: Vec<ConversationId> = self
+            .jobs
+            .keys()
+            .filter(|c| look.looked.get(c).is_some_and(|l| l.busy))
+            .copied()
+            .collect();
+        turn!(self, self.db.drop_job_tokens(person, computer, &with))?;
+        Ok(given)
+    }
+
+    async fn job(
+        &mut self,
+        models: &Arc<Models>,
+        look: &Look,
+        hold: &Hold,
+        keep: &mut Vec<TokenId>,
+        named: &mut Vec<String>,
+    ) -> Result<runner::Models, End> {
         let (person, computer, conversation) =
             (self.runner.account, self.runner.computer, hold.conversation);
         let before = self
@@ -349,75 +408,104 @@ impl Link {
             .get(&conversation)
             .filter(|job| job.lease == hold.lease)
             .cloned();
-        let chosen = turn!(self, self.db.agent_model(person, hold.agent))?;
-        let plan = models
-            .plan(&self.db, person, chosen.as_deref(), &mut self.listed)
-            .await;
-        let plan = match plan {
-            Ok(plan) => plan,
-            Err(Unusable::Database(error)) => return Err(error.into()),
-            // Asked again at the next look: until then the job keeps what it had, and with nothing words wait.
-            Err(why) => {
-                tracing::warn!("the accounts of a job cannot be looked at: {why:?}");
-                return Ok(before.map_or_else(
-                    || runner::Models {
-                        token: None,
-                        providers: Vec::new(),
-                        model: None,
-                    },
-                    |job| job.given,
-                ));
-            }
-        };
-        if let Some(notice) = plan.notice
-            && turn!(self, self.db.words_wait(person, conversation))?
-        {
-            turn!(
-                self,
-                self.db.notice_once(person, conversation, notice.clone())
-            )?;
-        }
-        let now = Instant::now();
-        let lasts = models.job_lasts;
-        let kept = before
-            .as_ref()
-            .filter(|_| !plan.providers.is_empty())
-            .and_then(|job| {
-                let (id, until) = job.token.filter(|(_, until)| *until > now)?;
-                Some((job.given.token.clone()?, id, until, &job.given.providers))
-            });
-        let (token, held) = match kept {
-            // Half its time gone, or other providers to name.
-            Some((token, id, until, providers))
-                if until - now < lasts / 2 || *providers != plan.providers =>
-            {
-                turn!(
-                    self,
-                    self.db.keep_job_token(person, id, &plan.providers, lasts)
-                )?;
-                (Some(token), Some((id, now + lasts)))
-            }
-            Some((token, id, until, _)) => (Some(token), Some((id, until))),
-            None if plan.providers.is_empty() => (None, None),
-            None => {
-                let (id, token) = turn!(
-                    self,
-                    self.db
-                        .give_job_token(person, computer, conversation, &plan.providers, lasts)
-                )?;
-                (Some(token.expose().to_owned()), Some((id, now + lasts)))
-            }
-        };
-        let given = runner::Models {
-            token,
-            providers: plan.providers,
-            model: plan.model,
-        };
-        let job = Job {
+        let mut job = Job {
             lease: hold.lease,
-            given: given.clone(),
-            token: held,
+            given: runner::Models {
+                token: None,
+                providers: Vec::new(),
+                model: None,
+            },
+            token: None,
+            told: before.as_ref().and_then(|job| job.told.clone()),
         };
+        // Nothing to be said, no token.
+        let Some(looked) = look.looked.get(&conversation).filter(|l| l.busy) else {
+            let given = job.given.clone();
+            self.jobs.insert(conversation, job);
+            return Ok(given);
+        };
+        let mut plan = models.plan(
+            &self.db,
+            person,
+            &look.accounts,
+            looked.model.as_deref(),
+            &self.listed,
+        );
+        // A team's words spend nobody's own plan until they have said yes.
+        if let Some(space) = looked.asks
+            && !plan.providers.is_empty()
+        {
+            plan.providers.clear();
+            plan.model = None;
+            plan.pending = false;
+            plan.notice = Some(Notice::AskPlan { space });
+        }
+        // Still good, or gone for whatever reason.
+        let alive = before.as_ref().and_then(|job| {
+            let (id, until) = job.token.filter(|(id, _)| look.tokens.contains(id))?;
+            Some((job.given.token.clone()?, id, until))
+        });
+        if plan.pending {
+            // What it had holds until the list comes.
+            if let (Some((token, id, until)), Some(before)) = (alive, before) {
+                job.given = before.given;
+                job.given.token = Some(token);
+                job.token = Some((id, until));
+                keep.push(id);
+                if named.is_empty() {
+                    named.clone_from(&job.given.providers);
+                }
+            }
+        } else {
+            let now = Instant::now();
+            let lasts = models.job_lasts;
+            if !plan.providers.is_empty() {
+                let (token, held) = match alive {
+                    Some((token, id, until)) => {
+                        // Half its time gone, or other providers to name.
+                        let stale = until < now + lasts / 2
+                            || before
+                                .as_ref()
+                                .is_some_and(|job| job.given.providers != plan.providers);
+                        if stale {
+                            keep.push(id);
+                            named.clone_from(&plan.providers);
+                        }
+                        (token, (id, if stale { now + lasts } else { until }))
+                    }
+                    None => {
+                        let (id, token) = turn!(
+                            self,
+                            self.db.give_job_token(
+                                person,
+                                computer,
+                                conversation,
+                                &plan.providers,
+                                lasts
+                            )
+                        )?;
+                        (token.expose().to_owned(), (id, now + lasts))
+                    }
+                };
+                job.given.token = Some(token);
+                job.token = Some(held);
+            }
+            job.given.providers = plan.providers;
+            job.given.model = plan.model;
+            if let Some(notice) = plan.notice {
+                let telling = Some((looked.turned, notice));
+                if job.told != telling {
+                    if let Some((_, notice)) = &telling {
+                        turn!(
+                            self,
+                            self.db.notice_once(person, conversation, notice.clone())
+                        )?;
+                    }
+                    job.told = telling;
+                }
+            }
+        }
+        let given = job.given.clone();
         self.jobs.insert(conversation, job);
         Ok(given)
     }

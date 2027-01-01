@@ -211,6 +211,9 @@ pub enum Notice {
     JobStopped { tool: String, wrote: String },
     /// The person has no model account connected: their words wait until they connect one.
     NoAccount,
+    /// The conversation is a team's and the team cannot pay yet: the words wait until their author says their own
+    /// plan may serve the team's conversations (`POST /api/spaces/{space}/plan`). Asked once for each team.
+    AskPlan { space: SpaceId },
     /// An account of theirs cannot answer. Another of theirs goes on in its place when `other` says so; with none,
     /// the words wait or the work stops there.
     Account {
@@ -239,6 +242,8 @@ pub enum Fault {
     Removed,
     /// Whoever runs the server switched its provider off.
     Off,
+    /// It does not say which models it has: the provider or the account service did not answer.
+    Unreachable,
 }
 
 /// What the agent waits for the person about.

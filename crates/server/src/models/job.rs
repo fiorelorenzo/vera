@@ -2,8 +2,13 @@
 //! words are the only ones that reach their agent (`access::answered_on_own_account`), so their accounts serve also in
 //! a conversation a team sees.
 
-use super::{Models, Unusable};
-use std::{collections::HashMap, sync::Arc};
+use super::Models;
+use crate::limit::lock;
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+};
+use tokio::sync::mpsc;
 use vera_database::{Database, ProviderAccount, SecretId};
 use vera_protocol::{AccountId, Fault, Notice};
 
@@ -15,10 +20,40 @@ pub struct Plan {
     /// `provider/model`: the agent's, or else the first that works.
     pub model: Option<String>,
     pub notice: Option<Notice>,
+    /// A model list is still being asked for: what the job has holds until it comes.
+    pub pending: bool,
 }
 
-/// The first model each account lists, asked once for a connection of a computer.
-pub type Listed = HashMap<SecretId, String>;
+/// The first model of each account, asked for apart from whoever waits for it: a provider that does not answer holds
+/// nothing else up.
+#[derive(Clone)]
+pub struct Listed {
+    found: Arc<Mutex<HashMap<SecretId, Listing>>>,
+    /// Told when a list comes, or does not.
+    came: mpsc::Sender<()>,
+}
+
+#[derive(Clone)]
+enum Listing {
+    Asking,
+    Found(String),
+    /// Until the next look in its own time.
+    Failed,
+}
+
+impl Listed {
+    pub fn new(came: mpsc::Sender<()>) -> Self {
+        Self {
+            found: Arc::default(),
+            came,
+        }
+    }
+
+    /// Lets the lists that did not come be asked for again.
+    pub fn again(&self) {
+        lock(&self.found).retain(|_, listing| !matches!(listing, Listing::Failed));
+    }
+}
 
 impl Models {
     /// Why an account cannot answer now, if it cannot.
@@ -34,27 +69,29 @@ impl Models {
         }
     }
 
-    /// Whether an account of `person` other than `account` can answer now.
+    /// Whether another account of the provider of `account` can answer now.
     pub(super) async fn other(
         &self,
         db: &Database,
         person: AccountId,
+        provider: &str,
         account: SecretId,
     ) -> Result<bool, vera_database::Error> {
         let accounts = db.provider_accounts(person).await?;
         Ok(accounts
             .iter()
-            .any(|a| a.id != account && self.fault(a).is_none()))
+            .any(|a| a.id != account && a.provider == provider && self.fault(a).is_none()))
     }
 
-    pub async fn plan(
+    /// What a job runs on, of the person's `accounts`.
+    pub fn plan(
         self: &Arc<Self>,
         db: &Database,
         person: AccountId,
+        accounts: &[ProviderAccount],
         agent_model: Option<&str>,
-        listed: &mut Listed,
-    ) -> Result<Plan, Unusable> {
-        let accounts = db.provider_accounts(person).await?;
+        listed: &Listed,
+    ) -> Plan {
         // One at its limit still serves its provider: the model service says when it comes back.
         let usable: Vec<&ProviderAccount> = accounts
             .iter()
@@ -76,21 +113,31 @@ impl Models {
             Some((model, _, true, _)) => Some(model.to_owned()),
             _ => None,
         };
+        let mut pending = false;
         if model.is_none() {
             let mut first: Vec<&ProviderAccount> = usable.clone();
             first.sort_by_key(|a| a.limited_until.is_some());
-            for account in first {
-                if let Some(found) = self.first_model(db, person, account, listed).await {
-                    model = Some(found);
-                    break;
+            let mut found = lock(&listed.found);
+            for account in &first {
+                match found.get(&account.id) {
+                    Some(Listing::Found(first)) => {
+                        model = Some(first.clone());
+                        break;
+                    }
+                    Some(Listing::Asking) => pending = true,
+                    Some(Listing::Failed) => {}
+                    None => {
+                        pending = true;
+                        found.insert(account.id, Listing::Asking);
+                        self.list(db.clone(), person, (*account).clone(), listed.clone());
+                    }
                 }
             }
-            if model.is_none() && !usable.is_empty() {
-                return Err(Unusable::Later("no account lists its models now".into()));
-            }
+            pending &= model.is_none();
         }
         // Said when what the person chose, or all they have, cannot answer.
         let notice = match theirs {
+            _ if pending => None,
             Some((_, provider, false, account)) => Some(Notice::Account {
                 provider: provider.to_owned(),
                 fault: account
@@ -98,54 +145,78 @@ impl Models {
                     .unwrap_or(Fault::Removed),
                 other: model.is_some(),
             }),
-            _ if !usable.is_empty() => None,
-            _ => Some(
-                accounts
-                    .first()
-                    .map_or(Notice::NoAccount, |a| Notice::Account {
+            _ if usable.is_empty() => {
+                Some(
+                    accounts
+                        .first()
+                        .map_or(Notice::NoAccount, |a| Notice::Account {
+                            provider: a.provider.clone(),
+                            fault: self.fault(a).unwrap_or(Fault::Ended),
+                            other: false,
+                        }),
+                )
+            }
+            _ if model.is_none() => Some(Notice::Account {
+                provider: usable[0].provider.clone(),
+                fault: Fault::Unreachable,
+                other: false,
+            }),
+            // One reached its limit and another of its provider answers in its place: said where it happens, so that
+            // nobody is moved without being told.
+            _ => usable.iter().find_map(|a| {
+                let fault = self.fault(a)?;
+                usable
+                    .iter()
+                    .any(|b| b.provider == a.provider && free(b))
+                    .then(|| Notice::Account {
                         provider: a.provider.clone(),
-                        fault: self.fault(a).unwrap_or(Fault::Ended),
-                        other: false,
-                    }),
-            ),
+                        fault,
+                        other: true,
+                    })
+            }),
         };
-        Ok(Plan {
+        Plan {
             providers,
             model,
             notice,
-        })
+            pending,
+        }
     }
 
-    async fn first_model(
+    fn list(
         self: &Arc<Self>,
-        db: &Database,
+        db: Database,
         person: AccountId,
-        account: &ProviderAccount,
-        listed: &mut Listed,
-    ) -> Option<String> {
-        if let Some(model) = listed.get(&account.id) {
-            return Some(model.clone());
-        }
-        let found = async {
-            let (account, credential) = self
-                .credential(db, person, account.clone(), None)
-                .await
-                .map_err(|why| anyhow::anyhow!("{why:?}"))?;
-            let models = self
-                .service
-                .models(person, account.id, &account.provider, credential.expose())
-                .await?;
-            anyhow::Ok(models[0]["id"].as_str().map(str::to_owned))
-        };
-        match found.await {
-            Ok(model) => {
-                listed.insert(account.id, model.clone()?);
-                model
-            }
-            Err(error) => {
-                tracing::warn!("the models of an account cannot be listed: {error:#}");
-                None
-            }
-        }
+        account: ProviderAccount,
+        listed: Listed,
+    ) {
+        let models = self.clone();
+        tokio::spawn(async move {
+            let id = account.id;
+            let found = async {
+                let (account, credential) = models
+                    .credential(&db, person, account, None)
+                    .await
+                    .map_err(|why| anyhow::anyhow!("{why:?}"))?;
+                let list = models
+                    .service
+                    .models(person, id, &account.provider, credential.expose())
+                    .await?;
+                list[0]["id"]
+                    .as_str()
+                    .map(str::to_owned)
+                    .ok_or_else(|| anyhow::anyhow!("the list is empty"))
+            };
+            let listing = match found.await {
+                Ok(model) => Listing::Found(model),
+                Err(error) => {
+                    tracing::warn!("the models of an account cannot be listed: {error:#}");
+                    Listing::Failed
+                }
+            };
+            lock(&listed.found).insert(id, listing);
+            // A full channel has a look coming already.
+            let _ = listed.came.try_send(());
+        });
     }
 }

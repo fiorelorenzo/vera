@@ -103,7 +103,10 @@ impl Teller {
             let notice = Notice::Account {
                 provider: provider.to_owned(),
                 fault,
-                other: self.models.other(&self.db, self.person, account).await?,
+                other: self
+                    .models
+                    .other(&self.db, self.person, provider, account)
+                    .await?,
             };
             self.db.notice_once(self.person, conversation, notice).await
         };
