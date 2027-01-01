@@ -414,6 +414,59 @@ export const misfits = (page: Page) =>
 		return found;
 	});
 
+/**
+ * Words, faces and controls that are drawn over each other, as pairs. A face counts for the box its drawing takes,
+ * which is not the box kept for it if something moved the drawing; words count line by line.
+ */
+export const covered = (page: Page) =>
+	page.evaluate(() => {
+		// Under a dialog or an open menu everything is covered, and meant to be.
+		const over = document.querySelector("dialog:modal, :popover-open") ?? document.body;
+		type Drawn = { of: Element; name: string; box: { left: number; top: number; right: number; bottom: number } };
+		const drawn: Drawn[] = [];
+		const add = (of: Element, name: string, rect: DOMRect) => {
+			// Only what is seen of it: a list cuts what has scrolled out of it.
+			const box = { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
+			for (let up = of.parentElement; up && up !== document.body; up = up.parentElement) {
+				const style = getComputedStyle(up);
+				if (style.overflowX === "visible" && style.overflowY === "visible") continue;
+				const cut = up.getBoundingClientRect();
+				box.left = Math.max(box.left, cut.left);
+				box.top = Math.max(box.top, cut.top);
+				box.right = Math.min(box.right, cut.right);
+				box.bottom = Math.min(box.bottom, cut.bottom);
+			}
+			if (box.right - box.left > 0 && box.bottom - box.top > 0) drawn.push({ of, name, box });
+		};
+		// What is put over the text on purpose, as the button that jumps to the newest, says so.
+		const skipped = (e: Element) =>
+			!e.checkVisibility({ contentVisibilityAuto: true, opacityProperty: true, visibilityProperty: true }) || !!e.closest(".unseen, [data-covers]");
+		const words = document.createTreeWalker(over, NodeFilter.SHOW_TEXT);
+		for (let node = words.nextNode(); node; node = words.nextNode()) {
+			const parent = node.parentElement;
+			const text = node.textContent?.trim();
+			if (!parent || !text || parent.closest("svg, textarea, option") || skipped(parent)) continue;
+			const range = document.createRange();
+			range.selectNodeContents(node);
+			for (const rect of range.getClientRects()) add(parent, text.slice(0, 40), rect);
+		}
+		for (const e of over.querySelectorAll('button, textarea, input:not([type="radio"], [type="checkbox"])'))
+			if (!skipped(e)) add(e, e.getAttribute("aria-label") ?? e.textContent?.slice(0, 40) ?? e.tagName, e.getBoundingClientRect());
+		for (const e of over.querySelectorAll("[data-state] > svg"))
+			if (!skipped(e) && e.parentElement?.hasAttribute("data-lod"))
+				add(e, `face ${e.parentElement.getAttribute("data-character") ?? ""}`, e.getBoundingClientRect());
+		const found = new Set<string>();
+		for (const [at, a] of drawn.entries())
+			for (const b of drawn.slice(at + 1)) {
+				if (a.of.contains(b.of) || b.of.contains(a.of)) continue;
+				const across = Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left);
+				const down = Math.min(a.box.bottom, b.box.bottom) - Math.max(a.box.top, b.box.top);
+				// A line's box and its neighbour's may share a pixel or two.
+				if (across > 3 && down > 3) found.add(`"${a.name}" is over "${b.name}"`);
+			}
+		return [...found];
+	});
+
 export const scheme = async (page: Page, theme: "light" | "dark") => {
 	await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: theme }]);
 	await frames(page);

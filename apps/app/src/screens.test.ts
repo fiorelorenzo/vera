@@ -11,6 +11,7 @@ import {
 	ADA,
 	atWork,
 	beside,
+	covered,
 	did,
 	ELIA,
 	frames,
@@ -502,6 +503,31 @@ test.each(
 			expect(await misfits(page), `${name}, larger text`).toEqual([]);
 			await page.done();
 		}
+	},
+	180_000,
+);
+
+// ---- Nothing is drawn over anything else: a phone, a narrow window and a wide one, as written and with larger text.
+
+test.each(
+	(["it", "en"] as const).flatMap((lang) =>
+		[390, 768, 1440].flatMap((width) => [1, 2].map((half) => ({ lang, width, half }))),
+	),
+)(
+	"no words, face or control covers another, in $lang at $width px, half $half",
+	async ({ lang, width, half }) => {
+		const found: string[] = [];
+		for (const name of Object.keys(SCREENS).filter((_, at) => at % 2 === half - 1)) {
+			if (lang === "en" && name === "link-asked") continue;
+			const page = await show(name, { lang, width });
+			found.push(...(await covered(page)).map((pair) => `${name}: ${pair}`));
+			await page.addStyleTag({ content: ":root { font-size: 150%; }" });
+			await frames(page);
+			await settle(page);
+			found.push(...(await covered(page)).map((pair) => `${name}, larger text: ${pair}`));
+			await page.done();
+		}
+		expect(found).toEqual([]);
 	},
 	180_000,
 );

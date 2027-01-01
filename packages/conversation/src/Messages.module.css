@@ -63,8 +63,9 @@
 	.theirs[data-faced] {
 		padding-left: 0;
 	}
+	/* Still the box its drawing is placed in: without a position of its own the drawing takes the whole message. */
 	.theirs > [data-state] {
-		position: static;
+		position: relative;
 	}
 }
 /* A card or the steps of an agent start where its words do. */

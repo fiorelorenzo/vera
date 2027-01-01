@@ -13,6 +13,8 @@
 }
 .header {
 	display: flex;
+	/* With a large text the agent and the buttons take a line each, rather than one over the other. */
+	flex-wrap: wrap;
 	align-items: center;
 	justify-content: space-between;
 	gap: var(--space-2);
@@ -21,6 +23,7 @@
 }
 .right {
 	display: flex;
+	margin-left: auto;
 	flex: none;
 	align-items: center;
 	gap: var(--space-1-5);
