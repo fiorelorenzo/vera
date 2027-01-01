@@ -1,10 +1,11 @@
-import type { Agent, AgentId, ConversationId, Limits, Space, SpaceId } from "@vera/client";
+import type { Account, Agent, AgentId, ConversationId, Limits, Space, SpaceId } from "@vera/client";
 import { Face, Segmented, useWords, words } from "@vera/ui";
 import { useState } from "react";
 import { begin } from "./actions";
 import { Composer } from "./Composer";
 import type { Drafts } from "./drafts";
 import look from "./Home.module.css";
+import { CodesReminder } from "./Recovery";
 
 const all = words({
 	it: {
@@ -30,6 +31,7 @@ export function Home({
 	drafts,
 	limits,
 	focus,
+	me,
 	onStarted,
 }: {
 	spaces: readonly Space[];
@@ -37,6 +39,8 @@ export function Home({
 	drafts: Drafts;
 	limits: Limits;
 	focus: boolean;
+	/** Nothing until it was read. */
+	me: Account | undefined;
 	onStarted(conversation: ConversationId): void;
 }) {
 	const say = useWords(all);
@@ -49,6 +53,7 @@ export function Home({
 	return (
 		<div className={look.home}>
 			<div className={look.foot}>
+				{me && <CodesReminder key={me.id} me={me} />}
 				{!space && <p className={look.never}>{say.never}</p>}
 				{spaces.length > 1 && (
 					<Segmented

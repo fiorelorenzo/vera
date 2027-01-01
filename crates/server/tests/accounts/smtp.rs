@@ -23,15 +23,18 @@ pub struct Mail {
 impl Mail {
     /// The link of an invitation in it.
     pub fn link(&self) -> String {
-        let at = self
-            .said
-            .find("/invite/")
-            .expect("no invitation in the mail");
+        self.link_to("/invite/")
+    }
+
+    /// The link in it whose path starts like this, up to its token.
+    pub fn link_to(&self, path: &str) -> String {
+        let at = self.said.find(path).expect("no such link in the mail");
         let start = self.said[..at].rfind("http").unwrap();
-        let token = self.said[at + 8..]
+        let end = at + path.len();
+        let token = self.said[end..]
             .find(|c: char| !c.is_ascii_hexdigit())
             .unwrap();
-        self.said[start..at + 8 + token].to_string()
+        self.said[start..end + token].to_string()
     }
 }
 

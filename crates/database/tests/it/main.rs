@@ -8,6 +8,8 @@ mod conversations;
 mod fresh;
 mod people;
 mod vault;
+mod way_back;
+mod way_back_random;
 
 pub use fresh::{Fresh, alone_with_roles};
 
