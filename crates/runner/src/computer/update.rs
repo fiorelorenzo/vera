@@ -311,9 +311,8 @@ fn probation(data: &Data) -> Option<Probation> {
 }
 
 fn keep(data: &Data, probation: &Probation) -> io::Result<()> {
-    let new = data.0.join("probation.new");
-    std::fs::write(&new, serde_json::to_vec(probation)?)?;
-    std::fs::rename(new, data.0.join("probation.json"))
+    let file = data.0.join("probation.json");
+    vera_omp::leftovers::keep(&file, &serde_json::to_vec(probation)?)
 }
 
 fn change(data: &Data, change: impl FnOnce(&mut Probation)) -> io::Result<()> {
@@ -399,7 +398,9 @@ pub fn go_back(data: &Data) -> io::Result<()> {
 pub fn install(new: &Path, data: &Data, version: &str) -> io::Result<()> {
     // A release that never held is not what is gone back to: the one kept before it still is.
     if !(on_probation(data) && previous(data).is_file()) {
-        std::fs::copy(data.program(), previous(data))?;
+        let new = previous(data).with_extension("new");
+        std::fs::copy(data.program(), &new)?;
+        vera_omp::leftovers::place(&new, &previous(data))?;
     }
     keep(
         data,
@@ -411,7 +412,7 @@ pub fn install(new: &Path, data: &Data, version: &str) -> io::Result<()> {
             crashes: 0,
         },
     )?;
-    std::fs::rename(new, data.program())?;
+    vera_omp::leftovers::place(new, &data.program())?;
     let _ = std::fs::remove_dir_all(data.0.join("update"));
     let _ = std::fs::remove_file(data.0.join("update.json"));
     Ok(())
@@ -446,7 +447,7 @@ fn fail(data: &Data, version: &str, for_good: bool) -> io::Result<()> {
         at: now(),
         for_good,
     };
-    std::fs::write(data.0.join("update.json"), serde_json::to_vec(&failed)?)
+    vera_omp::leftovers::keep(&data.0.join("update.json"), &serde_json::to_vec(&failed)?)
 }
 
 fn failed(data: &Data) -> Option<Failed> {
