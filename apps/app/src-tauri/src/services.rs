@@ -231,20 +231,22 @@ impl Services {
         // What is waited for: each starts once all before it that say when they serve do.
         let mut served = true;
         for service in &mut self.services {
-            if let Some(child) = &mut service.child {
-                if let Ok(Some(status)) = child.try_wait() {
-                    say(&format!("{} stopped: {status}", service.wanted.name));
-                    service.over(status);
-                }
+            if let Some(child) = &mut service.child
+                && let Ok(Some(status)) = child.try_wait()
+            {
+                say(&format!("{} stopped: {status}", service.wanted.name));
+                service.over(status);
             }
             let asked = service.asked();
             if !asked {
                 service.stop();
-            } else if service.child.is_none() && served && Instant::now() >= service.not_before {
-                if let Err(error) = service.spawn() {
-                    say(&format!("{} did not start: {error}", service.wanted.name));
-                    service.not_before = Instant::now() + AGAIN_AFTER;
-                }
+            } else if service.child.is_none()
+                && served
+                && Instant::now() >= service.not_before
+                && let Err(error) = service.spawn()
+            {
+                say(&format!("{} did not start: {error}", service.wanted.name));
+                service.not_before = Instant::now() + AGAIN_AFTER;
             }
             if service.child.is_some()
                 && !service.ready
