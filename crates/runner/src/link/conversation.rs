@@ -456,6 +456,7 @@ impl Conversation {
         if self.shared {
             job.approval = Approval::Always;
         }
+        job.shared = self.shared;
         job
     }
 
@@ -1154,7 +1155,12 @@ impl Conversation {
     async fn happened(&mut self, event: Event) {
         // Nothing of a conversation that is not this computer's any more. What was found in a folder while the runner
         // was away is the person's to see all the same.
-        if !self.started && !matches!(event, Event::Returned(_) | Event::Unchecked(_)) {
+        if !self.started
+            && !matches!(
+                event,
+                Event::Returned(_) | Event::Unchecked(_) | Event::Connected(_)
+            )
+        {
             return;
         }
         // The model answers: it has what omp had taken in before it was asked.
@@ -1241,11 +1247,18 @@ impl Conversation {
             Event::Outside(outside) => {
                 let print = format!("{}\n{}", outside.tool, outside.reaches.join("\n"));
                 let tool = Some(format!("outside {}", outside.tool));
-                let ask = consent::outside(&outside.tool, &outside.reaches);
+                let ask = consent::outside(&outside.tool, &outside.reaches, self.shared);
                 self.asked(outside.id, tool, print, ask).await;
             }
             Event::Returned(returned) => self.returned(returned),
             Event::Unchecked(places) => self.notice(Notice::Unchecked { places }),
+            Event::Connected(mut to) => {
+                to.sort_by_key(|c| std::cmp::Reverse(c.sent));
+                // In groups that fit an event: none is left out, however many came before it.
+                for to in to.chunks(FILES_A_NOTICE) {
+                    self.notice(Notice::Connected { to: to.to_vec() });
+                }
+            }
             Event::Question(question) => {
                 let questions: Vec<Query> = question.questions.into_iter().map(query).collect();
                 let print = serde_json::to_string(&questions).unwrap_or_default();
@@ -1330,6 +1343,10 @@ impl Conversation {
 
     /// What the job left for the person to look at.
     fn returned(&mut self, returned: vera_omp::Returned) {
+        if returned.more > 0 {
+            let more = returned.more;
+            self.notice(Notice::MoreRunsLater { more });
+        }
         if let (Some(branch), Some(commit)) = (returned.branch, returned.commit) {
             self.notice(Notice::Committed { branch, commit });
         }
@@ -1573,6 +1590,13 @@ fn clipped(mut notice: Notice) -> Notice {
             clip(branch);
             clip(commit);
         }
+        // A name is what a job wrote: nothing in it hides or turns the order it is read in.
+        Notice::Connected { to } => to
+            .iter_mut()
+            .for_each(|c| c.host = shortened(&visible(&c.host), LONGEST_SHORT).0),
+        Notice::TooManyAsks { to, .. } | Notice::TooManyPlaces { to } => {
+            *to = shortened(&visible(to), LONGEST_SHORT).0;
+        }
         Notice::Unchecked { places } => {
             places.truncate(FILES_A_NOTICE);
             for place in places {
@@ -1588,6 +1612,7 @@ fn clipped(mut notice: Notice) -> Notice {
         | Notice::TooLarge
         | Notice::NoAccount
         | Notice::AskPlan { .. }
+        | Notice::MoreRunsLater { .. }
         | Notice::Unknown => {}
     }
     notice
@@ -1741,6 +1766,7 @@ mod tests {
             reach: Vec::new(),
             branch: None,
             in_place: false,
+            shared: false,
             approval: Approval::Always,
         };
         if !given.is_empty() {
@@ -2380,6 +2406,7 @@ mod tests {
             reach: Vec::new(),
             branch: None,
             in_place: false,
+            shared: false,
             approval: Approval::Always,
         };
         // A line that takes nothing.
@@ -2474,6 +2501,7 @@ mod tests {
             reach: Vec::new(),
             branch: None,
             in_place: false,
+            shared: false,
             approval: Approval::Always,
         };
         let new = || {

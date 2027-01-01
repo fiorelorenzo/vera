@@ -308,7 +308,7 @@ export default function vera(omp: Host) {
 		if (config.told) added.push(config.told);
 		if (config.walled)
 			added.push(
-				"What you run is walled in: it writes only in the folder you work in and in $TMPDIR, reads little else of this computer, and reaches only the addresses this job is allowed, through the proxy in HTTP_PROXY. A refusal of that kind is the wall, not a mistake of yours: say what you would need.",
+				"What you run is walled in: it writes only in the folder you work in and in $TMPDIR, reads little else of this computer, and reaches the network only through the proxy in HTTP_PROXY, to what this job is allowed: an address of this computer or of its network may wait for the person to say yes. A refusal of that kind is the wall, not a mistake of yours: say what you would need.",
 			);
 		return { systemPrompt: [...event.systemPrompt, ...added] };
 	});

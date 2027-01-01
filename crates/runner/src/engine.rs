@@ -13,6 +13,7 @@ use std::{
     fs::File,
     future::Future,
     io,
+    net::IpAddr,
     path::{Path, PathBuf},
     pin::Pin,
     sync::{
@@ -21,13 +22,19 @@ use std::{
     },
     time::{Duration, SystemTime},
 };
-use tokio::sync::{Mutex as AsyncMutex, Notify, OwnedMutexGuard, mpsc};
+use tokio::{
+    sync::{Mutex as AsyncMutex, Notify, OwnedMutexGuard, mpsc},
+    time::Instant,
+};
 use uuid::Uuid;
 use vera_omp::{
     Answer, Approval, Decision, Event, Note, Notice, Returned, Running, Saved, Session, Setup,
     Unchecked, Written,
 };
 use vera_protocol::{AccountId, ConversationId};
+
+/// How often the connections of a job are told between the ends of its turns.
+const TALLY: Duration = Duration::from_secs(30);
 
 /// How many times in a row work cut by a crash is taken up with nothing new coming of it, so that one that brings omp
 /// down does not go round for ever.
@@ -68,6 +75,9 @@ pub struct Job {
     /// Work in the folder as it is, also when it is a repository: by default a job on a repository works on a copy of
     /// its own, made from its last commit. In place nothing of git can be written.
     pub in_place: bool,
+    /// Others write in the conversation: what its person allows it to reach nearby lasts for the turn.
+    #[serde(default)]
+    pub shared: bool,
     /// Without a wall a job that would run commands unasked asks before each, see [`Engine::missing`].
     pub approval: Approval,
 }
@@ -301,14 +311,15 @@ impl Engine {
                 let folder = conversation.folder.clone();
                 let left = tokio::task::spawn_blocking(move || left_behind(&folder)).await;
                 drop(live);
-                let Ok((later, lost)) = left else {
+                let Ok(((later, more), lost)) = left else {
                     return;
                 };
-                if !later.is_empty() {
+                if !later.is_empty() || more > 0 {
                     let returned = Returned {
                         branch: None,
                         commit: None,
                         run_later: later,
+                        more,
                     };
                     engine.tell(&conversation, Event::Returned(returned)).await;
                 }
@@ -330,6 +341,12 @@ impl Engine {
             .entry(conversation)
             .or_default()
             .clone()
+    }
+
+    /// The address the server sees this computer at. A job connects to it only as to the computer itself, asked: behind
+    /// a router no interface has it.
+    pub fn seen_at(&self, address: IpAddr) {
+        self.0.ground.seen_at(address);
     }
 
     /// Why commands are not walled in on this computer, for the app to show. Nothing when they are.
@@ -675,8 +692,15 @@ impl Engine {
         id: &str,
         decision: Decision,
     ) -> Result<(), Error> {
-        if let Some((_, session)) = self.live(person, conversation).await? {
-            session.decide(id, decision)?;
+        let Some(found) = self.find(person, conversation)? else {
+            return Ok(());
+        };
+        if let Some(live) = &*found.live.lock().await {
+            live.touched.notify_one();
+            // What the proxy of its process asked, or omp.
+            if !live.place.decide(id, decision) {
+                live.session.decide(id, decision)?;
+            }
         }
         Ok(())
     }
@@ -962,10 +986,15 @@ impl Engine {
         let mut unread = VecDeque::new();
         let mut over = false;
         let mut halted = false;
+        let mut asked = place.asked();
+        // What passed is said while it passes too: a command left behind may go on, and the runner may be stopped.
+        let mut tally = tokio::time::interval_at(Instant::now() + TALLY, TALLY);
+        let mut rest_at = Instant::now() + self.0.config.idle;
         while !over || !unread.is_empty() {
             tokio::select! {
                 event = events.recv(), if !over && unread.len() < WAITING => match event {
                     Some(event) => {
+                        rest_at = Instant::now() + self.0.config.idle;
                         if conversation.current.load(Ordering::SeqCst) == number
                             && let Err(error) = self.keep(&conversation, &event)
                         {
@@ -980,8 +1009,17 @@ impl Engine {
                                 .await
                                 .unwrap_or_default();
                         }
+                        if matches!(event, Event::Settled(_) | Event::Closed(_)) {
+                            let gone = place.turn_over(matches!(event, Event::Closed(_)));
+                            unread.extend(gone.into_iter().map(Event::Withdrawn));
+                        }
                         // At the end of a turn, and of a process however it ends.
                         if matches!(event, Event::Settled(_) | Event::Closed(_)) {
+                            let to = place.connected();
+                            if !to.is_empty() {
+                                unread.push_back(Event::Connected(to));
+                            }
+                            place.start_again();
                             match place.returned().await {
                                 Ok((returned, unseen)) => {
                                     unread.extend(returned.map(Event::Returned));
@@ -1002,9 +1040,23 @@ impl Engine {
                     }
                     None => over = true,
                 },
+                Some(event) = async { asked.as_mut()?.recv().await }, if !over && unread.len() < WAITING => {
+                    rest_at = Instant::now() + self.0.config.idle;
+                    if conversation.current.load(Ordering::SeqCst) == number
+                        && let Err(error) = self.keep(&conversation, &event)
+                    {
+                        unread.push_back(failed(Error::Data(error).to_string()));
+                    }
+                    unread.push_back(event);
+                }
                 room = self.0.happened.reserve(), if !unread.is_empty() => match room {
                     Ok(room) => {
                         if let Some(event) = unread.pop_front() {
+                            // What passes on a connection is no work: a command left behind that calls home would
+                            // keep its process, and a yes that lasts as long, for ever.
+                            if !matches!(event, Event::Connected(_)) {
+                                rest_at = Instant::now() + self.0.config.idle;
+                            }
                             room.send(Happened {
                                 person: conversation.person,
                                 conversation: conversation.id,
@@ -1015,8 +1067,16 @@ impl Engine {
                     // Nobody is listening any more.
                     Err(_) => unread.clear(),
                 },
-                () = touched.notified() => {}
-                () = tokio::time::sleep(self.0.config.idle), if !over => {
+                () = touched.notified() => rest_at = Instant::now() + self.0.config.idle,
+                _ = tally.tick(), if !over && unread.len() < WAITING => {
+                    place.moved();
+                    let to = place.connected();
+                    if !to.is_empty() {
+                        unread.push_back(Event::Connected(to));
+                    }
+                }
+                () = tokio::time::sleep_until(rest_at), if !over => {
+                    rest_at = Instant::now() + self.0.config.idle;
                     tokio::spawn(self.clone().rest(conversation.clone(), number));
                 }
             }
@@ -1036,7 +1096,7 @@ impl Engine {
                     j.helpers.push(helper.id.clone());
                 }
             }
-            Event::Permission(_) | Event::Question(_) => j.waiting = true,
+            Event::Permission(_) | Event::Question(_) | Event::Outside(_) => j.waiting = true,
             Event::Stepped { .. } if !closing => j.waiting = false,
             Event::Settled(_) if !closing => {
                 j.working = false;
@@ -1089,6 +1149,23 @@ impl Engine {
     async fn leave(&self, conversation: &Conversation, place: &Arc<Place>) {
         let place = place.clone();
         // A walk of the folder of the job, not work for the runtime.
+        // Nothing of it waits for an answer any more.
+        for id in place.turn_over(true) {
+            let engine = self.clone();
+            let (person, conversation) = (conversation.person, conversation.id);
+            tokio::spawn(async move {
+                engine
+                    .send(person, conversation, Event::Withdrawn(id))
+                    .await
+            });
+        }
+        // What passed after the last turn: a command left behind may have gone on.
+        let to = place.connected();
+        if !to.is_empty() {
+            let engine = self.clone();
+            let (person, id) = (conversation.person, conversation.id);
+            tokio::spawn(async move { engine.send(person, id, Event::Connected(to)).await });
+        }
         let lost = tokio::task::spawn_blocking(move || place.finish()).await;
         if let Ok(lost) = lost
             && !lost.is_empty()
@@ -1358,6 +1435,7 @@ mod tests {
             reach: Vec::new(),
             branch: None,
             in_place: false,
+            shared: false,
             approval: Approval::Always,
         };
         let conversation = Conversation::new(
