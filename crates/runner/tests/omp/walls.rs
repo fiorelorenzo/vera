@@ -1316,23 +1316,19 @@ async fn omp_connects_nowhere_by_itself() {
             .say(person, conversation, &job, &words)
             .await
             .unwrap();
-        loop {
-            match heard
-                .until(conversation, "a connection or the end", |e| {
-                    matches!(
-                        e,
-                        Event::Connected(_) | Event::Outside(_) | Event::Settled(_)
-                    )
-                })
-                .await
-            {
-                Event::Settled(turn) => {
-                    assert_eq!(turn.error, None);
-                    break;
-                }
-                other => panic!("turn {turn}: {other:?}"),
-            }
-        }
+        // Nothing before the end: no connection to tell and nothing to ask.
+        let next = heard
+            .until(conversation, "a connection or the end", |e| {
+                matches!(
+                    e,
+                    Event::Connected(_) | Event::Outside(_) | Event::Settled(_)
+                )
+            })
+            .await;
+        assert!(
+            matches!(&next, Event::Settled(end) if end.error.is_none()),
+            "turn {turn}: {next:?}"
+        );
     }
     engine.shutdown().await;
 }
