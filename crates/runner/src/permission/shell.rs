@@ -47,26 +47,47 @@ const DEFINERS: &[&str] = &[
 ];
 
 /// Whether a line may define something that stays in the shell: a function, an alias, a variable of the environment, a
-/// sourced file. Roughly read, and saying yes in doubt costs only a look.
+/// sourced file. Roughly read, the words anywhere in it, and saying yes in doubt costs only a look.
 pub fn defines(line: &str) -> bool {
+    // `${PATH:=.}` assigns where it only seems to read.
+    if line.contains("${") && line.contains(":=") {
+        return true;
+    }
     parse(&without_heredocs(line)).is_none_or(|parts| {
         parts.iter().any(|part| {
-            let mut words = part.words.iter().map(String::as_str);
+            let words = &part.words;
             part.function
-                || (part.words.is_empty()
-                    && part.assigned.iter().any(|name| {
-                        !name.bytes().any(|b| b.is_ascii_lowercase()) || name == "path"
-                    }))
-                || match words.next() {
-                    Some("set") => {
-                        words.any(|w| w == "allexport" || (w.starts_with('-') && w.contains('a')))
+                || (words.is_empty() && part.assigned.iter().any(|name| exported(name)))
+                || words.iter().enumerate().any(|(at, word)| {
+                    let word = word.as_str();
+                    let before = at.checked_sub(1).map(|at| words[at].as_str());
+                    // What may stand before a command or an assignment and leave it one of this shell.
+                    let leads = matches!(
+                        before,
+                        Some("then" | "do" | "else" | "!" | "time" | "builtin" | "command")
+                    );
+                    match word {
+                        "." => at == 0 || leads,
+                        "set" => words[at + 1..]
+                            .iter()
+                            .any(|w| w == "allexport" || (w.starts_with('-') && w.contains('a'))),
+                        "printf" => words[at + 1..].iter().any(|w| w.starts_with("-v")),
+                        "for" => words.get(at + 1).is_some_and(|name| exported(name)),
+                        _ => {
+                            DEFINERS.contains(&word)
+                                || (leads
+                                    && word.split_once('=').is_some_and(|(name, _)| exported(name)))
+                        }
                     }
-                    Some("printf") => words.any(|w| w == "-v"),
-                    Some(first) => DEFINERS.contains(&first),
-                    None => false,
-                }
+                })
         })
     })
+}
+
+/// A variable other programs and the shell itself go by.
+fn exported(name: &str) -> bool {
+    let name = name.trim_end_matches('+');
+    !name.is_empty() && (!name.bytes().any(|b| b.is_ascii_lowercase()) || name == "path")
 }
 
 /// The files a line redirects or downloads into, which a later command may run.
@@ -431,7 +452,10 @@ fn parse(line: &str) -> Option<Vec<Simple>> {
         match assigned {
             Some((name, _))
                 if !name.is_empty()
-                    && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') =>
+                    && name
+                        .trim_end_matches('+')
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || c == '_') =>
             {
                 part.assigned.push(name.to_owned());
             }
@@ -769,6 +793,17 @@ mod tests {
             ". ./helpers.sh",
             "set -a && . ./.env && set +a",
             "printf -v PATH %s .",
+            "printf -vPATH %s .",
+            "if true; then alias cat='sh x.sh'; fi",
+            "command export PATH=.",
+            "builtin source ./x",
+            "! export A=1",
+            "time alias ls=x",
+            "PATH+=:.",
+            ": ${PATH:=.}",
+            "for PATH in .; do :; done",
+            "true && . ./x",
+            "if true; then PATH=.; fi",
         ] {
             assert!(defines(line), "{line}");
         }
@@ -777,6 +812,7 @@ mod tests {
             "set -euo pipefail; npm test 2>&1",
             "python3 -c 'print()'",
             "NODE_ENV=test npm test",
+            "grep -r total . && for file in src/*; do wc -l \"$file\"; done",
             "cat > a.py <<'EOF'\ndef f():\n    return g()\nEOF",
         ] {
             assert!(!defines(line), "{line}");

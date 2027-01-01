@@ -415,7 +415,11 @@ async fn a_long_job_is_asked_no_more_at_its_end_than_at_its_start() {
                 permission::remember(&mut kept, (*path).to_owned());
             }
         }
-        let written = permission::current(&kept, &folder, command);
+        let roots = permission::Roots {
+            folder: &folder,
+            temporary: None,
+        };
+        let written = permission::current(&kept, &Default::default(), roots, command);
         let shown: usize = written.iter().map(|file| file.text.len()).sum();
         assert!(shown < 70 * 1024, "{shown}");
         let context = Context {

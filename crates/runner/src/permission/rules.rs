@@ -91,6 +91,31 @@ fn sensitive(path: &str) -> bool {
         .any(|part| part.as_os_str().eq_ignore_ascii_case(".git"))
 }
 
+/// A file that a server runs when what holds it is pushed.
+fn runs_on_push(path: &str) -> bool {
+    let path = Path::new(path);
+    let parts: Vec<_> = path.components().map(|part| part.as_os_str()).collect();
+    parts
+        .windows(2)
+        .any(|two| two[0] == ".github" && two[1] == "workflows")
+        || path
+            .file_name()
+            .is_some_and(|name| name == ".gitlab-ci.yml" || name == ".gitlab-ci.yaml")
+}
+
+/// Whether a command pushes while the agent has written what the server will then run: that publishes, whatever the
+/// branch.
+pub(super) fn pushes_ci<'a>(facts: &Facts, mut written: impl Iterator<Item = &'a str>) -> bool {
+    facts.tool == "bash"
+        && facts.input["command"].as_str().is_some_and(|line| {
+            shell::commands(line).iter().any(|words| {
+                words.iter().any(|w| w == "push")
+                    && words.iter().any(|w| w.rsplit('/').next() == Some("git"))
+            })
+        })
+        && written.any(runs_on_push)
+}
+
 /// The files a call writes, as far as its input names them.
 pub(super) fn written(facts: &Facts) -> Vec<String> {
     match facts.tool.as_str() {

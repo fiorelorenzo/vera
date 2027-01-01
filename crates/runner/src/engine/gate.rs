@@ -10,6 +10,7 @@ use crate::{
     permission::{self, Context, Facts, LOOK_WITHIN, Look, Verdict},
     wall::Place,
 };
+use serde_json::Value;
 use std::{
     collections::{HashMap, HashSet},
     sync::{Arc, Weak},
@@ -163,7 +164,7 @@ fn summary(facts: &Facts) -> String {
             text.push_str(&format!(" (in {})", plain(cwd)));
         }
         if let Some(env) = facts.input["env"].as_object().filter(|e| !e.is_empty()) {
-            let env = serde_json::Value::Object(env.clone());
+            let env = Value::Object(env.clone());
             text.push_str(&format!(" (with {})", plain(&env.to_string())));
         }
     }
@@ -179,8 +180,24 @@ fn summary(facts: &Facts) -> String {
 
 /// Remembers the files a call that runs writes.
 fn wrote(journal: &mut Journal, facts: &Facts) {
+    let edits = matches!(facts.tool.as_str(), "edit" | "ast_edit");
     for path in permission::written(facts) {
+        if edits {
+            let mut texts = Vec::new();
+            strings(&facts.input, &mut texts);
+            permission::remember_added(&mut journal.added, &path, texts.into_iter());
+        }
         permission::remember(&mut journal.written, path);
+    }
+}
+
+/// Every text a call is given.
+fn strings<'a>(value: &'a Value, into: &mut Vec<&'a str>) {
+    match value {
+        Value::String(text) => into.push(text),
+        Value::Array(many) => many.iter().for_each(|one| strings(one, into)),
+        Value::Object(named) => named.values().for_each(|one| strings(one, into)),
+        _ => {}
     }
 }
 
@@ -312,7 +329,8 @@ impl Engine {
                 .iter()
                 .map(|(_, shown)| shown.clone())
                 .collect();
-            (person, refused, refusals, journal.written.clone(), waiting)
+            let written = (journal.written.clone(), journal.added.clone());
+            (person, refused, refusals, written, waiting)
         };
         // Asked before a restart and not answered: asked again, never decided anew.
         if let Some(why) = waiting {
@@ -320,16 +338,21 @@ impl Engine {
         }
         let defined = locked(&conversation.gates).defined.clone();
         // The files as they are now: read apart, for the job chose how large they are.
-        let folder = place.folder.clone();
+        let (folder, temporary) = (place.folder.clone(), place.temporary.clone());
         let command = (facts.tool == "bash")
             .then(|| facts.input["command"].as_str().map(str::to_owned))
             .flatten();
         let (written, scripts) = tokio::task::spawn_blocking(move || {
+            let roots = permission::Roots {
+                folder: &folder,
+                temporary: Some(&temporary),
+            };
             let scripts = command
                 .as_deref()
-                .map_or_else(Vec::new, |line| permission::scripts(line, &folder));
+                .map_or_else(Vec::new, |line| permission::scripts(line, roots));
             let call = command.as_deref().unwrap_or_default();
-            (permission::current(&written, &folder, call), scripts)
+            let (paths, added) = written;
+            (permission::current(&paths, &added, roots, call), scripts)
         })
         .await
         .unwrap_or_default();

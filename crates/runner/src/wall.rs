@@ -185,6 +185,8 @@ pub(crate) struct Place {
     pub saved: PathBuf,
     /// Where the job works: its folder, or its copy of the repository there.
     pub folder: PathBuf,
+    /// The temporary folder of the job, as this computer names it.
+    pub temporary: PathBuf,
     /// What the agent is told of where it works.
     pub told: String,
     pub models: Option<String>,
@@ -1066,6 +1068,7 @@ impl Ground {
             work,
             saved,
             folder: works,
+            temporary: temporary.clone(),
             told,
             models,
             wall,

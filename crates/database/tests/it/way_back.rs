@@ -323,6 +323,24 @@ async fn while_held_what_was_there_is_neither_opened_nor_changed_nor_removed() {
     assert!(t.db.passkey(luca, b"old").await.unwrap().is_some());
     assert_eq!(t.db.standing(luca).await.unwrap().held_until, None);
     assert_eq!(mode().await, "auto");
+    // And the conversation says so, as after any other change of mode.
+    let mut direct = t.place.connect().await.unwrap();
+    let said: String = sqlx::query_scalar(
+        "select e.body from event e join conversation c on c.id = e.conversation_id and c.mode_changed = e.n
+         where c.id = $1 and c.last = e.n",
+    )
+    .bind(talk.0)
+    .fetch_one(&mut direct)
+    .await
+    .unwrap();
+    let said: vera_protocol::What = serde_json::from_str(&said).unwrap();
+    assert_eq!(
+        said,
+        vera_protocol::What::Mode {
+            mode: Mode::Auto,
+            by: luca,
+        }
+    );
     t.db.use_secret(&keys, luca, own).await.unwrap();
     t.end().await;
 }

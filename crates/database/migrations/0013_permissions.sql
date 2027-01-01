@@ -106,7 +106,14 @@ begin
 	end if;
 	return query select 'released'::text, ''::text;
 	return query select s.kind, s.name from strip_account(owner, since) s;
-	update conversation set mode = 'auto' where author_id = owner and mode = 'yolo';
+	-- Each conversation says that its mode changed, and a looser one chosen before this is not set over it.
+	with taken as (
+		update conversation set mode = 'auto', last = last + 1, mode_changed = last + 1, at = clock_timestamp()
+		where author_id = owner and mode = 'yolo'
+		returning id, last
+	)
+	insert into event (conversation_id, n, what, body)
+	select id, last, 'work', json_build_object('what', 'mode', 'mode', 'auto', 'by', owner)::text from taken;
 	update account a set held_since = null, held_ways_since = null, held_until = null where a.id = owner;
 end $$;
 
