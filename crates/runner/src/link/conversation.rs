@@ -1736,6 +1736,7 @@ pub(super) fn known(books: &std::path::Path) -> std::io::Result<Vec<Conversation
 mod tests {
     use super::*;
     use crate::Happened;
+    use std::collections::HashSet;
     use tokio::sync::mpsc;
     use vera_protocol::AgentId;
 
@@ -2144,7 +2145,8 @@ mod tests {
     /// Accounts that come and go, among everything else that moves words, in an order drawn from a seed: also the line
     /// lost, the runner restarted, and the conversation taken to another computer or back. The server is kept as the real
     /// one keeps itself. A word the person was told is held or removed is never the agent's, none is in two places,
-    /// and what waits is said or queued as the person was last told.
+    /// and what waits is said or queued as the person was last told. And every word is somewhere: waiting, given and
+    /// followed, told to the person, or still to be asked again and carried out.
     #[tokio::test]
     async fn wherever_words_are_what_is_said_of_them_is_true() {
         for seed in 1..=4u64 {
@@ -2170,12 +2172,21 @@ mod tests {
             let mut asked: Vec<(ActionId, MessageId, Order)> = Vec::new();
             let mut words: HashMap<ActionId, MessageId> = HashMap::new();
             let mut not_given: Vec<MessageId> = Vec::new();
+            // Every word said under the lease with its text, and what the person was told became of some.
+            let mut said: Vec<(MessageId, String)> = Vec::new();
+            let mut heard_of: HashSet<MessageId> = HashSet::new();
+            let mut removed: HashSet<MessageId> = HashSet::new();
+            // Of the words removed, those the engine did not have then.
+            let mut never_given: HashSet<MessageId> = HashSet::new();
+            // The server is behind: what the runner last said has not reached it.
+            let mut behind = false;
             let mut there = false;
             for step in 0..60 {
                 let moved = match some(11) {
                     0..=2 => {
                         let message = MessageId::new();
                         let text = format!("parola {step}");
+                        said.push((message, text.clone()));
                         let what = match some(2) {
                             0 => Order::Say { message, text },
                             _ => Order::Queue { message, text },
@@ -2217,10 +2228,31 @@ mod tests {
                         asked.clear();
                         false
                     }
-                    6 if !asked.is_empty() => {
-                        let (_, message, _) = asked[some(asked.len() as u64) as usize];
+                    // Any word may be taken back, given or not, that the person is not told was read.
+                    6 if !said.is_empty() => {
+                        let (message, _) = said[some(said.len() as u64) as usize];
+                        // Nobody takes back what they are told was read.
+                        if heard_of.contains(&message) {
+                            continue;
+                        }
+                        // One the agent took in may have been put to the model: it is not called removed.
+                        let taken_in = one
+                            .book
+                            .words
+                            .get(&message)
+                            .is_some_and(|w| w.heard || w.lost);
                         let take_back = Order::TakeBack { message };
                         one.order(lease, ActionId::new(), take_back, &none).await;
+                        let gone = What::Removed { message };
+                        let said_gone = one
+                            .book
+                            .outbox
+                            .iter()
+                            .any(|(_, r)| matches!(r, Report::Add { what } if *what == gone));
+                        assert!(
+                            !(taken_in && said_gone),
+                            "seed {seed}, step {step}: removed, and the agent had taken it in"
+                        );
                         false
                     }
                     7 if !asked.is_empty() => {
@@ -2242,6 +2274,7 @@ mod tests {
                         asked.clear();
                         words.clear();
                         not_given.clear();
+                        said.clear();
                         let mut hold = held_again(&one);
                         hold.lease = lease;
                         one.held(hold).await;
@@ -2261,25 +2294,69 @@ mod tests {
                 if moved {
                     continue;
                 }
+                // A line about to drop takes with it, now and then, what the runner last said.
+                behind = !behind && some(2) == 0;
                 for (_, report) in &one.book.outbox {
                     let told = match report {
                         Report::Held { order } => words.get(order).copied(),
                         Report::Add {
                             what: What::Removed { message },
-                        } => Some(*message),
+                        } => {
+                            removed.insert(*message);
+                            Some(*message)
+                        }
+                        Report::Add {
+                            what: What::Heard { message },
+                        } => {
+                            heard_of.insert(*message);
+                            None
+                        }
                         _ => None,
                     };
                     not_given.extend(told.filter(|message| !not_given.contains(message)));
-                    if let Report::Done { order } = report {
+                    if let Report::Done { order } = report
+                        && !behind
+                    {
                         asked.retain(|(asked, ..)| asked != order);
                     }
                 }
-                for message in &not_given {
+                // What was taken back stays known as taken, so that it is never given again: judged below.
+                for message in not_given.iter().filter(|m| !removed.contains(m)) {
                     let has = one.engine.has_taken(one.person, one.id, message.0).unwrap();
                     assert!(
                         !has,
                         "seed {seed}, step {step}: told not the agent's, and it is"
                     );
+                }
+                let saved = one.engine.saved(one.person, one.id).unwrap();
+                for (message, text) in &said {
+                    let taken = one.engine.has_taken(one.person, one.id, message.0).unwrap();
+                    if removed.contains(message) {
+                        let holds = one
+                            .engine
+                            .holds_words(one.person, one.id, message.0)
+                            .unwrap();
+                        assert!(
+                            !holds && !heard_of.contains(message) && !saved.words.contains(text),
+                            "seed {seed}, step {step}: removed, and the agent had it"
+                        );
+                    }
+                    if removed.contains(message) && !taken {
+                        never_given.insert(*message);
+                    }
+                    assert!(
+                        !(taken && never_given.contains(message)),
+                        "seed {seed}, step {step}: removed before it was given, and given after"
+                    );
+                    let order = ActionId(message.0);
+                    let somewhere = one.waiting.iter().filter_map(of).any(|m| m == *message)
+                        || one.book.words.contains_key(message)
+                        || not_given.contains(message)
+                        || heard_of.contains(message)
+                        || asked.iter().any(|(asked, ..)| *asked == order)
+                            && !taken
+                            && !one.book.done.contains(&order);
+                    assert!(somewhere, "seed {seed}, step {step}: {text} is nowhere");
                 }
                 for (order, waits) in &one.waiting {
                     let Some(message) = of(&(*order, waits.clone())) else {
