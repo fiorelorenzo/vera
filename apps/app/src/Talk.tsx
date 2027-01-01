@@ -10,6 +10,7 @@ import {
 	openLink,
 	queue,
 	type Returned,
+	retry,
 	type SpaceId,
 	say as send,
 	sendNow,
@@ -372,13 +373,14 @@ export function Talk({
 			{catching && <p className={look.quiet}>{fetching}</p>}
 			{/* While it waits for the person the card says so, not what it was doing. */}
 			{!gone && agent && standing === "working" && <NowLine agent={agent} state={FACES[standing]} now={state.now} />}
-			{!gone && yours && listed?.stands === "failed" && (
+			{/* Not while something written here is still to leave: it may already be asking. */}
+			{!gone && yours && listed?.stands === "failed" && !listed.unsent && !returned.length && (
 				<Failed
 					key={work.findLast((one) => one.did === "turn")?.n}
 					conversation={id}
 					agent={agent}
 					work={work}
-					onRetry={(text) => send(id, text, null).then(() => setSent((n) => n + 1))}
+					onRetry={(text) => retry(id, text).then(() => setSent((n) => n + 1))}
 				/>
 			)}
 			{returned.map((back) => (

@@ -75,7 +75,7 @@ export function Asked({
 	const last = find(open ? shown.before : shown.now);
 	// Every answer that did not count is said, not only the last: two quick ones may both be refused.
 	const lost = state.refused.flatMap(({ send }) => {
-		const of = send.do === "decide" || send.do === "answer" ? find(send.request) : undefined;
+		const of = send.do === "decide" || send.do === "answer" || send.do === "dismiss" ? find(send.request) : undefined;
 		return of?.closed && "action" in send ? [{ of, action: send.action }] : [];
 	});
 	const card = (one: Asking) => {

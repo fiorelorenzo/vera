@@ -241,7 +241,9 @@ export function App() {
 	// Ctrl and K, or Command, looks for something.
 	useEffect(() => {
 		const key = (event: KeyboardEvent) => {
-			if (event.code !== "KeyK" || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+			// On a Mac Ctrl and K is the text's: it cuts to the end of the line.
+			const main = KEY === "Meta" ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+			if (event.code !== "KeyK" || !main || event.altKey || event.shiftKey) return;
 			if (document.querySelector("dialog[open]")) return;
 			event.preventDefault();
 			setSearching(true);

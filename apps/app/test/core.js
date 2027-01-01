@@ -230,6 +230,7 @@
 			listed();
 			return id;
 		},
+		retry: ({ conversation, text }) => commands.say({ conversation, text }),
 		queue: ({ conversation, text, field }) => {
 			const id = commands.say({ conversation, text, field });
 			words(conversation, id, true);
@@ -258,7 +259,8 @@
 		},
 		/* The message is kept and the field it came from is emptied together. */
 		say: ({ conversation, text, field }) => {
-			delete state.drafts[field ?? ""];
+			// No field at all for words that were typed nowhere: `null` is the one that starts a conversation.
+			if (field !== undefined) delete state.drafts[field ?? ""];
 			if (!offline()) state.sent++;
 			state.messages[conversation] ??= [];
 			const messages = state.messages[conversation];

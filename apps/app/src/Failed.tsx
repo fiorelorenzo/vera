@@ -1,7 +1,7 @@
 import type { Agent, ConversationId, Work } from "@vera/client";
-import { sentence, toolWords } from "@vera/conversation";
+import { sentence, toolWords, useStill } from "@vera/conversation";
 import { Button, Panel, useFormats, useWords, words } from "@vera/ui";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import look from "./Failed.module.css";
 
 const all = words({
@@ -10,18 +10,20 @@ const all = words({
 		worked: "Riuscito",
 		failed: "Non riuscito",
 		open: "Non finito",
-		safe: "Messaggi e file restano come sono.",
+		safe: "Messaggi e file restano come sono. Prima controlla cosa è già fatto.",
 		retry: "Riprova",
-		message: "Riprova.",
+		message: "Riprova. Controlla prima cosa è già stato fatto e non rifarlo.",
+		early: "La scheda si era appena mossa: premi di nuovo.",
 	},
 	en: {
 		title: "The job did not succeed",
 		worked: "Worked",
 		failed: "Failed",
 		open: "Not finished",
-		safe: "Messages and files stay as they are.",
+		safe: "Messages and files stay as they are. It checks what is done first.",
 		retry: "Try again",
-		message: "Try again.",
+		message: "Try again. First check what has already been done and do not redo it.",
+		early: "The card had just moved: press again.",
 	},
 });
 
@@ -58,9 +60,12 @@ export function Failed({
 	const format = useFormats();
 	const [asking, setAsking] = useState(false);
 	const steps = tried(work);
+	// As on the cards that ask: a press counts only on what has been still under the finger.
+	const card = useRef<HTMLDivElement>(null);
+	const still = useStill(card);
 	return (
 		// The yes is the colour of the agent, as on its other cards.
-		<div data-colour={agent?.look.colour}>
+		<div data-colour={agent?.look.colour} ref={card} onPointerDownCapture={still.onPointerDownCapture}>
 			<Panel
 				title={say.title}
 				namedBy={conversation}
@@ -68,7 +73,8 @@ export function Failed({
 					<Button
 						kind="main"
 						busy={asking}
-						onClick={() => {
+						onClick={(event) => {
+							if (!still.accepts(event)) return;
 							setAsking(true);
 							onRetry(say.message).catch(() => setAsking(false));
 						}}
@@ -89,6 +95,9 @@ export function Failed({
 					</ul>
 				)}
 				<p className={look.safe}>{say.safe}</p>
+				<p className={look.early} role="status">
+					{still.early ? say.early : ""}
+				</p>
 			</Panel>
 		</div>
 	);

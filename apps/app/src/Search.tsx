@@ -13,6 +13,7 @@ const all = words({
 		job: "Lavoro",
 		settings: "Impostazioni",
 		none: "Nessun risultato.",
+		more: "Altri {n}: scrivi un'altra parola.",
 		found: "Risultati",
 	},
 	en: {
@@ -22,6 +23,7 @@ const all = words({
 		job: "Job",
 		settings: "Settings",
 		none: "Nothing found.",
+		more: "{n} more: write another word.",
 		found: "Results",
 	},
 });
@@ -71,7 +73,7 @@ function Results({ onClose, list, agents, onAgent, onTalk, onPage }: Omit<Parame
 		const held = plain(text);
 		return terms.every((term) => held.includes(term));
 	};
-	const found = [
+	const matched = [
 		...agents
 			.filter((agent) => matches(agent.name))
 			.map((agent) => ({
@@ -94,7 +96,9 @@ function Results({ onClose, list, agents, onAgent, onTalk, onPage }: Omit<Parame
 					go: () => onTalk(talk.id),
 				};
 			}),
-		// Pages only once something is asked: they are not what is looked for first.
+	];
+	// Pages only once something is asked: they are not what is looked for first. Jobs never push them off.
+	const settings = [
 		...pages
 			.filter((page) => terms.length && matches(`${page.name} ${page.more}`))
 			.map((page) => ({
@@ -104,7 +108,9 @@ function Results({ onClose, list, agents, onAgent, onTalk, onPage }: Omit<Parame
 				leading: <Icon name={page.icon} />,
 				go: () => onPage(page.id),
 			})),
-	].slice(0, MOST);
+	];
+	const found = [...matched.slice(0, MOST - settings.length), ...settings];
+	const more = matched.length + settings.length - found.length;
 	const choose = (to: () => void) => {
 		onClose();
 		to();
@@ -112,6 +118,15 @@ function Results({ onClose, list, agents, onAgent, onTalk, onPage }: Omit<Parame
 	return (
 		<form
 			className={look.search}
+			// The arrows go over the results, from the field and back to it.
+			onKeyDown={(event) => {
+				const by = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+				if (!by) return;
+				const stops = [...event.currentTarget.querySelectorAll<HTMLElement>("input, li button")];
+				const at = stops.indexOf(document.activeElement as HTMLElement);
+				stops[Math.max(0, Math.min(stops.length - 1, at + by))]?.focus();
+				event.preventDefault();
+			}}
 			// Enter opens the first.
 			onSubmit={(event) => {
 				event.preventDefault();
@@ -128,6 +143,7 @@ function Results({ onClose, list, agents, onAgent, onTalk, onPage }: Omit<Parame
 			) : (
 				<p role="status">{say.none}</p>
 			)}
+			{more > 0 && <p role="status">{say.more.replace("{n}", String(more))}</p>}
 		</form>
 	);
 }
