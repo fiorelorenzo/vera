@@ -247,7 +247,7 @@ impl Database {
             return Err(Error::No(Refusal::NotAllowed));
         }
         let found: Option<(bool, bool, bool)> = sqlx::query_as(
-            "select question, closed, whole is not null and not opened from request
+            "select question, closed, hash is not null and not opened from request
              where id = $1 and conversation_id = $2",
         )
         .bind(request.0)
@@ -326,11 +326,12 @@ impl Database {
             // The rules of the database let only the author's opening count.
             sqlx::query(
                 "update request set opened = true
-                 where conversation_id = $1 and step = $2 and whole <= $3 and not closed and not opened",
+                 where conversation_id = $1 and step = $2 and hash = encode(sha256(convert_to($3, 'UTF8')), 'hex')
+                     and not closed and not opened",
             )
             .bind(conversation.0)
             .bind(step)
-            .bind(input.len() as i64)
+            .bind(input)
             .execute(&mut *tx)
             .await?;
             tx.commit().await?;

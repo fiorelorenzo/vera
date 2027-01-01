@@ -10,15 +10,19 @@ export type Ask = { "kind": "permission",
  */
 step: string | null, 
 /**
- * The call, as it would happen.
+ * What the computer calls it: a title, which may leave out anything.
  */
 call: string, 
+/**
+ * The input as the tool will get it, as JSON.
+ */
+input: string, 
 /**
  * The person may also say yes to every later call of this tool in this session.
  */
 for_session: boolean, 
 /**
- * Part of `call` is left out, and this many bytes of the step's input hold all of it: a yes is taken
- * only after the person has opened the step and been given them.
+ * Part of the input is not in `input`: a yes is taken only after the person has opened the step and been
+ * given the whole, whose SHA-256 this is, in hexadecimal. Empty when nothing holds the whole.
  */
-cut: number | null, } | { "kind": "question", questions: Array<Query>, } | { "kind": "unknown" };
+cut: string | null, } | { "kind": "question", questions: Array<Query>, } | { "kind": "unknown" };

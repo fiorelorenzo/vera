@@ -25,6 +25,8 @@ const ORDERS: i64 = 200;
 const LONGEST_EVENT: usize = 512 * 1024;
 /// What the computers of a conversation may make the server keep in all, in bytes. Months of work are far from it.
 pub const MOST_KEPT: i64 = 512 * 1024 * 1024;
+/// The same for all the conversations of an account.
+pub const MOST_KEPT_BY_ACCOUNT: i64 = 4 * 1024 * 1024 * 1024;
 /// What each thing kept counts besides its own bytes, so that many tiny ones are not free.
 const EACH: usize = 256;
 
@@ -451,23 +453,21 @@ async fn apply(
                 return Err(Error::No(Refusal::TooLong));
             }
             let question = matches!(ask, vera_protocol::Ask::Question { .. });
-            let (step, whole) = match ask {
-                vera_protocol::Ask::Permission {
-                    step,
-                    cut: Some(cut),
-                    ..
-                } => (step.as_deref(), i64::try_from(*cut).ok().or(Some(i64::MAX))),
+            let (step, hash) = match ask {
+                vera_protocol::Ask::Permission { step, cut, .. } => {
+                    (step.as_deref(), cut.as_deref())
+                }
                 _ => (None, None),
             };
             let added = sqlx::query(
-                "insert into request (id, conversation_id, question, step, whole) values ($1, $2, $3, $4, $5)
+                "insert into request (id, conversation_id, question, step, hash) values ($1, $2, $3, $4, $5)
                  on conflict (id) do nothing",
             )
             .bind(request.0)
             .bind(conversation.0)
             .bind(question)
             .bind(step)
-            .bind(whole)
+            .bind(hash)
             .execute(&mut *tx)
             .await?;
             if added.rows_affected() == 1 {
@@ -501,8 +501,10 @@ async fn add(
     what: &What,
 ) -> Result<()> {
     match what {
-        // Each of these is bounded by something that was counted: an answer that began, words of the person.
-        What::Ended { .. } | What::Heard { .. } | What::Removed { .. } | What::Unread { .. } => {}
+        // An answer that began can always end: its text is counted, and what would follow is refused.
+        What::Ended { text, .. } => count(tx, conversation, text.len()).await?,
+        // Each of these is bounded by words of the person, which were counted as theirs.
+        What::Heard { .. } | What::Removed { .. } | What::Unread { .. } => {}
         _ => charge(tx, conversation, json(what)?.len()).await?,
     }
     if let What::Step { step, .. } = what {
@@ -543,20 +545,34 @@ async fn add(
     Ok(())
 }
 
-/// Counts `bytes` more towards what the conversation may keep, and refuses what would pass it.
+/// Counts `bytes` more towards what the conversation and its account may keep, and refuses what would pass either.
 async fn charge(tx: &mut PgConnection, conversation: ConversationId, bytes: usize) -> Result<()> {
-    let bytes = i64::try_from(bytes + EACH).unwrap_or(i64::MAX);
-    let room =
-        sqlx::query("update conversation set kept = kept + $2 where id = $1 and kept <= $3 - $2")
-            .bind(conversation.0)
-            .bind(bytes)
-            .bind(MOST_KEPT)
-            .execute(tx)
-            .await?;
-    if room.rows_affected() == 0 {
+    let room: bool = sqlx::query_scalar(
+        "select kept <= $3 - $2 and kept_by_me() <= $4 - $2 from conversation where id = $1",
+    )
+    .bind(conversation.0)
+    .bind(counted(bytes))
+    .bind(MOST_KEPT)
+    .bind(MOST_KEPT_BY_ACCOUNT)
+    .fetch_one(&mut *tx)
+    .await?;
+    if !room {
         return Err(Error::No(Refusal::TooLong));
     }
+    count(tx, conversation, bytes).await
+}
+
+async fn count(tx: &mut PgConnection, conversation: ConversationId, bytes: usize) -> Result<()> {
+    sqlx::query("update conversation set kept = kept + $2 where id = $1")
+        .bind(conversation.0)
+        .bind(counted(bytes))
+        .execute(tx)
+        .await?;
     Ok(())
+}
+
+fn counted(bytes: usize) -> i64 {
+    i64::try_from(bytes + EACH).unwrap_or(i64::MAX)
 }
 
 async fn event(tx: &mut PgConnection, conversation: ConversationId, what: &What) -> Result<()> {

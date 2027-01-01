@@ -3,9 +3,10 @@
 
 use super::{
     Out,
-    book::{Asking, Book, Verdict, Whole, Word},
+    book::{Asking, Book, Names, Verdict, Whole, Word},
 };
 use crate::{Approval, Engine, Event, Job};
+use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, VecDeque},
     hash::{DefaultHasher, Hash, Hasher},
@@ -96,8 +97,8 @@ pub(super) struct Conversation {
     text: Text,
     progress: Progress,
     progress_sent: Option<Progress>,
-    /// The tool and the input of each call of this run.
-    calls: HashMap<String, (String, String)>,
+    /// Each call of this run, by the id omp gives it: the name of its step, its tool and its input.
+    calls: HashMap<String, (String, String, String)>,
     /// The person stopped the work, and the turn is not over yet.
     stopping: bool,
     changed: bool,
@@ -272,6 +273,7 @@ impl Conversation {
         self.book.wholes.clear();
         self.book.behind.clear();
         self.book.helpers.clear();
+        self.book.inputs.clear();
         self.progress = Progress::default();
         self.look = None;
         self.clear_text();
@@ -778,15 +780,20 @@ impl Conversation {
                     tool: step.tool.clone(),
                     intent: step.intent.clone(),
                 });
+                let name = self.book.name(&step.id, hashed(&input));
                 self.calls
-                    .insert(step.id.clone(), (step.tool.clone(), input.clone()));
-                self.step(step.id, step.tool, step.intent, &input);
+                    .insert(step.id, (name.clone(), step.tool.clone(), input.clone()));
+                self.step(name, step.tool, step.intent, &input);
                 self.look = Some(Instant::now() + LOOK_EVERY / 2);
             }
             Event::Stepped { id, ok, output } => {
                 self.progress.doing = None;
-                self.calls.remove(&id);
-                self.stepped(id, ok, &output);
+                let name = match self.calls.remove(&id) {
+                    Some((name, ..)) => name,
+                    None => self.book.latest(&id),
+                };
+                self.book.inputs.remove(&name);
+                self.stepped(name, ok, &output);
                 self.look = Some(Instant::now() + Duration::from_millis(200));
             }
             Event::Helper(helper) => self.helper(helper),
@@ -797,29 +804,23 @@ impl Conversation {
                     .and_then(|step| self.calls.get(step))
                     .cloned();
                 let (tool, print) = match &call {
-                    Some((tool, input)) => (Some(tool.clone()), format!("{tool}\n{input}")),
+                    Some((_, tool, input)) => (Some(tool.clone()), format!("{tool}\n{input}")),
                     None => (None, permission.call.clone()),
                 };
-                let (shown, cut) = shortened(&clean(&permission.call), LONGEST_CALL);
-                // omp itself leaves out the end of long arguments, and says how much: "[…8000ch elided…]".
-                let cut = cut || permission.call.contains("ch elided\u{2026}]");
-                // The whole of such a call is in its step's input, which has to be there to be opened.
-                let cut = cut.then(|| match (&permission.step, call) {
-                    (Some(step), Some((_, input))) => {
-                        let input = clean(&input);
-                        let kept = input.len();
-                        if kept <= LONGEST_SHORT {
-                            let step = step.clone();
-                            self.whole(&step, Part::Input, &input);
-                        }
-                        kept as u64
+                // The title omp gives leaves things out, some without saying: what is allowed is the input.
+                let (input, cut) = match &call {
+                    Some((_, _, input)) => {
+                        let input = clean(input);
+                        let (shown, more) = shortened(&input, LONGEST_CALL);
+                        (shown, more.then(|| sha256(&input)))
                     }
-                    // Nothing holds the whole: it can only be refused.
-                    _ => permission.call.len() as u64,
-                });
+                    // A call that was never seen: it can only be refused.
+                    None => (String::new(), Some(String::new())),
+                };
                 let ask = Ask::Permission {
-                    step: permission.step,
-                    call: shown,
+                    step: call.map(|(name, ..)| name),
+                    call: shortened(&clean(&permission.call), LONGEST_CALL).0,
+                    input,
                     for_session: permission.for_session && !self.shared,
                     cut,
                 };
@@ -1013,6 +1014,7 @@ impl Conversation {
             self.add(What::Heard { message });
         }
         let mut seen: HashMap<u64, u32> = HashMap::new();
+        let mut names = Names::default();
         for written in &saved.history {
             match written {
                 Written::Said(text) => {
@@ -1027,11 +1029,12 @@ impl Conversation {
                 }
                 Written::Call { id, tool, input } => {
                     let input = input.to_string();
-                    self.step(id.clone(), tool.clone(), None, &input);
+                    self.step(names.called(id), tool.clone(), None, &input);
                 }
                 Written::Result { id, ok, output } => {
-                    if self.book.begun.contains(id) {
-                        self.stepped(id.clone(), *ok, output);
+                    let name = names.of(id);
+                    if self.book.begun.contains(&name) {
+                        self.stepped(name, *ok, output);
                     }
                 }
             }
@@ -1047,19 +1050,28 @@ impl Conversation {
 
     /// Takes everything omp saved as passed on.
     fn learn(&mut self, saved: &Saved) {
+        let mut names = Names::default();
         for written in &saved.history {
             match written {
                 Written::Said(text) => *self.book.said.entry(hashed(text)).or_default() += 1,
                 Written::Call { id, .. } => {
-                    self.book.begun.insert(id.clone());
+                    self.book.begun.insert(names.called(id));
                 }
                 Written::Result { id, .. } => {
-                    self.book.ended.insert(id.clone());
+                    self.book.ended.insert(names.of(id));
                 }
             }
         }
         self.changed = true;
     }
+}
+
+/// The SHA-256 of a text, in hexadecimal, as the database writes it.
+fn sha256(text: &str) -> String {
+    Sha256::digest(text.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 /// The same for the same text, in this and in every later run of the program.

@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{BTreeMap, VecDeque},
+    collections::{BTreeMap, HashMap, VecDeque},
     io,
     path::Path,
 };
@@ -38,6 +38,9 @@ pub(crate) struct Book {
     /// Calls reported as begun, and as ended.
     pub begun: Ring<String>,
     pub ended: Ring<String>,
+    /// The hash of the input of each step begun and not ended.
+    #[serde(default)]
+    pub inputs: BTreeMap<String, u64>,
     pub requests: Vec<Asking>,
     pub behind: Vec<Running>,
     pub helpers: BTreeMap<String, HelperState>,
@@ -113,7 +116,57 @@ pub(crate) struct Whole {
     pub stored: usize,
 }
 
+/// The name of the `n`th call of a conversation that a model gave the id `id`, from the first. Some give one again,
+/// and each call is a step of its own: its input is kept, and allowed, as its own.
+fn nth(id: &str, n: u32) -> String {
+    match n {
+        1 => id.to_owned(),
+        _ => format!("{id}~{n}"),
+    }
+}
+
+/// The names of the steps of what omp saved, read in order.
+#[derive(Default)]
+pub(crate) struct Names(HashMap<String, u32>);
+
+impl Names {
+    /// The name of the next call with this id.
+    pub fn called(&mut self, id: &str) -> String {
+        let n = self.0.entry(id.to_owned()).or_default();
+        *n += 1;
+        nth(id, *n)
+    }
+
+    /// The name of the last call with this id.
+    pub fn of(&self, id: &str) -> String {
+        nth(id, self.0.get(id).copied().unwrap_or(1))
+    }
+}
+
 impl Book {
+    /// The name of the step of a call that begins now: the one it had when it is the same call taken up again.
+    pub fn name(&mut self, id: &str, input: u64) -> String {
+        let mut n = 1;
+        let mut name = nth(id, n);
+        while self.begun.contains(&name)
+            && (self.ended.contains(&name) || self.inputs.get(&name) != Some(&input))
+        {
+            n += 1;
+            name = nth(id, n);
+        }
+        self.inputs.insert(name.clone(), input);
+        name
+    }
+
+    /// The name of the last step begun with this id.
+    pub fn latest(&self, id: &str) -> String {
+        let mut n = 1;
+        while self.begun.contains(&nth(id, n + 1)) {
+            n += 1;
+        }
+        nth(id, n)
+    }
+
     pub fn report(&mut self, report: Report) {
         self.next = self.next.max(1);
         self.outbox.push_back((self.next, report));

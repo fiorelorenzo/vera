@@ -532,6 +532,7 @@ mod tests {
         let ask = Ask::Permission {
             step: None,
             call: "bash ls".into(),
+            input: r#"{"command":"ls"}"#.into(),
             for_session: false,
             cut: None,
         };

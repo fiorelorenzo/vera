@@ -106,10 +106,10 @@ create table request (
 	conversation_id uuid not null references conversation on delete cascade,
 	question boolean not null,
 	closed boolean not null default false,
-	-- For a permission whose call was too long to show: the step whose whole input holds it, how many bytes that
-	-- is, and whether the author has been given all of them. No yes before.
+	-- For a permission whose input is not all shown: the step whose whole input it is, its SHA-256, and whether the
+	-- author has been given that very input. No yes before.
 	step text check (char_length(step) <= 200),
-	whole bigint,
+	hash text check (char_length(hash) <= 64),
 	opened boolean not null default false
 );
 create index request_open on request (conversation_id) where not closed;
@@ -121,6 +121,30 @@ create table step (
 	ended boolean not null default false,
 	primary key (conversation_id, step)
 );
+
+-- What the computers have made the server keep for an account, over all its conversations. Counted by the trigger.
+create table account_kept (
+	account_id uuid primary key references account on delete cascade,
+	kept bigint not null
+);
+alter table account_kept enable row level security;
+
+create function count_kept() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+	if tg_op = 'DELETE' then
+		update account_kept set kept = kept - old.kept where account_id = old.author_id;
+	elsif new.kept <> old.kept then
+		insert into account_kept values (new.author_id, new.kept - old.kept)
+			on conflict (account_id) do update set kept = account_kept.kept + excluded.kept;
+	end if;
+	return null;
+end $$;
+create trigger count_kept after update of kept or delete on conversation for each row execute function count_kept();
+
+create function kept_by_me() returns bigint language sql stable security definer set search_path = public, pg_temp
+	as $$ select coalesce((select kept from account_kept where account_id = me()), 0) $$;
+revoke execute on function count_kept(), kept_by_me() from public;
+grant execute on function kept_by_me() to vera_app;
 
 -- The whole of a long input or output of a step, in the parts it arrived in.
 create table detail (
