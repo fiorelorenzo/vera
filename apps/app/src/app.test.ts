@@ -176,7 +176,9 @@ describe("the text of an agent", () => {
 		const requests: string[] = [];
 		page.on("request", (request) => requests.push(request.url()));
 		await openTalk(page, "Catalogo di primavera");
-		await page.waitForSelector("[data-how] table");
+		// Drawn and on show: it is built before the conversation is brought to its end, and seen only then.
+		await page.waitForSelector("[data-how] table", { visible: true });
+		await page.waitForFunction(() => document.querySelector<HTMLElement>('[data-message="m2"]')?.innerText);
 		const seen = await page.evaluate(() => {
 			const answer = document.querySelector('[data-message="m2"]') as HTMLElement;
 			return {
