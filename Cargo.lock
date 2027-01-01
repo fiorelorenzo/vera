@@ -6660,6 +6660,7 @@ name = "vera-app"
 version = "0.1.0"
 dependencies = [
  "gethostname",
+ "rustix",
  "serde",
  "serde_json",
  "tauri",

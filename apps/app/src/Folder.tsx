@@ -42,6 +42,7 @@ const all = words({
 			"Gli agenti lavorano su una copia di tutto il progetto, con tutta la sua storia, partendo da questa cartella. Torna come commit.",
 		plain: "Gli agenti scrivono direttamente in questa cartella.",
 		keys: "Contiene chiavi o password: gli agenti potranno leggerle.",
+		programs: "Contiene programmi che esegui: gli agenti potrebbero cambiarli.",
 		inside: "È dentro una cartella già condivisa:",
 		network: "È su un disco di rete: può essere lento o non esserci.",
 		shared: "Cartella condivisa.",
@@ -63,6 +64,7 @@ const all = words({
 			"Agents work on a copy of the whole project, with all its history, starting in this folder. It comes back as commits.",
 		plain: "Agents write directly in this folder.",
 		keys: "It holds keys or passwords: agents will be able to read them.",
+		programs: "It holds programs you run: agents could change them.",
 		inside: "It is inside a folder that is shared already:",
 		network: "It is on a network disk: it can be slow, or not be there.",
 		shared: "Folder shared.",
@@ -171,6 +173,7 @@ export function FolderButton({
 						)}
 						{asked.inside && <p>{`${say.inside} ${asked.inside}`}</p>}
 						{asked.keys && <Notice tone="warning">{say.keys}</Notice>}
+						{asked.programs && <Notice tone="warning">{say.programs}</Notice>}
 						{asked.network && <Notice tone="warning">{say.network}</Notice>}
 						<div className={look.choice}>
 							<Button kind="quiet" data-autofocus disabled={busy} onClick={() => setAsked(undefined)}>

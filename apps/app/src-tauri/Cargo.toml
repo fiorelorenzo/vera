@@ -37,3 +37,8 @@ gethostname = "1"
 # The system's picker, for a folder the person shares with the agents.
 tauri-plugin-dialog = "2"
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
+
+# `Vera services`, which keeps an install of everything on one machine running.
+[target.'cfg(all(unix, not(any(target_os = "android", target_os = "ios"))))'.dependencies]
+rustix = { version = "1", features = ["process"] }
+tokio = { workspace = true, features = ["rt", "signal", "time", "macros"] }

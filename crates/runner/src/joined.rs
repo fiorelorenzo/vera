@@ -584,6 +584,10 @@ pub fn folders(
         }
         Some(Change::Share { folder }) => {
             match computer::given_work(&folder, &record.reads, &home, &data) {
+                // The app asked for the folder it showed: one that leads elsewhere by now is another.
+                Ok(real) if app && real != folder => {
+                    return unfit(computer::Unfit::Changed(folder));
+                }
                 Ok(folder) => {
                     record.reads.retain(|read| *read != folder);
                     record.agree(&folder, &home);

@@ -21,6 +21,10 @@ inside: string | null,
  */
 keys: boolean, 
 /**
+ * Programs its person runs are in it, which jobs could change.
+ */
+programs: boolean, 
+/**
  * It is on a disk of the network.
  */
 network: boolean, };

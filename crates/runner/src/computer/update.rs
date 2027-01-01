@@ -599,8 +599,8 @@ mod tests {
             file
         };
         let read = |file: PathBuf| std::fs::read_to_string(file).unwrap();
-        let previous = data.0.join("bin/vera-runner.previous");
-        place("bin/vera-runner", "one");
+        let previous = data.program().with_extension("previous");
+        std::fs::write(data.program(), "one").unwrap();
         install(&place("update/vera-runner", "two"), &data, "999.0.0").unwrap();
         assert_eq!(read(previous.clone()), "one");
         assert!(on_probation(&data));
