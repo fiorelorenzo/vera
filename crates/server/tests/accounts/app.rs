@@ -273,6 +273,12 @@ async fn the_computers_a_device_let_in_are_given_back_and_can_be_removed() {
     desk.gate.remove_computer(computer, name).await;
     assert_eq!(desk.gate.standing().borrow().pending, []);
 
+    phone
+        .until(Access::SignedOut {
+            note: Some(AccessNote::Ended),
+        })
+        .await;
+
     // A reply that was lost: signing the same device out again still gives the computers it had let in.
     let (status, asked) = world
         .api("POST", "/api/join", None, Some(json!({ "name": "Server" })))
@@ -305,16 +311,26 @@ async fn the_computers_a_device_let_in_are_given_back_and_can_be_removed() {
         "{pending:?}"
     );
 
-    // The same when the lost reply was of signing out all the others.
-    let (status, _) = world
+    // The same when the lost reply was of signing out all the others: asked again with the devices that were to go.
+    let gone = listed[1].id;
+    let (status, all) = world
         .api("DELETE", "/api/devices", Some(&token), None)
         .await;
     assert_eq!(status, 200);
-    let (status, again) = world
-        .api("DELETE", "/api/devices", Some(&token), None)
-        .await;
-    assert_eq!(status, 200);
-    assert_eq!(again["computers"][0]["name"], "Server", "{again}");
+    assert_eq!(all["computers"], json!([]), "those are already out");
+    desk.gate.give_up(&pending[0].todo);
+    desk.gate.sign_out_others(vec![gone]).await;
+    let pending = desk.gate.standing().borrow().pending.clone();
+    assert!(
+        matches!(
+            pending.as_slice(),
+            [Unfinished {
+                todo: Todo::Decide { .. },
+                ..
+            }]
+        ),
+        "{pending:?}"
+    );
 
     let page = desk.gate.ways_page("en", "light").await.unwrap();
     assert!(

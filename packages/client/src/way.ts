@@ -46,7 +46,7 @@ export const watchStanding = (on: (standing: Standing) => void, failed: Failed):
 	watch("watch_standing", {}, on, failed);
 /** These resolve once the server answered, true when it did it; what was not done is in the standing, with why. */
 export const signOutDevice = (device: SessionId, name: string) => invoke<boolean>("sign_out_device", { device, name });
-export const signOutOthers = () => invoke<boolean>("sign_out_others");
+export const signOutOthers = (devices: SessionId[]) => invoke<boolean>("sign_out_others", { devices });
 export const removeComputer = (computer: ComputerId, name: string) =>
 	invoke<boolean>("remove_computer", { computer, name });
 /** Lets it be: a computer is kept, what failed is not tried again. */

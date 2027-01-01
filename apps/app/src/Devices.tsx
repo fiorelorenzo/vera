@@ -196,7 +196,7 @@ export function Devices({ list, drafts, standing }: { list: Listing; drafts: num
 		setConfirm(undefined);
 		if (confirm.what === "one") signedOut(await signOutDevice(confirm.device.id, confirm.device.name));
 		else if (confirm.what === "others") {
-			if (await signOutOthers()) announce(say.doneOthers);
+			if (await signOutOthers(others.map((device) => device.id))) announce(say.doneOthers);
 		} else if (confirm.what === "computer") removed(await removeComputer(confirm.computer.id, confirm.computer.name));
 		else setStuck(!(await eraseKept()));
 		load();
@@ -389,7 +389,7 @@ function Undone({ pending, then }: { pending: Unfinished; then(): void }) {
 			todo.what === "sign_out"
 				? [await signOutDevice(todo.device, todo.name), say.done]
 				: todo.what === "sign_out_others"
-					? [await signOutOthers(), say.doneOthers]
+					? [await signOutOthers(todo.devices), say.doneOthers]
 					: [await removeComputer(todo.computer, todo.name), say.removed];
 		if (done) announce(said);
 		then();

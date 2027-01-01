@@ -19,7 +19,10 @@ pub enum Todo {
         device: SessionId,
         name: String,
     },
-    SignOutOthers,
+    SignOutOthers {
+        /// The ones that were to go, as the person saw them.
+        devices: Vec<SessionId>,
+    },
     Remove {
         computer: ComputerId,
         name: String,
@@ -37,7 +40,7 @@ impl Todo {
         use Todo::{Decide, Remove, SignOut, SignOutOthers};
         match (self, other) {
             (SignOut { device: a, .. }, SignOut { device: b, .. }) => a == b,
-            (SignOutOthers, SignOutOthers) => true,
+            (SignOutOthers { .. }, SignOutOthers { .. }) => true,
             (
                 Remove { computer: a, .. } | Decide { computer: a, .. },
                 Remove { computer: b, .. } | Decide { computer: b, .. },
@@ -72,8 +75,8 @@ impl Gate {
         self.run(Todo::SignOut { device, name }).await
     }
 
-    pub async fn sign_out_others(&self) -> bool {
-        self.run(Todo::SignOutOthers).await
+    pub async fn sign_out_others(&self, devices: Vec<SessionId>) -> bool {
+        self.run(Todo::SignOutOthers { devices }).await
     }
 
     pub async fn remove_computer(&self, computer: ComputerId, name: String) -> bool {
@@ -114,7 +117,7 @@ impl Gate {
             Ok(computers) => {
                 pending.retain(|held| !held.todo.about(&todo));
                 // With all the others out, no one of them is left to sign out.
-                if todo == Todo::SignOutOthers {
+                if matches!(todo, Todo::SignOutOthers { .. }) {
                     pending.retain(|held| !matches!(held.todo, Todo::SignOut { .. }));
                 }
                 for computer in computers.computers {
@@ -141,6 +144,23 @@ impl Gate {
     }
 }
 
+/// The computers that devices already signed out had let in.
+async fn each(api: &Api, token: &str, devices: &[SessionId]) -> Result<SignedOut, Failure> {
+    let mut computers = Vec::new();
+    for device in devices {
+        let path = format!("/api/devices/{}", device.0);
+        match api
+            .ask::<SignedOut>(Method::DELETE, &path, Some(token), None::<&()>)
+            .await
+        {
+            Ok(gone) => computers.extend(gone.computers),
+            Err(Failure::Unknown) => {}
+            Err(failure) => return Err(failure),
+        }
+    }
+    Ok(SignedOut { computers })
+}
+
 /// Asks the server to do it, and gives the computers to decide about.
 async fn ask(session: &Session, todo: &Todo) -> Result<SignedOut, Failure> {
     let api = Api::new(&session.server)?;
@@ -152,9 +172,16 @@ async fn ask(session: &Session, todo: &Todo) -> Result<SignedOut, Failure> {
             api.ask(Method::DELETE, &path, Some(token), None::<&()>)
                 .await
         }
-        Todo::SignOutOthers => {
-            api.ask(Method::DELETE, "/api/devices", Some(token), None::<&()>)
-                .await
+        Todo::SignOutOthers { devices } => {
+            let all: Result<SignedOut, Failure> = api
+                .ask(Method::DELETE, "/api/devices", Some(token), None::<&()>)
+                .await;
+            match all {
+                // None named: either none had let a computer in, or a reply that was lost had already signed them out.
+                // Each of those that were to go is then asked for its own.
+                Ok(all) if all.computers.is_empty() => each(&api, token, devices).await,
+                all => all,
+            }
         }
         Todo::Remove { computer, .. } | Todo::Decide { computer, .. } => {
             let path = format!("/api/computers/{}", computer.0);

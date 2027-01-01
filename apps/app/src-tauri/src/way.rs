@@ -104,8 +104,11 @@ pub async fn sign_out_device(
 }
 
 #[tauri::command]
-pub async fn sign_out_others(door: State<'_, Door>) -> Result<bool, Failure> {
-    Ok(door.gate.sign_out_others().await)
+pub async fn sign_out_others(
+    door: State<'_, Door>,
+    devices: Vec<SessionId>,
+) -> Result<bool, Failure> {
+    Ok(door.gate.sign_out_others(devices).await)
 }
 
 #[tauri::command]

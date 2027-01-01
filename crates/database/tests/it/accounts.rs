@@ -651,6 +651,8 @@ async fn signing_a_device_out_names_the_computers_it_had_let_in() {
     assert_eq!(names, ["Server"]);
     let listed = t.db.computers(luca).await.unwrap();
     assert!(listed.iter().any(|computer| computer.id == stay[0].id));
+    // Asked again, as after a reply that was lost: the same, while the computer is there.
+    assert_eq!(t.db.sign_out(luca, phone).await.unwrap().unwrap(), stay);
     // Every other one at once: what is signed out with them is not named as still in.
     assert_eq!(t.db.sign_out_others(luca, desk).await.unwrap(), []);
     t.end().await;

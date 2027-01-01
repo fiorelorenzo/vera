@@ -195,8 +195,10 @@
 			ask("sign_out_device", { what: "sign_out", device, name }, () =>
 				signedOut(state.devices.filter((d) => d.id === device)),
 			),
-		sign_out_others: () =>
-			ask("sign_out_others", { what: "sign_out_others" }, () => signedOut(state.devices.filter((d) => !d.current))),
+		sign_out_others: ({ devices }) =>
+			ask("sign_out_others", { what: "sign_out_others", devices }, () =>
+				signedOut(state.devices.filter((d) => !d.current)),
+			),
 		remove_computer: ({ computer, name }) =>
 			ask("remove_computer", { what: "remove", computer, name }, () => {
 				state.computers = state.computers.filter((c) => c.id !== computer);

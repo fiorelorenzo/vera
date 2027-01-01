@@ -5,4 +5,8 @@ import type { SessionId } from "./SessionId";
 /**
  * One thing to do about a device or a computer.
  */
-export type Todo = { "what": "sign_out", device: SessionId, name: string, } | { "what": "sign_out_others" } | { "what": "remove", computer: ComputerId, name: string, } | { "what": "decide", computer: ComputerId, name: string, };
+export type Todo = { "what": "sign_out", device: SessionId, name: string, } | { "what": "sign_out_others", 
+/**
+ * The ones that were to go, as the person saw them.
+ */
+devices: Array<SessionId>, } | { "what": "remove", computer: ComputerId, name: string, } | { "what": "decide", computer: ComputerId, name: string, };
