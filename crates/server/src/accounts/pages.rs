@@ -47,7 +47,7 @@ impl Said {
 }
 
 /// The refusals a page can be told of, with what to do about each.
-fn problems(words: &Words) -> [(&'static str, &'static str); 23] {
+fn problems(words: &Words) -> [(&'static str, &'static str); 24] {
     [
         ("gone", words.gone),
         ("taken", words.taken),
@@ -71,6 +71,7 @@ fn problems(words: &Words) -> [(&'static str, &'static str); 23] {
         ("wrong_code", words.wrong_code),
         ("held", words.held),
         ("over", words.over),
+        ("codes_wait", words.codes_wait),
         ("fault", words.fault),
     ]
 }

@@ -35,6 +35,7 @@ pub enum Notice<'a> {
     CodeUsed,
     CameBack,
     Released(&'a Removed),
+    Stripped(&'a Removed),
     CodesMade,
     Stopped,
 }
@@ -72,6 +73,8 @@ pub fn removed_lines(
         counted(words.removed_passkeys, removed.passkeys),
         counted(words.removed_outside, removed.outside),
         named(words.removed_models, &removed.models),
+        named(words.removed_vault, &removed.vault),
+        named(words.removed_agents, &removed.agents),
         counted(words.removed_invites, removed.invites),
         counted(words.removed_teams, removed.teams),
     ]
@@ -200,6 +203,7 @@ impl Mail {
         only_outside: Option<&str>,
     ) -> anyhow::Result<()> {
         let words = language.words();
+        let stripped = matches!(notice, Notice::Stripped(_));
         let (subject, said) = match notice {
             Notice::Device(name) => (
                 words.notice_device_subject,
@@ -224,8 +228,13 @@ impl Mail {
             ),
             Notice::CodeUsed => (words.notice_ways_subject, words.notice_code_used.into()),
             Notice::CameBack => (words.notice_ways_subject, words.notice_came_back.into()),
-            Notice::Released(removed) => {
-                let mut said = words.released.to_owned();
+            Notice::Released(removed) | Notice::Stripped(removed) => {
+                let mut said = if stripped {
+                    words.stripped
+                } else {
+                    words.released
+                }
+                .to_owned();
                 for line in removed_lines(words, removed, inert) {
                     said.push(' ');
                     said.push_str(&line);
@@ -243,12 +252,14 @@ impl Mail {
             }
             None => said,
         };
-        let plain = format!("{said}\n\n{}\n", words.notice_not_you);
-        let html = format!(
-            "<p>{}</p><p>{}</p>",
-            escape(&said),
-            escape(words.notice_not_you)
-        );
+        // Who was stripped by a code has no device to open: what answers it is another code.
+        let then = if stripped {
+            words.stripped_not_you
+        } else {
+            words.notice_not_you
+        };
+        let plain = format!("{said}\n\n{then}\n");
+        let html = format!("<p>{}</p><p>{}</p>", escape(&said), escape(then));
         self.send(to, language, subject.into(), plain, &html).await
     }
 

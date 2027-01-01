@@ -13,6 +13,9 @@ alter table account
 	add column held_since timestamptz,
 	add column held_ways_since timestamptz,
 	add column held_until timestamptz,
+	-- After a code removed every other way in, no new codes until then: the sheet's other codes stay good, so that
+	-- whoever was removed and has a copy can answer.
+	add column codes_wait_until timestamptz,
 	add constraint held_for_a_time
 		check ((held_since is null) = (held_until is null) and (held_since is null) = (held_ways_since is null));
 
@@ -38,10 +41,9 @@ create table way_back (
 	browser text,
 	-- The link is not sent before this. Nothing until the warning has left.
 	ready_at timestamptz,
-	-- Of the link that says "it was not me" in the warning, and of the one beside the link that follows: both work
-	-- until the request is over.
-	stop bytea unique check (octet_length(stop) = 32),
-	stop_again bytea unique check (octet_length(stop_again) = 32),
+	-- Of the links that say "it was not me", one for each mail tried: a mail reported lost may have arrived, so each
+	-- works until the request is over.
+	stops bytea[] not null default '{}',
 	-- Of the link that lets in, once it is sent, and when it stops working.
 	link bytea unique check (octet_length(link) = 32),
 	link_expires_at timestamptz,
@@ -58,7 +60,92 @@ alter table way_back enable row level security;
 create policy gate_all on recovery_code to vera_gate using (true) with check (true);
 create policy gate_all on way_back to vera_gate using (true) with check (true);
 grant select, insert, update, delete on recovery_code, way_back to vera_gate;
--- A way in of before takes back the yes given since to a team.
-create policy gate_all on plan_yes to vera_gate using (true) with check (true);
-grant select, delete on plan_yes to vera_gate;
+-- Everything an account has, by the table and the column that name it. A test holds this against every reference to
+-- `account` in the database, so that a new kind of thing cannot be forgotten.
+--
+-- `born`: the column that says when a row was made; those made while the account was held go when a way of before
+-- wins. `always`: every row goes, at any removal. With neither, it stays, for the reason beside it.
+create function account_kinds() returns table (kind text, by_column text, born text, always boolean)
+language sql immutable as $$
+	values
+		('session', 'account_id', null, true),
+		('computer', 'account_id', null, true),
+		('runner_token', 'account_id', null, true),
+		('provider_sign_in', 'account_id', null, true),
+		('passkey', 'account_id', 'made_at', false),
+		('identity', 'account_id', 'made_at', false),
+		('recovery_code', 'account_id', 'made_at', false),
+		('invite', 'made_by', 'made_at', false),
+		('plan_yes', 'account_id', 'made_at', false),
+		('provider_consent', 'account_id', 'at', false),
+		-- Model accounts go with their credential: `provider_account` follows `secret`.
+		('secret', 'account_id', 'made_at', false),
+		('secret', 'added_by', 'made_at', false),
+		('agent', 'account_id', 'made_at', false),
+		('provider_account', 'account_id', null, false),
+		-- Not born while held: invitations are refused, and so is taking one.
+		('membership', 'account_id', null, false),
+		-- What was said stays said; what was done to a secret stays written; a count and a key of the server.
+		('conversation', 'author_id', null, false),
+		('secret_use', 'account_id', null, false),
+		('account_kept', 'account_id', null, false),
+		('data_key', 'account_id', null, false),
+		-- Ended by whoever ends the request, not by what it leaves.
+		('way_back', 'account_id', null, false)
+$$;
+
+-- Removes from an account what was born since `since`, or, with nothing, every device, computer and way in: one
+-- statement of the caller's transaction, that has nothing to refuse. Says what went, by kind and name.
+create function strip_account(who uuid, since timestamptz) returns table (kind text, name text)
+language plpgsql security definer set search_path = public, pg_temp as $$
+#variable_conflict use_column
+declare
+	thing record;
+begin
+	if since is not null then
+		insert into secret_use (secret_id, account_id, space_id, added_by, name, who, what)
+		select s.id, s.account_id, s.space_id, s.added_by, s.name, strip_account.who, 'removed' from secret s
+		where (s.account_id = strip_account.who or s.added_by = strip_account.who) and s.made_at >= since;
+		return query select 'model'::text, s.name from secret s
+			where s.account_id = strip_account.who and s.kind = 'provider_account' and s.made_at >= since;
+	end if;
+	for thing in
+		select k.kind, k.by_column, k.born, k.always from account_kinds() k
+		where k.always or (since is not null and k.born is not null)
+			or (since is null and k.kind in ('passkey', 'identity'))
+	loop
+		return query execute format(
+			'with gone as (delete from %I as t where t.%I = $1 %s returning to_jsonb(t) ->> ''name'' as name)
+			 select %L::text, coalesce(name, '''') from gone',
+			thing.kind, thing.by_column,
+			case when since is null or thing.always then '' else format('and t.%I >= $2', thing.born) end,
+			thing.kind
+		) using who, since;
+	end loop;
+	-- What was half done names its account inside what it keeps: pages, codes on their way to an app, ceremonies.
+	delete from flow where state like '%' || who::text || '%';
+end $$;
+
+-- A way in made at `made` was used: if the account is held and the way is of before, the hold ends and what was born
+-- since goes. No row when it was not so; otherwise at least the row 'released'.
+create function release_hold(owner uuid, made timestamptz) returns table (kind text, name text)
+language plpgsql security definer set search_path = public, pg_temp as $$
+#variable_conflict use_column
+declare
+	since timestamptz;
+begin
+	select a.held_ways_since into since from account a
+	where a.id = owner and a.held_until > now() and a.held_ways_since > made for update;
+	if since is null then
+		return;
+	end if;
+	return query select 'released'::text, ''::text;
+	return query select s.kind, s.name from strip_account(owner, since) s;
+	update account a set held_since = null, held_ways_since = null, held_until = null where a.id = owner;
+end $$;
+
+revoke execute on function account_kinds(), strip_account(uuid, timestamptz), release_hold(uuid, timestamptz)
+	from public;
+grant execute on function account_kinds(), strip_account(uuid, timestamptz), release_hold(uuid, timestamptz)
+	to vera_gate;
 reset role;

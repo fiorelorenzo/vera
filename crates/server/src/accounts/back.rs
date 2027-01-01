@@ -18,7 +18,7 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::time::Duration;
-use vera_database::{Database, DueMail, Removed};
+use vera_database::{Database, DueMail, End, Removed};
 use vera_protocol::{APP_SCHEME, AccountId};
 
 /// How often the requests whose wait is over are looked for.
@@ -160,9 +160,13 @@ pub(super) async fn created(
 ) -> Result<String, Fail> {
     match with {
         Back::Code { leave, only } => {
-            let (account, removed) = app.db.passkey_after_code(&leave, id, key, only).await?;
-            if let Some(removed) = removed {
-                tell(app, account, Happened::Released(removed), false);
+            let (account, end) = app.db.passkey_after_code(&leave, id, key, only).await?;
+            if let Some(end) = end {
+                let happened = match end {
+                    End::Released(removed) => Happened::Released(removed),
+                    End::Stripped(removed) => Happened::Stripped(removed),
+                };
+                tell(app, account, happened, false);
             }
             tell(app, account, Happened::CodeUsed, false);
             tell(app, account, Happened::PasskeyAdded, false);
@@ -302,6 +306,10 @@ pub async fn send_links(app: App) {
                             Ok(())
                         }
                     }
+                }
+                DueMail::GivenUp => {
+                    tracing::warn!("a way back was given up: its mails did not leave");
+                    Ok(())
                 }
                 DueMail::Link { link, stop } => {
                     let (link, stop) = (app.public.way_back(&link), app.public.stop(&stop));

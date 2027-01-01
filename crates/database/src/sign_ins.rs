@@ -104,6 +104,9 @@ impl Database {
 
     /// Takes an invitation with an account that is there. It must be the account of the invited address.
     pub async fn accept(&self, token: &str, account: AccountId) -> Result<()> {
+        if self.held_since(account).await?.is_some() {
+            return Err(Error::Held);
+        }
         let mut tx = self.gate.begin().await?;
         let claimed = invites::claim(&mut tx, token).await?;
         let own: Option<String> = sqlx::query_scalar("select email from account where id = $1")

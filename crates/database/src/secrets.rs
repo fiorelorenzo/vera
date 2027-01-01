@@ -321,8 +321,6 @@ impl Database {
         Ok(())
     }
 
-    /// Puts another value in the place of the one that is there: the person's own, or in a space whoever added it or
-    /// runs the space.
     /// Refuses what was in the vault before the account was come back to by mail, while it is held: it is not
     /// opened, changed or removed.
     async fn not_held(&self, tx: &mut PgConnection, actor: AccountId, id: SecretId) -> Result<()> {
@@ -342,6 +340,8 @@ impl Database {
         Ok(())
     }
 
+    /// Puts another value in the place of the one that is there: the person's own, or in a space whoever added it or
+    /// runs the space.
     pub async fn change_secret(
         &self,
         keys: &Keyring,

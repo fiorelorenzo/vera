@@ -15,16 +15,19 @@
 //! | Codes | The one used is spent | The old ones stay, and only they can end the hold; new ones wait for the hold to end |
 //!
 //! While held, whoever signs in with a passkey, an outside account or a code that was there before wins: that is the
-//! person, and whoever read their mail has none of them. The hold ends and, in the same transaction, everything born
-//! since goes: devices, computers, passkeys, outside sign-ins, codes, model accounts, invitations, the yes given to
-//! teams and what was half done. The person is told what was removed. Somebody who came back by mail and then finds
-//! their old key loses the new passkey, and is offered another at once. Coming back by mail again while held closes
-//! what was added since, and does not make the passkey of the first time into one of before.
+//! person, and whoever read their mail has none of them. The hold ends and, in the same transaction, what was born
+//! since goes: `account_kinds` in the migration lists every kind of thing an account has and what becomes of it, and
+//! the person is told what was removed. Somebody who came back by mail and then finds their old key loses the new
+//! passkey, and is offered another at once. Coming back by mail again while held closes what was added since, and does
+//! not make the passkey of the first time into one of before. While held nobody invites, makes or limits in a team, or
+//! accepts into one.
 //!
 //! What this does not cover: a phone stolen with its passkey. By mail alone nobody wins against whoever holds an old
 //! key, which is the price of that rule; and they can make new codes, which ends the person's. The move that works is a
-//! code, which can remove every other way in at once. Conversations are read by whoever comes in, and a team's
-//! administrator keeps their powers: only the vault and the computers are closed to them.
+//! code, which can remove every other way in at once. A found sheet of codes: after one of them removed every other
+//! way, no new codes are made for seven days and the others stay good, so that whoever was removed and has a copy can
+//! answer with one and the same box; who has no copy cannot answer. Conversations are read by whoever comes in: the
+//! vault and the computers are what is closed to them.
 
 use crate::{Database, Error, Result, secret};
 use sha2::{Digest, Sha256};
@@ -53,6 +56,8 @@ pub enum DueMail {
     Warning { stop: String },
     /// The link that lets back in, and still "it was not me".
     Link { link: String, stop: String },
+    /// Nothing to send: the mails of a request would not leave, and it is forgotten. For the server's record.
+    GivenUp,
 }
 
 /// How often a mail is tried before the request is given up, which can then be asked again: after 1, 2, 4 and so on
@@ -69,7 +74,7 @@ pub struct Waiting {
     pub browser: Option<String>,
 }
 
-/// What a way in of before removed of what was born while the account was held.
+/// What was removed from an account, by a way of before that won or by a code with every other way.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Removed {
     pub devices: Vec<String>,
@@ -77,8 +82,47 @@ pub struct Removed {
     pub passkeys: u64,
     pub outside: u64,
     pub models: Vec<String>,
+    pub vault: Vec<String>,
+    pub agents: Vec<String>,
     pub invites: u64,
     pub teams: u64,
+}
+
+impl Removed {
+    /// From what the database says went.
+    fn read(rows: Vec<(String, String)>) -> Self {
+        let mut removed = Self::default();
+        for (kind, name) in rows {
+            match kind.as_str() {
+                "session" => removed.devices.push(name),
+                "computer" => removed.computers.push(name),
+                "passkey" => removed.passkeys += 1,
+                "identity" => removed.outside += 1,
+                "model" => removed.models.push(name),
+                "secret" => removed.vault.push(name),
+                "agent" => removed.agents.push(name),
+                "invite" => removed.invites += 1,
+                "plan_yes" => removed.teams += 1,
+                _ => {}
+            }
+        }
+        // A model account is a secret too, and is said once.
+        for model in &removed.models {
+            if let Some(at) = removed.vault.iter().position(|name| name == model) {
+                removed.vault.remove(at);
+            }
+        }
+        removed
+    }
+}
+
+/// What a code did besides making a passkey.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum End {
+    /// The way of before won over whoever had come back by mail.
+    Released(Removed),
+    /// Every other way in, device and computer was removed.
+    Stripped(Removed),
 }
 
 /// Where an account stands about coming back.
@@ -146,6 +190,15 @@ impl Database {
         if held {
             return Err(Error::Held);
         }
+        let waits: bool = sqlx::query_scalar(
+            "select coalesce(codes_wait_until > now(), false) from account where id = $1",
+        )
+        .bind(account.0)
+        .fetch_one(&mut *tx)
+        .await?;
+        if waits {
+            return Err(Error::CodesWait);
+        }
         sqlx::query("delete from recovery_code where account_id = $1")
             .bind(account.0)
             .execute(&mut *tx)
@@ -209,7 +262,7 @@ impl Database {
         id: &[u8],
         key: &str,
         only: bool,
-    ) -> Result<(AccountId, Option<Removed>)> {
+    ) -> Result<(AccountId, Option<End>)> {
         let kept = self
             .look("newway", leave)
             .await?
@@ -231,10 +284,6 @@ impl Database {
         if made.is_none() && !hash.is_empty() {
             return Err(Error::No(Refusal::Unknown));
         }
-        let held = match made {
-            Some(made) => self.before_release(account, made).await?,
-            None => None,
-        };
         let computers = self.conversations_on_computers(account).await?;
 
         let mut tx = self.gate.begin().await?;
@@ -255,15 +304,25 @@ impl Database {
         if taken.rows_affected() != 1 || spent.rows_affected() != u64::from(made.is_some()) {
             return Err(Error::No(Refusal::Unknown));
         }
-        let mut removed = match held.zip(made) {
-            Some((models, made)) => release(&mut tx, account, made)
-                .await?
-                .map(|removed| Removed { models, ..removed }),
+        let mut end = match made {
+            Some(made) => release(&mut tx, account, made).await?.map(End::Released),
             None => None,
         };
         if only {
-            let gone = removed.get_or_insert_default();
-            purge(&mut tx, account, None, gone).await?;
+            let rows: Vec<(String, String)> =
+                sqlx::query_as("select * from strip_account($1, null)")
+                    .bind(account.0)
+                    .fetch_all(&mut *tx)
+                    .await?;
+            sqlx::query(
+                "update account set codes_wait_until = now() + make_interval(days => $2) where id = $1",
+            )
+            .bind(account.0)
+            .bind(HELD_DAYS)
+            .execute(&mut *tx)
+            .await?;
+            // One telling: of the box, which takes what the release left.
+            end = Some(End::Stripped(Removed::read(rows)));
         }
         if made.is_some() {
             sqlx::query("update account set code_used_at = now() where id = $1")
@@ -283,10 +342,10 @@ impl Database {
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
-        if removed.is_some() {
-            self.let_go_of(account, &computers).await?;
+        if end.is_some() {
+            self.let_go_of(account, &computers).await;
         }
-        Ok((account, removed))
+        Ok((account, end))
     }
 
     /// Asks to come back by mail to the account of `email`, from this address and browser. The mails are sent by
@@ -332,13 +391,17 @@ impl Database {
     /// The mails of the requests that are due: the warning of a new one, and the link of one whose day is over. Each
     /// is claimed, so that one server sends it, and is due again later if it is not reported sent.
     pub async fn mails_due(&self) -> Result<Vec<Due>> {
-        // Run out unused, or never to be delivered: forgotten, and it can be asked again.
-        sqlx::query(
-            "delete from way_back where link_expires_at < now()
-               or (refused_at is null and link is null and tries >= $1 and next_try_at <= now())",
+        // Run out unused: forgotten, and it can be asked again.
+        sqlx::query("delete from way_back where link_expires_at < now()")
+            .execute(&self.gate)
+            .await?;
+        // Never to be delivered: forgotten too, and said.
+        let lost: Vec<Uuid> = sqlx::query_scalar(
+            "delete from way_back where refused_at is null and link is null and tries >= $1
+               and next_try_at <= now() returning account_id",
         )
         .bind(TRIES)
-        .execute(&self.gate)
+        .fetch_all(&self.gate)
         .await?;
         let waiting: Vec<(Uuid, String, String, bool)> = sqlx::query_as(
             "select w.account_id, a.email, a.language, w.ready_at is null
@@ -348,7 +411,15 @@ impl Database {
         )
         .fetch_all(&self.gate)
         .await?;
-        let mut due = Vec::new();
+        let mut due: Vec<Due> = lost
+            .into_iter()
+            .map(|account| Due {
+                account: AccountId(account),
+                email: String::new(),
+                language: String::new(),
+                mail: DueMail::GivenUp,
+            })
+            .collect();
         for (account, email, language, warning) in waiting {
             let stop = secret::new();
             // A link lives an hour from now; a warning has none.
@@ -356,8 +427,7 @@ impl Database {
             let claimed = sqlx::query(
                 "update way_back set tries = tries + 1,
                      next_try_at = now() + make_interval(mins => power(2, tries)::int),
-                     stop = case when $3 then $2 else stop end,
-                     stop_again = case when $3 then stop_again else $2 end,
+                     stops = stops || $2,
                      link = $4, link_expires_at = case when $3 then null else now() + interval '1 hour' end
                  where account_id = $1 and refused_at is null and link is null and next_try_at <= now()",
             )
@@ -420,7 +490,7 @@ impl Database {
     pub async fn stop_by_mail(&self, stop: &str) -> Result<Option<AccountId>> {
         let found: Option<Uuid> = sqlx::query_scalar(
             "update way_back set refused_at = now(), link = null, link_expires_at = null
-             where (stop = $1 or stop_again = $1) and refused_at is null returning account_id",
+             where $1 = any(stops) and refused_at is null returning account_id",
         )
         .bind(secret::hash(stop).as_slice())
         .fetch_optional(&self.gate)
@@ -488,7 +558,7 @@ impl Database {
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
-        self.let_go_of(account, &computers).await?;
+        self.let_go_of(account, &computers).await;
         Ok(account)
     }
 
@@ -521,16 +591,10 @@ impl Database {
             .fetch_optional(&self.gate)
             .await?;
         let Some(made) = made else { return Ok(None) };
-        let held = self.before_release(account, made).await?;
         let computers = self.conversations_on_computers(account).await?;
         let mut tx = self.gate.begin().await?;
         lock(&mut tx, account).await?;
-        let removed = match held {
-            Some(models) => release(&mut tx, account, made)
-                .await?
-                .map(|removed| Removed { models, ..removed }),
-            None => None,
-        };
+        let removed = release(&mut tx, account, made).await?;
         // They have a way in: a request by mail that waits is not theirs, or not needed.
         sqlx::query("delete from way_back where account_id = $1 and refused_at is null")
             .bind(account.0)
@@ -538,31 +602,9 @@ impl Database {
             .await?;
         tx.commit().await?;
         if removed.is_some() {
-            self.let_go_of(account, &computers).await?;
+            self.let_go_of(account, &computers).await;
         }
         Ok(removed)
-    }
-
-    /// Whether a way made at `made` (microseconds since 1970) ends a hold, and if so, the model accounts added since
-    /// are removed already: the person's own role does that, and nothing is lost if the rest then fails.
-    async fn before_release(&self, account: AccountId, made: i64) -> Result<Option<Vec<String>>> {
-        let since: Option<i64> = sqlx::query_scalar(
-            "select (extract(epoch from held_ways_since) * 1000000)::bigint from account
-             where id = $1 and held_until > now() and held_ways_since > to_timestamp($2::bigint / 1000000.0)",
-        )
-        .bind(account.0)
-        .bind(made)
-        .fetch_optional(&self.gate)
-        .await?;
-        let Some(since) = since else { return Ok(None) };
-        let mut models = Vec::new();
-        for model in self.provider_accounts(account).await? {
-            if model.added_since(since) {
-                self.remove_secret(account, model.id).await?;
-                models.push(model.provider);
-            }
-        }
-        Ok(Some(models))
     }
 
     /// The conversations that run on a computer of the person.
@@ -576,14 +618,18 @@ impl Database {
         .await?)
     }
 
-    /// Ends what was under way on computers that are gone.
-    async fn let_go_of(&self, account: AccountId, conversations: &[Uuid]) -> Result<()> {
-        let mut tx = self.seen_by(account).await?;
-        for conversation in conversations {
-            crate::agents::let_go(&mut tx, ConversationId(*conversation)).await?;
-        }
-        tx.commit().await?;
-        Ok(())
+    /// Ends what was under way on computers that are gone. Tidying only, after what matters is done: a conversation
+    /// it does not reach has no computer any more all the same.
+    async fn let_go_of(&self, account: AccountId, conversations: &[Uuid]) {
+        let tidy = async {
+            let mut tx = self.seen_by(account).await?;
+            for conversation in conversations {
+                crate::agents::let_go(&mut tx, ConversationId(*conversation)).await?;
+            }
+            tx.commit().await?;
+            Ok::<_, Error>(())
+        };
+        let _ = tidy.await;
     }
 
     pub async fn standing(&self, account: AccountId) -> Result<Standing> {
@@ -660,88 +706,11 @@ async fn release(
     account: AccountId,
     made: i64,
 ) -> Result<Option<Removed>> {
-    let since: Option<i64> = sqlx::query_scalar(
-        "select (extract(epoch from held_ways_since) * 1000000)::bigint from account
-         where id = $1 and held_until > now() and held_ways_since > to_timestamp($2::bigint / 1000000.0)",
-    )
-    .bind(account.0)
-    .bind(made)
-    .fetch_optional(&mut *tx)
-    .await?;
-    let Some(since) = since else { return Ok(None) };
-    let mut removed = Removed::default();
-    purge(tx, account, Some(since), &mut removed).await?;
-    sqlx::query(
-        "update account set held_since = null, held_ways_since = null, held_until = null where id = $1",
-    )
-    .bind(account.0)
-    .execute(tx)
-    .await?;
-    Ok(Some(removed))
-}
-
-/// Removes what was born after `since` (microseconds since 1970), or with nothing every way in, code left aside, every
-/// device and computer. Devices and computers of an account held were all born after it was.
-async fn purge(
-    tx: &mut sqlx::PgConnection,
-    account: AccountId,
-    since: Option<i64>,
-    removed: &mut Removed,
-) -> Result<()> {
-    let since_or_start = since.unwrap_or(0);
-    let devices: Vec<String> =
-        sqlx::query_scalar("delete from session where account_id = $1 returning name")
+    let rows: Vec<(String, String)> =
+        sqlx::query_as("select * from release_hold($1, to_timestamp($2::bigint / 1000000.0))")
             .bind(account.0)
-            .fetch_all(&mut *tx)
+            .bind(made)
+            .fetch_all(tx)
             .await?;
-    removed.devices.extend(devices);
-    let computers: Vec<String> =
-        sqlx::query_scalar("delete from computer where account_id = $1 returning name")
-            .bind(account.0)
-            .fetch_all(&mut *tx)
-            .await?;
-    removed.computers.extend(computers);
-    for (table, count) in [
-        ("passkey", &mut removed.passkeys),
-        ("identity", &mut removed.outside),
-    ] {
-        let query = format!(
-            "delete from {table} where account_id = $1 and made_at >= to_timestamp($2::bigint / 1000000.0)"
-        );
-        *count += sqlx::query(sqlx::AssertSqlSafe(query))
-            .bind(account.0)
-            .bind(since_or_start)
-            .execute(&mut *tx)
-            .await?
-            .rows_affected();
-    }
-    if since.is_some() {
-        sqlx::query("delete from recovery_code where account_id = $1 and made_at >= to_timestamp($2::bigint / 1000000.0)")
-            .bind(account.0)
-            .bind(since_or_start)
-            .execute(&mut *tx)
-            .await?;
-        removed.invites += sqlx::query(
-            "delete from invite where made_by = $1 and made_at >= to_timestamp($2::bigint / 1000000.0)",
-        )
-        .bind(account.0)
-        .bind(since_or_start)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
-        removed.teams += sqlx::query(
-            "delete from plan_yes where account_id = $1 and made_at >= to_timestamp($2::bigint / 1000000.0)",
-        )
-        .bind(account.0)
-        .bind(since_or_start)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
-    }
-    // What was half done: pages, codes on their way back to an app, ceremonies. Each names its account.
-    sqlx::query("delete from flow where state like '%' || $1 || '%' and kind <> 'newway'")
-        .bind(account.0.to_string())
-        .execute(tx)
-        .await?;
-    Ok(())
+    Ok((!rows.is_empty()).then(|| Removed::read(rows)))
 }

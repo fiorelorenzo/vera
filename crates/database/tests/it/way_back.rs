@@ -1,7 +1,9 @@
 use crate::Fresh;
 use sqlx::{AssertSqlSafe, ConnectOptions, types::Uuid};
-use vera_database::{CODES, DueMail, Error, Gone, Secret, SecretId};
-use vera_protocol::{AccountId, DeviceKind, Refusal};
+use vera_database::{
+    CODES, Connect, Connected, DueMail, End, Error, Gone, Secret, SecretId, Times,
+};
+use vera_protocol::{AccountId, DeviceKind, Refusal, Role};
 use vera_vault::{Keyring, Kind, Owner};
 
 const KEY: &str = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
@@ -47,7 +49,7 @@ async fn link(t: &Fresh, email: &str) -> String {
     sql(t, "update way_back set ready_at = now()").await;
     match t.db.mails_due().await.unwrap().remove(0).mail {
         DueMail::Link { link, .. } => link,
-        DueMail::Warning { .. } => panic!("warned again"),
+        DueMail::Warning { .. } | DueMail::GivenUp => panic!("no link"),
     }
 }
 
@@ -94,8 +96,13 @@ async fn a_code_can_remove_every_other_way_and_device_at_once() {
         t.db.passkey_after_code(&given, b"new", "k", true)
             .await
             .unwrap();
-    let removed = removed.unwrap();
+    let Some(End::Stripped(removed)) = removed else {
+        panic!("{removed:?}");
+    };
     assert_eq!((removed.devices.len(), removed.passkeys), (1, 1));
+    // No new codes for a while, and the others of the sheet stay good: that is the answer to it.
+    assert!(matches!(codes(&t, luca).await, Err(Error::CodesWait)));
+    assert!(leave(&t, "luca@example.com", &first[1]).await.is_some());
     assert!(t.db.session(&token).await.unwrap().is_none());
     assert!(t.db.passkey(luca, b"stolen").await.unwrap().is_none());
     assert!(t.db.passkey(luca, b"new").await.unwrap().is_some());
@@ -142,7 +149,11 @@ async fn the_day_starts_when_the_warning_has_left_and_a_mail_that_does_not_leave
     }
     // Then it is given up, and can be asked again.
     sql(&t, "update way_back set next_try_at = now()").await;
-    assert!(t.db.mails_due().await.unwrap().is_empty());
+    let due = t.db.mails_due().await.unwrap();
+    assert!(
+        matches!(due[..], [ref one] if one.mail == DueMail::GivenUp),
+        "{due:?}"
+    );
     assert!(ask().await);
     assert_eq!(t.db.mails_due().await.unwrap().len(), 1);
     t.db.warned(luca).await.unwrap();
@@ -275,5 +286,68 @@ async fn while_held_what_was_there_is_neither_opened_nor_changed_nor_removed() {
     assert!(t.db.passkey(luca, b"old").await.unwrap().is_some());
     assert_eq!(t.db.standing(luca).await.unwrap().held_until, None);
     t.db.use_secret(&keys, luca, own).await.unwrap();
+    t.end().await;
+}
+
+/// Found by review: a model account added between two returns by mail made the person's own key fail for ever.
+#[tokio::test]
+async fn a_way_of_before_gets_in_after_two_returns_and_a_model_account() {
+    let t = Fresh::new().await;
+    let keys = Keyring::parse(KEY).unwrap();
+    let (luca, _) = t.db.open_account("Luca", "luca@example.com").await.unwrap();
+    passkey(&t, luca, "old").await;
+    let first = link(&t, "luca@example.com").await;
+    t.db.come_back(&first, b"one", "k").await.unwrap();
+    let connect = Connect {
+        provider: "anthropic",
+        way: "anthropic",
+        connected: Connected::Key,
+        who: Some("thief"),
+        times: Times {
+            renew_at: None,
+            ends_at: None,
+        },
+        replaces: None,
+    };
+    t.db.connect_provider(&keys, luca, connect, b"k")
+        .await
+        .unwrap();
+    let second = link(&t, "luca@example.com").await;
+    t.db.come_back(&second, b"two", "k").await.unwrap();
+
+    let removed =
+        t.db.signed_in_with_passkey(luca, b"old")
+            .await
+            .unwrap()
+            .unwrap();
+    assert_eq!(removed.models, ["anthropic"]);
+    assert!(t.db.provider_accounts(luca).await.unwrap().is_empty());
+    t.end().await;
+}
+
+#[tokio::test]
+async fn while_held_nobody_invites_or_accepts_into_a_team() {
+    let t = Fresh::new().await;
+    let (luca, _) = t.db.open_account("Luca", "luca@example.com").await.unwrap();
+    let (sara, _) = t.db.open_account("Sara", "sara@example.com").await.unwrap();
+    let north = t.db.make_team(luca, "Studio Nord").await.unwrap();
+    let theirs = t.db.make_team(sara, "Officina Riva").await.unwrap();
+    let (_, token) =
+        t.db.invite(sara, theirs, "luca@example.com", Role::Member)
+            .await
+            .unwrap();
+    passkey(&t, luca, "old").await;
+    let back = link(&t, "luca@example.com").await;
+    t.db.come_back(&back, b"new", "k").await.unwrap();
+    let invited =
+        t.db.invite(luca, north, "paolo@example.com", Role::Admin)
+            .await;
+    assert!(matches!(invited, Err(Error::Held)), "{invited:?}");
+    let accepted = t.db.accept(&token, luca).await;
+    assert!(matches!(accepted, Err(Error::Held)), "{accepted:?}");
+    let made = t.db.make_team(luca, "Altro").await;
+    assert!(matches!(made, Err(Error::Held)), "{made:?}");
+    t.db.signed_in_with_passkey(luca, b"old").await.unwrap();
+    t.db.accept(&token, luca).await.unwrap();
     t.end().await;
 }

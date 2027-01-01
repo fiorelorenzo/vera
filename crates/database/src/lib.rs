@@ -48,7 +48,7 @@ use std::time::Duration;
 pub use tokens::{Grant, LONGEST_TOKEN, Thing, TokenId, TokenInfo};
 use vera_domain::access::{self, Action, Who};
 use vera_protocol::{AccountId, Reach, Refusal, Role, SpaceKind};
-pub use way_back::{CODES, Due, DueMail, HELD_DAYS, Removed, Standing, Waiting};
+pub use way_back::{CODES, Due, DueMail, End, HELD_DAYS, Removed, Standing, Waiting};
 
 /// The tests of this crate use their own address like any other program.
 #[cfg(test)]
@@ -62,6 +62,9 @@ pub enum Error {
     /// The account was come back to by mail a few days ago, and what was there before is not touched yet.
     #[error("held since the account was come back to by mail")]
     Held,
+    /// A code removed every other way in a few days ago: no new codes yet.
+    #[error("new codes wait since a code removed every other way in")]
+    CodesWait,
     /// The rules of the database do not allow it to this account.
     #[error("not allowed here")]
     Refused,

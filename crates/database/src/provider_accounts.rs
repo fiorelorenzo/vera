@@ -88,13 +88,6 @@ pub struct ProviderAccount {
     credential_at: i64,
 }
 
-impl ProviderAccount {
-    /// Added or signed in to again since this time, in microseconds since 1970.
-    pub(crate) fn added_since(&self, since: i64) -> bool {
-        self.credential_at >= since
-    }
-}
-
 #[derive(sqlx::FromRow)]
 struct Row {
     id: Uuid,

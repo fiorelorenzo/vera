@@ -139,6 +139,7 @@ pub const NO_MAIL: Fail = Fail::new(StatusCode::SERVICE_UNAVAILABLE, "no_mail");
 pub const MAIL_FAILED: Fail = Fail::new(StatusCode::BAD_GATEWAY, "mail_failed");
 pub const WRONG_CODE: Fail = Fail::new(StatusCode::UNAUTHORIZED, "wrong_code");
 pub const OVER: Fail = Fail::new(StatusCode::GONE, "over");
+pub const CODES_WAIT: Fail = Fail::new(StatusCode::CONFLICT, "codes_wait");
 pub const HELD: Fail = Fail::new(StatusCode::CONFLICT, "held");
 
 impl IntoResponse for Fail {
@@ -160,6 +161,7 @@ impl From<vera_database::Error> for Fail {
             Error::No(_) => GONE,
             Error::Busy => LATER,
             Error::Held => HELD,
+            Error::CodesWait => CODES_WAIT,
             Error::Conflict(rule) => match rule.as_str() {
                 "account_email" => TAKEN,
                 // Two invitations of one address at the same moment.
@@ -396,6 +398,8 @@ pub enum Happened {
     CameBack,
     /// A way in of before removed what was born while the account was held.
     Released(Removed),
+    /// A code removed every other way in, device and computer.
+    Stripped(Removed),
     CodesMade,
     /// A request by mail was stopped.
     Stopped,
@@ -424,6 +428,7 @@ pub fn tell(app: &App, account: AccountId, happened: Happened, only_outside: boo
             Happened::CodeUsed => mail::Notice::CodeUsed,
             Happened::CameBack => mail::Notice::CameBack,
             Happened::Released(removed) => mail::Notice::Released(removed),
+            Happened::Stripped(removed) => mail::Notice::Stripped(removed),
             Happened::CodesMade => mail::Notice::CodesMade,
             Happened::Stopped => mail::Notice::Stopped,
         };
