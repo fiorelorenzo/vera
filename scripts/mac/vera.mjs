@@ -4,7 +4,7 @@
 // background item of it, "Vera": one launchd agent of theirs whose program is the app's own, which starts and watches
 // the rest (`apps/app/src-tauri/src/services.rs`). `node scripts/mac/vera.mjs help` says what it does.
 
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes, X509Certificate } from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
@@ -596,12 +596,24 @@ const machOs = (folder) =>
 		return entry.isFile() && machO(at) ? [at] : [];
 	});
 
+/** One call of `codesign`, again when the timestamp service of Apple does not answer. */
+async function signOne(args) {
+	for (let i = 1; ; i++) {
+		const code = await new Promise((resolve) =>
+			spawn("/usr/bin/codesign", args, { stdio: "inherit" }).on("close", resolve),
+		);
+		if (code === 0) return;
+		if (i === 3) throw new Error(`codesign ${args.at(-1)}: exit ${code}`);
+		await sleep(2000 * i);
+	}
+}
+
 /**
  * Signs every program and library of the programs in `stage`, inside out, with the hardened runtime and a secure
  * timestamp. Each program has a name of its own under the app's, which stays the same from a build to the next: what
  * the person allowed once, the keychain and their folders, stays allowed.
  */
-function codesign(stage, hash, id) {
+async function codesign(stage, hash, id) {
 	const folder = fs.mkdtempSync(path.join(os.tmpdir(), "vera-entitlements-"));
 	// The JavaScript of the account service is compiled while it runs. Nothing else needs more than the runtime gives.
 	const jit = path.join(folder, "jit.plist");
@@ -609,21 +621,23 @@ function codesign(stage, hash, id) {
 		jit,
 		`<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.cs.allow-jit</key><true/></dict></plist>\n`,
 	);
-	const sign = (files, more = []) => {
-		if (files.length === 0) return;
-		const how = ["--force", "--options", "runtime", "--timestamp", "--sign", hash];
-		run("/usr/bin/codesign", [...how, ...more, ...files]);
+	// Several at once: each waits for its own timestamp.
+	const sign = async (files, more = []) => {
+		const left = [...files];
+		const one = async () => {
+			for (let file = left.shift(); file; file = left.shift())
+				await signOne(["--force", "--options", "runtime", "--timestamp", "--sign", hash, ...more, file]);
+		};
+		await Promise.all(Array.from({ length: 8 }, one));
 	};
 	const as = (name) => ["--identifier", `${id}.${name}`];
 	const at = { programs: stage };
-	const runner = path.join(appBundle(at), "Contents/MacOS/vera-runner");
-	sign(machOs(path.join(stage, "accounts")));
-	sign(machOs(path.join(stage, "postgres/lib")));
-	sign(machOs(path.join(stage, "postgres/bin")), as("database"));
-	sign([serverProgram(at)], as("server"));
-	sign([accountsProgram(at)], [...as("accounts"), "--entitlements", jit]);
-	sign([runner], as("runner"));
-	sign([appBundle(at)]);
+	await sign([...machOs(path.join(stage, "accounts")), ...machOs(path.join(stage, "postgres/lib"))]);
+	await sign(machOs(path.join(stage, "postgres/bin")), as("database"));
+	await sign([serverProgram(at)], as("server"));
+	await sign([accountsProgram(at)], [...as("accounts"), "--entitlements", jit]);
+	await sign([path.join(appBundle(at), "Contents/MacOS/vera-runner")], as("runner"));
+	await sign([appBundle(at)]);
 	run("/usr/bin/codesign", ["--verify", "--deep", "--strict", appBundle(at)]);
 	remove(folder);
 }
