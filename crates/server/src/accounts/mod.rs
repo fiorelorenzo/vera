@@ -51,6 +51,7 @@ pub fn routes(app: App) -> Router<App> {
             get(api::devices).delete(api::sign_out_others),
         )
         .route("/api/devices/{id}", delete(api::sign_out))
+        .route("/api/computers/{id}", delete(api::remove_computer))
         .route("/api/pages", post(api::page))
         .route("/api/join", post(api::ask_to_join))
         .route("/api/join/session", post(api::joined))
@@ -428,9 +429,49 @@ async fn same_origin(State(app): State<App>, request: Request, next: Next) -> Re
 
 /// What every answer of these routes says to the browser. Nothing runs or loads that is not of this server, no page is
 /// shown inside another, no address with a token leaves in a `Referer`, and nothing is kept.
-async fn headers(State(app): State<App>, request: Request, next: Next) -> Response {
+/// The language the app opened the pages in, which counts over the browser's and is remembered for a while: the way
+/// back from an outside provider has no address of ours to carry it.
+fn asked_language(request: &Request) -> (Option<&'static str>, bool) {
+    let known = |value: &str| match value {
+        "it" => Some("it"),
+        "en" => Some("en"),
+        _ => None,
+    };
+    let query = request.uri().query().unwrap_or_default();
+    let in_query = query
+        .split('&')
+        .find_map(|pair| known(pair.strip_prefix("lang=")?));
+    if in_query.is_some() {
+        return (in_query, true);
+    }
+    let cookies = request.headers().get_all(header::COOKIE).iter();
+    let kept = cookies
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(';'))
+        .find_map(|pair| known(pair.trim().strip_prefix("vera_lang=")?));
+    (kept, false)
+}
+
+async fn headers(State(app): State<App>, mut request: Request, next: Next) -> Response {
+    let (language, new) = asked_language(&request);
+    if let Some(language) = language {
+        let value = HeaderValue::from_static(language);
+        request.headers_mut().insert(header::ACCEPT_LANGUAGE, value);
+    }
     let mut response = next.run(request).await;
     let headers = response.headers_mut();
+    if let Some(language) = language.filter(|_| new) {
+        let secure = if app.public.url.scheme() == "https" {
+            "; Secure"
+        } else {
+            ""
+        };
+        let cookie =
+            format!("vera_lang={language}; Path=/; Max-Age=3600; SameSite=Lax; HttpOnly{secure}");
+        if let Ok(value) = HeaderValue::from_str(&cookie) {
+            headers.append(header::SET_COOKIE, value);
+        }
+    }
     let mut set = |name: &'static str, value: &'static str| {
         headers.insert(
             HeaderName::from_static(name),

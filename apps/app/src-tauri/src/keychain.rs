@@ -1,26 +1,42 @@
-//! The key of each copy, kept by the system and made the first time it is asked for.
+//! What the system keeps for the app: the session, and the key of each copy.
 
-use std::error::Error;
 use std::sync::Arc;
 
 use keyring_core::{CredentialStore, Entry};
-use vera_device::Key;
+use vera_device::Vault;
 
 const SERVICE: &str = "com.letsrebase.vera";
 
-/// The key filed under `name`.
-pub fn key(name: &str) -> Result<Key, Box<dyn Error>> {
-    keyring_core::set_default_store(store()?);
-    let entry = Entry::new(SERVICE, name)?;
-    match entry.get_secret() {
-        Ok(secret) => Ok(Key::new(secret.as_slice().try_into()?)),
-        // Only when there is none: a keychain that is locked must not get a second key over the first.
-        Err(keyring_core::Error::NoEntry) => {
-            let key = Key::generate()?;
-            entry.set_secret(key.as_bytes())?;
-            Ok(key)
+pub struct Keychain;
+
+impl Keychain {
+    fn entry(name: &str) -> keyring_core::Result<Entry> {
+        if keyring_core::get_default_store().is_none() {
+            keyring_core::set_default_store(store()?);
         }
-        Err(error) => Err(error.into()),
+        Entry::new(SERVICE, name)
+    }
+}
+
+impl Vault for Keychain {
+    fn read(&self, name: &str) -> Result<Option<Vec<u8>>, String> {
+        match Self::entry(name).and_then(|entry| entry.get_secret()) {
+            Ok(secret) => Ok(Some(secret)),
+            Err(keyring_core::Error::NoEntry) => Ok(None),
+            Err(error) => Err(error.to_string()),
+        }
+    }
+
+    fn write(&self, name: &str, secret: &[u8]) -> Result<(), String> {
+        let done = Self::entry(name).and_then(|entry| entry.set_secret(secret));
+        done.map_err(|error| error.to_string())
+    }
+
+    fn erase(&self, name: &str) -> Result<(), String> {
+        match Self::entry(name).and_then(|entry| entry.delete_credential()) {
+            Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
+            Err(error) => Err(error.to_string()),
+        }
     }
 }
 

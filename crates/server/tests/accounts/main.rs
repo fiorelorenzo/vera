@@ -5,6 +5,7 @@
 // The helpers of the live tests are here in part only, and a helper fails the test like the test itself.
 #![allow(clippy::unwrap_used, dead_code)]
 
+mod app;
 mod browser;
 mod devices;
 mod invitations;

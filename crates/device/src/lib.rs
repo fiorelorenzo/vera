@@ -8,7 +8,9 @@
 //! account id and never the token: a token changes, and a copy named after it would be left behind with whatever still
 //! waited in it.
 
+mod account;
 mod engine;
+mod gate;
 mod link;
 mod store;
 mod view;
@@ -29,6 +31,8 @@ use engine::{Act, Command, Engine};
 use link::Server;
 use store::Store;
 
+pub use account::Failure;
+pub use gate::{Access, Gate, Note as AccessNote, Settings, Using, Vault};
 pub use link::{Dialing, Network, Stream, Tcp};
 pub use store::Key;
 pub use view::{

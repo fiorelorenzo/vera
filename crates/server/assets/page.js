@@ -1,9 +1,14 @@
-// The pages of the server: light or dark as the system is, and the passkey between two requests.
+// The pages of the server: light or dark as the app that opened them is, or else as the system is, and the passkey
+// between two requests.
 "use strict";
 {
 	const dark = matchMedia("(prefers-color-scheme: dark)");
+	// What the app said stays for the pages after it in this tab, back from outside included.
+	const said = new URLSearchParams(location.search).get("theme");
+	if (said === "light" || said === "dark") sessionStorage.setItem("theme", said);
 	const theme = () => {
-		document.documentElement.dataset.theme = dark.matches ? "dark" : "light";
+		const kept = sessionStorage.getItem("theme");
+		document.documentElement.dataset.theme = kept ?? (dark.matches ? "dark" : "light");
 	};
 	theme();
 	dark.addEventListener("change", theme);

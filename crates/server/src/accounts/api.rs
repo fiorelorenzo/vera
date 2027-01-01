@@ -17,9 +17,9 @@ use sha2::{Digest, Sha256};
 use vera_database::{Error, Join, Session};
 use vera_domain::person;
 use vera_protocol::{
-    Account, AccountId, Approve, Approved, AskJoin, DeviceSession, Exchange, Invite, InviteId,
-    JoinAsking, JoinCode, JoinSecret, JoinStarted, NewSession, OutsideAccount, Page, PendingInvite,
-    Refusal, SessionId, SignedOut, SpaceId,
+    Account, AccountId, Approve, Approved, AskJoin, ComputerId, DeviceSession, Exchange, Invite,
+    InviteId, JoinAsking, JoinCode, JoinSecret, JoinStarted, NewSession, OutsideAccount, Page,
+    PendingInvite, Refusal, SessionId, SignedOut, SpaceId,
 };
 
 /// Whoever holds the token of a session.
@@ -102,6 +102,19 @@ pub async fn sign_out_others(
 ) -> Result<Json<SignedOut>, Fail> {
     let computers = app.db.sign_out_others(me.account, me.id).await?;
     Ok(Json(SignedOut { computers }))
+}
+
+/// Takes one of the person's computers away, at once: as when the device that let it in is signed out.
+pub async fn remove_computer(
+    State(app): State<App>,
+    Signed(me): Signed,
+    Path(id): Path<ComputerId>,
+) -> Result<StatusCode, Fail> {
+    if app.db.remove_computer(me.account, id).await? {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(UNKNOWN)
+    }
 }
 
 /// A page to add a way of signing in, for the browser of this device.
