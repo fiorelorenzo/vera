@@ -5,25 +5,34 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 /// An agent the person can give work to.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]
 pub struct Agent {
     pub id: AgentId,
     pub name: String,
-    #[serde(deserialize_with = "drawable")]
     pub look: Look,
     /// The space it belongs to. Nothing when it is the person's own.
     pub space: Option<SpaceId>,
 }
 
-/// A look with a colour or a shape an older app does not know yet is drawn as a plain one.
-fn drawable<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Look, D::Error> {
-    let value = serde_json::Value::deserialize(from)?;
-    Ok(Look::deserialize(value).unwrap_or(Look {
-        colour: Colour::Yellow,
-        shape: Shape::Circle,
-        mark: Mark::Eyes(Eyes::Two),
-    }))
+/// A look this program cannot draw, of an older one or of a newer one, is the one of an agent nobody chose for.
+impl<'de> Deserialize<'de> for Agent {
+    fn deserialize<D: serde::Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct Sent {
+            id: AgentId,
+            name: String,
+            look: serde_json::Value,
+            space: Option<SpaceId>,
+        }
+        let sent = Sent::deserialize(from)?;
+        Ok(Self {
+            id: sent.id,
+            name: sent.name,
+            look: Look::deserialize(sent.look).unwrap_or_else(|_| Look::of(sent.id)),
+            space: sent.space,
+        })
+    }
 }
 
 /// What a person chose for an agent, as `Face` draws it.
@@ -31,10 +40,24 @@ fn drawable<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Look, D::Error>
 #[ts(export)]
 pub struct Look {
     pub colour: Colour,
-    pub shape: Shape,
     #[serde(flatten)]
     #[ts(flatten)]
-    pub mark: Mark,
+    pub figure: Figure,
+}
+
+impl Look {
+    /// The look of an agent nobody chose one for: from its id, so that it is the same everywhere and two of a team
+    /// rarely look alike. An id made later differs in its last bytes, which are random.
+    #[must_use]
+    pub fn of(id: AgentId) -> Self {
+        let bytes = id.0.as_bytes();
+        Self {
+            colour: Colour::ALL[usize::from(bytes[14]) % Colour::ALL.len()],
+            figure: Figure::Character(
+                Character::ALL[usize::from(bytes[15]) % Character::ALL.len()],
+            ),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -51,34 +74,69 @@ pub enum Colour {
     Olive,
 }
 
+impl Colour {
+    const ALL: [Self; 8] = [
+        Self::Yellow,
+        Self::Blue,
+        Self::Coral,
+        Self::Green,
+        Self::Pink,
+        Self::Cyan,
+        Self::Sand,
+        Self::Olive,
+    ];
+}
+
+/// The drawings of the faces.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
-pub enum Shape {
-    Circle,
-    Square,
-    Leaf,
-    Arch,
-    Diamond,
-    Flower,
-    Hexagon,
+pub enum Character {
+    Pebble,
+    Drop,
+    Yarn,
+    Crystal,
+    Lantern,
+    Cloud,
+    Shell,
+    Urchin,
+    Jar,
+    Flame,
+    Boat,
+    Magnet,
+    Owl,
+    Puffer,
+    Moth,
+    Axolotl,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "snake_case")]
-#[ts(export)]
-pub enum Eyes {
-    One,
-    Two,
-    Visor,
+impl Character {
+    const ALL: [Self; 16] = [
+        Self::Pebble,
+        Self::Drop,
+        Self::Yarn,
+        Self::Crystal,
+        Self::Lantern,
+        Self::Cloud,
+        Self::Shell,
+        Self::Urchin,
+        Self::Jar,
+        Self::Flame,
+        Self::Boat,
+        Self::Magnet,
+        Self::Owl,
+        Self::Puffer,
+        Self::Moth,
+        Self::Axolotl,
+    ];
 }
 
-/// Eyes, an abstract mark like a letter, or a picture of the person's.
+/// A character, an abstract mark like a letter, or a picture of the person's.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
-pub enum Mark {
-    Eyes(Eyes),
+pub enum Figure {
+    Character(Character),
     Mark(String),
     Picture(String),
 }
@@ -516,13 +574,12 @@ mod tests {
     fn a_look_is_written_as_the_face_takes_it() {
         let look = Look {
             colour: Colour::Coral,
-            shape: Shape::Leaf,
-            mark: Mark::Eyes(Eyes::Visor),
+            figure: Figure::Character(Character::Owl),
         };
         let json = serde_json::to_value(&look).unwrap();
         assert_eq!(
             json,
-            serde_json::json!({ "colour": "coral", "shape": "leaf", "eyes": "visor" })
+            serde_json::json!({ "colour": "coral", "character": "owl" })
         );
         assert_eq!(serde_json::from_value::<Look>(json).unwrap(), look);
     }

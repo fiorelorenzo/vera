@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use std::{
     collections::VecDeque,
-    io::{self, Write},
+    io,
     path::{Path, PathBuf},
 };
 use vera_protocol::{NotShared, SharedFolder};
@@ -134,9 +134,8 @@ impl Data {
 
     /// Written whole or not at all.
     pub fn keep(&self, record: &Record) -> io::Result<()> {
-        let new = self.0.join("computer.new");
-        std::fs::write(&new, serde_json::to_vec_pretty(record)?)?;
-        std::fs::rename(new, self.0.join("computer.json"))
+        let file = self.0.join("computer.json");
+        vera_omp::leftovers::keep(&file, &serde_json::to_vec_pretty(record)?)
     }
 
     /// The token of the computer. Refused when others than its owner can read it.
@@ -164,14 +163,7 @@ impl Data {
 
     /// Keeps the token where only the person can read it.
     pub fn keep_token(&self, token: &str) -> io::Result<()> {
-        let new = self.0.join("token.new");
-        let _ = std::fs::remove_file(&new);
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        options.open(&new)?.write_all(token.as_bytes())?;
-        std::fs::rename(new, self.0.join("token"))
+        vera_omp::leftovers::keep(&self.0.join("token"), token.as_bytes())
     }
 
     pub fn forget_token(&self) -> io::Result<()> {

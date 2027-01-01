@@ -795,7 +795,7 @@ describe("a second look", () => {
 // ---- The frame: an agent's chat, its jobs beside it, Today.
 
 const framed = () => {
-	const agent = { id: "a1", name: "Elia", look: { colour: "coral", shape: "leaf", eyes: "two" }, space: null };
+	const agent = { id: "a1", name: "Elia", look: { colour: "coral", character: "pebble" }, space: null };
 	return world({
 		team: { agents: [agent], computers: [] },
 		conversations: [

@@ -25,7 +25,7 @@ export const NO_STATE: WorkState = {
 };
 
 /** An agent that is no longer in the team. */
-const NOBODY: Agent["look"] = { colour: "sand", shape: "circle", eyes: "two" };
+const NOBODY: Agent["look"] = { colour: "sand", character: "pebble" };
 
 export function useLive(
 	conversation: ConversationId,

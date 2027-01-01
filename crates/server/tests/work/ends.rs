@@ -807,3 +807,28 @@ async fn a_removal_is_asked_once_and_is_not_left_on_a_message_its_computer_held(
     assert_eq!(removals, 1, "{orders:?}");
     s.t.end().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_sent_now_is_given_again_as_said_and_not_as_queued() {
+    let s = by_hand().await;
+    let db = &s.t.db;
+    let queued = MessageId::new();
+    db.queue(s.luca, s.talk, queued, "Poi le foto")
+        .await
+        .unwrap();
+    db.orders(s.runner, &|_, _| false).await.unwrap();
+    db.send_now(s.luca, s.talk, ActionId::new(), queued)
+        .await
+        .unwrap();
+    // The line drops while it still waits on the computer: it is asked for again.
+    let orders = db.orders(s.runner, &|_, _| false).await.unwrap();
+    let said = orders
+        .iter()
+        .any(|(.., order)| matches!(order, Order::Say { message, .. } if *message == queued));
+    assert!(said, "{orders:?}");
+    let hurried = orders
+        .iter()
+        .any(|(.., order)| matches!(order, Order::SendNow { message } if *message == queued));
+    assert!(hurried, "{orders:?}");
+    s.t.end().await;
+}

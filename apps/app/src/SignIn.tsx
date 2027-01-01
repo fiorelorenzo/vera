@@ -76,7 +76,7 @@ export function SignIn({ access }: { access: Exclude<Access, { is: "signed_in" |
 
 	return (
 		<main className={look.way}>
-			<Face look={{ colour: "sand", shape: "circle", eyes: "two" }} state="asleep" size="hero" />
+			<Face look={{ colour: "sand", character: "pebble" }} state="asleep" size="hero" />
 			<h1 ref={heading} tabIndex={-1}>
 				{step === "waiting" ? say.waiting : step === "entering" ? say.entering : say.title}
 			</h1>
