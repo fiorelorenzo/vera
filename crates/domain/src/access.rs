@@ -61,6 +61,12 @@ pub fn acts_for_the_person(kind: DeviceKind) -> bool {
     kind != DeviceKind::Headless
 }
 
+/// Whether a job in a space of this kind may run on the model accounts of the person who started it. A team pays for
+/// its own work: a person's subscription or key is never used for it, whoever asks.
+pub fn pays_with_own_account(space: SpaceKind) -> bool {
+    space == SpaceKind::Personal
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

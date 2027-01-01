@@ -33,11 +33,20 @@ export type Call = {
 const failure = (status: number, type: string, message: string, headers?: Record<string, string>) =>
 	Response.json({ type: "error", error: { type, message } }, { status, ...(headers && { headers }) });
 
-/** The first event of a stream that says something: comments keep it alive and `start` says nothing yet. */
+/**
+ * What each form of answer writes before the provider has said anything: the opening events of omp's own form, of
+ * Anthropic's and of OpenAI's two.
+ */
+const OPENING =
+	/"type":\s*"(start|message_start|ping|response\.created|response\.in_progress)"|"delta":\{"role":"assistant"\}/;
+
+/** The first event of a stream that says something: comments keep it alive and the opening ones say nothing yet. */
 function firstWord(text: string): string | undefined {
+	// The last piece may be half a line.
 	return text
 		.split("\n")
-		.find((line) => line.startsWith("data:") && !/"type":\s*"start"/.test(line))
+		.slice(0, -1)
+		.find((line) => line.startsWith("data:") && !OPENING.test(line))
 		?.slice(5);
 }
 
@@ -108,13 +117,17 @@ export async function model(call: Call, upstream: typeof fetch | undefined, inUs
 		held += read.value ?? "";
 	}
 	const data = streamed ? firstWord(held) : held;
-	const refused = !response.ok || /"type":\s*"error"/.test(data ?? "");
+	// Each form marks an error its own way.
+	const refused = !response.ok || /"type":\s*"error"|^\s*\{"error"/.test(data ?? "");
 	if (refused && (verdict.rejected || verdict.limitedUntil)) {
 		await reader.cancel();
 		close();
 		const words = short(hide(wordsOf(data) ?? "", secrets));
 		if (verdict.rejected) return failure(401, "authentication_error", words || "the provider refused this sign-in");
-		const seconds = Math.max(1, Math.ceil((verdict.limitedUntil! - Date.now()) / 1000));
+		// omp writes the wait the provider asked for in the words of the error.
+		const asked = /retry-after-ms=(\d+)/.exec(data ?? "")?.[1];
+		const wait = asked ? Number(asked) : verdict.limitedUntil! - Date.now();
+		const seconds = Math.max(1, Math.ceil(wait / 1000));
 		return failure(429, "rate_limit_error", words || "the limit of this account is reached", {
 			"retry-after": `${seconds}`,
 		});

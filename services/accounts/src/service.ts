@@ -19,6 +19,8 @@ export type Options = {
 	/** In tests only: stand-ins instead of the providers, and the sign-in processes sent to them. */
 	upstream?: typeof fetch;
 	signIn?: Spawn;
+	/** In tests only: omp 19.9.1 warns of no sign-in a server can run, and the yes to a warning is still to be tried. */
+	warnings?: Record<string, string>;
 };
 
 /** Sign-ins at once: each is a process. */
@@ -45,11 +47,16 @@ export function serve(options: Options): Bun.Server<undefined> {
 	};
 
 	async function handle(request: Request): Promise<Response> {
-		if (!allowed(request)) return no(401, "not_vera");
+		// A status no provider answers with, so that it is not taken for a refusal of the sign-in.
+		if (!allowed(request)) return no(511, "not_vera");
 		const url = new URL(request.url);
 		const [, first, second] = url.pathname.split("/");
 		if (first === "model") return modelCall(request, url);
-		if (first === "providers" && request.method === "GET") return Response.json(providers());
+		if (first === "providers" && request.method === "GET") {
+			const listed = providers();
+			for (const way of listed.flatMap((p) => p.ways)) way.warning = options.warnings?.[way.id] ?? way.warning;
+			return Response.json(listed);
+		}
 		if (first === "sign-ins") return signInRoute(request, second);
 		if (request.method !== "POST") return no(404, "unknown");
 		const { provider, credential, account } = (await request.json()) as {
@@ -71,7 +78,8 @@ export function serve(options: Options): Bun.Server<undefined> {
 					const models = await modelsOf(account, provider, storage, options.upstream);
 					return Response.json(
 						models.map(({ id, name, reasoning, input, contextWindow, maxTokens }) => ({
-							id,
+							// As a job names it.
+							id: `${provider}/${id}`,
 							name,
 							reasoning,
 							images: input.includes("image"),

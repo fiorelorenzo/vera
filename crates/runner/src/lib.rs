@@ -80,9 +80,11 @@
 
 mod engine;
 mod journal;
+mod models;
 mod wall;
 
 pub use engine::{Config, Engine, Error, Happened, Job};
+pub use models::listing as model_listing;
 pub use vera_omp::{
     Answer, Approval, Asked, Choice, Decision, Ending, Event, Helper, HelperState, Later, Note,
     Outside, Paid, Permission, Question, Returned, Running, Step, Turn, Unchecked, Usage, Why,

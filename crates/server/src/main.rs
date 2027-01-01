@@ -5,6 +5,7 @@ mod config;
 mod limit;
 mod live;
 mod mail;
+mod models;
 mod words;
 
 use anyhow::{Context, bail};
@@ -23,7 +24,8 @@ use webauthn_rs::{Webauthn, WebauthnBuilder};
 /// `serve` and `invite` take VERA_URL, the address people reach, and VERA_SMTP with VERA_MAIL_FROM for mails. When
 /// that address is not this machine, `serve` needs the mails and VERA_BEHIND_PROXY, true behind a proxy that writes
 /// X-Forwarded-For. It takes for signing in with outside
-/// accounts VERA_OIDC_ISSUER, VERA_OIDC_CLIENT_ID, VERA_OIDC_CLIENT_SECRET and VERA_OIDC_NAME.
+/// accounts VERA_OIDC_ISSUER, VERA_OIDC_CLIENT_ID, VERA_OIDC_CLIENT_SECRET and VERA_OIDC_NAME. For model accounts,
+/// VERA_ACCOUNTS_URL with VERA_ACCOUNTS_SECRET and VERA_MASTER_KEYS, and VERA_PROVIDERS_OFF to switch providers off.
 #[derive(Parser)]
 #[command(name = "vera-server", version, about)]
 struct Arguments {
@@ -74,6 +76,8 @@ struct App {
     mail: Option<Arc<mail::Mail>>,
     outside: Option<Arc<accounts::Outside>>,
     limits: Arc<limit::Limits>,
+    /// Nothing when the environment names no account service: then no model account is connected here.
+    models: Option<Arc<models::Models>>,
 }
 
 /// How long requests under way may take once the server is asked to stop.
@@ -181,6 +185,7 @@ async fn serve(listen: SocketAddr) -> anyhow::Result<()> {
     }
     let outside = accounts::Outside::from_env(&public)?;
     let db = database().await?;
+    let models = models::Models::from_env(db.clone()).await?;
     let hub = live::Hub::start(db.clone())
         .await
         .context("the database's changes cannot be heard")?;
@@ -197,6 +202,7 @@ async fn serve(listen: SocketAddr) -> anyhow::Result<()> {
         mail: mail.map(Arc::new),
         outside: outside.map(Arc::new),
         limits: Arc::default(),
+        models: models.clone(),
     };
     let routes = routes(app).into_make_service_with_connect_info::<SocketAddr>();
     let server = axum::serve(listener, routes)
@@ -215,15 +221,21 @@ async fn serve(listen: SocketAddr) -> anyhow::Result<()> {
         _ = stops.recv() => {}
         () = time::sleep(LAST_REQUESTS) => {}
     }
+    if let Some(models) = models {
+        models.settle().await;
+    }
     Ok(())
 }
 
 fn routes(app: App) -> Router {
-    Router::new()
+    let mut routes = Router::new()
         .route("/health", get(health))
         .route("/live", get(live::connect))
-        .merge(accounts::routes(app.clone()))
-        .with_state(app)
+        .merge(accounts::routes(app.clone()));
+    if app.models.is_some() {
+        routes = routes.merge(models::routes(app.clone()));
+    }
+    routes.with_state(app)
 }
 
 async fn health(State(app): State<App>) -> Result<Json<About>, StatusCode> {

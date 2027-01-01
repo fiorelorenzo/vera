@@ -22,15 +22,18 @@ clap.workspace = true
 futures-util.workspace = true
 lettre.workspace = true
 openidconnect.workspace = true
+reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 tokio = { workspace = true, features = ["sync"] }
 tracing.workspace = true
 tracing-subscriber.workspace = true
+uuid.workspace = true
 vera-database.workspace = true
 vera-domain.workspace = true
 vera-protocol.workspace = true
+vera-vault.workspace = true
 webauthn-rs.workspace = true
 
 [dev-dependencies]
@@ -39,5 +42,6 @@ openssl = "0.10"
 quoted_printable = "0.5"
 sqlx.workspace = true
 tokio-tungstenite.workspace = true
-uuid.workspace = true
 vera-device.workspace = true
+# The engine, which the tests of model accounts run in its wall.
+vera-runner = { path = "../runner" }

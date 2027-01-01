@@ -85,7 +85,7 @@ test("omp's library is the version of the omp the product runs", () => {
 
 test("only whoever has the secret is served", async () => {
 	for (const authorization of ["", "Bearer nobody", `Bearer ${world.secret}x`]) {
-		expect((await fetch(`${world.service}/providers`, { headers: { authorization } })).status).toBe(401);
+		expect((await fetch(`${world.service}/providers`, { headers: { authorization } })).status).toBe(511);
 	}
 	expect((await service("/providers")).status).toBe(200);
 });
@@ -143,7 +143,7 @@ test("a provider that quotes the token back does not hand it to the caller", asy
 		await post("/models", { account: "a", provider: "anthropic", credential: done.credential })
 	).json()) as { id: string }[];
 	const request = {
-		model: `anthropic/${model!.id}`,
+		model: model!.id,
 		max_tokens: 10,
 		stream: true,
 		messages: [{ role: "user", content: "the-words-of-sara" }],

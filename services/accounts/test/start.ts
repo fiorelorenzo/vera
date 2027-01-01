@@ -12,6 +12,7 @@ export function world() {
 		secret,
 		port: 0,
 		upstream,
+		warnings: { "qwen-portal": "Qwen may close an account used from a server." },
 		signIn: {
 			entry: `${import.meta.dir}/sign-in-to-standin.ts`,
 			env: {
