@@ -169,6 +169,8 @@ impl Gate {
         let server = self.session().ok_or(Failure::SignedOut)?.server;
         let mut command = runner.command(&["join", &server, "--app"]);
         command
+            // It is the app's: closed with it, it does not go on waiting by itself.
+            .kill_on_drop(true)
             .env("LC_ALL", locale(language))
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());

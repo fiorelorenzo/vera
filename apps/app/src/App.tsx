@@ -27,9 +27,11 @@ import { Drafts, type Field } from "./drafts";
 import { useFirstUse } from "./FirstUse";
 import { chatsOf } from "./frame";
 import { Jobs, rowId } from "./Jobs";
+import { held, KEY } from "./keys";
 import { NewAgent } from "./NewAgent";
 import { Warnings } from "./Recovery";
 import { useRoute } from "./route";
+import { Search } from "./Search";
 import { Settings } from "./Settings";
 import { Start } from "./Start";
 import { ANSWER_MS, reason, Stopped, type Why } from "./Stopped";
@@ -45,6 +47,7 @@ const all = words({
 		job: "Nuovo lavoro",
 		agent: "Nuovo agente",
 		jobs: "Lavori",
+		search: "Cerca",
 		conversation: "Conversazione",
 		you: "Il tuo menu",
 		settings: "Impostazioni",
@@ -56,6 +59,7 @@ const all = words({
 		job: "New job",
 		agent: "New agent",
 		jobs: "Jobs",
+		search: "Search",
 		conversation: "Conversation",
 		you: "Your menu",
 		settings: "Settings",
@@ -67,7 +71,30 @@ const all = words({
 const ACCOUNT_MS = 5 * 60 * 1000;
 
 /** A keyboard is at hand, so a field can take the focus without one rising over the screen. */
+const SEARCH_KEYS = KEY === "Meta" ? "⌘K" : "Ctrl+K";
+
 const keyboardAtHand = () => matchMedia("(pointer: fine)").matches;
+
+/** Marks what has more below its cut, so that its edge can show it. */
+function fading(node: HTMLDivElement | null) {
+	if (!node) return;
+	const tell = () => node.toggleAttribute("data-more", node.scrollHeight - node.clientHeight - node.scrollTop > 1);
+	const sizes = new ResizeObserver(tell);
+	const changes = new MutationObserver(() => {
+		for (const child of node.children) sizes.observe(child);
+		tell();
+	});
+	sizes.observe(node);
+	for (const child of node.children) sizes.observe(child);
+	changes.observe(node, { childList: true, subtree: true, characterData: true });
+	node.addEventListener("scroll", tell);
+	tell();
+	return () => {
+		sizes.disconnect();
+		changes.disconnect();
+		node.removeEventListener("scroll", tell);
+	};
+}
 
 /**
  * The shell: the list and the open conversation side by side where there is room, one at a time where there is not.
@@ -85,6 +112,7 @@ export function App() {
 	/** Who is signed in, for the person to see. */
 	const [me, setMe] = useState<Account>();
 	const route = useRoute();
+	const [searching, setSearching] = useState(false);
 	const { settings, jobs, open, close, openJobs, openSettings, openPage, openModels, closeSettings } = route;
 	const computer = useThisComputer(team.computers);
 	const newAgent = useCallback(() => open({ making: true }), [open]);
@@ -203,17 +231,17 @@ export function App() {
 		return () => removeEventListener("keydown", key);
 	}, [close]);
 
-	// Alt and a number changes agent, Alt and N starts a job. By the place of the key: with Alt a system may write
-	// another character, and AltGr, which counts as Ctrl with Alt, is left to writing.
+	// Alt and a number changes agent, Alt and N starts a job; Command on a Mac. By the place of the key: with Alt a
+	// system may write another character.
 	useEffect(() => {
 		const key = (event: KeyboardEvent) => {
-			if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.repeat) return;
+			if (!held(event) || event.repeat) return;
 			if (document.querySelector("dialog[open]")) return;
 			const number = /^Digit(\d)$/.exec(event.code)?.[1];
 			const to = number && number !== "0" ? team.agents[Number(number) - 1] : undefined;
-			// In a field, a system may write a character with these keys, as a Mac does: then it is the character.
+			// In a field, a system may write a character with these keys: then it is the character.
 			const typing = event.target instanceof Element && event.target.closest("input, textarea, [contenteditable]");
-			if (typing && event.key.toLowerCase() !== (number ?? "n")) return;
+			if (typing && event.altKey && event.key.toLowerCase() !== (number ?? "n")) return;
 			if (to) open({ agent: to.id });
 			else if (number === "0") close();
 			else if (event.code === "KeyN") newJob();
@@ -223,6 +251,20 @@ export function App() {
 		addEventListener("keydown", key);
 		return () => removeEventListener("keydown", key);
 	}, [team.agents, open, close, newJob]);
+
+	// Ctrl and K, or Command, looks for something.
+	useEffect(() => {
+		const key = (event: KeyboardEvent) => {
+			// On a Mac Ctrl and K is the text's: it cuts to the end of the line.
+			const main = KEY === "Meta" ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+			if (event.code !== "KeyK" || !main || event.altKey || event.shiftKey) return;
+			if (document.querySelector("dialog[open]")) return;
+			event.preventDefault();
+			setSearching(true);
+		};
+		addEventListener("keydown", key);
+		return () => removeEventListener("keydown", key);
+	}, []);
 
 	// Into settings and out of them, the button that was pressed is gone: the focus goes to the title.
 	const inSettings = !!settings;
@@ -248,14 +290,31 @@ export function App() {
 		else heading.current?.focus();
 	}, [view]);
 
-	// An agent with no chat yet has one as soon as it is opened, also with no line.
+	// An agent with no chat yet has one as soon as it is opened, also with no line. Asked for once while it is on
+	// show: a start the server refuses takes the chat away again, and would be asked for without end.
 	const wanted = asked && !route.fresh && !route.talk && list && !chats.has(asked.id) ? asked.id : undefined;
-	const [noChat, setNoChat] = useState<AgentId>();
+	const [begun, setBegun] = useState<{ agent: AgentId; chat?: ConversationId; failed?: boolean }>();
+	if (begun && begun.agent !== asked?.id) setBegun(undefined);
 	useEffect(() => {
-		if (wanted) openChat(wanted).catch(() => setNoChat(wanted));
-	}, [wanted]);
+		if (!wanted || begun?.agent === wanted) return;
+		setBegun({ agent: wanted });
+		const became = (more: { chat?: ConversationId; failed?: boolean }) =>
+			setBegun((now) => (now?.agent === wanted ? { ...now, ...more } : now));
+		openChat(wanted).then(
+			(chat) => became({ chat }),
+			() => became({ failed: true }),
+		);
+	}, [wanted, begun]);
+	/** The chat could not be made: the field still takes the words. */
+	const noChat =
+		begun &&
+		(begun.failed ||
+			list?.returned.some((back) => back.asked.kind === "conversation" && back.conversation === begun.chat))
+			? begun.agent
+			: undefined;
 
-	// What ended in the conversation on screen has been seen, once the window can be seen.
+	// What ended in the conversation on screen has been seen, once it can be: the window in front, and the reader at
+	// its end.
 	const showing = talk && !settings && !jobs ? talk : undefined;
 	const unseen = listed?.unseen?.n;
 	const behind = listed?.behind;
@@ -263,11 +322,20 @@ export function App() {
 	useEffect(() => {
 		if (!showing || unseen === undefined) return;
 		const tell = () => {
-			if (document.visibilityState === "visible") markSeen(showing).catch(() => {});
+			if (document.visibilityState !== "visible" || !document.hasFocus()) return;
+			if (document.querySelector("main [data-at-end]")) markSeen(showing).catch(() => {});
 		};
 		tell();
+		// The conversation says when its end is on show.
+		const read = new MutationObserver(tell);
+		read.observe(document.body, { subtree: true, childList: true, attributeFilter: ["data-at-end"] });
 		document.addEventListener("visibilitychange", tell);
-		return () => document.removeEventListener("visibilitychange", tell);
+		addEventListener("focus", tell);
+		return () => {
+			read.disconnect();
+			document.removeEventListener("visibilitychange", tell);
+			removeEventListener("focus", tell);
+		};
 	}, [showing, unseen, behind]);
 
 	if (stopped) return <Stopped why={stopped} />;
@@ -290,6 +358,8 @@ export function App() {
 						: (asked?.name ?? "Vera");
 	// A chat is named by its agent, at the top: only what is beside one has a title to read.
 	const titled = !!settings || (!listing && (!!route.fresh || !!route.making || (!!talk && !isChat)));
+	// What a message field offers to work in.
+	const folders = { computers: team.computers, jobs: list.conversations, here: computer };
 	const start = {
 		spaces: list.spaces,
 		agents: team.agents,
@@ -333,6 +403,13 @@ export function App() {
 						onNewAgent={newAgent}
 					/>
 					<div className={look.right}>
+						<IconButton
+							icon="search"
+							className={look.find ?? ""}
+							label={say.search}
+							tip={`${say.search} (${SEARCH_KEYS})`}
+							onClick={() => setSearching(true)}
+						/>
 						{!settings && (
 							<Button
 								className={look.jobs}
@@ -363,6 +440,12 @@ export function App() {
 										]
 									: []),
 								{
+									id: "search",
+									label: say.search,
+									art: <Icon name="search" />,
+									onSelect: () => setSearching(true),
+								},
+								{
 									id: "settings",
 									label: say.settings,
 									art: <Icon name="gear" />,
@@ -378,11 +461,25 @@ export function App() {
 						/>
 					</div>
 				</div>
-				<div className={look.bar}>
-					<ConnectionBar connection={connection} unsent={unsent} sent={list.sent} />
+				{/* What somebody else may be doing to the account comes first: past its height the bar scrolls. */}
+				<div className={look.bar} ref={fading}>
 					{me && <Warnings me={me} onChanged={readMe} />}
+					<ConnectionBar connection={connection} unsent={unsent} sent={list.sent} />
 				</div>
 			</header>
+			{/* Outside the header: a dialog has one of its own. */}
+			<Search
+				open={searching}
+				onClose={() => setSearching(false)}
+				list={list}
+				agents={team.agents}
+				onAgent={(id) => open({ agent: id })}
+				onTalk={openTalk}
+				onPage={(page) => {
+					openSettings();
+					openPage(page);
+				}}
+			/>
 			<div className={settings ? look.sheet : look.columns}>
 				{settings ? (
 					<main className={look.stage}>
@@ -419,6 +516,7 @@ export function App() {
 									listed={listed}
 									agent={agent}
 									computers={team.computers}
+									folders={folders}
 									gone={gone}
 									returned={returned}
 									drafts={core.drafts}
@@ -438,15 +536,15 @@ export function App() {
 										key={`job-${asked?.id}`}
 										fixed={asked}
 										origin={route.origin}
-										folders={{ computers: team.computers, jobs: list.conversations, here: computer }}
+										folders={folders}
 										job
 									/>
 								</div>
 							) : asked ? (
-								// The chat is on its way. Where it could not be made, the field still takes the words.
+								// The chat is on its way.
 								noChat === asked.id && (
 									<div className={look.start}>
-										<Start {...start} key={asked.id} fixed={asked} />
+										<Start {...start} key={asked.id} fixed={asked} folders={folders} />
 									</div>
 								)
 							) : (
@@ -460,7 +558,7 @@ export function App() {
 										onModels={openModels}
 										first={firstUse}
 									/>
-									<Start {...start} me={me} />
+									<Start {...start} me={me} folders={folders} />
 								</>
 							)}
 						</main>

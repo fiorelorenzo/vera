@@ -18,7 +18,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use vera_protocol::{Decision, JobFolder, Notice, Reach};
+use vera_protocol::{Decision, JobFolder, Mode, Notice, Reach};
 
 fn runner() -> PathBuf {
     let program = Path::new(env!("CARGO_BIN_EXE_vera-server")).with_file_name("vera-runner");
@@ -676,6 +676,86 @@ async fn a_job_works_in_the_folder_chosen_for_it_and_only_in_one_the_computer_sh
         assert!(!refused.join("intruso.txt").exists());
         assert!(!studio.home.0.join("Vera/intruso.txt").exists());
     }
+
+    // A chat begins with no folder, in the usual one, and takes one later: the next words work there.
+    let (exit, said) = studio.run(&["folders", "share", notes.to_str().unwrap()]);
+    assert_eq!(exit, 0, "{said}");
+    let talk = desk.app.chat(agent).await.unwrap();
+    let here = async |said: &str, turn: &str| {
+        let text = format!("@@bash {}\n@@say {turn}", bash(said));
+        desk.app.say(talk, text, None).await.unwrap();
+        desk.until(talk, "asked", |s| !s.waiting().is_empty()).await;
+        let request = desk.shown(talk).waiting()[0];
+        desk.app
+            .decide(talk, request, Decision::Allow)
+            .await
+            .unwrap();
+    };
+    here("echo uno > dove.txt", "uno").await;
+    desk.until(talk, "done", |s| s.said("uno")).await;
+    assert!(studio.home.0.join("Vera/dove.txt").exists());
+    let chosen = JobFolder {
+        computer,
+        path: path(&notes),
+    };
+    // A card left open when the folder changes is withdrawn: its yes would be for another place.
+    let old = format!(
+        "@@bash {}\n@@say vecchio",
+        bash("echo vecchio > vecchio.txt")
+    );
+    desk.app.say(talk, old, None).await.unwrap();
+    desk.until(talk, "asked", |s| !s.waiting().is_empty()).await;
+    desk.app
+        .set_folder(talk, Some(chosen.clone()))
+        .await
+        .unwrap();
+    desk.until(talk, "card withdrawn", |s| s.waiting().is_empty())
+        .await;
+    // And what was let by there is not let by here: the mode goes back to the person's own, which asks.
+    desk.app.set_folder(talk, None).await.unwrap();
+    desk.app.set_mode(talk, Mode::Yolo).await.unwrap();
+    desk.app.set_folder(talk, Some(chosen)).await.unwrap();
+    here("echo due > dove.txt", "due").await;
+    desk.until(talk, "done", |s| s.said("due")).await;
+    assert_eq!(
+        std::fs::read_to_string(notes.join("dove.txt")).unwrap(),
+        "due\n"
+    );
+    for there in [&notes, &studio.home.0.join("Vera")] {
+        assert!(!there.join("vecchio.txt").exists());
+    }
+
+    // Taken back from the app while a command is at work there: it stops, says so, and the computer drops the folder.
+    here(
+        "echo via > via.txt; sleep 60; echo tardi > tardi.txt",
+        "tre",
+    )
+    .await;
+    until(
+        "the command at work",
+        || notes.join("via.txt").exists(),
+        || desk.shown(talk),
+    )
+    .await;
+    assert!(t.db.unshare(luca, computer, &path(&notes)).await.unwrap());
+    let cut = |s: &crate::stage::Shown| {
+        s.work.iter().any(|work| {
+            matches!(
+                &work.did,
+                vera_domain::conversation::Did::Notice {
+                    notice: Notice::NotShared { folder }
+                } if notes.file_name() == Some(folder.as_ref())
+            )
+        })
+    };
+    desk.until(talk, "told it is not shared", cut).await;
+    until(
+        "the folder dropped by the computer",
+        || !studio.run(&["folders"]).1.contains(&path(&notes)),
+        || studio.run(&["folders"]),
+    )
+    .await;
+    assert!(!notes.join("tardi.txt").exists());
 }
 
 #[tokio::test(flavor = "multi_thread")]

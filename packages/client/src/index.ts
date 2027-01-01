@@ -117,6 +117,9 @@ export const start = (space: SpaceId, title: string, reach: Reach) =>
 export const say = (conversation: ConversationId, text: string, field: ConversationId | null) =>
 	invoke<MessageId>("say", { conversation, text, field });
 
+/** Writes words that were typed in no field, as those that ask for another try: no draft goes with them. */
+export const retry = (conversation: ConversationId, text: string) => invoke<MessageId>("retry", { conversation, text });
+
 /** Removes what is waiting, or what was refused. */
 export const dismiss = (asked: Asked) => invoke<void>("dismiss", { asked });
 

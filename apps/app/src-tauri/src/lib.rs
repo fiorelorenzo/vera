@@ -110,6 +110,7 @@ pub fn run() {
             door::unwatch,
             door::start,
             door::say,
+            door::retry,
             door::dismiss,
             door::drafts,
             door::set_draft,
@@ -176,6 +177,7 @@ pub fn run() {
             work::dismiss_question,
             work::stop_running,
             work::set_mode,
+            work::set_folder,
             work::open_step,
         ])
         .run(tauri::generate_context!())

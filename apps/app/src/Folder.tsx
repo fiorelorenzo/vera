@@ -1,6 +1,6 @@
 import {
-	type AgentId,
 	type Computer,
+	type ComputerId,
 	type FolderLook,
 	type JobFolder,
 	type Listed,
@@ -12,6 +12,7 @@ import {
 	Button,
 	Dialog,
 	Icon,
+	IconButton,
 	LanguageContext,
 	Menu,
 	type MenuItem,
@@ -20,14 +21,15 @@ import {
 	words,
 } from "@vera/ui";
 import { useContext, useState } from "react";
-import look from "./FolderLine.module.css";
+import look from "./Folder.module.css";
 import { failureOf, failures } from "./failures";
-import { type Choice, folderChoices, named, same } from "./folders";
+import { type Choice, named, same } from "./folders";
 import type { ThisComputerState } from "./ThisComputer";
 
 const all = words({
 	it: {
-		where: "Cartella del lavoro",
+		work: "Lavora in una cartella",
+		drop: "Togli la cartella",
 		copy: "In una copia, torna come commit",
 		direct: "Scrive direttamente qui",
 		new: "Nuova cartella",
@@ -43,9 +45,12 @@ const all = words({
 		inside: "È dentro una cartella già condivisa:",
 		network: "È su un disco di rete: può essere lento o non esserci.",
 		shared: "Cartella condivisa.",
+		refused: "Cartella non condivisa",
+		close: "Chiudi",
 	},
 	en: {
-		where: "Folder of the job",
+		work: "Work in a folder",
+		drop: "Stop using the folder",
 		copy: "In a copy, comes back as commits",
 		direct: "Writes directly here",
 		new: "New folder",
@@ -61,47 +66,37 @@ const all = words({
 		inside: "It is inside a folder that is shared already:",
 		network: "It is on a network disk: it can be slow, or not be there.",
 		shared: "Folder shared.",
+		refused: "Folder not shared",
+		close: "Close",
 	},
 });
 
-/** What this screen needs to say where a job works. */
+/** What a field needs to offer folders to work in. */
 export type Folders = {
 	computers: readonly Computer[];
-	/** The person's jobs, for the folders used lately. */
+	/** The person's conversations, for the folders used lately. */
 	jobs: readonly Listed[];
 	here: ThisComputerState;
 };
 
-/** The folder a job of `agent` would work in, and the choosing of another: nothing with no computer to work on. */
-export function useFolder(folders: Folders | undefined, agent: AgentId | undefined) {
-	const [chosen, setChosen] = useState<{ agent: AgentId | undefined; folder: JobFolder }>();
-	const { choices, proposed } = folders
-		? folderChoices(folders.computers, folders.here.local, folders.jobs, agent)
-		: { choices: [], proposed: undefined };
-	// A choice is for the agent it was made with: another is proposed its own.
-	const picked = chosen?.agent === agent ? chosen?.folder : undefined;
-	const folder = choices.find((choice) => same(picked, choice)) ?? proposed;
-	return {
-		choices,
-		folder,
-		choose: (folder: JobFolder) => setChosen({ agent, folder }),
-	};
-}
-
 /**
- * The folder shown by the field of a new job, which can be changed: those used lately, those computers share and, on
- * the computer's own app, a new one from the system's picker, shared only by a yes there.
+ * The folder button of a message field: nothing is said of folders until the person presses it. Its menu has those used
+ * lately first, then those computers share and, on the computer's own app, a new one from the system's picker, shared
+ * only by a yes here. Nothing with no folder to offer.
  */
-export function FolderLine({
+export function FolderButton({
 	folders,
 	choices,
-	folder,
+	chosen,
 	choose,
+	on,
 }: {
 	folders: Folders;
 	choices: readonly Choice[];
-	folder: Choice;
+	chosen: JobFolder | undefined;
 	choose(folder: JobFolder): void;
+	/** The one computer whose folders can be taken, where the conversation is on one already. */
+	on?: ComputerId | undefined;
 }) {
 	const say = useWords(all);
 	const said = useWords(failures);
@@ -109,12 +104,12 @@ export function FolderLine({
 	const [asked, setAsked] = useState<FolderLook>();
 	const [busy, setBusy] = useState(false);
 	const [refused, setRefused] = useState<string>();
-	const here = folders.here.local?.id;
+	const local = folders.here.local?.id;
+	const here = on === undefined || on === local ? local : undefined;
 	const several = new Set(choices.map((choice) => choice.computer)).size > 1;
 
 	const why = (error: unknown) => (typeof error === "string" && error ? error : said[failureOf(error)]);
 	const pick = async () => {
-		setRefused(undefined);
 		try {
 			const found = await pickFolder(language);
 			if (found) setAsked(found);
@@ -122,13 +117,13 @@ export function FolderLine({
 			setRefused(why(error));
 		}
 	};
-	const share = async (look: FolderLook) => {
+	const share = async (found: FolderLook) => {
 		if (!here) return;
 		setBusy(true);
 		try {
 			await shareFolder(language);
 			await folders.here.readLocal();
-			choose({ computer: here, path: look.path });
+			choose({ computer: here, path: found.path });
 			announce(say.shared);
 		} catch (error) {
 			setRefused(why(error));
@@ -142,27 +137,24 @@ export function FolderLine({
 		label: named(choice.path),
 		detail: several ? `${choice.on} · ${choice.path}` : choice.path,
 		art: <Icon name="folder" />,
-		checked: same(folder, choice),
+		checked: same(chosen, choice),
 		onSelect: () => choose(choice),
 	}));
 	if (here) items.push({ id: "new", label: say.new, art: <Icon name="plus" />, onSelect: pick });
+	if (items.length === 0) return null;
 
 	return (
-		<div className={look.folder}>
+		<>
 			<Menu
-				label={say.where}
+				label={say.work}
 				up
 				items={items}
 				trigger={(button) => (
-					<button type="button" {...button} className={look.chosen} aria-label={`${say.where}: ${folder.path}`}>
+					<button type="button" {...button} className={look.button} aria-label={say.work} title={say.work}>
 						<Icon name="folder" />
-						<span>{several ? `${named(folder.path)} · ${folder.on}` : named(folder.path)}</span>
-						<Icon name="chevron" />
 					</button>
 				)}
 			/>
-			<p className={look.how}>{folder.copy ? say.copy : say.direct}</p>
-			{refused && <Notice tone="warning">{refused}</Notice>}
 			<Dialog open={!!asked} onClose={() => !busy && setAsked(undefined)} title={say.share}>
 				{asked && (
 					<>
@@ -191,6 +183,39 @@ export function FolderLine({
 					</>
 				)}
 			</Dialog>
+			<Dialog open={!!refused} onClose={() => setRefused(undefined)} title={say.refused}>
+				<p className={look.path}>{refused}</p>
+				<div className={look.choice}>
+					<Button data-autofocus onClick={() => setRefused(undefined)}>
+						{say.close}
+					</Button>
+				</div>
+			</Dialog>
+		</>
+	);
+}
+
+/** The folder chosen, over the field, which can be taken away. */
+export function FolderChip({
+	path,
+	copy,
+	computer,
+	onRemove,
+}: {
+	path: string;
+	/** Whether the work is on a copy; not said where it is not known. */
+	copy?: boolean | undefined;
+	/** The computer's name, said when folders of several are offered. */
+	computer?: string | undefined;
+	/** Nothing where the person may only see it. */
+	onRemove?: (() => void) | undefined;
+}) {
+	const say = useWords(all);
+	return (
+		<div className={look.chip} title={copy === undefined ? path : `${path}: ${copy ? say.copy : say.direct}`}>
+			<Icon name="folder" />
+			<span>{computer ? `${named(path)} · ${computer}` : named(path)}</span>
+			{onRemove && <IconButton icon="close" label={`${say.drop} ${named(path)}`} onClick={onRemove} />}
 		</div>
 	);
 }

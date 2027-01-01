@@ -17,7 +17,37 @@ create policy made on job_folder for insert to vera_app with check (
 	account_id = me()
 	and exists (select from conversation c where c.id = conversation_id and c.author_id = me())
 	and exists (select from computer k where k.id = computer_id and k.account_id = me()));
-grant select, insert on job_folder to vera_app;
+create policy changed on job_folder for update to vera_app using (account_id = me()) with check (
+	account_id = me()
+	and exists (select from computer k where k.id = computer_id and k.account_id = me()));
+create policy gone on job_folder for delete to vera_app using (account_id = me());
+grant select, insert, delete on job_folder to vera_app;
+grant update (computer_id, path) on job_folder to vera_app;
+
+-- A folder chosen or taken away after the conversation began holds from its next words: its computer is told, and the
+-- devices of its author list it anew.
+create function tell_job_folder() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+	talk uuid;
+	it conversation%rowtype;
+begin
+	if tg_op = 'DELETE' then
+		talk := old.conversation_id;
+	else
+		talk := new.conversation_id;
+	end if;
+	select * into it from conversation where id = talk;
+	if it.id is not null then
+		if it.computer_id is not null then
+			perform pg_notify('vera', format('folder %s %s', it.computer_id, it.id));
+		end if;
+		perform pg_notify('vera', format('conversation %s %s', it.space_id, it.id));
+	end if;
+	return null;
+end $$;
+revoke execute on function tell_job_folder() from public;
+create trigger folder_told after insert or update or delete on job_folder
+	for each row execute function tell_job_folder();
 
 -- A folder its person took back in the app, which the computer that shares it has not dropped yet. The computer is told
 -- while it is on, or at its next connection; the row goes once what it says of itself no longer lists the folder.

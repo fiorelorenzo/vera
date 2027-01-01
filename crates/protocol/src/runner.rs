@@ -81,6 +81,12 @@ pub enum FromRunner {
 pub enum ToRunner {
     /// Folders the person took back in the app: the computer drops them.
     Unshare { folders: Vec<String> },
+    /// The folder chosen for a conversation changed: it holds from the next words, as in `Hold`.
+    Folder {
+        conversation: ConversationId,
+        lease: i64,
+        folder: Option<String>,
+    },
     /// Every conversation this computer has, at the start of each connection. Any other the runner knows is not its
     /// own any more.
     Welcome {
@@ -117,6 +123,8 @@ pub enum ToRunner {
         /// The one of the action of the person, or of their message: the same order again carries the same.
         order: ActionId,
         what: Order,
+        /// The folder of the conversation now, as in `Hold`: words never run in one it has left.
+        folder: Option<String>,
     },
     /// Every report up to `seq` is applied.
     Ack {

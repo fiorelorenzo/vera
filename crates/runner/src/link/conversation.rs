@@ -57,10 +57,17 @@ pub(super) enum In {
     Held(Hold),
     /// It is not any more.
     Lost,
+    /// The folder chosen for it changed.
+    Folder {
+        lease: i64,
+        folder: Option<String>,
+    },
     Order {
         lease: i64,
         order: ActionId,
         what: Order,
+        /// The folder of the conversation as the order left the server.
+        folder: Option<String>,
     },
     Ack {
         lease: i64,
@@ -254,8 +261,24 @@ impl Conversation {
         match got {
             In::Accounts(accounts) => self.accounts(accounts, waiting).await,
             In::Held(hold) => self.held(hold).await,
+            // Words from now on run there: the job that differs replaces the one that is open.
+            In::Folder { lease, folder } => {
+                if lease == self.book.lease {
+                    self.take_folder(folder).await;
+                }
+            }
             In::Lost => self.lost().await,
-            In::Order { lease, order, what } => self.order(lease, order, what, waiting).await,
+            In::Order {
+                lease,
+                order,
+                what,
+                folder,
+            } => {
+                if lease == self.book.lease {
+                    self.take_folder(folder).await;
+                }
+                self.order(lease, order, what, waiting).await;
+            }
             In::Ack { lease, seq } => {
                 if lease == self.book.lease {
                     self.book.confirm(seq);
@@ -279,6 +302,19 @@ impl Conversation {
             In::Happened(event) => self.happened(event).await,
             In::Close => {}
         }
+    }
+
+    /// The folder of the conversation from now on. What was asked for in the one it leaves does not hold in another:
+    /// the work that waits for an answer ends there, and its cards are withdrawn.
+    async fn take_folder(&mut self, folder: Option<String>) {
+        let folder = folder.map(PathBuf::from);
+        if folder == self.folder {
+            return;
+        }
+        if !self.book.requests.is_empty() {
+            self.stop().await;
+        }
+        self.folder = folder;
     }
 
     async fn held(&mut self, hold: Hold) {
@@ -1035,6 +1071,9 @@ impl Conversation {
 
     /// Something is asked: the same as a request left from before, or a new one.
     async fn asked(&mut self, live: String, tool: Option<String>, print: String, ask: Ask) {
+        // The same call in another folder is another request: a yes given for one never covers it.
+        let folder = self.folder.as_deref().unwrap_or(Path::new(""));
+        let print = format!("{}\n{print}", folder.display());
         let question = matches!(ask, Ask::Question { .. });
         let left = self
             .book

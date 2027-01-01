@@ -60,6 +60,8 @@ const WORDS = {
 		disk: (free, need) => `Il disco è quasi pieno: liberi ${free} GB, ne servono ${need}.`,
 		port: (port) => `La porta ${port} è già usata da un altro programma: scegline un'altra con --port.`,
 		installed: "Vera è già installata: per aggiornarla usa `update`.",
+		foreign: (folder) =>
+			`In ${folder} c'è già qualcosa che non ha messo Vera, e non lo tocco: scegli un'altra cartella con --programs o --data.`,
 		notInstalled: "Vera non è installata.",
 		plan: (data, programs) =>
 			`Installo Vera per te sola/o, senza password di amministratore.\n  Dati:      ${data}\n  Programmi: ${programs}\nLa prima volta compilo tutto: ci vogliono diversi minuti.`,
@@ -90,6 +92,8 @@ const WORDS = {
 		low: "Il disco è quasi pieno: Vera può smettere di salvare. Libera spazio.",
 		stopped: (why) => `Mi sono fermato, quello che c'era funziona come prima: ${why}`,
 		copyFailed: "La copia di oggi del database non è riuscita.",
+		copiesHold:
+			"le copie si aprono con secrets/master.keys, che sta nella stessa cartella: chi ha la cartella ha tutto",
 		copied: (file) => `Copia del database: ${file}`,
 		restoredFrom: (file) => `Database ripristinato da ${file}.`,
 		report: (file) => `Log raccolti in ${file}. Guardali prima di mandarli.`,
@@ -102,6 +106,8 @@ const WORDS = {
 		disk: (free, need) => `The disk is almost full: ${free} GB free, ${need} needed.`,
 		port: (port) => `Port ${port} is used by another program: choose another with --port.`,
 		installed: "Vera is installed already: update it with `update`.",
+		foreign: (folder) =>
+			`${folder} holds something Vera did not put there, and it is left alone: choose another folder with --programs or --data.`,
 		notInstalled: "Vera is not installed.",
 		plan: (data, programs) =>
 			`I install Vera for you alone, with no administrator password.\n  Data:     ${data}\n  Programs: ${programs}\nThe first time everything is compiled: it takes several minutes.`,
@@ -133,6 +139,7 @@ const WORDS = {
 		low: "The disk is almost full: Vera may stop saving. Free some room.",
 		stopped: (why) => `I stopped, and what was there works as before: ${why}`,
 		copyFailed: "Today's copy of the database did not work.",
+		copiesHold: "the copies open with secrets/master.keys, kept in the same folder: whoever has the folder has all",
 		copied: (file) => `Copy of the database: ${file}`,
 		restoredFrom: (file) => `Database restored from ${file}.`,
 		report: (file) => `Logs gathered in ${file}. Read them before you send them.`,
@@ -166,6 +173,17 @@ const write = (file, text, mode = 0o600) => {
 	fs.writeFileSync(file, text, { mode });
 	fs.chmodSync(file, mode);
 };
+/** What marks a folder of programs as made here, which alone may be deleted. */
+const MADE = ".made-by-vera";
+/** Whether `folder` can be written over or deleted: it is not there, holds nothing, or holds `mark`. */
+function ours(folder, mark) {
+	const found = fs.lstatSync(folder, { throwIfNoEntry: false });
+	if (!found) return true;
+	if (!found.isDirectory()) return false;
+	return fs.readdirSync(folder).every((one) => one === ".DS_Store") || exists(path.join(folder, mark));
+}
+/** Every folder of programs of an install: the one in use, the one being built and the one before. */
+const programFolders = (cfg) => [cfg.programs, `${cfg.programs}.next`, `${cfg.programs}.previous`];
 const freeBytes = (folder) => {
 	let at = folder;
 	while (!exists(at)) at = path.dirname(at);
@@ -262,7 +280,10 @@ function scripts(cfg) {
 		exported({ VERA_ACCOUNTS_SECRET: secrets(cfg).accounts, VERA_ACCOUNTS_PORT: cfg.ports.accounts }),
 	);
 
-	const sh = (name, text) => write(bin(name), `#!/bin/sh\n${text}`, 0o755);
+	// Beside the data, read by its person alone: no script holds a password.
+	const pgpass = path.join(cfg.data, "secrets/pgpass");
+	write(pgpass, `127.0.0.1:${cfg.ports.postgres}:*:postgres:${secrets(cfg).postgres}\n`);
+	const sh = (name, text) => write(bin(name), `#!/bin/sh\n${text}`, 0o700);
 	// A fast stop on a signal: by default Postgres waits for every client to leave.
 	sh(
 		"postgres.sh",
@@ -281,7 +302,7 @@ exit $status
 . ${quoted(env("server"))}
 set +a
 until ${quoted(pg(cfg, "pg_isready"))} -q -U postgres -h 127.0.0.1 -p ${cfg.ports.postgres}; do sleep 1; done
-exec ${quoted(bin("vera-server"))} serve --listen 127.0.0.1:${cfg.ports.server}
+exec ${quoted(bin("vera-server"))} serve --listen 127.0.0.1:${cfg.ports.server} --listen '[::1]:${cfg.ports.server}'
 `,
 	);
 	sh(
@@ -307,7 +328,7 @@ done
 mkdir -p "$data/backups"
 today="$data/backups/vera-$(date +%Y-%m-%d).dump"
 if [ ! -f "$today" ] || [ "$1" = now ]; then
-	export PGPASSWORD=${quoted(secrets(cfg).postgres)}
+	export PGPASSFILE=${quoted(pgpass)}
 	until ${quoted(pg(cfg, "pg_isready"))} -q -U postgres -h 127.0.0.1 -p ${cfg.ports.postgres}; do sleep 1; done
 	if ${quoted(pg(cfg, "pg_dump"))} -Fc -h 127.0.0.1 -p ${cfg.ports.postgres} -U postgres -f "$today.part" vera && mv -f "$today.part" "$today"; then
 		:
@@ -324,7 +345,7 @@ ls "$data/backups" | grep '^vera-[0-9-]*\\.dump$' | sort -r | tail -n +8 | while
 	write(
 		path.join(cfg.programs, "vera"),
 		`#!/bin/sh\nexec ${quoted(process.execPath)} ${quoted(path.join(cfg.programs, "tools/vera.mjs"))} "$@" --data ${quoted(cfg.data)}\n`,
-		0o755,
+		0o700,
 	);
 }
 
@@ -520,8 +541,10 @@ async function postgres(cfg, stage) {
 /** Builds everything from the sources into `stage`, laid out as the programs folder. */
 async function build(cfg, stage) {
 	const at = { cwd: cfg.source };
+	if (!ours(stage, MADE)) throw new Stop(say.foreign(stage));
 	remove(stage);
 	fs.mkdirSync(path.join(stage, "bin"), { recursive: true });
+	write(path.join(stage, MADE), "");
 	run("pnpm", ["install", "--frozen-lockfile"], at);
 	run("cargo", ["build", "--release", "--locked", "-p", "vera-server", "-p", "vera-runner"], at);
 	const target = JSON.parse(
@@ -638,10 +661,14 @@ async function install(cfg, options) {
 	if (cfg.unfinished) await stopAll(cfg);
 	for (const port of Object.values(cfg.ports))
 		for (const host of ["127.0.0.1", "::1"]) if (!(await portFree(port, host))) throw new Stop(say.port(port));
+	// Nothing Vera did not make is written over, now or deleted later.
+	for (const folder of programFolders(cfg)) if (!ours(folder, MADE)) throw new Stop(say.foreign(folder));
+	if (!ours(cfg.data, "install.json")) throw new Stop(say.foreign(cfg.data));
 	console.log(say.plan(cfg.data, cfg.programs));
 	if (!options.yes && !say.yes.test(await ask(say.proceed))) return;
 	fs.mkdirSync(cfg.data, { recursive: true, mode: 0o700 });
 	fs.chmodSync(cfg.data, 0o700);
+	keepConfig(cfg, { unfinished: true });
 	fs.mkdirSync(path.join(cfg.data, "logs"), { recursive: true });
 
 	console.log(say.step(say.build));
@@ -650,7 +677,6 @@ async function install(cfg, options) {
 	remove(cfg.programs);
 	fs.mkdirSync(path.dirname(cfg.programs), { recursive: true });
 	fs.renameSync(stage, cfg.programs);
-	keepConfig(cfg, { unfinished: true });
 
 	console.log(say.step(say.postgres));
 	database(cfg);
@@ -721,6 +747,7 @@ async function update(cfg) {
 	clone(path.join(cfg.data, "secrets"), path.join(before(cfg), "secrets"));
 	write(marker(cfg), JSON.stringify({ copied: true }));
 	const previous = `${cfg.programs}.previous`;
+	if (!ours(previous, MADE)) throw new Stop(say.foreign(previous));
 	remove(previous);
 	fs.renameSync(cfg.programs, previous);
 	fs.renameSync(stage, cfg.programs);
@@ -763,7 +790,9 @@ function forgetKeychain(cfg) {
 }
 
 async function removeAll(cfg, options) {
-	if (!cfg.installed && !exists(cfg.programs)) throw new Stop(say.notInstalled);
+	// Only where an install wrote what it is: a data folder given by mistake is not deleted.
+	if (!exists(path.join(cfg.data, "install.json")) || (!cfg.installed && !exists(cfg.programs)))
+		throw new Stop(say.notInstalled);
 	let keep = options["keep-conversations"] ? true : options["delete-everything"] ? false : undefined;
 	if (keep === undefined) {
 		const answer = process.stdin.isTTY ? await ask(say.keep) : "";
@@ -792,7 +821,10 @@ async function removeAll(cfg, options) {
 		"/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
 	if (exists(appBundle(cfg))) ok(register, ["-u", appBundle(cfg)]);
 	process.chdir(HOME);
-	for (const folder of [cfg.programs, `${cfg.programs}.next`, `${cfg.programs}.previous`]) remove(folder);
+	for (const folder of programFolders(cfg)) {
+		if (ours(folder, MADE)) remove(folder);
+		else console.error(say.foreign(folder));
+	}
 	if (keep) {
 		for (const what of ["runner", "app", "logs", "before-update", "invitation.url", MARKER])
 			remove(path.join(cfg.data, what));
@@ -837,7 +869,7 @@ async function report(cfg, logs) {
 				.filter((f) => f.endsWith(".dump"))
 				.sort()
 		: [];
-	lines.push(`backups: ${backups.length}, last ${backups.at(-1) ?? "none"}`);
+	lines.push(`backups: ${backups.length}, last ${backups.at(-1) ?? "none"}; ${say.copiesHold}`);
 	if (exists(marker(cfg))) lines.push(say.half);
 	if (!logs) return lines;
 	const files = [

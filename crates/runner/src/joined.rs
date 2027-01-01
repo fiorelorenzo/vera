@@ -171,10 +171,10 @@ async fn probe(omp: &Path, data: &Data) -> anyhow::Result<Option<Missing>> {
 
 /// Says a step to the app.
 fn step(step: &Joining) {
-    println!(
-        "{}",
-        serde_json::to_string(step).expect("a step can be written as JSON")
-    );
+    use std::io::Write;
+    let said = serde_json::to_string(step).expect("a step can be written as JSON");
+    // The app that reads this may be gone: the computer goes on without being heard.
+    let _ = writeln!(std::io::stdout(), "{said}");
 }
 
 /// The omp of the runner's own, downloaded with its progress said on a line of the terminal, or step by step to the app.

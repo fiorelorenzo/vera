@@ -169,6 +169,17 @@ pub async fn say(
     said.map_err(|error| Problem::from(&error))
 }
 
+/// Words that were typed in no field, so that no draft goes with them.
+#[tauri::command]
+pub async fn retry(
+    door: State<'_, Door>,
+    conversation: ConversationId,
+    text: String,
+) -> Result<MessageId, Problem> {
+    let said = door.device().await?.retry(conversation, text).await;
+    said.map_err(|error| Problem::from(&error))
+}
+
 #[tauri::command]
 pub async fn dismiss(door: State<'_, Door>, asked: Asked) -> Result<(), Problem> {
     let done = door.device().await?.dismiss(asked).await;

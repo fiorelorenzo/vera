@@ -243,10 +243,11 @@ impl Database {
         &self,
         runner: Runner,
         skip: &(dyn Fn(ConversationId, ActionId) -> bool + Sync),
-    ) -> Result<Vec<(ConversationId, i64, ActionId, Order)>> {
+    ) -> Result<Vec<(ConversationId, i64, ActionId, Option<String>, Order)>> {
         let mut tx = self.seen_by(runner.account).await?;
-        let rows: Vec<(Uuid, Uuid, i64)> = sqlx::query_as(
-            "select k.conversation_id, coalesce(k.resent, k.id), c.lease
+        let rows: Vec<(Uuid, Uuid, i64, Option<String>)> = sqlx::query_as(
+            "select k.conversation_id, coalesce(k.resent, k.id), c.lease,
+                 (select f.path from job_folder f where f.conversation_id = c.id)
              from command k join conversation c on c.id = k.conversation_id
              where not k.done and c.computer_id = $1 and c.author_id = me()
                  and not limited(c.agent_id, c.space_id)
@@ -256,7 +257,7 @@ impl Database {
         .fetch_all(&mut *tx)
         .await?;
         let mut orders = Vec::new();
-        for (conversation, id, lease) in rows {
+        for (conversation, id, lease, folder) in rows {
             let (conversation, id) = (ConversationId(conversation), ActionId(id));
             if skip(conversation, id) {
                 continue;
@@ -272,7 +273,7 @@ impl Database {
             .fetch_optional(&mut *tx)
             .await?;
             if let Some(Some(what)) = what {
-                orders.push((conversation, lease, id, parsed(&what)?));
+                orders.push((conversation, lease, id, folder, parsed(&what)?));
                 if orders.len() as i64 == ORDERS {
                     break;
                 }

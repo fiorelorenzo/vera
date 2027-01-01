@@ -265,6 +265,16 @@ impl Device {
             .await
     }
 
+    /// Writes what was not typed in any field, as the words that ask for another try: no draft is touched.
+    pub async fn retry(
+        &self,
+        conversation: ConversationId,
+        text: String,
+    ) -> Result<MessageId, Error> {
+        self.ask(|reply| Command::Retry(conversation, text, reply))
+            .await
+    }
+
     /// Everything that was begun and not sent.
     pub async fn drafts(&self) -> Result<Vec<Draft>, Error> {
         self.ask(Command::Drafts).await
@@ -396,6 +406,22 @@ impl Device {
                 action,
                 mode,
                 after: 0,
+            }
+        })
+        .await
+    }
+
+    /// Chooses where the agent of a conversation works from its next words; with none, the computer's usual folder.
+    pub async fn set_folder(
+        &self,
+        conversation: ConversationId,
+        folder: Option<JobFolder>,
+    ) -> Result<(), Error> {
+        self.act(conversation, move |conversation, action| {
+            FromDevice::SetFolder {
+                conversation,
+                action,
+                folder: folder.clone(),
             }
         })
         .await

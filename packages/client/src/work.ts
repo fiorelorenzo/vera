@@ -156,6 +156,10 @@ export const dismissQuestion = (conversation: ConversationId, request: RequestId
 /** Changes how much the agent of a conversation does before it asks, from its next call. */
 export const setMode = (conversation: ConversationId, mode: Mode) => invoke<void>("set_mode", { conversation, mode });
 
+/** Where the agent works from its next words: a folder of the computer that has the conversation, or its usual one. */
+export const setFolder = (conversation: ConversationId, folder: JobFolder | null) =>
+	invoke<void>("set_folder", { conversation, folder });
+
 /** Stops one thing that runs behind. */
 export const stopRunning = (conversation: ConversationId, running: string) =>
 	invoke<void>("stop_running", { conversation, running });

@@ -146,6 +146,16 @@ pub async fn set_mode(
 }
 
 #[tauri::command]
+pub async fn set_folder(
+    door: State<'_, Door>,
+    conversation: ConversationId,
+    folder: Option<JobFolder>,
+) -> Result<(), Problem> {
+    let done = door.device().await?.set_folder(conversation, folder).await;
+    done.map_err(|error| Problem::from(&error))
+}
+
+#[tauri::command]
 pub async fn stop_running(
     door: State<'_, Door>,
     conversation: ConversationId,
