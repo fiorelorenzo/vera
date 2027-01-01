@@ -1203,7 +1203,11 @@ async function main() {
 	if (!commands[command]) return console.log(HELP);
 	// The installed copy builds with the installer of the sources, which knows what they are, and ends as it does.
 	const sources = path.join(cfg.source, "scripts/mac/vera.mjs");
-	if ((command === "update" || command === "install") && fileURLToPath(import.meta.url) !== sources && exists(sources)) {
+	if (
+		(command === "update" || command === "install") &&
+		fileURLToPath(import.meta.url) !== sources &&
+		exists(sources)
+	) {
 		const ran = spawnSync(process.execPath, [sources, ...process.argv.slice(2)], { stdio: "inherit" });
 		process.exitCode = ran.status ?? 1;
 		return;
