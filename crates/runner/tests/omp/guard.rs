@@ -402,7 +402,14 @@ async fn words_are_not_lost_or_doubled_when_the_process_dies_before_the_answer()
         let told = world.last_asked();
         let times = told.iter().filter(|m| m.ends_with(words)).count();
         assert_eq!(times, 1, "{words:?} in {told:#?}");
-        assert!(engine.is_idle(person, conversation).await.unwrap());
+        // The end is told before omp has put everything away.
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            while !engine.is_idle(person, conversation).await.unwrap() {
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .expect("at rest after its end");
     }
     engine.shutdown().await;
 }
