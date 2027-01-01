@@ -159,9 +159,15 @@ impl Data {
         self.0.join(MARK).is_file()
     }
 
-    /// The runner's own copy of itself: what its service runs.
+    /// The runner's own copy of itself: what its service runs. On a Mac the system names a service by its program, so
+    /// it is called as the product.
     pub fn program(&self) -> PathBuf {
-        self.0.join("bin").join("vera-runner")
+        let name = if cfg!(target_os = "macos") {
+            "Vera"
+        } else {
+            "vera-runner"
+        };
+        self.0.join("bin").join(name)
     }
 
     /// Where the service writes what the runner says.

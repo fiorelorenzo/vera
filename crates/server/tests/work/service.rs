@@ -330,7 +330,11 @@ async fn the_service_runs_comes_back_updates_itself_and_leaves_nothing() {
 
     let work = studio.home.0.join("Vera");
     let data = studio.data.0.clone();
-    let installed = data.join("bin/vera-runner");
+    let installed = data.join("bin").join(if cfg!(target_os = "macos") {
+        "Vera"
+    } else {
+        "vera-runner"
+    });
     let log = || std::fs::read_to_string(data.join("log/runner.log")).unwrap_or_default();
     assert!(
         data.join("omp")

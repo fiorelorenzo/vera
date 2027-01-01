@@ -16,6 +16,9 @@ use tauri::webview::PageLoadEvent;
 use tauri_plugin_deep_link::DeepLinkExt;
 use vera_protocol::About;
 
+#[cfg(all(desktop, unix))]
+mod services;
+
 use door::Door;
 use keychain::Keychain;
 
@@ -50,6 +53,12 @@ fn arrived(app: &tauri::AppHandle, links: Vec<tauri::Url>) {
             gate.link(link.as_str()).await;
         }
     });
+}
+
+/// `Vera services`, which keeps an install of everything on one machine running: the exit code.
+#[cfg(all(desktop, unix))]
+pub fn services(arguments: &[String]) -> i32 {
+    services::run(arguments)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
