@@ -19,6 +19,8 @@ mod ends;
 mod faults;
 mod flow;
 mod join;
+#[cfg(unix)]
+mod killed;
 mod refused;
 #[cfg(unix)]
 mod service;

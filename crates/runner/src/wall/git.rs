@@ -18,7 +18,7 @@ use std::{
     time::Duration,
 };
 use tokio::{process::Command, time::timeout};
-use vera_omp::Later;
+use vera_omp::{Later, leftovers};
 
 pub(super) const GIT: &str = "/usr/bin/git";
 /// The most a job's commits may weigh on their way back.
@@ -281,6 +281,8 @@ pub(super) struct Copy {
     /// Beside it, where the job does not write.
     record: PathBuf,
     kept: Kept,
+    /// The git folder of the repository.
+    common: PathBuf,
     /// The folders of objects of the repository, which the job reads.
     pub shared: Vec<PathBuf>,
 }
@@ -319,7 +321,21 @@ impl Copy {
                 }
                 let base = ask(repository, &["rev-parse", "--verify", "HEAD^{commit}"]).await?;
                 let format = ask(repository, &["rev-parse", "--show-object-format"]).await?;
-                lay_out(&at, &common, &shared, branch, &base, &format)?;
+                // Laid out where no wall lets a job write, and put in place whole.
+                let laying = conversation.join("copy.laying");
+                match std::fs::remove_dir_all(&laying) {
+                    Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                        return Err(error.into());
+                    }
+                    _ => {}
+                }
+                lay_out(&laying, &common, &shared, branch, &base, &format)?;
+                // What is there with no record of it may hold work that was never returned: it is kept aside.
+                if at.symlink_metadata().is_ok() {
+                    let aside = format!("copy-left-{}", uuid::Uuid::new_v4().simple());
+                    std::fs::rename(&at, conversation.join(aside))?;
+                }
+                std::fs::rename(laying, &at)?;
                 let watched = configured(repository, &[repository.join(".git")], home).await;
                 let kept = Kept {
                     from: Some(repository.to_owned()),
@@ -337,11 +353,14 @@ impl Copy {
         if !at.symlink_metadata().is_ok_and(|m| m.is_dir()) {
             return Err(wrong("the copy of the repository is gone"));
         }
+        // No process of the job is at work here yet.
+        leftovers::locks(&at);
         Ok(Self {
             repository: repository.to_owned(),
             at,
             record,
             kept,
+            common,
             shared,
         })
     }
@@ -387,6 +406,10 @@ impl Copy {
             .and_then(Path::file_name)
             .unwrap_or_default()
             .to_string_lossy();
+        // What a runner killed in the middle of this left in the repository: both are names of this copy alone.
+        let _ = std::fs::remove_dir_all(self.common.join("refs/vera").join(&*conversation));
+        let branch = format!("refs/heads/{}.lock", self.kept.branch);
+        let _ = std::fs::remove_file(self.common.join(branch));
         let incoming = format!("refs/vera/{conversation}/{name}");
         let mut fetch = outside(&self.repository);
         fetch
@@ -511,9 +534,7 @@ fn own_copy(repository: &Path, conversation: &Path, at: &Path, record: &Path) ->
 }
 
 fn write(record: &Path, kept: &impl Serialize) -> Result<(), Error> {
-    let whole = record.with_extension("tmp");
-    std::fs::write(&whole, serde_json::to_vec(kept).map_err(wrong)?)?;
-    std::fs::rename(whole, record)?;
+    leftovers::keep(record, &serde_json::to_vec(kept).map_err(wrong)?)?;
     Ok(())
 }
 
@@ -560,15 +581,18 @@ fn lay_out(
         .first()
         .and_then(|p| p.to_str())
         .ok_or_else(|| wrong("the path of the repository cannot be written"))?;
-    std::fs::write(
-        git.join("objects/info/alternates"),
-        format!("{alternates}\n"),
+    leftovers::keep(
+        &git.join("objects/info/alternates"),
+        format!("{alternates}\n").as_bytes(),
     )?;
-    std::fs::write(&head, format!("{base}\n"))?;
-    std::fs::write(git.join("HEAD"), format!("ref: refs/heads/{branch}\n"))?;
+    leftovers::keep(&head, format!("{base}\n").as_bytes())?;
+    leftovers::keep(
+        &git.join("HEAD"),
+        format!("ref: refs/heads/{branch}\n").as_bytes(),
+    )?;
     // A shallow repository says where its history stops.
     if let Ok(shallow) = std::fs::read(common.join("shallow")) {
-        std::fs::write(git.join("shallow"), shallow)?;
+        leftovers::keep(&git.join("shallow"), &shallow)?;
     }
     let config = match format {
         "sha1" => {
@@ -579,7 +603,7 @@ fn lay_out(
             "[core]\n\trepositoryformatversion = 1\n\tbare = false\n\tlogallrefupdates = true\n[extensions]\n\tobjectformat = {other}\n"
         ),
     };
-    std::fs::write(git.join("config"), config)?;
+    leftovers::keep(&git.join("config"), config.as_bytes())?;
     Ok(())
 }
 
@@ -689,6 +713,47 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn what_a_kill_leaves_of_a_copy_does_not_stop_the_next_job() {
+        let root = std::env::temp_dir().join(format!("vera-left-{}", uuid::Uuid::new_v4()));
+        let (person, conversation) = (root.join("person"), root.join("c"));
+        for folder in [&person, &conversation] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        run(&person, &["init", "-q", "-b", "main"]).await;
+        run(&person, &["commit", "-q", "--allow-empty", "-m", "first"]).await;
+        // A copy with no record of it, as an older runner cut while laying one out left it, or one with work in it.
+        std::fs::create_dir_all(conversation.join("copy/.git/objects")).unwrap();
+        std::fs::write(conversation.join("copy/half"), "ha").unwrap();
+        let copy = Copy::of(&person, &conversation, "vera/one", None)
+            .await
+            .unwrap();
+        assert!(!copy.at.join("half").exists());
+        let kept = std::fs::read_dir(&conversation).unwrap().flatten();
+        assert!(
+            kept.into_iter()
+                .any(|entry| std::fs::read(entry.path().join("half")).is_ok_and(|b| b == b"ha")),
+            "what was there is gone"
+        );
+        // Killed while git worked in it: its locks stay, and no git of the job can run again.
+        let locks = [
+            "index.lock",
+            "HEAD.lock",
+            "config.lock",
+            "refs/heads/vera/one.lock",
+        ];
+        for lock in locks {
+            std::fs::write(copy.at.join(".git").join(lock), "").unwrap();
+        }
+        let copy = Copy::of(&person, &conversation, "vera/one", None)
+            .await
+            .unwrap();
+        for lock in locks {
+            assert!(!copy.at.join(".git").join(lock).exists(), "{lock}");
+        }
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[tokio::test]
     async fn a_bundle_moves_only_the_branch_of_its_job() {
         let root = std::env::temp_dir().join(format!("vera-bundle-{}", uuid::Uuid::new_v4()));
         let (person, job, conversation) = (root.join("person"), root.join("job"), root.join("c"));
@@ -718,6 +783,9 @@ mod tests {
             ],
         )
         .await;
+        let left = person.join(".git/refs/heads/vera");
+        std::fs::create_dir_all(&left).unwrap();
+        std::fs::write(left.join("one.lock"), "").unwrap();
         let (commit, _) = copy.receive(&bundle).await.unwrap().unwrap();
         assert_eq!(run(&person, &["rev-parse", "main"]).await, main);
         assert_eq!(run(&person, &["rev-parse", "vera/one"]).await, commit);

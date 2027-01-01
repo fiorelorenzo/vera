@@ -4,7 +4,7 @@
 use super::{Models, Unusable};
 use crate::{
     App,
-    accounts::{Fail, LATER, Signed, UNKNOWN},
+    accounts::{Fail, LATER, SIGNED_OUT, Signed, UNKNOWN},
 };
 use axum::{
     Json,
@@ -306,7 +306,12 @@ pub async fn token(
         }));
     }
     let things: Vec<_> = providers.iter().cloned().map(Thing::Provider).collect();
-    let (id, token) = app.db.give_token(me.account, &things, TOKEN_LASTS).await?;
+    // Signed out since the request came in: as a request without a session.
+    let (id, token) = app
+        .db
+        .give_token(me.account, me.id, &things, TOKEN_LASTS)
+        .await?
+        .ok_or(SIGNED_OUT)?;
     Ok(Json(Token {
         id: Some(id.0),
         token: Some(token.expose().to_owned()),
