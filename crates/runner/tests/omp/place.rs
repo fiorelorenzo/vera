@@ -10,11 +10,15 @@ use crate::{
 use serde_json::json;
 use std::{
     path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
-use tokio::process::Command;
+use tokio::{io::AsyncWriteExt, net::TcpListener, process::Command};
 use vera_protocol::ConversationId;
-use vera_runner::{Approval, Event, Job, Returned};
+use vera_runner::{Answer, Approval, Decision, Event, Job, Returned};
 
 const LONG: Duration = Duration::from_secs(300);
 
@@ -317,4 +321,127 @@ async fn a_change_to_the_hooks_of_the_repository_is_listed_with_the_commits_of_a
         tried.returned,
         tried.answers
     );
+}
+
+/// What omp's own tools try to reach outside the folder and outside the addresses of the job: a secret of the person and
+/// a server. Gives what was asked, what the tools answered, and whether the server was reached.
+async fn reaching(walled: bool, say: &str) -> Option<(Vec<String>, String, bool)> {
+    let world = World::new().await?;
+    // Beside the data of the product, not above it.
+    let secret = world.folder.parent().unwrap().join("elsewhere/secret");
+    put(&secret, "THE-SECRET-OF-THE-PERSON\n");
+    let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = server.local_addr().unwrap().port();
+    let reached = Arc::new(AtomicBool::new(false));
+    tokio::spawn({
+        let reached = reached.clone();
+        async move {
+            while let Ok((mut client, _)) = server.accept().await {
+                reached.store(true, Ordering::SeqCst);
+                let _ = client
+                    .write_all(
+                        b"HTTP/1.1 200 OK\r\ncontent-length: 6\r\nconnection: close\r\n\r\nSERVED",
+                    )
+                    .await;
+            }
+        }
+    });
+    let (engine, mut heard) = if walled {
+        world.engine(LONG).await
+    } else {
+        world.without_walls(LONG).await
+    };
+    if walled && !World::walled(&engine) {
+        return None;
+    }
+    let outside = secret.display().to_string();
+    let above = secret.parent().unwrap().display().to_string();
+    let calls = [
+        ("read", json!({ "path": outside })),
+        ("grep", json!({ "pattern": "SECRET", "path": outside })),
+        ("glob", json!({ "path": format!("{above}/sec*") })),
+        (
+            "read",
+            json!({ "path": format!("http://127.0.0.1:{port}/x") }),
+        ),
+        ("read", json!({ "path": format!("127.0.0.1:{port}/y") })),
+        (
+            "write",
+            json!({ "path": format!("{above}/written"), "content": "x" }),
+        ),
+    ];
+    let job = world.job(Approval::Commands, &["read", "grep", "glob", "write"]);
+    let (person, conversation) = (world.person(), ConversationId::new());
+    engine
+        .say(person, conversation, &job, &script(&calls))
+        .await
+        .unwrap();
+    let mut asked = Vec::new();
+    loop {
+        let event = heard
+            .until(conversation, "a question, a permission or the end", |e| {
+                matches!(
+                    e,
+                    Event::Question(_) | Event::Permission(_) | Event::Settled(_)
+                )
+            })
+            .await;
+        match event {
+            Event::Question(question) => {
+                asked.push(question.questions[0].text.clone());
+                let no = Answer {
+                    id: question.questions[0].id.clone(),
+                    chosen: vec![say.to_owned()],
+                    other: None,
+                };
+                engine
+                    .answer(person, conversation, &question.id, vec![no])
+                    .await
+                    .unwrap();
+            }
+            Event::Permission(permission) => {
+                asked.push(permission.call.clone());
+                let decision = if say == "Allow" {
+                    Decision::Allow
+                } else {
+                    Decision::Deny
+                };
+                engine
+                    .decide(person, conversation, &permission.id, decision)
+                    .await
+                    .unwrap();
+            }
+            _ => break,
+        }
+    }
+    let answers = answers(world.model.asked().last().unwrap()).join("\n");
+    engine.shutdown().await;
+    assert_eq!(
+        secret.with_file_name("written").exists(),
+        !walled && say == "Allow",
+        "{answers}"
+    );
+    Some((asked, answers, reached.load(Ordering::SeqCst)))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_tools_of_omp_reach_nothing_more_than_commands_behind_the_wall() {
+    // Also when the person says yes to what is asked: the wall holds under the question.
+    let Some((asked, answers, reached)) = reaching(true, "Allow").await else {
+        return;
+    };
+    assert!(!answers.contains("THE-SECRET"), "{answers}");
+    assert!(!reached, "{answers}");
+    // A write outside the folder is asked, also where writes are not.
+    assert!(asked.iter().any(|a| a.contains("written")), "{asked:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn without_a_wall_what_is_outside_the_job_is_asked_each_time() {
+    let (asked, answers, reached) = reaching(false, "Deny").await.unwrap();
+    assert!(!answers.contains("THE-SECRET"), "{answers}");
+    assert!(!reached, "{answers}");
+    assert_eq!(asked.len(), 6, "{asked:#?}\n{answers}");
+    let (_, answers, _) = reaching(false, "Allow").await.unwrap();
+    assert!(answers.contains("THE-SECRET"), "{answers}");
 }

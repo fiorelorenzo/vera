@@ -258,6 +258,31 @@ export default function vera(omp: Host) {
 			why = `Where this leads could not be checked: ${error}`;
 		}
 		if (why) return { block: true, reason: why };
+		// What omp lets through without asking and no wall holds is asked here: with a wall, a write outside the folder;
+		// without one, anything outside the folder and any address. Writes without a wall omp asks itself.
+		const writes = WRITING.includes(event.toolName);
+		const unasked = writes ? config.walled && config.approval !== "always-ask" : !config.walled;
+		// A write to an address is omp's to ask and the wall's to hold: here writes are of files.
+		const away = [...understood.outside].filter(value => !writes || !addressOf(value));
+		if (event.toolName === "web_search") away.push(JSON.stringify(event.input));
+		if (unasked && away.length) {
+			const refusal = `Outside what this job was given: ${away.join(", ")}. `;
+			// Nobody is there to answer a helper.
+			if (sub) return { block: true, reason: `${refusal}A helper cannot ask for it.` };
+			const answers = await ctx.ui.askDialog(
+				[
+					{
+						id: "outside",
+						question: `${event.toolName}: ${away.join(", ")} is outside what this job was given. Allow it this time?`,
+						options: [{ label: "Allow" }, { label: "Deny" }],
+					},
+				],
+				{},
+			);
+			const chosen = answers?.results?.[0]?.selectedOptions ?? [];
+			if (chosen.length !== 1 || chosen[0] !== "Allow")
+				return { block: true, reason: `${refusal}The person did not allow it.` };
+		}
 		if (event.toolName === "write" || event.toolName === "edit")
 			written.set((event as { toolCallId: string } & Call).toolCallId, understood);
 		// What the agent writes to a helper is a message too, where "@" would open a file past the check above.

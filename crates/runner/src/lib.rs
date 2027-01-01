@@ -27,9 +27,15 @@
 //!   hooks, what the person's git takes from the folder), for the app to show before the work is accepted.
 //! - A job is given the name and the email of the person's global git settings, and nothing else of them.
 //!
-//! When a system cannot give this, [`Engine::missing`] says why, in a value an app can show, and every command and every
-//! write of a job is asked first; a repository is then worked in place. There is no other way of running without the
-//! wall, and no silent one.
+//! The tools of omp that read and write by themselves are inside the same wall. A `write` or `edit` of a file outside
+//! the folder is asked of the person also where writes are not.
+//!
+//! When a system cannot give this, [`Engine::missing`] says why, in a value an app can show. Then every command and every
+//! write of a job is asked first, and so is each path outside the folder and each web address a tool of omp would reach
+//! (a helper, whom nobody answers, is refused); a repository is then worked in place. There is no other way of running
+//! without the wall, and no silent one. What the runner itself was started with and holds open is not read by another
+//! program of the user (on Linux it is not dumpable; macOS shows the environment of a process to its user, so no secret
+//! is to be given to the runner that way).
 //!
 //! | System | Made with | What holds | What does not |
 //! |---|---|---|---|

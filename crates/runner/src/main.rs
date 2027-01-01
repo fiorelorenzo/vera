@@ -41,6 +41,12 @@ enum Command {
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let arguments = Arguments::parse();
+    // What this program was started with and holds open is for nobody else: without a wall a job runs as the same user,
+    // and could read it in `/proc`.
+    #[cfg(target_os = "linux")]
+    if !matches!(arguments.command, Command::Inside { .. }) {
+        rustix::process::set_dumpable_behavior(rustix::process::DumpableBehavior::NotDumpable)?;
+    }
     match arguments.command {
         Command::Check => {
             vera_omp::check(&arguments.omp).await?;
