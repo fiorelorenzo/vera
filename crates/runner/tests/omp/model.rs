@@ -21,6 +21,8 @@ pub struct Model {
     pub key: String,
     /// The messages already left without an answer once.
     hung: Arc<Mutex<Vec<String>>>,
+    /// After a notice of the runner it goes on with the script, making again the call that was cut.
+    again: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Model {
@@ -32,6 +34,7 @@ impl Model {
             proofs: Arc::default(),
             key: format!("sk-real-{}", uuid::Uuid::new_v4().simple()),
             hung: Arc::default(),
+            again: Arc::default(),
         };
         let serving = model.clone();
         tokio::spawn(async move {
@@ -57,6 +60,13 @@ impl Model {
     /// What opened each request for an answer.
     pub fn proofs(&self) -> Vec<String> {
         self.proofs.lock().unwrap().clone()
+    }
+
+    /// From now on a notice of the runner is not a script: the one before it goes on from the first call without a
+    /// result.
+    #[allow(dead_code)]
+    pub fn again(&self) {
+        self.again.store(true, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Every request for an answer, as it arrived.
@@ -96,7 +106,8 @@ impl Model {
                     .then(|| value.trim().to_owned())
             });
             self.proofs.lock().unwrap().push(proof.unwrap_or_default());
-            let mut reply = reply(body["messages"].as_array().unwrap());
+            let again = self.again.load(std::sync::atomic::Ordering::Relaxed);
+            let mut reply = reply(body["messages"].as_array().unwrap(), again);
             self.asked.lock().unwrap().push(body);
             if let Reply::Hang(said) = &reply {
                 let first = {
@@ -146,18 +157,22 @@ enum Reply {
     Hang(String),
 }
 
-fn reply(messages: &[Value]) -> Reply {
+fn reply(messages: &[Value], again: bool) -> Reply {
     let nothing = Reply::Say("ok".into());
     let Some(at) = messages.iter().rposition(|m| {
         !["assistant", "tool", "system"]
             .iter()
             .any(|r| m["role"] == *r)
+            && !(again && text(&m["content"]).contains("<vera-notice>"))
     }) else {
         return nothing;
     };
     let done = messages[at + 1..]
         .iter()
-        .filter(|m| m["tool_calls"].as_array().is_some_and(|c| !c.is_empty()))
+        .filter(|m| match again {
+            true => m["role"] == "tool",
+            false => m["tool_calls"].as_array().is_some_and(|c| !c.is_empty()),
+        })
         .count();
     let said = text(&messages[at]["content"]);
     let Some(step) = said.lines().filter(|l| l.starts_with("@@")).nth(done) else {
@@ -177,7 +192,12 @@ fn events(reply: &Reply) -> String {
         Reply::Hang(_) => unreachable!("answered above"),
         Reply::Call(tool, arguments) => {
             let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let call = json!({ "index": 0, "id": format!("call_{call}"), "type": "function",
+            // `@@tool#id` calls it with that id, as a model that gives one again does.
+            let (tool, id) = match tool.split_once('#') {
+                Some((tool, id)) => (tool, id.to_owned()),
+                None => (tool.as_str(), format!("call_{call}")),
+            };
+            let call = json!({ "index": 0, "id": id, "type": "function",
                 "function": { "name": tool, "arguments": arguments } });
             (
                 json!({ "role": "assistant", "tool_calls": [call] }),

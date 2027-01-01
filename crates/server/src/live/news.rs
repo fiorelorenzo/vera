@@ -13,6 +13,12 @@ pub enum Job {
     Events(ConversationId),
     /// Parts of an answer: from the byte of the first to the byte where the last one starts.
     Piece(ConversationId, MessageId, u64, u64),
+    /// What is happening in it.
+    Now(ConversationId),
+    /// What is happening in all of them: asked once for a device that just connected.
+    Nows,
+    /// The agents and computers of the person.
+    Team,
 }
 
 #[derive(Default)]
@@ -22,6 +28,9 @@ pub struct News {
     changed: HashSet<ConversationId>,
     events: HashSet<ConversationId>,
     pieces: HashMap<ConversationId, (MessageId, u64, u64)>,
+    now: HashSet<ConversationId>,
+    nows: bool,
+    team: bool,
 }
 
 impl News {
@@ -42,6 +51,17 @@ impl News {
             } if self.spaces.contains(&space) => {
                 self.events.insert(conversation);
             }
+            Note::Now {
+                space,
+                conversation,
+            } if self.spaces.contains(&space) => {
+                self.now.insert(conversation);
+            }
+            Note::Computer { account: whose, .. } if whose == account => self.team = true,
+            Note::Agent {
+                account: whose,
+                space,
+            } if whose == account || self.spaces.contains(&space) => self.team = true,
             // While it is not known whether the person still sees it, no part of an answer is taken: parts may be
             // lost, and must not reach whom the conversation was just closed to.
             Note::Piece {
@@ -81,7 +101,12 @@ impl News {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.changed.is_empty() && self.events.is_empty() && self.pieces.is_empty()
+        self.changed.is_empty()
+            && self.events.is_empty()
+            && self.pieces.is_empty()
+            && self.now.is_empty()
+            && !self.nows
+            && !self.team
     }
 
     /// The next thing to do: what a person sees first, then events, which say what the pieces belong to.
@@ -93,6 +118,16 @@ impl News {
         if let Some(&conversation) = self.events.iter().next() {
             self.events.remove(&conversation);
             return Some(Job::Events(conversation));
+        }
+        if std::mem::take(&mut self.team) {
+            return Some(Job::Team);
+        }
+        if std::mem::take(&mut self.nows) {
+            return Some(Job::Nows);
+        }
+        if let Some(&conversation) = self.now.iter().next() {
+            self.now.remove(&conversation);
+            return Some(Job::Now(conversation));
         }
         let &conversation = self.pieces.keys().next()?;
         let (message, from, upto) = self.pieces.remove(&conversation)?;
@@ -106,6 +141,11 @@ impl News {
             Job::Events(conversation) => {
                 self.events.insert(conversation);
             }
+            Job::Now(conversation) => {
+                self.now.insert(conversation);
+            }
+            Job::Nows => self.nows = true,
+            Job::Team => self.team = true,
             Job::Piece(conversation, message, from, upto) => {
                 // Not over a newer answer's, and not while the conversation has to be asked again.
                 let newer = self

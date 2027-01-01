@@ -4,7 +4,7 @@
 use super::{Models, Unusable};
 use crate::{
     App,
-    accounts::{Fail, LATER, Person, Signed, UNKNOWN},
+    accounts::{Fail, LATER, Signed, UNKNOWN},
     models::service::Provider,
 };
 use axum::{
@@ -50,7 +50,7 @@ pub fn known(error: Error) -> Fail {
 
 pub async fn providers(
     State(app): State<App>,
-    Person(_): Person,
+    Signed(_): Signed,
 ) -> Result<Json<Vec<Provider>>, Fail> {
     let models = models_of(&app)?;
     let mut providers = models.service.providers().await.map_err(no_service)?;
@@ -117,7 +117,7 @@ fn listed(models: &Models, providers: &[Provider], account: ProviderAccount) -> 
 
 pub async fn accounts(
     State(app): State<App>,
-    Person(me): Person,
+    Signed(me): Signed,
 ) -> Result<Json<Vec<Account>>, Fail> {
     let models = models_of(&app)?;
     let accounts = app.db.provider_accounts(me.account).await?;
@@ -137,7 +137,7 @@ pub async fn accounts(
 
 pub async fn remove(
     State(app): State<App>,
-    Person(me): Person,
+    Signed(me): Signed,
     Path(id): Path<uuid::Uuid>,
 ) -> Result<StatusCode, Fail> {
     models_of(&app)?;
@@ -179,7 +179,7 @@ async fn ready(
 /// What the plan has left and when it starts again, where the provider says so: no limits where it does not.
 pub async fn usage(
     State(app): State<App>,
-    Person(me): Person,
+    Signed(me): Signed,
     Path(id): Path<uuid::Uuid>,
 ) -> Result<Json<Value>, Fail> {
     let models = models_of(&app)?;
@@ -199,7 +199,7 @@ pub async fn usage(
 /// The models of one connected account, for the pages that choose them.
 pub async fn models(
     State(app): State<App>,
-    Person(me): Person,
+    Signed(me): Signed,
     Path(id): Path<uuid::Uuid>,
 ) -> Result<Json<Value>, Fail> {
     let models = models_of(&app)?;
@@ -288,7 +288,7 @@ pub async fn take_back(
 }
 
 /// Every token of the person's runners, as after a lost computer.
-pub async fn take_back_all(State(app): State<App>, Person(me): Person) -> Result<StatusCode, Fail> {
+pub async fn take_back_all(State(app): State<App>, Signed(me): Signed) -> Result<StatusCode, Fail> {
     app.db.revoke_tokens(me.account).await?;
     Ok(StatusCode::NO_CONTENT)
 }

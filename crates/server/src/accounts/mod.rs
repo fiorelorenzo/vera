@@ -8,7 +8,7 @@ pub mod pages;
 mod passkey;
 mod ways;
 
-pub use api::{Person, Signed};
+pub use api::Signed;
 pub use outside::Outside;
 
 use crate::{App, limit::Doing, mail, words::Language};

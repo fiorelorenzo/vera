@@ -29,7 +29,7 @@ impl Door {
         }
     }
 
-    fn device(&self) -> Result<&Device, Problem> {
+    pub(crate) fn device(&self) -> Result<&Device, Problem> {
         self.device.as_ref().map_err(|problem| *problem)
     }
 
@@ -42,7 +42,7 @@ impl Door {
         self.watches().drain().for_each(|(_, task)| task.abort());
     }
 
-    fn watch(&self, task: impl Future<Output = ()> + Send + 'static) -> u32 {
+    pub(crate) fn watch(&self, task: impl Future<Output = ()> + Send + 'static) -> u32 {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         self.watches().insert(id, spawn(task));
         id
@@ -82,7 +82,7 @@ fn connect(folder: PathBuf) -> Result<Device, Problem> {
 }
 
 /// Passes on what arrives until the page stops listening.
-async fn forward<T: IpcResponse>(
+pub(crate) async fn forward<T: IpcResponse>(
     mut from: tokio::sync::mpsc::UnboundedReceiver<T>,
     to: Channel<T>,
 ) {

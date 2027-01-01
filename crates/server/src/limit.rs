@@ -8,6 +8,7 @@ use std::{
     hash::Hash,
     net::IpAddr,
     sync::{Mutex, MutexGuard, PoisonError},
+    time::Duration,
 };
 use tokio::time::Instant;
 use vera_protocol::AccountId;
@@ -45,6 +46,14 @@ impl Bucket {
     fn left(&self, now: Instant) -> f64 {
         let back = now.duration_since(self.at).as_secs_f64() * self.rate.a_second;
         (self.left + back).min(self.rate.burst)
+    }
+
+    /// Takes `much` whether it is there or not, and says how long until what was taken has come back: for whoever
+    /// is read more slowly rather than refused.
+    pub fn spend(&mut self, now: Instant, much: f64) -> Duration {
+        self.left = self.left(now) - much;
+        self.at = now;
+        Duration::from_secs_f64((-self.left).max(0.0) / self.rate.a_second)
     }
 
     pub fn take(&mut self, now: Instant) -> bool {

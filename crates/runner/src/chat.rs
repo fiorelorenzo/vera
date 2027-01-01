@@ -59,7 +59,7 @@ pub struct Chat {
     idle: u64,
 }
 
-fn approval(value: &str) -> Result<Approval, String> {
+pub(crate) fn approval(value: &str) -> Result<Approval, String> {
     match value {
         "always" => Ok(Approval::Always),
         "commands" => Ok(Approval::Commands),
@@ -194,7 +194,7 @@ pub async fn run(omp: PathBuf, chat: Chat) -> anyhow::Result<()> {
 }
 
 /// Ctrl+C, or the signal that asks a program to end.
-async fn interrupted() {
+pub(crate) async fn interrupted() {
     #[cfg(unix)]
     {
         use tokio::signal::unix::{SignalKind, signal};
@@ -316,7 +316,7 @@ fn show(event: Event, asked: &mut Asked) -> std::io::Result<()> {
         Event::Behind(running) => running
             .iter()
             .try_for_each(|r| writeln!(out, "still running: {}", r.label)),
-        Event::Notice { text, .. } => writeln!(out, "! {text}"),
+        Event::Notice(notice) => writeln!(out, "! {notice:?}"),
         Event::Returned(returned) => {
             if let (Some(branch), Some(commit)) = (returned.branch, returned.commit) {
                 writeln!(out, "commits are on the branch {branch}, up to {commit}")?;

@@ -1,5 +1,5 @@
 /** The door between the interface and the Rust core. No other package knows that the core is reached through Tauri. */
-import { Channel, invoke } from "@tauri-apps/api/core";
+import { invoke } from "@tauri-apps/api/core";
 import type { About } from "./generated/About";
 import type { Asked } from "./generated/Asked";
 import type { Change } from "./generated/Change";
@@ -8,9 +8,9 @@ import type { ConversationId } from "./generated/ConversationId";
 import type { Listing } from "./generated/Listing";
 import type { Message } from "./generated/Message";
 import type { MessageId } from "./generated/MessageId";
-import type { Problem } from "./generated/Problem";
 import type { Reach } from "./generated/Reach";
 import type { SpaceId } from "./generated/SpaceId";
+import { type Failed, type Stop, watch } from "./watch";
 
 export type { About } from "./generated/About";
 export type { AccountId } from "./generated/AccountId";
@@ -37,30 +37,8 @@ export type { Summary } from "./generated/Summary";
 
 export const about = () => invoke<About>("about");
 
-/** Ends a subscription. */
-export type Stop = () => void;
-/** Called instead of the listener when the core cannot do what was asked. */
-export type Failed = (problem: Problem) => void;
-
-function watch<T>(command: string, args: Record<string, unknown>, on: (value: T) => void, failed: Failed): Stop {
-	let stopped = false;
-	const to = new Channel<T>();
-	to.onmessage = (value) => {
-		if (!stopped) on(value);
-	};
-	const id = invoke<number>(command, { ...args, to });
-	id.catch((problem: Problem) => {
-		if (!stopped) failed(problem);
-	});
-	return () => {
-		stopped = true;
-		// The core may still be answering: it is told as soon as it has.
-		id.then(
-			(watch) => invoke("unwatch", { id: watch }),
-			() => {},
-		);
-	};
-}
+export type { Failed, Stop } from "./watch";
+export * from "./work";
 
 /** Tells the core not to wait any longer before it tries again. */
 export const networkBack = () => invoke<void>("network_back");

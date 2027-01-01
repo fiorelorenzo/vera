@@ -1,0 +1,401 @@
+//! One computer's connection, `GET /runner`, with the token of the computer. One thing at a time: what it reports is
+//! applied in the order it says it, and what it is asked leaves as soon as the database says there is something.
+//!
+//! A removed computer is cut at once, and so is one whose line another connection has taken.
+
+use super::{Shared, shared::Seat};
+use crate::App;
+use axum::{
+    extract::{
+        State, WebSocketUpgrade,
+        ws::{CloseFrame, Message, WebSocket, close_code},
+    },
+    http::{HeaderMap, StatusCode, header},
+    response::Response,
+};
+use futures_util::StreamExt;
+use std::{collections::HashSet, sync::Arc, time::Duration};
+use tokio::{
+    sync::broadcast,
+    time::{self, Instant, MissedTickBehavior},
+};
+use uuid::Uuid;
+use vera_database::{Database, Error, Note, Runner, Taken};
+use vera_protocol::{
+    ActionId, ConversationId, Refusal, VERSION,
+    runner::{FromRunner, ToRunner},
+};
+
+/// The longest thing a runner may send.
+const LARGEST: usize = 4 * 1024 * 1024;
+const HELLO_WITHIN: Duration = Duration::from_secs(10);
+/// How long a runner may take to receive one message.
+const PATIENCE: Duration = Duration::from_secs(30);
+/// How often the computer is noted to be there.
+const SEEN_EVERY: Duration = Duration::from_secs(5);
+/// A runner that sent nothing for this long is gone: it pings more often than this.
+const SILENCE: Duration = Duration::from_secs(20);
+/// A computer not noted for this long is off: whoever served it is gone.
+const LOST_AFTER: Duration = Duration::from_secs(20);
+/// What a line of a computer is closed with when another takes its place.
+const TAKEN: &str = "this computer was removed, or connected again";
+/// The wait before the database is asked again when it had no room.
+const BUSY_AGAIN: Duration = Duration::from_millis(200);
+
+/// Turns off, now and then, the computers whose line nobody serves any more.
+pub async fn watch_computers(db: Database) {
+    let mut every = time::interval(SEEN_EVERY);
+    every.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    loop {
+        every.tick().await;
+        if let Err(error) = db.lose_computers(LOST_AFTER).await {
+            tracing::warn!("computers that are gone could not be turned off: {error}");
+        }
+    }
+}
+
+pub async fn connect(
+    State(app): State<App>,
+    headers: HeaderMap,
+    upgrade: WebSocketUpgrade,
+) -> Result<Response, StatusCode> {
+    // Listen first and look after: the removal of this computer cannot fall between the two.
+    let notes = app.hub.subscribe().ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+    let token = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok()?.strip_prefix("Bearer "))
+        .ok_or(StatusCode::UNAUTHORIZED)?;
+    let runner = app.db.runner(token).await.map_err(|error| {
+        tracing::error!("a computer could not be checked: {error}");
+        StatusCode::SERVICE_UNAVAILABLE
+    })?;
+    let runner = runner.ok_or(StatusCode::UNAUTHORIZED)?;
+    Ok(upgrade
+        .max_message_size(LARGEST)
+        .max_frame_size(LARGEST)
+        .on_upgrade(move |socket| serve(socket, app.db, runner, notes, app.shared)))
+}
+
+/// Why the connection ends.
+enum End {
+    Left,
+    Close(u16, &'static str),
+    Failed(Error),
+}
+
+impl From<Error> for End {
+    fn from(error: Error) -> Self {
+        Self::Failed(error)
+    }
+}
+
+const AGAIN: End = End::Close(close_code::RESTART, "connect again");
+
+struct Link {
+    socket: WebSocket,
+    db: Database,
+    runner: Runner,
+    seat: Seat,
+    /// Tells this connection from another of the same computer.
+    line: Uuid,
+    /// Orders given on this connection, which are not given again on it.
+    sent: HashSet<(ConversationId, ActionId)>,
+}
+
+async fn serve(
+    socket: WebSocket,
+    db: Database,
+    runner: Runner,
+    notes: broadcast::Receiver<Note>,
+    shared: Arc<Shared>,
+) {
+    let Some(seat) = shared.line(runner.account, runner.computer, (close_code::POLICY, TAKEN))
+    else {
+        // No room in this process: the runner tries again.
+        return;
+    };
+    let mut link = Link {
+        socket,
+        db,
+        runner,
+        seat,
+        line: Uuid::new_v4(),
+        sent: HashSet::new(),
+    };
+    let Err(end) = link.run(notes).await;
+    let (code, reason) = match end {
+        End::Left => (None, ""),
+        End::Close(code, reason) => (Some(code), reason),
+        End::Failed(error) => {
+            tracing::error!("the connection of a computer failed: {error}");
+            (Some(close_code::ERROR), "connect again")
+        }
+    };
+    if let Err(error) = link.db.disconnected(link.runner, link.line).await {
+        // It is found silent and turned off later.
+        tracing::warn!("a computer could not be turned off: {error}");
+    }
+    if let Some(code) = code {
+        let last = Message::Close(Some(CloseFrame {
+            code,
+            reason: reason.into(),
+        }));
+        let _ = time::timeout(Duration::from_secs(5), link.socket.send(last)).await;
+    }
+}
+
+/// Does work on the database as one of the turns of the account, again while there is no room for it.
+macro_rules! turn {
+    ($link:expr, $work:expr) => {{
+        loop {
+            let done = {
+                let _turn = $link
+                    .seat
+                    .account
+                    .turns
+                    .acquire()
+                    .await
+                    .expect("it is never closed");
+                $work.await
+            };
+            match done {
+                Err(Error::Busy) => time::sleep(BUSY_AGAIN).await,
+                done => break done,
+            }
+        }
+    }};
+}
+
+impl Link {
+    async fn run(
+        &mut self,
+        mut notes: broadcast::Receiver<Note>,
+    ) -> Result<std::convert::Infallible, End> {
+        let first = time::timeout(HELLO_WITHIN, self.next()).await;
+        let missing = match first.map_err(|_| End::Left)??.map(|(said, _)| said) {
+            Some(FromRunner::Hello { protocol, missing }) if protocol >= VERSION => missing,
+            Some(FromRunner::Hello { .. }) => {
+                let why = Refusal::Outdated;
+                self.send(&ToRunner::Refused { why }).await?;
+                return Err(End::Close(close_code::POLICY, "update the runner"));
+            }
+            _ => return Err(End::Close(close_code::POLICY, "hello comes first")),
+        };
+        if !self
+            .db
+            .connected(self.runner, self.line, missing.as_ref())
+            .await?
+        {
+            return Err(End::Close(close_code::POLICY, "this computer was removed"));
+        }
+        let holds = turn!(self, self.db.holds(self.runner))?;
+        let welcome = ToRunner::Welcome {
+            computer: self.runner.computer,
+            account: self.runner.account,
+            holds,
+        };
+        self.send(&welcome).await?;
+        self.give_orders().await?;
+        let mut seen = time::interval(SEEN_EVERY);
+        seen.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        let mut heard = Instant::now();
+        let mut closing = self.seat.closing.subscribe();
+        loop {
+            tokio::select! {
+                frame = self.socket.next() => {
+                    heard = Instant::now();
+                    if let Some((said, bytes)) = read(frame)? {
+                        time::sleep(self.seat.account.heard(Instant::now(), bytes)).await;
+                        self.take(said).await?;
+                    }
+                }
+                why = async { closing.wait_for(Option::is_some).await.ok().and_then(|why| *why) } => {
+                    let (code, reason) = why.ok_or(End::Left)?;
+                    return Err(End::Close(code, reason));
+                }
+                note = notes.recv() => self.hear(note.map_err(|_| AGAIN)?).await?,
+                _ = seen.tick() => {
+                    if heard.elapsed() > SILENCE {
+                        return Err(End::Left);
+                    }
+                    self.still_mine().await?;
+                }
+            }
+        }
+    }
+
+    async fn still_mine(&mut self) -> Result<(), End> {
+        if !self.db.seen(self.runner, self.line).await? {
+            return Err(End::Close(close_code::POLICY, TAKEN));
+        }
+        Ok(())
+    }
+
+    async fn hear(&mut self, note: Note) -> Result<(), End> {
+        let mine = self.runner.computer;
+        match note {
+            Note::Command { computer, .. } if computer == mine => self.give_orders().await,
+            Note::Given {
+                to, conversation, ..
+            } if to == mine => {
+                self.sent.retain(|(of, _)| *of != conversation);
+                let holds = turn!(self, self.db.held(self.runner, Some(conversation)))?;
+                for hold in holds {
+                    self.send(&ToRunner::Give { hold }).await?;
+                }
+                self.give_orders().await
+            }
+            Note::Given {
+                from, conversation, ..
+            } if from == mine => self.send(&ToRunner::Lost { conversation }).await,
+            Note::Computer { computer, .. } if computer == mine => self.still_mine().await,
+            _ => Ok(()),
+        }
+    }
+
+    async fn give_orders(&mut self) -> Result<(), End> {
+        loop {
+            let sent = &self.sent;
+            let skip = |conversation, order| sent.contains(&(conversation, order));
+            let orders = turn!(self, self.db.orders(self.runner, &skip))?;
+            if orders.is_empty() {
+                return Ok(());
+            }
+            for (conversation, lease, order, what) in orders {
+                self.sent.insert((conversation, order));
+                let order = ToRunner::Order {
+                    conversation,
+                    lease,
+                    order,
+                    what,
+                };
+                self.send(&order).await?;
+            }
+        }
+    }
+
+    async fn take(&mut self, said: FromRunner) -> Result<(), End> {
+        match said {
+            FromRunner::Hello { .. } => Err(End::Close(close_code::POLICY, "hello comes once")),
+            FromRunner::Stale {
+                conversation,
+                lease,
+            } => {
+                // It is given to the computer again, and the note of that brings the hold.
+                turn!(self, self.db.stale(self.runner, conversation, lease))?;
+                Ok(())
+            }
+            FromRunner::Report {
+                conversation,
+                lease,
+                seq,
+                report,
+            } => {
+                let taken = turn!(
+                    self,
+                    self.db
+                        .report(self.runner, conversation, lease, seq, &report)
+                )?;
+                if let Taken::Skipped(why) = &taken {
+                    tracing::warn!(
+                        "a report of a computer about {} was passed over: {why}",
+                        conversation.0
+                    );
+                }
+                match taken {
+                    Taken::Yes | Taken::Skipped(_) => {
+                        let ack = ToRunner::Ack {
+                            conversation,
+                            lease,
+                            seq,
+                        };
+                        self.send(&ack).await
+                    }
+                    Taken::NotYours => self.send(&ToRunner::Lost { conversation }).await,
+                    // It says again from the one that is missing, on a new connection.
+                    Taken::Gap => Err(AGAIN),
+                }
+            }
+            FromRunner::Piece {
+                conversation,
+                lease,
+                piece,
+            } => {
+                let taken = turn!(
+                    self,
+                    self.db
+                        .runner_piece(self.runner, conversation, lease, &piece)
+                )?;
+                self.lost_unless(taken, conversation).await
+            }
+            FromRunner::Progress {
+                conversation,
+                lease,
+                progress,
+            } => {
+                let taken = turn!(
+                    self,
+                    self.db
+                        .progress(self.runner, conversation, lease, &progress)
+                )?;
+                self.lost_unless(taken, conversation).await
+            }
+            FromRunner::Whole {
+                conversation,
+                lease,
+                step,
+                part,
+                from,
+                text,
+            } => {
+                let upto = turn!(
+                    self,
+                    self.db
+                        .whole(self.runner, conversation, lease, (&step, part), from, &text)
+                )?;
+                let answer = match upto {
+                    Some(upto) => ToRunner::Stored {
+                        conversation,
+                        step,
+                        part,
+                        upto,
+                    },
+                    None => ToRunner::Lost { conversation },
+                };
+                self.send(&answer).await
+            }
+        }
+    }
+
+    async fn lost_unless(&mut self, taken: Taken, conversation: ConversationId) -> Result<(), End> {
+        match taken {
+            Taken::NotYours => self.send(&ToRunner::Lost { conversation }).await,
+            Taken::Yes | Taken::Skipped(_) | Taken::Gap => Ok(()),
+        }
+    }
+
+    /// The next message, or nothing for a frame that carries none.
+    async fn next(&mut self) -> Result<Option<(FromRunner, usize)>, End> {
+        read(self.socket.next().await)
+    }
+
+    async fn send(&mut self, message: &ToRunner) -> Result<(), End> {
+        let text = serde_json::to_string(message).expect("every message can be written as JSON");
+        match time::timeout(PATIENCE, self.socket.send(Message::text(text))).await {
+            Ok(Ok(())) => Ok(()),
+            _ => Err(End::Left),
+        }
+    }
+}
+
+/// The message of a frame and its length in bytes.
+fn read(frame: Option<Result<Message, axum::Error>>) -> Result<Option<(FromRunner, usize)>, End> {
+    match frame {
+        Some(Ok(Message::Text(text))) => serde_json::from_str(&text)
+            .map(|said| Some((said, text.len())))
+            .map_err(|_| End::Close(close_code::POLICY, "not a message of the protocol")),
+        Some(Ok(Message::Ping(_) | Message::Pong(_))) => Ok(None),
+        Some(Ok(Message::Binary(_))) => Err(End::Close(close_code::UNSUPPORTED, "text only")),
+        Some(Ok(Message::Close(_)) | Err(_)) | None => Err(End::Left),
+    }
+}

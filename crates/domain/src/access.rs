@@ -1,6 +1,6 @@
 //! The one function that decides who may do what. The rules of the database are a second wall behind it.
 
-use vera_protocol::{DeviceKind, Reach, Role, SpaceKind};
+use vera_protocol::{Reach, Role, SpaceKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
@@ -16,6 +16,15 @@ pub enum Action {
     Change,
 }
 
+/// What limits an agent that acts for a person. It never does more than they may, and less where they say so.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Limit {
+    /// Reads and writes what its person may.
+    AsPerson,
+    Read,
+    Nothing,
+}
+
 /// What a person is to one record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Who {
@@ -24,9 +33,21 @@ pub struct Who {
     pub author: bool,
     /// It was opened to them by name. It counts for a guest, who sees nothing else.
     pub opened: bool,
+    /// The limit of the agent that acts for them. Nothing when it is the person.
+    pub agent: Option<Limit>,
 }
 
 pub fn allows(who: Who, reach: Reach, action: Action) -> bool {
+    // Showing to others, changing who sees and running a space stay with the person, whatever the limit.
+    let within_limit = match who.agent {
+        None => true,
+        Some(Limit::AsPerson) => matches!(action, Action::Read | Action::Write),
+        Some(Limit::Read) => action == Action::Read,
+        Some(Limit::Nothing) => false,
+    };
+    if !within_limit {
+        return false;
+    }
     let Some(role) = who.role else { return false };
     if role == Role::Guest {
         return action == Action::Read && who.opened;
@@ -51,14 +72,9 @@ pub fn may_invite(role: Option<Role>, kind: SpaceKind, as_role: Role) -> bool {
         role,
         author: false,
         opened: false,
+        agent: None,
     };
     kind == SpaceKind::Team && as_role != Role::Owner && allows(who, Reach::Space, Action::Manage)
-}
-
-/// Whether a device may change how its person signs in, let others in and invite: it has a person in front of it. A
-/// computer with no browser runs agents, and nothing of the account is theirs to change.
-pub fn acts_for_the_person(kind: DeviceKind) -> bool {
-    kind != DeviceKind::Headless
 }
 
 /// Whether a job in a space of this kind may run on the model accounts of the person who started it. A team pays for
@@ -112,6 +128,7 @@ mod tests {
             role: Some(role),
             author,
             opened,
+            agent: None,
         }
     }
 
@@ -126,6 +143,7 @@ mod tests {
                             role: None,
                             author,
                             opened,
+                            agent: None,
                         };
                         assert!(!allows(stranger, reach, action));
                     }
@@ -197,6 +215,36 @@ mod tests {
                 assert!(!allows(who(role, false, true), reach, Action::Share));
                 let own = allows(who(role, true, false), reach, Action::Share);
                 assert_eq!(own, role != Role::Guest);
+            }
+        }
+    }
+
+    #[test]
+    fn an_agent_never_does_more_than_its_person_and_may_do_less() {
+        for role in ROLES {
+            for reach in REACHES {
+                for action in ACTIONS {
+                    for author in FLAGS {
+                        for limit in [Limit::AsPerson, Limit::Read, Limit::Nothing] {
+                            let person = who(role, author, true);
+                            let agent = Who {
+                                agent: Some(limit),
+                                ..person
+                            };
+                            let may = allows(agent, reach, action);
+                            assert!(!may || allows(person, reach, action));
+                            let expected = allows(person, reach, action)
+                                && match limit {
+                                    Limit::AsPerson => {
+                                        matches!(action, Action::Read | Action::Write)
+                                    }
+                                    Limit::Read => action == Action::Read,
+                                    Limit::Nothing => false,
+                                };
+                            assert_eq!(may, expected, "{role:?} {reach:?} {action:?} {limit:?}");
+                        }
+                    }
+                }
             }
         }
     }

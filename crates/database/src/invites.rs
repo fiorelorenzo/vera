@@ -238,6 +238,7 @@ async fn runs(tx: &mut PgConnection, space: SpaceId) -> Result<()> {
         role: role.as_deref().map(Role::read).transpose()?,
         author: false,
         opened: false,
+        agent: None,
     };
     if !may(who, Reach::Space, Action::Manage) {
         return Err(Error::No(Refusal::NotAllowed));

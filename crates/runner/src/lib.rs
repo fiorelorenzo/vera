@@ -1,6 +1,7 @@
 //! Runs a person's agents on one computer: a laptop, a server or the cloud.
 //!
-//! The [`Engine`] owns one omp process for each conversation that has something to do.
+//! The [`Engine`] owns one omp process for each conversation that has something to do, and [`link`] runs it for a
+//! server.
 //!
 //! # The wall
 //!
@@ -85,6 +86,7 @@
 
 mod engine;
 mod journal;
+pub mod link;
 mod models;
 mod wall;
 
@@ -92,7 +94,8 @@ pub use engine::{Config, Engine, Error, Happened, Job};
 pub use models::listing as model_listing;
 pub use vera_omp::{
     Answer, Approval, Asked, Choice, Decision, Ending, Event, Helper, HelperState, Later, Note,
-    Outside, Paid, Permission, Question, Returned, Running, Step, Turn, Unchecked, Usage, Why,
+    Notice, Outside, Paid, Permission, Question, Returned, Running, Step, Turn, Unchecked, Usage,
+    Why,
 };
 #[cfg(target_os = "linux")]
 pub use wall::inside;

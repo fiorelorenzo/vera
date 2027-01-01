@@ -3,6 +3,7 @@
 //! What people write is read and written through [`Database::seen_by`], where the database itself hides everything the
 //! account may not see. A forgotten condition in a query then returns less, never somebody else's rows.
 
+mod agents;
 mod answers;
 mod conversations;
 #[cfg(test)]
@@ -13,8 +14,10 @@ mod notes;
 mod openings;
 mod people;
 mod provider_accounts;
+mod requests;
 mod roles;
 mod rotation;
+mod runner;
 mod secret;
 mod secrets;
 mod sessions;
@@ -32,6 +35,7 @@ pub use notes::{Listener, Note};
 pub use provider_accounts::{Connect, Connected, Cut, Cuts, ProviderAccount, SignIn, Times};
 use roles::{APP, GATE, KEYS};
 pub use rotation::{Resealed, Rewrapped};
+pub use runner::{MOST_KEPT, MOST_KEPT_BY_ACCOUNT, Runner, Taken};
 pub use secrets::{Deed, RECORD_PAGE, Record, Secret, SecretId};
 pub use sessions::Session;
 pub use sign_ins::{AccountInfo, Asking, Gone, Join, PasskeyInfo, Way, Ways};

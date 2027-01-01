@@ -3,7 +3,7 @@
 use crate::{Database, Result, secret, words::Word};
 use sqlx::types::Uuid;
 use std::time::Duration;
-use vera_protocol::{AccountId, DeviceKind, DeviceSession, LetIn, SessionId};
+use vera_protocol::{AccountId, ComputerId, DeviceKind, DeviceSession, LetIn, SessionId};
 
 #[derive(Debug, Clone, Copy)]
 pub struct Session {
@@ -117,8 +117,7 @@ impl Database {
 
     async fn let_in_by(&self, account: AccountId, sessions: &[Uuid]) -> Result<Vec<LetIn>> {
         let rows: Vec<(Uuid, String)> = sqlx::query_as(
-            "select id, name from session
-             where account_id = $1 and let_in_by = any($2) and expires_at > now() order by made_at, id",
+            "select id, name from computer where account_id = $1 and let_in_by = any($2) order by made_at, id",
         )
         .bind(account.0)
         .bind(sessions)
@@ -127,7 +126,7 @@ impl Database {
         Ok(rows
             .into_iter()
             .map(|(id, name)| LetIn {
-                id: SessionId(id),
+                id: ComputerId(id),
                 name,
             })
             .collect())

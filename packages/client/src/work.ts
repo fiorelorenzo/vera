@@ -1,0 +1,123 @@
+/** Agents: what they do in a conversation, what the person does about it, and the computers they run on. */
+import { invoke } from "@tauri-apps/api/core";
+import type { AgentId } from "./generated/AgentId";
+import type { ConversationId } from "./generated/ConversationId";
+import type { Decision } from "./generated/Decision";
+import type { Detail } from "./generated/Detail";
+import type { MessageId } from "./generated/MessageId";
+import type { Reach } from "./generated/Reach";
+import type { Reply } from "./generated/Reply";
+import type { RequestId } from "./generated/RequestId";
+import type { SpaceId } from "./generated/SpaceId";
+import type { Team } from "./generated/Team";
+import type { Work } from "./generated/Work";
+import type { WorkChange } from "./generated/WorkChange";
+import type { WorkState } from "./generated/WorkState";
+import { type Failed, type Stop, watch } from "./watch";
+
+export type { Agent } from "./generated/Agent";
+export type { AgentId } from "./generated/AgentId";
+export type { Ask } from "./generated/Ask";
+export type { Choice } from "./generated/Choice";
+export type { Closed } from "./generated/Closed";
+export type { Colour } from "./generated/Colour";
+export type { Computer } from "./generated/Computer";
+export type { ComputerId } from "./generated/ComputerId";
+export type { Decision } from "./generated/Decision";
+export type { Detail } from "./generated/Detail";
+export type { Did } from "./generated/Did";
+export type { Doing } from "./generated/Doing";
+export type { Eyes } from "./generated/Eyes";
+export type { HelperNow } from "./generated/HelperNow";
+export type { HelperState } from "./generated/HelperState";
+export type { How } from "./generated/How";
+export type { Look } from "./generated/Look";
+export type { Mark } from "./generated/Mark";
+export type { Missing } from "./generated/Missing";
+export type { Now } from "./generated/Now";
+export type { Paid } from "./generated/Paid";
+export type { Pending } from "./generated/Pending";
+export type { Progress } from "./generated/Progress";
+export type { Query } from "./generated/Query";
+export type { RefusedAction } from "./generated/RefusedAction";
+export type { Reply } from "./generated/Reply";
+export type { RequestId } from "./generated/RequestId";
+export type { Running } from "./generated/Running";
+export type { Shape } from "./generated/Shape";
+export type { StepResult } from "./generated/StepResult";
+export type { Team } from "./generated/Team";
+export type { Usage } from "./generated/Usage";
+export type { Where } from "./generated/Where";
+export type { Work } from "./generated/Work";
+export type { WorkState } from "./generated/WorkState";
+
+/** The agents the person can give work to and their computers: now, and again whenever they change. */
+export const watchTeam = (on: (team: Team) => void, failed: Failed): Stop => watch("watch_team", {}, on, failed);
+
+/**
+ * What the agent does in a conversation, in order, and what stands now beside it. Each thing comes after the message
+ * named by its `after`. One that did not change is the same object as before.
+ */
+export function watchWork(
+	conversation: ConversationId,
+	on: (work: readonly Work[], state: WorkState) => void,
+	failed: Failed,
+): Stop {
+	let work: Work[] = [];
+	let state: WorkState = { pending: [], never_read: [], aside: [], behind: [], now: null, sending: [], refused: [] };
+	const apply = (changes: WorkChange[]) => {
+		let next = work.slice();
+		for (const change of changes) {
+			if (change.change === "earlier") {
+				next = change.work.concat(next);
+			} else if (change.change === "from") {
+				next.length = change.from;
+				for (const one of change.work) next.push(one);
+			} else if (change.change === "set") {
+				next[change.at] = change.work;
+			} else {
+				state = change.state;
+			}
+		}
+		work = next;
+		on(work, state);
+	};
+	return watch("watch_work", { conversation }, apply, failed);
+}
+
+/** Starts a conversation in which an agent works. */
+export const startWith = (space: SpaceId, title: string, reach: Reach, agent: AgentId) =>
+	invoke<ConversationId>("start_with", { space, title, reach, agent });
+
+/** Writes a message that waits until the agent's work in hand is done. `say` instead corrects the work at once. */
+export const queue = (conversation: ConversationId, text: string) => invoke<MessageId>("queue", { conversation, text });
+
+/** Lets a queued message enter the work now. */
+export const sendNow = (conversation: ConversationId, message: MessageId) =>
+	invoke<void>("send_now", { conversation, message });
+
+/** Takes back a message the agent has not read. */
+export const takeBack = (conversation: ConversationId, message: MessageId) =>
+	invoke<void>("take_back", { conversation, message });
+
+/** Stops the agent's work and keeps what was done. */
+export const stop = (conversation: ConversationId) => invoke<void>("stop", { conversation });
+
+/** Yes or no to the call of one permission, once. Until the server has it, it is in `sending`. */
+export const decide = (conversation: ConversationId, request: RequestId, decision: Decision) =>
+	invoke<void>("decide", { conversation, request, decision });
+
+export const answer = (conversation: ConversationId, request: RequestId, answers: Reply[]) =>
+	invoke<void>("answer", { conversation, request, answers });
+
+/** Leaves a question without an answer. */
+export const dismissQuestion = (conversation: ConversationId, request: RequestId) =>
+	invoke<void>("dismiss_question", { conversation, request });
+
+/** Stops one thing that runs behind. */
+export const stopRunning = (conversation: ConversationId, running: string) =>
+	invoke<void>("stop_running", { conversation, running });
+
+/** The whole input and output of a step that was shortened. `null` without a line to the server. */
+export const openStep = (conversation: ConversationId, step: string) =>
+	invoke<Detail | null>("open_step", { conversation, step });
