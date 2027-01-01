@@ -40,6 +40,7 @@ import { announce, Button, EmptyState, IconButton, Notice, useWords, words } fro
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Composer } from "./Composer";
 import type { Drafts } from "./drafts";
+import { Failed } from "./Failed";
 import { NO_STATE, useLive } from "./live";
 import look from "./Talk.module.css";
 
@@ -366,6 +367,15 @@ export function Talk({
 			{catching && <p className={look.quiet}>{fetching}</p>}
 			{/* While it waits for the person the card says so, not what it was doing. */}
 			{!gone && agent && standing === "working" && <NowLine agent={agent} state={FACES[standing]} now={state.now} />}
+			{!gone && yours && listed?.stands === "failed" && (
+				<Failed
+					key={work.findLast((one) => one.did === "turn")?.n}
+					conversation={id}
+					agent={agent}
+					work={work}
+					onRetry={(text) => send(id, text, null).then(() => setSent((n) => n + 1))}
+				/>
+			)}
 			{returned.map((back) => (
 				<Refused
 					key={back.asked.kind === "message" ? back.asked.message : back.conversation}

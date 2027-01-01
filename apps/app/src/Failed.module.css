@@ -1,0 +1,30 @@
+.tried {
+	display: grid;
+	gap: var(--space-2-5);
+	padding: 0;
+	list-style: none;
+}
+.tried li {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+	column-gap: var(--space-4);
+}
+.tried span {
+	color: var(--muted);
+	font-variant-numeric: tabular-nums;
+}
+.tried strong {
+	font-weight: var(--weight-strong);
+	overflow-wrap: anywhere;
+}
+.tried small {
+	grid-column: 2;
+	font: var(--text-small);
+	color: var(--muted);
+}
+.safe {
+	border-radius: var(--radius-row);
+	background: var(--surface-2);
+	padding: var(--space-3);
+	font: var(--text-small);
+}
