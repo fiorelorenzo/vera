@@ -72,23 +72,55 @@ async fn limit_said(
 }
 
 impl Database {
-    /// A token for the job of one conversation the computer holds, naming the providers of its person.
+    /// A token for the job of one conversation the computer holds under `lease`, naming the providers of its person.
+    /// Nothing when there is no right to it any more, whatever was read before: the conversation went elsewhere, or
+    /// it is a team's and the yes was taken back. What gives the right is locked until the token is made, so that
+    /// whoever takes the right away waits, and then takes the token too.
     pub async fn give_job_token(
         &self,
         actor: AccountId,
         computer: ComputerId,
         conversation: ConversationId,
+        lease: i64,
         providers: &[String],
         lasts: Duration,
-    ) -> Result<(TokenId, Token)> {
+    ) -> Result<Option<(TokenId, Token)>> {
         let token = Token::new()?;
         let id = Uuid::now_v7();
         let mut tx = self.seen_by(actor).await?;
-        let given = sqlx::query(
+        // Held by that computer, which is there while a conversation names it, for an account that is there while it
+        // has one.
+        let team: Option<bool> = sqlx::query_scalar(
+            "select s.kind = 'team' from conversation c join space s on s.id = c.space_id
+             where c.id = $1 and c.computer_id = $2 and c.lease = $3 and c.author_id = me() and c.agent_id is not null
+             for share of c",
+        )
+        .bind(conversation.0)
+        .bind(computer.0)
+        .bind(lease)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let allowed = match team {
+            None => false,
+            Some(false) => true,
+            // The yes goes with the membership, so holding it holds both.
+            Some(true) => sqlx::query_scalar::<_, bool>(
+                "select true from plan_yes y join conversation c on c.space_id = y.space_id
+                 where c.id = $1 and y.account_id = me() and my_role(y.space_id) is not null
+                 for share of y",
+            )
+            .bind(conversation.0)
+            .fetch_optional(&mut *tx)
+            .await?
+            .is_some(),
+        };
+        if !allowed {
+            return Ok(None);
+        }
+        sqlx::query(
             "insert into runner_token (id, token, account_id, providers, secrets, conversation_id, computer_id,
                  expires_at)
-             select $1, $2, me(), $3, '{}', c.id, c.computer_id, now() + make_interval(secs => $6)
-             from conversation c where c.id = $4 and c.computer_id = $5 and c.author_id = me()",
+             values ($1, $2, me(), $3, '{}', $4, $5, now() + make_interval(secs => $6))",
         )
         .bind(id)
         .bind(Token::hash(token.expose()).as_slice())
@@ -98,11 +130,8 @@ impl Database {
         .bind(lasts.as_secs_f64())
         .execute(&mut *tx)
         .await?;
-        if given.rows_affected() != 1 {
-            return Err(Error::No(Refusal::Unknown));
-        }
         tx.commit().await?;
-        Ok((TokenId(id), token))
+        Ok(Some((TokenId(id), token)))
     }
 
     /// Keeps these tokens of jobs going, naming these providers now. Those of an earlier connection run out by
@@ -226,21 +255,13 @@ impl Database {
     /// The person's yes to their own plan serving their words in the team's conversations.
     pub async fn accept_plan(&self, actor: AccountId, space: SpaceId) -> Result<()> {
         let mut tx = self.seen_by(actor).await?;
-        let team: bool = sqlx::query_scalar(
-            "select exists (select from space where id = $1 and kind = 'team' and my_role(id) is not null)",
-        )
-        .bind(space.0)
-        .fetch_one(&mut *tx)
-        .await?;
-        if !team {
+        let member: bool = sqlx::query_scalar("select say_plan_yes($1)")
+            .bind(space.0)
+            .fetch_one(&mut *tx)
+            .await?;
+        if !member {
             return Err(Error::No(Refusal::Unknown));
         }
-        sqlx::query(
-            "insert into plan_yes (account_id, space_id) values (me(), $1) on conflict do nothing",
-        )
-        .bind(space.0)
-        .execute(&mut *tx)
-        .await?;
         tx.commit().await?;
         Ok(())
     }
@@ -330,12 +351,22 @@ mod tests {
 
         let providers = ["anthropic".to_owned()];
         let lasts = Duration::from_secs(60);
-        let give = |who, computer| {
-            t.db.give_job_token(who, computer, conversation, &providers, lasts)
+        let give = |who, computer, lease| {
+            t.db.give_job_token(who, computer, conversation, lease, &providers, lasts)
         };
-        assert!(give(sara, second).await.is_err(), "not the one it is on");
-        assert!(give(luca, first).await.is_err(), "somebody else's");
-        let (id, token) = give(sara, first).await.unwrap();
+        assert!(
+            give(sara, second, 1).await.unwrap().is_none(),
+            "not the one it is on"
+        );
+        assert!(
+            give(luca, first, 1).await.unwrap().is_none(),
+            "somebody else's"
+        );
+        assert!(
+            give(sara, first, 0).await.unwrap().is_none(),
+            "an earlier lease"
+        );
+        let (id, token) = give(sara, first, 1).await.unwrap().unwrap();
         let grant =
             t.db.token_grant(token.expose(), &Thing::Provider("anthropic".into()))
                 .await
@@ -366,9 +397,65 @@ mod tests {
         t.db.give(sara, conversation, second).await.unwrap();
         assert!(t.db.token_lasts(sara, id).await.unwrap().is_none());
         // Nor held for one the computer no longer holds.
-        let (id, _) = give(sara, second).await.unwrap();
+        let (id, _) = give(sara, second, 2).await.unwrap().unwrap();
         t.db.drop_job_tokens(sara, second, &[], &[]).await.unwrap();
         assert!(t.db.token_lasts(sara, id).await.unwrap().is_none());
+        t.end().await;
+    }
+
+    /// Taking out somebody whose work there holds a token ends that work and them in one go: in two, each would wait
+    /// for the other for good.
+    #[tokio::test]
+    async fn a_member_with_a_yes_and_a_token_is_taken_out_at_once() {
+        let t = Fresh::new().await;
+        let (luca, _) = t.db.open_account("Luca", "luca@example.com").await.unwrap();
+        let (sara, _) = t.db.open_account("Sara", "sara@example.com").await.unwrap();
+        let team = t.db.make_team(luca, "Studio").await.unwrap();
+        t.db.join(team, sara, vera_protocol::Role::Member)
+            .await
+            .unwrap();
+        let look = Look {
+            colour: Colour::Coral,
+            shape: Shape::Circle,
+            mark: Mark::Eyes(Eyes::Two),
+        };
+        let agent = t.db.add_agent(sara, "Elia", &look, None).await.unwrap();
+        let conversation = ConversationId::new();
+        t.db.start_with(sara, conversation, team, "", Reach::Private, Some(agent))
+            .await
+            .unwrap();
+        let (computer, _) = t.db.add_computer(sara, "Portatile").await.unwrap();
+        t.db.give(sara, conversation, computer).await.unwrap();
+        t.db.accept_plan(sara, team).await.unwrap();
+        let (id, _) =
+            t.db.give_job_token(
+                sara,
+                computer,
+                conversation,
+                1,
+                &["anthropic".into()],
+                Duration::from_secs(60),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+
+        tokio::time::timeout(Duration::from_secs(20), t.db.remove(team, sara))
+            .await
+            .expect("taking them out waits for itself")
+            .unwrap();
+        assert!(t.db.token_lasts(sara, id).await.unwrap().is_none());
+        assert!(
+            t.db.spaces(sara)
+                .await
+                .unwrap()
+                .iter()
+                .all(|s| s.id != team)
+        );
+        assert!(
+            t.db.accept_plan(sara, team).await.is_err(),
+            "the yes of somebody outside"
+        );
         t.end().await;
     }
 }

@@ -4,7 +4,7 @@
 use crate::world::{Person, World};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::json;
-use sqlx::ConnectOptions;
+use sqlx::{ConnectOptions, Connection};
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
@@ -446,5 +446,148 @@ async fn a_list_that_fails_after_a_reconnection_gives_no_token_and_takes_none_aw
         "the turn under way lost its token"
     );
     assert_eq!(tokens(&world, id).await, 1);
+    world.end().await;
+}
+
+/// Waits until something in this database waits for a lock: what a gate holds has been reached.
+async fn reached(world: &World) {
+    let mut c = world.t.place.connect().await.unwrap();
+    let end = Instant::now() + PATIENCE;
+    loop {
+        let waiting: i64 = sqlx::query_scalar(
+            "select count(*) from pg_stat_activity
+             where datname = current_database() and wait_event_type = 'Lock'",
+        )
+        .fetch_one(&mut c)
+        .await
+        .unwrap();
+        if waiting > 0 {
+            return;
+        }
+        assert!(Instant::now() < end, "nothing came to the gate");
+        time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_yes_taken_back_between_the_look_and_the_token_gives_no_token() {
+    let world = World::with(&[("VERA_MODEL_TOKEN_SECONDS", "4")]).await;
+    let sara = world.person("Sara").await;
+    world.connect(&sara, "sara", "anthropic").await;
+    let db = &world.t.db;
+    let team = db.make_team(sara.account, "Studio").await.unwrap();
+    let (id, secret) = db.add_computer(sara.account, "Portatile").await.unwrap();
+    let conversation = asked(&world, &sara, team, id).await;
+    let computer = Computer::connect(&world, id, &secret).await;
+    let ask = Notice::AskPlan { space: team };
+    told(&world, &sara, &computer, conversation, ask.clone()).await;
+    // Every token ever made, whatever becomes of it after.
+    sql(
+        &world,
+        "create table made (id uuid);
+         create function note_made() returns trigger language plpgsql security definer as
+             $$ begin insert into made values (new.id); return null; end $$;
+         create trigger note_made after insert on runner_token for each row execute function note_made();"
+            .into(),
+    )
+    .await;
+
+    // The gate: the look reads the yes and the tokens freely, and stops where it gives one, which needs the
+    // conversation.
+    let mut gate = world.t.place.connect().await.unwrap();
+    let mut held = gate.begin().await.unwrap();
+    sqlx::query("select from conversation where id = $1 for update")
+        .bind(conversation.0)
+        .execute(&mut *held)
+        .await
+        .unwrap();
+    let path = format!("/api/spaces/{}/plan", team.0);
+    let (status, _) = world.api(&sara.session, "POST", &path, None).await;
+    assert_eq!(status, 204);
+    reached(&world).await;
+    sqlx::query("delete from plan_yes")
+        .execute(&mut *held)
+        .await
+        .unwrap();
+    held.commit().await.unwrap();
+
+    // No token was made, the line stays, and the words wait with their notice.
+    computer.listen(Duration::from_millis(2500)).await;
+    let made: i64 = sqlx::query_scalar("select count(*) from made")
+        .fetch_one(&mut gate)
+        .await
+        .unwrap();
+    assert_eq!(made, 0, "a token was made for a yes taken back");
+    assert!(computer.token(conversation).is_none());
+    assert_eq!(notices(&world, &sara, conversation).await, [ask]);
+    // Said again, the same line carries the token.
+    let (status, _) = world.api(&sara.session, "POST", &path, None).await;
+    assert_eq!(status, 204);
+    computer.new_token(conversation, None).await;
+    world.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_yes_said_while_leaving_the_team_leaves_none() {
+    let world = World::new().await;
+    let (sara, luca) = (world.person("Sara").await, world.person("Luca").await);
+    let db = &world.t.db;
+    let team = db.make_team(sara.account, "Studio").await.unwrap();
+    db.join(team, luca.account, Role::Member).await.unwrap();
+
+    // The gate: a departure under way, not over yet.
+    let mut gate = world.t.place.connect().await.unwrap();
+    let mut held = gate.begin().await.unwrap();
+    sqlx::query("delete from membership where space_id = $1 and account_id = $2")
+        .bind(team.0)
+        .bind(luca.account.0)
+        .execute(&mut *held)
+        .await
+        .unwrap();
+    let path = format!("/api/spaces/{}/plan", team.0);
+    let said = world.api(&luca.session, "POST", &path, None);
+    let leave = async {
+        reached(&world).await;
+        held.commit().await.unwrap();
+    };
+    let ((status, _), ()) = tokio::join!(said, leave);
+    assert_eq!(status, 404);
+    let kept: i64 = sqlx::query_scalar("select count(*) from plan_yes")
+        .fetch_one(&mut gate)
+        .await
+        .unwrap();
+    assert_eq!(kept, 0);
+    world.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_signed_out_while_it_asks_for_a_token_gets_none() {
+    let world = World::new().await;
+    let sara = world.person("Sara").await;
+    world.connect(&sara, "sara", "anthropic").await;
+    let db = &world.t.db;
+    let space = own(&world, &sara).await;
+
+    // The gate: the session has been checked, and the request stops where it reads the accounts.
+    let mut gate = world.t.place.connect().await.unwrap();
+    let mut held = gate.begin().await.unwrap();
+    sqlx::query("lock table provider_account in access exclusive mode")
+        .execute(&mut *held)
+        .await
+        .unwrap();
+    let body = json!({ "space": space.0 });
+    let asked = world.api(&sara.session, "POST", "/api/models/token", Some(body));
+    let sign_out = async {
+        reached(&world).await;
+        sqlx::query("delete from session where account_id = $1")
+            .bind(sara.account.0)
+            .execute(&mut *held)
+            .await
+            .unwrap();
+        held.commit().await.unwrap();
+    };
+    let ((status, _), ()) = tokio::join!(asked, sign_out);
+    assert_eq!(status, 401);
+    assert!(db.tokens(sara.account).await.unwrap().is_empty());
     world.end().await;
 }
