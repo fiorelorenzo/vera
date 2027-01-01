@@ -62,6 +62,10 @@ pub struct Config {
 pub struct Job {
     /// The folder itself, not a way to it through a link.
     pub folder: PathBuf,
+    /// The git project the folder is a part of, as its person agreed: the job works on a copy of the whole of it, from
+    /// that folder.
+    #[serde(default)]
+    pub project: Option<PathBuf>,
     /// The settings of the run, see [`Setup::settings`]. [`vera_omp::SETTINGS`] when absent.
     pub settings: Option<String>,
     /// The models and providers of the run, omp's `models.yml` written as JSON, each provider with its `baseUrl`.
@@ -1646,6 +1650,7 @@ mod tests {
             reach: Vec::new(),
             branch: None,
             in_place: false,
+            project: None,
             shared: false,
             approval: Approval::Always,
         };
@@ -1687,6 +1692,7 @@ mod tests {
             reach: Vec::new(),
             branch: None,
             in_place: false,
+            project: None,
             shared: false,
             approval: Approval::Always,
         });

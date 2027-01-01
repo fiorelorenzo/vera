@@ -185,8 +185,11 @@ pub(crate) struct Place {
     pub home: PathBuf,
     pub work: PathBuf,
     pub saved: PathBuf,
-    /// Where the job works: its folder, or its copy of the repository there.
+    /// Where the job works: its folder, or its copy of the repository there. In a copy of a project it was chosen a part
+    /// of, that part.
     pub folder: PathBuf,
+    /// The whole of what the job works in: the copy, where `folder` may not be there until the files are.
+    root: PathBuf,
     /// The temporary folder of the job, as this computer names it.
     pub temporary: PathBuf,
     /// What the agent is told of where it works.
@@ -217,6 +220,9 @@ pub(crate) struct Place {
     asked: Mutex<Option<mpsc::UnboundedReceiver<Event>>>,
     made: Vec<PathBuf>,
 }
+
+/// What a walled agent is told of the rest of the computer, which it cannot see.
+const REACHED: &str = "Nothing else of the person's files on this computer can be reached from here. When what you are asked needs another folder, say which, and that they can choose it with the folder button beside the message field; do not go looking for it or guess what is in it.";
 
 /// Where the folder a job works in as it is, and what is still to be told of it, are kept in a conversation.
 const RECORD: &str = "in-place.json";
@@ -323,7 +329,7 @@ impl Place {
         command
             .env("HOME", &self.home)
             .envs(self.env.iter().map(|(name, value)| (name, value)))
-            .current_dir(&self.folder)
+            .current_dir(&self.root)
             .stdin(Stdio::null())
             .kill_on_drop(true);
         command
@@ -369,8 +375,8 @@ impl Place {
 
     /// Makes the files of a new copy be there, by git inside the wall.
     pub(crate) async fn ready(&self) -> Result<(), Error> {
-        if self.copy.is_none() || self.folder.join(".git/index").symlink_metadata().is_ok() {
-            return Ok(());
+        if self.copy.is_none() || self.root.join(".git/index").symlink_metadata().is_ok() {
+            return self.stand();
         }
         let mut reset = self.inside(&self.git);
         reset.args(["reset", "--quiet", "--hard"]);
@@ -378,13 +384,37 @@ impl Place {
             .await
             .map_err(|_| wrong("git did not finish the copy of the repository"))??;
         if out.status.success() {
-            Ok(())
+            self.stand()
         } else {
             Err(wrong(format!(
                 "the copy of the repository could not be made: {}",
                 String::from_utf8_lossy(&out.stderr).trim()
             )))
         }
+    }
+
+    /// Makes the folder the job starts in be there: one with nothing committed in it is not in a copy. No link of the
+    /// project is followed out of it.
+    fn stand(&self) -> Result<(), Error> {
+        let Ok(inside) = self.folder.strip_prefix(&self.root) else {
+            return Ok(());
+        };
+        let mut at = self.root.clone();
+        for part in inside {
+            at.push(part);
+            match std::fs::create_dir(&at) {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(error.into()),
+            }
+            if !at.symlink_metadata()?.is_dir() {
+                return Err(wrong(format!(
+                    "{} is not a folder in the project: the job cannot start there",
+                    inside.display()
+                )));
+            }
+        }
+        Ok(())
     }
 
     fn watched(&self) -> std::sync::MutexGuard<'_, Option<Folder>> {
@@ -642,13 +672,19 @@ impl Ground {
         self.missing.as_ref()
     }
 
-    /// Whether `job` works on a copy of the repository in its folder: the way of a job on one, unless it was chosen
-    /// otherwise. Without a wall a copy holds nothing, and each command and write is asked in the folder itself.
-    fn copies(&self, folder: &Path, job: &Job) -> bool {
-        self.missing.is_none()
-            && !job.in_place
-            && trusted(Path::new(git::GIT))
-            && git::is_repository(folder)
+    /// The repository `job` works on a copy of, when it does: the one in its folder, or the project it was agreed its
+    /// folder is a part of. Copying is the way of a job on one, unless it was chosen otherwise. Without a wall a copy
+    /// holds nothing, and each command and write is asked in the folder itself.
+    fn copies<'a>(&self, folder: &'a Path, job: &'a Job) -> Option<&'a Path> {
+        if self.missing.is_some() || job.in_place || !trusted(Path::new(git::GIT)) {
+            return None;
+        }
+        if git::is_repository(folder) {
+            return Some(folder);
+        }
+        job.project
+            .as_deref()
+            .filter(|project| folder.starts_with(project) && git::is_repository(project))
     }
 
     /// What `job` is held by less than the walls of this computer give, for the app to show.
@@ -656,7 +692,9 @@ impl Ground {
         if self.missing.is_some() {
             return self.missing.clone();
         }
-        (!self.copies(&job.folder, job)).then_some(Missing::NewGitFolders)
+        self.copies(&job.folder, job)
+            .is_none()
+            .then_some(Missing::NewGitFolders)
     }
 
     /// Makes a wall around a program that does nothing, as one of a job is made.
@@ -685,6 +723,7 @@ impl Ground {
             reach: Vec::new(),
             branch: None,
             in_place: true,
+            project: None,
             shared: false,
             approval: vera_omp::Approval::Always,
         };
@@ -820,10 +859,11 @@ impl Ground {
         {
             return Err(wrong("a job cannot work inside a git folder"));
         }
+        let project = self.copies(&folder, job);
         let holds = [self.home.as_deref(), Some(&*self.temporary)]
             .into_iter()
             .flatten()
-            .any(|kept| kept.starts_with(&folder));
+            .any(|kept| kept.starts_with(project.unwrap_or(&folder)));
         if holds {
             return Err(wrong(format!(
                 "a job cannot work in {}, which holds your home and its keys, or what other jobs keep for a moment",
@@ -952,7 +992,13 @@ impl Ground {
                 .map(|(name, value)| (*name, value.into())),
         );
 
-        let copy = if self.copies(&folder, job) {
+        let copy = if let Some(project) = project {
+            if project.canonicalize()? != project {
+                return Err(wrong(format!(
+                    "{} is reached through a link: a job is given the folder itself",
+                    project.display()
+                )));
+            }
             let branch = job.branch.clone().unwrap_or_else(|| {
                 let name = conversation
                     .file_name()
@@ -960,11 +1006,15 @@ impl Ground {
                     .to_string_lossy();
                 format!("vera/{name}")
             });
-            Some(Copy::of(&folder, conversation, &branch, self.home.as_deref()).await?)
+            Some(Copy::of(project, conversation, &branch, self.home.as_deref()).await?)
         } else {
             None
         };
         let works = copy.as_ref().map_or(&folder, |c| &c.at).clone();
+        // Of a project the job was given a part of, it starts in that part of the copy.
+        let part = project
+            .and_then(|project| folder.strip_prefix(project).ok())
+            .filter(|part| !part.as_os_str().is_empty());
         // Held from here to the moment the wall shows it, and checked there.
         let held = std::fs::File::open(&works)?;
         let mut watched = None;
@@ -981,10 +1031,19 @@ impl Ground {
             Walls::Off => Vec::new(),
         };
         let mut told = match &copy {
-            Some(copy) => format!(
-                "You work in a copy of the repository, on the branch {}, made from its last commit: what the person had not committed is not in it. Commit your work: your commits are what comes back to them.",
-                copy.branch()
-            ),
+            Some(copy) => {
+                let mut said = format!(
+                    "You work in a copy of the repository, on the branch {}, made from its last commit: what the person had not committed is not in it. Commit your work: your commits are what comes back to them.",
+                    copy.branch()
+                );
+                if let Some(part) = part {
+                    said += &format!(
+                        " You were given the folder {} of it: you start there.",
+                        part.display()
+                    );
+                }
+                said
+            }
             None => {
                 let (mut there, look) = Folder::start(&works, walled);
                 // Said before the job does anything, not after its first command.
@@ -1016,6 +1075,12 @@ impl Ground {
                 }
             }
         };
+        if walled {
+            if !told.is_empty() {
+                told.push(' ');
+            }
+            told.push_str(REACHED);
+        }
         if !reads.is_empty() {
             let named: Vec<_> = reads.iter().map(|p| p.display().to_string()).collect();
             if !told.is_empty() {
@@ -1088,7 +1153,8 @@ impl Ground {
             home,
             work,
             saved,
-            folder: works,
+            folder: part.map_or_else(|| works.clone(), |part| works.join(part)),
+            root: works,
             temporary: temporary.clone(),
             told,
             models,

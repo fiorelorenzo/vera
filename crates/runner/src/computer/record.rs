@@ -3,11 +3,11 @@
 
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::VecDeque,
+    collections::{BTreeMap, VecDeque},
     io,
     path::{Path, PathBuf},
 };
-use vera_protocol::{NotShared, SharedFolder};
+use vera_protocol::{ComputerId, FolderLook, NotShared, SharedFolder};
 
 /// The name of the folder of the runner and of the default service.
 #[cfg(target_os = "macos")]
@@ -24,6 +24,8 @@ const MADE: &[&str] = &[
     "token.new",
     "computer.json",
     "computer.new",
+    "computer.id",
+    "computer.id.new",
     "missing.json",
     "probation.json",
     "probation.new",
@@ -66,8 +68,14 @@ pub struct Record {
     pub server: String,
     /// As the person's list of computers shows it.
     pub name: String,
-    /// Jobs work here, and write.
+    /// Jobs work here, and write, unless another folder was chosen for them.
     pub work: PathBuf,
+    /// Folders a job may work in and write too, when it was started there.
+    #[serde(default)]
+    pub more: Vec<PathBuf>,
+    /// Of those that are a part of a git project, the project the person agreed is copied for a job started there.
+    #[serde(default)]
+    pub projects: BTreeMap<PathBuf, PathBuf>,
     /// Jobs read these too, and write nothing in them.
     #[serde(default)]
     pub reads: Vec<PathBuf>,
@@ -85,6 +93,43 @@ pub struct Record {
     /// The runner asked for the person's services to stay when nobody is signed in: removing it takes that back.
     #[serde(default)]
     pub lingering: bool,
+}
+
+impl Record {
+    /// The folders jobs may work in: the usual one first.
+    pub fn works(&self) -> impl Iterator<Item = &PathBuf> {
+        std::iter::once(&self.work).chain(&self.more)
+    }
+
+    /// Drops the folders among `paths`, as the app names them. The computer's own work folder stays. True when one was
+    /// shared.
+    pub fn unshare(&mut self, paths: &[String]) -> bool {
+        let taken = |folder: &PathBuf| {
+            paths
+                .iter()
+                .any(|path| *path == folder.display().to_string())
+        };
+        let before = self.more.len() + self.reads.len();
+        self.more.retain(|folder| !taken(folder));
+        self.reads.retain(|folder| !taken(folder));
+        self.projects.retain(|folder, _| !taken(folder));
+        before != self.more.len() + self.reads.len()
+    }
+
+    /// Keeps the project that a folder shared now is a part of, as the person was told when they shared it.
+    pub fn agree(&mut self, folder: &Path, home: &Path) {
+        match project_of(folder, home) {
+            Some(project) => self.projects.insert(folder.to_owned(), project),
+            None => self.projects.remove(folder),
+        };
+    }
+
+    /// The project of a shared folder that is still one, and still holds it.
+    fn project(&self, folder: &Path) -> Option<&PathBuf> {
+        self.projects
+            .get(folder)
+            .filter(|project| folder.starts_with(project) && crate::wall::is_repository(project))
+    }
 }
 
 /// The data folder of a runner.
@@ -114,9 +159,15 @@ impl Data {
         self.0.join(MARK).is_file()
     }
 
-    /// The runner's own copy of itself: what its service runs.
+    /// The runner's own copy of itself: what its service runs. On a Mac the system names a service by its program, so
+    /// it is called as the product.
     pub fn program(&self) -> PathBuf {
-        self.0.join("bin").join("vera-runner")
+        let name = if cfg!(target_os = "macos") {
+            "Vera"
+        } else {
+            "vera-runner"
+        };
+        self.0.join("bin").join(name)
     }
 
     /// Where the service writes what the runner says.
@@ -129,6 +180,24 @@ impl Data {
             Ok(read) => Ok(Some(serde_json::from_slice(&read)?)),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(error) => Err(error),
+        }
+    }
+
+    /// Which computer of its person this one is, once the server said. Apart from the record, which the person's
+    /// commands change while the runner works.
+    pub fn id(&self) -> Option<ComputerId> {
+        let read = std::fs::read_to_string(self.0.join("computer.id")).ok()?;
+        read.trim().parse().ok().map(ComputerId)
+    }
+
+    pub fn keep_id(&self, id: ComputerId) -> io::Result<()> {
+        vera_omp::leftovers::keep(&self.0.join("computer.id"), id.0.to_string().as_bytes())
+    }
+
+    pub fn forget_id(&self) -> io::Result<()> {
+        match std::fs::remove_file(self.0.join("computer.id")) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
         }
     }
 
@@ -215,6 +284,9 @@ pub enum Unfit {
     /// Something in it a program outside listens on.
     #[error("{0} is a way to talk to a program")]
     Socket(PathBuf),
+    /// The folder is not the one that was shown any more.
+    #[error("{0} is not the folder that was shown")]
+    Changed(PathBuf),
     /// Something in it the system starts by itself.
     #[error("the system starts {0} by itself")]
     Starts(PathBuf),
@@ -222,10 +294,16 @@ pub enum Unfit {
     InWork(PathBuf),
 }
 
-/// A folder a person gives the jobs to read, besides `work`: not one inside it, which a job on a copy of it would not see.
-pub fn given_read(folder: &Path, work: &Path, home: &Path, data: &Data) -> Result<PathBuf, Unfit> {
+/// A folder a person gives the jobs to read, besides those they work in: not one inside any of these, which a job on a
+/// copy of it would not see.
+pub fn given_read<'a>(
+    folder: &Path,
+    mut works: impl Iterator<Item = &'a PathBuf>,
+    home: &Path,
+    data: &Data,
+) -> Result<PathBuf, Unfit> {
     let real = given(folder, home, data)?;
-    if real != work && real.starts_with(work) {
+    if works.any(|work| real != *work && real.starts_with(work)) {
         return Err(Unfit::InWork(real));
     }
     Ok(real)
@@ -244,6 +322,7 @@ pub fn given_work(
     }
     // A repository is worked on through a copy: no job reaches what is in the folder itself.
     if !crate::wall::is_repository(&real)
+        && project_of(&real, home).is_none()
         && let Some(found) = socket_in(&real)
     {
         return Err(Unfit::Socket(found));
@@ -269,7 +348,7 @@ pub fn withheld(record: &Record, home: &Path, data: &Data) -> Vec<(PathBuf, NotS
         .iter()
         .filter(|folder| there(folder))
         .filter_map(
-            |folder| match given_read(folder, &record.work, home, data) {
+            |folder| match given_read(folder, record.works(), home, data) {
                 Ok(real) if real == *folder => None,
                 Err(Unfit::Socket(_)) => Some((folder.clone(), NotShared::Socket)),
                 _ => Some((folder.clone(), NotShared::Rules)),
@@ -280,13 +359,18 @@ pub fn withheld(record: &Record, home: &Path, data: &Data) -> Vec<(PathBuf, NotS
 
 /// The folders of `record` as the computer reports them, with what [`withheld`] found of them.
 pub fn shared(record: &Record, withheld: &[(PathBuf, NotShared)]) -> Vec<SharedFolder> {
-    std::iter::once((&record.work, true))
+    record
+        .works()
+        .map(|folder| (folder, true))
         .chain(record.reads.iter().map(|folder| (folder, false)))
         .map(|(path, work)| {
             let missing = !there(path);
             SharedFolder {
                 path: path.display().to_string(),
                 work,
+                usual: *path == record.work,
+                repository: !missing
+                    && (crate::wall::is_repository(path) || record.project(path).is_some()),
                 missing,
                 not_shared: withheld
                     .iter()
@@ -295,6 +379,150 @@ pub fn shared(record: &Record, withheld: &[(PathBuf, NotShared)]) -> Vec<SharedF
             }
         })
         .collect()
+}
+
+/// The git project a folder is a part of, when it is not its root: the nearest folder above it that is one, never the
+/// home or what holds it.
+pub fn project_of(folder: &Path, home: &Path) -> Option<PathBuf> {
+    if crate::wall::is_repository(folder) {
+        return None;
+    }
+    folder
+        .ancestors()
+        .skip(1)
+        .take_while(|above| !home.starts_with(above))
+        .find(|above| crate::wall::is_repository(above))
+        .map(Path::to_owned)
+}
+
+/// Whether a job may work in `folder` now, and with which project when it is a part of one: one its person shared for
+/// that, still there as it was chosen, one that can be given, and still a part of the project they were told of.
+pub fn may_work(
+    record: &Record,
+    folder: &Path,
+    home: &Path,
+    data: &Data,
+) -> Option<Option<PathBuf>> {
+    let shared = record.works().any(|work| work == folder)
+        && there(folder)
+        && placed(folder, home, data).is_ok_and(|real| real == folder);
+    if !shared {
+        return None;
+    }
+    match record.projects.get(folder) {
+        // The folder is its own repository now, or was never part of one: as it is found.
+        None => Some(None),
+        Some(_) => record.project(folder).map(|project| Some(project.clone())),
+    }
+}
+
+/// What a person is told of `folder` before they share it for jobs to work in, or why they cannot.
+pub fn look(record: &Record, folder: &Path, home: &Path, data: &Data) -> Result<FolderLook, Unfit> {
+    let real = given_work(folder, &record.reads, home, data)?;
+    let project = project_of(&real, home);
+    let repository = project.is_some() || crate::wall::is_repository(&real);
+    let inside = record
+        .works()
+        .find(|work| **work != real && real.starts_with(work))
+        .map(|work| work.display().to_string());
+    Ok(FolderLook {
+        path: real.display().to_string(),
+        repository,
+        project: project.map(|project| project.display().to_string()),
+        inside,
+        // A job on a repository sees a copy of its last commit: files that were not committed are not in it.
+        keys: !repository && holds_keys(&real),
+        programs: !repository && holds_programs(&real),
+        network: on_network(&real),
+    })
+}
+
+/// Whether programs its person runs are in the folder: in it when it is a `bin`, or in a `bin` of it. A job that
+/// writes there changes what they run.
+fn holds_programs(folder: &Path) -> bool {
+    let bin = |folder: &Path| {
+        folder.file_name().is_some_and(|name| name == "bin")
+            && std::fs::read_dir(folder).is_ok_and(|entries| entries.flatten().any(|e| runs(&e)))
+    };
+    bin(folder) || bin(&folder.join("bin"))
+}
+
+#[cfg(unix)]
+fn runs(entry: &std::fs::DirEntry) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    entry
+        .metadata()
+        .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+#[cfg(not(unix))]
+fn runs(_: &std::fs::DirEntry) -> bool {
+    false
+}
+
+/// Whether keys or files of passwords are in the folder or in a folder right inside it: the ones whose name says so.
+fn holds_keys(folder: &Path) -> bool {
+    const MOST: usize = 5_000;
+    let named = |name: &str, dir: bool| {
+        let name = name.to_ascii_lowercase();
+        if dir {
+            return matches!(name.as_str(), ".ssh" | ".aws" | ".gnupg");
+        }
+        matches!(
+            name.as_str(),
+            "id_rsa" | "id_ed25519" | "id_ecdsa" | "id_dsa" | ".env" | ".netrc" | "credentials"
+        ) || name.starts_with(".env.") && !name.ends_with(".example")
+            || [".pem", ".key", ".p12", ".pfx", ".kdbx"]
+                .iter()
+                .any(|end| name.ends_with(end))
+    };
+    let mut seen = 0;
+    let mut waiting = VecDeque::from([(folder.to_owned(), 0)]);
+    while let Some((at, depth)) = waiting.pop_front() {
+        let Ok(entries) = std::fs::read_dir(&at) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            seen += 1;
+            if seen > MOST {
+                return false;
+            }
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if named(&entry.file_name().to_string_lossy(), kind.is_dir()) {
+                return true;
+            }
+            if kind.is_dir() && depth == 0 {
+                waiting.push_back((entry.path(), 1));
+            }
+        }
+    }
+    false
+}
+
+/// Whether the folder is on a disk reached over the network, as the system says.
+#[cfg(target_os = "macos")]
+fn on_network(folder: &Path) -> bool {
+    /// `MNT_LOCAL` of `sys/mount.h`.
+    const LOCAL: u32 = 0x1000;
+    rustix::fs::statfs(folder).is_ok_and(|disk| disk.f_flags & LOCAL == 0)
+}
+
+#[cfg(target_os = "linux")]
+fn on_network(folder: &Path) -> bool {
+    // NFS, SMB, CIFS and SMB2, as `linux/magic.h` numbers them.
+    const NETWORK: [u64; 4] = [0x6969, 0x517B, 0xFF53_4D42, 0xFE53_4D42];
+    rustix::fs::statfs(folder).is_ok_and(|disk| {
+        // The type is signed on some systems: its low 32 bits are the number.
+        #[allow(clippy::cast_sign_loss, clippy::unnecessary_cast)]
+        let kind = disk.f_type as u64 & 0xFFFF_FFFF;
+        NETWORK.contains(&kind)
+    })
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn on_network(_: &Path) -> bool {
+    false
 }
 
 /// The folder a person gives the jobs, with no link on the way to it. Never the home or what holds it, nor the runner's
@@ -357,6 +585,22 @@ const SYSTEM: &[&str] = &[
     "/System",
     "/Applications",
 ];
+/// Where Homebrew keeps the programs a person runs: never given, nor what holds it, as `/opt`.
+const BREW: &[&str] = &["/opt/homebrew", "/home/linuxbrew"];
+/// Where other disks are mounted: one of them is a folder like any other, all of them at once are not.
+const MOUNTS: &[&str] = &["/Volumes", "/media", "/mnt"];
+/// Folders where programs keep the keys and the sign-ins of their person, by name, wherever they are.
+const KEYS: &[&str] = &[
+    ".ssh",
+    ".gnupg",
+    ".aws",
+    ".config",
+    ".kube",
+    ".docker",
+    ".azure",
+    ".gcloud",
+    ".password-store",
+];
 /// Folders of the home with programs and what starts with the session. Every folder whose name starts with a dot is one
 /// too: there programs keep settings, keys and what they run.
 const OF_HOME: &[&str] = &["Applications", "Library", "bin"];
@@ -367,7 +611,12 @@ fn system(real: &Path, home: &Path) -> bool {
             .canonicalize()
             .unwrap_or_else(|_| PathBuf::from(path))
     };
-    let listed = SYSTEM.iter().any(|kept| {
+    let keyed = real.components().any(|part| {
+        let part = part.as_os_str();
+        KEYS.iter().any(|kept| part.eq_ignore_ascii_case(kept))
+    });
+    let all_mounted = MOUNTS.iter().any(|mount| real == full(mount));
+    let listed = SYSTEM.iter().chain(BREW).any(|kept| {
         let kept = full(kept);
         real.starts_with(&kept) || kept.starts_with(real)
     });
@@ -388,7 +637,7 @@ fn system(real: &Path, home: &Path) -> bool {
         .iter()
         .any(|place| real.starts_with(home.join(place)))
         || real.starts_with(&mounted) && real != mounted;
-    !own && (listed || temporary || of_home)
+    keyed || all_mounted || !own && (listed || temporary || of_home)
 }
 
 /// The first thing in a folder that a program listens on: a socket or a pipe. The nearest are looked at first, and not
@@ -586,7 +835,7 @@ mod tests {
         assert_eq!(given_work(&app, &[], &home, &data), Ok(app.clone()));
         let work = folder("Vera");
         assert!(matches!(
-            given_read(&app, &work, &home, &data),
+            given_read(&app, [&work].into_iter(), &home, &data),
             Err(Unfit::Socket(_))
         ));
 
@@ -597,6 +846,8 @@ mod tests {
             name: "Portatile".into(),
             work,
             reads: vec![lists.clone()],
+            more: Vec::new(),
+            projects: BTreeMap::new(),
             service: "s".into(),
             model: None,
             models: None,
@@ -652,6 +903,20 @@ mod tests {
             "/var/www/sito",
             "/opt/progetti/app",
         ];
+        // Keys by the name of their folder wherever it is, all the disks at once, and Homebrew with what holds it.
+        for home in ["/Users/sara", "/home/sara"] {
+            for path in [
+                "~/Documents/attrezzi/.ssh",
+                "/srv/www/sito/.aws/profili",
+                "~/Code/sito/.config",
+                "/Volumes",
+                "/mnt",
+                "/opt",
+                "/opt/homebrew/etc",
+            ] {
+                assert!(refused(home, path), "{home}: {path} is given");
+            }
+        }
         let mac = [
             "~/Movies/montaggio",
             "~/Developer/app",
@@ -722,10 +987,13 @@ mod tests {
             std::fs::create_dir_all(folder).unwrap();
         }
         assert_eq!(
-            given_read(&inside, &work, &home, &data),
+            given_read(&inside, [&work].into_iter(), &home, &data),
             Err(Unfit::InWork(inside.clone()))
         );
-        assert_eq!(given_read(&lists, &work, &home, &data), Ok(lists.clone()));
+        assert_eq!(
+            given_read(&lists, [&work].into_iter(), &home, &data),
+            Ok(lists.clone())
+        );
         assert_eq!(
             given_work(&work, std::slice::from_ref(&inside), &home, &data),
             Err(Unfit::InWork(inside.clone()))
@@ -735,6 +1003,8 @@ mod tests {
             name: "Portatile".into(),
             work: work.clone(),
             reads: vec![lists.clone()],
+            more: Vec::new(),
+            projects: BTreeMap::new(),
             service: "s".into(),
             model: None,
             models: None,
@@ -748,6 +1018,91 @@ mod tests {
         assert_eq!(missing(&record), [false, false]);
         std::fs::remove_dir(&lists).unwrap();
         assert_eq!(missing(&record), [false, true]);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_job_works_only_where_the_person_shared_and_is_told_what_a_folder_holds() {
+        let root = scratch();
+        let home = root.join("home");
+        let data = Data(root.join("data"));
+        let folder = |path: &str| {
+            let folder = home.join(path);
+            std::fs::create_dir_all(&folder).unwrap();
+            folder
+        };
+        std::fs::create_dir_all(&data.0).unwrap();
+        let (work, app, notes) = (folder("Vera"), folder("app"), folder("Note"));
+        folder("app/.git");
+        std::fs::write(app.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+        std::fs::write(app.join(".env"), "KEY=invented").unwrap();
+        folder("Note/chiavi");
+        let mut record = Record {
+            server: "https://vera.example.com".into(),
+            name: "Portatile".into(),
+            work: work.clone(),
+            more: Vec::new(),
+            projects: BTreeMap::new(),
+            reads: Vec::new(),
+            service: "s".into(),
+            model: None,
+            models: None,
+            omp: None,
+            lingering: false,
+        };
+        assert_eq!(may_work(&record, &work, &home, &data), Some(None));
+        assert_eq!(
+            may_work(&record, &app, &home, &data),
+            None,
+            "not shared yet"
+        );
+        // A project is worked on through a copy, which its untracked files are not in.
+        let looked = look(&record, &app, &home, &data).unwrap();
+        assert!(looked.repository && !looked.keys && looked.inside.is_none());
+        std::fs::write(notes.join("chiavi/studio.pem"), "invented").unwrap();
+        let looked = look(&record, &notes, &home, &data).unwrap();
+        assert!(!looked.repository && looked.keys && !looked.network);
+        let within = folder("Vera/preventivi");
+        let looked = look(&record, &within, &home, &data).unwrap();
+        assert_eq!(looked.inside, Some(work.display().to_string()));
+        assert_eq!(look(&record, &home, &home, &data), Err(Unfit::Home));
+
+        record.more.push(app.clone());
+        assert_eq!(may_work(&record, &app, &home, &data), Some(None));
+        // A part of the project is worked on through a copy of the whole of it, which is what the person is told.
+        let pages = folder("app/pagine");
+        let looked = look(&record, &pages, &home, &data).unwrap();
+        assert!(looked.repository);
+        assert_eq!(looked.project, Some(app.display().to_string()));
+        record.more.push(pages.clone());
+        record.agree(&pages, &home);
+        assert_eq!(
+            may_work(&record, &pages, &home, &data),
+            Some(Some(app.clone()))
+        );
+        let mut other = record.clone();
+        assert!(other.unshare(&[pages.display().to_string(), work.display().to_string()]));
+        assert_eq!(may_work(&other, &pages, &home, &data), None);
+        assert_eq!(
+            may_work(&other, &work, &home, &data),
+            Some(None),
+            "the usual one stays"
+        );
+        // Gone, or no longer a project: what the person agreed to is not what would happen.
+        std::fs::remove_file(app.join(".git/HEAD")).unwrap();
+        assert_eq!(may_work(&record, &pages, &home, &data), None);
+        std::fs::write(app.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+        record.more.pop();
+        assert_eq!(
+            shared(&record, &[])
+                .iter()
+                .map(|f| (f.work, f.repository))
+                .collect::<Vec<_>>(),
+            [(true, false), (true, true)]
+        );
+        // Taken away, or no longer there: no job works in it.
+        std::fs::remove_dir_all(&app).unwrap();
+        assert_eq!(may_work(&record, &app, &home, &data), None);
         std::fs::remove_dir_all(root).unwrap();
     }
 

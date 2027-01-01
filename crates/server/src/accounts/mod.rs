@@ -13,7 +13,7 @@ pub use api::Signed;
 pub use back::send_links;
 pub use outside::Outside;
 
-use crate::{App, limit::Doing, mail, words::Language};
+use crate::{App, config::Public, limit::Doing, mail, words::Language};
 use axum::{
     Json, Router,
     extract::{ConnectInfo, DefaultBodyLimit, FromRequestParts, Request, State},
@@ -66,6 +66,7 @@ pub fn routes(app: App) -> Router<App> {
         .route("/api/devices/{id}", delete(api::sign_out))
         .route("/api/way-back", delete(back::stop_from_device))
         .route("/api/computers/{id}", delete(api::remove_computer))
+        .route("/api/computers/{id}/unshare", post(api::unshare))
         .route("/api/pages", post(api::page))
         .route("/api/join", post(api::ask_to_join))
         .route("/api/join/session", post(api::joined))
@@ -295,18 +296,45 @@ pub struct Returning {
     pub challenge: String,
 }
 
-/// `__Host-` ties a cookie to this server alone: no other site or subdomain can set it.
-const CEREMONY: &str = "__Host-flow";
-const PROOF: &str = "__Host-proof";
-/// The leave to make a passkey, given for a code.
-const NEW_WAY: &str = "__Host-newway";
+/// A cookie of a ceremony, as it is named over `https` and over `http`. `__Host-` ties it to this server alone: no other
+/// site or subdomain can set it. A server without `https` is on this machine, and WebKit keeps no `Secure` cookie of it,
+/// not even of `localhost`: there it goes without both, or nobody could sign in from Safari.
+#[derive(Clone, Copy)]
+struct Cookie {
+    https: &'static str,
+    http: &'static str,
+}
+const NEW_WAY: Cookie = Cookie {
+    https: "__Host-newway",
+    http: "vera_newway",
+};
 
-fn set_cookie(name: &str, token: &str) -> (HeaderName, String) {
-    let cookie = format!("{name}={token}; Path=/; Max-Age=300; HttpOnly; Secure; SameSite=Lax");
+const CEREMONY: Cookie = Cookie {
+    https: "__Host-flow",
+    http: "vera_flow",
+};
+const PROOF: Cookie = Cookie {
+    https: "__Host-proof",
+    http: "vera_proof",
+};
+
+/// The name of the cookie where `public` is reached, and whether it is `Secure`.
+fn named(public: &Public, cookie: Cookie) -> (&'static str, &'static str) {
+    if public.url.scheme() == "https" {
+        (cookie.https, "; Secure")
+    } else {
+        (cookie.http, "")
+    }
+}
+
+fn set_cookie(public: &Public, cookie: Cookie, token: &str) -> (HeaderName, String) {
+    let (name, secure) = named(public, cookie);
+    let cookie = format!("{name}={token}; Path=/; Max-Age=300; HttpOnly{secure}; SameSite=Lax");
     (header::SET_COOKIE, cookie)
 }
 
-fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+fn cookie<'a>(headers: &'a HeaderMap, public: &Public, wanted: Cookie) -> Option<&'a str> {
+    let (name, _) = named(public, wanted);
     headers
         .get_all(header::COOKIE)
         .iter()
@@ -318,12 +346,12 @@ fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
 async fn begin(app: &App, ceremony: &Ceremony) -> Result<[(HeaderName, String); 1], Fail> {
     let state = serde_json::to_string(ceremony).map_err(Fail::fault)?;
     let token = app.db.keep("ceremony", &state, None).await?;
-    Ok([set_cookie(CEREMONY, &token)])
+    Ok([set_cookie(&app.public, CEREMONY, &token)])
 }
 
 /// The ceremony of this browser, once.
 async fn resume(app: &App, headers: &HeaderMap) -> Result<Ceremony, Fail> {
-    let token = cookie(headers, CEREMONY).ok_or(AGAIN)?;
+    let token = cookie(headers, &app.public, CEREMONY).ok_or(AGAIN)?;
     let state = app.db.take("ceremony", token).await?.ok_or(AGAIN)?;
     serde_json::from_str(&state).map_err(Fail::fault)
 }
@@ -375,7 +403,7 @@ async fn prove(
     })
     .map_err(Fail::fault)?;
     let token = app.db.prove(page, &state).await?.ok_or(GONE)?;
-    Ok(set_cookie(PROOF, &token))
+    Ok(set_cookie(&app.public, PROOF, &token))
 }
 
 /// The way that proved the person is there: a passkey, or the account at the outside provider of this server.
@@ -389,7 +417,7 @@ fn proved_by<'a>(app: &'a App, proof: &'a Proven<'_>) -> Which<'a> {
 /// The account of the page and the proof this browser holds for it.
 async fn proven<'a>(app: &App, headers: &'a HeaderMap, page: &str) -> Result<Proven<'a>, Fail> {
     let account = owner(app, page).await?;
-    let token = cookie(headers, PROOF).ok_or(NOT_PROVEN)?;
+    let token = cookie(headers, &app.public, PROOF).ok_or(NOT_PROVEN)?;
     let kept = app.db.look("proof", token).await?.ok_or(NOT_PROVEN)?;
     let proof: Proof = serde_json::from_str(&kept).map_err(Fail::fault)?;
     let here: [u8; 32] = Sha256::digest(page.as_bytes()).into();
@@ -565,4 +593,39 @@ pub async fn headers(State(app): State<App>, mut request: Request, next: Next) -
         set("strict-transport-security", "max-age=31536000");
     }
     response
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    /// Safari keeps no `Secure` cookie of `http://localhost`: one there would leave every passkey ceremony without its
+    /// cookie, and nobody could sign in.
+    #[test]
+    fn a_cookie_is_secure_over_https_and_plain_over_http() {
+        let at = |url: &str| Public {
+            url: url.parse().unwrap(),
+            origin: url.into(),
+            behind_proxy: false,
+        };
+        let (_, cookie_here) = set_cookie(&at("http://localhost:8740"), CEREMONY, "t");
+        assert_eq!(
+            cookie_here,
+            "vera_flow=t; Path=/; Max-Age=300; HttpOnly; SameSite=Lax"
+        );
+        let there = at("https://vera.example.com");
+        let (_, cookie_there) = set_cookie(&there, CEREMONY, "t");
+        assert_eq!(
+            cookie_there,
+            "__Host-flow=t; Path=/; Max-Age=300; HttpOnly; Secure; SameSite=Lax"
+        );
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::COOKIE,
+            "__Host-flow=t; vera_flow=other".parse().unwrap(),
+        );
+        assert_eq!(cookie(&headers, &there, CEREMONY), Some("t"));
+    }
 }

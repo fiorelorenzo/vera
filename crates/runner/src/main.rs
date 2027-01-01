@@ -32,6 +32,9 @@ enum Command {
         change: Option<joined::Change>,
         #[command(flatten)]
         at: joined::Place,
+        /// Answers in JSON, for the app that runs the runner.
+        #[arg(long, global = true)]
+        app: bool,
     },
     /// Installs the service that keeps the runner running, and starts it.
     Install(joined::Place),
@@ -90,7 +93,7 @@ async fn main() -> anyhow::Result<ExitCode> {
     let exit = match arguments.command {
         Command::Join(join) => joined::join(arguments.omp, *join, say).await?,
         Command::Status(at) => joined::status(at, say).await?,
-        Command::Folders { change, at } => joined::folders(at, change, say)?,
+        Command::Folders { change, at, app } => joined::folders(at, change, app, say)?,
         Command::Install(at) => joined::install(at, say).await?,
         Command::Start(at) => joined::service(at, true, say).await?,
         Command::Stop(at) => joined::service(at, false, say).await?,

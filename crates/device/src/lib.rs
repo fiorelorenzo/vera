@@ -11,6 +11,9 @@
 mod account;
 mod engine;
 mod gate;
+// A phone runs no agents of its own.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+mod here;
 mod link;
 mod models;
 mod standing;
@@ -25,8 +28,8 @@ use sha2::{Digest, Sha256};
 use tokio::sync::{Notify, mpsc, oneshot, watch};
 use tokio::task::{JoinHandle, JoinSet};
 use vera_protocol::{
-    AgentId, Asked, ConversationId, Decision, FromDevice, MessageId, Mode, Reach, Reply, RequestId,
-    SpaceId,
+    AgentId, Asked, ConversationId, Decision, FromDevice, JobFolder, MessageId, Mode, Reach, Reply,
+    RequestId, SpaceId,
 };
 
 use engine::{Act, Command, Engine, New};
@@ -35,6 +38,8 @@ use store::Store;
 
 pub use account::Failure;
 pub use gate::{Access, Gate, Note as AccessNote, Settings, Using, Vault};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub use here::{Connect, Connecting, Here, Runner};
 pub use link::{Dialing, Network, Stream, Tcp};
 pub use models::{SigningIn, Started};
 pub use standing::{Standing, Todo, Unfinished};
@@ -178,6 +183,7 @@ impl Device {
             reach,
             agent: None,
             origin: None,
+            folder: None,
         };
         self.ask(|reply| Command::Start(new, reply)).await
     }
@@ -196,25 +202,29 @@ impl Device {
             reach,
             agent: Some(agent),
             origin: None,
+            folder: None,
         };
         self.ask(|reply| Command::Start(new, reply)).await
     }
 
-    /// Starts a job from another conversation, which it says it comes from to whoever reads both.
-    pub async fn start_from(
+    /// Starts a job. One asked from another conversation says so to whoever reads both, and one with a folder works
+    /// there, on its computer.
+    pub async fn start_job(
         &self,
-        origin: ConversationId,
         space: SpaceId,
         title: String,
         reach: Reach,
         agent: AgentId,
+        origin: Option<ConversationId>,
+        folder: Option<JobFolder>,
     ) -> Result<ConversationId, Error> {
         let new = New {
             space,
             title,
             reach,
             agent: Some(agent),
-            origin: Some(origin),
+            origin,
+            folder,
         };
         self.ask(|reply| Command::Start(new, reply)).await
     }
@@ -392,6 +402,22 @@ impl Device {
                 action,
                 mode,
                 after: 0,
+            }
+        })
+        .await
+    }
+
+    /// Chooses where the agent of a conversation works from its next words; with none, the computer's usual folder.
+    pub async fn set_folder(
+        &self,
+        conversation: ConversationId,
+        folder: Option<JobFolder>,
+    ) -> Result<(), Error> {
+        self.act(conversation, move |conversation, action| {
+            FromDevice::SetFolder {
+                conversation,
+                action,
+                folder: folder.clone(),
             }
         })
         .await

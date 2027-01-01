@@ -42,6 +42,7 @@ export type { Unseen } from "./generated/Unseen";
 
 export const about = () => invoke<About>("about");
 
+export * from "./here";
 export * from "./models";
 export type { Failed, Stop } from "./watch";
 export * from "./way";

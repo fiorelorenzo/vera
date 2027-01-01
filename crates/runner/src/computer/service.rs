@@ -1,6 +1,10 @@
 //! The service of the person, never of the system, that keeps the runner running: a launchd agent on macOS, a unit of
 //! `systemd --user` on Linux. It starts with the session, comes back ten seconds after a crash and stays down after the
 //! runner leaves by itself, as when the computer was removed in the app.
+//!
+//! Where an install runs one service for all of the product, as on one Mac, `VERA_SUPERVISOR` names the folder they
+//! speak through and the runner makes none of its own: it writes there what the supervisor runs it with and whether it
+//! is to stay down, and reads the process the supervisor started.
 
 use super::Data;
 use sha2::{Digest, Sha256};
@@ -12,6 +16,13 @@ use std::{
     time::{Duration, Instant},
 };
 use tokio::{process::Command, time};
+
+/// The folder a supervisor and the runner speak through, when one runs it.
+const SUPERVISOR: &str = "VERA_SUPERVISOR";
+/// In it: what the runner is run with, there once it is to run; that it is to stay down; the process that runs.
+const RUNS_WITH: &str = "runner.env";
+const HELD: &str = "runner.held";
+const PID: &str = "runner.pid";
 
 /// How long the system is given to end the runner's processes.
 const STOPS_WITHIN: Duration = Duration::from_secs(45);
@@ -87,8 +98,64 @@ pub fn name_for(data: &Data) -> String {
     )
 }
 
+fn supervisor() -> Option<PathBuf> {
+    std::env::var_os(SUPERVISOR)
+        .map(PathBuf::from)
+        .filter(|folder| folder.is_absolute())
+}
+
+/// The runner a supervisor in `at` started, while it runs.
+fn supervised(at: &Path) -> Option<u32> {
+    let pid: u32 = std::fs::read_to_string(at.join(PID))
+        .ok()?
+        .trim()
+        .parse()
+        .ok()?;
+    #[cfg(unix)]
+    {
+        let process = rustix::process::Pid::from_raw(i32::try_from(pid).ok()?)?;
+        rustix::process::test_kill_process(process).ok()?;
+    }
+    Some(pid)
+}
+
+fn gone(path: &Path) -> io::Result<()> {
+    match std::fs::remove_file(path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
+/// Tells the supervisor in `at` to keep the runner down, and waits for the one that runs to end.
+async fn hold(at: &Path) -> Result<(), Error> {
+    std::fs::write(at.join(HELD), "")?;
+    #[cfg(unix)]
+    if let Some(pid) = supervised(at)
+        && let Some(process) = i32::try_from(pid)
+            .ok()
+            .and_then(rustix::process::Pid::from_raw)
+    {
+        // Gone meanwhile is what is wanted.
+        let _ = rustix::process::kill_process(process, rustix::process::Signal::TERM);
+        let until = Instant::now() + STOPS_WITHIN;
+        while supervised(at).is_some() {
+            if Instant::now() > until {
+                return Err(Error::Failed {
+                    command: "stop".into(),
+                    said: "the runner is still there".into(),
+                });
+            }
+            time::sleep(Duration::from_millis(200)).await;
+        }
+    }
+    Ok(())
+}
+
 /// Whether a runner can be kept running here at all.
 pub async fn available() -> Result<(), Error> {
+    if supervisor().is_some() {
+        return Ok(());
+    }
     match system()? {
         System::Launchd => Ok(()),
         System::Systemd => {
@@ -193,6 +260,9 @@ impl Service {
 
     /// Whether its definition is where the system reads it.
     pub fn installed(&self) -> bool {
+        if let Some(at) = supervisor() {
+            return at.join(RUNS_WITH).is_file();
+        }
         self.definition()
             .is_ok_and(|definition| definition.is_file())
     }
@@ -204,12 +274,10 @@ impl Service {
     /// Copies `runner` into the data folder, writes the service and starts it. `path` is the `PATH` the jobs get: a
     /// service is started with one that holds the programs of the system alone.
     pub async fn install(&self, runner: &Path, path: &OsStr) -> Result<(), Error> {
-        let system = system()?;
-        available().await?;
         let program = self.program();
         crate::wall::private(program.parent().unwrap_or(&self.data))?;
         // On Linux what the runner says goes to the journal, as of any unit.
-        if matches!(system, System::Launchd) {
+        if cfg!(target_os = "macos") {
             crate::wall::private(self.log().parent().unwrap_or(&self.data))?;
         }
         if runner.canonicalize()? != program {
@@ -218,7 +286,18 @@ impl Service {
             super::omp::executable(&new)?;
             vera_omp::leftovers::place(&new, &program)?;
         }
-        let path = path.to_str().ok_or_else(|| Error::Path(path.into()))?;
+        let path = path
+            .to_str()
+            .filter(|path| !path.contains('\n'))
+            .ok_or_else(|| Error::Path(path.into()))?;
+        if let Some(at) = supervisor() {
+            crate::wall::private(&at)?;
+            let runs_with = format!("PATH={path}\n");
+            vera_omp::leftovers::keep(&at.join(RUNS_WITH), runs_with.as_bytes())?;
+            return Ok(gone(&at.join(HELD))?);
+        }
+        let system = system()?;
+        available().await?;
         let text = match system {
             System::Launchd => plist(&self.name, &program, &self.data, &self.log(), path)?,
             System::Systemd => unit(&program, &self.data, path)?,
@@ -242,6 +321,17 @@ impl Service {
 
     /// Starts the installed service, and leaves a running one as it is.
     pub async fn start(&self) -> Result<(), Error> {
+        if let Some(at) = supervisor() {
+            if !self.installed() {
+                return Err(io::Error::other("the service is not installed").into());
+            }
+            // A supervisor that saw the runner end well leaves it so until what it runs with is said again.
+            let runs_with = std::fs::File::options()
+                .write(true)
+                .open(at.join(RUNS_WITH))?;
+            runs_with.set_modified(std::time::SystemTime::now())?;
+            return Ok(gone(&at.join(HELD))?);
+        }
         let definition = self.definition()?;
         if !definition.is_file() {
             return Err(io::Error::other("the service is not installed").into());
@@ -272,6 +362,12 @@ impl Service {
 
     /// Ends the runner and its processes until it is started again, or the person signs in again.
     pub async fn stop(&self) -> Result<(), Error> {
+        if let Some(at) = supervisor() {
+            return match self.installed() {
+                true => hold(&at).await,
+                false => Ok(()),
+            };
+        }
         match system()? {
             System::Launchd => {
                 let (_, target) = self.target();
@@ -304,6 +400,11 @@ impl Service {
 
     /// Stops the service and takes its definition away. The data folder is left.
     pub async fn remove(&self) -> Result<(), Error> {
+        if let Some(at) = supervisor() {
+            self.stop().await?;
+            gone(&at.join(RUNS_WITH))?;
+            return Ok(gone(&at.join(HELD))?);
+        }
         let system = system()?;
         self.stop().await?;
         let definition = self.definition()?;
@@ -323,6 +424,13 @@ impl Service {
     }
 
     pub async fn state(&self) -> Result<State, Error> {
+        if let Some(at) = supervisor() {
+            return Ok(match supervised(&at) {
+                _ if !self.installed() => State::Absent,
+                Some(pid) => State::Running(Some(pid)),
+                None => State::Stopped,
+            });
+        }
         let installed = self.definition()?.is_file();
         match system()? {
             System::Launchd => {
@@ -351,7 +459,7 @@ impl Service {
 
     /// Asks for the person's services to stay when nobody is signed in, where that is a thing to ask.
     pub async fn linger(&self) -> Result<Lingering, Error> {
-        if !matches!(system()?, System::Systemd) {
+        if supervisor().is_some() || !matches!(system()?, System::Systemd) {
             return Ok(Lingering::NotAsked);
         }
         let shown = run(user_command("loginctl").args([
@@ -487,7 +595,7 @@ fn unit(program: &Path, data: &Path, path: &str) -> Result<String, Error> {
     let path = quoted(path);
     Ok(format!(
         r#"[Unit]
-Description=Vera runner
+Description=Vera
 StartLimitIntervalSec=0
 
 [Service]

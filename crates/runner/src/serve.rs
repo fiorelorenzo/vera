@@ -89,10 +89,17 @@ pub async fn run(omp: PathBuf, serve: Serve) -> anyhow::Result<()> {
         reach: serve.allow,
         branch: None,
         in_place: serve.in_place,
+        project: None,
         shared: false,
         approval: serve.approval,
     };
+    // A job of another folder than the one given here is not run.
+    let may_work: vera_runner::link::MayWork = {
+        let given = job.folder.clone();
+        std::sync::Arc::new(move |folder| (folder == given).then(Default::default))
+    };
     let link = Link {
+        may_work,
         server: serve.server,
         token,
         engine: Config {

@@ -501,7 +501,20 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 							engine_missing: null,
 							update_failed: "0.2.0",
 							folders: [
-								{ path: "/srv/studio-nord/progetti-di-primavera", work: true, missing: true, not_shared: null },
+								{
+									path: "/srv/studio-nord/progetti-di-primavera",
+									work: true,
+									usual: true,
+									missing: true,
+									not_shared: null,
+								},
+								{
+									path: "/srv/studio-nord/listini",
+									work: false,
+									usual: false,
+									missing: false,
+									not_shared: null,
+								},
 							],
 						},
 					},
@@ -516,6 +529,15 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 	},
 	"stuck-copy": { seed: { state: { access: { is: "stopped", problem: "wrong_key" } } } },
 };
+
+test("a folder shared with the agents is taken back from the devices page", async () => {
+	const page = await show("computers-and-undone", { lang: "it" });
+	await press(page, "Smetti di condividere /srv/studio-nord/listini");
+	await page.waitForSelector("dialog[open]");
+	await press(page, "Smetti di condividere", "dialog[open] button");
+	await page.waitForFunction(() => !document.body.textContent?.includes("listini"));
+	await page.close();
+});
 
 async function settings(page: Page, lang: "it" | "en") {
 	await press(page, lang === "it" ? "Il tuo menu" : "Your menu");

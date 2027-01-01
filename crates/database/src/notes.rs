@@ -57,6 +57,11 @@ pub enum Note {
         computer: ComputerId,
         conversation: ConversationId,
     },
+    /// The folder chosen for a conversation the computer has changed.
+    Folder {
+        computer: ComputerId,
+        conversation: ConversationId,
+    },
     /// The model this person wants to decide in auto changed.
     Judge { account: AccountId },
     /// A person asked something of the computer that has the conversation. A nil id: none has it.
@@ -123,6 +128,10 @@ impl Note {
                 session: SessionId(id()?),
             },
             "mode" => Self::Mode {
+                computer: ComputerId(id()?),
+                conversation: ConversationId(id()?),
+            },
+            "folder" => Self::Folder {
                 computer: ComputerId(id()?),
                 conversation: ConversationId(id()?),
             },

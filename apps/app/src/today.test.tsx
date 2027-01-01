@@ -28,6 +28,7 @@ vi.mock("@vera/client", () => ({
 	dismiss: async () => {},
 	openStep: async () => null,
 	stopRunning: async () => {},
+	upkeep: async () => ({ copy_failed: false, disk_low: false }),
 }));
 
 const random = (seed: number) => () => {

@@ -2,6 +2,7 @@
 import type { Agent } from "./Agent";
 import type { AgentId } from "./AgentId";
 import type { ConversationId } from "./ConversationId";
+import type { JobFolder } from "./JobFolder";
 import type { Mode } from "./Mode";
 import type { Reach } from "./Reach";
 import type { SpaceId } from "./SpaceId";
@@ -43,6 +44,10 @@ chat: boolean,
  * The conversation it was started from, told only to who reads that one too.
  */
 origin: ConversationId | null, 
+/**
+ * The folder chosen for the job, told only to who started it: a path of their disk.
+ */
+folder: JobFolder | null, 
 /**
  * Work that ended in it and that no device of this person has shown yet.
  */

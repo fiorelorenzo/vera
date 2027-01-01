@@ -1,7 +1,7 @@
 //! What the runner says to its person, in Italian and in English. A sentence one language lacks does not compile.
 
 use std::path::{Path, PathBuf};
-use vera_protocol::{Missing, NotShared};
+use vera_protocol::{FolderLook, Missing, NotShared};
 use vera_runner::computer::{Unfit, join};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -357,6 +357,54 @@ impl Language {
         format!("{folder}  ({how}){held}")
     }
 
+    /// What a folder holds, before it is shared.
+    pub fn look(self, look: &FolderLook) -> String {
+        let how = match (self, look.repository) {
+            (English, true) => "a git project: agents work on a copy, which comes back as commits",
+            (Italian, true) => {
+                "un progetto git: gli agenti lavorano su una copia, che torna come commit"
+            }
+            (English, false) => "agents write directly in it",
+            (Italian, false) => "gli agenti scrivono direttamente al suo interno",
+        };
+        let mut said = format!("{}: {how}.", look.path);
+        if look.programs {
+            said += match self {
+                English => "\nIt holds programs you run: agents could change them.",
+                Italian => "\nContiene programmi che esegui: gli agenti potrebbero cambiarli.",
+            };
+        }
+        if let Some(project) = &look.project {
+            said += &match self {
+                English => format!(
+                    "\nIt is a part of the project {project}: the whole of it is copied, with its history."
+                ),
+                Italian => format!(
+                    "\nFa parte del progetto {project}: viene copiato tutto, con la sua storia."
+                ),
+            };
+        }
+        if let Some(inside) = &look.inside {
+            said += &match self {
+                English => format!("\nIt is inside {inside}, which is shared already."),
+                Italian => format!("\nÈ dentro {inside}, già condivisa."),
+            };
+        }
+        if look.keys {
+            said += match self {
+                English => "\nIt holds keys or passwords: agents will be able to read them.",
+                Italian => "\nContiene chiavi o password: gli agenti potranno leggerle.",
+            };
+        }
+        if look.network {
+            said += match self {
+                English => "\nIt is on a network disk.",
+                Italian => "\nÈ su un disco di rete.",
+            };
+        }
+        said
+    }
+
     pub fn unfit(self, unfit: &Unfit) -> String {
         match (self, unfit) {
             (English, Unfit::Missing(path)) => format!("There is no folder {}.", path.display()),
@@ -389,6 +437,14 @@ impl Language {
             ),
             (Italian, Unfit::Socket(path)) => format!(
                 "{} serve a parlare con un programma in esecuzione: agli agenti non si affida una cartella che lo contiene.",
+                path.display()
+            ),
+            (English, Unfit::Changed(path)) => format!(
+                "{} is not the folder you were shown any more: choose it again.",
+                path.display()
+            ),
+            (Italian, Unfit::Changed(path)) => format!(
+                "{} non è più la cartella che hai visto: sceglila di nuovo.",
                 path.display()
             ),
             (English, Unfit::Starts(path)) => format!(

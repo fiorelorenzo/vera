@@ -163,6 +163,11 @@ fn asked(request: &FromDevice) -> Asked {
             action,
             ..
         }
+        | FromDevice::SetFolder {
+            conversation,
+            action,
+            ..
+        }
         | FromDevice::Seen {
             conversation,
             action,
@@ -509,11 +514,13 @@ impl Device {
                 agent,
                 chat,
                 origin,
+                folder,
             } => {
                 let with = StartWith {
                     agent,
                     chat,
                     origin,
+                    folder,
                 };
                 let started = {
                     let _turn = turn(&self.account).await;
@@ -580,6 +587,7 @@ impl Device {
             | FromDevice::Dismiss { .. }
             | FromDevice::StopRunning { .. }
             | FromDevice::SetMode { .. }
+            | FromDevice::SetFolder { .. }
             | FromDevice::Seen { .. }) => {
                 let Asked::Action {
                     conversation,
@@ -860,6 +868,11 @@ async fn act(db: &Database, session: Session, request: FromDevice) -> Result<(),
             mode,
             after,
         } => db.set_mode(me, conversation, action, mode, after).await,
+        FromDevice::SetFolder {
+            conversation,
+            action,
+            folder,
+        } => db.set_folder(me, conversation, action, folder).await,
         // Sending it again changes nothing: nothing has to be remembered of the action.
         FromDevice::Seen {
             conversation, n, ..
@@ -897,6 +910,7 @@ mod tests {
             agent: None,
             chat: false,
             origin: None,
+            folder: None,
         };
         let refused = Queued::TooLong(Asked::Conversation { conversation });
         assert_eq!(admit(start), refused);
