@@ -8,13 +8,7 @@ impl Database {
     pub async fn open_account(&self, name: &str, email: &str) -> Result<(AccountId, SpaceId)> {
         let account = AccountId::new();
         let mut tx = self.gate.begin().await?;
-        sqlx::query("insert into account (id, name, email) values ($1, $2, $3)")
-            .bind(account.0)
-            .bind(name)
-            .bind(email)
-            .execute(&mut *tx)
-            .await?;
-        let space = make(&mut tx, SpaceKind::Personal, name, account).await?;
+        let space = new_account(&mut tx, account, name, email, "en").await?;
         tx.commit().await?;
         Ok((account, space))
     }
@@ -49,15 +43,25 @@ impl Database {
     }
 
     /// Takes somebody out of a team, at once. Whoever calls it has already decided that they leave. A personal space
-    /// keeps its person.
+    /// keeps its person. An invitation waiting for their address is taken back, or it would bring them in again, and so
+    /// are the ones they made. Their agents' work in the team stops: their computer has no part in it any more.
     pub async fn remove(&self, space: SpaceId, account: AccountId) -> Result<()> {
+        // Done as them, while they still may, and committed once they are out: the conversations stay held meanwhile,
+        // so that no word of theirs is placed in between.
+        let mut theirs = self.seen_by(account).await?;
+        crate::agents::leave(&mut theirs, space, None).await?;
         sqlx::query(
-            "delete from membership where space_id = $1 and account_id = $2 and space_kind = 'team'",
+            "with out as (
+                 delete from membership where space_id = $1 and account_id = $2 and space_kind = 'team'
+             )
+             delete from invite where space_id = $1
+                 and (made_by = $2 or lower(email) = (select lower(email) from account where id = $2))",
         )
         .bind(space.0)
         .bind(account.0)
         .execute(&self.gate)
         .await?;
+        theirs.commit().await?;
         Ok(())
     }
 
@@ -82,6 +86,24 @@ impl Database {
             })
             .collect()
     }
+}
+
+/// An account and its own space.
+pub(crate) async fn new_account(
+    tx: &mut sqlx::PgConnection,
+    account: AccountId,
+    name: &str,
+    email: &str,
+    language: &str,
+) -> Result<SpaceId> {
+    sqlx::query("insert into account (id, name, email, language) values ($1, $2, $3, $4)")
+        .bind(account.0)
+        .bind(name)
+        .bind(email)
+        .bind(language)
+        .execute(&mut *tx)
+        .await?;
+    make(tx, SpaceKind::Personal, name, account).await
 }
 
 async fn make(

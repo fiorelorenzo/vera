@@ -1,0 +1,5 @@
+{
+	"placeWaitMs": 30000,
+	"startMs": 20000,
+	"providerMs": 30000
+}

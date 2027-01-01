@@ -1,7 +1,10 @@
 //! How the values of the protocol are written in their columns.
 
 use crate::{Error, Result};
-use vera_protocol::{Ending, Reach, Role, SpaceKind};
+use vera_protocol::{DeviceKind, Ending, Reach, Role, SpaceKind};
+use vera_vault::Kind;
+
+use crate::Deed;
 
 pub(crate) trait Word: Copy + PartialEq + 'static {
     const ALL: &'static [(Self, &'static str)];
@@ -43,5 +46,24 @@ impl Word for Ending {
         (Self::Done, "done"),
         (Self::Stopped, "stopped"),
         (Self::Failed, "failed"),
+    ];
+}
+impl Word for DeviceKind {
+    const ALL: &'static [(Self, &'static str)] =
+        &[(Self::Desktop, "desktop"), (Self::Phone, "phone")];
+}
+impl Word for Kind {
+    const ALL: &'static [(Self, &'static str)] = &[
+        (Self::Key, Self::Key.word()),
+        (Self::Token, Self::Token.word()),
+        (Self::ProviderAccount, Self::ProviderAccount.word()),
+    ];
+}
+impl Word for Deed {
+    const ALL: &'static [(Self, &'static str)] = &[
+        (Self::Added, "added"),
+        (Self::Changed, "changed"),
+        (Self::Removed, "removed"),
+        (Self::Used, "used"),
     ];
 }

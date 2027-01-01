@@ -1,0 +1,147 @@
+//! The commands for agents: what they do in a conversation, and what the person does about it.
+
+use tauri::State;
+use tauri::ipc::Channel;
+use vera_device::{Detail, Problem, Team, WorkChange};
+use vera_protocol::{
+    AgentId, ConversationId, Decision, MessageId, Reach, Reply, RequestId, SpaceId,
+};
+
+use crate::door::{Door, forward};
+
+#[tauri::command]
+pub async fn watch_team(door: State<'_, Door>, to: Channel<Team>) -> Result<u32, Problem> {
+    let team = door.device().await?.team();
+    Ok(door.watch(forward(team, to)))
+}
+
+#[tauri::command]
+pub async fn watch_work(
+    door: State<'_, Door>,
+    conversation: ConversationId,
+    to: Channel<Vec<WorkChange>>,
+) -> Result<u32, Problem> {
+    let changes = door.device().await?.work(conversation);
+    Ok(door.watch(forward(changes, to)))
+}
+
+#[tauri::command]
+pub async fn start_with(
+    door: State<'_, Door>,
+    space: SpaceId,
+    title: String,
+    reach: Reach,
+    agent: AgentId,
+) -> Result<ConversationId, Problem> {
+    let started = door
+        .device()
+        .await?
+        .start_with(space, title, reach, agent)
+        .await;
+    started.map_err(|error| Problem::from(&error))
+}
+
+#[tauri::command]
+pub async fn queue(
+    door: State<'_, Door>,
+    conversation: ConversationId,
+    text: String,
+    field: Option<ConversationId>,
+) -> Result<MessageId, Problem> {
+    let queued = door.device().await?.queue(conversation, text, field).await;
+    queued.map_err(|error| Problem::from(&error))
+}
+
+#[tauri::command]
+pub async fn send_now(
+    door: State<'_, Door>,
+    conversation: ConversationId,
+    message: MessageId,
+) -> Result<(), Problem> {
+    let done = door.device().await?.send_now(conversation, message).await;
+    done.map_err(|error| Problem::from(&error))
+}
+
+#[tauri::command]
+pub async fn take_back(
+    door: State<'_, Door>,
+    conversation: ConversationId,
+    message: MessageId,
+) -> Result<(), Problem> {
+    let done = door.device().await?.take_back(conversation, message).await;
+    done.map_err(|error| Problem::from(&error))
+}
+
+#[tauri::command]
+pub async fn stop(door: State<'_, Door>, conversation: ConversationId) -> Result<(), Problem> {
+    let done = door.device().await?.stop(conversation).await;
+    done.map_err(|error| Problem::from(&error))
+}
+
+#[tauri::command]
+pub async fn decide(
+    door: State<'_, Door>,
+    conversation: ConversationId,
+    request: RequestId,
+    decision: Decision,
+) -> Result<(), Problem> {
+    let done = door
+        .device()
+        .await?
+        .decide(conversation, request, decision)
+        .await;
+    done.map_err(|error| Problem::from(&error))
+}
+
+#[tauri::command]
+pub async fn answer(
+    door: State<'_, Door>,
+    conversation: ConversationId,
+    request: RequestId,
+    answers: Vec<Reply>,
+) -> Result<(), Problem> {
+    let done = door
+        .device()
+        .await?
+        .answer(conversation, request, answers)
+        .await;
+    done.map_err(|error| Problem::from(&error))
+}
+
+#[tauri::command]
+pub async fn dismiss_question(
+    door: State<'_, Door>,
+    conversation: ConversationId,
+    request: RequestId,
+) -> Result<(), Problem> {
+    let done = door
+        .device()
+        .await?
+        .dismiss_question(conversation, request)
+        .await;
+    done.map_err(|error| Problem::from(&error))
+}
+
+#[tauri::command]
+pub async fn stop_running(
+    door: State<'_, Door>,
+    conversation: ConversationId,
+    running: String,
+) -> Result<(), Problem> {
+    let done = door
+        .device()
+        .await?
+        .stop_running(conversation, running)
+        .await;
+    done.map_err(|error| Problem::from(&error))
+}
+
+#[tauri::command]
+pub async fn open_step(
+    door: State<'_, Door>,
+    conversation: ConversationId,
+    step: String,
+) -> Result<Option<Detail>, Problem> {
+    let opened = door.device().await?.open_step(conversation, step).await;
+    opened.map_err(|error| Problem::from(&error))
+}

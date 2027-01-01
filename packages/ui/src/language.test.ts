@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { formatsFor } from "./formats";
 import { languageOf, plural, words } from "./language";
 
@@ -46,6 +46,19 @@ test("a count takes the plural of its language, with the number written as the l
 	});
 	expect([0, 1, 5, 1200].map(say.it.invoices)).toEqual(["0 fatture", "1 fattura", "5 fatture", "1.200 fatture"]);
 	expect([1, 1200, 1_000_000].map(say.en.invoices)).toEqual(["1 invoice", "1,200 invoices", "1,000,000 invoices"]);
+});
+
+test("the day before today is yesterday, by the calendar", () => {
+	vi.useFakeTimers();
+	// The first of a month, just after midnight: yesterday is in another month and a moment ago.
+	vi.setSystemTime(new Date(2027, 0, 1, 0, 5));
+	const [it, en] = [formatsFor("it"), formatsFor("en")];
+	const last = new Date(2026, 11, 31, 23, 55).getTime();
+	const before = new Date(2026, 11, 30, 23, 55).getTime();
+	expect([it.day(last), en.day(last), it.date(last), it.weekday(last)]).toEqual(["ieri", "yesterday", "ieri", "ieri"]);
+	expect([it.dateTime(last), en.dateTime(last)]).toEqual(["ieri alle ore 23:55", "yesterday at 23:55"]);
+	expect(it.day(before)).toBe("30 dicembre");
+	vi.useRealTimers();
 });
 
 test("a date can be written without its year, with its weekday, or with its time", () => {

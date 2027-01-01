@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { followVisibility, type Message, watchConversation } from "./index";
+import { followVisibility, type Message, type Work, watchConversation, watchWork } from "./index";
 
 const core = vi.hoisted(() => ({
 	invoke: vi.fn(),
@@ -42,6 +42,23 @@ test("changes make the conversation, and what did not change stays the same obje
 	]);
 	expect(seen[1]?.[0]).toBe(seen[0]?.[0]);
 	expect(seen[1]?.[1]).not.toBe(seen[0]?.[1]);
+});
+
+test("what a long conversation did arrives from its end, and what is earlier goes before it", () => {
+	core.invoke.mockResolvedValue(7);
+	const seen: (readonly Work[])[] = [];
+	watchWork("talk", (work) => seen.push(work), vi.fn());
+	const tell = (value: unknown) => core.channels[0]?.onmessage(value);
+	const stop = (n: number): Work => ({ n, at: n, after: null, did: "stop", by: "luca" });
+	tell([{ change: "from", from: 0, work: [stop(3), stop(4)] }]);
+	tell([{ change: "earlier", work: [stop(1), stop(2)] }]);
+	tell([{ change: "set", at: 3, work: stop(5) }]);
+	expect(seen.map((work) => work.map((one) => one.n))).toEqual([
+		[3, 4],
+		[1, 2, 3, 4],
+		[1, 2, 3, 5],
+	]);
+	expect(seen[1]?.[2]).toBe(seen[0]?.[0]);
 });
 
 test("the core hears when the window is hidden and when it is seen again", () => {

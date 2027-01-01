@@ -16,6 +16,40 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow.workspace = true
+# The proof of who may use the proxy of a job.
+base64.workspace = true
 clap.workspace = true
-tokio.workspace = true
+futures-util.workspace = true
+# The releases of omp and of the runner itself, and the calls to the server that are not its line.
+minisign-verify.workspace = true
+reqwest.workspace = true
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+semver.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["io-util", "sync"] }
+# To reach a model service on the way out of a wall.
+tokio-rustls.workspace = true
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+uuid.workspace = true
+sha2.workspace = true
 vera-omp.workspace = true
+vera-protocol.workspace = true
+webpki-roots.workspace = true
+
+[dev-dependencies]
+# Releases signed with keys of their own.
+minisign.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+# The calls of the kernel that no namespace holds: a filter is the one way, and this builds it without unsafe code.
+seccompiler.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+# Folders opened without following links, the limits of a process, the room on a disk and the name of the system,
+# without unsafe code.
+rustix = { version = "1", features = ["fs", "process", "system"] }

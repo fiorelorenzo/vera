@@ -5,8 +5,9 @@
 
 use super::{
     news::{Job, News},
-    shared::{Account, Closing, Seat, Shared, close, lock},
+    shared::{Account, Closing, Seat, Shared, close},
 };
+use crate::limit::lock;
 use axum::{
     body::Bytes,
     extract::ws::{CloseFrame, Message, WebSocket, close_code},
@@ -31,8 +32,8 @@ use tokio::{
 };
 use vera_database::{Database, Error, Note, Session};
 use vera_protocol::{
-    Asked, ConversationId, FromDevice, LONGEST_MESSAGE, LONGEST_TITLE, Refusal,
-    TOO_MANY_CONNECTIONS, ToDevice, VERSION,
+    Asked, ConversationId, FromDevice, LONGEST_MESSAGE, LONGEST_TITLE, MessageId, Refusal,
+    TOO_MANY_CONNECTIONS, ToDevice, VERSION, What, Where,
 };
 
 const HELLO_WITHIN: Duration = Duration::from_secs(10);
@@ -42,6 +43,8 @@ const PATIENCE: Duration = Duration::from_secs(30);
 const LAST_WORDS: Duration = Duration::from_secs(5);
 /// A device that answered none of two of these is gone.
 const PING_EVERY: Duration = Duration::from_secs(30);
+/// Every this many, five minutes, the session says that it was used: what its person sees in their list of devices.
+const USED_EVERY: u32 = 10;
 /// Requests read and not yet done. With this many the device is not read any more until one is done.
 const WAITING_REQUESTS: usize = 4;
 /// Conversations in one part of a `Welcome`.
@@ -80,6 +83,11 @@ fn admit(request: FromDevice) -> Queued {
             conversation,
             message,
             ref text,
+        }
+        | FromDevice::Queue {
+            conversation,
+            message,
+            ref text,
         } if text.len() > LONGEST_MESSAGE => Queued::TooLong(Asked::Message {
             conversation,
             message,
@@ -99,16 +107,59 @@ fn admit(request: FromDevice) -> Queued {
 fn asked(request: &FromDevice) -> Asked {
     match *request {
         FromDevice::Hello { .. } => Asked::Hello,
-        FromDevice::Read { conversation, .. } | FromDevice::Start { conversation, .. } => {
-            Asked::Conversation { conversation }
-        }
+        FromDevice::Read { conversation, .. }
+        | FromDevice::Start { conversation, .. }
+        | FromDevice::Open { conversation, .. } => Asked::Conversation { conversation },
         FromDevice::Say {
+            conversation,
+            message,
+            ..
+        }
+        | FromDevice::Queue {
             conversation,
             message,
             ..
         } => Asked::Message {
             conversation,
             message,
+        },
+        FromDevice::SendNow {
+            conversation,
+            action,
+            ..
+        }
+        | FromDevice::TakeBack {
+            conversation,
+            action,
+            ..
+        }
+        | FromDevice::Stop {
+            conversation,
+            action,
+            ..
+        }
+        | FromDevice::Decide {
+            conversation,
+            action,
+            ..
+        }
+        | FromDevice::Answer {
+            conversation,
+            action,
+            ..
+        }
+        | FromDevice::Dismiss {
+            conversation,
+            action,
+            ..
+        }
+        | FromDevice::StopRunning {
+            conversation,
+            action,
+            ..
+        } => Asked::Action {
+            conversation,
+            action,
         },
     }
 }
@@ -130,6 +181,8 @@ struct Device {
     closing: watch::Receiver<Option<Closing>>,
     /// What its person may see, with the number of the last event the device was told of in each.
     told: HashMap<ConversationId, i64>,
+    /// The person was told of an agent or a computer, and is told when there is none any more.
+    team_told: bool,
 }
 
 pub async fn serve(
@@ -149,6 +202,7 @@ pub async fn serve(
         account: seat.account.clone(),
         closing: seat.closing.subscribe(),
         told: HashMap::new(),
+        team_told: false,
     };
     let inbox = Inbox::default();
     let heard = AtomicBool::new(false);
@@ -257,6 +311,7 @@ impl Device {
         let mut ping = time::interval_at(Instant::now() + PING_EVERY, PING_EVERY);
         ping.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let mut unanswered = 0;
+        let mut pinged = 0;
         loop {
             self.still()?;
             tokio::select! {
@@ -277,6 +332,15 @@ impl Device {
                     }
                     unanswered += 1;
                     self.put(Message::Ping(Bytes::new())).await?;
+                    pinged += 1;
+                    if pinged % USED_EVERY == 0 {
+                        let _turn = turn(&self.account).await;
+                        match self.db.used(self.session.id).await {
+                            // It says so again later.
+                            Ok(()) | Err(Error::Busy) => {}
+                            Err(error) => return Err(error.into()),
+                        }
+                    }
                 }
             }
         }
@@ -351,6 +415,15 @@ impl Device {
             }
         };
         self.told = rest.iter().map(|c| (c.id, c.last)).collect();
+        // Sent after the list, which they belong to.
+        {
+            let mut news = lock(&inbox.news);
+            if rest.iter().any(|c| c.agent.is_some()) {
+                news.again(Job::Nows);
+            }
+            news.again(Job::Team);
+            inbox.some.notify_one();
+        }
         loop {
             let later = rest.split_off(rest.len().min(WELCOME_PART));
             let more = !later.is_empty();
@@ -423,11 +496,12 @@ impl Device {
                 space,
                 title,
                 reach,
+                agent,
             } => {
                 let started = {
                     let _turn = turn(&self.account).await;
                     self.db
-                        .start(account, conversation, space, &title, reach)
+                        .start_with(account, conversation, space, &title, reach, agent)
                         .await
                 };
                 match started {
@@ -445,18 +519,86 @@ impl Device {
                     self.db.say(account, conversation, message, &text).await
                 };
                 match said {
-                    Ok(n) => {
-                        let taken = ToDevice::Taken {
+                    Ok(n) => self.taken(conversation, message, n).await,
+                    Err(error) => self.refuse(asked, error).await,
+                }
+            }
+            FromDevice::Queue {
+                conversation,
+                message,
+                text,
+            } => {
+                let queued = {
+                    let _turn = turn(&self.account).await;
+                    self.db.queue(account, conversation, message, &text).await
+                };
+                match queued {
+                    Ok(n) => self.taken(conversation, message, n).await,
+                    Err(error) => self.refuse(asked, error).await,
+                }
+            }
+            FromDevice::Open { conversation, step } => {
+                let found = {
+                    let _turn = turn(&self.account).await;
+                    self.db.detail(account, conversation, &step).await
+                };
+                let (input, output) = match found {
+                    Ok(found) => found,
+                    Err(Error::No(_)) => (None, None),
+                    Err(error) => return self.refuse(asked, error).await,
+                };
+                self.send(&ToDevice::Detail {
+                    conversation,
+                    step,
+                    input,
+                    output,
+                })
+                .await
+            }
+            action @ (FromDevice::SendNow { .. }
+            | FromDevice::TakeBack { .. }
+            | FromDevice::Stop { .. }
+            | FromDevice::Decide { .. }
+            | FromDevice::Answer { .. }
+            | FromDevice::Dismiss { .. }
+            | FromDevice::StopRunning { .. }) => {
+                let Asked::Action {
+                    conversation,
+                    action: id,
+                } = asked
+                else {
+                    return Ok(());
+                };
+                let done = {
+                    let _turn = turn(&self.account).await;
+                    act(&self.db, self.session, action).await
+                };
+                match done {
+                    Ok(()) => {
+                        let done = ToDevice::Done {
                             conversation,
-                            message,
-                            n,
+                            action: id,
                         };
-                        self.send(&taken).await
+                        self.send(&done).await
                     }
                     Err(error) => self.refuse(asked, error).await,
                 }
             }
         }
+    }
+
+    async fn taken(
+        &mut self,
+        conversation: ConversationId,
+        message: MessageId,
+        n: i64,
+    ) -> Result<(), End> {
+        let taken = ToDevice::Taken {
+            conversation,
+            message,
+            n,
+        };
+        self.send(&taken).await
     }
 
     /// Tells the device why its request was not done. Anything else that went wrong ends the connection.
@@ -511,7 +653,7 @@ impl Device {
                     None => self.gone(conversation).await,
                 }
             }
-            Job::Events(conversation) => self.events(conversation).await,
+            Job::Events(conversation) => self.events(conversation, inbox).await,
             Job::Piece(conversation, message, from, upto) => {
                 if !self.told.contains_key(&conversation) {
                     return Ok(());
@@ -537,11 +679,51 @@ impl Device {
                     Err(error) => Err(error.into()),
                 }
             }
+            Job::Now(conversation) => {
+                if !self.told.contains_key(&conversation) {
+                    return Ok(());
+                }
+                let now = {
+                    let _turn = turn(&self.account).await;
+                    self.db.now(account, conversation).await?
+                };
+                match now {
+                    Some(now) => self.send(&ToDevice::Now { conversation, now }).await,
+                    None => Ok(()),
+                }
+            }
+            Job::Nows => {
+                let all = {
+                    let _turn = turn(&self.account).await;
+                    self.db.nows(account).await?
+                };
+                for (conversation, now) in all {
+                    if self.told.contains_key(&conversation) {
+                        self.send(&ToDevice::Now { conversation, now }).await?;
+                    }
+                }
+                Ok(())
+            }
+            Job::Team => {
+                let (agents, computers) = {
+                    let _turn = turn(&self.account).await;
+                    (
+                        self.db.agents(account).await?,
+                        self.db.computers(account).await?,
+                    )
+                };
+                let none = agents.is_empty() && computers.is_empty();
+                if none && !self.team_told {
+                    return Ok(());
+                }
+                self.team_told = !none;
+                self.send(&ToDevice::Team { agents, computers }).await
+            }
         }
     }
 
     /// Sends the events the device was not told of.
-    async fn events(&mut self, conversation: ConversationId) -> Result<(), End> {
+    async fn events(&mut self, conversation: ConversationId, inbox: &Inbox) -> Result<(), End> {
         let Some(&(mut after)) = self.told.get(&conversation) else {
             return Ok(());
         };
@@ -562,6 +744,12 @@ impl Device {
             };
             after = last.n;
             let more = page.more;
+            // Words for an agent that no computer has change nothing of the conversation's computer, which is when it
+            // is otherwise said: why there is none has to follow them.
+            let waits = page
+                .events
+                .iter()
+                .any(|event| matches!(event.what, What::Pending { .. }));
             let events = ToDevice::Events {
                 conversation,
                 events: page.events,
@@ -570,6 +758,10 @@ impl Device {
             };
             self.send(&events).await?;
             self.told.insert(conversation, after);
+            if waits {
+                lock(&inbox.news).again(Job::Now(conversation));
+                inbox.some.notify_one();
+            }
             if !more {
                 return Ok(());
             }
@@ -584,10 +776,74 @@ impl Device {
     }
 }
 
+/// Does one action of the person. A function of its own: the connection cannot be shared while the database works.
+async fn act(db: &Database, session: Session, request: FromDevice) -> Result<(), Error> {
+    let me = session.account;
+    // From where, for what the others are told.
+    let from = async || {
+        Ok::<_, Error>(Where {
+            account: me,
+            device: db.device_name(session.id).await?,
+        })
+    };
+    match request {
+        FromDevice::SendNow {
+            conversation,
+            action,
+            message,
+        } => db.send_now(me, conversation, action, message).await,
+        FromDevice::TakeBack {
+            conversation,
+            action,
+            message,
+        } => db.take_back_words(me, conversation, action, message).await,
+        FromDevice::Stop {
+            conversation,
+            action,
+            after,
+        } => db.stop(me, conversation, action, after).await,
+        FromDevice::Decide {
+            conversation,
+            action,
+            request,
+            decision,
+        } => {
+            let from = from().await?;
+            db.decide(me, conversation, action, request, decision, &from)
+                .await
+        }
+        FromDevice::Answer {
+            conversation,
+            action,
+            request,
+            answers,
+        } => {
+            let from = from().await?;
+            db.answer(me, conversation, action, request, answers, &from)
+                .await
+        }
+        FromDevice::Dismiss {
+            conversation,
+            action,
+            request,
+        } => {
+            let from = from().await?;
+            db.dismiss(me, conversation, action, request, &from).await
+        }
+        FromDevice::StopRunning {
+            conversation,
+            action,
+            running,
+        } => db.stop_running(me, conversation, action, &running).await,
+        // Only actions come here.
+        _ => Ok(()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vera_protocol::{MessageId, Reach, SpaceId};
+    use vera_protocol::{Reach, SpaceId};
 
     #[test]
     fn what_is_too_long_is_not_kept_while_it_waits() {
@@ -609,6 +865,7 @@ mod tests {
             space: SpaceId::new(),
             title: "à".repeat(LONGEST_TITLE + 1),
             reach: Reach::Private,
+            agent: None,
         };
         let refused = Queued::TooLong(Asked::Conversation { conversation });
         assert_eq!(admit(start), refused);

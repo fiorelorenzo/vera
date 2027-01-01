@@ -17,10 +17,12 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use vera_protocol::{
-    AccountId, ConversationId, Event, FromDevice, MessageId, Piece, Refusal, Space, Summary, What,
+    AccountId, ActionId, ConversationId, Ending, Event, FromDevice, MessageId, Piece, Refusal,
+    RequestId, Space, Summary, What,
 };
 
 use crate::Error;
+use crate::view::{Draft, Team};
 
 /// The secret that opens a copy. The caller keeps it, in the keychain of the system.
 #[derive(Clone)]
@@ -61,12 +63,13 @@ pub(crate) struct Item {
 }
 
 impl Item {
-    /// What tells it apart: its conversation, and the message of a `Say` or the conversation again of a `Start`. The id
-    /// of a message is one only in its conversation.
+    /// What tells it apart: its conversation, and the message of its words, the id of its action, or the conversation
+    /// again of a `Start`. The id of a message is one only in its conversation.
     pub fn key(&self) -> (ConversationId, Uuid) {
-        let id = match &self.send {
-            FromDevice::Say { message, .. } => message.0,
-            _ => self.conversation().0,
+        let id = match (self.words(), self.action()) {
+            (Some((message, _)), _) => message.0,
+            (None, Some(action)) => action.0,
+            (None, None) => self.conversation().0,
         };
         (self.conversation(), id)
     }
@@ -74,10 +77,43 @@ impl Item {
     pub fn conversation(&self) -> ConversationId {
         match &self.send {
             FromDevice::Say { conversation, .. }
+            | FromDevice::Queue { conversation, .. }
             | FromDevice::Start { conversation, .. }
-            | FromDevice::Read { conversation, .. } => *conversation,
+            | FromDevice::Read { conversation, .. }
+            | FromDevice::Open { conversation, .. }
+            | FromDevice::SendNow { conversation, .. }
+            | FromDevice::TakeBack { conversation, .. }
+            | FromDevice::Stop { conversation, .. }
+            | FromDevice::Decide { conversation, .. }
+            | FromDevice::Answer { conversation, .. }
+            | FromDevice::Dismiss { conversation, .. }
+            | FromDevice::StopRunning { conversation, .. } => *conversation,
             // Nothing else is ever queued.
             FromDevice::Hello { .. } => ConversationId(Uuid::nil()),
+        }
+    }
+
+    /// The id of the action it is, when it is neither words nor a new conversation.
+    pub fn action(&self) -> Option<ActionId> {
+        match self.send {
+            FromDevice::SendNow { action, .. }
+            | FromDevice::TakeBack { action, .. }
+            | FromDevice::Stop { action, .. }
+            | FromDevice::Decide { action, .. }
+            | FromDevice::Answer { action, .. }
+            | FromDevice::Dismiss { action, .. }
+            | FromDevice::StopRunning { action, .. } => Some(action),
+            _ => None,
+        }
+    }
+
+    /// The text of the words it carries.
+    pub fn words(&self) -> Option<(MessageId, &str)> {
+        match &self.send {
+            FromDevice::Say { message, text, .. } | FromDevice::Queue { message, text, .. } => {
+                Some((*message, text))
+            }
+            _ => None,
         }
     }
 
@@ -88,6 +124,15 @@ impl Item {
     /// Still has to reach the server.
     pub fn to_send(&self) -> bool {
         self.taken.is_none() && self.refused.is_none()
+    }
+}
+
+/// An ending as the table of turns writes it.
+fn word(ending: Ending) -> &'static str {
+    match ending {
+        Ending::Done => "done",
+        Ending::Stopped => "stopped",
+        Ending::Failed => "failed",
     }
 }
 
@@ -117,6 +162,14 @@ const TABLES: &str = "
         seq INTEGER PRIMARY KEY, id BLOB NOT NULL, conversation BLOB NOT NULL, body BLOB NOT NULL,
         taken INTEGER, refused TEXT, UNIQUE (conversation, id)
     );
+    -- The requests that wait for the person, and how the last turn of each conversation ended: what the list says of it
+    -- without reading it.
+    CREATE TABLE IF NOT EXISTS asking (
+        conversation BLOB NOT NULL, request BLOB NOT NULL, PRIMARY KEY (conversation, request)
+    ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS turn (conversation BLOB PRIMARY KEY, ending TEXT NOT NULL) WITHOUT ROWID;
+    -- What was begun and not sent. The nil id is the field that starts a new conversation.
+    CREATE TABLE IF NOT EXISTS draft (conversation BLOB PRIMARY KEY, body BLOB NOT NULL) WITHOUT ROWID;
 ";
 
 /// Seals and opens values. Each is bound to the row it is in, so that it cannot be moved to another.
@@ -255,6 +308,15 @@ impl Store {
         Ok(())
     }
 
+    /// Keeps a draft, or forgets it when nothing is in it. It is written at each key the person presses, so without
+    /// waiting for the disk, like text that arrives: it survives the app being stopped.
+    pub fn draft(&mut self, draft: &Draft) -> Result<(), Error> {
+        self.db.execute_batch("PRAGMA synchronous = NORMAL")?;
+        let done = self.write(|copy| copy.draft(draft));
+        self.db.execute_batch("PRAGMA synchronous = FULL")?;
+        done
+    }
+
     /// Leaves nothing of what was erased in the log beside the database.
     pub fn scrub(&self) -> Result<(), Error> {
         self.db
@@ -284,6 +346,10 @@ impl Store {
         Ok(self.about("spaces")?.unwrap_or_default())
     }
 
+    pub fn team(&self) -> Result<Team, Error> {
+        Ok(self.about("team")?.unwrap_or_default())
+    }
+
     /// Every conversation, with the number of the last event held of it and who could not read some of it.
     pub fn conversations(&self) -> Result<Vec<(Summary, i64, Option<String>)>, Error> {
         let mut select = self.db.prepare(
@@ -297,6 +363,38 @@ impl Store {
             let blob: Vec<u8> = row.get(1)?;
             let place = Seal::place("conversation", &id, 0);
             all.push((self.seal.open(&place, &blob)?, row.get(2)?, row.get(3)?));
+        }
+        Ok(all)
+    }
+
+    /// The requests that wait, by conversation.
+    pub fn asking(&self) -> Result<Vec<(ConversationId, RequestId)>, Error> {
+        let mut select = self
+            .db
+            .prepare("SELECT conversation, request FROM asking")?;
+        let rows = select.query_map([], |row| {
+            let conversation = ConversationId(Uuid::from_bytes(row.get(0)?));
+            Ok((conversation, RequestId(Uuid::from_bytes(row.get(1)?))))
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// How the last turn of each conversation ended, when nothing was written to its agent since.
+    pub fn turns(&self) -> Result<Vec<(ConversationId, Ending)>, Error> {
+        let mut select = self.db.prepare("SELECT conversation, ending FROM turn")?;
+        let rows = select.query_map([], |row| {
+            let conversation = ConversationId(Uuid::from_bytes(row.get(0)?));
+            Ok((conversation, row.get::<_, String>(1)?))
+        })?;
+        let mut all = Vec::new();
+        for row in rows {
+            let (conversation, ending) = row?;
+            let ending = match ending.as_str() {
+                "done" => Ending::Done,
+                "stopped" => Ending::Stopped,
+                _ => Ending::Failed,
+            };
+            all.push((conversation, ending));
         }
         Ok(all)
     }
@@ -359,6 +457,24 @@ impl Store {
         Ok(all)
     }
 
+    pub fn drafts(&self) -> Result<Vec<Draft>, Error> {
+        let mut select = self.db.prepare("SELECT conversation, body FROM draft")?;
+        let mut rows = select.query([])?;
+        let mut all = Vec::new();
+        while let Some(row) = rows.next()? {
+            let id: [u8; 16] = row.get(0)?;
+            let blob: Vec<u8> = row.get(1)?;
+            let id = Uuid::from_bytes(id);
+            all.push(Draft {
+                conversation: (!id.is_nil()).then_some(ConversationId(id)),
+                text: self
+                    .seal
+                    .open(&Seal::place("draft", id.as_bytes(), 0), &blob)?,
+            });
+        }
+        Ok(all)
+    }
+
     /// In the order they were written.
     pub fn queue(&self) -> Result<Vec<Item>, Error> {
         let mut select = self
@@ -411,6 +527,10 @@ impl Writing<'_> {
         self.set_about("account", &account)
     }
 
+    pub fn team(&self, team: &Team) -> Result<(), Error> {
+        self.set_about("team", team)
+    }
+
     pub fn spaces(&self, spaces: &[Space]) -> Result<(), Error> {
         self.set_about("spaces", &spaces)
     }
@@ -440,7 +560,22 @@ impl Writing<'_> {
         self.run("DELETE FROM piece WHERE conversation = ?", id)?;
         self.run("DELETE FROM answer WHERE conversation = ?", id)?;
         self.run("DELETE FROM event WHERE conversation = ?", id)?;
+        self.run("DELETE FROM asking WHERE conversation = ?", id)?;
+        self.run("DELETE FROM turn WHERE conversation = ?", id)?;
         self.run("UPDATE conversation SET unread = NULL WHERE id = ?", id)
+    }
+
+    pub fn draft(&self, draft: &Draft) -> Result<(), Error> {
+        let id = draft.conversation.map_or(Uuid::nil(), |id| id.0);
+        let id = id.as_bytes();
+        if draft.text.is_empty() {
+            return self.run("DELETE FROM draft WHERE conversation = ?", [id]);
+        }
+        let blob = self.seal.close(&Seal::place("draft", id, 0), &draft.text)?;
+        self.run(
+            "INSERT OR REPLACE INTO draft (conversation, body) VALUES (?, ?)",
+            params![id, blob],
+        )
     }
 
     /// Erases a conversation and what is held of it.
@@ -468,8 +603,25 @@ impl Writing<'_> {
         let blob = self.seal.close(&Seal::place("event", id, event.n), event)?;
         let message = match &event.what {
             What::Said { message, .. } | What::Began { message, .. } => Some(message.0.as_bytes()),
-            What::Ended { .. } | What::Unknown => None,
+            _ => None,
         };
+        match &event.what {
+            What::Asked { request, .. } => self.run(
+                "INSERT OR REPLACE INTO asking (conversation, request) VALUES (?, ?)",
+                [id, request.0.as_bytes()],
+            )?,
+            What::Closed { request, .. } => self.run(
+                "DELETE FROM asking WHERE conversation = ? AND request = ?",
+                [id, request.0.as_bytes()],
+            )?,
+            What::Turn { ending, .. } => self.run(
+                "INSERT OR REPLACE INTO turn (conversation, ending) VALUES (?, ?)",
+                params![id, word(*ending)],
+            )?,
+            // There is work to do again.
+            What::Pending { .. } => self.run("DELETE FROM turn WHERE conversation = ?", [id])?,
+            _ => {}
+        }
         self.run(
             "INSERT OR REPLACE INTO event (conversation, n, message, body) VALUES (?, ?, ?, ?)",
             params![id, event.n, message, blob],

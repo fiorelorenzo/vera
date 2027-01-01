@@ -1,9 +1,12 @@
 packages:
   - packages/*
   - apps/*
+  - services/*
 # A command on a fresh clone installs first, by itself.
 verifyDepsBeforeRun: install
 allowBuilds:
+  # The binary the account service runs on.
+  bun: true
   esbuild: true
 catalog:
   "@types/node": 26.6.12

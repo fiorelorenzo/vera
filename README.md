@@ -12,24 +12,109 @@ You need [Rust](https://rustup.rs), [Node.js](https://nodejs.org) 24 or later wi
 pnpm build
 ```
 
-It installs what is missing and builds everything: the interface, the app, the server and the runner. `pnpm check` and `pnpm test` are what a pull request must pass; the tests start a Postgres in Docker and drive the gallery in the Chrome you have installed. `pnpm dev` opens the app. Until sign-in exists, a development build connects to the server named by `VERA_SERVER` (`http://127.0.0.1:…`) as the holder of `VERA_TOKEN`.
+It installs what is missing and builds everything: the interface, the app, the server and the runner. `pnpm check` and `pnpm test` are what a pull request must pass; the tests start a Postgres in Docker and drive the gallery and the server's pages in the Chrome you have installed. `pnpm dev` opens the app.
 
-To run a server, give a Postgres and its passwords in the environment, then open an account for yourself: there is no sign-in yet, and this command on the server's machine stands in for it.
+The app signs in to the server its build names in `VERA_SERVER` (`https://…`, or `http://` to this machine); a development build also takes it from its environment. Signing in happens in the system's browser, which comes back through the app's `com.letsrebase.vera://` link; on macOS that needs the bundled app (`pnpm --filter @vera/app tauri build --debug --bundles app`). A development build can be given a program to run instead of the browser in `VERA_BROWSER`, and a session in `VERA_TOKEN` (from `dev-session` below) instead of signing in.
+
+To run a server on your machine, give a Postgres, its passwords and the address of the server in the environment. A developer needs no passkey and no mail server: `dev-session` opens an account on the server's machine.
 
 ```sh
-export VERA_GATE_PASSWORD=... VERA_APP_PASSWORD=... VERA_DATABASE=postgres://127.0.0.1:5432/vera
+export VERA_GATE_PASSWORD=... VERA_APP_PASSWORD=... VERA_KEYS_PASSWORD=... VERA_DATABASE=postgres://127.0.0.1:5432/vera
+export VERA_URL=http://localhost:8740
 VERA_ADMIN_DATABASE=postgres://postgres:...@127.0.0.1:5432/vera cargo run -p vera-server -- migrate
 cargo run -p vera-server -- serve
 cargo run -p vera-server -- dev-session --name "Luca Ferri" --email luca@example.com
 ```
 
-The last one prints a token. A device connects to `ws://127.0.0.1:8740/live` with `Authorization: Bearer <token>`.
+The last one prints a token, and is refused when `VERA_URL` names anything but this machine. A device connects to `ws://127.0.0.1:8740/live` with `Authorization: Bearer <token>`.
+
+A computer runs a person's agent for them. Until the app can make agents, the server's machine does:
+
+```sh
+cargo run -p vera-server -- dev-agent --email luca@example.com --name Elia
+```
+
+## Add a computer or a server
+
+One command, on the computer itself. It opens no port: the runner connects to the server. Until there are releases, build the program first with `cargo build --release -p vera-runner` and copy `target/release/vera-runner` where you like.
+
+```sh
+vera-runner join https://vera.example.com
+```
+
+It downloads the one omp the product runs into a folder of its own, shows a code, and waits for its person to type it in Vera on a device where they are signed in. Then it installs itself as a service of that user, not of the system: a launchd agent on macOS, a `systemd --user` unit on Linux (it asks to stay when you are signed out, and says how an administrator grants it when the system refuses). Where there is no systemd it refuses; `--no-service` connects without one, and `vera-runner work` runs it. Windows is not supported yet. On Linux commands are isolated with `bubblewrap`; where it is missing, or Ubuntu's AppArmor stops it, the runner says so and what to do, and asks before each command.
+
+Until the app has the screen that takes the code, a signed-in session says yes through the server:
+
+```sh
+curl -s https://vera.example.com/api/join/look -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"code":"ABCD-2345"}'
+curl -s https://vera.example.com/api/join/approve -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"request":"<from the first answer>"}'
+```
+
+Agents work in a new folder, `~/Vera`, and in no other of your files. `vera-runner folders work <folder>` moves where they work, `folders add <folder>` lets them read one more, `folders remove <folder>` takes one back at once: work that used it is cut and goes on without it. No folder of the system, of programs or of their settings is given (the dot folders of your home, `Library`, `bin` and `Applications` among them; the cloud drives under `Library` and the disks under `/run/media` are given), nor one holding something your computer starts by itself. A folder agents read must hold no socket or pipe, and so must the one they work in unless it is a git repository, which they work on through a copy. Joining another server starts again from `~/Vera`. `status`, `stop`, `start` and `install` look after the service (what it says is in `journalctl --user -u vera-runner` on Linux, and in `log/runner.log` of its data folder on macOS); `remove` takes away the service, the runner's data, its token and its record on the server, and leaves your folders. A computer removed in Vera stops by itself. Until the account service gives models, `join --model <provider/model>` and `--models <models.yml>` name them.
+
+### Updates of the runner
+
+A server says which runner it wants with `VERA_RUNNER_VERSION` and `VERA_RUNNER_DOWNLOADS`. A runner moves only to a newer version, at a moment when no agent is working, after trying it: one that does not reach the server within a minute is left and the old one goes on. The one before is kept until the new one has run for an hour with work done, and comes back if the new one crashes three times before it has stayed connected a few minutes. A folder or a models file that is not there is waited for, not a crash. The releases are at `<VERA_RUNNER_DOWNLOADS>/app-v<version>/`, each `vera-runner-<linux|darwin>-<x64|arm64>` with a `.minisig` of [minisign](https://jedisct1.github.io/minisign/) beside it whose trusted comment is `app-v<version> <file name>`:
+
+```sh
+minisign -S -H -s runner.key -m vera-runner-linux-x64 -t "app-v0.2.0 vera-runner-linux-x64"
+```
+
+A released runner is built with `VERA_RUNNER_VERSION` and with the public key in `VERA_RUNNER_PUBLIC_KEY`, and does not build with the key alone; one built without a key never updates itself. The address of the releases carries no query, and is on the server's own machine only when the server is.
+
+A server that people reach takes, beside those:
+
+|Variable|What it is|
+|---|---|
+|`VERA_URL`|`https://` and the host people type, with no path. Passkeys belong to that host: changing it loses them|
+|`VERA_BEHIND_PROXY`|`true` behind a proxy that writes the client's address in `X-Forwarded-For`, `false` without one. The server does not start without it: behind a proxy, `false` would count every person as one for the limits|
+|`VERA_SMTP`, `VERA_MAIL_FROM`|The mail server, as `smtps://user:password@host` or `smtp://user:password@host:587?tls=required`, and the sender. The server does not start without them: invitations and the notices of a changed account are mails|
+|`VERA_OIDC_ISSUER`, `VERA_OIDC_CLIENT_ID`, `VERA_OIDC_CLIENT_SECRET`, `VERA_OIDC_NAME`|An OpenID Connect provider to sign in with, if any. For Google the issuer is `https://accounts.google.com`, the name is `Google`, and the redirect address to register is `<VERA_URL>/outside/back`|
+|`VERA_RUNNER_VERSION`, `VERA_RUNNER_DOWNLOADS`|The version of the runner the computers are to have and the address of its releases, if any. See [updates of the runner](#updates-of-the-runner)|
+
+The first person is invited from the server's machine with `vera-server invite --email …`, which mails them the link. The others are invited by who runs their team.
+
+People connect the model plans and keys they own through the account service (`services/accounts`), which runs beside the server on the same machine and keeps nothing: the server seals what it gives back. The server uses it once it is told where it is:
+
+|Variable|What it is|
+|---|---|
+|`VERA_ACCOUNTS_URL`|`http://127.0.0.1:8741`: the service listens on this machine only|
+|`VERA_ACCOUNTS_SECRET`|32 characters or more, the same for both: only the server may speak to the service|
+|`VERA_MASTER_KEYS`|A file of master keys, one of `openssl rand -base64 32` on each line, the one that seals first. What it sealed opens with nothing else|
+|`VERA_PROVIDERS_OFF`|Optional, a file with one provider or way of signing in on each line. A line stops its use at once, with no restart|
+|`VERA_MODEL_TOKEN_SECONDS`|Optional, how long the token of a computer's job lasts unless the server keeps it going: an hour|
+
+A computer gets that token with each conversation that has something to be said, for the accounts of the person it belongs to. It is held in memory only and taken back when the conversation is idle or moves, or the computer is removed; whatever else takes it, the computer gets another at the next look. An account that ends, reaches its limit or is removed in the middle is said in the conversation. In a team's conversation the author's own plan serves their words only after they say yes, once for each team (`POST /api/spaces/{space}/plan`, taken back with `DELETE`, and gone with the membership).
+
+The account service runs each sign-in, and the calls of each connected account, in a process of their own, since omp's library is made for one person with one account. An account's process takes about 75 MB while it is used and is kept five idle minutes. There are at most 32 at once (`VERA_ACCOUNTS_PROCESSES`, read by the service), four of them at most for one person: past that the longest idle one ends, and with none idle a request waits. Every connection of these processes leaves through the service, which resolves the name and refuses private and local addresses, so the machine needs a direct way out to the providers: a proxy set in the environment is not used. A custom or Enterprise address of a provider cannot be connected yet.
+
+To try it with your own accounts on a developer's server as above:
+
+```sh
+export VERA_ACCOUNTS_SECRET="$(openssl rand -base64 32)"
+pnpm --filter @vera/accounts start &          # port 8741, or VERA_ACCOUNTS_PORT
+openssl rand -base64 32 > master.keys          # keep it outside the repository
+export VERA_ACCOUNTS_URL=http://127.0.0.1:8741 VERA_MASTER_KEYS=$PWD/master.keys
+cargo run -p vera-server -- serve &
+export VERA_TOKEN="$(cargo run -p vera-server -- dev-session --name "Luca Ferri" --email luca@example.com)"
+node scripts/try-accounts.mjs                  # the ways of signing in
+node scripts/try-accounts.mjs anthropic        # Claude; openai-codex is ChatGPT
+```
+
+For Claude and for ChatGPT from its site, the browser ends on a `localhost` address that does not load: copy the whole address and paste it. The script then says what the plan has left and asks one short question, which uses the plan.
+
+Adding or removing a way of signing in asks first for a passkey of that account. An account with no passkey, made with an outside account, is asked for that instead: it is the one proof there is and not as good, since a provider says no more than that the browser has a session with it. The mail about such a change says that nothing else was needed. Nobody who has lost their only passkey can change how they sign in yet.
+
+Once the domain is chosen the app gets back from the browser through App Links and Universal Links on it (`/.well-known/assetlinks.json` and `apple-app-site-association`, and the domain in the app's configuration), because any app on a phone can claim the scheme alone. Either way the app takes a returned code only while it has asked for one.
 
 |Folder|What it is|
 |---|---|
 |`crates/protocol`|What the app, the server and the runner say to each other. The types of the interface are made from it|
 |`crates/domain`|The rules of the product, with no network, no database and no clock|
 |`crates/database`|Postgres: tables, roles, and the one way in|
+|`crates/vault`|Sealed values: a key for each space and person, wrapped by a master key, and the tokens of runners|
+|`services/accounts`|The account service: what only omp's library knows of model providers, sign-in, renewal and each one's language|
 |`crates/server`|The server|
 |`crates/omp`|Drives omp, the engine of every agent|
 |`crates/settings`|omp's settings as the product offers them: who sees each, what wins, and the file omp reads|

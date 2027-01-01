@@ -5,7 +5,7 @@ export type Formats = {
 	number(value: number): string;
 	/** `currency` is the three letters of ISO 4217. */
 	money(value: number, currency?: string): string;
-	/** Milliseconds since 1970, as the protocol says times. */
+	/** Milliseconds since 1970, as the protocol says times. The day before today is "yesterday", here and below. */
 	date(at: number): string;
 	/** Without the year, for what is near. */
 	day(at: number): string;
@@ -29,21 +29,44 @@ function make(language: Language): Formats {
 		hour: "2-digit",
 		minute: "2-digit",
 	});
+	const relative = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
+	const written = (format: Intl.DateTimeFormat, at: number) => {
+		// By the calendar and not by 24 hours: a day of the change of the clocks is longer or shorter.
+		const yesterday = new Date();
+		yesterday.setDate(yesterday.getDate() - 1);
+		if (new Date(at).toDateString() !== yesterday.toDateString()) return format.format(at);
+		const parts = format.formatToParts(at);
+		// What follows the date stays, like the time and the word before it.
+		const end = parts.findLastIndex((part) => ["weekday", "day", "month", "year"].includes(part.type));
+		return (
+			relative.format(-1, "day") +
+			parts
+				.slice(end + 1)
+				.map((part) => part.value)
+				.join("")
+		);
+	};
 	return {
 		number: (value) => NUMBERS[language].format(value),
 		money: (value, currency = "EUR") => {
 			let format = money.get(currency);
 			if (!format) {
-				format = new Intl.NumberFormat(locale, { style: "currency", currency, useGrouping: "always" });
+				format = new Intl.NumberFormat(locale, {
+					style: "currency",
+					currency,
+					// The sign and not the code: "$" for dollars also where they are foreign.
+					currencyDisplay: "narrowSymbol",
+					useGrouping: "always",
+				});
 				money.set(currency, format);
 			}
 			return format.format(value);
 		},
-		date: (at) => date.format(at),
-		day: (at) => day.format(at),
-		weekday: (at) => weekday.format(at),
+		date: (at) => written(date, at),
+		day: (at) => written(day, at),
+		weekday: (at) => written(weekday, at),
 		time: (at) => time.format(at),
-		dateTime: (at) => dateTime.format(at),
+		dateTime: (at) => written(dateTime, at),
 	};
 }
 

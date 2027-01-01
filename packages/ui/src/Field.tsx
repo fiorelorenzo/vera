@@ -1,4 +1,5 @@
-import { type ComponentProps, type ReactNode, type Ref, useId, useRef } from "react";
+import { type ComponentProps, type ReactNode, type Ref, useEffect, useId, useRef } from "react";
+import { announce } from "./announce";
 import { IconButton } from "./Button";
 import look from "./Field.module.css";
 import { Icon } from "./Icon";
@@ -109,6 +110,9 @@ export function MessageField({
 	before,
 	busy = false,
 	disabled = false,
+	note,
+	refused = false,
+	stop,
 	onKeyDown,
 	...textarea
 }: Omit<ComponentProps<"textarea">, "value" | "onChange" | "children"> & {
@@ -121,91 +125,125 @@ export function MessageField({
 	before?: ReactNode;
 	/** The message is leaving: it cannot be sent again. */
 	busy?: boolean;
+	/** What the person should know about what is written, before they send it. */
+	note?: string | undefined;
+	/** It cannot be sent as it is: the note says why. */
+	refused?: boolean;
+	/** Something is going on that can be stopped: the button stays beside Send, whatever is written. */
+	stop?: { label: string; shortcut: string; onStop(): void } | undefined;
 }) {
 	const say = useWords(all);
 	const written = value.trim() !== "";
+	const about = useId();
+	// A note that appears already written is often not read by itself, so it is said: once, not at each key.
+	// What refuses counts as the person types, and is one thing to be told.
+	const told = refused ? true : note;
+	// biome-ignore lint/correctness/useExhaustiveDependencies: said when it appears or changes what it asks
+	useEffect(() => {
+		if (note) announce(note);
+	}, [told]);
 	/** The press of the pointer on the microphone that has not been answered by its click yet. */
 	const press = useRef<{ at: number } | "done">(undefined);
 	const send = () => {
-		if (written && !busy && !disabled) onSend();
+		if (written && !busy && !disabled && !refused) onSend();
 	};
+	// The wrapper is there with and without a note, so that the field is never made again while it is written in.
 	return (
-		<div className={look.message}>
-			{before}
-			{/* The hidden copy of the text behind the field gives it its height. */}
-			<div className={look.grow} data-value={value || placeholder}>
-				<textarea
-					rows={1}
-					{...textarea}
-					aria-label={label}
-					placeholder={placeholder}
-					value={value}
-					disabled={disabled}
-					onChange={(event) => onChange(event.target.value)}
-					onKeyDown={(event) => {
-						// A screen that used the key, like a menu of names, says so by preventing what it would do.
-						onKeyDown?.(event);
-						if (event.defaultPrevented || event.key !== "Enter" || event.shiftKey) return;
-						// Enter that ends the composing of a character is not the person's: Safari says so only with 229.
-						if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-						event.preventDefault();
-						send();
-					}}
-				/>
-			</div>
-			{/* Two elements, so that a second tap where Send was does not reach the microphone. */}
-			{talk && (talk.listening || !written) ? (
-				<IconButton
-					key="talk"
-					icon="mic"
-					label={talk.listening ? say.stop : say.talk}
-					className={look.talk ?? ""}
-					data-listening={talk.listening || undefined}
-					disabled={disabled}
-					onPointerDown={(event) => {
-						press.current = undefined;
-						if (event.button !== 0 || talk.listening) return;
-						event.currentTarget.setPointerCapture?.(event.pointerId);
-						press.current = { at: Date.now() };
-						talk.start();
-					}}
-					onPointerMove={(event) => {
-						if (typeof press.current !== "object" || !isOutside(event)) return;
-						// Slid away: what was said is kept, and not sent.
-						press.current = "done";
-						talk.stop(false);
-					}}
-					onPointerUp={() => {
-						if (typeof press.current !== "object" || Date.now() - press.current.at < TALK_HOLD_MS) return;
-						press.current = "done";
-						talk.stop(true);
-					}}
-					onPointerCancel={() => {
-						if (typeof press.current !== "object") return;
-						press.current = undefined;
-						talk.stop(false);
-					}}
-					onContextMenu={(event) => event.preventDefault()}
-					onClick={(event) => {
-						// The click that follows the press which started or ended it has nothing left to do.
-						const answered = press.current !== undefined && event.detail !== 0;
-						press.current = undefined;
-						if (answered) return;
-						if (talk.listening) talk.stop(false);
-						else talk.start();
-					}}
-				/>
-			) : (
-				<IconButton
-					key="send"
-					icon="send"
-					label={say.send}
-					className={look.send ?? ""}
-					busy={busy}
-					disabled={!written || disabled}
-					onClick={send}
-				/>
+		<div className={look.composer}>
+			{note && (
+				<p id={about} className={refused ? look.error : look.note}>
+					{refused && <Icon name="warning" />}
+					{note}
+				</p>
 			)}
+			<div className={look.message}>
+				{before}
+				{/* The hidden copy of the text behind the field gives it its height. */}
+				<div className={look.grow} data-value={value || placeholder}>
+					<textarea
+						rows={1}
+						{...textarea}
+						aria-label={label}
+						aria-describedby={note ? about : undefined}
+						aria-invalid={refused || undefined}
+						placeholder={placeholder}
+						value={value}
+						disabled={disabled}
+						onChange={(event) => onChange(event.target.value)}
+						onKeyDown={(event) => {
+							// A screen that used the key, like a menu of names, says so by preventing what it would do.
+							onKeyDown?.(event);
+							if (event.defaultPrevented || event.key !== "Enter" || event.shiftKey) return;
+							// Enter that ends the composing of a character is not the person's: Safari says so only with 229.
+							if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+							event.preventDefault();
+							send();
+						}}
+					/>
+				</div>
+				{stop && (
+					<IconButton
+						icon="stop"
+						label={stop.label}
+						aria-keyshortcuts={stop.shortcut}
+						className={look.stop ?? ""}
+						onClick={stop.onStop}
+					/>
+				)}
+				{/* Two elements, so that a second tap where Send was does not reach the microphone. */}
+				{talk && (talk.listening || !written) ? (
+					<IconButton
+						key="talk"
+						icon="mic"
+						label={talk.listening ? say.stop : say.talk}
+						className={look.talk ?? ""}
+						data-listening={talk.listening || undefined}
+						disabled={disabled}
+						onPointerDown={(event) => {
+							press.current = undefined;
+							if (event.button !== 0 || talk.listening) return;
+							event.currentTarget.setPointerCapture?.(event.pointerId);
+							press.current = { at: Date.now() };
+							talk.start();
+						}}
+						onPointerMove={(event) => {
+							if (typeof press.current !== "object" || !isOutside(event)) return;
+							// Slid away: what was said is kept, and not sent.
+							press.current = "done";
+							talk.stop(false);
+						}}
+						onPointerUp={() => {
+							if (typeof press.current !== "object" || Date.now() - press.current.at < TALK_HOLD_MS) return;
+							press.current = "done";
+							talk.stop(true);
+						}}
+						onPointerCancel={() => {
+							if (typeof press.current !== "object") return;
+							press.current = undefined;
+							talk.stop(false);
+						}}
+						onContextMenu={(event) => event.preventDefault()}
+						onClick={(event) => {
+							// The click that follows the press which started or ended it has nothing left to do.
+							const answered = press.current !== undefined && event.detail !== 0;
+							press.current = undefined;
+							if (answered) return;
+							if (talk.listening) talk.stop(false);
+							else talk.start();
+						}}
+					/>
+				) : (
+					<IconButton
+						key="send"
+						icon="send"
+						label={say.send}
+						className={look.send ?? ""}
+						busy={busy}
+						disabled={!written || disabled || refused}
+						onClick={send}
+					/>
+				)}
+			</div>
 		</div>
 	);
 }

@@ -3,29 +3,50 @@
 //! What people write is read and written through [`Database::seen_by`], where the database itself hides everything the
 //! account may not see. A forgotten condition in a query then returns less, never somebody else's rows.
 
+mod agents;
 mod answers;
 mod conversations;
 #[cfg(test)]
 #[path = "../tests/it/fresh.rs"]
 mod fresh;
+mod invites;
+mod job_tokens;
+pub use job_tokens::Looked;
 mod notes;
 mod openings;
 mod people;
+mod provider_accounts;
+mod requests;
 mod roles;
+mod rotation;
+mod runner;
+mod secret;
+mod secrets;
 mod sessions;
+mod sign_ins;
+mod tokens;
+#[cfg(test)]
+mod vault_walls;
 #[cfg(test)]
 mod walls;
 mod words;
 
 pub use conversations::Page;
+pub use invites::{Invitation, InvitedTo};
 pub use notes::{Listener, Note};
-use roles::{APP, GATE};
-pub use sessions::{Session, SessionId};
+pub use provider_accounts::{Connect, Connected, Cut, Cuts, ProviderAccount, SignIn, Times};
+use roles::{APP, GATE, KEYS};
+pub use rotation::{Resealed, Rewrapped};
+pub use runner::{MOST_KEPT, MOST_KEPT_BY_ACCOUNT, Runner, Taken};
+pub use secrets::{Deed, RECORD_PAGE, Record, Secret, SecretId};
+pub use sessions::Session;
+pub use sign_ins::{AccountInfo, Asking, Gone, Join, PasskeyInfo, Way, Ways};
 pub use sqlx::postgres::PgConnectOptions;
 use sqlx::{ConnectOptions, PgPool, Postgres, Transaction, postgres::PgPoolOptions};
 use std::time::Duration;
+pub use tokens::{Grant, LONGEST_TOKEN, Thing, TokenId, TokenInfo};
 use vera_domain::access::{self, Action, Who};
-use vera_protocol::{AccountId, Reach, Refusal};
+use vera_protocol::{AccountId, Reach, Refusal, Role, SpaceKind};
 
 /// The tests of this crate use their own address like any other program.
 #[cfg(test)]
@@ -52,6 +73,9 @@ pub enum Error {
     Database(sqlx::Error),
     #[error(transparent)]
     Migration(#[from] sqlx::migrate::MigrateError),
+    /// A key or a sealed value. It says nothing of what is in them.
+    #[error(transparent)]
+    Vault(#[from] vera_vault::Error),
 }
 
 impl From<sqlx::Error> for Error {
@@ -85,11 +109,21 @@ fn may(who: Who, reach: Reach, action: Action) -> bool {
     access::allows(who, reach, action)
 }
 
-/// The passwords of the two roles that log in.
+/// The first wall of an invitation: [`access::may_invite`].
+fn may_invite(role: Option<Role>, kind: SpaceKind, as_role: Role) -> bool {
+    #[cfg(test)]
+    if walls::FIRST_IS_DOWN.get() {
+        return true;
+    }
+    access::may_invite(role, kind, as_role)
+}
+
+/// The passwords of the three roles that log in.
 #[derive(Clone)]
 pub struct Passwords {
     pub gate: String,
     pub app: String,
+    pub keys: String,
 }
 
 /// Makes the roles and brings the tables up to date. `admin` may create roles; the server never uses it.
@@ -107,6 +141,8 @@ pub struct Database {
     gate: PgPool,
     /// Reads and writes what people make, always for one account.
     app: PgPool,
+    /// Moves sealed values from one key to the next. Reads no name and nothing outside the vault.
+    rotation: PgPool,
 }
 
 impl Database {
@@ -122,6 +158,7 @@ impl Database {
         Ok(Self {
             gate: pool(GATE, &passwords.gate, 5).await?,
             app: pool(APP, &passwords.app, 20).await?,
+            rotation: pool(KEYS, &passwords.keys, 2).await?,
         })
     }
 
@@ -147,6 +184,7 @@ impl Database {
     pub async fn ping(&self) -> Result<()> {
         sqlx::query("select 1").execute(&self.gate).await?;
         sqlx::query("select 1").execute(&self.app).await?;
+        sqlx::query("select 1").execute(&self.rotation).await?;
         Ok(())
     }
 }

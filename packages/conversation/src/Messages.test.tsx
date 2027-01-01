@@ -43,5 +43,5 @@ test("the text of a message is never read as a page", () => {
 
 test("a message that has not left says that it is waiting", () => {
 	render(<Messages agent="Ada" messages={[message("1", "person", "Ciao", "waiting")]} />);
-	expect(screen.getByText("Waiting")).toBeTruthy();
+	expect(screen.getByText("Waiting to be sent")).toBeTruthy();
 });

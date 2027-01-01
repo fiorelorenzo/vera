@@ -1,4 +1,5 @@
-//! The live connection: `GET /live`, a WebSocket that carries one message of the protocol in each text.
+//! The live connections: `GET /live` for devices and `GET /runner` for computers, WebSockets that carry one message
+//! of the protocol in each text.
 //!
 //! Any number of server processes may run. What changes reaches all of them through the database, and each tells its
 //! own devices, reading for each what its person may see.
@@ -6,9 +7,11 @@
 mod device;
 mod hub;
 mod news;
+mod runner;
 mod shared;
 
 pub use hub::Hub;
+pub use runner::{connect as computer, watch_computers};
 pub use shared::Shared;
 
 use crate::App;

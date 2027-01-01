@@ -1,0 +1,201 @@
+/* The pages of the server, in the look of the app: every colour and size is a token of packages/ui/src/tokens.css. The
+   typeface is the copy in third_party/instrument-sans. */
+@font-face {
+	font-family: "Instrument Sans Variable";
+	font-style: normal;
+	font-weight: 400 700;
+	font-display: swap;
+	src: url("/assets/instrument-sans-latin-ext.woff2") format("woff2-variations");
+	unicode-range: U+100-107, U+10A-113, U+116-11B, U+11E-123, U+126-127, U+12A-12B, U+12E-130, U+132-133, U+136-137,
+		U+139-13E, U+141-148, U+14A-14D, U+150-151, U+154-15B, U+15E-161, U+164-165, U+16A-17E, U+1CD-1CE, U+218-21B,
+		U+237, U+2C7, U+2DD, U+306-307, U+30A-30C, U+326-328, U+1E80-1E85, U+1E9E, U+1EF2-1EF3;
+}
+@font-face {
+	font-family: "Instrument Sans Variable";
+	font-style: normal;
+	font-weight: 400 700;
+	font-display: swap;
+	src: url("/assets/instrument-sans-latin.woff2") format("woff2-variations");
+	unicode-range: U+20-7E, U+A0-A3, U+A5, U+A7-AB, U+AE-B0, U+B4, U+B6-B8, U+BA-BB, U+BF-FF, U+131, U+152-153, U+2C6,
+		U+2DA, U+2DC, U+300-301, U+303-304, U+308, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2039-203A,
+		U+20AC, U+2122, U+2191, U+2193, U+2212;
+}
+
+*,
+::before,
+::after {
+	box-sizing: border-box;
+	margin: 0;
+}
+body {
+	display: flex;
+	flex-direction: column;
+	min-height: 100dvh;
+	background: var(--ground);
+	color: var(--ink);
+	font: var(--text-body);
+	-webkit-font-smoothing: antialiased;
+}
+[hidden] {
+	display: none !important;
+}
+main {
+	flex: 1;
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	align-items: center;
+	gap: var(--space-4);
+	padding: var(--space-8) var(--space-5);
+}
+section {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: var(--space-4);
+	width: 100%;
+	max-width: var(--dialog);
+	text-align: center;
+}
+h1 {
+	font: var(--text-title);
+	letter-spacing: var(--tracking-title);
+	text-wrap: balance;
+	overflow-wrap: anywhere;
+}
+h1:focus {
+	outline: 0;
+}
+p {
+	text-wrap: balance;
+	overflow-wrap: anywhere;
+}
+.sub,
+.fine {
+	color: var(--muted);
+}
+.fine {
+	max-width: var(--measure-text);
+	font: var(--text-small);
+}
+.card {
+	width: 100%;
+	padding: var(--space-2);
+	border-radius: var(--radius-panel);
+	background: var(--surface);
+	list-style: none;
+	text-align: left;
+}
+.card li {
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	min-height: var(--row);
+	padding: var(--space-2) var(--space-3);
+	overflow-wrap: anywhere;
+}
+.card small {
+	display: block;
+	color: var(--muted);
+	font: var(--text-caption);
+}
+.ways li {
+	flex-direction: row;
+	justify-content: space-between;
+	align-items: center;
+	gap: var(--space-3);
+}
+.ways button {
+	min-height: var(--touch);
+	border-radius: var(--radius-button);
+	padding-inline: var(--space-4);
+	background: var(--surface-2);
+}
+.field,
+.actions {
+	width: 100%;
+	max-width: var(--measure-text);
+}
+.field {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-1-5);
+	color: var(--muted);
+	font: var(--text-small);
+	text-align: left;
+}
+input {
+	min-height: var(--button);
+	border: 0;
+	border-radius: var(--radius-field);
+	padding: var(--space-2) var(--space-4);
+	background: var(--surface);
+	color: var(--ink);
+	font: var(--text-body);
+}
+.actions {
+	display: grid;
+	gap: var(--space-2);
+}
+button,
+.button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: var(--space-2);
+	min-height: var(--button-tall);
+	border: 0;
+	border-radius: var(--radius-row);
+	padding: var(--space-2) var(--space-6);
+	background: var(--surface);
+	color: var(--ink);
+	font: inherit;
+	font-weight: var(--weight-strong);
+	text-decoration: none;
+	cursor: pointer;
+}
+.main {
+	background: var(--ink);
+	color: var(--surface);
+}
+button:active:not(:disabled) {
+	scale: 0.97;
+}
+button:disabled {
+	cursor: progress;
+}
+button[aria-busy="true"]::after {
+	content: "…";
+}
+:focus-visible {
+	outline: var(--focus-width) solid var(--ink);
+	outline-offset: var(--focus-width);
+}
+#problem {
+	max-width: var(--measure-text);
+	border-radius: var(--radius-field);
+	padding: var(--space-3) var(--space-4);
+	background: var(--surface);
+	color: var(--danger);
+	text-align: center;
+}
+footer {
+	display: flex;
+	justify-content: center;
+	gap: var(--space-4);
+	padding: var(--space-4);
+}
+footer a {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: var(--touch);
+	min-height: var(--touch);
+	color: var(--muted);
+	font: var(--text-small);
+}
+@media (prefers-reduced-motion: reduce) {
+	button:active:not(:disabled) {
+		scale: none;
+	}
+}

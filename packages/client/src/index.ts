@@ -1,16 +1,17 @@
 /** The door between the interface and the Rust core. No other package knows that the core is reached through Tauri. */
-import { Channel, invoke } from "@tauri-apps/api/core";
+import { invoke } from "@tauri-apps/api/core";
 import type { About } from "./generated/About";
 import type { Asked } from "./generated/Asked";
 import type { Change } from "./generated/Change";
 import type { Connection } from "./generated/Connection";
 import type { ConversationId } from "./generated/ConversationId";
+import type { Draft } from "./generated/Draft";
 import type { Listing } from "./generated/Listing";
 import type { Message } from "./generated/Message";
 import type { MessageId } from "./generated/MessageId";
-import type { Problem } from "./generated/Problem";
 import type { Reach } from "./generated/Reach";
 import type { SpaceId } from "./generated/SpaceId";
+import { type Failed, type Stop, watch } from "./watch";
 
 export type { About } from "./generated/About";
 export type { AccountId } from "./generated/AccountId";
@@ -19,6 +20,7 @@ export type { Asked } from "./generated/Asked";
 export type { Author } from "./generated/Author";
 export type { Connection } from "./generated/Connection";
 export type { ConversationId } from "./generated/ConversationId";
+export type { Draft } from "./generated/Draft";
 export type { Ending } from "./generated/Ending";
 export type { Listed } from "./generated/Listed";
 export type { Listing } from "./generated/Listing";
@@ -32,35 +34,15 @@ export type { Role } from "./generated/Role";
 export type { Space } from "./generated/Space";
 export type { SpaceId } from "./generated/SpaceId";
 export type { SpaceKind } from "./generated/SpaceKind";
+export type { Stands } from "./generated/Stands";
 export type { State } from "./generated/State";
 export type { Summary } from "./generated/Summary";
 
 export const about = () => invoke<About>("about");
 
-/** Ends a subscription. */
-export type Stop = () => void;
-/** Called instead of the listener when the core cannot do what was asked. */
-export type Failed = (problem: Problem) => void;
-
-function watch<T>(command: string, args: Record<string, unknown>, on: (value: T) => void, failed: Failed): Stop {
-	let stopped = false;
-	const to = new Channel<T>();
-	to.onmessage = (value) => {
-		if (!stopped) on(value);
-	};
-	const id = invoke<number>(command, { ...args, to });
-	id.catch((problem: Problem) => {
-		if (!stopped) failed(problem);
-	});
-	return () => {
-		stopped = true;
-		// The core may still be answering: it is told as soon as it has.
-		id.then(
-			(watch) => invoke("unwatch", { id: watch }),
-			() => {},
-		);
-	};
-}
+export type { Failed, Stop } from "./watch";
+export * from "./way";
+export * from "./work";
 
 /** Tells the core not to wait any longer before it tries again. */
 export const networkBack = () => invoke<void>("network_back");
@@ -98,6 +80,7 @@ export function watchConversation(
 ): Stop {
 	let messages: readonly Message[] = [];
 	const apply = (changes: Change[]) => {
+		if (changes.some((change) => change.change === "unreadable")) return failed("storage");
 		messages = changed(messages, changes);
 		on(messages);
 	};
@@ -110,7 +93,7 @@ function changed(messages: readonly Message[], changes: Change[]): Message[] {
 		if (change.change === "from") {
 			next.length = change.from;
 			for (const message of change.messages) next.push(message);
-		} else {
+		} else if (change.change === "grew") {
 			const at = next.findLastIndex((message) => message.id === change.message);
 			const message = next[at];
 			if (message) next[at] = { ...message, text: message.text + change.text };
@@ -123,8 +106,27 @@ function changed(messages: readonly Message[], changes: Change[]): Message[] {
 export const start = (space: SpaceId, title: string, reach: Reach) =>
 	invoke<ConversationId>("start", { space, title, reach });
 
-/** Writes a message. It is safe on the device when this resolves, and leaves when it can. */
-export const say = (conversation: ConversationId, text: string) => invoke<MessageId>("say", { conversation, text });
+/**
+ * Writes a message. It is safe on the device when this resolves, and leaves when it can; the draft of the field it was
+ * written in is gone with it. `null` is the field that starts a new conversation.
+ */
+export const say = (conversation: ConversationId, text: string, field: ConversationId | null) =>
+	invoke<MessageId>("say", { conversation, text, field });
 
 /** Removes what is waiting, or what was refused. */
 export const dismiss = (asked: Asked) => invoke<void>("dismiss", { asked });
+
+/** What was begun and not sent, kept by the core with the rest of the copy. */
+export const drafts = () => invoke<Draft[]>("drafts");
+
+/** `null` is the field that starts a new conversation. An empty text forgets the draft. */
+export const setDraft = (conversation: ConversationId | null, text: string) =>
+	invoke<void>("set_draft", { conversation, text });
+
+/** The longest message, in bytes of UTF-8, and the longest title, in characters. */
+export type Limits = { message: number; title: number };
+
+export const limits = () => invoke<Limits>("limits");
+
+/** Hands an address to the system's browser or mail program. The core takes only the web and mail. */
+export const openLink = (address: string) => invoke<void>("open_link", { address });

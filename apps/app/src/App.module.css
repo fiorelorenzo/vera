@@ -1,20 +1,121 @@
-.page {
+/* The height that can be seen: a keyboard that covers part of the window takes it away. */
+:global(:root) {
+	--visible: 100dvh;
+}
+.app {
+	container-type: inline-size;
+	position: fixed;
+	inset: 0 0 auto;
+	height: var(--visible);
+	display: flex;
+	flex-direction: column;
+	padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+.header {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2);
+	min-height: var(--button-tall);
+	padding: var(--space-1) var(--space-3);
+}
+.header h1 {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font: var(--text-body);
+	font-weight: var(--weight-strong);
+}
+/* The title starts where the headings of the list under it do. */
+.app:not([data-talk]) .header {
+	padding-inline: var(--space-5);
+}
+/* Takes the focus when a conversation opens, so that it is read: it is not something to act on. */
+.header h1:focus-visible {
+	outline: none;
+}
+.header .new {
+	background: var(--surface);
+}
+.bar:not(:empty) {
+	padding: 0 var(--space-3) var(--space-2);
+}
+/* One column: the conversation takes the place of the list, and the field sits under the list. */
+.columns {
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+}
+.columns > nav {
+	flex: 1;
+}
+.stage {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	min-width: 0;
+}
+.app[data-talk] .columns > nav {
+	display: none;
+}
+.app[data-talk] .stage {
+	flex: 1;
+}
+.app[data-settings] .stage {
+	flex: 1;
+}
+.app:not([data-talk]) .new,
+.app:not([data-talk]):not([data-settings]) .back {
+	display: none;
+}
+.app .new {
+	display: none;
+}
+
+.choice {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: var(--space-2);
+}
+.stopped {
 	min-height: 100dvh;
 	display: grid;
 	place-content: center;
-	justify-items: center;
-	gap: var(--space-2);
-	padding: var(--space-6);
-	text-align: center;
 }
-.page h1 {
-	font: var(--text-title);
-	letter-spacing: var(--tracking-title);
+
+/* A conversation on a narrow screen has its title to the edge: the menu waits for the list. */
+.app[data-talk] .you {
+	display: none;
 }
-.page p,
-.page footer {
-	color: var(--muted);
-}
-.page footer {
-	font: var(--text-small);
+
+/* Room for both: the list on the right, as approved. A bigger text takes the room away, and it is one column again. */
+@container (min-width: 60rem) {
+	.app .header {
+		padding-top: var(--space-3-5);
+	}
+	.app:not([data-settings]) .header .back {
+		display: none;
+	}
+	.app[data-talk] .you {
+		display: block;
+	}
+	.app .new {
+		display: inline-flex;
+	}
+	.columns {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) minmax(0, var(--aside));
+		grid-template-rows: minmax(0, 1fr);
+	}
+	.columns > nav,
+	.app[data-talk] .columns > nav {
+		display: grid;
+		grid-area: 1 / 2;
+	}
+	.stage {
+		grid-area: 1 / 1;
+	}
 }

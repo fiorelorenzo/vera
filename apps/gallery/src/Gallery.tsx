@@ -1,5 +1,5 @@
 import type { Message } from "@vera/client";
-import { Messages } from "@vera/conversation";
+import { Messages, Refused, Thread } from "@vera/conversation";
 import {
 	Avatar,
 	announce,
@@ -38,6 +38,7 @@ import {
 import { type ReactNode, useId, useState } from "react";
 import look from "./Gallery.module.css";
 import picture from "./picture.svg";
+import { WorkStates } from "./WorkGallery";
 
 const all = words({
 	en: {
@@ -152,6 +153,12 @@ const all = words({
 		hourly: "Try every hour",
 		person: "Luca Ferri",
 		you: "Ciao Marta, can we deliver before Easter?",
+		rich: "Here is the **summary**, with [the sheet](https://example.com/sheet).\n\n- [x] Draft written\n- [ ] Print proof\n\n```sh\npnpm --filter catalogue build\n```\n\n| Item | Total |\n|---|---:|\n| Catalogues | €600.00 |",
+		refusedText: "Move the visit to Friday",
+		nearly: "Close to the longest a message can be.",
+		tooMuch: "Too long: remove about 40 characters to send it.",
+		backOnline: "Connected.",
+		yesterday: "30 December",
 		answer: "Yes: on 19 March everything is ready. I wrote the reply, read it before it leaves.",
 		thanks: "Send it",
 		writingText: "I am checking the calendar",
@@ -271,6 +278,12 @@ const all = words({
 		hourly: "Riprova ogni ora",
 		person: "Luca Ferri",
 		you: "Ciao Marta, riusciamo a consegnare prima di Pasqua?",
+		rich: "Ecco il **riepilogo**, con [la scheda](https://example.com/scheda).\n\n- [x] Bozza scritta\n- [ ] Prova di stampa\n\n```sh\npnpm --filter catalogo build\n```\n\n| Voce | Totale |\n|---|---:|\n| Cataloghi | 600,00 € |",
+		refusedText: "Sposta la visita a venerdì",
+		nearly: "Vicino alla lunghezza massima di un messaggio.",
+		tooMuch: "Troppo lungo: togli circa 40 caratteri per inviarlo.",
+		backOnline: "Connesso.",
+		yesterday: "30 dicembre",
 		answer: "Sì: il 19 marzo è tutto pronto. Ho scritto la risposta, leggila prima che parta.",
 		thanks: "Inviala",
 		writingText: "Sto controllando il calendario",
@@ -325,6 +338,9 @@ export function Gallery() {
 				<Notice tone="bar" title={say.noConnection} action={{ label: say.retry, onAct: () => {} }}>
 					{say.goesOn}
 				</Notice>
+				<Notice tone="bar" icon="check">
+					{say.backOnline}
+				</Notice>
 				<div className={look.surface}>
 					<Notice tone="warning" action={{ label: say.see, onAct: () => {} }}>
 						{say.change}
@@ -378,6 +394,7 @@ export function Gallery() {
 			</Section>
 			<Faces />
 			<Conversation />
+			<Agents />
 		</main>
 	);
 }
@@ -519,6 +536,15 @@ function Writing() {
 				<MessageField label={say.message} value={draft ?? say.draft} onChange={setDraft} onSend={() => setDraft("")} />
 				<MessageField label={say.message} value={long ?? say.long} onChange={setLong} onSend={() => setLong("")} />
 				<MessageField label={say.message} value="" onChange={() => {}} onSend={() => {}} />
+				<MessageField label={say.message} value={say.draft} note={say.nearly} onChange={() => {}} onSend={() => {}} />
+				<MessageField
+					label={say.message}
+					value={say.long}
+					note={say.tooMuch}
+					refused
+					onChange={() => {}}
+					onSend={() => {}}
+				/>
 			</div>
 		</Section>
 	);
@@ -740,6 +766,7 @@ function Rows() {
 					leading={<Face look={ADA} state="done" size="small" />}
 					title={say.report}
 					detail={say.ready}
+					meta={say.yesterday}
 					trailing={<Avatar name={say.person} size="small" />}
 				/>
 			</List>
@@ -857,6 +884,14 @@ function Faces() {
 	);
 }
 
+function Agents() {
+	return (
+		<Section name="Steps, Helpers, Requests, Notices">
+			<WorkStates />
+		</Section>
+	);
+}
+
 function Conversation() {
 	const say = useWords(all);
 	const message = (
@@ -872,7 +907,7 @@ function Conversation() {
 		state,
 	});
 	return (
-		<Section name="Messages">
+		<Section name="Messages, Thread">
 			<Messages
 				agent="Ada"
 				face={ADA}
@@ -886,7 +921,21 @@ function Conversation() {
 					// Written with no connection: it leaves when there is one.
 					message("10", "person", say.offlineText, "waiting"),
 				]}
+				onCancel={() => {}}
 			/>
+			<Messages agent="Teo" messages={[message("11", "agent", say.rich)]} />
+			<Refused of="message" text={say.refusedText} why="too_long" onRewrite={() => {}} onRemove={() => {}} />
+			<Refused of="conversation" text={say.refusedText} why="not_allowed" onRewrite={() => {}} onRemove={() => {}} />
+			<div className={look.thread}>
+				<Thread
+					agent="Ada"
+					face={ADA}
+					onOpenLink={() => {}}
+					messages={Array.from({ length: 12 }, (_, n) =>
+						message(`t${n}`, n % 2 ? "agent" : "person", n % 2 ? say.answer : say.you),
+					)}
+				/>
+			</div>
 			<Messages agent="Teo" messages={[message("7", "person", say.draft), message("8", "agent", say.answer)]} />
 		</Section>
 	);

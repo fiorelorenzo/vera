@@ -272,11 +272,42 @@ async fn nobody_crosses(db: &Database, s: &Story) {
     }
 }
 
+/// Invitations of a team are seen, made and taken back by whoever runs it, with either wall alone.
+async fn only_who_runs_the_team_invites(db: &Database, s: &Story) {
+    let (id, _) = db
+        .invite(s.anna, s.north, "nuova@example.com", Role::Member)
+        .await
+        .unwrap();
+    for who in [s.sara, s.giulia, s.marco, s.paolo] {
+        // Refused by the function, or nothing seen for the database.
+        match db.invites(who, s.north).await {
+            Ok(seen) => assert_eq!(seen, []),
+            refusal => refused(refusal),
+        }
+        refused(db.take_back(who, id).await);
+        refused(
+            db.invite(who, s.north, "altra@example.com", Role::Admin)
+                .await,
+        );
+        // Nor does asking again for the same address take the other's place.
+        refused(
+            db.invite(who, s.north, "nuova@example.com", Role::Guest)
+                .await,
+        );
+    }
+    let waiting = db.invites(s.luca, s.north).await.unwrap();
+    assert_eq!(waiting.len(), 1);
+    assert_eq!((waiting[0].id, waiting[0].role), (id, Role::Member));
+    db.take_back(s.luca, id).await.unwrap();
+    assert_eq!(db.invites(s.anna, s.north).await.unwrap(), []);
+}
+
 #[tokio::test]
 async fn the_database_holds_alone() {
     let t = Fresh::new().await;
     let s = story(&t.db).await;
     FIRST_IS_DOWN.set(true);
+    only_who_runs_the_team_invites(&t.db, &s).await;
     nobody_crosses(&t.db, &s).await;
     FIRST_IS_DOWN.set(false);
     t.end().await;
@@ -289,11 +320,13 @@ async fn the_function_holds_alone() {
     // An administrator of Postgres: no rule of the tables applies to it.
     let open = Database {
         gate: t.db.gate.clone(),
+        rotation: t.db.rotation.clone(),
         app: PgPoolOptions::new()
             .connect_with(t.place.clone())
             .await
             .unwrap(),
     };
+    only_who_runs_the_team_invites(&open, &s).await;
     nobody_crosses(&open, &s).await;
     open.app.close().await;
     t.end().await;

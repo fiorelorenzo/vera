@@ -4,12 +4,15 @@
 //! Everything is written to the copy before the page hears of it, so that closing the app at any moment loses nothing
 //! that was on the screen.
 //!
-//! A copy belongs to one account on one server, and [`Config::account`] names it. Once sign-in exists that name is the
-//! account id and never the token: a token changes, and a copy named after it would be left behind with whatever still
-//! waited in it.
+//! A copy belongs to one account on one server, and [`Config::account`] names it: the account id and never the token,
+//! which changes, so that a copy named after it would be left behind with whatever still waited in it. [`Gate`] signs
+//! the person in and out and opens it.
 
+mod account;
 mod engine;
+mod gate;
 mod link;
+mod standing;
 mod store;
 mod view;
 
@@ -20,15 +23,24 @@ use std::sync::Arc;
 use sha2::{Digest, Sha256};
 use tokio::sync::{Notify, mpsc, oneshot, watch};
 use tokio::task::{JoinHandle, JoinSet};
-use vera_protocol::{Asked, ConversationId, MessageId, Reach, SpaceId};
+use vera_protocol::{
+    AgentId, Asked, ConversationId, Decision, FromDevice, MessageId, Reach, Reply, RequestId,
+    SpaceId,
+};
 
-use engine::{Command, Engine};
+use engine::{Act, Command, Engine};
 use link::Server;
 use store::Store;
 
+pub use account::Failure;
+pub use gate::{Access, Gate, Note as AccessNote, Settings, Using, Vault};
 pub use link::{Dialing, Network, Stream, Tcp};
+pub use standing::{Standing, Todo, Unfinished};
 pub use store::Key;
-pub use view::{Change, Connection, Listed, Listing, Problem, Returned};
+pub use view::{
+    Change, Connection, Detail, Draft, Listed, Listing, Problem, RefusedAction, Returned, Stands,
+    Team, WorkChange, WorkState,
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -158,18 +170,210 @@ impl Device {
         title: String,
         reach: Reach,
     ) -> Result<ConversationId, Error> {
-        self.ask(|reply| Command::Start(space, title, reach, reply))
+        self.ask(|reply| Command::Start(space, title, reach, None, reply))
             .await
     }
 
-    /// Writes a message. When this returns it is in the copy and will leave, in the order it was written.
+    /// Starts a conversation in which an agent works.
+    pub async fn start_with(
+        &self,
+        space: SpaceId,
+        title: String,
+        reach: Reach,
+        agent: AgentId,
+    ) -> Result<ConversationId, Error> {
+        self.ask(|reply| Command::Start(space, title, reach, Some(agent), reply))
+            .await
+    }
+
+    /// Writes a message. When this returns it is in the copy and will leave, in the order it was written. To an agent
+    /// at work it corrects the work at once. The draft of the field it was written in is gone with it: `field` is `None`
+    /// for the one that starts a conversation.
     pub async fn say(
         &self,
         conversation: ConversationId,
         text: String,
+        field: Option<ConversationId>,
     ) -> Result<MessageId, Error> {
-        self.ask(|reply| Command::Say(conversation, text, reply))
+        self.ask(|reply| Command::Say(conversation, text, field, false, reply))
             .await
+    }
+
+    /// Everything that was begun and not sent.
+    pub async fn drafts(&self) -> Result<Vec<Draft>, Error> {
+        self.ask(Command::Drafts).await
+    }
+
+    /// Keeps what is in the field of a conversation, or of the one that starts a new one. An empty text forgets it.
+    pub async fn set_draft(
+        &self,
+        conversation: Option<ConversationId>,
+        text: String,
+    ) -> Result<(), Error> {
+        self.ask(|reply| Command::SetDraft(Draft { conversation, text }, reply))
+            .await
+    }
+
+    /// Writes a message that waits until the agent's work in hand is done.
+    pub async fn queue(
+        &self,
+        conversation: ConversationId,
+        text: String,
+        field: Option<ConversationId>,
+    ) -> Result<MessageId, Error> {
+        self.ask(|reply| Command::Say(conversation, text, field, true, reply))
+            .await
+    }
+
+    /// Lets a queued message enter the work now. Like every action, it is in the copy when this returns and leaves
+    /// when it can; until the server has it, [`WorkState::sending`] shows it.
+    pub async fn send_now(
+        &self,
+        conversation: ConversationId,
+        message: MessageId,
+    ) -> Result<(), Error> {
+        self.act(conversation, move |conversation, action| {
+            FromDevice::SendNow {
+                conversation,
+                action,
+                message,
+            }
+        })
+        .await
+    }
+
+    /// Takes back a message the agent has not read.
+    pub async fn take_back(
+        &self,
+        conversation: ConversationId,
+        message: MessageId,
+    ) -> Result<(), Error> {
+        self.act(conversation, move |conversation, action| {
+            FromDevice::TakeBack {
+                conversation,
+                action,
+                message,
+            }
+        })
+        .await
+    }
+
+    /// Stops the agent's work.
+    pub async fn stop(&self, conversation: ConversationId) -> Result<(), Error> {
+        // The engine puts in the last event it holds when the person pressed.
+        self.act(conversation, |conversation, action| FromDevice::Stop {
+            conversation,
+            action,
+            after: 0,
+        })
+        .await
+    }
+
+    /// Yes or no to the call of one permission, once.
+    pub async fn decide(
+        &self,
+        conversation: ConversationId,
+        request: RequestId,
+        decision: Decision,
+    ) -> Result<(), Error> {
+        self.act(conversation, move |conversation, action| {
+            FromDevice::Decide {
+                conversation,
+                action,
+                request,
+                decision,
+            }
+        })
+        .await
+    }
+
+    /// The answers to a question.
+    pub async fn answer(
+        &self,
+        conversation: ConversationId,
+        request: RequestId,
+        answers: Vec<Reply>,
+    ) -> Result<(), Error> {
+        self.act(conversation, move |conversation, action| {
+            FromDevice::Answer {
+                conversation,
+                action,
+                request,
+                answers,
+            }
+        })
+        .await
+    }
+
+    /// Leaves a question without an answer.
+    pub async fn dismiss_question(
+        &self,
+        conversation: ConversationId,
+        request: RequestId,
+    ) -> Result<(), Error> {
+        self.act(conversation, move |conversation, action| {
+            FromDevice::Dismiss {
+                conversation,
+                action,
+                request,
+            }
+        })
+        .await
+    }
+
+    /// Stops one thing that runs behind.
+    pub async fn stop_running(
+        &self,
+        conversation: ConversationId,
+        running: String,
+    ) -> Result<(), Error> {
+        self.act(conversation, move |conversation, action| {
+            FromDevice::StopRunning {
+                conversation,
+                action,
+                running,
+            }
+        })
+        .await
+    }
+
+    /// The whole input and output of a step that was too long for its events. Nothing without a line.
+    pub async fn open_step(
+        &self,
+        conversation: ConversationId,
+        step: String,
+    ) -> Result<Option<Detail>, Error> {
+        let (reply, answer) = oneshot::channel();
+        self.commands
+            .send(Command::Detail(conversation, step, reply))
+            .map_err(|_| Error::Closed)?;
+        answer.await.map_err(|_| Error::Closed)
+    }
+
+    /// The agents and computers of the person: now, then again whenever they change.
+    pub fn team(&self) -> mpsc::UnboundedReceiver<Team> {
+        let (to, team) = mpsc::unbounded_channel();
+        drop(self.commands.send(Command::Team(to)));
+        team
+    }
+
+    /// What the agent does in a conversation: the first group has all that is in the copy, then what changes.
+    pub fn work(&self, id: ConversationId) -> mpsc::UnboundedReceiver<Vec<WorkChange>> {
+        let (to, groups) = mpsc::unbounded_channel();
+        drop(self.commands.send(Command::Work(id, to)));
+        groups
+    }
+
+    async fn act(
+        &self,
+        conversation: ConversationId,
+        send: impl FnOnce(ConversationId, vera_protocol::ActionId) -> FromDevice + Send + 'static,
+    ) -> Result<(), Error> {
+        let act = Act {
+            conversation,
+            send: Box::new(send),
+        };
+        self.ask(|reply| Command::Act(act, reply)).await
     }
 
     /// Removes a message or a new conversation that is waiting, or one that was refused.

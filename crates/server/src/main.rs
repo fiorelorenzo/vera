@@ -1,18 +1,32 @@
 //! The server: access, live events, jobs and tools.
 
+mod accounts;
+mod computers;
+mod config;
+mod limit;
 mod live;
+mod mail;
+mod models;
+mod words;
 
-use anyhow::Context;
+use anyhow::{Context, bail};
 use axum::{Json, Router, extract::State, http::StatusCode, routing::get};
 use clap::{Parser, Subcommand};
 use std::{net::SocketAddr, str::FromStr, sync::Arc, time::Duration};
 use tokio::{net::TcpListener, sync::mpsc, time};
 use vera_database::{Database, Passwords, PgConnectOptions};
-use vera_protocol::About;
+use vera_protocol::{About, AccountId, DeviceKind};
+use webauthn_rs::{Webauthn, WebauthnBuilder};
 
 /// Where the database is and its passwords come from the environment only, never from arguments, which everybody on
-/// the machine can read: VERA_DATABASE (without a user), VERA_GATE_PASSWORD, VERA_APP_PASSWORD, and for `migrate`
+/// the machine can read: VERA_DATABASE (without a user), VERA_GATE_PASSWORD, VERA_APP_PASSWORD, VERA_KEYS_PASSWORD, and for `migrate`
 /// VERA_ADMIN_DATABASE (with a user that may create roles).
+///
+/// `serve` and `invite` take VERA_URL, the address people reach, and VERA_SMTP with VERA_MAIL_FROM for mails. When
+/// that address is not this machine, `serve` needs the mails and VERA_BEHIND_PROXY, true behind a proxy that writes
+/// X-Forwarded-For. It takes for signing in with outside
+/// accounts VERA_OIDC_ISSUER, VERA_OIDC_CLIENT_ID, VERA_OIDC_CLIENT_SECRET and VERA_OIDC_NAME. For model accounts,
+/// VERA_ACCOUNTS_URL with VERA_ACCOUNTS_SECRET and VERA_MASTER_KEYS, and VERA_PROVIDERS_OFF to switch providers off.
 #[derive(Parser)]
 #[command(name = "vera-server", version, about)]
 struct Arguments {
@@ -28,13 +42,54 @@ enum Command {
         #[arg(long, env = "VERA_LISTEN", default_value = "127.0.0.1:8740")]
         listen: SocketAddr,
     },
-    /// For development, until there is sign-in: whoever administers this server opens an account with a session and
-    /// gets its token. It is a command on the server's machine, with the database's passwords, and no route does it.
+    /// Sends the invitation to open an account of one's own. The way in for the first person.
+    Invite {
+        #[arg(long)]
+        email: String,
+        /// Of the mail, `it` or `en`.
+        #[arg(long, default_value = "en")]
+        language: String,
+    },
+    /// Takes back an invitation to open an account of one's own.
+    Uninvite {
+        #[arg(long)]
+        email: String,
+    },
+    /// For development: opens an account with a session and prints its token, so that a developer needs no passkey and
+    /// no mail server. Refused unless VERA_URL names this machine itself.
     DevSession {
         #[arg(long)]
         name: String,
         #[arg(long)]
         email: String,
+    },
+    /// For development, until the app makes agents: an agent of the person's own. Prints its id. As `dev-session`.
+    DevAgent {
+        #[arg(long)]
+        email: String,
+        #[arg(long)]
+        name: String,
+        /// As `Face` draws it: colour, shape and eyes.
+        #[arg(
+            long,
+            default_value = r#"{"colour":"coral","shape":"circle","eyes":"two"}"#
+        )]
+        look: String,
+    },
+    /// For development, without a signed-in device to type a code: lets in a computer of the person and prints its
+    /// token. As `dev-session`.
+    DevComputer {
+        #[arg(long)]
+        email: String,
+        #[arg(long)]
+        name: String,
+    },
+    /// Takes away a computer of the person, by its name, at once.
+    RemoveComputer {
+        #[arg(long)]
+        email: String,
+        #[arg(long)]
+        name: String,
     },
 }
 
@@ -44,6 +99,16 @@ struct App {
     db: Database,
     hub: live::Hub,
     shared: Arc<live::Shared>,
+    public: Arc<config::Public>,
+    webauthn: Arc<Webauthn>,
+    /// Nothing when the environment names no SMTP server: then nobody can be invited.
+    mail: Option<Arc<mail::Mail>>,
+    outside: Option<Arc<accounts::Outside>>,
+    limits: Arc<limit::Limits>,
+    /// Nothing when the environment names no account service: then no model account is connected here.
+    models: Option<Arc<models::Models>>,
+    /// The runner the computers are told to have.
+    update: Option<Arc<vera_protocol::Update>>,
 }
 
 /// How long requests under way may take once the server is asked to stop.
@@ -64,14 +129,72 @@ async fn main() -> anyhow::Result<()> {
             tracing::info!("the database is up to date");
         }
         Command::Serve { listen } => serve(listen).await?,
+        Command::Invite { email, language } => invite(&email, &language).await?,
+        Command::Uninvite { email } => {
+            if !database()
+                .await?
+                .take_back_account_invite(email.trim())
+                .await?
+            {
+                bail!("no invitation was waiting for that address");
+            }
+        }
         Command::DevSession { name, email } => {
+            local("dev-session")?;
             let db = database().await?;
             let (account, _) = db.open_account(&name, &email).await?;
-            let (_, token) = db.open_session(account).await?;
+            let (_, token) = db
+                .open_session(account, "dev-session", DeviceKind::Desktop)
+                .await?;
             println!("{token}");
+        }
+        Command::DevAgent { email, name, look } => {
+            local("dev-agent")?;
+            let look = serde_json::from_str(&look).context(
+                "the look is like {\"colour\":\"blue\",\"shape\":\"leaf\",\"eyes\":\"one\"}",
+            )?;
+            let db = database().await?;
+            let account = account(&db, &email).await?;
+            println!("{}", db.add_agent(account, &name, &look, None).await?.0);
+        }
+        Command::DevComputer { email, name } => {
+            local("dev-computer")?;
+            let db = database().await?;
+            let account = account(&db, &email).await?;
+            println!("{}", db.add_computer(account, &name).await?.1);
+        }
+        Command::RemoveComputer { email, name } => {
+            let db = database().await?;
+            let account = account(&db, &email).await?;
+            let named: Vec<_> = db
+                .computers(account)
+                .await?
+                .into_iter()
+                .filter(|computer| computer.name == name)
+                .collect();
+            if named.is_empty() {
+                bail!("the person has no computer with that name");
+            }
+            for computer in named {
+                db.remove_computer(account, computer.id).await?;
+            }
         }
     }
     Ok(())
+}
+
+/// A command that stands in for what people do in the app runs on the server's own machine only.
+fn local(command: &str) -> anyhow::Result<()> {
+    if !config::Public::from_env()?.is_local() {
+        bail!("{command} is for a server on this machine only: VERA_URL says otherwise");
+    }
+    Ok(())
+}
+
+async fn account(db: &Database, email: &str) -> anyhow::Result<AccountId> {
+    db.account_of(email.trim())
+        .await?
+        .context("no account has that address")
 }
 
 fn variable(name: &str) -> anyhow::Result<String> {
@@ -88,6 +211,7 @@ fn passwords() -> anyhow::Result<Passwords> {
     Ok(Passwords {
         gate: variable("VERA_GATE_PASSWORD")?,
         app: variable("VERA_APP_PASSWORD")?,
+        keys: variable("VERA_KEYS_PASSWORD")?,
     })
 }
 
@@ -97,13 +221,50 @@ async fn database() -> anyhow::Result<Database> {
         .context("the database does not answer")
 }
 
+async fn invite(email: &str, language: &str) -> anyhow::Result<()> {
+    let public = config::Public::from_env()?;
+    let language = words::Language::from_code(language).context("the language is it or en")?;
+    let email = mail::address(email).context("not a mail address")?;
+    let mail = mail::Mail::from_env()?.context("set VERA_SMTP: the invitation is a mail")?;
+    let db = database().await?;
+    let (_, token) = db.invite_account(email).await?;
+    let link = public.invitation(&token);
+    if let Err(error) = mail.invite(email, language, None, &link).await {
+        db.take_back_account_invite(email).await?;
+        return Err(error.context("the invitation was not sent"));
+    }
+    Ok(())
+}
+
+/// Passkeys belong to the host of the server: an address made of numbers cannot have them.
+fn passkeys(public: &config::Public) -> anyhow::Result<Webauthn> {
+    let host = public
+        .url
+        .domain()
+        .context("passkeys need a host name in VERA_URL, such as localhost")?;
+    Ok(WebauthnBuilder::new(host, &public.url)?
+        .rp_name("Vera")
+        .build()?)
+}
+
 /// Serves until asked to stop. Then it takes nothing new and waits a little for the requests under way: asked again,
 /// or after that wait, it ends anyway. Live connections are cut, and their devices connect to another process.
 async fn serve(listen: SocketAddr) -> anyhow::Result<()> {
+    let public = config::Public::from_env()?;
+    let webauthn = passkeys(&public)?;
+    let mail = mail::Mail::from_env()?;
+    // Without mail nobody is invited, and nobody learns that a way into their account changed.
+    if mail.is_none() && !public.is_local() {
+        bail!("set VERA_SMTP and VERA_MAIL_FROM: a server that others reach sends mails");
+    }
+    let outside = accounts::Outside::from_env(&public)?;
+    let update = config::runner_update()?;
     let db = database().await?;
+    let models = models::Models::from_env(db.clone()).await?;
     let hub = live::Hub::start(db.clone())
         .await
         .context("the database's changes cannot be heard")?;
+    tokio::spawn(live::watch_computers(db.clone()));
     let mut stops = stops()?;
     let listener = TcpListener::bind(listen).await?;
     tracing::info!("listening on {}", listener.local_addr()?);
@@ -112,8 +273,16 @@ async fn serve(listen: SocketAddr) -> anyhow::Result<()> {
         db,
         hub,
         shared: Arc::default(),
+        public: Arc::new(public),
+        webauthn: Arc::new(webauthn),
+        mail: mail.map(Arc::new),
+        outside: outside.map(Arc::new),
+        limits: Arc::default(),
+        models: models.clone(),
+        update: update.map(Arc::new),
     };
-    let server = axum::serve(listener, routes(app))
+    let routes = routes(app).into_make_service_with_connect_info::<SocketAddr>();
+    let server = axum::serve(listener, routes)
         .with_graceful_shutdown(async move {
             let _ = stopping.await;
         })
@@ -129,14 +298,28 @@ async fn serve(listen: SocketAddr) -> anyhow::Result<()> {
         _ = stops.recv() => {}
         () = time::sleep(LAST_REQUESTS) => {}
     }
+    if let Some(models) = models {
+        models.settle().await;
+    }
     Ok(())
 }
 
 fn routes(app: App) -> Router {
-    Router::new()
+    let mut routes = Router::new()
         .route("/health", get(health))
         .route("/live", get(live::connect))
-        .with_state(app)
+        .route("/runner", get(live::computer))
+        .route(
+            "/api/computer",
+            get(computers::there)
+                .put(computers::describe)
+                .delete(computers::leave),
+        )
+        .merge(accounts::routes(app.clone()));
+    if app.models.is_some() {
+        routes = routes.merge(models::routes(app.clone()));
+    }
+    routes.with_state(app)
 }
 
 async fn health(State(app): State<App>) -> Result<Json<About>, StatusCode> {

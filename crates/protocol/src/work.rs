@@ -1,0 +1,529 @@
+//! An agent, the computer it runs on, and what it does while it works: the parts of a conversation that are not words.
+
+use crate::{AccountId, AgentId, ComputerId, SpaceId};
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+/// An agent the person can give work to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Agent {
+    pub id: AgentId,
+    pub name: String,
+    #[serde(deserialize_with = "drawable")]
+    pub look: Look,
+    /// The space it belongs to. Nothing when it is the person's own.
+    pub space: Option<SpaceId>,
+}
+
+/// A look with a colour or a shape an older app does not know yet is drawn as a plain one.
+fn drawable<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Look, D::Error> {
+    let value = serde_json::Value::deserialize(from)?;
+    Ok(Look::deserialize(value).unwrap_or(Look {
+        colour: Colour::Yellow,
+        shape: Shape::Circle,
+        mark: Mark::Eyes(Eyes::Two),
+    }))
+}
+
+/// What a person chose for an agent, as `Face` draws it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Look {
+    pub colour: Colour,
+    pub shape: Shape,
+    #[serde(flatten)]
+    #[ts(flatten)]
+    pub mark: Mark,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Colour {
+    Yellow,
+    Blue,
+    Coral,
+    Green,
+    Pink,
+    Cyan,
+    Sand,
+    Olive,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Shape {
+    Circle,
+    Square,
+    Leaf,
+    Arch,
+    Diamond,
+    Flower,
+    Hexagon,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Eyes {
+    One,
+    Two,
+    Visor,
+}
+
+/// Eyes, an abstract mark like a letter, or a picture of the person's.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Mark {
+    Eyes(Eyes),
+    Mark(String),
+    Picture(String),
+}
+
+/// Why what runs on a computer is not walled in. Each command and each write is then asked first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "missing", rename_all = "snake_case")]
+#[ts(export)]
+pub enum Missing {
+    /// Linux.
+    Bubblewrap,
+    /// The system did not let the wall be made.
+    Refused {
+        why: String,
+    },
+    /// Commands are not walled in on this system yet.
+    System {
+        system: String,
+    },
+    Off,
+    /// A job in a folder as it is: a new git folder there is moved aside after it appears and not refused.
+    NewGitFolders,
+    #[serde(other)]
+    Unknown,
+}
+
+/// Something in the folder of a job that the person, their editor or their tools may run later.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Later {
+    /// As it is, or was, in the folder of the job or in the repository.
+    pub path: String,
+    /// When it was made or last changed, in seconds since 1970.
+    #[ts(type = "number")]
+    pub at: u64,
+    /// The name it has now beside where it was, when the runner moved it out of git's sight.
+    pub aside: Option<String>,
+}
+
+/// A place in the folder of a job that the runner could not check.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Unchecked {
+    pub path: String,
+    pub why: Why,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "why", content = "error", rename_all = "snake_case")]
+#[ts(export)]
+pub enum Why {
+    /// Another folder is at the path of the job's: nothing in it was touched.
+    Replaced,
+    TooDeep,
+    /// The system refused, in its words.
+    Failed(String),
+}
+
+/// The version of the runner a server wants its computers to have, and where its releases are.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Update {
+    /// `0.2.0`: the release tagged `app-v0.2.0`.
+    pub version: String,
+    /// The address the releases are downloaded from: the files of one are at `<from>/app-v<version>/`.
+    pub from: String,
+}
+
+/// A computer of the person that runs agents.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Computer {
+    pub id: ComputerId,
+    pub name: String,
+    pub on: bool,
+    /// Not on, yet heard from just now: it lacks something it runs jobs with, and says what in `machine`.
+    #[serde(default)]
+    pub waiting: bool,
+    /// Since when it has been on, or off. Milliseconds since 1970.
+    #[ts(type = "number")]
+    pub since: i64,
+    /// The protection this computer said it lacks when it last connected.
+    pub missing: Option<Missing>,
+    /// What it last said of itself. Nothing until it has.
+    // Boxed: most of what carries a computer carries none.
+    pub machine: Option<Box<Machine>>,
+}
+
+/// What a computer says of itself, for the page that shows it: when it connects and when something of it changes.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Machine {
+    /// Of the runner.
+    pub version: String,
+    /// The system and its version, as it names itself.
+    pub system: String,
+    /// Nothing when the system does not tell, as a server does not.
+    pub power: Option<Power>,
+    /// After how many minutes of nothing to do it goes to sleep. Nothing when it never does or the system does not tell.
+    pub sleeps_after: Option<u32>,
+    /// Bytes free on the disk the runner keeps its things on.
+    #[ts(type = "number | null")]
+    pub free: Option<u64>,
+    /// The folders its jobs may use, as its person chose them on the computer.
+    pub folders: Vec<SharedFolder>,
+    /// The version the runner tried to move to and came back from, until one is taken.
+    pub update_failed: Option<String>,
+    /// Why the computer cannot run agents yet, as a file or a folder that is not there, or its omp that could not be
+    /// brought: it waits, and goes on trying.
+    pub engine_missing: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Power {
+    pub battery: bool,
+    /// Of the battery, when the system says it.
+    pub percent: Option<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SharedFolder {
+    pub path: String,
+    /// Jobs work here, and write. The others they only read.
+    pub work: bool,
+    /// It is not there as it was chosen: jobs do not see it.
+    pub missing: bool,
+    /// Why it is there and jobs are not given it, when they are not.
+    #[serde(default)]
+    pub not_shared: Option<NotShared>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum NotShared {
+    /// Something in it a program listens on: a socket or a pipe.
+    Socket,
+    /// The rules of what can be given refuse it now.
+    Rules,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum HelperState {
+    Working,
+    Done,
+    Failed,
+    Stopped,
+}
+
+/// A command or a helper that goes on behind the work.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Running {
+    pub id: String,
+    /// `bash` for a command, `task` for a helper.
+    pub kind: String,
+    pub label: String,
+    /// Milliseconds since 1970.
+    #[ts(type = "number")]
+    pub since: i64,
+    /// The agent goes on when it ends. A command left behind wakes nobody.
+    pub wakes: bool,
+}
+
+/// What the agent or its computer has to say, as a kind that each app words in the person's language. The `why` of one
+/// is the error as the program gave it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "notice", rename_all = "snake_case")]
+#[ts(export)]
+pub enum Notice {
+    /// The work was cut off `tries` times in a row with nothing new, and was left there.
+    GaveUp { tries: u32 },
+    /// The work that was cut off could not be taken up again.
+    NotResumed { why: String },
+    /// Words could not be given to the agent after `tries` tries. They are held.
+    NotDelivered { tries: u32, why: String },
+    /// Something the person asked, or the runner does for them, could not be done.
+    Failed { why: String },
+    /// Something the computer said could not be kept: the conversation lacks it.
+    Skipped,
+    /// The model did not answer and is tried again.
+    Retrying { why: String },
+    /// Another model answers instead.
+    FellBack { to: String },
+    /// Words of the program that runs the agent.
+    Said { error: bool, text: String },
+    /// Something the agent's program said or sent was too large and was left out.
+    TooLarge,
+    /// The commits of the job are on a branch of the person's repository, up to this one.
+    Committed { branch: String, commit: String },
+    /// Part of the folder of the job could not be moved or looked at: the job is stopped, and the person is to look
+    /// there before using git in it.
+    Unchecked { places: Vec<Unchecked> },
+    /// The job asks for tools Vera does not give yet: it works without them.
+    ToolsMissing { tools: Vec<String> },
+    /// The job was stopped: a tool wrote somewhere else than its call was taken to mean.
+    JobStopped { tool: String, wrote: String },
+    /// The person has no model account connected: their words wait until they connect one.
+    NoAccount,
+    /// The conversation is a team's and the team cannot pay yet: the words wait until their author says their own
+    /// plan may serve the team's conversations (`POST /api/spaces/{space}/plan`, taken back with `DELETE`). Asked once
+    /// for each team, and again after it is taken back or they leave the team.
+    AskPlan { space: SpaceId },
+    /// An account of theirs cannot answer. Another of theirs goes on in its place when `other` says so; with none,
+    /// the words wait or the work stops there.
+    Account {
+        provider: String,
+        fault: Fault,
+        other: bool,
+    },
+    /// Something this app is too old to understand.
+    #[serde(other)]
+    Unknown,
+}
+
+/// Why an account cannot answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "is", rename_all = "snake_case")]
+#[ts(export)]
+pub enum Fault {
+    /// Its sign-in ended or its key is refused: the person connects it again in Models and accounts.
+    Ended,
+    /// The limit of its plan is reached until then, in milliseconds since 1970 where the provider said.
+    Limited {
+        #[ts(type = "number | null")]
+        back_at: Option<i64>,
+    },
+    /// The person removed it.
+    Removed,
+    /// Whoever runs the server switched its provider off.
+    Off,
+    /// It does not say which models it has: the provider or the account service did not answer.
+    Unreachable,
+}
+
+/// What the agent waits for the person about.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export)]
+pub enum Ask {
+    /// A yes or a no to one call.
+    Permission {
+        /// The step it is about, whose whole input can be opened.
+        step: Option<String>,
+        /// What the computer calls it: a title, which may leave out anything.
+        call: String,
+        /// The input as the tool will get it, as JSON, made safe to read: characters that would hide text or change
+        /// its order are written `\uXXXX`. A yes covers this call, not the state of the files it touches.
+        input: String,
+        /// The person may also say yes to every later call of this tool in this session.
+        for_session: bool,
+        /// The paths and addresses outside the job that the call would reach, when that is why it is asked. Then
+        /// `call` names the tool, and a yes is for this call alone.
+        #[serde(default)]
+        reaches: Vec<String>,
+        /// Part of the input is not in `input`: a yes is taken only after the person has opened the step and been
+        /// given the whole, whose SHA-256 this is, in hexadecimal. Empty when nothing holds the whole.
+        cut: Option<String>,
+    },
+    Question {
+        questions: Vec<Query>,
+    },
+    /// Something this app is too old to understand.
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Query {
+    pub id: String,
+    pub text: String,
+    pub header: Option<String>,
+    pub options: Vec<Choice>,
+    /// More than one option may be chosen.
+    pub multi: bool,
+    /// The place of the option the agent suggests.
+    pub recommended: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Choice {
+    pub label: String,
+    pub description: Option<String>,
+}
+
+/// The answer to one [`Query`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Reply {
+    pub id: String,
+    /// Labels of the options chosen.
+    pub chosen: Vec<String>,
+    /// Words of the person's own.
+    pub other: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Decision {
+    Allow,
+    AllowForSession,
+    Deny,
+}
+
+/// How a request ended.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export)]
+pub enum How {
+    Decided {
+        decision: Decision,
+    },
+    Answered {
+        answers: Vec<Reply>,
+    },
+    /// Left without an answer by the person.
+    Dismissed,
+    /// Nothing waits for it any more: the work was stopped, or the call it was about changed.
+    Withdrawn,
+    #[serde(other)]
+    Unknown,
+}
+
+/// From where the person did something.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Where {
+    pub account: AccountId,
+    /// The name of the device, as the person's list of devices shows it.
+    pub device: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Usage {
+    #[ts(type = "number")]
+    pub input: u64,
+    #[ts(type = "number")]
+    pub output: u64,
+    #[ts(type = "number")]
+    pub cache_read: u64,
+    #[ts(type = "number")]
+    pub cache_write: u64,
+    /// Tokens of the helpers. omp does not say how they split.
+    #[ts(type = "number")]
+    pub helpers: u64,
+    /// At list prices, helpers included, in millionths of a dollar.
+    #[ts(type = "number")]
+    pub cost_micros: u64,
+    /// Premium requests, in hundredths.
+    #[ts(type = "number")]
+    pub premium_hundredths: u64,
+}
+
+/// How the model was paid for. Only a key counts towards a limit in money.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Paid {
+    /// An account the person signed in with, as with a subscription.
+    Account,
+    /// A key, paid by use.
+    Key,
+}
+
+/// What is happening now in a conversation with an agent. It changes often and is not part of the list of events: each
+/// one takes the place of the one before.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Now {
+    /// The computer the conversation was given to. Nothing when none of the person's has it. Words said while it is
+    /// off wait for it.
+    pub computer: Option<Computer>,
+    /// Why there is no computer, told only to the person the agent works for. Nothing when there is one, and when one
+    /// of theirs is given it with the next words.
+    #[serde(default)]
+    pub without: Option<Without>,
+    #[serde(flatten)]
+    #[ts(flatten)]
+    pub progress: Progress,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Without {
+    /// The person has no computer connected yet.
+    NoneYet,
+    /// The one that had it was removed.
+    Removed,
+    /// The agent is limited in this space: no computer is given its work there.
+    Limited,
+}
+
+/// The part of [`Now`] that the runner says.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Progress {
+    pub working: bool,
+    /// The tool in use.
+    pub doing: Option<Doing>,
+    pub helpers: Vec<HelperNow>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Doing {
+    pub tool: String,
+    /// What the agent says it is doing.
+    pub intent: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct HelperNow {
+    pub helper: String,
+    /// Tools it has used so far.
+    #[ts(type = "number")]
+    pub steps: u64,
+    /// The tool it is using now.
+    pub doing: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_look_is_written_as_the_face_takes_it() {
+        let look = Look {
+            colour: Colour::Coral,
+            shape: Shape::Leaf,
+            mark: Mark::Eyes(Eyes::Visor),
+        };
+        let json = serde_json::to_value(&look).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({ "colour": "coral", "shape": "leaf", "eyes": "visor" })
+        );
+        assert_eq!(serde_json::from_value::<Look>(json).unwrap(), look);
+    }
+}

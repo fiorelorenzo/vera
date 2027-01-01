@@ -46,6 +46,15 @@
 	color: var(--danger);
 }
 
+.composer {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--space-1);
+}
+.note {
+	font: var(--text-small);
+	color: var(--muted);
+}
 .message {
 	display: flex;
 	align-items: flex-end;
@@ -100,6 +109,11 @@
 .message .send:disabled {
 	background: var(--surface-3);
 	color: var(--muted);
+}
+.message .stop,
+.message .stop:hover:not(:disabled) {
+	background: var(--surface-2);
+	color: var(--ink);
 }
 .message .talk,
 .message .talk:hover {

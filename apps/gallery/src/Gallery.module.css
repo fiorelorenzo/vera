@@ -82,3 +82,9 @@
 		grid-template-columns: repeat(3, minmax(0, 1fr));
 	}
 }
+/* A conversation scrolls inside what holds it. */
+.thread {
+	display: flex;
+	height: var(--dialog);
+	min-width: 0;
+}

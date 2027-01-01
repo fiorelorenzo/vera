@@ -1,0 +1,30 @@
+.refused {
+	display: grid;
+	gap: var(--space-2);
+	border-radius: var(--radius-panel);
+	background: var(--surface);
+	padding: var(--space-3) var(--space-4);
+}
+.title {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2);
+}
+.title svg {
+	color: var(--danger);
+}
+.text {
+	max-height: var(--field-max);
+	overflow-y: auto;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	border-radius: var(--radius-field);
+	background: var(--surface-2);
+	padding: var(--space-2) var(--space-3);
+}
+.actions {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: var(--space-2);
+}

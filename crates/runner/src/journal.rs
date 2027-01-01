@@ -1,0 +1,253 @@
+//! What the runner has to remember of a conversation to go on after it is stopped: what omp saved says what was said,
+//! not what was still to happen. Whatever somebody said is written here first, and stays until what omp saved holds it.
+
+use crate::Job;
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{BTreeSet, VecDeque},
+    io::{self, Write},
+    path::Path,
+};
+use uuid::Uuid;
+use vera_omp::{Note, Saved};
+
+/// How many ids of words are remembered, to take the same words once.
+const REMEMBERED: usize = 1000;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Journal {
+    pub job: Job,
+    /// A turn is running.
+    pub working: bool,
+    /// Words of the person that what omp saved does not hold yet.
+    pub pending: Vec<Words>,
+    /// Messages of other jobs that what omp saved does not hold yet.
+    pub notes: Vec<Note>,
+    /// Helpers at work.
+    pub helpers: Vec<String>,
+    /// How many times in a row the work was taken up after a crash and nothing new came of it.
+    pub lost: u8,
+    /// How many calls had ended when the work was last taken up: more now, and it went on since.
+    #[serde(default)]
+    pub ended: usize,
+    /// The calls found cut when the work was taken up, whose end omp writes by itself.
+    #[serde(default)]
+    pub cut: BTreeSet<String>,
+    /// The runner was stopped in good order: taking the work up again is not a try.
+    #[serde(default)]
+    pub stopped: bool,
+    /// The ids of the last words taken, so that the same again changes nothing.
+    #[serde(default)]
+    pub given: VecDeque<Uuid>,
+    /// A call or a question waits for the person, and nothing of it has happened.
+    #[serde(default)]
+    pub waiting: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Words {
+    pub text: String,
+    /// How many times the conversation already had the same words, so that these are told from them.
+    before: usize,
+    /// The agent took them in. It saves them with its first answer.
+    pub heard: bool,
+    /// Theirs, when whoever said them gave them one.
+    #[serde(default)]
+    pub id: Option<Uuid>,
+}
+
+impl Journal {
+    pub(crate) fn new(job: Job) -> Self {
+        Self {
+            job,
+            working: false,
+            pending: Vec::new(),
+            notes: Vec::new(),
+            helpers: Vec::new(),
+            lost: 0,
+            ended: 0,
+            cut: BTreeSet::new(),
+            stopped: false,
+            given: VecDeque::new(),
+            waiting: false,
+        }
+    }
+
+    /// Something was left to do.
+    pub(crate) fn unfinished(&self) -> bool {
+        self.working || !self.pending.is_empty() || self.notes.iter().any(|n| n.asks)
+    }
+
+    /// Writes down words that are about to be said to a conversation that holds `saved`.
+    pub(crate) fn said(&mut self, text: &str, saved: &Saved, id: Option<Uuid>) {
+        let held = saved.words.iter().filter(|w| *w == text).count();
+        let earlier = self.pending.iter().filter(|w| w.text == text);
+        let before = told_by(held, earlier.map(|w| w.before));
+        self.pending.push(Words {
+            text: text.to_owned(),
+            before,
+            heard: false,
+            id,
+        });
+        if let Some(id) = id {
+            if self.given.len() == REMEMBERED {
+                self.given.pop_front();
+            }
+            self.given.push_back(id);
+        }
+    }
+
+    /// The words of this id that the agent has not read.
+    pub(crate) fn unread(&self, id: Uuid) -> Option<&Words> {
+        self.pending.iter().find(|w| w.id == Some(id) && !w.heard)
+    }
+
+    pub(crate) fn heard(&mut self, text: &str) {
+        if let Some(words) = self.pending.iter_mut().find(|w| !w.heard && w.text == text) {
+            words.heard = true;
+        }
+    }
+
+    /// Forgets all the words that were still to be said. Those the agent had not taken in may be given again: what
+    /// `saved` holds it has, marked so or not.
+    /// Where what omp saved cannot be read it is not known which it has: all stay as taken.
+    pub(crate) fn drop_words(&mut self, saved: Option<&Saved>) {
+        if let Some(saved) = saved {
+            self.held(saved);
+        }
+        let pending = std::mem::take(&mut self.pending);
+        if saved.is_none() {
+            return;
+        }
+        self.given.retain(|given| {
+            !pending
+                .iter()
+                .any(|words| words.id == Some(*given) && !words.heard)
+        });
+    }
+
+    /// Words without an id that are not to be said after all: the last of that text.
+    pub(crate) fn forget(&mut self, text: &str) {
+        if let Some(at) = self.pending.iter().rposition(|w| w.text == text) {
+            self.remove(at);
+        }
+    }
+
+    /// The words of this id are not to be said after all.
+    pub(crate) fn forget_id(&mut self, id: Uuid) {
+        if let Some(at) = self.pending.iter().position(|w| w.id == Some(id)) {
+            self.remove(at);
+        }
+    }
+
+    /// One of the same words leaves without being saved: those after it are now told by one copy fewer.
+    fn remove(&mut self, at: usize) {
+        let gone = self.pending.remove(at);
+        for words in &mut self.pending {
+            if words.text == gone.text && words.before > gone.before {
+                words.before -= 1;
+            }
+        }
+    }
+
+    /// Something is here that `saved` may hold by now.
+    pub(crate) fn waits_for_omp(&self) -> bool {
+        !self.notes.is_empty() || self.pending.iter().any(|w| w.heard)
+    }
+
+    /// Lets go of what the conversation holds: from here on omp keeps it.
+    pub(crate) fn held(&mut self, saved: &Saved) {
+        self.pending
+            .retain(|w| saved.words.iter().filter(|s| **s == w.text).count() <= w.before);
+        self.notes.retain(|n| !saved.notes.contains(&n.id));
+    }
+
+    pub(crate) fn read(folder: &Path) -> io::Result<Self> {
+        Ok(serde_json::from_slice(&std::fs::read(
+            folder.join("journal.json"),
+        )?)?)
+    }
+
+    /// Whole or not at all: the runner can be stopped at any moment. For the runner's own user alone: the job it
+    /// keeps names its models with the token that asks the server for them.
+    pub(crate) fn write(&self, folder: &Path) -> io::Result<()> {
+        let beside = folder.join("journal.new");
+        // One left by a runner that stopped keeps the mode it was made with.
+        match std::fs::remove_file(&beside) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+            _ => {}
+        }
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        options
+            .open(&beside)?
+            .write_all(&serde_json::to_vec(self)?)?;
+        std::fs::rename(beside, folder.join("journal.json"))
+    }
+}
+
+/// How many copies of the same words what omp saves holds before these: those it `held` when they were said, and
+/// one for each said earlier that it does not hold yet. One it holds already is not counted again.
+pub(crate) fn told_by(held: usize, earlier: impl Iterator<Item = usize>) -> usize {
+    earlier.map(|before| before + 1).fold(held, usize::max)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+    use std::{os::unix::fs::PermissionsExt, path::PathBuf};
+
+    #[test]
+    fn the_same_words_saved_before_the_runner_heard_of_them_are_not_counted_twice() {
+        let job = Job {
+            folder: PathBuf::new(),
+            settings: None,
+            models: None,
+            model: None,
+            tools: Vec::new(),
+            reach: Vec::new(),
+            branch: None,
+            in_place: true,
+            approval: vera_omp::Approval::Always,
+        };
+        let mut journal = Journal::new(job);
+        journal.said("ok", &Saved::default(), None);
+        // omp has saved the first, which still waits here to be marked.
+        let saved = Saved {
+            words: vec!["ok".into()],
+            ..Saved::default()
+        };
+        journal.said("ok", &saved, None);
+        let places: Vec<usize> = journal.pending.iter().map(|w| w.before).collect();
+        assert_eq!(places, [0, 1]);
+    }
+
+    #[test]
+    fn what_a_job_keeps_is_for_the_runners_user_alone() {
+        let folder = std::env::temp_dir().join(format!("vera-journal-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("journal.new"), "left behind").unwrap();
+        let job = Job {
+            folder: folder.clone(),
+            settings: None,
+            models: Some("the token".into()),
+            model: None,
+            tools: Vec::new(),
+            reach: Vec::new(),
+            branch: None,
+            in_place: true,
+            approval: vera_omp::Approval::Always,
+        };
+        Journal::new(job).write(&folder).unwrap();
+        let mode = std::fs::metadata(folder.join("journal.json"))
+            .unwrap()
+            .permissions()
+            .mode();
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+}
