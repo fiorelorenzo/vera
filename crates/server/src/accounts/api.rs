@@ -23,7 +23,7 @@ use vera_protocol::{
 };
 
 /// Whoever holds the token of a session.
-pub struct Signed(Session);
+pub struct Signed(pub Session);
 
 impl FromRequestParts<App> for Signed {
     type Rejection = Fail;
