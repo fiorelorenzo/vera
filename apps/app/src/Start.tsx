@@ -4,17 +4,20 @@ import {
 	type AgentId,
 	type ConversationId,
 	chat,
+	type JobFolder,
 	type Limits,
 	type Space,
 	type SpaceId,
 	say as send,
+	setFolder,
 } from "@vera/client";
 import { Face, Segmented, useWords, words } from "@vera/ui";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { begin } from "./actions";
 import { Composer } from "./Composer";
 import type { Drafts } from "./drafts";
-import { FolderLine, type Folders, useFolder } from "./FolderLine";
+import { FolderButton, FolderChip, type Folders } from "./Folder";
+import { folderChoices, same } from "./folders";
 import { CodesReminder } from "./Recovery";
 import look from "./Start.module.css";
 
@@ -67,7 +70,7 @@ export function Start({
 	job?: boolean;
 	/** The chat the job was asked from. */
 	origin?: ConversationId | undefined;
-	/** Where a job may work, for its field to say. */
+	/** The folders the person can choose to have the work done in. */
 	folders?: Folders | undefined;
 	/** Who is signed in, on Today, where what they should keep is said. */
 	me?: Account | undefined;
@@ -97,7 +100,16 @@ export function Start({
 	const agent = usable.find((one) => one.id === owner) ?? meant;
 	const space = job || !agent?.space ? picked : spaces.find((s) => s.id === agent.space);
 	const placed = job || !agent;
-	const where = useFolder(job && agent ? folders : undefined, agent?.id);
+	// Words to an agent go to its chat, which may have a folder already, chosen before.
+	const chatted = job ? undefined : folders?.jobs.find((one) => one.yours && one.chat && one.agent === agent?.id);
+	const on = chatted?.computer?.id;
+	const choices =
+		folders && agent ? folderChoices(folders.computers, folders.here.local, folders.jobs, agent.id, on) : [];
+	// A choice is for the words being written, and for the agent it was made with: none is taken again by itself.
+	const [wanted, setWanted] = useState<{ agent: AgentId; folder: JobFolder }>();
+	const pending = wanted && wanted.agent === agent?.id ? wanted.folder : undefined;
+	const chosenFolder = pending ?? chatted?.folder ?? undefined;
+	const choice = choices.find((one) => same(chosenFolder, one));
 	return (
 		<div className={look.foot}>
 			{me && <CodesReminder key={me.id} me={me} />}
@@ -125,8 +137,16 @@ export function Start({
 					}}
 				/>
 			)}
-			{folders && where.folder && (
-				<FolderLine folders={folders} choices={where.choices} folder={where.folder} choose={where.choose} />
+			{chosenFolder && (
+				<FolderChip
+					path={chosenFolder.path}
+					copy={choice?.copy}
+					computer={new Set(choices.map((one) => one.computer)).size > 1 ? choice?.on : undefined}
+					onRemove={() => {
+						setWanted(undefined);
+						if (!pending && chatted) void setFolder(chatted.id, null);
+					}}
+				/>
 			)}
 			<Composer
 				drafts={drafts}
@@ -135,16 +155,29 @@ export function Start({
 				placeholder={job ? say.job : fixed ? `${say.write} ${fixed.name}` : say.ask}
 				disabled={!space}
 				focus={focus}
+				before={
+					folders &&
+					agent && (
+						<FolderButton
+							folders={folders}
+							choices={choices}
+							chosen={chosenFolder}
+							choose={(folder) => setWanted({ agent: agent.id, folder })}
+							on={on}
+						/>
+					)
+				}
 				onSend={async (text) => {
 					if (!space) throw new Error("there is no space to start in");
 					let conversation: ConversationId;
 					if (!job && agent) {
 						conversation = await chat(agent.id);
+						if (pending) await setFolder(conversation, pending);
 						await send(conversation, text, null);
 					} else {
-						const folder = where.folder && { computer: where.folder.computer, path: where.folder.path };
-						conversation = await begin(drafts, space.id, limits.title, text, agent?.id, origin, folder);
+						conversation = await begin(drafts, space.id, limits.title, text, agent?.id, origin, pending);
 					}
+					setWanted(undefined);
 					onStarted(conversation, agent?.id);
 				}}
 			/>

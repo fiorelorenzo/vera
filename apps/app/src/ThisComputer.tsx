@@ -20,7 +20,7 @@ import join from "./Join.module.css";
 const all = words({
 	it: {
 		title: "Questo computer",
-		what: "Gli agenti possono lavorare qui, nella cartella Vera.",
+		what: "Gli agenti possono lavorare qui.",
 		connect: "Collega",
 		starting: "Preparo il computer…",
 		downloading: "Scarico il motore degli agenti",
@@ -33,7 +33,7 @@ const all = words({
 	},
 	en: {
 		title: "This computer",
-		what: "Agents can work here, in the Vera folder.",
+		what: "Agents can work here.",
 		connect: "Connect",
 		starting: "Getting the computer ready…",
 		downloading: "Downloading the engine of the agents",

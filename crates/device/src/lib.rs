@@ -397,6 +397,22 @@ impl Device {
         .await
     }
 
+    /// Chooses where the agent of a conversation works from its next words; with none, the computer's usual folder.
+    pub async fn set_folder(
+        &self,
+        conversation: ConversationId,
+        folder: Option<JobFolder>,
+    ) -> Result<(), Error> {
+        self.act(conversation, move |conversation, action| {
+            FromDevice::SetFolder {
+                conversation,
+                action,
+                folder: folder.clone(),
+            }
+        })
+        .await
+    }
+
     /// Stops one thing that runs behind.
     pub async fn stop_running(
         &self,

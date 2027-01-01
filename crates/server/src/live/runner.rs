@@ -344,6 +344,20 @@ impl Link {
                 computer,
                 conversation,
             } if computer == mine => self.permit(Some(conversation)).await,
+            Note::Folder {
+                computer,
+                conversation,
+            } if computer == mine => {
+                for hold in turn!(self, self.db.held(self.runner, Some(conversation)))? {
+                    let news = ToRunner::Folder {
+                        conversation,
+                        lease: hold.lease,
+                        folder: hold.folder,
+                    };
+                    self.send(&news).await?;
+                }
+                Ok(())
+            }
             Note::Judge { account } if account == self.runner.account => self.permit(None).await,
             _ => Ok(()),
         }

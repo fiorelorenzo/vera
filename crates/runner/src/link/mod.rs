@@ -247,6 +247,11 @@ impl Conversations {
                 }
             }
             ToRunner::Give { hold } => self.held(hold),
+            ToRunner::Folder {
+                conversation,
+                lease,
+                folder,
+            } => self.tell(conversation, In::Folder { lease, folder }),
             // For whoever keeps the computer's record, which the line has told.
             ToRunner::Unshare { .. } => {}
             ToRunner::Permissions {

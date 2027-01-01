@@ -219,6 +219,9 @@ pub(crate) struct Place {
     made: Vec<PathBuf>,
 }
 
+/// What a walled agent is told of the rest of the computer, which it cannot see.
+const REACHED: &str = "Nothing else of the person's files on this computer can be reached from here. When what you are asked needs another folder, say which, and that they can choose it with the folder button beside the message field; do not go looking for it or guess what is in it.";
+
 /// Where the folder a job works in as it is, and what is still to be told of it, are kept in a conversation.
 const RECORD: &str = "in-place.json";
 const UNTOLD: &str = "untold.json";
@@ -1051,6 +1054,12 @@ impl Ground {
                 }
             }
         };
+        if walled {
+            if !told.is_empty() {
+                told.push(' ');
+            }
+            told.push_str(REACHED);
+        }
         if !reads.is_empty() {
             let named: Vec<_> = reads.iter().map(|p| p.display().to_string()).collect();
             if !told.is_empty() {

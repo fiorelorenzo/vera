@@ -678,6 +678,13 @@ pub enum FromDevice {
         #[ts(type = "number")]
         after: i64,
     },
+    /// The folder the agent of a conversation works in from its next words, on the computer that has the
+    /// conversation, or none: the usual one of that computer then. Only its author.
+    SetFolder {
+        conversation: ConversationId,
+        action: ActionId,
+        folder: Option<JobFolder>,
+    },
     /// The whole input and output of a step.
     Open {
         conversation: ConversationId,

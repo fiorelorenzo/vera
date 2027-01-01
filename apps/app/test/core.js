@@ -310,6 +310,10 @@
 			ask("sign_out_others", { what: "sign_out_others", devices }, () =>
 				signedOut(state.devices.filter((d) => !d.current)),
 			),
+		set_folder: ({ conversation, folder }) => {
+			state.conversations = state.conversations.map((c) => (c.id === conversation ? { ...c, folder } : c));
+			listed();
+		},
 		unshare_folder: ({ computer, folder }) => {
 			state.computers = state.computers.map((c) =>
 				c.id === computer && c.machine

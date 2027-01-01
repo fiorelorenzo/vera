@@ -163,6 +163,11 @@ fn asked(request: &FromDevice) -> Asked {
             action,
             ..
         }
+        | FromDevice::SetFolder {
+            conversation,
+            action,
+            ..
+        }
         | FromDevice::Seen {
             conversation,
             action,
@@ -582,6 +587,7 @@ impl Device {
             | FromDevice::Dismiss { .. }
             | FromDevice::StopRunning { .. }
             | FromDevice::SetMode { .. }
+            | FromDevice::SetFolder { .. }
             | FromDevice::Seen { .. }) => {
                 let Asked::Action {
                     conversation,
@@ -862,6 +868,11 @@ async fn act(db: &Database, session: Session, request: FromDevice) -> Result<(),
             mode,
             after,
         } => db.set_mode(me, conversation, action, mode, after).await,
+        FromDevice::SetFolder {
+            conversation,
+            action,
+            folder,
+        } => db.set_folder(me, conversation, action, folder).await,
         // Sending it again changes nothing: nothing has to be remembered of the action.
         FromDevice::Seen {
             conversation, n, ..

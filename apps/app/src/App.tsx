@@ -290,6 +290,8 @@ export function App() {
 						: (asked?.name ?? "Vera");
 	// A chat is named by its agent, at the top: only what is beside one has a title to read.
 	const titled = !!settings || (!listing && (!!route.fresh || !!route.making || (!!talk && !isChat)));
+	// What a message field offers to work in.
+	const folders = { computers: team.computers, jobs: list.conversations, here: computer };
 	const start = {
 		spaces: list.spaces,
 		agents: team.agents,
@@ -419,6 +421,7 @@ export function App() {
 									listed={listed}
 									agent={agent}
 									computers={team.computers}
+									folders={folders}
 									gone={gone}
 									returned={returned}
 									drafts={core.drafts}
@@ -438,7 +441,7 @@ export function App() {
 										key={`job-${asked?.id}`}
 										fixed={asked}
 										origin={route.origin}
-										folders={{ computers: team.computers, jobs: list.conversations, here: computer }}
+										folders={folders}
 										job
 									/>
 								</div>
@@ -446,7 +449,7 @@ export function App() {
 								// The chat is on its way. Where it could not be made, the field still takes the words.
 								noChat === asked.id && (
 									<div className={look.start}>
-										<Start {...start} key={asked.id} fixed={asked} />
+										<Start {...start} key={asked.id} fixed={asked} folders={folders} />
 									</div>
 								)
 							) : (
@@ -460,7 +463,7 @@ export function App() {
 										onModels={openModels}
 										first={firstUse}
 									/>
-									<Start {...start} me={me} />
+									<Start {...start} me={me} folders={folders} />
 								</>
 							)}
 						</main>

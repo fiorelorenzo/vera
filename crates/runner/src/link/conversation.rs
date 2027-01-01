@@ -57,6 +57,11 @@ pub(super) enum In {
     Held(Hold),
     /// It is not any more.
     Lost,
+    /// The folder chosen for it changed.
+    Folder {
+        lease: i64,
+        folder: Option<String>,
+    },
     Order {
         lease: i64,
         order: ActionId,
@@ -254,6 +259,12 @@ impl Conversation {
         match got {
             In::Accounts(accounts) => self.accounts(accounts, waiting).await,
             In::Held(hold) => self.held(hold).await,
+            // Words from now on run there: the job that differs replaces the one that is open.
+            In::Folder { lease, folder } => {
+                if lease == self.book.lease {
+                    self.folder = folder.map(PathBuf::from);
+                }
+            }
             In::Lost => self.lost().await,
             In::Order { lease, order, what } => self.order(lease, order, what, waiting).await,
             In::Ack { lease, seq } => {
