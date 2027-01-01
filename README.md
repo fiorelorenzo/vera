@@ -97,12 +97,12 @@ pnpm --filter @vera/accounts start &          # port 8741, or VERA_ACCOUNTS_PORT
 openssl rand -base64 32 > master.keys          # keep it outside the repository
 export VERA_ACCOUNTS_URL=http://127.0.0.1:8741 VERA_MASTER_KEYS=$PWD/master.keys
 cargo run -p vera-server -- serve &
+export VERA_SERVER=http://127.0.0.1:8740
 export VERA_TOKEN="$(cargo run -p vera-server -- dev-session --name "Luca Ferri" --email luca@example.com)"
-node scripts/try-accounts.mjs                  # the ways of signing in
-node scripts/try-accounts.mjs anthropic        # Claude; openai-codex is ChatGPT
+pnpm dev                                       # the app
 ```
 
-For Claude and for ChatGPT from its site, the browser ends on a `localhost` address that does not load: copy the whole address and paste it. The script then says what the plan has left and asks one short question, which uses the plan.
+Connect them in the app, in Settings, Models and accounts. The device listens where Claude and ChatGPT send the browser back; where it cannot hear, copy the whole `localhost` address the browser ends on and paste it in the app.
 
 Adding or removing a way of signing in asks first for a passkey of that account. An account with no passkey, made with an outside account, is asked for that instead: it is the one proof there is and not as good, since a provider says no more than that the browser has a session with it. The mail about such a change says that nothing else was needed. Nobody who has lost their only passkey can change how they sign in yet.
 

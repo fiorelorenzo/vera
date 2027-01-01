@@ -241,6 +241,17 @@ impl Database {
             .collect())
     }
 
+    /// The teams where the person said yes to their own plan.
+    pub async fn plan_spaces(&self, actor: AccountId) -> Result<Vec<SpaceId>> {
+        let mut tx = self.seen_by(actor).await?;
+        let spaces: Vec<Uuid> = sqlx::query_scalar(
+            "select space_id from plan_yes where account_id = me() order by made_at",
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        Ok(spaces.into_iter().map(SpaceId).collect())
+    }
+
     /// Takes the yes back: the team's conversations lose their tokens at once, and are asked about again.
     pub async fn withdraw_plan(&self, actor: AccountId, space: SpaceId) -> Result<()> {
         // A yes given before the account was held is not taken back by whoever holds it now.

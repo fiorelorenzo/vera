@@ -21,6 +21,7 @@ use vera_protocol::{
 };
 
 use crate::account::{Api, Failure};
+use crate::models::Following;
 use crate::standing::{Standing, Unfinished};
 use crate::{Config, Connection, Device, Key, Problem, copy_name};
 
@@ -125,6 +126,8 @@ pub struct Gate {
     device: Arc<RwLock<Option<Device>>>,
     session: Mutex<Option<Session>>,
     standing: watch::Sender<Standing>,
+    /// The sign-ins of model accounts that this device follows.
+    pub(crate) following: Following,
     /// One change of who is signed in at a time.
     turn: tokio::sync::Mutex<()>,
 }
@@ -137,7 +140,7 @@ fn now() -> u64 {
     since.unwrap_or_default().as_secs()
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -188,6 +191,7 @@ impl Gate {
             device: Arc::default(),
             session: Mutex::default(),
             standing: watch::Sender::default(),
+            following: Following::default(),
             turn: tokio::sync::Mutex::default(),
         });
         let turn = gate.turn.lock().await;
@@ -461,6 +465,18 @@ impl Gate {
         self.count_kept();
         self.state.send_replace(access);
         if let Some(mut connection) = connection {
+            // A sign-in begun before the app was closed is followed again, and caught if the browser comes back now.
+            let (gate, mut line) = (self.clone(), connection.clone());
+            tokio::spawn(async move {
+                if line
+                    .wait_for(|now| *now == Connection::Online)
+                    .await
+                    .is_ok()
+                {
+                    // The page asks again when it shows them.
+                    let _ = gate.resume_model_sign_ins().await;
+                }
+            });
             let gate = self.clone();
             tokio::spawn(async move {
                 // The line says the session is refused; the server is then asked, and only its own words end it.
@@ -572,6 +588,7 @@ impl Gate {
             device.close().await;
         }
         *lock(&self.session) = None;
+        self.following.clear();
         self.standing
             .send_modify(|standing| standing.pending.clear());
         let name = session.copy();
@@ -634,7 +651,7 @@ impl Gate {
     }
 
     /// Asks the server as this device. A refused session ends here as everywhere.
-    async fn ask<T: serde::de::DeserializeOwned>(
+    pub(crate) async fn ask<T: serde::de::DeserializeOwned>(
         &self,
         method: Method,
         path: &str,
@@ -647,6 +664,25 @@ impl Gate {
             self.ended(&session.token).await;
         }
         answer
+    }
+
+    /// The same, for what has nothing to read in its answer.
+    pub(crate) async fn done(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&impl Serialize>,
+    ) -> Result<(), Failure> {
+        let session = lock(&self.session).clone().ok_or(Failure::SignedOut)?;
+        let api = Api::new(&session.server)?;
+        let done = match body {
+            Some(body) => api.hand(method, path, &session.token, body).await,
+            None => api.tell(method, path, &session.token).await,
+        };
+        if matches!(done, Err(Failure::SignedOut)) {
+            self.ended(&session.token).await;
+        }
+        done
     }
 
     pub async fn account(&self) -> Result<Account, Failure> {
@@ -689,20 +725,10 @@ impl Gate {
     }
 
     pub async fn refuse_computer(&self, request: Uuid) -> Result<(), Failure> {
-        let session = self.session().ok_or(Failure::SignedOut)?;
-        let api = Api::new(&session.server)?;
-        let body = Approve { request };
         // One that is gone may have been let in from another device: that is not "refused".
-        match api
-            .hand(Method::POST, "/api/join/refuse", &session.token, &body)
+        let body = Approve { request };
+        self.done(Method::POST, "/api/join/refuse", Some(&body))
             .await
-        {
-            Err(Failure::SignedOut) => {
-                self.ended(&session.token).await;
-                Err(Failure::SignedOut)
-            }
-            done => done,
-        }
     }
 
     /// The page of the server where the ways of signing in are changed, in the app's language and theme.

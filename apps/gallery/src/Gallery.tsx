@@ -52,6 +52,7 @@ const all = words({
 		attach: "Attach",
 		close: "Close",
 		larger: "Make larger",
+		tipHow: "A button that is only a drawing says its name: rest the pointer on it, reach it with Tab, or hold it.",
 		back: "Back",
 		name: "Name",
 		namePlaceholder: "What the agent looks after",
@@ -178,6 +179,8 @@ const all = words({
 		attach: "Allega",
 		close: "Chiudi",
 		larger: "Ingrandisci",
+		tipHow:
+			"Un pulsante che è solo un disegno dice il suo nome: fermaci sopra il puntatore, raggiungilo con Tab o tienilo premuto.",
 		back: "Indietro",
 		name: "Nome",
 		namePlaceholder: "Di cosa si occupa l'agente",
@@ -433,6 +436,15 @@ function Buttons() {
 				<IconButton icon="expand" label={say.larger} />
 				<IconButton icon="back" label={say.back} disabled />
 			</div>
+			{/* At the two edges, where the popover of a name has to stay inside the window. */}
+			<div className={look.line} data-tips>
+				<IconButton icon="edit" label={say.attach} />
+				<IconButton icon="unlink" label={say.close} />
+				<IconButton icon="renew" label={say.larger} />
+				<IconButton icon="key" label={say.back} />
+				<IconButton icon="copy" label={say.attach} />
+			</div>
+			<p>{say.tipHow}</p>
 		</Section>
 	);
 }

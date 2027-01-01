@@ -123,6 +123,13 @@
 .note ul {
 	padding-left: var(--space-5);
 }
+/* A link in a line of text: only what can be pressed of it grows, not the line. */
+.note a {
+	color: inherit;
+	text-decoration: underline;
+	text-underline-offset: var(--stroke);
+	padding-block: var(--space-3);
+}
 .note[data-bad] {
 	color: var(--danger);
 }
