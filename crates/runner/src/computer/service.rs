@@ -216,7 +216,7 @@ impl Service {
             let new = program.with_extension("new");
             std::fs::copy(runner, &new)?;
             super::omp::executable(&new)?;
-            std::fs::rename(new, &program)?;
+            vera_omp::leftovers::place(&new, &program)?;
         }
         let path = path.to_str().ok_or_else(|| Error::Path(path.into()))?;
         let text = match system {
@@ -229,7 +229,7 @@ impl Service {
         }
         // One that runs is ended first, so that the new definition is the one read.
         self.stop().await?;
-        std::fs::write(&definition, text)?;
+        vera_omp::leftovers::keep(&definition, text.as_bytes())?;
         match system {
             System::Launchd => {}
             System::Systemd => {

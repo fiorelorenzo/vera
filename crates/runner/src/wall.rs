@@ -206,9 +206,7 @@ fn read<T: serde::de::DeserializeOwned>(record: &Path) -> Option<T> {
 
 /// Written whole or not at all.
 fn write(record: &Path, kept: &impl Serialize) -> io::Result<()> {
-    let new = record.with_extension("new");
-    std::fs::write(&new, serde_json::to_vec(kept)?)?;
-    std::fs::rename(new, record)
+    vera_omp::leftovers::keep(record, &serde_json::to_vec(kept)?)
 }
 
 /// Keeps what is to be told with what the next turn returns.

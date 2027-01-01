@@ -300,6 +300,28 @@ mod tests {
     /// Our rule against git's own, on folders made to look half like a repository: by hand, and by the hundred from a
     /// seed. Where the two differ, ours is the one that says "repository".
     #[test]
+    fn a_half_made_empty_repository_of_the_runner_is_finished_or_taken_away() {
+        // Killed between the folder and its mark, and between the mark and the `HEAD`.
+        for marked in [false, true] {
+            let at = folder();
+            std::fs::create_dir(at.join(".git")).unwrap();
+            if marked {
+                std::fs::write(at.join(".git").join(PLACEHOLDER), "").unwrap();
+                std::fs::write(at.join(".git/HEAD"), "").unwrap();
+            }
+            let (mut there, _) = Folder::start(&at, true);
+            there.put_placeholder().unwrap();
+            assert_eq!(
+                std::fs::read_to_string(at.join(".git/HEAD")).unwrap(),
+                "ref: refs/heads/main\n"
+            );
+            there.end();
+            assert!(!at.join(".git").exists(), "marked: {marked}");
+            std::fs::remove_dir_all(at).unwrap();
+        }
+    }
+
+    #[test]
     fn a_repository_is_what_git_takes_for_one() {
         use rustix::fs::{Mode, OFlags, open};
         use std::os::unix::fs::{PermissionsExt, symlink};
@@ -753,7 +775,14 @@ mod unix {
             given(folder).ok_or_else(|| io::Error::other("the folder of the job is gone"))?;
         match mkdirat(&root, ".git", Mode::from_raw_mode(0o755)) {
             Ok(()) => {}
-            Err(Errno::EXIST) => return Ok(None),
+            // Left empty by a runner killed as it made it: only an empty one can be taken away.
+            Err(Errno::EXIST) if unlinkat(&root, ".git", AtFlags::REMOVEDIR).is_ok() => {
+                mkdirat(&root, ".git", Mode::from_raw_mode(0o755))?;
+            }
+            Err(Errno::EXIST) => {
+                finish(&root)?;
+                return Ok(None);
+            }
             Err(error) => return Err(error.into()),
         }
         let git = openat(&root, ".git", FOLDER, Mode::empty())?;
@@ -769,6 +798,27 @@ mod unix {
         }
         write("HEAD", "ref: refs/heads/main\n")?;
         Ok(Some(id(&fstat(&git)?)))
+    }
+
+    /// Finishes an empty repository of the runner that was left half made: marked, and with no `HEAD` that says so.
+    fn finish(root: &OwnedFd) -> io::Result<()> {
+        let Ok(git) = openat(root, ".git", FOLDER, Mode::empty()) else {
+            return Ok(());
+        };
+        let size = |name: &str| statat(&git, name, AtFlags::SYMLINK_NOFOLLOW).map(|s| s.st_size);
+        if size(PLACEHOLDER).is_err() || size("HEAD").is_ok_and(|size| size > 0) {
+            return Ok(());
+        }
+        for within in ["objects", "refs"] {
+            match mkdirat(&git, within, Mode::from_raw_mode(0o755)) {
+                Ok(()) | Err(Errno::EXIST) => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+        let flags =
+            OFlags::WRONLY | OFlags::CREATE | OFlags::TRUNC | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+        let head = openat(&git, "HEAD", flags, Mode::from_raw_mode(0o644))?;
+        std::fs::File::from(head).write_all(b"ref: refs/heads/main\n")
     }
 
     fn entries(dir: &OwnedFd, name: &str) -> Option<usize> {
