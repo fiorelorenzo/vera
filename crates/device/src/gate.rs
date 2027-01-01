@@ -674,6 +674,25 @@ impl Gate {
             .await
     }
 
+    /// Says no to the computer that was looked at: it is told at once that it was not let in.
+    pub async fn refuse_computer(&self, request: Uuid) -> Result<(), Failure> {
+        let session = self.session().ok_or(Failure::SignedOut)?;
+        let api = Api::new(&session.server)?;
+        let body = Approve { request };
+        match api
+            .hand(Method::POST, "/api/join/refuse", &session.token, &body)
+            .await
+        {
+            // It ran out, or was refused already.
+            Err(Failure::Expired) => Ok(()),
+            Err(Failure::SignedOut) => {
+                self.ended(&session.token).await;
+                Err(Failure::SignedOut)
+            }
+            done => done,
+        }
+    }
+
     /// The page of the server where the ways of signing in are changed, in the app's language and theme.
     pub async fn ways_page(&self, language: &str, theme: &str) -> Result<String, Failure> {
         let page: Page = self.ask(Method::POST, "/api/pages", None::<&()>).await?;

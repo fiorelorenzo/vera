@@ -183,12 +183,36 @@ describe("devices", () => {
 	test("lists the computers with what they lack, and removes one only after asking", async () => {
 		const page = await open({
 			state: world({
-				computers: [{ id: "k1", name: "Server di casa", on: false, since: 0, missing: "wall" }],
+				computers: [
+					{
+						id: "k1",
+						name: "Server di casa",
+						on: false,
+						since: 0,
+						missing: { missing: "bubblewrap" },
+						machine: {
+							engine_missing: "omp non si scarica",
+							update_failed: "0.2.0",
+							folders: [
+								{ path: "/srv/progetti", work: true, missing: true, not_shared: null },
+								{ path: "/srv/dati", work: false, missing: false, not_shared: "socket" },
+							],
+						},
+					},
+				],
 				todo: { pending: [], kept: 1 },
 			}),
 		});
 		await devices(page);
-		await has(page, "Spento · chiederà ogni volta");
+		for (const said of [
+			"Non raggiungibile dal",
+			"Vera chiederà conferma ogni volta",
+			"omp non si scarica",
+			"/srv/progetti non c'è più",
+			"/srv/dati non è condivisa: contiene un socket",
+			"resta la versione di prima: 0.2.0",
+		])
+			await has(page, said);
 		await press(page, "Rimuovi Server di casa");
 		expect(await calls(page, "remove_computer")).toEqual([]);
 		await press(page, "Rimuovi", "dialog[open] button");
@@ -273,6 +297,33 @@ describe("devices", () => {
 		await press(page, "Fallo entrare");
 		await has(page, "Server di casa è collegato.");
 		expect(await calls(page, "approve_computer")).toEqual([{ request: "r1" }]);
+		await page.done();
+	}, 30_000);
+
+	test("shows the system and what it lacks, and says no to the server", async () => {
+		const page = await open({
+			state: world({
+				codes: {
+					"ABCD-EFGH": {
+						request: "r1",
+						name: "Server di casa",
+						system: "Debian 13",
+						missing: { missing: "bubblewrap" },
+						address: "192.0.2.14",
+						asked_at: Date.now(),
+					},
+				},
+			}),
+		});
+		await devices(page);
+		await page.type('input[autocapitalize="characters"]', "ABCD-EFGH");
+		await page.keyboard.press("Enter");
+		await has(page, "Debian 13");
+		await has(page, "Vera chiederà conferma ogni volta");
+		await press(page, "No");
+		await announced(page, "Server di casa non è entrato.");
+		expect(await calls(page, "refuse_computer")).toEqual([{ request: "r1" }]);
+		expect(await calls(page, "approve_computer")).toEqual([]);
 		await page.done();
 	}, 30_000);
 });

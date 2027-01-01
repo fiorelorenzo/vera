@@ -58,9 +58,14 @@ const all = words({
 		computerKeep: "Tienilo",
 		computerRemove: "Rimuovilo",
 		computers: "I tuoi computer",
-		on: "Acceso",
-		off: "Spento",
-		asks: "chiederà ogni volta",
+		on: "Raggiungibile",
+		off: "Non raggiungibile dal",
+		asks: "Manca la protezione: Vera chiederà conferma ogni volta.",
+		engine: "Non può ancora far lavorare gli agenti:",
+		gone: "non c'è più: gli agenti non la vedono.",
+		socket: "non è condivisa: contiene un socket.",
+		rules: "non è condivisa: non si può affidare agli agenti.",
+		update: "L'aggiornamento non è riuscito, resta la versione di prima:",
 		remove: "Rimuovi",
 		removeTitle: "Rimuovere il computer?",
 		removeMore: "Non potrà più lavorare per te finché non lo fai entrare di nuovo.",
@@ -110,9 +115,14 @@ const all = words({
 		computerKeep: "Keep it",
 		computerRemove: "Remove it",
 		computers: "Your computers",
-		on: "On",
-		off: "Off",
-		asks: "will ask each time",
+		on: "Reachable",
+		off: "Not reachable since",
+		asks: "The protection is missing: Vera will ask each time.",
+		engine: "It cannot run agents yet:",
+		gone: "is not there any more: agents do not see it.",
+		socket: "is not shared: it holds a socket.",
+		rules: "is not shared: it cannot be given to agents.",
+		update: "The update failed and the version before stays:",
 		remove: "Remove",
 		removeTitle: "Remove the computer?",
 		removeMore: "It will not work for you any more until you let it in again.",
@@ -204,6 +214,16 @@ export function Devices({ list, drafts, standing }: { list: Listing; drafts: num
 		`${device.current ? say.here : say[device.kind]} · ${
 			device.current ? say[device.kind] : `${say.used} ${format.dateTime(device.used_at)}`
 		}`;
+	/** What is wrong with a computer, a sentence each. */
+	const wrong = ({ missing, machine }: Computer) => [
+		...(missing ? [say.asks] : []),
+		...(machine?.engine_missing ? [`${say.engine} ${machine.engine_missing}`] : []),
+		...(machine?.folders ?? []).flatMap((folder) => {
+			const why = folder.missing ? say.gone : folder.not_shared ? say[folder.not_shared] : undefined;
+			return why ? [`${folder.path} ${why}`] : [];
+		}),
+		...(machine?.update_failed ? [`${say.update} ${machine.update_failed}.`] : []),
+	];
 	const titles = {
 		one: say.outTitle,
 		others: say.othersTitle,
@@ -271,7 +291,7 @@ export function Devices({ list, drafts, standing }: { list: Listing; drafts: num
 								<Row
 									key={computer.id}
 									title={computer.name}
-									detail={[computer.on ? say.on : say.off, ...(computer.missing ? [say.asks] : [])].join(" · ")}
+									detail={computer.on ? say.on : `${say.off} ${format.dateTime(computer.since)}`}
 									trailing={
 										<Button
 											aria-label={`${say.remove} ${computer.name}`}
@@ -280,7 +300,13 @@ export function Devices({ list, drafts, standing }: { list: Listing; drafts: num
 											{say.remove}
 										</Button>
 									}
-								/>
+								>
+									{wrong(computer).map((sentence) => (
+										<span key={sentence} className={look.wrong}>
+											{sentence}
+										</span>
+									))}
+								</Row>
 							))}
 						</List>
 					</div>

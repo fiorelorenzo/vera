@@ -134,6 +134,19 @@ impl Api {
         serde_json::from_slice(&body).map_err(|_| Failure::Failed)
     }
 
+    /// A request that says something and has nothing to read in its answer.
+    pub async fn hand(
+        &self,
+        method: Method,
+        path: &str,
+        token: &str,
+        body: &impl Serialize,
+    ) -> Result<(), Failure> {
+        self.send(method, path, Some(token), Some(body))
+            .await
+            .map(drop)
+    }
+
     /// A request with nothing to read in its answer.
     pub async fn tell(&self, method: Method, path: &str, token: &str) -> Result<(), Failure> {
         self.send(method, path, Some(token), None::<&()>)

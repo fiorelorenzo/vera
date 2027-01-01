@@ -141,6 +141,11 @@ pub async fn approve_computer(
     door.gate.approve_computer(request).await
 }
 
+#[tauri::command]
+pub async fn refuse_computer(door: State<'_, Door>, request: uuid::Uuid) -> Result<(), Failure> {
+    door.gate.refuse_computer(request).await
+}
+
 /// Opens the server's page of the ways of signing in.
 #[tauri::command]
 pub async fn open_ways(

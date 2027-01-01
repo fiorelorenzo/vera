@@ -57,5 +57,7 @@ export const eraseKept = () => invoke<boolean>("erase_kept");
 /** The computer that shows this code, for the person to see before letting it in. */
 export const lookComputer = (code: string) => invoke<JoinAsking>("look_computer", { code });
 export const approveComputer = (request: string) => invoke<Approved>("approve_computer", { request });
+/** Says no to the computer that asks: it is told at once. */
+export const refuseComputer = (request: string) => invoke<void>("refuse_computer", { request });
 /** Opens in the browser the server's page of the ways of signing in. */
 export const openWays = (shown: Shown) => invoke<void>("open_ways", shown);

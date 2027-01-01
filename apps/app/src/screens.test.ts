@@ -165,7 +165,14 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 		seed: {
 			state: world({
 				codes: {
-					"ABCD-EFGH": { request: "r1", name: "Server di casa", address: "192.0.2.14", asked_at: NOW },
+					"ABCD-EFGH": {
+						request: "r1",
+						name: "Server di casa",
+						system: "Debian GNU/Linux 13",
+						missing: { missing: "bubblewrap" },
+						address: "192.0.2.14",
+						asked_at: NOW,
+					},
 				},
 			}),
 		},
@@ -189,7 +196,22 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 	"computers-and-undone": {
 		seed: {
 			state: world({
-				computers: [{ id: "k1", name: "Server di casa", on: true, since: 0, missing: "wall" }],
+				computers: [
+					{
+						id: "k1",
+						name: "Server di casa",
+						on: false,
+						since: NOW - 3_600_000,
+						missing: { missing: "bubblewrap" },
+						machine: {
+							engine_missing: null,
+							update_failed: "0.2.0",
+							folders: [
+								{ path: "/srv/studio-nord/progetti-di-primavera", work: true, missing: true, not_shared: null },
+							],
+						},
+					},
+				],
 				todo: {
 					pending: [{ todo: { what: "sign_out", device: "d2", name: "iPhone" }, failed: "offline", running: false }],
 					kept: 1,

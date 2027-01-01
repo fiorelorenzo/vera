@@ -25,9 +25,15 @@ futures-util = { version = "0.3", default-features = false, features = ["sink", 
 getrandom = "0.4"
 hmac = "0.13"
 lettre = { version = "0.11", default-features = false, features = ["builder", "hostname", "smtp-transport", "tokio1-rustls", "ring", "webpki-roots"] }
+# The signature of a runner's release, checked in the program: the format of `minisign` (Ed25519), with no dependency of
+# its own. These lines of it know that scheme only.
+minisign = "0.8"
+minisign-verify = "0.2"
 openidconnect = "4.1"
-# To the account service, on this machine: the one openidconnect brings.
-reqwest = { version = "0.12", default-features = false, features = ["json", "stream"] }
+# The one of openidconnect, so that there is one HTTP client in the tree: the server reaches the account service with it,
+# the runner the hosts of releases.
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-webpki-roots", "stream"] }
+semver = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"

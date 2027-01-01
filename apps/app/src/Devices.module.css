@@ -41,3 +41,7 @@
 	justify-content: flex-end;
 	gap: var(--space-2);
 }
+.wrong {
+	font: var(--text-small);
+	overflow-wrap: anywhere;
+}

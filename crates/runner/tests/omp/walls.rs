@@ -925,6 +925,7 @@ async fn a_system_that_cannot_make_the_wall_says_why() {
         .engine_with(Config {
             walls: Walls::System {
                 helper: "/nowhere/vera-runner".into(),
+                reads: Vec::new(),
             },
             ..world.config(LONG)
         })

@@ -73,7 +73,10 @@ async fn a_real_omp_in_the_wall_answers_with_the_persons_plan_and_holds_no_key_t
         omp: omp.into(),
         data: data.clone(),
         idle: Duration::from_secs(120),
-        walls: Walls::System { helper: helper() },
+        walls: Walls::System {
+            helper: helper(),
+            reads: Vec::new(),
+        },
     })
     .await
     .unwrap();

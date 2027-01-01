@@ -215,6 +215,7 @@
 			if (!state.codes[code]) throw "expired";
 			return state.codes[code];
 		},
+		refuse_computer: () => null,
 		approve_computer: ({ request }) => ({
 			name: Object.values(state.codes).find((asking) => asking.request === request).name,
 		}),

@@ -49,7 +49,7 @@ impl Database {
         // Done as them, while they still may, and committed once they are out: the conversations stay held meanwhile,
         // so that no word of theirs is placed in between.
         let mut theirs = self.seen_by(account).await?;
-        crate::agents::leave(&mut theirs, space).await?;
+        crate::agents::leave(&mut theirs, space, None).await?;
         sqlx::query(
             "with out as (
                  delete from membership where space_id = $1 and account_id = $2 and space_kind = 'team'

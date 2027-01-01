@@ -120,7 +120,11 @@ impl Database {
                 append(&mut tx, conversation, &What::Removed { message }).await?;
                 None
             }
-            (None, true) => Some(Order::TakeBack { message }),
+            // Its computer is asked, and may be off: the screens say meanwhile that it is being removed.
+            (None, true) => {
+                append(&mut tx, conversation, &What::Removing { message }).await?;
+                Some(Order::TakeBack { message })
+            }
             (Some(_), _) => None,
         };
         remember(&mut tx, conversation, action, order.as_ref()).await?;
@@ -147,6 +151,28 @@ impl Database {
                 }
                 _ => return Err(Error::No(Refusal::NotAllowed)),
             };
+            // A removal asked before this and not carried out: one the computer has already wins, as the computer
+            // would remove the message and then read what was sent after; one it never got is dropped.
+            let removal = json(&Order::TakeBack { message })?;
+            let asked: Option<bool> = sqlx::query_scalar(
+                "select bool_or(sent) from command where conversation_id = $1 and not done and what = $2",
+            )
+            .bind(conversation.0)
+            .bind(&removal)
+            .fetch_one(&mut *tx)
+            .await?;
+            if asked == Some(true) {
+                remember(&mut tx, conversation, action, None).await?;
+                tx.commit().await?;
+                return Ok(());
+            }
+            sqlx::query(
+                "update command set done = true, what = null where conversation_id = $1 and not done and what = $2",
+            )
+            .bind(conversation.0)
+            .bind(&removal)
+            .execute(&mut *tx)
+            .await?;
             // Last in line again, under an id no computer has seen.
             sqlx::query(
                 "update command set held = false, done = false, what = $3, resent = $4, seq = default
@@ -420,6 +446,8 @@ impl Database {
                     on,
                     since,
                     missing: missing.and_then(|m| serde_json::from_str(&m).ok()),
+                    // Its folders are the person's, and this is seen by whoever reads the conversation.
+                    machine: None,
                 });
                 // Nothing is going on in a computer that is off, whatever it last said.
                 let progress: Progress = match (&computer, progress) {

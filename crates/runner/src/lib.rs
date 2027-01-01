@@ -10,8 +10,9 @@
 //! not rest on reading them right.
 //!
 //! - **Files.** Read: the system's programs and libraries, the programs on the `PATH` and in the usual folders of
-//!   toolchains, the folder of the job, what belongs to the conversation. Nothing else of the home. Written: the folder
-//!   of the job, the conversation's own session, caches and home, and a temporary folder of its own.
+//!   toolchains, the folder of the job, the folders its person chose to let it read ([`Walls::System`]), what belongs to
+//!   the conversation. Nothing else of the home. Written: the folder of the job, the conversation's own session, caches
+//!   and home, and a temporary folder of its own.
 //! - **Network.** One proxy of the runner for each process, which lets through the addresses of [`Job::reach`]. Names
 //!   reach the public network only: this computer, its public address included, and private networks are closed unless
 //!   written.
@@ -84,9 +85,11 @@
 //! sockets of docker or an ssh agent, holds TCP by port and not by address, leaves UDP open and, before 6.12, signals
 //! too. Microsoft's MXC is a layer over bubblewrap and Seatbelt.
 
+pub mod computer;
 mod engine;
 mod journal;
 pub mod link;
+pub use link::consent;
 mod models;
 mod wall;
 
@@ -99,4 +102,4 @@ pub use vera_omp::{
 };
 #[cfg(target_os = "linux")]
 pub use wall::inside;
-pub use wall::{Missing, Walls};
+pub use wall::{Missing, Walls, clear_temporary};

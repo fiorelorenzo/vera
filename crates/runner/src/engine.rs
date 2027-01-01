@@ -213,7 +213,7 @@ impl Engine {
     pub async fn start(config: Config) -> Result<(Self, mpsc::Receiver<Happened>), Error> {
         let (engine, received) = Self::start_held(config).await?;
         for (person, conversation) in engine.unfinished() {
-            engine.take_up_left(person, conversation).await?;
+            engine.take_up_left(person, conversation, None).await?;
         }
         Ok((engine, received))
     }
@@ -268,15 +268,20 @@ impl Engine {
             .collect()
     }
 
-    /// Goes on with what was left of a conversation. It returns once nobody can write to it before that.
+    /// Goes on with what was left of a conversation, under `job` when it is given: what the computer lets a job do may
+    /// have changed since the work was begun. It returns once nobody can write to it before that.
     pub async fn take_up_left(
         &self,
         person: AccountId,
         conversation: ConversationId,
+        job: Option<&Job>,
     ) -> Result<(), Error> {
         if let Some(conversation) = self.find(person, conversation)? {
             // Taken before anybody can write to it, so that what was lost comes first.
             let live = conversation.live.clone().lock_owned().await;
+            if let Some(job) = job {
+                self.record(&conversation, |journal| journal.job = job.clone())?;
+            }
             tokio::spawn(self.clone().take_up(conversation, live));
         }
         Ok(())
@@ -430,6 +435,19 @@ impl Engine {
         Ok(self
             .find(person, conversation)?
             .is_some_and(|c| locked(&c.journal).given.contains(&id)))
+    }
+
+    /// The agent did not read the words of this id after all: said again, they are taken again.
+    pub fn forget_given(
+        &self,
+        person: AccountId,
+        conversation: ConversationId,
+        id: Uuid,
+    ) -> Result<(), Error> {
+        if let Some(found) = self.find(person, conversation)? {
+            self.record(&found, |j| j.given.retain(|given| *given != id))?;
+        }
+        Ok(())
     }
 
     /// The conversation is not this computer's any more: its work is stopped, and words said of it that are given to

@@ -1,4 +1,4 @@
-import { approveComputer, type Failure, type JoinAsking, lookComputer } from "@vera/client";
+import { approveComputer, type Failure, type JoinAsking, lookComputer, refuseComputer } from "@vera/client";
 import { announce, Button, Field, Notice, useFormats, useWords, words } from "@vera/ui";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { failureOf, failures } from "./failures";
@@ -18,6 +18,9 @@ const all = words({
 		yes: "Fallo entrare",
 		no: "No",
 		in: "è collegato.",
+		refused: "non è entrato.",
+		system: "Sistema",
+		open: "Su questo computer manca la protezione: Vera chiederà conferma ogni volta, prima di ogni comando e modifica.",
 	},
 	en: {
 		title: "Connect a computer",
@@ -32,6 +35,9 @@ const all = words({
 		yes: "Let it in",
 		no: "No",
 		in: "is connected.",
+		refused: "was not let in.",
+		system: "System",
+		open: "This computer lacks the protection: Vera will ask each time, before every command and change.",
 	},
 });
 
@@ -66,6 +72,19 @@ export function Join() {
 		}
 		setBusy(false);
 	};
+	const refuse = async (asking: JoinAsking) => {
+		setBusy(true);
+		setFailed(undefined);
+		try {
+			await refuseComputer(asking.request);
+			announce(`${asking.name} ${say.refused}`);
+			setAsking(undefined);
+			setCode("");
+		} catch (error) {
+			setFailed(failureOf(error));
+		}
+		setBusy(false);
+	};
 	const approve = async (asking: JoinAsking) => {
 		setBusy(true);
 		try {
@@ -89,20 +108,21 @@ export function Join() {
 						<strong>{asking.name}</strong> {say.asks}
 					</h4>
 					<dl>
+						{asking.system && (
+							<>
+								<dt>{say.system}</dt>
+								<dd>{asking.system}</dd>
+							</>
+						)}
 						<dt>{say.from}</dt>
 						<dd>{asking.address}</dd>
 						<dt>{say.at}</dt>
 						<dd>{format.dateTime(asking.asked_at)}</dd>
 					</dl>
+					{asking.missing && <Notice tone="warning">{say.open}</Notice>}
 					<p>{say.only}</p>
 					<div className={look.choice}>
-						<Button
-							disabled={busy}
-							onClick={() => {
-								setAsking(undefined);
-								setCode("");
-							}}
-						>
+						<Button disabled={busy} onClick={() => refuse(asking)}>
 							{say.no}
 						</Button>
 						<Button kind="main" busy={busy} onClick={() => approve(asking)}>

@@ -108,6 +108,7 @@ pub fn run() {
             way::erase_kept,
             way::look_computer,
             way::approve_computer,
+            way::refuse_computer,
             way::open_ways,
             work::watch_team,
             work::watch_work,
