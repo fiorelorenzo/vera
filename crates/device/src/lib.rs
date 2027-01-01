@@ -251,6 +251,16 @@ impl Device {
             .await
     }
 
+    /// Writes what was not typed in any field, as the words that ask for another try: no draft is touched.
+    pub async fn retry(
+        &self,
+        conversation: ConversationId,
+        text: String,
+    ) -> Result<MessageId, Error> {
+        self.ask(|reply| Command::Retry(conversation, text, reply))
+            .await
+    }
+
     /// Everything that was begun and not sent.
     pub async fn drafts(&self) -> Result<Vec<Draft>, Error> {
         self.ask(Command::Drafts).await

@@ -2,6 +2,7 @@ import type { Agent, AgentId, Listing, Space } from "@vera/client";
 import { Dialog, Face, type FaceState, Icon, plural, useWords, words } from "@vera/ui";
 import { useState } from "react";
 import { doing } from "./frame";
+import { KEY } from "./keys";
 import look from "./Top.module.css";
 
 const all = words({
@@ -83,7 +84,7 @@ export function Top({
 						type="button"
 						className={look.today}
 						aria-current={current === "today" ? "page" : undefined}
-						aria-keyshortcuts="Alt+0"
+						aria-keyshortcuts={`${KEY}+0`}
 						onClick={onToday}
 					>
 						{say.today}
@@ -96,7 +97,7 @@ export function Top({
 							data-agent={state.agent.id}
 							aria-current={current === state.agent.id ? "page" : undefined}
 							aria-label={`${state.agent.name}, ${told(state)}`}
-							aria-keyshortcuts={at < 9 ? `Alt+${at + 1}` : undefined}
+							aria-keyshortcuts={at < 9 ? `${KEY}+${at + 1}` : undefined}
 							onClick={() => onAgent(state.agent.id)}
 						>
 							<Face look={state.agent.look} state={face(state, current === state.agent.id)} />

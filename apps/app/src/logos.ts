@@ -87,5 +87,10 @@ const DRAWN: Record<string, string> = {
 	typesafe: "typesafeai",
 };
 
-export const logoOf = (provider: string): string | undefined =>
-	Object.hasOwn(DRAWN, provider) ? files[`./logos/${DRAWN[provider]}.svg`] : undefined;
+/** `colour` where the set has the mark in its colours; one of one colour is drawn in that of the text. */
+export function logoOf(provider: string): { src: string; colour: boolean } | undefined {
+	const name = Object.hasOwn(DRAWN, provider) ? DRAWN[provider] : undefined;
+	const coloured = files[`./logos/${name}-color.svg`];
+	const src = coloured ?? files[`./logos/${name}.svg`];
+	return src ? { src, colour: !!coloured } : undefined;
+}

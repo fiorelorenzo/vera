@@ -88,6 +88,7 @@ pub fn run() {
             door::unwatch,
             door::start,
             door::say,
+            door::retry,
             door::dismiss,
             door::drafts,
             door::set_draft,
