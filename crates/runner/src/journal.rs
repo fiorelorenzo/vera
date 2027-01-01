@@ -107,8 +107,10 @@ impl Journal {
         }
     }
 
-    /// Forgets all the words that were still to be said. Those the agent had not taken in may be given again.
-    pub(crate) fn drop_words(&mut self) {
+    /// Forgets all the words that were still to be said. Those the agent had not taken in may be given again: what
+    /// `saved` holds it has, marked so or not.
+    pub(crate) fn drop_words(&mut self, saved: &Saved) {
+        self.held(saved);
         let pending = std::mem::take(&mut self.pending);
         self.given.retain(|given| {
             !pending

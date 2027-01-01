@@ -376,6 +376,11 @@ async fn run(lasts: Duration) {
         faults.tunnels.load(Ordering::Relaxed),
     );
     eprintln!("FAULTS settled after {:?}: {settled}", calm.elapsed());
+    // The last reports are confirmed on their way back: a computer killed before that still holds them.
+    let emptying = Instant::now();
+    while settled && unconfirmed(&computer) > 0 && emptying.elapsed() < Duration::from_secs(30) {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
     computer.kill();
     assert!(settled, "it never settled");
 
@@ -419,11 +424,7 @@ async fn run(lasts: Duration) {
         }
         tally.commands += seen.len();
     }
-    let outbox = std::fs::read_dir(computer.data.0.join("link"))
-        .unwrap()
-        .filter_map(|entry| std::fs::read_to_string(entry.unwrap().path()).ok())
-        .filter(|book| !book.contains("\"outbox\":[]"))
-        .count();
+    let outbox = unconfirmed(&computer);
     eprintln!("FAULTS {tally:?}");
     eprintln!("FAULTS books with something unconfirmed: {outbox}");
     assert_eq!(outbox, 0);
@@ -434,6 +435,15 @@ async fn run(lasts: Duration) {
     );
     let _ = admin.close().await;
     t.end().await;
+}
+
+/// The conversations whose book on the computer holds a report the server has not confirmed.
+fn unconfirmed(computer: &Computer) -> usize {
+    std::fs::read_dir(computer.data.0.join("link"))
+        .unwrap()
+        .filter_map(|entry| std::fs::read_to_string(entry.unwrap().path()).ok())
+        .filter(|book| !book.contains("\"outbox\":[]"))
+        .count()
 }
 
 /// What the server still waits for.

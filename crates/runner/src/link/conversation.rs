@@ -587,21 +587,30 @@ impl Conversation {
 
     /// Says that the agent has not read a message and will not by itself: it is its author's to send again.
     fn hold_words(&mut self, message: MessageId) {
-        let word = self.book.words.remove(&message);
+        // One the agent has is not held: where that cannot be told, nothing is said of it.
+        if !self.ask_saved() {
+            return;
+        }
+        let Some(word) = self.book.words.remove(&message) else {
+            return;
+        };
         // Also of words omp had taken in and never saved: its author may send them again.
         if let Err(error) = self.engine.forget_given(self.person, self.id, message.0) {
             self.failed(&error);
         }
-        if let Some(word) = word {
-            // The order is over with that: asked again before the server knows, it gives the agent nothing.
-            self.book.done.insert(word.order);
-            self.report(Report::Held { order: word.order });
-            self.set_aside.push((message, word));
-        }
+        // The order is over with that: asked again before the server knows, it gives the agent nothing.
+        self.book.done.insert(word.order);
+        self.report(Report::Held { order: word.order });
+        self.set_aside.push((message, word));
     }
 
     async fn take_back(&mut self, message: MessageId) {
         // Not one the agent may still come to read: held, or never arrived. Of one it read the server was told before.
+        let waited = self.book.words.contains_key(&message);
+        // Read already, whatever was seen of it: that has just been said.
+        if !self.ask_saved() || (waited && !self.book.words.contains_key(&message)) {
+            return;
+        }
         match self.book.words.get(&message) {
             None => {
                 self.add(What::Removed { message });
@@ -1217,26 +1226,27 @@ impl Conversation {
         if lost.is_empty() {
             return;
         }
-        let saved = match self.engine.saved(self.person, self.id) {
-            Ok(saved) => saved,
-            Err(error) => return tracing::warn!("{}: {error}", self.id.0),
-        };
         for message in lost {
-            let Some(word) = self.book.words.get(&message) else {
-                continue;
-            };
-            if saved.words.iter().filter(|s| **s == word.text).count() > word.before {
-                self.book.words.remove(&message);
-                self.add(What::Heard { message });
-            } else {
-                self.hold_words(message);
+            self.hold_words(message);
+        }
+    }
+
+    /// Asks what omp saved which of the words that wait the agent has, and says so. Nothing else says what it has not
+    /// read without asking this first. False when it cannot be asked.
+    fn ask_saved(&mut self) -> bool {
+        match self.engine.saved(self.person, self.id) {
+            Ok(saved) => {
+                self.read_in(&saved);
+                true
+            }
+            Err(error) => {
+                tracing::warn!("{}: {error}", self.id.0);
+                false
             }
         }
     }
 
-    /// Reports what omp saved of the conversation and was not passed on: the process, or the whole runner, was lost
-    /// before it could.
-    fn reconcile(&mut self, saved: &Saved) {
+    fn read_in(&mut self, saved: &Saved) {
         let read: Vec<MessageId> = self
             .book
             .words
@@ -1248,6 +1258,12 @@ impl Conversation {
             self.book.words.remove(&message);
             self.add(What::Heard { message });
         }
+    }
+
+    /// Reports what omp saved of the conversation and was not passed on: the process, or the whole runner, was lost
+    /// before it could.
+    fn reconcile(&mut self, saved: &Saved) {
+        self.read_in(saved);
         let from = self.book.missed(&saved.history);
         let passed = self.book.said.clone();
         let mut seen: HashMap<u64, u32> = HashMap::new();
@@ -1498,6 +1514,55 @@ mod tests {
             given: true,
             heard: true,
             lost: false,
+        }
+    }
+
+    /// omp has written the words to its session, and the journal has not marked them taken in yet.
+    fn omp_saved(one: &Conversation, folder: &std::path::Path, words: &str) {
+        let session = folder
+            .join("people")
+            .join(one.person.0.to_string())
+            .join("conversations")
+            .join(one.id.0.to_string())
+            .join("session");
+        std::fs::create_dir_all(&session).unwrap();
+        let line =
+            serde_json::json!({"type": "message", "message": {"role": "user", "content": words}});
+        std::fs::write(session.join("1.jsonl"), format!("{line}\n")).unwrap();
+    }
+
+    #[tokio::test]
+    async fn words_omp_has_saved_are_never_held_by_a_stop_or_said_removed() {
+        for stop in [true, false] {
+            let message = MessageId::new();
+            let Some((mut one, folder, _)) = one(Some(message)).await else {
+                return;
+            };
+            let word = Word {
+                heard: false,
+                ..taken_in()
+            };
+            one.book.words.insert(message, word);
+            omp_saved(&one, &folder, "ciao");
+            if stop {
+                one.stop().await;
+            } else {
+                one.take_back(message).await;
+            }
+            let said: Vec<&Report> = one.book.outbox.iter().map(|(_, report)| report).collect();
+            let heard = What::Heard { message };
+            assert!(
+                said.iter()
+                    .any(|r| matches!(r, Report::Add { what } if *what == heard)),
+                "{said:?}"
+            );
+            assert!(
+                !said.iter().any(|r| matches!(r, Report::Held { .. })),
+                "{said:?}"
+            );
+            // Given again they would reach the model twice.
+            assert!(one.engine.has_taken(one.person, one.id, message.0).unwrap());
+            end(one, folder).await;
         }
     }
 

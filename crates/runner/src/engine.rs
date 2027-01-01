@@ -483,6 +483,7 @@ impl Engine {
             return Ok(false);
         };
         let live = found.live.lock().await;
+        self.read_saved(&found)?;
         let Some(text) = locked(&found.journal).unread(id).map(|w| w.text.clone()) else {
             return Ok(false);
         };
@@ -494,6 +495,14 @@ impl Engine {
             self.record(&found, |j| j.forget(&text))?;
         }
         Ok(taken)
+    }
+
+    /// Brings the journal up to what omp saved, which can be ahead of what it was seen to take in. Asked before
+    /// anything is judged as not read.
+    fn read_saved(&self, conversation: &Conversation) -> Result<(), Error> {
+        let saved = conversation.saved()?;
+        self.record(conversation, |j| j.held(&saved))?;
+        Ok(())
     }
 
     /// Moves queued words of this id into the work, if they still wait.
@@ -604,6 +613,7 @@ impl Engine {
             return Ok(Vec::new());
         };
         let live = conversation.live.lock().await;
+        self.read_saved(&conversation)?;
         let waiting = match &*live {
             Some(open) => {
                 open.touched.notify_one();
@@ -616,6 +626,7 @@ impl Engine {
                 .map(|w| w.text.clone())
                 .collect(),
         };
+        let saved = conversation.saved()?;
         self.record(&conversation, |j| {
             j.working = false;
             j.helpers.clear();
@@ -623,7 +634,7 @@ impl Engine {
             j.waiting = false;
             // What the agent had not read is dropped with the work, also when omp did not say it was waiting. What
             // it read is in what omp saved.
-            j.drop_words();
+            j.drop_words(&saved);
             if live.is_none() {
                 j.notes.clear();
             }
@@ -1068,9 +1079,11 @@ impl Engine {
         open.session.close().await;
         open.place.finish();
         *live = None;
+        // Where it cannot be read, what was seen to be taken in is all there is to go by.
+        let saved = conversation.saved().unwrap_or_default();
         let cleared = self.record(&conversation, |j| {
             j.working = false;
-            j.drop_words();
+            j.drop_words(&saved);
             j.notes.clear();
             j.helpers.clear();
             j.lost = 0;
@@ -1157,7 +1170,7 @@ impl Engine {
         if journal.lost >= TRIES && !journal.stopped {
             self.record(conversation, |j| {
                 j.working = false;
-                j.drop_words();
+                j.drop_words(&saved);
                 j.notes.clear();
                 j.helpers.clear();
                 j.lost = 0;
