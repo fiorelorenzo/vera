@@ -41,6 +41,7 @@ test.each(shapes)("$name", async (shape) => {
 		sending: new Set(),
 		refused: new Map(),
 		yours: true,
+		openModels: () => {},
 		helpers: [],
 		tasks: new Map(),
 		behind: [],

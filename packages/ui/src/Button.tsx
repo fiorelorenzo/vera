@@ -12,6 +12,7 @@ import look from "./Button.module.css";
 import { Icon, type IconName } from "./Icon";
 import { useWords, words } from "./language";
 import { isOutside, isVirtualClick, isVirtualPointer } from "./pointer";
+import { useTip } from "./Tip";
 
 const all = words({
 	it: { hold: "Tieni premuto per confermare", again: "Premi di nuovo per confermare" },
@@ -48,25 +49,36 @@ export function Button({ kind = "second", className = "", busy, onClick, ...butt
 	);
 }
 
-/** A button that is only a drawing, so it says its name. */
+/** A button that is only a drawing, so it says its name, to a screen reader and in a popover to whoever looks. */
 export function IconButton({
 	icon,
 	label,
 	className = "",
 	busy,
 	onClick,
+	tip = true,
 	...button
-}: Omit<Acting, "children" | "aria-label"> & { icon: IconName; label: string }) {
+}: Omit<Acting, "children" | "aria-label"> & {
+	icon: IconName;
+	label: string;
+	/** False where holding the button does something of its own, as the microphone. */
+	tip?: boolean;
+}) {
+	const shown = useTip(label, !tip || !!button.disabled);
 	return (
-		<button
-			type="button"
-			{...button}
-			{...whileBusy({ busy, onClick })}
-			aria-label={label}
-			className={`${look.icon} ${className}`}
-		>
-			<Icon name={busy ? "busy" : icon} />
-		</button>
+		<>
+			<button
+				type="button"
+				{...button}
+				{...whileBusy({ busy, onClick })}
+				{...shown.handlers(button)}
+				aria-label={label}
+				className={`${look.icon} ${className}`}
+			>
+				<Icon name={busy ? "busy" : icon} />
+			</button>
+			{shown.node}
+		</>
 	);
 }
 

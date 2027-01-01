@@ -15,6 +15,7 @@ import {
 	queue,
 	type RequestId,
 	type Returned,
+	type SpaceId,
 	say as send,
 	sendNow,
 	setMode,
@@ -179,6 +180,7 @@ export function Talk({
 	connection,
 	focus,
 	onRewriteAsNew,
+	onModels,
 }: {
 	id: ConversationId;
 	listed: Listed | undefined;
@@ -194,6 +196,8 @@ export function Talk({
 	focus: boolean;
 	/** For what cannot be written here any more. */
 	onRewriteAsNew(returned: Returned): void;
+	/** To the person's model accounts, and with a team to their yes for it. */
+	onModels(team?: SpaceId): void;
 }) {
 	const say = useWords(all);
 	const [messages, setMessages] = useState<readonly Message[]>();
@@ -382,12 +386,13 @@ export function Talk({
 				),
 			),
 			yours,
+			openModels: onModels,
 			helpers: state.now?.helpers ?? [],
 			tasks,
 			behind: state.behind,
 			stopping: going.running,
 		}),
-		[actions, agent, say, offline, state, going, tasks, yours],
+		[actions, agent, say, offline, state, going, tasks, yours, onModels],
 	);
 	const standing = standingOf(work, state, working);
 	const waitingSteps = work

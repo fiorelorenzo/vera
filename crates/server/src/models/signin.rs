@@ -25,7 +25,9 @@ use std::{sync::Arc, time::Duration};
 use tokio::time::{self, Instant};
 use uuid::Uuid;
 use vera_database::{Connect, Connected, Database, SecretId, SignIn};
-use vera_protocol::AccountId;
+use vera_protocol::{
+    AccountId, ModelSignIn, SignInPage, SignInQuestion, SignInStatus, SignInTyped, StartSignIn,
+};
 
 /// The person has as many sign-ins open as one may: they end one, or wait for it to end.
 const SIGN_INS_OPEN: Fail = Fail::new(StatusCode::CONFLICT, "sign_ins_open");
@@ -36,59 +38,68 @@ const HEARTBEAT: Duration = Duration::from_secs(5);
 /// How long a request waits for a change before it answers as things are.
 const WAITS: Duration = Duration::from_secs(25);
 
-/// What the app is shown.
-#[derive(Default, Serialize, Deserialize)]
+/// What the app is shown, as the row keeps it. No credential and nothing typed is in it.
+#[derive(Serialize, Deserialize)]
 struct View {
-    /// `working`, `connected`, `cancelled`, `expired` or `failed`.
-    status: String,
-    /// A page to open, with what the provider says, the code to type there and where it sends back.
-    show: Option<Value>,
-    ask: Option<Value>,
-    /// The address the provider sends the browser to, or the code on its page, can be given.
+    status: SignInStatus,
+    show: Option<SignInPage>,
+    ask: Option<SignInQuestion>,
     paste: bool,
-    /// What was pasted did not belong to this sign-in.
     rejected: bool,
     progress: Option<String>,
-    /// Why it failed.
     error: Option<String>,
-    /// The account it connected.
     account: Option<Uuid>,
 }
 
 impl View {
-    fn new(status: &str) -> Self {
+    fn new(status: SignInStatus) -> Self {
         Self {
-            status: status.into(),
-            ..Self::default()
+            status,
+            show: None,
+            ask: None,
+            paste: false,
+            rejected: false,
+            progress: None,
+            error: None,
+            account: None,
         }
     }
 
     fn failed(why: &str) -> Self {
         Self {
             error: Some(why.into()),
-            ..Self::new("failed")
+            ..Self::new(SignInStatus::Failed)
         }
     }
 }
 
 /// The sign-in as the app gets it: what the row says, unless it ended without saying so.
-fn shown(id: Uuid, sign_in: &SignIn) -> Result<Value, Fail> {
+fn shown(id: Uuid, sign_in: &SignIn) -> Result<ModelSignIn, Fail> {
     let mut view: View = serde_json::from_str(&sign_in.view).map_err(Fail::fault)?;
     if !sign_in.over {
         if sign_in.cancelled {
-            view = View::new("cancelled");
+            view = View::new(SignInStatus::Cancelled);
         } else if sign_in.expired {
-            view = View::new("expired");
+            view = View::new(SignInStatus::Expired);
         } else if sign_in.silent {
             view = View::failed("interrupted");
         }
     }
-    let mut shown = serde_json::to_value(view).map_err(Fail::fault)?;
-    let about = json!({ "id": id, "way": sign_in.way, "provider": sign_in.provider, "version": sign_in.version });
-    if let (Some(shown), Value::Object(about)) = (shown.as_object_mut(), about) {
-        shown.extend(about);
-    }
-    Ok(shown)
+    Ok(ModelSignIn {
+        id,
+        way: sign_in.way.clone(),
+        provider: sign_in.provider.clone(),
+        replaces: sign_in.replaces.map(|id| id.0),
+        version: sign_in.version,
+        status: view.status,
+        show: view.show,
+        ask: view.ask,
+        paste: view.paste,
+        rejected: view.rejected,
+        progress: view.progress,
+        error: view.error,
+        account: view.account,
+    })
 }
 
 async fn row(db: &Database, actor: AccountId, id: Uuid) -> Result<SignIn, Fail> {
@@ -96,7 +107,7 @@ async fn row(db: &Database, actor: AccountId, id: Uuid) -> Result<SignIn, Fail> 
 }
 
 /// The sign-in once it has changed since `seen`, or as it is after a while.
-async fn next(db: &Database, actor: AccountId, id: Uuid, seen: i32) -> Result<Value, Fail> {
+async fn next(db: &Database, actor: AccountId, id: Uuid, seen: i32) -> Result<ModelSignIn, Fail> {
     let until = Instant::now() + WAITS;
     loop {
         let sign_in = row(db, actor, id).await?;
@@ -108,20 +119,10 @@ async fn next(db: &Database, actor: AccountId, id: Uuid, seen: i32) -> Result<Va
     }
 }
 
-#[derive(Deserialize)]
-pub struct Start {
-    way: String,
-    /// The account this sign-in connects again.
-    replaces: Option<Uuid>,
-    /// The person's yes to what omp says of the risk to their account.
-    #[serde(default)]
-    accept_risk: bool,
-}
-
 pub async fn start(
     State(app): State<App>,
     Signed(me): Signed,
-    Json(body): Json<Start>,
+    Json(body): Json<StartSignIn>,
 ) -> Result<Response, Fail> {
     let models = models_of(&app)?;
     let actor = me.account;
@@ -150,7 +151,7 @@ pub async fn start(
     }
     may(&app, Doing::SigningIn(actor))?;
     let id = Uuid::now_v7();
-    let view = serde_json::to_string(&View::new("working")).map_err(Fail::fault)?;
+    let view = serde_json::to_string(&View::new(SignInStatus::Working)).map_err(Fail::fault)?;
     // Written first: the person's own open ones are counted before the service starts a process for one more.
     let room = app
         .db
@@ -185,7 +186,10 @@ pub async fn start(
 }
 
 /// The sign-ins that still go on, for an app that slept or was closed.
-pub async fn open(State(app): State<App>, Signed(me): Signed) -> Result<Json<Vec<Value>>, Fail> {
+pub async fn open(
+    State(app): State<App>,
+    Signed(me): Signed,
+) -> Result<Json<Vec<ModelSignIn>>, Fail> {
     models_of(&app)?;
     let mut open = Vec::new();
     for id in app.db.open_sign_ins(me.account).await? {
@@ -204,25 +208,18 @@ pub async fn show(
     Signed(me): Signed,
     Path(id): Path<Uuid>,
     Query(Seen { seen }): Query<Seen>,
-) -> Result<Json<Value>, Fail> {
+) -> Result<Json<ModelSignIn>, Fail> {
     models_of(&app)?;
     Ok(Json(
         next(&app.db, me.account, id, seen.unwrap_or(-1)).await?,
     ))
 }
 
-#[derive(Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Typed {
-    Answer(String),
-    Paste(String),
-}
-
 pub async fn tell(
     State(app): State<App>,
     Signed(me): Signed,
     Path(id): Path<Uuid>,
-    Json(typed): Json<Typed>,
+    Json(typed): Json<SignInTyped>,
 ) -> Result<StatusCode, Fail> {
     let models = models_of(&app)?;
     // Sealed at once: it can be a key, or the code of a return.
@@ -272,7 +269,7 @@ impl Driver {
                 View::failed("interrupted")
             }
         };
-        if end.status != "connected" {
+        if end.status != SignInStatus::Connected {
             self.models.service.cancel(&self.service_id).await;
         }
         if let Err(error) = self.write(&end, true).await {
@@ -298,10 +295,10 @@ impl Driver {
                 return Ok(None);
             };
             if sign_in.cancelled {
-                return Ok(Some(View::new("cancelled")));
+                return Ok(Some(View::new(SignInStatus::Cancelled)));
             }
             if sign_in.expired {
-                return Ok(Some(View::new("expired")));
+                return Ok(Some(View::new(SignInStatus::Expired)));
             }
             if self.models.off(&self.provider) || self.models.off(&self.way) {
                 return Ok(Some(View::failed("switched_off")));
@@ -330,12 +327,12 @@ impl Driver {
                     error: state.error,
                     account: None,
                 };
-                match view.status.as_str() {
-                    "working" => {
+                match view.status {
+                    SignInStatus::Working => {
                         self.write(&view, false).await?;
                         heard = Instant::now();
                     }
-                    "connected" => {
+                    SignInStatus::Connected => {
                         let done = state.done.context("no credential came")?;
                         view.account = Some(self.connect(done).await?.0);
                         return Ok(Some(view));

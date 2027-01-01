@@ -11,7 +11,7 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use vera_device::{Access, AccessNote, Gate, Settings, Vault};
-use vera_protocol::DeviceKind;
+use vera_protocol::{DeviceKind, StartSignIn};
 
 /// A keychain in memory, which can be told to refuse to erase one name.
 #[derive(Clone, Default)]
@@ -222,4 +222,34 @@ async fn a_session_the_keychain_did_not_erase_is_not_used_again() {
     drop(gate);
     open(&server, &folder.0, kept.clone(), false).await;
     assert!(kept.read("session").unwrap().is_none());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_sign_in_on_its_way_when_its_person_signs_out_is_not_shown() {
+    let url = server(|asked| {
+        if asked.starts_with("POST /api/models/sign-ins ") {
+            std::thread::sleep(Duration::from_secs(1));
+            return (
+                "201 Created",
+                r#"{"id":"0192f0c1-0000-7000-8000-000000000001","way":"deepseek","provider":"deepseek","replaces":null,"version":1,"status":"working","show":null,"ask":null,"paste":false,"rejected":false,"progress":null,"error":null,"account":null}"#,
+            );
+        }
+        ("204 No Content", "")
+    })
+    .await;
+    let folder = Folder::new();
+    let gate = open(&url, &folder.0, Kept::default(), true).await;
+    let starting = gate.clone();
+    let start = tokio::spawn(async move {
+        let asked = StartSignIn {
+            way: "deepseek".into(),
+            replaces: None,
+            accept_risk: false,
+        };
+        starting.start_model_sign_in(asked).await
+    });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    gate.sign_out().await;
+    start.await.unwrap().unwrap();
+    assert!(gate.model_sign_ins().borrow().is_empty());
 }

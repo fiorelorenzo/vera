@@ -194,6 +194,8 @@ export function MessageField({
 				{talk && (talk.listening || !written) ? (
 					<IconButton
 						key="talk"
+						// Held, it listens.
+						tip={false}
 						icon="mic"
 						label={talk.listening ? say.stop : say.talk}
 						className={look.talk ?? ""}
