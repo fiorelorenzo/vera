@@ -57,6 +57,7 @@ pub fn routes(app: App) -> Router<App> {
         .route("/api/join/session", post(api::joined))
         .route("/api/join/look", post(api::look))
         .route("/api/join/approve", post(api::approve))
+        .route("/api/join/refuse", post(api::refuse))
         .route(
             "/api/spaces/{space}/invites",
             get(api::invites).post(api::invite),

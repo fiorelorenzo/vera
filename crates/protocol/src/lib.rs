@@ -314,6 +314,11 @@ pub struct Piece {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AskJoin {
     pub name: String,
+    /// Its system, and what it lacks to wall commands in: shown to whoever lets it in.
+    #[serde(default)]
+    pub system: Option<String>,
+    #[serde(default)]
+    pub missing: Option<Missing>,
 }
 
 /// What it is told: the code its person types on a device already signed in, and the secret with which it comes back
@@ -342,6 +347,8 @@ pub struct JoinAsking {
     /// What the person says yes to: this request and no other, also if its code were given again.
     pub request: Uuid,
     pub name: String,
+    pub system: Option<String>,
+    pub missing: Option<Missing>,
     /// The network address it asked from.
     pub address: String,
     /// Milliseconds since 1970, by the server's clock.
