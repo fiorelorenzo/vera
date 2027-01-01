@@ -10,8 +10,8 @@ use crate::{
 use sqlx::{PgConnection, types::Uuid};
 use vera_domain::{access::Limit, person};
 use vera_protocol::{
-    AccountId, Agent, AgentId, Computer, ComputerId, ConversationId, Ending, How, Look, MessageId,
-    Refusal, RequestId, SpaceId, What,
+    AccountId, Agent, AgentId, Computer, ComputerId, ConversationId, Ending, How, Look, Refusal,
+    RequestId, SpaceId, What,
 };
 
 /// An agent and a computer are named as a person and their devices are.
