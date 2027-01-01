@@ -105,8 +105,16 @@ impl Item {
             | FromDevice::Answer { action, .. }
             | FromDevice::Dismiss { action, .. }
             | FromDevice::StopRunning { action, .. }
+            | FromDevice::SetMode { action, .. }
             | FromDevice::Seen { action, .. } => Some(action),
-            _ => None,
+            // Named one by one: an action taken for none is filed as its conversation, never leaves the queue and holds
+            // back all that follows.
+            FromDevice::Hello { .. }
+            | FromDevice::Read { .. }
+            | FromDevice::Start { .. }
+            | FromDevice::Say { .. }
+            | FromDevice::Queue { .. }
+            | FromDevice::Open { .. } => None,
         }
     }
 
