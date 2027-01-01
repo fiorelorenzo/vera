@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- What macOS says when it asks the person for a folder or the local network: see "macos/" for both languages.
+     Added by Tauri to the Info.plist of the app. -->
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key><string>en</string>
+	<key>CFBundleLocalizations</key><array><string>en</string><string>it</string></array>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>An agent of yours needs a file in Documents for a job you gave it.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>An agent of yours needs a file on your Desktop for a job you gave it.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>An agent of yours needs a file in Downloads for a job you gave it.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>An agent of yours needs a file on an external disk for a job you gave it.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>An agent of yours needs a file on a network disk for a job you gave it.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>An agent of yours is reaching a device on your local network for a job you gave it.</string>
+</dict>
+</plist>

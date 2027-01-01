@@ -966,10 +966,20 @@ const appFolders = (cfg) =>
 		`Logs/${cfg.id}`,
 	].map((one) => path.join(HOME, "Library", one));
 
-/** Every item the keychain holds under the app's name. */
+/** The items this install keeps in the keychain, each under "Vera" with its identifier before its name. */
+function keychainItems(cfg) {
+	// Without `-d` only what is written beside each item is listed, never what it holds, and nothing is asked.
+	const listed = out("security", ["dump-keychain"], { maxBuffer: 1 << 26 });
+	return listed.split(/^keychain: /m).flatMap((item) => {
+		const account = item.match(/"acct"<blob>="(.*)"$/m)?.[1];
+		return item.includes('"svce"<blob>="Vera"') && account?.startsWith(`${cfg.id} `) ? [account] : [];
+	});
+}
+
+/** Takes the items of this install out of the keychain; those it could not. */
 function forgetKeychain(cfg) {
-	for (let i = 0; i < 100 && ok("security", ["delete-generic-password", "-s", cfg.id]); i++);
-	return !ok("security", ["find-generic-password", "-s", cfg.id]);
+	for (const account of keychainItems(cfg)) ok("security", ["delete-generic-password", "-s", "Vera", "-a", account]);
+	return keychainItems(cfg);
 }
 
 async function removeAll(cfg, options) {
@@ -994,7 +1004,7 @@ async function removeAll(cfg, options) {
 	}
 	await stopAll(cfg);
 	remove(agentFile(cfg));
-	if (!forgetKeychain(cfg)) console.error(`security delete-generic-password -s ${cfg.id}`);
+	for (const account of forgetKeychain(cfg)) console.error(`security delete-generic-password -s Vera -a '${account}'`);
 	for (const folder of appFolders(cfg)) remove(folder);
 	ok("defaults", ["delete", cfg.id]);
 	unregister(cfg);

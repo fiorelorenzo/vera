@@ -26,7 +26,21 @@ It needs Node 24, `pnpm`, `cargo` and the command line tools of Xcode, which it 
 
 The programs are in `~/Applications/Vera` and the data in `~/Library/Application Support/Vera`; `~/Applications/Vera/vera` runs the same commands without the sources. The agents work in `~/Vera`, which is yours and is never removed.
 
-The app is built on your Mac and not downloaded, so macOS opens it without the warning for unsigned apps. After an update macOS may ask to let it use the keychain again: choose Always Allow. macOS also says, once, that "Vera" can run in the background: that is the one item of it, a launchd agent of yours whose program is the app's own. It starts the database, the server, the account service, the computer's runner and the app, starts again what stops, copies the database every day and keeps the logs short; a copy that failed or a disk nearly full is said on Oggi in the app. The copies of the database are on the same disk: Time Machine keeps them elsewhere too.
+The app is built on your Mac and not downloaded, so macOS opens it without the warning for unsigned apps. It is signed ad hoc unless you give `--sign`, with the hash of a "Developer ID Application" certificate of your keychain or `auto` for the one that ends last: then every program of it is signed inside out, with the hardened runtime and a secure timestamp, and an update keeps what you allowed. The signature runs in the session of your screen, where the keychain opens, also when the install is run over SSH. Nothing is registered with Apple and nothing is notarized. The copies of the database are on the same disk: Time Machine keeps them elsewhere too.
+
+One background item of Vera, "Vera", does all that runs in the background: a launchd agent of yours whose program is the app's own. It starts the database, the server, the account service, the computer's runner and the app, starts again what stops, copies the database every day and keeps the logs short; a copy that failed or a disk nearly full is said on Oggi in the app.
+
+Every window of macOS that Vera can cause says "Vera":
+
+|When|What macOS says|Why|
+|---|---|---|
+|At the first install, once|"Vera" can run in the background; in System Settings, General, Login Items & Extensions, one item "Vera", with the developer's name when signed|It keeps the server and your agents running|
+|The first time a job reads Documents, Desktop or Downloads, or an external or network disk, of a folder you shared|"Vera" would like to access files there, and that an agent of yours needs one for a job you gave it|macOS guards those folders; it holds Vera, not the program of the job, responsible|
+|The first time a job reaches another device of your network|"Vera" would like to find devices on your local network, for a job you gave an agent|macOS guards the local network|
+|Without `--sign` only, after an update|"Vera" wants to use your information in "Vera" in your keychain: choose Always Allow|The app keeps your session and the key of its copy there, and macOS does not know an ad hoc build is the same app|
+|Never|Incoming connections, notifications, automation of other apps, camera, microphone, contacts, calendar, location|Everything listens on this machine only, and Vera asks for none of these|
+
+A computer joined with a code (below) has the same one item, "Vera": its runner, under that name.
 
 **A copy of the data folder opens everything.** The daily copies, the database, `secrets/secrets.json` and `secrets/master.keys` are all under `~/Library/Application Support/Vera`: whoever has one copy of that folder, a Time Machine one too, has the keys with what they lock, so keep it as you would keep the keys. A copy of the database alone does not open the secrets in it: to restore it on another Mac, `master.keys` is needed too. The server answers on `http://localhost`, where passkeys work without a domain; the passkey is saved for `localhost`.
 

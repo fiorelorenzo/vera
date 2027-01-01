@@ -5,15 +5,18 @@ use std::sync::Arc;
 use keyring_core::{CredentialStore, Entry};
 use vera_device::Vault;
 
+/// The name everything is kept under, which the system says when it asks the person about the keychain.
+const SERVICE: &str = "Vera";
+
 pub struct Keychain {
-    /// The name everything is kept under: the app's identifier.
-    service: String,
+    /// Before the name of each item: a build of another identifier keeps items of its own.
+    identifier: String,
 }
 
 impl Keychain {
     pub fn new(identifier: &str) -> Self {
         Self {
-            service: identifier.into(),
+            identifier: identifier.into(),
         }
     }
 
@@ -21,7 +24,7 @@ impl Keychain {
         if keyring_core::get_default_store().is_none() {
             keyring_core::set_default_store(store()?);
         }
-        Entry::new(&self.service, name)
+        Entry::new(SERVICE, &format!("{} {name}", self.identifier))
     }
 }
 
