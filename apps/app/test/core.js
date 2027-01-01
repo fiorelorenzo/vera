@@ -158,6 +158,14 @@
 
 	const commands = {
 		about: () => ({ version: "0.0.0", protocol: 1 }),
+		permissions: () => ({
+			defaults: state.permissions ?? { mode: "auto", model: null },
+			models: ["anthropic/claude-haiku-5-5", "anthropic/claude-sonnet-5-5"],
+		}),
+		set_permissions: ({ defaults }) => {
+			state.permissions = defaults;
+			save();
+		},
 		limits: () => ({ message: seed.longest ?? 262144, title: 200 }),
 		drafts: () =>
 			Object.entries(state.drafts).map(([conversation, text]) => ({ conversation: conversation || null, text })),

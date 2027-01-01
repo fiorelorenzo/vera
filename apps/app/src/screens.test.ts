@@ -327,6 +327,14 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 			await has(page, "luca@example.com");
 		},
 	},
+	"settings-permissions": {
+		seed: { state: world({ permissions: { mode: "yolo", model: null } }) },
+		async go(page, lang) {
+			await settings(page, lang);
+			await press(page, lang === "it" ? "Permessi" : "Permissions", "[data-settings-pages] button");
+			await has(page, "Yolo");
+		},
+	},
 	"sign-out-asked": {
 		seed: {
 			state: world({

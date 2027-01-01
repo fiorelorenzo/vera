@@ -46,7 +46,8 @@
 .list button[aria-checked="true"] {
 	background: var(--hover);
 }
-.list button > span {
+/* The words alone take the room: a drawing before them keeps its own width. */
+.list .text {
 	flex: 1;
 	min-width: 0;
 	overflow-wrap: anywhere;
