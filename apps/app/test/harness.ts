@@ -298,16 +298,22 @@ export async function press(page: Page, name: string, selector = "button, a, [ro
 	if (!element) throw new Error(`nothing to press named ${name}`);
 	await (element as ElementHandle<Element>).click();
 }
+/** Opens a conversation as a person does: its row among the jobs, or, for the chat with an agent, the agent at the top. */
 export const openTalk = async (page: Page, title: string) => {
 	await page.evaluate((title) => {
-		const row = [...document.querySelectorAll("nav button")].find((b) => b.textContent?.includes(title));
-		(row as HTMLElement).click();
+		const row = [...document.querySelectorAll<HTMLElement>("[data-list] li button")].find((b) =>
+			b.textContent?.includes(title),
+		);
+		if (row) return row.click();
+		const talks = window.core.state.conversations as { title: string; agent?: string }[];
+		const agent = talks.find((talk) => talk.title === title)?.agent;
+		(document.querySelector(`header [data-agent="${agent}"]`) as HTMLElement).click();
 	}, title);
 	await page.waitForFunction((title) => document.querySelector("h1")?.textContent === title, {}, title);
 	// The messages arrive after the screen: what a test does next is done to them.
 	await page.waitForFunction(() => {
-		const row = document.querySelector("nav [aria-current]")?.closest("li");
-		const held = window.core.state.messages[row?.id.replace("talk-", "") ?? ""]?.length;
+		const talk = document.querySelector("main")?.dataset.talk ?? "";
+		const held = window.core.state.messages[talk]?.length;
 		return !held || window.__seed.unreadable || !!document.querySelector("main [data-message]");
 	});
 };

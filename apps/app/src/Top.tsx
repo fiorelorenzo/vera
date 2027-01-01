@@ -76,8 +76,8 @@ export function Top({
 		})),
 	].filter((group) => group.states.length > 0);
 	return (
-		<nav className={look.top} aria-label={say.who} data-many={agents.length > IN_A_ROW || undefined}>
-			<ul className={look.row}>
+		<div className={look.top} data-many={agents.length > IN_A_ROW || undefined}>
+			<ul className={look.row} aria-label={say.who}>
 				<li>
 					<button
 						type="button"
@@ -166,6 +166,6 @@ export function Top({
 					</section>
 				))}
 			</Dialog>
-		</nav>
+		</div>
 	);
 }

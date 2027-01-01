@@ -187,13 +187,13 @@ export const Jobs = memo(function Jobs({
 			? bySpace(alone)
 			: [{ key: "all", name: undefined, talks: alone }];
 	return (
-		<nav className={look.jobs} aria-label={say.jobs}>
+		<nav className={look.jobs} aria-label={say.jobs} data-list="">
 			<div className={look.head}>
 				<h2>
 					{say.jobs}
 					{since !== undefined && <small>{`, ${say.updated} ${format.time(since)}`}</small>}
 				</h2>
-				<IconButton icon="plus" label={say.new} aria-keyshortcuts="Alt+N" onClick={onNew} />
+				<IconButton icon="plus" label={say.new} tip={`${say.new} (Alt+N)`} aria-keyshortcuts="Alt+N" onClick={onNew} />
 			</div>
 			{homeless.length > 0 && (
 				<section className={look.refused} aria-label={say.notSent}>

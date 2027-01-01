@@ -30,7 +30,7 @@ serveApp();
 describe("the list", () => {
 	test("says when there is nothing, and a conversation starts at once also with no connection", async () => {
 		const page = await open({ state: { connection: "offline" } }, { width: 390 });
-		await has(page, "Nessuna conversazione");
+		await has(page, "Nessuna richiesta");
 		await has(page, "Nessuna connessione");
 		await page.type("textarea", "Preventivo per Giulia Conti");
 		await page.keyboard.down("Shift");
@@ -438,9 +438,9 @@ describe("the shell", () => {
 		expect(await visible(phone)).toEqual([false, true]);
 		await press(phone, "Indietro");
 		await phone.waitForFunction(() => document.querySelector("h1")?.textContent === "Vera");
-		expect(await visible(phone)).toEqual([true, true]);
-		// The focus is back on the conversation that was open.
-		expect(await phone.evaluate(() => document.activeElement?.textContent)).toContain("Visita al cantiere");
+		// The list of jobs waits behind its button, and the focus is on the title of what is shown.
+		expect(await visible(phone)).toEqual([false, true]);
+		expect(await phone.evaluate(() => document.activeElement?.textContent)).toBe("Vera");
 		await phone.done();
 		const desk = await open();
 		await openTalk(desk, "Visita al cantiere");

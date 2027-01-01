@@ -61,10 +61,10 @@ export function IconButton({
 }: Omit<Acting, "children" | "aria-label"> & {
 	icon: IconName;
 	label: string;
-	/** False where holding the button does something of its own, as the microphone. */
-	tip?: boolean;
+	/** What the popover says when it is more than the name, as a shortcut. False where holding does something of its own. */
+	tip?: string | boolean;
 }) {
-	const shown = useTip(label, !tip || !!button.disabled);
+	const shown = useTip(typeof tip === "string" ? tip : label, tip === false || !!button.disabled);
 	return (
 		<>
 			<button

@@ -56,9 +56,6 @@ const all = words({
 	},
 });
 
-/** Whether the list of settings' pages is on the screen beside a page, as it is where there is room for both. */
-const besideThePage = () => !!document.querySelector("[data-settings-pages]")?.getClientRects().length;
-
 /** A keyboard is at hand, so a field can take the focus without one rising over the screen. */
 const keyboardAtHand = () => matchMedia("(pointer: fine)").matches;
 
@@ -213,7 +210,7 @@ export function App() {
 			if (!keyboardAtHand()) heading.current?.focus();
 			return;
 		}
-		const row = from && document.getElementById(rowId(from as ConversationId))?.querySelector("button");
+		const row = from ? document.getElementById(rowId(from as ConversationId))?.querySelector("button") : null;
 		if (row?.offsetParent) row.focus();
 		else heading.current?.focus();
 	}, [view]);
@@ -222,15 +219,19 @@ export function App() {
 	if (!list || !core) return null;
 
 	const unsent = list.conversations.reduce((n, c) => n + c.unsent, 0);
+	/** The list of jobs is all there is: where there is room for it beside, there is no button that asks for it. */
+	const listing = !!jobs && !settings;
 	const title = settings
 		? say.settings
-		: talk
-			? (listed?.title ?? say.conversation)
-			: route.fresh
-				? say.job
-				: (asked?.name ?? "Vera");
+		: listing
+			? say.jobs
+			: talk
+				? (listed?.title ?? say.conversation)
+				: route.fresh
+					? say.job
+					: (asked?.name ?? "Vera");
 	// A chat is named by its agent, at the top: only what is beside one has a title to read.
-	const titled = !!settings || !!route.fresh || (!!talk && !chat);
+	const titled = !!settings || (!listing && (!!route.fresh || (!!talk && !chat)));
 	const start = {
 		spaces: list.spaces,
 		agents: team.agents,
@@ -245,8 +246,25 @@ export function App() {
 			open(toChat ? { agent: withAgent } : { talk: conversation });
 		},
 	};
+	const heads = (
+		<div className={titled ? look.titled : "unseen"}>
+			{titled && (
+				<IconButton
+					icon="back"
+					label={say.back}
+					className={look.back ?? ""}
+					// Where the list stands beside the page, back leaves settings; where not, it goes to the list first.
+					onClick={() => (settings ? (settings.page ? history.back() : closeSettings()) : close())}
+				/>
+			)}
+			<h1 ref={heading} tabIndex={-1}>
+				{title}
+			</h1>
+			{settings && <IconButton icon="close" label={say.close} className={look.close ?? ""} onClick={closeSettings} />}
+		</div>
+	);
 	return (
-		<div className={look.app} data-jobs={jobs && !settings ? "" : undefined} data-settings={settings ? "" : undefined}>
+		<div className={look.app} data-jobs={listing ? "" : undefined} data-settings={settings ? "" : undefined}>
 			<header>
 				<div className={look.header}>
 					<Top
@@ -302,25 +320,9 @@ export function App() {
 				</div>
 			</header>
 			<div className={settings ? look.sheet : look.columns}>
-				<div className={titled ? look.title : "unseen"}>
-					{titled && (
-						<IconButton
-							icon="back"
-							label={say.back}
-							className={look.back ?? ""}
-							// Where the list stands beside the page, back leaves settings; where not, it goes to the list first.
-							onClick={() => (settings ? (settings.page ? history.back() : closeSettings()) : close())}
-						/>
-					)}
-					<h1 ref={heading} tabIndex={-1}>
-						{title}
-					</h1>
-					{settings && (
-						<IconButton icon="close" label={say.close} className={look.close ?? ""} onClick={closeSettings} />
-					)}
-				</div>
 				{settings ? (
 					<main className={look.stage}>
+						{heads}
 						<Settings page={settings.page} onPage={openPage} list={list} drafts={drafted.size} standing={standing} />
 					</main>
 				) : (
@@ -337,6 +339,7 @@ export function App() {
 							onRewrite={rewriteAsNew}
 						/>
 						<main className={look.stage} data-talk={talk}>
+							{heads}
 							{talk ? (
 								<Talk
 									key={talk}
