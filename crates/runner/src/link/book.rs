@@ -216,9 +216,8 @@ impl Book {
 
     /// Whole or not at all: the runner can be stopped at any moment.
     pub fn write(&self, folder: &Path, name: Uuid) -> io::Result<()> {
-        let beside = folder.join(format!("{name}.new"));
-        std::fs::write(&beside, serde_json::to_vec(self)?)?;
-        std::fs::rename(beside, folder.join(format!("{name}.json")))
+        let file = folder.join(format!("{name}.json"));
+        vera_omp::leftovers::keep(&file, &serde_json::to_vec(self)?)
     }
 }
 
