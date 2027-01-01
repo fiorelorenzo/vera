@@ -365,7 +365,13 @@ export function App() {
 								</div>
 							) : (
 								<>
-									<Today list={list} agents={team.agents} onOpen={(id) => open({ talk: id })} onUnsent={openJobs} />
+									<Today
+										list={list}
+										agents={team.agents}
+										connection={connection}
+										onOpen={(id) => open({ talk: id })}
+										onUnsent={openJobs}
+									/>
 									<Start {...start} />
 								</>
 							)}

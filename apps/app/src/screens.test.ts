@@ -125,6 +125,9 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 		go: (page) => openTalk(page, "Visita al cantiere"),
 	},
 	"in-use": { seed: { fails: { watch_list: "in_use", watch_connection: "in_use", drafts: "in_use" } } },
+	"today-asking": {
+		seed: { state: atWork([], beside(), { work: { c2: [permission("m4", "r9")] }, standing: { c2: beside() } }) },
+	},
 	"agent-working": {
 		seed: {
 			state: atWork(

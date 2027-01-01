@@ -316,3 +316,22 @@ test("a conversation of ten thousand steps draws only a few of them", async () =
 	await page.waitForFunction(() => document.querySelectorAll('[data-after="t599"] li').length === 100);
 	await page.done();
 }, 90_000);
+
+test("what an agent waits for is answered on Today, in its own conversation", async () => {
+	const page = await open({
+		state: atWork([], beside(), {
+			work: { c2: [permission("m4", "r9")] },
+			standing: { c2: beside() },
+		}),
+	});
+	await has(page, "Una richiesta per te");
+	await has(page, "Ada vuole eseguire un comando");
+	const yes = "main [data-request] footer button:last-of-type";
+	await page.waitForFunction((yes) => !document.querySelector(yes)?.hasAttribute("aria-disabled"), {}, yes);
+	// A card takes a press once it has been still.
+	await sleep(700);
+	await page.click(yes);
+	await page.waitForFunction(() => window.core.calls.some(([name]) => name === "decide"));
+	expect(await calls(page, "decide")).toEqual([{ conversation: "c2", request: "r9", decision: "allow" }]);
+	await page.done();
+}, 30_000);

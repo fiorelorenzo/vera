@@ -1,23 +1,17 @@
 import {
 	type Agent,
-	answer,
 	type Computer,
 	type Connection,
 	type ConversationId,
-	decide,
 	dismiss,
-	dismissQuestion,
 	type Limits,
 	type Listed,
 	type Message,
 	openLink,
-	openStep,
 	queue,
-	type RequestId,
 	type Returned,
 	say as send,
 	sendNow,
-	stopRunning,
 	stop as stopWork,
 	takeBack,
 	type Work,
@@ -26,12 +20,10 @@ import {
 	watchWork,
 } from "@vera/client";
 import {
-	type Actions,
 	asking,
 	Behind,
 	ComputerLines,
 	FACES,
-	type Live,
 	LiveContext,
 	type Marked,
 	marksOf,
@@ -42,12 +34,12 @@ import {
 	StatusContext,
 	standingOf,
 	Thread,
-	tasksOf,
 } from "@vera/conversation";
 import { announce, Button, EmptyState, IconButton, Notice, useWords, words } from "@vera/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Composer } from "./Composer";
 import type { Drafts } from "./drafts";
+import { NO_STATE, useLive } from "./live";
 import look from "./Talk.module.css";
 
 const all = words({
@@ -128,19 +120,6 @@ const all = words({
 		answered: "It already had an answer.",
 	},
 });
-
-const NO_STATE: WorkState = {
-	pending: [],
-	never_read: [],
-	aside: [],
-	behind: [],
-	now: null,
-	sending: [],
-	refused: [],
-};
-
-/** An agent that is no longer in the team. */
-const NOBODY: Agent["look"] = { colour: "sand", shape: "circle", eyes: "two" };
 
 /** Ctrl and the full stop, or Command on a Mac, as the systems stop what runs. */
 const STOP_KEYS = "Control+. Meta+.";
@@ -348,38 +327,14 @@ export function Talk({
 	const handlers = useRef({ letGo, sendNow: (message: Message) => act(sendNow(id, message.id)) });
 	handlers.current = { letGo, sendNow: (message) => act(sendNow(id, message.id)) };
 
-	const actions: Actions = useMemo(
-		() => ({
-			decide: (request, decision) => decide(id, request, decision),
-			answer: (request, replies) => answer(id, request, replies),
-			leave: (request) => dismissQuestion(id, request),
-			openStep: (step) => openStep(id, step),
-			stopRunning: (running) => stopRunning(id, running),
-		}),
-		[id],
-	);
-	const tasks = useMemo(() => tasksOf(work), [work]);
-	const live: Live = useMemo(
-		() => ({
-			actions,
-			agent: agent?.name ?? say.agent,
-			look: agent?.look ?? NOBODY,
-			offline,
-			computer: state.now?.computer?.name,
-			sending: going.requests,
-			refused: new Map(
-				state.refused.flatMap(({ send }): [RequestId, string][] =>
-					send.do === "decide" || send.do === "answer" || send.do === "dismiss" ? [[send.request, send.action]] : [],
-				),
-			),
-			yours,
-			helpers: state.now?.helpers ?? [],
-			tasks,
-			behind: state.behind,
-			stopping: going.running,
-		}),
-		[actions, agent, say, offline, state, going, tasks, yours],
-	);
+	const live = useLive(id, {
+		name: agent?.name ?? say.agent,
+		look: agent?.look,
+		work,
+		state,
+		offline,
+		yours,
+	});
 	const standing = standingOf(work, state, working);
 	const waitingSteps = work
 		.flatMap((one) => (one.did === "request" && !one.closed && one.ask.kind === "permission" ? [one.ask.step] : []))

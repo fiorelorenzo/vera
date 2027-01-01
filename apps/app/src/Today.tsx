@@ -1,5 +1,6 @@
-import type { Agent, ConversationId, Listed, Listing } from "@vera/client";
+import type { Agent, Connection, ConversationId, Listed, Listing } from "@vera/client";
 import { Button, Face, List, plural, Row, useWords, words } from "@vera/ui";
+import { Asked } from "./Asked";
 import { FACE } from "./Jobs";
 import look from "./Today.module.css";
 
@@ -13,6 +14,7 @@ const all = words({
 		failed: "Non riuscito",
 		finished: "Finiti oggi",
 		done: "Completato",
+		agent: "Agente",
 		unsent: "Non inviati",
 		show: "Mostra",
 	},
@@ -25,6 +27,7 @@ const all = words({
 		failed: "Failed",
 		finished: "Finished today",
 		done: "Done",
+		agent: "Agent",
 		unsent: "Not sent",
 		show: "Show",
 	},
@@ -37,11 +40,13 @@ const all = words({
 export function Today({
 	list,
 	agents,
+	connection,
 	onOpen,
 	onUnsent,
 }: {
 	list: Listing;
 	agents: readonly Agent[];
+	connection: Connection;
 	onOpen(conversation: ConversationId): void;
 	/** Shows what was refused with its conversation, where there is no room for it beside. */
 	onUnsent(): void;
@@ -86,7 +91,20 @@ export function Today({
 						<Button onClick={onUnsent}>{say.show}</Button>
 					</p>
 				)}
-				{asks.length > 0 && <List label={say.asks}>{asks.map(row)}</List>}
+				{asks[0] && (
+					// The first is answered here, one thing closed after the other: the rest wait in line.
+					<div className={look.first}>
+						<List label={say.asks}>{row(asks[0])}</List>
+						<Asked
+							key={asks[0].id}
+							talk={asks[0]}
+							agent={agents.find((one) => one.id === asks[0]?.agent) ?? asks[0].worker ?? undefined}
+							name={say.agent}
+							connection={connection}
+						/>
+					</div>
+				)}
+				{asks.length > 1 && <List label={say.asks}>{asks.slice(1).map(row)}</List>}
 				{section(say.again, again)}
 				{section(say.finished, finished)}
 				{asks.length + again.length + finished.length === 0 && (
