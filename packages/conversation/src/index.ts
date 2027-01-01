@@ -9,6 +9,7 @@ export { Request } from "./Request";
 export { Behind, ComputerLines, NowLine, Unprotected } from "./Standing";
 export { default as shapes } from "./shapes.json";
 export { asking, FACES, marksOf, onWay, type Standing, standingOf, tasksOf } from "./state";
+export { useStill } from "./still";
 export { Thread } from "./Thread";
 export { sentence, toolWords } from "./tools";
 export { named, Segment, segments } from "./Work";

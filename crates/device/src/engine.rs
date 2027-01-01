@@ -50,6 +50,11 @@ pub(crate) enum Command {
         bool,
         oneshot::Sender<Result<MessageId, Error>>,
     ),
+    Retry(
+        ConversationId,
+        String,
+        oneshot::Sender<Result<MessageId, Error>>,
+    ),
     Dismiss(Asked, oneshot::Sender<Result<(), Error>>),
     Drafts(oneshot::Sender<Result<Vec<Draft>, Error>>),
     SetDraft(Draft, oneshot::Sender<Result<(), Error>>),
@@ -310,6 +315,9 @@ impl Engine {
             Command::Say(conversation, text, field, later, reply) => {
                 drop(reply.send(self.say(conversation, text, field, later)));
             }
+            Command::Retry(conversation, text, reply) => {
+                drop(reply.send(self.leave(conversation, text, None, false)));
+            }
             Command::Dismiss(asked, reply) => drop(reply.send(self.dismiss(asked))),
             Command::Drafts(reply) => drop(reply.send(self.store.drafts())),
             Command::SetDraft(draft, reply) => drop(reply.send(self.set_draft(draft))),
@@ -544,6 +552,17 @@ impl Engine {
         field: Option<ConversationId>,
         later: bool,
     ) -> Result<MessageId, Error> {
+        self.leave(conversation, text, Some(emptied(field)), later)
+    }
+
+    /// Puts a message in the queue, and empties what it was written in where it was written at all.
+    fn leave(
+        &mut self,
+        conversation: ConversationId,
+        text: String,
+        written: Option<Draft>,
+        later: bool,
+    ) -> Result<MessageId, Error> {
         if text.len() > LONGEST_MESSAGE {
             return Err(Error::TooLong);
         }
@@ -564,7 +583,7 @@ impl Engine {
             },
         };
         // Together, so that a stop in between cannot leave the text both waiting to leave and in its field.
-        self.enqueue(send, Some(emptied(field)))?;
+        self.enqueue(send, written)?;
         Ok(message)
     }
 

@@ -47,6 +47,10 @@
 	.jobs span {
 		display: none;
 	}
+	/* No room for it on the line: it is in the person's menu. */
+	.find {
+		display: none;
+	}
 }
 .me {
 	display: grid;
@@ -60,6 +64,10 @@
 	font-weight: var(--weight-strong);
 	color: var(--surface);
 	cursor: pointer;
+}
+/* The edge fades while something is below it. */
+.bar[data-more] {
+	mask-image: linear-gradient(to bottom, var(--ink) calc(100% - var(--space-8)), transparent);
 }
 /* Notices never push the field off the screen: past a share of what is seen, they scroll. */
 .bar:not(:empty) {

@@ -82,15 +82,17 @@ export function Start({
 	const say = useWords(all);
 	const [chosen, setChosen] = useState<SpaceId>();
 	const [who, setWho] = useState<AgentId>();
-	const own = spaces.find((s) => s.kind === "personal") ?? spaces[0];
-	// A job goes where the person chooses. A chat is where its agent is: the agent's space, or one's own.
-	const picked = spaces.find((s) => s.id === (fixed?.space ?? chosen)) ?? own;
-	// One's own agents, and those of the space the job is in.
-	const usable = job ? agents.filter((one) => one.space === null || one.space === picked?.id) : agents;
 	// One field for every place that starts something: words written for one agent stay theirs, and on show, wherever
 	// the field is seen next.
 	const text = useSyncExternalStore(drafts.subscribe, () => drafts.read(null));
 	const [owner, setOwner] = useState(() => (drafts.read(null) ? localStorage.getItem(FOR) : null));
+	const own = spaces.find((s) => s.kind === "personal") ?? spaces[0];
+	// A job goes where the person chooses, and until they do where the one the words are for works. A chat is where
+	// its agent is: the agent's space, or one's own.
+	const spoken = agents.find((one) => one.id === owner)?.space;
+	const picked = spaces.find((s) => s.id === (fixed?.space ?? chosen ?? spoken)) ?? own;
+	// One's own agents, and those of the space the job is in.
+	const usable = job ? agents.filter((one) => one.space === null || one.space === picked?.id) : agents;
 	const meant = fixed ?? usable.find((one) => one.id === who) ?? usable[0];
 	if (!text && owner) setOwner(null);
 	if (text && !owner && meant) setOwner(meant.id);
@@ -175,7 +177,9 @@ export function Start({
 						if (pending) await setFolder(conversation, pending);
 						await send(conversation, text, null);
 					} else {
-						conversation = await begin(drafts, space.id, limits.title, text, agent?.id, origin, pending);
+						// A job comes from the chat it was asked from only if it goes to that chat's agent.
+						const from = agent && agent.id === fixed?.id ? origin : undefined;
+						conversation = await begin(drafts, space.id, limits.title, text, agent?.id, from, pending);
 					}
 					setWanted(undefined);
 					onStarted(conversation, agent?.id);

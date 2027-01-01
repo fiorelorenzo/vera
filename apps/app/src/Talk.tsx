@@ -10,6 +10,7 @@ import {
 	openLink,
 	queue,
 	type Returned,
+	retry,
 	type SpaceId,
 	say as send,
 	sendNow,
@@ -44,6 +45,7 @@ import { announce, Button, EmptyState, IconButton, Notice, useWords, words } fro
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Composer } from "./Composer";
 import type { Drafts } from "./drafts";
+import { Failed } from "./Failed";
 import { FolderButton, FolderChip, type Folders } from "./Folder";
 import { folderChoices, same } from "./folders";
 import { NO_STATE, useLive } from "./live";
@@ -384,6 +386,16 @@ export function Talk({
 			{catching && <p className={look.quiet}>{fetching}</p>}
 			{/* While it waits for the person the card says so, not what it was doing. */}
 			{!gone && agent && standing === "working" && <NowLine agent={agent} state={FACES[standing]} now={state.now} />}
+			{/* Not while something written here is still to leave: it may already be asking. */}
+			{!gone && yours && listed?.stands === "failed" && !listed.unsent && !returned.length && (
+				<Failed
+					key={work.findLast((one) => one.did === "turn")?.n}
+					conversation={id}
+					agent={agent}
+					work={work}
+					onRetry={(text) => retry(id, text).then(() => setSent((n) => n + 1))}
+				/>
+			)}
 			{returned.map((back) => (
 				<Refused
 					key={back.asked.kind === "message" ? back.asked.message : back.conversation}

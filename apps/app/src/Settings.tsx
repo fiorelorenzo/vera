@@ -48,6 +48,12 @@ const ICONS: Record<SettingsPage, IconName> = {
 	permissions: "shield",
 };
 
+/** The pages of settings, each with its name and the other words it is found by. */
+export function useSettingsPages() {
+	const say = useWords(all);
+	return PAGES.map((id) => ({ id, name: say[id], more: say[`${id}More`], icon: ICONS[id] }));
+}
+
 /** One place for settings: the list of pages beside the page where there is room, one at a time where there is not. */
 export function Settings({
 	page,
