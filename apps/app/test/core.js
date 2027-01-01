@@ -143,9 +143,12 @@
 		async invoke(command, args = {}) {
 			calls.push([command, args]);
 			if (seed.silent?.includes(command)) return new Promise(() => {});
-			if (seed.fails?.[command]) throw seed.fails[command];
-			const answer = commands[command](args);
 			const wait = seed.slow?.[command];
+			if (seed.fails?.[command]) {
+				if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+				throw seed.fails[command];
+			}
+			const answer = commands[command](args);
 			if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
 			return answer;
 		},

@@ -41,8 +41,11 @@ export class Drafts {
 		return this.failed.has(field);
 	}
 
+	/** While a field is being sent from, what is written in it is handed to the core once that is over. */
 	write(field: Field, text: string): Promise<void> {
 		this.hold(field, text);
+		// Until then the core holds the words on their way, which would be lost if this took their place.
+		if (this.sending.has(field)) return Promise.resolve();
 		return setDraft(field, text).then(
 			() => this.mark(field, false),
 			(problem) => {
@@ -54,22 +57,26 @@ export class Drafts {
 	}
 
 	/**
-	 * Sends what is in a field, unless it is already on its way. `action` resolves once the words are safe in the core;
-	 * what was written meanwhile stays.
+	 * Sends what is in a field, unless a send from it is already on its way. The words leave the field at the press, so
+	 * that what is typed next starts from nothing, and come back, under it, only if they could not be kept. `action`
+	 * resolves once they are safe in the core.
 	 */
 	async send(field: Field, action: (text: string) => Promise<void>): Promise<void> {
 		if (this.sending.has(field)) return;
 		const text = this.read(field);
 		this.sending.add(field);
-		this.tell();
+		this.hold(field, "");
 		try {
 			await action(text);
-			const now = this.read(field);
-			// What cannot be saved of the rest is said under the field.
-			if (now.startsWith(text)) await this.write(field, now.slice(text.length)).catch(() => {});
+		} catch (problem) {
+			const since = this.read(field);
+			this.hold(field, since ? `${since}\n${text}` : text);
+			throw problem;
 		} finally {
 			this.sending.delete(field);
 			this.tell();
+			// What cannot be saved of it is said under the field.
+			await this.write(field, this.read(field)).catch(() => {});
 		}
 	}
 

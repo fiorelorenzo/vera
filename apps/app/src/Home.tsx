@@ -68,7 +68,7 @@ export function Home({
 					disabled={!space}
 					focus={focus}
 					onSend={async (text) => {
-						if (!space) return;
+						if (!space) throw new Error("there is no space to start in");
 						// A conversation is private until its owner opens it.
 						const conversation = await start(space.id, nameOf(text, limits.title), "private");
 						// The conversation is there also when the message was not saved: the text goes with it, to be sent

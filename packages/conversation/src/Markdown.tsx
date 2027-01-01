@@ -68,9 +68,13 @@ const decode = (text: string) =>
 const MOST_NODES = 20_000;
 const LONGEST_DRAWN = 100_000;
 const MOST_DEPTH = 100;
+/** Each item of a list is a few elements, and the lexer takes seconds over many thousands before they are counted. */
+const MOST_ITEMS = 5000;
 const MOST_MARKS = 20_000;
-/** Marks are paired within one piece of running text, at a cost that grows with their square. */
+/* Marks are paired within one piece of running text, and a word is looked through from each of its letters: both cost
+   their square. A word of four thousand letters is as far as the second goes. */
 const MOST_PAIRING = 4_000_000;
+const MOST_WORDS = 16_000_000;
 
 /**
  * Seen before the lexer, which would already have built it all: how deep lists and quotes go, and how many cells the
@@ -81,10 +85,12 @@ function tooMuchToHold(text: string): boolean {
 	if (text.length > LONGEST_DRAWN) return true;
 	let columns = 0;
 	let cells = 0;
+	let items = 0;
 	for (const line of text.split(/\r\n|\r|\n/)) {
 		const indent = /^[ \t]*/.exec(line)?.[0].length ?? 0;
 		const markers = /^(?:[ \t]*(?:>|[-*+][ \t]|\d{1,9}[.)][ \t]))*/.exec(line)?.[0] ?? "";
 		if (indent / 2 + (markers.match(/>|[-*+](?=[ \t])|[.)]/g)?.length ?? 0) > MOST_DEPTH) return true;
+		if (/[-*+.)][ \t]$/.test(markers) && ++items > MOST_ITEMS) return true;
 		// What could be the line under the head of a table, which says how many columns every row below gets.
 		if (/^[\s>|:*+\-\d.)]*$/.test(line) && line.includes("-") && line.includes("|"))
 			columns = Math.max(columns, line.split("|").length);
@@ -95,18 +101,21 @@ function tooMuchToHold(text: string): boolean {
 	return false;
 }
 
-/** Whether pairing the marks of the running text would take too long, asked of the lexer's own blocks. */
+/** Whether reading the running text would take too long, asked of the lexer's own blocks. */
 function tooMuchToPair(text: string): boolean {
 	let marks = 0;
 	let pairing = 0;
+	let words = 0;
 	const look = (running: string) => {
 		const found = running.match(/[*_~[\]<`!]/g)?.length ?? 0;
 		marks += found;
 		pairing += found * found;
+		for (const word of running.match(/\S{100,}/g) ?? []) words += word.length * word.length;
 	};
+	const over = () => marks > MOST_MARKS || pairing > MOST_PAIRING || words > MOST_WORDS;
 	const walk = (tokens: readonly Token[]) => {
 		for (const token of tokens) {
-			if (marks > MOST_MARKS || pairing > MOST_PAIRING) return;
+			if (over()) return;
 			// Code and tags are taken as they are.
 			if (token.type === "code" || token.type === "html") continue;
 			if (token.type === "list") walk((token as Tokens.List).items);
@@ -122,7 +131,7 @@ function tooMuchToPair(text: string): boolean {
 		}
 	};
 	walk(new marked.Lexer().blockTokens(text.replace(/\r\n|\r/g, "\n")));
-	return marks > MOST_MARKS || pairing > MOST_PAIRING;
+	return over();
 }
 
 /** How many elements the pieces would make, counted until it is too many. */
@@ -195,6 +204,32 @@ function Copy({ text }: { text: string }) {
 }
 
 /** A text too much to format: as it was written, with a way to take it elsewhere. */
+/** A screen reader's view of one box of text costs the square of its lines: twenty thousand of them take seconds. */
+const PART = 200;
+
+/** A text of many lines in blocks of a few hundred each, which look and are copied the same as one. */
+export function inParts(text: string): ReactNode {
+	const parts: string[] = [];
+	let from = 0;
+	let lines = 0;
+	for (let at = text.indexOf("\n"); at >= 0; at = text.indexOf("\n", at + 1)) {
+		// The end of a block stands for the line break. Not next to an empty line, which it would swallow.
+		if (++lines < PART || text[at - 1] === "\n") continue;
+		parts.push(text.slice(from, at));
+		from = at + 1;
+		lines = 0;
+	}
+	if (parts.length === 0) return text;
+	parts.push(text.slice(from));
+	return parts.map((part, at) => (
+		// The text only grows at the end, so the place of a block names it.
+		// biome-ignore lint/suspicious/noArrayIndexKey: see above
+		<span key={at} className={look.part}>
+			{part}
+		</span>
+	));
+}
+
 function Written({ text }: { text: string }) {
 	const say = useWords(all);
 	return (
@@ -202,7 +237,7 @@ function Written({ text }: { text: string }) {
 			<p>{say.tooMuch}</p>
 			<Copy text={text} />
 			{/* biome-ignore lint/a11y/noNoninteractiveTabindex: a part that scrolls has to be reached */}
-			<pre tabIndex={0}>{text}</pre>
+			<pre tabIndex={0}>{inParts(text)}</pre>
 		</div>
 	);
 }
@@ -369,7 +404,7 @@ function CodeBlock({ text, language }: { text: string; language: string | undefi
 			{/* Scrolls sideways alone, and the keys can scroll it. */}
 			{/* biome-ignore lint/a11y/noNoninteractiveTabindex: a part that scrolls has to be reached */}
 			<pre tabIndex={0}>
-				<code>{text}</code>
+				<code>{inParts(text)}</code>
 			</pre>
 		</figure>
 	);

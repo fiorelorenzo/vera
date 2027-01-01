@@ -1,7 +1,7 @@
 import type { Message, MessageId } from "@vera/client";
 import { Button, Face, type Look, useWords, words } from "@vera/ui";
 import { memo } from "react";
-import { Markdown } from "./Markdown";
+import { inParts, Markdown } from "./Markdown";
 import look from "./Messages.module.css";
 
 const all = words({
@@ -131,7 +131,7 @@ const Row = memo(
 			>
 				{!mine && face && first && <Face look={face} state={writing ? "working" : "ready"} />}
 				<span className="unseen">{mine ? say.you : agent}</span>
-				{mine ? <p>{message.text}</p> : <Markdown text={message.text} />}
+				{mine ? <p>{inParts(message.text)}</p> : <Markdown text={message.text} />}
 				{writing && <span className={look.writing} role="img" aria-label={say.writing} />}
 				{how !== "done" && how !== "writing" && (
 					<span className={look.ending}>

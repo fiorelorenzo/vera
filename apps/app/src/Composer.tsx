@@ -1,6 +1,6 @@
 import type { Limits } from "@vera/client";
 import { MessageField, plural, useWords, words } from "@vera/ui";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Drafts, Field } from "./drafts";
 
 const all = words({
@@ -57,7 +57,8 @@ export function Composer({
 	const unsaved = useSyncExternalStore(drafts.subscribe, () => drafts.unsaved(field));
 	const [notSent, setNotSent] = useState(false);
 	const area = useRef<HTMLTextAreaElement>(null);
-	useEffect(() => {
+	// In the same step that draws the field: a focus that comes later is lost to a person who is already typing.
+	useLayoutEffect(() => {
 		const node = area.current;
 		if (!focus || !node) return;
 		node.focus({ preventScroll: true });

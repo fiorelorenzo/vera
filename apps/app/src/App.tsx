@@ -10,7 +10,7 @@ import {
 	watchList,
 } from "@vera/client";
 import { Button, Icon, IconButton, useWords, words } from "@vera/ui";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import look from "./App.module.css";
 import { ConnectionBar } from "./ConnectionBar";
 import { Conversations, rowId } from "./Conversations";
@@ -122,7 +122,7 @@ export function App() {
 	// The focus follows: into a conversation, and back to its row.
 	const heading = useRef<HTMLHeadingElement>(null);
 	const before = useRef(talk);
-	useEffect(() => {
+	useLayoutEffect(() => {
 		if (talk === before.current) return;
 		if (talk) {
 			if (!keyboardAtHand()) heading.current?.focus();
