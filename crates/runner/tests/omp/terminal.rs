@@ -87,6 +87,29 @@ impl Chat {
 const DEVELOPER: AccountId = AccountId(uuid::Uuid::nil());
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_job_gets_the_name_and_the_email_of_the_person_and_nothing_else_of_their_git() {
+    let Some(world) = World::new().await else {
+        return;
+    };
+    let theirs = world.data.parent().unwrap().join("theirs");
+    std::fs::create_dir_all(&theirs).unwrap();
+    std::fs::write(
+        theirs.join(".gitconfig"),
+        "[user]\n\tname = Paolo Greco\n\temail = paolo@example.com\n[alias]\n\tCANARY = status\n",
+    )
+    .unwrap();
+    let environment: [(&str, &Path); 1] = [("HOME", &theirs)];
+    let mut chat = Chat::start(&world, ConversationId::new(), "bash", &environment);
+    chat.line("@@bash {\"command\":\"git var GIT_AUTHOR_IDENT > who.txt; git config --list >> who.txt; true\"}")
+        .await;
+    chat.until("— done").await;
+    chat.leave().await;
+    let who = std::fs::read_to_string(world.folder.join("who.txt")).unwrap();
+    assert!(who.starts_with("Paolo Greco <paolo@example.com>"), "{who}");
+    assert!(!who.to_lowercase().contains("canary"), "{who}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_runner_that_is_killed_leaves_nothing_and_goes_on_at_its_next_start() {
     let Some(world) = World::new().await else {
         return;
@@ -280,4 +303,42 @@ async fn nothing_of_the_persons_own_omp_is_in_a_session() {
     assert_eq!(tools, ["read", "bash"]);
     assert_eq!(marks(&theirs), Vec::<String>::new());
     assert_eq!(marks(world.data.parent().unwrap()), Vec::<String>::new());
+}
+
+/// A job with no wall runs as the person who runs the runner: it does not read there what the runner was started with,
+/// nor what it holds open. macOS has no `/proc`, and a wall there hides other processes.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn what_the_runner_holds_is_not_read_in_proc() {
+    let Some(world) = World::new().await else {
+        return;
+    };
+    let secret = Path::new("THE-TOKEN-OF-THE-COMPUTER");
+    // The try works on a program that does nothing about it.
+    let plain = Command::new("sleep")
+        .arg("30")
+        .env("VERA_SECRET", secret)
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let environment = |pid: u32| std::fs::read(format!("/proc/{pid}/environ"));
+    // Empty until the program has taken the place of its copy of this one.
+    let pid = plain.id().unwrap();
+    eventually("the environment of another program was not read", || {
+        environment(pid).is_ok_and(|read| String::from_utf8_lossy(&read).contains("THE-TOKEN"))
+    })
+    .await;
+    let mut chat = Chat::start(
+        &world,
+        ConversationId::new(),
+        "bash",
+        &[("VERA_SECRET", secret)],
+    );
+    chat.line("@@say hi").await;
+    chat.until("hi").await;
+    let pid = chat.child.id().unwrap();
+    let refused = |e: std::io::Error| e.kind() == std::io::ErrorKind::PermissionDenied;
+    assert!(environment(pid).is_err_and(refused));
+    assert!(std::fs::read_dir(format!("/proc/{pid}/fd")).is_err_and(refused));
+    chat.leave().await;
 }

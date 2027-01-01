@@ -28,6 +28,11 @@ pub enum Event {
     Permission(Permission),
     /// The agent waits for an answer.
     Question(Question),
+    /// A tool wants to reach outside what the job was given. Answered as a permission is, and for this call only.
+    Outside(Outside),
+    /// Part of the folder of the job could not be moved or looked at: the job is stopped, and the person is to look
+    /// there before using git in it.
+    Unchecked(Vec<Unchecked>),
     /// Nothing waits for the permission or the answer of this id any more.
     Withdrawn(String),
     /// The messages not read yet: the ones that enter the work, and the ones that wait their turn.
@@ -41,10 +46,61 @@ pub enum Event {
         error: bool,
         text: String,
     },
+    /// What the job has done that the person has to know before taking it. It comes before the end of the turn.
+    Returned(Returned),
     /// The turn is over, and nothing will start it again by itself.
     Settled(Turn),
     /// The process is gone. `None` when it was asked to.
     Closed(Option<String>),
+}
+
+/// What a turn left for the person to look at.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Returned {
+    /// The branch of their repository that now holds the commits of the job, and the last of them: none for a job in
+    /// place.
+    pub branch: Option<String>,
+    pub commit: Option<String>,
+    /// What the job changed that the person, their editor or their tools may run later: to look at before the work is
+    /// accepted. Every git folder that appeared in a folder worked in place is here, also once it was moved aside.
+    pub run_later: Vec<Later>,
+}
+
+/// What a tool wants to reach outside the folder and the addresses of its job.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Outside {
+    pub id: String,
+    pub tool: String,
+    /// Paths and addresses, as the tool was given them.
+    pub reaches: Vec<String>,
+}
+
+/// A place in the folder of a job that the runner could not check.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Unchecked {
+    pub path: String,
+    pub why: Why,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "why", content = "error", rename_all = "snake_case")]
+pub enum Why {
+    /// Another folder is at the path of the job's: nothing in it was touched.
+    Replaced,
+    TooDeep,
+    /// The system refused, in its words.
+    Failed(String),
+}
+
+/// Something that may run later.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Later {
+    /// As it is, or was, in the folder of the job or in the repository.
+    pub path: String,
+    /// When it was made or last changed, in seconds since 1970.
+    pub at: u64,
+    /// The name it has now beside where it was, when the runner moved it out of git's sight.
+    pub aside: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

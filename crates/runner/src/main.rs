@@ -20,18 +20,50 @@ enum Command {
     /// Says whether this computer can run agents.
     Check,
     /// For developers: one conversation in the terminal, to try the engine by hand. No interface for people.
-    Chat(chat::Chat),
+    Chat(Box<chat::Chat>),
+    /// Finishes the wall of a job from inside it, and runs what follows. The runner starts it.
+    #[cfg(target_os = "linux")]
+    #[command(hide = true)]
+    Inside {
+        #[arg(long)]
+        proxy: u16,
+        #[arg(long)]
+        forward: Vec<u16>,
+        #[arg(long, requires = "at")]
+        held: Option<String>,
+        #[arg(long, requires = "held")]
+        at: Option<std::path::PathBuf>,
+        #[arg(last = true)]
+        command: Vec<std::ffi::OsString>,
+    },
 }
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let arguments = Arguments::parse();
+    // What this program was started with and holds open is for nobody else: without a wall a job runs as the same user,
+    // and could read it in `/proc`.
+    #[cfg(target_os = "linux")]
+    if !matches!(arguments.command, Command::Inside { .. }) {
+        rustix::process::set_dumpable_behavior(rustix::process::DumpableBehavior::NotDumpable)?;
+    }
     match arguments.command {
         Command::Check => {
             vera_omp::check(&arguments.omp).await?;
             println!("ready: omp {}", vera_omp::VERSION);
         }
-        Command::Chat(chat) => chat::run(arguments.omp, chat).await?,
+        #[cfg(target_os = "linux")]
+        Command::Inside {
+            proxy,
+            forward,
+            held,
+            at,
+            command,
+        } => {
+            let held = held.as_deref().zip(at.as_deref());
+            std::process::exit(vera_runner::inside(proxy, &forward, held, &command).await?)
+        }
+        Command::Chat(chat) => chat::run(arguments.omp, *chat).await?,
     }
     Ok(())
 }

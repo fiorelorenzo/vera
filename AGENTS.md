@@ -26,6 +26,8 @@
 - `cargo test -p vera-server --test interop -- --ignored --nocapture` runs the app's core against real servers for ten minutes with cuts, stalls, restarts and removals. Run it after a change to how either side speaks; it needs `VERA_TEST_DATABASE`.
 - **The protocol is Rust.** Change `crates/protocol`, or a type the page reads in `crates/domain` or `crates/device`, run `pnpm types`, commit what it writes. `packages/client/src/generated` is never edited.
 - The omp the product runs is `vera_omp::VERSION`, exactly that one.
+- Every process of omp runs behind the wall of `crates/runner/src/wall*`, with everything it starts: what each system holds is the table in the docs of `vera-runner`. It opens what a job needs and forbids nothing by a list. Something a job turns out to need is opened there, with a try in `crates/runner/tests/omp/probe.py` that shows it opens no more. The runner works on what a job writes (its session, its cache, its copy of a repository and the bundle of its commits) as on something hostile: no link there is followed, and no git runs on the copy outside the wall. A test of the wall first shows that the try works outside, and `VERA_REQUIRE_WALL` makes a wall that cannot be made a failure.
+- No key of a model reaches a session: the runner's proxy holds it and the session gets a token of its own.
 - When that version changes, run `bun scripts/omp-settings.mjs` (by hand, with bun's own binary), compare with the data file of before (`cargo run -p vera-settings --example compare -- <before.json>`) and give the new settings their line in `crates/settings/data/classification.jsonl`. One without a line stays hidden.
 - Then go through omp's source again for every change a path undergoes between a tool's argument and the file or address it reaches, and bring the table `TRANSFORMATIONS` in `crates/runner/tests/omp/paths.rs` and the rule in `crates/omp/src/reach.ts` up to date.
 - That omp reads what the product writes is proved with the real binary: `OMP_BIN=<omp> cargo test -p vera-settings --test omp -- --ignored`, free.
@@ -37,7 +39,8 @@
 
 - `pnpm check` and `pnpm test` are what `ci` runs. `ci` is one required check: a pull request runs only the parts it changes, `main` runs all of them and builds the app on Linux, macOS and Windows.
 - `pnpm test` starts a Postgres in Docker. With `VERA_TEST_DATABASE` it uses that one, and each test makes and drops a database of its own.
-- The app's screens are tested in Chrome with the core stood in at `invoke` (`apps/app/test/core.js`). `VERA_PICTURES=<folder>` writes a picture of each, `VERA_MEASURE=1` measures the built app scrolling ten thousand events on a slowed processor.
+- The app's screens are tested in Chrome with the core stood in at `invoke` (`apps/app/test/core.js`). `VERA_PICTURES=<folder>` writes a picture of each, `VERA_MEASURE=1` measures the built app scrolling ten thousand events on a slowed processor, and `VERA_SLOW=<n>` runs them all with the processor n times slower.
+- On Linux the tests of the engine need `bubblewrap`, and on macOS nothing more. `-- --ignored what_the_wall_costs --nocapture` prints what the wall costs.
 - The tests of the engine drive the real omp with a scripted model and cost nothing: `VERA_OMP=<omp of vera_omp::VERSION> cargo test -p vera-runner`. Without `VERA_OMP` they do nothing, except in `ci`, where they fail. `vera-runner chat --data <folder>` tries the engine by hand.
 - The app is built with `pnpm --filter @vera/app tauri build --debug --no-bundle`. Built by `cargo` alone it opens an empty window, because it looks for the development server.
 - On a small machine set `CARGO_BUILD_JOBS`: the first build compiles about 500 crates.
