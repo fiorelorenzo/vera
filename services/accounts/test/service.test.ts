@@ -166,6 +166,12 @@ test("every other provider that takes a pasted code binds it with PKCE", () => {
 	expect(unbound).toEqual(["zai-coding-plan"]);
 });
 
+test("a credential that cannot be read is answered without a word about this machine", async () => {
+	const credential = { type: "api_key", key: "{not a document" };
+	const answer = await post("/usage", { provider: "deepseek", credential });
+	expect([answer.status, await answer.text()]).toEqual([502, '{"error":"provider_failed"}']);
+});
+
 test("an access with no way to renew it ends when the provider refuses it", async () => {
 	const done = (await connect("anthropic", "sara")).done!;
 	const credential = { ...done.credential, refresh: "" };
