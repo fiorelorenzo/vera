@@ -14,6 +14,8 @@ pnpm mac install
 
 It builds everything, installs it, opens the app and opens in the browser the invitation of your own account: make your passkey there, then press Sign in in the app. The app connects this computer with one yes, no code; then connect your Claude or ChatGPT plan in Models and accounts, and make your first agent.
 
+It needs Node 24, `pnpm`, `cargo` and the command line tools of Xcode, which it also looks for in the usual places when the shell has no profile, as over SSH. With `--yes --email you@example.com` it asks nothing, so somebody else, an agent too, can run it for you over SSH while you are signed in at the screen: the invitation opens there and is never printed. Run again, it finishes an install that stopped half way, or opens a new invitation while no account was made.
+
 |Command|What it does|
 |---|---|
 |`pnpm mac update`|Builds the sources as they are now (after a `git pull`), copies the data, and goes back to the version before if the new one does not start|

@@ -21,6 +21,14 @@ const POSTGRES = {
 	x64: ["x86_64", "f8918fbe747e0d79bda58ad8f8afcf23ac384b847ff3af18856f0825ba54b031"],
 };
 const HOME = os.homedir();
+/** The folders inside `folder`, named as versions, the newest first. */
+const newest = (folder) =>
+	fs.existsSync(folder)
+		? fs
+				.readdirSync(folder)
+				.sort((a, b) => b.localeCompare(a, "en", { numeric: true }))
+				.map((one) => path.join(folder, one))
+		: [];
 const UID = process.getuid();
 const DOMAIN = `gui/${UID}`;
 const AGENTS = path.join(HOME, "Library/LaunchAgents");
@@ -30,11 +38,25 @@ const GB = 1024 ** 3;
 const BUILD_NEEDS = 10 * GB;
 const LOW_DISK = 2 * GB;
 const MARKER = "updating.json";
+const NODE_MAJOR = 24;
+/** Where the programs of a developer are that a shell with no profile, as one over SSH, may not look in. */
+const PLACES = [
+	path.join(HOME, ".cargo/bin"),
+	...newest(path.join(HOME, ".nvm/versions/node")).map((one) => path.join(one, "bin")),
+	"/opt/homebrew/bin",
+	"/opt/homebrew/opt/node@24/bin",
+	"/usr/local/bin",
+	path.join(HOME, "Library/pnpm"),
+	path.join(HOME, ".volta/bin"),
+	path.join(HOME, ".local/share/mise/shims"),
+];
 
 const WORDS = {
 	it: {
 		notMac: "Questa installazione è per il Mac.",
-		need: (what, how) => `Serve ${what}: ${how}`,
+		need: (what, how) => `Serve ${what}, e non l'ho trovato nel PATH né nei posti soliti. ${how}`,
+		nobody: "Nessuno è entrato allo schermo di questo Mac: entra con il tuo utente, poi riprova.",
+		unasked: "Qui non c'è nessuno a cui chiedere: usa --yes e --email tu@example.com.",
 		disk: (free, need) => `Il disco è quasi pieno: liberi ${free} GB, ne servono ${need}.`,
 		port: (port) => `La porta ${port} è già usata da un altro programma: scegline un'altra con --port.`,
 		installed: "Vera è già installata: per aggiornarla usa `update`.",
@@ -49,6 +71,8 @@ const WORDS = {
 		postgres: "Preparo il database",
 		start: "Avvio i servizi",
 		invite: "Apro l'app e l'invito nel browser. Crea lì la tua passkey, poi nell'app premi Accedi.",
+		unopened: (file) =>
+			`L'invito è in ${file}, leggibile solo da te: aprilo sullo schermo di questo Mac con \`open "$(cat "${file}")"\`.`,
 		back: "Ci sono già i tuoi dati: apri l'app e accedi con la tua passkey.",
 		done: (programs) => `Fatto. Per stato, log e rimozione: "${programs}/vera" status | logs | remove`,
 		updating: "Aggiorno Vera",
@@ -72,7 +96,9 @@ const WORDS = {
 	},
 	en: {
 		notMac: "This install is for the Mac.",
-		need: (what, how) => `${what} is needed: ${how}`,
+		need: (what, how) => `${what} is needed, and is neither in PATH nor in the usual places. ${how}`,
+		nobody: "Nobody is signed in at the screen of this Mac: sign in with your user, then try again.",
+		unasked: "There is nobody to ask here: use --yes and --email you@example.com.",
 		disk: (free, need) => `The disk is almost full: ${free} GB free, ${need} needed.`,
 		port: (port) => `Port ${port} is used by another program: choose another with --port.`,
 		installed: "Vera is installed already: update it with `update`.",
@@ -88,6 +114,8 @@ const WORDS = {
 		start: "Starting the services",
 		invite:
 			"Opening the app and the invitation in the browser. Make your passkey there, then press Sign in in the app.",
+		unopened: (file) =>
+			`The invitation is in ${file}, readable by you alone: open it on the screen of this Mac with \`open "$(cat "${file}")"\`.`,
 		back: "Your data is here already: open the app and sign in with your passkey.",
 		done: (programs) => `Done. For status, logs and removal: "${programs}/vera" status | logs | remove`,
 		updating: "Updating Vera",
@@ -176,6 +204,8 @@ function config(options) {
 		),
 		lang: kept?.lang ?? language(),
 		installed: !!kept && !kept.removed,
+		// An install that stopped half way is finished by running it again.
+		unfinished: !!kept?.unfinished,
 	};
 }
 
@@ -429,10 +459,26 @@ async function startAll(cfg) {
 
 // ---- Building and laying out.
 
+/**
+ * The Node to run the installer with: this one, or a newer one found where they are usually kept. The shell of an SSH
+ * session often has an old one first.
+ */
+function node() {
+	const recent = (version) => Number(version.replace(/^v/, "").split(".")[0]) >= NODE_MAJOR;
+	if (recent(process.versions.node)) return process.execPath;
+	const places = [...(process.env.PATH ?? "").split(path.delimiter), ...PLACES];
+	return places
+		.map((folder) => path.join(folder, "node"))
+		.find((file) => {
+			const said = spawnSync(file, ["--version"], { encoding: "utf8" });
+			return said.status === 0 && recent(said.stdout);
+		});
+}
+
 function preflight(cfg) {
 	if (process.platform !== "darwin" || !["arm64", "x64"].includes(process.arch)) throw new Stop(say.notMac);
-	const major = Number(process.versions.node.split(".")[0]);
-	if (major < 24) throw new Stop(say.need("Node 24", "https://nodejs.org"));
+	// The services and the app are started in the session of the screen.
+	if (!ok("launchctl", ["print", DOMAIN])) throw new Stop(say.nobody);
 	const needs = [
 		["pnpm", ["--version"], "npm install -g pnpm"],
 		["cargo", ["--version"], "https://rustup.rs"],
@@ -549,6 +595,7 @@ log_min_messages = warning
 class Stop extends Error {}
 
 async function ask(question) {
+	if (!process.stdin.isTTY) throw new Stop(say.unasked);
 	const line = readline.createInterface({ input: process.stdin, output: process.stdout });
 	try {
 		return (await line.question(question)).trim();
@@ -559,9 +606,36 @@ async function ask(question) {
 
 // ---- The commands.
 
+/**
+ * Invites the first person, and opens the invitation on the screen. The link is a key to the account, so it is never
+ * printed: where it is not opened it is left in a file that only they can read.
+ */
+async function invite(cfg, options) {
+	const email = options.email ?? (await ask(say.email));
+	const link = out(path.join(cfg.programs, "bin/vera-server"), ["invite", "--link", "--email", email], {
+		env: { ...process.env, ...serverEnv(cfg) },
+	});
+	console.log(say.step(say.invite));
+	const file = path.join(cfg.data, "invitation.url");
+	if (!options["no-open"] && ok("open", [link])) return remove(file);
+	write(file, `${link}\n`);
+	console.log(say.unopened(file));
+}
+
+const nobodyYet = (cfg) => sql(cfg, "vera", "select count(*) from account") === "0";
+
 async function install(cfg, options) {
 	preflight(cfg);
-	if (cfg.installed) throw new Stop(say.installed);
+	if (cfg.installed && !cfg.unfinished) {
+		// Installed, and nobody made the account: run again, it invites again.
+		await startAll(cfg);
+		if (!nobodyYet(cfg)) throw new Stop(say.installed);
+		await invite(cfg, options);
+		console.log(say.done(cfg.programs));
+		return;
+	}
+	// What an install that stopped half way left running is its own, and holds its ports.
+	if (cfg.unfinished) await stopAll(cfg);
 	for (const port of Object.values(cfg.ports))
 		for (const host of ["127.0.0.1", "::1"]) if (!(await portFree(port, host))) throw new Stop(say.port(port));
 	console.log(say.plan(cfg.data, cfg.programs));
@@ -576,23 +650,17 @@ async function install(cfg, options) {
 	remove(cfg.programs);
 	fs.mkdirSync(path.dirname(cfg.programs), { recursive: true });
 	fs.renameSync(stage, cfg.programs);
-	keepConfig(cfg);
+	keepConfig(cfg, { unfinished: true });
 
 	console.log(say.step(say.postgres));
 	database(cfg);
 	scripts(cfg);
 	console.log(say.step(say.start));
 	await startAll(cfg);
+	keepConfig(cfg);
 
-	if (sql(cfg, "vera", "select count(*) from account") === "0") {
-		const email = options.email ?? (await ask(say.email));
-		const link = out(path.join(cfg.programs, "bin/vera-server"), ["invite", "--link", "--email", email], {
-			env: { ...process.env, ...serverEnv(cfg) },
-		});
-		console.log(say.step(say.invite));
-		if (options["no-open"]) console.log(link);
-		else run("open", [link]);
-	} else console.log(say.step(say.back));
+	if (nobodyYet(cfg)) await invite(cfg, options);
+	else console.log(say.step(say.back));
 	console.log(say.keychain);
 	console.log(say.done(cfg.programs));
 }
@@ -726,7 +794,8 @@ async function removeAll(cfg, options) {
 	process.chdir(HOME);
 	for (const folder of [cfg.programs, `${cfg.programs}.next`, `${cfg.programs}.previous`]) remove(folder);
 	if (keep) {
-		for (const what of ["runner", "app", "logs", "before-update", MARKER]) remove(path.join(cfg.data, what));
+		for (const what of ["runner", "app", "logs", "before-update", "invitation.url", MARKER])
+			remove(path.join(cfg.data, what));
 		keepConfig(cfg, { removed: true });
 	} else remove(cfg.data);
 	console.log(say.removed);
@@ -838,6 +907,19 @@ const HELP = `node scripts/mac/vera.mjs <command>
 `;
 
 async function main() {
+	const newer = node();
+	if (!newer) {
+		console.error(WORDS[language()].need(`Node ${NODE_MAJOR}`, "https://nodejs.org"));
+		process.exitCode = 1;
+		return;
+	}
+	if (newer !== process.execPath) {
+		const ran = spawnSync(newer, process.argv.slice(1), { stdio: "inherit" });
+		process.exitCode = ran.status ?? 1;
+		return;
+	}
+	// What the build runs by name is found, and `pnpm` runs with this Node.
+	process.env.PATH = [path.dirname(process.execPath), process.env.PATH, ...PLACES].filter(Boolean).join(path.delimiter);
 	const { values, positionals } = parseArgs({
 		allowPositionals: true,
 		options: {
