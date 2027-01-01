@@ -13,8 +13,8 @@ use vera_domain::conversation::{
 };
 use vera_protocol::{
     AccountId, ActionId, AgentId, Asked, Author, ConversationId, Ending, Event, FromDevice,
-    LONGEST_MESSAGE, LONGEST_TITLE, MessageId, Mode, Now, Piece, Reach, Refusal, RequestId, Space,
-    SpaceId, SpaceKind, Summary, ToDevice, VERSION, What,
+    JobFolder, LONGEST_MESSAGE, LONGEST_TITLE, MessageId, Mode, Now, Piece, Reach, Refusal,
+    RequestId, Space, SpaceId, SpaceKind, Summary, ToDevice, VERSION, What,
 };
 
 use crate::Error;
@@ -66,6 +66,7 @@ pub(crate) struct New {
     pub reach: Reach,
     pub agent: Option<AgentId>,
     pub origin: Option<ConversationId>,
+    pub folder: Option<JobFolder>,
 }
 
 /// Something the person does in a conversation besides writing: the action it becomes, once its id is chosen.
@@ -459,6 +460,7 @@ impl Engine {
             reach: Reach::Private,
             agent: Some(agent.id),
             origin: None,
+            folder: None,
         };
         // A start that was refused before makes way for this one. What was written then is still given back.
         let key = (id, id.0);
@@ -479,6 +481,7 @@ impl Engine {
             reach,
             agent,
             origin,
+            folder,
         } = new;
         if title.chars().count() > LONGEST_TITLE {
             return Err(Error::TooLong);
@@ -499,6 +502,7 @@ impl Engine {
             mode: Mode::default(),
             chat,
             origin,
+            folder: folder.clone(),
             unseen: None,
             yours: true,
             worker: None,
@@ -512,6 +516,7 @@ impl Engine {
                 agent,
                 chat,
                 origin,
+                folder,
             },
             at,
             taken: None,

@@ -24,14 +24,17 @@ import look from "./App.module.css";
 import { writeAsNew } from "./actions";
 import { ConnectionBar } from "./ConnectionBar";
 import { Drafts, type Field } from "./drafts";
+import { useFirstUse } from "./FirstUse";
 import { chatsOf } from "./frame";
 import { Jobs, rowId } from "./Jobs";
+import { NewAgent } from "./NewAgent";
 import { Warnings } from "./Recovery";
 import { useRoute } from "./route";
 import { Settings } from "./Settings";
 import { Start } from "./Start";
 import { ANSWER_MS, reason, Stopped, type Why } from "./Stopped";
 import { Talk } from "./Talk";
+import { useThisComputer } from "./ThisComputer";
 import { Today } from "./Today";
 import { Top } from "./Top";
 
@@ -40,6 +43,7 @@ const all = words({
 		back: "Indietro",
 		close: "Chiudi",
 		job: "Nuovo lavoro",
+		agent: "Nuovo agente",
 		jobs: "Lavori",
 		conversation: "Conversazione",
 		you: "Il tuo menu",
@@ -50,6 +54,7 @@ const all = words({
 		back: "Back",
 		close: "Close",
 		job: "New job",
+		agent: "New agent",
 		jobs: "Jobs",
 		conversation: "Conversation",
 		you: "Your menu",
@@ -81,6 +86,15 @@ export function App() {
 	const [me, setMe] = useState<Account>();
 	const route = useRoute();
 	const { settings, jobs, open, close, openJobs, openSettings, openPage, openModels, closeSettings } = route;
+	const computer = useThisComputer(team.computers);
+	const newAgent = useCallback(() => open({ making: true }), [open]);
+	const firstUse = useFirstUse({
+		computer,
+		computers: team.computers,
+		agents: team.agents,
+		onModels: openModels,
+		onNewAgent: newAgent,
+	});
 
 	useEffect(() => {
 		let live = true;
@@ -146,7 +160,7 @@ export function App() {
 	const agent = team.agents.find((one) => one.id === listed?.agent) ?? listed?.worker ?? undefined;
 	const isChat = !!listed?.chat;
 	/** What is in view, for the focus to follow. */
-	const view = route.talk ?? (route.fresh ? "new" : (asked?.id ?? null));
+	const view = route.talk ?? (route.fresh ? "new" : route.making ? "agent" : (asked?.id ?? null));
 	const openTalk = useCallback((id: ConversationId) => open({ talk: id }), [open]);
 	// A job asked from a chat remembers it.
 	const from = isChat ? talk : undefined;
@@ -271,9 +285,11 @@ export function App() {
 					((listed?.chat ? agent?.name : listed?.title) ?? say.conversation)
 				: route.fresh
 					? say.job
-					: (asked?.name ?? "Vera");
+					: route.making
+						? say.agent
+						: (asked?.name ?? "Vera");
 	// A chat is named by its agent, at the top: only what is beside one has a title to read.
-	const titled = !!settings || (!listing && (!!route.fresh || (!!talk && !isChat)));
+	const titled = !!settings || (!listing && (!!route.fresh || !!route.making || (!!talk && !isChat)));
 	const start = {
 		spaces: list.spaces,
 		agents: team.agents,
@@ -311,9 +327,10 @@ export function App() {
 					<Top
 						agents={team.agents}
 						list={list}
-						current={settings ? undefined : view ? (agent?.id ?? asked?.id) : "today"}
+						current={settings ? undefined : route.making ? "new" : view ? (agent?.id ?? asked?.id) : "today"}
 						onToday={close}
 						onAgent={(id) => open({ agent: id })}
+						onNewAgent={newAgent}
 					/>
 					<div className={look.right}>
 						{!settings && (
@@ -377,6 +394,7 @@ export function App() {
 							list={list}
 							drafts={drafted.size}
 							standing={standing}
+							computer={computer}
 						/>
 					</main>
 				) : (
@@ -410,9 +428,19 @@ export function App() {
 									onRewriteAsNew={rewriteAsNew}
 									onModels={openModels}
 								/>
+							) : route.making ? (
+								// Its chat takes the place of the form, and back goes to where it was asked.
+								<NewAgent onMade={(made) => open({ agent: made })} />
 							) : route.fresh ? (
 								<div className={look.start}>
-									<Start {...start} key={`job-${asked?.id}`} fixed={asked} origin={route.origin} job />
+									<Start
+										{...start}
+										key={`job-${asked?.id}`}
+										fixed={asked}
+										origin={route.origin}
+										folders={{ computers: team.computers, jobs: list.conversations, here: computer }}
+										job
+									/>
 								</div>
 							) : asked ? (
 								// The chat is on its way. Where it could not be made, the field still takes the words.
@@ -430,6 +458,7 @@ export function App() {
 										onOpen={(id) => open({ talk: id })}
 										onUnsent={openJobs}
 										onModels={openModels}
+										first={firstUse}
 									/>
 									<Start {...start} me={me} />
 								</>

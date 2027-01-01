@@ -195,8 +195,8 @@ describe("devices", () => {
 							engine_missing: "omp non si scarica in /srv/omp",
 							update_failed: "0.2.0",
 							folders: [
-								{ path: "/srv/progetti", work: false, missing: true, not_shared: null },
-								{ path: "/srv/dati", work: false, missing: false, not_shared: "socket" },
+								{ path: "/srv/progetti", work: false, usual: false, missing: true, not_shared: null },
+								{ path: "/srv/dati", work: false, usual: false, missing: false, not_shared: "socket" },
 							],
 						},
 					},
@@ -317,7 +317,7 @@ describe("devices", () => {
 						machine: {
 							engine_missing: gone,
 							update_failed: null,
-							folders: [{ path: "/srv/lavoro", work: true, missing: true, not_shared: null }],
+							folders: [{ path: "/srv/lavoro", work: true, usual: true, missing: true, not_shared: null }],
 						},
 					},
 				],

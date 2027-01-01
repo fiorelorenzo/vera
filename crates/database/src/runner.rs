@@ -107,7 +107,24 @@ impl Database {
         .bind(json(machine)?)
         .execute(&self.gate)
         .await?;
+        // A folder taken back that it no longer says it shares is dropped.
+        let shared: Vec<&str> = machine.folders.iter().map(|f| f.path.as_str()).collect();
+        sqlx::query("delete from computer_unshare where computer_id = $1 and path <> all($2)")
+            .bind(runner.computer.0)
+            .bind(shared)
+            .execute(&self.gate)
+            .await?;
         Ok(())
+    }
+
+    /// The folders of the computer its person took back that it has yet to drop.
+    pub async fn unshared(&self, runner: Runner) -> Result<Vec<String>> {
+        Ok(
+            sqlx::query_scalar("select path from computer_unshare where computer_id = $1")
+                .bind(runner.computer.0)
+                .fetch_all(&self.gate)
+                .await?,
+        )
     }
 
     /// The connection still lives. False when it does not hold the computer any more: removed, or another one does.
@@ -175,6 +192,7 @@ impl Database {
             Option<String>,
             String,
             Option<String>,
+            Option<String>,
         );
         let rows: Vec<Row> = sqlx::query_as(
             "select c.id, c.lease, c.reported, c.agent_id,
@@ -182,7 +200,8 @@ impl Database {
                     (select k.what from command k
                      where k.conversation_id = c.id and not k.done and k.what like '{\"do\":\"stop\"%'
                      order by k.seq desc limit 1),
-                    c.mode, (select model from permission_default where account_id = me())
+                    c.mode, (select model from permission_default where account_id = me()),
+                    (select f.path from job_folder f where f.conversation_id = c.id)
              from conversation c join space s on s.id = c.space_id
              where c.computer_id = $1 and c.author_id = me() and c.agent_id is not null
                  and not limited(c.agent_id, c.space_id) and ($2::uuid is null or c.id = $2)
@@ -193,25 +212,28 @@ impl Database {
         .fetch_all(&mut *tx)
         .await?;
         rows.into_iter()
-            .map(|(id, lease, reported, agent, shared, stop, mode, model)| {
-                let stop = match stop.map(|what| parsed(&what)).transpose()? {
-                    Some(Order::Stop { reported }) => Some(reported),
-                    _ => None,
-                };
-                Ok(Hold {
-                    conversation: ConversationId(id),
-                    lease,
-                    reported,
-                    agent: AgentId(agent),
-                    shared,
-                    permissions: Permissions {
-                        mode: crate::permissions::mode(&mode)?,
-                        model,
-                    },
-                    stop,
-                    models: None,
-                })
-            })
+            .map(
+                |(id, lease, reported, agent, shared, stop, mode, model, folder)| {
+                    let stop = match stop.map(|what| parsed(&what)).transpose()? {
+                        Some(Order::Stop { reported }) => Some(reported),
+                        _ => None,
+                    };
+                    Ok(Hold {
+                        conversation: ConversationId(id),
+                        lease,
+                        reported,
+                        agent: AgentId(agent),
+                        folder,
+                        shared,
+                        permissions: Permissions {
+                            mode: crate::permissions::mode(&mode)?,
+                            model,
+                        },
+                        stop,
+                        models: None,
+                    })
+                },
+            )
             .collect()
     }
 

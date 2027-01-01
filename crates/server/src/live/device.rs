@@ -509,11 +509,13 @@ impl Device {
                 agent,
                 chat,
                 origin,
+                folder,
             } => {
                 let with = StartWith {
                     agent,
                     chat,
                     origin,
+                    folder,
                 };
                 let started = {
                     let _turn = turn(&self.account).await;
@@ -897,6 +899,7 @@ mod tests {
             agent: None,
             chat: false,
             origin: None,
+            folder: None,
         };
         let refused = Queued::TooLong(Asked::Conversation { conversation });
         assert_eq!(admit(start), refused);

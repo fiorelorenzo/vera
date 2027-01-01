@@ -17,6 +17,7 @@
 		"test:services": "pnpm --filter @vera/accounts test",
 		"test:rust": "node scripts/with-postgres.mjs cargo test --workspace --locked",
 		"types": "node scripts/types.mjs",
+		"mac": "node scripts/mac/vera.mjs",
 		"dev": "pnpm --filter @vera/app tauri dev"
 	},
 	"devDependencies": {

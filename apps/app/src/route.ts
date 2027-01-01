@@ -3,11 +3,13 @@ import { useCallback, useEffect, useState } from "react";
 
 export type SettingsPage = "models" | "devices" | "ways" | "permissions";
 
-/** What is in view: a conversation, the chat with an agent, a new job, or with none of them Today. */
+/** What is in view: a conversation, the chat with an agent, a new job, a new agent, or with none of them Today. */
 export type Where = {
 	talk?: ConversationId;
 	agent?: AgentId;
 	fresh?: boolean;
+	/** An agent is being made. */
+	making?: boolean;
 	/** The chat a new job was asked from. */
 	origin?: ConversationId;
 };
@@ -30,19 +32,21 @@ const read = () => ({
 	agent: step()?.agent,
 	fresh: step()?.fresh,
 	origin: step()?.origin,
+	making: step()?.making,
 	jobs: step()?.jobs,
 	settings: step()?.settings,
 });
 const where = (): Where => {
-	const { talk, agent, fresh, origin } = step() ?? {};
+	const { talk, agent, fresh, origin, making } = step() ?? {};
 	return {
 		...(talk ? { talk } : {}),
 		...(agent ? { agent } : {}),
 		...(fresh ? { fresh } : {}),
 		...(origin ? { origin } : {}),
+		...(making ? { making } : {}),
 	};
 };
-const away = () => !!(step()?.talk || step()?.agent || step()?.fresh || step()?.jobs);
+const away = () => !!(step()?.talk || step()?.agent || step()?.fresh || step()?.making || step()?.jobs);
 
 // A page loaded again with a question on show keeps that step in the history, and nothing shows it: leave it.
 if (step()?.asking) history.back();

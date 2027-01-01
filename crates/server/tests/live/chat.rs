@@ -60,6 +60,7 @@ async fn two_devices_that_come_back_with_the_same_new_chat_are_both_taken() {
             agent: Some(agent),
             chat: true,
             origin: None,
+            folder: None,
         };
         one.send(&start).await;
         other.send(&start).await;
@@ -108,6 +109,7 @@ async fn what_one_device_showed_the_others_stop_showing_until_the_next_end() {
         agent: Some(agent),
         chat: false,
         origin: None,
+        folder: None,
     })
     .await;
     one.say(job, "Prepara il listino").await;
@@ -185,6 +187,7 @@ async fn a_colleague_is_not_told_of_the_chat_a_job_comes_from() {
             agent: Some(mattia),
             chat: is_chat,
             origin,
+            folder: None,
         })
         .await;
     }

@@ -379,6 +379,12 @@ pub struct JoinSecret {
     pub secret: String,
 }
 
+/// A folder of a computer that its person takes back.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Unshare {
+    pub folder: String,
+}
+
 /// The code a person types, to see which computer shows it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct JoinCode {
@@ -411,6 +417,40 @@ pub struct Approve {
 #[ts(export)]
 pub struct Approved {
     pub name: String,
+}
+
+/// A new agent of the person's own.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NewAgent {
+    pub name: String,
+    pub look: Look,
+}
+
+/// The agent that was made.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Made {
+    pub id: AgentId,
+}
+
+/// What `vera-runner join --app` says to the app that runs it, a JSON line for each step, on its output. What went
+/// wrong it says on its errors, in the person's language, and its exit code says which kind it was.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "step", rename_all = "snake_case")]
+pub enum Joining {
+    /// The engine is being downloaded, in bytes.
+    Downloading { done: u64, whole: Option<u64> },
+    /// The code of the computer, which the app lets in once its person says yes.
+    Code { code: String },
+    /// Let in: the service is being set up.
+    Connected { name: String },
+    /// The service runs the computer from now on.
+    Running,
+}
+
+/// How an agent looks from now on.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NewLook {
+    pub look: Look,
 }
 
 /// A page of the server to open in the browser, good once and for a few minutes.
@@ -512,6 +552,9 @@ pub struct Summary {
     /// The conversation it was started from, told only to who reads that one too.
     #[serde(default)]
     pub origin: Option<ConversationId>,
+    /// The folder chosen for the job, told only to who started it: a path of their disk.
+    #[serde(default)]
+    pub folder: Option<JobFolder>,
     /// Work that ended in it and that no device of this person has shown yet.
     #[serde(default)]
     pub unseen: Option<Unseen>,
@@ -562,6 +605,9 @@ pub enum FromDevice {
         /// The conversation this one is started from.
         #[serde(default)]
         origin: Option<ConversationId>,
+        /// The folder a job works in, on the computer that is to run it.
+        #[serde(default)]
+        folder: Option<JobFolder>,
     },
     /// Words of the person. To an agent at work they correct the work at once.
     Say {

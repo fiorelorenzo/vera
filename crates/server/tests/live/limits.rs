@@ -94,6 +94,7 @@ async fn starting_too_much_is_put_off() {
                 agent: None,
                 chat: false,
                 origin: None,
+                folder: None,
             })
             .await;
     }

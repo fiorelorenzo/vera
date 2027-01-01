@@ -1,6 +1,6 @@
 import type { Agent, Connection, ConversationId, Listed, Listing, SpaceId } from "@vera/client";
 import { Button, Face, List, plural, Row, useWords, words } from "@vera/ui";
-import { Fragment, useState } from "react";
+import { Fragment, type ReactNode, useState } from "react";
 import { Asked } from "./Asked";
 import { FACE } from "./Jobs";
 import look from "./Today.module.css";
@@ -45,6 +45,7 @@ export function Today({
 	onOpen,
 	onUnsent,
 	onModels,
+	first: setup,
 }: {
 	list: Listing;
 	agents: readonly Agent[];
@@ -53,6 +54,8 @@ export function Today({
 	/** Shows what was refused with its conversation, where there is no room for it beside. */
 	onUnsent(): void;
 	onModels(team?: SpaceId): void;
+	/** What is still missing before a first answer, and how many of it wait for the person's yes. */
+	first?: { requests: number; cards: ReactNode };
 }) {
 	const say = useWords(all);
 	const mine = list.conversations.filter((talk) => talk.yours);
@@ -105,16 +108,18 @@ export function Today({
 				<List label={title}>{talks.map(row)}</List>
 			</section>
 		);
+	const waiting = asks.length + (setup?.requests ?? 0);
 	return (
 		<div className={look.today}>
 			<div className={look.inside}>
-				<h2>{asks.length ? say.requests(asks.length) : say.none}</h2>
+				<h2>{waiting ? say.requests(waiting) : say.none}</h2>
 				{unsent && (
 					<p className={look.unsent}>
 						{say.unsent}
 						<Button onClick={onUnsent}>{say.show}</Button>
 					</p>
 				)}
+				{setup?.cards}
 				{/* One array, so that a card keeps what it knows when its conversation is no longer the first. */}
 				{[
 					past && asked(past, true),
@@ -128,7 +133,7 @@ export function Today({
 				{asks.length > 1 && <List label={say.asks}>{asks.filter((talk) => talk !== first).map(row)}</List>}
 				{section(say.again, again)}
 				{section(say.finished, finished)}
-				{asks.length + again.length + finished.length === 0 && (
+				{asks.length + again.length + finished.length === 0 && !setup?.cards && (
 					<div className={look.asleep}>
 						{agents.map((agent) => (
 							<Face key={agent.id} look={agent.look} state="asleep" size="large" />

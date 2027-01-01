@@ -85,3 +85,36 @@
 		forced-color-adjust: none;
 	}
 }
+
+.states {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: var(--space-1);
+	margin: var(--space-3) 0 0;
+	padding: 0;
+	border: 0;
+}
+.states button {
+	min-height: var(--button);
+	padding: 0 var(--space-3);
+	border: 0;
+	border-radius: var(--radius-button);
+	background: var(--surface-2);
+	color: var(--muted);
+	font: var(--text-small);
+	cursor: pointer;
+}
+.states button[aria-pressed="true"] {
+	background: var(--ink);
+	color: var(--surface);
+}
+.states button:focus-visible {
+	outline: var(--focus-width) solid var(--ring);
+	outline-offset: var(--focus-width);
+}
+@media (forced-colors: active) {
+	.states button[aria-pressed="true"] {
+		outline: var(--focus-width) solid Highlight;
+	}
+}

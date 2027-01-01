@@ -4,6 +4,8 @@ import type { AgentId } from "./generated/AgentId";
 import type { ConversationId } from "./generated/ConversationId";
 import type { Decision } from "./generated/Decision";
 import type { Detail } from "./generated/Detail";
+import type { JobFolder } from "./generated/JobFolder";
+import type { Look } from "./generated/Look";
 import type { MessageId } from "./generated/MessageId";
 import type { Mode } from "./generated/Mode";
 import type { Reach } from "./generated/Reach";
@@ -35,6 +37,7 @@ export type { Grounds } from "./generated/Grounds";
 export type { HelperNow } from "./generated/HelperNow";
 export type { HelperState } from "./generated/HelperState";
 export type { How } from "./generated/How";
+export type { JobFolder } from "./generated/JobFolder";
 export type { Later } from "./generated/Later";
 export type { Leaving } from "./generated/Leaving";
 export type { Look } from "./generated/Look";
@@ -50,6 +53,7 @@ export type { RefusedAction } from "./generated/RefusedAction";
 export type { Reply } from "./generated/Reply";
 export type { RequestId } from "./generated/RequestId";
 export type { Running } from "./generated/Running";
+export type { SharedFolder } from "./generated/SharedFolder";
 export type { StepResult } from "./generated/StepResult";
 export type { Team } from "./generated/Team";
 export type { Usage } from "./generated/Usage";
@@ -57,6 +61,11 @@ export type { Where } from "./generated/Where";
 export type { Without } from "./generated/Without";
 export type { Work } from "./generated/Work";
 export type { WorkState } from "./generated/WorkState";
+
+/** Makes an agent of the person's own: it is in the team as soon as the server has it. */
+export const createAgent = (name: string, look: Look) => invoke<AgentId>("create_agent", { name, look });
+/** Changes how an agent looks: a character, one or two characters, or a small picture. */
+export const changeLook = (agent: AgentId, look: Look) => invoke<void>("change_look", { agent, look });
 
 /** The agents the person can give work to and their computers: now, and again whenever they change. */
 export const watchTeam = (on: (team: Team) => void, failed: Failed): Stop => watch("watch_team", {}, on, failed);
@@ -92,9 +101,18 @@ export function watchWork(
 	return watch("watch_work", { conversation }, apply, failed);
 }
 
-/** Starts a job, a conversation in which an agent works. `origin` is the conversation it is started from, if one is. */
-export const startWith = (space: SpaceId, title: string, reach: Reach, agent: AgentId, origin?: ConversationId) =>
-	invoke<ConversationId>("start_with", { space, title, reach, agent, origin });
+/**
+ * Starts a job, a conversation in which an agent works. `origin` is the conversation it is started from, if one is,
+ * and `folder` where it works: nothing leaves it to the computer.
+ */
+export const startWith = (
+	space: SpaceId,
+	title: string,
+	reach: Reach,
+	agent: AgentId,
+	origin?: ConversationId,
+	folder?: JobFolder,
+) => invoke<ConversationId>("start_with", { space, title, reach, agent, origin, folder });
 
 /**
  * The person's chat with an agent: the one there is, or one started now. Every device of theirs starts the same one,

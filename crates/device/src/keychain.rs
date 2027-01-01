@@ -6,14 +6,23 @@ use keyring_core::{CredentialStore, Entry};
 use crate::Vault;
 
 /// The keychain of the system, under the name of the program: two programs never read each other's session.
-pub struct Keychain(pub &'static str);
+pub struct Keychain {
+    /// The name everything is kept under: the app's identifier.
+    service: String,
+}
 
 impl Keychain {
+    pub fn new(identifier: &str) -> Self {
+        Self {
+            service: identifier.into(),
+        }
+    }
+
     fn entry(&self, name: &str) -> keyring_core::Result<Entry> {
         if keyring_core::get_default_store().is_none() {
             keyring_core::set_default_store(store()?);
         }
-        Entry::new(self.0, name)
+        Entry::new(&self.service, name)
     }
 }
 

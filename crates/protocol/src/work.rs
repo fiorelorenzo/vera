@@ -216,6 +216,40 @@ pub struct Update {
     pub from: String,
 }
 
+/// The folder a job works in: one its computer shares.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct JobFolder {
+    pub computer: ComputerId,
+    pub path: String,
+}
+
+/// The computer an app runs on, as its own runner says it: asked on the computer and never through the server.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct LocalComputer {
+    /// Nothing until the server first welcomed it.
+    pub id: Option<ComputerId>,
+    pub folders: Vec<SharedFolder>,
+}
+
+/// What the person is told of a folder before they share it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct FolderLook {
+    /// With no link on the way to it.
+    pub path: String,
+    pub repository: bool,
+    /// The git project it is a part of, which a job there works on a copy of, whole and with its history.
+    pub project: Option<String>,
+    /// The folder already shared that holds it.
+    pub inside: Option<String>,
+    /// Keys or files of passwords are in it, which jobs would read.
+    pub keys: bool,
+    /// It is on a disk of the network.
+    pub network: bool,
+}
+
 /// A computer of the person that runs agents.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -274,6 +308,12 @@ pub struct SharedFolder {
     pub path: String,
     /// Jobs work here, and write. The others they only read.
     pub work: bool,
+    /// The computer's own work folder, which is not taken back.
+    #[serde(default)]
+    pub usual: bool,
+    /// It is a git project: a job works on a copy of it, which comes back as commits. In any other it writes directly.
+    #[serde(default)]
+    pub repository: bool,
     /// It is not there as it was chosen: jobs do not see it.
     pub missing: bool,
     /// Why it is there and jobs are not given it, when they are not.
@@ -355,6 +395,8 @@ pub enum Notice {
     /// Part of the folder of the job could not be moved or looked at: the job is stopped, and the person is to look
     /// there before using git in it.
     Unchecked { places: Vec<Unchecked> },
+    /// The folder chosen for the job is not one the computer shares: nothing was done in it, or anywhere else.
+    NotShared { folder: String },
     /// The job asks for tools Vera does not give yet: it works without them.
     ToolsMissing { tools: Vec<String> },
     /// The job was stopped: a tool wrote somewhere else than its call was taken to mean.
@@ -372,6 +414,8 @@ pub enum Notice {
         fault: Fault,
         other: bool,
     },
+    /// The disk of the computer is full: what was to be done could not be written, and waits.
+    DiskFull,
     /// Something this app is too old to understand.
     #[serde(other)]
     Unknown,

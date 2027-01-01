@@ -21,6 +21,7 @@ declare global {
 				drafts: Record<string, string>;
 				messages: Record<string, unknown[]>;
 				conversations: unknown[];
+				pick?: unknown;
 			};
 			calls: [string, Record<string, unknown>][];
 			access(now: object): void;
@@ -31,6 +32,7 @@ declare global {
 			put(conversation: string, message: string, change: object): void;
 			work(conversation: string, work: unknown[], standing?: object): void;
 			team(team: object): void;
+			connecting(now: object): void;
 			list(change: object): void;
 			gone(conversation: string): void;
 			signIns(signIns: object[]): void;

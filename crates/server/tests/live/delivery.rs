@@ -41,6 +41,7 @@ async fn fifty_at_once_from_two_processes_are_numbered_without_gaps() {
             agent: None,
             chat: false,
             origin: None,
+            folder: None,
         })
         .await;
     devices[0]

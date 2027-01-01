@@ -79,6 +79,8 @@ pub enum FromRunner {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "is", rename_all = "snake_case")]
 pub enum ToRunner {
+    /// Folders the person took back in the app: the computer drops them.
+    Unshare { folders: Vec<String> },
     /// Every conversation this computer has, at the start of each connection. Any other the runner knows is not its
     /// own any more.
     Welcome {
@@ -147,6 +149,10 @@ pub struct Hold {
     /// The last report of this lease the server applied: the runner numbers the next ones after it.
     pub reported: i64,
     pub agent: AgentId,
+    /// The folder chosen for the job. The computer works in it only if it shares it. Nothing when none was chosen:
+    /// its usual folder then.
+    #[serde(default)]
+    pub folder: Option<String>,
     /// Others of the space see the conversation and may write in it: in [`crate::Mode::Ask`] every change asks the
     /// person first.
     pub shared: bool,

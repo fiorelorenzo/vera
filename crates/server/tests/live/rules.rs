@@ -104,6 +104,7 @@ async fn two_people_in_overlapping_teams_see_their_own() {
         agent: None,
         chat: false,
         origin: None,
+        folder: None,
     };
     giulia_device.send(&say(opened)).await;
     assert_eq!(giulia_device.refusal().await, Refusal::NotAllowed);
@@ -301,6 +302,7 @@ async fn an_outdated_device_and_what_is_too_long_are_refused() {
         agent: None,
         chat: false,
         origin: None,
+        folder: None,
     })
     .await;
     assert_eq!(old.refusal().await, Refusal::TooLong);

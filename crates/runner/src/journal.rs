@@ -299,6 +299,7 @@ mod tests {
             reach: Vec::new(),
             branch: None,
             in_place: true,
+            project: None,
             shared: false,
             approval: vera_omp::Approval::Always,
         };
@@ -328,6 +329,7 @@ mod tests {
             reach: Vec::new(),
             branch: None,
             in_place: true,
+            project: None,
             shared: false,
             approval: vera_omp::Approval::Always,
         };

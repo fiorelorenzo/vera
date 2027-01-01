@@ -89,6 +89,7 @@ impl World {
             reach: Vec::new(),
             branch: None,
             in_place: false,
+            project: None,
             shared: false,
             approval,
         }

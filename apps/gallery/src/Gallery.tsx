@@ -880,7 +880,7 @@ function Faces() {
 					<Face look={{ colour: "green", mark: "L" }} state="done" />
 					<Face look={{ colour: "green", picture }} state="stopped" />
 				</div>
-				<LookChooser look={chosen} onChange={setChosen} name="Ada" />
+				<LookChooser look={chosen} onChange={setChosen} name="Ada" states />
 			</div>
 		</Section>
 	);

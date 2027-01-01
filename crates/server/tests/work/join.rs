@@ -18,7 +18,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use vera_protocol::Decision;
+use vera_protocol::{Decision, JobFolder, Notice, Reach};
 
 fn runner() -> PathBuf {
     let program = Path::new(env!("CARGO_BIN_EXE_vera-server")).with_file_name("vera-runner");
@@ -486,6 +486,199 @@ async fn a_computer_that_cannot_get_its_omp_waits_and_says_so() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_job_works_in_the_folder_chosen_for_it_and_only_in_one_the_computer_shares() {
+    let Some(omp) = omp() else { return };
+    let t = Fresh::new().await;
+    let model = Model::start().await;
+    let server = Server::start(&t);
+    let (luca, token, agent) = with_agent(&t, "Luca").await;
+    let studio = Laptop::new(&omp);
+    let models = studio.home.0.join("models.yml");
+    std::fs::write(&models, model.listing()).unwrap();
+    joined(
+        &server,
+        &token,
+        &studio,
+        &[
+            "--models",
+            models.to_str().unwrap(),
+            "--model",
+            "scripted/scripted",
+        ],
+    )
+    .await;
+    let folder = |name: &str| {
+        let folder = studio.home.0.join(name);
+        std::fs::create_dir(&folder).unwrap();
+        folder.canonicalize().unwrap()
+    };
+    let (site, notes, private) = (folder("sito"), folder("Note"), folder("Personale"));
+    let git = |words: &[&str]| {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(&site)
+            .args([
+                "-c",
+                "user.name=Luca Ferri",
+                "-c",
+                "user.email=luca@example.com",
+            ])
+            .args(words)
+            .env("HOME", &studio.home.0)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "git {words:?}: {output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    git(&["init", "--quiet", "--initial-branch=main"]);
+    std::fs::write(site.join("indice.html"), "<h1>Studio Nord</h1>\n").unwrap();
+    let pages = site.join("pagine");
+    std::fs::create_dir(&pages).unwrap();
+    std::fs::write(pages.join("chi.html"), "<h2>Luca Ferri</h2>\n").unwrap();
+    git(&["add", "."]);
+    git(&["commit", "--quiet", "-m", "pagina"]);
+
+    let _work = Running::start(studio.command(&["work"]));
+    let desk = Screen::new(&server.address, "desk", &token);
+    desk.ready().await;
+    // Shared as the person says yes on the computer: told to the app at once, with no start again.
+    for shared in [&site, &notes] {
+        let (exit, said) = studio.run(&["folders", "share", shared.to_str().unwrap()]);
+        assert_eq!(exit, 0, "{said}");
+    }
+    let told = || -> Vec<(String, bool)> {
+        let team = desk.team.lock().unwrap();
+        team.computers
+            .iter()
+            .filter_map(|computer| computer.machine.as_ref())
+            .flat_map(|machine| &machine.folders)
+            .map(|folder| (folder.path.clone(), folder.repository))
+            .collect()
+    };
+    let path = |folder: &Path| folder.display().to_string();
+    until(
+        "the folders shared",
+        || told().get(1..) == Some(&[(path(&site), true), (path(&notes), false)][..]),
+        || desk.team.lock().unwrap().clone(),
+    )
+    .await;
+
+    let computer = t.db.computers(luca).await.unwrap()[0].id;
+    let job = async |chosen: &Path, said: String| {
+        let space = desk.list.lock().unwrap().spaces[0].id;
+        let folder = JobFolder {
+            computer,
+            path: path(chosen),
+        };
+        let talk = desk
+            .app
+            .start_job(
+                space,
+                "Il sito".into(),
+                Reach::Private,
+                agent,
+                None,
+                Some(folder),
+            )
+            .await
+            .unwrap();
+        desk.app.say(talk, said, None).await.unwrap();
+        talk
+    };
+    let bash = |command: &str| json!({ "command": command, "i": "Working" });
+    let finish = async |talk| {
+        desk.until(talk, "asked", |s| !s.waiting().is_empty()).await;
+        let request = desk.shown(talk).waiting()[0];
+        desk.app
+            .decide(talk, request, Decision::Allow)
+            .await
+            .unwrap();
+        desk.until(talk, "done", |s| s.said("fatto")).await;
+    };
+
+    // A git project is worked on in a copy, and what was committed there comes back as a branch.
+    let commit = "echo contatti > contatti.html && git add contatti.html \
+        && git -c user.name=Vera -c user.email=vera@example.com commit -qm contatti";
+    let talk = job(&site, format!("@@bash {}\n@@say fatto", bash(commit))).await;
+    finish(talk).await;
+    let branch = format!("vera/{}", talk.0);
+    until(
+        "the commit come back",
+        || git(&["branch", "--list", &branch]).contains(&branch),
+        || desk.shown(talk),
+    )
+    .await;
+    assert_eq!(
+        git(&["show", &format!("{branch}:contatti.html")]),
+        "contatti\n"
+    );
+    assert!(
+        !site.join("contatti.html").exists(),
+        "the checkout is not touched"
+    );
+
+    // A folder inside the project: a copy of the whole of it, begun in that folder, with what is beside it at hand.
+    let (exit, said) = studio.run(&["folders", "share", pages.to_str().unwrap()]);
+    assert_eq!(exit, 0, "{said}");
+    let inside = "cat chi.html ../indice.html > insieme.html && git add insieme.html \\
+        && git -c user.name=Vera -c user.email=vera@example.com commit -qm insieme";
+    let talk = job(&pages, format!("@@bash {}\n@@say fatto", bash(inside))).await;
+    finish(talk).await;
+    let branch = format!("vera/{}", talk.0);
+    until(
+        "the commit of the part come back",
+        || git(&["branch", "--list", &branch]).contains(&branch),
+        || desk.shown(talk),
+    )
+    .await;
+    assert_eq!(
+        git(&["show", &format!("{branch}:pagine/insieme.html")]),
+        "<h2>Luca Ferri</h2>\n<h1>Studio Nord</h1>\n"
+    );
+    assert!(
+        !pages.join("insieme.html").exists(),
+        "the checkout is not touched"
+    );
+
+    // Any other folder is written in directly.
+    let talk = job(
+        &notes,
+        format!(
+            "@@bash {}\n@@say fatto",
+            bash("echo domani > promemoria.txt")
+        ),
+    )
+    .await;
+    finish(talk).await;
+    assert_eq!(
+        std::fs::read_to_string(notes.join("promemoria.txt")).unwrap(),
+        "domani\n"
+    );
+
+    // One never shared, and one taken back: nothing is done, there or in the usual folder.
+    let (exit, said) = studio.run(&["folders", "remove", notes.to_str().unwrap()]);
+    assert_eq!(exit, 0, "{said}");
+    for refused in [&private, &notes] {
+        let write = bash("echo qui > intruso.txt");
+        let talk = job(refused, format!("@@bash {write}\n@@say fatto")).await;
+        let not_shared = |s: &crate::stage::Shown| {
+            s.work.iter().any(|work| {
+                matches!(
+                    &work.did,
+                    vera_domain::conversation::Did::Notice {
+                        notice: Notice::NotShared { folder }
+                    } if refused.file_name() == Some(folder.as_ref())
+                )
+            })
+        };
+        desk.until(talk, "told it is not shared", not_shared).await;
+        assert!(desk.shown(talk).waiting().is_empty());
+        assert!(!refused.join("intruso.txt").exists());
+        assert!(!studio.home.0.join("Vera/intruso.txt").exists());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_folder_taken_back_is_gone_while_the_work_that_used_it_goes_on_elsewhere() {
     let Some(omp) = omp() else { return };
     let t = Fresh::new().await;
@@ -695,4 +888,135 @@ async fn a_join_that_cannot_happen_says_why_and_changes_nothing() {
         assert!(!computer.data.0.join("token").exists());
         assert!(!computer.home.0.join("Vera").exists());
     }
+}
+
+/// What a device's keychain keeps, in memory.
+#[derive(Default)]
+struct Kept(Mutex<std::collections::HashMap<String, Vec<u8>>>);
+
+impl vera_device::Vault for Kept {
+    fn read(&self, name: &str) -> Result<Option<Vec<u8>>, String> {
+        Ok(self.0.lock().unwrap().get(name).cloned())
+    }
+    fn write(&self, name: &str, secret: &[u8]) -> Result<(), String> {
+        self.0.lock().unwrap().insert(name.into(), secret.into());
+        Ok(())
+    }
+    fn erase(&self, name: &str) -> Result<(), String> {
+        self.0.lock().unwrap().remove(name);
+        Ok(())
+    }
+}
+
+/// The runner that comes with an app, here with a home of its own, its engine given and no service.
+#[cfg(unix)]
+fn beside_the_app(computer: &Laptop) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let script = computer.home.0.join("vera-runner-beside");
+    let pid = computer.home.0.join("pid");
+    let text = format!(
+        "#!/bin/sh\nexport HOME='{}' VERA_OMP='{}'\nif [ \"$1\" = join ]; then\n  echo $$ > '{}'\n  exec '{}' \"$@\" --no-service\nfi\nexec '{}' \"$@\"\n",
+        computer.home.0.display(),
+        computer.omp.display(),
+        pid.display(),
+        runner().display(),
+        runner().display(),
+    );
+    std::fs::write(&script, text).unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+    script
+}
+
+/// Where the connection stands once `wanted` holds of it.
+async fn stands(
+    connect: &mut vera_device::Connect,
+    wanted: impl Fn(&vera_device::Connecting) -> bool,
+) -> vera_device::Connecting {
+    let mut last = None;
+    let found = tokio::time::timeout(Duration::from_secs(120), async {
+        loop {
+            let now = connect.next().await.expect("the connection ended");
+            if wanted(&now) {
+                return now;
+            }
+            last = Some(now);
+        }
+    })
+    .await;
+    found.unwrap_or_else(|_| panic!("still {last:?}"))
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn the_app_connects_the_computer_it_runs_on_only_after_a_yes() {
+    use vera_device::{Connecting, Gate, Here, Runner, Settings};
+    let Some(omp) = omp() else { return };
+    let t = Fresh::new().await;
+    let server = Server::spawn({
+        let mut command = program(&t);
+        command.args(["serve", "--listen", "127.0.0.1:0"]);
+        command
+    });
+    let (luca, token, _) = with_agent(&t, "Luca").await;
+    let computer = Laptop::new(&omp);
+    let address = format!("http://{}", server.address);
+    let folder = Folder::new("app");
+    let settings = Settings {
+        folder: folder.0.clone(),
+        server: Some(address.clone()),
+        name: "Portatile".into(),
+        kind: vera_protocol::DeviceKind::Desktop,
+        development: Some((address, token)),
+    };
+    let gate = Gate::open(settings, Kept::default()).await;
+    let beside = Runner {
+        program: beside_the_app(&computer),
+        data: Some(computer.data.0.clone()),
+    };
+    assert_eq!(beside.here().await, Some(Here::NotConnected));
+
+    // Given up before the yes, the runner is gone and nothing was let in.
+    let mut connect = gate.connect_here(&beside, "en").unwrap();
+    stands(&mut connect, |now| matches!(now, Connecting::Asking { .. })).await;
+    let pid = std::fs::read_to_string(computer.home.0.join("pid")).unwrap();
+    let pid = pid.trim().to_owned();
+    drop(connect);
+    let gone = || {
+        !Command::new("kill")
+            .args(["-0", &pid])
+            .status()
+            .unwrap()
+            .success()
+    };
+    until("the runner that was given up to end", gone, String::new).await;
+
+    // A no says so to the runner.
+    let mut connect = gate.connect_here(&beside, "en").unwrap();
+    let asked = stands(&mut connect, |now| matches!(now, Connecting::Asking { .. })).await;
+    let Connecting::Asking { asking } = asked else {
+        unreachable!("the state that was waited for")
+    };
+    gate.refuse_computer(asking.request).await.unwrap();
+    stands(&mut connect, |now| matches!(now, Connecting::Refused)).await;
+    assert!(connect.next().await.is_none(), "nothing after the end");
+    assert!(t.db.computers(luca).await.unwrap().is_empty());
+
+    let mut connect = gate.connect_here(&beside, "en").unwrap();
+    let asked = stands(&mut connect, |now| matches!(now, Connecting::Asking { .. })).await;
+    let Connecting::Asking { asking } = asked else {
+        unreachable!("the state that was waited for")
+    };
+    assert_eq!(asking.address, "127.0.0.1");
+    assert!(
+        t.db.computers(luca).await.unwrap().is_empty(),
+        "before the yes"
+    );
+    gate.approve_computer(asking.request).await.unwrap();
+    let done = stands(&mut connect, |now| {
+        matches!(now, Connecting::Done { .. } | Connecting::Failed { .. })
+    })
+    .await;
+    assert!(matches!(done, Connecting::Done { .. }), "{done:?}");
+    assert_eq!(t.db.computers(luca).await.unwrap().len(), 1);
+    assert_eq!(beside.here().await, Some(Here::Connected));
 }
