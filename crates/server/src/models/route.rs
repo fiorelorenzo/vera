@@ -2,7 +2,7 @@
 //! what pays is an account of that person and of nobody else. Taken back, over, its account removed or its provider
 //! switched off, the answer under way ends at once, without the words that close a whole one.
 
-use super::{LARGEST_REQUEST, Models, Running, Stop, Unusable};
+use super::{LARGEST_REQUEST, Models, Running, SENDS_WITHIN, Stop, Unusable};
 use crate::App;
 use axum::{
     Json,
@@ -15,7 +15,7 @@ use futures_util::{StreamExt, stream, stream::BoxStream};
 use serde_json::json;
 use std::{sync::Arc, time::Duration};
 use tokio::{
-    sync::broadcast,
+    sync::{OwnedSemaphorePermit, Semaphore, broadcast, mpsc},
     time::{self, Instant},
 };
 use vera_database::{Connected, ProviderAccount, SecretId, Thing, TokenId};
@@ -237,10 +237,72 @@ async fn ask(
     Ok(answer)
 }
 
-struct Relay {
-    upstream: BoxStream<'static, reqwest::Result<Bytes>>,
-    cutter: Cutter,
-    _running: Running,
+/// Why a runner's request was not read.
+enum Unread {
+    /// Too large, or cut off on its way.
+    Broken,
+    TooSlow,
+    /// The server holds as many requests as it may, and none made room in time.
+    NoRoom,
+}
+
+/// The whole body, sent within `within`, and a share of `room` as large as it is: kept until the body is let go, so
+/// that requests sent together, or a byte at a time, never fill the server's memory.
+async fn read(
+    body: Body,
+    length: Option<u64>,
+    room: Arc<Semaphore>,
+    within: Duration,
+) -> Result<(Bytes, OwnedSemaphorePermit), Unread> {
+    const SHARE: usize = 1 << 20;
+    let largest = LARGEST_REQUEST as u64;
+    // Its length, where it says it; the most it may be, where it does not.
+    let size = length.unwrap_or(largest).min(largest) as usize;
+    let shares = u32::try_from(size.div_ceil(SHARE).max(1)).unwrap_or(u32::MAX);
+    let until = Instant::now() + within;
+    let held = time::timeout_at(until, room.acquire_many_owned(shares))
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .ok_or(Unread::NoRoom)?;
+    match time::timeout_at(until, axum::body::to_bytes(body, LARGEST_REQUEST)).await {
+        Ok(Ok(bytes)) => Ok((bytes, held)),
+        Ok(Err(_)) => Err(Unread::Broken),
+        Err(_) => Err(Unread::TooSlow),
+    }
+}
+
+/// The answer as it comes, carried by a task of its own: a cut is heard, and the account's place is free, also while
+/// the runner reads nothing. Cut, the answer just ends, and the connection to the account service goes with it, so
+/// that the provider is told to stop.
+fn relay(
+    mut upstream: BoxStream<'static, reqwest::Result<Bytes>>,
+    mut cutter: Cutter,
+    running: Running,
+) -> Body {
+    let (to, from) = mpsc::channel(1);
+    tokio::spawn(async move {
+        let _running = running;
+        loop {
+            let chunk = tokio::select! {
+                biased;
+                () = cutter.cut() => break,
+                () = to.closed() => break,
+                chunk = upstream.next() => match chunk {
+                    Some(chunk) => chunk,
+                    None => break,
+                },
+            };
+            tokio::select! {
+                biased;
+                () = cutter.cut() => break,
+                sent = to.send(chunk) => if sent.is_err() { break },
+            }
+        }
+    });
+    Body::from_stream(stream::unfold(from, |mut from| async move {
+        from.recv().await.map(|chunk| (chunk, from))
+    }))
 }
 
 /// The body is read only once the token was good: nobody else can have the server hold one.
@@ -298,13 +360,6 @@ pub async fn model(
             return answer;
         }
     };
-    let Ok(body) = axum::body::to_bytes(body, LARGEST_REQUEST).await else {
-        return refuse(
-            StatusCode::PAYLOAD_TOO_LARGE,
-            "request_too_large",
-            "the request is too large or was cut off",
-        );
-    };
     let mut cutter = Cutter {
         stops,
         ends: Instant::now() + grant.lasts,
@@ -312,6 +367,32 @@ pub async fn model(
         account: account.id,
         provider: provider.into(),
         way: account.way.clone(),
+    };
+    let length = headers
+        .get(header::CONTENT_LENGTH)
+        .and_then(|value| value.to_str().ok()?.parse().ok());
+    let read = tokio::select! {
+        biased;
+        () = cutter.cut() => return not_valid(),
+        read = read(body, length, models.room.clone(), SENDS_WITHIN) => read,
+    };
+    let (body, held) = match read {
+        Ok(read) => read,
+        Err(Unread::Broken) => {
+            return refuse(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "request_too_large",
+                "the request is too large or was cut off",
+            );
+        }
+        Err(Unread::TooSlow) => {
+            return refuse(
+                StatusCode::REQUEST_TIMEOUT,
+                "invalid_request_error",
+                "the request took too long to arrive",
+            );
+        }
+        Err(Unread::NoRoom) => return fault("too many requests are being read at once"),
     };
     let request = Request {
         method,
@@ -341,18 +422,40 @@ pub async fn model(
             response = response.header(*name, value);
         }
     }
-    let relay = Relay {
-        upstream: answer.bytes_stream().boxed(),
-        cutter,
-        _running: running,
-    };
-    // Cut, the answer just ends: the connection to the account service goes with it, and the provider is told to stop.
-    let body = stream::unfold(relay, |mut relay| async move {
-        tokio::select! {
-            biased;
-            () = relay.cutter.cut() => None,
-            chunk = relay.upstream.next() => chunk.map(|chunk| (chunk, relay)),
-        }
-    });
-    response.body(Body::from_stream(body)).unwrap_or_else(fault)
+    // The request's bytes went with it: their share of the room is free.
+    drop(held);
+    let body = relay(answer.bytes_stream().boxed(), cutter, running);
+    response.body(body).unwrap_or_else(fault)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    /// A body of which one piece comes, and never the rest.
+    fn stalled() -> Body {
+        let first = stream::once(async { Ok::<_, std::convert::Infallible>(Bytes::from("{")) });
+        Body::from_stream(first.chain(stream::pending()))
+    }
+
+    #[tokio::test]
+    async fn a_request_that_does_not_arrive_is_let_go_and_only_so_many_are_held_at_once() {
+        let room = Arc::new(Semaphore::new(40));
+        let soon = Duration::from_millis(100);
+        let slow = read(stalled(), Some(10), room.clone(), soon).await;
+        assert!(matches!(slow, Err(Unread::TooSlow)));
+        assert_eq!(room.available_permits(), 40, "its share is free again");
+
+        // One that says no length may be the largest there is, and takes that much room.
+        let (_, held) = read(Body::from("{}"), None, room.clone(), soon)
+            .await
+            .unwrap_or_else(|_| panic!("not read"));
+        assert_eq!(room.available_permits(), 8);
+        let second = read(Body::from("{}"), None, room.clone(), soon).await;
+        assert!(matches!(second, Err(Unread::NoRoom)));
+        drop(held);
+        assert!(read(Body::from("{}"), None, room, soon).await.is_ok());
+    }
 }

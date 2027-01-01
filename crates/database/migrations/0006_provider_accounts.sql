@@ -32,6 +32,22 @@ create table provider_account (
 );
 create index provider_account_of on provider_account (account_id, provider);
 
+-- A model account is used by every request of a job: its record holds one line an hour for each deed, for 90 days.
+alter table secret_use add column brief boolean not null default false;
+create unique index secret_use_hourly on secret_use (secret_id, what, (date_trunc('hour', at at time zone 'UTC')))
+	where brief;
+create index secret_use_brief on secret_use (at) where brief;
+
+-- The old ones go as a new one is written: nothing else may delete a line of the record.
+create function forget_old_uses() returns trigger language plpgsql security definer set search_path = public, pg_temp
+as $$
+begin
+	delete from secret_use where brief and at < now() - interval '90 days';
+	return null;
+end $$;
+revoke execute on function forget_old_uses() from public;
+create trigger old_uses_go after insert on secret_use for each row when (new.brief) execute function forget_old_uses();
+
 -- A person said yes to what omp says of the risk to their own account, before signing in.
 create table provider_consent (
 	n bigint generated always as identity primary key,

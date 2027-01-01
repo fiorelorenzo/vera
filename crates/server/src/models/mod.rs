@@ -18,7 +18,7 @@ use axum::{
     Router, middleware,
     routing::{any, delete, get, post},
 };
-use service::{Renewal, Service};
+use service::{Facts, Renewal, Service};
 use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
@@ -26,7 +26,7 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    sync::{RwLock, broadcast, watch},
+    sync::{RwLock, Semaphore, broadcast, watch},
     time::{self, Instant},
 };
 use vera_database::{Connected, Cut, Database, ProviderAccount, SecretId, TokenId};
@@ -49,6 +49,10 @@ const REQUESTS: Rate = Rate {
     a_second: 2.0,
 };
 const AT_ONCE: usize = 16;
+/// The bytes of model requests held at once, in MiB, over every account.
+const HELD_REQUESTS: usize = 512;
+/// How long a runner has to send its request.
+const SENDS_WITHIN: Duration = Duration::from_secs(60);
 
 /// Something that ends the answers under way.
 #[derive(Debug, Clone)]
@@ -90,6 +94,8 @@ pub struct Models {
     used: Mutex<HashMap<SecretId, Used>>,
     /// One renewal of an account at a time in this process, so that the others wait without a connection each.
     renewing: Mutex<HashMap<SecretId, Arc<tokio::sync::Mutex<()>>>>,
+    /// The room for the requests being read and sent on, a share for each MiB.
+    room: Arc<Semaphore>,
     /// Held shared by what has to end before the server does: a renewed credential that is not written is lost.
     under_way: Arc<RwLock<()>>,
 }
@@ -146,6 +152,7 @@ impl Models {
             stops,
             used: Mutex::default(),
             renewing: Mutex::default(),
+            room: Arc::new(Semaphore::new(HELD_REQUESTS)),
             under_way: Arc::default(),
         })))
     }
@@ -221,7 +228,11 @@ impl Models {
             {
                 // In a task of its own: a request that is given up must not drop a renewal whose old token is spent.
                 let renewal = tokio::spawn(self.clone().renew(db.clone(), actor, account.clone()));
-                match renewal.await {
+                let Ok(renewed) = time::timeout(WAIT_FOR_RENEWAL, renewal).await else {
+                    // It goes on, and holds the renewal, until the new credential is written.
+                    return Err(Unusable::Later("the sign-in is still being renewed".into()));
+                };
+                match renewed {
                     Ok(Ok(())) => account = self.again(db, actor, account.id).await?,
                     // Not forced, the access may still work: a provider that cannot renew now may still answer.
                     Ok(Err(Unusable::Later(why))) if !forced => {
@@ -264,26 +275,22 @@ impl Models {
         account: ProviderAccount,
     ) -> Result<(), Unusable> {
         let _under_way = self.under_way.clone().read_owned().await;
-        let old = db
-            .open_provider_account(&self.keys, actor, account.id)
-            .await?;
+        // Connected again since it was claimed: that credential is new, and not one to spend on a renewal.
+        let Some(old) = db
+            .open_for_renewal(&self.keys, actor, account.id, account.version)
+            .await?
+        else {
+            return Ok(());
+        };
         match self
             .service
             .renew(actor, &account.provider, old.expose())
             .await
         {
             Ok(Renewal::Renewed { credential, facts }) => {
-                db.renewed_provider(
-                    &self.keys,
-                    actor,
-                    account.id,
-                    account.version,
-                    facts.who.as_deref(),
-                    facts.times(),
-                    &serde_json::to_vec(&credential).map_err(|e| Unusable::Later(e.to_string()))?,
-                )
-                .await?;
-                Ok(())
+                let credential =
+                    serde_json::to_vec(&credential).map_err(|e| Unusable::Later(e.to_string()))?;
+                self.keep(&db, actor, &account, &facts, &credential).await
             }
             Ok(Renewal::Ended { ended }) => {
                 db.lose_provider(actor, account.id, account.version, &ended)
@@ -294,6 +301,49 @@ impl Models {
                 db.release_renewal(actor, account.id).await?;
                 Err(Unusable::Later(error.to_string()))
             }
+        }
+    }
+
+    /// The provider has spent the old token: the new credential is written before anything else is done with it,
+    /// however long that takes, and the renewal stays ours meanwhile, so that nobody spends the old one again.
+    async fn keep(
+        &self,
+        db: &Database,
+        actor: AccountId,
+        account: &ProviderAccount,
+        facts: &Facts,
+        credential: &[u8],
+    ) -> Result<(), Unusable> {
+        let mut wait = Duration::from_millis(100);
+        loop {
+            let written = db
+                .renewed_provider(
+                    &self.keys,
+                    actor,
+                    account.id,
+                    account.version,
+                    facts.who.as_deref(),
+                    facts.times(),
+                    credential,
+                )
+                .await;
+            match written {
+                // Not written either when the account was removed or connected again: it is nobody's then.
+                Ok(_) => return Ok(()),
+                Err(error @ vera_database::Error::No(_)) => return Err(error.into()),
+                Err(error) => {
+                    tracing::error!("a renewed sign-in is not written yet: {error}");
+                }
+            }
+            // With the database away this fails too, and no other server can claim the renewal either.
+            let held = db
+                .hold_renewal(actor, account.id, account.version, RENEWAL_LEASE)
+                .await;
+            if let Err(error) = held {
+                tracing::warn!("a renewal is not held: {error}");
+            }
+            time::sleep(wait).await;
+            wait = (wait * 2).min(Duration::from_secs(5));
         }
     }
 }

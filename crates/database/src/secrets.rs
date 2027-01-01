@@ -185,17 +185,25 @@ pub(crate) fn wrapped(master: Vec<u8>, key: Vec<u8>) -> Result<Wrapped> {
     })
 }
 
-/// Fails when no line is written: the secret was removed, or the person's place in its space ended, since it was read.
+/// Fails when the secret was removed, or the person's place in its space ended, since it was read. A model account is
+/// used too often for a line each time: one an hour says as much.
 async fn record(tx: &mut PgConnection, id: SecretId, what: Deed) -> Result<()> {
-    let written = sqlx::query(
-        "insert into secret_use (secret_id, account_id, space_id, added_by, name, who, what)
-         select id, account_id, space_id, added_by, name, me(), $2 from secret where id = $1",
+    let there: bool = sqlx::query_scalar(
+        "with it as (
+             select id, account_id, space_id, added_by, name, kind = 'provider_account' as brief
+             from secret where id = $1
+         ), written as (
+             insert into secret_use (secret_id, account_id, space_id, added_by, name, who, what, brief)
+             select id, account_id, space_id, added_by, name, me(), $2, brief from it
+             on conflict do nothing
+         )
+         select exists (select from it)",
     )
     .bind(id.0)
     .bind(what.word())
-    .execute(tx)
+    .fetch_one(tx)
     .await?;
-    if written.rows_affected() != 1 {
+    if !there {
         return Err(Error::No(Refusal::Unknown));
     }
     Ok(())

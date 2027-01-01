@@ -27,6 +27,8 @@ use uuid::Uuid;
 use vera_database::{Connect, Connected, Database, SecretId, SignIn};
 use vera_protocol::AccountId;
 
+/// The person has as many sign-ins open as one may: they end one, or wait for it to end.
+const SIGN_INS_OPEN: Fail = Fail::new(StatusCode::CONFLICT, "sign_ins_open");
 /// How often the server running a sign-in looks at it.
 const STEP: Duration = Duration::from_millis(200);
 /// How often it says it is still there.
@@ -147,17 +149,25 @@ pub async fn start(
         app.db.accept_risk(actor, &provider, warning).await?;
     }
     may(&app, Doing::SigningIn(actor))?;
-    let service_id = models
-        .service
-        .start_sign_in(&way.id)
-        .await
-        .map_err(no_service)?
-        .ok_or(LATER)?;
     let id = Uuid::now_v7();
     let view = serde_json::to_string(&View::new("working")).map_err(Fail::fault)?;
-    app.db
+    // Written first: the person's own open ones are counted before the service starts a process for one more.
+    let room = app
+        .db
         .start_sign_in(actor, id, &provider, &way.id, replaces, &view)
         .await?;
+    if !room {
+        return Err(SIGN_INS_OPEN);
+    }
+    let started = models.service.start_sign_in(&way.id).await;
+    let service_id = match started {
+        Ok(Some(service_id)) => service_id,
+        not => {
+            let view = serde_json::to_string(&View::failed("interrupted")).map_err(Fail::fault)?;
+            app.db.show_sign_in(actor, id, Some(&view), true).await?;
+            return Err(not.map_or_else(no_service, |_| LATER));
+        }
+    };
     let driver = Driver {
         db: app.db.clone(),
         models,

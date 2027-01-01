@@ -13,6 +13,10 @@ use vera_protocol::{AccountId, Refusal};
 use vera_vault::{Keyring, Kind, Owner, Place, Plain};
 
 /// A sign-in whose server was not heard of for this long is over: it stopped.
+/// The longest a plan's limit is believed to last: past a month, the next request asks again.
+const LONGEST_LIMIT: Duration = Duration::from_secs(32 * 24 * 3600);
+/// The sign-ins one person may have open at once.
+const OPEN_SIGN_INS: i64 = 2;
 const SILENT_SECONDS: f64 = 15.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -370,6 +374,54 @@ impl Database {
         Ok(())
     }
 
+    /// The credential of `version`, to renew it: nothing when the account was connected again meanwhile, so that no
+    /// renewal spends the token of a sign-in that nobody asked to renew.
+    pub async fn open_for_renewal(
+        &self,
+        keys: &Keyring,
+        actor: AccountId,
+        id: SecretId,
+        version: i32,
+    ) -> Result<Option<Plain>> {
+        let mut tx = self.seen_by(actor).await?;
+        // Held while it is read: a sign-in that ends now waits, and does not put another credential under this number.
+        let same = sqlx::query_scalar::<_, Uuid>(
+            "select id from provider_account where id = $1 and account_id = me() and version = $2 for share",
+        )
+        .bind(id.0)
+        .bind(version)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if same.is_none() {
+            return Ok(None);
+        }
+        let value = secrets::open_and_record(&mut tx, keys, actor, id).await?;
+        tx.commit().await?;
+        Ok(Some(value))
+    }
+
+    /// Keeps the renewal for this caller while the new credential is still to be written.
+    pub async fn hold_renewal(
+        &self,
+        actor: AccountId,
+        id: SecretId,
+        version: i32,
+        lease: Duration,
+    ) -> Result<()> {
+        let mut tx = self.seen_by(actor).await?;
+        sqlx::query(
+            "update provider_account set renewing_until = now() + make_interval(secs => $3)
+             where id = $1 and version = $2",
+        )
+        .bind(id.0)
+        .bind(version)
+        .bind(lease.as_secs_f64())
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// Puts the renewed credential in the place of the one of `version`: nothing when another has taken it since.
     #[allow(clippy::too_many_arguments)]
     pub async fn renewed_provider(
@@ -384,7 +436,9 @@ impl Database {
     ) -> Result<bool> {
         let mut tx = self.seen_by(actor).await?;
         let updated = sqlx::query(
-            "update provider_account set who = coalesce($3, who), version = version + 1, renewing_until = null
+            // A new access is there: whatever another server concluded of the old one no longer holds.
+            "update provider_account
+             set who = coalesce($3, who), version = version + 1, renewing_until = null, lost = null
              where id = $1 and version = $2",
         )
         .bind(id.0)
@@ -434,7 +488,7 @@ impl Database {
             "update provider_account set limited_until = now() + make_interval(secs => $2) where id = $1",
         )
         .bind(id.0)
-        .bind(lasts.as_secs_f64())
+        .bind(lasts.min(LONGEST_LIMIT).as_secs_f64())
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
@@ -455,7 +509,8 @@ impl Database {
         Ok(())
     }
 
-    /// Writes down a new sign-in, and ends the others of the same provider that the person left behind.
+    /// Writes down a new sign-in, and ends the others of the same provider that the person left behind. Not one when
+    /// the person already has as many open as one may: each is a process on the server.
     pub async fn start_sign_in(
         &self,
         actor: AccountId,
@@ -464,8 +519,14 @@ impl Database {
         way: &str,
         replaces: Option<SecretId>,
         view: &str,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let mut tx = self.seen_by(actor).await?;
+        // Two started at once count each other.
+        sqlx::query(
+            "select pg_advisory_xact_lock(hashtextextended('vera sign-in ' || me()::text, 0))",
+        )
+        .execute(&mut *tx)
+        .await?;
         sqlx::query("delete from provider_sign_in where expires_at < now() - interval '1 hour'")
             .execute(&mut *tx)
             .await?;
@@ -475,6 +536,18 @@ impl Database {
         .bind(provider)
         .execute(&mut *tx)
         .await?;
+        // One whose server stopped saying it is there holds no process.
+        let open: i64 = sqlx::query_scalar(
+            "select count(*) from provider_sign_in
+             where account_id = me() and not over and not cancelled and expires_at > now()
+                 and heard_at >= now() - make_interval(secs => $1)",
+        )
+        .bind(SILENT_SECONDS)
+        .fetch_one(&mut *tx)
+        .await?;
+        if open >= OPEN_SIGN_INS {
+            return Ok(false);
+        }
         sqlx::query(
             "insert into provider_sign_in (id, account_id, provider, way, replaces, view)
              values ($1, me(), $2, $3, $4, $5)",
@@ -487,7 +560,7 @@ impl Database {
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
-        Ok(())
+        Ok(true)
     }
 
     pub async fn sign_in(&self, actor: AccountId, id: Uuid) -> Result<Option<SignIn>> {
@@ -657,6 +730,7 @@ mod tests {
 
     use super::*;
     use crate::fresh::Fresh;
+    use sqlx::ConnectOptions;
 
     const MASTER: &str = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
 
@@ -682,9 +756,11 @@ mod tests {
                 .await
                 .unwrap();
         let sign_in = Uuid::now_v7();
-        t.db.start_sign_in(sara, sign_in, "anthropic", "anthropic", None, "{}")
-            .await
-            .unwrap();
+        assert!(
+            t.db.start_sign_in(sara, sign_in, "anthropic", "anthropic", None, "{}")
+                .await
+                .unwrap()
+        );
         t.db.accept_risk(sara, "anthropic", "the words")
             .await
             .unwrap();
@@ -775,6 +851,100 @@ mod tests {
                 .await
                 .unwrap();
         assert_eq!(kept.expose(), b"four");
+        t.end().await;
+    }
+
+    #[tokio::test]
+    async fn a_person_has_two_sign_ins_open_at_most_and_a_renewal_reads_only_what_it_claimed() {
+        let t = Fresh::new().await;
+        let keys = Keyring::parse(MASTER).unwrap();
+        let (sara, _) = t.db.open_account("Sara", "sara@example.com").await.unwrap();
+        let (luca, _) = t.db.open_account("Luca", "luca@example.com").await.unwrap();
+        let start = |who, provider| {
+            let db = &t.db;
+            async move {
+                db.start_sign_in(who, Uuid::now_v7(), provider, provider, None, "{}")
+                    .await
+                    .unwrap()
+            }
+        };
+        assert!(start(sara, "anthropic").await);
+        assert!(start(sara, "openai-codex").await);
+        assert!(!start(sara, "cursor").await, "a third one");
+        // Starting one of them again takes its place, and another person has their own two.
+        assert!(start(sara, "anthropic").await);
+        assert!(start(luca, "cursor").await);
+
+        let account =
+            t.db.connect_provider(&keys, sara, connect("sara@example.com"), b"one")
+                .await
+                .unwrap();
+        // Connected again between the claim and the reading: its token is not the one to spend.
+        t.db.connect_provider(&keys, sara, connect("sara@example.com"), b"two")
+            .await
+            .unwrap();
+        let stale = t.db.open_for_renewal(&keys, sara, account, 1).await;
+        assert!(stale.unwrap().is_none());
+        let current = t.db.open_for_renewal(&keys, sara, account, 2).await;
+        assert_eq!(current.unwrap().unwrap().expose(), b"two");
+        t.end().await;
+    }
+
+    #[tokio::test]
+    async fn a_model_account_in_use_is_written_down_once_an_hour_and_kept_90_days() {
+        let t = Fresh::new().await;
+        let keys = Keyring::parse(MASTER).unwrap();
+        let (sara, _) = t.db.open_account("Sara", "sara@example.com").await.unwrap();
+        let account =
+            t.db.connect_provider(&keys, sara, connect("sara@example.com"), b"one")
+                .await
+                .unwrap();
+        let mut admin = t.place.connect().await.unwrap();
+        let lines = "select count(*) from secret_use where secret_id = $1 and what = 'used'";
+        for _ in 0..3 {
+            t.db.open_provider_account(&keys, sara, account)
+                .await
+                .unwrap();
+        }
+        let count: i64 = sqlx::query_scalar(lines)
+            .bind(account.0)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+        assert_eq!(count, 1);
+
+        sqlx::query("update secret_use set at = at - interval '2 hours'")
+            .execute(&mut admin)
+            .await
+            .unwrap();
+        t.db.open_provider_account(&keys, sara, account)
+            .await
+            .unwrap();
+        let count: i64 = sqlx::query_scalar(lines)
+            .bind(account.0)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+        assert_eq!(count, 2, "the next hour has its line");
+
+        sqlx::query("update secret_use set at = at - interval '91 days'")
+            .execute(&mut admin)
+            .await
+            .unwrap();
+        t.db.open_provider_account(&keys, sara, account)
+            .await
+            .unwrap();
+        let count: i64 = sqlx::query_scalar("select count(*) from secret_use where secret_id = $1")
+            .bind(account.0)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+        assert_eq!(count, 1, "what is older than 90 days goes");
+
+        // A provider's word for how long a limit lasts is not trusted with the clock.
+        t.db.limit_provider(sara, account, Duration::from_secs(u64::MAX))
+            .await
+            .unwrap();
         t.end().await;
     }
 }

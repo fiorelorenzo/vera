@@ -19,7 +19,7 @@ use sqlx::{ConnectOptions, Row};
 use std::time::{Duration, Instant};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
-    net::TcpListener,
+    net::{TcpListener, TcpStream},
     time,
 };
 use vera_protocol::SpaceKind;
@@ -363,7 +363,7 @@ async fn a_token_opens_its_own_persons_account_only_while_it_holds() {
     let taken = Instant::now();
     let (status, _) = world.on(&other, &sara.session, "DELETE", &path, None).await;
     assert_eq!(status, 204);
-    cut(answer, taken, Duration::from_secs(3)).await;
+    cut(answer, taken, Duration::from_millis(1500)).await;
     assert_eq!(world.answered(&sara_token, &claude).await.0, 401);
     time::sleep(Duration::from_millis(500)).await;
     assert_eq!(
@@ -381,7 +381,7 @@ async fn a_token_opens_its_own_persons_account_only_while_it_holds() {
         .unwrap();
     let started = Instant::now();
     let answer = running(&world, &short, &claude).await;
-    cut(answer, started, Duration::from_secs(5)).await;
+    cut(answer, started, Duration::from_millis(4500)).await;
     assert_eq!(world.answered(&short, &claude).await.0, 401);
 
     // The account removed.
@@ -397,7 +397,7 @@ async fn a_token_opens_its_own_persons_account_only_while_it_holds() {
     let removed = Instant::now();
     let (status, _) = world.api(&sara.session, "DELETE", &path, None).await;
     assert_eq!(status, 204);
-    cut(answer, removed, Duration::from_secs(3)).await;
+    cut(answer, removed, Duration::from_millis(1500)).await;
     assert_eq!(world.answered(&fresh, &claude).await.0, 401);
 
     // Signing a device out takes back the tokens of the runners.
@@ -410,7 +410,7 @@ async fn a_token_opens_its_own_persons_account_only_while_it_holds() {
         .api(&sara.session, "DELETE", "/api/session", None)
         .await;
     assert_eq!(status, 204);
-    cut(answer, signed_out, Duration::from_secs(3)).await;
+    cut(answer, signed_out, Duration::from_millis(1500)).await;
     assert_eq!(world.answered(&last, &claude).await.0, 401);
     drop(other);
     world.end().await;
@@ -498,7 +498,7 @@ async fn a_provider_switched_off_stops_at_once_with_no_restart() {
     std::fs::write(&off, "# Closed until the terms are read.\nanthropic\n").unwrap();
     let switched = Instant::now();
     // The file is looked at every second.
-    cut(answer, switched, Duration::from_secs(4)).await;
+    cut(answer, switched, Duration::from_millis(2500)).await;
     assert_eq!(world.answered(&token, &model).await.0, 403);
     let (status, refused) = world
         .api(
@@ -757,5 +757,141 @@ async fn a_dump_of_the_database_and_every_log_hold_no_secret() {
             assert!(!text.contains(secret.as_str()), "a secret is in the {what}");
         }
     }
+    world.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_nobody_reads_is_still_cut_and_gives_its_place_back() {
+    let world = World::new().await;
+    let sara = world.person("Sara").await;
+    let account = world.connect(&sara, "sara", "anthropic").await;
+    let model = world.model(&sara, &account, "haiku").await;
+    let given = world.token(&sara).await;
+    let token = given["token"].as_str().unwrap();
+    let abandoned = || async {
+        world.stand_in(json!({})).await["abandoned"]
+            .as_u64()
+            .unwrap()
+    };
+    world.set(json!({ "flood": true })).await;
+    let before = abandoned().await;
+    // As many as one account serves at once, none of them read: every buffer on the way fills.
+    let mut unread = Vec::new();
+    for _ in 0..16 {
+        let answer = world.ask(&world.server, token, &model).await;
+        assert_eq!(answer.status(), 200);
+        unread.push(answer);
+    }
+    time::sleep(Duration::from_secs(1)).await;
+    let path = format!("/api/models/tokens/{}", given["id"].as_str().unwrap());
+    let (status, _) = world.api(&sara.session, "DELETE", &path, None).await;
+    assert_eq!(status, 204);
+    let until = Instant::now() + Duration::from_secs(10);
+    while abandoned().await - before < 16 {
+        assert!(Instant::now() < until, "the provider was not told to stop");
+        time::sleep(Duration::from_millis(100)).await;
+    }
+    world.set(json!({ "flood": false })).await;
+    let fresh = world.token(&sara).await;
+    let (status, answer) = world
+        .answered(fresh["token"].as_str().unwrap(), &model)
+        .await;
+    assert_eq!(status, 200, "{answer}");
+
+    // A request that stops halfway is let go as soon as its token is taken back.
+    let mut halfway = TcpStream::connect(world.server.address.to_string())
+        .await
+        .unwrap();
+    let head = format!(
+        "POST /model/anthropic/v1/messages HTTP/1.1\r\nhost: vera\r\nauthorization: Bearer {}\r\n\
+         content-type: application/json\r\ncontent-length: 1000\r\n\r\n{{",
+        fresh["token"].as_str().unwrap()
+    );
+    halfway.write_all(head.as_bytes()).await.unwrap();
+    time::sleep(Duration::from_millis(300)).await;
+    let path = format!("/api/models/tokens/{}", fresh["id"].as_str().unwrap());
+    let (status, _) = world.api(&sara.session, "DELETE", &path, None).await;
+    assert_eq!(status, 204);
+    let mut said = [0; 12];
+    time::timeout(Duration::from_secs(3), halfway.read_exact(&mut said))
+        .await
+        .expect("the request is still waited for")
+        .unwrap();
+    assert_eq!(&said, b"HTTP/1.1 401");
+    world.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_renewed_sign_in_is_written_before_anything_else_however_long_it_takes() {
+    let world = World::new().await;
+    let sara = world.person("Sara").await;
+    let account = world.connect(&sara, "sara", "anthropic").await;
+    let model = world.model(&sara, &account, "haiku").await;
+    let token = world.token(&sara).await["token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let renewals = || async {
+        world.stand_in(json!({})).await["renewals"]
+            .as_array()
+            .unwrap()
+            .len()
+    };
+    let before = renewals().await;
+    let mut admin = world.t.place.connect().await.unwrap();
+    for statement in [
+        "create function not_now() returns trigger language plpgsql as \
+         $$ begin raise exception 'not now'; end $$",
+        "create trigger not_now before update of version on provider_account \
+         for each row execute function not_now()",
+        "update provider_account set renew_at = now()",
+    ] {
+        sqlx::query(statement).execute(&mut admin).await.unwrap();
+    }
+    let asked = world.ask(&world.server, &token, &model);
+    let later = async {
+        time::sleep(Duration::from_secs(2)).await;
+        let mut admin = world.t.place.connect().await.unwrap();
+        sqlx::query("drop trigger not_now on provider_account")
+            .execute(&mut admin)
+            .await
+            .unwrap();
+    };
+    let (answer, ()) = tokio::join!(asked, later);
+    assert_eq!(answer.status(), 200);
+    assert!(answer.text().await.unwrap().contains("hello from sara"));
+    assert_eq!(renewals().await - before, 1, "the old token is spent once");
+    assert_eq!(world.accounts(&sara).await[0]["state"], "ok");
+    world.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_person_has_two_sign_ins_open_at_most() {
+    let world = World::new().await;
+    let sara = world.person("Sara").await;
+    let first = world
+        .start_sign_in(&sara, json!({ "way": "anthropic" }))
+        .await;
+    world
+        .start_sign_in(&sara, json!({ "way": "openai-codex" }))
+        .await;
+    let third = json!({ "way": "zai-coding-plan" });
+    let (status, refused) = world
+        .api(
+            &sara.session,
+            "POST",
+            "/api/models/sign-ins",
+            Some(third.clone()),
+        )
+        .await;
+    assert_eq!(
+        (status, &refused["error"]),
+        (409, &json!("sign_ins_open")),
+        "{refused}"
+    );
+    let path = format!("/api/models/sign-ins/{}", first["id"].as_str().unwrap());
+    let (status, _) = world.api(&sara.session, "DELETE", &path, None).await;
+    assert_eq!(status, 204);
+    world.start_sign_in(&sara, third).await;
     world.end().await;
 }

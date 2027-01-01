@@ -127,6 +127,8 @@ export class StandIn {
 		refusedBearers: [] as string[],
 		/** The plan's limit is reached: model calls get 429. */
 		limited: false,
+		/** Model answers send far more than a reader that stopped reading holds, and then stay open. */
+		flood: false,
 	};
 	/** Model calls received, and renewals granted. */
 	calls: Call[] = [];
@@ -575,11 +577,14 @@ export class StandIn {
 		}
 		const headers = { "content-type": "text/event-stream" };
 		const slow = this.settings.slowMs;
-		if (!slow) return new Response(chunks.join(""), { headers });
+		const flood = this.settings.flood;
+		if (!slow && !flood) return new Response(chunks.join(""), { headers });
 		// The start of the answer, then a dot every 100 ms until the time is up or the caller hangs up.
 		const head = chunks.slice(0, api === "messages" ? 3 : 1);
 		const tail = chunks.slice(head.length);
 		const until = Date.now() + slow;
+		const filler = drip.replace('"."', `"${".".repeat(65_536)}"`);
+		let flooded = 0;
 		let open = true;
 		const gone = () => {
 			if (!open) return;
@@ -590,6 +595,11 @@ export class StandIn {
 		const stream = new ReadableStream<string>({
 			start: (controller) => controller.enqueue(head.join("")),
 			pull: async (controller) => {
+				if (flood) {
+					if (flooded++ < 192) return controller.enqueue(filler);
+					// Nothing more, and no end: only the caller's hanging up ends it.
+					return Promise.withResolvers<void>().promise;
+				}
 				await Bun.sleep(100);
 				if (!open) return;
 				if (Date.now() < until) return controller.enqueue(drip);

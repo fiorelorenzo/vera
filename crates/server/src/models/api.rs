@@ -14,8 +14,8 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::sync::Arc;
-use vera_database::{Connected, Error, LONGEST_TOKEN, ProviderAccount, SecretId, Thing, TokenId};
+use std::{sync::Arc, time::Duration};
+use vera_database::{Connected, Error, ProviderAccount, SecretId, Thing, TokenId};
 use vera_domain::access;
 use vera_protocol::{Refusal, SpaceId};
 use vera_vault::Plain;
@@ -26,6 +26,10 @@ pub const SWITCHED_OFF: Fail = Fail::new(StatusCode::FORBIDDEN, "switched_off");
 /// A team's work is paid by the team: no person's account is used for it.
 pub const TEAM_PAYS: Fail = Fail::new(StatusCode::FORBIDDEN, "team_pays");
 pub const NO_SERVICE: Fail = Fail::new(StatusCode::BAD_GATEWAY, "no_account_service");
+
+/// How long a runner's token for a job holds. It is written on the runner's disk with the job, so not longer than a
+/// turn takes: a runner asks again before it ends.
+const TOKEN_LASTS: Duration = Duration::from_secs(3600);
 
 pub fn models_of(app: &App) -> Result<Arc<Models>, Fail> {
     app.models.clone().ok_or(UNKNOWN)
@@ -247,7 +251,7 @@ pub async fn token(
         .collect();
     providers.sort_unstable();
     providers.dedup();
-    let seconds = LONGEST_TOKEN.as_secs();
+    let seconds = TOKEN_LASTS.as_secs();
     if providers.is_empty() {
         return Ok(Json(Token {
             id: None,
@@ -257,10 +261,7 @@ pub async fn token(
         }));
     }
     let things: Vec<_> = providers.iter().cloned().map(Thing::Provider).collect();
-    let (id, token) = app
-        .db
-        .give_token(me.account, &things, LONGEST_TOKEN)
-        .await?;
+    let (id, token) = app.db.give_token(me.account, &things, TOKEN_LASTS).await?;
     Ok(Json(Token {
         id: Some(id.0),
         token: Some(token.expose().to_owned()),

@@ -3,7 +3,10 @@
 
 use crate::Job;
 use serde::{Deserialize, Serialize};
-use std::{io, path::Path};
+use std::{
+    io::{self, Write},
+    path::Path,
+};
 use vera_omp::{Note, Saved};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -89,10 +92,55 @@ impl Journal {
         )?)?)
     }
 
-    /// Whole or not at all: the runner can be stopped at any moment.
+    /// Whole or not at all: the runner can be stopped at any moment. For the runner's own user alone: the job it
+    /// keeps names its models with the token that asks the server for them.
     pub(crate) fn write(&self, folder: &Path) -> io::Result<()> {
         let beside = folder.join("journal.new");
-        std::fs::write(&beside, serde_json::to_vec(self)?)?;
+        // One left by a runner that stopped keeps the mode it was made with.
+        match std::fs::remove_file(&beside) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+            _ => {}
+        }
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        options
+            .open(&beside)?
+            .write_all(&serde_json::to_vec(self)?)?;
         std::fs::rename(beside, folder.join("journal.json"))
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn what_a_job_keeps_is_for_the_runners_user_alone() {
+        let folder = std::env::temp_dir().join(format!("vera-journal-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("journal.new"), "left behind").unwrap();
+        let job = Job {
+            folder: folder.clone(),
+            settings: None,
+            models: Some("the token".into()),
+            model: None,
+            tools: Vec::new(),
+            reach: Vec::new(),
+            branch: None,
+            in_place: true,
+            approval: vera_omp::Approval::Always,
+        };
+        Journal::new(job).write(&folder).unwrap();
+        let mode = std::fs::metadata(folder.join("journal.json"))
+            .unwrap()
+            .permissions()
+            .mode();
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(mode & 0o777, 0o600);
     }
 }
