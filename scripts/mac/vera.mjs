@@ -5,7 +5,7 @@
 // the rest (`apps/app/src-tauri/src/services.rs`). `node scripts/mac/vera.mjs help` says what it does.
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, X509Certificate } from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -71,6 +71,9 @@ const WORDS = {
 		email: "Il tuo indirizzo email, per il tuo account: ",
 		step: (what) => `\n▸ ${what}`,
 		build: "Compilo Vera",
+		sign: "Firmo Vera con il tuo certificato",
+		noIdentity: "Nel tuo portachiavi non trovo il certificato «Developer ID Application» chiesto con --sign.",
+		unsigned: (why) => `La firma non è riuscita: ${why}`,
 		postgres: "Preparo il database",
 		start: "Avvio Vera",
 		invite: "Apro l'app e l'invito nel browser. Crea lì la tua passkey, poi nell'app premi Accedi.",
@@ -117,6 +120,9 @@ const WORDS = {
 		email: "Your email address, for your account: ",
 		step: (what) => `\n▸ ${what}`,
 		build: "Building Vera",
+		sign: "Signing Vera with your certificate",
+		noIdentity: "Your keychain holds no “Developer ID Application” certificate as asked with --sign.",
+		unsigned: (why) => `The signature did not work: ${why}`,
 		postgres: "Getting the database ready",
 		start: "Starting Vera",
 		invite:
@@ -231,6 +237,7 @@ function config(options) {
 				(exists(path.join(HERE, "../../Cargo.toml")) ? path.join(HERE, "../..") : (kept?.source ?? ".")),
 		),
 		lang: kept?.lang ?? language(),
+		sign: options.sign ?? kept?.sign,
 		installed: !!kept && !kept.removed,
 		// An install that stopped half way is finished by running it again.
 		unfinished: !!kept?.unfinished,
@@ -238,10 +245,10 @@ function config(options) {
 }
 
 function keepConfig(cfg, more = {}) {
-	const { data, programs, id, port, source, lang } = cfg;
+	const { data, programs, id, port, source, lang, sign } = cfg;
 	write(
 		path.join(data, "install.json"),
-		`${JSON.stringify({ data, programs, id, port, source, lang, ...more }, null, "\t")}\n`,
+		`${JSON.stringify({ data, programs, id, port, source, lang, sign, ...more }, null, "\t")}\n`,
 	);
 }
 
@@ -523,6 +530,117 @@ async function startAll(cfg) {
 		if (pid && later[name] !== pid) throw new Error(`${name} does not stay up`);
 }
 
+// ---- Signing with the person's own certificate, when asked.
+
+/**
+ * The Developer ID certificate to sign with, as its hash: the one asked for, or with `auto` the one of the keychain
+ * that ends last. Nothing when the keychain has none such. Listing them needs no key, so it works over SSH.
+ */
+function identity(asked) {
+	const listed = out("security", ["find-identity", "-v", "-p", "codesigning"]);
+	const mine = [...listed.matchAll(/([0-9A-F]{40}) "Developer ID Application:/g)].map((found) => found[1]);
+	if (asked !== "auto") return mine.find((hash) => hash === asked.toUpperCase());
+	const certificates = out("security", ["find-certificate", "-a", "-p", "-c", "Developer ID Application"], {
+		maxBuffer: 1 << 24,
+	});
+	return certificates
+		.split(/(?<=-----END CERTIFICATE-----)/)
+		.filter((pem) => pem.includes("BEGIN"))
+		.map((pem) => new X509Certificate(pem.trim()))
+		.map((certificate) => ({
+			hash: certificate.fingerprint.replaceAll(":", ""),
+			ends: Date.parse(certificate.validTo),
+		}))
+		.filter((certificate) => mine.includes(certificate.hash))
+		.sort((a, b) => b.ends - a.ends)[0]?.hash;
+}
+
+/**
+ * Runs a program in the session of the person's screen, where the key of their certificate opens: in a shell over SSH
+ * it does not. A job of launchd for this once, its file outside LaunchAgents: nothing of it stays.
+ */
+async function onScreen(cfg, args) {
+	const folder = fs.mkdtempSync(path.join(os.tmpdir(), "vera-sign-"));
+	const label = `${cfg.id}.sign`;
+	const file = path.join(folder, "job.plist");
+	const said = path.join(folder, "said");
+	write(file, launchd(label, args, said, ""));
+	try {
+		ok("launchctl", ["bootout", `${DOMAIN}/${label}`]);
+		await bootstrap(file, label);
+		// It ends by itself; a question of the system left unanswered is not waited for without end.
+		await until("the signature did not end", () => /^\d+$/.test(agent(label)?.exit ?? ""), 900);
+		return { ok: agent(label)?.exit === "0", said: exists(said) ? fs.readFileSync(said, "utf8").trim() : "" };
+	} finally {
+		ok("launchctl", ["bootout", `${DOMAIN}/${label}`]);
+		remove(folder);
+	}
+}
+
+/** Whether `file` is a program or a library of the Mac. */
+function machO(file) {
+	const head = Buffer.alloc(8);
+	const open = fs.openSync(file, "r");
+	const read = fs.readSync(open, head, 0, head.length, 0);
+	fs.closeSync(open);
+	if (read < head.length) return false;
+	// One architecture, or several: those begin as a class of Java does, which has a larger number after.
+	return head.readUInt32LE(0) === 0xfeedfacf || (head.readUInt32BE(0) === 0xcafebabe && head.readUInt32BE(4) < 20);
+}
+
+/** Every program and library under `folder`, no link followed. */
+const machOs = (folder) =>
+	fs.readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
+		const at = path.join(folder, entry.name);
+		if (entry.isDirectory()) return machOs(at);
+		return entry.isFile() && machO(at) ? [at] : [];
+	});
+
+/**
+ * Signs every program and library of the programs in `stage`, inside out, with the hardened runtime and a secure
+ * timestamp. Each program has a name of its own under the app's, which stays the same from a build to the next: what
+ * the person allowed once, the keychain and their folders, stays allowed.
+ */
+function codesign(stage, hash, id) {
+	const folder = fs.mkdtempSync(path.join(os.tmpdir(), "vera-entitlements-"));
+	// The JavaScript of the account service is compiled while it runs. Nothing else needs more than the runtime gives.
+	const jit = path.join(folder, "jit.plist");
+	write(
+		jit,
+		`<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.cs.allow-jit</key><true/></dict></plist>\n`,
+	);
+	const sign = (files, more = []) => {
+		if (files.length === 0) return;
+		const how = ["--force", "--options", "runtime", "--timestamp", "--sign", hash];
+		run("/usr/bin/codesign", [...how, ...more, ...files]);
+	};
+	const as = (name) => ["--identifier", `${id}.${name}`];
+	const at = { programs: stage };
+	const runner = path.join(appBundle(at), "Contents/MacOS/vera-runner");
+	sign(machOs(path.join(stage, "accounts")));
+	sign(machOs(path.join(stage, "postgres/lib")));
+	sign(machOs(path.join(stage, "postgres/bin")), as("database"));
+	sign([serverProgram(at)], as("server"));
+	sign([accountsProgram(at)], [...as("accounts"), "--entitlements", jit]);
+	sign([runner], as("runner"));
+	sign([appBundle(at)]);
+	run("/usr/bin/codesign", ["--verify", "--deep", "--strict", appBundle(at)]);
+	remove(folder);
+}
+
+/** Signs what was just built, when the person asked for their certificate. */
+async function signed(cfg, stage) {
+	const hash = identity(cfg.sign);
+	console.log(say.step(say.sign));
+	const script = fileURLToPath(import.meta.url);
+	const done = await onScreen(cfg, [process.execPath, script, "codesign", stage, "--sign", hash, "--id", cfg.id]);
+	// Neither the person's name nor their certificate goes in a log.
+	const said = done.said
+		.replaceAll(hash, "<certificate>")
+		.replace(/Developer ID Application:[^"\n]*/g, "<certificate>");
+	if (!done.ok) throw new Stop(say.unsigned(said.split("\n").slice(-5).join("\n")));
+}
+
 // ---- Building and laying out.
 
 /**
@@ -551,6 +669,7 @@ function preflight(cfg) {
 		["xcode-select", ["-p"], "xcode-select --install"],
 	];
 	for (const [program, args, how] of needs) if (!ok(program, args)) throw new Stop(say.need(program, how));
+	if (cfg.sign && !identity(cfg.sign)) throw new Stop(say.noIdentity);
 	if (freeBytes(cfg.source) < BUILD_NEEDS) throw new Stop(say.disk(gb(freeBytes(cfg.source)), gb(BUILD_NEEDS)));
 }
 
@@ -628,6 +747,7 @@ async function build(cfg, stage) {
 	fs.mkdirSync(tools, { recursive: true });
 	for (const file of ["vera.mjs", "redact.mjs"])
 		fs.copyFileSync(path.join(cfg.source, "scripts/mac", file), path.join(tools, file));
+	if (cfg.sign) await signed(cfg, stage);
 }
 
 function database(cfg) {
@@ -748,7 +868,8 @@ async function install(cfg, options) {
 
 	if (nobodyYet(cfg)) await invite(cfg, options);
 	else console.log(say.step(say.back));
-	console.log(say.keychain);
+	// A signed app is let read what it wrote, also after an update.
+	if (!cfg.sign) console.log(say.keychain);
 	console.log(say.done(cfg.programs));
 }
 
@@ -829,7 +950,7 @@ async function update(cfg) {
 	remove(previous);
 	keepConfig(cfg);
 	console.log(say.updated);
-	console.log(say.keychain);
+	if (!cfg.sign) console.log(say.keychain);
 }
 
 /** Where what macOS keeps of an app lives, by its identifier. */
@@ -1006,6 +1127,8 @@ const HELP = `node scripts/mac/vera.mjs <command>
   restore <backup.dump>                       puts the database back from a copy
 
   --data, --programs, --id, --port            another place, name and ports (18740 and the two after)
+  --sign <hash>|auto                          signs with your Developer ID Application certificate, by its hash, or
+                                              with the one that ends last; without it the app is signed ad hoc
 `;
 
 async function main() {
@@ -1032,6 +1155,7 @@ async function main() {
 			source: { type: "string" },
 			email: { type: "string" },
 			out: { type: "string" },
+			sign: { type: "string" },
 			yes: { type: "boolean" },
 			"no-open": { type: "boolean" },
 			"keep-conversations": { type: "boolean" },
@@ -1039,6 +1163,8 @@ async function main() {
 		},
 	});
 	const [command, argument] = positionals;
+	// What `signed` runs in the session of the screen.
+	if (command === "codesign") return codesign(argument, values.sign, values.id);
 	const cfg = config(values);
 	say = WORDS[cfg.lang];
 	const commands = {

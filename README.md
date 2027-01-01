@@ -9,7 +9,7 @@ It is being built, and there are no releases yet. To use it for real work, [inst
 Everything for one person on one Mac: the database, the server, the account service, the runner of the computer and the app, on this machine only, with no Docker and no administrator password. It needs Xcode's command line tools (`xcode-select --install`), [Rust](https://rustup.rs), [Node.js](https://nodejs.org) 24 with [pnpm](https://pnpm.io), and about 10 GB free for the first build.
 
 ```sh
-pnpm mac install
+pnpm mac install            # --sign auto signs it with your own Developer ID
 ```
 
 It builds everything, installs it, opens the app and opens in the browser the invitation of your own account: make your passkey there, then press Sign in in the app. The app connects this computer with one yes, no code; then connect your Claude or ChatGPT plan in Models and accounts, and make your first agent.
