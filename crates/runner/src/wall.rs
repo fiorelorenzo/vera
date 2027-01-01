@@ -648,6 +648,16 @@ impl Ground {
         for (real, path) in &toolchains {
             show(path.clone(), real.clone());
         }
+        // The Xcode that is selected, whole and whatever it is named: its programs load what lies beside them.
+        let bundle = self.developer.as_deref().and_then(|tools| {
+            let mut above = tools.ancestors();
+            above.find(|folder| folder.extension().is_some_and(|kind| kind == "app"))
+        });
+        if let Some((bundle, real)) =
+            bundle.and_then(|bundle| Some((bundle, self.readable(bundle)?)))
+        {
+            show(bundle.to_owned(), real);
+        }
         let listed = std::env::var_os("PATH");
         let listed = listed
             .iter()
