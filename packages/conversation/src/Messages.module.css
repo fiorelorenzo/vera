@@ -50,7 +50,10 @@
 	gap: var(--space-1-5);
 	min-width: 0;
 }
+/* As tall as the face at least: what a group of messages holds is cut at its edge. */
 .theirs[data-faced] {
+	align-content: start;
+	min-height: var(--face);
 	padding-left: var(--space-12);
 }
 .theirs > [data-state] {
@@ -61,6 +64,7 @@
 /* On a narrow screen the face sits over the words, which take the whole width. */
 @container (max-width: 30rem) {
 	.theirs[data-faced] {
+		min-height: 0;
 		padding-left: 0;
 	}
 	.theirs > [data-state] {
