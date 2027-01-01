@@ -150,6 +150,8 @@ pub(crate) struct Ground {
     natives: PathBuf,
     /// macOS: where the developer tools keep their programs, see [`developer`].
     developer: Option<PathBuf>,
+    /// macOS: the folder with the roots of certificates a job reads, see [`macos::certificates`].
+    certificates: Option<PathBuf>,
     omp: PathBuf,
     /// The home of the user of the runner.
     home: Option<PathBuf>,
@@ -582,6 +584,7 @@ impl Ground {
             data: data.into(),
             natives,
             developer: developer().await,
+            certificates: None,
             omp,
             home: std::env::var_os("HOME").and_then(|h| Path::new(&h).canonicalize().ok()),
             identity: git::identity().await,
@@ -589,6 +592,12 @@ impl Ground {
             temporary,
             prefix,
         };
+        #[cfg(target_os = "macos")]
+        {
+            let folder = ground.data.join("certificates");
+            macos::certificates(&folder).await?;
+            ground.certificates = Some(folder);
+        }
         ground.missing = ground.probe().await?;
         Ok(ground)
     }
@@ -895,6 +904,16 @@ impl Ground {
             }
             // Node asks no proxy unless told to.
             env.push(("NODE_USE_ENV_PROXY", "1".into()));
+            #[cfg(target_os = "macos")]
+            if let Some(folder) = &self.certificates {
+                let roots = folder.join(macos::ROOTS_FILE);
+                let unset = |name: &&str| std::env::var_os(name).is_none();
+                let told = macos::ROOTS.iter().copied().filter(unset);
+                env.extend(told.map(|name| (name, OsString::from(&roots))));
+                if unset(&"PYTHONPATH") {
+                    env.push(("PYTHONPATH", folder.into()));
+                }
+            }
             #[cfg(target_os = "linux")]
             env.push((linux::TOKEN, token.clone().into()));
         }
@@ -1104,6 +1123,7 @@ impl Ground {
         allowed
             .read
             .extend([self.omp.clone(), self.natives.clone(), work.to_owned()]);
+        allowed.read.extend(self.certificates.clone());
         for path in own {
             allowed.write.push(path.canonicalize()?);
         }

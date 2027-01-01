@@ -2,7 +2,8 @@
 //! and what a job needs is opened.
 
 use super::{Allowed, Network};
-use std::path::Path;
+use std::{io, path::Path, process::Stdio};
+use tokio::process::Command;
 
 pub(crate) const PROGRAM: &str = "/usr/bin/sandbox-exec";
 
@@ -46,11 +47,59 @@ pub(crate) const SYSTEM: &[&str] = &[
     "/Library/Apple",
     "/Library/Developer",
     "/Library/Java",
+    // Where installers of Python and the like put their programs, libraries and certificates.
+    "/Library/Frameworks",
     "/private/etc",
     "/private/var/db/dyld",
     "/private/var/db/timezone",
     "/private/var/select",
 ];
+/// Variables by which programs are told the file of the roots of certificates, unless the person set one of their own.
+pub(crate) const ROOTS: &[&str] = &[
+    "SSL_CERT_FILE",
+    "CURL_CA_BUNDLE",
+    "REQUESTS_CA_BUNDLE",
+    "GIT_SSL_CAINFO",
+    "CARGO_HTTP_CAINFO",
+];
+pub(crate) const ROOTS_FILE: &str = "roots.pem";
+/// Apple's Python is built on a LibreSSL that reads no variable: it is told the file from inside.
+const SITE: &str = r#"import os, ssl
+
+_roots = os.environ.get("SSL_CERT_FILE")
+if _roots and ssl.OPENSSL_VERSION.startswith("LibreSSL"):
+    _usual = ssl.SSLContext.load_default_certs
+
+    def load_default_certs(self, purpose=ssl.Purpose.SERVER_AUTH):
+        _usual(self, purpose)
+        if purpose == ssl.Purpose.SERVER_AUTH:
+            self.load_verify_locations(_roots)
+
+    ssl.SSLContext.load_default_certs = load_default_certs
+"#;
+
+/// Writes into `folder` what a job needs to check certificates by itself. Behind the wall the system cannot be asked:
+/// what answers fetches the addresses a certificate names, outside any sandbox. The file holds the public roots the
+/// system comes with and the ones of `/etc/ssl`, read from the system's own files: no keychain of a person or of the
+/// computer.
+pub(crate) async fn certificates(folder: &Path) -> io::Result<()> {
+    let found = Command::new("/usr/bin/security")
+        .args(["find-certificate", "-a", "-p"])
+        .arg("/System/Library/Keychains/SystemRootCertificates.keychain")
+        .stdin(Stdio::null())
+        .kill_on_drop(true)
+        .output()
+        .await?;
+    let mut roots = found.stdout;
+    roots.extend(tokio::fs::read("/private/etc/ssl/cert.pem").await?);
+    tokio::fs::create_dir_all(folder).await?;
+    // Whole or not at all: a job of another start of the runner may be reading it.
+    let new = folder.join("roots.new");
+    tokio::fs::write(&new, roots).await?;
+    tokio::fs::rename(new, folder.join(ROOTS_FILE)).await?;
+    tokio::fs::write(folder.join("sitecustomize.py"), SITE).await
+}
+
 const FILES: &[&str] = &[
     "/",
     // Without it git and the compiler believe the license of Xcode was never accepted.
