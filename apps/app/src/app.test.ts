@@ -547,7 +547,38 @@ describe("the person's words are never lost", () => {
 			() => document.querySelector("textarea")?.value === "Preventivo cucina per Giulia Conti, con le misure",
 		);
 		await page.waitForFunction(() => !document.body.innerText.includes("non avviata"));
-		expect((await calls(page, "dismiss")).map((args) => args.asked)).toEqual([start.asked, message.asked]);
+		expect((await calls(page, "dismiss")).map((args) => args.asked)) // The conversation last: what was begun in it goes with it.
+			.toEqual([message.asked, start.asked]);
+		await page.done();
+	}, 30_000);
+
+	test("what is cancelled while a send is on its way is let go only once it is saved", async () => {
+		const page = await open({ state: world({ connection: "offline" }), slow: { say: 1500 } });
+		await openTalk(page, "Visita al cantiere");
+		await page.type("textarea", "Da annullare");
+		await page.keyboard.press("Enter");
+		await page.waitForFunction(() => document.body.innerText.includes("Da annullare"));
+		await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>("textarea")?.value === "");
+		await sleep(1600);
+		await page.type("textarea", "Prima");
+		await page.keyboard.press("Enter");
+		await press(page, "Annulla");
+		expect(await calls(page, "dismiss")).toEqual([]);
+		await page.waitForFunction(() => window.core.calls.some(([command]) => command === "dismiss"));
+		expect(await page.evaluate(() => window.core.state.drafts.c2)).toBe("Da annullare");
+		await page.done();
+	}, 30_000);
+
+	test("a send that fails after the conversation was left is still said on return", async () => {
+		const page = await open({ state: world(), slow: { say: 800 }, fails: { say: "storage" } });
+		await openTalk(page, "Visita al cantiere");
+		await page.type("textarea", "Confermo");
+		await page.keyboard.press("Enter");
+		await openTalk(page, "Catalogo di primavera");
+		await page.waitForFunction(() => window.core.state.drafts.c2 === "Confermo");
+		await openTalk(page, "Visita al cantiere");
+		await has(page, "Il messaggio non è stato salvato sul dispositivo.");
+		expect(await field(page)).toBe("Confermo");
 		await page.done();
 	}, 30_000);
 

@@ -1,6 +1,6 @@
 import type { Limits } from "@vera/client";
 import { MessageField, plural, useWords, words } from "@vera/ui";
-import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import type { Drafts, Field } from "./drafts";
 
 const all = words({
@@ -53,9 +53,9 @@ export function Composer({
 }) {
 	const say = useWords(all);
 	const text = useSyncExternalStore(drafts.subscribe, () => drafts.read(field));
-	const busy = useSyncExternalStore(drafts.subscribe, () => drafts.isSending(field));
+	const busy = useSyncExternalStore(drafts.subscribe, () => drafts.isBusy(field));
 	const unsaved = useSyncExternalStore(drafts.subscribe, () => drafts.unsaved(field));
-	const [notSent, setNotSent] = useState(false);
+	const notSent = useSyncExternalStore(drafts.subscribe, () => drafts.notSent(field));
 	const area = useRef<HTMLTextAreaElement>(null);
 	// In the same step that draws the field: a focus that comes later is lost to a person who is already typing.
 	useLayoutEffect(() => {
@@ -76,7 +76,6 @@ export function Composer({
 			placeholder={placeholder}
 			value={text}
 			onChange={(next) => {
-				setNotSent(false);
 				// What cannot be saved is said under the field.
 				drafts.write(field, next).catch(() => {});
 			}}
@@ -95,8 +94,8 @@ export function Composer({
 								: undefined
 			}
 			onSend={() => {
-				setNotSent(false);
-				drafts.send(field, onSend).catch(() => setNotSent(true));
+				// Said under the field, also to who comes back to it.
+				drafts.send(field, onSend).catch(() => {});
 			}}
 		/>
 	);

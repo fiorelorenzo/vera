@@ -12,6 +12,7 @@ import {
 import { Button, Icon, IconButton, useWords, words } from "@vera/ui";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import look from "./App.module.css";
+import { writeAsNew } from "./actions";
 import { ConnectionBar } from "./ConnectionBar";
 import { Conversations, rowId } from "./Conversations";
 import { Drafts, type Field } from "./drafts";
@@ -86,23 +87,7 @@ export function App() {
 	const drafts = core?.drafts;
 	const rewriteAsNew = useCallback(
 		(back: Returned) => {
-			// A conversation that was not started comes back with what was written into it: its own text is only the name
-			// made from the first message.
-			const all =
-				back.asked.kind === "conversation"
-					? (list?.returned.filter((other) => other.conversation === back.conversation) ?? [back])
-					: [back];
-			const messages = all.filter((other) => other.asked.kind === "message");
-			// And what was begun in its field and never sent.
-			const begun = back.asked.kind === "conversation" ? (drafts?.read(back.conversation) ?? "") : "";
-			const text = [...(messages.length ? messages : all).map((other) => other.text), begun].filter(Boolean).join("\n");
-			drafts
-				?.reclaim(
-					null,
-					text,
-					all.map((other) => other.asked),
-				)
-				.catch(() => {});
+			if (drafts) writeAsNew(drafts, list?.returned ?? [back], back).catch(() => {});
 			close();
 		},
 		[list, drafts, close],

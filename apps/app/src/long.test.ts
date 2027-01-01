@@ -182,6 +182,7 @@ describe("a text built to be too much", () => {
 		["from the person", mine("m1", "a".repeat(200_000))],
 		["from an agent, under the length that is drawn", theirs("m1", "a".repeat(90_000))],
 		["from an agent, in words still formatted", theirs("m1", `${"a".repeat(3000)} `.repeat(30))],
+		["in a link of ninety thousand", theirs("m1", `https://example.com/${"a".repeat(90_000)}`)],
 	])(
 		"one word of two hundred thousand letters %s does not stop the app",
 		async (_, message) => {

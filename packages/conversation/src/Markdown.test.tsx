@@ -13,6 +13,12 @@ test("a long report, a long table and a long file of code are drawn whole", () =
 	expect(read(report)?.filter((token) => token.type === "heading").length).toBeGreaterThan(50);
 });
 
+test("long signed links do not make a message too much", () => {
+	const signed = (n: number) => `https://files.example.com/preventivo-${n}.pdf?signature=${"Ab3".repeat(500)}`;
+	const text = Array.from({ length: 8 }, (_, n) => `- il [preventivo](${signed(n)}) oppure ${signed(n)}`).join("\n");
+	expect(read(text)).toBeDefined();
+});
+
 /** A generator that gives the same messages at every run. */
 function random(seed: number) {
 	let state = seed;

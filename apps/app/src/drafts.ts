@@ -10,6 +10,12 @@ export type Field = ConversationId | null;
 export class Drafts {
 	private readonly texts: Map<Field, string>;
 	private readonly sending = new Set<Field>();
+	/** Fields whose words are on their way, out or back in: one thing at a time, each over before the next begins. */
+	private readonly moving = new Map<Field, Promise<void>>();
+	/** What has been taken back, which is not taken again by a second press before the screen has caught up. */
+	private readonly taken = new Set<string>();
+	/** Fields whose last send did not keep the words, until something else is done in them. */
+	private readonly unkept = new Set<Field>();
 	/** Fields whose text the core could not save. */
 	private readonly failed = new Set<Field>();
 	private readonly listeners = new Set<() => void>();
@@ -33,8 +39,12 @@ export class Drafts {
 		return this.texts.get(field) ?? "";
 	}
 
-	isSending(field: Field): boolean {
-		return this.sending.has(field);
+	isBusy(field: Field): boolean {
+		return this.moving.has(field);
+	}
+
+	notSent(field: Field): boolean {
+		return this.unkept.has(field);
 	}
 
 	unsaved(field: Field): boolean {
@@ -43,6 +53,7 @@ export class Drafts {
 
 	/** While a field is being sent from, what is written in it is handed to the core once that is over. */
 	write(field: Field, text: string): Promise<void> {
+		this.unkept.delete(field);
 		this.hold(field, text);
 		// Until then the core holds the words on their way, which would be lost if this took their place.
 		if (this.sending.has(field)) return Promise.resolve();
@@ -57,48 +68,78 @@ export class Drafts {
 	}
 
 	/**
-	 * Sends what is in a field, unless a send from it is already on its way. The words leave the field at the press, so
-	 * that what is typed next starts from nothing, and come back, under it, only if they could not be kept. `action`
-	 * resolves once they are safe in the core.
+	 * Sends what is in a field, unless its words are already on their way. They leave the field at the press, so that
+	 * what is typed next starts from nothing, and come back, under it, only if they could not be kept. `action` resolves
+	 * once they are safe in the core.
 	 */
-	async send(field: Field, action: (text: string) => Promise<void>): Promise<void> {
-		if (this.sending.has(field)) return;
+	send(field: Field, action: (text: string) => Promise<void>): Promise<void> {
+		if (this.moving.has(field)) return Promise.resolve();
 		const text = this.read(field);
 		this.sending.add(field);
+		this.unkept.delete(field);
 		this.hold(field, "");
-		try {
-			await action(text);
-		} catch (problem) {
-			const since = this.read(field);
-			this.hold(field, since ? `${since}\n${text}` : text);
-			throw problem;
-		} finally {
-			this.sending.delete(field);
-			this.tell();
-			// What cannot be saved of it is said under the field.
-			await this.write(field, this.read(field)).catch(() => {});
-		}
+		return this.move(field, async () => {
+			let kept = false;
+			try {
+				await action(text);
+				kept = true;
+			} finally {
+				if (!kept) {
+					const since = this.read(field);
+					this.hold(field, since ? `${since}\n${text}` : text);
+				}
+				this.sending.delete(field);
+				// What cannot be saved of it is said under the field.
+				await this.write(field, this.read(field)).catch(() => {});
+				if (!kept) this.unkept.add(field);
+			}
+		});
 	}
 
 	/**
 	 * The one way the person's words leave where they were kept: first they are in a field, under what is there, and
-	 * saved; only then are the other places let go.
+	 * saved; only then is the other place let go. One that cannot be saved, or let go, stays where it was.
 	 */
-	async reclaim(field: Field, text: string, from: readonly Asked[]): Promise<void> {
-		const there = this.read(field);
-		const both = there ? `${there}\n${text}` : text;
-		try {
-			await this.write(field, both);
-		} catch (problem) {
-			// It is still where it was, so it is not left twice.
-			if (this.read(field) === both) this.hold(field, there);
-			throw problem;
-		}
-		for (const asked of from) {
-			await dismiss(asked);
+	async reclaim(field: Field, text: string, from?: Asked): Promise<void> {
+		// A send from the field holds the words it took until it is over: nothing can be saved there before.
+		// Not through `settled`: between its end and what follows another one could begin.
+		while (this.moving.has(field)) await this.moving.get(field)?.catch(() => {});
+		const key = from && JSON.stringify(from);
+		if (key && this.taken.has(key)) return;
+		if (key) this.taken.add(key);
+		await this.move(field, async () => {
+			const there = this.read(field);
+			const both = there && text ? `${there}\n${text}` : there || text;
+			try {
+				if (text) await this.write(field, both);
+				if (!from) return;
+				await dismiss(from);
+			} catch (problem) {
+				if (key) this.taken.delete(key);
+				// It is still where it was, so it is taken out of the field again, with what was typed after it left there.
+				const now = this.read(field);
+				if (text && now.startsWith(both)) await this.write(field, there + now.slice(both.length)).catch(() => {});
+				throw problem;
+			}
 			// The core let go of what was begun in a conversation that was never there, together with its refusal.
-			if (asked.kind === "conversation") this.hold(asked.conversation, "");
-		}
+			if (from.kind === "conversation") this.hold(from.conversation, "");
+		});
+	}
+
+	/** Waits until nothing is on its way out of or into a field. */
+	async settled(field: Field): Promise<void> {
+		while (this.moving.has(field)) await this.moving.get(field)?.catch(() => {});
+	}
+
+	private move(field: Field, what: () => Promise<void>): Promise<void> {
+		const done = what().finally(() => {
+			this.moving.delete(field);
+			this.tell();
+		});
+		// `what` has run up to its first wait: it is not over before this.
+		this.moving.set(field, done);
+		this.tell();
+		return done;
 	}
 
 	private hold(field: Field, text: string) {

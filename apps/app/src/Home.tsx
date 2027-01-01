@@ -1,6 +1,7 @@
-import { type ConversationId, type Limits, type Space, type SpaceId, say as send, start } from "@vera/client";
+import type { ConversationId, Limits, Space, SpaceId } from "@vera/client";
 import { Segmented, useWords, words } from "@vera/ui";
 import { useState } from "react";
+import { startWith } from "./actions";
 import { Composer } from "./Composer";
 import type { Drafts } from "./drafts";
 import look from "./Home.module.css";
@@ -19,17 +20,6 @@ const all = words({
 		never: "To start a conversation, connect to the server once first.",
 	},
 });
-
-/** The longest a name made from a message is, so that it stays a name. */
-const NAMED = 80;
-
-/** The first line of the message, cut at a whole character. */
-function nameOf(text: string, longest: number): string {
-	const line = (text.trim().split("\n", 1)[0] as string).replace(/\s+/g, " ");
-	const characters = Array.from(line);
-	const most = Math.min(NAMED, longest);
-	return characters.length <= most ? line : `${characters.slice(0, most - 1).join("")}…`;
-}
 
 /** Where a new conversation starts, with the first thing written to it. It is there at once, connected or not. */
 export function Home({
@@ -69,11 +59,7 @@ export function Home({
 					focus={focus}
 					onSend={async (text) => {
 						if (!space) throw new Error("there is no space to start in");
-						// A conversation is private until its owner opens it.
-						const conversation = await start(space.id, nameOf(text, limits.title), "private");
-						// The conversation is there also when the message was not saved: the text goes with it, to be sent
-						// from its field.
-						await send(conversation, text, null).catch(() => drafts.write(conversation, text));
+						const conversation = await startWith(drafts, space.id, limits.title, text);
 						onStarted(conversation);
 					}}
 				/>

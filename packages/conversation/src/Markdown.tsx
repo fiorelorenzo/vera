@@ -75,6 +75,9 @@ const MOST_MARKS = 20_000;
    their square. A word of four thousand letters is as far as the second goes. */
 const MOST_PAIRING = 4_000_000;
 const MOST_WORDS = 16_000_000;
+/* A link is read at once, so a few signed ones do not make a message too much. One longer than a word may be is still
+   too much, as what is drawn of it is. */
+const LINK = /\bhttps?:\/\/[^\s<>]{1,4000}/g;
 
 /**
  * Seen before the lexer, which would already have built it all: how deep lists and quotes go, and how many cells the
@@ -110,7 +113,7 @@ function tooMuchToPair(text: string): boolean {
 		const found = running.match(/[*_~[\]<`!]/g)?.length ?? 0;
 		marks += found;
 		pairing += found * found;
-		for (const word of running.match(/\S{100,}/g) ?? []) words += word.length * word.length;
+		for (const word of running.replace(LINK, " ").match(/\S{100,}/g) ?? []) words += word.length * word.length;
 	};
 	const over = () => marks > MOST_MARKS || pairing > MOST_PAIRING || words > MOST_WORDS;
 	const walk = (tokens: readonly Token[]) => {

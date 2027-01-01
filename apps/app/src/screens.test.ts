@@ -185,6 +185,7 @@ test.each((["it", "en"] as const).flatMap((lang) => [390, 1280].map((width) => (
 			await page.evaluate(axe.source);
 			expect(await violations(page), `${name}, light`).toEqual([]);
 			await scheme(page, "dark");
+			expect(await page.$eval("html", (e) => e.dataset.theme), name).toBe("dark");
 			expect(await violations(page), `${name}, dark`).toEqual([]);
 			if (width < 600) expect(await tooSmall(page), name).toEqual([]);
 			await page.addStyleTag({ content: ":root { font-size: 150%; }" });

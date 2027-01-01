@@ -100,11 +100,11 @@ export function Talk({
 	// Nothing written is thrown away by one press: it goes back to the field. What cannot be saved there stays where it
 	// is, and the field says so.
 	const cancel = (message: Message) => {
-		drafts.reclaim(id, message.text, [{ kind: "message", conversation: id, message: message.id }]).catch(() => {});
+		drafts.reclaim(id, message.text, { kind: "message", conversation: id, message: message.id }).catch(() => {});
 	};
 	const rewrite = (back: Returned) => {
 		if (gone) onRewriteAsNew(back);
-		else drafts.reclaim(id, back.text, [back.asked]).catch(() => {});
+		else drafts.reclaim(id, back.text, back.asked).catch(() => {});
 	};
 	// The messages of a gone conversation come back with it, and are shown as refused.
 	const shown = gone ? [] : (messages ?? []);
