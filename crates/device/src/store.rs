@@ -17,8 +17,8 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use vera_protocol::{
-    AccountId, ActionId, ConversationId, Event, FromDevice, MessageId, Piece, Refusal, Space,
-    Summary, What,
+    AccountId, ActionId, ConversationId, Ending, Event, FromDevice, MessageId, Piece, Refusal,
+    RequestId, Space, Summary, What,
 };
 
 use crate::Error;
@@ -127,6 +127,15 @@ impl Item {
     }
 }
 
+/// An ending as the table of turns writes it.
+fn word(ending: Ending) -> &'static str {
+    match ending {
+        Ending::Done => "done",
+        Ending::Stopped => "stopped",
+        Ending::Failed => "failed",
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 struct Queued<S> {
     at: i64,
@@ -153,6 +162,12 @@ const TABLES: &str = "
         seq INTEGER PRIMARY KEY, id BLOB NOT NULL, conversation BLOB NOT NULL, body BLOB NOT NULL,
         taken INTEGER, refused TEXT, UNIQUE (conversation, id)
     );
+    -- The requests that wait for the person, and how the last turn of each conversation ended: what the list says of it
+    -- without reading it.
+    CREATE TABLE IF NOT EXISTS asking (
+        conversation BLOB NOT NULL, request BLOB NOT NULL, PRIMARY KEY (conversation, request)
+    ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS turn (conversation BLOB PRIMARY KEY, ending TEXT NOT NULL) WITHOUT ROWID;
     -- What was begun and not sent. The nil id is the field that starts a new conversation.
     CREATE TABLE IF NOT EXISTS draft (conversation BLOB PRIMARY KEY, body BLOB NOT NULL) WITHOUT ROWID;
 ";
@@ -352,6 +367,38 @@ impl Store {
         Ok(all)
     }
 
+    /// The requests that wait, by conversation.
+    pub fn asking(&self) -> Result<Vec<(ConversationId, RequestId)>, Error> {
+        let mut select = self
+            .db
+            .prepare("SELECT conversation, request FROM asking")?;
+        let rows = select.query_map([], |row| {
+            let conversation = ConversationId(Uuid::from_bytes(row.get(0)?));
+            Ok((conversation, RequestId(Uuid::from_bytes(row.get(1)?))))
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// How the last turn of each conversation ended, when nothing was written to its agent since.
+    pub fn turns(&self) -> Result<Vec<(ConversationId, Ending)>, Error> {
+        let mut select = self.db.prepare("SELECT conversation, ending FROM turn")?;
+        let rows = select.query_map([], |row| {
+            let conversation = ConversationId(Uuid::from_bytes(row.get(0)?));
+            Ok((conversation, row.get::<_, String>(1)?))
+        })?;
+        let mut all = Vec::new();
+        for row in rows {
+            let (conversation, ending) = row?;
+            let ending = match ending.as_str() {
+                "done" => Ending::Done,
+                "stopped" => Ending::Stopped,
+                _ => Ending::Failed,
+            };
+            all.push((conversation, ending));
+        }
+        Ok(all)
+    }
+
     pub fn events(&self, conversation: ConversationId) -> Result<Vec<Event>, Error> {
         let mut select = self
             .db
@@ -513,6 +560,8 @@ impl Writing<'_> {
         self.run("DELETE FROM piece WHERE conversation = ?", id)?;
         self.run("DELETE FROM answer WHERE conversation = ?", id)?;
         self.run("DELETE FROM event WHERE conversation = ?", id)?;
+        self.run("DELETE FROM asking WHERE conversation = ?", id)?;
+        self.run("DELETE FROM turn WHERE conversation = ?", id)?;
         self.run("UPDATE conversation SET unread = NULL WHERE id = ?", id)
     }
 
@@ -556,6 +605,23 @@ impl Writing<'_> {
             What::Said { message, .. } | What::Began { message, .. } => Some(message.0.as_bytes()),
             _ => None,
         };
+        match &event.what {
+            What::Asked { request, .. } => self.run(
+                "INSERT OR REPLACE INTO asking (conversation, request) VALUES (?, ?)",
+                [id, request.0.as_bytes()],
+            )?,
+            What::Closed { request, .. } => self.run(
+                "DELETE FROM asking WHERE conversation = ? AND request = ?",
+                [id, request.0.as_bytes()],
+            )?,
+            What::Turn { ending, .. } => self.run(
+                "INSERT OR REPLACE INTO turn (conversation, ending) VALUES (?, ?)",
+                params![id, word(*ending)],
+            )?,
+            // There is work to do again.
+            What::Pending { .. } => self.run("DELETE FROM turn WHERE conversation = ?", [id])?,
+            _ => {}
+        }
         self.run(
             "INSERT OR REPLACE INTO event (conversation, n, message, body) VALUES (?, ?, ?, ?)",
             params![id, event.n, message, blob],

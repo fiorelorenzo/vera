@@ -1,0 +1,342 @@
+import type { Agent, Ask, Closed, Computer, Message, Notice, Work } from "@vera/client";
+import {
+	Behind,
+	ComputerLines,
+	type Live,
+	LiveContext,
+	type Mark,
+	Messages,
+	NowLine,
+	Request,
+	Segment,
+	shapes,
+} from "@vera/conversation";
+import { MessageField, useWords, words } from "@vera/ui";
+import type { ReactNode } from "react";
+
+const all = words({
+	it: {
+		intent: "Controllo che le prove passino",
+		fix: "Correggo il titolo del catalogo",
+		helper: "Cerca le foto del cantiere",
+		other: "Rilegge il preventivo",
+		question: "Quando pubblichiamo il catalogo?",
+		first: "Il 2 marzo",
+		why: "È un lunedì e Sara Riva lo aspetta",
+		second: "Il 19 marzo",
+		which: "Quali lingue?",
+		italian: "Italiano",
+		english: "Inglese",
+		word: "Fatto. Le prove passano.",
+		ask: "Controlla il catalogo",
+		write: "Scrivi per correggere il lavoro",
+		stop: "Ferma il lavoro",
+		message: "Messaggio",
+	},
+	en: {
+		intent: "Checking that the tests pass",
+		fix: "Fixing the title of the catalogue",
+		helper: "Looking for the photos of the site",
+		other: "Reading the quote again",
+		question: "When do we publish the catalogue?",
+		first: "On 2 March",
+		why: "It is a Monday and Sara Riva expects it",
+		second: "On 19 March",
+		which: "Which languages?",
+		italian: "Italian",
+		english: "English",
+		word: "Done. The tests pass.",
+		ask: "Check the catalogue",
+		write: "Write to correct the work",
+		stop: "Stop the work",
+		message: "Message",
+	},
+});
+
+const AT = new Date(2026, 11, 30, 9, 41).getTime();
+const ELIA: Agent = { id: "a1", name: "Elia", look: { colour: "coral", shape: "leaf", eyes: "two" }, space: null };
+const PORTATILE: Computer = {
+	id: "k1",
+	name: "Portatile",
+	on: true,
+	since: AT,
+	missing: null,
+	machine: null,
+	waiting: false,
+};
+
+let n = 0;
+const work = (did: object): Work => ({ n: ++n, at: AT, after: null, ...did }) as Work;
+
+const step = (id: string, tool: string, intent: string | null, ok: boolean | null, more = false) =>
+	work({
+		did: "step",
+		step: id,
+		tool,
+		intent,
+		input: '{"command":"pnpm test --filter catalogo"}',
+		more,
+		result: ok === null ? null : { ok, output: ok ? "12 passed" : "1 failed: catalogo.test.ts", more },
+	});
+
+const permission = (more: Partial<Extract<Ask, { kind: "permission" }>> = {}): Ask => ({
+	kind: "permission",
+	step: "s9",
+	call: "bash: pnpm publish",
+	input: '{"command":"pnpm publish --filter catalogo","timeout":600}',
+	for_session: true,
+	reaches: [],
+	cut: null,
+	...more,
+});
+
+const request = (id: string, ask: Ask, closed: Closed | null = null) =>
+	work({ did: "request", request: id, ask, closed });
+
+const NOTICES: Notice[] = [
+	{ notice: "gave_up", tries: 3 },
+	{ notice: "not_resumed", why: "session not found" },
+	{ notice: "not_delivered", tries: 3, why: "the model did not answer" },
+	{ notice: "failed", why: "no space left on device" },
+	{ notice: "skipped" },
+	{ notice: "retrying", why: "529 overloaded" },
+	{ notice: "fell_back", to: "anthropic/claude-haiku-5-5" },
+	{ notice: "said", error: false, text: "Context was summarised." },
+	{ notice: "too_large" },
+	{ notice: "committed", branch: "vera/catalogo", commit: "3f1c9a2b7d4e8f10" },
+	{
+		notice: "unchecked",
+		places: [
+			{ path: "docs/old", why: { why: "replaced" } },
+			{ path: "a/b/c", why: { why: "too_deep" } },
+			{ path: "photos", why: { why: "failed", error: "permission denied" } },
+		],
+	},
+	{ notice: "tools_missing", tools: ["browser", "web_search"] },
+	{ notice: "job_stopped", tool: "write", wrote: "/home/luca/.profile" },
+	{ notice: "no_account" },
+	{ notice: "ask_plan", space: "s1" },
+	{ notice: "account", provider: "anthropic", fault: { is: "limited", back_at: AT }, other: false },
+	{ notice: "account", provider: "anthropic", fault: { is: "unreachable" }, other: true },
+	{ notice: "unknown" },
+];
+
+const live = (more: Partial<Live> = {}): Live => ({
+	actions: {
+		decide: async () => {},
+		answer: async () => {},
+		leave: async () => {},
+		openStep: async () => ({ input: null, output: null }),
+		stopRunning: async () => {},
+	},
+	agent: ELIA.name,
+	look: ELIA.look,
+	offline: false,
+	computer: PORTATILE.name,
+	sending: new Set(),
+	refused: new Map(),
+	yours: true,
+	helpers: [{ helper: "h1", steps: 4, doing: "read" }],
+	tasks: new Map(),
+	behind: [
+		{ id: "h1", kind: "task", label: "photos", since: AT, wakes: true },
+		{ id: "b1", kind: "bash", label: "pnpm --filter catalogo dev --port 4321", since: AT, wakes: false },
+	],
+	stopping: new Set(),
+	...more,
+});
+
+const With = ({ value, children }: { value?: Partial<Live>; children: ReactNode }) => (
+	<LiveContext value={live(value)}>{children}</LiveContext>
+);
+
+/** What an agent does inside a conversation, in every state. */
+export function WorkStates() {
+	const say = useWords(all);
+	const query = {
+		id: "q1",
+		text: say.question,
+		header: null,
+		options: [
+			{ label: say.first, description: say.why },
+			{ label: say.second, description: null },
+		],
+		multi: false,
+		recommended: 0,
+	};
+	const many = {
+		id: "q2",
+		text: say.which,
+		header: null,
+		options: [
+			{ label: say.italian, description: null },
+			{ label: say.english, description: null },
+		],
+		multi: true,
+		recommended: null,
+	};
+	const from = { account: "luca", device: "Telefono di Luca" };
+	const closed = (how: Closed["how"], by: Closed["by"] = from): Closed => ({ how, by, at: AT });
+	const person = (id: string, text: string): Message => ({
+		id,
+		author: { kind: "person", id: "luca" },
+		at: AT,
+		text,
+		state: { over: "done" },
+	});
+	const marks = new Map<string, Mark>([
+		["p1", "pending"],
+		["p2", "queued"],
+		["p3", "held"],
+		["p4", "unread"],
+		["p5", "aside"],
+	]);
+	return (
+		<>
+			<NowLine
+				agent={ELIA}
+				state="working"
+				now={{
+					computer: PORTATILE,
+					without: null,
+					working: true,
+					doing: { tool: "bash", intent: say.intent },
+					helpers: [],
+				}}
+			/>
+			{(["none_yet", "removed", "limited"] as const).map((without) => (
+				<ComputerLines
+					key={without}
+					agent="Elia"
+					computers={[]}
+					now={{ computer: null, without, working: false, doing: null, helpers: [] }}
+				/>
+			))}
+			<ComputerLines
+				agent="Elia"
+				computers={[PORTATILE]}
+				now={{
+					computer: { ...PORTATILE, on: false, missing: { missing: "bubblewrap" } },
+					without: null,
+					working: false,
+					doing: null,
+					helpers: [],
+				}}
+			/>
+			<With>
+				<Segment
+					items={[
+						step("s1", "bash", say.intent, true),
+						step("s2", "edit", say.fix, false),
+						step("s3", "read", null, true, true),
+						work({ did: "helper", helper: "h1", kind: "task", about: say.helper, state: "working" }),
+						work({ did: "helper", helper: "h2", kind: "task", about: say.other, state: "failed" }),
+					]}
+				/>
+				<Segment items={[step("s4", "bash", say.intent, null)]} />
+				<Behind />
+			</With>
+			<With>
+				<Segment
+					items={[
+						request("r1", permission()),
+						request("r2", permission({ call: "bash: pnpm release", cut: "0".repeat(64), for_session: false })),
+						request("r3", permission({ cut: "", reaches: ["/home/luca/.ssh"], for_session: false, call: "read" })),
+						request("r4", { kind: "question", questions: [query, many] }),
+					]}
+				/>
+			</With>
+			<With value={{ offline: true, sending: new Set(["r5"]) }}>
+				<Segment items={[request("r5", permission({ call: "bash: pnpm deploy" }))]} />
+			</With>
+			<With>
+				<Segment
+					items={[
+						request("r6", permission(), closed({ kind: "decided", decision: "allow" })),
+						request("r7", permission(), closed({ kind: "decided", decision: "deny" })),
+						request(
+							"r8",
+							{ kind: "question", questions: [query] },
+							closed({ kind: "answered", answers: [{ id: "q1", chosen: [say.first], other: null }] }),
+						),
+						request("r9", permission(), closed({ kind: "withdrawn" }, null)),
+						request("r10", { kind: "unknown" }),
+						work({ did: "stop", by: "luca" }),
+						work({
+							did: "turn",
+							ending: "failed",
+							error: "the model did not answer",
+							model: "anthropic/claude-sonnet-5-6",
+							usage: {
+								input: 1,
+								output: 1,
+								cache_read: 0,
+								cache_write: 0,
+								helpers: 0,
+								cost_micros: 420000,
+								premium_hundredths: 0,
+							},
+							paid: "key",
+						}),
+						work({
+							did: "turn",
+							ending: "done",
+							error: null,
+							model: "anthropic/claude-sonnet-5-6",
+							usage: {
+								input: 1,
+								output: 1,
+								cache_read: 0,
+								cache_write: 0,
+								helpers: 0,
+								cost_micros: 420000,
+								premium_hundredths: 0,
+							},
+							paid: "account",
+						}),
+						...NOTICES.map((notice) => work({ did: "notice", notice })),
+						work({
+							did: "runs_later",
+							files: [
+								{ path: "package.json", at: AT / 1000, aside: null },
+								{ path: ".git/hooks/pre-commit", at: AT / 1000, aside: ".git/hooks/pre-commit.vera" },
+							],
+						}),
+						work({ did: "unknown" }),
+					]}
+				/>
+			</With>
+			<Messages
+				agent="Elia"
+				face={ELIA.look}
+				messages={[...marks.keys()].map((id) => person(id, say.ask))}
+				marked={{ marks, leaving: new Set(), onSendNow: () => {}, onTakeBack: () => {} }}
+			/>
+			<MessageField
+				label={say.message}
+				placeholder={say.write}
+				value=""
+				onChange={() => {}}
+				onSend={() => {}}
+				stop={{ label: say.stop, shortcut: "Control+.", onStop: () => {} }}
+			/>
+			{/* Every shape of request the runner can send, from the runner's own list. Each says which it is, so that no
+			    two cards of the page have the same name. */}
+			{shapes.map((shape) => {
+				const ask = shape.ask as Ask;
+				const named: Ask =
+					ask.kind === "question"
+						? {
+								...ask,
+								questions: ask.questions.map((one) => ({ ...one, text: `${shape.name}: ${one.text}` })),
+							}
+						: ask;
+				return (
+					<With key={shape.name} value={{ agent: `${ELIA.name} (${shape.name})` }}>
+						<Request request={shape.name} ask={named} closed={null} tool={shape.tool} />
+					</With>
+				);
+			})}
+		</>
+	);
+}

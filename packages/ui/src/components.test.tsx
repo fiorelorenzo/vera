@@ -199,7 +199,7 @@ test("the face of an agent says its name and state in the person's language", ()
 			<Face look={face} name="Ada" state="stopped" />
 		</LanguageContext>,
 	);
-	expect(screen.getByRole("img").getAttribute("aria-label")).toBe("Ada, Interrotto");
+	expect(screen.getByRole("img").getAttribute("aria-label")).toBe("Ada, Fermato");
 });
 
 test("undo is offered only where it is true", () => {
