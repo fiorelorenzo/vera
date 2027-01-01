@@ -74,6 +74,46 @@ const NEEDED: &str = r#"{
   "tools": { "commands": false }
 }"#;
 
+/// The providers whose list of models omp asks for at each start with no sign-in: a session of a job that uses none of
+/// them would tell each that it started.
+const ASKED_BY_ANYBODY: &[&str] = &[
+    "alibaba-coding-plan",
+    "charm-hyper",
+    "commandcode",
+    "kilo",
+    "venice",
+    "zenmux",
+];
+
+/// [`NEEDED`], with the providers this run has no use for switched off, beside those its settings switch off.
+fn needed(setup: &Setup) -> Result<String, Error> {
+    let read = |text: &str| serde_json::from_str::<Value>(text).ok();
+    let listed = setup.models.as_deref().and_then(read);
+    let used = |provider: &str| {
+        let chosen = setup.model.as_deref().and_then(|m| m.split_once('/'));
+        chosen.is_some_and(|(chosen, _)| chosen == provider)
+            || listed
+                .as_ref()
+                .is_some_and(|l| l["providers"].get(provider).is_some())
+    };
+    let theirs = read(&setup.settings)
+        .and_then(|s| s["disabledProviders"].as_array().cloned())
+        .unwrap_or_default();
+    let off: Vec<Value> = theirs
+        .into_iter()
+        .chain(
+            ASKED_BY_ANYBODY
+                .iter()
+                .filter(|p| !used(p))
+                .map(|p| Value::from(*p)),
+        )
+        .collect();
+    let mut needed: Value = serde_json::from_str(NEEDED)
+        .map_err(|e| Error::Protocol(format!("the settings a run needs: {e}")))?;
+    needed["disabledProviders"] = off.into();
+    Ok(needed.to_string())
+}
+
 /// The only variables of the runner a session gets: what a program needs to run, and the way to the network. Nothing
 /// of omp's, no key, nothing that points at the person's own folders.
 const KEPT: &[&str] = &[
@@ -421,7 +461,7 @@ async fn prepare(setup: &Setup) -> Result<Files, Error> {
     tokio::fs::write(&files.extension, EXTENSION).await?;
     tokio::fs::write(work.join("reach.ts"), REACH).await?;
     tokio::fs::write(work.join("arguments.json"), crate::ARGUMENTS).await?;
-    tokio::fs::write(&files.needed, NEEDED).await?;
+    tokio::fs::write(&files.needed, needed(setup)?).await?;
     tokio::fs::write(&files.settings, &setup.settings).await?;
     if let Some(models) = &setup.models {
         tokio::fs::write(setup.home.join("agent/models.yml"), models).await?;

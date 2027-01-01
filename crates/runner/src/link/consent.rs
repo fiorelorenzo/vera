@@ -3,8 +3,9 @@
 //! a yes back.
 
 use super::conversation::{sha256, shortened, visible};
+use crate::wall::NETWORK;
 use vera_protocol::runner::Report;
-use vera_protocol::{Ask, Grounds, Notice, Progress, What};
+use vera_protocol::{Ask, Grounds, Lasts, Notice, Progress, What};
 
 /// A text as it may be put on a screen: nothing in it hides, moves the cursor or changes the order it is read in.
 pub fn plain(text: &str) -> String {
@@ -71,6 +72,7 @@ pub fn call(step: Option<String>, title: &str, input: Option<&str>, why: Option<
         call: Shown::text(title).shown,
         input: input.map(|input| input.shown).unwrap_or_default(),
         reaches: Vec::new(),
+        lasts: None,
         cut,
         why,
     }
@@ -78,7 +80,8 @@ pub fn call(step: Option<String>, title: &str, input: Option<&str>, why: Option<
 
 /// A yes or a no, for one call, to a tool reaching outside its job. Nothing else holds these places: when they are not
 /// all shown, as they are, the call can only be refused.
-pub fn outside(tool: &str, reaches: &[String]) -> Ask {
+pub fn outside(tool: &str, reaches: &[String], shared: bool) -> Ask {
+    let lasts = (tool == NETWORK).then_some(if shared { Lasts::Turn } else { Lasts::Running });
     let tool = Shown::text(tool);
     let reaches = Shown::list(reaches);
     let cut = (!tool.complete() || !reaches.complete()).then(String::new);
@@ -87,6 +90,7 @@ pub fn outside(tool: &str, reaches: &[String]) -> Ask {
         call: tool.shown,
         input: String::new(),
         reaches: reaches.shown,
+        lasts,
         cut,
         why: None,
     }
@@ -249,7 +253,7 @@ mod tests {
         }
         let hidden = |shown: &str| shown.contains(['\u{202e}', '\u{200b}', '\0']);
         for list in &lists {
-            let Ask::Permission { reaches, cut, .. } = outside("read", list) else {
+            let Ask::Permission { reaches, cut, .. } = outside("read", list, false) else {
                 unreachable!()
             };
             assert!(!reaches.iter().any(|one| hidden(one)), "seed {seed}");
@@ -423,17 +427,35 @@ mod tests {
         let many: Vec<String> = (0..30)
             .map(|at| format!("/home/luca/archivio/cartella-{at}/nota.txt"))
             .collect();
-        add("outside, one place", "read", outside("read", &one), None);
+        let near = ["192.168.1.20:8080".to_owned()];
+        add(
+            "a connection near",
+            "network",
+            outside("network", &near, false),
+            None,
+        );
+        add(
+            "a connection near, others write",
+            "network",
+            outside("network", &near, true),
+            None,
+        );
+        add(
+            "outside, one place",
+            "read",
+            outside("read", &one, false),
+            None,
+        );
         add(
             "outside, many places",
             "write",
-            outside("write", &many),
+            outside("write", &many, false),
             None,
         );
         add(
             "outside, places too long to show",
             "read",
-            outside("read", std::slice::from_ref(&long)),
+            outside("read", std::slice::from_ref(&long), false),
             None,
         );
         let choice = |label: &str| vera_omp::Choice {

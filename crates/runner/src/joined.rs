@@ -958,9 +958,10 @@ async fn run(data: &Data, own: &Path, trial: bool, installed: bool) -> anyhow::R
         models,
         model: record.model.clone(),
         tools: TOOLS.split(',').map(str::to_owned).collect(),
-        reach: Vec::new(),
+        reach: vec![vera_runner::INTERNET.to_owned()],
         branch: None,
         in_place: false,
+        shared: false,
         approval: Approval::Commands,
     };
     let (heard_by, mut heard) = mpsc::unbounded_channel();

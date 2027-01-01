@@ -168,6 +168,7 @@ async fn story() -> Story {
         call: "bash rm listino.txt".into(),
         input: r#"{"command":"rm listino.txt"}"#.into(),
         reaches: Vec::new(),
+        lasts: None,
         cut: None,
         why: None,
     };
@@ -569,6 +570,7 @@ async fn a_yes_is_for_the_input_of_its_own_permission() {
             call: "bash".into(),
             input: String::new(),
             reaches: Vec::new(),
+            lasts: None,
             cut: Some(hash(input)),
             why: None,
         };

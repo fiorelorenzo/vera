@@ -618,6 +618,7 @@ mod tests {
             call: "bash ls".into(),
             input: r#"{"command":"ls"}"#.into(),
             reaches: Vec::new(),
+            lasts: None,
             cut: None,
             why: None,
         };

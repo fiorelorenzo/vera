@@ -194,7 +194,22 @@ impl Conversations {
 
     async fn hear(&mut self, said: ToRunner) -> Result<(), Failed> {
         match said {
-            ToRunner::Welcome { account, holds, .. } => {
+            ToRunner::Welcome {
+                account,
+                holds,
+                seen_at,
+                ..
+            } => {
+                if let Some(address) = seen_at {
+                    self.engine.seen_at(address);
+                }
+                // The line uses one family of addresses: the server is asked over each, not to hold the line meanwhile.
+                let (engine, server) = (self.engine.clone(), self.server.clone());
+                tokio::spawn(async move {
+                    for address in crate::computer::seen_from(&server).await {
+                        engine.seen_at(address);
+                    }
+                });
                 self.person = Some(account);
                 let held: Vec<ConversationId> = holds.iter().map(|h| h.conversation).collect();
                 // What this computer had and has no more: it must not go on by itself.

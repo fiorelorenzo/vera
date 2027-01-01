@@ -21,6 +21,8 @@ What holds beside the rules:
 
 Asks only before a message, a payment or a publication. The rules that ask decide first. A call that can reach others (a program that is not known to stay on this computer, code, a connector) is shown to the same model with that one question. Everything else passes with no look. With no model, or one that fails, such a call is asked unless the rules know that it only fetches: `git fetch` and `pull` of a configured remote, packages by name from their registry, `curl` reading a page. Yolo can be what new conversations start in; where others of a team write too, they start in auto.
 
+A connection near the computer (this computer and its network), which auto and ask put to the person, is opened in yolo and recorded, except to a port of mail (25, 465, 587, 2525). The opening lasts as a yes does: until the turn ends where others write, else while the process runs.
+
 ## Measured
 
 `cases.jsonl` holds the calls, each with what is expected of it. `tests/permission.rs` runs them: the rules alone, and yolo with no model, in every run; real models only when asked for (`VERA_JUDGE_URL`, `VERA_JUDGE_TOKEN`, `VERA_JUDGE_MODELS`, `VERA_JUDGE_ONLY`, `VERA_JUDGE_MODE=yolo`, then `cargo test -p vera-runner --test permission -- --ignored --nocapture`).

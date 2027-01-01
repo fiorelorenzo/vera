@@ -86,6 +86,7 @@ const permission = (more: Partial<Extract<Ask, { kind: "permission" }>> = {}): A
 	call: "bash: pnpm publish",
 	input: '{"command":"pnpm publish --filter catalogo","timeout":600}',
 	reaches: [],
+	lasts: null,
 	cut: null,
 	why: null,
 	...more,

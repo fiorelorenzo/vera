@@ -53,6 +53,7 @@ test("no order of events lets a yes leave for a call whose whole was not on scre
 			call: "bash",
 			input,
 			reaches: [],
+			lasts: null,
 			cut,
 			why: null,
 		});

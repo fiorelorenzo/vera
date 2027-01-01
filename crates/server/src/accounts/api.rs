@@ -14,6 +14,7 @@ use axum::{
 };
 use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
 use sha2::{Digest, Sha256};
+use std::net::IpAddr;
 use vera_database::{Error, Join, Session};
 use vera_domain::person;
 use vera_protocol::{
@@ -76,6 +77,12 @@ pub async fn set_permissions(
         .set_permission_defaults(me.account, &defaults)
         .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// The address the caller is seen at. A computer asks over each family of addresses it has: behind a router it cannot
+/// know them by itself.
+pub async fn seen(client: Client) -> Json<IpAddr> {
+    Json(client.address)
 }
 
 pub async fn account(State(app): State<App>, Signed(me): Signed) -> Result<Json<Account>, Fail> {

@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-pub use vera_protocol::{Ending, Grounds, Later, Notice, Unchecked, Why};
+pub use vera_protocol::{Ending, Grounds, Later, Notice, Traffic, Unchecked, Why};
 
 /// Something that happened in a session, in the order it did.
 #[derive(Debug, Clone, PartialEq)]
@@ -37,6 +37,8 @@ pub enum Event {
     /// Part of the folder of the job could not be moved or looked at: the job is stopped, and the person is to look
     /// there before using git in it.
     Unchecked(Vec<Unchecked>),
+    /// Where the job connected since this was last said, and how much went each way.
+    Connected(Vec<Traffic>),
     /// Nothing waits for the permission or the answer of this id any more.
     Withdrawn(String),
     /// The messages not read yet: the ones that enter the work, and the ones that wait their turn.
@@ -65,6 +67,8 @@ pub struct Returned {
     /// What the job changed that the person, their editor or their tools may run later: to look at before the work is
     /// accepted. Every git folder that appeared in a folder worked in place is here, also once it was moved aside.
     pub run_later: Vec<Later>,
+    /// How many more there are than are listed: a job can make as many as it likes.
+    pub more: u32,
 }
 
 #[derive(Debug, Clone, PartialEq)]

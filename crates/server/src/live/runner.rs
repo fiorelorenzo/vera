@@ -4,6 +4,7 @@
 //! A removed computer is cut at once, and so is one whose line another connection has taken.
 
 use super::{Shared, shared::Seat};
+use crate::accounts::Client;
 use crate::{
     App,
     computers::bounded,
@@ -20,6 +21,7 @@ use axum::{
 use futures_util::StreamExt;
 use std::{
     collections::{HashMap, HashSet},
+    net::IpAddr,
     sync::Arc,
     time::Duration,
 };
@@ -66,6 +68,7 @@ pub async fn watch_computers(db: Database) {
 
 pub async fn connect(
     State(app): State<App>,
+    client: Client,
     headers: HeaderMap,
     upgrade: WebSocketUpgrade,
 ) -> Result<Response, StatusCode> {
@@ -85,7 +88,13 @@ pub async fn connect(
         .max_frame_size(LARGEST)
         .on_upgrade(move |socket| {
             serve(
-                socket, app.db, app.models, runner, notes, app.shared, app.update,
+                socket,
+                app.db,
+                app.models,
+                (runner, client.address),
+                notes,
+                app.shared,
+                app.update,
             )
         }))
 }
@@ -123,6 +132,8 @@ struct Link {
     said: HashMap<ConversationId, (i64, bool)>,
     /// The runner this server wants its computers to have.
     update: Option<Arc<Update>>,
+    /// The address the connection comes from.
+    seen_at: IpAddr,
 }
 
 /// What one look at the jobs reads once, however many they are.
@@ -148,7 +159,8 @@ async fn serve(
     socket: WebSocket,
     db: Database,
     models: Option<Arc<Models>>,
-    runner: Runner,
+    // The computer, and the address it connects from.
+    (runner, seen_at): (Runner, IpAddr),
     notes: broadcast::Receiver<Note>,
     shared: Arc<Shared>,
     update: Option<Arc<Update>>,
@@ -171,6 +183,7 @@ async fn serve(
         listed: Listed::new(came),
         said: HashMap::new(),
         update,
+        seen_at,
     };
     let Err(end) = link.run(notes, &mut lists).await;
     let (code, reason) = match end {
@@ -247,6 +260,7 @@ impl Link {
             account: self.runner.account,
             holds,
             update: self.update.as_deref().cloned(),
+            seen_at: Some(self.seen_at),
         };
         self.send(&welcome).await?;
         self.give_orders().await?;

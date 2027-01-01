@@ -425,6 +425,27 @@ impl Engine {
         said
     }
 
+    /// What is told of an ask of the proxy: in yolo a connection near the computer is opened, and recorded instead.
+    pub(super) fn near(&self, conversation: &Conversation, place: &Place, event: Event) -> Event {
+        let Event::Outside(outside) = &event else {
+            return event;
+        };
+        if self.permissions(conversation, place.walled).mode != Mode::Yolo
+            || !place.let_by(&outside.id)
+        {
+            return event;
+        }
+        Event::Judged(Judged {
+            tool: outside.tool.clone(),
+            input: plain(&outside.reaches.join(", ")),
+            asked: false,
+            grounds: Grounds::Yolo,
+            ms: 0,
+            model: None,
+            cost_micros: 0,
+        })
+    }
+
     /// Whether omp's prompt for a call is answered with a yes by itself.
     pub(super) fn approves(
         &self,

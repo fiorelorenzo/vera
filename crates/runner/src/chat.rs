@@ -40,8 +40,9 @@ pub struct Chat {
     /// The branch of the repository the commits come back to.
     #[arg(long)]
     branch: Option<String>,
-    /// An address the commands of the job may reach: `host`, `host:port` or `localhost:port`. Repeatable.
-    #[arg(long)]
+    /// What the commands of the job may reach: `*`, the whole internet, `host`, `host:port` or `localhost:port`.
+    /// Repeatable: what is given takes the place of `*`.
+    #[arg(long, default_value = vera_runner::INTERNET)]
     allow: Vec<String>,
     #[arg(
         long,
@@ -105,6 +106,7 @@ pub async fn run(omp: PathBuf, chat: Chat) -> anyhow::Result<()> {
         reach: chat.allow,
         branch: chat.branch,
         in_place: chat.in_place,
+        shared: false,
         approval: chat.approval,
     };
     let (engine, mut happened) = Engine::start(Config {
@@ -283,6 +285,7 @@ fn permission(out: &mut impl Write, ask: Ask, asked: &mut Asked) -> std::io::Res
         call,
         input,
         reaches,
+        lasts: None,
         cut,
         ..
     } = ask
@@ -350,10 +353,17 @@ fn describe(mut out: &mut impl Write, event: Event, asked: &mut Asked) -> std::i
             permission(&mut out, ask, asked)
         }
         Event::Outside(outside) => {
-            let ask = consent::outside(&outside.tool, &outside.reaches);
+            let ask = consent::outside(&outside.tool, &outside.reaches, false);
             asked.permission = Some(outside.id);
             permission(&mut out, ask, asked)
         }
+        Event::Connected(to) => to.iter().try_for_each(|c| {
+            writeln!(
+                out,
+                "· connected to {}:{}, {} bytes sent, {} received",
+                c.host, c.port, c.sent, c.received
+            )
+        }),
         Event::Unchecked(places) => places.iter().try_for_each(|place| {
             let why = match &place.why {
                 Why::Replaced => "another folder is there, nothing in it was touched",
@@ -387,6 +397,9 @@ fn describe(mut out: &mut impl Write, event: Event, asked: &mut Asked) -> std::i
         Event::Returned(returned) => {
             if let (Some(branch), Some(commit)) = (returned.branch, returned.commit) {
                 writeln!(out, "commits are on the branch {branch}, up to {commit}")?;
+            }
+            if returned.more > 0 {
+                writeln!(out, "and {} more files that may run later", returned.more)?;
             }
             for later in returned.run_later {
                 let aside = later.aside.map(|to| format!(", moved aside as {to}"));
