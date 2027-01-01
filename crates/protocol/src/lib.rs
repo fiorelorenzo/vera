@@ -459,10 +459,29 @@ pub struct Summary {
     /// Who works in it, told to who did not start it: their team may not have that agent.
     #[serde(default)]
     pub worker: Option<Box<work::Agent>>,
+    /// It is the continuous chat of its author with its agent, of which there is one. The others are jobs.
+    #[serde(default)]
+    pub chat: bool,
+    /// The conversation it was started from, told only to who reads that one too.
+    #[serde(default)]
+    pub origin: Option<ConversationId>,
+    /// Work that ended in it and that no device of this person has shown yet.
+    #[serde(default)]
+    pub unseen: Option<Unseen>,
 }
 
 fn mine() -> bool {
     true
+}
+
+/// An end of work to put in front of a person.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Unseen {
+    pub ending: Ending,
+    /// The number of the event it ended with: a later one is another end.
+    #[ts(type = "number")]
+    pub n: i64,
 }
 
 /// From a device to the server.
@@ -489,6 +508,13 @@ pub enum FromDevice {
         reach: Reach,
         #[serde(default)]
         agent: Option<AgentId>,
+        /// The chat of the person with the agent: its id is worked out from the two, so that every device starts the
+        /// same one. It is private and has no title.
+        #[serde(default)]
+        chat: bool,
+        /// The conversation this one is started from.
+        #[serde(default)]
+        origin: Option<ConversationId>,
     },
     /// Words of the person. To an agent at work they correct the work at once.
     Say {
@@ -553,6 +579,14 @@ pub enum FromDevice {
     Open {
         conversation: ConversationId,
         step: String,
+    },
+    /// This device has shown the conversation up to event `n`: work that ended by then is news no longer, on any
+    /// device of the person.
+    Seen {
+        conversation: ConversationId,
+        action: ActionId,
+        #[ts(type = "number")]
+        n: i64,
     },
 }
 

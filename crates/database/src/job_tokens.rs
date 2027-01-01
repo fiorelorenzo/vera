@@ -416,10 +416,12 @@ mod tests {
             .unwrap();
         let look = Look {
             colour: Colour::Coral,
-            shape: Shape::Circle,
-            mark: Mark::Eyes(Eyes::Two),
+            figure: Figure::Character(Character::Pebble),
         };
-        let agent = t.db.add_agent(sara, "Elia", &look, None).await.unwrap();
+        let agent =
+            t.db.add_agent(sara, "Elia", Some(&look), None)
+                .await
+                .unwrap();
         let conversation = ConversationId::new();
         t.db.start_with(sara, conversation, team, "", Reach::Private, Some(agent))
             .await

@@ -32,13 +32,26 @@ pub async fn start_with(
     title: String,
     reach: Reach,
     agent: AgentId,
+    origin: Option<ConversationId>,
 ) -> Result<ConversationId, Problem> {
-    let started = door
-        .device()
-        .await?
-        .start_with(space, title, reach, agent)
-        .await;
+    let device = door.device().await?;
+    let started = match origin {
+        Some(origin) => device.start_from(origin, space, title, reach, agent).await,
+        None => device.start_with(space, title, reach, agent).await,
+    };
     started.map_err(|error| Problem::from(&error))
+}
+
+#[tauri::command]
+pub async fn chat(door: State<'_, Door>, agent: AgentId) -> Result<ConversationId, Problem> {
+    let chat = door.device().await?.chat(agent).await;
+    chat.map_err(|error| Problem::from(&error))
+}
+
+#[tauri::command]
+pub async fn seen(door: State<'_, Door>, conversation: ConversationId) -> Result<(), Problem> {
+    let done = door.device().await?.seen(conversation).await;
+    done.map_err(|error| Problem::from(&error))
 }
 
 #[tauri::command]
