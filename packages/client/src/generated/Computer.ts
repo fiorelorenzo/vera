@@ -8,6 +8,10 @@ import type { Missing } from "./Missing";
  */
 export type Computer = { id: ComputerId, name: string, on: boolean, 
 /**
+ * Not on, yet heard from just now: it lacks something it runs jobs with, and says what in `machine`.
+ */
+waiting: boolean, 
+/**
  * Since when it has been on, or off. Milliseconds since 1970.
  */
 since: number, 

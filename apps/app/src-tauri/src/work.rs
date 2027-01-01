@@ -10,18 +10,18 @@ use vera_protocol::{
 use crate::door::{Door, forward};
 
 #[tauri::command]
-pub fn watch_team(door: State<'_, Door>, to: Channel<Team>) -> Result<u32, Problem> {
-    let team = door.device()?.team();
+pub async fn watch_team(door: State<'_, Door>, to: Channel<Team>) -> Result<u32, Problem> {
+    let team = door.device().await?.team();
     Ok(door.watch(forward(team, to)))
 }
 
 #[tauri::command]
-pub fn watch_work(
+pub async fn watch_work(
     door: State<'_, Door>,
     conversation: ConversationId,
     to: Channel<Vec<WorkChange>>,
 ) -> Result<u32, Problem> {
-    let changes = door.device()?.work(conversation);
+    let changes = door.device().await?.work(conversation);
     Ok(door.watch(forward(changes, to)))
 }
 
@@ -33,7 +33,11 @@ pub async fn start_with(
     reach: Reach,
     agent: AgentId,
 ) -> Result<ConversationId, Problem> {
-    let started = door.device()?.start_with(space, title, reach, agent).await;
+    let started = door
+        .device()
+        .await?
+        .start_with(space, title, reach, agent)
+        .await;
     started.map_err(|error| Problem::from(&error))
 }
 
@@ -44,7 +48,7 @@ pub async fn queue(
     text: String,
     field: Option<ConversationId>,
 ) -> Result<MessageId, Problem> {
-    let queued = door.device()?.queue(conversation, text, field).await;
+    let queued = door.device().await?.queue(conversation, text, field).await;
     queued.map_err(|error| Problem::from(&error))
 }
 
@@ -54,7 +58,7 @@ pub async fn send_now(
     conversation: ConversationId,
     message: MessageId,
 ) -> Result<(), Problem> {
-    let done = door.device()?.send_now(conversation, message).await;
+    let done = door.device().await?.send_now(conversation, message).await;
     done.map_err(|error| Problem::from(&error))
 }
 
@@ -64,13 +68,13 @@ pub async fn take_back(
     conversation: ConversationId,
     message: MessageId,
 ) -> Result<(), Problem> {
-    let done = door.device()?.take_back(conversation, message).await;
+    let done = door.device().await?.take_back(conversation, message).await;
     done.map_err(|error| Problem::from(&error))
 }
 
 #[tauri::command]
 pub async fn stop(door: State<'_, Door>, conversation: ConversationId) -> Result<(), Problem> {
-    let done = door.device()?.stop(conversation).await;
+    let done = door.device().await?.stop(conversation).await;
     done.map_err(|error| Problem::from(&error))
 }
 
@@ -81,7 +85,11 @@ pub async fn decide(
     request: RequestId,
     decision: Decision,
 ) -> Result<(), Problem> {
-    let done = door.device()?.decide(conversation, request, decision).await;
+    let done = door
+        .device()
+        .await?
+        .decide(conversation, request, decision)
+        .await;
     done.map_err(|error| Problem::from(&error))
 }
 
@@ -92,7 +100,11 @@ pub async fn answer(
     request: RequestId,
     answers: Vec<Reply>,
 ) -> Result<(), Problem> {
-    let done = door.device()?.answer(conversation, request, answers).await;
+    let done = door
+        .device()
+        .await?
+        .answer(conversation, request, answers)
+        .await;
     done.map_err(|error| Problem::from(&error))
 }
 
@@ -102,7 +114,11 @@ pub async fn dismiss_question(
     conversation: ConversationId,
     request: RequestId,
 ) -> Result<(), Problem> {
-    let done = door.device()?.dismiss_question(conversation, request).await;
+    let done = door
+        .device()
+        .await?
+        .dismiss_question(conversation, request)
+        .await;
     done.map_err(|error| Problem::from(&error))
 }
 
@@ -112,7 +128,11 @@ pub async fn stop_running(
     conversation: ConversationId,
     running: String,
 ) -> Result<(), Problem> {
-    let done = door.device()?.stop_running(conversation, running).await;
+    let done = door
+        .device()
+        .await?
+        .stop_running(conversation, running)
+        .await;
     done.map_err(|error| Problem::from(&error))
 }
 
@@ -122,6 +142,6 @@ pub async fn open_step(
     conversation: ConversationId,
     step: String,
 ) -> Result<Option<Detail>, Problem> {
-    let opened = door.device()?.open_step(conversation, step).await;
+    let opened = door.device().await?.open_step(conversation, step).await;
     opened.map_err(|error| Problem::from(&error))
 }

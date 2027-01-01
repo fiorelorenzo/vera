@@ -1,0 +1,412 @@
+import {
+	type Computer,
+	type DeviceSession,
+	eraseKept,
+	type Failure,
+	giveUp,
+	type Listing,
+	devices as readDevices,
+	removeComputer,
+	type Standing,
+	signOut,
+	signOutDevice,
+	signOutOthers,
+	type Unfinished,
+	watchTeam,
+} from "@vera/client";
+import { announce, Button, Dialog, List, Notice, plural, Row, useFormats, useWords, words } from "@vera/ui";
+import { useCallback, useEffect, useState } from "react";
+import look from "./Devices.module.css";
+import { failureOf, failures } from "./failures";
+import { Join } from "./Join";
+
+const all = words({
+	it: {
+		list: "Dove hai fatto l'accesso",
+		loading: "Carico i dispositivi…",
+		retry: "Riprova",
+		here: "Questo dispositivo",
+		desktop: "Computer",
+		phone: "Telefono",
+		used: "ultimo uso",
+		leave: "Esci",
+		leaveOne: "Esci da questo dispositivo",
+		out: "Scollega",
+		others: "Scollega tutti gli altri",
+		outTitle: "Scollegare il dispositivo?",
+		outMore: "Il suo accesso finisce subito. Potrà rientrare solo accedendo di nuovo.",
+		othersTitle: "Scollegare tutti gli altri?",
+		othersMore: "Il loro accesso finisce subito. Resti collegato solo da qui.",
+		leaveTitle: "Uscire da questo dispositivo?",
+		leaveMore: "La copia delle conversazioni su questo dispositivo viene cancellata. Quelle sul server restano.",
+		unsent: plural({
+			one: "{n} messaggio non è ancora partito e andrà perso.",
+			other: "{n} messaggi non sono ancora partiti e andranno persi.",
+		}),
+		drafts: plural({ one: "{n} bozza andrà persa.", other: "{n} bozze andranno perse." }),
+		keep: "Annulla",
+		signingOut: "Scollego",
+		notOut: "non è stato scollegato.",
+		notOthers: "Gli altri dispositivi non sono stati scollegati.",
+		signingOthers: "Scollego gli altri dispositivi…",
+		removing: "Rimuovo",
+		notRemoved: "non è stato rimosso.",
+		letBe: "Lascia stare",
+		computerTitle: "Rimuovere anche il computer?",
+		computerFrom: "Era stato fatto entrare dal dispositivo scollegato:",
+		computerMore: "Se non è tuo o non lo riconosci, rimuovilo: non potrà più lavorare per te.",
+		computerKeep: "Tienilo",
+		computerRemove: "Rimuovilo",
+		computers: "I tuoi computer",
+		on: "Raggiungibile",
+		off: "Non raggiungibile dal",
+		waiting: "Acceso, ma non può ancora lavorare",
+		asks: "Manca la protezione: Vera chiederà conferma ogni volta.",
+		engine: "Non può ancora far lavorare gli agenti:",
+		gone: "non c'è più: gli agenti non la vedono.",
+		socket: "non è condivisa: contiene un socket.",
+		rules: "non è condivisa: non si può affidare agli agenti.",
+		update: "L'aggiornamento non è riuscito, resta la versione di prima:",
+		remove: "Rimuovi",
+		removeTitle: "Rimuovere il computer?",
+		removeMore: "Non potrà più lavorare per te finché non lo fai entrare di nuovo.",
+		kept: "Su questo dispositivo è conservata la copia di un altro account, con messaggi mai partiti.",
+		erase: "Cancellala",
+		eraseTitle: "Cancellare la copia dell'altro account?",
+		eraseMore: "I messaggi e le bozze mai partiti andranno persi.",
+		notErased: "La copia non si è potuta cancellare ora: Vera ci riprova al prossimo avvio.",
+		done: "Dispositivo scollegato.",
+		doneOthers: "Altri dispositivi scollegati.",
+		removed: "Computer rimosso.",
+	},
+	en: {
+		list: "Where you are signed in",
+		loading: "Loading devices…",
+		retry: "Retry",
+		here: "This device",
+		desktop: "Computer",
+		phone: "Phone",
+		used: "last used",
+		leave: "Sign out",
+		leaveOne: "Sign out of this device",
+		out: "Sign out",
+		others: "Sign out all others",
+		outTitle: "Sign out that device?",
+		outMore: "Its access ends at once. It can come back only by signing in again.",
+		othersTitle: "Sign out all others?",
+		othersMore: "Their access ends at once. You stay signed in only here.",
+		leaveTitle: "Sign out of this device?",
+		leaveMore: "The copy of the conversations on this device is erased. Those on the server stay.",
+		unsent: plural({
+			one: "{n} message has not left yet and will be lost.",
+			other: "{n} messages have not left yet and will be lost.",
+		}),
+		drafts: plural({ one: "{n} draft will be lost.", other: "{n} drafts will be lost." }),
+		keep: "Cancel",
+		signingOut: "Signing out",
+		notOut: "was not signed out.",
+		notOthers: "The other devices were not signed out.",
+		signingOthers: "Signing out the other devices…",
+		removing: "Removing",
+		notRemoved: "was not removed.",
+		letBe: "Let it be",
+		computerTitle: "Remove the computer too?",
+		computerFrom: "It was let in from the device you signed out:",
+		computerMore: "If it is not yours or you do not know it, remove it: it will not work for you any more.",
+		computerKeep: "Keep it",
+		computerRemove: "Remove it",
+		computers: "Your computers",
+		on: "Reachable",
+		off: "Not reachable since",
+		waiting: "On, but it cannot work yet",
+		asks: "The protection is missing: Vera will ask each time.",
+		engine: "It cannot run agents yet:",
+		gone: "is not there any more: agents do not see it.",
+		socket: "is not shared: it holds a socket.",
+		rules: "is not shared: it cannot be given to agents.",
+		update: "The update failed and the version before stays:",
+		remove: "Remove",
+		removeTitle: "Remove the computer?",
+		removeMore: "It will not work for you any more until you let it in again.",
+		kept: "This device keeps the copy of another account, with messages that never left.",
+		erase: "Erase it",
+		eraseTitle: "Erase the other account's copy?",
+		eraseMore: "The messages and drafts that never left will be lost.",
+		notErased: "The copy could not be erased now: Vera tries again at its next start.",
+		done: "Device signed out.",
+		doneOthers: "Other devices signed out.",
+		removed: "Computer removed.",
+	},
+});
+
+type Confirm =
+	| { what: "one"; device: DeviceSession }
+	| { what: "computer"; computer: Computer }
+	| { what: "others" }
+	| { what: "this" }
+	| { what: "kept" };
+
+/** Where the person is signed in, this device first, their computers, and the computers to let in. */
+export function Devices({ list, drafts, standing }: { list: Listing; drafts: number; standing: Standing }) {
+	const say = useWords(all);
+	const said = useWords(failures);
+	const format = useFormats();
+	const [devices, setDevices] = useState<DeviceSession[]>();
+	const [computers, setComputers] = useState<readonly Computer[]>([]);
+	/** Why the list could not be read. What was asked and not done is in the standing. */
+	const [failed, setFailed] = useState<Failure>();
+	const [confirm, setConfirm] = useState<Confirm>();
+	const [leaving, setLeaving] = useState(false);
+	/** The other account's copy could not all go. */
+	const [stuck, setStuck] = useState(false);
+	const signedOut = (done: boolean) => done && announce(say.done);
+	const removed = (done: boolean) => done && announce(say.removed);
+
+	const load = useCallback(() => {
+		readDevices().then(
+			(read) => {
+				setDevices(read);
+				setFailed(undefined);
+			},
+			(error) => setFailed(failureOf(error)),
+		);
+	}, []);
+	// Again on coming back to the window: another device may have come or gone meanwhile.
+	useEffect(() => {
+		load();
+		addEventListener("focus", load);
+		return () => removeEventListener("focus", load);
+	}, [load]);
+	useEffect(
+		() =>
+			watchTeam(
+				(team) => setComputers(team.computers),
+				() => {},
+			),
+		[],
+	);
+
+	const act = async () => {
+		if (!confirm) return;
+		if (confirm.what === "this") {
+			setLeaving(true);
+			await signOut().catch((error) => setFailed(failureOf(error)));
+			return;
+		}
+		setConfirm(undefined);
+		if (confirm.what === "one") signedOut(await signOutDevice(confirm.device.id, confirm.device.name));
+		else if (confirm.what === "others") {
+			if (await signOutOthers(others.map((device) => device.id))) announce(say.doneOthers);
+		} else if (confirm.what === "computer") removed(await removeComputer(confirm.computer.id, confirm.computer.name));
+		else setStuck(!(await eraseKept()));
+		load();
+	};
+
+	/** The computers to decide about are asked one by one; what runs or failed is each said. */
+	const decide = standing.pending.find((p) => p.todo.what === "decide" && !p.running && !p.failed);
+	const undone = standing.pending.filter((p) => p.running || p.failed);
+	const question = decide?.todo.what === "decide" ? decide.todo : undefined;
+	useEffect(() => {
+		if (question) announce(`${say.computerTitle} ${question.name}`);
+	}, [question, say]);
+
+	const unsent = list.conversations.reduce((n, c) => n + c.unsent, list.returned.length);
+	const others = devices?.filter((device) => !device.current) ?? [];
+	const detail = (device: DeviceSession) =>
+		`${device.current ? say.here : say[device.kind]} · ${
+			device.current ? say[device.kind] : `${say.used} ${format.dateTime(device.used_at)}`
+		}`;
+	/** What is wrong with a computer, a sentence each. */
+	const wrong = ({ missing, machine }: Computer) => [
+		...(missing ? [say.asks] : []),
+		// With the work folder gone, which one says it all: the computer's own words for it are not added.
+		...(machine?.engine_missing && !machine.folders.some((folder) => folder.work && folder.missing)
+			? [`${say.engine} ${machine.engine_missing}`]
+			: []),
+		...(machine?.folders ?? []).flatMap((folder) => {
+			const why = folder.missing ? say.gone : folder.not_shared ? say[folder.not_shared] : undefined;
+			return why ? [`${folder.path} ${why}`] : [];
+		}),
+		...(machine?.update_failed ? [`${say.update} ${machine.update_failed}.`] : []),
+	];
+	const titles = {
+		one: say.outTitle,
+		others: say.othersTitle,
+		this: say.leaveTitle,
+		computer: say.removeTitle,
+		kept: say.eraseTitle,
+	};
+	const verbs = { one: say.out, others: say.out, this: say.leave, computer: say.remove, kept: say.erase };
+
+	return (
+		<div className={look.devices}>
+			{question && (
+				<section className={look.question} aria-labelledby="decide">
+					<h3 id="decide">{say.computerTitle}</h3>
+					<p>{say.computerFrom}</p>
+					<p className={look.name}>{question.name}</p>
+					<p>{say.computerMore}</p>
+					<div className={look.choice}>
+						<Button onClick={() => void giveUp(question)}>{say.computerKeep}</Button>
+						<Button kind="main" onClick={() => void removeComputer(question.computer, question.name).then(removed)}>
+							{say.computerRemove}
+						</Button>
+					</div>
+				</section>
+			)}
+			{undone.map((pending) => (
+				<Undone key={key(pending)} pending={pending} then={load} />
+			))}
+			{failed && (
+				<Notice tone="warning" action={{ label: say.retry, onAct: load }}>
+					{said[failed]}
+				</Notice>
+			)}
+			{!devices && !failed && <p className={look.quiet}>{say.loading}</p>}
+			{devices && (
+				<div className={look.rows}>
+					<List label={say.list}>
+						{devices.map((device) => (
+							<Row
+								key={device.id}
+								title={device.name}
+								detail={detail(device)}
+								trailing={
+									<Button
+										aria-label={device.current ? say.leaveOne : `${say.out} ${device.name}`}
+										onClick={() => setConfirm(device.current ? { what: "this" } : { what: "one", device })}
+									>
+										{device.current ? say.leave : say.out}
+									</Button>
+								}
+							/>
+						))}
+					</List>
+				</div>
+			)}
+			{/* Without the list, this device can still be left: offline, or with the server gone. */}
+			{!devices && failed && <Button onClick={() => setConfirm({ what: "this" })}>{say.leaveOne}</Button>}
+			{others.length > 1 && <Button onClick={() => setConfirm({ what: "others" })}>{say.others}</Button>}
+			{computers.length > 0 && (
+				<section className={look.computers} aria-labelledby="computers">
+					<h3 id="computers">{say.computers}</h3>
+					<div className={look.rows}>
+						<List label={say.computers}>
+							{computers.map((computer) => (
+								<Row
+									key={computer.id}
+									title={computer.name}
+									detail={
+										computer.on
+											? say.on
+											: computer.waiting
+												? say.waiting
+												: `${say.off} ${format.dateTime(computer.since)}`
+									}
+									trailing={
+										<Button
+											aria-label={`${say.remove} ${computer.name}`}
+											onClick={() => setConfirm({ what: "computer", computer })}
+										>
+											{say.remove}
+										</Button>
+									}
+								>
+									{wrong(computer).map((sentence) => (
+										<span key={sentence} className={look.wrong}>
+											{sentence}
+										</span>
+									))}
+								</Row>
+							))}
+						</List>
+					</div>
+				</section>
+			)}
+			<Join />
+			{stuck && <Notice tone="warning">{say.notErased}</Notice>}
+			{standing.kept > 0 && (
+				<Notice tone="warning" action={{ label: say.erase, onAct: () => setConfirm({ what: "kept" }) }}>
+					{say.kept}
+				</Notice>
+			)}
+
+			<Dialog
+				open={!!confirm}
+				onClose={() => !leaving && setConfirm(undefined)}
+				title={confirm ? titles[confirm.what] : ""}
+			>
+				{confirm?.what === "one" && <p className={look.name}>{confirm.device.name}</p>}
+				{confirm?.what === "computer" && <p className={look.name}>{confirm.computer.name}</p>}
+				<p>
+					{confirm &&
+						{
+							one: say.outMore,
+							others: say.othersMore,
+							this: say.leaveMore,
+							computer: say.removeMore,
+							kept: say.eraseMore,
+						}[confirm.what]}
+				</p>
+				{confirm?.what === "this" && unsent > 0 && <Notice tone="danger">{say.unsent(unsent)}</Notice>}
+				{confirm?.what === "this" && drafts > 0 && <Notice tone="warning">{say.drafts(drafts)}</Notice>}
+				<div className={look.choice}>
+					<Button kind="quiet" data-autofocus onClick={() => setConfirm(undefined)} disabled={leaving}>
+						{say.keep}
+					</Button>
+					<Button kind="main" busy={leaving} onClick={act}>
+						{confirm ? verbs[confirm.what] : ""}
+					</Button>
+				</div>
+			</Dialog>
+		</div>
+	);
+}
+
+const key = ({ todo }: Unfinished) =>
+	todo.what === "sign_out" ? todo.device : todo.what === "sign_out_others" ? todo.what : todo.computer;
+
+/** One thing asked and not done: being asked, or failed, with why and what to do. */
+function Undone({ pending, then }: { pending: Unfinished; then(): void }) {
+	const say = useWords(all);
+	const said = useWords(failures);
+	const { todo, failed } = pending;
+	const what = failed
+		? todo.what === "sign_out"
+			? `${todo.name} ${say.notOut}`
+			: todo.what === "sign_out_others"
+				? say.notOthers
+				: `${todo.name} ${say.notRemoved}`
+		: todo.what === "sign_out"
+			? `${say.signingOut} ${todo.name}…`
+			: todo.what === "sign_out_others"
+				? say.signingOthers
+				: `${say.removing} ${todo.name}…`;
+	const text = failed ? `${what} ${said[failed]}` : what;
+	useEffect(() => announce(text), [text]);
+	const again = async () => {
+		const [done, said] =
+			todo.what === "sign_out"
+				? [await signOutDevice(todo.device, todo.name), say.done]
+				: todo.what === "sign_out_others"
+					? [await signOutOthers(todo.devices), say.doneOthers]
+					: [await removeComputer(todo.computer, todo.name), say.removed];
+		if (done) announce(said);
+		then();
+	};
+	return (
+		<div className={look.undone}>
+			<Notice tone="warning" icon={failed ? "warning" : "busy"}>
+				{text}
+			</Notice>
+			{failed && (
+				<div className={look.choice}>
+					<Button onClick={() => void giveUp(todo)}>{say.letBe}</Button>
+					<Button kind="main" onClick={again}>
+						{say.retry}
+					</Button>
+				</div>
+			)}
+		</div>
+	);
+}

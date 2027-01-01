@@ -86,7 +86,7 @@ impl Database {
         .fetch_all(&mut *tx)
         .await?;
         for message in in_order(held) {
-            append(&mut tx, conversation, &What::Held { message }).await?;
+            say_held(&mut tx, conversation, message).await?;
         }
         // Without a computer there is nothing at work.
         let order = placed.then_some(Order::Stop { reported });
@@ -121,6 +121,8 @@ impl Database {
                 None
             }
             // Its computer is asked, and may be off: the screens say meanwhile that it is being removed.
+            // Once is enough while it is not carried out: asking again adds nothing.
+            (None, true) if removal_waits(&mut tx, conversation, message).await? => None,
             (None, true) => {
                 append(&mut tx, conversation, &What::Removing { message }).await?;
                 Some(Order::TakeBack { message })
@@ -444,6 +446,7 @@ impl Database {
                     id: ComputerId(id),
                     name,
                     on,
+                    waiting: false,
                     since,
                     missing: missing.and_then(|m| serde_json::from_str(&m).ok()),
                     // Its folders are the person's, and this is seen by whoever reads the conversation.
@@ -495,4 +498,32 @@ async fn own_words(
         return Err(Error::No(Refusal::NotAllowed));
     }
     Ok(words)
+}
+
+/// Says a message is held. One still being removed says so again: a removal its computer could not carry out is not
+/// waiting any more, and is not said.
+pub(crate) async fn say_held(
+    tx: &mut PgConnection,
+    conversation: ConversationId,
+    message: MessageId,
+) -> Result<()> {
+    append(tx, conversation, &What::Held { message }).await?;
+    if removal_waits(tx, conversation, message).await? {
+        append(tx, conversation, &What::Removing { message }).await?;
+    }
+    Ok(())
+}
+
+async fn removal_waits(
+    tx: &mut PgConnection,
+    conversation: ConversationId,
+    message: MessageId,
+) -> Result<bool> {
+    Ok(sqlx::query_scalar(
+        "select exists (select from command where conversation_id = $1 and not done and what = $2)",
+    )
+    .bind(conversation.0)
+    .bind(json(&Order::TakeBack { message })?)
+    .fetch_one(tx)
+    .await?)
 }
