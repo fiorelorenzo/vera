@@ -135,6 +135,7 @@ struct Request {
 
 async fn send(
     models: &Models,
+    actor: AccountId,
     provider: &str,
     account: &ProviderAccount,
     credential: &[u8],
@@ -146,6 +147,7 @@ async fn send(
             request.method.as_str(),
             &request.path,
             request.headers.clone(),
+            actor,
             account.id,
             provider,
             credential,
@@ -169,9 +171,16 @@ async fn ask(
         .credential(&app.db, actor, account, None)
         .await
         .map_err(renewal)?;
-    let mut answer = send(models, &provider, &account, credential.expose(), &request)
-        .await
-        .map_err(fault)?;
+    let mut answer = send(
+        models,
+        actor,
+        &provider,
+        &account,
+        credential.expose(),
+        &request,
+    )
+    .await
+    .map_err(fault)?;
     if answer.status() == reqwest::StatusCode::UNAUTHORIZED
         && account.connected == Connected::SignIn
     {
@@ -181,9 +190,16 @@ async fn ask(
             .await
             .map_err(renewal)?;
         account = fresh;
-        answer = send(models, &provider, &account, credential.expose(), &request)
-            .await
-            .map_err(fault)?;
+        answer = send(
+            models,
+            actor,
+            &provider,
+            &account,
+            credential.expose(),
+            &request,
+        )
+        .await
+        .map_err(fault)?;
     }
     match answer.status() {
         // A key the provider refuses is no good any more. A sign-in it refuses even after a renewal still renews:

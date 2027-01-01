@@ -3,7 +3,8 @@
  * the home away with it: omp reads `.env` files and settings from a home as soon as it is imported, and what it writes
  * there (an id of the machine, its caches) is not to stay.
  *
- * VERA_ACCOUNTS_SECRET, the one the server has too, and VERA_ACCOUNTS_PORT (8741). It listens on this machine only.
+ * VERA_ACCOUNTS_SECRET, the one the server has too, VERA_ACCOUNTS_PORT (8741) and VERA_ACCOUNTS_PEOPLE, how many
+ * people's processes there may be at once (32). It listens on this machine only.
  */
 import { ownHome } from "./home";
 
@@ -14,4 +15,8 @@ if (secret.length < 32) {
 }
 const port = process.env.VERA_ACCOUNTS_PORT ?? "8741";
 
-await ownHome(`${import.meta.dir}/serve.ts`, { VERA_ACCOUNTS_SECRET: secret, VERA_ACCOUNTS_PORT: port });
+await ownHome(`${import.meta.dir}/serve.ts`, {
+	VERA_ACCOUNTS_SECRET: secret,
+	VERA_ACCOUNTS_PORT: port,
+	VERA_ACCOUNTS_PEOPLE: process.env.VERA_ACCOUNTS_PEOPLE ?? "",
+});

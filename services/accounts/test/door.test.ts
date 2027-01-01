@@ -1,0 +1,104 @@
+import { expect, test } from "bun:test";
+import net from "node:net";
+import { networkInterfaces } from "node:os";
+import { isPublic, openDoor } from "../src/door";
+
+/** A listener of this machine that counts who reaches it, and answers each with `answer`. */
+async function listener(answer: string, host = "127.0.0.1") {
+	const reached: string[] = [];
+	const server = net.createServer((socket) => {
+		socket.on("error", () => {});
+		socket.once("data", (data) => {
+			reached.push(data.toString().split("\r\n")[0]!);
+			socket.end(answer);
+		});
+	});
+	const listening = Promise.withResolvers<void>();
+	server.listen(0, host, listening.resolve);
+	await listening.promise;
+	const { port } = server.address() as net.AddressInfo;
+	return { reached, at: `127.0.0.1:${port}`, port, server };
+}
+const OK = "HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok";
+
+test("only public addresses are public", () => {
+	const inside = [
+		"127.0.0.1",
+		"127.8.8.8",
+		"10.0.0.4",
+		"172.31.255.1",
+		"192.168.1.1",
+		"169.254.169.254",
+		"100.100.100.100",
+		"0.0.0.0",
+		"224.0.0.1",
+		"::1",
+		"::",
+		"fe80::1",
+		"fd00:ec2::254",
+		"::ffff:127.0.0.1",
+		"::ffff:10.0.0.1",
+		"64:ff9b::7f00:1",
+		"2002:7f00:1::",
+		"2001:db8::1",
+		...Object.values(networkInterfaces())
+			.flat()
+			.map((held) => held!.address.split("%")[0]!),
+	];
+	expect(inside.filter(isPublic)).toEqual([]);
+	expect(["1.1.1.1", "93.184.215.14", "2606:4700::1111"].filter(isPublic)).toHaveLength(3);
+});
+
+test("the door refuses what is not public, by name or by number, and after a redirect", async () => {
+	const private_ = await listener(OK);
+	const heard: string[] = [];
+	// A provider that sends the request on to somewhere inside.
+	const provider = await listener(
+		`HTTP/1.1 302 Found\r\nlocation: http://${private_.at}/secret\r\ncontent-length: 0\r\nconnection: close\r\n\r\n`,
+	);
+	const door = await openDoor({
+		allow: [provider.at],
+		heard: (target, refused) => heard.push(`${target} ${refused ?? "ok"}`),
+	});
+	const through = (url: string) =>
+		fetch(url, { proxy: door.url, signal: AbortSignal.timeout(5_000) } as RequestInit).then(
+			(response) => response.status,
+			() => "failed",
+		);
+
+	expect(await through(`http://${provider.at}/start`)).toBe(403);
+	expect(provider.reached).toEqual(["GET /start HTTP/1.1"]);
+	for (const url of [
+		`http://localhost:${private_.port}/`,
+		`https://127.0.0.1:${private_.port}/`,
+		`https://localhost:${private_.port}/`,
+		`https://[::1]:${private_.port}/`,
+		"https://169.254.169.254/latest/meta-data/",
+		"https://10.0.0.1/",
+		"https://no-such-name.invalid/",
+	])
+		await through(url);
+	expect(private_.reached).toEqual([]);
+	expect(heard.filter((line) => line.endsWith(" ok"))).toEqual([`${provider.at} ok`]);
+	door.close();
+	private_.server.close();
+	provider.server.close();
+});
+
+test("a process with the guard reaches nothing but the door", async () => {
+	const other = await listener(OK);
+	const knocked: string[] = [];
+	const door = await openDoor({ heard: (target) => knocked.push(target) });
+	const child = Bun.spawn([process.execPath, `${import.meta.dir}/ways-out.ts`], {
+		env: { DOOR: door.url, OTHER: other.at, PATH: process.env.PATH! },
+		stdout: "pipe",
+		stderr: "inherit",
+	});
+	const tried = await new Response(child.stdout).text();
+	expect(Number(tried)).toBeGreaterThan(15);
+	expect(other.reached).toEqual([]);
+	// What asked for a proxy came to the door, which let nothing of it in.
+	expect(knocked.length).toBeGreaterThan(3);
+	door.close();
+	other.server.close();
+}, 60_000);

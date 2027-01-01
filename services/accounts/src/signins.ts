@@ -27,7 +27,7 @@ export type SignInState = {
 };
 
 /** How the sign-in processes are started: another entry, and variables, only in tests. */
-export type Spawn = { entry?: string; env?: Record<string, string> };
+export type Spawn = { entry?: string; env?: Record<string, string>; door: string };
 
 /** The server gives up after ten minutes; one left behind by a server that stopped goes too. */
 const LONGEST = 11 * 60_000;
@@ -53,9 +53,9 @@ export class SignIn {
 
 	constructor(way: string, spawn: Spawn) {
 		const home = newHome("signin");
-		const child = Bun.spawn([process.execPath, spawn.entry ?? `${import.meta.dir}/signin.ts`, way], {
+		const child = Bun.spawn([process.execPath, spawn.entry ?? `${import.meta.dir}/signin-main.ts`, way], {
 			cwd: home,
-			env: cleanEnv(home, spawn.env),
+			env: cleanEnv(home, { ...spawn.env, VERA_DOOR: spawn.door }),
 			stdin: "pipe",
 			stdout: "pipe",
 			stderr: "ignore",

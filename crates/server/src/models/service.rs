@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::time::Duration;
 use vera_database::{SecretId, Times};
+use vera_protocol::AccountId;
 use webauthn_rs::prelude::Url;
 
 /// For what is not a model's answer, which takes as long as the model does. Longer than the service waits for a
@@ -179,6 +180,12 @@ impl Service {
         let _ = Self::send(self.ask(Method::DELETE, &format!("/sign-ins/{id}"))).await;
     }
 
+    /// What is done with an account, in the process the service keeps for its person alone.
+    fn of_person(&self, path: &str, person: AccountId) -> RequestBuilder {
+        self.ask(Method::POST, path)
+            .header("x-vera-person", person.0.to_string())
+    }
+
     /// `{"account", "provider", "credential"}`, with the credential as it was sealed.
     fn of_account(
         provider: &str,
@@ -189,9 +196,14 @@ impl Service {
         Ok(json!({ "provider": provider, "account": account, "credential": credential }))
     }
 
-    pub async fn renew(&self, provider: &str, credential: &[u8]) -> anyhow::Result<Renewal> {
+    pub async fn renew(
+        &self,
+        person: AccountId,
+        provider: &str,
+        credential: &[u8],
+    ) -> anyhow::Result<Renewal> {
         let answer = self
-            .ask(Method::POST, "/renew")
+            .of_person("/renew", person)
             .json(&Self::of_account(provider, None, credential)?)
             .timeout(ANSWER)
             .send()
@@ -203,20 +215,26 @@ impl Service {
         Ok(answer.json().await?)
     }
 
-    pub async fn usage(&self, provider: &str, credential: &[u8]) -> anyhow::Result<Value> {
+    pub async fn usage(
+        &self,
+        person: AccountId,
+        provider: &str,
+        credential: &[u8],
+    ) -> anyhow::Result<Value> {
         let body = Self::of_account(provider, None, credential)?;
-        let request = self.ask(Method::POST, "/usage").json(&body);
+        let request = self.of_person("/usage", person).json(&body);
         Ok(Self::send(request).await?.json().await?)
     }
 
     pub async fn models(
         &self,
+        person: AccountId,
         provider: &str,
         account: &str,
         credential: &[u8],
     ) -> anyhow::Result<Value> {
         let body = Self::of_account(provider, Some(account), credential)?;
-        let request = self.ask(Method::POST, "/models").json(&body);
+        let request = self.of_person("/models", person).json(&body);
         Ok(Self::send(request).await?.json().await?)
     }
 
@@ -227,6 +245,7 @@ impl Service {
         method: &str,
         path: &str,
         headers: header::HeaderMap,
+        person: AccountId,
         account: SecretId,
         provider: &str,
         credential: &[u8],
@@ -235,7 +254,7 @@ impl Service {
         let length = credential.len() + body.len();
         let parts =
             [Bytes::copy_from_slice(credential), body].map(Ok::<_, std::convert::Infallible>);
-        self.ask(Method::POST, &format!("/model/{path}"))
+        self.of_person(&format!("/model/{path}"), person)
             .headers(headers)
             .header("x-vera-method", method)
             .header("x-vera-provider", provider)

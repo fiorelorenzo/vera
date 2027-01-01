@@ -2,17 +2,11 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 
-/** What the child is given of this process's environment, besides what is named: the way out to the providers. */
-const PASSED = [
-	"PATH",
-	"HTTPS_PROXY",
-	"HTTP_PROXY",
-	"NO_PROXY",
-	"https_proxy",
-	"http_proxy",
-	"no_proxy",
-	"SSL_CERT_FILE",
-];
+/**
+ * What the child is given of this process's environment, besides what is named. No proxy of the server's is passed on:
+ * the way out is the door, which has to see the name and the address of every connection.
+ */
+const PASSED = ["PATH", "SSL_CERT_FILE"];
 
 /**
  * A home that goes with whoever made it. omp writes a request the provider refused, conversation and all, under its

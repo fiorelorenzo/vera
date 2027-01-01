@@ -8,14 +8,10 @@
 import { ownHome } from "../src/home";
 
 if (!process.env.VERA_TEST_WORLD) {
-	// The checks use stand-ins only: should a call miss them, it goes to a port where nobody listens. ChatGPT over a
-	// WebSocket would not pass through the stand-in's `fetch`, so it is switched off.
-	process.env.HTTPS_PROXY = "http://127.0.0.1:9";
-	process.env.NO_PROXY = "127.0.0.1,localhost";
-	await ownHome(import.meta.path, { VERA_TEST_WORLD: "1", PI_CODEX_WEBSOCKET: "0" });
+	await ownHome(import.meta.path, { VERA_TEST_WORLD: "1" });
 } else {
 	const { world } = await import("./start");
-	const { service, standIn, secret } = world();
+	const { service, standIn, secret } = await world();
 	process.stdout.write(
 		`${JSON.stringify({ service: `http://127.0.0.1:${service.port}`, standIn: standIn.url, secret, home: process.env.HOME })}\n`,
 	);

@@ -33,11 +33,12 @@ afterAll(async () => {
 
 const service = (path: string, init: RequestInit = {}) =>
 	fetch(`${world.service}${path}`, { ...init, headers: { authorization: `Bearer ${world.secret}`, ...init.headers } });
-const post = (path: string, body: unknown) => service(path, { method: "POST", body: JSON.stringify(body) });
+const post = (path: string, body: unknown, person = "sara") =>
+	service(path, { method: "POST", headers: { "x-vera-person": person }, body: JSON.stringify(body) });
 
 type Control = {
 	back?: string;
-	calls: { bearer: string; account: string }[];
+	calls: { host: string; path: string; bearer: string; account: string; body: string; probe: string }[];
 	issued: string[];
 	facts: { omp: string[]; ours: string[] };
 };
@@ -141,6 +142,7 @@ const ask = (credential: object, body: object) => {
 		headers: {
 			"content-type": "application/json",
 			"x-vera-method": "POST",
+			"x-vera-person": "sara",
 			"x-vera-provider": "anthropic",
 			"x-vera-account": crypto.randomUUID(),
 			"x-vera-credential-bytes": `${sealed.length}`,
@@ -180,3 +182,69 @@ test("nothing of a person, token or words, is written to disk", async () => {
 	});
 	expect(holding).toEqual([]);
 });
+
+/** One call in the form every provider's is translated from, as the server passes it on for a person. */
+const chat = (person: string, done: { provider: string; credential: object }, model: string) => {
+	const sealed = new TextEncoder().encode(JSON.stringify(done.credential));
+	const body = {
+		model,
+		stream: true,
+		prompt_cache_key: "the-same-key",
+		messages: [
+			{ role: "system", content: "Answer briefly." },
+			{ role: "user", content: "the same words" },
+		],
+	};
+	return service("/model/v1/chat/completions", {
+		method: "POST",
+		headers: {
+			"content-type": "application/json",
+			"x-vera-method": "POST",
+			"x-vera-person": person,
+			"x-vera-provider": done.provider,
+			"x-vera-account": `${person}-${done.provider}`,
+			"x-vera-credential-bytes": `${sealed.length}`,
+		},
+		body: new Blob([sealed, JSON.stringify(body)]),
+		signal: AbortSignal.timeout(20_000),
+	});
+};
+
+test("two people with the same key and the same words share nothing, through any provider", async () => {
+	const listed = (await (await service("/providers")).json()) as Provider[];
+	const reached: string[] = [];
+	const crossed: string[] = [];
+	let next = 0;
+	await Promise.all(
+		Array.from({ length: 6 }, async () => {
+			while (next < listed.length) {
+				const provider = listed[next++]!;
+				const way = provider.ways[0]?.id;
+				if (!way) continue;
+				const answers = way === "kiro" ? ["2"] : [];
+				const people: [string, NonNullable<SignInState["done"]>][] = [];
+				for (const name of ["sara", "luca"]) people.push([name, (await connect(way, name, answers)).done!]);
+				const models = (await (
+					await post("/models", { account: `sara-${provider.provider}`, ...people[0]![1] })
+				).json()) as { id: string }[];
+				if (!models.length) continue;
+				// Sara, then Luca with the same key and words, then Sara again.
+				for (const [name, done] of [people[0]!, people[1]!, people[0]!]) {
+					const answer = await (await chat(name, done, models[0]!.id)).text().catch(() => "");
+					const other = name === "sara" ? "luca" : "sara";
+					if (answer.includes(other)) crossed.push(`${provider.provider}: ${name} was answered for ${other}`);
+					if (answer.includes(`hello from ${name}`)) reached.push(provider.provider);
+				}
+			}
+		}),
+	);
+	const { calls } = await standIn();
+	for (const call of calls) {
+		const other = call.account === "sara" ? "luca" : "sara";
+		if (call.probe === other) crossed.push(`${call.host}: the probe's global held ${other} for ${call.account}`);
+		if (call.body.includes(`seen-by-${other}`)) crossed.push(`${call.host}: ${call.account} sent what was ${other}'s`);
+	}
+	expect([...new Set(crossed)].slice(0, 8)).toEqual([]);
+	expect(new Set(reached)).toContain("cursor");
+	expect(new Set(reached).size).toBeGreaterThan(60);
+}, 240_000);

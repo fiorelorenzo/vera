@@ -116,20 +116,25 @@ const bundled = (provider: string) => (getBundledModels(provider as never) ?? []
 
 /** Discovery is a call to the provider: what an account has is asked again after an hour. */
 const DISCOVERY_LASTS = 3_600_000;
+/** By account and by whose it is, so that an account connected again as somebody else starts afresh. */
 const discovered = new Map<string, { at: number; models: Model<Api>[] }>();
 
 /**
- * The models this account can use: omp's list, and what the provider says of this account where omp asks it. `account`
- * names the account, so that one person's list never serves another's.
+ * The models this account can use: omp's list, and what the provider says of this account where omp asks it.
  */
 export async function modelsOf(
 	account: string,
 	provider: string,
+	credential: AuthCredential,
 	storage: AuthStorage,
 	upstream: typeof fetch | undefined,
 ): Promise<Model<Api>[]> {
-	const known = discovered.get(account);
-	if (known && Date.now() - known.at < DISCOVERY_LASTS) return known.models;
+	const whose =
+		credential.type === "api_key" ? credential.key : (credential.email ?? credential.accountId ?? credential.refresh);
+	const key = `${account} ${Bun.hash(whose)}`;
+	for (const [old, { at }] of discovered) if (Date.now() - at >= DISCOVERY_LASTS) discovered.delete(old);
+	const known = discovered.get(key);
+	if (known) return known.models;
 	const descriptor = PROVIDER_DESCRIPTORS.find((d) => d.providerId === provider);
 	let models = bundled(provider);
 	if (descriptor) {
@@ -151,7 +156,7 @@ export async function modelsOf(
 			process.stderr.write(`the models of ${provider} were not discovered: ${short(error)}\n`);
 		}
 	}
-	discovered.set(account, { at: Date.now(), models });
+	discovered.set(key, { at: Date.now(), models });
 	return models;
 }
 

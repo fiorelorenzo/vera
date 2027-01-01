@@ -267,7 +267,11 @@ impl Models {
         let old = db
             .open_provider_account(&self.keys, actor, account.id)
             .await?;
-        match self.service.renew(&account.provider, old.expose()).await {
+        match self
+            .service
+            .renew(actor, &account.provider, old.expose())
+            .await
+        {
             Ok(Renewal::Renewed { credential, facts }) => {
                 db.renewed_provider(
                     &self.keys,

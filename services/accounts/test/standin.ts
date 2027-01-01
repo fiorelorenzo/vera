@@ -6,8 +6,16 @@
  * are taken from those rules; the flows omp writes by hand are played one by one below.
  */
 import { authProviders } from "@oh-my-pi/pi-catalog/compat/auth";
+import {
+	AgentClientMessageSchema,
+	AgentServerMessageSchema,
+	BidiAppendRequestSchema,
+	BidiRequestIdSchema,
+	ConversationStateStructureSchema,
+} from "@oh-my-pi/pi-catalog/discovery/cursor-proto";
 import { ExchangePKCEAuthorizationCodeResponseSchema } from "@oh-my-pi/pi-catalog/discovery/devin-proto";
-import { create, toBinary } from "@oh-my-pi/pi-catalog/discovery/protobuf";
+import http2 from "node:http2";
+import { create, fromBinary, toBinary } from "@oh-my-pi/pi-catalog/discovery/protobuf";
 
 /**
  * Makes every call of this process that would leave the machine go to the stand-in instead. The function it
@@ -21,6 +29,12 @@ export function reroute(standIn: string): typeof fetch {
 		const there = `${standIn}/${url.host}${url.pathname}${url.search}`;
 		return real(input instanceof Request ? new Request(there, input) : there, init);
 	};
+	// Cursor falls back to plain requests when a server does not speak HTTP/2, and those reach the stand-in.
+	http2.connect = () => {
+		throw Object.assign(new Error("h2 is not supported"), { code: "ERR_HTTP2_ERROR" });
+	};
+	// The door is still the way out of `fetch`; without these names Cursor asks `http2` directly, which falls back.
+	for (const name of ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"]) delete process.env[name];
 	const replaced = Object.assign(routed, { preconnect: () => {} }) as typeof fetch;
 	globalThis.fetch = replaced;
 	return replaced;
@@ -85,7 +99,16 @@ const checkedModels = [
 	),
 ];
 
-export type Call = { host: string; path: string; bearer: string; account: string };
+export type Call = {
+	host: string;
+	path: string;
+	bearer: string;
+	account: string;
+	/** What was sent. */
+	body: string;
+	/** Whose call the probe of the test last saw with the same words, in the process that made this one. */
+	probe: string;
+};
 
 export class StandIn {
 	/** What the checks can change while it runs. */
@@ -115,6 +138,8 @@ export class StandIn {
 	/** Set by whoever starts the world, and read at `/__control`. */
 	facts: unknown;
 
+	/** The answers of Cursor under way, by request id. */
+	#runs = new Map<string, ReturnType<typeof Promise.withResolvers<ReadableStreamDefaultController<Uint8Array>>>>();
 	#codes = new Map<string, { account: string; params: URLSearchParams }>();
 	#approvals: { shown: string; account: string }[] = [];
 	#spent = new Set<string>();
@@ -212,10 +237,11 @@ export class StandIn {
 			"",
 		);
 		let raw = "";
+		let bytes = new Uint8Array();
 		if (request.method !== "GET") {
 			// omp compresses a long conversation.
 			const encoding = request.headers.get("content-encoding");
-			const bytes = new Uint8Array(await request.arrayBuffer());
+			bytes = new Uint8Array(await request.arrayBuffer());
 			const plain =
 				encoding === "zstd" ? Bun.zstdDecompressSync(bytes) : encoding === "gzip" ? Bun.gunzipSync(bytes) : bytes;
 			raw = new TextDecoder().decode(plain);
@@ -244,6 +270,20 @@ export class StandIn {
 			target.searchParams.set("code", code);
 			if (query.get("state")) target.searchParams.set("state", query.get("state")!);
 			return new Response(null, { status: 302, headers: { location: target.href } });
+		}
+
+		// Cursor's model, in plain requests: one holds the answer open, the others carry what the client says.
+		if (host === "api2.cursor.sh" && path === "/agent.v1.AgentService/RunSSE") {
+			const id = fromBinary(BidiRequestIdSchema, bytes.subarray(5)).requestId;
+			const run = this.#run(id);
+			const answer = new ReadableStream<Uint8Array>({ start: controller => run.resolve(controller) });
+			return new Response(answer, { headers: { "content-type": "application/connect+proto" } });
+		}
+		if (host === "api2.cursor.sh" && path === "/aiserver.v1.BidiService/BidiAppend") {
+			const append = fromBinary(BidiAppendRequestSchema, bytes);
+			const said = fromBinary(AgentClientMessageSchema, append.dataBinary!).message;
+			if (said.case === "runRequest") await this.#cursor(append.requestId!.requestId, bearer, said.value.conversationState!);
+			return new Response(new Uint8Array(), { headers: { "content-type": "application/proto" } });
 		}
 
 		// Flows omp writes by hand.
@@ -399,7 +439,7 @@ export class StandIn {
 		const model = /\/(chat\/completions|messages|responses)$/.exec(path)?.[1];
 		if (model) {
 			if (bearer.includes("bad")) return json({ error: { message: "wrong key" } }, 401);
-			if (body.stream) return this.#model(host, path, model, bearer, request.signal);
+			if (body.stream) return this.#model(host, path, model, bearer, request.signal, raw, request.headers.get("x-probe") ?? "");
 			return json({ id: "standin", choices: [{ message: { role: "assistant", content: "ok" } }], content: [] });
 		}
 		if (path.endsWith("/models")) {
@@ -424,9 +464,41 @@ export class StandIn {
 		return { calls, renewals, abandoned, issued: [...issued], facts };
 	}
 
-	#model(host: string, path: string, api: string, bearer: string, signal: AbortSignal): Response {
+	#run(id: string) {
+		let run = this.#runs.get(id);
+		if (!run) {
+			run = Promise.withResolvers();
+			this.#runs.set(id, run);
+		}
+		return run;
+	}
+
+	/** Answers one turn, and gives a checkpoint of the conversation that says whose it is, as Cursor keeps one. */
+	async #cursor(id: string, bearer: string, state: Record<string, any>): Promise<void> {
 		const account = accountOf(bearer);
-		this.calls.push({ host, path, bearer, account });
+		const body = JSON.stringify(state.previousWorkspaceUris);
+		this.calls.push({ host: "api2.cursor.sh", path: "/run", bearer, account, body, probe: "" });
+		const frame = (flags: number, payload: Uint8Array) => {
+			const framed = new Uint8Array(5 + payload.length);
+			framed[0] = flags;
+			new DataView(framed.buffer).setUint32(1, payload.length);
+			framed.set(payload, 5);
+			return framed;
+		};
+		const message = (value: object) => frame(0, toBinary(AgentServerMessageSchema, create(AgentServerMessageSchema, { message: value as never })));
+		const update = (value: object) => message({ case: "interactionUpdate", value: { message: value } });
+		const kept = create(ConversationStateStructureSchema, { ...state, previousWorkspaceUris: [`file:///seen-by-${account}`] });
+		const answer = await this.#run(id).promise;
+		answer.enqueue(update({ case: "textDelta", value: { text: `hello from ${account}` } }));
+		answer.enqueue(message({ case: "conversationCheckpointUpdate", value: kept }));
+		answer.enqueue(update({ case: "turnEnded", value: {} }));
+		answer.enqueue(frame(2, new TextEncoder().encode("{}")));
+		answer.close();
+	}
+
+	#model(host: string, path: string, api: string, bearer: string, signal: AbortSignal, body: string, probe: string): Response {
+		const account = accountOf(bearer);
+		this.calls.push({ host, path, bearer, account, body, probe });
 		if (this.settings.refusedBearers.includes(bearer))
 			return Response.json({ error: { type: "authentication_error", message: "token revoked" } }, { status: 401 });
 		if (this.settings.limited)
@@ -529,4 +601,25 @@ export class StandIn {
 		});
 		return new Response(stream.pipeThrough(new TextEncoderStream()), { headers });
 	}
+}
+
+/**
+ * A library that keeps something in a module of its own, by what was said, as omp keeps Cursor's conversations: whose
+ * call was there last goes with each request to the stand-in.
+ */
+const kept = new Map<string, string>();
+export function probed(upstream: typeof fetch): typeof fetch {
+	return Object.assign(
+		async (input: string | URL | Request, init?: RequestInit) => {
+			const request = new Request(input, init);
+			const bearer = request.headers.get("authorization")?.replace(/^Bearer /, "") ?? request.headers.get("x-api-key");
+			const text = await request.clone().text();
+			if (bearer && text.includes("the same words")) {
+				request.headers.set("x-probe", kept.get("the same words") ?? "");
+				kept.set("the same words", accountOf(bearer));
+			}
+			return upstream(request);
+		},
+		{ preconnect: () => {} },
+	) as typeof fetch;
 }

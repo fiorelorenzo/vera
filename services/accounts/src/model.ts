@@ -70,9 +70,17 @@ export async function model(call: Call, upstream: typeof fetch | undefined, inUs
 	const verdict: Verdict = {};
 	const secrets = secretsOf(credential);
 	const release = inUse.add(secrets);
-	const storage = await storageOf(provider, credential, upstream, verdict);
-	// Asked of the provider once an hour, where omp asks it.
-	const list = await modelsOf(account, provider, storage, upstream);
+	let storage: Awaited<ReturnType<typeof storageOf>> | undefined;
+	let list: Awaited<ReturnType<typeof modelsOf>>;
+	try {
+		storage = await storageOf(provider, credential, upstream, verdict);
+		// Asked of the provider once an hour, where omp asks it.
+		list = await modelsOf(account, provider, credential, storage, upstream);
+	} catch (error) {
+		storage?.close();
+		release();
+		throw error;
+	}
 	const router = createAuthGatewayRouter({
 		storage,
 		...(upstream && { fetch: upstream }),
@@ -99,65 +107,76 @@ export async function model(call: Call, upstream: typeof fetch | undefined, inUs
 		credentialSessionId: (_provider, session) => session,
 		retain: () => () => {},
 	};
-	const response = await router.route(request, "runner", scope);
-	if (!response.body) {
-		close();
-		return response;
-	}
-
-	const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-	const streamed = response.headers.get("content-type")?.startsWith("text/event-stream");
-	const until = Date.now() + HELD_AT_MOST;
-	let held = "";
-	let ended = false;
-	// A provider that refuses says so first: held until it says something, so that the server is told by a status.
-	while (!ended && Date.now() < until && (!streamed || firstWord(held) === undefined)) {
-		const read = await reader.read();
-		ended = read.done;
-		held += read.value ?? "";
-	}
-	const data = streamed ? firstWord(held) : held;
-	// Each form marks an error its own way.
-	const refused = !response.ok || /"type":\s*"error"|^\s*\{"error"/.test(data ?? "");
-	if (refused && (verdict.rejected || verdict.limitedUntil)) {
-		await reader.cancel();
-		close();
-		const words = short(hide(wordsOf(data) ?? "", secrets));
-		if (verdict.rejected) return failure(401, "authentication_error", words || "the provider refused this sign-in");
-		// omp writes the wait the provider asked for in the words of the error.
-		const asked = /retry-after-ms=(\d+)/.exec(data ?? "")?.[1];
-		const wait = asked ? Number(asked) : verdict.limitedUntil! - Date.now();
-		const seconds = Math.max(1, Math.ceil(wait / 1000));
-		return failure(429, "rate_limit_error", words || "the limit of this account is reached", {
-			"retry-after": `${seconds}`,
-		});
-	}
-
-	// Taken out line by line, since an answer arrives in lines and a token has no line break.
-	let rest = held;
-	const body = new ReadableStream<string>({
-		async pull(controller) {
-			for (;;) {
-				const end = ended ? rest.length : rest.lastIndexOf("\n") + 1;
-				if (end) {
-					controller.enqueue(hide(rest.slice(0, end), secrets));
-					rest = rest.slice(end);
-					return;
-				}
-				if (ended) {
-					close();
-					controller.close();
-					return;
-				}
-				const read = await reader.read();
-				ended = read.done;
-				rest += read.value ?? "";
-			}
-		},
-		async cancel(reason) {
-			await reader.cancel(reason);
+	// Whatever fails from here on, the store is closed and the secrets are let go.
+	try {
+		const response = await router.route(request, "runner", scope);
+		if (!response.body) {
 			close();
-		},
-	});
-	return new Response(body.pipeThrough(new TextEncoderStream()), response);
+			return response;
+		}
+
+		const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+		const streamed = response.headers.get("content-type")?.startsWith("text/event-stream");
+		const until = Date.now() + HELD_AT_MOST;
+		let held = "";
+		let ended = false;
+		// A provider that refuses says so first: held until it says something, so that the server is told by a status.
+		while (!ended && Date.now() < until && (!streamed || firstWord(held) === undefined)) {
+			const read = await reader.read();
+			ended = read.done;
+			held += read.value ?? "";
+		}
+		const data = streamed ? firstWord(held) : held;
+		// Each form marks an error its own way.
+		const refused = !response.ok || /"type":\s*"error"|^\s*\{"error"/.test(data ?? "");
+		if (refused && (verdict.rejected || verdict.limitedUntil)) {
+			await reader.cancel();
+			close();
+			const words = short(hide(wordsOf(data) ?? "", secrets));
+			if (verdict.rejected) return failure(401, "authentication_error", words || "the provider refused this sign-in");
+			// omp writes the wait the provider asked for in the words of the error.
+			const asked = /retry-after-ms=(\d+)/.exec(data ?? "")?.[1];
+			const wait = asked ? Number(asked) : verdict.limitedUntil! - Date.now();
+			const seconds = Math.max(1, Math.ceil(wait / 1000));
+			return failure(429, "rate_limit_error", words || "the limit of this account is reached", {
+				"retry-after": `${seconds}`,
+			});
+		}
+
+		// Taken out line by line, since an answer arrives in lines and a token has no line break.
+		let rest = held;
+		const body = new ReadableStream<string>({
+			async pull(controller) {
+				for (;;) {
+					const end = ended ? rest.length : rest.lastIndexOf("\n") + 1;
+					if (end) {
+						controller.enqueue(hide(rest.slice(0, end), secrets));
+						rest = rest.slice(end);
+						return;
+					}
+					if (ended) {
+						close();
+						controller.close();
+						return;
+					}
+					try {
+						const read = await reader.read();
+						ended = read.done;
+						rest += read.value ?? "";
+					} catch (error) {
+						close();
+						throw error;
+					}
+				}
+			},
+			async cancel(reason) {
+				await reader.cancel(reason);
+				close();
+			},
+		});
+		return new Response(body.pipeThrough(new TextEncoderStream()), response);
+	} catch (error) {
+		close();
+		throw error;
+	}
 }

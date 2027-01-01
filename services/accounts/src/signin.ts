@@ -105,5 +105,3 @@ export async function signIn(way: string): Promise<void> {
 	}
 	process.exit(0);
 }
-
-if (import.meta.main) await signIn(process.argv[2]!);

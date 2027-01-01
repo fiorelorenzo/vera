@@ -182,7 +182,7 @@ pub async fn usage(
     let (account, credential) = ready(&app, &models, &me, id).await?;
     let usage = models
         .service
-        .usage(&account.provider, credential.expose())
+        .usage(me.account, &account.provider, credential.expose())
         .await;
     Ok(Json(usage.map_err(no_service)?))
 }
@@ -197,7 +197,12 @@ pub async fn models(
     let (account, credential) = ready(&app, &models, &me, id).await?;
     let listed = models
         .service
-        .models(&account.provider, &id.to_string(), credential.expose())
+        .models(
+            me.account,
+            &account.provider,
+            &id.to_string(),
+            credential.expose(),
+        )
         .await;
     Ok(Json(listed.map_err(no_service)?))
 }
