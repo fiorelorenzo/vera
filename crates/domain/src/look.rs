@@ -10,8 +10,8 @@ const MOST_MARK: usize = 2;
 /// The largest side of a picture. A few kilobytes can declare a picture of billions of pixels, which whoever draws it
 /// would try to hold: the faces are drawn at a few hundred at most.
 const LARGEST_SIDE: u32 = 512;
-/// A look is kept in at most this many bytes, which the database holds too.
-const LARGEST: usize = 4096;
+/// A look is kept, written as JSON, in at most this many bytes, which the database holds too.
+pub const LARGEST: usize = 4096;
 
 /// Whether an agent may look like `look`.
 #[must_use]

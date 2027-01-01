@@ -24,7 +24,12 @@ fn kept(look: &Look) -> Result<String> {
     if !look::fits(look) {
         return Err(Error::No(Refusal::NotAllowed));
     }
-    json(look)
+    let written = json(look)?;
+    // What surrounds a picture counts too: refused here, and not by the database with a fault.
+    if written.len() > look::LARGEST {
+        return Err(Error::No(Refusal::NotAllowed));
+    }
+    Ok(written)
 }
 
 impl Database {
