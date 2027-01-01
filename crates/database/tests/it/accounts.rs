@@ -3,7 +3,7 @@
 use crate::Fresh;
 use sqlx::ConnectOptions;
 use std::time::Duration;
-use vera_database::{Database, Error, Gone, Join, Thing, Way};
+use vera_database::{Database, Error, Join, Thing, Way, Which};
 use vera_protocol::{
     AccountId, DeviceKind, Machine, Missing, Refusal, Role, SharedFolder, SpaceId, SpaceKind,
 };
@@ -388,36 +388,72 @@ async fn a_way_is_taken_away_but_never_the_last_one() {
     let page = t.db.keep("page", "{}", Some(session)).await.unwrap();
     let proof = async || t.db.prove(&page, "{}").await.unwrap().unwrap();
     let only =
-        t.db.remove_way(luca, Gone::Passkey(b"first"), Some(ISSUER), &proof().await)
-            .await;
+        t.db.remove_way(
+            luca,
+            Which::Passkey(b"first"),
+            Some(ISSUER),
+            &proof().await,
+            Which::Passkey(b"first"),
+        )
+        .await;
     assert_eq!(why(only), Some(Refusal::NotAllowed));
     t.db.add_way(luca, google("1"), &proof().await)
         .await
         .unwrap();
     // Not somebody else's, whatever the proof.
     let none =
-        t.db.remove_way(luca, Gone::Passkey(b"second"), Some(ISSUER), &proof().await)
-            .await;
+        t.db.remove_way(
+            luca,
+            Which::Passkey(b"second"),
+            Some(ISSUER),
+            &proof().await,
+            Which::Passkey(b"first"),
+        )
+        .await;
     assert_eq!(why(none), Some(Refusal::Unknown));
     let made_up =
-        t.db.remove_way(luca, Gone::Passkey(b"first"), Some(ISSUER), "made up")
-            .await;
+        t.db.remove_way(
+            luca,
+            Which::Passkey(b"first"),
+            Some(ISSUER),
+            "made up",
+            Which::Passkey(b"first"),
+        )
+        .await;
     assert_eq!(why(made_up), Some(Refusal::Unknown));
 
     // An account of a provider this server no longer has signs nobody in: it is not a way that is left.
     for now in [Some("https://other.example.com"), None] {
         let proof = proof().await;
         let last =
-            t.db.remove_way(luca, Gone::Passkey(b"first"), now, &proof)
-                .await;
+            t.db.remove_way(
+                luca,
+                Which::Passkey(b"first"),
+                now,
+                &proof,
+                Which::Passkey(b"first"),
+            )
+            .await;
         assert_eq!(why(last), Some(Refusal::NotAllowed), "{now:?}");
     }
 
     // Both at once: one goes, and the account is still entered with the other.
     let (one, two) = (proof().await, proof().await);
     let (passkey, outside) = tokio::join!(
-        t.db.remove_way(luca, Gone::Passkey(b"first"), Some(ISSUER), &one),
-        t.db.remove_way(luca, Gone::Outside(ISSUER), Some(ISSUER), &two),
+        t.db.remove_way(
+            luca,
+            Which::Passkey(b"first"),
+            Some(ISSUER),
+            &one,
+            Which::Passkey(b"first")
+        ),
+        t.db.remove_way(
+            luca,
+            Which::Outside(ISSUER),
+            Some(ISSUER),
+            &two,
+            Which::Passkey(b"first")
+        ),
     );
     assert_ne!(passkey.is_ok(), outside.is_ok(), "{passkey:?} {outside:?}");
     let ways = t.db.ways(luca).await.unwrap();

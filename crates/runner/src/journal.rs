@@ -73,7 +73,13 @@ impl Journal {
         }
     }
 
-    /// Something was left to do.
+    /// Something is being done or still to be done. Words the agent took into a turn that is over are neither: omp
+    /// can write them after it has said the turn is over, and nothing is told when it has.
+    pub(crate) fn at_work(&self) -> bool {
+        self.working || self.pending.iter().any(|w| !w.heard) || self.notes.iter().any(|n| n.asks)
+    }
+
+    /// Something is not yet in what omp saved as it should be: a process lost now would leave it to be taken up.
     pub(crate) fn unfinished(&self) -> bool {
         self.working || !self.pending.is_empty() || self.notes.iter().any(|n| n.asks)
     }
@@ -199,6 +205,7 @@ mod tests {
             reach: Vec::new(),
             branch: None,
             in_place: true,
+            shared: false,
             approval: vera_omp::Approval::Always,
         };
         let mut journal = Journal::new(job);
@@ -227,6 +234,7 @@ mod tests {
             reach: Vec::new(),
             branch: None,
             in_place: true,
+            shared: false,
             approval: vera_omp::Approval::Always,
         };
         Journal::new(job).write(&folder).unwrap();

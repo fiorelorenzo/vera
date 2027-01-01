@@ -1145,3 +1145,190 @@ async fn a_port_below_1024_does_not_stop_a_session() {
         String::from_utf8_lossy(&ran.stderr)
     );
 }
+
+/// With the internet open, what is of this computer waits for the person, asked by commands and by omp's own tools the
+/// same way; and where the job connected is said, never what.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_is_near_is_asked_by_commands_and_tools_alike() {
+    let Some(world) = World::new().await else {
+        return;
+    };
+    let person = world.person();
+    let (engine, mut heard) = world.engine(LONG).await;
+    if !World::walled(&engine) {
+        return;
+    }
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((mut client, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let mut buffer = [0; 4096];
+                let _ = client.read(&mut buffer).await;
+                let _ = client
+                    .write_all(b"HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\ncontent-length: 6\r\nconnection: close\r\n\r\nSERVED")
+                    .await;
+            });
+        }
+    });
+    // This computer, written so that no program takes it for one it connects to itself: it asks the proxy.
+    let url = format!("http://0.0.0.0:{port}/x");
+    let command = format!("curl -sS -m 60 {url}");
+    let calls = [
+        [("bash", json!({ "command": command }))],
+        [("read", json!({ "path": url }))],
+    ];
+    for (allow, calls) in [(Decision::Allow, &calls), (Decision::Deny, &calls)] {
+        for call in calls {
+            let job = Job {
+                reach: vec![vera_runner::INTERNET.to_owned()],
+                ..world.job(Approval::Never, &["bash", "read"])
+            };
+            let conversation = ConversationId::new();
+            engine
+                .say(person, conversation, &job, &script(call))
+                .await
+                .unwrap();
+            let Event::Outside(outside) = heard
+                .until(conversation, "the ask", |e| matches!(e, Event::Outside(_)))
+                .await
+            else {
+                unreachable!()
+            };
+            assert_eq!(outside.reaches, [format!("0.0.0.0:{port}")]);
+            engine
+                .decide(person, conversation, &outside.id, allow)
+                .await
+                .unwrap();
+            if allow == Decision::Allow {
+                let Event::Connected(to) = heard
+                    .until(conversation, "where it connected", |e| {
+                        matches!(e, Event::Connected(_))
+                    })
+                    .await
+                else {
+                    unreachable!()
+                };
+                let one = to.iter().find(|c| c.port == port).unwrap();
+                assert!(one.sent > 0 && one.received > 0, "{one:?}");
+            }
+            heard.settled(conversation).await;
+            let said = answers_of(&world);
+            assert_eq!(
+                said.contains("SERVED"),
+                allow == Decision::Allow,
+                "{call:?}: {said}"
+            );
+        }
+    }
+    engine.shutdown().await;
+}
+
+/// The internet itself, with nobody asked. Tried where this computer reaches it without a wall.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_internet_is_reached_without_asking() {
+    let Some(world) = World::new().await else {
+        return;
+    };
+    let (engine, mut heard) = world.engine(LONG).await;
+    if !World::walled(&engine) {
+        return;
+    }
+    if TcpStream::connect("example.com:443").await.is_err() {
+        eprintln!("skipped: no internet here");
+        return;
+    }
+    let job = Job {
+        reach: vec![vera_runner::INTERNET.to_owned()],
+        ..world.job(Approval::Never, &["bash", "read"])
+    };
+    let calls = [
+        (
+            "bash",
+            json!({ "command": "curl -sS -m 30 https://example.com/ | head -c 2000" }),
+        ),
+        ("read", json!({ "path": "http://example.org/" })),
+        // Mail is not among what is open.
+        (
+            "bash",
+            json!({ "command": "curl -sS -m 5 -p -x \"$HTTP_PROXY\" http://example.com:25/ 2>&1 | head -3; true" }),
+        ),
+    ];
+    let (person, conversation) = (world.person(), ConversationId::new());
+    engine
+        .say(person, conversation, &job, &script(&calls))
+        .await
+        .unwrap();
+    let Event::Outside(mail) = heard
+        .until(conversation, "the ask for mail", |e| {
+            matches!(e, Event::Outside(_))
+        })
+        .await
+    else {
+        unreachable!()
+    };
+    assert!(mail.reaches[0].starts_with("example.com:25 ("), "{mail:?}");
+    engine
+        .decide(person, conversation, &mail.id, Decision::Deny)
+        .await
+        .unwrap();
+    let Event::Connected(to) = heard
+        .until(conversation, "where it connected", |e| {
+            matches!(e, Event::Connected(_))
+        })
+        .await
+    else {
+        unreachable!()
+    };
+    let hosts: Vec<_> = to.iter().map(|c| (c.host.as_str(), c.port)).collect();
+    assert!(
+        hosts.contains(&("example.com", 443)) && hosts.contains(&("example.org", 80)),
+        "{hosts:?}"
+    );
+    // Mail was refused: on record that it tried, and nothing sent.
+    assert!(to.iter().all(|c| c.port != 25 || c.sent == 0), "{to:?}");
+    heard.settled(conversation).await;
+    let said = answers_of(&world);
+    assert!(said.matches("Example Domain").count() >= 2, "{said}");
+    engine.shutdown().await;
+}
+
+/// With the internet open, omp's own requests at start would reach their hosts and stand beside what the job did: the
+/// lists of providers the job does not use are off and the catalogue is refused. A session goes on as ever without them.
+#[tokio::test(flavor = "multi_thread")]
+async fn omp_connects_nowhere_by_itself() {
+    let Some(world) = World::new().await else {
+        return;
+    };
+    let (engine, mut heard) = world.engine(LONG).await;
+    if !World::walled(&engine) {
+        return;
+    }
+    let job = Job {
+        reach: vec![vera_runner::INTERNET.to_owned()],
+        ..world.job(Approval::Never, &["bash"])
+    };
+    let (person, conversation) = (world.person(), ConversationId::new());
+    for turn in 0..4 {
+        // Long enough for what omp does behind its first turns.
+        let words = script(&[("bash", json!({ "command": "sleep 3" }))]);
+        engine
+            .say(person, conversation, &job, &words)
+            .await
+            .unwrap();
+        // Nothing before the end: no connection to tell and nothing to ask.
+        let next = heard
+            .until(conversation, "a connection or the end", |e| {
+                matches!(
+                    e,
+                    Event::Connected(_) | Event::Outside(_) | Event::Settled(_)
+                )
+            })
+            .await;
+        assert!(
+            matches!(&next, Event::Settled(end) if end.error.is_none()),
+            "turn {turn}: {next:?}"
+        );
+    }
+    engine.shutdown().await;
+}

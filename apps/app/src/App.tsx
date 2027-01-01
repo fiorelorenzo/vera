@@ -25,6 +25,7 @@ import { Conversations, FACE, rowId } from "./Conversations";
 import { Drafts, type Field } from "./drafts";
 import { Home } from "./Home";
 import { NewAgent } from "./NewAgent";
+import { Warnings } from "./Recovery";
 import { useRoute } from "./route";
 import { Settings } from "./Settings";
 import { Start } from "./Start";
@@ -52,6 +53,9 @@ const all = words({
 		undone: plural({ one: "{n} thing to finish", other: "{n} things to finish" }),
 	},
 });
+
+/** How often the account is read again while the app is open: a request to come back waits a day. */
+const ACCOUNT_MS = 5 * 60 * 1000;
 
 /** Whether the list of settings' pages is on the screen beside a page, as it is where there is room for both. */
 const besideThePage = () => !!document.querySelector("[data-settings-pages]")?.getClientRects().length;
@@ -110,10 +114,22 @@ export function App() {
 		};
 	}, []);
 
-	// Once there is a line, and until it is known: offline there is nobody to ask.
+	// With a line: offline there is nobody to ask. Again on coming back to the app and every so often, for what happens
+	// to the account from elsewhere.
+	const online = connection === "online";
+	const readMe = useCallback(() => {
+		readAccount().then(setMe, () => {});
+	}, []);
 	useEffect(() => {
-		if (connection === "online" && !me) readAccount().then(setMe, () => {});
-	}, [connection, me]);
+		if (!online) return;
+		readMe();
+		addEventListener("focus", readMe);
+		const timer = window.setInterval(readMe, ACCOUNT_MS);
+		return () => {
+			removeEventListener("focus", readMe);
+			window.clearInterval(timer);
+		};
+	}, [online, readMe]);
 
 	const ready = !!list && !!core;
 	useEffect(() => {
@@ -251,6 +267,7 @@ export function App() {
 				</div>
 				<div className={look.bar}>
 					<ConnectionBar connection={connection} unsent={unsent} sent={list.sent} />
+					{me && <Warnings me={me} onChanged={readMe} />}
 				</div>
 			</header>
 			{settings ? (
@@ -319,6 +336,7 @@ export function App() {
 								drafts={core.drafts}
 								limits={core.limits}
 								focus={keyboardAtHand()}
+								me={me}
 								onStarted={(conversation) => {
 									fresh.current = conversation;
 									open(conversation);

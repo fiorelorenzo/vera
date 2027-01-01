@@ -651,7 +651,7 @@ pub async fn prepare(at: Place) -> anyhow::Result<Exit> {
 
 /// Whether nothing of any conversation is at work, so that the runner can be started again without cutting anything.
 async fn idle(engine: &Engine) -> bool {
-    if !engine.unfinished().is_empty() {
+    if engine.any_at_work() {
         return false;
     }
     for (person, conversation, _) in engine.processes().await {
@@ -1033,9 +1033,10 @@ async fn run(data: &Data, own: &Path, trial: bool, installed: bool) -> anyhow::R
         models,
         model: record.model.clone(),
         tools: TOOLS.split(',').map(str::to_owned).collect(),
-        reach: Vec::new(),
+        reach: vec![vera_runner::INTERNET.to_owned()],
         branch: None,
         in_place: false,
+        shared: false,
         approval: Approval::Commands,
     };
     let (heard_by, mut heard) = mpsc::unbounded_channel();

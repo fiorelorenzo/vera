@@ -121,6 +121,11 @@ pub async fn remove_computer(
 }
 
 #[tauri::command]
+pub async fn stop_way_back(door: State<'_, Door>) -> Result<(), Failure> {
+    door.gate.stop_way_back().await
+}
+
+#[tauri::command]
 pub async fn give_up(door: State<'_, Door>, todo: Todo) -> Result<(), Failure> {
     door.gate.give_up(&todo);
     Ok(())

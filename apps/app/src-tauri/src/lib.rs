@@ -128,6 +128,7 @@ pub fn run() {
             way::sign_out_device,
             way::sign_out_others,
             way::remove_computer,
+            way::stop_way_back,
             way::watch_standing,
             way::give_up,
             way::erase_kept,

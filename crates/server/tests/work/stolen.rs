@@ -87,6 +87,7 @@ async fn steal(walls: bool) {
                 reach: Vec::new(),
                 branch: None,
                 in_place: false,
+                shared: false,
                 approval: Approval::Commands,
             },
         };

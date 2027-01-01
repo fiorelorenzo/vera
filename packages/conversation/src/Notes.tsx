@@ -27,6 +27,16 @@ const all = words({
 		replaced: "al suo posto c'è un'altra cartella",
 		tooDeep: "troppo in profondità",
 		toolsMissing: "Vera non dà ancora questi strumenti, e l'agente lavora senza:",
+		connected: "Si è collegato a:",
+		sent: "inviati",
+		received: "ricevuti",
+		tooManyAsks: "Troppe richieste di collegamento aspettano risposta: rifiutato senza chiedere",
+		askedAgain: "In questo turno è già stato chiesto troppe volte: rifiutato senza chiedere",
+		tooManyPlaces: "Il lavoro ha provato troppi indirizzi: rifiutato",
+		moreRunsLater: plural({
+			one: "C'è anche {n} altro file da controllare, non elencato.",
+			other: "Ci sono anche {n} altri file da controllare, non elencati.",
+		}),
 		jobStopped: "Lavoro fermato: lo strumento",
 		wroteElsewhere: "ha scritto in un posto diverso da quello atteso:",
 		diskFull: "Il disco del computer è pieno: libera spazio, poi invia di nuovo.",
@@ -80,6 +90,16 @@ const all = words({
 		replaced: "another folder is at its place",
 		tooDeep: "too deep",
 		toolsMissing: "Vera does not give these tools yet, and the agent works without them:",
+		connected: "It connected to:",
+		sent: "sent",
+		received: "received",
+		tooManyAsks: "Too many connections already wait for an answer: refused without asking",
+		askedAgain: "Asked too many times in this turn: refused without asking",
+		tooManyPlaces: "The work tried too many addresses: refused",
+		moreRunsLater: plural({
+			one: "There is also {n} more file to look at, not listed.",
+			other: "There are also {n} more files to look at, not listed.",
+		}),
 		jobStopped: "Work stopped: the tool",
 		wroteElsewhere: "wrote somewhere else than expected:",
 		diskFull: "The computer's disk is full: free some room, then send again.",
@@ -112,6 +132,14 @@ const all = words({
 		under: "under",
 	},
 });
+
+/** Bytes as a person reads them. */
+const size = (bytes: number) =>
+	bytes < 1000
+		? `${bytes} B`
+		: bytes < 1_000_000
+			? `${Math.round(bytes / 1000)} kB`
+			: `${Math.round(bytes / 1_000_000)} MB`;
 
 type Of<D extends Work["did"]> = Extract<Work, { did: D }>;
 
@@ -209,6 +237,26 @@ export function NoticeLine({ notice }: { notice: Notice }) {
 						</ul>
 					</>
 				);
+			case "connected":
+				return (
+					<>
+						{say.connected}
+						<ul>
+							{notice.to.map((one) => (
+								<li key={`${one.host}:${one.port}`}>
+									<code>{`${one.host}:${one.port}`}</code>
+									{`: ${size(one.sent)} ${say.sent}, ${size(one.received)} ${say.received}`}
+								</li>
+							))}
+						</ul>
+					</>
+				);
+			case "too_many_places":
+				return `${say.tooManyPlaces}: ${notice.to}.`;
+			case "more_runs_later":
+				return say.moreRunsLater(notice.more);
+			case "too_many_asks":
+				return `${notice.again ? say.askedAgain : say.tooManyAsks}: ${notice.to}.`;
 			case "tools_missing":
 				return `${say.toolsMissing} ${notice.tools.join(", ")}.`;
 			case "job_stopped":

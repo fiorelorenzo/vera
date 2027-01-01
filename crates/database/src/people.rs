@@ -14,6 +14,9 @@ impl Database {
     }
 
     pub async fn make_team(&self, owner: AccountId, name: &str) -> Result<SpaceId> {
+        if self.held_since(owner).await?.is_some() {
+            return Err(Error::Held);
+        }
         let mut tx = self.gate.begin().await?;
         let space = make(&mut tx, SpaceKind::Team, name, owner).await?;
         tx.commit().await?;
