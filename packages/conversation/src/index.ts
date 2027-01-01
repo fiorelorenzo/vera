@@ -5,7 +5,7 @@ export { NoticeLine, RunsLater, StopLine, TurnLine, Unknown } from "./Notes";
 export { Refused } from "./Refused";
 export { Request } from "./Request";
 export { Behind, ComputerLines, NowLine, Unprotected } from "./Standing";
-export { asking, faceOf, marksOf, onWay } from "./state";
+export { asking, faceOf, marksOf, onWay, tasksOf } from "./state";
 export { Thread } from "./Thread";
 export { sentence, toolWords } from "./tools";
 export { Segment, segments } from "./Work";

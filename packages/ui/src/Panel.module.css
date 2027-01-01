@@ -72,6 +72,9 @@
 	.foot[data-stacked] > button {
 		margin: 0;
 	}
+	.foot[data-stacked] {
+		gap: var(--space-2);
+	}
 	.foot [data-held],
 	.foot[data-stacked] > button:last-of-type {
 		min-height: var(--button-tall);

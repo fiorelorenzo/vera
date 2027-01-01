@@ -1,6 +1,6 @@
 import type { Ask, Closed, RequestId } from "@vera/client";
 import { Icon, useFormats, useWords, words } from "@vera/ui";
-import { indented } from "./gate";
+import { Call } from "./Call";
 import { PermissionCard } from "./Permission";
 import { QuestionCard } from "./Question";
 import look from "./Request.module.css";
@@ -74,11 +74,7 @@ export function Request({
 					{word} <small>{where}</small>
 				</span>
 			</summary>
-			{ask.kind === "permission" && (
-				<figure className={look.input} aria-label={say.call}>
-					<pre>{indented(ask.input) || ask.call}</pre>
-				</figure>
-			)}
+			{ask.kind === "permission" && (ask.input ? <Call input={ask.input} /> : <p>{ask.call}</p>)}
 			{ask.kind === "question" &&
 				ask.questions.map((query) => {
 					const reply = how.kind === "answered" ? how.answers.find((one) => one.id === query.id) : undefined;

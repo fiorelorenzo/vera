@@ -1,0 +1,208 @@
+import { Button, useWords, words } from "@vera/ui";
+import { useState } from "react";
+import { indented } from "./gate";
+import { type Part, parts, patch, visible } from "./parts";
+import look from "./Request.module.css";
+
+const all = words({
+	it: {
+		call: "Cosa farà",
+		why: "A cosa serve, secondo l'agente",
+		exact: "Mostra la chiamata esatta",
+		hide: "Nascondi la chiamata esatta",
+		exactName: "La chiamata esatta",
+		yes: "sì",
+		no: "no",
+		none: "nessuno",
+		empty: "vuoto",
+		file: "File",
+		find: "Va via",
+		rep: "Arriva al suo posto",
+		repn: "Arriva al suo posto, in ogni punto",
+		before: "Arriva prima",
+		after: "Arriva dopo",
+		command: "Comando",
+		content: "Contenuto",
+		cwd: "Cartella",
+		timeout: "Tempo massimo in secondi",
+		url: "Indirizzo",
+		pattern: "Cosa cercare",
+		query: "Cosa cercare",
+		paths: "Dove",
+		context: "Contesto",
+		tasks: "Aiutanti",
+		name: "Nome",
+		agent: "Tipo di aiutante",
+		task: "Compito",
+		solutionSpace: "Quanto può scegliere da sé",
+		env: "Variabili",
+		pty: "Con un terminale",
+		code: "Codice",
+		input: "Testo",
+		ops: "Sostituzioni",
+		pat: "Va via",
+		out: "Arriva al suo posto",
+	},
+	en: {
+		call: "What it will do",
+		why: "What it is for, as the agent says",
+		exact: "Show the exact call",
+		hide: "Hide the exact call",
+		exactName: "The exact call",
+		yes: "yes",
+		no: "no",
+		none: "none",
+		empty: "empty",
+		file: "File",
+		find: "Goes",
+		rep: "Comes in its place",
+		repn: "Comes in its place, everywhere",
+		before: "Comes before",
+		after: "Comes after",
+		command: "Command",
+		content: "Content",
+		cwd: "Folder",
+		timeout: "Time limit in seconds",
+		url: "Address",
+		pattern: "What to look for",
+		query: "What to look for",
+		paths: "Where",
+		context: "Context",
+		tasks: "Helpers",
+		name: "Name",
+		agent: "Kind of helper",
+		task: "Task",
+		solutionSpace: "How much it may choose by itself",
+		env: "Variables",
+		pty: "With a terminal",
+		code: "Code",
+		input: "Text",
+		ops: "Replacements",
+		pat: "Goes",
+		out: "Comes in its place",
+	},
+});
+
+type Words = (typeof all)["en"];
+
+const OTHER_NAMES: Record<string, keyof Words> = {
+	path: "file",
+	file_path: "file",
+	old_text: "find",
+	old_string: "find",
+	new_text: "rep",
+	new_string: "rep",
+};
+/* Read as code, character by character. */
+const CODE = new Set<string>(["command", "code", "content", "find", "rep", "env", "pat", "out"]);
+
+const known = (say: Words, field: string): keyof Words | undefined =>
+	Object.hasOwn(OTHER_NAMES, field)
+		? OTHER_NAMES[field]
+		: Object.hasOwn(say, field)
+			? (field as keyof Words)
+			: undefined;
+
+function Value({ part, field, say }: { part: Part; field: string; say: Words }) {
+	if (part.kind === "word") {
+		const word = part.text === "true" ? say.yes : part.text === "false" ? say.no : undefined;
+		return <span>{word ?? (part.text === "null" ? say.none : part.text)}</span>;
+	}
+	if (part.kind === "text") {
+		if (part.text === "") return <em>{say.empty}</em>;
+		const changes = field === "input" ? patch(part.text) : undefined;
+		if (changes)
+			return (
+				<div className={look.parts}>
+					{changes.map((change, at) => (
+						// biome-ignore lint/suspicious/noArrayIndexKey: the lines of one text never move
+						<div key={at}>
+							<p className={look.name}>
+								{change.op === "open" ? say.file : change.op === "other" ? change.head : say[change.op]}
+							</p>
+							{change.op === "open" && <code>{change.head}</code>}
+							{change.body !== "" && <pre data-op={change.op}>{change.body}</pre>}
+						</div>
+					))}
+				</div>
+			);
+		return CODE.has(known(say, field) ?? field) || part.text.includes("\n") ? (
+			<pre>{part.text}</pre>
+		) : (
+			<span>{part.text}</span>
+		);
+	}
+	if (part.kind === "list") {
+		if (!part.of.length) return <em>{say.none}</em>;
+		return (
+			<ol>
+				{part.of.map((one, at) => (
+					// biome-ignore lint/suspicious/noArrayIndexKey: the entries of one call never move
+					<li key={at}>
+						<Value part={one} field={field} say={say} />
+					</li>
+				))}
+			</ol>
+		);
+	}
+	if (!part.of.length) return <em>{say.none}</em>;
+	return <Fields of={part.of} say={say} />;
+}
+
+function Fields({ of, say }: { of: [string, Part][]; say: Words }) {
+	return (
+		<dl className={look.parts}>
+			{of.map(([field, part], at) => {
+				const name = known(say, field);
+				return (
+					// biome-ignore lint/suspicious/noArrayIndexKey: two fields can have the same name
+					<div key={at}>
+						<dt className={look.name}>{name ? say[name] : field.replaceAll("_", " ")}</dt>
+						<dd>
+							<Value part={part} field={field} say={say} />
+						</dd>
+					</div>
+				);
+			})}
+		</dl>
+	);
+}
+
+/**
+ * A call by its parts, every field of it: what the agent says it is for as a sentence, a command as a command, an edit
+ * as what goes and what comes. The exact text is one press away, and is all there is when it cannot be read in parts.
+ */
+export function Call({ input }: { input: string }) {
+	const say = useWords(all);
+	const [exact, setExact] = useState(false);
+	const read = parts(input);
+	const text = (
+		<figure className={look.input} aria-label={say.exactName}>
+			<pre>{indented(visible(input))}</pre>
+		</figure>
+	);
+	if (read?.kind !== "fields") return <div data-call="">{text}</div>;
+	// What the agent says it is for is the one field its program adds to every call.
+	const why = read.of.filter(([field, part]) => field === "i" && part.kind === "text");
+	const rest = read.of.filter((entry) => !why.includes(entry));
+	return (
+		<div className={look.call} data-call="">
+			{why.map(([, part], at) => (
+				// biome-ignore lint/suspicious/noArrayIndexKey: two fields can have the same name
+				<p key={at}>
+					<span className={look.name}>{say.why}</span>
+					{part.kind === "text" && part.text}
+				</p>
+			))}
+			{rest.length > 0 && (
+				<figure className={look.input} aria-label={say.call}>
+					<Fields of={rest} say={say} />
+				</figure>
+			)}
+			<Button kind="quiet" aria-expanded={exact} onClick={() => setExact(!exact)}>
+				{exact ? say.hide : say.exact}
+			</Button>
+			{exact && text}
+		</div>
+	);
+}

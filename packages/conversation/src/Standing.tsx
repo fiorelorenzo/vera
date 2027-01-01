@@ -11,7 +11,7 @@ const all = words({
 		none: "Non hai ancora un computer collegato: i messaggi aspettano finché ne colleghi uno.",
 		removed: "Il computer che aveva questa conversazione è stato rimosso. Collegane un altro per continuare.",
 		moved: "Il computer che aveva questa conversazione è stato rimosso. Il prossimo messaggio va a un altro.",
-		notHere: "non può lavorare in questo spazio: il messaggio aspetta.",
+		notHere: "non è autorizzato a lavorare in questo spazio: nessun computer riceve il lavoro.",
 		off: "è spento dalle",
 		offSince: "è spento dal",
 		resumes: "Il lavoro riprende quando si riaccende.",
@@ -39,7 +39,7 @@ const all = words({
 		none: "You have no computer connected yet: messages wait until you connect one.",
 		removed: "The computer that had this conversation was removed. Connect another one to go on.",
 		moved: "The computer that had this conversation was removed. The next message goes to another one.",
-		notHere: "cannot work in this space: the message waits.",
+		notHere: "is not allowed to work in this space: no computer is given the work.",
 		off: "has been off since",
 		offSince: "has been off since",
 		resumes: "The work resumes when it is on again.",
@@ -85,33 +85,34 @@ export function ComputerLines({
 	agent,
 	computers,
 	now,
-	ran,
-	waiting,
 }: {
 	agent: string;
 	/** The computers of the person. */
 	computers: readonly Computer[];
 	now: WorkState["now"];
-	/** The agent has worked in this conversation: a computer had it. */
-	ran: boolean;
-	/** A message waits for the agent. */
-	waiting: boolean;
 }) {
 	const say = useWords(all);
 	const format = useFormats();
 	if (!now) return null;
 	const computer = now.computer;
 	if (!computer) {
-		const text = !computers.length
-			? ran
-				? say.removed
-				: say.none
-			: ran
-				? say.moved
-				: // There are computers and the words are still nowhere: the agent is given none of them here.
-					waiting
-					? `${agent} ${say.notHere}`
-					: undefined;
+		const why = (): string | undefined => {
+			switch (now.without) {
+				case "limited":
+					return `${agent} ${say.notHere}`;
+				case "removed":
+					return computers.length ? say.moved : say.removed;
+				// One connected since takes the conversation.
+				case "none_yet":
+					return computers.length ? undefined : say.none;
+				case null:
+					return undefined;
+				default:
+					now.without satisfies never;
+					return undefined;
+			}
+		};
+		const text = why();
 		return text ? <Notice tone="warning">{text}</Notice> : null;
 	}
 	const today = new Date(computer.since).toDateString() === new Date().toDateString();

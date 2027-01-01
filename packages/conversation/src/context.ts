@@ -26,6 +26,8 @@ export type Live = {
 	/** Requests whose answer the server refused. */
 	refused: ReadonlySet<RequestId>;
 	helpers: readonly HelperNow[];
+	/** The first line of what each helper was asked, by its name. */
+	tasks: ReadonlyMap<string, string>;
 	behind: readonly Running[];
 	/** What is stopping, on its way to the server. */
 	stopping: ReadonlySet<string>;

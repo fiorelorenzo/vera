@@ -40,6 +40,9 @@ const random = (seed: number) => () => {
 };
 const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
 
+/* Every value of the whole call is there. */
+const whole = (on: string | null | undefined) =>
+	!!on?.includes("rm -rf build && publish") && on.includes("the end that was cut");
 const WHOLE = '{"command":"rm -rf build && publish","note":"the end that was cut"}';
 const PART = '{"command":"rm -rf build';
 
@@ -70,8 +73,8 @@ test("no order of events lets a yes leave for a call whose whole was not on scre
 				decide: async (_, decision) => {
 					if (decision === "deny") return;
 					yeses++;
-					const on = document.querySelector("pre")?.textContent;
-					if (cut === "" || on !== indented(WHOLE) || shownToTheEnd !== indented(WHOLE))
+					const on = document.querySelector("[data-call]")?.textContent;
+					if (cut === "" || !whole(on) || !whole(shownToTheEnd))
 						wrong.push(`seed ${seed} ${decision} on ${on}\n${done.join("\n")}`);
 				},
 				answer: async () => {},
@@ -86,6 +89,7 @@ test("no order of events lets a yes leave for a call whose whole was not on scre
 			sending: new Set(),
 			refused: new Set(),
 			helpers: [],
+			tasks: new Map(),
 			behind: [],
 			stopping: new Set(),
 		};
@@ -101,7 +105,7 @@ test("no order of events lets a yes leave for a call whose whole was not on scre
 		};
 		const things = [
 			() => press("Run the command"),
-			() => press("Allow for the whole session"),
+			() => press("Allow commands for the whole session"),
 			() => press("Show all"),
 			() => {
 				const answers = [
@@ -116,7 +120,7 @@ test("no order of events lets a yes leave for a call whose whole was not on scre
 			},
 			() => {
 				for (const seen of watching) {
-					shownToTheEnd = view.container.querySelector("pre")?.textContent ?? undefined;
+					shownToTheEnd = view.container.querySelector("[data-call]")?.textContent ?? undefined;
 					act(seen);
 				}
 			},

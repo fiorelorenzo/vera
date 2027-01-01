@@ -9,7 +9,7 @@ use sqlx::{PgConnection, Postgres, Transaction, types::Uuid};
 use vera_domain::access::Action;
 use vera_protocol::{
     AccountId, ActionId, Computer, ComputerId, ConversationId, Decision, How, MessageId, Now,
-    Progress, Refusal, Reply, RequestId, SessionId, What, Where, runner::Order,
+    Progress, Refusal, Reply, RequestId, SessionId, What, Where, Without, runner::Order,
 };
 
 /// The longest name of a step, or of something that runs behind.
@@ -400,10 +400,16 @@ impl Database {
             Option<bool>,
             Option<i64>,
             Option<String>,
+            Option<String>,
         );
         let mut tx = self.seen_by(me).await?;
         let found: Vec<Row> = sqlx::query_as(
-            "select c.id, c.progress, x.id, x.name, x.there, (extract(epoch from x.since) * 1000)::bigint, x.missing
+            "select c.id, c.progress, x.id, x.name, x.there, (extract(epoch from x.since) * 1000)::bigint, x.missing,
+                 case when x.id is not null or c.author_id <> me() then null
+                     when limited(c.agent_id, c.space_id) then 'limited'
+                     when c.lease > 0 and c.computer_id is null then 'removed'
+                     when not exists (select from computer where account_id = me()) then 'none_yet'
+                 end
              from conversation c left join lateral computer_of(c.id) x on true
              where c.agent_id is not null and ($1::uuid is null or c.id = $1)",
         )
@@ -412,23 +418,34 @@ impl Database {
         .await?;
         found
             .into_iter()
-            .map(|(conversation, progress, id, name, on, since, missing)| {
-                let computer = id.zip(name).zip(on.zip(since));
-                let computer = computer.map(|((id, name), (on, since))| Computer {
-                    id: ComputerId(id),
-                    name,
-                    on,
-                    since,
-                    missing: missing.and_then(|m| serde_json::from_str(&m).ok()),
-                });
-                // Nothing is going on in a computer that is off, whatever it last said.
-                let progress: Progress = match (&computer, progress) {
-                    (Some(computer), Some(progress)) if computer.on => parsed(&progress)?,
-                    _ => Progress::default(),
-                };
-                let now = Now { computer, progress };
-                Ok((ConversationId(conversation), now))
-            })
+            .map(
+                |(conversation, progress, id, name, on, since, missing, without)| {
+                    let computer = id.zip(name).zip(on.zip(since));
+                    let computer = computer.map(|((id, name), (on, since))| Computer {
+                        id: ComputerId(id),
+                        name,
+                        on,
+                        since,
+                        missing: missing.and_then(|m| serde_json::from_str(&m).ok()),
+                    });
+                    // Nothing is going on in a computer that is off, whatever it last said.
+                    let progress: Progress = match (&computer, progress) {
+                        (Some(computer), Some(progress)) if computer.on => parsed(&progress)?,
+                        _ => Progress::default(),
+                    };
+                    let without = without.as_deref().map(|why| match why {
+                        "limited" => Without::Limited,
+                        "removed" => Without::Removed,
+                        _ => Without::NoneYet,
+                    });
+                    let now = Now {
+                        computer,
+                        without,
+                        progress,
+                    };
+                    Ok((ConversationId(conversation), now))
+                },
+            )
             .collect()
     }
 

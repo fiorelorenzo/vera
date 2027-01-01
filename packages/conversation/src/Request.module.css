@@ -21,6 +21,9 @@
 	padding-left: var(--space-5);
 }
 .call {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--space-2);
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 }
@@ -78,4 +81,37 @@
 }
 .done > :not(summary) {
 	margin-top: var(--space-2);
+}
+.parts {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--space-2);
+	min-width: 0;
+}
+.parts > div {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.parts dd {
+	white-space: pre-wrap;
+}
+.parts ol {
+	display: grid;
+	gap: var(--space-2);
+	padding-left: var(--space-5);
+}
+.parts pre,
+.parts code {
+	font: var(--text-code);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+.parts pre[data-op="find"] {
+	text-decoration: line-through;
+	color: var(--muted);
+}
+.name {
+	display: block;
+	font: var(--text-caption);
+	color: var(--muted);
 }

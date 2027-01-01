@@ -51,6 +51,7 @@ export type { StepResult } from "./generated/StepResult";
 export type { Team } from "./generated/Team";
 export type { Usage } from "./generated/Usage";
 export type { Where } from "./generated/Where";
+export type { Without } from "./generated/Without";
 export type { Work } from "./generated/Work";
 export type { WorkState } from "./generated/WorkState";
 

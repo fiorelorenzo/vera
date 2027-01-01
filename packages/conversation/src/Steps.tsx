@@ -1,6 +1,7 @@
 import type { Detail, Work } from "@vera/client";
 import { Button, Icon, useWords, words } from "@vera/ui";
 import { memo, useState } from "react";
+import { Call } from "./Call";
 import { useLive } from "./context";
 import { sentence, toolWords } from "./tools";
 import look from "./Work.module.css";
@@ -70,7 +71,7 @@ const One = memo(function One({ step }: { step: Step }) {
 			{open && (
 				<div className={look.detail}>
 					<p>{say.input}</p>
-					<pre>{detail?.input ?? step.input}</pre>
+					<Call input={detail?.input ?? step.input} />
 					<p>{say.output}</p>
 					<pre>{detail?.output ?? (step.result ? step.result.output || say.empty : say.running)}</pre>
 					{more && !detail && <Button onClick={show}>{say.whole}</Button>}

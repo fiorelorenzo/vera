@@ -198,14 +198,20 @@ export const beside = (more: object = {}) => ({
 	never_read: [],
 	aside: [],
 	behind: [],
-	now: { computer: PORTATILE, working: false, doing: null, helpers: [] },
+	now: { computer: PORTATILE, without: null, working: false, doing: null, helpers: [] },
 	sending: [],
 	refused: [],
 	...more,
 });
 export const working = (more: object = {}) =>
 	beside({
-		now: { computer: PORTATILE, working: true, doing: { tool: "bash", intent: "Controllo le prove" }, helpers: [] },
+		now: {
+			computer: PORTATILE,
+			without: null,
+			working: true,
+			doing: { tool: "bash", intent: "Controllo le prove" },
+			helpers: [],
+		},
 		...more,
 	});
 

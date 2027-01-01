@@ -36,6 +36,7 @@ const live: Live = {
 	sending: new Set(),
 	refused: new Set(),
 	helpers: [],
+	tasks: new Map(),
 	behind: [],
 	stopping: new Set(),
 };

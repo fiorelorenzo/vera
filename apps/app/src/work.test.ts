@@ -62,7 +62,7 @@ test("a permission is answered once, with the keyboard, and says that the answer
 	await page.focus("textarea");
 	// The call comes before its buttons, for whoever reads in order.
 	const order = await page.evaluate(() => {
-		const call = document.querySelector("[data-request] pre") as Node;
+		const call = document.querySelector("[data-request] [data-call]") as Node;
 		const yes = document.querySelector("[data-request] footer button:last-of-type") as Node;
 		return call.compareDocumentPosition(yes) & Node.DOCUMENT_POSITION_FOLLOWING;
 	});
@@ -234,26 +234,30 @@ test("steps fold into one line with the failure in it, and open to what each did
 test("what is missing for the work to go on is said in one sentence", async () => {
 	const page = await catalogue({ state: atWork([]) });
 	await page.waitForSelector('header svg[aria-label="Elia, Al lavoro"]');
-	const now = (computer: object | null) => ({ computer, working: false, doing: null, helpers: [] });
-	const says = async (said: string, standing: object, work: unknown[] = [], team?: object) => {
+	const now = (computer: object | null, without: string | null = null) => ({
+		computer,
+		without,
+		working: false,
+		doing: null,
+		helpers: [],
+	});
+	const says = async (said: string, standing: object, team?: object) => {
 		await page.evaluate(
-			(work, standing, team) => {
+			(standing, team) => {
 				if (team) window.core.team(team);
-				window.core.work("c1", work, standing);
+				window.core.work("c1", [], standing);
 			},
-			work,
 			standing,
 			team,
 		);
-		await has(page, said).catch(async () => expect(await text(page)).toContain(said));
+		await has(page, said);
 	};
-	const ran = [step("m2", "s1", "Legge", true)];
-	const waiting = { pending: [{ message: "m1", later: false, held: false }], now: now(null) };
-	await says("Elia non può lavorare in questo spazio", beside(waiting));
-	await says("Il prossimo messaggio va a un altro.", beside({ now: now(null) }), ran);
-	await says("Non hai ancora un computer collegato", beside({ now: now(null) }), [], { agents: [ELIA], computers: [] });
-	await says("è stato rimosso. Collegane un altro", beside({ now: now(null) }), ran);
-	await says("Portatile è spento dal", beside({ now: now({ ...PORTATILE, on: false, since: 0 }) }), ran);
+	await says("Elia non è autorizzato a lavorare in questo spazio", beside({ now: now(null, "limited") }));
+	await says("Il prossimo messaggio va a un altro.", beside({ now: now(null, "removed") }));
+	const alone = { agents: [ELIA], computers: [] };
+	await says("Non hai ancora un computer collegato", beside({ now: now(null, "none_yet") }), alone);
+	await says("è stato rimosso. Collegane un altro", beside({ now: now(null, "removed") }), alone);
+	await says("Portatile è spento dal", beside({ now: now({ ...PORTATILE, on: false, since: 0 }) }));
 	await page.done();
 }, 30_000);
 

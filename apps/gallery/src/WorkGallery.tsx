@@ -122,6 +122,7 @@ const live = (more: Partial<Live> = {}): Live => ({
 	sending: new Set(),
 	refused: new Set(),
 	helpers: [{ helper: "h1", steps: 4, doing: "read" }],
+	tasks: new Map(),
 	behind: [
 		{ id: "h1", kind: "task", label: "photos", since: AT, wakes: true },
 		{ id: "b1", kind: "bash", label: "pnpm --filter catalogo dev --port 4321", since: AT, wakes: false },
@@ -180,26 +181,32 @@ export function WorkStates() {
 			<NowLine
 				agent={ELIA}
 				state="working"
-				now={{ computer: PORTATILE, working: true, doing: { tool: "bash", intent: say.intent }, helpers: [] }}
+				now={{
+					computer: PORTATILE,
+					without: null,
+					working: true,
+					doing: { tool: "bash", intent: say.intent },
+					helpers: [],
+				}}
 			/>
-			<ComputerLines
-				agent="Elia"
-				computers={[]}
-				now={{ computer: null, working: false, doing: null, helpers: [] }}
-				ran={false}
-				waiting
-			/>
+			{(["none_yet", "removed", "limited"] as const).map((without) => (
+				<ComputerLines
+					key={without}
+					agent="Elia"
+					computers={[]}
+					now={{ computer: null, without, working: false, doing: null, helpers: [] }}
+				/>
+			))}
 			<ComputerLines
 				agent="Elia"
 				computers={[PORTATILE]}
 				now={{
 					computer: { ...PORTATILE, on: false, missing: { missing: "bubblewrap" } },
+					without: null,
 					working: false,
 					doing: null,
 					helpers: [],
 				}}
-				ran
-				waiting={false}
 			/>
 			<With>
 				<Segment

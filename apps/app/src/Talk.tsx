@@ -39,6 +39,7 @@ import {
 	onWay,
 	Refused,
 	Thread,
+	tasksOf,
 } from "@vera/conversation";
 import { announce, Button, EmptyState, Notice, Segmented, useWords, words } from "@vera/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -327,6 +328,7 @@ export function Talk({
 		}),
 		[id],
 	);
+	const tasks = useMemo(() => tasksOf(work), [work]);
 	const live: Live = useMemo(
 		() => ({
 			actions,
@@ -341,15 +343,13 @@ export function Talk({
 				),
 			),
 			helpers: state.now?.helpers ?? [],
+			tasks,
 			behind: state.behind,
 			stopping: going.running,
 		}),
-		[actions, agent, say, offline, state, going],
+		[actions, agent, say, offline, state, going, tasks],
 	);
 	const face = faceOf(work, state);
-	const ran = useMemo(() => work.some((one) => one.did === "step" || one.did === "turn"), [work]);
-	// A moment without a computer is the time the server takes to choose one.
-	const nowhere = useLasting(state.pending.some((one) => !one.held) && !state.now?.computer, 1500);
 	const [later, setLater] = useState<"now" | "after">("now");
 	const queued = stoppable && later === "after";
 	const rewrite = (back: Returned) => {
@@ -395,9 +395,7 @@ export function Talk({
 						</Notice>
 					);
 				})}
-			{!gone && agent && (
-				<ComputerLines agent={agent.name} computers={computers} now={state.now} ran={ran} waiting={nowhere} />
-			)}
+			{!gone && agent && <ComputerLines agent={agent.name} computers={computers} now={state.now} />}
 			{notDone && <Notice tone="warning">{say.notDone}</Notice>}
 			{missed && <p className={look.quiet}>{say.missed}</p>}
 			{lateToTake && <p className={look.quiet}>{say.read}</p>}

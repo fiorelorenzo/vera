@@ -193,6 +193,7 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 				beside({
 					now: {
 						computer: { ...PORTATILE, on: false, missing: { missing: "bubblewrap" } },
+						without: null,
 						working: false,
 						doing: null,
 						helpers: [],
