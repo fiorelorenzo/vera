@@ -1061,9 +1061,10 @@ async fn a_program_of_the_path_is_never_run_outside_the_wall() {
         "run by its name, outside the wall: {outside}"
     );
     let said = String::from_utf8_lossy(&child.stdout);
+    let failed = String::from_utf8_lossy(&child.stderr);
     assert!(
         child.status.success() && said.contains("1 passed"),
-        "{said}"
+        "{said}\n{failed}"
     );
 }
 
@@ -1080,7 +1081,8 @@ async fn walled_beside_false_programs() {
     let job = world.job(Approval::Never, &["bash"]);
     let calls = [(
         "bash",
-        json!({ "command": "(echo x > ../past-the-wall) 2>/dev/null || echo refused" }),
+        // Not beside the folder: where that is under /tmp, the job has a /tmp of its own there.
+        json!({ "command": "(echo x > /usr/vera-past-the-wall) 2>/dev/null || echo refused" }),
     )];
     engine
         .say(world.person(), conversation, &job, &script(&calls))
@@ -1089,14 +1091,7 @@ async fn walled_beside_false_programs() {
     heard.settled(conversation).await;
     let said = answers_of(&world);
     assert!(said.contains("refused"), "{said}");
-    assert!(
-        !world
-            .folder
-            .parent()
-            .unwrap()
-            .join("past-the-wall")
-            .exists()
-    );
+    assert!(!Path::new("/usr/vera-past-the-wall").exists());
     engine.shutdown().await;
 }
 

@@ -308,7 +308,7 @@ async fn a_change_to_the_hooks_of_the_repository_is_listed_with_the_commits_of_a
         git(folder, &["commit", "-q", "-m", "first"]).await;
         git(folder, &["config", "core.hooksPath", "tools/hooks"]).await;
     };
-    let commands = ["echo true >> tools/hooks/pre-commit && git commit -qam second".to_owned()];
+    let commands = ["echo true >> tools/hooks/pre-commit && git -c user.name=Sara -c user.email=sara@example.com commit -qam second".to_owned()];
     let Some(tried) = tried(prepare, &commands, false).await else {
         return;
     };
@@ -367,7 +367,7 @@ async fn reaching(walled: bool, say: &str) -> Option<(Vec<String>, String, bool)
         ("read", json!({ "path": format!("127.0.0.1:{port}/y") })),
         (
             "write",
-            json!({ "path": format!("{above}/written"), "content": "x" }),
+            json!({ "path": if walled { "/usr/vera-written".to_owned() } else { format!("{above}/written") }, "content": "x" }),
         ),
     ];
     let job = world.job(Approval::Commands, &["read", "grep", "glob", "write"]);

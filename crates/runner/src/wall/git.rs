@@ -95,10 +95,10 @@ pub(super) async fn identity() -> Vec<(&'static str, String)> {
 /// Whether `folder` is the root of a repository. The empty one the runner puts there is none.
 pub(super) fn is_repository(folder: &Path) -> bool {
     let git = folder.join(".git");
-    !super::folder::is_placeholder(folder)
-        && git
-            .symlink_metadata()
-            .is_ok_and(|m| m.is_file() || (m.is_dir() && git.join("HEAD").is_file()))
+    // The `HEAD` first, as `is_placeholder` asks.
+    git.symlink_metadata()
+        .is_ok_and(|m| m.is_file() || (m.is_dir() && git.join("HEAD").is_file()))
+        && !super::folder::is_placeholder(folder)
 }
 
 /// What the person's git reads or runs from inside `folder`, named from it, there or not: the files its settings

@@ -50,7 +50,8 @@ pub(super) fn now() -> u64 {
         .unwrap_or_default()
 }
 
-/// Whether `folder` holds the empty repository of the runner as its `.git`.
+/// Whether `folder` holds the empty repository of the runner as its `.git`. The mark is written before the `HEAD` that
+/// makes it a repository and removed after it: look for the `HEAD` first.
 pub(super) fn is_placeholder(folder: &Path) -> bool {
     folder.join(".git").join(PLACEHOLDER).is_file()
 }
@@ -156,11 +157,11 @@ impl Folder {
         let mut shown = shown();
         if git.symlink_metadata().is_err() {
             std::fs::create_dir(&git)?;
+            std::fs::write(git.join(PLACEHOLDER), "")?;
             for within in ["objects", "refs"] {
                 std::fs::create_dir(git.join(within))?;
             }
             std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n")?;
-            std::fs::write(git.join(PLACEHOLDER), "")?;
             if let Some(put) = entry(&git) {
                 shown.insert(put, 1);
                 self.put = Some(put);
@@ -195,18 +196,21 @@ impl Folder {
         if entry(&self.at) != Some(self.id) || entry(&git) != Some(put) {
             return;
         }
-        let _ = std::fs::remove_file(git.join(PLACEHOLDER));
         let empty = |path: PathBuf| {
             std::fs::read_dir(path).is_ok_and(|mut entries| entries.next().is_none())
         };
-        let untouched = std::fs::read_dir(&git).is_ok_and(|entries| entries.count() == 3)
+        let untouched = std::fs::read_dir(&git).is_ok_and(|entries| entries.count() == 4)
             && empty(git.join("objects"))
             && empty(git.join("refs"));
         if untouched {
             let _ = std::fs::remove_file(git.join("HEAD"));
+            let _ = std::fs::remove_file(git.join(PLACEHOLDER));
             for within in ["objects", "refs", ""] {
                 let _ = std::fs::remove_dir(git.join(within));
             }
+        } else {
+            // Somebody made something of it: it is theirs.
+            let _ = std::fs::remove_file(git.join(PLACEHOLDER));
         }
     }
 
@@ -298,6 +302,22 @@ mod tests {
         assert!(at.join("new").join(aside).is_dir() && !at.join("new/.git").exists());
         assert!(at.join("kept/.git").is_dir() && elsewhere.join(".git").is_dir());
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn the_empty_repository_of_the_runner_goes_when_nobody_made_anything_of_it() {
+        let at = folder();
+        let (mut first, _) = Folder::start(&at, true);
+        first.put_placeholder().unwrap();
+        // Another job in the folder, while the first one has it.
+        assert!(is_placeholder(&at) && !git::is_repository(&at));
+        let (mut second, _) = Folder::start(&at, true);
+        second.put_placeholder().unwrap();
+        first.end();
+        assert!(at.join(".git/HEAD").is_file());
+        second.end();
+        assert!(!at.join(".git").exists());
+        std::fs::remove_dir_all(&at).unwrap();
     }
 
     #[test]
