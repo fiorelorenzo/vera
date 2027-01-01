@@ -1668,6 +1668,7 @@ mod tests {
             agent: AgentId::new(),
             shared: false,
             stop: None,
+            models: None,
         };
         // Something else fills the line.
         assert!(out.send(FromRunner::Stale {
@@ -1785,6 +1786,8 @@ mod tests {
         let starts: [(&str, Start); 8] = [
             ("words given and not read, with the model silent", |c| {
                 let word = Word {
+                    order: ActionId::new(),
+                    lost: false,
                     text: "ciao".into(),
                     before: 0,
                     given: true,
