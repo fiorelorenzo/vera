@@ -89,9 +89,11 @@ pub mod computer;
 mod engine;
 mod journal;
 pub mod link;
+mod models;
 mod wall;
 
 pub use engine::{Config, Engine, Error, Happened, Job};
+pub use models::listing as model_listing;
 pub use vera_omp::{
     Answer, Approval, Asked, Choice, Decision, Ending, Event, Helper, HelperState, Later, Note,
     Notice, Outside, Paid, Permission, Question, Returned, Running, Step, Turn, Unchecked, Usage,

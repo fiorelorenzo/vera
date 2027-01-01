@@ -1,5 +1,7 @@
 # Sign in to every provider of omp
 
+The product has this in [`services/accounts`](../../services/accounts) (the sign-ins, renewal and model calls, with these stand-ins in its tests) and [`crates/server/src/models`](../../crates/server/src/models) (the accounts, sealed, and the runners' tokens). What follows is the trial as it was.
+
 **Question.** Can a small service of ours, on omp's own `pi-ai` library at the version the product pins, sign a person in to every kind of provider omp supports, from an app on a desktop or on a phone, keep the credentials sealed for that person, and give a runner only a token that is limited and can be revoked?
 
 **Answer.** Yes. Against stand-in providers every kind of sign-in omp has goes through, and a real omp answers through the service holding nothing but our token. It takes our own small service, because omp's `auth-broker` and `auth-gateway` cannot keep two people apart. A person signed in to Claude and ChatGPT with their real plans, from a phone: both answered and renewed from the service. The other providers were tried only against stand-ins.
