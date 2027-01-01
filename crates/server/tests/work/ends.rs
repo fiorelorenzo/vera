@@ -140,7 +140,7 @@ fn endings(events: &[What]) -> Vec<Ending> {
 async fn a_command_cut_by_a_restart_ends_in_the_log() {
     let Some(mut s) = story().await else { return };
     let talk = s.desk.start(s.agent).await;
-    s.desk.app.say(talk, long("a.txt")).await.unwrap();
+    s.desk.app.say(talk, long("a.txt"), None).await.unwrap();
     s.allow(talk).await;
     s.started("a.txt", 1).await;
     s.computer.kill();
@@ -161,7 +161,7 @@ async fn after_three_tries_with_nothing_new_the_work_ends_and_says_why() {
     let talk = s.desk.start(s.agent).await;
     s.desk
         .app
-        .say(talk, again_and_again("b.txt"))
+        .say(talk, again_and_again("b.txt"), None)
         .await
         .unwrap();
     // The first run and three more tries, each cut before anything came of it.
@@ -194,7 +194,7 @@ async fn ordinary_restarts_never_make_the_runner_give_up() {
     let talk = s.desk.start(s.agent).await;
     s.desk
         .app
-        .say(talk, again_and_again("c.txt"))
+        .say(talk, again_and_again("c.txt"), None)
         .await
         .unwrap();
     for times in 1..=6 {
@@ -215,11 +215,16 @@ async fn ordinary_restarts_never_make_the_runner_give_up() {
 async fn a_deleted_data_folder_leaves_nothing_waiting() {
     let Some(mut s) = story().await else { return };
     let talk = s.desk.start(s.agent).await;
-    s.desk.app.say(talk, bash("echo mai")).await.unwrap();
+    s.desk.app.say(talk, bash("echo mai"), None).await.unwrap();
     s.desk
         .until(talk, "a permission", |shown| !shown.waiting().is_empty())
         .await;
-    let later = s.desk.app.queue(talk, "@@say dopo".into()).await.unwrap();
+    let later = s
+        .desk
+        .app
+        .queue(talk, "@@say dopo".into(), None)
+        .await
+        .unwrap();
     s.taken(talk, &[later]).await;
     s.computer.kill();
     std::fs::remove_dir_all(&s.computer.data.0).unwrap();
@@ -259,7 +264,7 @@ async fn until_done(admin: &mut sqlx::PgConnection) {
 async fn a_folder_brought_back_from_a_copy_does_not_act_again() {
     let Some(mut s) = story().await else { return };
     let talk = s.desk.start(s.agent).await;
-    s.desk.app.say(talk, long("r.txt")).await.unwrap();
+    s.desk.app.say(talk, long("r.txt"), None).await.unwrap();
     s.allow(talk).await;
     s.started("r.txt", 1).await;
     // A copy of the folder in the middle of the work.
@@ -278,7 +283,11 @@ async fn a_folder_brought_back_from_a_copy_does_not_act_again() {
     s.computer.run(&s.server.address);
     // Something new, so that the runner is known to be at work again.
     let after = s.desk.start(s.agent).await;
-    s.desk.app.say(after, "@@say eccomi".into()).await.unwrap();
+    s.desk
+        .app
+        .say(after, "@@say eccomi".into(), None)
+        .await
+        .unwrap();
     s.desk
         .until(after, "an answer", |shown| shown.said("eccomi"))
         .await;
@@ -321,7 +330,7 @@ async fn a_stop_pressed_without_a_line_leaves_later_work_alone() {
     pocket.ready().await;
     let talk = s.desk.start(s.agent).await;
     let first = format!("{}\n@@say primo", bash("echo uno >> s.txt"));
-    s.desk.app.say(talk, first).await.unwrap();
+    s.desk.app.say(talk, first, None).await.unwrap();
     pocket
         .until(talk, "a permission", |shown| !shown.waiting().is_empty())
         .await;
@@ -337,7 +346,7 @@ async fn a_stop_pressed_without_a_line_leaves_later_work_alone() {
         .until(talk, "the first is over", |shown| shown.turns() == 1)
         .await;
     let second = format!("{}\n@@say secondo", bash("sleep 4; echo due >> s.txt"));
-    s.desk.app.say(talk, second).await.unwrap();
+    s.desk.app.say(talk, second, None).await.unwrap();
     s.allow(talk).await;
     line.mend();
     pocket.app.network_back();
@@ -358,7 +367,7 @@ async fn a_stop_pressed_without_a_line_leaves_later_work_alone() {
 async fn a_stop_that_waited_for_the_computer_comes_before_any_resume() {
     let Some(mut s) = story().await else { return };
     let talk = s.desk.start(s.agent).await;
-    s.desk.app.say(talk, long("d.txt")).await.unwrap();
+    s.desk.app.say(talk, long("d.txt"), None).await.unwrap();
     s.allow(talk).await;
     s.started("d.txt", 1).await;
     s.computer.kill();
@@ -388,13 +397,23 @@ async fn a_stop_that_waited_for_the_computer_comes_before_any_resume() {
 async fn stop_keeps_what_waited_until_its_author_sends_it() {
     let Some(mut s) = story().await else { return };
     let talk = s.desk.start(s.agent).await;
-    s.desk.app.say(talk, long("h.txt")).await.unwrap();
+    s.desk.app.say(talk, long("h.txt"), None).await.unwrap();
     // While it waits for a yes, the agent reads nothing new.
     s.desk
         .until(talk, "a permission", |shown| !shown.waiting().is_empty())
         .await;
-    let queued = s.desk.app.queue(talk, "@@say dopo".into()).await.unwrap();
-    let correction = s.desk.app.say(talk, "@@say correggo".into()).await.unwrap();
+    let queued = s
+        .desk
+        .app
+        .queue(talk, "@@say dopo".into(), None)
+        .await
+        .unwrap();
+    let correction = s
+        .desk
+        .app
+        .say(talk, "@@say correggo".into(), None)
+        .await
+        .unwrap();
     let held = |shown: &Shown, message| {
         shown
             .state
@@ -442,7 +461,12 @@ async fn words_that_cannot_be_given_are_tried_again_and_then_held() {
     // Nothing can be started in a folder that is not there.
     std::fs::remove_dir_all(&s.computer.folder.0).unwrap();
     let talk = s.desk.start(s.agent).await;
-    let message = s.desk.app.say(talk, "@@say mai".into()).await.unwrap();
+    let message = s
+        .desk
+        .app
+        .say(talk, "@@say mai".into(), None)
+        .await
+        .unwrap();
     s.desk
         .until(talk, "held", |shown| {
             shown

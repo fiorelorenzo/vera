@@ -85,10 +85,10 @@ async fn where_others_write_every_change_is_asked_and_never_for_the_whole_sessio
 
     // Alone, on this computer, a file is written without asking, and a command asks and may be allowed for good.
     let alone = desk.start(agent).await;
-    desk.app.say(alone, write("solo.txt")).await.unwrap();
+    desk.app.say(alone, write("solo.txt"), None).await.unwrap();
     desk.until(alone, "written", |s| s.turns() == 1).await;
     assert!(file("solo.txt").exists() && desk.shown(alone).waiting().is_empty());
-    desk.app.say(alone, bash("echo ciao")).await.unwrap();
+    desk.app.say(alone, bash("echo ciao"), None).await.unwrap();
     desk.until(alone, "a permission", |s| offered(s).is_some())
         .await;
     assert_eq!(offered(&desk.shown(alone)), Some(true));
@@ -106,7 +106,7 @@ async fn where_others_write_every_change_is_asked_and_never_for_the_whole_sessio
         "a".repeat(9000),
         "b".repeat(9000)
     );
-    desk.app.say(alone, bash(&long)).await.unwrap();
+    desk.app.say(alone, bash(&long), None).await.unwrap();
     desk.until(alone, "a long permission", |s| !s.waiting().is_empty())
         .await;
     let request = desk.shown(alone).waiting()[0];
@@ -166,7 +166,7 @@ async fn where_others_write_every_change_is_asked_and_never_for_the_whole_sessio
         .await
         .unwrap();
     for name in ["primo.txt", "secondo.txt"] {
-        desk.app.say(shared, write(name)).await.unwrap();
+        desk.app.say(shared, write(name), None).await.unwrap();
         desk.until(shared, "a permission", |s| offered(s).is_some())
             .await;
         assert_eq!(offered(&desk.shown(shared)), Some(false));
@@ -231,7 +231,10 @@ async fn a_permission_shows_the_input_of_every_tool_or_says_that_it_does_not() {
             .unwrap()
     };
     let first = start().await;
-    desk.app.say(first, "@@say pronto".into()).await.unwrap();
+    desk.app
+        .say(first, "@@say pronto".into(), None)
+        .await
+        .unwrap();
     desk.until(first, "ready", |s| s.turns() == 1).await;
     let offered: Vec<Value> = model.asked()[0]["tools"].as_array().unwrap().clone();
 
@@ -268,7 +271,7 @@ async fn a_permission_shows_the_input_of_every_tool_or_says_that_it_does_not() {
         // An `@` in a person's words is kept from omp, and would reach the tool changed.
         let script = format!("@@{name} {}", arguments.to_string().replace('@', r"\u0040"));
         desk.app
-            .say(talk, format!("{script}\n@@say fine"))
+            .say(talk, format!("{script}\n@@say fine"), None)
             .await
             .unwrap();
         desk.until(talk, name, |s| waiting_input(s).is_some() || s.turns() == 1)
@@ -322,7 +325,7 @@ async fn a_repeated_call_id_does_not_show_an_earlier_input() {
             "@@bash#stesso {}\n@@say fine",
             json!({ "command": command, "i": "Working" })
         );
-        desk.app.say(talk, words).await.unwrap();
+        desk.app.say(talk, words, None).await.unwrap();
         desk.until(talk, word, |s| waiting_input(s).is_some()).await;
         let (step, _, cut) = waiting_input(&desk.shown(talk)).unwrap();
         assert!(cut);
@@ -375,7 +378,7 @@ async fn work_given_on_one_device_is_followed_answered_and_stopped_from_the_othe
     // A question: a step that asks permission, answered from the other device.
     let talk = desk.start(agent).await;
     let words = format!("{}\n@@say fatto", bash("echo ciao >> fatto.txt"));
-    desk.app.say(talk, words.clone()).await.unwrap();
+    desk.app.say(talk, words.clone(), None).await.unwrap();
     pocket
         .until(talk, "a permission", |s| !s.waiting().is_empty())
         .await;
@@ -464,7 +467,7 @@ async fn work_given_on_one_device_is_followed_answered_and_stopped_from_the_othe
     // A long output is shortened in the event, and whole when opened.
     let long = desk.start(agent).await;
     desk.app
-        .say(long, format!("{}\n@@say contato", bash("seq 1 3000")))
+        .say(long, format!("{}\n@@say contato", bash("seq 1 3000")), None)
         .await
         .unwrap();
     desk.until(long, "a permission", |s| !s.waiting().is_empty())
@@ -513,7 +516,7 @@ async fn work_given_on_one_device_is_followed_answered_and_stopped_from_the_othe
         "task": "@@say trovato" }] });
     let helped = desk.start(agent).await;
     desk.app
-        .say(helped, format!("@@task {help}\n@@say avviato"))
+        .say(helped, format!("@@task {help}\n@@say avviato"), None)
         .await
         .unwrap();
     desk.until(helped, "a permission", |s| !s.waiting().is_empty())
@@ -545,7 +548,7 @@ async fn work_given_on_one_device_is_followed_answered_and_stopped_from_the_othe
         "options": [{ "label": "Lunedì" }, { "label": "Venerdì" }], "recommended": 1 }] });
     let questioned = desk.start(agent).await;
     desk.app
-        .say(questioned, format!("@@ask {ask}\n@@say segnato"))
+        .say(questioned, format!("@@ask {ask}\n@@say segnato"), None)
         .await
         .unwrap();
     pocket
@@ -574,7 +577,7 @@ async fn work_given_on_one_device_is_followed_answered_and_stopped_from_the_othe
     // A correction while it works, a queued message, and one taken back.
     let steered = desk.start(agent).await;
     desk.app
-        .say(steered, format!("{}\n@@say primo", bash("sleep 4")))
+        .say(steered, format!("{}\n@@say primo", bash("sleep 4")), None)
         .await
         .unwrap();
     desk.until(steered, "a permission", |s| !s.waiting().is_empty())
@@ -592,10 +595,14 @@ async fn work_given_on_one_device_is_followed_answered_and_stopped_from_the_othe
                 .is_some_and(|now| now.progress.doing.is_some())
         })
         .await;
-    let never = pocket.app.queue(steered, "@@say mai".into()).await.unwrap();
+    let never = pocket
+        .app
+        .queue(steered, "@@say mai".into(), None)
+        .await
+        .unwrap();
     pocket
         .app
-        .queue(steered, "@@say dopo".into())
+        .queue(steered, "@@say dopo".into(), None)
         .await
         .unwrap();
     pocket
@@ -606,7 +613,7 @@ async fn work_given_on_one_device_is_followed_answered_and_stopped_from_the_othe
     pocket.app.take_back(steered, never).await.unwrap();
     pocket
         .app
-        .say(steered, "@@say corretto".into())
+        .say(steered, "@@say corretto".into(), None)
         .await
         .unwrap();
     for screen in [&desk, &pocket] {
@@ -631,6 +638,7 @@ async fn work_given_on_one_device_is_followed_answered_and_stopped_from_the_othe
                 "{}\n@@say acceso",
                 bash(&format!("/bin/sleep {nap} >/dev/null 2>&1 &"))
             ),
+            None,
         )
         .await
         .unwrap();
@@ -660,7 +668,7 @@ async fn work_given_on_one_device_is_followed_answered_and_stopped_from_the_othe
 
     // A stop, from the device that did not start it.
     let stopped = desk.start(agent).await;
-    desk.app.say(stopped, "@@hang".into()).await.unwrap();
+    desk.app.say(stopped, "@@hang".into(), None).await.unwrap();
     pocket.until(stopped, "at work", Shown::working).await;
     pocket.app.stop(stopped).await.unwrap();
     for screen in [&desk, &pocket] {
@@ -690,7 +698,10 @@ async fn work_given_on_one_device_is_followed_answered_and_stopped_from_the_othe
 
     // A computer that is off: the words wait, and both devices say since when.
     let waiting = desk.start(agent).await;
-    desk.app.say(waiting, "@@say eccomi".into()).await.unwrap();
+    desk.app
+        .say(waiting, "@@say eccomi".into(), None)
+        .await
+        .unwrap();
     desk.until(waiting, "answered", |s| s.said("eccomi") && s.turns() == 1)
         .await;
     computer.kill();
@@ -703,7 +714,7 @@ async fn work_given_on_one_device_is_followed_answered_and_stopped_from_the_othe
     };
     pocket.until(waiting, "the computer off", off).await;
     desk.app
-        .say(waiting, "@@say di nuovo".into())
+        .say(waiting, "@@say di nuovo".into(), None)
         .await
         .unwrap();
     pocket

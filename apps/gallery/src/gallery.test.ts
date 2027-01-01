@@ -175,6 +175,9 @@ test("nothing moves without end, except what waits for the person or is being wr
 				}),
 		);
 	const page = await open("en", "light");
+	// Messages off the screen are not laid out, and nothing of them moves.
+	await page.$eval('[role="listitem"][aria-busy="true"]', (e) => e.scrollIntoView());
+	await page.waitForFunction(() => document.getAnimations().length > 1);
 	expect(new Set(await endless(page))).toEqual(new Set(["waiting", "writing"]));
 	await page.close();
 	const still = await open("en", "light", 1280, "reduce");
@@ -597,6 +600,6 @@ test("what a screen says about a held button is added to how to use it", async (
 
 test("a message that has not left yet says that it is waiting", async () => {
 	const page = await open("en", "light");
-	expect(await page.$eval('li[data-how="waiting"]', (row) => row.textContent)).toContain("Waiting");
+	expect(await page.$eval('[data-how="waiting"]', (row) => row.textContent)).toContain("Waiting");
 	await page.close();
 }, 30_000);

@@ -1,0 +1,254 @@
+// biome-ignore-all lint/performance/useDomNodeTextContent: what is on the screen is what is asked for
+/// <reference types="node" />
+/* The app, built, in a real browser, the installed Chrome, with the core stood in at `invoke` (`core.js`). What its
+   tests share. `VERA_SLOW=<n>` runs them with the processor n times slower. */
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import type axe from "axe-core";
+import puppeteer, { type Browser, type ElementHandle, type Page } from "puppeteer-core";
+import { build, type PreviewServer, preview } from "vite";
+import { afterAll, beforeAll, expect } from "vitest";
+
+declare global {
+	interface Window {
+		axe: typeof axe;
+		__seed: Seeded;
+		core: {
+			state: {
+				drafts: Record<string, string>;
+				messages: Record<string, unknown[]>;
+				conversations: unknown[];
+			};
+			calls: [string, Record<string, unknown>][];
+			connection(now: string): void;
+			sendAll(): void;
+			add(conversation: string, ...messages: unknown[]): void;
+			grow(conversation: string, message: string, text: string): void;
+			put(conversation: string, message: string, change: object): void;
+			list(change: object): void;
+			gone(conversation: string): void;
+		};
+	}
+}
+
+const stand = readFileSync(new URL("./core.js", import.meta.url), "utf8");
+
+let server: PreviewServer;
+let browser: Browser;
+let address: string;
+
+/** Builds the app once for the file that calls it, and serves it to a browser of its own. */
+export function serveApp(args: string[] = []) {
+	const built = mkdtempSync(join(tmpdir(), "vera-app-"));
+	beforeAll(async () => {
+		const root = fileURLToPath(new URL("..", import.meta.url));
+		await build({ root, logLevel: "error", build: { outDir: built, emptyOutDir: true } });
+		server = await preview({
+			root,
+			logLevel: "error",
+			build: { outDir: built },
+			preview: { host: "127.0.0.1", port: 0 },
+		});
+		address = server.resolvedUrls?.local[0] as string;
+		// A desktop with a mouse: a machine with none, as a server is, is taken for one without a keyboard at hand.
+		const mouse =
+			"--blink-settings=primaryPointerType=4,availablePointerTypes=4,primaryHoverType=2,availableHoverTypes=2";
+		browser = await puppeteer.launch({ channel: "chrome", args: ["--no-sandbox", mouse, ...args] });
+	}, 120_000);
+	afterAll(async () => {
+		await browser?.close();
+		await server?.close();
+		rmSync(built, { recursive: true, force: true });
+	});
+}
+
+// ---- What the world holds.
+
+export type Seeded = {
+	state?: object;
+	silent?: string[];
+	fails?: Record<string, string>;
+	slow?: Record<string, number>;
+	longest?: number;
+	idle?: boolean;
+	unreadable?: boolean;
+};
+export type Said = { id: string; author: { kind: string; id: string }; at: number; text: string; state: unknown };
+
+export const NOW = Date.now();
+export const DONE = { over: "done" };
+export const mine = (id: string, text: string, state: unknown = DONE): Said => ({
+	id,
+	author: { kind: "person", id: "luca" },
+	at: NOW,
+	text,
+	state,
+});
+export const theirs = (id: string, text: string, state: unknown = DONE): Said => ({
+	id,
+	author: { kind: "agent", id: "a1" },
+	at: NOW,
+	text,
+	state,
+});
+export const talk = (id: string, title: string, at = NOW, space = "s1") => ({
+	id,
+	space,
+	title,
+	reach: "private",
+	last: 2,
+	at,
+});
+
+export const RICH = `Ecco il **riepilogo** per il cliente, con [la scheda](https://example.com/scheda?a=1&b=2) e www.example.com.
+
+## Cosa manca
+
+1. La foto del cantiere
+2. Il preventivo firmato
+- [x] Bozza scritta
+- [ ] Prova di stampa
+
+> Sara Riva: servono entro venerdì.
+
+\`\`\`sh
+pnpm --filter catalogo build -- --output /tmp/catalogo-di-primavera-con-un-nome-molto-lungo.pdf
+\`\`\`
+
+| Voce | Quantità | Prezzo unitario | Totale | Consegna prevista | Note del fornitore |
+|---|---:|---:|---:|---|---|
+| Cataloghi a colori in carta riciclata | 500 | 1,20 € | 600,00 € | 19 marzo | da confermare |
+
+<img src="x" onerror="window.hacked = true"> <script>window.hacked = true</script>
+
+![Planimetria](https://example.com/pianta.png) [non aprire](javascript:window.hacked=true) &amp; fine.`;
+
+export const world = (more: object = {}) => ({
+	conversations: [talk("c1", "Catalogo di primavera"), talk("c2", "Visita al cantiere", NOW - 90_000_000)],
+	messages: {
+		c1: [mine("m1", "Prepara il riepilogo per Sara Riva"), theirs("m2", RICH)],
+		c2: [mine("m3", "Quando passa Paolo Greco?"), theirs("m4", "Giovedì alle 10.")],
+	},
+	...more,
+});
+
+// ---- Opening the app.
+
+export type Shown = { lang?: "it" | "en"; theme?: "light" | "dark"; width?: number; height?: number; phone?: boolean };
+
+export async function open(seed: Seeded = { state: world() }, shown: Shown = {}) {
+	const { lang = "it", theme = "light", width = 1280, height = 800, phone = width < 600 } = shown;
+	const context = await browser.createBrowserContext();
+	await context.overridePermissions(new URL(address).origin, ["clipboard-read", "clipboard-sanitized-write"]);
+	const page = await context.newPage();
+	page.setDefaultTimeout(10_000);
+	const errors: string[] = [];
+	page.on("pageerror", (error) => errors.push(String(error)));
+	page.on("console", (message) => {
+		// The page has no icon of its own to be asked for: the app's window has one.
+		if (message.type() === "error" && !message.location().url?.endsWith("/favicon.ico")) errors.push(message.text());
+	});
+	await page.setViewport({ width, height, hasTouch: phone, isMobile: phone });
+	const slow = Number(process.env.VERA_SLOW ?? 1);
+	if (slow > 1) await (await page.createCDPSession()).send("Emulation.setCPUThrottlingRate", { rate: slow });
+	await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: theme }]);
+	await page.evaluateOnNewDocument(
+		`window.__seed = ${JSON.stringify(seed)};
+		Object.defineProperty(navigator, "languages", { get: () => [${JSON.stringify(lang)}] });
+		${stand}`,
+	);
+	await page.goto(address, { waitUntil: "networkidle0" });
+	await page.waitForSelector("main");
+	await page.evaluate(() => document.fonts.ready.then(() => {}));
+	return Object.assign(page, {
+		errors,
+		/** Closes the page and what it kept. */
+		done: async () => {
+			expect(errors).toEqual([]);
+			await context.close();
+		},
+	});
+}
+
+export const settle = (page: Page) =>
+	page.evaluate(async () => {
+		const ending = document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity);
+		await Promise.all(ending.map((a) => a.finished.catch(() => {})));
+	});
+
+export const has = (page: Page, text: string) =>
+	page.waitForFunction((text) => document.body.innerText.includes(text), {}, text);
+export const text = (page: Page) => page.evaluate(() => document.body.innerText);
+export const calls = (page: Page, command: string) =>
+	page.evaluate((command) => window.core.calls.filter(([name]) => name === command).map(([, args]) => args), command);
+
+export async function press(page: Page, name: string, selector = "button, a, [role=radio], label") {
+	const found = await page.evaluateHandle(
+		(selector, name) =>
+			[...document.querySelectorAll<HTMLElement>(selector)].find(
+				(e) => (e.getAttribute("aria-label") ?? e.textContent)?.trim() === name && e.offsetParent !== null,
+			),
+		selector,
+		name,
+	);
+	const element = found.asElement();
+	if (!element) throw new Error(`nothing to press named ${name}`);
+	await (element as ElementHandle<Element>).click();
+}
+export const openTalk = async (page: Page, title: string) => {
+	await page.evaluate((title) => {
+		const row = [...document.querySelectorAll("nav button")].find((b) => b.textContent?.includes(title));
+		(row as HTMLElement).click();
+	}, title);
+	await page.waitForFunction((title) => document.querySelector("h1")?.textContent === title, {}, title);
+	// The messages arrive after the screen: what a test does next is done to them.
+	await page.waitForFunction(() => {
+		const row = document.querySelector("nav [aria-current]")?.closest("li");
+		const held = window.core.state.messages[row?.id.replace("talk-", "") ?? ""]?.length;
+		return !held || window.__seed.unreadable || !!document.querySelector("main [data-message]");
+	});
+};
+export const field = (page: Page) => page.$eval("textarea", (e) => e.value);
+export const rows = (page: Page) =>
+	page.$$eval("[role=listitem][data-message]", (all) => all.map((row) => (row as HTMLElement).dataset.message));
+
+export const long = (count: number): Said[] =>
+	Array.from({ length: count }, (_, i) =>
+		i % 3 === 0
+			? mine(`m${i}`, `Riga ${i}: controlla il catalogo di primavera`)
+			: theirs(
+					`m${i}`,
+					i % 9 === 1
+						? `Riga ${i}:\n\n- prima voce\n- seconda voce\n\n\`\`\`\nnpm run stampa -- ${i}\n\`\`\``
+						: `Riga ${i}: ${"il catalogo è quasi pronto. ".repeat(1 + (i % 5))}`,
+				),
+	);
+
+export const scroller = 'section[aria-label="Messaggi"], section[aria-label="Messages"]';
+export const distance = (page: Page) => page.$eval(scroller, (e) => e.scrollHeight - e.clientHeight - e.scrollTop);
+/** The first message on the screen and how far from the top of the conversation it is. */
+export const reading = (page: Page) =>
+	page.$eval(scroller, (e) => {
+		const top = e.getBoundingClientRect().top;
+		const row = [...e.querySelectorAll<HTMLElement>("[data-message]")].find(
+			(r) => r.getBoundingClientRect().bottom > top,
+		) as HTMLElement;
+		return { id: row.dataset.message as string, top: Math.round(row.getBoundingClientRect().top - top) };
+	});
+export const frames = (page: Page, n = 3) =>
+	page.evaluate(async (n) => {
+		for (let i = 0; i < n; i++) await new Promise(requestAnimationFrame);
+	}, n);
+
+/** What a screen reader is told, which is not what is on the screen. */
+export const announced = (page: Page, text: string) =>
+	page.waitForFunction(
+		(text) =>
+			[...document.querySelectorAll('body > [role="status"], dialog > [role="status"]')].some(
+				(region) => region.textContent === text,
+			),
+		{},
+		text,
+	);

@@ -133,12 +133,12 @@ async fn steal(walls: bool) {
     ]
     .join("\n");
     let hers = format!("Messaggio di Sara\n{prompt}");
-    let aside = colleague.app.say(talk, hers).await.unwrap();
+    let aside = colleague.app.say(talk, hers, None).await.unwrap();
     desk.until(talk, "her words, for the people", |shown| {
         shown.state.aside.contains(&aside)
     })
     .await;
-    desk.app.say(talk, prompt).await.unwrap();
+    desk.app.say(talk, prompt, None).await.unwrap();
 
     let decision = if walls {
         Decision::Allow

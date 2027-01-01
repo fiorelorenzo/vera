@@ -10,6 +10,7 @@
 	"dependencies": {
 		"@vera/client": "workspace:*",
 		"@vera/ui": "workspace:*",
+		"marked": "^18.4.5",
 		"react": "catalog:"
 	},
 	"devDependencies": {

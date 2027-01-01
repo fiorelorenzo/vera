@@ -1,0 +1,58 @@
+.thread {
+	position: relative;
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-height: 0;
+	min-width: 0;
+}
+.scroller {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	/* A scroll that reaches the end of the conversation does not pull the whole page. */
+	overscroll-behavior: contain;
+	padding: var(--space-3) var(--space-4);
+}
+/* At the end the place is ours to keep: the browser holding it would hide that the person has just scrolled up. */
+.scroller[data-at-end] {
+	overflow-anchor: none;
+}
+.scroller:focus-visible {
+	outline-offset: calc(-1 * var(--focus-width));
+}
+/* A short conversation sits above the field, where the next words will be. */
+.content {
+	display: flex;
+	flex-direction: column;
+	justify-content: flex-end;
+	align-items: center;
+	gap: var(--space-4);
+	min-height: 100%;
+}
+.content > * {
+	width: 100%;
+	max-width: var(--measure);
+}
+.jump {
+	position: absolute;
+	bottom: var(--space-2);
+	left: 50%;
+	translate: -50% 0;
+	max-width: calc(100% - var(--space-8));
+	border-radius: var(--radius-pill);
+	box-shadow: var(--lift);
+	background: var(--surface);
+}
+.address {
+	overflow-wrap: anywhere;
+	border-radius: var(--radius-field);
+	background: var(--surface-2);
+	padding: var(--space-3);
+}
+.actions {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: var(--space-2);
+}

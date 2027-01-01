@@ -37,6 +37,6 @@ test("the face is by the first message of a run, not by every one", () => {
 	const { container } = render(
 		<Messages agent="Ada" messages={messages} face={{ colour: "blue", shape: "square", eyes: "one" }} />,
 	);
-	const faces = [...container.querySelectorAll("li")].map((row) => row.querySelectorAll("svg").length);
+	const faces = [...container.querySelectorAll("[role=listitem]")].map((row) => row.querySelectorAll("svg").length);
 	expect(faces).toEqual([1, 0, 0, 1]);
 });

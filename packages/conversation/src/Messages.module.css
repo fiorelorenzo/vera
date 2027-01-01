@@ -1,22 +1,43 @@
 .list {
 	container-type: inline-size;
-	list-style: none;
-	padding: 0;
 	display: grid;
+	grid-template-columns: minmax(0, 1fr);
 	gap: var(--space-4);
 	width: 100%;
 	max-width: var(--measure);
 	/* A container takes no width from what it holds: in a row that gives none, it would be a sliver. */
 	min-width: min(var(--least), 100vw - var(--space-8));
 }
-.list p {
-	white-space: pre-wrap;
-	overflow-wrap: anywhere;
-	text-wrap: pretty;
+.group {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--space-4);
+	/* Room for the ring of the focus, which the group would otherwise cut when it is skipped off the screen. */
+	padding-inline: var(--space-1);
+	margin-inline: calc(-1 * var(--space-1));
+}
+/* Off the screen a group is not laid out. Only where the browser holds the place of what is read when something above
+   changes height: without that the text would jump under the person's eyes. */
+@supports (overflow-anchor: auto) {
+	.group {
+		content-visibility: auto;
+		contain-intrinsic-size: auto var(--group-estimate);
+	}
 }
 .mine {
 	justify-self: end;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	justify-items: end;
+	gap: var(--space-1);
 	max-width: 80%;
+}
+.mine p {
+	white-space: pre-wrap;
+	/* Not `anywhere`, which would have the browser try every letter of a long word as the width of the bubble: seconds
+	   for one of two hundred thousand. */
+	overflow-wrap: break-word;
+	text-wrap: pretty;
 	padding: var(--space-2-5) var(--space-4);
 	border-radius: var(--radius-bubble) var(--radius-bubble) var(--radius-tail) var(--radius-bubble);
 	background: var(--agent);
@@ -24,6 +45,9 @@
 }
 .theirs {
 	position: relative;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--space-1-5);
 	min-width: 0;
 }
 .theirs[data-faced] {
@@ -41,7 +65,6 @@
 	}
 	.theirs > svg {
 		position: static;
-		margin-bottom: var(--space-1-5);
 	}
 }
 .writing {
@@ -55,13 +78,11 @@
 /* How a message ended has a word, a colour and a shape. */
 .ending {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	gap: var(--space-1-5);
 	font: var(--text-small);
 	color: var(--muted);
-}
-.mine .ending {
-	color: var(--on-agent);
 }
 .ending::before {
 	content: "";

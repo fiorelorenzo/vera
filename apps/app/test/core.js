@@ -1,0 +1,228 @@
+/* The core of the app, stood in at `invoke`: what the Rust core answers and tells, kept in the page's own storage so
+   that loading the page again is starting the app again. A test sets `window.__seed` before this runs, and moves the
+   world through `window.core`. */
+(() => {
+	const seed = window.__seed;
+	const KEPT = "core";
+	const state = JSON.parse(localStorage.getItem(KEPT) ?? "null") ?? {
+		account: "luca",
+		spaces: [{ id: "s1", kind: "personal", name: "Luca", role: "owner" }],
+		conversations: [],
+		messages: {},
+		returned: [],
+		drafts: {},
+		connection: "online",
+		...seed.state,
+	};
+	const save = () => localStorage.setItem(KEPT, JSON.stringify(state));
+	const callbacks = new Map();
+	const watches = new Map();
+	const calls = [];
+	let next = 1;
+	state.sent ??= 0;
+	/* The idle time of the browser, given out by the test one piece at a time. */
+	if (seed.idle) {
+		window.idle = [];
+		window.requestIdleCallback = (work) => window.idle.push(work);
+		window.cancelIdleCallback = (id) => {
+			window.idle[id - 1] = undefined;
+		};
+	}
+
+	const tell = (watch, message) => callbacks.get(watch.channel)?.({ index: watch.sent++, message });
+	const listing = () => ({
+		account: state.account,
+		spaces: state.spaces,
+		conversations: state.conversations
+			.map((c) => ({
+				waiting: false,
+				behind: false,
+				...c,
+				unsent: (state.messages[c.id] ?? []).filter((m) => m.state === "waiting").length,
+			}))
+			.sort((a, b) => b.at - a.at),
+		returned: state.returned,
+		sent: state.sent,
+	});
+	const each = (what, say) => {
+		for (const watch of watches.values()) if (watch.what === what) tell(watch, say(watch));
+	};
+	const listed = () => {
+		save();
+		each("list", listing);
+	};
+	/** Tells whoever watches a conversation everything from a place on. */
+	const from = (conversation, at) => {
+		for (const watch of watches.values())
+			if (watch.what === "talk" && watch.conversation === conversation)
+				tell(watch, [{ change: "from", from: at, messages: (state.messages[conversation] ?? []).slice(at) }]);
+	};
+	const offline = () => state.connection !== "online";
+
+	const commands = {
+		about: () => ({ version: "0.0.0", protocol: 1 }),
+		limits: () => ({ message: seed.longest ?? 262144, title: 200 }),
+		drafts: () =>
+			Object.entries(state.drafts).map(([conversation, text]) => ({ conversation: conversation || null, text })),
+		set_draft: ({ conversation, text }) => {
+			if (text) state.drafts[conversation ?? ""] = text;
+			else delete state.drafts[conversation ?? ""];
+			save();
+		},
+		watch_list: ({ to }) => watch({ what: "list", channel: to.id }, listing()),
+		watch_connection: ({ to }) => watch({ what: "connection", channel: to.id }, state.connection),
+		watch_conversation: ({ conversation, to }) =>
+			watch(
+				{ what: "talk", conversation, channel: to.id },
+				seed.unreadable
+					? [{ change: "unreadable" }]
+					: [{ change: "from", from: 0, messages: state.messages[conversation] ?? [] }],
+			),
+		watch_work: ({ conversation, to }) =>
+			watch({ what: "work", conversation, channel: to.id }, [
+				{ change: "from", from: 0, work: state.work?.[conversation] ?? [] },
+				{
+					change: "state",
+					state: {
+						pending: [],
+						never_read: [],
+						aside: [],
+						behind: [],
+						now: null,
+						sending: [],
+						refused: [],
+						...state.standing?.[conversation],
+					},
+				},
+			]),
+		unwatch: ({ id }) => void watches.delete(id),
+		start: ({ space, title, reach }) => {
+			const id = `c${Date.now()}-${next++}`;
+			state.conversations.push({ id, space, title, reach, last: 0, at: Date.now(), waiting: offline() });
+			state.messages[id] = [];
+			listed();
+			return id;
+		},
+		/* The message is kept and the field it came from is emptied together. */
+		say: ({ conversation, text, field }) => {
+			delete state.drafts[field ?? ""];
+			if (!offline()) state.sent++;
+			state.messages[conversation] ??= [];
+			const messages = state.messages[conversation];
+			const id = `m${Date.now()}-${next++}`;
+			messages.push({
+				id,
+				author: { kind: "person", id: state.account },
+				at: Date.now(),
+				text,
+				state: offline() ? "waiting" : { over: "done" },
+			});
+			const talk = state.conversations.find((c) => c.id === conversation);
+			if (talk) talk.at = Date.now();
+			listed();
+			from(conversation, messages.length - 1);
+			return id;
+		},
+		dismiss: ({ asked }) => {
+			state.returned = state.returned.filter((r) => JSON.stringify(r.asked) !== JSON.stringify(asked));
+			if (asked.kind === "message") {
+				const messages = state.messages[asked.conversation] ?? [];
+				const at = messages.findIndex((m) => m.id === asked.message);
+				if (at >= 0) {
+					messages.splice(at, 1);
+					from(asked.conversation, at);
+				}
+			}
+			listed();
+		},
+		open_link: () => null,
+		network_back: () => null,
+		in_view: () => null,
+	};
+
+	function watch(of, first) {
+		const id = next++;
+		const held = { ...of, sent: 0 };
+		watches.set(id, held);
+		setTimeout(() => tell(held, first));
+		return id;
+	}
+
+	window.__TAURI_INTERNALS__ = {
+		transformCallback(callback) {
+			const id = next++;
+			callbacks.set(id, callback);
+			return id;
+		},
+		unregisterCallback(id) {
+			callbacks.delete(id);
+		},
+		async invoke(command, args = {}) {
+			calls.push([command, args]);
+			if (seed.silent?.includes(command)) return new Promise(() => {});
+			const wait = seed.slow?.[command];
+			if (seed.fails?.[command]) {
+				if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+				throw seed.fails[command];
+			}
+			const answer = commands[command](args);
+			if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+			return answer;
+		},
+	};
+
+	window.core = {
+		state,
+		calls,
+		connection(now) {
+			state.connection = now;
+			save();
+			each("connection", () => now);
+		},
+		/** Everything waiting reaches the server. */
+		sendAll() {
+			for (const [conversation, messages] of Object.entries(state.messages)) {
+				let first;
+				messages.forEach((message, at) => {
+					if (message.state !== "waiting") return;
+					messages[at] = { ...message, state: { over: "done" } };
+					state.sent++;
+					first ??= at;
+				});
+				if (first !== undefined) from(conversation, first);
+			}
+			for (const talk of state.conversations) talk.waiting = false;
+			listed();
+		},
+		add(conversation, ...more) {
+			state.messages[conversation] ??= [];
+			const messages = state.messages[conversation];
+			const at = messages.length;
+			messages.push(...more);
+			save();
+			from(conversation, at);
+		},
+		grow(conversation, id, text) {
+			const messages = state.messages[conversation];
+			const at = messages.findIndex((m) => m.id === id);
+			messages[at] = { ...messages[at], text: messages[at].text + text };
+			each("talk", (watch) => (watch.conversation === conversation ? [{ change: "grew", message: id, text }] : []));
+		},
+		put(conversation, id, change) {
+			const messages = state.messages[conversation];
+			const at = messages.findIndex((m) => m.id === id);
+			messages[at] = { ...messages[at], ...change };
+			from(conversation, at);
+		},
+		list(change) {
+			Object.assign(state, change);
+			listed();
+		},
+		gone(conversation) {
+			state.conversations = state.conversations.filter((c) => c.id !== conversation);
+			delete state.messages[conversation];
+			from(conversation, 0);
+			listed();
+		},
+	};
+})();

@@ -15,4 +15,8 @@ conversations: Array<Listed>,
 /**
  * What the server refused, kept until the page dismisses it.
  */
-returned: Array<Returned>, };
+returned: Array<Returned>, 
+/**
+ * How many messages written here have reached the server since the core started.
+ */
+sent: number, };
