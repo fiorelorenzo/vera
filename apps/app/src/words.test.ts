@@ -3,7 +3,7 @@
    no text is lost, and none is there twice. */
 import type { Asked, Returned } from "@vera/client";
 import { expect, test, vi } from "vitest";
-import { startWith, writeAsNew } from "./actions";
+import { begin, writeAsNew } from "./actions";
 import { Drafts, type Field } from "./drafts";
 
 /** What the device keeps. A conversation that is `starting` has not reached the server yet. */
@@ -12,6 +12,8 @@ type Disk = {
 	drafts: Map<Field, string>;
 	messages: { conversation: string; id: string; text: string; waiting: boolean }[];
 	returned: Returned[];
+	/** What the server has of the words for an agent: those the agent has read cannot be taken back. */
+	server: Map<string, { text: string; read: boolean }>;
 };
 
 const core = vi.hoisted(() => ({
@@ -35,7 +37,14 @@ vi.mock("@vera/client", () => {
 		(name: string) =>
 		(...args: never[]) =>
 			core.run(() => core.commands[name]?.(...args));
-	return { setDraft: command("setDraft"), say: command("say"), start: command("start"), dismiss: command("dismiss") };
+	return {
+		setDraft: command("setDraft"),
+		say: command("say"),
+		start: command("start"),
+		startWith: command("start"),
+		dismiss: command("dismiss"),
+		takeBack: command("takeBack"),
+	};
 });
 
 /** The same numbers for the same seed. */
@@ -53,18 +62,28 @@ const settled = () => new Promise<void>((resolve) => setImmediate(resolve));
 async function order(seed: number): Promise<string | undefined> {
 	const chance = random(seed);
 	const pick = <T>(all: readonly T[]) => all[Math.floor(chance() * all.length)] as T;
-	const disk: Disk = { chats: new Map([["c0", { starting: false }]]), drafts: new Map(), messages: [], returned: [] };
+	const disk: Disk = {
+		chats: new Map([["c0", { starting: false }]]),
+		drafts: new Map(),
+		messages: [],
+		returned: [],
+		server: new Map(),
+	};
 	let next = 1;
 	let full = false;
 	let offline = false;
 	const done: string[] = [];
 
+	/* Words that could no longer be called back are in the field too, and the person is told. */
+	const mayBeRead = new Set<string>();
 	const kept = () =>
 		tokens(
 			[
 				...disk.drafts.values(),
 				...disk.messages.map((m) => m.text),
 				...disk.returned.map((r) => (r.asked.kind === "message" ? r.text : "")),
+				// What the server has and the device no longer holds as its own.
+				...[...disk.server].filter(([id]) => !disk.messages.some((m) => m.id === id)).map(([, m]) => m.text),
 			].join(" "),
 		);
 	const written = new Set<string>();
@@ -105,6 +124,15 @@ async function order(seed: number): Promise<string | undefined> {
 			disk.messages.push({ conversation, id: `m${next++}`, text, waiting });
 			disk.drafts.delete(field);
 		},
+		takeBack: (conversation: string, id: string) => {
+			write();
+			disk.messages = disk.messages.filter((m) => m.id !== id || m.conversation !== conversation);
+			// As the core does: the item goes from the queue whether it was refused or not.
+			disk.returned = disk.returned.filter((r) => r.asked.kind !== "message" || r.asked.message !== id);
+			const there = disk.server.get(id);
+			if (there && !there.read) disk.server.delete(id);
+			else if (there) for (const token of tokens(there.text)) mayBeRead.add(token);
+		},
 		start: () => {
 			write();
 			const id = `c${next++}`;
@@ -113,6 +141,9 @@ async function order(seed: number): Promise<string | undefined> {
 		},
 		dismiss: (asked: Asked) => {
 			write();
+			// Without an agent nothing can call back what has left: the field holds a copy, and the person is told.
+			const left = asked.kind === "message" ? disk.server.get(asked.message) : undefined;
+			for (const token of tokens(left?.text ?? "")) mayBeRead.add(token);
 			disk.returned = disk.returned.filter((r) => JSON.stringify(r.asked) !== JSON.stringify(asked));
 			if (asked.kind === "message") disk.messages = disk.messages.filter((m) => m.id !== asked.message);
 			// What was begun in a conversation that was never there goes with its refusal.
@@ -151,9 +182,23 @@ async function order(seed: number): Promise<string | undefined> {
 		move(text, () =>
 			doing.send(field, async (words) => {
 				if (field) await core.run(() => core.commands.say?.(...([field, words, field] as never[])));
-				else await startWith(doing, "s1", 200, words);
+				else await begin(doing, "s1", 200, words);
 			}),
 		);
+	};
+	/* A message leaves, and the line may drop before the answer: the device still shows it as waiting. */
+	const leave = () => {
+		const waiting = disk.messages.filter((m) => m.waiting && !disk.chats.get(m.conversation)?.starting);
+		if (offline || !waiting.length) return;
+		const message = pick(waiting);
+		done.push(`${message.id} leaves`);
+		if (!disk.server.has(message.id)) disk.server.set(message.id, { text: message.text, read: false });
+		// The answer came: the device lets go of it.
+		if (chance() < 0.5) disk.messages = disk.messages.filter((m) => m !== message);
+	};
+	const read = () => {
+		const unread = [...disk.server.values()].filter((m) => !m.read);
+		if (unread.length) pick(unread).read = true;
 	};
 	/* Cancel and Edit of a message that is waiting. */
 	const cancel = () => {
@@ -162,7 +207,21 @@ async function order(seed: number): Promise<string | undefined> {
 		const message = pick(waiting);
 		done.push(`cancel ${message.id} ${message.text}`);
 		const asked: Asked = { kind: "message", conversation: message.conversation, message: message.id };
-		move(message.text, () => drafts.reclaim(message.conversation, message.text, asked));
+		// A conversation with an agent is asked to take the words back; the others only forget them.
+		const agent = message.conversation !== "c0";
+		move(message.text, () =>
+			drafts.reclaim(
+				message.conversation,
+				message.text,
+				asked,
+				agent
+					? () =>
+							core.run(() =>
+								core.commands.takeBack?.(...([message.conversation, message.id] as never[])),
+							) as Promise<void>
+					: undefined,
+			),
+		);
 	};
 	const writeAgain = () => {
 		if (!disk.returned.length) return;
@@ -197,7 +256,8 @@ async function order(seed: number): Promise<string | undefined> {
 			disk.chats.delete(conversation);
 			return;
 		}
-		const held = waiting.filter((m) => !disk.chats.get(m.conversation)?.starting);
+		// What the server has already taken is not refused any more.
+		const held = waiting.filter((m) => !disk.chats.get(m.conversation)?.starting && !disk.server.has(m.id));
 		if (!held.length) return;
 		const one = pick(held);
 		done.push(`refuse ${one.id}`);
@@ -228,6 +288,8 @@ async function order(seed: number): Promise<string | undefined> {
 		[10, send],
 		[30, step],
 		[8, cancel],
+		[4, leave],
+		[2, read],
 		[6, writeAgain],
 		[5, refuse],
 		[2, restart],
@@ -269,7 +331,7 @@ async function order(seed: number): Promise<string | undefined> {
 	const saved = kept();
 	for (const token of written) {
 		const times = saved.filter((other) => other === token).length;
-		if ((times === 0 && !mayBeLost.has(token)) || (times > 1 && !mayBeTwice.has(token)))
+		if ((times === 0 && !mayBeLost.has(token)) || (times > 1 && !mayBeTwice.has(token) && !mayBeRead.has(token)))
 			return `seed ${seed}: ${token} is there ${times} times\n${done.join("\n")}`;
 	}
 }

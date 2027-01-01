@@ -176,6 +176,8 @@ impl Stand {
             chat: false,
             origin: None,
             unseen: None,
+            yours: true,
+            worker: None,
         };
         world.insert(summary);
         id
@@ -279,6 +281,7 @@ impl Stand {
     /// An agent is at work, or not, on the computer of a conversation.
     pub fn working(&self, talk: ConversationId, working: bool) {
         let now = Now {
+            without: None,
             computer: Some(Computer {
                 id: ComputerId::new(),
                 name: "Portatile".into(),
@@ -607,6 +610,8 @@ impl World {
                         chat: *chat,
                         origin: *origin,
                         unseen: None,
+                        yours: true,
+                        worker: None,
                     });
                 }
                 reply(ToDevice::Started {

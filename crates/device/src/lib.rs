@@ -39,7 +39,7 @@ pub use standing::{Standing, Todo, Unfinished};
 pub use store::Key;
 pub use view::{
     Change, Connection, Detail, Draft, Listed, ListedComputer, Listing, Problem, RefusedAction,
-    Returned, Team, WorkChange, WorkState,
+    Returned, Stands, Team, WorkChange, WorkState,
 };
 
 #[derive(Debug, thiserror::Error)]

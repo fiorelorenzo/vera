@@ -453,6 +453,12 @@ pub struct Summary {
     pub at: i64,
     /// The agent that works in it, when one does.
     pub agent: Option<AgentId>,
+    /// The person this is told to started it: its agent works for them, and they alone steer it.
+    #[serde(default = "mine")]
+    pub yours: bool,
+    /// Who works in it, told to who did not start it: their team may not have that agent.
+    #[serde(default)]
+    pub worker: Option<Box<work::Agent>>,
     /// It is the continuous chat of its author with its agent, of which there is one. The others are jobs.
     #[serde(default)]
     pub chat: bool,
@@ -462,6 +468,10 @@ pub struct Summary {
     /// Work that ended in it and that no device of this person has shown yet.
     #[serde(default)]
     pub unseen: Option<Unseen>,
+}
+
+fn mine() -> bool {
+    true
 }
 
 /// An end of work to put in front of a person.

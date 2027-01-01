@@ -10,7 +10,7 @@ use std::time::Duration;
 use stand::{Folder, Stand};
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::time::sleep;
-use vera_device::{Change, Connection, Device, Error, Listed, Listing};
+use vera_device::{Change, Connection, Device, Error, Listed, Listing, Stands};
 use vera_domain::conversation::{Message, chat_id};
 use vera_protocol::{AgentId, ConversationId, Ending, FromDevice, Unseen};
 
@@ -298,22 +298,23 @@ async fn the_list_says_which_computer_works_while_there_is_a_line() {
     online(&phone).await;
     until("it is listed", || list.of_talk(talk).is_some()).await;
     stand.working(talk, true);
-    until("the computer is said", || {
+    until("the computer at work is said", || {
         list.of_talk(talk).is_some_and(|c| {
-            c.working && c.computer.as_ref().is_some_and(|c| c.name == "Portatile")
+            c.stands == Some(Stands::Working)
+                && c.computer.as_ref().is_some_and(|c| c.name == "Portatile")
         })
     })
     .await;
     stand.working(talk, false);
     until("it rests", || {
         list.of_talk(talk)
-            .is_some_and(|c| !c.working && c.computer.is_some())
+            .is_some_and(|c| c.stands.is_none() && c.computer.is_some())
     })
     .await;
     away(&stand);
     until("nothing is known without a line", || {
         list.of_talk(talk)
-            .is_some_and(|c| c.computer.is_none() && !c.working)
+            .is_some_and(|c| c.computer.is_none() && c.stands.is_none())
     })
     .await;
 }

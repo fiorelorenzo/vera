@@ -55,8 +55,8 @@ pub struct Listed {
     pub behind: bool,
     /// The computer it was given to, as the server last said on this line.
     pub computer: Option<ListedComputer>,
-    /// Its agent is at work in it now.
-    pub working: bool,
+    /// Where the work of its agent stands, when it has one and there is something to say.
+    pub stands: Option<Stands>,
 }
 
 /// As much of a computer as a list shows.
@@ -66,6 +66,18 @@ pub struct ListedComputer {
     pub id: ComputerId,
     pub name: String,
     pub on: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Stands {
+    /// It waits for the person.
+    Asks,
+    Working,
+    Done,
+    Stopped,
+    Failed,
 }
 
 /// What the person had begun to write and not sent. It stays on the device.

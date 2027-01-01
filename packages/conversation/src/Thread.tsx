@@ -1,9 +1,10 @@
-import type { Message } from "@vera/client";
+import type { Message, Work } from "@vera/client";
 import { announce, Button, Dialog, Icon, type Look, plural, useWords, words } from "@vera/ui";
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { LinkContext } from "./Markdown";
-import { GROUP, Messages } from "./Messages";
+import { GROUP, type Marked, Messages } from "./Messages";
 import look from "./Thread.module.css";
+import { Segment, segments } from "./Work";
 
 const all = words({
 	it: {
@@ -11,7 +12,7 @@ const all = words({
 		end: "Vai alla fine",
 		fresh: plural({ one: "{n} nuovo messaggio", other: "{n} nuovi messaggi" }),
 		done: "Risposta completata",
-		stopped: "Risposta interrotta",
+		stopped: "Risposta fermata",
 		failed: "Risposta non riuscita",
 		leaving: "Aprire questo indirizzo?",
 		open: "Apri",
@@ -29,6 +30,9 @@ const all = words({
 		cancel: "Cancel",
 	},
 });
+
+/** A scroll this soon after a finger, a wheel or a key is theirs. */
+const ACTING_MS = 1000;
 
 /** Closer to the end than this is at the end: a finger rarely stops on the last dot. */
 const AT_END = 8;
@@ -78,6 +82,8 @@ export function Thread({
 	sent = 0,
 	onOpenLink,
 	onCancel,
+	work,
+	marked,
 	children,
 }: {
 	messages: readonly Message[];
@@ -88,6 +94,9 @@ export function Thread({
 	/** Opens an address the person has read and confirmed. */
 	onOpenLink(address: string): void;
 	onCancel?: ((message: Message) => void) | undefined;
+	/** What the agent did. It is drawn inside a `LiveContext`. */
+	work?: readonly Work[] | undefined;
+	marked?: Marked | undefined;
 	/** What follows the last message: what was refused, what is still to come. */
 	children?: ReactNode;
 }) {
@@ -97,6 +106,8 @@ export function Thread({
 	const stuck = useRef(true);
 	/** The last position seen: a smaller one that nothing of ours asked for is the person scrolling up. */
 	const at = useRef(0);
+	/** How tall the scrolling part was then, and the text in it. */
+	const box = useRef({ seen: 0, text: 0 });
 	const anchor = useRef<{ row: Element; offset: number }>(undefined);
 	/** How many messages there were when the person left the end, nothing while they are there. */
 	const [left, setLeft] = useState<number>();
@@ -144,14 +155,82 @@ export function Thread({
 		stuck.current = !away;
 		setLeft((was) => (away ? (was ?? count.current) : undefined));
 	}, []);
+	/** When the person last did something that scrolls. */
+	const acted = useRef(Number.NEGATIVE_INFINITY);
+	/** What changed in the text since the place was last noted. */
+	const changes = useRef<{ observer: MutationObserver; any: boolean }>(undefined);
+	useLayoutEffect(() => {
+		const observer = new MutationObserver(() => {
+			if (changes.current) changes.current.any = true;
+		});
+		changes.current = { observer, any: false };
+		if (content.current)
+			observer.observe(content.current, { subtree: true, childList: true, characterData: true, attributes: true });
+		return () => observer.disconnect();
+	}, []);
+	/**
+	 * Whether the person went up. What is on the screen also moves by itself, when the part becomes taller or something
+	 * in the text goes away for a moment, as a line of a message that gives way to another: after such a change only a
+	 * finger, a wheel or a key says that it was them.
+	 */
+	const scrolledUp = useCallback((node: HTMLElement) => {
+		if (node.scrollTop >= at.current - 1) return false;
+		if (performance.now() - acted.current < ACTING_MS) return true;
+		const changed = changes.current;
+		if (changed?.observer.takeRecords().length) changed.any = true;
+		return !changed?.any && node.clientHeight <= box.current.seen && node.scrollHeight >= box.current.text;
+	}, []);
+	const note = useCallback((node: HTMLElement) => {
+		at.current = node.scrollTop;
+		box.current = { seen: node.clientHeight, text: node.scrollHeight };
+		if (changes.current) {
+			changes.current.observer.takeRecords();
+			changes.current.any = false;
+		}
+	}, []);
+	const forCard = useRef(false);
+	/** The requests whose card has been placed once. */
+	const placed = useRef(new Set<string>());
+	useEffect(() => {
+		const node = scroller.current;
+		const reading = () => leave(true);
+		const answered = () => {
+			at.current = 0;
+			leave(false);
+		};
+		node?.addEventListener("vera-reading", reading);
+		node?.addEventListener("vera-answered", answered);
+		return () => {
+			node?.removeEventListener("vera-reading", reading);
+			node?.removeEventListener("vera-answered", answered);
+		};
+	}, [leave]);
 	/** Puts the screen back where the person had it, after anything changed its height. */
 	const hold = useCallback(() => {
 		const node = scroller.current;
 		if (!node) return;
 		// Scrolled up, and not heard of yet: theirs, not ours to undo.
-		if (stuck.current && node.scrollTop < at.current - 1 && !measure()) leave(true);
-		if (stuck.current) node.scrollTop = node.scrollHeight;
-		else {
+		if (stuck.current && scrolledUp(node) && !measure()) leave(true);
+		// The end was left for a card, not by the person: it is followed again once nothing waits.
+		if (forCard.current && !node.querySelector("[data-waiting]")) {
+			forCard.current = false;
+			leave(false);
+		}
+		if (stuck.current) {
+			node.scrollTop = node.scrollHeight;
+			// A card that has just come and does not fit is read from its top, and the end is not followed meanwhile.
+			const card = [...node.querySelectorAll<HTMLElement>("[data-waiting]")].at(-1);
+			const request = card?.dataset.request;
+			if (card && request && !placed.current.has(request)) {
+				placed.current.add(request);
+				const top = offsetOf(card, node);
+				if (top < node.scrollTop - 1) {
+					node.scrollTop = top;
+					leave(true);
+					forCard.current = true;
+				}
+			}
+		} else {
 			// Where the browser holds the place by itself it is left to it, which does not stop a finger's scrolling. It
 			// does not at the very top, where older messages arrive.
 			const mine = !CSS.supports("overflow-anchor", "auto") || node.scrollTop < 1;
@@ -161,8 +240,8 @@ export function Thread({
 			}
 			remember();
 		}
-		at.current = node.scrollTop;
-	}, [measure, remember, leave]);
+		note(node);
+	}, [measure, remember, leave, scrolledUp, note]);
 
 	const sentBefore = useRef(sent);
 	useLayoutEffect(() => {
@@ -186,12 +265,12 @@ export function Thread({
 		return later(() => {
 			// Scrolled up and not heard of yet: seen before anything changes above, or it cannot be told any more.
 			const node = scroller.current;
-			if (node && stuck.current && node.scrollTop < at.current - 1 && !measure()) leave(true);
+			if (node && stuck.current && scrolledUp(node) && !measure()) leave(true);
 			remember();
 			// Each piece costs more the more is there, so a long conversation is built in larger ones.
 			setFrom(Math.max(0, first - Math.min(4, 1 + Math.floor((groups - first) / 20))));
 		});
-	}, [first, groups, remember, measure, leave]);
+	}, [first, groups, remember, measure, leave, scrolledUp]);
 
 	// An answer that ends is told to whoever does not see the screen; each piece of it would be noise. It is found by
 	// its id: something may have been written after it.
@@ -206,6 +285,23 @@ export function Thread({
 	cancel.current = onCancel;
 	const takeBack = useCallback((message: Message) => cancel.current?.(message), []);
 
+	const by = useMemo(() => segments(work ?? []), [work]);
+	// What comes after a message that is not here yet, or no more, is not lost.
+	// Not for each piece of an answer: which ids there are changes only when messages come or go.
+	const many = messages.length;
+	const newest = messages.at(-1)?.id;
+	// biome-ignore lint/correctness/useExhaustiveDependencies: the count and the newest id stand for the list
+	const ids = useMemo(
+		() => (by.size ? new Set<string | null>(messages.map((message) => message.id)) : undefined),
+		[many, newest, by],
+	);
+	const orphans = [...by].filter(([after]) => after !== null && !ids?.has(after)).flatMap(([, items]) => items);
+	const head = first === 0 ? by.get(null) : undefined;
+
+	const act = () => {
+		acted.current = performance.now();
+	};
+
 	const fresh = left === undefined ? 0 : Math.max(0, messages.length - left);
 	return (
 		<div className={look.thread}>
@@ -217,17 +313,38 @@ export function Thread({
 				data-at-end={left === undefined || undefined}
 				// biome-ignore lint/a11y/noNoninteractiveTabindex: a part that scrolls has to be reached
 				tabIndex={0}
+				onWheel={act}
+				onTouchStart={act}
+				onTouchMove={act}
+				onKeyDown={act}
+				onPointerDown={act}
 				onScroll={() => {
 					const node = scroller.current as HTMLElement;
 					if (measure()) leave(false);
-					else if (node.scrollTop < at.current - 1) leave(true);
-					at.current = node.scrollTop;
+					else if (scrolledUp(node)) {
+						// Gone up on their own: where they are is theirs.
+						forCard.current = false;
+						leave(true);
+					}
+					// Moved away from the end without the person: back there.
+					else if (stuck.current && node.scrollTop < at.current - 1) return hold();
+					note(node);
 					remember();
 				}}
 			>
 				<div ref={content} className={look.content}>
 					<LinkContext value={ask}>
-						<Messages messages={messages} agent={agent} face={face} from={first} onCancel={onCancel && takeBack} />
+						{head && <Segment items={head} />}
+						<Messages
+							messages={messages}
+							agent={agent}
+							face={face}
+							from={first}
+							onCancel={onCancel && takeBack}
+							work={by}
+							marked={marked}
+						/>
+						{orphans.length > 0 && <Segment items={orphans} />}
 					</LinkContext>
 					{children}
 				</div>
@@ -235,6 +352,7 @@ export function Thread({
 			{left !== undefined && (
 				<Button
 					className={look.jump ?? ""}
+					data-covers=""
 					onClick={() => {
 						leave(false);
 						at.current = 0;

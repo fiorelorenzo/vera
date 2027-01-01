@@ -51,7 +51,13 @@ function make(language: Language): Formats {
 		money: (value, currency = "EUR") => {
 			let format = money.get(currency);
 			if (!format) {
-				format = new Intl.NumberFormat(locale, { style: "currency", currency, useGrouping: "always" });
+				format = new Intl.NumberFormat(locale, {
+					style: "currency",
+					currency,
+					// The sign and not the code: "$" for dollars also where they are foreign.
+					currencyDisplay: "narrowSymbol",
+					useGrouping: "always",
+				});
 				money.set(currency, format);
 			}
 			return format.format(value);
