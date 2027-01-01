@@ -30,7 +30,7 @@ serveApp();
 describe("the list", () => {
 	test("says when there is nothing, and a conversation starts at once also with no connection", async () => {
 		const page = await open({ state: { connection: "offline" } }, { width: 390 });
-		await has(page, "Nessuna conversazione");
+		await has(page, "Nessuna richiesta");
 		await has(page, "Nessuna connessione");
 		await page.type("textarea", "Preventivo per Giulia Conti");
 		await page.keyboard.down("Shift");
@@ -287,7 +287,9 @@ describe("what did not go", () => {
 			await openTalk(page, "Visita al cantiere");
 			await has(page, reason);
 			await has(page, "Sposta a venerdì");
-			const actions = await page.$$eval("main button", (all) => all.map((b) => b.textContent));
+			const actions = await page.$$eval("main button", (all) =>
+				all.map((b) => b.getAttribute("aria-label") ?? b.textContent),
+			);
 			expect(actions.includes("Modifica")).toBe(rewritable);
 			await press(page, rewritable ? "Modifica" : "Elimina", "main button");
 			await page.waitForFunction(() => !document.body.innerText.includes("Messaggio non inviato"));
@@ -438,9 +440,9 @@ describe("the shell", () => {
 		expect(await visible(phone)).toEqual([false, true]);
 		await press(phone, "Indietro");
 		await phone.waitForFunction(() => document.querySelector("h1")?.textContent === "Vera");
-		expect(await visible(phone)).toEqual([true, true]);
-		// The focus is back on the conversation that was open.
-		expect(await phone.evaluate(() => document.activeElement?.textContent)).toContain("Visita al cantiere");
+		// The list of jobs waits behind its button, and the focus is on the title of what is shown.
+		expect(await visible(phone)).toEqual([false, true]);
+		expect(await phone.evaluate(() => document.activeElement?.textContent)).toBe("Vera");
 		await phone.done();
 		const desk = await open();
 		await openTalk(desk, "Visita al cantiere");
@@ -621,9 +623,7 @@ test("only messages that reached the server are counted as sent", async () => {
 	await page.keyboard.press("Enter");
 	await page.waitForFunction(() => document.querySelectorAll('[data-how="waiting"]').length === 2);
 	await page.evaluate(() =>
-		(
-			[...document.querySelectorAll("main button")].filter((b) => b.textContent === "Annulla").at(-1) as HTMLElement
-		).click(),
+		([...document.querySelectorAll('main button[aria-label="Annulla"]')].at(-1) as HTMLElement).click(),
 	);
 	await page.waitForFunction(() => document.querySelectorAll('[data-how="waiting"]').length === 1);
 	await page.evaluate(() => {
@@ -788,6 +788,65 @@ describe("a second look", () => {
 		const page = await open();
 		expect(await page.$eval("textarea", (e) => e.placeholder)).toBe("Cosa posso fare per te?");
 		expect((await text(page)).split("Cosa posso fare per te?")).toHaveLength(1);
+		await page.done();
+	}, 30_000);
+});
+
+// ---- The frame: an agent's chat, its jobs beside it, Today.
+
+const framed = () => {
+	const agent = { id: "a1", name: "Elia", look: { colour: "coral", character: "pebble" }, space: null };
+	return world({
+		team: { agents: [agent], computers: [] },
+		conversations: [
+			{ ...talk("c2", "Sito dello studio"), agent: "a1" },
+			{ ...talk("c1", "", NOW - 90_000_000), agent: "a1", chat: true },
+		],
+	});
+};
+
+describe("the frame", () => {
+	test("opens an agent's chat from the top, lists the others as jobs, and starts a new one", async () => {
+		const page = await open({ state: framed() });
+		const jobs = () => page.$$eval("[data-list] li", (all) => all.map((row) => row.textContent));
+		expect(await jobs()).toEqual([expect.stringContaining("Sito dello studio")]);
+		await page.keyboard.down("Alt");
+		await page.keyboard.press("Digit1");
+		await page.keyboard.up("Alt");
+		await page.waitForFunction(() => document.querySelector("main")?.dataset.talk === "c1");
+		expect(await page.$eval('header [data-agent="a1"]', (e) => e.getAttribute("aria-current"))).toBe("page");
+		// A job of the same agent, from the list: Alt and N.
+		await page.keyboard.down("Alt");
+		await page.keyboard.press("KeyN");
+		await page.keyboard.up("Alt");
+		await page.waitForSelector('main textarea[placeholder="Che lavoro vuoi dare?"]');
+		await page.type("textarea", "Orari di gennaio");
+		await page.keyboard.press("Enter");
+		await page.waitForFunction(() => document.querySelector("h1")?.textContent === "Orari di gennaio");
+		expect((await calls(page, "start_with"))[0]).toMatchObject({
+			agent: "a1",
+			title: "Orari di gennaio",
+			origin: "c1",
+		});
+		await page.keyboard.down("Alt");
+		await page.keyboard.press("Digit0");
+		await page.keyboard.up("Alt");
+		await page.waitForFunction(() => document.querySelector("h1")?.textContent === "Vera");
+		await page.done();
+	}, 30_000);
+
+	test("has the chooser and the jobs behind a button on a phone, and back closes them", async () => {
+		const page = await open({ state: framed() }, { width: 390 });
+		await page.focus('header button[aria-haspopup="dialog"]');
+		await page.keyboard.press("Enter");
+		await page.waitForSelector("dialog[open]");
+		await press(page, "EliaPronto", "dialog button");
+		await page.waitForFunction(() => document.querySelector("main")?.dataset.talk === "c1");
+		await press(page, "Lavori", "header button");
+		await page.waitForFunction(() => (document.querySelector("[data-list]") as HTMLElement).offsetParent);
+		await page.goBack();
+		await page.waitForFunction(() => !(document.querySelector("[data-list]") as HTMLElement).offsetParent);
+		expect(await page.$eval("main", (e) => e.dataset.talk)).toBe("c1");
 		await page.done();
 	}, 30_000);
 });

@@ -110,7 +110,7 @@ export function ConnectionBar({
 	}, [spoken]);
 
 	if (!shown) return null;
-	const retry = { label: say.retry, onAct: () => void networkBack() };
+	const retry = { label: say.retry, icon: "renew" as const, onAct: () => void networkBack() };
 	if (shown === "offline")
 		return (
 			<Notice tone="bar" title={say.offline} action={retry}>

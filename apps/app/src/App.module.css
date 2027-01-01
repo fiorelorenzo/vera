@@ -14,11 +14,52 @@
 .header {
 	display: flex;
 	align-items: center;
+	justify-content: space-between;
 	gap: var(--space-2);
 	min-height: var(--button-tall);
-	padding: var(--space-1) var(--space-3);
+	padding: var(--space-2-5) var(--space-3) var(--space-1);
 }
-.header h1 {
+.right {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: var(--space-1-5);
+}
+.right .jobs {
+	min-height: var(--touch);
+	background: none;
+	padding-inline: var(--space-2);
+}
+.right .jobs[aria-expanded="true"] {
+	background: var(--surface);
+}
+.me {
+	display: grid;
+	place-items: center;
+	width: var(--touch);
+	height: var(--touch);
+	border: 0;
+	border-radius: var(--radius-pill);
+	background: var(--ink);
+	padding: 0;
+	font-weight: var(--weight-strong);
+	color: var(--surface);
+	cursor: pointer;
+}
+/* Notices never push the field off the screen: past a share of what is seen, they scroll. */
+.bar:not(:empty) {
+	max-height: calc(var(--visible) * 0.3);
+	overflow-y: auto;
+	padding: 0 var(--space-3) var(--space-2);
+}
+.titled {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2);
+	min-height: var(--button);
+	padding-inline: var(--space-3);
+}
+.titled h1 {
 	flex: 1;
 	min-width: 0;
 	overflow: hidden;
@@ -27,21 +68,18 @@
 	font: var(--text-body);
 	font-weight: var(--weight-strong);
 }
-/* The title starts where the headings of the list under it do. */
-.app:not([data-talk]) .header {
-	padding-inline: var(--space-5);
-}
-/* Takes the focus when a conversation opens, so that it is read: it is not something to act on. */
-.header h1:focus-visible {
+/* Takes the focus when a view opens, so that it is read: it is not something to act on. */
+.titled h1:focus-visible {
 	outline: none;
 }
-.header .new {
-	background: var(--surface);
+.close {
+	display: none;
 }
-.bar:not(:empty) {
-	padding: 0 var(--space-3) var(--space-2);
+/* On a phone settings take the screen, with their own title and way out. */
+.app[data-settings] .header {
+	display: none;
 }
-/* One column: the conversation takes the place of the list, and the field sits under the list. */
+/* One column: what is in view, and the list of jobs in its place when asked for. */
 .columns {
 	flex: 1;
 	min-height: 0;
@@ -49,31 +87,41 @@
 	flex-direction: column;
 }
 .columns > nav {
+	display: none;
+}
+.app[data-jobs] .columns > nav {
+	display: grid;
 	flex: 1;
+}
+.app[data-jobs] .columns > main > * {
+	display: none;
+}
+.app[data-jobs] .columns > main {
+	flex: none;
 }
 .stage {
 	display: flex;
+	flex: 1;
 	flex-direction: column;
 	min-height: 0;
 	min-width: 0;
 }
-.app[data-talk] .columns > nav {
-	display: none;
-}
-.app[data-talk] .stage {
+/* The field of a screen that has nothing else sits at the bottom, as in a conversation. */
+.start {
+	display: flex;
 	flex: 1;
+	flex-direction: column;
+	justify-content: flex-end;
+	min-height: 0;
 }
-.app[data-settings] .stage {
+/* Settings are one surface, a page of it at a time. */
+.sheet {
+	display: flex;
 	flex: 1;
+	flex-direction: column;
+	min-height: 0;
+	background: var(--surface);
 }
-.app:not([data-talk]) .new,
-.app:not([data-talk]):not([data-settings]) .back {
-	display: none;
-}
-.app .new {
-	display: none;
-}
-
 .choice {
 	display: flex;
 	flex-wrap: wrap;
@@ -86,36 +134,56 @@
 	place-content: center;
 }
 
-/* A conversation on a narrow screen has its title to the edge: the menu waits for the list. */
-.app[data-talk] .you {
-	display: none;
-}
-
-/* Room for both: the list on the right, as approved. A bigger text takes the room away, and it is one column again. */
+/* Room for both: the jobs on the right, as approved. A bigger text takes the room away, and it is one column again. */
 @container (min-width: 60rem) {
-	.app .header {
-		padding-top: var(--space-3-5);
+	.header {
+		padding: var(--space-3-5) var(--space-6) var(--space-1-5);
 	}
-	.app:not([data-settings]) .header .back {
+	.right .jobs {
 		display: none;
 	}
-	.app[data-talk] .you {
-		display: block;
+	.app[data-settings] .header {
+		display: flex;
 	}
-	.app .new {
-		display: inline-flex;
-	}
-	.columns {
+	.columns,
+	.app[data-jobs] .columns {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) minmax(0, var(--aside));
 		grid-template-rows: minmax(0, 1fr);
 	}
 	.columns > nav,
-	.app[data-talk] .columns > nav {
+	.app[data-jobs] .columns > nav {
 		display: grid;
 		grid-area: 1 / 2;
+		padding: var(--space-5) var(--space-6) var(--space-6) 0;
 	}
-	.stage {
+	.columns .titled,
+	.app[data-jobs] .columns .titled {
+		display: flex;
+		width: 100%;
+		max-width: calc(var(--measure) + 2 * var(--space-6));
+		margin-inline: auto;
+		padding-inline: var(--space-6);
+	}
+	.columns > main,
+	.app[data-jobs] .columns > main {
+		display: flex;
 		grid-area: 1 / 1;
+	}
+	.sheet {
+		width: min(var(--sheet-wide), 100% - 2 * var(--space-6));
+		margin: var(--space-3) auto var(--space-5);
+		overflow: hidden;
+		border-radius: var(--radius-panel);
+	}
+	.sheet .titled {
+		justify-content: space-between;
+		padding: var(--space-2) var(--space-2) 0 var(--space-5);
+	}
+	.sheet .back {
+		display: none;
+	}
+	.close {
+		display: inline-grid;
 	}
 }

@@ -46,6 +46,10 @@
 .why:empty:not([role="status"]) {
 	display: none;
 }
+/* Empty, it takes no room: not even the gap before it. */
+.why[role="status"]:empty {
+	margin-top: calc(-1 * var(--space-3));
+}
 .query {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);

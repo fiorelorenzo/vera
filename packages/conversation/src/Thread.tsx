@@ -1,5 +1,5 @@
 import type { Message, Work } from "@vera/client";
-import { announce, Button, Dialog, Icon, type Look, plural, useWords, words } from "@vera/ui";
+import { announce, Button, Dialog, IconButton, type Look, plural, useWords, words } from "@vera/ui";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { LinkContext } from "./Markdown";
 import { GROUP, type Marked, Messages } from "./Messages";
@@ -350,8 +350,13 @@ export function Thread({
 				</div>
 			</section>
 			{left !== undefined && (
-				<Button
+				<IconButton
+					icon="down"
+					label={fresh ? say.fresh(fresh) : say.end}
 					className={look.jump ?? ""}
+					// Drawn, not written: the name says it in words.
+					data-count={fresh || undefined}
+					// What is under it has not been seen.
 					data-covers=""
 					onClick={() => {
 						leave(false);
@@ -360,10 +365,7 @@ export function Thread({
 						// The button goes away with the focus: it goes to what was scrolled.
 						scroller.current?.focus({ preventScroll: true });
 					}}
-				>
-					<Icon name="chevron" />
-					{fresh ? say.fresh(fresh) : say.end}
-				</Button>
+				/>
 			)}
 			<Dialog open={address !== undefined} onClose={answered} title={say.leaving}>
 				<p className={look.address}>{address}</p>

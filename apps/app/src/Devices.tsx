@@ -14,7 +14,20 @@ import {
 	type Unfinished,
 	watchTeam,
 } from "@vera/client";
-import { announce, Button, Dialog, List, Notice, plural, Row, useFormats, useWords, words } from "@vera/ui";
+import {
+	announce,
+	Button,
+	Dialog,
+	Icon,
+	IconButton,
+	List,
+	Notice,
+	plural,
+	Row,
+	useFormats,
+	useWords,
+	words,
+} from "@vera/ui";
 import { useCallback, useEffect, useState } from "react";
 import look from "./Devices.module.css";
 import { failureOf, failures } from "./failures";
@@ -33,6 +46,7 @@ const all = words({
 		leaveOne: "Esci da questo dispositivo",
 		out: "Scollega",
 		others: "Scollega tutti gli altri",
+		othersShort: "Tutti gli altri",
 		outTitle: "Scollegare il dispositivo?",
 		outMore: "Il suo accesso finisce subito. Potrà rientrare solo accedendo di nuovo.",
 		othersTitle: "Scollegare tutti gli altri?",
@@ -91,6 +105,7 @@ const all = words({
 		leaveOne: "Sign out of this device",
 		out: "Sign out",
 		others: "Sign out all others",
+		othersShort: "All others",
 		outTitle: "Sign out that device?",
 		outMore: "Its access ends at once. It can come back only by signing in again.",
 		othersTitle: "Sign out all others?",
@@ -241,14 +256,19 @@ export function Devices({ list, drafts, standing }: { list: Listing; drafts: num
 	return (
 		<div className={look.devices}>
 			{question && (
-				<section className={look.question} aria-labelledby="decide">
+				<section key={question.computer} className={look.question} aria-labelledby="decide">
 					<h3 id="decide">{say.computerTitle}</h3>
 					<p>{say.computerFrom}</p>
 					<p className={look.name}>{question.name}</p>
 					<p>{say.computerMore}</p>
 					<div className={look.choice}>
-						<Button onClick={() => void giveUp(question)}>{say.computerKeep}</Button>
-						<Button kind="main" onClick={() => void removeComputer(question.computer, question.name).then(removed)}>
+						<Button onClick={(event) => event.detail < 2 && void giveUp(question)}>{say.computerKeep}</Button>
+						<Button
+							kind="main"
+							onClick={(event) =>
+								event.detail < 2 && void removeComputer(question.computer, question.name).then(removed)
+							}
+						>
 							{say.computerRemove}
 						</Button>
 					</div>
@@ -258,7 +278,7 @@ export function Devices({ list, drafts, standing }: { list: Listing; drafts: num
 				<Undone key={key(pending)} pending={pending} then={load} />
 			))}
 			{failed && (
-				<Notice tone="warning" action={{ label: say.retry, onAct: load }}>
+				<Notice tone="warning" action={{ label: say.retry, icon: "renew", onAct: load }}>
 					{said[failed]}
 				</Notice>
 			)}
@@ -269,15 +289,19 @@ export function Devices({ list, drafts, standing }: { list: Listing; drafts: num
 						{devices.map((device) => (
 							<Row
 								key={device.id}
+								leading={
+									<span className={look.kind}>
+										<Icon name={device.kind === "phone" ? "phone" : "laptop"} />
+									</span>
+								}
 								title={device.name}
 								detail={detail(device)}
 								trailing={
-									<Button
-										aria-label={device.current ? say.leaveOne : `${say.out} ${device.name}`}
+									<IconButton
+										icon={device.current ? "leave" : "unlink"}
+										label={device.current ? say.leaveOne : `${say.out} ${device.name}`}
 										onClick={() => setConfirm(device.current ? { what: "this" } : { what: "one", device })}
-									>
-										{device.current ? say.leave : say.out}
-									</Button>
+									/>
 								}
 							/>
 						))}
@@ -286,7 +310,12 @@ export function Devices({ list, drafts, standing }: { list: Listing; drafts: num
 			)}
 			{/* Without the list, this device can still be left: offline, or with the server gone. */}
 			{!devices && failed && <Button onClick={() => setConfirm({ what: "this" })}>{say.leaveOne}</Button>}
-			{others.length > 1 && <Button onClick={() => setConfirm({ what: "others" })}>{say.others}</Button>}
+			{others.length > 1 && (
+				<Button aria-label={say.others} tip={say.others} onClick={() => setConfirm({ what: "others" })}>
+					<Icon name="unlink" />
+					{say.othersShort}
+				</Button>
+			)}
 			{computers.length > 0 && (
 				<section className={look.computers} aria-labelledby="computers">
 					<h3 id="computers">{say.computers}</h3>
@@ -295,6 +324,11 @@ export function Devices({ list, drafts, standing }: { list: Listing; drafts: num
 							{computers.map((computer) => (
 								<Row
 									key={computer.id}
+									leading={
+										<span className={look.kind}>
+											<Icon name="laptop" />
+										</span>
+									}
 									title={computer.name}
 									detail={
 										computer.on
@@ -304,12 +338,11 @@ export function Devices({ list, drafts, standing }: { list: Listing; drafts: num
 												: `${say.off} ${format.dateTime(computer.since)}`
 									}
 									trailing={
-										<Button
-											aria-label={`${say.remove} ${computer.name}`}
+										<IconButton
+											icon="trash"
+											label={`${say.remove} ${computer.name}`}
 											onClick={() => setConfirm({ what: "computer", computer })}
-										>
-											{say.remove}
-										</Button>
+										/>
 									}
 								>
 									{wrong(computer).map((sentence) => (

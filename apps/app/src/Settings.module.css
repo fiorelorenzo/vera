@@ -24,8 +24,11 @@
 	list-style: none;
 }
 .pages button {
+	display: flex;
+	align-items: center;
+	gap: var(--space-3);
 	width: 100%;
-	min-height: var(--button-tall);
+	min-height: var(--button);
 	border: 0;
 	border-radius: var(--radius-button);
 	background: none;
@@ -68,7 +71,7 @@
 
 @container (min-width: 60rem) {
 	.settings {
-		grid-template-columns: minmax(0, var(--aside)) minmax(0, 1fr);
+		grid-template-columns: minmax(0, var(--pages)) minmax(0, 1fr);
 	}
 	.settings:not([data-page]) .page,
 	.settings[data-page] .pages {

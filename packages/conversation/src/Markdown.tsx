@@ -1,4 +1,4 @@
-import { announce, Button, useWords, words } from "@vera/ui";
+import { announce, IconButton, useWords, words } from "@vera/ui";
 import { marked, type Token, type Tokens } from "marked";
 import { createContext, type MouseEvent, memo, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import look from "./Markdown.module.css";
@@ -199,11 +199,7 @@ function Copy({ text }: { text: string }) {
 			},
 			() => announce(say.copyFailed),
 		);
-	return (
-		<Button kind="quiet" onClick={copy}>
-			{copied ? say.copied : say.copy}
-		</Button>
-	);
+	return <IconButton icon={copied ? "check" : "copy"} label={copied ? say.copied : say.copy} onClick={copy} />;
 }
 
 /** A text too much to format: as it was written, with a way to take it elsewhere. */
