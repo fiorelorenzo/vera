@@ -12,6 +12,7 @@
 	},
 	"dependencies": {
 		"@fontsource-variable/instrument-sans": "6.0.1",
+		"@vera/client": "workspace:*",
 		"react": "catalog:"
 	},
 	"devDependencies": {

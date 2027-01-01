@@ -205,16 +205,15 @@ impl Database {
         };
         let mut order = None;
         if let Some(say) = queued {
+            // Also when it has left: asked for again, as after a lost line, it is said and not queued.
+            sqlx::query("update command set what = $3 where conversation_id = $1 and id = $2")
+                .bind(conversation.0)
+                .bind(message.0)
+                .bind(json(&say)?)
+                .execute(&mut *tx)
+                .await?;
             if words.sent {
                 order = Some(Order::SendNow { message });
-            } else {
-                // It has not left: it leaves as said.
-                sqlx::query("update command set what = $3 where conversation_id = $1 and id = $2")
-                    .bind(conversation.0)
-                    .bind(message.0)
-                    .bind(json(&say)?)
-                    .execute(&mut *tx)
-                    .await?;
             }
             let pending = What::Pending {
                 message,

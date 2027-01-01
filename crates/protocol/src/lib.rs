@@ -792,6 +792,10 @@ mod tests {
         );
         let agent = serde_json::json!({ "id": AgentId::new(), "name": "Elia", "space": null,
             "look": { "colour": "ultraviolet", "shape": "circle", "eyes": "two" } });
-        assert!(serde_json::from_value::<Agent>(agent).is_ok());
+        let agent = serde_json::from_value::<Agent>(agent).unwrap();
+        assert_eq!(agent.look, Look::of(agent.id));
+        // The same id, the same face; ids that end differently, different ones.
+        let [first, second] = [1, 2].map(|last| Look::of(AgentId(Uuid::from_u128(last))));
+        assert_ne!(first, second);
     }
 }

@@ -25,7 +25,7 @@ use tokio::{
     time,
 };
 use vera_protocol::{
-    Colour, ConversationId, Eyes, Fault, Look, Mark, Notice, Reach, Shape, SpaceKind, What,
+    Character, Colour, ConversationId, Fault, Figure, Look, Notice, Reach, SpaceKind, What,
 };
 use world::{Person, World, drain};
 
@@ -1016,11 +1016,10 @@ async fn a_job_whose_account_cannot_answer_says_so_in_its_conversation() {
     let db = &world.t.db;
     let look = Look {
         colour: Colour::Coral,
-        shape: Shape::Circle,
-        mark: Mark::Eyes(Eyes::Two),
+        figure: Figure::Character(Character::Pebble),
     };
     let agent = db
-        .add_agent(sara.account, "Elia", &look, None)
+        .add_agent(sara.account, "Elia", Some(&look), None)
         .await
         .unwrap();
     let spaces = db.spaces(sara.account).await.unwrap();

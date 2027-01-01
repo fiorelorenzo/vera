@@ -2,7 +2,7 @@
 
 use crate::{
     Database, Error, Result,
-    conversations::{append, hold, json, parsed},
+    conversations::{append, hold, json, looked},
     requests::in_order,
     runner::{close_work, ended},
     secret,
@@ -25,7 +25,7 @@ impl Database {
         &self,
         me: AccountId,
         name: &str,
-        look: &Look,
+        look: Option<&Look>,
         space: Option<SpaceId>,
     ) -> Result<AgentId> {
         let name = named(name)?;
@@ -37,7 +37,7 @@ impl Database {
         )
         .bind(id.0)
         .bind(name)
-        .bind(json(look)?)
+        .bind(json(&look.cloned().unwrap_or_else(|| Look::of(id)))?)
         .bind(space.map(|space| space.0))
         .execute(&mut *tx)
         .await?;
@@ -102,16 +102,15 @@ impl Database {
         )
         .fetch_all(&mut *tx)
         .await?;
-        rows.into_iter()
-            .map(|(id, name, look, space)| {
-                Ok(Agent {
-                    id: AgentId(id),
-                    name,
-                    look: parsed(&look)?,
-                    space: space.map(SpaceId),
-                })
+        Ok(rows
+            .into_iter()
+            .map(|(id, name, look, space)| Agent {
+                id: AgentId(id),
+                name,
+                look: looked(&look, AgentId(id)),
+                space: space.map(SpaceId),
             })
-            .collect()
+            .collect())
     }
 
     /// The account of this address, for whoever administers the server.

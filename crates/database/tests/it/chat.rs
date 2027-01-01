@@ -6,8 +6,8 @@ use std::{path::Path, str::FromStr};
 use vera_database::{Database, Error, StartWith};
 use vera_domain::conversation::chat_id;
 use vera_protocol::{
-    AccountId, AgentId, Colour, ConversationId, Ending, Eyes, Look, Mark, MessageId, Reach,
-    Refusal, Role, Shape, SpaceId, SpaceKind, Summary, Unseen, What, runner::Report,
+    AccountId, AgentId, Character, Colour, ConversationId, Ending, Figure, Look, MessageId, Reach,
+    Refusal, Role, SpaceId, SpaceKind, Summary, Unseen, What, runner::Report,
 };
 
 struct Story {
@@ -25,8 +25,7 @@ struct Story {
 fn look() -> Look {
     Look {
         colour: Colour::Blue,
-        shape: Shape::Circle,
-        mark: Mark::Eyes(Eyes::Two),
+        figure: Figure::Character(Character::Pebble),
     }
 }
 
@@ -46,9 +45,12 @@ async fn story(db: &Database) -> Story {
     let north = db.make_team(luca, "Studio Nord").await.unwrap();
     db.join(north, sara, Role::Member).await.unwrap();
     db.join(north, giulia, Role::Guest).await.unwrap();
-    let elia = db.add_agent(luca, "Elia", &look(), None).await.unwrap();
+    let elia = db
+        .add_agent(luca, "Elia", Some(&look()), None)
+        .await
+        .unwrap();
     let mattia = db
-        .add_agent(luca, "Mattia", &look(), Some(north))
+        .add_agent(luca, "Mattia", Some(&look()), Some(north))
         .await
         .unwrap();
     Story {
@@ -116,7 +118,7 @@ async fn two_devices_that_start_the_chat_at_once_end_with_one() {
     // Many agents, each a new race of the same two devices.
     for round in 0..25 {
         let agent =
-            t.db.add_agent(s.luca, &format!("Agente {round}"), &look(), None)
+            t.db.add_agent(s.luca, &format!("Agente {round}"), Some(&look()), None)
                 .await
                 .unwrap();
         let id = chat_id(s.luca, agent);

@@ -22,9 +22,10 @@ use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use vera_device::{Config, Dialing, Key, Network, Stream};
 use vera_domain::conversation::{Conversation, Message};
 use vera_protocol::{
-    AccountId, Agent, AgentId, Asked, Author, Colour, Computer, ComputerId, ConversationId, Ending,
-    Event, Eyes, FromDevice, Look, Mark, MessageId, Now, Piece, Progress, Reach, Refusal, Role,
-    Shape, Space, SpaceId, SpaceKind, Summary, TOO_MANY_CONNECTIONS, ToDevice, Unseen, What,
+    AccountId, Agent, AgentId, Asked, Author, Character, Colour, Computer, ComputerId,
+    ConversationId, Ending, Event, Figure, FromDevice, Look, MessageId, Now, Piece, Progress,
+    Reach, Refusal, Role, Space, SpaceId, SpaceKind, Summary, TOO_MANY_CONNECTIONS, ToDevice,
+    Unseen, What,
 };
 
 pub const TOKEN: &str = "a-token-for-tests";
@@ -254,8 +255,7 @@ impl Stand {
             name: "Mattia".into(),
             look: Look {
                 colour: Colour::Blue,
-                shape: Shape::Circle,
-                mark: Mark::Eyes(Eyes::Two),
+                figure: Figure::Character(Character::Pebble),
             },
             space: Some(space),
         });

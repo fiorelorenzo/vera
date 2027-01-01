@@ -145,7 +145,7 @@ const NO_STATE: WorkState = {
 };
 
 /** An agent that is no longer in the team. */
-const NOBODY: Agent["look"] = { colour: "sand", shape: "circle", eyes: "two" };
+const NOBODY: Agent["look"] = { colour: "sand", character: "pebble" };
 
 /** Ctrl and the full stop, or Command on a Mac, as the systems stop what runs. */
 const STOP_KEYS = "Control+. Meta+.";

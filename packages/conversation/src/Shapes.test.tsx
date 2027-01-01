@@ -35,7 +35,7 @@ test.each(shapes)("$name", async (shape) => {
 			stopRunning: async () => {},
 		},
 		agent: "Elia",
-		look: { colour: "coral", shape: "leaf", eyes: "two" },
+		look: { colour: "coral", character: "owl" },
 		offline: false,
 		computer: "Portatile",
 		sending: new Set(),
