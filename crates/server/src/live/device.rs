@@ -157,6 +157,11 @@ fn asked(request: &FromDevice) -> Asked {
             conversation,
             action,
             ..
+        }
+        | FromDevice::SetMode {
+            conversation,
+            action,
+            ..
         } => Asked::Action {
             conversation,
             action,
@@ -561,7 +566,8 @@ impl Device {
             | FromDevice::Decide { .. }
             | FromDevice::Answer { .. }
             | FromDevice::Dismiss { .. }
-            | FromDevice::StopRunning { .. }) => {
+            | FromDevice::StopRunning { .. }
+            | FromDevice::SetMode { .. }) => {
                 let Asked::Action {
                     conversation,
                     action: id,
@@ -825,6 +831,10 @@ async fn act(db: &Database, session: Session, request: FromDevice) -> Result<(),
             action,
             running,
         } => db.stop_running(me, conversation, action, &running).await,
+        // Asked again it changes nothing, so nothing is kept of the action.
+        FromDevice::SetMode {
+            conversation, mode, ..
+        } => db.set_mode(me, conversation, mode).await,
         // Only actions come here.
         _ => Ok(()),
     }

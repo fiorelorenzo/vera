@@ -5,6 +5,7 @@ import type { ConversationId } from "./generated/ConversationId";
 import type { Decision } from "./generated/Decision";
 import type { Detail } from "./generated/Detail";
 import type { MessageId } from "./generated/MessageId";
+import type { Mode } from "./generated/Mode";
 import type { Reach } from "./generated/Reach";
 import type { Reply } from "./generated/Reply";
 import type { RequestId } from "./generated/RequestId";
@@ -34,6 +35,9 @@ export type { How } from "./generated/How";
 export type { Look } from "./generated/Look";
 export type { Mark } from "./generated/Mark";
 export type { Missing } from "./generated/Missing";
+export type { Mode } from "./generated/Mode";
+export type { Grounds } from "./generated/Grounds";
+export type { Leaving } from "./generated/Leaving";
 export type { Now } from "./generated/Now";
 export type { Paid } from "./generated/Paid";
 export type { Pending } from "./generated/Pending";
@@ -114,6 +118,9 @@ export const answer = (conversation: ConversationId, request: RequestId, answers
 /** Leaves a question without an answer. */
 export const dismissQuestion = (conversation: ConversationId, request: RequestId) =>
 	invoke<void>("dismiss_question", { conversation, request });
+
+/** Changes how much the agent of a conversation does before it asks, from its next call. */
+export const setMode = (conversation: ConversationId, mode: Mode) => invoke<void>("set_mode", { conversation, mode });
 
 /** Stops one thing that runs behind. */
 export const stopRunning = (conversation: ConversationId, running: string) =>

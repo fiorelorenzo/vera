@@ -11,8 +11,8 @@ use uuid::Uuid;
 use vera_domain::conversation::{Conversation, Message, Outcome, State, breaks, fresh, place};
 use vera_protocol::{
     AccountId, ActionId, AgentId, Asked, Author, ConversationId, Event, FromDevice,
-    LONGEST_MESSAGE, LONGEST_TITLE, MessageId, Now, Piece, Reach, Refusal, Space, SpaceId, Summary,
-    ToDevice, VERSION, What,
+    LONGEST_MESSAGE, LONGEST_TITLE, MessageId, Mode, Now, Piece, Reach, Refusal, Space, SpaceId,
+    Summary, ToDevice, VERSION, What,
 };
 
 use crate::Error;
@@ -424,6 +424,8 @@ impl Engine {
             last: 0,
             at,
             agent,
+            // What the server gives it is not known until it has it.
+            mode: Mode::default(),
         };
         let item = Item {
             send: FromDevice::Start {

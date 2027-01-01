@@ -370,6 +370,7 @@ struct SummaryRow {
     opened: bool,
     role: String,
     agent_id: Option<Uuid>,
+    mode: String,
 }
 
 impl SummaryRow {
@@ -393,6 +394,7 @@ impl SummaryRow {
             last: self.last,
             at: self.at_ms,
             agent: self.agent_id.map(AgentId),
+            mode: crate::permissions::mode(&self.mode)?,
         }))
     }
 }
@@ -402,7 +404,8 @@ macro_rules! summaries {
         concat!(
             "select c.id, c.space_id, c.title, c.reach, c.last, (extract(epoch from c.at) * 1000)::bigint as at_ms,
                  coalesce(c.author_id = me(), false) as author,
-                 case when m.role = 'guest' then opened_to_me(c.id) else false end as opened, m.role, c.agent_id
+                 case when m.role = 'guest' then opened_to_me(c.id) else false end as opened, m.role, c.agent_id,
+                 c.mode
              from conversation c join membership m on m.space_id = c.space_id and m.account_id = me() ",
             $rest
         )

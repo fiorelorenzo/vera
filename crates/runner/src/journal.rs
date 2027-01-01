@@ -10,9 +10,15 @@ use std::{
 };
 use uuid::Uuid;
 use vera_omp::{Note, Saved};
+use vera_protocol::Grounds;
 
 /// How many ids of words are remembered, to take the same words once.
 const REMEMBERED: usize = 1000;
+/// How many of the person's messages are kept for [`crate::permission`], and how much of each in bytes.
+const WRITTEN: usize = 50;
+const LONGEST_WRITTEN: usize = 4096;
+/// How many calls the person was asked about are remembered.
+const CALLS: usize = 100;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Journal {
@@ -42,6 +48,16 @@ pub(crate) struct Journal {
     /// A call or a question waits for the person, and nothing of it has happened.
     #[serde(default)]
     pub waiting: bool,
+    /// What the person wrote, the latest last: their words as auto takes them, from here and never from what the job
+    /// saved, which it can write.
+    #[serde(default)]
+    pub person: VecDeque<String>,
+    /// The calls, by their print, the person said no to.
+    #[serde(default)]
+    pub refused: VecDeque<String>,
+    /// The calls asked of the person and not answered yet, with why.
+    #[serde(default)]
+    pub asking: VecDeque<(String, Grounds)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -70,6 +86,47 @@ impl Journal {
             stopped: false,
             given: VecDeque::new(),
             waiting: false,
+            person: VecDeque::new(),
+            refused: VecDeque::new(),
+            asking: VecDeque::new(),
+        }
+    }
+
+    /// Words of the person, as auto takes them.
+    pub(crate) fn wrote(&mut self, text: &str) {
+        let mut end = LONGEST_WRITTEN.min(text.len());
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        if self.person.len() == WRITTEN {
+            self.person.pop_front();
+        }
+        self.person.push_back(text[..end].to_owned());
+    }
+
+    /// Words that were never read are not the person's words to auto.
+    fn unwrote(&mut self, text: &str) {
+        let said = |kept: &String| text.starts_with(kept.as_str());
+        if let Some(at) = self.person.iter().rposition(said) {
+            self.person.remove(at);
+        }
+    }
+
+    pub(crate) fn asked(&mut self, print: String, why: Grounds) {
+        if self.asking.len() == CALLS {
+            self.asking.pop_front();
+        }
+        self.asking.push_back((print, why));
+    }
+
+    pub(crate) fn answered(&mut self, print: &str, allowed: bool) {
+        self.asking.retain(|(asked, _)| asked != print);
+        self.refused.retain(|refused| refused != print);
+        if !allowed {
+            if self.refused.len() == CALLS {
+                self.refused.pop_front();
+            }
+            self.refused.push_back(print.to_owned());
         }
     }
 
@@ -83,6 +140,7 @@ impl Journal {
         let held = saved.words.iter().filter(|w| *w == text).count();
         let earlier = self.pending.iter().filter(|w| w.text == text);
         let before = told_by(held, earlier.map(|w| w.before));
+        self.wrote(text);
         self.pending.push(Words {
             text: text.to_owned(),
             before,
@@ -119,6 +177,9 @@ impl Journal {
         if saved.is_none() {
             return;
         }
+        for words in pending.iter().filter(|words| !words.heard) {
+            self.unwrote(&words.text);
+        }
         self.given.retain(|given| {
             !pending
                 .iter()
@@ -143,6 +204,7 @@ impl Journal {
     /// One of the same words leaves without being saved: those after it are now told by one copy fewer.
     fn remove(&mut self, at: usize) {
         let gone = self.pending.remove(at);
+        self.unwrote(&gone.text);
         for words in &mut self.pending {
             if words.text == gone.text && words.before > gone.before {
                 words.before -= 1;

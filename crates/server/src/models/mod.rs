@@ -10,6 +10,8 @@ mod route;
 mod service;
 mod signin;
 
+pub(crate) use api::offered;
+
 pub use job::Listed;
 
 use crate::{

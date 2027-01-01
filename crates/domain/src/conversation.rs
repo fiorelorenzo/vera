@@ -9,8 +9,8 @@ use std::collections::hash_map::Entry;
 use serde::Serialize;
 use ts_rs::TS;
 use vera_protocol::{
-    AccountId, Ask, Author, Ending, Event, HelperState, How, Later, MessageId, Notice, Paid, Piece,
-    RequestId, Running, Usage, What, Where,
+    AccountId, Ask, Author, Ending, Event, Grounds, HelperState, How, Later, MessageId, Mode,
+    Notice, Paid, Piece, RequestId, Running, Usage, What, Where,
 };
 
 /// What the page draws.
@@ -81,6 +81,22 @@ pub enum Did {
         closed: Option<Closed>,
     },
     Stop {
+        by: AccountId,
+    },
+    /// In auto or yolo, one call was let through or asked about: shown when the person wants to see it.
+    Judged {
+        tool: String,
+        input: String,
+        asked: bool,
+        grounds: Grounds,
+        #[ts(type = "number")]
+        ms: u64,
+        model: Option<String>,
+        #[ts(type = "number")]
+        cost_micros: u64,
+    },
+    Mode {
+        mode: Mode,
         by: AccountId,
     },
     Turn {
@@ -368,6 +384,29 @@ impl Conversation {
             }),
             What::Behind { running } => self.behind = running,
             What::Stop { by } => self.did(None, event.n, at, Did::Stop { by }),
+            What::Judged {
+                tool,
+                input,
+                asked,
+                grounds,
+                ms,
+                model,
+                cost_micros,
+            } => self.did(
+                None,
+                event.n,
+                at,
+                Did::Judged {
+                    tool,
+                    input,
+                    asked,
+                    grounds,
+                    ms,
+                    model,
+                    cost_micros,
+                },
+            ),
+            What::Mode { mode, by } => self.did(None, event.n, at, Did::Mode { mode, by }),
             What::Turn {
                 ending,
                 error,
@@ -562,6 +601,7 @@ mod tests {
             for_session: false,
             reaches: Vec::new(),
             cut: None,
+            why: None,
         };
         happen(&mut talk, What::Asked { request, ask });
         assert_eq!(talk.work()[0].after, Some(message));

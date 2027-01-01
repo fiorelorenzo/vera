@@ -167,6 +167,7 @@ async fn story() -> Story {
         for_session: false,
         reaches: Vec::new(),
         cut: None,
+        why: None,
     };
     fake.send(&FromRunner::Report {
         conversation: talk,
@@ -570,6 +571,7 @@ async fn a_yes_is_for_the_input_of_its_own_permission() {
             for_session: false,
             reaches: Vec::new(),
             cut: Some(hash(input)),
+            why: None,
         };
         s.fake
             .send(&FromRunner::Report {

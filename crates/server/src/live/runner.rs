@@ -322,8 +322,27 @@ impl Link {
                 from, conversation, ..
             } if from == mine => self.send(&ToRunner::Lost { conversation }).await,
             Note::Computer { computer, .. } if computer == mine => self.still_mine().await,
+            Note::Mode {
+                computer,
+                conversation,
+            } if computer == mine => self.permit(Some(conversation)).await,
+            Note::Judge { account } if account == self.runner.account => self.permit(None).await,
             _ => Ok(()),
         }
+    }
+
+    /// Says the mode of one conversation, or of all, as it is now: it holds from the next call.
+    async fn permit(&mut self, conversation: Option<ConversationId>) -> Result<(), End> {
+        let holds = turn!(self, self.db.held(self.runner, conversation))?;
+        for hold in holds {
+            let news = ToRunner::Permissions {
+                conversation: hold.conversation,
+                lease: hold.lease,
+                permissions: hold.permissions,
+            };
+            self.send(&news).await?;
+        }
+        Ok(())
     }
 
     /// Puts on each hold the accounts its job runs on, with a token of its own when something is to be said.

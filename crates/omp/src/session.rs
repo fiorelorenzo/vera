@@ -1,8 +1,9 @@
 //! One conversation in one omp process, with the home, the settings and the extension of the product.
 
 use crate::{
-    Answer, Approval, Asked, Choice, Decision, Ending, Error, Event, Helper, HelperState, Note,
-    Notice, Outside, Paid, Permission, Question, Running, Step, Turn, Usage, process, project,
+    Answer, Approval, Asked, Choice, Decision, Ending, Error, Event, Facts, Gate, Helper,
+    HelperState, Note, Notice, Paid, Permission, Question, Running, Step, Turn, Usage, process,
+    project,
     rpc::{Inbox, Limits, Rpc, Said},
     words::{joined, unjoined},
 };
@@ -63,6 +64,7 @@ pub const SETTINGS: &str = r#"{
 const NEEDED: &str = r#"{
   "dev": { "autoqa": false },
   "edit": { "mode": "sloppy", "modelVariants": null },
+  "extensionHandlers": { "toolCallTimeoutMs": 2147000000 },
   "launch": { "enabled": false },
   "gitlab": { "enabled": false },
   "lsp": { "enabled": false, "shared": false },
@@ -103,9 +105,9 @@ const KEPT: &[&str] = &[
     "TMP",
 ];
 
-/// Tools that only look, and the ones that change files. A helper gets the ones the job may use without asking.
-const LOOKING: &[&str] = &["read", "glob", "grep", "ast_grep", "web_search", "wait"];
-const EDITING: &[&str] = &["edit", "write", "ast_edit"];
+/// Tools that only look, and the ones that change files.
+pub const LOOKING: &[&str] = &["read", "glob", "grep", "ast_grep", "web_search", "wait"];
+pub const EDITING: &[&str] = &["edit", "write", "ast_edit"];
 /// No job has these: their arguments cannot be tried on a real session, and what cannot be tried is not let near the
 /// data of the product. The extension says so to a job that asks for one.
 const WITHHELD: &[&str] = &["gitlab", "lsp", "memory_edit"];
@@ -155,10 +157,10 @@ pub struct Setup {
     pub walled: bool,
 }
 
-/// A running omp with one conversation open. Dropping it ends the process.
-/// The name of the question by which the extension asks for a way outside the job.
-const OUTSIDE: &str = "vera:outside";
+/// The name of the question by which the extension asks for a call to be decided.
+const GATE: &str = "vera:gate";
 
+/// A running omp with one conversation open. Dropping it ends the process.
 pub struct Session {
     rpc: Arc<Rpc>,
     shared: Arc<Shared>,
@@ -174,8 +176,6 @@ struct Shared {
     permissions: Mutex<HashMap<String, Option<String>>>,
     /// Without a wall no answer covers more than the call it was given for.
     walled: bool,
-    /// The questions that ask for a way outside the job, waiting: they are answered as permissions.
-    outside: Mutex<HashSet<String>>,
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -297,20 +297,18 @@ impl Session {
             .collect())
     }
 
+    /// Lets a call of a [`Gate`] run, or not.
+    pub fn pass(&self, id: &str, allowed: bool) -> Result<(), Error> {
+        let chosen = if allowed { "Allow" } else { "Deny" };
+        let answer = Answer {
+            id: GATE.to_owned(),
+            chosen: vec![chosen.to_owned()],
+            other: None,
+        };
+        self.answer(id, vec![answer])
+    }
+
     pub fn decide(&self, id: &str, decision: Decision) -> Result<(), Error> {
-        if locked(&self.shared.outside).remove(id) {
-            // Never for longer than the call that asked.
-            let chosen = match decision {
-                Decision::Deny => "Deny",
-                Decision::Allow | Decision::AllowForSession => "Allow",
-            };
-            let answer = Answer {
-                id: OUTSIDE.to_owned(),
-                chosen: vec![chosen.to_owned()],
-                other: None,
-            };
-            return self.answer(id, vec![answer]);
-        }
         let for_session = locked(&self.shared.permissions).remove(id).flatten();
         let value = match decision {
             Decision::Allow => "Approve".to_owned(),
@@ -494,17 +492,11 @@ fn tools(setup: &Setup) -> (Vec<String>, Vec<String>) {
     if tools.iter().any(|t| t == "ast_edit") {
         tools.extend(PREVIEWS.iter().map(|t| (*t).to_owned()));
     }
-    let free: fn(&str, Approval) -> bool = |tool, approval| {
-        approval == Approval::Never
-            || LOOKING.contains(&tool)
-            || (approval == Approval::Commands
-                && (EDITING.contains(&tool) || PREVIEWS.contains(&tool)))
-    };
-    // Nobody answers a helper, so it has only the tools the job may use without asking. Which calls of them are free
-    // omp judges by their input, see the extension. Questions are the job's.
+    // Each call of a helper is decided, see the extension. Questions are the job's, and so is starting helpers unless
+    // it asks nothing.
     let mut helpers: Vec<String> = tools
         .iter()
-        .filter(|t| *t != "ask" && free(t, setup.approval))
+        .filter(|t| *t != "ask" && (*t != "task" || setup.approval == Approval::Never))
         .cloned()
         .collect();
     helpers.push("yield".into());
@@ -928,6 +920,7 @@ impl Listener {
                     step: tool_call_id,
                     call: unjoined(&title),
                     for_session: for_session.is_some(),
+                    why: None,
                 };
                 locked(&self.shared.permissions).insert(id, for_session);
                 self.tell(Event::Permission(permission)).await;
@@ -935,24 +928,16 @@ impl Listener {
             }
             // Ours, not the agent's: the extension keeps the name to itself.
             ExtensionUiRequest::Ask(ask)
-                if ask.questions.len() == 1 && ask.questions[0].id == OUTSIDE =>
+                if ask.questions.len() == 1 && ask.questions[0].id == GATE =>
             {
-                #[derive(serde::Deserialize)]
-                struct Reaching {
-                    tool: String,
-                    reaches: Vec<String>,
-                }
-                match serde_json::from_str::<Reaching>(&ask.questions[0].question) {
-                    Ok(Reaching { tool, reaches }) => {
-                        locked(&self.shared.outside).insert(ask.id.clone());
-                        self.tell(Event::Outside(Outside {
-                            id: ask.id,
-                            tool,
-                            reaches,
-                        }))
-                        .await;
+                match serde_json::from_str::<Facts>(&ask.questions[0].question) {
+                    Ok(mut facts) => {
+                        // The extension joins what the agent writes to a helper, after this.
+                        unjoin_all(&mut facts.input);
+                        self.tell(Event::Gate(Gate { id: ask.id, facts })).await;
                         Ok(())
                     }
+                    // A call that cannot be read is not run.
                     Err(_) => dismiss(&self.rpc, ask.id),
                 }
             }
@@ -985,7 +970,6 @@ impl Listener {
             }
             ExtensionUiRequest::Cancel(cancel) => {
                 locked(&self.shared.permissions).remove(&cancel.target_id);
-                locked(&self.shared.outside).remove(&cancel.target_id);
                 self.tell(Event::Withdrawn(cancel.target_id)).await;
                 Ok(())
             }

@@ -1,0 +1,441 @@
+//! What is done with each call before it runs, by the mode of its conversation at that moment: asked of the person as
+//! [`Mode::Ask`] does, let through in yolo, or in auto decided by [`crate::permission`]. Whatever auto or yolo decide
+//! is said as [`Event::Judged`].
+
+use super::{Conversation, Engine, Error, locked};
+use crate::{
+    Job,
+    link::consent::plain,
+    permission::{self, Context, Facts, LOOK_WITHIN, Look, Verdict, Written},
+    wall::Place,
+};
+use std::{
+    collections::{HashMap, HashSet, VecDeque},
+    sync::{Arc, Weak},
+    time::Instant,
+};
+use tokio::sync::mpsc::UnboundedSender;
+use vera_omp::{
+    Approval, Decision, EDITING, Event, Gate, Judged, LOOKING, Outside, Permission, Session, Step,
+};
+use vera_protocol::{Grounds, Mode, Permissions};
+
+/// How many texts the agent wrote are kept to be shown with a call that may run them, and how much of each.
+const WRITTEN: usize = 40;
+const LONGEST_WRITTEN: usize = 8 * 1024;
+/// The longest summary of a call in the record, in bytes.
+const SUMMARY: usize = 400;
+
+/// What a running process gives its gates.
+pub(super) struct Gated {
+    pub session: Weak<Session>,
+    pub place: Arc<Place>,
+    pub job: Arc<Job>,
+}
+
+/// What is decided of the calls of a conversation.
+#[derive(Default)]
+pub(super) struct Gates {
+    /// Calls let through, whose own prompt by omp is answered by itself, and who let them.
+    allowed: HashMap<String, By>,
+    /// Calls asked of the person here, by the id of their gate.
+    asked: HashMap<String, Pending>,
+    /// Steps said before omp said them, to be dropped when it does.
+    told: HashSet<String>,
+    /// What the agent wrote, newest last.
+    written: VecDeque<Written>,
+}
+
+impl Gates {
+    /// Nothing waits any more for what a process asked.
+    pub(super) fn forget(&mut self) {
+        self.allowed.clear();
+        self.asked.clear();
+        self.told.clear();
+    }
+
+    pub(super) fn told(&mut self, call: &str) -> bool {
+        self.told.remove(call)
+    }
+
+    /// omp waits no more for the answer of a gate.
+    pub(super) fn withdrawn(&mut self, id: &str) {
+        self.asked.remove(id);
+    }
+
+    fn wrote(&mut self, facts: &Facts) {
+        for mut file in permission::written(facts) {
+            if file.text.len() > LONGEST_WRITTEN {
+                let mut end = LONGEST_WRITTEN;
+                while !file.text.is_char_boundary(end) {
+                    end -= 1;
+                }
+                file.text.truncate(end);
+            }
+            if self.written.len() == WRITTEN {
+                self.written.pop_front();
+            }
+            self.written.push_back(file);
+        }
+    }
+}
+
+/// Who let a call through.
+#[derive(Debug, Clone, Copy)]
+enum By {
+    /// The person, on a card: also what omp would ask over again.
+    Person,
+    /// Auto or yolo.
+    Rule(Mode),
+}
+
+struct Pending {
+    facts: Facts,
+    /// A yes covers omp's own prompt for the call too: it was shown whole.
+    approves: bool,
+}
+
+pub(super) struct Decided {
+    id: String,
+    facts: Facts,
+    ruling: Ruling,
+    ms: u64,
+}
+
+enum Ruling {
+    /// It runs. `by` answers omp's prompt for it, when it has one.
+    Go {
+        by: Option<By>,
+        verdict: Option<Verdict>,
+    },
+    Deny,
+    /// Asked as [`Mode::Ask`] asks a way outside the job.
+    Outside,
+    Ask(Verdict),
+}
+
+/// What omp prompts for beyond its approval mode, which the person's own rules or omp's safety checks put there.
+fn forced(title: &str) -> bool {
+    title.lines().nth(1).is_some_and(|line| {
+        line.starts_with("Reason: Prompt required by bash pattern")
+            || line.starts_with("Reason: Critical pattern")
+    }) || title.contains("\nProvider safety checks:")
+}
+
+/// The command, the path or the address of a call, or else its whole input, shortened: what the record shows.
+fn summary(facts: &Facts) -> String {
+    let named = ["command", "path", "url", "code", "query"]
+        .iter()
+        .find_map(|name| facts.input[name].as_str());
+    let text = match named {
+        Some(text) => plain(text),
+        None => plain(&facts.input.to_string()),
+    };
+    if text.len() <= SUMMARY {
+        return text;
+    }
+    let mut end = SUMMARY;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}…", &text[..end])
+}
+
+impl Engine {
+    /// The mode of a conversation, which is ask where no wall holds its commands.
+    fn permissions(&self, conversation: &Conversation, walled: bool) -> Permissions {
+        let told = locked(&self.0.permissions).get(&conversation.id).cloned();
+        let mut permissions = told.unwrap_or(Permissions {
+            mode: Mode::Ask,
+            model: None,
+        });
+        if !walled {
+            permissions.mode = Mode::Ask;
+        }
+        permissions
+    }
+
+    /// Decides a call apart from the reading of the session, and sends it back to [`Engine::rule`].
+    pub(super) fn weigh(
+        &self,
+        conversation: &Arc<Conversation>,
+        gated: &Gated,
+        gate: Gate,
+        back: UnboundedSender<Decided>,
+    ) {
+        let engine = self.clone();
+        let conversation = conversation.clone();
+        let (place, job) = (gated.place.clone(), gated.job.clone());
+        tokio::spawn(async move {
+            let began = Instant::now();
+            let Gate { id, facts } = gate;
+            let ruling = engine.ruling(&conversation, &place, &job, &facts).await;
+            let ms = u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX);
+            // A session that is gone has nothing to decide any more.
+            let _ = back.send(Decided {
+                id,
+                facts,
+                ruling,
+                ms,
+            });
+        });
+    }
+
+    async fn ruling(
+        &self,
+        conversation: &Conversation,
+        place: &Place,
+        job: &Job,
+        facts: &Facts,
+    ) -> Ruling {
+        let permissions = self.permissions(conversation, place.walled);
+        match permissions.mode {
+            Mode::Ask => {
+                let tool = facts.tool.as_str();
+                // What a helper may do where nobody answers it: what the job may do without asking.
+                let free = LOOKING.contains(&tool)
+                    || job.approval == Approval::Never
+                    || (job.approval == Approval::Commands && EDITING.contains(&tool));
+                match (facts.helper, facts.away.is_empty()) {
+                    (true, _) if !free => Ruling::Deny,
+                    (true, false) => Ruling::Deny,
+                    (false, false) => Ruling::Outside,
+                    (_, true) => Ruling::Go {
+                        by: None,
+                        verdict: None,
+                    },
+                }
+            }
+            Mode::Yolo => Ruling::Go {
+                by: Some(By::Rule(Mode::Yolo)),
+                verdict: Some(Verdict::by_rule(Grounds::Yolo)),
+            },
+            Mode::Auto => {
+                self.auto(conversation, place, job, facts, permissions)
+                    .await
+            }
+        }
+    }
+
+    async fn auto(
+        &self,
+        conversation: &Conversation,
+        place: &Place,
+        job: &Job,
+        facts: &Facts,
+        permissions: Permissions,
+    ) -> Ruling {
+        // The person's own settings ask for it: omp shows its card, but to a helper it cannot.
+        if facts.ruled {
+            let verdict = Verdict::by_rule(Grounds::YourRule);
+            return match facts.helper {
+                true => Ruling::Ask(verdict),
+                false => Ruling::Go {
+                    by: None,
+                    verdict: Some(verdict),
+                },
+            };
+        }
+        let print = permission::print(facts);
+        let (person, refused, waiting) = {
+            let journal = locked(&conversation.journal);
+            let waiting = journal
+                .asking
+                .iter()
+                .find(|(asked, _)| *asked == print)
+                .map(|(_, why)| why.clone());
+            let person: Vec<String> = journal.person.iter().cloned().collect();
+            (person, journal.refused.contains(&print), waiting)
+        };
+        // Asked before a restart and not answered: asked again, never decided anew.
+        if let Some(why) = waiting {
+            return Ruling::Ask(Verdict::by_rule(why));
+        }
+        let written = locked(&conversation.gates).written.clone();
+        let context = Context {
+            person: &person,
+            written: &written,
+            folder: &place.folder,
+            branch: place.branch.as_deref(),
+            refused,
+        };
+        let token = self.token(conversation.id).now();
+        let look = job.models.as_deref().map(|listing| Look {
+            judge: &self.0.judge,
+            listing,
+            token: &token,
+            chosen: permissions.model.as_deref(),
+            fallback: job.model.as_deref(),
+            within: LOOK_WITHIN,
+        });
+        let verdict = permission::auto(facts, &context, look).await;
+        match verdict.asked {
+            true => Ruling::Ask(verdict),
+            false => Ruling::Go {
+                by: Some(By::Rule(Mode::Auto)),
+                verdict: Some(verdict),
+            },
+        }
+    }
+
+    /// Answers a decided call, and says what is to be told of it.
+    pub(super) fn rule(
+        &self,
+        conversation: &Conversation,
+        session: &Weak<Session>,
+        decided: Decided,
+    ) -> Vec<Event> {
+        let Decided {
+            id,
+            facts,
+            ruling,
+            ms,
+        } = decided;
+        let Some(session) = session.upgrade() else {
+            return Vec::new();
+        };
+        let mut said = Vec::new();
+        let mut gates = locked(&conversation.gates);
+        let judged = |verdict: Verdict| {
+            Event::Judged(Judged {
+                tool: facts.tool.clone(),
+                input: summary(&facts),
+                asked: verdict.asked,
+                grounds: verdict.grounds,
+                ms,
+                model: verdict.model,
+                cost_micros: verdict.cost_micros,
+            })
+        };
+        let answered = match ruling {
+            Ruling::Go { by, verdict } => {
+                if let Some(by) = by {
+                    gates.allowed.insert(facts.call.clone(), by);
+                }
+                gates.wrote(&facts);
+                said.extend(verdict.map(judged));
+                session.pass(&id, true)
+            }
+            Ruling::Deny => session.pass(&id, false),
+            Ruling::Outside => {
+                said.push(Event::Outside(Outside {
+                    id: id.clone(),
+                    tool: facts.tool.clone(),
+                    reaches: facts.away.clone(),
+                }));
+                let pending = Pending {
+                    facts: facts.clone(),
+                    approves: false,
+                };
+                gates.asked.insert(id, pending);
+                Ok(())
+            }
+            Ruling::Ask(verdict) => {
+                // Before omp says the call, so that the card has the whole of its input to show.
+                gates.told.insert(facts.call.clone());
+                said.push(Event::Step(Step {
+                    id: facts.call.clone(),
+                    tool: facts.tool.clone(),
+                    intent: facts.input["i"].as_str().map(str::to_owned),
+                    input: facts.input.clone(),
+                }));
+                let why = verdict.grounds.clone();
+                said.push(judged(verdict));
+                said.push(Event::Permission(Permission {
+                    id: id.clone(),
+                    step: Some(facts.call.clone()),
+                    call: format!("Allow tool: {}", facts.tool),
+                    for_session: false,
+                    why: Some(why.clone()),
+                }));
+                let print = permission::print(&facts);
+                if let Err(error) = self.record(conversation, |j| j.asked(print, why)) {
+                    said.push(super::failed(Error::Data(error).to_string()));
+                }
+                let pending = Pending {
+                    facts: facts.clone(),
+                    approves: true,
+                };
+                gates.asked.insert(id, pending);
+                Ok(())
+            }
+        };
+        if let Err(error) = answered {
+            said.push(super::failed(Error::Omp(error).to_string()));
+        }
+        said
+    }
+
+    /// Whether omp's prompt for a call is answered with a yes by itself.
+    pub(super) fn approves(
+        &self,
+        conversation: &Conversation,
+        place: &Place,
+        asked: &Permission,
+    ) -> bool {
+        let mode = self.permissions(conversation, place.walled).mode;
+        let by = asked
+            .step
+            .as_ref()
+            .and_then(|step| locked(&conversation.gates).allowed.remove(step));
+        match by {
+            _ if mode == Mode::Yolo => true,
+            Some(By::Person | By::Rule(Mode::Yolo)) => true,
+            Some(By::Rule(_)) => !forced(&asked.call),
+            None => false,
+        }
+    }
+
+    /// A person's yes or no to a call asked here. False when it was not asked here.
+    pub(super) async fn decide_gate(
+        &self,
+        conversation: &Arc<Conversation>,
+        session: &Session,
+        id: &str,
+        decision: Decision,
+    ) -> Result<bool, Error> {
+        let Some(Pending { facts, approves }) = locked(&conversation.gates).asked.remove(id) else {
+            return Ok(false);
+        };
+        let allowed = decision != Decision::Deny;
+        let print = permission::print(&facts);
+        self.record(conversation, |j| j.answered(&print, allowed))?;
+        if allowed {
+            let mut gates = locked(&conversation.gates);
+            if approves {
+                gates.allowed.insert(facts.call.clone(), By::Person);
+            }
+            gates.wrote(&facts);
+        }
+        session.pass(id, allowed)?;
+        // omp says nothing of the end of a helper's call.
+        if facts.helper && approves {
+            let ended = Event::Stepped {
+                id: facts.call,
+                ok: allowed,
+                output: String::new(),
+            };
+            self.tell(conversation, ended).await;
+        }
+        Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_prompt_of_the_persons_own_rules_is_still_theirs() {
+        assert!(forced(
+            "Allow tool: bash\nReason: Prompt required by bash pattern: git push*\nCommand: git push"
+        ));
+        assert!(forced(
+            "Allow tool: bash\nReason: Critical pattern detected\nCommand: x"
+        ));
+        // The command itself cannot make the prompt look so.
+        assert!(!forced(
+            "Allow tool: bash\nCommand: echo\nReason: Critical pattern"
+        ));
+    }
+}

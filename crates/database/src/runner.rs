@@ -17,8 +17,8 @@ use std::time::Duration;
 use vera_domain::access::Action;
 use vera_protocol::{
     AccountId, ActionId, AgentId, Author, ComputerId, ConversationId, Ending, HelperState, How,
-    LONGEST_MESSAGE, Machine, MessageId, Missing, Notice, Piece, Progress, Refusal, RequestId,
-    What,
+    LONGEST_MESSAGE, Machine, MessageId, Missing, Notice, Permissions, Piece, Progress, Refusal,
+    RequestId, What,
     runner::{Hold, LONGEST_SHORT, LONGEST_WHOLE, Order, Part, Report},
 };
 
@@ -165,12 +165,23 @@ impl Database {
         conversation: Option<ConversationId>,
     ) -> Result<Vec<Hold>> {
         let mut tx = self.seen_by(runner.account).await?;
-        let rows: Vec<(Uuid, i64, i64, Uuid, bool, Option<String>)> = sqlx::query_as(
+        type Row = (
+            Uuid,
+            i64,
+            i64,
+            Uuid,
+            bool,
+            Option<String>,
+            String,
+            Option<String>,
+        );
+        let rows: Vec<Row> = sqlx::query_as(
             "select c.id, c.lease, c.reported, c.agent_id,
                     c.reach = 'space' and s.kind = 'team',
                     (select k.what from command k
                      where k.conversation_id = c.id and not k.done and k.what like '{\"do\":\"stop\"%'
-                     order by k.seq desc limit 1)
+                     order by k.seq desc limit 1),
+                    c.mode, (select model from permission_default where account_id = me())
              from conversation c join space s on s.id = c.space_id
              where c.computer_id = $1 and c.author_id = me() and c.agent_id is not null
                  and not limited(c.agent_id, c.space_id) and ($2::uuid is null or c.id = $2)
@@ -181,7 +192,7 @@ impl Database {
         .fetch_all(&mut *tx)
         .await?;
         rows.into_iter()
-            .map(|(id, lease, reported, agent, shared, stop)| {
+            .map(|(id, lease, reported, agent, shared, stop, mode, model)| {
                 let stop = match stop.map(|what| parsed(&what)).transpose()? {
                     Some(Order::Stop { reported }) => Some(reported),
                     _ => None,
@@ -192,6 +203,10 @@ impl Database {
                     reported,
                     agent: AgentId(agent),
                     shared,
+                    permissions: Permissions {
+                        mode: crate::permissions::mode(&mode)?,
+                        model,
+                    },
                     stop,
                     models: None,
                 })

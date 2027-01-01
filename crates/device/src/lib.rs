@@ -24,7 +24,7 @@ use sha2::{Digest, Sha256};
 use tokio::sync::{Notify, mpsc, oneshot, watch};
 use tokio::task::{JoinHandle, JoinSet};
 use vera_protocol::{
-    AgentId, Asked, ConversationId, Decision, FromDevice, MessageId, Reach, Reply, RequestId,
+    AgentId, Asked, ConversationId, Decision, FromDevice, MessageId, Mode, Reach, Reply, RequestId,
     SpaceId,
 };
 
@@ -316,6 +316,18 @@ impl Device {
                 conversation,
                 action,
                 request,
+            }
+        })
+        .await
+    }
+
+    /// Changes the mode of a conversation, from the next call of its agent.
+    pub async fn set_mode(&self, conversation: ConversationId, mode: Mode) -> Result<(), Error> {
+        self.act(conversation, move |conversation, action| {
+            FromDevice::SetMode {
+                conversation,
+                action,
+                mode,
             }
         })
         .await

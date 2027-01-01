@@ -1178,9 +1178,21 @@ impl Conversation {
                     &permission.call,
                     call.as_ref().map(|(.., input)| input.as_str()),
                     permission.for_session && !self.shared,
+                    permission.why,
                 );
                 self.asked(permission.id, tool, print, ask).await;
             }
+            Event::Judged(judged) => self.add(What::Judged {
+                tool: judged.tool,
+                input: judged.input,
+                asked: judged.asked,
+                grounds: judged.grounds,
+                ms: judged.ms,
+                model: judged.model,
+                cost_micros: judged.cost_micros,
+            }),
+            // The engine's own to answer.
+            Event::Gate(_) => {}
             Event::Outside(outside) => {
                 let print = format!("{}\n{}", outside.tool, outside.reaches.join("\n"));
                 let tool = Some(format!("outside {}", outside.tool));
@@ -1881,6 +1893,7 @@ mod tests {
             reported: 0,
             agent: AgentId::new(),
             shared: false,
+            permissions: Default::default(),
             stop: None,
             models: None,
         };
@@ -1946,6 +1959,7 @@ mod tests {
             reported: 7,
             agent: AgentId::new(),
             shared: false,
+            permissions: Default::default(),
             stop: None,
             models: None,
         };
@@ -2010,6 +2024,7 @@ mod tests {
             reported: 0,
             agent: AgentId::new(),
             shared: false,
+            permissions: Default::default(),
             stop: None,
             models: None,
         });

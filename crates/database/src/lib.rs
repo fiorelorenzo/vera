@@ -15,6 +15,7 @@ pub use job_tokens::Looked;
 mod notes;
 mod openings;
 mod people;
+mod permissions;
 mod provider_accounts;
 mod requests;
 mod roles;

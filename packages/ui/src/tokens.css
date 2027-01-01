@@ -13,6 +13,8 @@
 	--danger: #b3261e;
 	--good: #11713f;
 	--warning: #8a5200;
+	/* A conversation where nothing is asked. */
+	--yolo: #b8235a;
 	/* What covers the page behind a dialog or a sheet. */
 	--scrim: #0c0f1176;
 	/* Grows over a button while it is held. */
@@ -146,6 +148,7 @@
 	--danger: #ff9a8f;
 	--good: #6fd69c;
 	--warning: #ffc861;
+	--yolo: #ff86ae;
 }
 
 /* An element of an agent takes its colour: <section data-colour="blue">. */

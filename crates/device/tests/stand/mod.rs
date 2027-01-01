@@ -159,6 +159,7 @@ impl Stand {
         let mut world = self.world();
         let id = ConversationId::new();
         let summary = Summary {
+            mode: Default::default(),
             id,
             space: world.space.id,
             title: title.into(),
@@ -513,6 +514,7 @@ impl World {
                 }
                 if !self.talks.contains_key(conversation) {
                     self.insert(Summary {
+                        mode: Default::default(),
                         id: *conversation,
                         space: *space,
                         title: title.clone(),

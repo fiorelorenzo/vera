@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-pub use vera_protocol::{Ending, Later, Notice, Unchecked, Why};
+pub use vera_protocol::{Ending, Grounds, Later, Notice, Unchecked, Why};
 
 /// Something that happened in a session, in the order it did.
 #[derive(Debug, Clone, PartialEq)]
@@ -30,6 +30,10 @@ pub enum Event {
     Question(Question),
     /// A tool wants to reach outside what the job was given. Answered as a permission is, and for this call only.
     Outside(Outside),
+    /// A call that has not run yet waits to be decided: answered with [`crate::Session::pass`].
+    Gate(Gate),
+    /// A call was let through or asked about by whoever decides for the person.
+    Judged(Judged),
     /// Part of the folder of the job could not be moved or looked at: the job is stopped, and the person is to look
     /// there before using git in it.
     Unchecked(Vec<Unchecked>),
@@ -61,6 +65,48 @@ pub struct Returned {
     /// What the job changed that the person, their editor or their tools may run later: to look at before the work is
     /// accepted. Every git folder that appeared in a folder worked in place is here, also once it was moved aside.
     pub run_later: Vec<Later>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Gate {
+    pub id: String,
+    pub facts: Facts,
+}
+
+/// A call as the extension in the session describes it, before it runs.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Facts {
+    /// omp's id of the call.
+    pub call: String,
+    pub tool: String,
+    pub input: Value,
+    /// Made by a helper of the agent.
+    #[serde(default)]
+    pub helper: bool,
+    /// The person's settings ask for this tool.
+    #[serde(default)]
+    pub ruled: bool,
+    /// Where a write goes, links followed.
+    #[serde(default)]
+    pub writes: Vec<String>,
+    /// The paths and addresses of the call outside the folder of the job.
+    #[serde(default)]
+    pub outside: Vec<String>,
+    /// What of `outside` is asked of a person where every call is asked, since no wall holds it.
+    #[serde(default)]
+    pub away: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Judged {
+    pub tool: String,
+    /// The command, the path or the input of the call.
+    pub input: String,
+    pub asked: bool,
+    pub grounds: Grounds,
+    pub ms: u64,
+    pub model: Option<String>,
+    pub cost_micros: u64,
 }
 
 /// What a tool wants to reach outside the folder and the addresses of its job.
@@ -111,6 +157,8 @@ pub struct Permission {
     pub call: String,
     /// The person may also say yes to every later call of this tool in this session.
     pub for_session: bool,
+    /// Why it is asked, when whoever decides for the person asks it.
+    pub why: Option<Grounds>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

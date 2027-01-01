@@ -91,15 +91,17 @@ mod journal;
 pub mod link;
 pub use link::consent;
 mod models;
+pub mod permission;
 mod wall;
 
 pub use engine::{Config, Engine, Error, Happened, Job};
 pub use models::listing as model_listing;
 pub use vera_omp::{
-    Answer, Approval, Asked, Choice, Decision, Ending, Event, Helper, HelperState, Later, Note,
-    Notice, Outside, Paid, Permission, Question, Returned, Running, Step, Turn, Unchecked, Usage,
-    Why,
+    Answer, Approval, Asked, Choice, Decision, Ending, Event, Facts, Grounds, Helper, HelperState,
+    Judged, Later, Note, Notice, Outside, Paid, Permission, Question, Returned, Running, Step,
+    Turn, Unchecked, Usage, Why,
 };
+pub use vera_protocol::{Mode, Permissions};
 #[cfg(target_os = "linux")]
 pub use wall::inside;
 pub use wall::{Missing, Walls, clear_temporary};

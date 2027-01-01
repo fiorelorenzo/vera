@@ -170,6 +170,8 @@ pub(crate) struct Place {
     pub wall: Vec<OsString>,
     pub env: Vec<(&'static str, OsString)>,
     pub walled: bool,
+    /// The branch the job commits on, when it works on a copy.
+    pub branch: Option<String>,
     /// Runner's own, beside what the job writes.
     conversation: PathBuf,
     /// The copy the job works on, when it works on one.
@@ -965,6 +967,7 @@ impl Ground {
             wall,
             env,
             walled,
+            branch: copy.as_ref().map(|copy| copy.branch().to_owned()),
             conversation: conversation.to_owned(),
             copy: copy.map(tokio::sync::Mutex::new),
             watched: Mutex::new(watched),
