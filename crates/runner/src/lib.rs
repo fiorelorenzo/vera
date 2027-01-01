@@ -65,10 +65,10 @@
 //! those of the models are kept out. A job on a copy can read every object of the repository, stashes and other
 //! branches too. Files a job writes under `node_modules` are not in [`Returned::run_later`].
 //!
-//! What it cost on 1 January 2027, the same job walled and not, on a Mac busy with other work: a session starts in about
-//! 0.55 s against 0.42 s, 5,000 small files written, read three times and removed take 2.2 s against 1.5 to 1.9 s, and
-//! 200 short programs 1.1 s against 0.3 s. On Linux, measured under heavy load, one run differs from the next by more
-//! than the wall does.
+//! What it cost on 1 January 2027, the same job walled and not, in a folder worked in place: on a Mac a session starts in
+//! about 0.31 s against 0.21 s (0.55 against 0.42 with other builds running), and 5,000 small files written, read three
+//! times and removed, and 200 short programs, take no longer inside. On Linux, measured under heavy load, one run differs
+//! from the next by more than the wall does.
 //!
 //! Why these two and not the others. Landlock needs nothing installed, and on the kernels of today cannot hide the
 //! sockets of docker or an ssh agent, holds TCP by port and not by address, leaves UDP open and, before 6.12, signals
