@@ -92,6 +92,11 @@ jobs:
   rust:
     needs: changes
     if: needs.changes.outputs.rust == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        # Side by side, each building only what it tests: in one row they took ten minutes.
+        part: [checks, server, runner]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
@@ -111,14 +116,19 @@ jobs:
           node-version: 24
           cache: pnpm
       # The account service, which the server's tests of model accounts run, with its own bun.
-      - run: pnpm install --frozen-lockfile --filter @vera/accounts
+      - if: matrix.part == 'server'
+        run: pnpm install --frozen-lockfile --filter @vera/accounts
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
+          key: ${{ matrix.part }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo fmt --check
-      - run: cargo clippy --workspace --exclude vera-app --all-targets --locked
+      - if: matrix.part == 'checks'
+        run: cargo fmt --check
+      - if: matrix.part == 'checks'
+        run: cargo clippy --workspace --exclude vera-app --all-targets --locked
       # Before the tests, which write the types again and would hide old ones.
       - name: The types of the interface are the ones of the protocol
+        if: matrix.part == 'checks'
         run: node scripts/types.mjs --check
       # The wall around what a job runs, which its tests need: Ubuntu lets a user make namespaces only when told to.
       - name: What the wall of a job is made with
@@ -134,12 +144,19 @@ jobs:
           echo "$(pin SHA256_LINUX_X64)  $RUNNER_TEMP/omp" | sha256sum -c -
           chmod +x "$RUNNER_TEMP/omp"
           echo "VERA_OMP=$RUNNER_TEMP/omp" >> "$GITHUB_ENV"
-      - run: cargo test --workspace --exclude vera-app --locked
+      # A job of a person is tried with the real runner beside the server.
+      - if: matrix.part == 'server'
+        run: cargo build --locked -p vera-runner
+      # `checks` tests every crate that has no part of its own, a new one too.
+      - run: >-
+          cargo test --locked
+          ${{ matrix.part == 'checks' && '--workspace --exclude vera-app --exclude vera-server --exclude vera-runner' || format('-p vera-{0}', matrix.part) }}
         env:
           # A wall that cannot be made fails its tests instead of skipping them.
           VERA_REQUIRE_WALL: 1
       # In the runner's Chrome, with the axe the interface is checked with, the one of apps/gallery.
       - name: The served pages have no accessibility violation
+        if: matrix.part == 'server'
         env:
           AXE_VERSION: 4.14.1
           AXE_SHA256: e6b0ce02b84d892e2e33e403485e7f3d6c29e2be6df65daf44d89ba564139745
@@ -152,6 +169,7 @@ jobs:
           tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP" package/axe.min.js
           VERA_AXE="$RUNNER_TEMP/package/axe.min.js" cargo test -p vera-server --test accounts --locked -- --ignored
       - name: The server and the runner do not carry the app
+        if: matrix.part == 'checks'
         run: |
           for program in vera-server vera-runner; do
             if cargo tree --locked -p "$program" -e normal | grep -E "tauri|wry"; then echo "$program depends on Tauri"; exit 1; fi
