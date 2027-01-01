@@ -52,7 +52,10 @@ export function serveApp(args: string[] = []) {
 			preview: { host: "127.0.0.1", port: 0 },
 		});
 		address = server.resolvedUrls?.local[0] as string;
-		browser = await puppeteer.launch({ channel: "chrome", args: ["--no-sandbox", ...args] });
+		// A desktop with a mouse: a machine with none, as a server is, is taken for one without a keyboard at hand.
+		const mouse =
+			"--blink-settings=primaryPointerType=4,availablePointerTypes=4,primaryHoverType=2,availableHoverTypes=2";
+		browser = await puppeteer.launch({ channel: "chrome", args: ["--no-sandbox", mouse, ...args] });
 	}, 120_000);
 	afterAll(async () => {
 		await browser?.close();
