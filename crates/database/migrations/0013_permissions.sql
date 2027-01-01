@@ -5,7 +5,9 @@ create table permission_default (
 	account_id uuid primary key references account on delete cascade,
 	mode text not null check (mode in ('auto', 'yolo', 'ask')),
 	-- `provider/model`, or a small fast one of the accounts when there is none.
-	model text check (model <> '' and char_length(model) <= 200)
+	model text check (model <> '' and char_length(model) <= 200),
+	-- When it was last chosen.
+	made_at timestamptz not null default now()
 );
 alter table permission_default enable row level security;
 -- The person alone, never an agent that acts for them.
@@ -51,6 +53,40 @@ create trigger own_mode before update of mode on conversation for each row execu
 drop trigger tell_changed on conversation;
 create trigger tell_changed after update of title, reach, space_id, agent_id, mode on conversation for each row
 	execute function tell_conversation();
+
+-- What was chosen while the account was held goes back to the default when a way of before wins: whoever had come back
+-- by mail may have loosened it.
+create or replace function account_kinds() returns table (kind text, by_column text, born text, always boolean)
+language sql immutable as $$
+	values
+		('session', 'account_id', null, true),
+		('computer', 'account_id', null, true),
+		('runner_token', 'account_id', null, true),
+		('provider_sign_in', 'account_id', null, true),
+		('passkey', 'account_id', 'made_at', false),
+		('identity', 'account_id', 'made_at', false),
+		('recovery_code', 'account_id', 'made_at', false),
+		('invite', 'made_by', 'made_at', false),
+		('plan_yes', 'account_id', 'made_at', false),
+		('provider_consent', 'account_id', 'at', false),
+		-- Model accounts go with their credential: `provider_account` follows `secret`.
+		('secret', 'account_id', 'made_at', false),
+		('secret', 'added_by', 'made_at', false),
+		('agent', 'account_id', 'made_at', false),
+		('permission_default', 'account_id', 'made_at', false),
+		('provider_account', 'account_id', null, false),
+		-- Not born while held: invitations are refused, and so is taking one.
+		('membership', 'account_id', null, false),
+		-- How far the person has read.
+		('seen', 'account_id', null, false),
+		-- What was said stays said; what was done to a secret stays written; a count and a key of the server.
+		('conversation', 'author_id', null, false),
+		('secret_use', 'account_id', null, false),
+		('account_kept', 'account_id', null, false),
+		('data_key', 'account_id', null, false),
+		-- Ended by whoever ends the request, not by what it leaves.
+		('way_back', 'account_id', null, false)
+$$;
 
 -- A yes is for one call: there is no other kind to tell it from.
 alter table request drop column once;

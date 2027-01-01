@@ -48,7 +48,8 @@ impl Database {
         let mut tx = self.seen_by(me).await?;
         sqlx::query(
             "insert into permission_default (account_id, mode, model) values (me(), $1, $2)
-             on conflict (account_id) do update set mode = excluded.mode, model = excluded.model",
+             on conflict (account_id)
+             do update set mode = excluded.mode, model = excluded.model, made_at = now()",
         )
         .bind(word(defaults.mode)?)
         .bind(&defaults.model)
