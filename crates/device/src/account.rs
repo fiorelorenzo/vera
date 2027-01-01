@@ -2,15 +2,21 @@
 //! requests on the desktop and on the phone, over HTTPS, with the token of the session.
 
 use reqwest::{Method, StatusCode, Url};
-use serde::{Serialize, de::DeserializeOwned};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::time::Duration;
 use ts_rs::TS;
 
 /// A request that takes longer than this is not going to be answered.
 const PATIENCE: Duration = Duration::from_secs(15);
 
+/// What the server says when it refuses.
+#[derive(Deserialize)]
+struct Refused {
+    error: String,
+}
+
 /// Why something asked of the server was not done, as the page says it with what to do.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS, thiserror::Error)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, thiserror::Error)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
 pub enum Failure {
@@ -92,21 +98,28 @@ impl Api {
         }
         let answer = request.send().await.map_err(|_| Failure::Offline)?;
         let status = answer.status();
-        match status {
-            status if status.is_success() => {
-                let body = answer.bytes().await.map_err(|_| Failure::Offline)?;
-                Ok((status, body.into()))
-            }
-            StatusCode::UNAUTHORIZED => Err(Failure::SignedOut),
-            StatusCode::GONE => Err(Failure::Expired),
-            StatusCode::NOT_FOUND => Err(Failure::Unknown),
-            StatusCode::TOO_MANY_REQUESTS => Err(Failure::Later),
-            // A server that is restarting, or the proxy in front of it.
-            StatusCode::BAD_GATEWAY
-            | StatusCode::SERVICE_UNAVAILABLE
-            | StatusCode::GATEWAY_TIMEOUT => Err(Failure::Offline),
-            _ => Err(Failure::Failed),
+        let body = answer.bytes().await.map_err(|_| Failure::Offline)?;
+        if status.is_success() {
+            return Ok((status, body.into()));
         }
+        // That a session is over, or a thing gone, is taken only from the server's own words: a proxy in front of it,
+        // or a server that has no such route, answers with the same numbers.
+        let said = serde_json::from_slice::<Refused>(&body).ok();
+        let said = said.as_ref().map(|said| said.error.as_str());
+        Err(match (status, said) {
+            (StatusCode::UNAUTHORIZED, Some("signed_out")) => Failure::SignedOut,
+            (StatusCode::NOT_FOUND, Some("unknown")) => Failure::Unknown,
+            (StatusCode::GONE, _) => Failure::Expired,
+            (StatusCode::TOO_MANY_REQUESTS, _) => Failure::Later,
+            // A server that is restarting, or the proxy in front of it.
+            (
+                StatusCode::BAD_GATEWAY
+                | StatusCode::SERVICE_UNAVAILABLE
+                | StatusCode::GATEWAY_TIMEOUT,
+                _,
+            ) => Failure::Offline,
+            _ => Failure::Failed,
+        })
     }
 
     /// A request whose answer is read.

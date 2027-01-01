@@ -1,15 +1,19 @@
 import {
+	type Account,
 	type Connection,
 	type ConversationId,
 	drafts as keptDrafts,
 	type Limits,
 	type Listing,
 	type Returned,
+	account as readAccount,
 	limits as readLimits,
+	type Standing,
 	watchConnection,
 	watchList,
+	watchStanding,
 } from "@vera/client";
-import { Button, Icon, IconButton, Menu, useWords, words } from "@vera/ui";
+import { Button, Icon, IconButton, Menu, plural, useWords, words } from "@vera/ui";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import look from "./App.module.css";
 import { writeAsNew } from "./actions";
@@ -29,8 +33,16 @@ const all = words({
 		conversation: "Conversazione",
 		you: "Il tuo menu",
 		settings: "Impostazioni",
+		undone: plural({ one: "{n} cosa da finire", other: "{n} cose da finire" }),
 	},
-	en: { back: "Back", new: "New conversation", conversation: "Conversation", you: "Your menu", settings: "Settings" },
+	en: {
+		back: "Back",
+		new: "New conversation",
+		conversation: "Conversation",
+		you: "Your menu",
+		settings: "Settings",
+		undone: plural({ one: "{n} thing to finish", other: "{n} things to finish" }),
+	},
 });
 
 /** Whether the list of settings' pages is on the screen beside a page, as it is where there is room for both. */
@@ -50,17 +62,22 @@ export function App() {
 	const [stopped, setStopped] = useState<Why>();
 	const [connection, setConnection] = useState<Connection>("connecting");
 	const [since, setSince] = useState<number>();
+	const [standing, setStanding] = useState<Standing>({ pending: [], kept: 0 });
+	/** Who is signed in, for the person to see. */
+	const [me, setMe] = useState<Account>();
 	const { talk, settings, open, close, openSettings, openPage, closeSettings } = useRoute();
 
 	useEffect(() => {
 		let live = true;
 		const failed = (error: unknown) => {
-			if (live) setStopped(reason(error));
+			// A session that ended brings the signed-out screen by itself.
+			if (live && error !== "signed_out") setStopped(reason(error));
 		};
 		Promise.all([readLimits(), keptDrafts()]).then(([limits, kept]) => {
 			if (live) setCore({ limits, drafts: new Drafts(kept, setDrafted) });
 		}, failed);
 		const stopList = watchList(setList, failed);
+		const stopStanding = watchStanding(setStanding, failed);
 		let online = false;
 		const stopConnection = watchConnection((now) => {
 			setConnection(now);
@@ -72,9 +89,15 @@ export function App() {
 		return () => {
 			live = false;
 			stopList();
+			stopStanding();
 			stopConnection();
 		};
 	}, []);
+
+	// Once there is a line, and until it is known: offline there is nobody to ask.
+	useEffect(() => {
+		if (connection === "online" && !me) readAccount().then(setMe, () => {});
+	}, [connection, me]);
 
 	const ready = !!list && !!core;
 	useEffect(() => {
@@ -112,6 +135,14 @@ export function App() {
 		addEventListener("keydown", key);
 		return () => removeEventListener("keydown", key);
 	}, [close]);
+
+	// Into settings and out of them, the button that was pressed is gone: the focus goes to the title.
+	const inSettings = !!settings;
+	const wasInSettings = useRef(inSettings);
+	useLayoutEffect(() => {
+		if (inSettings !== wasInSettings.current) heading.current?.focus();
+		wasInSettings.current = inSettings;
+	}, [inSettings]);
 
 	// The focus follows: into a conversation, and back to its row.
 	const heading = useRef<HTMLHeadingElement>(null);
@@ -159,7 +190,27 @@ export function App() {
 							<Menu
 								label={say.you}
 								end
-								items={[{ id: "settings", label: say.settings, onSelect: openSettings }]}
+								items={[
+									...(me
+										? [
+												{
+													id: "you",
+													label: me.name,
+													detail: me.email,
+													onSelect: () => {
+														openSettings();
+														openPage("ways");
+													},
+												},
+											]
+										: []),
+									{
+										id: "settings",
+										label: say.settings,
+										...(standing.pending.length ? { detail: say.undone(standing.pending.length) } : {}),
+										onSelect: openSettings,
+									},
+								]}
 								trigger={(button) => <IconButton {...button} icon="person" label={say.you} />}
 							/>
 						</div>
@@ -171,7 +222,7 @@ export function App() {
 			</header>
 			{settings ? (
 				<main className={look.stage}>
-					<Settings page={settings.page} onPage={openPage} list={list} drafts={drafted.size} />
+					<Settings page={settings.page} onPage={openPage} list={list} drafts={drafted.size} standing={standing} />
 				</main>
 			) : (
 				<div className={look.columns}>

@@ -1,4 +1,4 @@
-import type { Listing } from "@vera/client";
+import type { Listing, Standing } from "@vera/client";
 import { Field, useWords, words } from "@vera/ui";
 import { useEffect, useRef, useState } from "react";
 import { Devices } from "./Devices";
@@ -35,6 +35,7 @@ export function Settings({
 	onPage,
 	list,
 	drafts,
+	standing,
 }: {
 	/** Nothing is the list itself, and where there is room for both, the first page. */
 	page: SettingsPage | null;
@@ -42,6 +43,7 @@ export function Settings({
 	list: Listing;
 	/** Fields with something begun and not sent. */
 	drafts: number;
+	standing: Standing;
 }) {
 	const say = useWords(all);
 	const [search, setSearch] = useState("");
@@ -74,7 +76,7 @@ export function Settings({
 				<h2 id="settings-page" ref={heading} tabIndex={-1}>
 					{say[shown]}
 				</h2>
-				{shown === "devices" ? <Devices list={list} drafts={drafts} /> : <Ways />}
+				{shown === "devices" ? <Devices list={list} drafts={drafts} standing={standing} /> : <Ways />}
 			</section>
 		</div>
 	);

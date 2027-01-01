@@ -1,5 +1,6 @@
-import type { Problem } from "@vera/client";
-import { Button, EmptyState, useWords, words } from "@vera/ui";
+import { type Problem, signOut } from "@vera/client";
+import { Button, Dialog, EmptyState, useWords, words } from "@vera/ui";
+import { useState } from "react";
 import look from "./App.module.css";
 
 /** The core answers from the device: longer than this and it is not going to. */
@@ -15,7 +16,7 @@ const all = words({
 		inUseTitle: "Vera è già aperta",
 		inUse: "Un'altra finestra sta usando la copia delle conversazioni. Chiudila, poi riapri questa.",
 		signedOutTitle: "Accesso mancante",
-		signedOut: "L'accesso di questo dispositivo è terminato. Chiudi Vera e riaprila.",
+		signedOut: "L'accesso di questo dispositivo è terminato.",
 		wrongKeyTitle: "La copia non si apre",
 		wrongKey: "La chiave di questo dispositivo non apre la copia delle conversazioni.",
 		keychainTitle: "Il portachiavi non risponde",
@@ -23,6 +24,11 @@ const all = words({
 		storageTitle: "La copia non si legge",
 		storage: "Non è possibile leggere o salvare sul dispositivo. Controlla lo spazio libero, poi riapri Vera.",
 		retry: "Riprova",
+		leave: "Esci",
+		leaveTitle: "Uscire da questo dispositivo?",
+		leaveMore:
+			"La copia su questo dispositivo viene cancellata: i messaggi mai partiti e le bozze vanno persi. Quello che è sul server resta.",
+		keep: "Annulla",
 	},
 	en: {
 		brokenTitle: "Vera is not answering",
@@ -30,7 +36,7 @@ const all = words({
 		inUseTitle: "Vera is already open",
 		inUse: "Another window is using the copy of the conversations. Close it, then open this one again.",
 		signedOutTitle: "Not signed in",
-		signedOut: "This device is no longer signed in. Close Vera and open it again.",
+		signedOut: "This device is no longer signed in.",
 		wrongKeyTitle: "The copy does not open",
 		wrongKey: "The key of this device does not open the copy of the conversations.",
 		keychainTitle: "The keychain is not answering",
@@ -38,6 +44,11 @@ const all = words({
 		storageTitle: "The copy cannot be read",
 		storage: "The device cannot read or save. Check the free space, then open Vera again.",
 		retry: "Retry",
+		leave: "Sign out",
+		leaveTitle: "Sign out of this device?",
+		leaveMore:
+			"The copy on this device is erased: messages that never left and drafts are lost. What is on the server stays.",
+		keep: "Cancel",
 	},
 });
 
@@ -61,6 +72,9 @@ export const reason = (error: unknown): Why =>
 export function Stopped({ why }: { why: Why }) {
 	const say = useWords(all);
 	const kind = SAID[why];
+	// A copy that does not open has no other way out: signing out erases it, and signing in makes a new one.
+	const stuck = why === "wrong_key" || why === "storage";
+	const [asked, setAsked] = useState(false);
 	return (
 		<main className={look.stopped}>
 			<h1 className="unseen">Vera</h1>
@@ -69,9 +83,21 @@ export function Stopped({ why }: { why: Why }) {
 				title={say[`${kind}Title`]}
 				// The core opens the copy once, when the app starts: loading the page again helps only a page that got no answer.
 				{...(kind === "broken" ? { actions: <Button onClick={() => location.reload()}>{say.retry}</Button> } : {})}
+				{...(stuck ? { actions: <Button onClick={() => setAsked(true)}>{say.leave}</Button> } : {})}
 			>
 				{say[kind]}
 			</EmptyState>
+			<Dialog open={asked} onClose={() => setAsked(false)} title={say.leaveTitle}>
+				<p>{say.leaveMore}</p>
+				<div className={look.choice}>
+					<Button kind="quiet" data-autofocus onClick={() => setAsked(false)}>
+						{say.keep}
+					</Button>
+					<Button kind="main" onClick={() => void signOut()}>
+						{say.leave}
+					</Button>
+				</div>
+			</Dialog>
 		</main>
 	);
 }

@@ -3,10 +3,8 @@
 use tauri::ipc::Channel;
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
-use vera_device::{Access, Failure};
-use vera_protocol::{
-    Account, Approved, ComputerId, DeviceSession, JoinAsking, SessionId, SignedOut,
-};
+use vera_device::{Access, Failure, Standing, Todo};
+use vera_protocol::{Account, Approved, ComputerId, DeviceSession, JoinAsking, SessionId};
 
 use crate::door::Door;
 
@@ -84,21 +82,54 @@ pub async fn devices(door: State<'_, Door>) -> Result<Vec<DeviceSession>, Failur
 }
 
 #[tauri::command]
+pub fn watch_standing(door: State<'_, Door>, to: Channel<Standing>) -> u32 {
+    let mut standing = door.gate.standing();
+    door.watch(async move {
+        loop {
+            let now = standing.borrow_and_update().clone();
+            if to.send(now).is_err() || standing.changed().await.is_err() {
+                break;
+            }
+        }
+    })
+}
+
+#[tauri::command]
 pub async fn sign_out_device(
     door: State<'_, Door>,
     device: SessionId,
-) -> Result<SignedOut, Failure> {
-    door.gate.sign_out_device(device).await
+    name: String,
+) -> Result<(), Failure> {
+    door.gate.sign_out_device(device, name).await;
+    Ok(())
 }
 
 #[tauri::command]
-pub async fn sign_out_others(door: State<'_, Door>) -> Result<SignedOut, Failure> {
-    door.gate.sign_out_others().await
+pub async fn sign_out_others(door: State<'_, Door>) -> Result<(), Failure> {
+    door.gate.sign_out_others().await;
+    Ok(())
 }
 
 #[tauri::command]
-pub async fn remove_computer(door: State<'_, Door>, computer: ComputerId) -> Result<(), Failure> {
-    door.gate.remove_computer(computer).await
+pub async fn remove_computer(
+    door: State<'_, Door>,
+    computer: ComputerId,
+    name: String,
+) -> Result<(), Failure> {
+    door.gate.remove_computer(computer, name).await;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn give_up(door: State<'_, Door>, todo: Todo) -> Result<(), Failure> {
+    door.gate.give_up(&todo);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn erase_kept(door: State<'_, Door>) -> Result<(), Failure> {
+    door.gate.erase_kept().await;
+    Ok(())
 }
 
 #[tauri::command]

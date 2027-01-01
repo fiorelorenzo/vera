@@ -7,7 +7,8 @@ import type { ComputerId } from "./generated/ComputerId";
 import type { DeviceSession } from "./generated/DeviceSession";
 import type { JoinAsking } from "./generated/JoinAsking";
 import type { SessionId } from "./generated/SessionId";
-import type { SignedOut } from "./generated/SignedOut";
+import type { Standing } from "./generated/Standing";
+import type { Todo } from "./generated/Todo";
 import { type Failed, type Stop, watch } from "./watch";
 
 export type { Access } from "./generated/Access";
@@ -19,9 +20,10 @@ export type { DeviceKind } from "./generated/DeviceKind";
 export type { DeviceSession } from "./generated/DeviceSession";
 export type { Failure } from "./generated/Failure";
 export type { JoinAsking } from "./generated/JoinAsking";
-export type { LetIn } from "./generated/LetIn";
 export type { SessionId } from "./generated/SessionId";
-export type { SignedOut } from "./generated/SignedOut";
+export type { Standing } from "./generated/Standing";
+export type { Todo } from "./generated/Todo";
+export type { Unfinished } from "./generated/Unfinished";
 
 /** The language and theme the app is shown in, which the pages of the server take too. */
 export type Shown = { language: string; theme: "light" | "dark" };
@@ -39,9 +41,18 @@ export const signOut = () => invoke<void>("sign_out");
 export const account = () => invoke<Account>("account");
 /** This device first, then the others. */
 export const devices = () => invoke<DeviceSession[]>("devices");
-export const signOutDevice = (device: SessionId) => invoke<SignedOut>("sign_out_device", { device });
-export const signOutOthers = () => invoke<SignedOut>("sign_out_others");
-export const removeComputer = (computer: ComputerId) => invoke<void>("remove_computer", { computer });
+/** What was asked about devices and computers and is not done yet, now and after every change. */
+export const watchStanding = (on: (standing: Standing) => void, failed: Failed): Stop =>
+	watch("watch_standing", {}, on, failed);
+/** These resolve once the server answered; what was not done is in the standing, with why. */
+export const signOutDevice = (device: SessionId, name: string) => invoke<void>("sign_out_device", { device, name });
+export const signOutOthers = () => invoke<void>("sign_out_others");
+export const removeComputer = (computer: ComputerId, name: string) =>
+	invoke<void>("remove_computer", { computer, name });
+/** Lets it be: a computer is kept, what failed is not tried again. */
+export const giveUp = (todo: Todo) => invoke<void>("give_up", { todo });
+/** Erases the copies kept for other accounts, words that never left included. */
+export const eraseKept = () => invoke<void>("erase_kept");
 /** The computer that shows this code, for the person to see before letting it in. */
 export const lookComputer = (code: string) => invoke<JoinAsking>("look_computer", { code });
 export const approveComputer = (request: string) => invoke<Approved>("approve_computer", { request });

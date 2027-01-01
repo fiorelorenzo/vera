@@ -8,7 +8,7 @@ export const failures = words({
 		expired: "Non è più valido. Ricomincia da capo.",
 		later: "Troppi tentativi. Aspetta qualche minuto e riprova.",
 		signed_out: "L'accesso di questo dispositivo è terminato. Accedi di nuovo.",
-		unknown: "Non c'è più: aggiorna la pagina.",
+		unknown: "Non c'è più.",
 		no_server:
 			"Questa versione di Vera non sa a quale server collegarsi. Scarica l'app dal tuo server o chiedi a chi lo gestisce.",
 		keychain: "Il portachiavi del sistema non risponde. Sbloccalo e riprova.",
@@ -20,7 +20,7 @@ export const failures = words({
 		expired: "This is no longer valid. Start again.",
 		later: "Too many tries. Wait a few minutes and try again.",
 		signed_out: "This device is no longer signed in. Sign in again.",
-		unknown: "It is not there any more: refresh the page.",
+		unknown: "It is not there any more.",
 		no_server:
 			"This version of Vera does not know which server to use. Get the app from your server, or ask whoever runs it.",
 		keychain: "The system's keychain does not answer. Unlock it and try again.",

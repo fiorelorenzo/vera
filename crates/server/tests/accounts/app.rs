@@ -9,7 +9,9 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::time;
-use vera_device::{Access, AccessNote, Connection, Failure, Gate, Settings, Vault};
+use vera_device::{
+    Access, AccessNote, Connection, Failure, Gate, Settings, Todo, Unfinished, Vault,
+};
 use vera_protocol::DeviceKind;
 
 /// A keychain in memory, which outlives the gates opened over it.
@@ -149,15 +151,18 @@ async fn an_invited_person_enters_on_two_devices_and_removing_one_ends_its_acces
     assert!(listed[0].current && listed[0].name == "Studio");
     let other = listed[1].id;
 
-    let gone = desk.gate.sign_out_device(other).await.unwrap();
-    assert!(gone.computers.is_empty());
+    desk.gate.sign_out_device(other, "iPhone".into()).await;
+    assert_eq!(desk.gate.standing().borrow().pending, []);
     phone
         .until(Access::SignedOut {
             note: Some(AccessNote::Ended),
         })
         .await;
     assert_eq!(phone.copies(), 0, "the copy is erased");
-    assert!(phone.kept.0.lock().unwrap().is_empty(), "and its keys");
+    assert!(
+        phone.kept.0.lock().unwrap().values().all(|v| v == b"[]"),
+        "and its keys"
+    );
     assert_eq!(phone.gate.account().await.unwrap_err(), Failure::SignedOut);
     assert_eq!(desk.gate.devices().await.unwrap().len(), 1);
 
@@ -168,7 +173,7 @@ async fn an_invited_person_enters_on_two_devices_and_removing_one_ends_its_acces
         Access::SignedOut { note: None }
     );
     assert_eq!(desk.copies(), 0);
-    assert!(desk.kept.0.lock().unwrap().is_empty());
+    assert!(desk.kept.0.lock().unwrap().values().all(|v| v == b"[]"));
     let mut db = world.t.place.connect().await.unwrap();
     let sessions: i64 = sqlx::query_scalar("select count(*) from session")
         .fetch_one(&mut db)
@@ -192,20 +197,24 @@ async fn words_that_never_left_are_kept_for_the_same_account_when_a_device_is_re
     drop(written);
 
     let listed = desk.gate.devices().await.unwrap();
-    desk.gate.sign_out_device(listed[1].id).await.unwrap();
+    desk.gate
+        .sign_out_device(listed[1].id, "iPhone".into())
+        .await;
     phone
         .until(Access::SignedOut {
             note: Some(AccessNote::Kept),
         })
         .await;
     assert!(phone.copies() > 0);
-    // Nothing of the session stays: only the key of the copy.
-    assert_eq!(phone.kept.0.lock().unwrap().len(), 1);
+    // Nothing of the session stays.
+    assert!(!phone.kept.0.lock().unwrap().contains_key("session"));
+    assert_eq!(phone.gate.standing().borrow().kept, 1);
 
     phone.enters(&mut world, &tab).await;
     let drafts = phone.gate.device().await.unwrap().drafts().await.unwrap();
     assert_eq!(drafts.len(), 1);
     assert_eq!(drafts[0].text, begun);
+    assert_eq!(phone.gate.standing().borrow().kept, 0);
     world.end().await;
 }
 
@@ -240,18 +249,22 @@ async fn the_computers_a_device_let_in_are_given_back_and_can_be_removed() {
     );
 
     let listed = desk.gate.devices().await.unwrap();
-    let gone = desk.gate.sign_out_device(listed[1].id).await.unwrap();
-    assert_eq!(gone.computers.len(), 1);
-    assert_eq!(gone.computers[0].name, "Server");
     desk.gate
-        .remove_computer(gone.computers[0].id)
-        .await
-        .unwrap();
+        .sign_out_device(listed[1].id, "iPhone".into())
+        .await;
+    let pending = desk.gate.standing().borrow().pending.clone();
+    let [Unfinished { todo, failed, .. }] = pending.as_slice() else {
+        panic!("one computer to decide about: {pending:?}");
+    };
+    let Todo::Decide { computer, name } = todo.clone() else {
+        panic!("not a computer to decide about: {todo:?}");
+    };
+    assert_eq!((name.as_str(), *failed), ("Server", None));
+    desk.gate.remove_computer(computer, name.clone()).await;
+    assert_eq!(desk.gate.standing().borrow().pending, []);
     // Twice is as once.
-    desk.gate
-        .remove_computer(gone.computers[0].id)
-        .await
-        .unwrap();
+    desk.gate.remove_computer(computer, name).await;
+    assert_eq!(desk.gate.standing().borrow().pending, []);
 
     let page = desk.gate.ways_page("en", "light").await.unwrap();
     assert!(

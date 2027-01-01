@@ -13,7 +13,7 @@ const title = (page: Page, name: string) =>
 	page.waitForFunction((name) => document.querySelector("h1")?.textContent === name, {}, name);
 const settings = async (page: Page) => {
 	await press(page, "Il tuo menu");
-	await press(page, "Impostazioni", "[role=menu] button");
+	await page.click("[role=menu] button:last-child");
 	await page.waitForSelector("[data-settings-pages]");
 };
 const devices = async (page: Page) => {
@@ -64,7 +64,7 @@ describe("the way in", () => {
 		const page = await open({ state: world() });
 		await page.waitForSelector("nav li");
 		await page.evaluate(() => window.core.access({ is: "signed_out", note: "ended" }));
-		await has(page, "La copia delle conversazioni è stata cancellata");
+		await has(page, "la copia su questo dispositivo è stata cancellata");
 		expect(await text(page)).not.toContain("Catalogo di primavera");
 		await page.done();
 	}, 30_000);
@@ -136,13 +136,86 @@ describe("devices", () => {
 		expect(await calls(page, "sign_out_device")).toEqual([]);
 		await press(page, "Scollega", "dialog[open] button");
 		await has(page, "Server di casa");
-		await press(page, "Rimuovilo", "dialog[open] button");
+		expect(await text(page)).not.toContain("Portatile");
+		await press(page, "Rimuovilo");
 		await has(page, "Portatile");
-		await press(page, "Tienilo", "dialog[open] button");
-		await page.waitForFunction(() => !document.querySelector("dialog[open]"));
-		expect(await calls(page, "sign_out_device")).toEqual([{ device: "d2" }]);
-		expect(await calls(page, "remove_computer")).toEqual([{ computer: "k1" }]);
+		await press(page, "Tienilo");
+		await page.waitForFunction(() => !document.querySelector("[aria-labelledby=decide]"));
+		expect(await calls(page, "sign_out_device")).toEqual([{ device: "d2", name: "iPhone" }]);
+		expect(await calls(page, "remove_computer")).toEqual([{ computer: "k1", name: "Server di casa" }]);
 		expect(await text(page)).not.toContain("iPhone");
+		await page.done();
+	}, 30_000);
+
+	test("a computer that could not be removed is still there to remove, also after leaving settings", async () => {
+		const page = await open({
+			state: world({ letIn: { d2: [{ id: "k1", name: "Server di casa" }] } }),
+			refuse: { remove_computer: "offline" },
+		});
+		await devices(page);
+		await press(page, "Scollega iPhone");
+		await press(page, "Scollega", "dialog[open] button");
+		await has(page, "Rimuovere anche il computer?");
+		await press(page, "Rimuovilo");
+		await has(page, "Il server non risponde");
+		await press(page, "Indietro");
+		await title(page, "Vera");
+		await settings(page);
+		await press(page, "Dispositivi", "[data-settings-pages] button");
+		await has(page, "Server di casa");
+		await has(page, "Il server non risponde");
+		await page.done();
+	}, 30_000);
+
+	test("a device that was not signed out says so until it is done or given up", async () => {
+		const page = await open({ state: world(), refuse: { sign_out_device: "later" } });
+		await devices(page);
+		await press(page, "Scollega iPhone");
+		await press(page, "Scollega", "dialog[open] button");
+		await has(page, "Troppi tentativi");
+		// The list is read again, and what was not done stays said.
+		await page.evaluate(() => dispatchEvent(new Event("focus")));
+		await new Promise((resolve) => setTimeout(resolve, 500));
+		expect(await text(page)).toContain("Troppi tentativi");
+		await page.done();
+	}, 30_000);
+
+	test("lists the computers with what they lack, and removes one only after asking", async () => {
+		const page = await open({
+			state: world({
+				computers: [{ id: "k1", name: "Server di casa", on: false, since: 0, missing: "wall" }],
+				todo: { pending: [], kept: 1 },
+			}),
+		});
+		await devices(page);
+		await has(page, "Spento · chiederà ogni volta");
+		await press(page, "Rimuovi Server di casa");
+		expect(await calls(page, "remove_computer")).toEqual([]);
+		await press(page, "Rimuovi", "dialog[open] button");
+		await page.waitForFunction(() => !document.body.innerText.includes("Server di casa"));
+		await has(page, "la copia di un altro account");
+		await press(page, "Cancellala");
+		await press(page, "Cancellala", "dialog[open] button");
+		await page.waitForFunction(() => !document.body.innerText.includes("un altro account"));
+		await page.done();
+	}, 30_000);
+
+	test("a copy that does not open can be left behind, after saying what is lost", async () => {
+		const page = await open({ state: { access: { is: "stopped", problem: "wrong_key" } } });
+		await press(page, "Esci");
+		await has(page, "vanno persi");
+		expect(await calls(page, "sign_out")).toEqual([]);
+		await press(page, "Esci", "dialog[open] button");
+		await has(page, "Accedi dal browser");
+		await page.done();
+	}, 30_000);
+
+	test("the menu says who is signed in, and the title takes the focus in and out of settings", async () => {
+		const page = await open({ state: world() });
+		await press(page, "Il tuo menu");
+		await has(page, "luca@example.com");
+		await page.click("[role=menu] button:last-child");
+		await page.waitForFunction(() => document.activeElement?.tagName === "H1");
 		await page.done();
 	}, 30_000);
 

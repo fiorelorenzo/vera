@@ -16,11 +16,12 @@ use tokio::sync::{OwnedRwLockReadGuard, RwLock, watch};
 use ts_rs::TS;
 use uuid::Uuid;
 use vera_protocol::{
-    APP_SCHEME, Account, AccountId, Approve, Approved, ComputerId, DeviceKind, DeviceSession,
-    Exchange, JoinAsking, JoinCode, NewSession, Page, SessionId, SignedOut,
+    APP_SCHEME, Account, AccountId, Approve, Approved, DeviceKind, DeviceSession, Exchange,
+    JoinAsking, JoinCode, NewSession, Page,
 };
 
 use crate::account::{Api, Failure};
+use crate::standing::{Standing, Unfinished};
 use crate::{Config, Connection, Device, Key, Problem, copy_name};
 
 /// A sign-in that was asked for longer ago than this is given up.
@@ -67,15 +68,22 @@ pub enum Note {
     Offline,
     Expired,
     Later,
+    Keychain,
     Failed,
 }
 
 /// The session, as the keychain keeps it.
 #[derive(Clone, Serialize, Deserialize)]
-struct Session {
-    server: String,
-    token: String,
-    account: String,
+pub(crate) struct Session {
+    pub server: String,
+    pub token: String,
+    pub account: String,
+}
+
+impl Session {
+    fn copy(&self) -> String {
+        copy_name(&self.server, &self.account)
+    }
 }
 
 /// A sign-in that was asked for and has not come back.
@@ -89,6 +97,13 @@ struct Asked {
 
 const SESSION: &str = "session";
 const ASKED: &str = "sign-in";
+/// The names of the copies being erased: what could not be is done at the next start.
+const ERASING: &str = "erase";
+/// The names of the copies kept for their account, which is signed out.
+const KEPT: &str = "kept";
+
+/// How long after a refusal that the server did not confirm it is asked again.
+const ASK_AGAIN: Duration = Duration::from_secs(30);
 
 pub struct Settings {
     /// Where the copies are kept.
@@ -109,6 +124,7 @@ pub struct Gate {
     /// Held for reading by whatever uses the device, and for writing only to open or close it.
     device: Arc<RwLock<Option<Device>>>,
     session: Mutex<Option<Session>>,
+    standing: watch::Sender<Standing>,
     /// One change of who is signed in at a time.
     turn: tokio::sync::Mutex<()>,
 }
@@ -171,9 +187,14 @@ impl Gate {
             state: watch::Sender::new(Access::SignedOut { note: None }),
             device: Arc::default(),
             session: Mutex::default(),
+            standing: watch::Sender::default(),
             turn: tokio::sync::Mutex::default(),
         });
         let turn = gate.turn.lock().await;
+        for name in gate.names(ERASING) {
+            gate.erase(&name);
+        }
+        gate.count_kept();
         let kept = match &gate.settings.development {
             // With no account to name, the token tells the copies apart. Only its hash reaches disk and keychain.
             Some((server, token)) => Ok(Some(Session {
@@ -184,8 +205,11 @@ impl Gate {
             None => gate.read::<Session>(SESSION),
         };
         match kept {
-            Ok(Some(session)) => gate.enter(session).await,
-            Ok(None) => {
+            // One whose copy could not all be erased is not entered again.
+            Ok(Some(session)) if !gate.names(ERASING).contains(&session.copy()) => {
+                gate.enter(session).await;
+            }
+            Ok(_) => {
                 // Still waiting, if the system stopped the app while the browser was in front.
                 if gate.asked().is_some() {
                     let waiting = Access::Waiting { note: None };
@@ -240,6 +264,58 @@ impl Gate {
         (now().saturating_sub(asked.at) < ASKED_FOR.as_secs()).then_some(asked)
     }
 
+    fn names(&self, list: &str) -> Vec<String> {
+        self.read(list).ok().flatten().unwrap_or_default()
+    }
+
+    fn list(&self, list: &str, name: &str, there: bool) {
+        let mut names = self.names(list);
+        let was = names.iter().any(|held| held == name);
+        if was == there {
+            return;
+        }
+        if there {
+            names.push(name.into());
+        } else {
+            names.retain(|held| held != name);
+        }
+        // A keychain that does not keep it has said so already.
+        let _ = self.write(list, &names);
+    }
+
+    /// Where the person stands with what they asked, now and after every change.
+    pub fn standing(&self) -> watch::Receiver<Standing> {
+        self.standing.subscribe()
+    }
+
+    pub(crate) fn session(&self) -> Option<Session> {
+        lock(&self.session).clone()
+    }
+
+    fn count_kept(&self) {
+        let current = self.session().map(|session| session.copy());
+        let kept = self.names(KEPT);
+        let others = kept.iter().filter(|name| current.as_ref() != Some(name));
+        let kept = u32::try_from(others.count()).unwrap_or(u32::MAX);
+        self.standing.send_modify(|standing| standing.kept = kept);
+    }
+
+    /// Changes what is pending for the account of `session`, if it is still the one signed in, and keeps it.
+    pub(crate) fn change(&self, session: &Session, change: impl FnOnce(&mut Vec<Unfinished>)) {
+        if self.session().is_none_or(|now| now.token != session.token) {
+            return;
+        }
+        self.standing
+            .send_modify(|standing| change(&mut standing.pending));
+        let name = format!("pending-{}", session.copy());
+        let pending = self.standing.borrow().pending.clone();
+        if pending.is_empty() {
+            self.forget(&name);
+        } else {
+            let _ = self.write(&name, &pending);
+        }
+    }
+
     /// The address to open in the system's browser, in the app's language and theme. Asking again while waiting gives
     /// the address of the same sign-in.
     pub async fn sign_in(&self, language: &str, theme: &str) -> Result<String, Failure> {
@@ -251,7 +327,12 @@ impl Gate {
             .asked()
             .filter(|_| matches!(*self.state.borrow(), Access::Waiting { .. }));
         let asked = match waiting {
-            Some(asked) => asked,
+            Some(mut asked) => {
+                // The time to come back starts over with the browser.
+                asked.at = now();
+                self.write(ASKED, &asked)?;
+                asked
+            }
             None => {
                 let server = self.settings.server.clone().ok_or(Failure::NoServer)?;
                 Api::new(&server)?.reachable().await?;
@@ -290,7 +371,17 @@ impl Gate {
         if matches!(*self.state.borrow(), Access::SignedIn) {
             return;
         }
-        let Some(asked) = self.asked() else { return };
+        let Some(asked) = self.asked() else {
+            // Nothing was asked, or it was too long ago: whoever is waiting is told.
+            if matches!(*self.state.borrow(), Access::Waiting { .. }) {
+                let note = Some(match self.read::<Asked>(ASKED) {
+                    Err(_) => Note::Keychain,
+                    Ok(_) => Note::Expired,
+                });
+                self.state.send_replace(Access::Waiting { note });
+            }
+            return;
+        };
         self.state.send_replace(Access::Entering);
         match self.exchange(&asked, code).await {
             Ok(session) => {
@@ -303,6 +394,7 @@ impl Gate {
                     Failure::Offline => Note::Offline,
                     Failure::Expired => Note::Expired,
                     Failure::Later => Note::Later,
+                    Failure::Keychain => Note::Keychain,
                     _ => Note::Failed,
                 });
                 self.state.send_replace(Access::Waiting { note });
@@ -332,7 +424,16 @@ impl Gate {
 
     /// Opens the copy of the session's account and connects. Called with the turn held.
     async fn enter(self: &Arc<Self>, session: Session) {
-        let device = self.open_device(&session);
+        let name = session.copy();
+        // A copy of this account that was being erased has to be gone before a new one takes its name.
+        let old = self.names(ERASING).contains(&name);
+        let device = if old && !self.erase_files(&name) {
+            Err(Problem::Storage)
+        } else {
+            self.list(ERASING, &name, false);
+            self.open_device(&session)
+        };
+        self.list(KEPT, &name, false);
         let access = match &device {
             Ok(_) => Access::SignedIn,
             Err(problem) => Access::Stopped { problem: *problem },
@@ -340,13 +441,39 @@ impl Gate {
         let connection = device.as_ref().ok().map(Device::connection);
         *self.device.write().await = device.ok();
         *lock(&self.session) = Some(session.clone());
+        let mut pending: Vec<Unfinished> = self
+            .read(&format!("pending-{name}"))
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        // What was being asked when the app was closed has no answer: it is not known to be done.
+        for held in pending.iter_mut().filter(|held| held.running) {
+            held.running = false;
+            held.failed = Some(Failure::Failed);
+        }
+        self.standing
+            .send_modify(|standing| standing.pending = pending);
+        self.count_kept();
         self.state.send_replace(access);
         if let Some(mut connection) = connection {
             let gate = self.clone();
             tokio::spawn(async move {
-                let refused = connection.wait_for(|now| *now == Connection::SignedOut);
-                if refused.await.is_ok() {
-                    gate.ended(&session.token).await;
+                // The line says the session is refused; the server is then asked, and only its own words end it.
+                while connection
+                    .wait_for(|now| *now == Connection::SignedOut)
+                    .await
+                    .is_ok()
+                    && !gate.ended(&session.token).await
+                {
+                    tokio::time::sleep(ASK_AGAIN).await;
+                    let Ok(device) = gate.device().await else {
+                        break;
+                    };
+                    device.network_back();
+                    drop(device);
+                    if connection.changed().await.is_err() {
+                        break;
+                    }
                 }
             });
         }
@@ -401,20 +528,35 @@ impl Gate {
         self.state.send_replace(Access::SignedOut { note: None });
     }
 
-    /// The server refuses the session of this token: it was ended from elsewhere, or by time. The copy is erased,
-    /// unless words written here have not left: those are the person's and stay, for their next sign-in.
-    async fn ended(&self, token: &str) {
-        let _turn = self.turn.lock().await;
-        let Some(session) = lock(&self.session).clone().filter(|s| s.token == token) else {
-            return;
+    /// The line refused the session of this token. When the server says itself that it is over, ended from elsewhere
+    /// or by time, the copy is erased, unless words written here have not left: those are the person's and stay, for
+    /// their next sign-in. False when the server did not say so.
+    pub(crate) async fn ended(&self, token: &str) -> bool {
+        let Some(session) = self.session().filter(|s| s.token == token) else {
+            return true;
         };
+        let Ok(api) = Api::new(&session.server) else {
+            return false;
+        };
+        let asked = api
+            .ask::<Account>(Method::GET, "/api/account", Some(token), None::<&()>)
+            .await;
+        if !matches!(asked, Err(Failure::SignedOut)) {
+            return false;
+        }
+        let _turn = self.turn.lock().await;
+        if self.session().is_none_or(|now| now.token != token) {
+            return true;
+        }
         let keep = match self.device().await {
             Ok(device) => unsent(&device).await,
-            Err(_) => true,
+            // A copy that does not open cannot be read by its person either.
+            Err(_) => false,
         };
         self.leave(&session, keep).await;
         let note = Some(if keep { Note::Kept } else { Note::Ended });
         self.state.send_replace(Access::SignedOut { note });
+        true
     }
 
     /// Closes the device and forgets the session, and unless `keep` the copy and its key.
@@ -425,20 +567,63 @@ impl Gate {
             device.close().await;
         }
         *lock(&self.session) = None;
-        self.forget(SESSION);
+        self.standing
+            .send_modify(|standing| standing.pending.clear());
+        let name = session.copy();
         if keep {
-            return;
+            self.list(KEPT, &name, true);
+            self.forget(SESSION);
+        } else {
+            self.forget(&format!("pending-{name}"));
+            if self.erase(&name) {
+                self.forget(SESSION);
+            }
         }
-        let name = copy_name(&session.server, &session.account);
+        self.count_kept();
+    }
+
+    fn erase_files(&self, name: &str) -> bool {
+        let mut all = true;
         for ending in ["", "-wal", "-shm", "-journal"] {
             let file = self.settings.folder.join(format!("{name}.db{ending}"));
             if let Err(error) = std::fs::remove_file(file)
                 && error.kind() != std::io::ErrorKind::NotFound
             {
                 tracing::error!(%error, "a file of the copy was not erased");
+                all = false;
             }
         }
-        self.forget(&name);
+        all
+    }
+
+    /// Erases a copy: its files, then its key, then the session that opened it. What cannot go now stays listed and
+    /// goes at the next start, and the key stays while a file does. True once nothing is left.
+    fn erase(&self, name: &str) -> bool {
+        self.list(ERASING, name, true);
+        if !self.erase_files(name) {
+            return false;
+        }
+        self.forget(name);
+        let session = self.read::<Session>(SESSION).ok().flatten();
+        if session.is_some_and(|session| session.copy() == name) {
+            self.forget(SESSION);
+        }
+        self.list(KEPT, name, false);
+        self.list(ERASING, name, false);
+        true
+    }
+
+    /// Erases what is kept for other accounts, words that never left included.
+    pub async fn erase_kept(&self) {
+        let _turn = self.turn.lock().await;
+        let current = self.session().map(|session| session.copy());
+        for name in self.names(KEPT) {
+            if current.as_ref() != Some(&name) {
+                self.forget(&format!("pending-{name}"));
+                self.erase(&name);
+            }
+        }
+        self.count_kept();
     }
 
     /// Asks the server as this device. A refused session ends here as everywhere.
@@ -467,31 +652,6 @@ impl Gate {
             self.ask(Method::GET, "/api/devices", None::<&()>).await?;
         devices.sort_by_key(|device| !device.current);
         Ok(devices)
-    }
-
-    /// Signs another device out, and gives the computers it had let in.
-    pub async fn sign_out_device(&self, device: SessionId) -> Result<SignedOut, Failure> {
-        let path = format!("/api/devices/{}", device.0);
-        self.ask(Method::DELETE, &path, None::<&()>).await
-    }
-
-    pub async fn sign_out_others(&self) -> Result<SignedOut, Failure> {
-        self.ask(Method::DELETE, "/api/devices", None::<&()>).await
-    }
-
-    pub async fn remove_computer(&self, computer: ComputerId) -> Result<(), Failure> {
-        let session = lock(&self.session).clone().ok_or(Failure::SignedOut)?;
-        let path = format!("/api/computers/{}", computer.0);
-        let api = Api::new(&session.server)?;
-        match api.tell(Method::DELETE, &path, &session.token).await {
-            // Removed from somewhere else meanwhile.
-            Err(Failure::Unknown) => Ok(()),
-            Err(Failure::SignedOut) => {
-                self.ended(&session.token).await;
-                Err(Failure::SignedOut)
-            }
-            done => done,
-        }
     }
 
     /// The computer that shows this code.

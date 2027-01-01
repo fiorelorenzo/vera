@@ -27,6 +27,8 @@
 		/* The computers each device had let in, and the codes computers are showing. */
 		letIn: {},
 		codes: {},
+		computers: [],
+		todo: { pending: [], kept: 0 },
 		...seed.state,
 	};
 	const save = () => localStorage.setItem(KEPT, JSON.stringify(state));
@@ -78,11 +80,30 @@
 		save();
 		each("access", () => now);
 	};
-	const signedOut = (gone) => {
-		const computers = gone.flatMap((device) => state.letIn[device.id] ?? []);
-		state.devices = state.devices.filter((device) => !gone.includes(device));
+	/* What was asked and not done, as the core keeps it. `seed.refuse` names the commands the server refuses. */
+	const about = (todo) => todo.device ?? todo.computer ?? todo.what;
+	const stands = () => {
 		save();
-		return { computers };
+		each("standing", () => structuredClone(state.todo));
+	};
+	const drop = (todo) => {
+		state.todo.pending = state.todo.pending.filter((p) => about(p.todo) !== about(todo));
+	};
+	const ask = (command, todo, done) => {
+		drop(todo);
+		const failed = seed.refuse?.[command];
+		if (failed) state.todo.pending.push({ todo, failed, running: false });
+		else done();
+		stands();
+	};
+	const signedOut = (gone) => {
+		for (const computer of gone.flatMap((device) => state.letIn[device.id] ?? []))
+			state.todo.pending.push({
+				todo: { what: "decide", computer: computer.id, name: computer.name },
+				failed: null,
+				running: false,
+			});
+		state.devices = state.devices.filter((device) => !gone.includes(device));
 	};
 
 	const commands = {
@@ -167,9 +188,27 @@
 		sign_out: () => access({ is: "signed_out", note: null }),
 		account: () => state.account_of,
 		devices: () => state.devices,
-		sign_out_device: ({ device }) => signedOut(state.devices.filter((d) => d.id === device)),
-		sign_out_others: () => signedOut(state.devices.filter((d) => !d.current)),
-		remove_computer: () => null,
+		watch_standing: ({ to }) => watch({ what: "standing", channel: to.id }, structuredClone(state.todo)),
+		watch_team: ({ to }) => watch({ what: "team", channel: to.id }, { agents: [], computers: state.computers }),
+		sign_out_device: ({ device, name }) =>
+			ask("sign_out_device", { what: "sign_out", device, name }, () =>
+				signedOut(state.devices.filter((d) => d.id === device)),
+			),
+		sign_out_others: () =>
+			ask("sign_out_others", { what: "sign_out_others" }, () => signedOut(state.devices.filter((d) => !d.current))),
+		remove_computer: ({ computer, name }) =>
+			ask("remove_computer", { what: "remove", computer, name }, () => {
+				state.computers = state.computers.filter((c) => c.id !== computer);
+				each("team", () => ({ agents: [], computers: state.computers }));
+			}),
+		give_up: ({ todo }) => {
+			drop(todo);
+			stands();
+		},
+		erase_kept: () => {
+			state.todo.kept = 0;
+			stands();
+		},
 		look_computer: ({ code }) => {
 			if (!state.codes[code]) throw "expired";
 			return state.codes[code];

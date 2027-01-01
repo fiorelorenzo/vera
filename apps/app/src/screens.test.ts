@@ -117,9 +117,6 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 		go: (page) => openTalk(page, "Visita al cantiere"),
 	},
 	"in-use": { seed: { fails: { watch_list: "in_use", watch_connection: "in_use", drafts: "in_use" } } },
-	"stopped-signed-out": {
-		seed: { fails: { watch_list: "signed_out", watch_connection: "signed_out", drafts: "signed_out" } },
-	},
 	"way-in": { seed: { state: { access: { is: "signed_out", note: null } } } },
 	"way-ended": { seed: { state: { access: { is: "signed_out", note: "ended" } } } },
 	"way-kept": { seed: { state: { access: { is: "signed_out", note: "kept" } } } },
@@ -189,11 +186,24 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 			await has(page, "Server di casa");
 		},
 	},
+	"computers-and-undone": {
+		seed: {
+			state: world({
+				computers: [{ id: "k1", name: "Server di casa", on: true, since: 0, missing: "wall" }],
+				todo: {
+					pending: [{ todo: { what: "sign_out", device: "d2", name: "iPhone" }, failed: "offline", running: false }],
+					kept: 1,
+				},
+			}),
+		},
+		go: device,
+	},
+	"stuck-copy": { seed: { state: { access: { is: "stopped", problem: "wrong_key" } } } },
 };
 
 async function settings(page: Page, lang: "it" | "en") {
 	await press(page, lang === "it" ? "Il tuo menu" : "Your menu");
-	await press(page, lang === "it" ? "Impostazioni" : "Settings", "[role=menu] button");
+	await page.click("[role=menu] button:last-child");
 	await page.waitForSelector("[data-settings-pages]");
 }
 /** The devices page, which a wide screen shows at once and a narrow one after its name is pressed. */

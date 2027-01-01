@@ -1,13 +1,18 @@
 import {
+	type Computer,
 	type DeviceSession,
+	eraseKept,
 	type Failure,
-	type LetIn,
+	giveUp,
 	type Listing,
 	devices as readDevices,
 	removeComputer,
+	type Standing,
 	signOut,
 	signOutDevice,
 	signOutOthers,
+	type Unfinished,
+	watchTeam,
 } from "@vera/client";
 import { announce, Button, Dialog, List, Notice, plural, Row, useFormats, useWords, words } from "@vera/ui";
 import { useCallback, useEffect, useState } from "react";
@@ -27,7 +32,6 @@ const all = words({
 		leave: "Esci",
 		leaveOne: "Esci da questo dispositivo",
 		out: "Scollega",
-		outNamed: "Scollega",
 		others: "Scollega tutti gli altri",
 		outTitle: "Scollegare il dispositivo?",
 		outMore: "Il suo accesso finisce subito. Potrà rientrare solo accedendo di nuovo.",
@@ -41,13 +45,29 @@ const all = words({
 		}),
 		drafts: plural({ one: "{n} bozza andrà persa.", other: "{n} bozze andranno perse." }),
 		keep: "Annulla",
-		done: "Dispositivo scollegato.",
+		signingOut: "Scollego",
+		notOut: "non è stato scollegato.",
+		notOthers: "Gli altri dispositivi non sono stati scollegati.",
+		signingOthers: "Scollego gli altri dispositivi…",
+		removing: "Rimuovo",
+		notRemoved: "non è stato rimosso.",
+		letBe: "Lascia stare",
 		computerTitle: "Rimuovere anche il computer?",
 		computerFrom: "Era stato fatto entrare dal dispositivo scollegato:",
 		computerMore: "Se non è tuo o non lo riconosci, rimuovilo: non potrà più lavorare per te.",
 		computerKeep: "Tienilo",
 		computerRemove: "Rimuovilo",
-		computerRemoved: "Computer rimosso.",
+		computers: "I tuoi computer",
+		on: "Acceso",
+		off: "Spento",
+		asks: "chiederà ogni volta",
+		remove: "Rimuovi",
+		removeTitle: "Rimuovere il computer?",
+		removeMore: "Non potrà più lavorare per te finché non lo fai entrare di nuovo.",
+		kept: "Su questo dispositivo è conservata la copia di un altro account, con messaggi mai partiti.",
+		erase: "Cancellala",
+		eraseTitle: "Cancellare la copia dell'altro account?",
+		eraseMore: "I messaggi e le bozze mai partiti andranno persi.",
 	},
 	en: {
 		list: "Where you are signed in",
@@ -60,7 +80,6 @@ const all = words({
 		leave: "Sign out",
 		leaveOne: "Sign out of this device",
 		out: "Sign out",
-		outNamed: "Sign out",
 		others: "Sign out all others",
 		outTitle: "Sign out that device?",
 		outMore: "Its access ends at once. It can come back only by signing in again.",
@@ -74,29 +93,50 @@ const all = words({
 		}),
 		drafts: plural({ one: "{n} draft will be lost.", other: "{n} drafts will be lost." }),
 		keep: "Cancel",
-		done: "Device signed out.",
+		signingOut: "Signing out",
+		notOut: "was not signed out.",
+		notOthers: "The other devices were not signed out.",
+		signingOthers: "Signing out the other devices…",
+		removing: "Removing",
+		notRemoved: "was not removed.",
+		letBe: "Let it be",
 		computerTitle: "Remove the computer too?",
 		computerFrom: "It was let in from the device you signed out:",
 		computerMore: "If it is not yours or you do not know it, remove it: it will not work for you any more.",
 		computerKeep: "Keep it",
 		computerRemove: "Remove it",
-		computerRemoved: "Computer removed.",
+		computers: "Your computers",
+		on: "On",
+		off: "Off",
+		asks: "will ask each time",
+		remove: "Remove",
+		removeTitle: "Remove the computer?",
+		removeMore: "It will not work for you any more until you let it in again.",
+		kept: "This device keeps the copy of another account, with messages that never left.",
+		erase: "Erase it",
+		eraseTitle: "Erase the other account's copy?",
+		eraseMore: "The messages and drafts that never left will be lost.",
 	},
 });
 
-type Confirm = { what: "one"; device: DeviceSession } | { what: "others" } | { what: "this" };
+type Confirm =
+	| { what: "one"; device: DeviceSession }
+	| { what: "computer"; computer: Computer }
+	| { what: "others" }
+	| { what: "this" }
+	| { what: "kept" };
 
-/** Where the person is signed in, this device first, and the computers to let in. */
-export function Devices({ list, drafts }: { list: Listing; drafts: number }) {
+/** Where the person is signed in, this device first, their computers, and the computers to let in. */
+export function Devices({ list, drafts, standing }: { list: Listing; drafts: number; standing: Standing }) {
 	const say = useWords(all);
 	const said = useWords(failures);
 	const format = useFormats();
 	const [devices, setDevices] = useState<DeviceSession[]>();
+	const [computers, setComputers] = useState<readonly Computer[]>([]);
+	/** Why the list could not be read. What was asked and not done is in the standing. */
 	const [failed, setFailed] = useState<Failure>();
 	const [confirm, setConfirm] = useState<Confirm>();
-	const [busy, setBusy] = useState(false);
-	/** Computers a signed-out device had let in, still to be asked about, one at a time. */
-	const [computers, setComputers] = useState<LetIn[]>([]);
+	const [leaving, setLeaving] = useState(false);
 
 	const load = useCallback(() => {
 		readDevices().then(
@@ -113,44 +153,37 @@ export function Devices({ list, drafts }: { list: Listing; drafts: number }) {
 		addEventListener("focus", load);
 		return () => removeEventListener("focus", load);
 	}, [load]);
+	useEffect(
+		() =>
+			watchTeam(
+				(team) => setComputers(team.computers),
+				() => {},
+			),
+		[],
+	);
 
-	const done = (gone: LetIn[]) => {
-		setComputers(gone);
-		announce(say.done);
-		load();
-	};
 	const act = async () => {
 		if (!confirm) return;
-		setBusy(true);
-		setFailed(undefined);
-		try {
-			if (confirm.what === "this") await signOut();
-			else if (confirm.what === "others") done((await signOutOthers()).computers);
-			else done((await signOutDevice(confirm.device.id)).computers);
-			setConfirm(undefined);
-		} catch (error) {
-			setConfirm(undefined);
-			setFailed(failureOf(error));
-			load();
-		} finally {
-			setBusy(false);
+		if (confirm.what === "this") {
+			setLeaving(true);
+			await signOut().catch((error) => setFailed(failureOf(error)));
+			return;
 		}
+		setConfirm(undefined);
+		if (confirm.what === "one") await signOutDevice(confirm.device.id, confirm.device.name);
+		else if (confirm.what === "others") await signOutOthers();
+		else if (confirm.what === "computer") await removeComputer(confirm.computer.id, confirm.computer.name);
+		else await eraseKept();
+		load();
 	};
 
-	const [computer] = computers;
-	const next = () => setComputers((all) => all.slice(1));
-	const remove = async () => {
-		if (!computer) return;
-		setBusy(true);
-		try {
-			await removeComputer(computer.id);
-			announce(say.computerRemoved);
-		} catch (error) {
-			setFailed(failureOf(error));
-		}
-		setBusy(false);
-		next();
-	};
+	/** The computers to decide about are asked one by one; what runs or failed is each said. */
+	const decide = standing.pending.find((p) => p.todo.what === "decide" && !p.running && !p.failed);
+	const undone = standing.pending.filter((p) => p.running || p.failed);
+	const question = decide?.todo.what === "decide" ? decide.todo : undefined;
+	useEffect(() => {
+		if (question) announce(`${say.computerTitle} ${question.name}`);
+	}, [question, say]);
 
 	const unsent = list.conversations.reduce((n, c) => n + c.unsent, list.returned.length);
 	const others = devices?.filter((device) => !device.current) ?? [];
@@ -158,67 +191,167 @@ export function Devices({ list, drafts }: { list: Listing; drafts: number }) {
 		`${device.current ? say.here : say[device.kind]} · ${
 			device.current ? say[device.kind] : `${say.used} ${format.dateTime(device.used_at)}`
 		}`;
-	const title = confirm?.what === "this" ? say.leaveTitle : confirm?.what === "others" ? say.othersTitle : say.outTitle;
+	const titles = {
+		one: say.outTitle,
+		others: say.othersTitle,
+		this: say.leaveTitle,
+		computer: say.removeTitle,
+		kept: say.eraseTitle,
+	};
+	const verbs = { one: say.out, others: say.out, this: say.leave, computer: say.remove, kept: say.erase };
 
 	return (
 		<div className={look.devices}>
+			{question && (
+				<section className={look.question} aria-labelledby="decide">
+					<h3 id="decide">{say.computerTitle}</h3>
+					<p>{say.computerFrom}</p>
+					<p className={look.name}>{question.name}</p>
+					<p>{say.computerMore}</p>
+					<div className={look.choice}>
+						<Button onClick={() => void giveUp(question)}>{say.computerKeep}</Button>
+						<Button kind="main" onClick={() => void removeComputer(question.computer, question.name)}>
+							{say.computerRemove}
+						</Button>
+					</div>
+				</section>
+			)}
+			{undone.map((pending) => (
+				<Undone key={key(pending)} pending={pending} then={load} />
+			))}
 			{failed && (
 				<Notice tone="warning" action={{ label: say.retry, onAct: load }}>
 					{said[failed]}
 				</Notice>
 			)}
-			{!devices && !failed && <p className={look.loading}>{say.loading}</p>}
+			{!devices && !failed && <p className={look.quiet}>{say.loading}</p>}
 			{devices && (
-				<List label={say.list}>
-					{devices.map((device) => (
-						<Row
-							key={device.id}
-							title={device.name}
-							detail={detail(device)}
-							trailing={
-								<Button
-									aria-label={device.current ? say.leaveOne : `${say.outNamed} ${device.name}`}
-									onClick={() => setConfirm(device.current ? { what: "this" } : { what: "one", device })}
-								>
-									{device.current ? say.leave : say.out}
-								</Button>
-							}
-						/>
-					))}
-				</List>
+				<div className={look.rows}>
+					<List label={say.list}>
+						{devices.map((device) => (
+							<Row
+								key={device.id}
+								title={device.name}
+								detail={detail(device)}
+								trailing={
+									<Button
+										aria-label={device.current ? say.leaveOne : `${say.out} ${device.name}`}
+										onClick={() => setConfirm(device.current ? { what: "this" } : { what: "one", device })}
+									>
+										{device.current ? say.leave : say.out}
+									</Button>
+								}
+							/>
+						))}
+					</List>
+				</div>
 			)}
 			{/* Without the list, this device can still be left: offline, or with the server gone. */}
 			{!devices && failed && <Button onClick={() => setConfirm({ what: "this" })}>{say.leaveOne}</Button>}
 			{others.length > 1 && <Button onClick={() => setConfirm({ what: "others" })}>{say.others}</Button>}
+			{computers.length > 0 && (
+				<section className={look.computers} aria-labelledby="computers">
+					<h3 id="computers">{say.computers}</h3>
+					<div className={look.rows}>
+						<List label={say.computers}>
+							{computers.map((computer) => (
+								<Row
+									key={computer.id}
+									title={computer.name}
+									detail={[computer.on ? say.on : say.off, ...(computer.missing ? [say.asks] : [])].join(" · ")}
+									trailing={
+										<Button
+											aria-label={`${say.remove} ${computer.name}`}
+											onClick={() => setConfirm({ what: "computer", computer })}
+										>
+											{say.remove}
+										</Button>
+									}
+								/>
+							))}
+						</List>
+					</div>
+				</section>
+			)}
 			<Join />
+			{standing.kept > 0 && (
+				<Notice tone="warning" action={{ label: say.erase, onAct: () => setConfirm({ what: "kept" }) }}>
+					{say.kept}
+				</Notice>
+			)}
 
-			<Dialog open={!!confirm} onClose={() => !busy && setConfirm(undefined)} title={title}>
+			<Dialog
+				open={!!confirm}
+				onClose={() => !leaving && setConfirm(undefined)}
+				title={confirm ? titles[confirm.what] : ""}
+			>
 				{confirm?.what === "one" && <p className={look.name}>{confirm.device.name}</p>}
-				<p>{confirm?.what === "this" ? say.leaveMore : confirm?.what === "others" ? say.othersMore : say.outMore}</p>
+				{confirm?.what === "computer" && <p className={look.name}>{confirm.computer.name}</p>}
+				<p>
+					{confirm &&
+						{
+							one: say.outMore,
+							others: say.othersMore,
+							this: say.leaveMore,
+							computer: say.removeMore,
+							kept: say.eraseMore,
+						}[confirm.what]}
+				</p>
 				{confirm?.what === "this" && unsent > 0 && <Notice tone="danger">{say.unsent(unsent)}</Notice>}
 				{confirm?.what === "this" && drafts > 0 && <Notice tone="warning">{say.drafts(drafts)}</Notice>}
 				<div className={look.choice}>
-					<Button kind="quiet" data-autofocus onClick={() => setConfirm(undefined)} disabled={busy}>
+					<Button kind="quiet" data-autofocus onClick={() => setConfirm(undefined)} disabled={leaving}>
 						{say.keep}
 					</Button>
-					<Button kind="main" busy={busy} onClick={act}>
-						{confirm?.what === "this" ? say.leave : say.out}
+					<Button kind="main" busy={leaving} onClick={act}>
+						{confirm ? verbs[confirm.what] : ""}
 					</Button>
 				</div>
 			</Dialog>
-			<Dialog open={!!computer && !confirm} onClose={() => !busy && next()} title={say.computerTitle}>
-				<p>{say.computerFrom}</p>
-				<p className={look.name}>{computer?.name}</p>
-				<p>{say.computerMore}</p>
+		</div>
+	);
+}
+
+const key = ({ todo }: Unfinished) =>
+	todo.what === "sign_out" ? todo.device : todo.what === "sign_out_others" ? todo.what : todo.computer;
+
+/** One thing asked and not done: being asked, or failed, with why and what to do. */
+function Undone({ pending, then }: { pending: Unfinished; then(): void }) {
+	const say = useWords(all);
+	const said = useWords(failures);
+	const { todo, failed } = pending;
+	const what = failed
+		? todo.what === "sign_out"
+			? `${todo.name} ${say.notOut}`
+			: todo.what === "sign_out_others"
+				? say.notOthers
+				: `${todo.name} ${say.notRemoved}`
+		: todo.what === "sign_out"
+			? `${say.signingOut} ${todo.name}…`
+			: todo.what === "sign_out_others"
+				? say.signingOthers
+				: `${say.removing} ${todo.name}…`;
+	const text = failed ? `${what} ${said[failed]}` : what;
+	useEffect(() => announce(text), [text]);
+	const again = async () => {
+		if (todo.what === "sign_out") await signOutDevice(todo.device, todo.name);
+		else if (todo.what === "sign_out_others") await signOutOthers();
+		else await removeComputer(todo.computer, todo.name);
+		then();
+	};
+	return (
+		<div className={look.undone}>
+			<Notice tone="warning" icon={failed ? "warning" : "busy"}>
+				{text}
+			</Notice>
+			{failed && (
 				<div className={look.choice}>
-					<Button kind="quiet" data-autofocus onClick={next} disabled={busy}>
-						{say.computerKeep}
-					</Button>
-					<Button kind="main" busy={busy} onClick={remove}>
-						{say.computerRemove}
+					<Button onClick={() => void giveUp(todo)}>{say.letBe}</Button>
+					<Button kind="main" onClick={again}>
+						{say.retry}
 					</Button>
 				</div>
-			</Dialog>
+			)}
 		</div>
 	);
 }

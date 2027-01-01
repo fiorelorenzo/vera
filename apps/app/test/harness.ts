@@ -71,6 +71,8 @@ export type Seeded = {
 	state?: object;
 	silent?: string[];
 	fails?: Record<string, string>;
+	/** Commands the server refuses, and why: the core keeps them as not done. */
+	refuse?: Record<string, string>;
 	slow?: Record<string, number>;
 	longest?: number;
 	idle?: boolean;
