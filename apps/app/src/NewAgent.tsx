@@ -57,8 +57,9 @@ export function NewAgent({ onMade }: { onMade(agent: AgentId): void }) {
 
 	return (
 		<form className={look.new} onSubmit={create}>
-			<LookChooser look={marked(chosen, name)} onChange={setChosen} name={name} states />
-			<Field label={say.name} value={name} onChange={setName} maxLength={LONGEST} />
+			<LookChooser look={marked(chosen, name)} onChange={setChosen} name={name} states>
+				<Field label={say.name} value={name} onChange={setName} maxLength={LONGEST} />
+			</LookChooser>
 			{failed && <Notice tone="warning">{failed}</Notice>}
 			<div className={look.foot}>
 				<IconButton icon="renew" label={say.random} onClick={() => setChosen(chance())} />

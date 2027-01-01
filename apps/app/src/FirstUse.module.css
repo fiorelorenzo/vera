@@ -15,8 +15,11 @@
 	flex: 1;
 	min-width: 0;
 }
+/* A card's own title, not the title of a section of Today. */
 .step .text :is(h2, h3) {
 	margin: 0;
+	padding: 0;
+	color: var(--ink);
 	font: var(--text-body);
 	font-weight: var(--weight-strong);
 }

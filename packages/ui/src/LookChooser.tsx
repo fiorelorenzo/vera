@@ -1,5 +1,5 @@
 import type { Character, Colour, Look } from "@vera/client";
-import { useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { CHARACTERS, COLOURS, Face, type FaceState, stateWords } from "./Face";
 import look from "./LookChooser.module.css";
 import { useWords, words } from "./language";
@@ -126,6 +126,7 @@ export function LookChooser({
 	onChange,
 	name,
 	states = false,
+	children,
 }: {
 	look: Look;
 	onChange: (look: Look) => void;
@@ -133,6 +134,8 @@ export function LookChooser({
 	name: string;
 	/** Lets the person see the face in each state, as while it works. */
 	states?: boolean;
+	/** What is asked between the face and its choices, as its name. */
+	children?: ReactNode;
 }) {
 	const say = useWords(chooserWords);
 	const characters = useWords(characterWords);
@@ -172,6 +175,7 @@ export function LookChooser({
 					</fieldset>
 				)}
 			</div>
+			{children}
 			<fieldset className={look.figures}>
 				<legend>{say.figure}</legend>
 				{figures.map((figure) => (
