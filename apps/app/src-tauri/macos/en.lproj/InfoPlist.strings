@@ -1,0 +1,6 @@
+"NSDocumentsFolderUsageDescription" = "An agent of yours needs a file in Documents for a job you gave it.";
+"NSDesktopFolderUsageDescription" = "An agent of yours needs a file on your Desktop for a job you gave it.";
+"NSDownloadsFolderUsageDescription" = "An agent of yours needs a file in Downloads for a job you gave it.";
+"NSRemovableVolumesUsageDescription" = "An agent of yours needs a file on an external disk for a job you gave it.";
+"NSNetworkVolumesUsageDescription" = "An agent of yours needs a file on a network disk for a job you gave it.";
+"NSLocalNetworkUsageDescription" = "An agent of yours is reaching a device on your local network for a job you gave it.";

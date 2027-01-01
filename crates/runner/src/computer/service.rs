@@ -325,6 +325,11 @@ impl Service {
             if !self.installed() {
                 return Err(io::Error::other("the service is not installed").into());
             }
+            // A supervisor that saw the runner end well leaves it so until what it runs with is said again.
+            let runs_with = std::fs::File::options()
+                .write(true)
+                .open(at.join(RUNS_WITH))?;
+            runs_with.set_modified(std::time::SystemTime::now())?;
             return Ok(gone(&at.join(HELD))?);
         }
         let definition = self.definition()?;

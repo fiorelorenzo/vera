@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // Everything of Vera on one Mac, for its person alone: the database, the server, the account service, the computer's
-// runner and the app, kept running by launchd agents of theirs, listening on this machine only. No Docker, no
-// administrator password. `node scripts/mac/vera.mjs help` says what it does.
+// runner and the app, listening on this machine only. No Docker, no administrator password. The system knows one
+// background item of it, "Vera": one launchd agent of theirs whose program is the app's own, which starts and watches
+// the rest (`apps/app/src-tauri/src/services.rs`). `node scripts/mac/vera.mjs help` says what it does.
 
-import { execFileSync, spawnSync } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { createHash, randomBytes, X509Certificate } from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -70,8 +71,11 @@ const WORDS = {
 		email: "Il tuo indirizzo email, per il tuo account: ",
 		step: (what) => `\n▸ ${what}`,
 		build: "Compilo Vera",
+		sign: "Firmo Vera con il tuo certificato",
+		noIdentity: "Nel tuo portachiavi non trovo il certificato «Developer ID Application» chiesto con --sign.",
+		unsigned: (why) => `La firma non è riuscita: ${why}`,
 		postgres: "Preparo il database",
-		start: "Avvio i servizi",
+		start: "Avvio Vera",
 		invite: "Apro l'app e l'invito nel browser. Crea lì la tua passkey, poi nell'app premi Accedi.",
 		unopened: (file) =>
 			`L'invito è in ${file}, leggibile solo da te: aprilo sullo schermo di questo Mac con \`open "$(cat "${file}")"\`.`,
@@ -116,8 +120,11 @@ const WORDS = {
 		email: "Your email address, for your account: ",
 		step: (what) => `\n▸ ${what}`,
 		build: "Building Vera",
+		sign: "Signing Vera with your certificate",
+		noIdentity: "Your keychain holds no “Developer ID Application” certificate as asked with --sign.",
+		unsigned: (why) => `The signature did not work: ${why}`,
 		postgres: "Getting the database ready",
-		start: "Starting the services",
+		start: "Starting Vera",
 		invite:
 			"Opening the app and the invitation in the browser. Make your passkey there, then press Sign in in the app.",
 		unopened: (file) =>
@@ -194,16 +201,25 @@ const gb = (bytes) => (bytes / GB).toFixed(1);
 
 // ---- What is installed, and where.
 
-const label = (cfg, name) => `${cfg.id}.${name}`;
-const agentFile = (cfg, name) => path.join(AGENTS, `${label(cfg, name)}.plist`);
+/** The one agent of launchd, named as the app. */
+const agentFile = (cfg) => path.join(AGENTS, `${cfg.id}.plist`);
 const pg = (cfg, program) => path.join(cfg.programs, "postgres/bin", program);
+// What runs all the time is named as a person reads it in Activity Monitor.
+const databaseProgram = (cfg) => pg(cfg, "Vera database");
+const serverProgram = (cfg) => path.join(cfg.programs, "bin/Vera server");
+const accountsProgram = (cfg) => path.join(cfg.programs, "bin/Vera accounts");
 const appBundle = (cfg, programs = cfg.programs) => path.join(programs, "Vera.app");
+const appProgram = (cfg) => path.join(appBundle(cfg), "Contents/MacOS/Vera");
 const runnerProgram = (cfg) => path.join(appBundle(cfg), "Contents/MacOS/vera-runner");
 const runnerData = (cfg) => path.join(cfg.data, "runner");
+/** Where the supervisor, the runner and the app speak: what runs, what is wrong, whether the runner is held. */
+const control = (cfg) => path.join(cfg.data, "supervisor");
+/** What runs a command of the runner, which then makes no service of its own. */
+const runnerEnv = (cfg) => ({ ...process.env, VERA_SUPERVISOR: control(cfg) });
 const secretsFile = (cfg) => path.join(cfg.data, "secrets/secrets.json");
 const joined = (cfg) => exists(path.join(runnerData(cfg), "token"));
-/** The services, in the order they start; they stop in the other. */
-const SERVICES = ["postgres", "server", "accounts", "backup", "app"];
+/** What the supervisor runs, in the order it starts them. */
+const SERVICES = ["database", "server", "accounts", "runner", "app"];
 
 function config(options) {
 	const data = path.resolve(options.data ?? path.join(HOME, "Library/Application Support/Vera"));
@@ -221,6 +237,7 @@ function config(options) {
 				(exists(path.join(HERE, "../../Cargo.toml")) ? path.join(HERE, "../..") : (kept?.source ?? ".")),
 		),
 		lang: kept?.lang ?? language(),
+		sign: options.sign ?? kept?.sign,
 		installed: !!kept && !kept.removed,
 		// An install that stopped half way is finished by running it again.
 		unfinished: !!kept?.unfinished,
@@ -228,10 +245,10 @@ function config(options) {
 }
 
 function keepConfig(cfg, more = {}) {
-	const { data, programs, id, port, source, lang } = cfg;
+	const { data, programs, id, port, source, lang, sign } = cfg;
 	write(
 		path.join(data, "install.json"),
-		`${JSON.stringify({ data, programs, id, port, source, lang, ...more }, null, "\t")}\n`,
+		`${JSON.stringify({ data, programs, id, port, source, lang, sign, ...more }, null, "\t")}\n`,
 	);
 }
 
@@ -265,82 +282,81 @@ const pgWhere = (cfg) => ["-h", "127.0.0.1", "-p", String(cfg.ports.postgres), "
 const sql = (cfg, database, query) =>
 	out(pg(cfg, "psql"), [...pgWhere(cfg), "-d", database, "-tAc", query], { env: pgEnv(cfg) });
 
-// ---- The scripts launchd runs, and its agents.
+// ---- What the supervisor runs, and the one agent that runs it.
 
-function scripts(cfg) {
-	const bin = (name) => path.join(cfg.programs, "bin", name);
+/** Lines of `NAME=value`, as the supervisor reads them. */
+const lines = (values) =>
+	Object.entries(values)
+		.map(([name, value]) => `${name}=${value}\n`)
+		.join("");
+
+/** Writes what the supervisor runs, read by its person alone: it holds the password of the database. */
+function writeServices(cfg) {
+	const held = secrets(cfg);
 	const env = (name) => path.join(cfg.data, "secrets", `${name}.env`);
-	const exported = (values) =>
-		Object.entries(values)
-			.map(([k, v]) => `${k}=${quoted(v)}\n`)
-			.join("");
-	write(env("server"), exported(serverEnv(cfg)));
-	write(
-		env("accounts"),
-		exported({ VERA_ACCOUNTS_SECRET: secrets(cfg).accounts, VERA_ACCOUNTS_PORT: cfg.ports.accounts }),
-	);
-
-	// Beside the data, read by its person alone: no script holds a password.
-	const pgpass = path.join(cfg.data, "secrets/pgpass");
-	write(pgpass, `127.0.0.1:${cfg.ports.postgres}:*:postgres:${secrets(cfg).postgres}\n`);
-	const sh = (name, text) => write(bin(name), `#!/bin/sh\n${text}`, 0o700);
-	// A fast stop on a signal: by default Postgres waits for every client to leave.
-	sh(
-		"postgres.sh",
-		`${quoted(pg(cfg, "postgres"))} -D ${quoted(path.join(cfg.data, "postgres"))} &
-child=$!
-trap 'kill -INT $child' TERM INT
-wait $child
-status=$?
-while kill -0 $child 2>/dev/null; do wait $child; status=$?; done
-exit $status
-`,
-	);
-	sh(
-		"server.sh",
-		`set -a
-. ${quoted(env("server"))}
-set +a
-until ${quoted(pg(cfg, "pg_isready"))} -q -U postgres -h 127.0.0.1 -p ${cfg.ports.postgres}; do sleep 1; done
-exec ${quoted(bin("vera-server"))} serve --listen 127.0.0.1:${cfg.ports.server} --listen '[::1]:${cfg.ports.server}'
-`,
-	);
-	sh(
-		"accounts.sh",
-		`set -a
-. ${quoted(env("accounts"))}
-set +a
-cd ${quoted(path.join(cfg.programs, "accounts"))} || exit 1
-exec node_modules/bun/bin/bun.exe src/main.ts
-`,
-	);
-	const notify = (text) =>
-		`osascript -e ${quoted(`display notification "${text.replaceAll('"', "'")}" with title "Vera"`)}`;
-	const words = WORDS[cfg.lang];
-	sh(
-		"backup.sh",
-		`# The database copied once a day with the last seven kept, the disk watched, the logs kept short.
-data=${quoted(cfg.data)}
-if [ "$(df -k "$data" | awk 'NR==2 { print $4 }')" -lt ${LOW_DISK / 1024} ]; then ${notify(words.low)}; fi
-for log in "$data"/logs/*.log "$data"/runner/log/runner.log; do
-	if [ -f "$log" ] && [ "$(stat -f %z "$log")" -gt 10485760 ]; then cp "$log" "$log.1" && : > "$log"; fi
-done
-mkdir -p "$data/backups"
-today="$data/backups/vera-$(date +%Y-%m-%d).dump"
-if [ ! -f "$today" ] || [ "$1" = now ]; then
-	export PGPASSFILE=${quoted(pgpass)}
-	until ${quoted(pg(cfg, "pg_isready"))} -q -U postgres -h 127.0.0.1 -p ${cfg.ports.postgres}; do sleep 1; done
-	if ${quoted(pg(cfg, "pg_dump"))} -Fc -h 127.0.0.1 -p ${cfg.ports.postgres} -U postgres -f "$today.part" vera && mv -f "$today.part" "$today"; then
-		:
-	else
-		rm -f "$today.part"
-		${notify(words.copyFailed)}
-		exit 1
-	fi
-fi
-ls "$data/backups" | grep '^vera-[0-9-]*\\.dump$' | sort -r | tail -n +8 | while IFS= read -r old; do rm -f "$data/backups/$old"; done
-`,
-	);
+	const log = (name) => path.join(cfg.data, "logs", `${name}.log`);
+	const at = pgWhere(cfg);
+	const serves = (url) => ["/usr/bin/curl", "-sf", "--max-time", "2", "-o", "/dev/null", url];
+	write(env("server"), lines(serverEnv(cfg)));
+	write(env("accounts"), lines({ VERA_ACCOUNTS_SECRET: held.accounts, VERA_ACCOUNTS_PORT: cfg.ports.accounts }));
+	const runner = runnerData(cfg);
+	const speaks = (file) => path.join(control(cfg), file);
+	fs.mkdirSync(control(cfg), { recursive: true, mode: 0o700 });
+	const spec = {
+		control: control(cfg),
+		services: [
+			{
+				name: "database",
+				program: databaseProgram(cfg),
+				args: ["-D", path.join(cfg.data, "postgres")],
+				// A fast stop: asked to terminate, Postgres waits for every client to leave.
+				interrupt: true,
+				ready: [pg(cfg, "pg_isready"), "-q", ...at],
+				log: log("postgres"),
+			},
+			{
+				name: "server",
+				program: serverProgram(cfg),
+				args: ["serve", "--listen", `127.0.0.1:${cfg.ports.server}`, "--listen", `[::1]:${cfg.ports.server}`],
+				env_file: env("server"),
+				ready: serves(`http://127.0.0.1:${cfg.ports.server}/health`),
+				log: log("server"),
+			},
+			{
+				name: "accounts",
+				program: accountsProgram(cfg),
+				args: ["src/main.ts"],
+				cwd: path.join(cfg.programs, "accounts"),
+				env_file: env("accounts"),
+				log: log("accounts"),
+			},
+			{
+				// There once this computer is connected, and down while the runner says so.
+				name: "runner",
+				program: path.join(runner, "bin/Vera"),
+				args: ["work", "--data", runner],
+				env: { VERA_SUPERVISOR: control(cfg) },
+				env_file: speaks("runner.env"),
+				when: [speaks("runner.env"), path.join(runner, "token")],
+				unless: speaks("runner.held"),
+				may_end: true,
+				pid_file: speaks("runner.pid"),
+				log: path.join(runner, "log/runner.log"),
+			},
+			// Opened at login and again after a crash. It stays closed once its person quits it.
+			{ name: "app", program: appProgram(cfg), may_end: true, log: log("app") },
+		],
+		backup: {
+			dir: path.join(cfg.data, "backups"),
+			program: pg(cfg, "pg_dump"),
+			args: ["-Fc", ...at],
+			database: "vera",
+			env: { PGPASSWORD: held.postgres },
+			keep: 7,
+		},
+		logs: [log("vera")],
+	};
+	write(path.join(cfg.data, "secrets/services.json"), JSON.stringify(spec, null, "\t"));
 	// The one way in for the person, whatever happened to the sources.
 	write(
 		path.join(cfg.programs, "vera"),
@@ -350,74 +366,83 @@ ls "$data/backups" | grep '^vera-[0-9-]*\\.dump$' | sort -r | tail -n +8 | while
 }
 
 const xml = (value) => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+const strings = (values) => `<array>${values.map((one) => `<string>${xml(one)}</string>`).join("")}</array>`;
 
-function plist(cfg, name) {
-	const app = appBundle(cfg);
-	const program =
-		name === "app"
-			? [
-					path.join(
-						app,
-						"Contents/MacOS",
-						out("plutil", ["-extract", "CFBundleExecutable", "raw", path.join(app, "Contents/Info.plist")]),
-					),
-				]
-			: [path.join(cfg.programs, "bin", `${name}.sh`)];
-	const log = path.join(cfg.data, "logs", `${name}.log`);
-	const keys =
-		{
-			// Started at login, and again after a crash. The app stays closed once its person quits it.
-			app: "<key>RunAtLoad</key><true/><key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict><key>LimitLoadToSessionType</key><string>Aqua</string><key>ProcessType</key><string>Interactive</string>",
-			backup: "<key>RunAtLoad</key><true/><key>StartInterval</key><integer>3600</integer>",
-		}[name] ?? "<key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>ExitTimeOut</key><integer>30</integer>";
-	return `<?xml version="1.0" encoding="UTF-8"?>
+/** A file of launchd: its keys, then what is said in `log`. */
+const launchd = (label, args, log, more) => `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-<key>Label</key><string>${xml(label(cfg, name))}</string>
-<key>ProgramArguments</key><array>${program.map((one) => `<string>${xml(one)}</string>`).join("")}</array>
+<key>Label</key><string>${xml(label)}</string>
+<key>ProgramArguments</key>${strings(args)}
 <key>StandardOutPath</key><string>${xml(log)}</string>
 <key>StandardErrorPath</key><string>${xml(log)}</string>
-<key>ThrottleInterval</key><integer>10</integer>
-${keys}
+<key>RunAtLoad</key><true/>
+${more}
 </dict>
 </plist>
 `;
-}
 
-/** The state launchd says of an agent: `undefined` when it is not loaded. */
-function agent(cfg, name) {
-	const printed = spawnSync("launchctl", ["print", `${DOMAIN}/${label(cfg, name)}`], { encoding: "utf8" });
+/**
+ * The agent: started at login and again whenever it ends. The system lists it under the app named here, when both are
+ * signed by the same developer; otherwise by the name of its program, which is the same.
+ */
+const plist = (cfg) =>
+	launchd(
+		cfg.id,
+		[appProgram(cfg), "services", "--data", cfg.data],
+		path.join(cfg.data, "logs/vera.log"),
+		`<key>AssociatedBundleIdentifiers</key>${strings([cfg.id])}
+<key>KeepAlive</key><true/>
+<key>ThrottleInterval</key><integer>10</integer>
+<key>ExitTimeOut</key><integer>120</integer>
+<key>LimitLoadToSessionType</key><string>Aqua</string>
+<key>ProcessType</key><string>Interactive</string>`,
+	);
+
+/** What launchd says of an agent: `undefined` when it is not loaded. */
+function agent(label) {
+	const printed = spawnSync("launchctl", ["print", `${DOMAIN}/${label}`], { encoding: "utf8" });
 	if (printed.status !== 0) return undefined;
 	const value = (key) => printed.stdout.match(new RegExp(`^\\t${key} = (.*)$`, "m"))?.[1];
 	return { state: value("state"), pid: value("pid"), exit: value("last exit code") };
 }
 
-async function start(cfg, name) {
-	const file = agentFile(cfg, name);
-	write(file, plist(cfg, name), 0o644);
-	if (agent(cfg, name)) return;
-	// Right after it was stopped launchd may still be letting go of it.
+/** Loads a file of launchd, which right after it was stopped may still be letting go of it. */
+async function bootstrap(file, label) {
 	for (let i = 0; ; i++) {
 		const done = spawnSync("launchctl", ["bootstrap", DOMAIN, file], { encoding: "utf8" });
 		if (done.status === 0) return;
-		if (i > 20) throw new Error(`launchctl bootstrap ${label(cfg, name)}: ${done.stderr.trim()}`);
+		if (i > 20) throw new Error(`launchctl bootstrap ${label}: ${done.stderr.trim()}`);
 		await sleep(500);
 	}
 }
 
-async function stop(cfg, name) {
-	if (!agent(cfg, name)) return;
-	ok("launchctl", ["bootout", `${DOMAIN}/${label(cfg, name)}`]);
-	for (let i = 0; agent(cfg, name); i++) {
-		if (i > 225) throw new Error(`${label(cfg, name)} did not stop`);
+const LSREGISTER =
+	"/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
+
+/** Starts the supervisor, and leaves a running one as it is. */
+async function start(cfg) {
+	const file = agentFile(cfg);
+	write(file, plist(cfg), 0o644);
+	// Where the system finds the name and the icon of the item.
+	ok(LSREGISTER, ["-f", appBundle(cfg)]);
+	if (!agent(cfg.id)) await bootstrap(file, cfg.id);
+}
+
+/** Stops the supervisor, which stops what it runs, in order. */
+async function stop(cfg) {
+	if (!agent(cfg.id)) return;
+	ok("launchctl", ["bootout", `${DOMAIN}/${cfg.id}`]);
+	for (let i = 0; agent(cfg.id); i++) {
+		if (i > 650) throw new Error(`${cfg.id} did not stop`);
 		await sleep(200);
 	}
 }
 
 /** Ends the app's own processes, however they were started: only programs of this install. */
 function endApp(cfg) {
-	const under = path.join(cfg.programs, "Vera.app/Contents/MacOS/");
+	const under = path.join(appBundle(cfg), "Contents/MacOS/");
 	for (const line of out("ps", ["-axo", "pid=,comm="]).split("\n")) {
 		const [, pid, command] = line.match(/^\s*(\d+)\s+(.*)$/) ?? [];
 		if (command?.startsWith(under) && !command.endsWith("/vera-runner")) process.kill(Number(pid));
@@ -425,10 +450,8 @@ function endApp(cfg) {
 }
 
 async function stopAll(cfg) {
-	await stop(cfg, "app");
+	await stop(cfg);
 	endApp(cfg);
-	if (joined(cfg) && exists(runnerProgram(cfg))) ok(runnerProgram(cfg), ["stop", "--data", runnerData(cfg)]);
-	for (const name of [...SERVICES].reverse()) await stop(cfg, name);
 }
 
 async function until(what, holds, seconds = 60) {
@@ -447,35 +470,189 @@ const answers = async (url) => {
 	}
 };
 
-/** Starts the database, brings it up to date, then everything else; throws when any part does not come up. */
-async function startAll(cfg) {
-	await start(cfg, "postgres");
-	await until("the database did not start", () => ok(pg(cfg, "pg_isready"), ["-q", ...pgWhere(cfg)]));
+/** What the supervisor says runs, by name: its process, or nothing. */
+function running(cfg) {
+	try {
+		return JSON.parse(fs.readFileSync(path.join(control(cfg), "state.json"), "utf8"));
+	} catch {
+		return {};
+	}
+}
+
+/** Runs `work` with the database up: the supervisor's, or one of its own for the time of it. */
+async function withDatabase(cfg, work) {
+	if (ok(pg(cfg, "pg_isready"), ["-q", ...pgWhere(cfg)])) return work();
+	const at = ["-D", path.join(cfg.data, "postgres"), "-w"];
+	run(pg(cfg, "pg_ctl"), [...at, "-l", path.join(cfg.data, "logs/postgres.log"), "start"], { stdio: "ignore" });
+	try {
+		return await work();
+	} finally {
+		run(pg(cfg, "pg_ctl"), [...at, "-m", "fast", "stop"], { stdio: "ignore" });
+	}
+}
+
+/** Makes the database and brings it up to date. */
+function migrate(cfg) {
 	if (sql(cfg, "postgres", "select 1 from pg_database where datname = 'vera'") !== "1")
 		run(pg(cfg, "createdb"), [...pgWhere(cfg), "vera"], { env: pgEnv(cfg) });
 	const admin = `postgres://postgres:${secrets(cfg).postgres}@127.0.0.1:${cfg.ports.postgres}/vera`;
-	run(path.join(cfg.programs, "bin/vera-server"), ["migrate"], {
+	run(serverProgram(cfg), ["migrate"], {
 		env: { ...process.env, ...serverEnv(cfg), VERA_ADMIN_DATABASE: admin },
 	});
-	await start(cfg, "server");
+}
+
+/** Brings the database up to date, then starts everything; throws when any part does not come up. */
+async function startAll(cfg) {
+	await withDatabase(cfg, () => migrate(cfg));
+	// The runner of this version takes the place of the one before, and is started with the rest.
+	if (joined(cfg)) run(runnerProgram(cfg), ["install", "--data", runnerData(cfg)], { env: runnerEnv(cfg) });
+	await start(cfg);
 	await until(
 		"the server did not start",
 		async () => (await answers(`http://127.0.0.1:${cfg.ports.server}/health`)) === 200,
 	);
-	await start(cfg, "accounts");
 	await until(
 		"the account service did not start",
 		async () => !!(await answers(`http://127.0.0.1:${cfg.ports.accounts}/`)),
 	);
-	await start(cfg, "backup");
 	if (joined(cfg)) {
-		run(runnerProgram(cfg), ["install", "--data", runnerData(cfg)]);
-		await until("the runner did not connect", () => ok(runnerProgram(cfg), ["status", "--data", runnerData(cfg)]));
+		await until("the runner did not connect", () =>
+			ok(runnerProgram(cfg), ["status", "--data", runnerData(cfg)], { env: runnerEnv(cfg) }),
+		);
+		await until("the runner did not start", () => !!running(cfg).runner);
 	}
-	await start(cfg, "app");
-	// A program that cannot start ends at once and is started again.
+	await until("the app did not start", () => !!running(cfg).app);
+	// A program that cannot start ends at once and is started again, as another process.
+	const first = running(cfg);
 	await sleep(8000);
-	if (agent(cfg, "app")?.state !== "running") throw new Error("the app did not start");
+	const later = running(cfg);
+	for (const [name, pid] of Object.entries(first))
+		if (pid && later[name] !== pid) throw new Error(`${name} does not stay up`);
+}
+
+// ---- Signing with the person's own certificate, when asked.
+
+/**
+ * The Developer ID certificate to sign with, as its hash: the one asked for, or with `auto` the one of the keychain
+ * that ends last. Nothing when the keychain has none such. Listing them needs no key, so it works over SSH.
+ */
+function identity(asked) {
+	const listed = out("security", ["find-identity", "-v", "-p", "codesigning"]);
+	const mine = [...listed.matchAll(/([0-9A-F]{40}) "Developer ID Application:/g)].map((found) => found[1]);
+	if (asked !== "auto") return mine.find((hash) => hash === asked.toUpperCase());
+	const certificates = out("security", ["find-certificate", "-a", "-p", "-c", "Developer ID Application"], {
+		maxBuffer: 1 << 24,
+	});
+	return certificates
+		.split(/(?<=-----END CERTIFICATE-----)/)
+		.filter((pem) => pem.includes("BEGIN"))
+		.map((pem) => new X509Certificate(pem.trim()))
+		.map((certificate) => ({
+			hash: certificate.fingerprint.replaceAll(":", ""),
+			ends: Date.parse(certificate.validTo),
+		}))
+		.filter((certificate) => mine.includes(certificate.hash))
+		.sort((a, b) => b.ends - a.ends)[0]?.hash;
+}
+
+/**
+ * Runs a program in the session of the person's screen, where the key of their certificate opens: in a shell over SSH
+ * it does not. A job of launchd for this once, its file outside LaunchAgents: nothing of it stays.
+ */
+async function onScreen(cfg, args) {
+	const folder = fs.mkdtempSync(path.join(os.tmpdir(), "vera-sign-"));
+	const label = `${cfg.id}.sign`;
+	const file = path.join(folder, "job.plist");
+	const said = path.join(folder, "said");
+	write(file, launchd(label, args, said, ""));
+	try {
+		ok("launchctl", ["bootout", `${DOMAIN}/${label}`]);
+		await bootstrap(file, label);
+		// It ends by itself; a question of the system left unanswered is not waited for without end.
+		await until("the signature did not end", () => /^\d+$/.test(agent(label)?.exit ?? ""), 900);
+		return { ok: agent(label)?.exit === "0", said: exists(said) ? fs.readFileSync(said, "utf8").trim() : "" };
+	} finally {
+		ok("launchctl", ["bootout", `${DOMAIN}/${label}`]);
+		remove(folder);
+	}
+}
+
+/** Whether `file` is a program or a library of the Mac. */
+function machO(file) {
+	const head = Buffer.alloc(8);
+	const open = fs.openSync(file, "r");
+	const read = fs.readSync(open, head, 0, head.length, 0);
+	fs.closeSync(open);
+	if (read < head.length) return false;
+	// One architecture, or several: those begin as a class of Java does, which has a larger number after.
+	return head.readUInt32LE(0) === 0xfeedfacf || (head.readUInt32BE(0) === 0xcafebabe && head.readUInt32BE(4) < 20);
+}
+
+/** Every program and library under `folder`, no link followed. */
+const machOs = (folder) =>
+	fs.readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
+		const at = path.join(folder, entry.name);
+		if (entry.isDirectory()) return machOs(at);
+		return entry.isFile() && machO(at) ? [at] : [];
+	});
+
+/** One call of `codesign`, again when the timestamp service of Apple does not answer. */
+async function signOne(args) {
+	for (let i = 1; ; i++) {
+		const code = await new Promise((resolve) =>
+			spawn("/usr/bin/codesign", args, { stdio: "inherit" }).on("close", resolve),
+		);
+		if (code === 0) return;
+		if (i === 3) throw new Error(`codesign ${args.at(-1)}: exit ${code}`);
+		await sleep(2000 * i);
+	}
+}
+
+/**
+ * Signs every program and library of the programs in `stage`, inside out, with the hardened runtime and a secure
+ * timestamp. Each program has a name of its own under the app's, which stays the same from a build to the next: what
+ * the person allowed once, the keychain and their folders, stays allowed.
+ */
+async function codesign(stage, hash, id) {
+	const folder = fs.mkdtempSync(path.join(os.tmpdir(), "vera-entitlements-"));
+	// The JavaScript of the account service is compiled while it runs. Nothing else needs more than the runtime gives.
+	const jit = path.join(folder, "jit.plist");
+	write(
+		jit,
+		`<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.cs.allow-jit</key><true/></dict></plist>\n`,
+	);
+	// Several at once: each waits for its own timestamp.
+	const sign = async (files, more = []) => {
+		const left = [...files];
+		const one = async () => {
+			for (let file = left.shift(); file; file = left.shift())
+				await signOne(["--force", "--options", "runtime", "--timestamp", "--sign", hash, ...more, file]);
+		};
+		await Promise.all(Array.from({ length: 8 }, one));
+	};
+	const as = (name) => ["--identifier", `${id}.${name}`];
+	const at = { programs: stage };
+	await sign([...machOs(path.join(stage, "accounts")), ...machOs(path.join(stage, "postgres/lib"))]);
+	await sign(machOs(path.join(stage, "postgres/bin")), as("database"));
+	await sign([serverProgram(at)], as("server"));
+	await sign([accountsProgram(at)], [...as("accounts"), "--entitlements", jit]);
+	await sign([path.join(appBundle(at), "Contents/MacOS/vera-runner")], as("runner"));
+	await sign([appBundle(at)]);
+	run("/usr/bin/codesign", ["--verify", "--deep", "--strict", appBundle(at)]);
+	remove(folder);
+}
+
+/** Signs what was just built, when the person asked for their certificate. */
+async function signed(cfg, stage) {
+	const hash = identity(cfg.sign);
+	console.log(say.step(say.sign));
+	const script = fileURLToPath(import.meta.url);
+	const done = await onScreen(cfg, [process.execPath, script, "codesign", stage, "--sign", hash, "--id", cfg.id]);
+	// Neither the person's name nor their certificate goes in a log.
+	const said = done.said
+		.replaceAll(hash, "<certificate>")
+		.replace(/Developer ID Application:[^"\n]*/g, "<certificate>");
+	if (!done.ok) throw new Stop(say.unsigned(said.split("\n").slice(-5).join("\n")));
 }
 
 // ---- Building and laying out.
@@ -506,6 +683,7 @@ function preflight(cfg) {
 		["xcode-select", ["-p"], "xcode-select --install"],
 	];
 	for (const [program, args, how] of needs) if (!ok(program, args)) throw new Stop(say.need(program, how));
+	if (cfg.sign && !identity(cfg.sign)) throw new Stop(say.noIdentity);
 	if (freeBytes(cfg.source) < BUILD_NEEDS) throw new Stop(say.disk(gb(freeBytes(cfg.source)), gb(BUILD_NEEDS)));
 }
 
@@ -564,15 +742,26 @@ async function build(cfg, stage) {
 		env: { ...process.env, VERA_SERVER: `http://localhost:${cfg.ports.server}`, VERA_DATA_HOME: cfg.data },
 	});
 	run("ditto", [path.join(target, "release/bundle/macos/Vera.app"), appBundle(cfg, stage)]);
-	fs.copyFileSync(path.join(target, "release/vera-server"), path.join(stage, "bin/vera-server"));
+	fs.copyFileSync(path.join(target, "release/vera-server"), serverProgram({ programs: stage }));
 	const accounts = path.join(stage, "accounts");
 	run("pnpm", ["--filter", "@vera/accounts", "deploy", "--prod", "--legacy", accounts], at);
 	remove(path.join(accounts, "test"));
+	// The program of the service, under the name it runs as.
+	const bun = fs.realpathSync(path.join(accounts, "node_modules/bun/bin/bun.exe"));
+	fs.copyFileSync(bun, accountsProgram({ programs: stage }), fs.constants.COPYFILE_FICLONE);
+	fs.rmSync(bun);
 	await postgres(cfg, stage);
+	// Postgres finds its files from where its program is: the same folder, another name.
+	fs.copyFileSync(
+		pg({ programs: stage }, "postgres"),
+		databaseProgram({ programs: stage }),
+		fs.constants.COPYFILE_FICLONE,
+	);
 	const tools = path.join(stage, "tools");
 	fs.mkdirSync(tools, { recursive: true });
 	for (const file of ["vera.mjs", "redact.mjs"])
 		fs.copyFileSync(path.join(cfg.source, "scripts/mac", file), path.join(tools, file));
+	if (cfg.sign) await signed(cfg, stage);
 }
 
 function database(cfg) {
@@ -635,7 +824,7 @@ async function ask(question) {
  */
 async function invite(cfg, options) {
 	const email = options.email ?? (await ask(say.email));
-	const link = out(path.join(cfg.programs, "bin/vera-server"), ["invite", "--link", "--email", email], {
+	const link = out(serverProgram(cfg), ["invite", "--link", "--email", email], {
 		env: { ...process.env, ...serverEnv(cfg) },
 	});
 	console.log(say.step(say.invite));
@@ -646,6 +835,12 @@ async function invite(cfg, options) {
 }
 
 const nobodyYet = (cfg) => sql(cfg, "vera", "select count(*) from account") === "0";
+
+/** The app is forgotten by the system's list of apps, with the copies of it made on the way. */
+function unregister(cfg) {
+	for (const folder of programFolders(cfg))
+		if (exists(appBundle(cfg, folder))) ok(LSREGISTER, ["-u", appBundle(cfg, folder)]);
+}
 
 async function install(cfg, options) {
 	preflight(cfg);
@@ -680,14 +875,15 @@ async function install(cfg, options) {
 
 	console.log(say.step(say.postgres));
 	database(cfg);
-	scripts(cfg);
+	writeServices(cfg);
 	console.log(say.step(say.start));
 	await startAll(cfg);
 	keepConfig(cfg);
 
 	if (nobodyYet(cfg)) await invite(cfg, options);
 	else console.log(say.step(say.back));
-	console.log(say.keychain);
+	// A signed app is let read what it wrote, also after an update.
+	if (!cfg.sign) console.log(say.keychain);
 	console.log(say.done(cfg.programs));
 }
 
@@ -737,8 +933,7 @@ async function update(cfg) {
 	// The copy shares its blocks at first; room for the database once more is kept free all the same.
 	const size = Number(out("du", ["-sk", path.join(cfg.data, "postgres")]).split("\t")[0]) * 1024;
 	if (freeBytes(cfg.data) < size + LOW_DISK) throw new Stop(say.disk(gb(freeBytes(cfg.data)), gb(size + LOW_DISK)));
-	await start(cfg, "postgres");
-	run(path.join(cfg.programs, "bin/backup.sh"), ["now"]);
+	await withDatabase(cfg, () => copyNow(cfg));
 	await stopAll(cfg);
 	remove(before(cfg));
 	fs.mkdirSync(before(cfg), { recursive: true });
@@ -749,11 +944,12 @@ async function update(cfg) {
 	const previous = `${cfg.programs}.previous`;
 	if (!ours(previous, MADE)) throw new Stop(say.foreign(previous));
 	remove(previous);
+	ok(LSREGISTER, ["-u", appBundle(cfg, stage)]);
 	fs.renameSync(cfg.programs, previous);
 	fs.renameSync(stage, cfg.programs);
 	try {
 		database(cfg);
-		scripts(cfg);
+		writeServices(cfg);
 		await startAll(cfg);
 	} catch (error) {
 		console.error(say.failed(error.message));
@@ -764,10 +960,11 @@ async function update(cfg) {
 	}
 	remove(marker(cfg));
 	remove(before(cfg));
+	ok(LSREGISTER, ["-u", appBundle(cfg, previous)]);
 	remove(previous);
 	keepConfig(cfg);
 	console.log(say.updated);
-	console.log(say.keychain);
+	if (!cfg.sign) console.log(say.keychain);
 }
 
 /** Where what macOS keeps of an app lives, by its identifier. */
@@ -783,10 +980,20 @@ const appFolders = (cfg) =>
 		`Logs/${cfg.id}`,
 	].map((one) => path.join(HOME, "Library", one));
 
-/** Every item the keychain holds under the app's name. */
+/** The items this install keeps in the keychain, each under "Vera" with its identifier before its name. */
+function keychainItems(cfg) {
+	// Without `-d` only what is written beside each item is listed, never what it holds, and nothing is asked.
+	const listed = out("security", ["dump-keychain"], { maxBuffer: 1 << 26 });
+	return listed.split(/^keychain: /m).flatMap((item) => {
+		const account = item.match(/"acct"<blob>="(.*)"$/m)?.[1];
+		return item.includes('"svce"<blob>="Vera"') && account?.startsWith(`${cfg.id} `) ? [account] : [];
+	});
+}
+
+/** Takes the items of this install out of the keychain; those it could not. */
 function forgetKeychain(cfg) {
-	for (let i = 0; i < 100 && ok("security", ["delete-generic-password", "-s", cfg.id]); i++);
-	return !ok("security", ["find-generic-password", "-s", cfg.id]);
+	for (const account of keychainItems(cfg)) ok("security", ["delete-generic-password", "-s", "Vera", "-a", account]);
+	return keychainItems(cfg);
 }
 
 async function removeAll(cfg, options) {
@@ -799,34 +1006,29 @@ async function removeAll(cfg, options) {
 		keep = say.yes.test(answer) ? true : /^n(o)?$/i.test(answer) ? false : undefined;
 		if (keep === undefined) throw new Stop(say.keepHow);
 	}
-	await stop(cfg, "app");
-	endApp(cfg);
 	let work;
 	if (exists(runnerData(cfg)) && exists(runnerProgram(cfg))) {
 		const record = path.join(runnerData(cfg), "computer.json");
 		work = exists(record) ? JSON.parse(fs.readFileSync(record, "utf8")).work : undefined;
 		// With the server up the computer is taken off it too; without, it goes from here all the same.
-		await start(cfg, "postgres")
-			.then(() => start(cfg, "server"))
+		await start(cfg)
 			.then(() => until("", async () => (await answers(`http://127.0.0.1:${cfg.ports.server}/health`)) === 200, 20))
 			.catch(() => {});
-		spawnSync(runnerProgram(cfg), ["remove", "--data", runnerData(cfg)], { stdio: "inherit" });
+		spawnSync(runnerProgram(cfg), ["remove", "--data", runnerData(cfg)], { stdio: "inherit", env: runnerEnv(cfg) });
 	}
-	for (const name of [...SERVICES].reverse()) await stop(cfg, name);
-	for (const name of SERVICES) remove(agentFile(cfg, name));
-	if (!forgetKeychain(cfg)) console.error(`security delete-generic-password -s ${cfg.id}`);
+	await stopAll(cfg);
+	remove(agentFile(cfg));
+	for (const account of forgetKeychain(cfg)) console.error(`security delete-generic-password -s Vera -a '${account}'`);
 	for (const folder of appFolders(cfg)) remove(folder);
 	ok("defaults", ["delete", cfg.id]);
-	const register =
-		"/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
-	if (exists(appBundle(cfg))) ok(register, ["-u", appBundle(cfg)]);
+	unregister(cfg);
 	process.chdir(HOME);
 	for (const folder of programFolders(cfg)) {
 		if (ours(folder, MADE)) remove(folder);
 		else console.error(say.foreign(folder));
 	}
 	if (keep) {
-		for (const what of ["runner", "app", "logs", "before-update", "invitation.url", MARKER])
+		for (const what of ["runner", "app", "logs", "before-update", "supervisor", "invitation.url", MARKER])
 			remove(path.join(cfg.data, what));
 		keepConfig(cfg, { removed: true });
 	} else remove(cfg.data);
@@ -842,38 +1044,45 @@ async function status(cfg) {
 
 /** What is running, and with `logs` the last lines of each log, clean of what is the person's. */
 async function report(cfg, logs) {
-	const lines = [
+	const said = [
 		`Vera ${cfg.id}, ${new Date().toISOString()}, macOS ${out("sw_vers", ["-productVersion"])} ${process.arch}`,
 	];
-	for (const name of SERVICES) {
-		const is = agent(cfg, name);
-		lines.push(
-			`${name}: ${is ? `${is.state}${is.pid ? ` (pid ${is.pid})` : ""}, last exit ${is.exit ?? "-"}` : "not loaded"}`,
-		);
-	}
-	lines.push(`server /health: ${(await answers(`http://127.0.0.1:${cfg.ports.server}/health`)) ?? "no answer"}`);
+	const is = agent(cfg.id);
+	said.push(
+		`Vera: ${is ? `${is.state}${is.pid ? ` (pid ${is.pid})` : ""}, last exit ${is.exit ?? "-"}` : "not loaded"}`,
+	);
+	const up = is?.pid ? running(cfg) : {};
+	for (const name of SERVICES) said.push(`${name}: ${up[name] ? `running (pid ${up[name]})` : "not running"}`);
+	said.push(`server /health: ${(await answers(`http://127.0.0.1:${cfg.ports.server}/health`)) ?? "no answer"}`);
 	if (joined(cfg)) {
-		const runner = spawnSync(runnerProgram(cfg), ["status", "--data", runnerData(cfg)], { encoding: "utf8" });
-		lines.push(
+		const runner = spawnSync(runnerProgram(cfg), ["status", "--data", runnerData(cfg)], {
+			encoding: "utf8",
+			env: runnerEnv(cfg),
+		});
+		said.push(
 			...`${runner.stdout}${runner.stderr}`
 				.trim()
 				.split("\n")
 				.map((line) => redacted(line, HOME)),
 		);
-	} else lines.push("runner: this computer is not connected");
+	} else said.push("runner: this computer is not connected");
 	const free = freeBytes(cfg.data);
-	lines.push(`disk: ${gb(free)} GB free${free < LOW_DISK ? ` — ${say.low}` : ""}`);
+	said.push(`disk: ${gb(free)} GB free${free < LOW_DISK ? ` — ${say.low}` : ""}`);
 	const backups = exists(path.join(cfg.data, "backups"))
 		? fs
 				.readdirSync(path.join(cfg.data, "backups"))
 				.filter((f) => f.endsWith(".dump"))
 				.sort()
 		: [];
-	lines.push(`backups: ${backups.length}, last ${backups.at(-1) ?? "none"}; ${say.copiesHold}`);
-	if (exists(marker(cfg))) lines.push(say.half);
-	if (!logs) return lines;
+	said.push(`backups: ${backups.length}, last ${backups.at(-1) ?? "none"}; ${say.copiesHold}`);
+	if (exists(path.join(control(cfg), "upkeep.json"))) {
+		const wrong = JSON.parse(fs.readFileSync(path.join(control(cfg), "upkeep.json"), "utf8"));
+		if (wrong.copy_failed) said.push(say.copyFailed);
+	}
+	if (exists(marker(cfg))) said.push(say.half);
+	if (!logs) return said;
 	const files = [
-		...["postgres", "server", "accounts", "app", "backup"].map((n) => path.join(cfg.data, "logs", `${n}.log`)),
+		...["vera", "postgres", "server", "accounts", "app"].map((n) => path.join(cfg.data, "logs", `${n}.log`)),
 		path.join(runnerData(cfg), "log/runner.log"),
 	];
 	for (const file of files) {
@@ -884,9 +1093,9 @@ async function report(cfg, logs) {
 		const tail = Buffer.alloc(Math.min(size, 256 * 1024));
 		fs.readSync(open, tail, 0, tail.length, size - tail.length);
 		fs.closeSync(open);
-		lines.push("", `===== ${path.relative(cfg.data, file)}`, gathered(tail.toString("utf8"), HOME));
+		said.push("", `===== ${path.relative(cfg.data, file)}`, gathered(tail.toString("utf8"), HOME));
 	}
-	return lines;
+	return said;
 }
 
 async function logs(cfg, options) {
@@ -900,9 +1109,12 @@ async function logs(cfg, options) {
 	if (!options.out && !options["no-open"]) ok("open", ["-R", file]);
 }
 
+/** Copies the database now, as the supervisor does every day. */
+const copyNow = (cfg) => run(appProgram(cfg), ["services", "backup", "--data", cfg.data]);
+
 async function backup(cfg) {
 	if (!cfg.installed) throw new Stop(say.notInstalled);
-	run(path.join(cfg.programs, "bin/backup.sh"), ["now"]);
+	await withDatabase(cfg, () => copyNow(cfg));
 	console.log(say.copied(path.join(cfg.data, "backups")));
 }
 
@@ -910,17 +1122,20 @@ async function restore(cfg, file) {
 	if (!cfg.installed) throw new Stop(say.notInstalled);
 	const from = path.resolve(file ?? "");
 	if (!file || !exists(from)) throw new Stop("restore <backup.dump>");
-	await stop(cfg, "app");
-	await stop(cfg, "accounts");
-	await stop(cfg, "server");
-	await start(cfg, "postgres");
-	await until("the database did not start", () => ok(pg(cfg, "pg_isready"), ["-q", ...pgWhere(cfg)]));
+	await stopAll(cfg);
 	// Into a new database, then in place of the old one: a copy that cannot be read changes nothing.
-	sql(cfg, "postgres", "drop database if exists vera_restoring with (force)");
-	sql(cfg, "postgres", "create database vera_restoring");
-	run(pg(cfg, "pg_restore"), [...pgWhere(cfg), "-d", "vera_restoring", "--exit-on-error", from], { env: pgEnv(cfg) });
-	sql(cfg, "postgres", "drop database vera with (force)");
-	sql(cfg, "postgres", "alter database vera_restoring rename to vera");
+	await withDatabase(cfg, () => {
+		sql(cfg, "postgres", "drop database if exists vera_restoring with (force)");
+		sql(cfg, "postgres", "create database vera_restoring");
+		run(pg(cfg, "pg_restore"), [...pgWhere(cfg), "-d", "vera_restoring", "--exit-on-error", from], {
+			env: pgEnv(cfg),
+		});
+		sql(cfg, "postgres", "drop database vera with (force)");
+		sql(cfg, "postgres", "alter database vera_restoring rename to vera");
+	}).catch(async (error) => {
+		await startAll(cfg);
+		throw error;
+	});
 	await startAll(cfg);
 	console.log(say.restoredFrom(from));
 }
@@ -936,6 +1151,8 @@ const HELP = `node scripts/mac/vera.mjs <command>
   restore <backup.dump>                       puts the database back from a copy
 
   --data, --programs, --id, --port            another place, name and ports (18740 and the two after)
+  --sign <hash>|auto                          signs with your Developer ID Application certificate, by its hash, or
+                                              with the one that ends last; without it the app is signed ad hoc
 `;
 
 async function main() {
@@ -962,6 +1179,7 @@ async function main() {
 			source: { type: "string" },
 			email: { type: "string" },
 			out: { type: "string" },
+			sign: { type: "string" },
 			yes: { type: "boolean" },
 			"no-open": { type: "boolean" },
 			"keep-conversations": { type: "boolean" },
@@ -969,6 +1187,8 @@ async function main() {
 		},
 	});
 	const [command, argument] = positionals;
+	// What `signed` runs in the session of the screen.
+	if (command === "codesign") return codesign(argument, values.sign, values.id);
 	const cfg = config(values);
 	say = WORDS[cfg.lang];
 	const commands = {
@@ -981,10 +1201,17 @@ async function main() {
 		restore: () => restore(cfg, argument),
 	};
 	if (!commands[command]) return console.log(HELP);
-	// The installed copy builds with the installer of the sources, which knows what they are.
+	// The installed copy builds with the installer of the sources, which knows what they are, and ends as it does.
 	const sources = path.join(cfg.source, "scripts/mac/vera.mjs");
-	if ((command === "update" || command === "install") && fileURLToPath(import.meta.url) !== sources && exists(sources))
-		return run(process.execPath, [sources, ...process.argv.slice(2)]);
+	if (
+		(command === "update" || command === "install") &&
+		fileURLToPath(import.meta.url) !== sources &&
+		exists(sources)
+	) {
+		const ran = spawnSync(process.execPath, [sources, ...process.argv.slice(2)], { stdio: "inherit" });
+		process.exitCode = ran.status ?? 1;
+		return;
+	}
 	try {
 		await commands[command]();
 	} catch (error) {

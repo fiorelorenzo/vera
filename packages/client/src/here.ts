@@ -4,12 +4,14 @@ import type { Connecting } from "./generated/Connecting";
 import type { FolderLook } from "./generated/FolderLook";
 import type { Here } from "./generated/Here";
 import type { LocalComputer } from "./generated/LocalComputer";
+import type { Upkeep } from "./generated/Upkeep";
 import { type Failed, type Stop, watch } from "./watch";
 
 export type { Connecting } from "./generated/Connecting";
 export type { FolderLook } from "./generated/FolderLook";
 export type { Here } from "./generated/Here";
 export type { LocalComputer } from "./generated/LocalComputer";
+export type { Upkeep } from "./generated/Upkeep";
 
 /** `null` where no runner comes with the app, as on a phone. */
 export const computerHere = () => invoke<Here | null>("computer_here");
@@ -32,3 +34,6 @@ export const pickFolder = (language: string) => invoke<FolderLook | null>("pick_
 
 /** The person's yes to the folder just picked, which jobs may then work in. */
 export const shareFolder = (language: string) => invoke<void>("share_folder", { language });
+
+/** What is wrong with the install of everything on this computer: nothing where there is none. Not on a phone. */
+export const upkeep = () => invoke<Upkeep>("upkeep");

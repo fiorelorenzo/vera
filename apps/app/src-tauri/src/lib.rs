@@ -27,6 +27,10 @@ fn home() -> Option<PathBuf> {
     option_env!("VERA_DATA_HOME").map(PathBuf::from)
 }
 
+/// In the supervisor's folder, what is wrong: written by `services`, read for Oggi.
+#[cfg(desktop)]
+const UPKEEP: &str = "upkeep.json";
+
 #[tauri::command]
 fn about() -> About {
     About::new(env!("CARGO_PKG_VERSION"))
@@ -139,6 +143,8 @@ pub fn run() {
             here::pick_folder,
             #[cfg(desktop)]
             here::share_folder,
+            #[cfg(desktop)]
+            here::upkeep,
             way::watch_access,
             way::sign_in,
             way::cancel_sign_in,

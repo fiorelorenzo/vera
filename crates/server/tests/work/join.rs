@@ -1050,6 +1050,7 @@ async fn the_app_connects_the_computer_it_runs_on_only_after_a_yes() {
     };
     let gate = Gate::open(settings, Kept::default()).await;
     let beside = Runner {
+        supervisor: None,
         program: beside_the_app(&computer),
         data: Some(computer.data.0.clone()),
     };

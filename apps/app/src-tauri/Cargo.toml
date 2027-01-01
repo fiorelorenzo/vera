@@ -40,5 +40,5 @@ tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 
 # `Vera services`, which keeps an install of everything on one machine running.
 [target.'cfg(all(unix, not(any(target_os = "android", target_os = "ios"))))'.dependencies]
-rustix = { version = "1", features = ["process"] }
+rustix = { version = "1", features = ["fs", "process"] }
 tokio = { workspace = true, features = ["rt", "signal", "time", "macros"] }
