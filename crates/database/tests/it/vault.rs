@@ -1,4 +1,4 @@
-use crate::Fresh;
+use crate::{Fresh, give_token};
 use sqlx::{AssertSqlSafe, ConnectOptions, Connection, PgConnection, types::Uuid};
 use std::{
     sync::{
@@ -167,10 +167,14 @@ async fn a_dump_of_the_database_holds_no_value_and_no_key() {
         .await
         .unwrap();
     open(&t.db, &keys, luca, own).await.unwrap();
-    let (_, token) =
-        t.db.give_token(luca, &[provider("anthropic")], Duration::from_secs(60))
-            .await
-            .unwrap();
+    let (_, token) = give_token(
+        &t.db,
+        luca,
+        &[provider("anthropic")],
+        Duration::from_secs(60),
+    )
+    .await
+    .unwrap();
 
     let mut db = admin(&t).await;
     let tables: Vec<(String, String)> = sqlx::query_as(
@@ -533,10 +537,14 @@ async fn a_token_is_refused_at_once_when_it_is_taken_back_or_over() {
     let (luca, _) = t.db.open_account("Luca", "luca@example.com").await.unwrap();
     let (sara, _) = t.db.open_account("Sara", "sara@example.com").await.unwrap();
     let hour = Duration::from_secs(3600);
-    let (id, token) =
-        t.db.give_token(luca, &[provider("anthropic"), provider("openai")], hour)
-            .await
-            .unwrap();
+    let (id, token) = give_token(
+        &t.db,
+        luca,
+        &[provider("anthropic"), provider("openai")],
+        hour,
+    )
+    .await
+    .unwrap();
     // As another server, which was told nothing.
     let other = another(&t).await;
     let grant = async |id| {
@@ -568,7 +576,7 @@ async fn a_token_is_refused_at_once_when_it_is_taken_back_or_over() {
     assert_eq!(grant("anthropic").await, None);
 
     let anthropic = [provider("anthropic")];
-    let (_, over) = t.db.give_token(luca, &anthropic, hour).await.unwrap();
+    let (_, over) = give_token(&t.db, luca, &anthropic, hour).await.unwrap();
     let mut db = admin(&t).await;
     sqlx::query(
         "update runner_token set made_at = now() - interval '2 hours', expires_at = now() - interval '1 second'",
@@ -584,9 +592,9 @@ async fn a_token_is_refused_at_once_when_it_is_taken_back_or_over() {
         None
     );
 
-    let never = t.db.give_token(luca, &anthropic, Duration::ZERO).await;
+    let never = give_token(&t.db, luca, &anthropic, Duration::ZERO).await;
     assert!(matches!(never, Err(Error::Conflict(_))), "{never:?}");
-    let nothing = t.db.give_token(luca, &[], hour).await;
+    let nothing = give_token(&t.db, luca, &[], hour).await;
     assert!(
         matches!(nothing, Err(Error::No(Refusal::NotAllowed))),
         "{nothing:?}"
@@ -604,10 +612,14 @@ async fn a_token_opens_what_it_names_and_lives_half_a_day_at_most() {
     let other = add(&t.db, &keys, luca, Owner::Person(luca), "un-altra").await;
     // A provider whose name is the id of a secret is not that secret.
     let named = provider(&other.0.to_string());
-    let (_, token) =
-        t.db.give_token(luca, &[Thing::Secret(id), named.clone()], LONGEST_TOKEN)
-            .await
-            .unwrap();
+    let (_, token) = give_token(
+        &t.db,
+        luca,
+        &[Thing::Secret(id), named.clone()],
+        LONGEST_TOKEN,
+    )
+    .await
+    .unwrap();
     for (thing, good) in [
         (Thing::Secret(id), true),
         (named, true),
@@ -619,7 +631,7 @@ async fn a_token_opens_what_it_names_and_lives_half_a_day_at_most() {
     }
 
     let longer = LONGEST_TOKEN + Duration::from_secs(1);
-    let refused = t.db.give_token(luca, &[Thing::Secret(id)], longer).await;
+    let refused = give_token(&t.db, luca, &[Thing::Secret(id)], longer).await;
     assert!(
         matches!(refused, Err(Error::No(Refusal::TooLong))),
         "{refused:?}"
@@ -635,14 +647,12 @@ async fn a_token_opens_what_it_names_and_lives_half_a_day_at_most() {
     );
 
     // The person sees their tokens, not the tokens themselves, and takes all of them back at once.
-    let (second, _) =
-        t.db.give_token(luca, &[provider("openai")], Duration::from_secs(600))
-            .await
-            .unwrap();
-    let (_, hers) =
-        t.db.give_token(sara, &[provider("openai")], Duration::from_secs(600))
-            .await
-            .unwrap();
+    let (second, _) = give_token(&t.db, luca, &[provider("openai")], Duration::from_secs(600))
+        .await
+        .unwrap();
+    let (_, hers) = give_token(&t.db, sara, &[provider("openai")], Duration::from_secs(600))
+        .await
+        .unwrap();
     let listed = t.db.tokens(luca).await.unwrap();
     assert_eq!(listed.len(), 2);
     assert_eq!(listed[1].id, second);
@@ -884,9 +894,14 @@ async fn what_is_one_persons_goes_with_their_account_and_the_teams_things_stay()
     t.db.join(north, paolo, Role::Member).await.unwrap();
     add(&t.db, &keys, paolo, Owner::Person(paolo), "sua").await;
     let shared = add(&t.db, &keys, paolo, Owner::Space(north), "del-team").await;
-    t.db.give_token(paolo, &[provider("anthropic")], Duration::from_secs(60))
-        .await
-        .unwrap();
+    give_token(
+        &t.db,
+        paolo,
+        &[provider("anthropic")],
+        Duration::from_secs(60),
+    )
+    .await
+    .unwrap();
     let mut db = admin(&t).await;
     run(
         &mut db,

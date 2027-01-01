@@ -582,10 +582,14 @@ async fn a_person_sees_and_signs_out_their_own_devices_only() {
 
     // Signing out takes back the tokens of the runners of that person, and of nobody else.
     let thing = Thing::Provider("anthropic".into());
+    // Each asks with a session that stays signed in.
     let token = async |who| {
+        let session = if who == luca { phone } else { hers };
         let things = std::slice::from_ref(&thing);
-        let given = t.db.give_token(who, things, Duration::from_secs(60)).await;
-        given.unwrap().1
+        let given =
+            t.db.give_token(who, session, things, Duration::from_secs(60))
+                .await;
+        given.unwrap().unwrap().1
     };
     let works = async |token: &str| t.db.token_grant(token, &thing).await.unwrap().is_some();
     let (own, others) = (token(luca).await, token(sara).await);
