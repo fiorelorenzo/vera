@@ -5,8 +5,8 @@ use crate::words::unjoined;
 use serde_json::Value;
 use std::{
     collections::BTreeMap,
-    io::{self, Read},
-    path::Path,
+    io::{self, Read, Write},
+    path::{Path, PathBuf},
 };
 
 /// The custom message of the runner, see [`crate::Session::tell`]: what was cut before it has been told.
@@ -45,6 +45,14 @@ pub enum Written {
 
 /// Reads the conversation saved in `directory`, the one of [`crate::Setup::saved`].
 pub fn saved(directory: &Path) -> io::Result<Saved> {
+    let Some(file) = latest(directory)? else {
+        return Ok(Saved::default());
+    };
+    Ok(read(&contents(&file)?))
+}
+
+/// The file of the conversation saved in `directory` that goes on.
+fn latest(directory: &Path) -> io::Result<Option<PathBuf>> {
     let mut files = match std::fs::read_dir(directory) {
         Ok(entries) => entries
             // A job writes in this folder, and a link it left there would have the runner read something else for it.
@@ -57,10 +65,48 @@ pub fn saved(directory: &Path) -> io::Result<Saved> {
     };
     // omp starts a name with the time: the last is the one that goes on.
     files.sort_unstable();
-    let Some(file) = files.pop() else {
-        return Ok(Saved::default());
+    Ok(files.pop())
+}
+
+/// Has the conversation saved in `directory` go on in `folder`. omp goes back to the folder written at its head, and
+/// says in words that are not the protocol that it cannot: where the folder of the job was changed, what is written
+/// changes with it.
+pub(crate) fn moved(directory: &Path, folder: &Path) -> io::Result<()> {
+    let (Some(file), Some(folder)) = (latest(directory)?, folder.to_str()) else {
+        return Ok(());
     };
-    Ok(read(&contents(&file)?))
+    let text = contents(&file)?;
+    let mut start = 0;
+    // The head is the first line, or the one after the line that holds the title.
+    for line in text.split_inclusive('\n').take(4) {
+        if let Ok(mut head) = serde_json::from_str::<Value>(line)
+            && head["type"] == "session"
+        {
+            if head["cwd"] == folder {
+                return Ok(());
+            }
+            head["cwd"] = folder.into();
+            let new = file.with_extension("moved");
+            // A job writes here: nothing it left is written through.
+            match std::fs::remove_file(&new) {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+                _ => {}
+            }
+            let mut written = std::fs::File::create_new(&new)?;
+            written.set_permissions(std::fs::metadata(&file)?.permissions())?;
+            for part in [
+                &text[..start],
+                &head.to_string(),
+                "\n",
+                &text[start + line.len()..],
+            ] {
+                written.write_all(part.as_bytes())?;
+            }
+            return std::fs::rename(new, file);
+        }
+        start += line.len();
+    }
+    Ok(())
 }
 
 /// The most of a conversation that is read back.
@@ -181,6 +227,24 @@ mod tests {
                 .success()
         );
         assert!(contents(&pipe).is_err());
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_conversation_goes_on_in_the_folder_it_is_moved_to_and_keeps_the_rest() {
+        let folder = std::env::temp_dir().join(format!("vera-moved-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let title = "{\"type\":\"title\",\"pad\":\"   \"}\n";
+        let rest = "{\"type\":\"message\",\"message\":{\"role\":\"user\",\"content\":\"ciao\"}}\n";
+        let head = "{\"type\":\"session\",\"version\":3,\"cwd\":\"/lavori/uno\"}\n";
+        let file = folder.join("2026-01-01_x.jsonl");
+        std::fs::write(&file, format!("{title}{head}{rest}")).unwrap();
+        moved(&folder, Path::new("/lavori/due")).unwrap();
+        let now = std::fs::read_to_string(&file).unwrap();
+        assert!(now.starts_with(title) && now.ends_with(rest), "{now}");
+        let head: Value = serde_json::from_str(now.lines().nth(1).unwrap()).unwrap();
+        assert_eq!(head["cwd"], "/lavori/due");
+        assert_eq!(head["version"], 3);
         std::fs::remove_dir_all(&folder).unwrap();
     }
 

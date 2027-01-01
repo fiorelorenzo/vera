@@ -4,7 +4,7 @@
 //! A removed computer is cut at once, and so is one whose line another connection has taken.
 
 use super::{Shared, shared::Seat};
-use crate::App;
+use crate::{App, computers::bounded};
 use axum::{
     extract::{
         State, WebSocketUpgrade,
@@ -22,7 +22,7 @@ use tokio::{
 use uuid::Uuid;
 use vera_database::{Database, Error, Note, Runner, Taken};
 use vera_protocol::{
-    ActionId, ConversationId, Refusal, VERSION,
+    ActionId, ConversationId, Refusal, Update, VERSION,
     runner::{FromRunner, ToRunner},
 };
 
@@ -73,7 +73,7 @@ pub async fn connect(
     Ok(upgrade
         .max_message_size(LARGEST)
         .max_frame_size(LARGEST)
-        .on_upgrade(move |socket| serve(socket, app.db, runner, notes, app.shared)))
+        .on_upgrade(move |socket| serve(socket, app.db, runner, notes, app.shared, app.update)))
 }
 
 /// Why the connection ends.
@@ -100,6 +100,8 @@ struct Link {
     line: Uuid,
     /// Orders given on this connection, which are not given again on it.
     sent: HashSet<(ConversationId, ActionId)>,
+    /// The runner this server wants its computers to have.
+    update: Option<Arc<Update>>,
 }
 
 async fn serve(
@@ -108,6 +110,7 @@ async fn serve(
     runner: Runner,
     notes: broadcast::Receiver<Note>,
     shared: Arc<Shared>,
+    update: Option<Arc<Update>>,
 ) {
     let Some(seat) = shared.line(runner.account, runner.computer, (close_code::POLICY, TAKEN))
     else {
@@ -121,6 +124,7 @@ async fn serve(
         seat,
         line: Uuid::new_v4(),
         sent: HashSet::new(),
+        update,
     };
     let Err(end) = link.run(notes).await;
     let (code, reason) = match end {
@@ -176,7 +180,8 @@ impl Link {
             Some(FromRunner::Hello { protocol, missing }) if protocol >= VERSION => missing,
             Some(FromRunner::Hello { .. }) => {
                 let why = Refusal::Outdated;
-                self.send(&ToRunner::Refused { why }).await?;
+                let update = self.update.as_deref().cloned();
+                self.send(&ToRunner::Refused { why, update }).await?;
                 return Err(End::Close(close_code::POLICY, "update the runner"));
             }
             _ => return Err(End::Close(close_code::POLICY, "hello comes first")),
@@ -193,6 +198,7 @@ impl Link {
             computer: self.runner.computer,
             account: self.runner.account,
             holds,
+            update: self.update.as_deref().cloned(),
         };
         self.send(&welcome).await?;
         self.give_orders().await?;
@@ -277,6 +283,11 @@ impl Link {
     async fn take(&mut self, said: FromRunner) -> Result<(), End> {
         match said {
             FromRunner::Hello { .. } => Err(End::Close(close_code::POLICY, "hello comes once")),
+            FromRunner::Machine { machine } => {
+                let machine = bounded(machine);
+                turn!(self, self.db.described(self.runner, &machine))?;
+                Ok(())
+            }
             FromRunner::Stale {
                 conversation,
                 lease,

@@ -137,20 +137,22 @@ impl Database {
     /// The person's own computers.
     pub async fn computers(&self, me: AccountId) -> Result<Vec<Computer>> {
         let mut tx = self.seen_by(me).await?;
-        let rows: Vec<(Uuid, String, bool, i64, Option<String>)> = sqlx::query_as(
-            "select id, name, line is not null, (extract(epoch from since) * 1000)::bigint, missing
+        type Row = (Uuid, String, bool, i64, Option<String>, Option<String>);
+        let rows: Vec<Row> = sqlx::query_as(
+            "select id, name, line is not null, (extract(epoch from since) * 1000)::bigint, missing, machine
              from computer where account_id = me() order by name, id",
         )
         .fetch_all(&mut *tx)
         .await?;
         Ok(rows
             .into_iter()
-            .map(|(id, name, on, since, missing)| Computer {
+            .map(|(id, name, on, since, missing, machine)| Computer {
                 id: ComputerId(id),
                 name,
                 on,
                 since,
                 missing: missing.and_then(|m| serde_json::from_str(&m).ok()),
+                machine: machine.and_then(|m| serde_json::from_str(&m).ok()),
             })
             .collect())
     }

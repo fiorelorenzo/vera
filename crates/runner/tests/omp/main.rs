@@ -100,6 +100,7 @@ impl World {
             idle,
             walls: Walls::System {
                 helper: env!("CARGO_BIN_EXE_vera-runner").into(),
+                reads: Vec::new(),
             },
         }
     }

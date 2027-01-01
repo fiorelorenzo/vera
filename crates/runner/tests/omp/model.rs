@@ -159,11 +159,17 @@ enum Reply {
 
 fn reply(messages: &[Value], again: bool) -> Reply {
     let nothing = Reply::Say("ok".into());
+    // What omp says by itself, as that the folder it works in is another, is not a script either.
+    let note = |said: &str| {
+        said.contains("<vera-notice>")
+            || said.starts_with("<system-reminder>")
+                && !said.lines().any(|line| line.starts_with("@@"))
+    };
     let Some(at) = messages.iter().rposition(|m| {
         !["assistant", "tool", "system"]
             .iter()
             .any(|r| m["role"] == *r)
-            && !(again && text(&m["content"]).contains("<vera-notice>"))
+            && !(again && note(&text(&m["content"])))
     }) else {
         return nothing;
     };
