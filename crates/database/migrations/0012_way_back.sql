@@ -146,8 +146,13 @@ begin
 	update account a set held_since = null, held_ways_since = null, held_until = null where a.id = owner;
 end $$;
 
-revoke execute on function account_kinds(), strip_account(uuid, timestamptz), release_hold(uuid, timestamptz)
-	from public;
-grant execute on function account_kinds(), strip_account(uuid, timestamptz), release_hold(uuid, timestamptz)
-	to vera_gate;
+-- The box beside a code: every other device, computer and way in.
+create function remove_every_way(who uuid) returns table (kind text, name text)
+language sql security definer set search_path = public, pg_temp
+as $$ select * from strip_account(who, null) $$;
+
+-- Who knows who people are removes only what these two do: what was born in a hold, or every way in.
+revoke execute on function account_kinds(), strip_account(uuid, timestamptz), release_hold(uuid, timestamptz),
+	remove_every_way(uuid) from public;
+grant execute on function release_hold(uuid, timestamptz), remove_every_way(uuid) to vera_gate;
 reset role;

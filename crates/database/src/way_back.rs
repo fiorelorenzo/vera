@@ -309,11 +309,10 @@ impl Database {
             None => None,
         };
         if only {
-            let rows: Vec<(String, String)> =
-                sqlx::query_as("select * from strip_account($1, null)")
-                    .bind(account.0)
-                    .fetch_all(&mut *tx)
-                    .await?;
+            let rows: Vec<(String, String)> = sqlx::query_as("select * from remove_every_way($1)")
+                .bind(account.0)
+                .fetch_all(&mut *tx)
+                .await?;
             sqlx::query(
                 "update account set codes_wait_until = now() + make_interval(days => $2) where id = $1",
             )
