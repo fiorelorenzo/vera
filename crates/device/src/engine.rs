@@ -19,8 +19,8 @@ use crate::Error;
 use crate::link::{FromLink, Out};
 use crate::store::{Item, Store};
 use crate::view::{
-    Change, Connection, Detail, Draft, Held, Listed, Listing, RefusedAction, Returned, Team, WorkChange,
-    WorkPage, WorkState, changes, work_changes,
+    Change, Connection, Detail, Draft, Held, Listed, Listing, RefusedAction, Returned, Team,
+    WorkChange, WorkPage, WorkState, changes, work_changes,
 };
 
 /// The page is told at most once in this time: once a picture.

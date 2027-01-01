@@ -219,7 +219,12 @@ async fn a_deleted_data_folder_leaves_nothing_waiting() {
     s.desk
         .until(talk, "a permission", |shown| !shown.waiting().is_empty())
         .await;
-    let later = s.desk.app.queue(talk, "@@say dopo".into(), None).await.unwrap();
+    let later = s
+        .desk
+        .app
+        .queue(talk, "@@say dopo".into(), None)
+        .await
+        .unwrap();
     s.taken(talk, &[later]).await;
     s.computer.kill();
     std::fs::remove_dir_all(&s.computer.data.0).unwrap();
@@ -278,7 +283,11 @@ async fn a_folder_brought_back_from_a_copy_does_not_act_again() {
     s.computer.run(&s.server.address);
     // Something new, so that the runner is known to be at work again.
     let after = s.desk.start(s.agent).await;
-    s.desk.app.say(after, "@@say eccomi".into(), None).await.unwrap();
+    s.desk
+        .app
+        .say(after, "@@say eccomi".into(), None)
+        .await
+        .unwrap();
     s.desk
         .until(after, "an answer", |shown| shown.said("eccomi"))
         .await;
@@ -393,8 +402,18 @@ async fn stop_keeps_what_waited_until_its_author_sends_it() {
     s.desk
         .until(talk, "a permission", |shown| !shown.waiting().is_empty())
         .await;
-    let queued = s.desk.app.queue(talk, "@@say dopo".into(), None).await.unwrap();
-    let correction = s.desk.app.say(talk, "@@say correggo".into(), None).await.unwrap();
+    let queued = s
+        .desk
+        .app
+        .queue(talk, "@@say dopo".into(), None)
+        .await
+        .unwrap();
+    let correction = s
+        .desk
+        .app
+        .say(talk, "@@say correggo".into(), None)
+        .await
+        .unwrap();
     let held = |shown: &Shown, message| {
         shown
             .state
@@ -442,7 +461,12 @@ async fn words_that_cannot_be_given_are_tried_again_and_then_held() {
     // Nothing can be started in a folder that is not there.
     std::fs::remove_dir_all(&s.computer.folder.0).unwrap();
     let talk = s.desk.start(s.agent).await;
-    let message = s.desk.app.say(talk, "@@say mai".into(), None).await.unwrap();
+    let message = s
+        .desk
+        .app
+        .say(talk, "@@say mai".into(), None)
+        .await
+        .unwrap();
     s.desk
         .until(talk, "held", |shown| {
             shown

@@ -231,7 +231,10 @@ async fn a_permission_shows_the_input_of_every_tool_or_says_that_it_does_not() {
             .unwrap()
     };
     let first = start().await;
-    desk.app.say(first, "@@say pronto".into(), None).await.unwrap();
+    desk.app
+        .say(first, "@@say pronto".into(), None)
+        .await
+        .unwrap();
     desk.until(first, "ready", |s| s.turns() == 1).await;
     let offered: Vec<Value> = model.asked()[0]["tools"].as_array().unwrap().clone();
 
@@ -592,7 +595,11 @@ async fn work_given_on_one_device_is_followed_answered_and_stopped_from_the_othe
                 .is_some_and(|now| now.progress.doing.is_some())
         })
         .await;
-    let never = pocket.app.queue(steered, "@@say mai".into(), None).await.unwrap();
+    let never = pocket
+        .app
+        .queue(steered, "@@say mai".into(), None)
+        .await
+        .unwrap();
     pocket
         .app
         .queue(steered, "@@say dopo".into(), None)
@@ -630,7 +637,9 @@ async fn work_given_on_one_device_is_followed_answered_and_stopped_from_the_othe
             format!(
                 "{}\n@@say acceso",
                 bash(&format!("/bin/sleep {nap} >/dev/null 2>&1 &"))
-            ), None)
+            ),
+            None,
+        )
         .await
         .unwrap();
     desk.until(server_left, "a permission", |s| !s.waiting().is_empty())
@@ -689,7 +698,10 @@ async fn work_given_on_one_device_is_followed_answered_and_stopped_from_the_othe
 
     // A computer that is off: the words wait, and both devices say since when.
     let waiting = desk.start(agent).await;
-    desk.app.say(waiting, "@@say eccomi".into(), None).await.unwrap();
+    desk.app
+        .say(waiting, "@@say eccomi".into(), None)
+        .await
+        .unwrap();
     desk.until(waiting, "answered", |s| s.said("eccomi") && s.turns() == 1)
         .await;
     computer.kill();
