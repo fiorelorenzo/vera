@@ -1,4 +1,5 @@
 import type { Decision, Detail, HelperNow, Reply, RequestId, Running } from "@vera/client";
+import type { Look } from "@vera/ui";
 import { createContext, useContext } from "react";
 
 /** What the person can do about the work. Each resolves once it is safe in the core. */
@@ -14,8 +15,9 @@ export type Actions = {
 /** What changes while the work goes on. Only what draws it listens, so that a long conversation is not drawn again. */
 export type Live = {
 	actions: Actions;
-	/** The name of the agent. */
+	/** The name of the agent, and how it looks. */
 	agent: string;
+	look: Look;
 	offline: boolean;
 	/** The computer the conversation runs on, when one has it. */
 	computer: string | undefined;

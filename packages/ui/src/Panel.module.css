@@ -62,15 +62,18 @@
 		padding: 0 var(--space-3) var(--space-3);
 	}
 	/* A held button is as wide as the thumb can want, with the way out under it. */
-	.foot:has([data-held]) {
+	.foot:has([data-held]),
+	.foot[data-stacked] {
 		flex-direction: column-reverse;
 		align-items: stretch;
 		gap: var(--space-05);
 	}
-	.foot:has([data-held]) > button {
+	.foot:has([data-held]) > button,
+	.foot[data-stacked] > button {
 		margin: 0;
 	}
-	.foot [data-held] {
+	.foot [data-held],
+	.foot[data-stacked] > button:last-of-type {
 		min-height: var(--button-tall);
 	}
 }

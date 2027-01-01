@@ -92,7 +92,7 @@
 .helpers li > svg {
 	flex: none;
 }
-.helpers li[data-state="failed"] > svg {
+.helpers li[data-state="failed"] small {
 	color: var(--danger);
 }
 .helpers li > span {

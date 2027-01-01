@@ -15,6 +15,7 @@ export function Panel({
 	actions,
 	foot,
 	namedBy,
+	stacked = false,
 	children,
 }: {
 	title: string;
@@ -24,6 +25,8 @@ export function Panel({
 	foot?: ReactNode;
 	/** What else says which panel this is, when several can have the same title. */
 	namedBy?: string | undefined;
+	/** On a narrow screen each button takes the whole width, the main one on top, for a thumb. */
+	stacked?: boolean;
 	children: ReactNode;
 }) {
 	const id = useId();
@@ -37,7 +40,11 @@ export function Panel({
 				{actions}
 			</header>
 			<div className={look.body}>{children}</div>
-			{foot && <footer className={look.foot}>{foot}</footer>}
+			{foot && (
+				<footer className={look.foot} data-stacked={stacked || undefined}>
+					{foot}
+				</footer>
+			)}
 		</section>
 	);
 }

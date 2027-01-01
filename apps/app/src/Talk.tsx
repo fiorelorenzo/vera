@@ -139,6 +139,9 @@ const NO_STATE: WorkState = {
 	refused: [],
 };
 
+/** An agent that is no longer in the team. */
+const NOBODY: Agent["look"] = { colour: "sand", shape: "circle", eyes: "two" };
+
 /** Ctrl and the full stop, or Command on a Mac, as the systems stop what runs. */
 const STOP_KEYS = "Control+. Meta+.";
 
@@ -211,6 +214,24 @@ export function Talk({
 	useEffect(() => {
 		if (waitsFor) announce(say.asks);
 	}, [waitsFor, say]);
+	// The way to the card is offered only while the card is not on the screen.
+	const [away, setAway] = useState(false);
+	useEffect(() => {
+		setAway(false);
+		if (!waitsFor) return;
+		let watch: IntersectionObserver | undefined;
+		// The card is drawn a picture after the work that has it.
+		const frame = requestAnimationFrame(() => {
+			const card = document.querySelector(`[data-request="${waitsFor}"]`);
+			if (!card) return setAway(true);
+			watch = new IntersectionObserver((entries) => setAway(!entries.at(-1)?.isIntersecting));
+			watch.observe(card);
+		});
+		return () => {
+			cancelAnimationFrame(frame);
+			watch?.disconnect();
+		};
+	}, [waitsFor]);
 
 	const going = useMemo(() => onWay(state), [state]);
 	const working = !!state.now?.working;
@@ -308,6 +329,7 @@ export function Talk({
 		() => ({
 			actions,
 			agent: agent?.name ?? say.agent,
+			look: agent?.look ?? NOBODY,
 			offline,
 			computer: state.now?.computer?.name,
 			sending: going.requests,
@@ -377,7 +399,7 @@ export function Talk({
 			{missed && <p className={look.quiet}>{say.missed}</p>}
 			{lateToTake && <p className={look.quiet}>{say.read}</p>}
 			{going.stop && <p className={look.quiet}>{offline ? say.stopOffline : say.stopLeaving}</p>}
-			{!gone && waitsFor && (
+			{!gone && waitsFor && away && (
 				<div className={look.asks}>
 					<span>{say.asks}</span>
 					<Button

@@ -30,6 +30,7 @@ const live: Live = {
 		stopRunning: async () => {},
 	},
 	agent: "Elia",
+	look: { colour: "coral", shape: "leaf", eyes: "two" },
 	offline: false,
 	computer: "Portatile",
 	sending: new Set(),

@@ -147,6 +147,7 @@ export function PermissionCard({
 		<div data-request={request}>
 			<Panel
 				namedBy={named}
+				stacked
 				title={`${live.agent} ${title}${tool && familyOf(tool) === "other" ? ` ${tool}` : ""}`}
 				foot={
 					<>
@@ -194,7 +195,8 @@ export function PermissionCard({
 						<p>{say.once}</p>
 					</div>
 				)}
-				<p id={named} className={look.call}>
+				{/* A title that only repeats the name of the tool is said by the heading already. */}
+				<p id={named} className={ask.call === tool ? "unseen" : look.call}>
 					{ask.call}
 				</p>
 				{shown && (

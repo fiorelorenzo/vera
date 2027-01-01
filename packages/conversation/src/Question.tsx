@@ -79,6 +79,7 @@ export function QuestionCard({ request, questions }: { request: RequestId; quest
 		<div data-request={request}>
 			<Panel
 				namedBy={named}
+				stacked
 				title={say.title(questions.length)}
 				foot={
 					<>

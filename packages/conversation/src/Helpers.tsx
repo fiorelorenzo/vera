@@ -1,5 +1,5 @@
 import type { Work } from "@vera/client";
-import { Button, Icon, plural, useWords, words } from "@vera/ui";
+import { Button, Face, type FaceState, plural, useWords, words } from "@vera/ui";
 import { useLive } from "./context";
 import { sentence, toolWords } from "./tools";
 import look from "./Work.module.css";
@@ -31,6 +31,13 @@ const all = words({
 
 export type Helper = Extract<Work, { did: "helper" }>;
 
+const FACE: Record<Helper["state"], FaceState> = {
+	working: "working",
+	done: "done",
+	failed: "stopped",
+	stopped: "stopped",
+};
+
 /** The helpers of the agent, with their progress and the last thing done. */
 export function Helpers({ helpers }: { helpers: readonly Helper[] }) {
 	const say = useWords(all);
@@ -44,7 +51,7 @@ export function Helpers({ helpers }: { helpers: readonly Helper[] }) {
 				const name = helper.about?.trim() || `${say.helper} ${helper.kind}`;
 				return (
 					<li key={helper.helper} data-state={helper.state}>
-						<Icon name={helper.state === "working" ? "busy" : helper.state === "done" ? "check" : "warning"} />
+						<Face look={live.look} state={FACE[helper.state]} />
 						<span>
 							<strong>{name}</strong>
 							<small>

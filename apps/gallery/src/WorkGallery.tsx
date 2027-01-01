@@ -116,6 +116,7 @@ const live = (more: Partial<Live> = {}): Live => ({
 		stopRunning: async () => {},
 	},
 	agent: ELIA.name,
+	look: ELIA.look,
 	offline: false,
 	computer: PORTATILE.name,
 	sending: new Set(),
