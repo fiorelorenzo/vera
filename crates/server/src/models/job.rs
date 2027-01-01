@@ -79,8 +79,9 @@ impl Models {
             },
         );
         let first = own.picks.first().cloned();
-        let asking = mine.known.values().any(|k| matches!(k, Known::Asking));
-        let pending = first.is_none() && asking;
+        // Every account's list is waited for, and not only the first choice's: a job given with part of its chain would
+        // have no reserve for its turn, which keeps the models it began with.
+        let pending = mine.known.values().any(|k| matches!(k, Known::Asking));
         let usable = mine.accounts.iter().find(|a| mine.usable(a));
         let mut plan = Plan {
             pending,
