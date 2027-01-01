@@ -56,11 +56,13 @@ async fn a_code_lets_back_in_whoever_lost_their_passkey_once() {
     let desk = world.newcomer("Luca").await;
     let me = world.sign_in(&desk, "Portatile", "desktop").await;
     assert_eq!(account(&world, &me.token).await["codes_left"], Value::Null);
-    let codes = make_codes(&mut world, &desk, &me.token).await;
     // What a person does who cannot wait the days the guard lasts is said with the guard.
+    let url = world.page(&me.token).await;
+    world.confirmed(&desk, &url).await;
     let said = world.browser.text(&desk).await;
     let now = "To remove them all now, use another code and tick the box.";
     assert!(said.contains(now), "{said}");
+    let codes = make_codes(&mut world, &desk, &me.token).await;
     assert_eq!(account(&world, &me.token).await["codes_left"], 8);
 
     // Another browser, with no passkey.
