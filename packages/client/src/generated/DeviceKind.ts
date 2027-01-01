@@ -3,4 +3,4 @@
 /**
  * What a signed-in device is.
  */
-export type DeviceKind = "desktop" | "phone";
+export type DeviceKind = "desktop" | "phone" | "program";

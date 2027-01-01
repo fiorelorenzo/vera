@@ -1,13 +1,15 @@
-//! What the system keeps for the app: the session, and the key of each copy.
+//! What the system keeps for a program on a device: the session, and the key of each copy.
 
 use std::sync::Arc;
 
 use keyring_core::{CredentialStore, Entry};
-use vera_device::Vault;
+
+use crate::Vault;
 
 /// The name everything is kept under, which the system says when it asks the person about the keychain.
 const SERVICE: &str = "Vera";
 
+/// The keychain of the system, for one program: two programs never read each other's session.
 pub struct Keychain {
     /// Before the name of each item: a build of another identifier keeps items of its own.
     identifier: String,

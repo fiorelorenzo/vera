@@ -145,9 +145,9 @@ jobs:
           echo "$(pin SHA256_LINUX_X64)  $RUNNER_TEMP/omp" | sha256sum -c -
           chmod +x "$RUNNER_TEMP/omp"
           echo "VERA_OMP=$RUNNER_TEMP/omp" >> "$GITHUB_ENV"
-      # A job of a person is tried with the real runner beside the server.
+      # A job of a person is tried with the real runner and the development device beside the server.
       - if: matrix.part == 'server'
-        run: cargo build --locked -p vera-runner
+        run: cargo build --locked -p vera-runner -p vera-line
       # `checks` tests every crate that has no part of its own, a new one too.
       - run: >-
           cargo test --locked
