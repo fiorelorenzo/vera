@@ -489,10 +489,11 @@ impl Database {
                 return Err(Error::No(Refusal::Unknown));
             }
         }
+        // No rule is named: the id is in two of them, and of two at once either can be the one that is met.
         let added = sqlx::query(
             "insert into conversation (id, space_id, author_id, title, reach, agent_id)
              values ($1, $2, me(), $3, $4, $5)
-             on conflict (id) do nothing",
+             on conflict do nothing",
         )
         .bind(conversation.0)
         .bind(space.0)
