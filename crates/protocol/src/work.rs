@@ -142,7 +142,8 @@ pub enum Ask {
         step: Option<String>,
         /// What the computer calls it: a title, which may leave out anything.
         call: String,
-        /// The input as the tool will get it, as JSON.
+        /// The input as the tool will get it, as JSON, made safe to read: characters that would hide text or change
+        /// its order are written `\uXXXX`. A yes covers this call, not the state of the files it touches.
         input: String,
         /// The person may also say yes to every later call of this tool in this session.
         for_session: bool,
