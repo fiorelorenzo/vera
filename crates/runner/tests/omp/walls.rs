@@ -1172,7 +1172,7 @@ async fn what_is_near_is_asked_by_commands_and_tools_alike() {
         }
     });
     // This computer, written so that no program takes it for one it connects to itself: it asks the proxy.
-    let url = format!("http://[::ffff:127.0.0.1]:{port}/x");
+    let url = format!("http://0.0.0.0:{port}/x");
     let command = format!("curl -sS -m 60 {url}");
     let calls = [
         [("bash", json!({ "command": command }))],
@@ -1195,11 +1195,7 @@ async fn what_is_near_is_asked_by_commands_and_tools_alike() {
             else {
                 unreachable!()
             };
-            assert!(
-                outside.reaches[0].contains(&format!("]:{port}"))
-                    && outside.reaches[0].starts_with("[::ffff:"),
-                "{outside:?}"
-            );
+            assert_eq!(outside.reaches, [format!("0.0.0.0:{port}")]);
             engine
                 .decide(person, conversation, &outside.id, allow)
                 .await
@@ -1214,10 +1210,7 @@ async fn what_is_near_is_asked_by_commands_and_tools_alike() {
                     unreachable!()
                 };
                 let one = to.iter().find(|c| c.port == port).unwrap();
-                assert!(
-                    one.host.starts_with("::ffff:") && one.sent > 0 && one.received > 0,
-                    "{one:?}"
-                );
+                assert!(one.sent > 0 && one.received > 0, "{one:?}");
             }
             heard.settled(conversation).await;
             let said = answers_of(&world);

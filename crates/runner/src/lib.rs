@@ -23,7 +23,8 @@
 //!   from sending, which any port can. Only what goes through the proxy gets out: a program that asks none (`ssh`,
 //!   `psql`) is told to with a proxy command, or reaches nothing.
 //!   [`Event::Connected`] says after each turn where the job connected, port and bytes each way, never what; model
-//!   services are not in it.
+//!   services are not in it. omp itself asks the catalog of models and the open lists of some providers when it starts:
+//!   with the internet open they answer, and they are in that list beside what the job did.
 //! - **What the open internet gives up.** An agent that reads a page with hidden orders can send out whatever it can
 //!   read: the folder it works in, its conversation, and on a copy the whole history of the repository. What still holds:
 //!   the keys of the model accounts are not in its reach, nor are other folders, this computer or its network, and where
