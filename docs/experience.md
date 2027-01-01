@@ -152,6 +152,7 @@ What a person sees and what the product does. Whoever builds a surface follows i
 | 2026-12-30 | Deleting the account | Everything stops at once, the data is erased after 14 days |
 | 2026-12-31 | What the browser learns from other people | One setting, reciprocal: using what others' browsers learned also shares one's own. Off until the person turns it on, and turning it off stops both |
 | 2026-12-31 | Name | Vera for now. It is decided before the first test groups, because the app's identifier cannot change after the stores |
+| 2027-01-01 | Lost every way in | Codes to keep, and a mail with a wait of 24 hours, during which every device can say it was not them |
 
 ## Mini apps
 

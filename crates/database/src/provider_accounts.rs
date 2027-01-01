@@ -82,6 +82,10 @@ pub struct ProviderAccount {
     pub limited_until: Option<i64>,
     pub version: i32,
     pub made_at: i64,
+    /// Put there before the account was come back to by mail, and not opened for now.
+    pub held: bool,
+    /// When a person put the credential there, in microseconds since 1970.
+    credential_at: i64,
 }
 
 #[derive(sqlx::FromRow)]
@@ -98,6 +102,7 @@ struct Row {
     limited_until: Option<i64>,
     version: i32,
     made_at: i64,
+    credential_at: i64,
 }
 
 impl Row {
@@ -115,6 +120,8 @@ impl Row {
             limited_until: self.limited_until,
             version: self.version,
             made_at: self.made_at,
+            held: false,
+            credential_at: self.credential_at,
         })
     }
 }
@@ -127,7 +134,8 @@ macro_rules! listed {
                     coalesce(ends_at <= now(), false) as ended, lost,
                     case when limited_until > now() then (extract(epoch from limited_until) * 1000)::bigint end
                         as limited_until,
-                    version, (extract(epoch from made_at) * 1000)::bigint as made_at
+                    version, (extract(epoch from made_at) * 1000)::bigint as made_at,
+                    (extract(epoch from credential_at) * 1000000)::bigint as credential_at
              from provider_account where account_id = me() ",
             $rest
         )
@@ -250,7 +258,7 @@ impl Database {
                 sqlx::query(
                     "update provider_account
                      set way = $2, kind = $3, who = $4, lost = null, limited_until = null,
-                         renewing_until = null, version = version + 1
+                         renewing_until = null, version = version + 1, credential_at = clock_timestamp()
                      where id = $1",
                 )
                 .bind(id)
@@ -295,7 +303,17 @@ impl Database {
         let rows: Vec<Row> = sqlx::query_as(listed!("order by made_at, id"))
             .fetch_all(&mut *tx)
             .await?;
-        rows.into_iter().map(Row::read).collect()
+        let mut accounts: Vec<ProviderAccount> =
+            rows.into_iter().map(Row::read).collect::<Result<_>>()?;
+        drop(tx);
+        if !accounts.is_empty()
+            && let Some(since) = self.held_since(actor).await?
+        {
+            for account in &mut accounts {
+                account.held = account.credential_at < since;
+            }
+        }
+        Ok(accounts)
     }
 
     pub async fn provider_account(
@@ -320,13 +338,21 @@ impl Database {
     ) -> Result<Plain> {
         let mut tx = self.seen_by(actor).await?;
         // A secret of another kind is not opened here.
-        sqlx::query_scalar::<_, Uuid>(
-            "select id from provider_account where id = $1 and account_id = me()",
+        let put: i64 = sqlx::query_scalar(
+            "select (extract(epoch from credential_at) * 1000000)::bigint from provider_account
+             where id = $1 and account_id = me()",
         )
         .bind(id.0)
         .fetch_optional(&mut *tx)
         .await?
         .ok_or(Error::No(Refusal::Unknown))?;
+        if self
+            .held_since(actor)
+            .await?
+            .is_some_and(|since| put < since)
+        {
+            return Err(Error::Held);
+        }
         let value = secrets::open_and_record(&mut tx, keys, actor, id).await?;
         tx.commit().await?;
         Ok(value)

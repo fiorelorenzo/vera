@@ -15,7 +15,7 @@ use axum::{
 use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
 use serde::Deserialize;
 use std::fmt::Write;
-use vera_database::{AccountInfo, Invitation, Ways};
+use vera_database::{AccountInfo, Invitation, Standing, Ways};
 use vera_protocol::{APP_SCHEME, Role};
 
 const TOKENS: &str = include_str!("../../../../packages/ui/src/tokens.css");
@@ -47,7 +47,7 @@ impl Said {
 }
 
 /// The refusals a page can be told of, with what to do about each.
-fn problems(words: &Words) -> [(&'static str, &'static str); 20] {
+fn problems(words: &Words) -> [(&'static str, &'static str); 22] {
     [
         ("gone", words.gone),
         ("taken", words.taken),
@@ -68,6 +68,8 @@ fn problems(words: &Words) -> [(&'static str, &'static str); 20] {
         ("last_way", words.last_way),
         ("already_here", words.already_here),
         ("not_here", words.not_here),
+        ("wrong_code", words.wrong_code),
+        ("held", words.held),
         ("fault", words.fault),
     ]
 }
@@ -350,7 +352,9 @@ pub async fn sign_in(
         let text = words.continue_with.replace("{provider}", &outside.name);
         button(&mut main, "outside", false, &text);
     }
-    main.push_str("</div>\n</section>\n");
+    main.push_str("</div>\n");
+    way_back_way(&mut main, words, Some(&challenge));
+    main.push_str("</section>\n");
     outcomes(&mut main, words, Said::BackToApp);
     let data = attribute("challenge", &challenge);
     page(language, StatusCode::OK, words.sign_in_title, &data, &main)
@@ -391,8 +395,14 @@ pub async fn account(
     let (title, mut main) = match proven(&app, &headers, &query.page).await {
         Ok(proof) => {
             let account = proof.account;
-            let found = async { Ok((app.db.account(account).await?, app.db.ways(account).await?)) };
-            let (info, ways): (Option<AccountInfo>, Ways) = match found.await {
+            let found = async {
+                Ok((
+                    app.db.account(account).await?,
+                    app.db.ways(account).await?,
+                    app.db.standing(account).await?,
+                ))
+            };
+            let (info, ways, standing): (Option<AccountInfo>, Ways, Standing) = match found.await {
                 Ok(found) => found,
                 Err(error) => return broken(language, error),
             };
@@ -400,7 +410,7 @@ pub async fn account(
             let issuer = app.outside.as_ref().map(|outside| outside.issuer());
             (
                 words.ways_title,
-                signed(words, &info, &ways, issuer.zip(outside)),
+                signed(words, &info, &ways, &standing, issuer.zip(outside)),
             )
         }
         Err(_) => {
@@ -412,6 +422,7 @@ pub async fn account(
             (words.confirm_title, unproven(words, outside))
         }
     };
+    codes_shown(&mut main, words);
     outcomes(&mut main, words, Said::WaysChanged);
     let data = attribute("page", &query.page);
     page(language, StatusCode::OK, title, &data, &main)
@@ -433,6 +444,7 @@ fn unproven(words: &Words, outside: Option<&str>) -> String {
         "<p class=\"fine\">{}</p>\n",
         escape(words.confirm_lost)
     );
+    way_back_way(&mut main, words, None);
     main.push_str("</section>\n");
     main
 }
@@ -450,7 +462,13 @@ struct Way<'a> {
 
 /// The ways, each with its button to remove it while there is another, and the buttons to add one. `outside` is the
 /// provider of this server: its issuer and what it is called.
-fn signed(words: &Words, info: &AccountInfo, ways: &Ways, outside: Option<(&str, &str)>) -> String {
+fn signed(
+    words: &Words,
+    info: &AccountInfo,
+    ways: &Ways,
+    standing: &Standing,
+    outside: Option<(&str, &str)>,
+) -> String {
     let on = |text: &str, at: i64| {
         escape(text).replace("{date}", &format!("<time data-at=\"{at}\"></time>"))
     };
@@ -510,8 +528,192 @@ fn signed(words: &Words, info: &AccountInfo, ways: &Ways, outside: Option<(&str,
         let text = words.join_outside.replace("{provider}", name);
         button(&mut main, "outside", false, &text);
     }
-    main.push_str("</div>\n</section>\n");
+    main.push_str("</div>\n");
+    codes(&mut main, words, standing);
+    main.push_str("</section>\n");
     main
+}
+
+fn way_back_way(main: &mut String, words: &Words, challenge: Option<&str>) {
+    // Only a challenge made of what `is_challenge` takes reaches here.
+    let query = challenge
+        .map(|c| format!("?challenge={c}"))
+        .unwrap_or_default();
+    add!(
+        main,
+        "<a class=\"quiet\" href=\"/way-back{query}\">{}</a>\n",
+        escape(words.lost_every_way)
+    );
+}
+
+/// How many codes are left, the button that makes new ones, and the place where they are shown once.
+fn codes(main: &mut String, words: &Words, standing: &Standing) {
+    add!(main, "<h2>{}</h2>\n", escape(words.codes_title));
+    let left = match standing.codes_left {
+        Some(n) => words.codes_left.replace("{n}", &n.to_string()),
+        None => words.codes_none.into(),
+    };
+    add!(
+        main,
+        "<p class=\"fine\">{}</p>\n<div class=\"actions\">\n",
+        escape(&left)
+    );
+    button(main, "codes", false, words.codes_make);
+    main.push_str("</div>\n");
+}
+
+/// The codes once they are made: filled by the script, never by the server's HTML.
+fn codes_shown(into: &mut String, words: &Words) {
+    into.push_str("<section id=\"codes\" hidden>\n");
+    heading(into, words.codes_kept_title, Some(words.codes_kept_detail));
+    add!(
+        into,
+        "<ol class=\"card codes\" data-file=\"{}\"></ol>\n<div class=\"actions\">\n",
+        escape(words.codes_file)
+    );
+    button(into, "copy", false, words.codes_copy);
+    button(into, "save", false, words.codes_save);
+    button(into, "print", false, words.codes_print);
+    add!(
+        into,
+        "<a class=\"button main\" href=\"{APP_SCHEME}://account\">{}</a>\n",
+        escape(words.codes_done)
+    );
+    add!(
+        into,
+        "</div>\n<p class=\"fine\" role=\"status\" data-copied=\"{}\"></p>\n</section>\n",
+        escape(words.codes_copied)
+    );
+}
+
+#[derive(Deserialize)]
+pub struct WayBack {
+    challenge: Option<String>,
+}
+
+/// For whoever lost every way in: a code, or a mail and a day of waiting. With the leave of a code in this browser, it
+/// offers the new passkey.
+pub async fn way_back(
+    State(app): State<App>,
+    Query(query): Query<WayBack>,
+    headers: HeaderMap,
+) -> Response {
+    let language = language(&headers);
+    let words = language.words();
+    let challenge = query.challenge.filter(|c| is_challenge(c));
+    let left = match super::back::left_to(&app, &headers).await {
+        Ok(left) => left,
+        Err(fail) => return failed(language, fail),
+    };
+    let mut main = String::from("<section id=\"start\">\n");
+    let title = if left.is_some() {
+        heading(
+            &mut main,
+            words.new_passkey_title,
+            Some(words.new_passkey_detail),
+        );
+        main.push_str("<div class=\"actions\">\n");
+        button(&mut main, "back", true, words.add_passkey);
+        main.push_str("</div>\n</section>\n");
+        words.new_passkey_title
+    } else {
+        heading(&mut main, words.back_title, Some(words.back_detail));
+        add!(main, "<h2>{}</h2>\n", escape(words.back_with_code));
+        add!(
+            main,
+            "<label class=\"field\">{}<input id=\"email\" type=\"email\" autocomplete=\"email\" maxlength=\"254\"></label>\n\
+             <label class=\"field\">{}<input id=\"code\" autocomplete=\"off\" autocapitalize=\"characters\" spellcheck=\"false\" maxlength=\"40\"></label>\n<div class=\"actions\">\n",
+            escape(words.your_email),
+            escape(words.your_code)
+        );
+        button(&mut main, "use-code", true, words.use_code);
+        add!(
+            main,
+            "</div>\n<h2>{}</h2>\n<p class=\"fine\">{}</p>\n<div class=\"actions\">\n",
+            escape(words.back_with_mail),
+            escape(words.back_with_mail_detail)
+        );
+        button(&mut main, "ask-mail", false, words.ask_mail);
+        main.push_str("</div>\n</section>\n<section id=\"asked\" hidden>\n");
+        heading(&mut main, words.asked_title, Some(words.asked_detail));
+        main.push_str("</section>\n");
+        words.back_title
+    };
+    outcomes(&mut main, words, Said::BackToApp);
+    let data = challenge.map_or_else(String::new, |c| attribute("challenge", &c));
+    page(language, StatusCode::OK, title, &data, &main)
+}
+
+#[derive(Deserialize)]
+pub struct Link {
+    #[serde(default)]
+    t: String,
+}
+
+fn link_over(language: Language) -> Response {
+    let words = language.words();
+    let status = StatusCode::GONE;
+    notice(
+        language,
+        status,
+        words.back_over_title,
+        words.back_over_detail,
+        None,
+    )
+}
+
+/// The link of the mail that arrives after the wait.
+pub async fn way_back_link(
+    State(app): State<App>,
+    Query(query): Query<Link>,
+    headers: HeaderMap,
+) -> Response {
+    let language = language(&headers);
+    let words = language.words();
+    let live = match app.db.link_account(&query.t).await {
+        Ok(account) => account.is_some() && is_token(&query.t),
+        Err(error) => return broken(language, error),
+    };
+    if !live {
+        return link_over(language);
+    }
+    let mut main = String::from("<section id=\"start\">\n");
+    heading(
+        &mut main,
+        words.new_passkey_title,
+        Some(words.new_passkey_mail_detail),
+    );
+    main.push_str("<div class=\"actions\">\n");
+    button(&mut main, "back", true, words.add_passkey);
+    main.push_str("</div>\n</section>\n");
+    outcomes(&mut main, words, Said::NowSignIn);
+    let data = attribute("link", &query.t);
+    page(
+        language,
+        StatusCode::OK,
+        words.new_passkey_title,
+        &data,
+        &main,
+    )
+}
+
+/// "It was not me", from a mail: pressing the button stops the request, and only that does.
+pub async fn way_back_stop(Query(query): Query<Link>, headers: HeaderMap) -> Response {
+    let language = language(&headers);
+    let words = language.words();
+    if !is_token(&query.t) {
+        return link_over(language);
+    }
+    let mut main = String::from("<section id=\"start\">\n");
+    heading(&mut main, words.stop_title, Some(words.stop_detail));
+    main.push_str("<div class=\"actions\">\n");
+    button(&mut main, "stop", true, words.stop_button);
+    main.push_str("</div>\n</section>\n<section id=\"stopped\" hidden>\n");
+    heading(&mut main, words.stopped_title, Some(words.stopped_detail));
+    main.push_str("</section>\n");
+    outcomes(&mut main, words, Said::BackToApp);
+    let data = attribute("stop", &query.t);
+    page(language, StatusCode::OK, words.stop_title, &data, &main)
 }
 
 fn unwritten(headers: &HeaderMap, title: fn(&Words) -> &'static str) -> Response {

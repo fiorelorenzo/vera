@@ -78,6 +78,30 @@ p {
 	max-width: var(--measure-text);
 	font: var(--text-small);
 }
+h2 {
+	margin-top: var(--space-4);
+	font: var(--text-body);
+	font-weight: var(--weight-strong);
+}
+.quiet {
+	display: inline-flex;
+	align-items: center;
+	min-height: var(--touch);
+	color: var(--muted);
+	font: var(--text-small);
+}
+.codes {
+	padding-inline: var(--space-4);
+	font-variant-numeric: tabular-nums;
+	text-align: center;
+}
+@media print {
+	footer,
+	#codes .actions,
+	#codes [role="status"] {
+		display: none;
+	}
+}
 .card {
 	width: 100%;
 	padding: var(--space-2);

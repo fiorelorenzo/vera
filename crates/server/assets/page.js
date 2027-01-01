@@ -16,7 +16,7 @@
 
 addEventListener("DOMContentLoaded", () => {
 	const main = document.querySelector("main");
-	const { invite, challenge, page, go } = main.dataset;
+	const { invite, challenge, page, go, link, stop } = main.dataset;
 	// Back from outside: straight into the app. The button stays for a browser that asks first.
 	if (go) location.assign(go);
 	const locale = document.documentElement.lang === "it" ? "it-IT" : "en-GB";
@@ -41,6 +41,7 @@ addEventListener("DOMContentLoaded", () => {
 			headers: { "content-type": "application/json" },
 			body: JSON.stringify(body),
 		});
+		// Some of them say nothing back.
 		const said = await answer.json().catch(() => ({}));
 		if (!answer.ok) throw new Refused(said.error ?? "fault");
 		return said;
@@ -60,11 +61,18 @@ addEventListener("DOMContentLoaded", () => {
 	const finish = (link) => {
 		const done = document.getElementById("done");
 		done.querySelector("a").href = link;
-		document.getElementById("start").hidden = true;
-		done.hidden = false;
-		done.querySelector("h1").focus();
+		show("done");
 		location.assign(link);
 	};
+
+	/** Shows one section in the place of the others, and moves there. */
+	const show = (id) => {
+		for (const section of main.querySelectorAll("section")) section.hidden = section.id !== id;
+		document.querySelector(`#${id} h1`).focus();
+	};
+	const value = (id) => document.getElementById(id).value.trim();
+	const listed = () => [...document.querySelectorAll("#codes li")].map((li) => li.textContent);
+	const text = () => `${document.querySelector("#codes ol").dataset.file}\n\n${listed().join("\n")}\n`;
 
 	const actions = {
 		// On the page of an account: before any change, its person signs in to it here.
@@ -85,6 +93,41 @@ addEventListener("DOMContentLoaded", () => {
 			finish((await passkey("/passkey/create", { invite, name: name.value }, true)).go);
 		},
 		enter: async () => finish((await passkey("/passkey/enter", { invite, challenge }, false)).go),
+		back: async () => {
+			const body = link ? { link } : { code: true, challenge };
+			finish((await passkey("/passkey/create", body, true)).go);
+		},
+		"use-code": async () => {
+			await post("/way-back/code", { email: value("email"), code: value("code") });
+			location.reload();
+		},
+		"ask-mail": async () => {
+			await post("/way-back/mail", { email: value("email") });
+			show("asked");
+		},
+		stop: async () => {
+			await post("/way-back/stop", { stop });
+			show("stopped");
+		},
+		codes: async () => {
+			const { codes } = await post("/account/codes", { page });
+			const list = document.querySelector("#codes ol");
+			list.replaceChildren(
+				...codes.map((code) => Object.assign(document.createElement("li"), { textContent: code })),
+			);
+			show("codes");
+		},
+		copy: async () => {
+			await navigator.clipboard.writeText(text());
+			const status = document.querySelector("#codes [role=status]");
+			status.textContent = status.dataset.copied;
+		},
+		save: async () => {
+			const file = URL.createObjectURL(new Blob([text()], { type: "text/plain" }));
+			Object.assign(document.createElement("a"), { href: file, download: "vera-codes.txt" }).click();
+			URL.revokeObjectURL(file);
+		},
+		print: async () => print(),
 		outside: async () => {
 			const { go } = await post("/outside/start", { invite, challenge, page, name: name?.value });
 			location.assign(go);
@@ -109,6 +152,9 @@ addEventListener("DOMContentLoaded", () => {
 			}
 		});
 	}
+	document.getElementById("code")?.addEventListener("keydown", (event) => {
+		if (event.key === "Enter") document.querySelector('button[data-do="use-code"]').click();
+	});
 	name?.addEventListener("keydown", (event) => {
 		if (event.key === "Enter") document.querySelector('button[data-do="create"]').click();
 	});

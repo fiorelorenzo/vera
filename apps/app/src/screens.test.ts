@@ -147,6 +147,49 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 			await has(page, "luca@example.com");
 		},
 	},
+	"recovery-asked": {
+		seed: {
+			state: {
+				...world(),
+				account_of: {
+					id: "luca",
+					name: "Luca Ferri",
+					email: "luca@example.com",
+					passkeys: 1,
+					outside: null,
+					codes_left: null,
+					asked_back: { asked_at: 1798000000000, ready_at: 1798086400000 },
+					held_until: null,
+					code_used_at: null,
+				},
+			},
+		},
+		async go(page, lang) {
+			await has(page, lang === "it" ? "Non sono io" : "Not me");
+			await has(page, "passkey");
+		},
+	},
+	"recovery-held": {
+		seed: {
+			state: {
+				...world(),
+				account_of: {
+					id: "luca",
+					name: "Luca Ferri",
+					email: "luca@example.com",
+					passkeys: 1,
+					outside: null,
+					codes_left: 7,
+					asked_back: null,
+					held_until: 1798600000000,
+					code_used_at: 1798000000000,
+				},
+			},
+		},
+		async go(page, lang) {
+			await has(page, lang === "it" ? "cassaforte" : "vault");
+		},
+	},
 	"sign-out-asked": {
 		seed: {
 			state: world({

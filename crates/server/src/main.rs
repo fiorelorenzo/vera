@@ -281,6 +281,7 @@ async fn serve(listen: SocketAddr) -> anyhow::Result<()> {
         models: models.clone(),
         update: update.map(Arc::new),
     };
+    tokio::spawn(accounts::send_links(app.clone()));
     let routes = routes(app).into_make_service_with_connect_info::<SocketAddr>();
     let server = axum::serve(listener, routes)
         .with_graceful_shutdown(async move {

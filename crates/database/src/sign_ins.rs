@@ -158,6 +158,25 @@ impl Database {
     ) -> Result<()> {
         let mut tx = self.gate.begin().await?;
         spend(&mut tx, account, proof).await?;
+        // While the vault is held, the ways of before are how the person comes back: whoever came in by mail cannot
+        // take them away.
+        let before = match way {
+            Gone::Passkey(id) => sqlx::query_scalar(
+                "select exists(select from passkey p join account a on a.id = p.account_id
+                     where a.id = $1 and p.id = $2 and a.held_until > now() and p.made_at < a.held_ways_since)",
+            )
+            .bind(account.0)
+            .bind(id),
+            Gone::Outside(issuer) => sqlx::query_scalar(
+                "select exists(select from identity i join account a on a.id = i.account_id
+                     where a.id = $1 and i.issuer = $2 and a.held_until > now() and i.made_at < a.held_ways_since)",
+            )
+            .bind(account.0)
+            .bind(issuer),
+        };
+        if before.fetch_one(&mut *tx).await? {
+            return Err(Error::Held);
+        }
         let query = match way {
             Gone::Passkey(id) => {
                 sqlx::query("delete from passkey where account_id = $1 and id = $2")
@@ -451,7 +470,7 @@ async fn same_address(tx: &mut PgConnection, one: &str, other: &str) -> Result<b
 
 /// Takes the proof, once. The account is held until the end of the transaction, so that two changes of its ways are
 /// made one after the other and never leave none.
-async fn spend(tx: &mut PgConnection, account: AccountId, proof: &str) -> Result<()> {
+pub(crate) async fn spend(tx: &mut PgConnection, account: AccountId, proof: &str) -> Result<()> {
     sqlx::query("select from account where id = $1 for update")
         .bind(account.0)
         .execute(&mut *tx)

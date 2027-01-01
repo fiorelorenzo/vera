@@ -17,9 +17,9 @@ use sha2::{Digest, Sha256};
 use vera_database::{Error, Join, Session};
 use vera_domain::person;
 use vera_protocol::{
-    Account, AccountId, Approve, Approved, AskJoin, ComputerId, DeviceSession, Exchange, Invite,
-    InviteId, JoinAsking, JoinCode, JoinSecret, JoinStarted, Missing, NewSession, OutsideAccount,
-    Page, PendingInvite, Refusal, SessionId, SignedOut, SpaceId,
+    Account, AccountId, Approve, Approved, AskJoin, AskedBack, ComputerId, DeviceSession, Exchange,
+    Invite, InviteId, JoinAsking, JoinCode, JoinSecret, JoinStarted, Missing, NewSession,
+    OutsideAccount, Page, PendingInvite, Refusal, SessionId, SignedOut, SpaceId,
 };
 
 /// Whoever holds the token of a session.
@@ -63,7 +63,14 @@ pub async fn account(State(app): State<App>, Signed(me): Signed) -> Result<Json<
         provider: outside.name.clone(),
         joined: info.issuers.iter().any(|issuer| issuer == outside.issuer()),
     });
+    let standing = app.db.standing(me.account).await?;
     Ok(Json(Account {
+        codes_left: standing.codes_left,
+        asked_back: standing
+            .asked
+            .map(|(asked_at, ready_at)| AskedBack { asked_at, ready_at }),
+        held_until: standing.held_until,
+        code_used_at: standing.code_used_at,
         id: me.account,
         name: info.name,
         email: info.email,

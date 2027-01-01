@@ -377,6 +377,18 @@ impl Database {
         id: SecretId,
     ) -> Result<Plain> {
         let mut tx = self.seen_by(actor).await?;
+        if let Some(since) = self.held_since(actor).await? {
+            let after: Option<bool> = sqlx::query_scalar(
+                "select made_at >= to_timestamp($2::bigint / 1000000.0) from secret where id = $1",
+            )
+            .bind(id.0)
+            .bind(since)
+            .fetch_optional(&mut *tx)
+            .await?;
+            if after == Some(false) {
+                return Err(Error::Held);
+            }
+        }
         let value = open_and_record(&mut tx, keys, actor, id).await?;
         tx.commit().await?;
         Ok(value)

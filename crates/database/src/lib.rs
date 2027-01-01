@@ -29,6 +29,7 @@ mod tokens;
 mod vault_walls;
 #[cfg(test)]
 mod walls;
+mod way_back;
 mod words;
 
 pub use conversations::Page;
@@ -47,6 +48,7 @@ use std::time::Duration;
 pub use tokens::{Grant, LONGEST_TOKEN, Thing, TokenId, TokenInfo};
 use vera_domain::access::{self, Action, Who};
 use vera_protocol::{AccountId, Reach, Refusal, Role, SpaceKind};
+pub use way_back::{Asked, CODES, Due, HELD_DAYS, Standing};
 
 /// The tests of this crate use their own address like any other program.
 #[cfg(test)]
@@ -57,6 +59,9 @@ pub enum Error {
     /// The answer to a request that cannot be done, as whoever asked is told.
     #[error("refused: {0:?}")]
     No(Refusal),
+    /// The account was come back to by mail a few days ago, and what was there before is not touched yet.
+    #[error("held since the account was come back to by mail")]
+    Held,
     /// The rules of the database do not allow it to this account.
     #[error("not allowed here")]
     Refused,

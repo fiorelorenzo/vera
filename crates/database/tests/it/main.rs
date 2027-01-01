@@ -7,5 +7,6 @@ mod conversations;
 mod fresh;
 mod people;
 mod vault;
+mod way_back;
 
 pub use fresh::{Fresh, alone_with_roles};

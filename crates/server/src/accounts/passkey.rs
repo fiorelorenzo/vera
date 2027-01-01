@@ -21,7 +21,7 @@ use webauthn_rs::prelude::{
     CreationChallengeResponse, Passkey, PublicKeyCredential, RegisterPublicKeyCredential, Uuid,
 };
 
-type Started = Result<([(HeaderName, String); 1], Json<Value>), Fail>;
+pub(super) type Started = Result<([(HeaderName, String); 1], Json<Value>), Fail>;
 
 #[derive(Deserialize)]
 pub struct Create {
@@ -30,6 +30,12 @@ pub struct Create {
     name: Option<String>,
     /// Or the page that a device asked for, to add one to its account.
     page: Option<String>,
+    /// Or somebody coming back: with the leave a code gave this browser, or the link of a mail.
+    #[serde(default)]
+    code: bool,
+    link: Option<String>,
+    /// Of the app they come back to.
+    challenge: Option<String>,
 }
 
 pub async fn create(
@@ -39,6 +45,9 @@ pub async fn create(
     Json(body): Json<Create>,
 ) -> Started {
     entering(&app, &client)?;
+    if body.code || body.link.is_some() {
+        return super::back::create(&app, &headers, body.code, body.link, body.challenge).await;
+    }
     let (options, ceremony) = match (body.page, body.invite) {
         (Some(page), None) if is_token(&page) => {
             let account = proven(&app, &headers, &page).await?.account;
@@ -86,7 +95,7 @@ pub async fn create(
 }
 
 /// The library leaves this to the browser, and without it a key may need the address typed first: then it is no passkey.
-fn discoverable(options: CreationChallengeResponse) -> Result<Value, Fail> {
+pub(super) fn discoverable(options: CreationChallengeResponse) -> Result<Value, Fail> {
     let mut options = serde_json::to_value(options).map_err(Fail::fault)?;
     let selection = &mut options["publicKey"]["authenticatorSelection"];
     selection["residentKey"] = json!("required");
@@ -144,6 +153,15 @@ pub async fn created(
             app.db.add_way(account, way, proof.token).await?;
             tell(&app, account, Happened::PasskeyAdded, proof.outside);
             format!("{APP_SCHEME}://account")
+        }
+        Ceremony::Back {
+            account,
+            with,
+            challenge,
+            registration,
+        } => {
+            let (id, key) = finish(registration)?;
+            super::back::created(&app, account, with, challenge, &id, &key).await?
         }
         _ => return Err(AGAIN),
     };
@@ -223,6 +241,8 @@ pub async fn entered(
         let key = serde_json::to_string(&key).map_err(Fail::fault)?;
         app.db.update_passkey(credential, &key).await?;
     }
+    // A way in that was there before: whoever came back by mail has none, so this is the person.
+    app.db.signed_in_with_passkey(account, credential).await?;
     if let Some(page) = page {
         if owner(&app, &page).await? != account {
             return Err(NOT_THIS_ACCOUNT);

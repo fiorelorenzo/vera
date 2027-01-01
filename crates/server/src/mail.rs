@@ -27,6 +27,10 @@ pub enum Notice<'a> {
     PasskeyRemoved,
     OutsideAdded(&'a str),
     OutsideRemoved(&'a str),
+    CodeUsed,
+    CameBack,
+    CodesMade,
+    Stopped,
 }
 
 /// A name that a person chose, as it is written in a mail: a mail program makes a link of anything that looks like
@@ -114,6 +118,46 @@ impl Mail {
         self.send(to, language, subject, plain, &html).await
     }
 
+    /// Somebody asked to get back into the account: nothing lets in yet, and `stop` says it was not them.
+    pub async fn way_back_asked(
+        &self,
+        to: &str,
+        language: Language,
+        stop: &str,
+    ) -> anyhow::Result<()> {
+        let words = language.words();
+        let (subject, said) = (words.back_asked_subject, words.back_asked);
+        let not_me = words.back_not_me;
+        let plain = format!("{said}\n\n{not_me}:\n{stop}\n");
+        let html = format!(
+            "<p>{}</p><p><a href=\"{stop}\">{}</a></p>",
+            escape(said),
+            escape(not_me)
+        );
+        self.send(to, language, subject.into(), plain, &html).await
+    }
+
+    /// The wait is over: the link that lets back in, and still the one that says no.
+    pub async fn way_back_link(
+        &self,
+        to: &str,
+        language: Language,
+        link: &str,
+        stop: &str,
+    ) -> anyhow::Result<()> {
+        let words = language.words();
+        let (subject, said) = (words.back_link_subject, words.back_link);
+        let (open, not_me) = (words.back_open, words.back_not_me);
+        let plain = format!("{said}\n\n{open}:\n{link}\n\n{not_me}:\n{stop}\n");
+        let html = format!(
+            "<p>{}</p><p><a href=\"{link}\">{}</a></p><p><a href=\"{stop}\">{}</a></p>",
+            escape(said),
+            escape(open),
+            escape(not_me)
+        );
+        self.send(to, language, subject.into(), plain, &html).await
+    }
+
     /// Tells the person of an account that a device joined it or that the ways into it changed, and what to do if it
     /// was not them. `only_outside` names the provider when a sign-in there was all the change asked for: that is less
     /// than a passkey, and the person should know.
@@ -147,6 +191,10 @@ impl Mail {
                 words.notice_ways_subject,
                 words.notice_outside_removed.replace("{provider}", provider),
             ),
+            Notice::CodeUsed => (words.notice_ways_subject, words.notice_code_used.into()),
+            Notice::CameBack => (words.notice_ways_subject, words.notice_came_back.into()),
+            Notice::CodesMade => (words.notice_ways_subject, words.notice_codes_made.into()),
+            Notice::Stopped => (words.notice_ways_subject, words.notice_stopped.into()),
         };
         let said = match only_outside {
             Some(provider) => {

@@ -3,12 +3,14 @@
 //! what a request says.
 
 mod api;
+mod back;
 mod outside;
 pub mod pages;
 mod passkey;
 mod ways;
 
 pub use api::Signed;
+pub use back::send_links;
 pub use outside::Outside;
 
 use crate::{App, limit::Doing, mail, words::Language};
@@ -39,6 +41,10 @@ pub fn routes(app: App) -> Router<App> {
         .route("/passkey/enter/done", post(passkey::entered))
         .route("/outside/start", post(outside::start))
         .route("/account/remove", post(ways::remove))
+        .route("/account/codes", post(back::codes))
+        .route("/way-back/code", post(back::use_code))
+        .route("/way-back/mail", post(back::ask))
+        .route("/way-back/stop", post(back::stop_by_mail))
         .layer(middleware::from_fn_with_state(app.clone(), same_origin));
     // What the app asks. No cookie counts here: it is who its token says, or nobody.
     let asked_by_the_app = Router::new()
@@ -52,6 +58,7 @@ pub fn routes(app: App) -> Router<App> {
             get(api::devices).delete(api::sign_out_others),
         )
         .route("/api/devices/{id}", delete(api::sign_out))
+        .route("/api/way-back", delete(back::stop_from_device))
         .route("/api/computers/{id}", delete(api::remove_computer))
         .route("/api/pages", post(api::page))
         .route("/api/join", post(api::ask_to_join))
@@ -68,6 +75,9 @@ pub fn routes(app: App) -> Router<App> {
         .route("/invite/{token}", get(pages::invitation))
         .route("/signin", get(pages::sign_in))
         .route("/account", get(pages::account))
+        .route("/way-back", get(pages::way_back))
+        .route("/way-back/new", get(pages::way_back_link))
+        .route("/way-back/stop", get(pages::way_back_stop))
         .route("/outside/back", get(outside::back))
         .route("/terms", get(pages::terms))
         .route("/privacy", get(pages::privacy))
@@ -126,6 +136,8 @@ pub const UNKNOWN: Fail = Fail::new(StatusCode::NOT_FOUND, "unknown");
 pub const NOT_AN_ADDRESS: Fail = Fail::new(StatusCode::BAD_REQUEST, "not_an_address");
 pub const NO_MAIL: Fail = Fail::new(StatusCode::SERVICE_UNAVAILABLE, "no_mail");
 pub const MAIL_FAILED: Fail = Fail::new(StatusCode::BAD_GATEWAY, "mail_failed");
+pub const WRONG_CODE: Fail = Fail::new(StatusCode::UNAUTHORIZED, "wrong_code");
+pub const HELD: Fail = Fail::new(StatusCode::CONFLICT, "held");
 
 impl IntoResponse for Fail {
     fn into_response(self) -> Response {
@@ -145,6 +157,7 @@ impl From<vera_database::Error> for Fail {
             Error::No(Refusal::NotAllowed) => OTHER_ADDRESS,
             Error::No(_) => GONE,
             Error::Busy => LATER,
+            Error::Held => HELD,
             Error::Conflict(rule) => match rule.as_str() {
                 "account_email" => TAKEN,
                 // Two invitations of one address at the same moment.
@@ -237,6 +250,21 @@ pub enum Ceremony {
         /// On a page, proving with the outside account joined to it that its person is there, and not joining one.
         prove: bool,
     },
+    /// A new passkey for somebody who lost every way in, on a code they used or a link mailed after the wait.
+    Back {
+        account: AccountId,
+        with: Back,
+        /// Of the app that asked, to get back into it.
+        challenge: Option<String>,
+        registration: PasskeyRegistration,
+    },
+}
+
+#[derive(Serialize, Deserialize)]
+pub enum Back {
+    /// The leave a code gave this browser.
+    Code(String),
+    Link(String),
 }
 
 /// A page kept for a device: whose account it adds a way of signing in to.
@@ -256,6 +284,8 @@ pub struct Returning {
 /// `__Host-` ties a cookie to this server alone: no other site or subdomain can set it.
 const CEREMONY: &str = "__Host-flow";
 const PROOF: &str = "__Host-proof";
+/// The leave to make a passkey, given for a code.
+const NEW_WAY: &str = "__Host-newway";
 
 fn set_cookie(name: &str, token: &str) -> (HeaderName, String) {
     let cookie = format!("{name}={token}; Path=/; Max-Age=300; HttpOnly; Secure; SameSite=Lax");
@@ -357,6 +387,11 @@ pub enum Happened {
     PasskeyRemoved,
     OutsideAdded,
     OutsideRemoved(String),
+    CodeUsed,
+    CameBack,
+    CodesMade,
+    /// A request by mail was stopped.
+    Stopped,
 }
 
 /// Sends the notice on the side: what was done is done whether or not the mail leaves. `only_outside` says that a
@@ -379,6 +414,10 @@ pub fn tell(app: &App, account: AccountId, happened: Happened, only_outside: boo
             Happened::PasskeyRemoved => mail::Notice::PasskeyRemoved,
             Happened::OutsideAdded => mail::Notice::OutsideAdded(&provider),
             Happened::OutsideRemoved(provider) => mail::Notice::OutsideRemoved(provider),
+            Happened::CodeUsed => mail::Notice::CodeUsed,
+            Happened::CameBack => mail::Notice::CameBack,
+            Happened::CodesMade => mail::Notice::CodesMade,
+            Happened::Stopped => mail::Notice::Stopped,
         };
         let language = Language::from_code(&info.language).unwrap_or(Language::English);
         let only = only_outside.then_some(provider.as_str());

@@ -313,6 +313,11 @@ async fn returned(
         .db
         .outside_account(outside.issuer(), &vouched.subject)
         .await?;
+    if let Some(account) = known {
+        app.db
+            .signed_in_with_outside(account, outside.issuer())
+            .await?;
+    }
     if let Some(page) = page {
         let account = owner(app, &page).await?;
         if proving {

@@ -2,6 +2,8 @@
 //!
 //! A limit is on whoever does the thing: an address on the network for who is not signed in, an account for who is.
 //! Never on what they name, such as the address of a mailbox, or anybody could use it up to keep somebody else out.
+//! The one exception is the try of a recovery code, which is also counted on the account it names: its tries come back
+//! within minutes, and the person has the mail.
 
 use std::{
     collections::HashMap,
@@ -85,13 +87,22 @@ pub enum Doing {
     AskingForPages(AccountId),
     /// Each sign-in to a model provider is a process of the account service.
     SigningIn(AccountId),
+    /// A recovery code typed, or a mail asked for, by somebody who lost every way in.
+    ComingBack(IpAddr),
+    /// A recovery code tried on one account, named by its address whether or not it has one, so that the answer is the
+    /// same. Kept with the addresses of the network: whoever asks can make up any number of them.
+    TryingCode(String),
 }
 
 impl Doing {
     fn by_address(&self) -> bool {
         matches!(
             self,
-            Self::Entering(_) | Self::AskingToJoin(_) | Self::Waiting(_)
+            Self::Entering(_)
+                | Self::AskingToJoin(_)
+                | Self::Waiting(_)
+                | Self::ComingBack(_)
+                | Self::TryingCode(_)
         )
     }
 
@@ -105,6 +116,8 @@ impl Doing {
             Self::InvitingAgain(..) => (3.0, 0.1),
             Self::AskingForPages(_) => (10.0, 2.0),
             Self::SigningIn(_) => (10.0, 2.0),
+            Self::ComingBack(_) => (10.0, 1.0),
+            Self::TryingCode(_) => (10.0, 1.0),
         };
         Rate {
             burst,
