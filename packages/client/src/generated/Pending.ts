@@ -12,4 +12,8 @@ later: boolean,
 /**
  * The work it waited for was stopped, or could not go on: it leaves only when its author sends it.
  */
-held: boolean, };
+held: boolean, 
+/**
+ * Its author is taking it back, and its computer has not answered yet.
+ */
+removing: boolean, };

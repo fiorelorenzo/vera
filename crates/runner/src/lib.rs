@@ -87,6 +87,7 @@
 mod engine;
 mod journal;
 pub mod link;
+pub use link::consent;
 mod models;
 mod wall;
 

@@ -524,6 +524,21 @@ async fn apply(
             }
             Ok(())
         }
+        Report::Held { order } => {
+            let held: Option<Uuid> = sqlx::query_scalar(
+                "update command set held = true, done = true, sent = false
+                 where conversation_id = $1 and coalesce(resent, id) = $2 and words and fate is null and not held
+                 returning id",
+            )
+            .bind(conversation.0)
+            .bind(order.0)
+            .fetch_optional(&mut *tx)
+            .await?;
+            if let Some(message) = held.map(MessageId) {
+                append(tx, conversation, &What::Held { message }).await?;
+            }
+            Ok(())
+        }
         Report::Withdrawn { request } => withdraw(tx, conversation, *request).await,
         Report::Broke => close_work(tx, conversation, mine.writing, Ending::Failed).await,
         Report::Done { order } => {
@@ -555,7 +570,7 @@ async fn add(
         // An answer that began can always end: its text is counted, and what would follow is refused.
         What::Ended { text, .. } => count(tx, conversation, text.len()).await?,
         // Each of these is bounded by words of the person, which were counted as theirs.
-        What::Heard { .. } | What::Held { .. } | What::Removed { .. } | What::Unread { .. } => {}
+        What::Heard { .. } | What::Removed { .. } | What::Unread { .. } => {}
         _ => charge(tx, conversation, json(what)?.len()).await?,
     }
     if let What::Step { step, .. } = what {
@@ -580,19 +595,6 @@ async fn add(
         What::Heard { message } => fate(tx, conversation, *message, "heard", what).await?,
         What::Removed { message } => fate(tx, conversation, *message, "removed", what).await?,
         What::Unread { message } => fate(tx, conversation, *message, "unread", what).await?,
-        What::Held { message } => {
-            let held = sqlx::query(
-                "update command set held = true, done = true, sent = false
-                 where conversation_id = $1 and id = $2 and words and fate is null and not held",
-            )
-            .bind(conversation.0)
-            .bind(message.0)
-            .execute(&mut *tx)
-            .await?;
-            if held.rows_affected() == 1 {
-                append(tx, conversation, what).await?;
-            }
-        }
         What::Turn { ending, .. } => {
             // A turn leaves no answer open behind it.
             if let Some(writing) = mine.writing {

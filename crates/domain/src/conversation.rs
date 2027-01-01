@@ -127,6 +127,8 @@ pub struct Pending {
     pub later: bool,
     /// The work it waited for was stopped, or could not go on: it leaves only when its author sends it.
     pub held: bool,
+    /// Its author is taking it back, and its computer has not answered yet.
+    pub removing: bool,
 }
 
 /// What tells apart the things that later events add to.
@@ -279,7 +281,9 @@ impl Conversation {
                 let pending = self.pending_of(message);
                 pending.later = later;
                 pending.held = false;
+                pending.removing = false;
             }
+            What::Removing { message } => self.pending_of(message).removing = true,
             What::Held { message } => self.pending_of(message).held = true,
             What::Aside { message } => self.aside.push(message),
             What::Heard { message } => self.pending.retain(|p| p.message != message),
@@ -401,6 +405,7 @@ impl Conversation {
                     message,
                     later: false,
                     held: false,
+                    removing: false,
                 });
                 self.pending.len() - 1
             }

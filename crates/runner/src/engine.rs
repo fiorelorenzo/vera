@@ -450,6 +450,19 @@ impl Engine {
             .is_some_and(|c| locked(&c.journal).given.contains(&id)))
     }
 
+    /// The agent did not read the words of this id after all: said again, they are taken again.
+    pub fn forget_given(
+        &self,
+        person: AccountId,
+        conversation: ConversationId,
+        id: Uuid,
+    ) -> Result<(), Error> {
+        if let Some(found) = self.find(person, conversation)? {
+            self.record(&found, |j| j.given.retain(|given| *given != id))?;
+        }
+        Ok(())
+    }
+
     /// The conversation is not this computer's any more: its work is stopped, and words said of it that are given to
     /// the computer again are taken again.
     pub async fn let_go(

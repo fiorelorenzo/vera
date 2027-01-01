@@ -502,15 +502,26 @@ async fn an_agent_does_no_more_than_its_person_and_less_where_it_is_limited() {
         .limit_agent(s.luca, agent, north, Limit::AsPerson)
         .await
         .unwrap();
+    // What the limit ended stays ended: the next words give the conversation to the computer anew.
+    s.t.db
+        .say(s.luca, talk, MessageId::new(), "Riprova")
+        .await
+        .unwrap();
     let mut fake = Fake::connect(&s.server, &s.token).await.unwrap();
     assert_eq!(fake.holds.len(), 2);
-    fake.report(talk, 1, 2, notice("limite")).await;
+    let lease = fake
+        .holds
+        .iter()
+        .find(|h| h.conversation == talk)
+        .unwrap()
+        .lease;
+    fake.report(talk, lease, 1, notice("limite")).await;
     assert!(fake.confirmed().await);
     // Its person leaves the team: the agent can do nothing there, whatever it was doing.
     s.t.db.remove(north, s.luca).await.unwrap();
     let mut fake = Fake::connect(&s.server, &s.token).await.unwrap();
     assert!(fake.holds.is_empty());
-    fake.report(talk, 1, 3, notice("ancora")).await;
+    fake.report(talk, lease, 2, notice("ancora")).await;
     assert!(!fake.confirmed().await);
     s.t.end().await;
 }
