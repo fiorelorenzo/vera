@@ -94,7 +94,11 @@
 	/* The narrowest a panel or a conversation is. */
 	--least: 16rem;
 	/* The list beside a conversation. */
-	--aside: 20rem;
+	--aside: 21.25rem;
+	/* The list of the pages of settings, beside a page. */
+	--pages: 15.625rem;
+	/* The widest a surface over the whole of a large screen is. */
+	--sheet-wide: 67.5rem;
 	--sheet-height: 82dvh;
 	/* The height a group of messages is given before it has been laid out. */
 	--group-estimate: 90rem;

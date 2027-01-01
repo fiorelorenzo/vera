@@ -1,5 +1,5 @@
 import type { Listing, Standing } from "@vera/client";
-import { Field, useWords, words } from "@vera/ui";
+import { Field, Icon, type IconName, useWords, words } from "@vera/ui";
 import { useEffect, useRef, useState } from "react";
 import { Devices } from "./Devices";
 import type { SettingsPage } from "./route";
@@ -28,6 +28,7 @@ const all = words({
 });
 
 const PAGES = ["devices", "ways"] as const satisfies readonly SettingsPage[];
+const ICONS: Record<SettingsPage, IconName> = { devices: "laptop", ways: "person" };
 
 /** One place for settings: the list of pages beside the page where there is room, one at a time where there is not. */
 export function Settings({
@@ -65,6 +66,7 @@ export function Settings({
 					{found.map((id) => (
 						<li key={id}>
 							<button type="button" aria-current={id === shown ? "page" : undefined} onClick={() => onPage(id)}>
+								<Icon name={ICONS[id]} />
 								{say[id]}
 							</button>
 						</li>

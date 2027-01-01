@@ -23,8 +23,10 @@ export async function begin(
 	longestTitle: number,
 	text: string,
 	agent?: AgentId,
+	/** The name of the chat with an agent. A job is named by its first words. */
+	named?: string,
 ): Promise<ConversationId> {
-	const title = nameOf(text, longestTitle);
+	const title = nameOf(named ?? text, longestTitle);
 	const conversation = await (agent ? startWith(space, title, "private", agent) : start(space, title, "private"));
 	// The conversation is there also when the message was not saved: the text goes with it, to be sent from its field.
 	// It goes under what may already have been written there, and fails the whole send if it cannot be saved.

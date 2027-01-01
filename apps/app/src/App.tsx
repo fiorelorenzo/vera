@@ -1,5 +1,7 @@
 import {
 	type Account,
+	type Agent,
+	type AgentId,
 	type Connection,
 	type ConversationId,
 	drafts as keptDrafts,
@@ -15,23 +17,28 @@ import {
 	watchStanding,
 	watchTeam,
 } from "@vera/client";
-import { Button, Face, Icon, IconButton, Menu, plural, useWords, words } from "@vera/ui";
+import { Button, Icon, IconButton, Menu, plural, useWords, words } from "@vera/ui";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import look from "./App.module.css";
 import { writeAsNew } from "./actions";
 import { ConnectionBar } from "./ConnectionBar";
-import { Conversations, FACE, rowId } from "./Conversations";
 import { Drafts, type Field } from "./drafts";
-import { Home } from "./Home";
+import { chatWith } from "./frame";
+import { Jobs, rowId } from "./Jobs";
 import { useRoute } from "./route";
 import { Settings } from "./Settings";
+import { Start } from "./Start";
 import { ANSWER_MS, reason, Stopped, type Why } from "./Stopped";
 import { Talk } from "./Talk";
+import { Today } from "./Today";
+import { Top } from "./Top";
 
 const all = words({
 	it: {
 		back: "Indietro",
-		new: "Nuova conversazione",
+		close: "Chiudi",
+		job: "Nuovo lavoro",
+		jobs: "Lavori",
 		conversation: "Conversazione",
 		you: "Il tuo menu",
 		settings: "Impostazioni",
@@ -39,7 +46,9 @@ const all = words({
 	},
 	en: {
 		back: "Back",
-		new: "New conversation",
+		close: "Close",
+		job: "New job",
+		jobs: "Jobs",
 		conversation: "Conversation",
 		you: "Your menu",
 		settings: "Settings",
@@ -68,7 +77,8 @@ export function App() {
 	const [standing, setStanding] = useState<Standing>({ pending: [], kept: 0 });
 	/** Who is signed in, for the person to see. */
 	const [me, setMe] = useState<Account>();
-	const { talk, settings, open, close, openSettings, openPage, closeSettings } = useRoute();
+	const route = useRoute();
+	const { settings, jobs, open, close, openJobs, openSettings, openPage, closeSettings } = route;
 
 	useEffect(() => {
 		let live = true;
@@ -112,9 +122,31 @@ export function App() {
 		return () => window.clearTimeout(timer);
 	}, [ready]);
 
+	/** The chat of each agent, by the agent. */
+	const chats = useMemo(
+		() =>
+			new Map(
+				team.agents.flatMap((agent) => {
+					const chat = list && chatWith(list.conversations, list.spaces, agent);
+					return chat ? [[agent.id, chat] as const] : [];
+				}),
+			),
+		[list, team.agents],
+	);
+	const chatIds = useMemo(() => new Set(chats.values()), [chats]);
+	/** The agent whose chat is in view, or for whom a job is being begun. */
+	const asked = team.agents.find((one) => one.id === route.agent);
+	const talk = route.talk ?? (!route.fresh && asked ? chats.get(asked.id) : undefined);
 	const listed = useMemo(() => list?.conversations.find((c) => c.id === talk), [list, talk]);
 	// A colleague's agent is not of this person's team: the conversation says who it is.
 	const agent = team.agents.find((one) => one.id === listed?.agent) ?? listed?.worker ?? undefined;
+	const chat = !!talk && chatIds.has(talk);
+	/** What is in view, for the focus to follow. */
+	const view = route.talk ?? (route.fresh ? "new" : (asked?.id ?? null));
+	const newJob = useCallback(
+		() => open({ fresh: true, ...(agent || asked ? { agent: (agent ?? asked)?.id as AgentId } : {}) }),
+		[open, agent, asked],
+	);
 	const returned = useMemo(() => list?.returned.filter((r) => r.conversation === talk) ?? [], [list, talk]);
 	/** Started a moment ago, and maybe not in the list yet. */
 	const fresh = useRef<ConversationId>(undefined);
@@ -144,6 +176,24 @@ export function App() {
 		return () => removeEventListener("keydown", key);
 	}, [close]);
 
+	// Alt and a number changes agent, Alt and N starts a job. By the place of the key: with Alt a system may write
+	// another character, and AltGr, which counts as Ctrl with Alt, is left to writing.
+	useEffect(() => {
+		const key = (event: KeyboardEvent) => {
+			if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.repeat) return;
+			if (document.querySelector("dialog[open]")) return;
+			const number = /^Digit(\d)$/.exec(event.code)?.[1];
+			const to = number && number !== "0" ? team.agents[Number(number) - 1] : undefined;
+			if (to) open({ agent: to.id });
+			else if (number === "0") close();
+			else if (event.code === "KeyN") newJob();
+			else return;
+			event.preventDefault();
+		};
+		addEventListener("keydown", key);
+		return () => removeEventListener("keydown", key);
+	}, [team.agents, open, close, newJob]);
+
 	// Into settings and out of them, the button that was pressed is gone: the focus goes to the title.
 	const inSettings = !!settings;
 	const wasInSettings = useRef(inSettings);
@@ -152,137 +202,174 @@ export function App() {
 		wasInSettings.current = inSettings;
 	}, [inSettings]);
 
-	// The focus follows: into a conversation, and back to its row.
+	// The focus follows: into a conversation, and back to its row where that is on the screen.
 	const heading = useRef<HTMLHeadingElement>(null);
-	const before = useRef(talk);
+	const before = useRef(view);
 	useLayoutEffect(() => {
-		if (talk === before.current) return;
-		if (talk) {
+		if (view === before.current) return;
+		const from = before.current;
+		before.current = view;
+		if (view) {
 			if (!keyboardAtHand()) heading.current?.focus();
-		} else if (before.current) document.getElementById(rowId(before.current))?.querySelector("button")?.focus();
-		before.current = talk;
-	}, [talk]);
+			return;
+		}
+		const row = from && document.getElementById(rowId(from as ConversationId))?.querySelector("button");
+		if (row?.offsetParent) row.focus();
+		else heading.current?.focus();
+	}, [view]);
 
 	if (stopped) return <Stopped why={stopped} />;
 	if (!list || !core) return null;
 
 	const unsent = list.conversations.reduce((n, c) => n + c.unsent, 0);
+	const title = settings
+		? say.settings
+		: talk
+			? (listed?.title ?? say.conversation)
+			: route.fresh
+				? say.job
+				: (asked?.name ?? "Vera");
+	// A chat is named by its agent, at the top: only what is beside one has a title to read.
+	const titled = !!settings || !!route.fresh || (!!talk && !chat);
+	const start = {
+		spaces: list.spaces,
+		agents: team.agents,
+		chat: (one: Agent) => chats.get(one.id),
+		drafts: core.drafts,
+		limits: core.limits,
+		focus: keyboardAtHand(),
+		onStarted: (conversation: ConversationId, withAgent: AgentId | undefined) => {
+			fresh.current = conversation;
+			// Words to a chat stay in the chat, which is reached by its agent; a job by itself.
+			const toChat = !route.fresh && withAgent;
+			open(toChat ? { agent: withAgent } : { talk: conversation });
+		},
+	};
 	return (
-		<div className={look.app} data-talk={talk && !settings ? "" : undefined} data-settings={settings ? "" : undefined}>
+		<div className={look.app} data-jobs={jobs && !settings ? "" : undefined} data-settings={settings ? "" : undefined}>
 			<header>
 				<div className={look.header}>
-					{settings ? (
-						<IconButton
-							icon="back"
-							label={say.back}
-							className={look.back ?? ""}
-							// Where the list stands beside the page, back leaves settings; where not, it goes to the list first.
-							onClick={() => (!settings.page || besideThePage() ? closeSettings() : history.back())}
-						/>
-					) : (
-						talk && (
-							<>
-								<IconButton icon="back" label={say.back} className={look.back ?? ""} onClick={close} />
-								<Button className={look.new ?? ""} onClick={close}>
-									<Icon name="plus" />
-									{say.new}
-								</Button>
-							</>
-						)
-					)}
-					{talk && agent && (
-						<Face
-							look={agent.look}
-							state={listed?.stands ? FACE[listed.stands] : "ready"}
-							size="small"
-							name={agent.name}
-						/>
-					)}
-					<h1 ref={heading} tabIndex={-1}>
-						{settings ? say.settings : talk ? (listed?.title ?? say.conversation) : "Vera"}
-					</h1>
-					{!settings && (
-						<div className={look.you}>
-							<Menu
-								label={say.you}
-								end
-								items={[
-									...(me
-										? [
-												{
-													id: "you",
-													label: me.name,
-													detail: me.email,
-													onSelect: () => {
-														openSettings();
-														openPage("ways");
-													},
+					<Top
+						agents={team.agents}
+						list={list}
+						current={settings ? undefined : view ? (agent?.id ?? asked?.id) : "today"}
+						onToday={close}
+						onAgent={(id) => open({ agent: id })}
+					/>
+					<div className={look.right}>
+						{!settings && (
+							<Button className={look.jobs} aria-expanded={!!jobs} onClick={() => (jobs ? history.back() : openJobs())}>
+								<Icon name="jobs" />
+								{say.jobs}
+							</Button>
+						)}
+						<Menu
+							label={say.you}
+							end
+							items={[
+								...(me
+									? [
+											{
+												id: "you",
+												label: me.name,
+												detail: me.email,
+												art: <Icon name="person" />,
+												onSelect: () => {
+													openSettings();
+													openPage("ways");
 												},
-											]
-										: []),
-									{
-										id: "settings",
-										label: say.settings,
-										...(standing.pending.length ? { detail: say.undone(standing.pending.length) } : {}),
-										onSelect: openSettings,
-									},
-								]}
-								trigger={(button) => <IconButton {...button} icon="person" label={say.you} />}
-							/>
-						</div>
-					)}
+											},
+										]
+									: []),
+								{
+									id: "settings",
+									label: say.settings,
+									art: <Icon name="gear" />,
+									...(standing.pending.length ? { detail: say.undone(standing.pending.length) } : {}),
+									onSelect: openSettings,
+								},
+							]}
+							trigger={(button) => (
+								<button type="button" {...button} className={look.me} aria-label={say.you}>
+									{me ? me.name.charAt(0).toUpperCase() : <Icon name="person" />}
+								</button>
+							)}
+						/>
+					</div>
 				</div>
 				<div className={look.bar}>
 					<ConnectionBar connection={connection} unsent={unsent} sent={list.sent} />
 				</div>
 			</header>
-			{settings ? (
-				<main className={look.stage}>
-					<Settings page={settings.page} onPage={openPage} list={list} drafts={drafted.size} standing={standing} />
-				</main>
-			) : (
-				<div className={look.columns}>
-					<Conversations
-						list={list}
-						agents={team.agents}
-						drafted={drafted}
-						current={talk}
-						since={since}
-						onOpen={open}
-						onRewrite={rewriteAsNew}
-					/>
-					<main className={look.stage}>
-						{talk ? (
-							<Talk
-								key={talk}
-								id={talk}
-								listed={listed}
-								agent={agent}
-								computers={team.computers}
-								gone={gone}
-								returned={returned}
-								drafts={core.drafts}
-								limits={core.limits}
-								connection={connection}
-								focus={keyboardAtHand()}
-								onRewriteAsNew={rewriteAsNew}
-							/>
-						) : (
-							<Home
-								spaces={list.spaces}
-								agents={team.agents}
-								drafts={core.drafts}
-								limits={core.limits}
-								focus={keyboardAtHand()}
-								onStarted={(conversation) => {
-									fresh.current = conversation;
-									open(conversation);
-								}}
-							/>
-						)}
-					</main>
+			<div className={settings ? look.sheet : look.columns}>
+				<div className={titled ? look.title : "unseen"}>
+					{titled && (
+						<IconButton
+							icon="back"
+							label={say.back}
+							className={look.back ?? ""}
+							// Where the list stands beside the page, back leaves settings; where not, it goes to the list first.
+							onClick={() => (settings ? (settings.page ? history.back() : closeSettings()) : close())}
+						/>
+					)}
+					<h1 ref={heading} tabIndex={-1}>
+						{title}
+					</h1>
+					{settings && (
+						<IconButton icon="close" label={say.close} className={look.close ?? ""} onClick={closeSettings} />
+					)}
 				</div>
-			)}
+				{settings ? (
+					<main className={look.stage}>
+						<Settings page={settings.page} onPage={openPage} list={list} drafts={drafted.size} standing={standing} />
+					</main>
+				) : (
+					<>
+						<Jobs
+							list={list}
+							agents={team.agents}
+							chats={chatIds}
+							drafted={drafted}
+							current={talk ?? null}
+							since={since}
+							onOpen={(id) => open({ talk: id })}
+							onNew={newJob}
+							onRewrite={rewriteAsNew}
+						/>
+						<main className={look.stage} data-talk={talk}>
+							{talk ? (
+								<Talk
+									key={talk}
+									id={talk}
+									listed={listed}
+									agent={agent}
+									computers={team.computers}
+									gone={gone}
+									returned={returned}
+									drafts={core.drafts}
+									limits={core.limits}
+									connection={connection}
+									focus={keyboardAtHand()}
+									onRewriteAsNew={rewriteAsNew}
+								/>
+							) : route.fresh ? (
+								<div className={look.start}>
+									<Start {...start} key="job" fixed={asked} job />
+								</div>
+							) : asked ? (
+								<div className={look.start}>
+									<Start {...start} key={asked.id} fixed={asked} />
+								</div>
+							) : (
+								<>
+									<Today list={list} agents={team.agents} onOpen={(id) => open({ talk: id })} onUnsent={openJobs} />
+									<Start {...start} />
+								</>
+							)}
+						</main>
+					</>
+				)}
+			</div>
 		</div>
 	);
 }

@@ -54,6 +54,8 @@
 			.map((c) => ({
 				waiting: false,
 				behind: false,
+				yours: true,
+				reach: "private",
 				...c,
 				unsent: (state.messages[c.id] ?? []).filter((m) => m.state === "waiting").length,
 			}))

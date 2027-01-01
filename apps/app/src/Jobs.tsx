@@ -8,18 +8,22 @@ import {
 	type Space,
 } from "@vera/client";
 import { Refused } from "@vera/conversation";
-import { EmptyState, Face, type FaceState, List, plural, Row, useFormats, useWords, words } from "@vera/ui";
+import { Face, type FaceState, IconButton, List, plural, Row, useFormats, useWords, words } from "@vera/ui";
 import { memo } from "react";
-import look from "./Conversations.module.css";
 import type { Field } from "./drafts";
+import look from "./Jobs.module.css";
 
 const all = words({
 	it: {
-		conversations: "Conversazioni",
+		jobs: "Lavori",
+		new: "Nuovo lavoro",
+		forYou: "Per te",
+		inProgress: "In corso",
+		finished: "Finiti",
+		alone: "Senza agente",
 		personal: "Personale",
 		updated: "aggiornate alle",
-		none: "Nessuna conversazione",
-		write: "Scrivi un messaggio per iniziarne una.",
+		none: "Nessun lavoro",
 		waiting: "In attesa di invio",
 		refused: "Non inviato",
 		unsent: plural({ one: "{n} messaggio in attesa di invio", other: "{n} messaggi in attesa di invio" }),
@@ -32,11 +36,15 @@ const all = words({
 		failed: "Non riuscito",
 	},
 	en: {
-		conversations: "Conversations",
+		jobs: "Jobs",
+		new: "New job",
+		forYou: "For you",
+		inProgress: "In progress",
+		finished: "Finished",
+		alone: "No agent",
 		personal: "Personal",
 		updated: "updated at",
-		none: "No conversations",
-		write: "Write a message to start one.",
+		none: "No jobs",
 		waiting: "Waiting to be sent",
 		refused: "Not sent",
 		unsent: plural({ one: "{n} message waiting to be sent", other: "{n} messages waiting to be sent" }),
@@ -61,23 +69,32 @@ export const FACE: Record<NonNullable<Listed["stands"]>, FaceState> = {
 
 export const rowId = (conversation: ConversationId) => `talk-${conversation}`;
 
-/** The list, by space when there are several, the last one touched first. */
-export const Conversations = memo(function Conversations({
+/**
+ * The jobs beside the chat: what waits for the person, what runs, what is finished. The chats with the agents are not
+ * here: they are reached from the top. Conversations that no agent works in come last.
+ */
+export const Jobs = memo(function Jobs({
 	list,
 	agents,
+	chats,
 	drafted,
 	current,
 	since,
 	onOpen,
+	onNew,
 	onRewrite,
 }: {
 	list: Listing;
 	agents: readonly Agent[];
+	/** The conversations that are chats with an agent. */
+	chats: ReadonlySet<ConversationId>;
 	drafted: ReadonlySet<Field>;
 	current: ConversationId | null;
 	/** When the connection was lost: what is listed is as it was then. */
 	since: number | undefined;
 	onOpen(conversation: ConversationId): void;
+	/** Starts a job with the agent in view. */
+	onNew(): void;
 	/** Puts back in the field of a new conversation what was refused. */
 	onRewrite(returned: Returned): void;
 }) {
@@ -141,12 +158,43 @@ export const Conversations = memo(function Conversations({
 	const spaces = [...list.spaces].sort(
 		(a, b) => Number(b.kind === "personal") - Number(a.kind === "personal") || a.name.localeCompare(b.name),
 	);
+	const jobs = list.conversations.filter((talk) => !chats.has(talk.id));
+	const bySpace = (talks: readonly Listed[]) =>
+		spaces.map((space) => ({
+			key: space.id,
+			name: name(space),
+			talks: talks.filter((talk) => talk.space === space.id),
+		}));
+	const withAgent = jobs.filter((talk) => talk.agent);
+	const alone = jobs.filter((talk) => !talk.agent);
+	const mine = withAgent.filter((talk) => talk.yours);
+	const needs = (talk: Listed) => talk.stands === "asks" || talk.stands === "stopped" || talk.stands === "failed";
+	// With no agent anywhere there is nothing to tell apart: the conversations, by space when there are several.
+	const groups = withAgent.length
+		? [
+				{ key: "you", name: say.forYou, talks: mine.filter(needs) },
+				{ key: "running", name: say.inProgress, talks: mine.filter((talk) => talk.stands === "working") },
+				{
+					key: "finished",
+					name: say.finished,
+					talks: mine.filter((talk) => !needs(talk) && talk.stands !== "working"),
+				},
+				// What others started, and shared.
+				...bySpace(withAgent.filter((talk) => !talk.yours)),
+				{ key: "alone", name: say.alone, talks: alone },
+			]
+		: spaces.length > 1
+			? bySpace(alone)
+			: [{ key: "all", name: undefined, talks: alone }];
 	return (
-		<nav className={look.conversations} aria-label={say.conversations}>
-			<h2>
-				{say.conversations}
-				{since !== undefined && <small>{`, ${say.updated} ${format.time(since)}`}</small>}
-			</h2>
+		<nav className={look.jobs} aria-label={say.jobs}>
+			<div className={look.head}>
+				<h2>
+					{say.jobs}
+					{since !== undefined && <small>{`, ${say.updated} ${format.time(since)}`}</small>}
+				</h2>
+				<IconButton icon="plus" label={say.new} aria-keyshortcuts="Alt+N" onClick={onNew} />
+			</div>
 			{homeless.length > 0 && (
 				<section className={look.refused} aria-label={say.notSent}>
 					{homeless.map((returned) => (
@@ -161,22 +209,18 @@ export const Conversations = memo(function Conversations({
 					))}
 				</section>
 			)}
-			{list.conversations.length === 0 ? (
-				<EmptyState title={say.none}>{say.write}</EmptyState>
-			) : spaces.length > 1 ? (
-				spaces.map((space) => {
-					const talks = list.conversations.filter((talk) => talk.space === space.id);
-					return (
-						talks.length > 0 && (
-							<section key={space.id}>
-								<h3>{name(space)}</h3>
-								<List label={name(space)}>{talks.map(row)}</List>
-							</section>
-						)
-					);
-				})
+			{jobs.length === 0 ? (
+				<p className={look.none}>{say.none}</p>
 			) : (
-				<List label={say.conversations}>{list.conversations.map(row)}</List>
+				groups.map(
+					(group) =>
+						group.talks.length > 0 && (
+							<section key={group.key}>
+								{group.name && <h3>{group.name}</h3>}
+								<List label={group.name ?? say.jobs}>{group.talks.map(row)}</List>
+							</section>
+						),
+				)
 			)}
 		</nav>
 	);
