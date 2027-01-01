@@ -175,6 +175,7 @@ impl Database {
                     agent: AgentId(agent),
                     shared,
                     stop,
+                    models: None,
                 })
             })
             .collect()

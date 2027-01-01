@@ -16,14 +16,14 @@ use serde_json::json;
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tokio::{
     sync::{broadcast, mpsc},
     time::{self, Instant},
 };
-use vera_database::{Connected, ProviderAccount, SecretId, Thing, TokenId};
-use vera_protocol::AccountId;
+use vera_database::{Connected, Database, ProviderAccount, SecretId, Thing, TokenId};
+use vera_protocol::{AccountId, ConversationId, Fault, Notice};
 
 /// What a runner may ask, and nothing else of the account: a model, and the list of them.
 const INFERENCE: &[(Method, &str)] = &[
@@ -85,10 +85,40 @@ fn unusable(provider: &str, why: Unusable) -> Response {
     }
 }
 
+/// What is told in the conversation of a job when its account cannot answer. A token of no conversation tells nobody.
+#[derive(Clone)]
+struct Teller {
+    db: Database,
+    models: Arc<Models>,
+    person: AccountId,
+    conversation: Option<ConversationId>,
+}
+
+impl Teller {
+    async fn say(&self, provider: &str, account: SecretId, fault: Fault) {
+        let Some(conversation) = self.conversation else {
+            return;
+        };
+        let told = async {
+            let notice = Notice::Account {
+                provider: provider.to_owned(),
+                fault,
+                other: self.models.other(&self.db, self.person, account).await?,
+            };
+            self.db.notice_once(self.person, conversation, notice).await
+        };
+        if let Err(error) = told.await {
+            tracing::warn!("a conversation was not told of its account: {error}");
+        }
+    }
+}
+
 /// When the answer under way has to end.
 struct Cutter {
     stops: broadcast::Receiver<Stop>,
     ends: Instant,
+    db: Database,
+    person: AccountId,
     token: TokenId,
     account: SecretId,
     provider: Arc<str>,
@@ -96,20 +126,25 @@ struct Cutter {
 }
 
 impl Cutter {
-    /// Returns when it has to.
-    async fn cut(&mut self) {
+    /// Returns when it has to, with what took the account away if that is why.
+    async fn cut(&mut self) -> Option<Fault> {
         loop {
             tokio::select! {
                 biased;
                 stop = self.stops.recv() => match stop {
-                    Ok(Stop::Token(token)) if token == self.token => return,
-                    Ok(Stop::Account(account)) if account == self.account => return,
-                    Ok(Stop::Provider(id)) if id == self.provider || *id == *self.way => return,
+                    Ok(Stop::Token(token)) if token == self.token => return None,
+                    Ok(Stop::Account(account)) if account == self.account => return Some(Fault::Removed),
+                    Ok(Stop::Provider(id)) if id == self.provider || *id == *self.way => return Some(Fault::Off),
                     Ok(Stop::Token(_) | Stop::Account(_) | Stop::Provider(_)) => {}
                     // Something was missed, or may have been.
-                    Ok(Stop::All) | Err(_) => return,
+                    Ok(Stop::All) | Err(_) => return None,
                 },
-                () = time::sleep_until(self.ends) => return,
+                // The token of a job is kept going while its computer holds the conversation: asked again at its
+                // end, so that an answer that outlasts it goes on.
+                () = time::sleep_until(self.ends) => match self.db.token_lasts(self.person, self.token).await {
+                    Ok(Some(lasts)) if !lasts.is_zero() => self.ends = Instant::now() + lasts,
+                    _ => return None,
+                },
             }
         }
     }
@@ -165,16 +200,23 @@ async fn send(
 async fn ask(
     app: &App,
     models: &Arc<Models>,
-    actor: AccountId,
+    teller: &Teller,
     account: ProviderAccount,
     request: Request,
 ) -> Result<reqwest::Response, Response> {
+    let actor = teller.person;
     let provider = account.provider.clone();
-    let renewal = |why| unusable(&provider, why);
-    let (mut account, credential) = models
-        .credential(&app.db, actor, account, None)
-        .await
-        .map_err(renewal)?;
+    let id = account.id;
+    let renewal = async |why| {
+        if matches!(why, Unusable::Expired(_)) {
+            teller.say(&provider, id, Fault::Ended).await;
+        }
+        unusable(&provider, why)
+    };
+    let (mut account, credential) = match models.credential(&app.db, actor, account, None).await {
+        Ok(ready) => ready,
+        Err(why) => return Err(renewal(why).await),
+    };
     let mut answer = send(
         models,
         actor,
@@ -189,10 +231,10 @@ async fn ask(
         && account.connected == Connected::SignIn
     {
         let refused = Some(account.version);
-        let (fresh, credential) = models
-            .credential(&app.db, actor, account, refused)
-            .await
-            .map_err(renewal)?;
+        let (fresh, credential) = match models.credential(&app.db, actor, account, refused).await {
+            Ok(ready) => ready,
+            Err(why) => return Err(renewal(why).await),
+        };
         account = fresh;
         answer = send(
             models,
@@ -218,6 +260,7 @@ async fn ask(
                 )
                 .await
                 .map_err(fault)?;
+            teller.say(&provider, account.id, Fault::Ended).await;
         }
         reqwest::StatusCode::TOO_MANY_REQUESTS => {
             let seconds = answer
@@ -229,6 +272,13 @@ async fn ask(
                 .limit_provider(actor, account.id, Duration::from_secs(seconds))
                 .await
                 .map_err(fault)?;
+            let back_at = SystemTime::now()
+                .checked_add(Duration::from_secs(seconds))
+                .and_then(|at| at.duration_since(UNIX_EPOCH).ok())
+                .and_then(|at| i64::try_from(at.as_millis()).ok());
+            teller
+                .say(&provider, account.id, Fault::Limited { back_at })
+                .await;
         }
         // The service's own refusal: the two do not have the same secret.
         reqwest::StatusCode::NETWORK_AUTHENTICATION_REQUIRED => {
@@ -337,25 +387,31 @@ fn relay(
     mut upstream: BoxStream<'static, reqwest::Result<Bytes>>,
     mut cutter: Cutter,
     running: Running,
+    teller: Teller,
 ) -> Body {
     let (to, from) = mpsc::channel(1);
     tokio::spawn(async move {
         let _running = running;
-        loop {
+        let fault = loop {
             let chunk = tokio::select! {
                 biased;
-                () = cutter.cut() => break,
-                () = to.closed() => break,
+                fault = cutter.cut() => break fault,
+                () = to.closed() => break None,
                 chunk = upstream.next() => match chunk {
                     Some(chunk) => chunk,
-                    None => break,
+                    None => break None,
                 },
             };
             tokio::select! {
                 biased;
-                () = cutter.cut() => break,
-                sent = to.send(chunk) => if sent.is_err() { break },
+                fault = cutter.cut() => break fault,
+                sent = to.send(chunk) => if sent.is_err() { break None },
             }
+        };
+        if let Some(fault) = fault {
+            // Told after the place is free and the provider let go.
+            drop((to, upstream, _running));
+            teller.say(&cutter.provider, cutter.account, fault).await;
         }
     });
     Body::from_stream(stream::unfold(from, |mut from| async move {
@@ -400,6 +456,12 @@ pub async fn model(
         Ok(accounts) => accounts,
         Err(error) => return fault(error),
     };
+    let teller = Teller {
+        db: app.db.clone(),
+        models: models.clone(),
+        person: grant.account,
+        conversation: grant.conversation,
+    };
     let Some(account) = chosen(&models, accounts, &provider) else {
         let message = format!("no account of {provider} is connected");
         return refuse(StatusCode::UNAUTHORIZED, "authentication_error", &message);
@@ -421,6 +483,8 @@ pub async fn model(
     let mut cutter = Cutter {
         stops,
         ends: Instant::now() + grant.lasts,
+        db: app.db.clone(),
+        person: grant.account,
         token: grant.id,
         account: account.id,
         provider: provider.into(),
@@ -429,7 +493,7 @@ pub async fn model(
     let share = Share::new(models.room.clone(), grant.account);
     let read = tokio::select! {
         biased;
-        () = cutter.cut() => return not_valid(),
+        _ = cutter.cut() => return not_valid(),
         read = read(body, share, SENDS_WITHIN) => read,
     };
     let (body, held) = match read {
@@ -474,8 +538,13 @@ pub async fn model(
     };
     let answer = tokio::select! {
         biased;
-        () = cutter.cut() => return not_valid(),
-        answer = ask(&app, &models, grant.account, account, request) => match answer {
+        fault = cutter.cut() => {
+            if let Some(fault) = fault {
+                teller.say(&cutter.provider, cutter.account, fault).await;
+            }
+            return not_valid();
+        }
+        answer = ask(&app, &models, &teller, account, request) => match answer {
             Ok(answer) => answer,
             Err(refused) => return refused,
         },
@@ -489,7 +558,7 @@ pub async fn model(
     }
     // The request's bytes went with it: their share of the room is free.
     drop(held);
-    let body = relay(answer.bytes_stream().boxed(), cutter, running);
+    let body = relay(answer.bytes_stream().boxed(), cutter, running, teller);
     response.body(body).unwrap_or_else(fault)
 }
 

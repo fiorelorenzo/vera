@@ -40,8 +40,17 @@ const DELIVER_AGAIN: Duration = Duration::from_millis(300);
 const FILES_A_NOTICE: usize = 100;
 const LONGEST_PATH: usize = 1024;
 
+/// The accounts of the conversation's person, as the server gave them.
+pub(super) struct Accounts {
+    /// The models of a job, see [`crate::model_listing`]. Nothing when no account can answer: words wait.
+    pub listing: Option<String>,
+    pub model: Option<String>,
+}
+
 /// What reaches a conversation.
 pub(super) enum In {
+    /// Nothing is sent when the server has no accounts: then the jobs use what this computer was set up with.
+    Accounts(Accounts),
     /// The server says that it is this computer's, on a new connection or just now.
     Held(Hold),
     /// It is not any more.
@@ -82,6 +91,10 @@ pub(super) struct Conversation {
     id: ConversationId,
     /// How jobs run on this computer.
     job: Job,
+    /// The accounts of its person, when the server has any.
+    accounts: Option<Accounts>,
+    /// Words that wait for an account that can answer them, as the server asked them.
+    waiting: Vec<(ActionId, Order)>,
     books: PathBuf,
     out: Out,
     book: Book,
@@ -134,6 +147,8 @@ impl Conversation {
             person,
             id,
             job,
+            accounts: None,
+            waiting: Vec::new(),
             books,
             out,
             book: read.unwrap_or_default(),
@@ -199,6 +214,7 @@ impl Conversation {
 
     async fn take(&mut self, got: In, waiting: &VecDeque<In>) {
         match got {
+            In::Accounts(accounts) => self.accounts(accounts, waiting).await,
             In::Held(hold) => self.held(hold).await,
             In::Lost => self.lost().await,
             In::Order { lease, order, what } => self.order(lease, order, what, waiting).await,
@@ -297,10 +313,40 @@ impl Conversation {
         if stop {
             self.stop().await;
         }
+        if !self.waits_for_account() {
+            self.take_up_left().await;
+        }
+        self.look = Some(Instant::now() + LOOK_EVERY);
+    }
+
+    async fn take_up_left(&mut self) {
         if let Err(error) = self.engine.take_up_left(self.person, self.id).await {
             tracing::warn!("{}: {error}", self.id.0);
         }
-        self.look = Some(Instant::now() + LOOK_EVERY);
+    }
+
+    fn waits_for_account(&self) -> bool {
+        self.accounts
+            .as_ref()
+            .is_some_and(|accounts| accounts.listing.is_none())
+    }
+
+    /// With an account again, what waited goes on: the work left over first, then the words.
+    async fn accounts(&mut self, accounts: Accounts, later: &VecDeque<In>) {
+        let waited = self.waits_for_account();
+        self.accounts = Some(accounts);
+        if !waited || self.waits_for_account() {
+            return;
+        }
+        if self.started {
+            self.take_up_left().await;
+        }
+        let Some(lease) = self.hold.as_ref().map(|hold| hold.lease) else {
+            return;
+        };
+        for (order, what) in std::mem::take(&mut self.waiting) {
+            self.order(lease, order, what, later).await;
+        }
     }
 
     async fn lost(&mut self) {
@@ -324,6 +370,7 @@ impl Conversation {
         self.book.helpers.clear();
         self.book.underway = false;
         self.book.turned = 0;
+        self.waiting.clear();
         self.known = false;
         self.started = false;
         self.progress = Progress::default();
@@ -333,6 +380,10 @@ impl Conversation {
 
     fn job(&self) -> Job {
         let mut job = self.job.clone();
+        if let Some(accounts) = &self.accounts {
+            job.models.clone_from(&accounts.listing);
+            job.model.clone_from(&accounts.model);
+        }
         // Others write in it: nothing is changed before its person says yes.
         if self.shared {
             job.approval = Approval::Always;
@@ -450,6 +501,13 @@ impl Conversation {
             return;
         }
         if !self.book.done.contains(&order) {
+            // Not done, so that the server asks again after a cut or a restart.
+            if self.waits_for_account() && matches!(what, Order::Say { .. } | Order::Queue { .. }) {
+                if !self.waiting.iter().any(|(of, _)| *of == order) {
+                    self.waiting.push((order, what));
+                }
+                return;
+            }
             match what {
                 Order::Say { message, text } => {
                     self.words(message, text, false, waiting).await;
@@ -584,6 +642,14 @@ impl Conversation {
     }
 
     async fn take_back(&mut self, message: MessageId) {
+        let of = |what: &Order| matches!(what, Order::Say { message: m, .. } | Order::Queue { message: m, .. } if *m == message);
+        if let Some(at) = self.waiting.iter().position(|(_, what)| of(what)) {
+            let (order, _) = self.waiting.remove(at);
+            self.book.done.insert(order);
+            self.add(What::Removed { message });
+            self.report(Report::Done { order });
+            return;
+        }
         // Not one the agent may still come to read: held, or never arrived. Of one it read the server was told before.
         match self.book.words.get(&message) {
             None => {
@@ -1305,7 +1371,12 @@ fn clipped(mut notice: Notice) -> Notice {
                 }
             }
         }
-        Notice::GaveUp { .. } | Notice::Skipped | Notice::TooLarge | Notice::Unknown => {}
+        Notice::Account { provider, .. } => clip(provider),
+        Notice::GaveUp { .. }
+        | Notice::Skipped
+        | Notice::TooLarge
+        | Notice::NoAccount
+        | Notice::Unknown => {}
     }
     notice
 }
@@ -1472,6 +1543,7 @@ mod tests {
             agent: AgentId::new(),
             shared: false,
             stop: None,
+            models: None,
         });
         one.book.report(Report::Broke);
         one.book.open = Some(MessageId::new());

@@ -4,6 +4,7 @@
 
 use crate::{
     journal::Journal,
+    models::Held,
     wall::{Ground, Missing, Place, Walls, left_behind, private},
 };
 use serde::{Deserialize, Serialize};
@@ -107,6 +108,9 @@ struct Inner {
     ground: Ground,
     happened: mpsc::Sender<Happened>,
     conversations: Mutex<HashMap<ConversationId, Arc<Conversation>>>,
+    /// The token of each conversation's models, in memory only: a job that holds the marker of one is answered with
+    /// it.
+    tokens: Mutex<HashMap<ConversationId, Held>>,
     /// Held while the engine runs.
     lock: Mutex<Option<File>>,
     closed: AtomicBool,
@@ -246,6 +250,7 @@ impl Engine {
             ground,
             happened,
             conversations: Mutex::new(found),
+            tokens: Mutex::default(),
             lock: Mutex::new(Some(lock)),
             closed: AtomicBool::new(false),
             opened: AtomicU64::new(1),
@@ -310,6 +315,19 @@ impl Engine {
                 }
             });
         }
+    }
+
+    /// The token the models of a conversation's job are asked with from now on, also by the process it runs already:
+    /// a new one never starts the work again.
+    pub fn hold_token(&self, conversation: ConversationId, token: &str) {
+        self.token(conversation).set(token);
+    }
+
+    fn token(&self, conversation: ConversationId) -> Held {
+        locked(&self.0.tokens)
+            .entry(conversation)
+            .or_default()
+            .clone()
     }
 
     /// Why commands are not walled in on this computer, for the app to show. Nothing when they are.
@@ -828,7 +846,13 @@ impl Engine {
                 "the runner is stopping".into(),
             )));
         }
-        let place = Arc::new(self.0.ground.place(&conversation.folder, job).await?);
+        let held = self.token(conversation.id);
+        let place = Arc::new(
+            self.0
+                .ground
+                .place(&conversation.folder, job, &held)
+                .await?,
+        );
         let setup = Setup {
             program: self.0.ground.omp().to_owned(),
             home: place.home.clone(),

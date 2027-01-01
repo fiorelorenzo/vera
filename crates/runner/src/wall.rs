@@ -14,6 +14,7 @@ mod proxy;
 mod rules;
 
 use crate::engine::{Error, Job};
+use crate::models::Held;
 use folder::{Entry, Folder, of};
 use git::Copy;
 use proxy::{Gate, Listener, Proxy};
@@ -552,7 +553,7 @@ impl Ground {
             in_place: true,
             approval: vera_omp::Approval::Always,
         };
-        let place = match self.place(&scratch, &job).await {
+        let place = match self.place(&scratch, &job, &Held::default()).await {
             Ok(place) => place,
             Err(Error::Wall(why)) => return Ok(Some(Missing::Refused { why })),
             Err(error) => return Err(error),
@@ -646,7 +647,12 @@ impl Ground {
     }
 
     /// The folders and the wall of the next process of the conversation in `conversation`.
-    pub(crate) async fn place(&self, conversation: &Path, job: &Job) -> Result<Place, Error> {
+    pub(crate) async fn place(
+        &self,
+        conversation: &Path,
+        job: &Job,
+        held: &Held,
+    ) -> Result<Place, Error> {
         let rules = Rules::read(&job.reach).map_err(wrong)?;
         let folder = job
             .folder
@@ -718,7 +724,8 @@ impl Ground {
         let base = format!("http://127.0.0.1:{port}/m/{token}");
         let (models, routes) = match &job.models {
             Some(listing) => {
-                let (listing, routes) = proxy::behind(listing, &base, &token).map_err(wrong)?;
+                let (listing, routes) =
+                    proxy::behind(listing, &base, &token, held).map_err(wrong)?;
                 (Some(listing), routes)
             }
             None => (None, Vec::new()),

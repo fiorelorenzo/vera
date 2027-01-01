@@ -5,9 +5,12 @@
 //! An account is one person's. No route takes an owner: whose it is comes from the session or the runner's token.
 
 mod api;
+mod job;
 mod route;
 mod service;
 mod signin;
+
+pub use job::Listed;
 
 use crate::{
     App, accounts, config,
@@ -46,6 +49,9 @@ const REQUESTS: Rate = Rate {
     a_second: 2.0,
 };
 const AT_ONCE: usize = 16;
+/// How long a computer's token for a job holds without the server keeping it going, unless
+/// VERA_MODEL_TOKEN_SECONDS says otherwise.
+const JOB_LASTS: Duration = Duration::from_secs(3600);
 /// How long a runner has to send its request.
 const SENDS_WITHIN: Duration = Duration::from_secs(60);
 
@@ -89,6 +95,8 @@ pub struct Models {
     used: Mutex<HashMap<SecretId, Used>>,
     /// One renewal of an account at a time in this process, so that the others wait without a connection each.
     renewing: Mutex<HashMap<SecretId, Arc<tokio::sync::Mutex<()>>>>,
+    /// How long a computer's token for a job holds without being kept going.
+    pub job_lasts: Duration,
     /// The bytes of the requests being read and sent on.
     room: Arc<route::Room>,
     /// Held shared by what has to end before the server does: a renewed credential that is not written is lost.
@@ -147,6 +155,12 @@ impl Models {
             stops,
             used: Mutex::default(),
             renewing: Mutex::default(),
+            job_lasts: std::env::var("VERA_MODEL_TOKEN_SECONDS")
+                .ok()
+                .map(|seconds| seconds.parse().map(Duration::from_secs))
+                .transpose()
+                .context("VERA_MODEL_TOKEN_SECONDS is a number of seconds")?
+                .unwrap_or(JOB_LASTS),
             room: Arc::default(),
             under_way: Arc::default(),
         })))

@@ -10,6 +10,7 @@ mod conversations;
 #[path = "../tests/it/fresh.rs"]
 mod fresh;
 mod invites;
+mod job_tokens;
 mod notes;
 mod openings;
 mod people;

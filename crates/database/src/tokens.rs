@@ -4,7 +4,7 @@ use crate::{Database, Error, Result, SecretId, may, secrets::who};
 use sqlx::types::Uuid;
 use std::time::Duration;
 use vera_domain::access::Action;
-use vera_protocol::{AccountId, Reach, Refusal, Role};
+use vera_protocol::{AccountId, ConversationId, Reach, Refusal, Role};
 use vera_vault::Token;
 
 /// The longest a token lives. A runner that goes on asks for a new one.
@@ -29,6 +29,8 @@ pub struct Grant {
     pub account: AccountId,
     /// How long until it ends by itself, by the database's clock.
     pub lasts: Duration,
+    /// The conversation whose job it was given for, when it was given to a computer.
+    pub conversation: Option<ConversationId>,
 }
 
 /// A token as its person's list shows it. The token itself is not there to show.
@@ -102,8 +104,8 @@ impl Database {
             Thing::Secret(id) => (Some(id.0), None),
             Thing::Provider(provider) => (None, Some(provider.as_str())),
         };
-        let found: Option<(Uuid, Uuid, f64)> = sqlx::query_as(
-            "select id, account_id, extract(epoch from expires_at - now())::float8
+        let found: Option<(Uuid, Uuid, f64, Option<Uuid>)> = sqlx::query_as(
+            "select id, account_id, extract(epoch from expires_at - now())::float8, conversation_id
              from runner_token
              where token = $1 and expires_at > now() and ($2 = any(secrets) or $3 = any(providers))",
         )
@@ -112,10 +114,11 @@ impl Database {
         .bind(provider)
         .fetch_optional(&self.gate)
         .await?;
-        Ok(found.map(|(id, account, seconds)| Grant {
+        Ok(found.map(|(id, account, seconds, conversation)| Grant {
             id: TokenId(id),
             account: AccountId(account),
             lasts: Duration::from_secs_f64(seconds.max(0.0)),
+            conversation: conversation.map(ConversationId),
         }))
     }
 

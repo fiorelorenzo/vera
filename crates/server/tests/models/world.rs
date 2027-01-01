@@ -91,7 +91,12 @@ impl Service {
 
     /// A server process that uses this service.
     pub fn server(&self, t: &Fresh) -> Server {
+        self.server_with(t, &[])
+    }
+
+    pub fn server_with(&self, t: &Fresh, set: &[(&str, &str)]) -> Server {
         let mut command = program(t);
+        command.envs(set.iter().copied());
         command
             // All that the server and what it calls say, less the connections themselves, which drown a failure.
             .env("RUST_LOG", "debug,hyper=info,hyper_util=info,h2=info")
@@ -155,9 +160,14 @@ fn reply(question: &Value, account: &str) -> String {
 
 impl World {
     pub async fn new() -> Self {
+        Self::with(&[]).await
+    }
+
+    /// With these variables for the server besides the usual ones.
+    pub async fn with(set: &[(&str, &str)]) -> Self {
         let t = Fresh::new().await;
         let service = Service::start();
-        let server = service.server(&t);
+        let server = service.server_with(&t, set);
         Self {
             t,
             service,
