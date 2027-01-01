@@ -552,7 +552,7 @@ async fn apply(
             .fetch_optional(&mut *tx)
             .await?;
             if let Some(message) = held.map(MessageId) {
-                append(tx, conversation, &What::Held { message }).await?;
+                crate::requests::say_held(tx, conversation, message).await?;
             }
             Ok(())
         }

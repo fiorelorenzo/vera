@@ -7,6 +7,7 @@
 //! `cargo test -p vera-server --test work ten_minutes -- --ignored --nocapture`.
 //!
 //! `VERA_FAULTS_MIX=held` leans on held messages: more stops and removals of held ones, and a computer off longer.
+//! `VERA_FAULTS_MIX=same` does the same with many messages of the same few words, as people write them all day.
 //!
 //! Each run prints its seed, and `VERA_FAULTS_SEED` runs it again: the same choices in the same order, though not at
 //! the same moments.
@@ -30,6 +31,7 @@ use tokio::{
     net::{TcpListener, TcpStream},
     time,
 };
+use uuid::Uuid;
 use vera_domain::conversation::State;
 use vera_protocol::{Author, ConversationId, Decision, DeviceKind, Ending, MessageId};
 
@@ -143,6 +145,7 @@ struct Sent {
 }
 
 const TALKS: usize = 4;
+const SAME: [&str; 3] = ["ok", "sì", "continua"];
 
 #[tokio::test(flavor = "multi_thread")]
 async fn server_runner_and_devices_killed_at_random_lose_and_double_nothing() {
@@ -158,8 +161,10 @@ async fn ten_minutes_of_kills_and_cuts_lose_and_double_nothing() {
 async fn run(lasts: Duration) {
     let Some(omp) = omp() else { return };
     let seed = seed();
-    let held = std::env::var("VERA_FAULTS_MIX").is_ok_and(|mix| mix == "held");
-    eprintln!("FAULTS seed {seed}, leaning on held messages: {held}");
+    let mix = std::env::var("VERA_FAULTS_MIX").unwrap_or_default();
+    let same = mix == "same";
+    let held = same || mix == "held";
+    eprintln!("FAULTS seed {seed}, leaning on held messages: {held}, same words: {same}");
     let mut chance = Chance(seed);
     let t = Fresh::new().await;
     let model = Model::start().await;
@@ -218,6 +223,11 @@ async fn run(lasts: Duration) {
                 let text = format!(
                     "@@bash {{\"command\":\"echo k{turn} >> log{at}.txt\",\"i\":\"Noting\"}}\n@@say fatto k{turn}"
                 );
+                let text = if same && chance.some(3) > 0 {
+                    SAME[chance.some(SAME.len() as u64) as usize].to_owned()
+                } else {
+                    text
+                };
                 let app = &screens[who].app;
                 let message = if queued {
                     done.queued += 1;
@@ -376,6 +386,11 @@ async fn run(lasts: Duration) {
         faults.tunnels.load(Ordering::Relaxed),
     );
     eprintln!("FAULTS settled after {:?}: {settled}", calm.elapsed());
+    // The last reports are confirmed on their way back: a computer killed before that still holds them.
+    let emptying = Instant::now();
+    while settled && unconfirmed(&computer) > 0 && emptying.elapsed() < Duration::from_secs(30) {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
     computer.kill();
     assert!(settled, "it never settled");
 
@@ -419,11 +434,7 @@ async fn run(lasts: Duration) {
         }
         tally.commands += seen.len();
     }
-    let outbox = std::fs::read_dir(computer.data.0.join("link"))
-        .unwrap()
-        .filter_map(|entry| std::fs::read_to_string(entry.unwrap().path()).ok())
-        .filter(|book| !book.contains("\"outbox\":[]"))
-        .count();
+    let outbox = unconfirmed(&computer);
     eprintln!("FAULTS {tally:?}");
     eprintln!("FAULTS books with something unconfirmed: {outbox}");
     assert_eq!(outbox, 0);
@@ -434,6 +445,15 @@ async fn run(lasts: Duration) {
     );
     let _ = admin.close().await;
     t.end().await;
+}
+
+/// The conversations whose book on the computer holds a report the server has not confirmed.
+fn unconfirmed(computer: &Computer) -> usize {
+    std::fs::read_dir(computer.data.0.join("link"))
+        .unwrap()
+        .filter_map(|entry| std::fs::read_to_string(entry.unwrap().path()).ok())
+        .filter(|book| !book.contains("\"outbox\":[]"))
+        .count()
 }
 
 /// What the server still waits for.
@@ -543,8 +563,35 @@ impl Tally {
                 }
             }
         }
+        // Of the same words nobody can say which was read: as many are told read as omp saved.
+        for words in SAME {
+            let ids: Vec<Uuid> = sent
+                .iter()
+                .filter(|s| s.talk == talk && s.text == words)
+                .map(|s| s.message.0)
+                .collect();
+            let told: i64 = sqlx::query_scalar(
+                "select count(*) from command where conversation_id = $1 and id = any($2) and fate = 'heard'",
+            )
+            .bind(talk.0)
+            .bind(&ids)
+            .fetch_one(&mut *admin)
+            .await
+            .unwrap();
+            let kept = saved.words.iter().filter(|w| *w == words).count();
+            if kept != told as usize {
+                eprintln!(
+                    "FAULTS {words:?}: {told} told read, omp saved {kept}, of {}",
+                    ids.len()
+                );
+                self.untrue += kept.abs_diff(told as usize);
+            }
+        }
         // What the person was told of each is what happened.
-        for one in sent.iter().filter(|s| s.talk == talk) {
+        for one in sent
+            .iter()
+            .filter(|s| s.talk == talk && !SAME.contains(&s.text.as_str()))
+        {
             let fate: Option<(Option<String>, bool)> = sqlx::query_as(
                 "select fate, held from command where conversation_id = $1 and id = $2",
             )
@@ -572,7 +619,7 @@ impl Tally {
             *reached.entry(words.as_str()).or_default() += 1;
         }
         for (words, times) in reached {
-            if times > 1 {
+            if times > 1 && !SAME.contains(&words) {
                 eprintln!("FAULTS the model was given twice: {words}");
                 self.doubled += 1;
             }
