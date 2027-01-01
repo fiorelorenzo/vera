@@ -21,20 +21,23 @@
 //!   ([`Event::Outside`], tool `network`); with a list they are refused. A yes opens what was shown, at the addresses
 //!   shown, while the process lives and the computer stays on the same networks, and where others write in the
 //!   conversation only for the turn. An ask is taken back when the last connection waiting for it goes, and when the
-//!   turn ends. Only what waits is limited (8 destinations, 16 connections), and a refusal for that is said.
+//!   turn ends. Only what waits is limited (8 destinations, 16 connections), with 32 asks a turn and 3 for one destination, and a refusal for that is said. What
+//!   a yes opened is closed when the yes ends.
 //!   Every other port is open, ssh and databases among them: work reaches them, and closing them would not keep a job
 //!   from sending, which any port can. Only what goes through the proxy gets out: a program that asks none (`ssh`,
 //!   `psql`) is told to with a proxy command, or reaches nothing.
 //!   [`Event::Connected`] says where the job connected or tried to, port and bytes each way, never what, after each turn
 //!   and every half minute; every name asked for is in it before it is looked up, since a name alone carries what is
-//!   written in it to whoever answers for it. Model services are not in it. The lists of providers omp asks for at start
+//!   written in it to whoever answers for it. A process tries at most 1000 places: what is over is not looked up. Model
+//!   services are not in it. The lists of providers omp asks for at start
 //!   are switched off for those the job does not use, and its catalogue of models is refused.
 //! - **What the open internet gives up.** An agent that reads a page with hidden orders can send out whatever it can
 //!   read: the folder it works in, its conversation, and on a copy the whole history of the repository, over connections
 //!   or inside names. What still holds: the keys of the model accounts are not in its reach, nor are other folders, this
 //!   computer or its network, and where it went is on record.
-//! - **What is not held near.** The public address is the one of the family the computer reaches the server with: behind
-//!   a router the other one is not known, and with a server on the same private network neither is. A port of this
+//! - **What is not held near.** Behind a router the computer learns its public address from the server, asked over each
+//!   family of addresses: of a family the server is not reached over (a server with one family only), it is not known,
+//!   nor of either with a server on the same private network, or one behind a proxy and not told so (`behind_proxy`). A port of this
 //!   computer written as `localhost` is refused without asking, as programs connect to it directly: it is written in
 //!   [`Job::reach`]. What a command left behind sends in the last half minute is not on record when the runner is stopped.
 //! - **Sign-ins.** No key of a model is inside: the session is given an address of the proxy and a token that ends with

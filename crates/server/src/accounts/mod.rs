@@ -46,6 +46,7 @@ pub fn routes(app: App) -> Router<App> {
             "/api/session",
             post(api::exchange).delete(api::sign_out_this),
         )
+        .route("/api/seen", get(api::seen))
         .route("/api/account", get(api::account))
         .route(
             "/api/devices",

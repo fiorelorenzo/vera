@@ -16,7 +16,7 @@ use std::{
     pin::Pin,
     sync::{
         Arc, Mutex, PoisonError,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     task::{Context, Poll},
     time::Duration,
@@ -181,6 +181,14 @@ fn authority_of(authority: &str, otherwise: u16) -> Option<(String, u16)> {
 /// ones must not use up the proxy, and a job that tries a whole network is refused. What was answered counts in neither.
 const ASKS: usize = 8;
 const WAITING: usize = 16;
+/// Asks one process may raise between two ends of a turn, in all and for one destination: an ask that is dropped and
+/// raised again is a card to draw and a line to keep each time.
+const RAISED: usize = 32;
+const AGAIN: usize = 3;
+/// Places one process may try to reach: each is kept to be told, and nothing is looked up that is not on record.
+const PLACES: usize = 1000;
+/// The longest name there is.
+const LONGEST_HOST: usize = 253;
 /// For the person to answer.
 const ANSWER: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 600 });
 
@@ -208,6 +216,8 @@ struct Asked {
     of: HashMap<(String, u16), Destination>,
     /// A refusal for the limit was said, and no ask has found room since.
     full: bool,
+    /// The destinations asked about since a turn last ended, once for each time.
+    raised: Vec<(String, u16)>,
 }
 
 /// What a job asks to reach beyond the internet, and what the person said.
@@ -268,7 +278,9 @@ impl Asks {
     /// are to be taken back: a connection that waited is refused, and the next try asks again.
     pub(crate) fn over(&self, forget: bool) -> Vec<String> {
         let mut gone = Vec::new();
-        self.asked().of.retain(|_, destination| {
+        let mut asked = self.asked();
+        asked.raised.clear();
+        asked.of.retain(|_, destination| {
             if destination.pending() {
                 gone.push(destination.id.clone());
                 return false;
@@ -278,15 +290,23 @@ impl Asks {
         gone
     }
 
+    /// Forgets what was answered on other networks than the computer is on now.
+    pub(crate) fn moved(&self) {
+        let now = networks();
+        self.asked()
+            .of
+            .retain(|_, d| d.pending() || d.networks == now);
+    }
+
     /// Where a connection to `host` may go once the person has answered: nowhere on a no, on none in time, or once the
-    /// client is `gone`.
+    /// client is `gone`. With a yes, what tells when it ends: the connection is to end with it.
     async fn settle(
         &self,
         host: &str,
         port: u16,
         found: Vec<SocketAddr>,
         gone: impl Future<Output = ()>,
-    ) -> Vec<SocketAddr> {
+    ) -> Option<(Vec<SocketAddr>, Yes)> {
         let key = (named(host), port);
         let (waiter, addresses, mut answer) = {
             let mut asked = self.asked();
@@ -294,24 +314,31 @@ impl Asks {
                 && !destination.pending()
             {
                 if destination.networks == networks() {
-                    return match *destination.answer.borrow() {
-                        Some(true) => destination.addresses.clone(),
-                        _ => Vec::new(),
-                    };
+                    return (*destination.answer.borrow() == Some(true)).then(|| {
+                        let yes = Yes(destination.answer.subscribe());
+                        (destination.addresses.clone(), yes)
+                    });
                 }
                 asked.of.remove(&key);
             }
             let waiting: usize = asked.of.values().map(|d| d.waiting).sum();
             let pending = asked.of.values().filter(|d| d.pending()).count();
-            if waiting >= WAITING || (pending >= ASKS && !asked.of.contains_key(&key)) {
+            let new = !asked.of.contains_key(&key);
+            let often = asked.raised.iter().filter(|one| **one == key).count();
+            let spent = asked.raised.len() >= RAISED || often >= AGAIN;
+            if waiting >= WAITING || (new && (pending >= ASKS || spent)) {
                 if !asked.full {
                     asked.full = true;
                     let to = format!("{host}:{port}");
                     let _ = self.tell.send(Event::Notice(Notice::TooManyAsks { to }));
                 }
-                return Vec::new();
+                return None;
             }
-            asked.full = false;
+            if new {
+                // Only a new ask lets a refusal be said again.
+                asked.full = false;
+                asked.raised.push(key.clone());
+            }
             let destination = asked.of.entry(key.clone()).or_insert_with(|| {
                 let id = format!("net-{}", Uuid::new_v4());
                 // Nobody is listening when the process is ending.
@@ -347,7 +374,25 @@ impl Asks {
             () = gone => false,
         };
         drop(waiter);
-        if yes { addresses } else { Vec::new() }
+        yes.then(|| (addresses, Yes(answer)))
+    }
+}
+
+/// A yes that was given, until it is forgotten.
+pub(crate) struct Yes(watch::Receiver<Option<bool>>);
+
+impl Yes {
+    /// Returns when the yes has ended.
+    async fn ended(mut self) {
+        while self.0.changed().await.is_ok() {}
+    }
+}
+
+/// Returns when what opened a connection says it is to end: never for one that nobody was asked about.
+async fn closing(yes: Option<Yes>) {
+    match yes {
+        Some(yes) => yes.ended().await,
+        None => std::future::pending().await,
     }
 }
 
@@ -379,7 +424,11 @@ struct Counts {
 
 /// Where a job connected and how much went each way: never what.
 #[derive(Debug, Default)]
-pub(crate) struct Log(Mutex<BTreeMap<(String, u16), Logged>>);
+pub(crate) struct Log {
+    places: Mutex<BTreeMap<(String, u16), Logged>>,
+    /// That there is no room for another place was said.
+    full: AtomicBool,
+}
 
 #[derive(Debug, Default)]
 struct Logged {
@@ -389,15 +438,19 @@ struct Logged {
 }
 
 impl Log {
-    fn open(&self, host: &str, port: u16) -> Arc<Counts> {
-        let mut log = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+    /// The counts of a destination, and none when there is no room for one more.
+    fn open(&self, host: &str, port: u16) -> Option<Arc<Counts>> {
+        let mut log = self.places.lock().unwrap_or_else(PoisonError::into_inner);
         let key = (named(host), port);
-        log.entry(key).or_default().counts.clone()
+        if log.len() >= PLACES && !log.contains_key(&key) {
+            return None;
+        }
+        Some(log.entry(key).or_default().counts.clone())
     }
 
     /// The destinations that are new, or to or from which more passed, since this was last asked.
     pub(crate) fn take(&self) -> Vec<Traffic> {
-        let mut log = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut log = self.places.lock().unwrap_or_else(PoisonError::into_inner);
         log.iter_mut()
             .filter_map(|((host, port), logged)| {
                 let sent = logged.counts.sent.load(Ordering::Relaxed);
@@ -478,18 +531,34 @@ async fn reach(
     rest: &mut Vec<u8>,
     host: &str,
     port: u16,
-) -> Result<Counted, (&'static str, String)> {
+) -> Result<(Counted, Option<Yes>), (&'static str, String)> {
+    if host.len() > LONGEST_HOST {
+        return Err(("400 Bad Request", "not an address\n".to_owned()));
+    }
     // On record before the name is looked up: a name alone carries what is written in it to whoever answers for it.
     let counts = match gate.rules.of_omp(host) {
-        true => Arc::default(),
+        true => Some(Arc::default()),
         false => gate.log.open(host, port),
     };
+    // What cannot be kept is not looked up either.
+    let Some(counts) = counts else {
+        if !gate.log.full.swap(true, Ordering::Relaxed) {
+            let to = format!("{host}:{port}");
+            let _ = gate
+                .asks
+                .tell
+                .send(Event::Notice(Notice::TooManyPlaces { to }));
+        }
+        return Err(("403 Forbidden", closed_to(host, port)));
+    };
+    let mut yes = None;
     let addresses = match gate.rules.check(host, port).await {
         Verdict::Open(addresses) => addresses,
         Verdict::Ask(found) => {
-            gate.asks
-                .settle(host, port, found, left(client, rest))
-                .await
+            let settled = gate.asks.settle(host, port, found, left(client, rest));
+            let (addresses, given) = settled.await.unzip();
+            yes = given;
+            addresses.unwrap_or_default()
         }
         Verdict::Closed => Vec::new(),
     };
@@ -499,7 +568,7 @@ async fn reach(
     let service = dial(&addresses)
         .await
         .map_err(|_| ("502 Bad Gateway", "nobody answers there\n".to_owned()))?;
-    Ok(Counted { service, counts })
+    Ok((Counted { service, counts }, yes))
 }
 
 /// What the proxy of one session holds.
@@ -696,15 +765,18 @@ async fn answer<S: AsyncRead + AsyncWrite + Unpin + Send>(
         let Some((host, port)) = authority_of(&target, 443) else {
             return refuse(client, "400 Bad Request", "not an address\n").await;
         };
-        let mut service = match reach(gate, client, &mut rest, &host, port).await {
-            Ok(service) => service,
+        let (mut service, yes) = match reach(gate, client, &mut rest, &host, port).await {
+            Ok(reached) => reached,
             Err((status, why)) => return refuse(client, status, &why).await,
         };
         client
             .write_all(b"HTTP/1.1 200 Connection established\r\n\r\n")
             .await?;
         service.write_all(&rest).await?;
-        tokio::io::copy_bidirectional(client, &mut service).await?;
+        tokio::select! {
+            copied = tokio::io::copy_bidirectional(client, &mut service) => { copied?; }
+            () = closing(yes) => {}
+        }
         return Ok(());
     }
 
@@ -720,15 +792,18 @@ async fn answer<S: AsyncRead + AsyncWrite + Unpin + Send>(
     let Some((host, port)) = authority_of(authority, 80) else {
         return refuse(client, "400 Bad Request", "not an address\n").await;
     };
-    let service = match reach(gate, client, &mut rest, &host, port).await {
-        Ok(service) => service,
+    let (service, yes) = match reach(gate, client, &mut rest, &host, port).await {
+        Ok(reached) => reached,
         Err((status, why)) => return refuse(client, status, &why).await,
     };
     let slash = if path.starts_with('/') { "" } else { "/" };
     head.first = format!("{method} {slash}{path} {version}");
     // The address the rules were asked about is the one the service is told.
     hop(&mut head, authority);
-    relay(client, service, head, rest, Scrub::default()).await
+    tokio::select! {
+        relayed = relay(client, service, head, rest, Scrub::default()) => relayed,
+        () = closing(yes) => Ok(()),
+    }
 }
 
 /// A request for the model service of provider `n`, as `<token>/<n><path>`.
@@ -1285,8 +1360,8 @@ mod tests {
         let (asks, host) = (asks.clone(), host.to_owned());
         tokio::spawn(async move {
             let found = at("10.0.0.1");
-            asks.settle(&host, port, found, std::future::pending())
-                .await
+            let settled = asks.settle(&host, port, found, std::future::pending());
+            settled.await.map(|(there, _)| there).unwrap_or_default()
         })
     }
 
@@ -1307,14 +1382,14 @@ mod tests {
                 std::future::pending(),
             )
             .await;
-        assert_eq!(later, at("10.0.0.1"));
+        assert_eq!(later.map(|(there, _)| there), Some(at("10.0.0.1")));
         assert!(asked.try_recv().is_err());
     }
 
     #[tokio::test]
     async fn only_what_waits_is_limited_and_a_refusal_for_it_is_said() {
         let (asks, mut asked) = Asks::new();
-        // Answered ones take no place, however many.
+        // Answered ones take no place.
         for port in 1..=20 {
             let one = waiting(&asks, "near", port);
             asks.decide(&outside(&mut asked).await.id, true);
@@ -1367,6 +1442,105 @@ mod tests {
         let again = waiting(&asks, "near", 1);
         asks.decide(&outside(&mut asked).await.id, false);
         assert!(again.await.unwrap().is_empty());
+    }
+
+    /// A `CONNECT` to `to`, answered with a yes: what stays open of it.
+    async fn tunnel(
+        port: u16,
+        to: u16,
+        asks: &Asks,
+        asked: &mut mpsc::UnboundedReceiver<Event>,
+    ) -> TcpStream {
+        let mut client = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        let proof = STANDARD.encode("vera:tok3n");
+        let connect = format!(
+            "CONNECT 127.0.0.1:{to} HTTP/1.1\r\nproxy-authorization: Basic {proof}\r\n\r\n"
+        );
+        client.write_all(connect.as_bytes()).await.unwrap();
+        asks.decide(&outside(asked).await.id, true);
+        let (answer, _) = head(&mut client, Vec::new()).await.unwrap();
+        assert!(answer.first.contains(" 200 "), "{}", answer.first);
+        client
+    }
+
+    #[tokio::test]
+    async fn what_a_yes_opened_is_closed_when_the_yes_ends() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let to = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                tokio::spawn(async move {
+                    let (mut read, mut write) = stream.split();
+                    let _ = tokio::io::copy(&mut read, &mut write).await;
+                });
+            }
+        });
+        let (port, asks, mut asked, _log, _proxy) = proxy(&["*"]).await;
+        let mut open = tunnel(port, to, &asks, &mut asked).await;
+        let mut echoed = [0; 2];
+        // A turn that ends where only its person writes leaves it, and the computer staying where it is too.
+        asks.over(false);
+        asks.moved();
+        open.write_all(b"hi").await.unwrap();
+        open.read_exact(&mut echoed).await.unwrap();
+        asks.over(true);
+        let after = timeout(Duration::from_secs(5), open.read(&mut echoed)).await;
+        assert!(matches!(after, Ok(Ok(0) | Err(_))), "{after:?}");
+    }
+
+    #[tokio::test]
+    async fn one_destination_is_asked_about_a_few_times_a_turn_and_asks_in_all_too() {
+        let (asks, mut asked) = Asks::new();
+        let dropped = async |port: u16| {
+            let settled = asks.settle("near", port, at("10.0.0.1"), std::future::ready(()));
+            assert!(settled.await.is_none());
+        };
+        for _ in 0..100 {
+            dropped(1).await;
+        }
+        let cards = |asked: &mut mpsc::UnboundedReceiver<Event>| {
+            std::iter::from_fn(|| asked.try_recv().ok())
+                .filter(|e| matches!(e, Event::Outside(_)))
+                .count()
+        };
+        assert_eq!(cards(&mut asked), AGAIN);
+        for port in 2..200 {
+            dropped(port).await;
+        }
+        assert_eq!(cards(&mut asked), RAISED - AGAIN);
+        // A new turn asks again.
+        asks.over(false);
+        dropped(1).await;
+        assert_eq!(cards(&mut asked), 1);
+    }
+
+    #[tokio::test]
+    async fn what_a_job_can_make_the_runner_keep_has_an_end() {
+        let (port, _asks, mut asked, log, _proxy) = proxy(&["example.com"]).await;
+        let proof = STANDARD.encode("vera:tok3n");
+        let tried = async |host: String| {
+            let request =
+                format!("CONNECT {host}:9 HTTP/1.1\r\nproxy-authorization: Basic {proof}\r\n\r\n");
+            ask(port, &request).await
+        };
+        assert!(tried("a".repeat(60_000)).await.starts_with("HTTP/1.1 400"));
+        assert!(log.take().is_empty());
+        for n in 0..PLACES + 20 {
+            assert!(
+                tried(format!("n{n}.test"))
+                    .await
+                    .starts_with("HTTP/1.1 403")
+            );
+        }
+        assert_eq!(log.take().len(), PLACES);
+        // Said once.
+        match asked.try_recv() {
+            Ok(Event::Notice(Notice::TooManyPlaces { to })) => {
+                assert_eq!(to, format!("n{PLACES}.test:9"));
+            }
+            other => panic!("not said: {other:?}"),
+        }
+        assert!(asked.try_recv().is_err());
     }
 
     #[tokio::test]

@@ -373,6 +373,9 @@ fn describe(mut out: &mut impl Write, event: Event, asked: &mut Asked) -> std::i
             if let (Some(branch), Some(commit)) = (returned.branch, returned.commit) {
                 writeln!(out, "commits are on the branch {branch}, up to {commit}")?;
             }
+            if returned.more > 0 {
+                writeln!(out, "and {} more files that may run later", returned.more)?;
+            }
             for later in returned.run_later {
                 let aside = later.aside.map(|to| format!(", moved aside as {to}"));
                 writeln!(

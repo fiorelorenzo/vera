@@ -3,6 +3,7 @@
 
 mod download;
 pub mod join;
+pub(crate) use join::seen_from;
 pub mod machine;
 pub mod omp;
 mod record;

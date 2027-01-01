@@ -343,6 +343,10 @@ pub enum Notice {
     /// Where the job connected since this was last said, the ones it sent most to first: a long list is several of
     /// these. Where nothing went, it only tried. Never what was sent.
     Connected { to: Vec<Traffic> },
+    /// The job tried to reach more places than are kept: what is over is refused.
+    TooManyPlaces { to: String },
+    /// More files that may run later changed than are listed.
+    MoreRunsLater { more: u32 },
     /// Too much already waits for the person to answer: this connection was refused without asking.
     TooManyAsks { to: String },
     /// The commits of the job are on a branch of the person's repository, up to this one.

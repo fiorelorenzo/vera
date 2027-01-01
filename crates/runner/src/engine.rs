@@ -311,14 +311,15 @@ impl Engine {
                 let folder = conversation.folder.clone();
                 let left = tokio::task::spawn_blocking(move || left_behind(&folder)).await;
                 drop(live);
-                let Ok((later, lost)) = left else {
+                let Ok(((later, more), lost)) = left else {
                     return;
                 };
-                if !later.is_empty() {
+                if !later.is_empty() || more > 0 {
                     let returned = Returned {
                         branch: None,
                         commit: None,
                         run_later: later,
+                        more,
                     };
                     engine.tell(&conversation, Event::Returned(returned)).await;
                 }
@@ -1038,7 +1039,7 @@ impl Engine {
                     }
                     None => over = true,
                 },
-                Some(event) = async { asked.as_mut()?.recv().await }, if !over => {
+                Some(event) = async { asked.as_mut()?.recv().await }, if !over && unread.len() < WAITING => {
                     rest_at = Instant::now() + self.0.config.idle;
                     if conversation.current.load(Ordering::SeqCst) == number
                         && let Err(error) = self.keep(&conversation, &event)
@@ -1049,8 +1050,12 @@ impl Engine {
                 }
                 room = self.0.happened.reserve(), if !unread.is_empty() => match room {
                     Ok(room) => {
-                        rest_at = Instant::now() + self.0.config.idle;
                         if let Some(event) = unread.pop_front() {
+                            // What passes on a connection is no work: a command left behind that calls home would
+                            // keep its process, and a yes that lasts as long, for ever.
+                            if !matches!(event, Event::Connected(_)) {
+                                rest_at = Instant::now() + self.0.config.idle;
+                            }
                             room.send(Happened {
                                 person: conversation.person,
                                 conversation: conversation.id,
@@ -1063,6 +1068,7 @@ impl Engine {
                 },
                 () = touched.notified() => rest_at = Instant::now() + self.0.config.idle,
                 _ = tally.tick(), if !over && unread.len() < WAITING => {
+                    place.moved();
                     let to = place.connected();
                     if !to.is_empty() {
                         unread.push_back(Event::Connected(to));

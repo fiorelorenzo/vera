@@ -1343,6 +1343,10 @@ impl Conversation {
 
     /// What the job left for the person to look at.
     fn returned(&mut self, returned: vera_omp::Returned) {
+        if returned.more > 0 {
+            let more = returned.more;
+            self.notice(Notice::MoreRunsLater { more });
+        }
         if let (Some(branch), Some(commit)) = (returned.branch, returned.commit) {
             self.notice(Notice::Committed { branch, commit });
         }
@@ -1590,7 +1594,9 @@ fn clipped(mut notice: Notice) -> Notice {
         Notice::Connected { to } => to
             .iter_mut()
             .for_each(|c| c.host = shortened(&visible(&c.host), LONGEST_SHORT).0),
-        Notice::TooManyAsks { to } => *to = shortened(&visible(to), LONGEST_SHORT).0,
+        Notice::TooManyAsks { to } | Notice::TooManyPlaces { to } => {
+            *to = shortened(&visible(to), LONGEST_SHORT).0;
+        }
         Notice::Unchecked { places } => {
             places.truncate(FILES_A_NOTICE);
             for place in places {
@@ -1606,6 +1612,7 @@ fn clipped(mut notice: Notice) -> Notice {
         | Notice::TooLarge
         | Notice::NoAccount
         | Notice::AskPlan { .. }
+        | Notice::MoreRunsLater { .. }
         | Notice::Unknown => {}
     }
     notice

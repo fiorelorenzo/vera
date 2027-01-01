@@ -63,6 +63,8 @@ pub struct Returned {
     /// What the job changed that the person, their editor or their tools may run later: to look at before the work is
     /// accepted. Every git folder that appeared in a folder worked in place is here, also once it was moved aside.
     pub run_later: Vec<Later>,
+    /// How many more there are than are listed: a job can make as many as it likes.
+    pub more: u32,
 }
 
 /// What a tool wants to reach outside the folder and the addresses of its job.
