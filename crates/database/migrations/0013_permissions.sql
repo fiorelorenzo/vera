@@ -22,7 +22,9 @@ grant execute on function default_mode() to vera_app;
 
 alter table conversation add column mode text not null default 'auto' check (mode in ('auto', 'yolo', 'ask'));
 alter table conversation alter column mode set default default_mode();
-grant update (mode) on conversation to vera_app;
+-- The number of the event that last changed the mode: a looser one chosen without having seen it is not set.
+alter table conversation add column mode_changed bigint not null default 0;
+grant update (mode, mode_changed) on conversation to vera_app;
 
 -- Only its author changes it, and never an agent: a colleague who writes in it does not decide what it may do.
 create function own_mode() returns trigger language plpgsql as $$

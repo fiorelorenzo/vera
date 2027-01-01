@@ -5,24 +5,23 @@
 use super::{Conversation, Engine, Error, locked};
 use crate::{
     Job,
+    journal::Journal,
     link::consent::plain,
-    permission::{self, Context, Facts, LOOK_WITHIN, Look, Verdict, Written},
+    permission::{self, Context, Facts, LOOK_WITHIN, Look, Verdict},
     wall::Place,
 };
 use std::{
-    collections::{HashMap, HashSet, VecDeque},
+    collections::{HashMap, HashSet},
     sync::{Arc, Weak},
     time::Instant,
 };
 use tokio::sync::mpsc::UnboundedSender;
 use vera_omp::{
-    Approval, Decision, EDITING, Event, Gate, Judged, LOOKING, Outside, Permission, Session, Step,
+    Approval, Asked, Decision, EDITING, Event, Gate, Judged, LOOKING, Outside, Permission,
+    Question, Session, Step,
 };
 use vera_protocol::{Grounds, Mode, Permissions};
 
-/// How many texts the agent wrote are kept to be shown with a call that may run them, and how much of each.
-const WRITTEN: usize = 40;
-const LONGEST_WRITTEN: usize = 8 * 1024;
 /// The longest summary of a call in the record, in bytes.
 const SUMMARY: usize = 400;
 
@@ -42,8 +41,8 @@ pub(super) struct Gates {
     asked: HashMap<String, Pending>,
     /// Steps said before omp said them, to be dropped when it does.
     told: HashSet<String>,
-    /// What the agent wrote, newest last.
-    written: VecDeque<Written>,
+    /// What the agent asks the person and has no answer to yet, by the id of its question.
+    questions: HashMap<String, Vec<Asked>>,
 }
 
 impl Gates {
@@ -52,6 +51,21 @@ impl Gates {
         self.allowed.clear();
         self.asked.clear();
         self.told.clear();
+        self.questions.clear();
+    }
+
+    pub(super) fn asks(&mut self, question: &Question) {
+        self.questions
+            .insert(question.id.clone(), question.questions.clone());
+    }
+
+    /// The text of one of the questions of `id`, which has its answer now.
+    pub(super) fn question(&self, id: &str, part: &str) -> String {
+        self.questions
+            .get(id)
+            .and_then(|asked| asked.iter().find(|one| one.id == part))
+            .map(|one| one.text.clone())
+            .unwrap_or_default()
     }
 
     pub(super) fn told(&mut self, call: &str) -> bool {
@@ -61,22 +75,6 @@ impl Gates {
     /// omp waits no more for the answer of a gate.
     pub(super) fn withdrawn(&mut self, id: &str) {
         self.asked.remove(id);
-    }
-
-    fn wrote(&mut self, facts: &Facts) {
-        for mut file in permission::written(facts) {
-            if file.text.len() > LONGEST_WRITTEN {
-                let mut end = LONGEST_WRITTEN;
-                while !file.text.is_char_boundary(end) {
-                    end -= 1;
-                }
-                file.text.truncate(end);
-            }
-            if self.written.len() == WRITTEN {
-                self.written.pop_front();
-            }
-            self.written.push_back(file);
-        }
     }
 }
 
@@ -122,15 +120,28 @@ fn forced(title: &str) -> bool {
     }) || title.contains("\nProvider safety checks:")
 }
 
-/// The command, the path or the address of a call, or else its whole input, shortened: what the record shows.
+/// The command, the path or the address of a call, or else its whole input, shortened: what the record shows. A
+/// command's own variables and the folder it starts in change what it does, and are shown with it.
 fn summary(facts: &Facts) -> String {
     let named = ["command", "path", "url", "code", "query"]
         .iter()
         .find_map(|name| facts.input[name].as_str());
-    let text = match named {
+    let mut text = match named {
         Some(text) => plain(text),
         None => plain(&facts.input.to_string()),
     };
+    if named.is_some() {
+        if let Some(cwd) = facts.input["cwd"]
+            .as_str()
+            .filter(|c| !matches!(*c, "" | "."))
+        {
+            text.push_str(&format!(" (in {})", plain(cwd)));
+        }
+        if let Some(env) = facts.input["env"].as_object().filter(|e| !e.is_empty()) {
+            let env = serde_json::Value::Object(env.clone());
+            text.push_str(&format!(" (with {})", plain(&env.to_string())));
+        }
+    }
     if text.len() <= SUMMARY {
         return text;
     }
@@ -139,6 +150,13 @@ fn summary(facts: &Facts) -> String {
         end -= 1;
     }
     format!("{}…", &text[..end])
+}
+
+/// Keeps what a call that runs puts into files.
+fn wrote(journal: &mut Journal, facts: &Facts) {
+    for file in permission::written(facts) {
+        permission::remember(&mut journal.written, file);
+    }
 }
 
 impl Engine {
@@ -217,8 +235,23 @@ impl Engine {
                 verdict: Some(Verdict::by_rule(Grounds::Yolo)),
             },
             Mode::Auto => {
-                self.auto(conversation, place, job, facts, permissions)
-                    .await
+                let ruling = self
+                    .auto(conversation, place, job, facts, permissions)
+                    .await;
+                // A look takes seconds: whoever chose meanwhile to be asked is asked of this call too.
+                match (self.permissions(conversation, place.walled).mode, ruling) {
+                    (Mode::Ask, Ruling::Go { verdict, .. }) => match facts.helper {
+                        true => Ruling::Deny,
+                        false => match facts.away.is_empty() {
+                            false => Ruling::Outside,
+                            true => Ruling::Ask(Verdict {
+                                asked: true,
+                                ..verdict.unwrap_or_else(|| Verdict::by_rule(Grounds::YourRule))
+                            }),
+                        },
+                    },
+                    (_, ruling) => ruling,
+                }
             }
         }
     }
@@ -243,27 +276,33 @@ impl Engine {
             };
         }
         let print = permission::print(facts);
-        let (person, refused, waiting) = {
+        let (person, refused, refusals, written, waiting) = {
             let journal = locked(&conversation.journal);
             let waiting = journal
                 .asking
                 .iter()
                 .find(|(asked, _)| *asked == print)
                 .map(|(_, why)| why.clone());
-            let person: Vec<String> = journal.person.iter().cloned().collect();
-            (person, journal.refused.contains(&print), waiting)
+            let person: Vec<_> = journal.person.iter().cloned().collect();
+            let refused = journal.refused.iter().any(|(one, _)| *one == print);
+            let refusals: Vec<String> = journal
+                .refused
+                .iter()
+                .map(|(_, shown)| shown.clone())
+                .collect();
+            (person, refused, refusals, journal.written.clone(), waiting)
         };
         // Asked before a restart and not answered: asked again, never decided anew.
         if let Some(why) = waiting {
             return Ruling::Ask(Verdict::by_rule(why));
         }
-        let written = locked(&conversation.gates).written.clone();
         let context = Context {
             person: &person,
             written: &written,
             folder: &place.folder,
             branch: place.branch.as_deref(),
             refused,
+            refusals: &refusals,
         };
         let token = self.token(conversation.id).now();
         let look = job.models.as_deref().map(|listing| Look {
@@ -274,7 +313,19 @@ impl Engine {
             fallback: job.model.as_deref(),
             within: LOOK_WITHIN,
         });
-        let verdict = permission::auto(facts, &context, look).await;
+        let mut verdict = permission::auto(facts, &context, look).await;
+        // With no repository behind the folder, what an edit replaces is nowhere else unless it is kept first.
+        if !verdict.asked
+            && place.branch.is_none()
+            && EDITING.contains(&facts.tool.as_str())
+            && !permission::keep(
+                &conversation.folder.join("before"),
+                &place.folder,
+                &facts.writes,
+            )
+        {
+            verdict = Verdict::by_rule(Grounds::Unkept);
+        }
         match verdict.asked {
             true => Ruling::Ask(verdict),
             false => Ruling::Go {
@@ -318,7 +369,9 @@ impl Engine {
                 if let Some(by) = by {
                     gates.allowed.insert(facts.call.clone(), by);
                 }
-                gates.wrote(&facts);
+                if let Err(error) = self.record(conversation, |j| wrote(j, &facts)) {
+                    said.push(super::failed(Error::Data(error).to_string()));
+                }
                 said.extend(verdict.map(judged));
                 session.pass(&id, true)
             }
@@ -405,13 +458,15 @@ impl Engine {
         };
         let allowed = decision != Decision::Deny;
         let print = permission::print(&facts);
-        self.record(conversation, |j| j.answered(&print, allowed))?;
-        if allowed {
-            let mut gates = locked(&conversation.gates);
-            if approves {
-                gates.allowed.insert(facts.call.clone(), By::Person);
+        self.record(conversation, |j| {
+            j.answered(&print, &summary(&facts), allowed);
+            if allowed {
+                wrote(j, &facts);
             }
-            gates.wrote(&facts);
+        })?;
+        if allowed && approves {
+            let mut gates = locked(&conversation.gates);
+            gates.allowed.insert(facts.call.clone(), By::Person);
         }
         session.pass(id, allowed)?;
         // omp says nothing of the end of a helper's call.

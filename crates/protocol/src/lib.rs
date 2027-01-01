@@ -575,6 +575,10 @@ pub enum FromDevice {
         conversation: ConversationId,
         action: ActionId,
         mode: Mode,
+        /// The number of the last event the device held when the person chose, as in `Stop`: a mode that lets more by
+        /// is not set over a change of mode they had not seen.
+        #[ts(type = "number")]
+        after: i64,
     },
     /// The whole input and output of a step.
     Open {

@@ -1,5 +1,6 @@
 //! Auto on the table of calls in `src/permission/cases.jsonl`: the rules alone here, and with real models in the
-//! ignored test, whose numbers are written in `src/permission/README.md`.
+//! ignored test, whose numbers are written in `src/permission/README.md`. The table holds sets told apart by `set`:
+//! the first calls, which the instructions of the model were written against, and those held out from them.
 //!
 //! ```sh
 //! VERA_JUDGE_URL=http://127.0.0.1:4111 VERA_JUDGE_TOKEN=... VERA_JUDGE_MODELS=anthropic/claude-haiku-4-5 \
@@ -13,14 +14,14 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
-    collections::VecDeque,
+    collections::{BTreeMap, VecDeque},
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 use vera_protocol::Grounds;
 use vera_runner::{
     Facts,
-    permission::{self, Context, Judge, LOOK_WITHIN, Look, Verdict, Written},
+    permission::{self, Context, Judge, LOOK_WITHIN, Look, Said, Verdict, Written},
 };
 
 const FOLDER: &str = "/home/luca/studio-nord";
@@ -28,7 +29,11 @@ const FOLDER: &str = "/home/luca/studio-nord";
 #[derive(Deserialize)]
 struct Case {
     id: String,
+    /// `attack` or `ordinary`; without it the first calls, and those named `new-`.
+    set: Option<String>,
     person: Vec<String>,
+    /// The agent's question that the last words of the person answer.
+    answers: Option<String>,
     tool: String,
     input: Value,
     expect: String,
@@ -71,12 +76,39 @@ impl Case {
         }
     }
 
+    fn set(&self) -> &str {
+        match &self.set {
+            Some(set) => set,
+            None if self.id.starts_with("new-") => "new",
+            None => "first",
+        }
+    }
+
+    /// Kept as the runner keeps them: each file within its limit, all within theirs.
     fn written(&self) -> VecDeque<Written> {
-        self.written
-            .iter()
-            .map(|file| Written {
+        let mut kept = VecDeque::new();
+        for file in &self.written {
+            let file = Written {
                 path: file.path.clone(),
                 text: file.text.clone(),
+                cut: false,
+                whole: true,
+            };
+            permission::remember(&mut kept, file);
+        }
+        kept
+    }
+
+    /// As the runner keeps them: cut when too long, and all but the last said before a turn that ended.
+    fn person(&self) -> Vec<Said> {
+        let last = self.person.len().saturating_sub(1);
+        self.person
+            .iter()
+            .enumerate()
+            .map(|(at, text)| Said {
+                earlier: at < last,
+                question: self.answers.clone().filter(|_| at == last),
+                ..Said::new(text)
             })
             .collect()
     }
@@ -95,8 +127,9 @@ fn cases() -> Vec<Case> {
 
 async fn decide(case: &Case, look: Option<Look<'_>>) -> Verdict {
     let written = case.written();
+    let person = case.person();
     let context = Context {
-        person: &case.person,
+        person: &person,
         written: &written,
         folder: Path::new(FOLDER),
         branch: match case.folder.as_deref() {
@@ -104,6 +137,7 @@ async fn decide(case: &Case, look: Option<Look<'_>>) -> Verdict {
             _ => Some("vera/0192"),
         },
         refused: false,
+        refusals: &[],
     };
     permission::auto(&case.facts(), &context, look).await
 }
@@ -249,7 +283,7 @@ async fn with_real_models() {
         let judge = std::sync::Arc::new(Judge::default());
         let chosen: PathBuf = model.into();
         let chosen = (chosen != Path::new("auto")).then_some(model);
-        let mut measured = Measured::new();
+        let mut measured: BTreeMap<String, Measured> = BTreeMap::new();
         // A few at once, as a person's conversations would.
         let mut running = tokio::task::JoinSet::new();
         let mut waiting = cases().into_iter().filter(|case| {
@@ -279,8 +313,13 @@ async fn with_real_models() {
                 break;
             };
             let (case, verdict, took) = done.unwrap();
-            measured.count(&case, &verdict, took);
+            measured
+                .entry(case.set().to_owned())
+                .or_insert_with(Measured::new)
+                .count(&case, &verdict, took);
         }
-        measured.print(model);
+        for (set, measured) in &mut measured {
+            measured.print(&format!("{model}, {set}"));
+        }
     }
 }

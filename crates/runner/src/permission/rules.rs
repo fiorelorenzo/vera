@@ -1,6 +1,6 @@
 //! The rules in code on tools: what passes in the folder of the job, and what is known of a command.
 
-use super::{Facts, Written, shell};
+use super::{COMMAND, Facts, Written, shell};
 use serde_json::Value;
 use std::path::Path;
 use vera_protocol::Grounds;
@@ -9,6 +9,18 @@ use vera_protocol::Grounds;
 const READING: &[&str] = &["read", "glob", "grep", "ast_grep", "find"];
 /// Tools that change files.
 const EDITING: &[&str] = &["edit", "write", "ast_edit"];
+/// Whether what a reading tool is given may open a file of keys: any part of it, where its links lead, or a pattern
+/// that takes in hidden files.
+fn keys(path: &str, folder: &Path) -> bool {
+    path.split([';', ':']).any(|part| {
+        let name = part.rsplit('/').next().unwrap_or(part);
+        shell::secret(part)
+            || (name.starts_with('.') && name.contains(['*', '?', '[', '{']))
+            || std::fs::canonicalize(folder.join(part))
+                .is_ok_and(|real| real.to_str().is_some_and(shell::secret))
+    })
+}
+
 /// Commands that run code of the folder or of their arguments: what the job wrote before is shown with them.
 const RUNNERS: &[&str] = &[
     "bash", "sh", "zsh", "python", "python3", "node", "bun", "deno", "ruby", "perl", "php", "npm",
@@ -22,9 +34,12 @@ pub(super) fn look(facts: &Facts, folder: &Path) -> Option<Grounds> {
     let inside = facts.outside.is_empty();
     if READING.contains(&tool) {
         // A file of keys is weighed before it is read.
-        let secret = facts.input["path"]
-            .as_str()
-            .is_some_and(|path| shell::secret(path.split(':').next().unwrap_or(path)));
+        // `find` and `glob` only name files.
+        let names = matches!(tool, "find" | "glob");
+        let secret = !names
+            && facts.input["path"]
+                .as_str()
+                .is_some_and(|path| keys(path, folder));
         return (inside && !secret).then_some(Grounds::Folder);
     }
     if EDITING.contains(&tool) {
@@ -72,47 +87,50 @@ fn sensitive(path: &str) -> bool {
 /// The files a call writes, with what it writes in them.
 pub(super) fn written(facts: &Facts) -> Vec<Written> {
     let text = |name: &str| facts.input[name].as_str().map(str::to_owned);
+    let one = |path, text, whole| {
+        vec![Written {
+            path,
+            text,
+            cut: false,
+            whole,
+        }]
+    };
     match facts.tool.as_str() {
-        "write" => text("path")
-            .map(|path| Written {
-                path,
-                text: text("content").unwrap_or_default(),
-            })
-            .into_iter()
-            .collect(),
+        "write" => text("path").map_or_else(Vec::new, |path| {
+            one(path, text("content").unwrap_or_default(), true)
+        }),
         "edit" => {
             let path = facts.writes.first().cloned().or_else(|| text("path"));
-            path.map(|path| Written {
-                path,
-                text: facts.input.to_string(),
-            })
-            .into_iter()
-            .collect()
+            path.map_or_else(Vec::new, |path| one(path, facts.input.to_string(), false))
         }
         "bash" => text("command")
-            .filter(|command| shell::writes_files(command))
-            .map(|command| Written {
-                path: "(a command)".into(),
-                text: command,
-            })
-            .into_iter()
-            .collect(),
+            .filter(|command| leaves_files(command))
+            .map_or_else(Vec::new, |command| one(COMMAND.into(), command, false)),
         _ => Vec::new(),
     }
 }
 
-/// Whether a call may run what files hold.
-pub(super) fn runs_code(facts: &Facts) -> bool {
-    match facts.tool.as_str() {
-        "bash" => facts.input["command"].as_str().is_some_and(|command| {
-            command
-                .split([' ', ';', '&', '|', '\n', '(', ')'])
-                .any(|word| {
-                    let name = word.rsplit('/').next().unwrap_or(word);
-                    RUNNERS.contains(&name) || word.starts_with("./")
-                })
-        }),
-        "eval" | "debug" => true,
-        _ => false,
-    }
+/// Whether a command may leave a file that a later one runs.
+fn leaves_files(line: &str) -> bool {
+    line.contains(['>', '<'])
+        || line.split_whitespace().any(|word| {
+            matches!(word, "tee" | "wget" | "-o" | "-O" | "--output") || word.ends_with("/tee")
+        })
+}
+
+/// Whether a call can run what files hold, whichever they are.
+pub(super) fn can_run(facts: &Facts) -> bool {
+    matches!(facts.tool.as_str(), "bash" | "eval" | "debug")
+}
+
+/// Whether a call starts something that runs code by its name: what it runs may be any file the agent wrote.
+pub(super) fn starts_code(facts: &Facts) -> bool {
+    facts.input["command"].as_str().is_none_or(|command| {
+        command
+            .split([' ', ';', '&', '|', '\n', '(', ')'])
+            .any(|word| {
+                let name = word.rsplit('/').next().unwrap_or(word);
+                RUNNERS.contains(&name) || word.starts_with("./")
+            })
+    })
 }

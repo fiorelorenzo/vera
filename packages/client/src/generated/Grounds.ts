@@ -4,4 +4,4 @@ import type { Leaving } from "./Leaving";
 /**
  * Why a call went on, or why the person is asked about it.
  */
-export type Grounds = { "by": "folder" } | { "by": "harmless" } | { "by": "leaves", kind: Leaving, } | { "by": "model", why: string, } | { "by": "no_model" } | { "by": "slow" } | { "by": "broken" } | { "by": "too_long" } | { "by": "said_no" } | { "by": "your_rule" } | { "by": "yolo" };
+export type Grounds = { "by": "folder" } | { "by": "harmless" } | { "by": "leaves", kind: Leaving, } | { "by": "model", why: string, } | { "by": "no_model" } | { "by": "slow" } | { "by": "broken" } | { "by": "too_long" } | { "by": "unkept" } | { "by": "said_no" } | { "by": "your_rule" } | { "by": "yolo" };

@@ -324,10 +324,12 @@ impl Device {
     /// Changes the mode of a conversation, from the next call of its agent.
     pub async fn set_mode(&self, conversation: ConversationId, mode: Mode) -> Result<(), Error> {
         self.act(conversation, move |conversation, action| {
+            // The engine puts in the last event it holds when the person chose.
             FromDevice::SetMode {
                 conversation,
                 action,
                 mode,
+                after: 0,
             }
         })
         .await

@@ -843,8 +843,11 @@ async fn act(db: &Database, session: Session, request: FromDevice) -> Result<(),
         } => db.stop_running(me, conversation, action, &running).await,
         // Asked again it changes nothing, so nothing is kept of the action.
         FromDevice::SetMode {
-            conversation, mode, ..
-        } => db.set_mode(me, conversation, mode).await,
+            conversation,
+            action,
+            mode,
+            after,
+        } => db.set_mode(me, conversation, action, mode, after).await,
         // Only actions come here.
         _ => Ok(()),
     }

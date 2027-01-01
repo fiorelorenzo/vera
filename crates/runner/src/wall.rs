@@ -157,6 +157,21 @@ pub(crate) struct Ground {
     prefix: String,
 }
 
+/// What git is told in a job, above what the files of a repository say, so that looking at one runs nothing of it: no
+/// hooks, no watcher of files, no pager, no signature to check, and no bare repository found by walking into a folder.
+const QUIET_GIT: [(&str, &str); 10] = [
+    ("GIT_CONFIG_COUNT", "4"),
+    ("GIT_CONFIG_KEY_0", "safe.bareRepository"),
+    ("GIT_CONFIG_VALUE_0", "explicit"),
+    ("GIT_CONFIG_KEY_1", "core.hooksPath"),
+    ("GIT_CONFIG_VALUE_1", "/dev/null"),
+    ("GIT_CONFIG_KEY_2", "core.fsmonitor"),
+    ("GIT_CONFIG_VALUE_2", "false"),
+    ("GIT_CONFIG_KEY_3", "log.showSignature"),
+    ("GIT_CONFIG_VALUE_3", "false"),
+    ("GIT_PAGER", "cat"),
+];
+
 /// The folders and the wall of one process of omp: they go when dropped, after it.
 pub(crate) struct Place {
     pub home: PathBuf,
@@ -822,6 +837,8 @@ impl Ground {
             #[cfg(target_os = "linux")]
             env.push((linux::TOKEN, token.clone().into()));
         }
+
+        env.extend(QUIET_GIT.map(|(name, value)| (name, value.into())));
 
         env.extend(
             self.identity

@@ -3,9 +3,9 @@ use sqlx::{AssertSqlSafe, ConnectOptions};
 use vera_database::{Database, Error};
 use vera_domain::access::Limit;
 use vera_protocol::{
-    AccountId, AgentId, Author, Colour, ConversationId, DeviceKind, Ending, Eyes, LONGEST_MESSAGE,
-    LONGEST_TITLE, Look, Mark, MessageId, Piece, Reach, Refusal, Role, Shape, SpaceId, What,
-    Without,
+    AccountId, ActionId, AgentId, Author, Colour, ConversationId, DeviceKind, Ending, Eyes,
+    LONGEST_MESSAGE, LONGEST_TITLE, Look, Mark, MessageId, Mode, Piece, Reach, Refusal, Role,
+    Shape, SpaceId, What, Without,
 };
 
 struct Team {
@@ -518,6 +518,52 @@ async fn the_tables_refuse_what_the_program_forgets() {
             .map_err(Error::from);
         assert!(matches!(answer, Err(Error::Refused)), "{table}");
     }
+    t.end().await;
+}
+
+#[tokio::test]
+async fn yolo_does_not_come_back_by_itself() {
+    let t = Fresh::new().await;
+    let s = team(&t.db).await;
+    let look = Look {
+        colour: Colour::Coral,
+        shape: Shape::Circle,
+        mark: Mark::Eyes(Eyes::Two),
+    };
+    let agent = t.db.add_agent(s.luca, "Elia", &look, None).await.unwrap();
+    let chat = ConversationId::new();
+    t.db.start_with(s.luca, chat, s.space, "Catalogo", Reach::Space, Some(agent))
+        .await
+        .unwrap();
+    // Read past the rules of the database, as its owner.
+    let read = async |query: &'static str| {
+        let mut direct = t.place.connect().await.unwrap();
+        sqlx::query_scalar::<_, String>(query)
+            .bind(chat.0)
+            .fetch_one(&mut direct)
+            .await
+            .unwrap()
+    };
+    let mode = async || read("select mode from conversation where id = $1").await;
+    let set = async |action, new, after| {
+        t.db.set_mode(s.luca, chat, action, new, after)
+            .await
+            .unwrap();
+    };
+    let yolo = ActionId::new();
+    set(yolo, Mode::Yolo, 0).await;
+    assert_eq!(mode().await, "yolo");
+    set(ActionId::new(), Mode::Ask, 0).await;
+    // Sent again because its answer was lost.
+    set(yolo, Mode::Yolo, 0).await;
+    assert_eq!(mode().await, "ask");
+    // Chosen on a device that had not seen the ask: it loosens nothing.
+    set(ActionId::new(), Mode::Auto, 1).await;
+    assert_eq!(mode().await, "ask");
+    let seen = read("select last::text from conversation where id = $1").await;
+    let seen: i64 = seen.parse().unwrap();
+    set(ActionId::new(), Mode::Yolo, seen).await;
+    assert_eq!(mode().await, "yolo");
     t.end().await;
 }
 

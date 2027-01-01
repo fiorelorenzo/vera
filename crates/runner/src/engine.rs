@@ -686,6 +686,7 @@ impl Engine {
             // What the agent had not read is dropped with the work, also when omp did not say it was waiting. What
             // it read is in what omp saved.
             j.drop_words(saved.as_deref());
+            j.turned();
             if live.is_none() {
                 j.notes.clear();
             }
@@ -717,9 +718,17 @@ impl Engine {
     ) -> Result<(), Error> {
         if let Some((found, session)) = self.live(person, conversation).await? {
             // The words the person typed in an answer are theirs too; an option they chose is the agent's words.
-            let typed: Vec<&str> = answers.iter().filter_map(|a| a.other.as_deref()).collect();
+            let typed: Vec<(String, &str)> = {
+                let gates = locked(&found.gates);
+                answers
+                    .iter()
+                    .filter_map(|a| Some((gates.question(id, &a.id), a.other.as_deref()?)))
+                    .collect()
+            };
             if !typed.is_empty() {
-                self.record(&found, |j| typed.iter().for_each(|text| j.wrote(text)))?;
+                self.record(&found, |j| {
+                    typed.iter().for_each(|(asked, text)| j.typed(asked, text));
+                })?;
             }
             session.answer(id, answers)?;
         }
@@ -1100,6 +1109,9 @@ impl Engine {
     fn keep(&self, conversation: &Conversation, event: &Event) -> io::Result<()> {
         // A process that is being closed says its turn is over: for the journal it was cut off.
         let closing = self.0.closed.load(Ordering::SeqCst);
+        if let Event::Question(question) = event {
+            locked(&conversation.gates).asks(question);
+        }
         self.record(conversation, |j| match event {
             Event::Heard(text) => j.heard(text),
             Event::Working => j.working = true,
@@ -1112,6 +1124,7 @@ impl Engine {
             Event::Permission(_) | Event::Question(_) | Event::Outside(_) => j.waiting = true,
             Event::Stepped { .. } if !closing => j.waiting = false,
             Event::Settled(_) if !closing => {
+                j.turned();
                 j.asking.clear();
                 j.working = false;
                 j.helpers.clear();
@@ -1190,6 +1203,7 @@ impl Engine {
         let cleared = self.record(&conversation, |j| {
             j.working = false;
             j.drop_words(saved.as_deref());
+            j.turned();
             j.notes.clear();
             j.helpers.clear();
             j.lost = 0;

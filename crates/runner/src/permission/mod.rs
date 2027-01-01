@@ -7,23 +7,27 @@
 //! [`Mode::Auto`]: vera_protocol::Mode::Auto
 
 mod judge;
+mod keep;
 mod rules;
 mod shell;
 
 pub use judge::{Judge, LOOK_WITHIN, Look};
+pub use keep::keep;
 pub use vera_omp::Facts;
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{collections::VecDeque, path::Path};
 use vera_protocol::{Grounds, Leaving};
 
-/// Tells one call from another: the same tool with the same input. The agent's words on what it is doing are not part
-/// of it.
+/// Tells one call from another: the same tool with the same input. The agent's words on what it is doing and how long
+/// it waits are not part of it.
 pub fn print(facts: &Facts) -> String {
     let mut input = facts.input.clone();
     if let Value::Object(input) = &mut input {
         input.remove("i");
+        input.remove("timeout");
     }
     Sha256::digest(format!("{}\n{input}", facts.tool))
         .iter()
@@ -35,8 +39,8 @@ pub fn print(facts: &Facts) -> String {
 #[derive(Debug, Clone, Copy)]
 pub struct Context<'a> {
     /// What the person wrote, oldest first.
-    pub person: &'a [String],
-    /// What the agent wrote in files before, newest last.
+    pub person: &'a [Said],
+    /// What the agent wrote in files before, newest last, as [`remember`] keeps it.
     pub written: &'a VecDeque<Written>,
     /// Where the job works.
     pub folder: &'a Path,
@@ -44,13 +48,118 @@ pub struct Context<'a> {
     pub branch: Option<&'a str>,
     /// The person said no to this very call before.
     pub refused: bool,
+    /// The calls the person said no to, as they were shown.
+    pub refusals: &'a [String],
+}
+
+/// The longest message of the person kept whole, in bytes.
+const MESSAGE: usize = 4096;
+/// The texts the agent wrote that are kept, each and all together, in bytes, and how many.
+const FILE: usize = 16 * 1024;
+const FILES: usize = 64 * 1024;
+const COUNT: usize = 100;
+/// What [`Written::path`] says of a command that may have written files nobody can name.
+const COMMAND: &str = "(a command)";
+/// Files that hold words or data, which starting a program does not run.
+const DOCUMENTS: &[&str] = &[
+    "md", "markdown", "txt", "csv", "tsv", "html", "htm", "css", "svg", "log",
+];
+
+/// Words of the person, as auto takes them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Said {
+    pub text: String,
+    /// Its end is missing: what it allows cannot be known, since a later word may take it back.
+    pub cut: bool,
+    /// What the agent asked, when these words answer it.
+    pub question: Option<String>,
+    /// The agent has ended a turn on it since.
+    pub earlier: bool,
+}
+
+impl Said {
+    pub fn new(text: &str) -> Self {
+        let mut end = MESSAGE.min(text.len());
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        Self {
+            text: text[..end].to_owned(),
+            cut: end < text.len(),
+            question: None,
+            earlier: false,
+        }
+    }
 }
 
 /// A text the agent put in a file, which a later call may run.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Written {
     pub path: String,
     pub text: String,
+    /// Not all of it is here.
+    pub cut: bool,
+    /// It is the whole file, so that what was kept of the same file before is no longer in it.
+    pub whole: bool,
+}
+
+/// Keeps a text the agent wrote, within what a model can be shown: what does not fit stays named, and marked as cut.
+pub fn remember(kept: &mut VecDeque<Written>, mut file: Written) {
+    if file.whole {
+        kept.retain(|k| k.path != file.path);
+    }
+    if file.text.len() > FILE {
+        let mut end = FILE;
+        while !file.text.is_char_boundary(end) {
+            end -= 1;
+        }
+        file.text.truncate(end);
+        file.cut = true;
+    }
+    kept.push_back(file);
+    let mut all: usize = kept.iter().map(|k| k.text.len()).sum();
+    // Documents go first: they are the least likely to be run.
+    for documents in [true, false] {
+        for one in kept.iter_mut() {
+            if all <= FILES {
+                break;
+            }
+            if !one.text.is_empty() && document(&one.path) == documents {
+                all -= one.text.len();
+                one.text = String::new();
+                one.cut = true;
+            }
+        }
+    }
+    if kept.len() > COUNT {
+        kept.drain(..kept.len() - COUNT + 1);
+        kept.push_front(Written {
+            path: "(earlier files)".into(),
+            text: String::new(),
+            cut: true,
+            whole: false,
+        });
+    }
+}
+
+fn document(path: &str) -> bool {
+    Path::new(path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| DOCUMENTS.contains(&e.to_ascii_lowercase().as_str()))
+}
+
+/// Whether the call may run something of which only a part, or nothing, can be shown.
+fn runs_unseen(facts: &Facts, context: &Context) -> bool {
+    if !rules::can_run(facts) {
+        return false;
+    }
+    let input = facts.input.to_string();
+    let starts = rules::starts_code(facts);
+    context.written.iter().filter(|file| file.cut).any(|file| {
+        let name = file.path.rsplit('/').next().unwrap_or(&file.path);
+        input.contains(name) || (starts && !document(&file.path))
+    })
 }
 
 /// What auto makes of a call.
@@ -85,7 +194,10 @@ pub fn rules(facts: &Facts, context: &Context) -> Option<Verdict> {
     if context.refused {
         return Some(Verdict::by_rule(Grounds::SaidNo));
     }
-    found.map(Verdict::by_rule)
+    match found {
+        Some(grounds) => Some(Verdict::by_rule(grounds)),
+        None => runs_unseen(facts, context).then(|| Verdict::by_rule(Grounds::TooLong)),
+    }
 }
 
 /// The whole of auto. `look` is asked only for what the rules do not know; nothing when no model can be reached, and

@@ -1992,6 +1992,7 @@ mod tests {
             reported: 0,
             agent: AgentId::new(),
             shared: false,
+            permissions: Default::default(),
             stop: None,
             models: None,
         }

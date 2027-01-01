@@ -1,7 +1,10 @@
 //! What the runner has to remember of a conversation to go on after it is stopped: what omp saved says what was said,
 //! not what was still to happen. Whatever somebody said is written here first, and stays until what omp saved holds it.
 
-use crate::Job;
+use crate::{
+    Job,
+    permission::{Said, Written},
+};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeSet, VecDeque},
@@ -14,9 +17,8 @@ use vera_protocol::Grounds;
 
 /// How many ids of words are remembered, to take the same words once.
 const REMEMBERED: usize = 1000;
-/// How many of the person's messages are kept for [`crate::permission`], and how much of each in bytes.
-const WRITTEN: usize = 50;
-const LONGEST_WRITTEN: usize = 4096;
+/// How many of the person's messages are kept for [`crate::permission`].
+const WORDS: usize = 50;
 /// How many calls the person was asked about are remembered.
 const CALLS: usize = 100;
 
@@ -51,13 +53,16 @@ pub(crate) struct Journal {
     /// What the person wrote, the latest last: their words as auto takes them, from here and never from what the job
     /// saved, which it can write.
     #[serde(default)]
-    pub person: VecDeque<String>,
-    /// The calls, by their print, the person said no to.
+    pub person: VecDeque<Said>,
+    /// The calls the person said no to: their print, and what was shown of them.
     #[serde(default)]
-    pub refused: VecDeque<String>,
+    pub refused: VecDeque<(String, String)>,
     /// The calls asked of the person and not answered yet, with why.
     #[serde(default)]
     pub asking: VecDeque<(String, Grounds)>,
+    /// What the agent wrote in files, as [`permission::remember`] keeps it: a later call may run it.
+    #[serde(default)]
+    pub written: VecDeque<Written>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -89,24 +94,47 @@ impl Journal {
             person: VecDeque::new(),
             refused: VecDeque::new(),
             asking: VecDeque::new(),
+            written: VecDeque::new(),
         }
     }
 
     /// Words of the person, as auto takes them.
     pub(crate) fn wrote(&mut self, text: &str) {
-        let mut end = LONGEST_WRITTEN.min(text.len());
-        while !text.is_char_boundary(end) {
-            end -= 1;
-        }
-        if self.person.len() == WRITTEN {
+        self.keep_words(Said::new(text));
+    }
+
+    /// What the person typed to a question of the agent, kept with the question: alone it may read as an order.
+    pub(crate) fn typed(&mut self, question: &str, text: &str) {
+        let question = Said::new(question).text;
+        self.keep_words(Said {
+            question: Some(question),
+            ..Said::new(text)
+        });
+    }
+
+    fn keep_words(&mut self, said: Said) {
+        if self.person.len() == WORDS {
             self.person.pop_front();
         }
-        self.person.push_back(text[..end].to_owned());
+        self.person.push_back(said);
+    }
+
+    /// A turn ended: the words the agent had taken in were for work that is over. Those still to be read are not.
+    pub(crate) fn turned(&mut self) {
+        let waiting: Vec<&str> = self
+            .pending
+            .iter()
+            .filter(|w| !w.heard)
+            .map(|w| w.text.as_str())
+            .collect();
+        for said in &mut self.person {
+            said.earlier |= !waiting.iter().any(|text| text.starts_with(&said.text));
+        }
     }
 
     /// Words that were never read are not the person's words to auto.
     fn unwrote(&mut self, text: &str) {
-        let said = |kept: &String| text.starts_with(kept.as_str());
+        let said = |kept: &Said| kept.question.is_none() && text.starts_with(&kept.text);
         if let Some(at) = self.person.iter().rposition(said) {
             self.person.remove(at);
         }
@@ -119,14 +147,14 @@ impl Journal {
         self.asking.push_back((print, why));
     }
 
-    pub(crate) fn answered(&mut self, print: &str, allowed: bool) {
+    pub(crate) fn answered(&mut self, print: &str, shown: &str, allowed: bool) {
         self.asking.retain(|(asked, _)| asked != print);
-        self.refused.retain(|refused| refused != print);
+        self.refused.retain(|(refused, _)| refused != print);
         if !allowed {
             if self.refused.len() == CALLS {
                 self.refused.pop_front();
             }
-            self.refused.push_back(print.to_owned());
+            self.refused.push_back((print.to_owned(), shown.to_owned()));
         }
     }
 

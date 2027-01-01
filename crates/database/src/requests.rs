@@ -29,7 +29,7 @@ struct Words {
 
 impl Database {
     /// The conversation held, for something its person asks of the agent. Nothing when they asked it before.
-    async fn acting(
+    pub(crate) async fn acting(
         &self,
         me: AccountId,
         conversation: ConversationId,

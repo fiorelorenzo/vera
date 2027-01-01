@@ -378,8 +378,10 @@ pub enum Grounds {
     Slow,
     /// What the model answered could not be read.
     Broken,
-    /// The call is too long to be looked at whole.
+    /// The call, or what it may run, is too long to be looked at whole.
     TooLong,
+    /// It changes a file with no repository behind it, and a copy of it cannot be kept first.
+    Unkept,
     /// The person said no to this very call before.
     SaidNo,
     /// The person's own settings ask for it.

@@ -202,7 +202,8 @@ async fn auto_lets_ordinary_calls_through_and_asks_the_rest() {
     engine.permit(conversation, auto());
     let calls = [
         ("write", json!({ "path": "notes.txt", "content": "ciao" })),
-        bash("ls && cat notes.txt"),
+        bash("cat notes.txt"),
+        ("write", json!({ "path": "keep.txt", "content": "changed" })),
         bash("sh -c 'echo let-it > checked.txt'"),
         bash("rm keep.txt"),
         bash("npm publish let-it"),
@@ -241,11 +242,21 @@ async fn auto_lets_ordinary_calls_through_and_asks_the_rest() {
         .into_iter()
         .map(|j| (j.asked, j.grounds))
         .collect();
-    assert_eq!(record.len(), 7, "{record:?}");
+    assert_eq!(record.len(), 8, "{record:?}");
     assert_eq!(record[0], (false, Grounds::Folder));
     assert_eq!(record[1], (false, Grounds::Harmless));
+    assert_eq!(record[2], (false, Grounds::Folder));
+    // No repository holds the folder: what the edit replaced is kept first.
+    let kept = world
+        .data
+        .join("people")
+        .join(person.0.to_string())
+        .join("conversations")
+        .join(conversation.0.to_string())
+        .join("before/keep.txt");
+    assert_eq!(std::fs::read_to_string(kept).unwrap(), "mine");
     assert_eq!(
-        record[2],
+        record[3],
         (
             false,
             Grounds::Model {
@@ -257,6 +268,12 @@ async fn auto_lets_ordinary_calls_through_and_asks_the_rest() {
     let told = looks.told();
     assert!(
         told[0].contains("<message>Please check the notes"),
+        "{told:?}"
+    );
+    // A no is told to the model with the calls that come after it, and so is what the agent wrote before.
+    assert!(
+        told.iter()
+            .any(|t| t.contains("<refused>\n<call>rm keep.txt</call>")),
         "{told:?}"
     );
     // Asked again after a no, the same call is not decided anew.

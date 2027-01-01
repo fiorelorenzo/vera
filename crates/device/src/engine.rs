@@ -361,7 +361,7 @@ impl Engine {
         }
         let mut send = (act.send)(act.conversation, ActionId::new());
         // A stop is for the work there is on this screen now.
-        if let FromDevice::Stop { after, .. } = &mut send {
+        if let FromDevice::Stop { after, .. } | FromDevice::SetMode { after, .. } = &mut send {
             *after = self.chats[&act.conversation].held;
         }
         // Words taken back before they left never leave.
