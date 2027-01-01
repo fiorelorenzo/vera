@@ -191,6 +191,8 @@ impl<'a> Owned<'a> {
                 let model = catalog.models.iter().find(|m| m.id == pick.model)?;
                 Some(model.name.clone())
             })
+            // The account is gone: another that has the model says what it is called.
+            .or_else(|| self.called(&pick.model))
             .unwrap_or_else(|| pick.model.clone())
     }
 

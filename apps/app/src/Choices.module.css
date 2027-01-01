@@ -156,9 +156,11 @@
 .chip[data-state="off"] small {
 	color: var(--warning);
 }
+/* A drawing alone, as in the prototype. */
 .add {
 	justify-content: center;
 	width: var(--touch);
+	background: none;
 }
 /* The pointer is answered by an edge: a darker ground would leave the grey words too faint in the dark theme. */
 .chip:hover,
