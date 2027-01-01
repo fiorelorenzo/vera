@@ -2,7 +2,11 @@
 
 use crate::chat::{approval, interrupted};
 use anyhow::Context;
-use std::{path::PathBuf, time::Duration};
+use std::{
+    io::BufRead,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 use vera_runner::{Approval, Config, Job, link::Link};
 
 #[derive(clap::Args)]
@@ -40,6 +44,41 @@ pub struct Serve {
     idle: u64,
 }
 
+/// The computer's token: the file `token` of the data folder, or else the first line of standard input. Never the
+/// environment or an argument, which other programs of the computer can read; what the agents run is kept out of the
+/// data folder.
+fn token(data: &Path, mut input: impl BufRead) -> anyhow::Result<String> {
+    let file = data.join("token");
+    let read = match std::fs::File::open(&file) {
+        Ok(mut open) => {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let mode = open.metadata()?.permissions().mode();
+                anyhow::ensure!(
+                    mode & 0o077 == 0,
+                    "others can read {}: make it yours alone, with chmod 600",
+                    file.display()
+                );
+            }
+            std::io::read_to_string(&mut open)?
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            let mut line = String::new();
+            input.read_line(&mut line)?;
+            line
+        }
+        Err(error) => return Err(error).context(format!("{}", file.display())),
+    };
+    let token = read.trim();
+    anyhow::ensure!(
+        !token.is_empty(),
+        "put the computer's token in {}, readable by you alone, or give it on standard input",
+        file.display()
+    );
+    Ok(token.to_owned())
+}
+
 pub async fn run(omp: PathBuf, serve: Serve) -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -47,7 +86,7 @@ pub async fn run(omp: PathBuf, serve: Serve) -> anyhow::Result<()> {
         )
         .with_writer(std::io::stderr)
         .init();
-    let token = std::env::var("VERA_COMPUTER_TOKEN").context("set VERA_COMPUTER_TOKEN")?;
+    let token = token(&serve.data, std::io::stdin().lock())?;
     let read = |path: Option<PathBuf>| path.map(std::fs::read_to_string).transpose();
     let job = Job {
         folder: serve
@@ -72,4 +111,34 @@ pub async fn run(omp: PathBuf, serve: Serve) -> anyhow::Result<()> {
     };
     vera_runner::link::run(link, interrupted()).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    #[test]
+    fn the_token_comes_from_a_file_of_its_owner_alone_or_from_standard_input() {
+        let data = std::env::temp_dir().join(format!("vera-token-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&data).unwrap();
+        let none: &[u8] = b"";
+        assert_eq!(token(&data, b"typed\n".as_slice()).unwrap(), "typed");
+        assert!(token(&data, none).is_err());
+        let file = data.join("token");
+        std::fs::write(&file, "kept\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = |mode| {
+                std::fs::set_permissions(&file, std::fs::Permissions::from_mode(mode)).unwrap();
+            };
+            mode(0o640);
+            assert!(token(&data, b"typed\n".as_slice()).is_err());
+            mode(0o600);
+        }
+        assert_eq!(token(&data, none).unwrap(), "kept");
+        std::fs::remove_dir_all(&data).unwrap();
+    }
 }

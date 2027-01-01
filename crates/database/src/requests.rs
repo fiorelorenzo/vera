@@ -246,8 +246,9 @@ impl Database {
         if talk.shared && matches!(how, How::Decided { decision } if decision == for_session) {
             return Err(Error::No(Refusal::NotAllowed));
         }
-        let found: Option<(bool, bool)> = sqlx::query_as(
-            "select question, closed from request where id = $1 and conversation_id = $2",
+        let found: Option<(bool, bool, bool)> = sqlx::query_as(
+            "select question, closed, whole is not null and not opened from request
+             where id = $1 and conversation_id = $2",
         )
         .bind(request.0)
         .bind(conversation.0)
@@ -255,11 +256,16 @@ impl Database {
         .await?;
         match found {
             None => return Err(Error::No(Refusal::Unknown)),
-            Some((is_question, _)) if is_question != question => {
+            Some((is_question, ..)) if is_question != question => {
                 return Err(Error::No(Refusal::NotAllowed));
             }
-            Some((_, true)) => return Err(Error::No(Refusal::Answered)),
-            Some((_, false)) => {}
+            Some((_, true, _)) => return Err(Error::No(Refusal::Answered)),
+            // Nobody says yes to what they could not read.
+            Some((.., true)) if matches!(how, How::Decided { decision } if decision != Decision::Deny) =>
+            {
+                return Err(Error::No(Refusal::NotAllowed));
+            }
+            Some(_) => {}
         }
         sqlx::query("update request set closed = true where id = $1")
             .bind(request.0)
@@ -316,6 +322,19 @@ impl Database {
         .bind(step)
         .fetch_one(&mut *tx)
         .await?;
+        if let Some(input) = &found.0 {
+            // The rules of the database let only the author's opening count.
+            sqlx::query(
+                "update request set opened = true
+                 where conversation_id = $1 and step = $2 and whole <= $3 and not closed and not opened",
+            )
+            .bind(conversation.0)
+            .bind(step)
+            .bind(input.len() as i64)
+            .execute(&mut *tx)
+            .await?;
+            tx.commit().await?;
+        }
         Ok(found)
     }
 

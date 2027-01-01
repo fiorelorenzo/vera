@@ -83,6 +83,8 @@ pub(super) struct Conversation {
     known: bool,
     /// What the server said of it, on the connection that is there.
     hold: Option<Hold>,
+    /// Others write in it, as last said: also while the line is down.
+    shared: bool,
     /// What was left to do has been taken up.
     started: bool,
     /// The last report put on the line.
@@ -127,6 +129,7 @@ impl Conversation {
             book: read.unwrap_or_default(),
             known,
             hold: None,
+            shared: false,
             started: false,
             sent: 0,
             storing: false,
@@ -233,6 +236,7 @@ impl Conversation {
         self.text.sent = 0;
         self.progress_sent = None;
         self.changed = true;
+        self.shared = hold.shared;
         self.hold = Some(hold);
         if self.started {
             return;
@@ -276,7 +280,7 @@ impl Conversation {
     fn job(&self) -> Job {
         let mut job = self.job.clone();
         // Others write in it: nothing is changed before its person says yes.
-        if self.hold.as_ref().is_some_and(|hold| hold.shared) {
+        if self.shared {
             job.approval = Approval::Always;
         }
         job
@@ -546,11 +550,13 @@ impl Conversation {
     }
 
     async fn give(&mut self, live: &str, verdict: Verdict) {
-        let (engine, person, id) = (&self.engine, self.person, self.id);
+        let (engine, person, id, shared) = (&self.engine, self.person, self.id, self.shared);
         let given = match verdict {
             Verdict::Decide(decision) => {
                 let decision = match decision {
                     Decision::Allow => vera_omp::Decision::Allow,
+                    // omp keeps it for the whole tool: where others write, each call is asked.
+                    Decision::AllowForSession if shared => vera_omp::Decision::Allow,
                     Decision::AllowForSession => vera_omp::Decision::AllowForSession,
                     Decision::Deny => vera_omp::Decision::Deny,
                 };
@@ -788,15 +794,34 @@ impl Conversation {
                 let call = permission
                     .step
                     .as_ref()
-                    .and_then(|step| self.calls.get(step));
-                let (tool, print) = match call {
+                    .and_then(|step| self.calls.get(step))
+                    .cloned();
+                let (tool, print) = match &call {
                     Some((tool, input)) => (Some(tool.clone()), format!("{tool}\n{input}")),
                     None => (None, permission.call.clone()),
                 };
+                let (shown, cut) = shortened(&clean(&permission.call), LONGEST_CALL);
+                // omp itself leaves out the end of long arguments, and says how much: "[…8000ch elided…]".
+                let cut = cut || permission.call.contains("ch elided\u{2026}]");
+                // The whole of such a call is in its step's input, which has to be there to be opened.
+                let cut = cut.then(|| match (&permission.step, call) {
+                    (Some(step), Some((_, input))) => {
+                        let input = clean(&input);
+                        let kept = input.len();
+                        if kept <= LONGEST_SHORT {
+                            let step = step.clone();
+                            self.whole(&step, Part::Input, &input);
+                        }
+                        kept as u64
+                    }
+                    // Nothing holds the whole: it can only be refused.
+                    _ => permission.call.len() as u64,
+                });
                 let ask = Ask::Permission {
                     step: permission.step,
-                    call: shortened(&clean(&permission.call), LONGEST_CALL).0,
-                    for_session: permission.for_session,
+                    call: shown,
+                    for_session: permission.for_session && !self.shared,
+                    cut,
                 };
                 self.asked(permission.id, tool, print, ask).await;
             }

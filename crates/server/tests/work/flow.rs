@@ -9,7 +9,9 @@ use crate::{
 use serde_json::json;
 use vera_device::WorkState;
 use vera_domain::conversation::{Did, State};
-use vera_protocol::{Ask, Decision, DeviceKind, Ending, HelperState, How, LONGEST_MESSAGE, Reply};
+use vera_protocol::{
+    Ask, Decision, DeviceKind, Ending, HelperState, How, LONGEST_MESSAGE, Reach, Reply,
+};
 
 fn call(tool: &str, arguments: serde_json::Value) -> String {
     format!("@@{tool} {arguments}")
@@ -44,6 +46,143 @@ async fn same(
         );
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
+}
+
+/// The permission waiting on a screen: whether a yes for the whole session is offered.
+fn offered(shown: &Shown) -> Option<bool> {
+    shown.work.iter().find_map(|w| match &w.did {
+        Did::Request {
+            ask: Ask::Permission { for_session, .. },
+            closed: None,
+            ..
+        } => Some(*for_session),
+        _ => None,
+    })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn where_others_write_every_change_is_asked_and_never_for_the_whole_session() {
+    let Some(omp) = omp() else { return };
+    let t = Fresh::new().await;
+    let model = Model::start().await;
+    let server = Server::start(&t);
+    let (luca, token, agent) = with_agent(&t, "Luca").await;
+    let north = t.db.make_team(luca, "Studio Nord").await.unwrap();
+    let mut computer = Computer::new(&t, luca, &model, &omp).await;
+    computer.run(&server.address);
+    let desk = Screen::new(&server.address, "desk", &token);
+    desk.ready().await;
+    until(
+        "the team",
+        || desk.list.lock().unwrap().spaces.len() == 2,
+        || (),
+    )
+    .await;
+    let write = |file: &str| {
+        let arguments = json!({ "path": file, "content": "ciao", "i": "Working" });
+        format!("{}\n@@say scritto", call("write", arguments))
+    };
+    let file = |name: &str| computer.folder.0.join(name);
+
+    // Alone, on this computer, a file is written without asking, and a command asks and may be allowed for good.
+    let alone = desk.start(agent).await;
+    desk.app.say(alone, write("solo.txt")).await.unwrap();
+    desk.until(alone, "written", |s| s.turns() == 1).await;
+    assert!(file("solo.txt").exists() && desk.shown(alone).waiting().is_empty());
+    desk.app.say(alone, bash("echo ciao")).await.unwrap();
+    desk.until(alone, "a permission", |s| offered(s).is_some())
+        .await;
+    assert_eq!(offered(&desk.shown(alone)), Some(true));
+    let request = desk.shown(alone).waiting()[0];
+    desk.app
+        .decide(alone, request, Decision::Allow)
+        .await
+        .unwrap();
+    desk.until(alone, "the echo", |s| s.turns() == 2).await;
+
+    // A call too long to show whole is not allowed until the person has been given all of it.
+    let middle = "nel-mezzo";
+    let long = format!(
+        "echo {}{middle}{} > lungo.txt",
+        "a".repeat(9000),
+        "b".repeat(9000)
+    );
+    desk.app.say(alone, bash(&long)).await.unwrap();
+    desk.until(alone, "a long permission", |s| !s.waiting().is_empty())
+        .await;
+    let request = desk.shown(alone).waiting()[0];
+    let (step, shown) = desk
+        .shown(alone)
+        .work
+        .iter()
+        .find_map(|w| match &w.did {
+            Did::Request {
+                ask:
+                    Ask::Permission {
+                        step,
+                        call,
+                        cut: Some(_),
+                        ..
+                    },
+                closed: None,
+                ..
+            } => Some((step.clone().unwrap(), call.clone())),
+            _ => None,
+        })
+        .expect("the call is not marked as cut");
+    assert!(!shown.contains(middle), "the middle is left out");
+    desk.app
+        .decide(alone, request, Decision::Allow)
+        .await
+        .unwrap();
+    desk.until(alone, "the yes refused", |s| !s.state.refused.is_empty())
+        .await;
+    assert_eq!(desk.shown(alone).waiting(), [request]);
+    assert!(!file("lungo.txt").exists());
+    // Its parts may still be on their way.
+    let end = std::time::Instant::now() + PATIENCE;
+    loop {
+        let detail = desk.app.open_step(alone, step.clone()).await.unwrap();
+        let input = detail.and_then(|detail| detail.input);
+        if input.is_some_and(|input| input.contains(middle) && input.ends_with('}')) {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < end,
+            "the whole input never came"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    desk.app
+        .decide(alone, request, Decision::Allow)
+        .await
+        .unwrap();
+    desk.until(alone, "written", |s| s.turns() == 3).await;
+    assert!(file("lungo.txt").exists());
+
+    // Where others write, the same file is asked first, and only for that once.
+    let shared = desk
+        .app
+        .start_with(north, "Il listino".into(), Reach::Space, agent)
+        .await
+        .unwrap();
+    for name in ["primo.txt", "secondo.txt"] {
+        desk.app.say(shared, write(name)).await.unwrap();
+        desk.until(shared, "a permission", |s| offered(s).is_some())
+            .await;
+        assert_eq!(offered(&desk.shown(shared)), Some(false));
+        assert!(!file(name).exists(), "nothing happens before the yes");
+        let request = desk.shown(shared).waiting()[0];
+        desk.app
+            .decide(shared, request, Decision::Allow)
+            .await
+            .unwrap();
+        desk.until(shared, "written", |s| {
+            s.waiting().is_empty() && !s.working() && file(name).exists()
+        })
+        .await;
+    }
+    t.end().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

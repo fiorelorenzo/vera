@@ -8,8 +8,8 @@ use crate::{
 use sqlx::{PgConnection, types::Uuid};
 use vera_domain::{access::Limit, person};
 use vera_protocol::{
-    AccountId, Agent, AgentId, Computer, ComputerId, ConversationId, Ending, How, Look, Refusal,
-    RequestId, SpaceId, What,
+    AccountId, Agent, AgentId, Computer, ComputerId, ConversationId, Ending, How, Look, MessageId,
+    Refusal, RequestId, SpaceId, What,
 };
 
 /// An agent and a computer are named as a person and their devices are.
@@ -179,7 +179,8 @@ impl Database {
         let mut tx = self.seen_by(me).await?;
         let movable: bool = sqlx::query_scalar(
             "select exists (select from conversation c join computer m on m.account_id = c.author_id
-             where c.id = $1 and m.id = $2 and c.author_id = me() and c.agent_id is not null)",
+             where c.id = $1 and m.id = $2 and c.author_id = me() and c.agent_id is not null
+                 and not limited(c.agent_id, c.space_id))",
         )
         .bind(conversation.0)
         .bind(computer.0)
@@ -223,6 +224,41 @@ pub(crate) async fn computer(
     .execute(db)
     .await?;
     Ok((id, token))
+}
+
+/// The conversations of somebody who leaves a team stop being their computer's: what it asked is withdrawn, and words
+/// not read will not be, also if they come back.
+pub(crate) async fn leave(tx: &mut PgConnection, space: SpaceId) -> Result<()> {
+    let theirs: Vec<Uuid> = sqlx::query_scalar(
+        "select c.id from conversation c join space s on s.id = c.space_id
+         where c.space_id = $1 and s.kind = 'team' and c.author_id = me() and c.agent_id is not null
+         order by c.id",
+    )
+    .bind(space.0)
+    .fetch_all(&mut *tx)
+    .await?;
+    for conversation in theirs.into_iter().map(ConversationId) {
+        let_go(tx, conversation).await?;
+        let mut unread: Vec<(i64, Uuid)> = sqlx::query_as(
+            "update command set fate = 'unread', done = true, what = null
+             where conversation_id = $1 and words and fate is null returning seq, id",
+        )
+        .bind(conversation.0)
+        .fetch_all(&mut *tx)
+        .await?;
+        unread.sort_unstable();
+        for (_, message) in unread {
+            let message = MessageId(message);
+            append(tx, conversation, &What::Unread { message }).await?;
+        }
+        sqlx::query(
+            "update conversation set computer_id = null, reported = 0, progress = null where id = $1",
+        )
+        .bind(conversation.0)
+        .execute(&mut *tx)
+        .await?;
+    }
+    Ok(())
 }
 
 /// The work of a computer in a conversation ends here, because the computer loses it: what it asked is withdrawn, the

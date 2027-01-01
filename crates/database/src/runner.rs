@@ -148,7 +148,7 @@ impl Database {
                     c.reach = 'space' and s.kind = 'team'
              from conversation c join space s on s.id = c.space_id
              where c.computer_id = $1 and c.author_id = me() and c.agent_id is not null
-                 and ($2::uuid is null or c.id = $2)
+                 and not limited(c.agent_id, c.space_id) and ($2::uuid is null or c.id = $2)
              order by c.id",
         )
         .bind(runner.computer.0)
@@ -179,6 +179,7 @@ impl Database {
             "select k.conversation_id, k.id, c.lease
              from command k join conversation c on c.id = k.conversation_id
              where not k.done and c.computer_id = $1 and c.author_id = me()
+                 and not limited(c.agent_id, c.space_id)
              order by k.seq",
         )
         .bind(runner.computer.0)
@@ -450,13 +451,23 @@ async fn apply(
                 return Err(Error::No(Refusal::TooLong));
             }
             let question = matches!(ask, vera_protocol::Ask::Question { .. });
+            let (step, whole) = match ask {
+                vera_protocol::Ask::Permission {
+                    step,
+                    cut: Some(cut),
+                    ..
+                } => (step.as_deref(), i64::try_from(*cut).ok().or(Some(i64::MAX))),
+                _ => (None, None),
+            };
             let added = sqlx::query(
-                "insert into request (id, conversation_id, question) values ($1, $2, $3)
+                "insert into request (id, conversation_id, question, step, whole) values ($1, $2, $3, $4, $5)
                  on conflict (id) do nothing",
             )
             .bind(request.0)
             .bind(conversation.0)
             .bind(question)
+            .bind(step)
+            .bind(whole)
             .execute(&mut *tx)
             .await?;
             if added.rows_affected() == 1 {

@@ -16,4 +16,9 @@ call: string,
 /**
  * The person may also say yes to every later call of this tool in this session.
  */
-for_session: boolean, } | { "kind": "question", questions: Array<Query>, } | { "kind": "unknown" };
+for_session: boolean, 
+/**
+ * Part of `call` is left out, and this many bytes of the step's input hold all of it: a yes is taken
+ * only after the person has opened the step and been given them.
+ */
+cut: number | null, } | { "kind": "question", questions: Array<Query>, } | { "kind": "unknown" };
