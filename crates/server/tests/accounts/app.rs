@@ -53,6 +53,13 @@ impl Drop for Folder {
     }
 }
 
+/// The token a signed-in device keeps.
+fn token_of(device: &Device) -> String {
+    let kept = device.kept.read("session").unwrap().unwrap();
+    let session: serde_json::Value = serde_json::from_slice(&kept).unwrap();
+    session["token"].as_str().unwrap().into()
+}
+
 struct Device {
     folder: Folder,
     kept: Kept,
@@ -265,6 +272,38 @@ async fn the_computers_a_device_let_in_are_given_back_and_can_be_removed() {
     // Twice is as once.
     desk.gate.remove_computer(computer, name).await;
     assert_eq!(desk.gate.standing().borrow().pending, []);
+
+    // A reply that was lost: signing the same device out again still gives the computers it had let in.
+    let (status, asked) = world
+        .api("POST", "/api/join", None, Some(json!({ "name": "Server" })))
+        .await;
+    assert_eq!(status, 200);
+    phone.enters(&mut world, &tab).await;
+    world.let_in(&token_of(&phone), &asked["code"]).await;
+    let secret = json!({ "secret": asked["secret"] });
+    let (status, _) = world
+        .api("POST", "/api/join/session", None, Some(secret))
+        .await;
+    assert_eq!(status, 200);
+    let listed = desk.gate.devices().await.unwrap();
+    let path = format!("/api/devices/{}", listed[1].id.0);
+    let token = token_of(&desk);
+    let (status, _) = world.api("DELETE", &path, Some(&token), None).await;
+    assert_eq!(status, 200);
+    desk.gate
+        .sign_out_device(listed[1].id, "iPhone".into())
+        .await;
+    let pending = desk.gate.standing().borrow().pending.clone();
+    assert!(
+        matches!(
+            pending.as_slice(),
+            [Unfinished {
+                todo: Todo::Decide { .. },
+                ..
+            }]
+        ),
+        "{pending:?}"
+    );
 
     let page = desk.gate.ways_page("en", "light").await.unwrap();
     assert!(

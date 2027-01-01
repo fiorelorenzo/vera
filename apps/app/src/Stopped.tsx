@@ -18,7 +18,7 @@ const all = words({
 		signedOutTitle: "Accesso mancante",
 		signedOut: "L'accesso di questo dispositivo è terminato.",
 		wrongKeyTitle: "La copia non si apre",
-		wrongKey: "La chiave di questo dispositivo non apre la copia delle conversazioni.",
+		wrongKey: "La copia salvata qui non si apre. Esci e accedi di nuovo: le conversazioni tornano dal server.",
 		keychainTitle: "Il portachiavi non risponde",
 		keychain: "Il sistema non ha dato la chiave della copia. Sbloccalo, poi riapri Vera.",
 		storageTitle: "La copia non si legge",
@@ -38,7 +38,8 @@ const all = words({
 		signedOutTitle: "Not signed in",
 		signedOut: "This device is no longer signed in.",
 		wrongKeyTitle: "The copy does not open",
-		wrongKey: "The key of this device does not open the copy of the conversations.",
+		wrongKey:
+			"The copy saved here does not open. Sign out and sign in again: the conversations come back from the server.",
 		keychainTitle: "The keychain is not answering",
 		keychain: "The system did not give the key of the copy. Unlock it, then open Vera again.",
 		storageTitle: "The copy cannot be read",

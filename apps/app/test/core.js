@@ -95,6 +95,7 @@
 		if (failed) state.todo.pending.push({ todo, failed, running: false });
 		else done();
 		stands();
+		return !failed;
 	};
 	const signedOut = (gone) => {
 		for (const computer of gone.flatMap((device) => state.letIn[device.id] ?? []))
@@ -208,6 +209,7 @@
 		erase_kept: () => {
 			state.todo.kept = 0;
 			stands();
+			return true;
 		},
 		look_computer: ({ code }) => {
 			if (!state.codes[code]) throw "expired";

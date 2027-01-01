@@ -68,6 +68,10 @@ const all = words({
 		erase: "Cancellala",
 		eraseTitle: "Cancellare la copia dell'altro account?",
 		eraseMore: "I messaggi e le bozze mai partiti andranno persi.",
+		notErased: "La copia non si è potuta cancellare ora: Vera ci riprova al prossimo avvio.",
+		done: "Dispositivo scollegato.",
+		doneOthers: "Altri dispositivi scollegati.",
+		removed: "Computer rimosso.",
 	},
 	en: {
 		list: "Where you are signed in",
@@ -116,6 +120,10 @@ const all = words({
 		erase: "Erase it",
 		eraseTitle: "Erase the other account's copy?",
 		eraseMore: "The messages and drafts that never left will be lost.",
+		notErased: "The copy could not be erased now: Vera tries again at its next start.",
+		done: "Device signed out.",
+		doneOthers: "Other devices signed out.",
+		removed: "Computer removed.",
 	},
 });
 
@@ -137,6 +145,10 @@ export function Devices({ list, drafts, standing }: { list: Listing; drafts: num
 	const [failed, setFailed] = useState<Failure>();
 	const [confirm, setConfirm] = useState<Confirm>();
 	const [leaving, setLeaving] = useState(false);
+	/** The other account's copy could not all go. */
+	const [stuck, setStuck] = useState(false);
+	const signedOut = (done: boolean) => done && announce(say.done);
+	const removed = (done: boolean) => done && announce(say.removed);
 
 	const load = useCallback(() => {
 		readDevices().then(
@@ -170,10 +182,11 @@ export function Devices({ list, drafts, standing }: { list: Listing; drafts: num
 			return;
 		}
 		setConfirm(undefined);
-		if (confirm.what === "one") await signOutDevice(confirm.device.id, confirm.device.name);
-		else if (confirm.what === "others") await signOutOthers();
-		else if (confirm.what === "computer") await removeComputer(confirm.computer.id, confirm.computer.name);
-		else await eraseKept();
+		if (confirm.what === "one") signedOut(await signOutDevice(confirm.device.id, confirm.device.name));
+		else if (confirm.what === "others") {
+			if (await signOutOthers()) announce(say.doneOthers);
+		} else if (confirm.what === "computer") removed(await removeComputer(confirm.computer.id, confirm.computer.name));
+		else setStuck(!(await eraseKept()));
 		load();
 	};
 
@@ -210,7 +223,7 @@ export function Devices({ list, drafts, standing }: { list: Listing; drafts: num
 					<p>{say.computerMore}</p>
 					<div className={look.choice}>
 						<Button onClick={() => void giveUp(question)}>{say.computerKeep}</Button>
-						<Button kind="main" onClick={() => void removeComputer(question.computer, question.name)}>
+						<Button kind="main" onClick={() => void removeComputer(question.computer, question.name).then(removed)}>
 							{say.computerRemove}
 						</Button>
 					</div>
@@ -274,6 +287,7 @@ export function Devices({ list, drafts, standing }: { list: Listing; drafts: num
 				</section>
 			)}
 			<Join />
+			{stuck && <Notice tone="warning">{say.notErased}</Notice>}
 			{standing.kept > 0 && (
 				<Notice tone="warning" action={{ label: say.erase, onAct: () => setConfirm({ what: "kept" }) }}>
 					{say.kept}
@@ -334,9 +348,13 @@ function Undone({ pending, then }: { pending: Unfinished; then(): void }) {
 	const text = failed ? `${what} ${said[failed]}` : what;
 	useEffect(() => announce(text), [text]);
 	const again = async () => {
-		if (todo.what === "sign_out") await signOutDevice(todo.device, todo.name);
-		else if (todo.what === "sign_out_others") await signOutOthers();
-		else await removeComputer(todo.computer, todo.name);
+		const [done, said] =
+			todo.what === "sign_out"
+				? [await signOutDevice(todo.device, todo.name), say.done]
+				: todo.what === "sign_out_others"
+					? [await signOutOthers(), say.doneOthers]
+					: [await removeComputer(todo.computer, todo.name), say.removed];
+		if (done) announce(said);
 		then();
 	};
 	return (

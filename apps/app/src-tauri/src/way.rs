@@ -99,15 +99,13 @@ pub async fn sign_out_device(
     door: State<'_, Door>,
     device: SessionId,
     name: String,
-) -> Result<(), Failure> {
-    door.gate.sign_out_device(device, name).await;
-    Ok(())
+) -> Result<bool, Failure> {
+    Ok(door.gate.sign_out_device(device, name).await)
 }
 
 #[tauri::command]
-pub async fn sign_out_others(door: State<'_, Door>) -> Result<(), Failure> {
-    door.gate.sign_out_others().await;
-    Ok(())
+pub async fn sign_out_others(door: State<'_, Door>) -> Result<bool, Failure> {
+    Ok(door.gate.sign_out_others().await)
 }
 
 #[tauri::command]
@@ -115,9 +113,8 @@ pub async fn remove_computer(
     door: State<'_, Door>,
     computer: ComputerId,
     name: String,
-) -> Result<(), Failure> {
-    door.gate.remove_computer(computer, name).await;
-    Ok(())
+) -> Result<bool, Failure> {
+    Ok(door.gate.remove_computer(computer, name).await)
 }
 
 #[tauri::command]
@@ -127,9 +124,8 @@ pub async fn give_up(door: State<'_, Door>, todo: Todo) -> Result<(), Failure> {
 }
 
 #[tauri::command]
-pub async fn erase_kept(door: State<'_, Door>) -> Result<(), Failure> {
-    door.gate.erase_kept().await;
-    Ok(())
+pub async fn erase_kept(door: State<'_, Door>) -> Result<bool, Failure> {
+    Ok(door.gate.erase_kept().await)
 }
 
 #[tauri::command]

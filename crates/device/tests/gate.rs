@@ -13,8 +13,12 @@ use tokio::net::TcpListener;
 use vera_device::{Access, AccessNote, Gate, Settings, Vault};
 use vera_protocol::DeviceKind;
 
+/// A keychain in memory, which can be told to refuse to erase one name.
 #[derive(Clone, Default)]
-struct Kept(Arc<Mutex<HashMap<String, Vec<u8>>>>);
+struct Kept(
+    Arc<Mutex<HashMap<String, Vec<u8>>>>,
+    Arc<Mutex<Option<&'static str>>>,
+);
 
 impl Vault for Kept {
     fn read(&self, name: &str) -> Result<Option<Vec<u8>>, String> {
@@ -25,6 +29,9 @@ impl Vault for Kept {
         Ok(())
     }
     fn erase(&self, name: &str) -> Result<(), String> {
+        if *self.1.lock().unwrap() == Some(name) {
+            return Err("locked".into());
+        }
         self.0.lock().unwrap().remove(name);
         Ok(())
     }
@@ -143,4 +150,76 @@ async fn a_link_that_comes_too_late_says_so() {
     gate.link("com.letsrebase.vera://signin?code=late").await;
     let note = Some(AccessNote::Expired);
     assert_eq!(*gate.access().borrow(), Access::Waiting { note });
+}
+
+/// A server that is there and takes nothing.
+const FAULTY: Answers = |_| ("500 Internal Server Error", r#"{"error":"fault"}"#);
+
+fn signed_in_before(server: &str) -> Kept {
+    let kept = Kept::default();
+    let session = serde_json::json!({ "server": server, "token": "token", "account": "luca" });
+    kept.write("session", session.to_string().as_bytes())
+        .unwrap();
+    kept
+}
+
+/// Nothing asked and not done is forgotten with the app.
+#[tokio::test]
+async fn what_was_not_done_is_still_said_after_the_app_is_closed() {
+    let server = server(FAULTY).await;
+    let kept = signed_in_before(&server);
+    let folder = Folder::new();
+    let gate = open(&server, &folder.0, kept.clone(), false).await;
+    let device = vera_protocol::SessionId(uuid::Uuid::new_v4());
+    assert!(!gate.sign_out_device(device, "iPhone".into()).await);
+    drop(gate);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+
+    let gate = open(&server, &folder.0, kept, false).await;
+    let pending = gate.standing().borrow().pending.clone();
+    assert_eq!(pending.len(), 1, "{pending:?}");
+    assert_eq!(pending[0].failed, Some(vera_device::Failure::Failed));
+}
+
+/// A file that cannot go stops the erasure before the key and the session, and the next start finishes it.
+#[tokio::test]
+async fn what_could_not_be_erased_goes_at_the_next_start() {
+    let server = server(FAULTY).await;
+    let kept = signed_in_before(&server);
+    let folder = Folder::new();
+    let gate = open(&server, &folder.0, kept.clone(), false).await;
+    // A folder where a file of the copy would be is not removed as a file is.
+    let name = vera_device::copy_name(&server, "luca");
+    let stuck = folder.0.join(format!("{name}.db-journal"));
+    std::fs::create_dir(&stuck).unwrap();
+    gate.sign_out().await;
+    assert!(kept.read(&name).unwrap().is_some(), "the key stays");
+    assert!(kept.read("session").unwrap().is_some());
+    drop(gate);
+
+    std::fs::remove_dir(&stuck).unwrap();
+    let gate = open(&server, &folder.0, kept.clone(), false).await;
+    assert_eq!(*gate.access().borrow(), Access::SignedOut { note: None });
+    assert!(kept.read(&name).unwrap().is_none());
+    assert!(kept.read("session").unwrap().is_none());
+    assert_eq!(folder.copies(), 0);
+}
+
+/// A keychain that does not let the session go does not sign the next start back in.
+#[tokio::test]
+async fn a_session_the_keychain_did_not_erase_is_not_used_again() {
+    let server = server(FAULTY).await;
+    let kept = signed_in_before(&server);
+    let folder = Folder::new();
+    let gate = open(&server, &folder.0, kept.clone(), false).await;
+    *kept.1.lock().unwrap() = Some("session");
+    gate.sign_out().await;
+    drop(gate);
+
+    let gate = open(&server, &folder.0, kept.clone(), false).await;
+    assert_eq!(*gate.access().borrow(), Access::SignedOut { note: None });
+    *kept.1.lock().unwrap() = None;
+    drop(gate);
+    open(&server, &folder.0, kept.clone(), false).await;
+    assert!(kept.read("session").unwrap().is_none());
 }

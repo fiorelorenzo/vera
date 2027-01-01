@@ -192,6 +192,7 @@ describe("devices", () => {
 		await press(page, "Rimuovi Server di casa");
 		expect(await calls(page, "remove_computer")).toEqual([]);
 		await press(page, "Rimuovi", "dialog[open] button");
+		await announced(page, "Computer rimosso.");
 		await page.waitForFunction(() => !document.body.innerText.includes("Server di casa"));
 		await has(page, "la copia di un altro account");
 		await press(page, "Cancellala");

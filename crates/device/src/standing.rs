@@ -67,16 +67,17 @@ pub struct Standing {
 }
 
 impl Gate {
-    pub async fn sign_out_device(&self, device: SessionId, name: String) {
-        self.run(Todo::SignOut { device, name }).await;
+    /// Each of these is true once the server did it.
+    pub async fn sign_out_device(&self, device: SessionId, name: String) -> bool {
+        self.run(Todo::SignOut { device, name }).await
     }
 
-    pub async fn sign_out_others(&self) {
-        self.run(Todo::SignOutOthers).await;
+    pub async fn sign_out_others(&self) -> bool {
+        self.run(Todo::SignOutOthers).await
     }
 
-    pub async fn remove_computer(&self, computer: ComputerId, name: String) {
-        self.run(Todo::Remove { computer, name }).await;
+    pub async fn remove_computer(&self, computer: ComputerId, name: String) -> bool {
+        self.run(Todo::Remove { computer, name }).await
     }
 
     /// The person lets it be: a computer is kept, or what failed is not tried again.
@@ -89,9 +90,9 @@ impl Gate {
         });
     }
 
-    async fn run(&self, todo: Todo) {
+    async fn run(&self, todo: Todo) -> bool {
         let Some(session) = self.session() else {
-            return;
+            return false;
         };
         let now = Unfinished {
             todo: todo.clone(),
@@ -108,9 +109,14 @@ impl Gate {
         if matches!(done, Err(Failure::SignedOut)) {
             self.ended(&session.token).await;
         }
+        let did = done.is_ok();
         self.change(&session, |pending| match done {
             Ok(computers) => {
                 pending.retain(|held| !held.todo.about(&todo));
+                // With all the others out, no one of them is left to sign out.
+                if todo == Todo::SignOutOthers {
+                    pending.retain(|held| !matches!(held.todo, Todo::SignOut { .. }));
+                }
                 for computer in computers.computers {
                     let todo = Todo::Decide {
                         computer: computer.id,
@@ -131,6 +137,7 @@ impl Gate {
                 }
             }
         });
+        did
     }
 }
 

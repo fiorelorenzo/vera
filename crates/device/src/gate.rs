@@ -253,10 +253,13 @@ impl Gate {
         })
     }
 
-    fn forget(&self, name: &str) {
-        if let Err(error) = self.vault.erase(name) {
+    /// False when the keychain did not erase it.
+    fn forget(&self, name: &str) -> bool {
+        let erased = self.vault.erase(name);
+        if let Err(error) = &erased {
             tracing::error!(%error, "the keychain did not erase it");
         }
+        erased.is_ok()
     }
 
     fn asked(&self) -> Option<Asked> {
@@ -268,19 +271,19 @@ impl Gate {
         self.read(list).ok().flatten().unwrap_or_default()
     }
 
-    fn list(&self, list: &str, name: &str, there: bool) {
+    /// Puts a name in a list or takes it out. False when the keychain did not keep that.
+    fn list(&self, list: &str, name: &str, there: bool) -> bool {
         let mut names = self.names(list);
         let was = names.iter().any(|held| held == name);
         if was == there {
-            return;
+            return true;
         }
         if there {
             names.push(name.into());
         } else {
             names.retain(|held| held != name);
         }
-        // A keychain that does not keep it has said so already.
-        let _ = self.write(list, &names);
+        self.write(list, &names).is_ok()
     }
 
     /// Where the person stands with what they asked, now and after every change.
@@ -429,8 +432,10 @@ impl Gate {
         let old = self.names(ERASING).contains(&name);
         let device = if old && !self.erase_files(&name) {
             Err(Problem::Storage)
+        } else if !self.list(ERASING, &name, false) {
+            // Still listed, the next start would erase what is about to be written.
+            Err(Problem::Keychain)
         } else {
-            self.list(ERASING, &name, false);
             self.open_device(&session)
         };
         self.list(KEPT, &name, false);
@@ -572,12 +577,12 @@ impl Gate {
         let name = session.copy();
         if keep {
             self.list(KEPT, &name, true);
-            self.forget(SESSION);
+            if !self.forget(SESSION) {
+                tracing::error!("the session stays until the server refuses it");
+            }
         } else {
             self.forget(&format!("pending-{name}"));
-            if self.erase(&name) {
-                self.forget(SESSION);
-            }
+            self.erase(&name);
         }
         self.count_kept();
     }
@@ -603,27 +608,29 @@ impl Gate {
         if !self.erase_files(name) {
             return false;
         }
-        self.forget(name);
-        let session = self.read::<Session>(SESSION).ok().flatten();
-        if session.is_some_and(|session| session.copy() == name) {
-            self.forget(SESSION);
-        }
-        self.list(KEPT, name, false);
-        self.list(ERASING, name, false);
-        true
+        let key = self.forget(name);
+        let session = match self.read::<Session>(SESSION) {
+            Ok(Some(session)) if session.copy() == name => self.forget(SESSION),
+            Ok(_) => true,
+            Err(_) => false,
+        };
+        key && session && self.list(KEPT, name, false) && self.list(ERASING, name, false)
     }
 
     /// Erases what is kept for other accounts, words that never left included.
-    pub async fn erase_kept(&self) {
+    /// False when something could not go now: it goes at the next start.
+    pub async fn erase_kept(&self) -> bool {
         let _turn = self.turn.lock().await;
         let current = self.session().map(|session| session.copy());
+        let mut all = true;
         for name in self.names(KEPT) {
             if current.as_ref() != Some(&name) {
                 self.forget(&format!("pending-{name}"));
-                self.erase(&name);
+                all &= self.erase(&name);
             }
         }
         self.count_kept();
+        all
     }
 
     /// Asks the server as this device. A refused session ends here as everywhere.

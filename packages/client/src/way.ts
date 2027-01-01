@@ -44,15 +44,16 @@ export const devices = () => invoke<DeviceSession[]>("devices");
 /** What was asked about devices and computers and is not done yet, now and after every change. */
 export const watchStanding = (on: (standing: Standing) => void, failed: Failed): Stop =>
 	watch("watch_standing", {}, on, failed);
-/** These resolve once the server answered; what was not done is in the standing, with why. */
-export const signOutDevice = (device: SessionId, name: string) => invoke<void>("sign_out_device", { device, name });
-export const signOutOthers = () => invoke<void>("sign_out_others");
+/** These resolve once the server answered, true when it did it; what was not done is in the standing, with why. */
+export const signOutDevice = (device: SessionId, name: string) => invoke<boolean>("sign_out_device", { device, name });
+export const signOutOthers = () => invoke<boolean>("sign_out_others");
 export const removeComputer = (computer: ComputerId, name: string) =>
-	invoke<void>("remove_computer", { computer, name });
+	invoke<boolean>("remove_computer", { computer, name });
 /** Lets it be: a computer is kept, what failed is not tried again. */
 export const giveUp = (todo: Todo) => invoke<void>("give_up", { todo });
 /** Erases the copies kept for other accounts, words that never left included. */
-export const eraseKept = () => invoke<void>("erase_kept");
+/** False when something could not go now: it goes at the next start. */
+export const eraseKept = () => invoke<boolean>("erase_kept");
 /** The computer that shows this code, for the person to see before letting it in. */
 export const lookComputer = (code: string) => invoke<JoinAsking>("look_computer", { code });
 export const approveComputer = (request: string) => invoke<Approved>("approve_computer", { request });
