@@ -29,6 +29,8 @@ declare global {
 			add(conversation: string, ...messages: unknown[]): void;
 			grow(conversation: string, message: string, text: string): void;
 			put(conversation: string, message: string, change: object): void;
+			work(conversation: string, work: unknown[], standing?: object): void;
+			team(team: object): void;
 			list(change: object): void;
 			gone(conversation: string): void;
 			signIns(signIns: object[]): void;
@@ -140,6 +142,102 @@ export const world = (more: object = {}) => ({
 	},
 	...more,
 });
+
+// ---- An agent at work.
+
+export const ELIA = { id: "a1", name: "Elia", look: { colour: "coral", shape: "leaf", eyes: "two" }, space: null };
+export const ADA = { id: "a2", name: "Ada", look: { colour: "yellow", shape: "circle", eyes: "one" }, space: null };
+export const PORTATILE = { id: "k1", name: "Portatile", on: true, waiting: false, since: NOW - 60_000, missing: null };
+
+let numbered = 0;
+/** One thing the agent did, after the message named. */
+export const did = (after: string | null, what: object) => ({ n: ++numbered, at: NOW, after, ...what });
+export const step = (after: string, id: string, intent: string | null, ok: boolean | null, more = false) =>
+	did(after, {
+		did: "step",
+		step: id,
+		tool: "bash",
+		intent,
+		input: `{"command":"pnpm test --filter ${id}"}`,
+		more,
+		result: ok === null ? null : { ok, output: ok ? "12 passed" : "1 failed", more },
+	});
+export const permission = (after: string, request: string, more: object = {}) =>
+	did(after, {
+		did: "request",
+		request,
+		ask: {
+			kind: "permission",
+			step: null,
+			call: "bash",
+			input: '{"command":"pnpm publish --filter catalogo"}',
+			for_session: true,
+			reaches: [],
+			cut: null,
+			...more,
+		},
+		closed: null,
+	});
+export const question = (after: string, request: string) =>
+	did(after, {
+		did: "request",
+		request,
+		ask: {
+			kind: "question",
+			questions: [
+				{
+					id: "q1",
+					text: "Quando pubblichiamo il catalogo?",
+					header: null,
+					options: [
+						{ label: "Il 2 marzo", description: "È un lunedì e Sara Riva lo aspetta" },
+						{ label: "Il 19 marzo", description: null },
+					],
+					multi: false,
+					recommended: 0,
+				},
+			],
+		},
+		closed: null,
+	});
+export const beside = (more: object = {}) => ({
+	pending: [],
+	never_read: [],
+	aside: [],
+	behind: [],
+	now: { computer: PORTATILE, without: null, working: false, doing: null, helpers: [] },
+	sending: [],
+	refused: [],
+	...more,
+});
+export const working = (more: object = {}) =>
+	beside({
+		now: {
+			computer: PORTATILE,
+			without: null,
+			working: true,
+			doing: { tool: "bash", intent: "Controllo le prove" },
+			helpers: [],
+		},
+		...more,
+	});
+
+/** A world where Elia works in the first conversation. */
+export const atWork = (work: unknown[], standing: object = beside(), more: object = {}) =>
+	world({
+		team: { agents: [ELIA, ADA], computers: [PORTATILE] },
+		conversations: [
+			{ ...talk("c1", "Catalogo di primavera"), agent: "a1", stands: "working" },
+			{ ...talk("c2", "Visita al cantiere", NOW - 90_000_000), agent: "a2", stands: "asks" },
+		],
+		messages: {
+			c1: [mine("m1", "Prepara il catalogo"), theirs("m2", "Guardo i file e preparo le pagine.")],
+			c2: [mine("m3", "Quando passa Paolo Greco?"), theirs("m4", "Giovedì alle 10.")],
+		},
+		work: { c1: work },
+		standing: { c1: standing },
+		...more,
+	});
 
 // ---- Opening the app.
 

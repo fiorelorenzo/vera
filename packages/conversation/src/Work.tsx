@@ -1,0 +1,102 @@
+import type { Work } from "@vera/client";
+import { memo, type ReactNode } from "react";
+import { type Helper, Helpers } from "./Helpers";
+import { NoticeLine, RunsLater, StopLine, TurnLine, Unknown } from "./Notes";
+import { Request } from "./Request";
+import { type Step, Steps } from "./Steps";
+import look from "./Work.module.css";
+
+/** The tool a title of the computer names, as in "Allow tool: bash" or just "bash". */
+const named = (call: string) => /^(?:Allow tool: )?([\w.-]+)/.exec(call)?.[1];
+
+/** Draws one thing that is neither a step nor a helper, which are drawn together with their neighbours. */
+function one(work: Exclude<Work, Step | Helper>, tools: ReadonlyMap<string, string>): ReactNode {
+	switch (work.did) {
+		case "request": {
+			const step = work.ask.kind === "permission" ? work.ask.step : null;
+			const tool = step === null ? undefined : tools.get(step);
+			return (
+				<Request
+					key={work.n}
+					request={work.request}
+					ask={work.ask}
+					closed={work.closed}
+					// Without its step the title of the computer names the tool, as for a call that reaches outside.
+					tool={tool ?? (work.ask.kind === "permission" ? named(work.ask.call) : undefined)}
+				/>
+			);
+		}
+		case "stop":
+			return <StopLine key={work.n} work={work} />;
+		case "turn":
+			return <TurnLine key={work.n} work={work} />;
+		case "notice":
+			return <NoticeLine key={work.n} notice={work.notice} />;
+		case "runs_later":
+			return <RunsLater key={work.n} work={work} />;
+		case "unknown":
+			return <Unknown key={work.n} />;
+		default:
+			work satisfies never;
+			return <Unknown key={(work as Work).n} />;
+	}
+}
+
+function draw(items: readonly Work[]): ReactNode[] {
+	const drawn: ReactNode[] = [];
+	const tools = new Map<string, string>();
+	let steps: Step[] = [];
+	let helpers: Helper[] = [];
+	const flush = () => {
+		const [first] = steps;
+		if (first) drawn.push(<Steps key={first.n} steps={steps} />);
+		const [helper] = helpers;
+		if (helper) drawn.push(<Helpers key={helper.n} helpers={helpers} />);
+		steps = [];
+		helpers = [];
+	};
+	for (const work of items) {
+		// A question is its card: the step that asks it says the same twice, unless it failed.
+		if (work.did === "step" && work.tool === "ask" && work.result?.ok !== false) continue;
+		if (work.did === "step") {
+			if (helpers.length) flush();
+			tools.set(work.step, work.tool);
+			steps.push(work);
+		} else if (work.did === "helper") {
+			if (steps.length) flush();
+			helpers.push(work);
+		} else {
+			flush();
+			drawn.push(one(work, tools));
+		}
+	}
+	flush();
+	return drawn;
+}
+
+export const same = <T,>(a: readonly T[] | undefined, b: readonly T[] | undefined): boolean =>
+	a === b || (!!a && !!b && a.length === b.length && a.every((one, at) => one === b[at]));
+
+/** What an agent did after one message, in order. */
+export const Segment = memo(
+	function Segment({ items }: { items: readonly Work[] }) {
+		return <div className={look.segment}>{draw(items)}</div>;
+	},
+	(a, b) => same(a.items, b.items),
+);
+
+/** The things of the work by the message each comes after. Those before the first one are under `null`. */
+export function segments(work: readonly Work[]): Map<string | null, Work[]> {
+	const by = new Map<string | null, Work[]>();
+	let key: string | null = null;
+	let list: Work[] | undefined;
+	for (const one of work) {
+		if (!list || one.after !== key) {
+			key = one.after;
+			list = by.get(key) ?? [];
+			by.set(key, list);
+		}
+		list.push(one);
+	}
+	return by;
+}

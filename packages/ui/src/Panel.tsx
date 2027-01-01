@@ -14,6 +14,8 @@ export function Panel({
 	about,
 	actions,
 	foot,
+	namedBy,
+	stacked = false,
 	children,
 }: {
 	title: string;
@@ -21,11 +23,15 @@ export function Panel({
 	/** Buttons of the header, like making it larger. */
 	actions?: ReactNode;
 	foot?: ReactNode;
+	/** What else says which panel this is, when several can have the same title. */
+	namedBy?: string | undefined;
+	/** On a narrow screen each button takes the whole width, the main one on top, for a thumb. */
+	stacked?: boolean;
 	children: ReactNode;
 }) {
 	const id = useId();
 	return (
-		<section className={look.panel} aria-labelledby={id}>
+		<section className={look.panel} aria-labelledby={namedBy ? `${id} ${namedBy}` : id}>
 			<header className={look.head}>
 				<div className={look.title}>
 					<h3 id={id}>{title}</h3>
@@ -34,7 +40,11 @@ export function Panel({
 				{actions}
 			</header>
 			<div className={look.body}>{children}</div>
-			{foot && <footer className={look.foot}>{foot}</footer>}
+			{foot && (
+				<footer className={look.foot} data-stacked={stacked || undefined}>
+					{foot}
+				</footer>
+			)}
 		</section>
 	);
 }

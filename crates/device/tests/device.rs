@@ -12,10 +12,11 @@ use rusqlite::Connection as Sqlite;
 use stand::{Chance, Faults, Folder, Stand, TOKEN};
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::time::{Instant, sleep};
-use vera_device::{Change, Config, Connection, Device, Error, Key, Listing};
+use vera_device::{Change, Config, Connection, Device, Error, Key, Listing, Stands};
 use vera_domain::conversation::{Message, State};
 use vera_protocol::{
-    AccountId, Asked, ConversationId, Ending, FromDevice, MessageId, Reach, Refusal, SpaceId, What,
+    AccountId, AgentId, Ask, Asked, ConversationId, Ending, FromDevice, MessageId, Reach, Refusal,
+    RequestId, SpaceId, What,
 };
 
 /// A conversation as the page holds it, kept the way the page keeps it.
@@ -779,6 +780,44 @@ async fn a_conversation_that_cannot_be_read_says_so() {
     let device = start(&stand, &folder, "phone");
     let mut changes = device.conversation(talk);
     assert_eq!(changes.recv().await, Some(vec![Change::Unreadable]));
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_list_says_where_the_work_of_an_agent_stands_also_after_a_restart() {
+    let stand = Stand::new(1);
+    let talk = stand.talk("Sito");
+    let agent = AgentId::new();
+    stand.world().talks.get_mut(&talk).unwrap().summary.agent = Some(agent);
+    let folder = Folder::new();
+    let device = start(&stand, &folder, "phone");
+    let mut list = List::of(&device);
+    joined(&device, &mut list, 1).await;
+    let stands = |list: &mut List| list.read().conversations[0].stands;
+    let request = RequestId::new();
+    stand.world().happen(
+        talk,
+        What::Asked {
+            request,
+            ask: Ask::Unknown,
+        },
+    );
+    until("it asks", || stands(&mut list) == Some(Stands::Asks)).await;
+
+    // What the person does besides writing is no message that waits.
+    stand.world().mute = true;
+    device.stop(talk).await.unwrap();
+    assert_eq!(list.read().conversations[0].unsent, 0);
+
+    // Said from the copy alone, before any line.
+    device.close().await;
+    stand.cut(None);
+    stand.put_out("phone");
+    let device = start(&stand, &folder, "phone");
+    let mut list = List::of(&device);
+    until("it asks still", || {
+        list.read().conversations.len() == 1 && stands(&mut list) == Some(Stands::Asks)
+    })
+    .await;
 }
 
 #[tokio::test(start_paused = true)]
