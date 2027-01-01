@@ -1,6 +1,7 @@
 /** The service as the server reaches it, against stand-ins: nothing leaves the machine and nothing costs. */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { authProviders } from "@oh-my-pi/pi-catalog/compat/auth";
 import type { Provider } from "../src/providers";
 import type { SignInState } from "../src/signins";
 import { reply } from "./person";
@@ -129,6 +130,36 @@ test("an address of the person's own is refused with a sentence, and nothing is 
 		expect([way, state.status, state.error]).toEqual([way, "failed", "A custom or Enterprise address is not supported yet."]);
 	}
 	expect((await standIn()).calls.length).toBe(before);
+});
+
+test("a pasted code is taken only when it is bound to the sign-in that asked for it", async () => {
+	// Z.AI's flow has no PKCE: only the state says which sign-in a code belongs to.
+	const { id } = (await (await post("/sign-ins", { way: "zai-coding-plan" })).json()) as { id: string };
+	const read = async () => (await (await service(`/sign-ins/${id}`)).json()) as SignInState;
+	const until = async (wanted: (state: SignInState) => boolean) => {
+		let state = await read();
+		while (!wanted(state) && state.status === "working") {
+			await Bun.sleep(30);
+			state = await read();
+		}
+		return state;
+	};
+	const { show } = await until((state) => state.paste);
+	for (const bare of ["code-luca", "zcode://zai-auth/callback?code=code-luca"]) {
+		await post(`/sign-ins/${id}`, { paste: bare });
+		const state = await until((state) => state.paste);
+		expect([bare, state.status, state.rejected]).toEqual([bare, "working", true]);
+	}
+	const { back } = await standIn({ browse: { url: show!.url, account: "sara" } });
+	await post(`/sign-ins/${id}`, { paste: back });
+	expect((await until((state) => state.status !== "working")).status).toBe("connected");
+});
+
+test("every other provider that takes a pasted code binds it with PKCE", () => {
+	const unbound = authProviders()
+		.filter(({ login }) => login?.kind === "oauth-code" && !login.pkce)
+		.map(({ id }) => id);
+	expect(unbound).toEqual(["zai-coding-plan"]);
 });
 
 test("an access with no way to renew it ends when the provider refuses it", async () => {

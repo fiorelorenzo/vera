@@ -8,6 +8,7 @@
  */
 import type { AuthCredential } from "@oh-my-pi/pi-ai/auth-storage";
 import { DeclarativeOAuthCodeFlow, resolveCallbackOptions } from "@oh-my-pi/pi-ai/registry/engine/oauth-code";
+import { parseCallbackInput } from "@oh-my-pi/pi-ai/registry/oauth/callback-server";
 import { assertProviderEnabled } from "@oh-my-pi/pi-ai/registry/oauth";
 import type { OAuthController, OAuthCredentials } from "@oh-my-pi/pi-ai/registry/oauth/types";
 import { getProviderDefinition } from "@oh-my-pi/pi-ai/registry/registry";
@@ -97,7 +98,21 @@ export async function signIn(way: string): Promise<void> {
 			// omp would listen for the return on this machine, but the person's browser is on another one: the app
 			// gets the address there and hands it over. Not listening also means two people never fight for a port.
 			const options = await resolveCallbackOptions(rule.callback, way);
-			const flow = new DeclarativeOAuthCodeFlow(controller, rule, policy, {
+			// PKCE ties a code to the sign-in that asked for it. Without it only the state does, so what is pasted
+			// has to carry it: omp takes a bare code, which could be one of somebody else's sign-in. Z.AI's, as of
+			// omp 19.9.1, and a test names any other.
+			const paste = controller.onManualCodeInput!;
+			const bound: OAuthController = rule.pkce
+				? controller
+				: {
+						...controller,
+						onManualCodeInput: async () => {
+							const pasted = await paste();
+							// Nothing makes omp say it was not taken, and ask again; it checks the state itself.
+							return parseCallbackInput(pasted).state ? pasted : "";
+						},
+					};
+			const flow = new DeclarativeOAuthCodeFlow(bound, rule, policy, {
 				...options,
 				manualInputOnly: true,
 				nativeScheme: false,
