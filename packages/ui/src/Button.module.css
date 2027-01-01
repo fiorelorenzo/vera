@@ -77,6 +77,10 @@
 	background: var(--surface-2);
 	color: var(--ink);
 }
+.icon[aria-pressed="true"] {
+	background: var(--ink);
+	color: var(--surface);
+}
 .icon:disabled {
 	color: var(--surface-3);
 	cursor: default;

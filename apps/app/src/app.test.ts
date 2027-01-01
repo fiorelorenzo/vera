@@ -621,9 +621,7 @@ test("only messages that reached the server are counted as sent", async () => {
 	await page.keyboard.press("Enter");
 	await page.waitForFunction(() => document.querySelectorAll('[data-how="waiting"]').length === 2);
 	await page.evaluate(() =>
-		(
-			[...document.querySelectorAll("main button")].filter((b) => b.textContent === "Annulla").at(-1) as HTMLElement
-		).click(),
+		([...document.querySelectorAll('main button[aria-label="Annulla"]')].at(-1) as HTMLElement).click(),
 	);
 	await page.waitForFunction(() => document.querySelectorAll('[data-how="waiting"]').length === 1);
 	await page.evaluate(() => {

@@ -113,10 +113,10 @@ describe("a long conversation", () => {
 		await all(page, 600);
 		await page.hover(scroller);
 		await page.mouse.wheel({ deltaY: -3000 });
-		await has(page, "Vai alla fine");
+		await page.waitForSelector('button[aria-label="Vai alla fine"]');
 		await page.type("textarea", "Fatto");
 		await page.keyboard.press("Enter");
-		await page.waitForFunction(() => !document.body.innerText.includes("Vai alla fine"));
+		await page.waitForFunction(() => !document.querySelector('button[aria-label="Vai alla fine"]'));
 		expect(await distance(page)).toBeLessThan(2);
 		await page.done();
 	}, 60_000);

@@ -1,5 +1,5 @@
 import type { Work } from "@vera/client";
-import { Button, Face, type FaceState, plural, useWords, words } from "@vera/ui";
+import { Face, type FaceState, IconButton, plural, useWords, words } from "@vera/ui";
 import { useLive } from "./context";
 import { sentence, toolWords } from "./tools";
 import look from "./Work.module.css";
@@ -66,13 +66,12 @@ export function Helpers({ helpers }: { helpers: readonly Helper[] }) {
 							</small>
 						</span>
 						{live.yours && helper.state === "working" && running && (
-							<Button
-								aria-label={`${say.stop}: ${name}`}
+							<IconButton
+								icon="stop"
+								label={`${say.stop}: ${name}`}
 								busy={live.stopping.has(running.id)}
 								onClick={() => live.actions.stopRunning(running.id).catch(() => {})}
-							>
-								{say.stop}
-							</Button>
+							/>
 						)}
 					</li>
 				);

@@ -38,14 +38,30 @@ const whileBusy = ({ busy, onClick }: Acting) =>
 			}
 		: { onClick };
 
-export function Button({ kind = "second", className = "", busy, onClick, ...button }: Acting & { kind?: ButtonKind }) {
+export function Button({
+	kind = "second",
+	className = "",
+	busy,
+	onClick,
+	tip,
+	...button
+}: Acting & {
+	kind?: ButtonKind;
+	/** The whole of what it does, where its one word leaves something out. */
+	tip?: string | undefined;
+}) {
+	const shown = useTip(tip ?? "", !tip || !!button.disabled);
 	return (
-		<button
-			type="button"
-			{...button}
-			{...whileBusy({ busy, onClick })}
-			className={`${look.button} ${look[kind]} ${className}`}
-		/>
+		<>
+			<button
+				type="button"
+				{...button}
+				{...whileBusy({ busy, onClick })}
+				{...shown.handlers(button)}
+				className={`${look.button} ${look[kind]} ${className}`}
+			/>
+			{shown.node}
+		</>
 	);
 }
 

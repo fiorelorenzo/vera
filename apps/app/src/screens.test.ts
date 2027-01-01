@@ -107,7 +107,7 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 		async go(page) {
 			await openTalk(page, "Lunga");
 			await page.$eval(scroller, (e) => e.scrollBy(0, -600));
-			await page.waitForFunction(() => /Vai alla fine|Go to the end/.test(document.body.innerText));
+			await page.waitForSelector('button[aria-label="Vai alla fine"], button[aria-label="Go to the end"]');
 		},
 	},
 	"too-complex": {

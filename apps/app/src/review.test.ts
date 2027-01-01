@@ -277,7 +277,7 @@ test("a step that waits for a yes is not said to run, nor one on a computer that
 
 test("losing the line does not turn words that were to wait into a correction", async () => {
 	const page = await catalogue({ state: atWork([], working()) });
-	await press(page, "Quando finisce", "label");
+	await press(page, "Quando finisce");
 	await page.evaluate(
 		(standing) => {
 			window.core.connection("offline");

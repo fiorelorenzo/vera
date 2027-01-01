@@ -12,49 +12,25 @@ import { type Family, familyOf } from "./tools";
 
 const all = words({
 	it: {
-		command: [
-			"vuole eseguire un comando",
-			"Esegui il comando",
-			"Non eseguire",
-			"Consenti i comandi per tutta la sessione",
-		],
-		write: [
-			"vuole scrivere un file",
-			"Scrivi il file",
-			"Non scrivere",
-			"Consenti le scritture di file per tutta la sessione",
-		],
+		command: ["vuole eseguire un comando", "Esegui", "Non eseguire", "Consenti i comandi per tutta la sessione"],
+		write: ["vuole scrivere un file", "Scrivi", "Non scrivere", "Consenti le scritture di file per tutta la sessione"],
 		edit: [
 			"vuole modificare un file",
-			"Modifica il file",
+			"Modifica",
 			"Non modificare",
 			"Consenti le modifiche ai file per tutta la sessione",
 		],
-		read: [
-			"vuole leggere un file",
-			"Consenti la lettura",
-			"Non consentire",
-			"Consenti le letture per tutta la sessione",
-		],
+		read: ["vuole leggere un file", "Consenti lettura", "Non consentire", "Consenti le letture per tutta la sessione"],
 		search: [
 			"vuole cercare nei file",
-			"Consenti la ricerca",
+			"Consenti ricerca",
 			"Non consentire",
 			"Consenti le ricerche per tutta la sessione",
 		],
-		web: [
-			"vuole aprire un indirizzo web",
-			"Apri l'indirizzo",
-			"Non aprire",
-			"Consenti gli indirizzi web per tutta la sessione",
-		],
-		helper: [
-			"vuole avviare un aiutante",
-			"Avvia l'aiutante",
-			"Non avviare",
-			"Consenti gli aiutanti per tutta la sessione",
-		],
-		other: ["vuole usare lo strumento", "Consenti lo strumento", "Non consentire", "Consenti"],
+		web: ["vuole aprire un indirizzo web", "Apri", "Non aprire", "Consenti gli indirizzi web per tutta la sessione"],
+		helper: ["vuole avviare un aiutante", "Avvia", "Non avviare", "Consenti gli aiutanti per tutta la sessione"],
+		other: ["vuole usare lo strumento", "Consenti", "Non consentire", "Consenti"],
+		always: "Sempre",
 		session: "per tutta la sessione",
 		on: "Sul computer",
 		reaches: "Arriva fuori dalla cartella del lavoro:",
@@ -74,19 +50,15 @@ const all = words({
 		notSaved: "La risposta non è stata salvata sul dispositivo. Riprova.",
 	},
 	en: {
-		command: ["wants to run a command", "Run the command", "Do not run", "Allow commands for the whole session"],
-		write: ["wants to write a file", "Write the file", "Do not write", "Allow writing files for the whole session"],
-		edit: ["wants to edit a file", "Edit the file", "Do not edit", "Allow editing files for the whole session"],
-		read: ["wants to read a file", "Allow reading", "Do not allow", "Allow reading for the whole session"],
-		search: ["wants to search the files", "Allow the search", "Do not allow", "Allow searches for the whole session"],
-		web: [
-			"wants to open a web address",
-			"Open the address",
-			"Do not open",
-			"Allow web addresses for the whole session",
-		],
-		helper: ["wants to start a helper", "Start the helper", "Do not start", "Allow helpers for the whole session"],
-		other: ["wants to use the tool", "Allow the tool", "Do not allow", "Allow"],
+		command: ["wants to run a command", "Run", "Don't run", "Allow commands for the whole session"],
+		write: ["wants to write a file", "Write", "Don't write", "Allow writing files for the whole session"],
+		edit: ["wants to edit a file", "Edit", "Don't edit", "Allow editing files for the whole session"],
+		read: ["wants to read a file", "Allow reading", "Don't allow", "Allow reading for the whole session"],
+		search: ["wants to search the files", "Allow search", "Don't allow", "Allow searches for the whole session"],
+		web: ["wants to open a web address", "Open", "Don't open", "Allow web addresses for the whole session"],
+		helper: ["wants to start a helper", "Start", "Don't start", "Allow helpers for the whole session"],
+		other: ["wants to use the tool", "Allow", "Don't allow", "Allow"],
+		always: "Always",
 		session: "for the whole session",
 		on: "On the computer",
 		reaches: "It reaches outside the folder of the work:",
@@ -161,6 +133,7 @@ export function PermissionCard({
 	const family = familyOf(tool);
 	const [title, yes, no, session] = verbs(say, family);
 	const busy = onWay || pressed;
+	const forSession = family === "other" ? `${session} ${tool ?? ""} ${say.session}` : session;
 
 	const decide = (event: MouseEvent, decision: Decision) => {
 		if (busy || !still.accepts(event) || (decision !== "deny" && why)) return;
@@ -216,13 +189,16 @@ export function PermissionCard({
 							<Button kind="quiet" aria-disabled={busy || undefined} onClick={(event) => decide(event, "deny")}>
 								{no}
 							</Button>
+							{/* A yes for every later call of the kind, in one word: the popover and the name say the rest. */}
 							{ask.for_session && (
 								<Button
+									aria-label={`${say.always}: ${forSession}`}
+									tip={forSession}
 									aria-disabled={busy || !!why || undefined}
 									aria-describedby={why ? reason : undefined}
 									onClick={(event) => decide(event, "allow_for_session")}
 								>
-									{family === "other" ? `${session} ${tool ?? ""} ${say.session}` : session}
+									{say.always}
 								</Button>
 							)}
 							<Button

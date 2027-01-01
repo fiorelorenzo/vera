@@ -44,7 +44,7 @@ import {
 	Thread,
 	tasksOf,
 } from "@vera/conversation";
-import { announce, Button, EmptyState, Notice, Segmented, useWords, words } from "@vera/ui";
+import { announce, Button, EmptyState, IconButton, Notice, useWords, words } from "@vera/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Composer } from "./Composer";
 import type { Drafts } from "./drafts";
@@ -67,8 +67,6 @@ const all = words({
 		go: "Vai",
 		notOpened: "Il sistema non ha aperto l'indirizzo.",
 		close: "Chiudi avviso",
-		when: "Quando l'agente legge il messaggio",
-		now: "Adesso",
 		after: "Quando finisce",
 		stop: "Ferma il lavoro",
 		stopLeaving: "Richiesta di fermare in invio…",
@@ -107,8 +105,6 @@ const all = words({
 		go: "Go",
 		notOpened: "The system did not open the address.",
 		close: "Close the notice",
-		when: "When the agent reads the message",
-		now: "Now",
 		after: "When it finishes",
 		stop: "Stop the work",
 		stopLeaving: "Sending the request to stop…",
@@ -435,6 +431,7 @@ export function Talk({
 							tone="danger"
 							action={{
 								label: say.close,
+								icon: "close",
 								onAct: () => act(dismiss({ kind: "action", conversation: id, action: send.action })),
 							}}
 						>
@@ -446,7 +443,7 @@ export function Talk({
 			{notDone && <Notice tone="warning">{say.notDone}</Notice>}
 			{missed && <p className={look.quiet}>{say.missed}</p>}
 			{lateToTake && (
-				<Notice tone="warning" action={{ label: say.close, onAct: () => setTookBack(new Set()) }}>
+				<Notice tone="warning" action={{ label: say.close, icon: "close", onAct: () => setTookBack(new Set()) }}>
 					{say.read}
 				</Notice>
 			)}
@@ -505,22 +502,11 @@ export function Talk({
 					)}
 					<div className={look.foot}>
 						{notOpened && (
-							<Notice tone="warning" action={{ label: say.close, onAct: () => setNotOpened(false) }}>
+							<Notice tone="warning" action={{ label: say.close, icon: "close", onAct: () => setNotOpened(false) }}>
 								{say.notOpened}
 							</Notice>
 						)}
 						{foot}
-						{stoppable && (
-							<Segmented
-								label={say.when}
-								options={[
-									{ value: "now", label: say.now },
-									{ value: "after", label: say.after },
-								]}
-								value={later}
-								onChange={setLater}
-							/>
-						)}
 						{!gone && (
 							<Composer
 								drafts={drafts}
@@ -528,6 +514,17 @@ export function Talk({
 								limits={limits}
 								placeholder={queued ? say.writeLater : stoppable ? say.writeWorking : say.write}
 								stop={stoppable ? { label: say.stop, shortcut: STOP_KEYS, onStop: stop } : undefined}
+								before={
+									// While the agent works, words can wait until it has finished.
+									stoppable && (
+										<IconButton
+											icon="clock"
+											label={say.after}
+											aria-pressed={later === "after"}
+											onClick={() => setLater(later === "after" ? "now" : "after")}
+										/>
+									)
+								}
 								focus={focus}
 								onSend={async (text) => {
 									await (queued ? queue : send)(id, text, id);

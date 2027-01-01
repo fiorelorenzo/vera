@@ -67,6 +67,15 @@
 		position: static;
 	}
 }
+/* A card or the steps of an agent start where its words do. */
+.after[data-faced] {
+	padding-left: var(--space-12);
+}
+@container (max-width: 30rem) {
+	.after[data-faced] {
+		padding-left: 0;
+	}
+}
 .writing {
 	display: inline-block;
 	width: var(--space-2);

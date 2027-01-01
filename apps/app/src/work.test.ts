@@ -132,7 +132,7 @@ test("a question has the advised answer chosen, and takes another or one's own",
 	await has(page, "consigliata. È un lunedì e Sara Riva lo aspetta");
 	await page.focus("[data-request] input:checked");
 	await page.keyboard.press("ArrowDown");
-	await tabTo(page, "Conferma la risposta");
+	await tabTo(page, "Conferma");
 	await page.keyboard.press("Enter");
 	expect(await calls(page, "answer")).toEqual([
 		{ conversation: "c1", request: "r2", answers: [{ id: "q1", chosen: ["Il 19 marzo"], other: null }] },
@@ -163,7 +163,7 @@ test("writing corrects the work, or waits its turn, and the queued words can go 
 	await page.type("textarea", "Usa le foto nuove");
 	await page.keyboard.press("Enter");
 	await page.waitForFunction(() => window.core.calls.some(([name]) => name === "say"));
-	await press(page, "Quando finisce", "label");
+	await press(page, "Quando finisce");
 	await page.type("textarea", "Poi il listino");
 	await page.keyboard.press("Enter");
 	await has(page, "In coda: parte quando l'agente ha finito");
@@ -291,7 +291,7 @@ test("the end is kept when a line goes away for a moment, as the system moves th
 	});
 	await frames(page, 6);
 	expect(await distance(page)).toBeLessThan(8);
-	expect(await text(page)).not.toContain("Vai alla fine");
+	expect(await page.$('button[aria-label="Vai alla fine"]')).toBeNull();
 	await page.done();
 }, 30_000);
 

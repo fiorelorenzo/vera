@@ -43,7 +43,7 @@
 	align-items: center;
 	justify-content: space-between;
 	gap: var(--space-3-5);
-	padding: 0 var(--space-3-5) var(--space-3-5);
+	padding: var(--space-3) var(--space-3-5) var(--space-3-5);
 }
 /* The main button is the last one, on the right, also when it is alone. A held one brings hidden words after it. */
 .foot > button:last-of-type {
