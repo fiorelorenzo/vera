@@ -55,8 +55,9 @@ pub fn saved(directory: &Path) -> io::Result<Saved> {
 fn latest(directory: &Path) -> io::Result<Option<PathBuf>> {
     let mut files = match std::fs::read_dir(directory) {
         Ok(entries) => entries
-            // A job writes in this folder, and a link it left there would have the runner read something else for it.
-            .filter_map(|e| e.ok().filter(|e| e.file_type().is_ok_and(|t| t.is_file())))
+            // A job writes in this folder: what it left in place of the file, a link or a folder, is refused below and
+            // not passed over, which would read as if nothing had been saved.
+            .filter_map(|e| e.ok())
             .map(|e| e.path())
             .filter(|p| p.extension().is_some_and(|x| x == "jsonl"))
             .collect::<Vec<_>>(),
@@ -132,9 +133,11 @@ fn contents(file: &Path) -> io::Result<String> {
             "the saved conversation is not a file that can be read",
         ));
     }
-    let mut text = String::new();
-    file.take(LARGEST).read_to_string(&mut text)?;
-    Ok(text)
+    let mut bytes = Vec::new();
+    file.take(LARGEST).read_to_end(&mut bytes)?;
+    // One cut in the middle of a letter keeps all that is whole.
+    Ok(String::from_utf8(bytes)
+        .unwrap_or_else(|cut| String::from_utf8_lossy(cut.as_bytes()).into_owned()))
 }
 
 fn read(lines: &str) -> Saved {
