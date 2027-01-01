@@ -1,5 +1,5 @@
 /** What the screens do with the person's words, apart from the screens, so that it can be tried in any order. */
-import { type ConversationId, type Returned, type SpaceId, say, start } from "@vera/client";
+import { type AgentId, type ConversationId, type Returned, type SpaceId, say, start, startWith } from "@vera/client";
 import type { Drafts } from "./drafts";
 
 /** The longest a name made from a message is, so that it stays a name. */
@@ -13,14 +13,19 @@ function nameOf(text: string, longest: number): string {
 	return characters.length <= most ? line : `${characters.slice(0, most - 1).join("")}…`;
 }
 
-/** Starts a conversation with its first message, which is private until its owner opens it. */
-export async function startWith(
+/**
+ * Starts a conversation with its first message, which is private until its owner opens it. With `agent`, that agent
+ * works in it.
+ */
+export async function begin(
 	drafts: Drafts,
 	space: SpaceId,
 	longestTitle: number,
 	text: string,
+	agent?: AgentId,
 ): Promise<ConversationId> {
-	const conversation = await start(space, nameOf(text, longestTitle), "private");
+	const title = nameOf(text, longestTitle);
+	const conversation = await (agent ? startWith(space, title, "private", agent) : start(space, title, "private"));
 	// The conversation is there also when the message was not saved: the text goes with it, to be sent from its field.
 	// It goes under what may already have been written there, and fails the whole send if it cannot be saved.
 	await say(conversation, text, null).catch(() => drafts.reclaim(conversation, text));

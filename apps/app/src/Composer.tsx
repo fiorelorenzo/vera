@@ -39,6 +39,7 @@ export function Composer({
 	placeholder,
 	disabled = false,
 	focus = false,
+	stop,
 	onSend,
 }: {
 	drafts: Drafts;
@@ -48,6 +49,7 @@ export function Composer({
 	disabled?: boolean;
 	/** Takes the focus when it appears: where there is a keyboard, not where it would cover the screen. */
 	focus?: boolean;
+	stop?: Parameters<typeof MessageField>[0]["stop"];
 	/** Resolves once the text is safe in the core. */
 	onSend(text: string): Promise<void>;
 }) {
@@ -82,6 +84,7 @@ export function Composer({
 			disabled={disabled}
 			busy={busy}
 			refused={over > 0}
+			stop={stop}
 			note={
 				over > 0
 					? say.over(over)

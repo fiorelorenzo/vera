@@ -1,0 +1,287 @@
+import type { Notice, Work } from "@vera/client";
+import { Icon, plural, useFormats, useWords, words } from "@vera/ui";
+import { useContext } from "react";
+import { LiveContext } from "./context";
+import look from "./Work.module.css";
+
+const all = words({
+	it: {
+		gaveUp: plural({
+			one: "Il lavoro si è interrotto {n} volta senza nulla di nuovo ed è stato lasciato lì.",
+			other: "Il lavoro si è interrotto {n} volte di fila senza nulla di nuovo ed è stato lasciato lì.",
+		}),
+		notResumed: "Il lavoro interrotto non si può riprendere:",
+		tries: plural({ one: "dopo {n} tentativo", other: "dopo {n} tentativi" }),
+		notDelivered: "Le parole non sono arrivate all'agente",
+		held: "Sono in attesa: inviale di nuovo o ritirale.",
+		failedNotice: "Non è stato possibile farlo:",
+		skipped: "Qualcosa detto dal computer non si è potuto conservare: nella conversazione manca.",
+		retrying: "Il modello non risponde e viene riprovato:",
+		fellBack: "Ora risponde il modello di riserva",
+		tooLarge: "Qualcosa di troppo grande è stato lasciato fuori.",
+		committed: "Le modifiche sono sul ramo",
+		upTo: "fino a",
+		unchecked: "Il lavoro è fermato: parte della cartella non si è potuta controllare. Guarda lì prima di usare git.",
+		replaced: "al suo posto c'è un'altra cartella",
+		tooDeep: "troppo in profondità",
+		toolsMissing: "Vera non dà ancora questi strumenti, e l'agente lavora senza:",
+		jobStopped: "Lavoro fermato: lo strumento",
+		wroteElsewhere: "ha scritto in un posto diverso da quello atteso:",
+		noAccount:
+			"Non hai ancora un account per i modelli: le tue parole aspettano. Collegane uno in Impostazioni, Modelli e account.",
+		askPlan:
+			"Il team non può ancora pagare questo lavoro: le tue parole aspettano. Per usare il tuo abbonamento personale, di' di sì in Impostazioni, Modelli e account.",
+		theirAccount: "Chi ha avviato il lavoro deve sistemare il suo account per i modelli.",
+		account: "Il tuo account",
+		ended: "non è più valido.",
+		reconnect: "Collegalo di nuovo in Impostazioni, Modelli e account.",
+		limited: "ha raggiunto il limite del piano.",
+		limitedUntil: "ha raggiunto il limite del piano fino a",
+		wait: "Aspetta, oppure collega un altro account in Impostazioni, Modelli e account.",
+		removed: "è stato rimosso.",
+		off: "è di un fornitore che chi gestisce il server ha spento.",
+		another: "Collega un altro account in Impostazioni, Modelli e account.",
+		unreachable: "non risponde, e non si sa quali modelli abbia.",
+		later: "Riprova tra poco, oppure usa un altro account da Impostazioni, Modelli e account.",
+		goesOn: "Intanto va avanti un altro dei tuoi account.",
+		newer: "Qui c'è qualcosa che questa versione di Vera non sa mostrare. Aggiorna l'app.",
+		stop: "Lavoro fermato",
+		stoppedAt: "alle",
+		runsLater:
+			"Controlla prima di usare il risultato: il lavoro ha cambiato file che possono essere eseguiti più tardi.",
+		changed: "modificato",
+		aside: "spostato come",
+		turnFailed: "Non riuscito",
+		turnFailedBare: "Il lavoro non è riuscito.",
+		subscription: "nel tuo abbonamento",
+		under: "meno di",
+	},
+	en: {
+		gaveUp: plural({
+			one: "The work was cut off {n} time with nothing new and was left there.",
+			other: "The work was cut off {n} times in a row with nothing new and was left there.",
+		}),
+		notResumed: "The work that was cut off cannot be taken up again:",
+		tries: plural({ one: "after {n} try", other: "after {n} tries" }),
+		notDelivered: "The words did not reach the agent",
+		held: "They are waiting: send them again or take them back.",
+		failedNotice: "It could not be done:",
+		skipped: "Something the computer said could not be kept: the conversation lacks it.",
+		retrying: "The model did not answer and is tried again:",
+		fellBack: "The reserve model answers now",
+		tooLarge: "Something too large was left out.",
+		committed: "The changes are on the branch",
+		upTo: "up to",
+		unchecked: "The work is stopped: part of the folder could not be checked. Look there before using git.",
+		replaced: "another folder is at its place",
+		tooDeep: "too deep",
+		toolsMissing: "Vera does not give these tools yet, and the agent works without them:",
+		jobStopped: "Work stopped: the tool",
+		wroteElsewhere: "wrote somewhere else than expected:",
+		noAccount:
+			"You have no model account connected yet: your words wait. Connect one in Settings, Models and accounts.",
+		askPlan:
+			"The team cannot pay for this work yet: your words wait. To use your own subscription, say yes in Settings, Models and accounts.",
+		theirAccount: "Who started the work has to see to their model account.",
+		account: "Your account",
+		ended: "is no longer valid.",
+		reconnect: "Connect it again in Settings, Models and accounts.",
+		limited: "has reached the limit of its plan.",
+		limitedUntil: "has reached the limit of its plan until",
+		wait: "Wait, or connect another account in Settings, Models and accounts.",
+		removed: "was removed.",
+		off: "is of a provider that whoever runs the server switched off.",
+		another: "Connect another account in Settings, Models and accounts.",
+		unreachable: "does not answer, and which models it has is not known.",
+		later: "Try again in a moment, or use another account from Settings, Models and accounts.",
+		goesOn: "Meanwhile another of your accounts goes on.",
+		newer: "There is something here that this version of Vera cannot show. Update the app.",
+		stop: "Work stopped",
+		stoppedAt: "at",
+		runsLater: "Look before using the result: the work changed files that may be run later.",
+		changed: "changed",
+		aside: "moved to",
+		turnFailed: "Failed",
+		turnFailedBare: "The work failed.",
+		subscription: "on your subscription",
+		under: "under",
+	},
+});
+
+type Of<D extends Work["did"]> = Extract<Work, { did: D }>;
+
+/** What the agent or its computer has to say, in one sentence with its values. */
+export function NoticeLine({ notice }: { notice: Notice }) {
+	const say = useWords(all);
+	const format = useFormats();
+	// Outside a conversation there is nobody else it could be for.
+	const yours = useContext(LiveContext)?.yours !== false;
+	/** What happened to an account, and what the person can do about it. */
+	const account = ({ provider, fault, other }: Extract<Notice, { notice: "account" }>) => {
+		const [happened, todo] = ((): [string, string] => {
+			switch (fault.is) {
+				case "ended":
+					return [say.ended, say.reconnect];
+				case "limited":
+					return [
+						fault.back_at === null ? say.limited : `${say.limitedUntil} ${format.dateTime(fault.back_at)}.`,
+						say.wait,
+					];
+				case "removed":
+					return [say.removed, say.another];
+				case "off":
+					return [say.off, say.another];
+				case "unreachable":
+					return [say.unreachable, say.later];
+				default:
+					fault satisfies never;
+					return [say.unreachable, say.later];
+			}
+		})();
+		return `${say.account} ${provider} ${happened} ${other ? say.goesOn : todo}`;
+	};
+	const text = (): React.ReactNode => {
+		switch (notice.notice) {
+			case "gave_up":
+				return say.gaveUp(notice.tries);
+			case "not_resumed":
+				return `${say.notResumed} ${notice.why}`;
+			case "not_delivered":
+				return `${say.notDelivered} ${say.tries(notice.tries)}: ${notice.why}. ${say.held}`;
+			case "failed":
+				return `${say.failedNotice} ${notice.why}`;
+			case "skipped":
+				return say.skipped;
+			case "retrying":
+				return `${say.retrying} ${notice.why}`;
+			case "fell_back":
+				return `${say.fellBack} ${notice.to}.`;
+			case "said":
+				return notice.text;
+			case "too_large":
+				return say.tooLarge;
+			case "committed":
+				return `${say.committed} ${notice.branch}, ${say.upTo} ${notice.commit.slice(0, 12)}.`;
+			case "unchecked":
+				return (
+					<>
+						{say.unchecked}
+						<ul>
+							{notice.places.map((place) => (
+								<li key={place.path}>
+									<code>{place.path}</code>
+									{": "}
+									{place.why.why === "replaced"
+										? say.replaced
+										: place.why.why === "too_deep"
+											? say.tooDeep
+											: place.why.error}
+								</li>
+							))}
+						</ul>
+					</>
+				);
+			case "tools_missing":
+				return `${say.toolsMissing} ${notice.tools.join(", ")}.`;
+			case "job_stopped":
+				return `${say.jobStopped} ${notice.tool} ${say.wroteElsewhere} ${notice.wrote}`;
+			case "no_account":
+				return yours ? say.noAccount : say.theirAccount;
+			case "ask_plan":
+				return yours ? say.askPlan : say.theirAccount;
+			case "account":
+				return yours ? account(notice) : say.theirAccount;
+			case "unknown":
+				return say.newer;
+			default:
+				notice satisfies never;
+				return say.newer;
+		}
+	};
+	const bad =
+		notice.notice === "gave_up" ||
+		notice.notice === "not_resumed" ||
+		notice.notice === "not_delivered" ||
+		notice.notice === "failed" ||
+		notice.notice === "unchecked" ||
+		notice.notice === "job_stopped" ||
+		(notice.notice === "said" && notice.error);
+	return (
+		<div className={look.note} data-bad={bad || undefined} data-notice={notice.notice}>
+			{bad && <Icon name="warning" />}
+			<div>{text()}</div>
+		</div>
+	);
+}
+
+export function StopLine({ work }: { work: Of<"stop"> }) {
+	const say = useWords(all);
+	const format = useFormats();
+	return (
+		<div className={look.note}>
+			<Icon name="stop" />
+			<div>{`${say.stop} ${say.stoppedAt} ${format.time(work.at)}.`}</div>
+		</div>
+	);
+}
+
+/** The end of a turn: why when it failed, and quietly what it cost. A subscription is never money. */
+export function TurnLine({ work }: { work: Of<"turn"> }) {
+	const say = useWords(all);
+	const format = useFormats();
+	const dollars = work.usage.cost_micros / 1_000_000;
+	const cost =
+		work.paid === "account"
+			? say.subscription
+			: work.paid === "key"
+				? dollars > 0 && dollars < 0.01
+					? `${say.under} ${format.money(0.01, "USD")}`
+					: format.money(dollars, "USD")
+				: undefined;
+	return (
+		<>
+			{work.ending === "failed" && (
+				<div className={look.note} data-bad="">
+					<Icon name="warning" />
+					<div>{work.error ? `${say.turnFailed}: ${work.error}` : say.turnFailedBare}</div>
+				</div>
+			)}
+			{cost && <p className={look.cost}>{[work.model?.split("/").at(-1), cost].filter(Boolean).join(", ")}</p>}
+		</>
+	);
+}
+
+/** Files that may run later and were changed by the work: to be looked at before the result is accepted. */
+export function RunsLater({ work }: { work: Of<"runs_later"> }) {
+	const say = useWords(all);
+	const format = useFormats();
+	return (
+		<section className={look.later} aria-label={say.runsLater}>
+			<p>
+				<Icon name="warning" />
+				{say.runsLater}
+			</p>
+			<ul>
+				{work.files.map((file) => (
+					<li key={`${file.path}\n${file.aside}`}>
+						<code>{file.path}</code>
+						<small>
+							{say.changed} {format.dateTime(file.at * 1000)}
+							{file.aside && `, ${say.aside} ${file.aside}`}
+						</small>
+					</li>
+				))}
+			</ul>
+		</section>
+	);
+}
+
+export function Unknown() {
+	const say = useWords(all);
+	return (
+		<div className={look.note}>
+			<Icon name="warning" />
+			<div>{say.newer}</div>
+		</div>
+	);
+}

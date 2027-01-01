@@ -53,6 +53,20 @@ pub struct Listed {
     pub unsent: u32,
     /// The server has more of it than the copy: it is being caught up, or will be.
     pub behind: bool,
+    /// Where the work of its agent stands, when it has one and there is something to say.
+    pub stands: Option<Stands>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Stands {
+    /// It waits for the person.
+    Asks,
+    Working,
+    Done,
+    Stopped,
+    Failed,
 }
 
 /// What the person had begun to write and not sent. It stays on the device.

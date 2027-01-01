@@ -79,6 +79,41 @@
 				tell(watch, [{ change: "from", from: at, messages: (state.messages[conversation] ?? []).slice(at) }]);
 	};
 	const offline = () => state.connection !== "online";
+	state.work ??= {};
+	state.standing ??= {};
+	const standing = (conversation) => ({
+		pending: [],
+		never_read: [],
+		aside: [],
+		behind: [],
+		now: null,
+		sending: [],
+		refused: [],
+		...state.standing[conversation],
+	});
+	/** Tells whoever watches the work of a conversation all of it. */
+	const worked = (conversation) => {
+		save();
+		for (const watch of watches.values())
+			if (watch.what === "work" && watch.conversation === conversation)
+				tell(watch, [
+					{ change: "from", from: 0, work: state.work[conversation] ?? [] },
+					{ change: "state", state: standing(conversation) },
+				]);
+	};
+	/** An action of the person: kept beside the work until the server has it, which here only a test says. */
+	const act = (conversation, send) => {
+		state.standing[conversation] = { ...state.standing[conversation] };
+		const held = state.standing[conversation];
+		held.sending = [...(held.sending ?? []), { conversation, action: `x${next++}`, ...send }];
+		worked(conversation);
+	};
+	const words = (conversation, message, later) => {
+		const held = { ...state.standing[conversation] };
+		held.pending = [...(held.pending ?? []), { message, later, held: false }];
+		state.standing[conversation] = held;
+		worked(conversation);
+	};
 	const access = (now) => {
 		state.access = now;
 		save();
@@ -132,21 +167,33 @@
 			),
 		watch_work: ({ conversation, to }) =>
 			watch({ what: "work", conversation, channel: to.id }, [
-				{ change: "from", from: 0, work: state.work?.[conversation] ?? [] },
-				{
-					change: "state",
-					state: {
-						pending: [],
-						never_read: [],
-						aside: [],
-						behind: [],
-						now: null,
-						sending: [],
-						refused: [],
-						...state.standing?.[conversation],
-					},
-				},
+				{ change: "from", from: 0, work: state.work[conversation] ?? [] },
+				{ change: "state", state: standing(conversation) },
 			]),
+		start_with: ({ space, title, reach, agent }) => {
+			const id = commands.start({ space, title, reach });
+			state.conversations.find((c) => c.id === id).agent = agent;
+			listed();
+			return id;
+		},
+		queue: ({ conversation, text, field }) => {
+			const id = commands.say({ conversation, text, field });
+			words(conversation, id, true);
+			return id;
+		},
+		send_now: ({ conversation, message }) => act(conversation, { do: "send_now", message }),
+		take_back: ({ conversation, message }) => {
+			const messages = state.messages[conversation] ?? [];
+			if (messages.some((m) => m.id === message && m.state === "waiting"))
+				commands.dismiss({ asked: { kind: "message", conversation, message } });
+			act(conversation, { do: "take_back", message });
+		},
+		stop: ({ conversation }) => act(conversation, { do: "stop", after: 0 }),
+		decide: ({ conversation, request, decision }) => act(conversation, { do: "decide", request, decision }),
+		answer: ({ conversation, request, answers }) => act(conversation, { do: "answer", request, answers }),
+		dismiss_question: ({ conversation, request }) => act(conversation, { do: "dismiss", request }),
+		stop_running: ({ conversation, running }) => act(conversation, { do: "stop_running", running }),
+		open_step: ({ step }) => (offline() ? null : (state.details?.[step] ?? null)),
 		unwatch: ({ id }) => void watches.delete(id),
 		start: ({ space, title, reach }) => {
 			const id = `c${Date.now()}-${next++}`;
@@ -198,7 +245,8 @@
 		},
 		devices: () => state.devices,
 		watch_standing: ({ to }) => watch({ what: "standing", channel: to.id }, structuredClone(state.todo)),
-		watch_team: ({ to }) => watch({ what: "team", channel: to.id }, { agents: [], computers: state.computers }),
+		watch_team: ({ to }) =>
+			watch({ what: "team", channel: to.id }, state.team ?? { agents: [], computers: state.computers }),
 		sign_out_device: ({ device, name }) =>
 			ask("sign_out_device", { what: "sign_out", device, name }, () =>
 				signedOut(state.devices.filter((d) => d.id === device)),
@@ -289,6 +337,17 @@
 			}
 			for (const talk of state.conversations) talk.waiting = false;
 			listed();
+		},
+		/** What the agent did and what stands beside it, whole. */
+		work(conversation, work, beside) {
+			state.work[conversation] = work;
+			if (beside) state.standing[conversation] = beside;
+			worked(conversation);
+		},
+		team(team) {
+			state.team = team;
+			save();
+			each("team", () => team);
 		},
 		add(conversation, ...more) {
 			state.messages[conversation] ??= [];

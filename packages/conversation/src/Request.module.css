@@ -1,0 +1,136 @@
+.where {
+	font: var(--text-small);
+	color: var(--muted);
+}
+.where strong {
+	color: var(--ink);
+}
+.reaches {
+	display: grid;
+	gap: var(--space-1);
+	font: var(--text-small);
+}
+.reaches > p:first-child {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2);
+	color: var(--warning);
+	font-weight: var(--weight-strong);
+}
+.reaches ul {
+	padding-left: var(--space-5);
+}
+.call {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--space-2);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+.input {
+	border-radius: var(--radius-field);
+	background: var(--surface-2);
+	padding: var(--space-3);
+}
+.input pre,
+.reaches code {
+	font: var(--text-code);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+.why {
+	font: var(--text-small);
+	color: var(--muted);
+}
+/* Not the line that says what happens: a region has to be there before something is said in it. */
+.why:empty:not([role="status"]) {
+	display: none;
+}
+.query {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--space-2);
+}
+.query fieldset {
+	border: 0;
+	padding: 0;
+	min-width: 0;
+}
+.query legend,
+.query p {
+	font-weight: var(--weight-medium);
+}
+.closed {
+	font: var(--text-small);
+	color: var(--muted);
+}
+/* What is over folds into one line that opens. */
+.done summary {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2-5);
+	min-height: var(--touch);
+	cursor: pointer;
+	font-weight: var(--weight-medium);
+}
+.done summary small {
+	font: var(--text-small);
+	color: var(--muted);
+}
+.done summary svg {
+	flex: none;
+}
+.done > :not(summary) {
+	margin-top: var(--space-2);
+}
+.parts {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--space-2);
+	min-width: 0;
+}
+.parts > div {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.parts dd {
+	white-space: pre-wrap;
+}
+.parts ol {
+	display: grid;
+	gap: var(--space-2);
+	padding-left: var(--space-5);
+}
+.parts pre,
+.parts code {
+	font: var(--text-code);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+.parts pre[data-op="find"] {
+	text-decoration: line-through;
+	color: var(--muted);
+}
+.name {
+	display: block;
+	font: var(--text-caption);
+	color: var(--muted);
+}
+
+/* A quiet line at the end of a call, and still wide enough for a finger. */
+.exact {
+	align-self: start;
+	min-height: var(--button);
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--muted);
+	font: var(--text-small);
+	text-decoration: underline;
+	cursor: pointer;
+}
+
+/* The sentence of a helper, as it was written. */
+.said li > p {
+	white-space: pre-wrap;
+}
