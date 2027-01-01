@@ -455,7 +455,7 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 
 async function settings(page: Page, lang: "it" | "en") {
 	await press(page, lang === "it" ? "Il tuo menu" : "Your menu");
-	await page.click("[role=menu] button:nth-last-child(2)");
+	await page.click("[role=menu] button:last-child");
 	await page.waitForSelector("[data-settings-pages]");
 }
 /** The devices page, which a wide screen shows at once and a narrow one after its name is pressed. */

@@ -114,7 +114,7 @@ async function walker(app: string, lang: Lang, width: number) {
 		// Loaded again, the app is still where it was.
 		if (!(await page.$("[data-settings-pages]"))) {
 			await press(page, say.menu);
-			await page.click("[role=menu] button:nth-last-child(2)");
+			await page.click("[role=menu] button:last-child");
 			await page.waitForSelector("[data-settings-pages]");
 			await press(page, say.page, "[data-settings-pages] button");
 		}

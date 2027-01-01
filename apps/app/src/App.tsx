@@ -252,13 +252,13 @@ export function App() {
 												},
 											]
 										: []),
+									{ id: "agent", label: say.newAgent, onSelect: openNewAgent },
 									{
 										id: "settings",
 										label: say.settings,
 										...(standing.pending.length ? { detail: say.undone(standing.pending.length) } : {}),
 										onSelect: openSettings,
 									},
-									{ id: "agent", label: say.newAgent, onSelect: openNewAgent },
 								]}
 								trigger={(button) => <IconButton {...button} icon="person" label={say.you} />}
 							/>

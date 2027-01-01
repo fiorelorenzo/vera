@@ -36,7 +36,7 @@ type Lang = "it" | "en";
 
 async function settings(page: Page, lang: Lang = "it") {
 	await press(page, lang === "it" ? "Il tuo menu" : "Your menu");
-	await page.click("[role=menu] button:nth-last-child(2)");
+	await page.click("[role=menu] button:last-child");
 	await page.waitForSelector("[data-settings-pages]");
 	await press(page, lang === "it" ? "Modelli e account" : "Models and accounts", "[data-settings-pages] button");
 }

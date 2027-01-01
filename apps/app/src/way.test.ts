@@ -13,7 +13,7 @@ const title = (page: Page, name: string) =>
 	page.waitForFunction((name) => document.querySelector("h1")?.textContent === name, {}, name);
 const settings = async (page: Page) => {
 	await press(page, "Il tuo menu");
-	await page.click("[role=menu] button:nth-last-child(2)");
+	await page.click("[role=menu] button:last-child");
 	await page.waitForSelector("[data-settings-pages]");
 };
 const devices = async (page: Page) => {
@@ -240,7 +240,7 @@ describe("devices", () => {
 		const page = await open({ state: world() });
 		await press(page, "Il tuo menu");
 		await has(page, "luca@example.com");
-		await page.click("[role=menu] button:nth-last-child(2)");
+		await page.click("[role=menu] button:last-child");
 		await page.waitForFunction(() => document.activeElement?.tagName === "H1");
 		await page.done();
 	}, 30_000);
