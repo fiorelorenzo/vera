@@ -62,6 +62,7 @@ const permission: Ask = {
 	input: "{}",
 	for_session: false,
 	reaches: [],
+	lasts: null,
 	cut: null,
 };
 
@@ -79,6 +80,8 @@ const NOTICES: { [K in Notice["notice"]]: Extract<Notice, { notice: K }> } = {
 	unchecked: { notice: "unchecked", places: [{ path: "path-8", why: { why: "failed", error: "why-9" } }] },
 	tools_missing: { notice: "tools_missing", tools: ["tool-10"] },
 	job_stopped: { notice: "job_stopped", tool: "tool-11", wrote: "path-12" },
+	connected: { notice: "connected", to: [{ host: "path-14", port: 443, sent: 10, received: 2000 }] },
+	too_many_asks: { notice: "too_many_asks", to: "path-15:80" },
 	no_account: { notice: "no_account" },
 	ask_plan: { notice: "ask_plan", space: "s" },
 	account: { notice: "account", provider: "provider-13", fault: { is: "ended" }, other: false },

@@ -91,6 +91,7 @@ pub async fn run(omp: PathBuf, chat: Chat) -> anyhow::Result<()> {
         reach: chat.allow,
         branch: chat.branch,
         in_place: chat.in_place,
+        shared: false,
         approval: chat.approval,
     };
     let (engine, mut happened) = Engine::start(Config {
@@ -266,6 +267,7 @@ fn permission(out: &mut impl Write, ask: Ask, asked: &mut Asked) -> std::io::Res
         input,
         for_session,
         reaches,
+        lasts: None,
         cut,
         ..
     } = ask
@@ -326,7 +328,7 @@ fn describe(mut out: &mut impl Write, event: Event, asked: &mut Asked) -> std::i
             permission(&mut out, ask, asked)
         }
         Event::Outside(outside) => {
-            let ask = consent::outside(&outside.tool, &outside.reaches);
+            let ask = consent::outside(&outside.tool, &outside.reaches, false);
             asked.permission = Some(outside.id);
             permission(&mut out, ask, asked)
         }

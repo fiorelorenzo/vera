@@ -433,6 +433,7 @@ impl Conversation {
         if self.shared {
             job.approval = Approval::Always;
         }
+        job.shared = self.shared;
         job
     }
 
@@ -1196,14 +1197,17 @@ impl Conversation {
             Event::Outside(outside) => {
                 let print = format!("{}\n{}", outside.tool, outside.reaches.join("\n"));
                 let tool = Some(format!("outside {}", outside.tool));
-                let ask = consent::outside(&outside.tool, &outside.reaches);
+                let ask = consent::outside(&outside.tool, &outside.reaches, self.shared);
                 self.asked(outside.id, tool, print, ask).await;
             }
             Event::Returned(returned) => self.returned(returned),
             Event::Unchecked(places) => self.notice(Notice::Unchecked { places }),
             Event::Connected(mut to) => {
                 to.sort_by_key(|c| std::cmp::Reverse(c.sent));
-                self.notice(Notice::Connected { to, more: 0 });
+                // In groups that fit an event: none is left out, however many came before it.
+                for to in to.chunks(FILES_A_NOTICE) {
+                    self.notice(Notice::Connected { to: to.to_vec() });
+                }
             }
             Event::Question(question) => {
                 let questions: Vec<Query> = question.questions.into_iter().map(query).collect();
@@ -1532,12 +1536,11 @@ fn clipped(mut notice: Notice) -> Notice {
             clip(branch);
             clip(commit);
         }
-        Notice::Connected { to, more } => {
-            let over = to.len().saturating_sub(FILES_A_NOTICE);
-            *more = more.saturating_add(u32::try_from(over).unwrap_or(u32::MAX));
-            to.truncate(FILES_A_NOTICE);
-            to.iter_mut().for_each(|c| clip(&mut c.host));
-        }
+        // A name is what a job wrote: nothing in it hides or turns the order it is read in.
+        Notice::Connected { to } => to
+            .iter_mut()
+            .for_each(|c| c.host = shortened(&visible(&c.host), LONGEST_SHORT).0),
+        Notice::TooManyAsks { to } => *to = shortened(&visible(to), LONGEST_SHORT).0,
         Notice::Unchecked { places } => {
             places.truncate(FILES_A_NOTICE);
             for place in places {
@@ -1691,6 +1694,7 @@ mod tests {
             reach: Vec::new(),
             branch: None,
             in_place: false,
+            shared: false,
             approval: Approval::Always,
         };
         if !given.is_empty() {
@@ -2015,6 +2019,7 @@ mod tests {
             reach: Vec::new(),
             branch: None,
             in_place: false,
+            shared: false,
             approval: Approval::Always,
         };
         // A line that takes nothing.
@@ -2109,6 +2114,7 @@ mod tests {
             reach: Vec::new(),
             branch: None,
             in_place: false,
+            shared: false,
             approval: Approval::Always,
         };
         let new = || {

@@ -1285,9 +1285,54 @@ async fn the_internet_is_reached_without_asking() {
         hosts.contains(&("example.com", 443)) && hosts.contains(&("example.org", 80)),
         "{hosts:?}"
     );
-    assert!(!hosts.iter().any(|(_, port)| *port == 25));
+    // Mail was refused: on record that it tried, and nothing sent.
+    assert!(to.iter().all(|c| c.port != 25 || c.sent == 0), "{to:?}");
     heard.settled(conversation).await;
     let said = answers_of(&world);
     assert!(said.matches("Example Domain").count() >= 2, "{said}");
+    engine.shutdown().await;
+}
+
+/// With the internet open, omp's own requests at start would reach their hosts and stand beside what the job did: the
+/// lists of providers the job does not use are off and the catalogue is refused. A session goes on as ever without them.
+#[tokio::test(flavor = "multi_thread")]
+async fn omp_connects_nowhere_by_itself() {
+    let Some(world) = World::new().await else {
+        return;
+    };
+    let (engine, mut heard) = world.engine(LONG).await;
+    if !World::walled(&engine) {
+        return;
+    }
+    let job = Job {
+        reach: vec![vera_runner::INTERNET.to_owned()],
+        ..world.job(Approval::Never, &["bash"])
+    };
+    let (person, conversation) = (world.person(), ConversationId::new());
+    for turn in 0..4 {
+        // Long enough for what omp does behind its first turns.
+        let words = script(&[("bash", json!({ "command": "sleep 3" }))]);
+        engine
+            .say(person, conversation, &job, &words)
+            .await
+            .unwrap();
+        loop {
+            match heard
+                .until(conversation, "a connection or the end", |e| {
+                    matches!(
+                        e,
+                        Event::Connected(_) | Event::Outside(_) | Event::Settled(_)
+                    )
+                })
+                .await
+            {
+                Event::Settled(turn) => {
+                    assert_eq!(turn.error, None);
+                    break;
+                }
+                other => panic!("turn {turn}: {other:?}"),
+            }
+        }
+    }
     engine.shutdown().await;
 }

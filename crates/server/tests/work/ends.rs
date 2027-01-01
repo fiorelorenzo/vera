@@ -653,6 +653,7 @@ async fn a_yes_offered_for_one_call_is_not_taken_for_the_session() {
         input: String::new(),
         for_session: false,
         reaches: vec!["/elsewhere".into()],
+        lasts: None,
         cut: None,
     };
     s.report(1, Report::Asked { request, ask }).await.unwrap();

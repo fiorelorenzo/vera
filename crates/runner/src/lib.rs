@@ -14,21 +14,29 @@
 //!   the conversation. Nothing else of the home. Written: the folder of the job, the conversation's own session, caches
 //!   and home, and a temporary folder of its own.
 //! - **Network.** One proxy of the runner for each process, which lets through what [`Job::reach`] says: by default
-//!   [`INTERNET`], the whole internet, unasked; or a list of addresses. Never unasked: this computer, its public address
-//!   included, the networks it is on whatever their addresses, private, link local, unique local, shared (an overlay as
-//!   Tailscale too), multicast and cloud metadata addresses, names that answer with any of them, and the ports of mail
-//!   (25, 465, 587). With the internet open these are asked of the person ([`Event::Outside`], tool `network`); with a
-//!   list they are refused. A yes opens what was asked about for as long as the process lives, at the addresses shown.
+//!   [`INTERNET`], the whole internet, unasked; or a list of addresses. Never unasked: this computer, the address the
+//!   server sees it at included, the networks it is on or reaches through another interface than the internet, private,
+//!   link local, unique local, shared (an overlay as Tailscale too), multicast and cloud metadata addresses, names that
+//!   answer with any of them, and the ports of mail (25, 465, 587). With the internet open these are asked of the person
+//!   ([`Event::Outside`], tool `network`); with a list they are refused. A yes opens what was shown, at the addresses
+//!   shown, while the process lives and the computer stays on the same networks, and where others write in the
+//!   conversation only for the turn. An ask is taken back when the last connection waiting for it goes, and when the
+//!   turn ends. Only what waits is limited (8 destinations, 16 connections), and a refusal for that is said.
 //!   Every other port is open, ssh and databases among them: work reaches them, and closing them would not keep a job
 //!   from sending, which any port can. Only what goes through the proxy gets out: a program that asks none (`ssh`,
 //!   `psql`) is told to with a proxy command, or reaches nothing.
-//!   [`Event::Connected`] says after each turn where the job connected, port and bytes each way, never what; model
-//!   services are not in it. omp itself asks the catalog of models and the open lists of some providers when it starts:
-//!   with the internet open they answer, and they are in that list beside what the job did.
+//!   [`Event::Connected`] says where the job connected or tried to, port and bytes each way, never what, after each turn
+//!   and every half minute; every name asked for is in it before it is looked up, since a name alone carries what is
+//!   written in it to whoever answers for it. Model services are not in it. The lists of providers omp asks for at start
+//!   are switched off for those the job does not use, and its catalogue of models is refused.
 //! - **What the open internet gives up.** An agent that reads a page with hidden orders can send out whatever it can
-//!   read: the folder it works in, its conversation, and on a copy the whole history of the repository. What still holds:
-//!   the keys of the model accounts are not in its reach, nor are other folders, this computer or its network, and where
-//!   it connected is on record.
+//!   read: the folder it works in, its conversation, and on a copy the whole history of the repository, over connections
+//!   or inside names. What still holds: the keys of the model accounts are not in its reach, nor are other folders, this
+//!   computer or its network, and where it went is on record.
+//! - **What is not held near.** The public address is the one of the family the computer reaches the server with: behind
+//!   a router the other one is not known, and with a server on the same private network neither is. A port of this
+//!   computer written as `localhost` is refused without asking, as programs connect to it directly: it is written in
+//!   [`Job::reach`]. What a command left behind sends in the last half minute is not on record when the runner is stopped.
 //! - **Sign-ins.** No key of a model is inside: the session is given an address of the proxy and a token that ends with
 //!   the process and asks a model, nothing else of the service. The key goes where a provider takes it, a header or
 //!   `key=`, and is taken out of what comes back.

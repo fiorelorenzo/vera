@@ -20,9 +20,10 @@ use crate::engine::{Error, Job};
 use crate::models::Held;
 use folder::{Entry, Folder, of};
 use git::Copy;
+pub(crate) use proxy::NETWORK;
 use proxy::{Asks, Gate, Listener, Log, Proxy};
 pub use rules::INTERNET;
-use rules::Rules;
+use rules::{Rules, Seen};
 use serde::{Deserialize, Serialize};
 use std::{
     ffi::OsString,
@@ -140,6 +141,8 @@ const LOCAL: &str = "localhost,127.0.0.1,::1";
 
 /// What every wall of one runner stands on.
 pub(crate) struct Ground {
+    /// The addresses the server sees this computer at, for the proxy of every session.
+    seen: Seen,
     missing: Option<Missing>,
     walls: Walls,
     data: PathBuf,
@@ -186,6 +189,8 @@ pub(crate) struct Place {
     /// What the job asks to reach, and where it connected.
     asks: Arc<Asks>,
     log: Arc<Log>,
+    /// Others write in the conversation: a yes lasts for the turn it was asked in.
+    shared: bool,
     asked: Mutex<Option<mpsc::UnboundedReceiver<Event>>>,
     made: Vec<PathBuf>,
 }
@@ -298,6 +303,11 @@ impl Place {
     /// The answer to one of those. Whether the id was one of them.
     pub(crate) fn decide(&self, id: &str, decision: Decision) -> bool {
         self.asks.decide(id, decision != Decision::Deny)
+    }
+
+    /// A turn is over, or with `ended` the process: gives the asks that nobody can answer any more.
+    pub(crate) fn turn_over(&self, ended: bool) -> Vec<String> {
+        self.asks.over(ended || self.shared)
     }
 
     /// Where the job connected since this was last asked.
@@ -536,6 +546,7 @@ impl Ground {
         let natives = data.join("natives");
         vera_omp::unpack(&omp, &natives, &data.join("unpack")).await?;
         let mut ground = Self {
+            seen: Seen::default(),
             missing: None,
             walls,
             data: data.into(),
@@ -604,6 +615,7 @@ impl Ground {
             reach: Vec::new(),
             branch: None,
             in_place: true,
+            shared: false,
             approval: vera_omp::Approval::Always,
         };
         let place = match self.place(&scratch, &job, &Held::default()).await {
@@ -710,13 +722,17 @@ impl Ground {
     }
 
     /// The folders and the wall of the next process of the conversation in `conversation`.
+    pub(crate) fn seen_at(&self, address: std::net::IpAddr) {
+        self.seen.at(address);
+    }
+
     pub(crate) async fn place(
         &self,
         conversation: &Path,
         job: &Job,
         held: &Held,
     ) -> Result<Place, Error> {
-        let rules = Rules::read(&job.reach).map_err(wrong)?;
+        let rules = Rules::read(&job.reach).map_err(wrong)?.seen(&self.seen);
         let folder = job
             .folder
             .canonicalize()
@@ -1002,6 +1018,7 @@ impl Ground {
             proxy,
             asks,
             log,
+            shared: job.shared,
             asked: Mutex::new(Some(asked)),
             made: made.keep(),
         };

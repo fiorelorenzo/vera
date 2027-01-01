@@ -25,6 +25,10 @@ const all = words({
 		replaced: "al suo posto c'è un'altra cartella",
 		tooDeep: "troppo in profondità",
 		toolsMissing: "Vera non dà ancora questi strumenti, e l'agente lavora senza:",
+		connected: "Si è collegato a:",
+		sent: "inviati",
+		received: "ricevuti",
+		tooManyAsks: "Troppe richieste di collegamento aspettano risposta: rifiutato senza chiedere",
 		jobStopped: "Lavoro fermato: lo strumento",
 		wroteElsewhere: "ha scritto in un posto diverso da quello atteso:",
 		noAccount:
@@ -76,6 +80,10 @@ const all = words({
 		replaced: "another folder is at its place",
 		tooDeep: "too deep",
 		toolsMissing: "Vera does not give these tools yet, and the agent works without them:",
+		connected: "It connected to:",
+		sent: "sent",
+		received: "received",
+		tooManyAsks: "Too many connections already wait for an answer: refused without asking",
 		jobStopped: "Work stopped: the tool",
 		wroteElsewhere: "wrote somewhere else than expected:",
 		noAccount:
@@ -107,6 +115,14 @@ const all = words({
 		under: "under",
 	},
 });
+
+/** Bytes as a person reads them. */
+const size = (bytes: number) =>
+	bytes < 1000
+		? `${bytes} B`
+		: bytes < 1_000_000
+			? `${Math.round(bytes / 1000)} kB`
+			: `${Math.round(bytes / 1_000_000)} MB`;
 
 type Of<D extends Work["did"]> = Extract<Work, { did: D }>;
 
@@ -181,6 +197,22 @@ export function NoticeLine({ notice }: { notice: Notice }) {
 						</ul>
 					</>
 				);
+			case "connected":
+				return (
+					<>
+						{say.connected}
+						<ul>
+							{notice.to.map((one) => (
+								<li key={`${one.host}:${one.port}`}>
+									<code>{`${one.host}:${one.port}`}</code>
+									{`: ${size(one.sent)} ${say.sent}, ${size(one.received)} ${say.received}`}
+								</li>
+							))}
+						</ul>
+					</>
+				);
+			case "too_many_asks":
+				return `${say.tooManyAsks}: ${notice.to}.`;
 			case "tools_missing":
 				return `${say.toolsMissing} ${notice.tools.join(", ")}.`;
 			case "job_stopped":

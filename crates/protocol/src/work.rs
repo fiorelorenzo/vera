@@ -282,9 +282,11 @@ pub enum Notice {
     Said { error: bool, text: String },
     /// Something the agent's program said or sent was too large and was left out.
     TooLarge,
-    /// Where the job connected since this was last said, the ones it sent most to first, and how many more are not
-    /// listed. Never what was sent.
-    Connected { to: Vec<Traffic>, more: u32 },
+    /// Where the job connected since this was last said, the ones it sent most to first: a long list is several of
+    /// these. Where nothing went, it only tried. Never what was sent.
+    Connected { to: Vec<Traffic> },
+    /// Too much already waits for the person to answer: this connection was refused without asking.
+    TooManyAsks { to: String },
     /// The commits of the job are on a branch of the person's repository, up to this one.
     Committed { branch: String, commit: String },
     /// Part of the folder of the job could not be moved or looked at: the job is stopped, and the person is to look
@@ -332,6 +334,17 @@ pub enum Fault {
     Unreachable,
 }
 
+/// How long a yes to a connection near the computer lasts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Lasts {
+    /// Until the turn ends: others write in the conversation.
+    Turn,
+    /// While the job's process runs, on the network the computer is on now.
+    Running,
+}
+
 /// What the agent waits for the person about.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -349,9 +362,12 @@ pub enum Ask {
         /// The person may also say yes to every later call of this tool in this session.
         for_session: bool,
         /// The paths and addresses outside the job that the call would reach, when that is why it is asked. Then
-        /// `call` names the tool, and a yes is for this call alone.
+        /// `call` names the tool, and a yes is for this call alone unless `lasts` says longer.
         #[serde(default)]
         reaches: Vec<String>,
+        /// How long a yes opens what is reached, when it is a connection and not one call.
+        #[serde(default)]
+        lasts: Option<Lasts>,
         /// Part of the input is not in `input`: a yes is taken only after the person has opened the step and been
         /// given the whole, whose SHA-256 this is, in hexadecimal. Empty when nothing holds the whole.
         cut: Option<String>,

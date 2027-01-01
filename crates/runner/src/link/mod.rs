@@ -185,7 +185,15 @@ impl Conversations {
 
     async fn hear(&mut self, said: ToRunner) -> Result<(), Failed> {
         match said {
-            ToRunner::Welcome { account, holds, .. } => {
+            ToRunner::Welcome {
+                account,
+                holds,
+                seen_at,
+                ..
+            } => {
+                if let Some(address) = seen_at {
+                    self.engine.seen_at(address);
+                }
                 self.person = Some(account);
                 let held: Vec<ConversationId> = holds.iter().map(|h| h.conversation).collect();
                 // What this computer had and has no more: it must not go on by itself.

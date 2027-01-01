@@ -927,6 +927,7 @@ async fn run(data: &Data, own: &Path, trial: bool, installed: bool) -> anyhow::R
         reach: vec![vera_runner::INTERNET.to_owned()],
         branch: None,
         in_place: false,
+        shared: false,
         approval: Approval::Commands,
     };
     let (heard_by, mut heard) = mpsc::unbounded_channel();

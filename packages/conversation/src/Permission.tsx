@@ -59,6 +59,10 @@ const all = words({
 		on: "Sul computer",
 		reaches: "Arriva fuori dalla cartella del lavoro:",
 		once: "Il sì vale solo per questa chiamata.",
+		network: ["vuole collegarsi a questo computer o alla sua rete", "Consenti il collegamento", "Non consentire", ""],
+		near: "È vicino al tuo computer:",
+		turn: "Il sì vale fino alla fine di questo turno.",
+		running: "Il sì vale finché il lavoro resta acceso, su questa rete.",
 		call: "La chiamata esatta",
 		cut: "Qui c'è solo una parte della chiamata. Apri il resto prima di dire sì.",
 		never: "La chiamata completa non è disponibile: si può solo rifiutare.",
@@ -91,6 +95,10 @@ const all = words({
 		on: "On the computer",
 		reaches: "It reaches outside the folder of the work:",
 		once: "A yes covers this call only.",
+		network: ["wants to connect to this computer or its network", "Allow the connection", "Do not allow", ""],
+		near: "It is near your computer:",
+		turn: "A yes lasts until this turn ends.",
+		running: "A yes lasts while the work keeps running, on this network.",
 		call: "The exact call",
 		cut: "Only a part of the call is here. Open the rest before saying yes.",
 		never: "The whole call is not available: it can only be refused.",
@@ -158,8 +166,9 @@ export function PermissionCard({
 		if (onWay || refusal) setPressed(false);
 	}, [onWay, refusal]);
 	const why = held(ask.input, ask.cut, whole, seen === key ? shown : undefined);
-	const family = familyOf(tool);
-	const [title, yes, no, session] = verbs(say, family);
+	// A connection is not a call of a tool: what raised it is a program, whatever it is.
+	const family = ask.lasts ? "other" : familyOf(tool);
+	const [title, yes, no, session] = ask.lasts ? say.network : verbs(say, family);
 	const busy = onWay || pressed;
 
 	const decide = (event: MouseEvent, decision: Decision) => {
@@ -209,7 +218,7 @@ export function PermissionCard({
 			<Panel
 				namedBy={named}
 				stacked
-				title={`${live.agent} ${title}${tool && family === "other" ? ` ${tool}` : ""}`}
+				title={`${live.agent} ${title}${tool && family === "other" && !ask.lasts ? ` ${tool}` : ""}`}
 				foot={
 					live.yours && (
 						<>
@@ -247,7 +256,7 @@ export function PermissionCard({
 						<div className={look.reaches}>
 							<p>
 								<Icon name="warning" />
-								{say.reaches}
+								{ask.lasts ? say.near : say.reaches}
 							</p>
 							<ul>
 								{ask.reaches.map((place) => (
@@ -256,7 +265,7 @@ export function PermissionCard({
 									</li>
 								))}
 							</ul>
-							<p>{say.once}</p>
+							<p>{ask.lasts ? say[ask.lasts] : say.once}</p>
 						</div>
 					)}
 					{/* The title of the computer may leave out anything: where the input is there, it is what is read. */}

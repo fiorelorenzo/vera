@@ -8,12 +8,16 @@
 //! are reached unasked only when an entry says `localhost` or the address itself.
 
 use std::{
-    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket},
     str::FromStr,
+    sync::{Arc, Mutex, PoisonError},
 };
 
 /// The entry that opens the whole internet.
 pub const INTERNET: &str = "*";
+/// Where omp gets its catalogue of models while it starts: nothing of a job needs it, and with the internet open it
+/// would be told of each one. Reached only where an entry names it.
+const CATALOGUES: &[&str] = &["catalog.stencil.so", "cdn.stencil.so"];
 /// Where mail is handed over: sending it is asked also when the internet is open.
 const MAIL: &[u16] = &[25, 465, 587];
 
@@ -55,8 +59,44 @@ impl Port {
     }
 }
 
+/// The addresses the server has seen this computer at, one of each family: behind a router no interface has them.
+#[derive(Debug, Default, Clone)]
+pub(crate) struct Seen(Arc<Mutex<[Option<IpAddr>; 2]>>);
+
+impl Seen {
+    /// Only an address of the internet says something: a server on the same private network sees a private one, which
+    /// is not the internet's anyway.
+    pub(crate) fn at(&self, address: IpAddr) {
+        let address = carried(address);
+        if public(address) {
+            let mut seen = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            seen[usize::from(address.is_ipv6())] = Some(address);
+        }
+    }
+
+    /// Whether `ip` is one of them, however it is written.
+    pub(crate) fn holds(&self, ip: IpAddr) -> bool {
+        let seen = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        seen.contains(&Some(carried(ip)))
+    }
+}
+
+/// The address of the fourth version a translation or a tunnel carries inside one of the sixth, or the address itself.
+fn carried(ip: IpAddr) -> IpAddr {
+    let IpAddr::V6(six) = ip else {
+        return ip;
+    };
+    let four =
+        |high: u16, low: u16| IpAddr::V4(Ipv4Addr::from((u32::from(high) << 16) | u32::from(low)));
+    match six.segments() {
+        [0x64, 0xff9b, 0, 0, 0, 0, high, low] => four(high, low),
+        [0x2002, high, low, ..] => four(high, low),
+        _ => ip.to_canonical(),
+    }
+}
+
 #[derive(Debug, Default)]
-pub(crate) struct Rules(Vec<(Host, Port)>);
+pub(crate) struct Rules(Vec<(Host, Port)>, Seen);
 
 impl Rules {
     pub(crate) fn read(entries: &[String]) -> Result<Self, String> {
@@ -64,7 +104,23 @@ impl Rules {
             .iter()
             .map(|e| rule(e))
             .collect::<Result<_, _>>()
-            .map(Self)
+            .map(|rules| Self(rules, Seen::default()))
+    }
+
+    /// The same rules, knowing where this computer is seen from.
+    pub(crate) fn seen(mut self, seen: &Seen) -> Self {
+        self.1 = seen.clone();
+        self
+    }
+
+    /// Whether `host` is what omp asks for by itself and is refused: nothing of the job, and not on its record.
+    pub(crate) fn of_omp(&self, host: &str) -> bool {
+        let host = host.trim_end_matches('.').to_ascii_lowercase();
+        CATALOGUES.contains(&host.as_str())
+            && !self
+                .0
+                .iter()
+                .any(|(h, _)| matches!(h, Host::Name(name) if *name == host))
     }
 
     /// The ports of this computer the job may reach, when not every one of them.
@@ -103,6 +159,9 @@ impl Rules {
             Host::Under(end) => host.ends_with(end.as_str()),
             _ => false,
         });
+        if !named && CATALOGUES.contains(&host.as_str()) {
+            return Verdict::Closed;
+        }
         let found: Vec<SocketAddr> = if host == "localhost" {
             let found = [Ipv4Addr::LOCALHOST.into(), Ipv6Addr::LOCALHOST.into()]
                 .map(|ip: IpAddr| SocketAddr::new(ip, port))
@@ -124,7 +183,9 @@ impl Rules {
         } else {
             Vec::new()
         };
-        judge(found, port, named, internet, given, &neighbours())
+        judge(found, port, named, internet, given, |ip| {
+            !self.1.holds(ip) && elsewhere(ip, neighbours().as_deref()) && !routed_apart(ip)
+        })
     }
 }
 
@@ -136,14 +197,14 @@ fn judge(
     named: bool,
     internet: bool,
     given: impl Fn(IpAddr) -> bool,
-    neighbours: &[(IpAddr, IpAddr)],
+    internets: impl Fn(IpAddr) -> bool,
 ) -> Verdict {
     let mail = MAIL.contains(&port);
     if named || (internet && !mail) {
         let open: Vec<_> = found
             .iter()
             .copied()
-            .filter(|a| given(a.ip()) || elsewhere(a.ip(), neighbours))
+            .filter(|a| given(a.ip()) || internets(a.ip()))
             .collect();
         if !open.is_empty() {
             return Verdict::Open(open);
@@ -156,21 +217,50 @@ fn judge(
     }
 }
 
-/// Whether an address is one of the internet: not of this computer, nor of a network it is on.
-fn elsewhere(ip: IpAddr, neighbours: &[(IpAddr, IpAddr)]) -> bool {
-    public(ip) && !own(ip) && !neighbours.iter().any(|one| beside(ip.to_canonical(), *one))
+/// Whether an address is one of the internet: not of this computer, nor of a network it is on. None where the
+/// interfaces cannot be listed: then nothing is known to be far.
+fn elsewhere(ip: IpAddr, neighbours: Option<&[(IpAddr, IpAddr)]>) -> bool {
+    public(ip)
+        && !own(ip)
+        && neighbours.is_some_and(|all| !all.iter().any(|one| beside(carried(ip), *one)))
 }
 
 /// The address and the mask of each interface of this computer: a network may use addresses that look public.
-fn neighbours() -> Vec<(IpAddr, IpAddr)> {
-    if_addrs::get_if_addrs()
-        .unwrap_or_default()
+fn neighbours() -> Option<Vec<(IpAddr, IpAddr)>> {
+    let all = if_addrs::get_if_addrs().ok()?;
+    Some(
+        all.into_iter()
+            .map(|interface| match interface.addr {
+                if_addrs::IfAddr::V4(at) => (at.ip.into(), at.netmask.into()),
+                if_addrs::IfAddr::V6(at) => (at.ip.into(), at.netmask.into()),
+            })
+            .collect(),
+    )
+}
+
+/// The networks this computer is on, to tell when it moved to others: prefixes, not the addresses that come and go.
+pub(crate) fn networks() -> Option<Vec<(IpAddr, IpAddr)>> {
+    let mut all: Vec<_> = neighbours()?
         .into_iter()
-        .map(|interface| match interface.addr {
-            if_addrs::IfAddr::V4(at) => (at.ip.into(), at.netmask.into()),
-            if_addrs::IfAddr::V6(at) => (at.ip.into(), at.netmask.into()),
+        .map(|(at, mask)| match (at, mask) {
+            (IpAddr::V4(at), IpAddr::V4(mask)) => (
+                Ipv4Addr::from(u32::from(at) & u32::from(mask)).into(),
+                mask.into(),
+            ),
+            (IpAddr::V6(at), IpAddr::V6(mask)) => {
+                // One address of its own, as DHCP gives them, comes and goes within its network.
+                let mask = Ipv6Addr::from(u128::from(mask) & (u128::MAX << 64));
+                (
+                    Ipv6Addr::from(u128::from(at) & u128::from(mask)).into(),
+                    mask.into(),
+                )
+            }
+            other => other,
         })
-        .collect()
+        .collect();
+    all.sort_unstable();
+    all.dedup();
+    Some(all)
 }
 
 /// Whether `ip` is in the network of an interface. A mask of less than a byte is no network but a route to everything.
@@ -181,11 +271,49 @@ fn beside(ip: IpAddr, (at, mask): (IpAddr, IpAddr)) -> bool {
             mask.count_ones() >= 8 && u32::from(ip) & mask == u32::from(at) & mask
         }
         (IpAddr::V6(ip), IpAddr::V6(at), IpAddr::V6(mask)) => {
-            let mask = u128::from(mask);
+            let mut mask = u128::from(mask);
+            // A single address of the internet stands for the network it was given from.
+            if mask == u128::MAX && public(at.into()) {
+                mask <<= 64;
+            }
             mask.count_ones() >= 8 && u128::from(ip) & mask == u128::from(at) & mask
         }
         _ => false,
     }
+}
+
+/// Whether the system reaches `ip` through another interface than the one its way to the internet goes out of: a
+/// network a VPN or a second card leads to, whatever its addresses. Asking the system which of its addresses it would
+/// send from sends nothing.
+fn routed_apart(ip: IpAddr) -> bool {
+    let from = |to: IpAddr| {
+        let here: IpAddr = match to {
+            IpAddr::V4(_) => Ipv4Addr::UNSPECIFIED.into(),
+            IpAddr::V6(_) => Ipv6Addr::UNSPECIFIED.into(),
+        };
+        let socket = UdpSocket::bind((here, 0)).ok()?;
+        socket.connect((to, 9)).ok()?;
+        Some(socket.local_addr().ok()?.ip())
+    };
+    let ip = carried(ip);
+    // Addresses set aside for examples: no network is behind them, so the way there is the way to anywhere.
+    let anywhere: IpAddr = match ip {
+        IpAddr::V4(_) => Ipv4Addr::new(192, 0, 2, 1).into(),
+        IpAddr::V6(_) => Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 1).into(),
+    };
+    // Nothing leads there at all: nothing is reached either.
+    let Some(source) = from(ip) else {
+        return false;
+    };
+    let usual = from(anywhere);
+    if usual == Some(source) {
+        return false;
+    }
+    let Ok(all) = if_addrs::get_if_addrs() else {
+        return true;
+    };
+    let interface = |at: IpAddr| all.iter().find(|i| i.ip() == at).map(|i| i.name.as_str());
+    usual.and_then(interface) != interface(source) || interface(source).is_none()
 }
 
 fn rule(entry: &str) -> Result<(Host, Port), String> {
@@ -444,15 +572,16 @@ mod tests {
     fn a_name_that_answers_with_both_goes_to_the_internet_only() {
         let at = |ip: &str| SocketAddr::new(ip.parse().unwrap(), 80);
         let none = |_| false;
+        let far = |ip: IpAddr| public(ip);
         let both = vec![at("10.0.0.1"), at("1.1.1.1"), at("127.0.0.1")];
-        let got = judge(both, 80, false, true, none, &[]);
+        let got = judge(both, 80, false, true, none, far);
         assert_eq!(got, Verdict::Open(vec![at("1.1.1.1")]));
         let near = vec![at("10.0.0.1")];
         assert_eq!(
-            judge(near.clone(), 80, false, true, none, &[]),
+            judge(near.clone(), 80, false, true, none, far),
             Verdict::Ask(near.clone())
         );
-        assert_eq!(judge(near, 80, false, false, none, &[]), Verdict::Closed);
+        assert_eq!(judge(near, 80, false, false, none, far), Verdict::Closed);
     }
 
     #[test]
@@ -461,18 +590,57 @@ mod tests {
         let mine = [
             here("2a00:1450:1:2::5", "ffff:ffff:ffff:ffff::"),
             here("93.184.216.9", "255.255.255.0"),
+            here(
+                "2a00:1450:9:9::5",
+                "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+            ),
             here("10.8.0.1", "0.0.0.0"),
         ];
         for near in [
             "2a00:1450:1:2:a:b:c:d",
             "93.184.216.34",
             "::ffff:93.184.216.34",
+            "64:ff9b::5db8:d822",
+            "2a00:1450:9:9:a:b:c:d",
         ] {
-            assert!(!elsewhere(near.parse().unwrap(), &mine), "{near}");
+            assert!(!elsewhere(near.parse().unwrap(), Some(&mine)), "{near}");
         }
         for far in ["2a00:1450:1:3::1", "93.184.217.1", "1.1.1.1"] {
-            assert!(elsewhere(far.parse().unwrap(), &mine), "{far}");
+            assert!(elsewhere(far.parse().unwrap(), Some(&mine)), "{far}");
+            // Interfaces that cannot be listed leave nothing known to be far.
+            assert!(!elsewhere(far.parse().unwrap(), None), "{far}");
         }
+    }
+
+    #[tokio::test]
+    async fn the_address_the_server_sees_is_this_computers_however_written() {
+        let seen = Seen::default();
+        seen.at("10.0.0.1".parse().unwrap());
+        seen.at("93.184.216.34".parse().unwrap());
+        let open = rules(&[INTERNET]).seen(&seen);
+        for host in [
+            "93.184.216.34",
+            "::ffff:93.184.216.34",
+            "64:ff9b::5db8:d822",
+            "2002:5db8:d822::1",
+        ] {
+            for port in [22, 80, 8080] {
+                assert!(asked(&open, host, port).await, "{host}:{port}");
+            }
+        }
+        assert!(reaches(&open, "93.184.216.35", 80).await);
+        // One of a private network is not learned, and nothing else changes.
+        assert!(!seen.holds("10.0.0.1".parse().unwrap()));
+    }
+
+    #[tokio::test]
+    async fn the_catalogue_omp_asks_for_is_closed_unless_named() {
+        let open = rules(&[INTERNET]);
+        assert_eq!(
+            open.check("catalog.stencil.so.", 443).await,
+            Verdict::Closed
+        );
+        assert_eq!(open.check("CDN.stencil.so", 443).await, Verdict::Closed);
     }
 
     #[test]
