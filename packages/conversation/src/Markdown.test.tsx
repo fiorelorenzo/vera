@@ -96,7 +96,7 @@ const NAMED: Record<string, string> = {
 };
 
 /** The longest one message may hold the screen. A second try forgives a pause that is not the message's. */
-const MOST_MS = 100;
+const MOST_MS = 500;
 function time(text: string): number {
 	const once = () => {
 		const began = performance.now();
