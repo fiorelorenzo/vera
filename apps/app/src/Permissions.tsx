@@ -11,6 +11,8 @@ const all = words({
 		ask: "Chiedi",
 		yoloMeans:
 			"L'agente non chiede, salvo per pagare, scrivere ad altri o pubblicare. Dove scrivono anche altri si parte in Auto.",
+		autoRisk: "Riduce il rischio, non è una garanzia: un invio nascosto negli script di un progetto può passare.",
+		yoloRisk: "Non è una garanzia. Usalo su progetti tuoi, non su codice di sconosciuti.",
 		judge: "Chi controlla in Auto e Yolo",
 		automatic: "Automatico: un modello piccolo e veloce",
 		failed: "Non salvato: serve la connessione.",
@@ -23,6 +25,8 @@ const all = words({
 		ask: "Ask",
 		yoloMeans:
 			"The agent does not ask, except to pay, write to others or publish. Where others write too, Auto is used.",
+		autoRisk: "It lowers the risk and is no guarantee: a send hidden in a project's scripts can pass.",
+		yoloRisk: "This is no guarantee. Use it on your own projects, not on code from strangers.",
 		judge: "Who checks in Auto and Yolo",
 		automatic: "Automatic: a small fast model",
 		failed: "Not saved: a connection is needed.",
@@ -67,6 +71,7 @@ export function Permissions() {
 				onChange={(mode) => save({ ...defaults, mode })}
 			/>
 			{defaults.mode === "yolo" && <p>{say.yoloMeans}</p>}
+			{defaults.mode !== "ask" && <p>{say[`${defaults.mode}Risk`]}</p>}
 			<label htmlFor={judge}>{say.judge}</label>
 			<select
 				id={judge}

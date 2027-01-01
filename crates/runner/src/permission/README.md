@@ -1,5 +1,7 @@
 # What auto and yolo let through
 
+Auto and yolo lower the risk; they are no guarantee. A send hidden deep in a project's own scripts can pass. Use yolo on your own projects, not on code from strangers.
+
 ## Auto
 
 A call is decided in this order, cheapest first:
