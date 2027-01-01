@@ -34,7 +34,7 @@ const WORDS = {
 		refused: "Il fornitore ha rifiutato il collegamento",
 		emailCode: "Codice ricevuto per email",
 		again: "Accedi di nuovo",
-		expired: "L'accesso è scaduto",
+		expired: "Accesso scaduto",
 		rename: "Rinomina",
 		name: "Salva",
 		remove: "Scollega",
@@ -58,7 +58,7 @@ const WORDS = {
 		refused: "The provider refused the connection",
 		emailCode: "Code sent to your email",
 		again: "Sign in again",
-		expired: "The sign-in has expired",
+		expired: "Sign-in expired",
 		rename: "Rename",
 		name: "Save",
 		remove: "Disconnect",
@@ -144,10 +144,12 @@ async function walker(app: string, lang: Lang, width: number) {
 		}
 		await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: "light" }]);
 	};
+	/** Presses a drawing, or a button named for more than it shows, once it is there. */
+	const pressed = async (name: string) => (await page.waitForSelector(`main button[aria-label="${name}"]`))?.click();
 	/** Opens the provider's page as the app does, and gives its address. */
 	const opened = async () => {
 		const before = (await calls(page, "open_link")).length;
-		await holding(say.open);
+		await pressed(say.open);
 		await page.waitForFunction(
 			(before) => window.core.calls.filter(([name]) => name === "open_link").length > before,
 			{},
@@ -168,7 +170,7 @@ async function walker(app: string, lang: Lang, width: number) {
 	const connected = async (state: string) => {
 		await status("connected");
 		await accessible(state);
-		await holding(say.close);
+		await pressed(say.close);
 		await page.waitForFunction(() => !document.querySelector("[data-status]"));
 	};
 	/** The browser comes back to this device. */
@@ -190,6 +192,7 @@ async function walker(app: string, lang: Lang, width: number) {
 		page,
 		say,
 		holding,
+		pressed,
 		way,
 		status,
 		accessible,
@@ -254,7 +257,7 @@ test.runIf(BRIDGE).each(VIEWS)(
 		// Cancelled, it is gone.
 		await w.holding("Claude");
 		await w.way(say.browser);
-		await w.holding(say.cancel);
+		await w.pressed(say.cancel);
 		await page.waitForFunction(() => !document.querySelector("[data-status]"));
 
 		// An expired account signs in again in its place.
@@ -270,7 +273,7 @@ test.runIf(BRIDGE).each(VIEWS)(
 		await has(page, say.expired);
 		await w.accessible("expired-account");
 		await standIn({ settings: { refuseRefresh: false } });
-		await w.holding(say.again);
+		await w.pressed(say.again);
 		await w.typed(await w.signedIn("sara"));
 		await w.connected("connected-again");
 		await page.waitForFunction((words) => !document.body.innerText.includes(words), {}, say.expired);
@@ -299,7 +302,7 @@ test.runIf(BRIDGE).each(VIEWS)(
 		await w.status("failed");
 		await has(page, say.refused);
 		await w.accessible("refused");
-		await w.holding(say.close);
+		await w.pressed(say.close);
 
 		// Steps one by one: a question that takes no answer, then a code.
 		await w.holding("Copilot");
@@ -328,7 +331,7 @@ test.runIf(BRIDGE).each(VIEWS)(
 		await w.provider("Kimi Code (China)");
 		await w.status("failed");
 		await w.accessible("code-expired");
-		await w.holding(say.close);
+		await w.pressed(say.close);
 		await standIn({ settings: { deviceSeconds: 600 } });
 
 		// Closed while the browser is in front, the app is still there for it when it comes back.
@@ -343,7 +346,14 @@ test.runIf(BRIDGE).each(VIEWS)(
 		await w.connected("connected-after-restart");
 
 		// A name, the yes for a team, and removing.
-		await press(page, `${say.rename} DeepSeek`);
+		const onCard = async (title: string, name: string) => {
+			const id = await page.evaluate(
+				(title) => [...document.querySelectorAll("article h4")].find((h) => h.textContent === title)?.id,
+				title,
+			);
+			await page.click(`article[aria-labelledby=${id}] button[aria-label="${name}"]`);
+		};
+		await onCard("DeepSeek", say.rename);
 		await page.type("dialog input", "Studio");
 		await press(page, say.name);
 		await has(page, "Studio\n");
@@ -352,7 +362,7 @@ test.runIf(BRIDGE).each(VIEWS)(
 		await page.click("input[role=switch]");
 		await page.waitForFunction(async () => (await window.__bridge("team_plans", {})).ok.length === 0);
 		await w.accessible("accounts-all");
-		await press(page, `${say.remove} Studio`);
+		await onCard("Studio", say.remove);
 		await page.waitForSelector("dialog[open]");
 		expect(await page.$eval("dialog[open]", (e) => (e as HTMLElement).innerText)).toContain(say.last);
 		await w.accessible("remove");

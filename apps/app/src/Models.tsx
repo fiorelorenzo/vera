@@ -25,6 +25,8 @@ import {
 	Button,
 	Dialog,
 	Field,
+	Icon,
+	IconButton,
 	List,
 	Notice,
 	Progress,
@@ -48,17 +50,16 @@ const all = words({
 		retry: "Riprova",
 		none: "Nessun account collegato. Collegane uno qui sotto.",
 		works: "Funziona",
-		expired: "L'accesso è scaduto: i tuoi agenti non lo usano più.",
-		limited: "Limite del piano raggiunto: riparte",
-		off: "Spento dall'amministratore del server: i tuoi agenti non lo usano.",
+		expired: "Accesso scaduto",
+		limited: "Limite raggiunto, riparte",
+		off: "Spento dall'amministratore",
 		signAgain: "Accedi di nuovo",
 		key: "Chiave API",
 		plan: "Abbonamento",
 		byUse: "A consumo",
-		since: "Collegato:",
+		since: "dal",
 		checking: "Controllo quanto resta…",
-		unsaid: "Il fornitore non dice quanto resta.",
-		unread: "Non riesco a leggere quanto resta.",
+		unread: "Consumo non disponibile",
 		used: "usato",
 		resets: "riparte",
 		hours: plural({ one: "{n} ora", other: "{n} ore" }),
@@ -92,7 +93,7 @@ const all = words({
 		starting: "Avvio il collegamento: il fornitore può metterci qualche secondo.",
 		riskTitle: "Rischio per il tuo account",
 		riskSays: "Il fornitore avverte:",
-		accept: "Accetto il rischio e continuo",
+		accept: "Accetto",
 		teams: "Il tuo piano nei team",
 		teamsHow:
 			"Nelle conversazioni di un team, il tuo agente può usare i tuoi account solo se dici di sì. Rispondono così solo le tue parole, con il tuo abbonamento o la tua chiave.",
@@ -107,17 +108,16 @@ const all = words({
 		retry: "Retry",
 		none: "No account connected. Connect one below.",
 		works: "Working",
-		expired: "The sign-in has expired: your agents no longer use it.",
-		limited: "The plan's limit is reached: it starts again",
-		off: "Switched off by the server's administrator: your agents do not use it.",
+		expired: "Sign-in expired",
+		limited: "Limit reached, starts again",
+		off: "Switched off by the administrator",
 		signAgain: "Sign in again",
 		key: "API key",
 		plan: "Subscription",
 		byUse: "Paid by use",
-		since: "Connected:",
+		since: "since",
 		checking: "Checking what is left…",
-		unsaid: "The provider does not say what is left.",
-		unread: "What is left could not be read.",
+		unread: "Usage not available",
 		used: "used",
 		resets: "starts again",
 		hours: plural({ one: "{n} hour", other: "{n} hours" }),
@@ -151,7 +151,7 @@ const all = words({
 		starting: "Starting the connection: the provider can take a few seconds.",
 		riskTitle: "Risk to your account",
 		riskSays: "The provider warns:",
-		accept: "I accept the risk, continue",
+		accept: "Accept",
 		teams: "Your plan in teams",
 		teamsHow:
 			"In a team's conversations your agent can use your accounts only if you say yes. Only your words are answered that way, on your subscription or key.",
@@ -203,13 +203,17 @@ const reasons = words<Record<string, string>>({
 	},
 });
 
-/** The providers a person most likely looks for first, as the prototype shows them: a shortcut, not the list. */
+/** The providers a person most likely looks for first, as the prototype shows and names them: a shortcut, not the
+ * list. */
 const FIRST = [
 	{ provider: "anthropic", name: "Claude" },
 	{ provider: "openai-codex", name: "ChatGPT" },
 	{ provider: "google-ai-ultra", name: "Gemini" },
 	{ provider: "github-copilot", name: "Copilot" },
 ];
+
+/** What a provider is called where one line is read: its own short name, where the prototype has one. */
+const called = (provider: string, name: string) => FIRST.find((first) => first.provider === provider)?.name ?? name;
 
 /** The longest name of an account the server takes. */
 const LONGEST_NAME = 60;
@@ -353,6 +357,10 @@ export function Models({ spaces }: { spaces: readonly Space[] }) {
 							key={signing.sign_in.id}
 							signing={signing}
 							provider={providers?.find((p) => p.provider === signing.sign_in.provider)}
+							name={called(
+								signing.sign_in.provider,
+								providers?.find((p) => p.provider === signing.sign_in.provider)?.name ?? signing.sign_in.provider,
+							)}
 							focus={signing.sign_in.id === started}
 							onRestart={(way, replaces) => void start({ way, replaces })}
 						/>
@@ -416,7 +424,7 @@ export function Models({ spaces }: { spaces: readonly Space[] }) {
 								aria-expanded={chooser === "all"}
 								onClick={() => setChooser(chooser === "all" ? undefined : "all")}
 							>
-								<Mark name="+" />
+								<Icon name="plus" />
 								{say.other}
 							</button>
 							<button
@@ -424,7 +432,7 @@ export function Models({ spaces }: { spaces: readonly Space[] }) {
 								aria-expanded={chooser === "key"}
 								onClick={() => setChooser(chooser === "key" ? undefined : "key")}
 							>
-								<Mark name="•••" />
+								<Icon name="key" />
 								{say.apiKey}
 							</button>
 						</div>
@@ -459,7 +467,11 @@ export function Models({ spaces }: { spaces: readonly Space[] }) {
 				</>
 			)}
 
-			<Dialog open={!!pick} onClose={() => setPick(undefined)} title={pick ? `${say.how} ${pick.provider.name}?` : ""}>
+			<Dialog
+				open={!!pick}
+				onClose={() => setPick(undefined)}
+				title={pick ? `${say.how} ${called(pick.provider.provider, pick.provider.name)}?` : ""}
+			>
 				{pick?.ways.map((way) => (
 					<div key={way.id} className={look.way}>
 						<Button busy={!!starting} onClick={() => void start({ way: way.id, replaces: pick.replaces })}>
@@ -488,9 +500,9 @@ export function Models({ spaces }: { spaces: readonly Space[] }) {
 			<Dialog open={!!removing} onClose={() => setRemoving(undefined)} title={say.removeTitle}>
 				{removing && (
 					<>
-						<p className={look.name}>{removing.label ?? removing.name}</p>
+						<p className={look.name}>{removing.label ?? called(removing.provider, removing.name)}</p>
 						<p>{say.removeNow}</p>
-						<p>{`${others ? say.removeOther : say.removeLast} ${removing.name}.`}</p>
+						<p>{`${others ? say.removeOther : say.removeLast} ${called(removing.provider, removing.name)}.`}</p>
 						{shared.length > 0 && <p>{`${say.removeTeams} ${shared.join(", ")}.`}</p>}
 						<p className={look.quiet}>{say.removeProvider}</p>
 					</>
@@ -515,7 +527,7 @@ export function Models({ spaces }: { spaces: readonly Space[] }) {
 function Mark({ name }: { name: string }) {
 	return (
 		<span className={look.mark} aria-hidden="true">
-			{/\p{L}/u.test(name) ? name.slice(0, 2) : name}
+			{name.slice(0, 2)}
 		</span>
 	);
 }
@@ -537,7 +549,7 @@ function Account({
 }) {
 	const say = useWords(all);
 	const format = useFormats();
-	const title = account.label ?? account.name;
+	const name = called(account.provider, account.name);
 	const heading = `account-${account.id}`;
 	const readable = account.state === "ok" || account.state === "limited";
 	const [usage, setUsage] = useState<ModelUsage | "unread">();
@@ -554,57 +566,54 @@ function Account({
 	const plan =
 		(usage !== "unread" && usage?.plan) ||
 		(account.plan ? say.plan : account.connection === "key" ? say.key : say.byUse);
-	const detail = [account.label ? account.name : undefined, plan, account.who].filter(Boolean).join(", ");
+	const detail = [
+		account.label ? name : undefined,
+		plan,
+		account.who,
+		`${say.since} ${format.date(account.connected_at)}`,
+	]
+		.filter(Boolean)
+		.join(", ");
 
 	return (
 		<article className={look.account} aria-labelledby={heading} data-state={account.state}>
 			<header>
-				<Mark name={account.name} />
+				<Mark name={name} />
 				<span>
-					<h4 id={heading}>{title}</h4>
+					<h4 id={heading}>{account.label ?? name}</h4>
 					<small>{detail}</small>
 				</span>
+				<div>
+					{account.state === "expired" && (
+						<IconButton icon="renew" label={say.signAgain} aria-describedby={heading} onClick={onSignAgain} />
+					)}
+					<IconButton icon="edit" label={say.rename} aria-describedby={heading} onClick={onName} />
+					<IconButton icon="unlink" label={say.remove} aria-describedby={heading} onClick={onRemove} />
+				</div>
 			</header>
-			<p className={look.quiet}>
-				{say.since} {format.date(account.connected_at)}
-			</p>
 			{account.state === "expired" ? (
-				<>
-					<Notice tone="warning">{say.expired}</Notice>
-					<Button kind="main" onClick={onSignAgain}>
-						{say.signAgain}
-					</Button>
-				</>
+				<p className={look.expired}>{say.expired}</p>
 			) : account.state === "off" ? (
-				<Notice tone="warning">{say.off}</Notice>
+				<p className={look.quiet}>{say.off}</p>
 			) : account.state === "limited" ? (
-				<Notice tone="warning">{`${say.limited} ${account.limited_until ? format.dateTime(account.limited_until) : ""}`}</Notice>
+				<p className={look.limited}>
+					{`${say.limited} ${account.limited_until ? format.dateTime(account.limited_until) : ""}`}
+				</p>
 			) : (
-				<p className={look.works}>{say.works}</p>
+				// Nothing to see where it works, as in the prototype; said to who does not see.
+				<p className="unseen">{say.works}</p>
 			)}
 			{readable &&
 				(usage === undefined ? (
 					<p className={look.quiet}>{say.checking}</p>
 				) : usage === "unread" ? (
-					<>
+					<div className={look.unread}>
 						<p className={look.quiet}>{say.unread}</p>
-						<Button kind="quiet" onClick={read}>
-							{say.retry}
-						</Button>
-					</>
-				) : usage.limits.length === 0 ? (
-					<p className={look.quiet}>{say.unsaid}</p>
+						<IconButton icon="renew" label={say.retry} aria-describedby={heading} onClick={read} />
+					</div>
 				) : (
 					usage.limits.map((limit) => <Limit key={`${limit.label} ${limit.window}`} limit={limit} />)
 				))}
-			<div className={look.end}>
-				<Button kind="quiet" onClick={onName} aria-label={`${say.rename} ${title}`}>
-					{say.rename}
-				</Button>
-				<Button kind="quiet" onClick={onRemove} aria-label={`${say.remove} ${title}`}>
-					{say.remove}
-				</Button>
-			</div>
 		</article>
 	);
 }
@@ -622,18 +631,19 @@ function Limit({ limit }: { limit: ModelLimit }) {
 		? `${(window[2]?.toLowerCase() === "hour" ? say.hours : say.days)(Number(window[1]))}${models ? ` (${models})` : ""}`
 		: limit.label;
 	const used = limit.used === null ? undefined : Math.round(limit.used * 100);
+	const resets = limit.resets_at;
+	// Today the time says enough.
+	const today = resets !== null && new Date(resets).toDateString() === new Date().toDateString();
 	return (
 		<div className={look.limit}>
 			<div>
-				<span {...(window ? {} : { lang: "en" })}>{name}</span>
-				{used !== undefined && <span>{`${format.number(used)}% ${say.used}`}</span>}
+				<span>
+					<span {...(window ? {} : { lang: "en" })}>{name}</span>
+					{used !== undefined && `, ${format.number(used)}%`}
+				</span>
+				{resets !== null && <span>{`${say.resets} ${today ? format.time(resets) : format.day(resets)}`}</span>}
 			</div>
 			{used !== undefined && <Progress label={`${name}, ${used}% ${say.used}`} value={used} />}
-			{limit.resets_at !== null && (
-				<small>
-					{say.resets} {format.dateTime(limit.resets_at)}
-				</small>
-			)}
 		</div>
 	);
 }

@@ -59,6 +59,10 @@ async function holding(page: Page, words: string) {
 	await element.click();
 }
 
+/** Presses a drawing on one account's card: its name is the same on every card, and the card says of which it is. */
+const onAccount = (page: Page, id: string, name: string) =>
+	page.click(`article[aria-labelledby=account-${id}] button[aria-label="${name}"]`);
+
 const dialog = (page: Page) => page.$eval("dialog[open]", (e) => (e as HTMLElement).innerText);
 
 describe("connecting", () => {
@@ -124,7 +128,7 @@ describe("connecting", () => {
 		await holding(page, "Qwen Portal");
 		await page.waitForSelector("dialog[open]");
 		expect(await dialog(page)).toContain("Qwen may close an account");
-		await press(page, "Accetto il rischio e continuo");
+		await press(page, "Accetto");
 		await page.waitForSelector("[data-status=working]");
 		expect(await calls(page, "start_model_sign_in")).toEqual([
 			{ way: "qwen-portal", replaces: null, acceptRisk: false },
@@ -158,7 +162,7 @@ describe("connecting", () => {
 			["refused", "Il fornitore ha rifiutato il collegamento."],
 		] as const) {
 			await page.evaluate((s) => window.core.signIns([s]), SIGN_INS[end]);
-			await announced(page, `Anthropic (Claude Pro/Max): ${said}`);
+			await announced(page, `Claude: ${said}`);
 		}
 		expect(await text(page)).toContain("400 access_denied");
 		await press(page, "Riprova");
@@ -198,16 +202,15 @@ describe("connecting", () => {
 describe("accounts", () => {
 	test("shows which works, what is left, and what each plan is called", async () => {
 		const page = await onModels();
-		await has(page, "42% usato");
+		await has(page, "42%");
 		const shown = await text(page);
 		expect(shown).toContain("5 ore");
 		expect(shown).toContain("7 giorni (Opus)");
 		expect(shown).toContain("Max, luca@example.com");
-		expect(shown).toContain("L'accesso è scaduto");
-		expect(shown).toContain("Limite del piano raggiunto");
-		expect(shown).toContain("Spento dall'amministratore del server");
-		expect(shown).toContain("Il fornitore non dice quanto resta");
-		expect(shown).toContain("Non riesco a leggere quanto resta");
+		expect(shown).toContain("Accesso scaduto");
+		expect(shown).toContain("Limite raggiunto");
+		expect(shown).toContain("Spento dall'amministratore");
+		expect(shown).toContain("Consumo non disponibile");
 		// One that cannot be used is not asked what is left.
 		const asked = (await calls(page, "model_usage")).map((c) => c.id);
 		expect(new Set(asked)).toEqual(new Set(["a1", "a2", "a4", "a6"]));
@@ -221,11 +224,11 @@ describe("accounts", () => {
 		expect(await calls(page, "start_model_sign_in")).toEqual([
 			{ way: "openai-codex", replaces: "a3", acceptRisk: false },
 		]);
-		await press(page, "Scollega Anthropic (Claude Pro/Max)");
-		expect(await dialog(page)).toContain("usano il tuo altro account di Anthropic");
+		await onAccount(page, "a1", "Scollega");
+		expect(await dialog(page)).toContain("usano il tuo altro account di Claude");
 		expect(await dialog(page)).toContain("Studio Nord");
 		await press(page, "Annulla", "dialog button");
-		await press(page, "Scollega ChatGPT Plus/Pro (Codex Subscription)");
+		await onAccount(page, "a3", "Scollega");
 		expect(await dialog(page)).toContain("si fermano finché non colleghi di nuovo ChatGPT");
 		await press(page, "Scollega", "dialog button");
 		await page.waitForFunction(() => !document.querySelector("#account-a3"));
@@ -235,12 +238,12 @@ describe("accounts", () => {
 
 	test("gives an account a name and takes it away", async () => {
 		const page = await onModels();
-		await press(page, "Rinomina Studio Nord");
+		await onAccount(page, "a2", "Rinomina");
 		await page.$eval("dialog input", (e) => (e as HTMLInputElement).select());
 		await page.keyboard.type("  Casa  ");
 		await press(page, "Salva");
 		await has(page, "Casa");
-		await press(page, "Rinomina Casa");
+		await onAccount(page, "a2", "Rinomina");
 		await page.$eval("dialog input", (e) => (e as HTMLInputElement).select());
 		await page.keyboard.press("Backspace");
 		await press(page, "Salva");
@@ -316,14 +319,14 @@ const STATES: Record<string, State> = {
 	remove: {
 		seed: { state: models({ plans: ["s2"] }) },
 		async go(page, lang) {
-			await press(page, say(lang, "Scollega Studio Nord", "Disconnect Studio Nord"));
+			await onAccount(page, "a2", say(lang, "Scollega", "Disconnect"));
 			await page.waitForSelector("dialog[open]");
 		},
 	},
 	rename: {
 		seed: { state: models() },
 		async go(page, lang) {
-			await press(page, say(lang, "Rinomina Studio Nord", "Rename Studio Nord"));
+			await onAccount(page, "a2", say(lang, "Rinomina", "Rename"));
 			await page.waitForSelector("dialog[open]");
 		},
 	},

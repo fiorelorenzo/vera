@@ -6,7 +6,7 @@ import {
 	type SigningIn,
 	tellModelSignIn,
 } from "@vera/client";
-import { announce, Button, Field, Notice, useWords, words } from "@vera/ui";
+import { announce, Button, Field, Icon, IconButton, Notice, useWords, words } from "@vera/ui";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { failureOf, failures } from "./failures";
 import look from "./Models.module.css";
@@ -19,7 +19,8 @@ const all = words({
 		slow: "Ci sta mettendo più del solito.",
 		checking: "Controllo…",
 		open: "Apri la pagina di accesso",
-		copyLink: "Copia il suo indirizzo",
+		openShort: "Apri",
+		copyLink: "Copia l'indirizzo della pagina",
 		code: "Scrivi questo codice sulla pagina di accesso:",
 		copyCode: "Copia il codice",
 		copied: "Copiato.",
@@ -56,6 +57,7 @@ const all = words({
 			"Il codice funziona solo se è attivato nel tuo account ChatGPT: Impostazioni, Sicurezza e accesso, accesso con codice per Codex. Negli account aziendali lo attiva l'amministratore.",
 		otherSetting: "Prima va attivato nelle impostazioni del fornitore.",
 		openSettings: "Apri le impostazioni di ChatGPT",
+		settings: "Impostazioni",
 	},
 	en: {
 		again: "Signing in again",
@@ -64,7 +66,8 @@ const all = words({
 		slow: "This is taking longer than usual.",
 		checking: "Checking…",
 		open: "Open the sign-in page",
-		copyLink: "Copy its address",
+		openShort: "Open",
+		copyLink: "Copy the page's address",
 		code: "Type this code on the sign-in page:",
 		copyCode: "Copy the code",
 		copied: "Copied.",
@@ -101,6 +104,7 @@ const all = words({
 			"The code works only if it is switched on in your ChatGPT account: Settings, Security and login, device code sign-in for Codex. In a company account the administrator switches it on.",
 		otherSetting: "It has to be switched on in the provider's settings first.",
 		openSettings: "Open ChatGPT settings",
+		settings: "Settings",
 	},
 });
 
@@ -117,7 +121,12 @@ export function SettingNote({ setting }: { setting: string }) {
 	return (
 		<div className={look.setting}>
 			<p>{chatgpt ? say.codeSetting : say.otherSetting}</p>
-			{chatgpt && <Button onClick={() => void openLink(CHATGPT_SECURITY)}>{say.openSettings}</Button>}
+			{chatgpt && (
+				<Button aria-label={say.openSettings} onClick={() => void openLink(CHATGPT_SECURITY)}>
+					<Icon name="external" />
+					{say.settings}
+				</Button>
+			)}
 		</div>
 	);
 }
@@ -138,11 +147,14 @@ function why(error: string, say: (typeof all)["it"]) {
 export function SignIn({
 	signing,
 	provider,
+	name,
 	focus,
 	onRestart,
 }: {
 	signing: SigningIn;
 	provider: ModelProvider | undefined;
+	/** What the provider is called on the page. */
+	name: string;
 	/** The person just started it. */
 	focus: boolean;
 	/** Starts the same sign-in again. */
@@ -152,7 +164,6 @@ export function SignIn({
 	const said = useWords(failures);
 	const { sign_in: signIn, offline, listening } = signing;
 	const { id, status, show, ask, paste, rejected, error } = signIn;
-	const name = provider?.name ?? signIn.provider;
 	const way = provider?.ways.find((w) => w.id === signIn.way);
 	const code = show?.code;
 	const title = `sign-in-${id}`;
@@ -209,9 +220,28 @@ export function SignIn({
 
 	return (
 		<section className={look.signIn} aria-labelledby={title} data-status={status}>
-			<h4 id={title} ref={heading} tabIndex={-1}>
-				{name}
-			</h4>
+			<header>
+				<h4 id={title} ref={heading} tabIndex={-1}>
+					{name}
+				</h4>
+				{(status === "failed" || status === "expired") && (
+					<IconButton
+						icon="renew"
+						label={say.retry}
+						aria-describedby={title}
+						onClick={() => {
+							void forgetModelSignIn(id);
+							onRestart(signIn.way, signIn.replaces);
+						}}
+					/>
+				)}
+				<IconButton
+					icon="close"
+					label={ended ? say.close : say.cancel}
+					aria-describedby={title}
+					onClick={() => void attempt(ended ? forgetModelSignIn(id) : cancelModelSignIn(id))}
+				/>
+			</header>
 			{signIn.replaces && <p className={look.quiet}>{say.again}</p>}
 			{offline && status === "working" && <Notice tone="warning">{say.offline}</Notice>}
 			{status === "working" && (
@@ -229,17 +259,26 @@ export function SignIn({
 									<p>{say.code}</p>
 									<div className={look.code}>
 										<output>{code}</output>
-										<Button onClick={() => void copy(code)}>{copied === code ? say.copied : say.copyCode}</Button>
+										<IconButton
+											icon={copied === code ? "check" : "copy"}
+											label={say.copyCode}
+											onClick={() => void copy(code)}
+										/>
 									</div>
 								</>
 							)}
 							<div className={look.actions}>
-								<Button kind="main" onClick={() => void attempt(openLink(show.url))}>
-									{say.open}
+								<Button kind="main" aria-label={say.open} onClick={() => void attempt(openLink(show.url))}>
+									<Icon name="external" />
+									{say.openShort}
 								</Button>
-								<Button onClick={() => void copy(show.url)}>{copied === show.url ? say.copied : say.copyLink}</Button>
+								<IconButton
+									icon={copied === show.url ? "check" : "copy"}
+									label={say.copyLink}
+									onClick={() => void copy(show.url)}
+								/>
 							</div>
-							{show.instructions && !show.code && (
+							{show.instructions && !code && (
 								<p className={look.quiet}>
 									{say.says} <span lang="en">{show.instructions}</span>
 								</p>
@@ -261,41 +300,20 @@ export function SignIn({
 							attempt={attempt}
 						/>
 					) : (
-						show && <p className={look.quiet}>{show.code ? say.waiting : say.checking}</p>
+						show && <p className={look.quiet}>{code ? say.waiting : say.checking}</p>
 					)}
-					<div className={look.end}>
-						<Button kind="quiet" onClick={() => void attempt(cancelModelSignIn(id))}>
-							{say.cancel}
-						</Button>
-					</div>
 				</>
 			)}
 			{ended && (
 				<>
-					<Notice tone={status === "failed" ? "danger" : "warning"} icon={status === "connected" ? "check" : "warning"}>
+					<p className={status === "failed" ? look.expired : status === "connected" ? look.works : look.limited}>
 						{ended}
-					</Notice>
+					</p>
 					{status === "failed" && error && !why(error, say) && (
 						<p className={look.quiet}>
 							{say.says} <span lang="en">{error}</span>
 						</p>
 					)}
-					<div className={look.end}>
-						<Button kind="quiet" onClick={() => void attempt(forgetModelSignIn(id))}>
-							{say.close}
-						</Button>
-						{(status === "failed" || status === "expired") && (
-							<Button
-								kind="main"
-								onClick={() => {
-									void forgetModelSignIn(id);
-									onRestart(signIn.way, signIn.replaces);
-								}}
-							>
-								{say.retry}
-							</Button>
-						)}
-					</div>
 				</>
 			)}
 			{failed && <Notice tone="warning">{failed}</Notice>}
