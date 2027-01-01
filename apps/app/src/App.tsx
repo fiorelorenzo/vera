@@ -95,9 +95,7 @@ export function App() {
 			const messages = all.filter((other) => other.asked.kind === "message");
 			// And what was begun in its field and never sent.
 			const begun = back.asked.kind === "conversation" ? (drafts?.read(back.conversation) ?? "") : "";
-			const text = [...(messages.length ? messages : all).map((other) => other.text), begun]
-				.filter(Boolean)
-				.join("\n");
+			const text = [...(messages.length ? messages : all).map((other) => other.text), begun].filter(Boolean).join("\n");
 			drafts
 				?.reclaim(
 					null,
