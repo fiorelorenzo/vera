@@ -8,8 +8,10 @@
 	left: 0;
 	z-index: 5;
 	display: grid;
+	/* As wide as what it says, not as its button, up to a line that is still read. */
+	width: max-content;
 	min-width: var(--menu);
-	max-width: calc(100vw - var(--space-8));
+	max-width: min(calc(100vw - var(--space-8)), var(--measure));
 	border-radius: var(--radius-bubble);
 	background: var(--surface);
 	box-shadow: var(--lift);
