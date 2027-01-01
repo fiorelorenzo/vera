@@ -18,7 +18,7 @@ path = "src/main.rs"
 clap.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["io-util", "net"] }
 tracing-subscriber.workspace = true
 uuid.workspace = true
 vera-device = { workspace = true, features = ["keychain"] }

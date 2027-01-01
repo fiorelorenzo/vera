@@ -86,10 +86,13 @@ async fn ended((mut child, mut lines): (Child, Lines<BufReader<ChildStdout>>)) -
     (end.0, serde_json::from_str(&end.1).unwrap())
 }
 
-/// The sign-in as a person does it: the address the command prints, a yes in the browser, the link brought back.
+/// The sign-in by hand: the address the command prints, a yes in the browser, the link brought back with `--link`.
+/// A server on this machine also brings it back by itself, which is tried with the pages, in a browser.
 async fn sign_in(t: &Fresh, line: &Line, server: &str, account: AccountId) {
     let address = format!("http://{server}");
-    let asked = line.ok(&["sign-in", &address]).await;
+    let mut waiting = line.command(&["sign-in", &address]).spawn().unwrap();
+    let mut lines = BufReader::new(waiting.stdout.take().unwrap()).lines();
+    let asked: Value = serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
     let open = asked["open"].as_str().unwrap();
     assert!(
         open.starts_with(&format!("{address}/signin?challenge=")),
@@ -103,6 +106,7 @@ async fn sign_in(t: &Fresh, line: &Line, server: &str, account: AccountId) {
     let link = format!("com.letsrebase.vera://signin?code={code}");
     let done = line.ok(&["sign-in", &address, "--link", &link]).await;
     assert_eq!(done["signed_in"], "luca@example.com");
+    waiting.kill().await.unwrap();
 }
 
 /// The message of `text` among the lines.
@@ -116,7 +120,7 @@ async fn a_device_on_the_command_line_works_with_an_agent_until_it_is_signed_out
     let t = Fresh::new().await;
     let model = Model::start().await;
     let server = Server::start(&t);
-    let (luca, token, _) = with_agent(&t, "Luca").await;
+    let (luca, token, agent) = with_agent(&t, "Luca").await;
     let mut computer = Computer::new(&t, luca, &model, &omp).await;
     computer.run(&server.address);
     let desk = Screen::new(&server.address, "desk", &token);
@@ -228,6 +232,39 @@ async fn a_device_on_the_command_line_works_with_an_agent_until_it_is_signed_out
     desk.until(id, "an answer", |s| s.said("ok")).await;
     let read = line.ok(&["read", &talk]).await;
     assert!(said(read["items"].as_array().unwrap(), "dal telefono").is_some());
+
+    // The chat with an agent: started here the first time, and the same one everywhere.
+    let chat = line.ok(&["chat", "Elia"]).await["conversation"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        line.ok(&["chat", "Elia"]).await["conversation"],
+        chat.as_str()
+    );
+    let there = desk.app.chat(agent).await.unwrap();
+    assert_eq!(there.0.to_string(), chat);
+
+    // Words queued behind the work in hand wait for it, and `follow` waits for them.
+    let script = "@@bash {\"command\":\"echo prima\",\"i\":\"Working\"}\n@@say fatta";
+    line.ok(&["say", &chat, script]).await;
+    let (code, lines) = line.run(&["follow", &chat]).await;
+    assert_eq!(code, 3, "{lines:#?}");
+    let request = lines.last().unwrap()["waiting"][0]["request"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    line.ok(&["say", &chat, "--after", "@@say poi"]).await;
+    desk.until(there, "queued", |s| s.state.pending.iter().any(|p| p.later))
+        .await;
+    assert_eq!(line.run(&["answer", &chat, &request, "allow"]).await.0, 0);
+    let (code, lines) = line.run(&["follow", &chat]).await;
+    assert_eq!(code, 0, "{lines:#?}");
+    let read = line.ok(&["read", &chat, "--whole"]).await;
+    assert!(
+        said(read["items"].as_array().unwrap(), "poi").is_some(),
+        "{read:#}"
+    );
 
     // A folder no computer shares starts nothing.
     let refused = line

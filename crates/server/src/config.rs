@@ -26,7 +26,7 @@ impl Public {
         Self::of(&url, behind_proxy)
     }
 
-    fn of(text: &str, behind_proxy: Option<bool>) -> anyhow::Result<Self> {
+    pub(crate) fn of(text: &str, behind_proxy: Option<bool>) -> anyhow::Result<Self> {
         let url = Url::parse(text).context("VERA_URL is not an address")?;
         let secure = url.scheme() == "https" || url.scheme() == "http" && local(&url);
         if !secure {

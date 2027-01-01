@@ -5,6 +5,7 @@
 use super::{Fail, is_challenge, is_token, owner, proven};
 use crate::{
     App,
+    config::{self, Public},
     words::{Language, Words},
 };
 use axum::{
@@ -15,8 +16,10 @@ use axum::{
 use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
 use serde::Deserialize;
 use std::fmt::Write;
+use std::net::IpAddr;
 use vera_database::{AccountInfo, Invitation, Standing, Ways};
 use vera_protocol::{APP_SCHEME, Role};
+use webauthn_rs::prelude::Url;
 
 const TOKENS: &str = include_str!("../../../../packages/ui/src/tokens.css");
 const STYLE: &str = include_str!("../../assets/page.css");
@@ -358,6 +361,27 @@ fn invited(words: &Words, invitation: &Invitation, outside: Option<&str>) -> (St
 #[derive(Deserialize)]
 pub struct SignIn {
     challenge: Option<String>,
+    back: Option<String>,
+}
+
+/// Whether a code may be sent to `back` instead of the app: a program on the same machine as its person listens there
+/// (RFC 8252). Only when the server is on loopback too, and only to a loopback address written as a number, so that no
+/// name can be made to point elsewhere.
+fn may_send_back(public: &Public, back: &str) -> bool {
+    let Ok(url) = Url::parse(back) else {
+        return false;
+    };
+    let host = url.host_str().unwrap_or_default();
+    let number = host
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .parse::<IpAddr>()
+        .is_ok_and(|address| address.is_loopback());
+    let bare = url.username().is_empty()
+        && url.password().is_none()
+        && url.query().is_none()
+        && url.fragment().is_none();
+    config::local(&public.url) && url.scheme() == "http" && number && bare && url.port().is_some()
 }
 
 pub async fn sign_in(
@@ -390,7 +414,12 @@ pub async fn sign_in(
     way_back_way(&mut main, words, Some(&challenge));
     main.push_str("</section>\n");
     outcomes(&mut main, words, Said::BackToApp);
-    let data = attribute("challenge", &challenge);
+    let mut data = attribute("challenge", &challenge);
+    if let Some(back) = query.back
+        && may_send_back(&app.public, &back)
+    {
+        data.push_str(&attribute("back", &back));
+    }
     page(language, StatusCode::OK, words.sign_in_title, &data, &main)
 }
 
@@ -803,4 +832,33 @@ pub async fn asset(Path(name): Path<String>) -> Response {
         _ => return StatusCode::NOT_FOUND.into_response(),
     };
     ([(header::CONTENT_TYPE, kind)], body).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_code_goes_back_only_to_loopback_and_only_from_a_server_on_loopback() {
+        let of = |url| Public::of(url, Some(false)).unwrap_or_else(|e| panic!("{e}"));
+        let (local, public) = (of("http://localhost:8740"), of("https://vera.example.com"));
+        for yes in ["http://127.0.0.1:4711/a1", "http://[::1]:4711/a1"] {
+            assert!(may_send_back(&local, yes), "{yes}");
+            assert!(!may_send_back(&public, yes), "{yes}");
+        }
+        for no in [
+            "http://localhost:4711/a1",
+            "http://127.0.0.1/a1",
+            "https://127.0.0.1:4711/a1",
+            "http://192.168.1.2:4711/a1",
+            "http://127.0.0.1.example.com:4711/a1",
+            "http://127.0.0.1:4711@example.com/a1",
+            "http://user@127.0.0.1:4711/a1",
+            "http://127.0.0.1:4711/a1?x=1",
+            "http://127.0.0.1:4711/a1#x",
+            "com.example://x",
+        ] {
+            assert!(!may_send_back(&local, no), "{no}");
+        }
+    }
 }

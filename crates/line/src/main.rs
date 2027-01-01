@@ -4,18 +4,20 @@
 
 mod home;
 mod live;
+mod loopback;
 mod talk;
 
 use std::collections::{HashMap, HashSet};
 use std::io::Write as _;
 use std::process::{ExitCode, Stdio};
+use std::sync::Arc;
 use std::time::Duration;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use serde_json::{Value, json};
 use tokio::time::{Instant, timeout};
 use uuid::Uuid;
-use vera_device::{Access, AccessNote, Connection, Failure};
+use vera_device::{Access, AccessNote, Connection, Failure, Gate};
 use vera_domain::conversation::{Did, State, Work};
 use vera_protocol::{
     ActionId, Ask, Asked, Computer, ComputerId, ConversationId, Decision, FromDevice, JobFolder,
@@ -137,7 +139,8 @@ enum Does {
         /// Put before the title of every conversation started here.
         #[arg(long)]
         mark: Option<String>,
-        /// The `com.letsrebase.vera://signin?code=...` link the sign-in page ends on.
+        /// The `com.letsrebase.vera://signin?code=...` link the sign-in page ends on. Not needed for a server on this
+        /// machine, whose page brings the answer back by itself.
         #[arg(long)]
         link: Option<String>,
     },
@@ -160,8 +163,16 @@ enum Does {
         #[arg(long)]
         mode: Option<ModeArg>,
     },
-    /// Writes a message.
-    Say { conversation: Uuid, text: String },
+    /// Writes a message. To an agent at work it corrects the work at once.
+    Say {
+        conversation: Uuid,
+        text: String,
+        /// It waits until the work in hand is done.
+        #[arg(long)]
+        after: bool,
+    },
+    /// The chat with an agent, which is started when there is none yet. Prints its id.
+    Chat { agent: String },
     /// Reads a conversation: its last turn, unless told otherwise.
     Read {
         conversation: Uuid,
@@ -270,9 +281,12 @@ async fn run(does: Does, out: &Out) -> Result<u8, Stop> {
             let folder = folder.map(|folder| (folder, computer));
             new(&home, out, &agent, title, folder, mode.map(Mode::from)).await
         }
-        Does::Say { conversation, text } => {
-            say(&home, out, ConversationId(conversation), text).await
-        }
+        Does::Say {
+            conversation,
+            text,
+            after,
+        } => say(&home, out, ConversationId(conversation), text, after).await,
+        Does::Chat { agent } => chat(&home, out, &agent).await,
         Does::Read {
             conversation,
             whole,
@@ -368,42 +382,46 @@ async fn sign_in(
         settings.mark = mark;
     }
     home.keep(&settings)?;
-    let gate = gate(home, false).await?;
-    let Some(link) = link else {
-        let address = gate.sign_in("en", "light").await?;
-        browse(&address);
-        let next = format!("vera-line sign-in {server} --link '<link>'");
-        out.say(
-            &json!({ "open": address, "then": next }),
-            format!(
-                "Open this address and sign in:\n{address}\n\n\
-                 Then copy the address of the button that opens Vera, and within five minutes run:\n{next}"
-            ),
-        );
-        return Ok(DONE);
-    };
-    let mut access = gate.access();
-    if !matches!(*access.borrow_and_update(), Access::Waiting { .. }) {
-        return Err(Stop::failed(
-            "no sign-in was asked for, or too long ago: run `sign-in` without --link first",
-        ));
-    }
-    gate.link(&link).await;
-    let now = *access.borrow();
-    match now {
-        Access::SignedIn => {}
-        Access::Waiting { note } => {
-            return Err(match note {
-                None => Stop::failed("that is not the link of a sign-in"),
-                Some(AccessNote::Offline) => Stop::no_line("the server cannot be reached"),
-                Some(AccessNote::Expired) => Stop::failed(
-                    "that link is used, over, or of another sign-in: run `sign-in` without --link again",
-                ),
-                Some(note) => Stop::failed(format!("the sign-in did not finish: {note:?}")),
-            });
+    let mut gate = gate(home, false).await?;
+    let mut turn = turn;
+    let mut browser = None;
+    let link = match link {
+        Some(link) => link,
+        None => {
+            let mut address = gate.sign_in("en", "light").await?;
+            let next = format!("vera-line sign-in {server} --link '<link>'");
+            if !loopback::is(&server) {
+                browse(&address);
+                out.say(
+                    &json!({ "open": address, "then": next }),
+                    format!(
+                        "Open this address and sign in:\n{address}\n\n\
+                         Then copy the address of the button that opens Vera, and within five minutes run:\n{next}"
+                    ),
+                );
+                return Ok(DONE);
+            }
+            let listener = loopback::Listener::open().await?;
+            address = format!("{address}&back={}", listener.address);
+            browse(&address);
+            out.say(
+                &json!({ "open": address, "waiting": true }),
+                format!("Open this address on this machine and sign in:\n{address}\n\nWaiting."),
+            );
+            // Nothing is held while the person gets to it: other commands, and `--link`, can run.
+            drop((gate, turn));
+            let (link, asking) = listener.answer().await?;
+            turn = home.turn().await?;
+            gate = self::gate(home, false).await?;
+            browser = Some(asking);
+            link
         }
-        other => return Err(not_in(other)),
+    };
+    let done = entered(&gate, &link).await;
+    if let Some(browser) = browser {
+        browser.tell(done.is_ok()).await;
     }
+    done?;
     // A copy of an earlier session has nothing to say to this one.
     remove(&home.copy(true))?;
     let mut live = Live::over(gate.clone(), turn).await?;
@@ -414,6 +432,30 @@ async fn sign_in(
         format!("signed in as {} ({})", account.name, account.email),
     );
     Ok(DONE)
+}
+
+/// Turns the link of a sign-in into a session.
+async fn entered(gate: &Arc<Gate>, link: &str) -> Result<(), Stop> {
+    let mut access = gate.access();
+    if !matches!(*access.borrow_and_update(), Access::Waiting { .. }) {
+        return Err(Stop::failed(
+            "no sign-in was asked for, or too long ago: run `sign-in` without --link first",
+        ));
+    }
+    gate.link(link).await;
+    let now = *access.borrow();
+    match now {
+        Access::SignedIn => Ok(()),
+        Access::Waiting { note } => Err(match note {
+            None => Stop::failed("that is not the link of a sign-in"),
+            Some(AccessNote::Offline) => Stop::no_line("the server cannot be reached"),
+            Some(AccessNote::Expired) => Stop::failed(
+                "that link is used, over, or of another sign-in: run `sign-in` without --link again",
+            ),
+            Some(note) => Stop::failed(format!("the sign-in did not finish: {note:?}")),
+        }),
+        other => Err(not_in(other)),
+    }
 }
 
 async fn sign_out(home: &Home, out: &Out) -> Result<u8, Stop> {
@@ -700,9 +742,36 @@ async fn returned(live: &Live, asked: Asked) -> Result<(), Stop> {
     )))
 }
 
-async fn say(home: &Home, out: &Out, id: ConversationId, text: String) -> Result<u8, Stop> {
+/// The person's chat with an agent: a chat carries no title, and so no mark.
+async fn chat(home: &Home, out: &Out, agent: &str) -> Result<u8, Stop> {
+    let mut live = caught_up(home).await?;
+    let agent = one(&live.team.agents, agent, "agent", |a| (a.id.0, &a.name))?.id;
+    let id = live.device().await?.chat(agent).await?;
+    let refused = Asked::Conversation { conversation: id };
+    live.until(|live| {
+        live.listed(id).is_some_and(|l| !l.waiting)
+            || live.list.returned.iter().any(|r| r.asked == refused)
+    })
+    .await?;
+    returned(&live, refused).await?;
+    out.say(&json!({ "conversation": id }), id.0);
+    Ok(DONE)
+}
+
+async fn say(
+    home: &Home,
+    out: &Out,
+    id: ConversationId,
+    text: String,
+    after: bool,
+) -> Result<u8, Stop> {
     let mut live = open_talk(home, id).await?;
-    let message: MessageId = live.device().await?.say(id, text, None).await?;
+    let device = live.device().await?;
+    let message: MessageId = match after {
+        true => device.queue(id, text, None).await?,
+        false => device.say(id, text, None).await?,
+    };
+    drop(device);
     let asked = Asked::Message {
         conversation: id,
         message,
