@@ -448,6 +448,12 @@ impl Conversation {
     fn pump(&mut self) {
         let Some(hold) = &self.hold else { return };
         let (conversation, lease) = (hold.conversation, hold.lease);
+        // The next look at what gathers is a while from now, whatever keeps it from leaving now: a full line or a full
+        // disk must not have this run round and round.
+        let due = self.gathered.elapsed() >= PIECES_EVERY;
+        if due && self.gathering() {
+            self.gathered = Instant::now();
+        }
         // Before any report that follows from it: the server keeps the token by this.
         let busy = self.busy();
         if self.told_busy != Some(busy) {
@@ -459,12 +465,6 @@ impl Conversation {
                 return;
             }
             self.told_busy = Some(busy);
-        }
-        // The next look at what gathers is a while from now, whatever keeps it from leaving now: a full line or a full
-        // disk must not have this run round and round.
-        let due = self.gathered.elapsed() >= PIECES_EVERY;
-        if due && self.gathering() {
-            self.gathered = Instant::now();
         }
         // Not before it is on disk.
         if self.changed {
