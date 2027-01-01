@@ -8,6 +8,7 @@ pub mod pages;
 mod passkey;
 mod ways;
 
+pub use api::Signed;
 pub use outside::Outside;
 
 use crate::{App, limit::Doing, mail, words::Language};
@@ -84,7 +85,7 @@ pub struct Fail {
 }
 
 impl Fail {
-    const fn new(status: StatusCode, code: &'static str) -> Self {
+    pub const fn new(status: StatusCode, code: &'static str) -> Self {
         Self {
             status,
             code,
@@ -428,7 +429,7 @@ async fn same_origin(State(app): State<App>, request: Request, next: Next) -> Re
 
 /// What every answer of these routes says to the browser. Nothing runs or loads that is not of this server, no page is
 /// shown inside another, no address with a token leaves in a `Referer`, and nothing is kept.
-async fn headers(State(app): State<App>, request: Request, next: Next) -> Response {
+pub async fn headers(State(app): State<App>, request: Request, next: Next) -> Response {
     let mut response = next.run(request).await;
     let headers = response.headers_mut();
     let mut set = |name: &'static str, value: &'static str| {

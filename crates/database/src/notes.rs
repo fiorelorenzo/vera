@@ -131,6 +131,10 @@ pub struct Listener {
 
 impl Database {
     pub async fn listen(&self) -> Result<Listener> {
+        self.listen_on("vera").await
+    }
+
+    pub(crate) async fn listen_on(&self, channel: &'static str) -> Result<Listener> {
         // A connection of its own, which it keeps for as long as it lives.
         let pool = PgPoolOptions::new()
             .max_connections(1)
@@ -141,7 +145,7 @@ impl Database {
         let mut listener = PgListener::connect_with(&pool).await?;
         // Connecting again by itself would hide that something was missed.
         listener.eager_reconnect(false);
-        listener.listen("vera").await?;
+        listener.listen(channel).await?;
         // Its own connection too: the others may all be busy for longer than a silence is bearable.
         let own = PgPoolOptions::new()
             .max_connections(1)
@@ -152,7 +156,8 @@ impl Database {
             loop {
                 every.tick().await;
                 // A database that does not answer shows as silence to the listener.
-                let _ = sqlx::query("select pg_notify('vera', 'ping')")
+                let _ = sqlx::query("select pg_notify($1, 'ping')")
+                    .bind(channel)
                     .execute(&own)
                     .await;
             }
@@ -164,11 +169,16 @@ impl Database {
 impl Listener {
     /// The next change. `None` when the connection is lost: changes may have been missed, and this listener is over.
     pub async fn next(&mut self) -> Option<Note> {
+        self.next_as(Note::read).await
+    }
+
+    /// The next payload that `read` takes, as [`Listener::next`] does.
+    pub(crate) async fn next_as<T>(&mut self, read: impl Fn(&str) -> Option<T>) -> Option<T> {
         loop {
             let heard = time::timeout(SILENCE, self.listener.try_recv()).await;
             let notification = heard.ok()?.ok()??;
-            if let Some(note) = Note::read(notification.payload()) {
-                return Some(note);
+            if let Some(found) = read(notification.payload()) {
+                return Some(found);
             }
         }
     }

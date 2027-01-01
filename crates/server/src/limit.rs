@@ -83,6 +83,8 @@ pub enum Doing {
     /// The same mailbox from the same account.
     InvitingAgain(AccountId, String),
     AskingForPages(AccountId),
+    /// Each sign-in to a model provider is a process of the account service.
+    SigningIn(AccountId),
 }
 
 impl Doing {
@@ -102,6 +104,7 @@ impl Doing {
             Self::Inviting(_) => (20.0, 1.0),
             Self::InvitingAgain(..) => (3.0, 0.1),
             Self::AskingForPages(_) => (10.0, 2.0),
+            Self::SigningIn(_) => (10.0, 2.0),
         };
         Rate {
             burst,

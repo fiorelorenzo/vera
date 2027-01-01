@@ -12,7 +12,7 @@ const LARGEST: usize = 1 << 20;
 /// How many lines of the record one page holds.
 pub const RECORD_PAGE: usize = 200;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SecretId(pub Uuid);
 
 /// A secret as a list shows it. There is no value in it.
@@ -186,17 +186,25 @@ pub(crate) fn wrapped(master: Vec<u8>, key: Vec<u8>) -> Result<Wrapped> {
     })
 }
 
-/// Fails when no line is written: the secret was removed, or the person's place in its space ended, since it was read.
+/// Fails when the secret was removed, or the person's place in its space ended, since it was read. A model account is
+/// used too often for a line each time: one an hour says as much.
 async fn record(tx: &mut PgConnection, id: SecretId, what: Deed) -> Result<()> {
-    let written = sqlx::query(
-        "insert into secret_use (secret_id, account_id, space_id, added_by, name, who, what)
-         select id, account_id, space_id, added_by, name, me(), $2 from secret where id = $1",
+    let there: bool = sqlx::query_scalar(
+        "with it as (
+             select id, account_id, space_id, added_by, name, kind = 'provider_account' as brief
+             from secret where id = $1
+         ), written as (
+             insert into secret_use (secret_id, account_id, space_id, added_by, name, who, what, brief)
+             select id, account_id, space_id, added_by, name, me(), $2, brief from it
+             on conflict do nothing
+         )
+         select exists (select from it)",
     )
     .bind(id.0)
     .bind(what.word())
-    .execute(tx)
+    .fetch_one(tx)
     .await?;
-    if written.rows_affected() != 1 {
+    if !there {
         return Err(Error::No(Refusal::Unknown));
     }
     Ok(())
@@ -209,6 +217,95 @@ fn fits(value: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// [`Database::add_secret`] as a part of a larger change.
+pub(crate) async fn add(
+    tx: &mut PgConnection,
+    keys: &Keyring,
+    actor: AccountId,
+    secret: &Secret,
+    value: &[u8],
+) -> Result<()> {
+    fits(value)?;
+    // A sign-in to a model is one person's, never shared or pooled.
+    if secret.kind == Kind::ProviderAccount && matches!(secret.owner, Owner::Space(_)) {
+        return Err(Error::No(Refusal::NotAllowed));
+    }
+    let role = role_in(tx, secret.owner).await?;
+    if !may_hold(actor, secret.owner, role, true, Action::Write) {
+        return Err(Error::No(Refusal::NotAllowed));
+    }
+    let (version, key) = sealing_key(tx, keys, secret.owner).await?;
+    let place = Place {
+        owner: secret.owner,
+        kind: secret.kind,
+        id: secret.id.0,
+    };
+    let (account, space) = columns(secret.owner);
+    sqlx::query(
+        "insert into secret (id, account_id, space_id, kind, name, key_version, sealed, added_by)
+         values ($1, $2, $3, $4, $5, $6, $7, me())",
+    )
+    .bind(secret.id.0)
+    .bind(account)
+    .bind(space)
+    .bind(secret.kind.word())
+    .bind(&secret.name)
+    .bind(version)
+    .bind(key.seal(place, value)?)
+    .execute(&mut *tx)
+    .await?;
+    record(tx, secret.id, Deed::Added).await
+}
+
+/// [`Database::change_secret`] as a part of a larger change.
+pub(crate) async fn change(
+    tx: &mut PgConnection,
+    keys: &Keyring,
+    actor: AccountId,
+    id: SecretId,
+    value: &[u8],
+) -> Result<()> {
+    fits(value)?;
+    let (secret, ..) = find(tx, actor, id, Action::Change).await?;
+    let (version, key) = sealing_key(tx, keys, secret.owner).await?;
+    let place = Place {
+        owner: secret.owner,
+        kind: secret.kind,
+        id: id.0,
+    };
+    let changed = sqlx::query("update secret set key_version = $2, sealed = $3 where id = $1")
+        .bind(id.0)
+        .bind(version)
+        .bind(key.seal(place, value)?)
+        .execute(&mut *tx)
+        .await?;
+    if changed.rows_affected() == 0 {
+        return Err(Error::No(Refusal::Unknown));
+    }
+    record(tx, id, Deed::Changed).await
+}
+
+/// [`Database::use_secret`] as a part of a larger change, which has to be committed before the value is used.
+pub(crate) async fn open_and_record(
+    tx: &mut PgConnection,
+    keys: &Keyring,
+    actor: AccountId,
+    id: SecretId,
+) -> Result<Plain> {
+    let (secret, sealed, version, wrapped) = find(tx, actor, id, Action::Read).await?;
+    let place = Place {
+        owner: secret.owner,
+        kind: secret.kind,
+        id: id.0,
+    };
+    let value = keys
+        .unwrap(secret.owner, version, &wrapped)?
+        .open(place, &sealed)?;
+    // Written before the value leaves: a use that cannot be written down does not happen.
+    record(tx, id, Deed::Used).await?;
+    Ok(value)
+}
+
 impl Database {
     /// Keeps a new secret. The id is chosen by the caller, so that adding it twice does not make two.
     pub async fn add_secret(
@@ -218,37 +315,8 @@ impl Database {
         secret: &Secret,
         value: &[u8],
     ) -> Result<()> {
-        fits(value)?;
-        // A sign-in to a model is one person's, never shared or pooled.
-        if secret.kind == Kind::ProviderAccount && matches!(secret.owner, Owner::Space(_)) {
-            return Err(Error::No(Refusal::NotAllowed));
-        }
         let mut tx = self.seen_by(actor).await?;
-        let role = role_in(&mut tx, secret.owner).await?;
-        if !may_hold(actor, secret.owner, role, true, Action::Write) {
-            return Err(Error::No(Refusal::NotAllowed));
-        }
-        let (version, key) = sealing_key(&mut tx, keys, secret.owner).await?;
-        let place = Place {
-            owner: secret.owner,
-            kind: secret.kind,
-            id: secret.id.0,
-        };
-        let (account, space) = columns(secret.owner);
-        sqlx::query(
-            "insert into secret (id, account_id, space_id, kind, name, key_version, sealed, added_by)
-             values ($1, $2, $3, $4, $5, $6, $7, me())",
-        )
-        .bind(secret.id.0)
-        .bind(account)
-        .bind(space)
-        .bind(secret.kind.word())
-        .bind(&secret.name)
-        .bind(version)
-        .bind(key.seal(place, value)?)
-        .execute(&mut *tx)
-        .await?;
-        record(&mut tx, secret.id, Deed::Added).await?;
+        add(&mut tx, keys, actor, secret, value).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -262,25 +330,8 @@ impl Database {
         id: SecretId,
         value: &[u8],
     ) -> Result<()> {
-        fits(value)?;
         let mut tx = self.seen_by(actor).await?;
-        let (secret, ..) = find(&mut tx, actor, id, Action::Change).await?;
-        let (version, key) = sealing_key(&mut tx, keys, secret.owner).await?;
-        let place = Place {
-            owner: secret.owner,
-            kind: secret.kind,
-            id: id.0,
-        };
-        let changed = sqlx::query("update secret set key_version = $2, sealed = $3 where id = $1")
-            .bind(id.0)
-            .bind(version)
-            .bind(key.seal(place, value)?)
-            .execute(&mut *tx)
-            .await?;
-        if changed.rows_affected() == 0 {
-            return Err(Error::No(Refusal::Unknown));
-        }
-        record(&mut tx, id, Deed::Changed).await?;
+        change(&mut tx, keys, actor, id, value).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -326,17 +377,7 @@ impl Database {
         id: SecretId,
     ) -> Result<Plain> {
         let mut tx = self.seen_by(actor).await?;
-        let (secret, sealed, version, wrapped) = find(&mut tx, actor, id, Action::Read).await?;
-        let place = Place {
-            owner: secret.owner,
-            kind: secret.kind,
-            id: id.0,
-        };
-        let value = keys
-            .unwrap(secret.owner, version, &wrapped)?
-            .open(place, &sealed)?;
-        // Written before the value leaves: a use that cannot be written down does not happen.
-        record(&mut tx, id, Deed::Used).await?;
+        let value = open_and_record(&mut tx, keys, actor, id).await?;
         tx.commit().await?;
         Ok(value)
     }
