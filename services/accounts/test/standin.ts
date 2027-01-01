@@ -132,8 +132,11 @@ export class StandIn {
 		refusedBearers: [] as string[],
 		/** The plan's limit is reached: model calls get 429. */
 		limited: false,
-		/** Model calls of an account, by its name, fail with this status after `after` more of them succeeded. */
-		failing: {} as Record<string, { status: 401 | 404 | 429 | 503; after?: number; retryAfter?: number }>,
+		/**
+		 * Model calls of an account, by its name, fail with this status: with `mid`, only those that carry what a tool
+		 * answered, which is in the middle of a turn whatever else asks the account meanwhile, as for a title.
+		 */
+		failing: {} as Record<string, { status: 401 | 404 | 429 | 503; mid?: boolean; retryAfter?: number }>,
 		/** Model answers send far more than a reader that stopped reading holds, and then stay open. */
 		flood: false,
 	};
@@ -548,8 +551,7 @@ export class StandIn {
 				{ status: 400 },
 			);
 		const failing = this.settings.failing[account];
-		if (failing?.after) failing.after--;
-		else if (failing) {
+		if (failing && (!failing.mid || body.includes('"tool_result"'))) {
 			const type = { 401: "authentication_error", 404: "not_found_error", 429: "rate_limit_error", 503: "api_error" };
 			const message = {
 				401: "token revoked",

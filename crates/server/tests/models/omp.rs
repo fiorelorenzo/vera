@@ -389,7 +389,7 @@ async fn whatever_stops_a_model_the_next_goes_on_in_the_same_turn() {
 
     // A limit of the plan, until a time.
     world
-        .set(serde_json::json!({ "failing": { "sara": { "status": 429, "after": 1 } } }))
+        .set(serde_json::json!({ "failing": { "sara": { "status": 429, "mid": true } } }))
         .await;
     let conversation = say(&world, &sara, words, None).await;
     let events = until(&world, &sara, conversation, turned).await;
@@ -432,7 +432,7 @@ async fn whatever_stops_a_model_the_next_goes_on_in_the_same_turn() {
     reset().await;
     world
         .set(serde_json::json!({ "failing": {
-            "sara": { "status": 503, "after": 1 },
+            "sara": { "status": 503, "mid": true },
             "sara-work": { "status": 503 },
         } }))
         .await;
@@ -452,7 +452,7 @@ async fn whatever_stops_a_model_the_next_goes_on_in_the_same_turn() {
     // A model that is not there any more.
     reset().await;
     world
-        .set(serde_json::json!({ "failing": { "sara": { "status": 404, "after": 1 } } }))
+        .set(serde_json::json!({ "failing": { "sara": { "status": 404, "mid": true } } }))
         .await;
     let conversation = say(&world, &sara, words, None).await;
     let events = until(&world, &sara, conversation, turned).await;
