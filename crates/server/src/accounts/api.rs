@@ -20,8 +20,8 @@ use vera_domain::person;
 use vera_protocol::{
     Account, AccountId, Approve, Approved, AskJoin, AskedBack, ComputerId, DeviceSession, Exchange,
     Invite, InviteId, JoinAsking, JoinCode, JoinSecret, JoinStarted, Missing, NewSession,
-    OutsideAccount, Page, PendingInvite, Permissions, Refusal, SessionId,
-    SignedOut, SpaceId, Unshare,
+    OutsideAccount, Page, PendingInvite, Permissions, Refusal, SessionId, SignedOut, SpaceId,
+    Unshare,
 };
 
 /// Whoever holds the token of a session.

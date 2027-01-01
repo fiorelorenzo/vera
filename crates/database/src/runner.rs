@@ -210,27 +210,25 @@ impl Database {
         .fetch_all(&mut *tx)
         .await?;
         rows.into_iter()
-            .map(
-                |(id, lease, reported, agent, shared, stop, mode, folder)| {
-                    let stop = match stop.map(|what| parsed(&what)).transpose()? {
-                        Some(Order::Stop { reported }) => Some(reported),
-                        _ => None,
-                    };
-                    Ok(Hold {
-                        conversation: ConversationId(id),
-                        lease,
-                        reported,
-                        agent: AgentId(agent),
-                        folder,
-                        shared,
-                        permissions: Permissions {
-                            mode: crate::permissions::mode(&mode)?,
-                        },
-                        stop,
-                        models: None,
-                    })
-                },
-            )
+            .map(|(id, lease, reported, agent, shared, stop, mode, folder)| {
+                let stop = match stop.map(|what| parsed(&what)).transpose()? {
+                    Some(Order::Stop { reported }) => Some(reported),
+                    _ => None,
+                };
+                Ok(Hold {
+                    conversation: ConversationId(id),
+                    lease,
+                    reported,
+                    agent: AgentId(agent),
+                    folder,
+                    shared,
+                    permissions: Permissions {
+                        mode: crate::permissions::mode(&mode)?,
+                    },
+                    stop,
+                    models: None,
+                })
+            })
             .collect()
     }
 
