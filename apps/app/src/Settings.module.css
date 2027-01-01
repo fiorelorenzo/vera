@@ -43,6 +43,16 @@
 .pages > p {
 	color: var(--muted);
 }
+.pages .licences {
+	margin-top: var(--space-4);
+	color: var(--muted);
+	font: var(--text-small);
+}
+.notices {
+	font: var(--text-code);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
 .settings:not([data-page]) .page,
 .settings[data-page] .pages {
 	display: none;

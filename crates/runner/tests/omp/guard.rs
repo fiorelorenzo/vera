@@ -414,6 +414,60 @@ async fn words_are_not_lost_or_doubled_when_the_process_dies_before_the_answer()
     engine.shutdown().await;
 }
 
+/// A stop and a process killed, each in the middle of a command and of a helper's: whatever ends the work, the engine
+/// comes to rest.
+#[tokio::test(flavor = "multi_thread")]
+async fn whatever_ends_the_work_the_engine_comes_to_rest() {
+    let Some(world) = World::new().await else {
+        return;
+    };
+    let person = world.person();
+    let (engine, mut heard) = world.engine(LONG).await;
+    for (kill, helper) in [(false, false), (false, true), (true, false), (true, true)] {
+        let conversation = ConversationId::new();
+        let job = world.job(Approval::Never, &["bash", "task", "wait"]);
+        let slept = nap(20);
+        let command = json!({ "command": format!("/bin/sleep {slept}") });
+        let words = match helper {
+            false => format!("@@bash {command}\n@@say done"),
+            true => {
+                let assignment = format!("@@bash {command}\n@@say quick result");
+                let help = json!({ "context": "Test.", "i": "Trying", "tasks": [{
+                    "name": "Quick", "agent": "task", "solutionSpace": "given", "task": assignment }] });
+                script(&[("task", help)])
+            }
+        };
+        engine
+            .say(person, conversation, &job, &words)
+            .await
+            .unwrap();
+        eventually("the command runs", || !running(&slept).is_empty()).await;
+        if kill {
+            let processes = engine.processes().await;
+            let (.., pid) = processes
+                .iter()
+                .find(|(_, of, _)| *of == conversation)
+                .expect("its process");
+            let killed = std::process::Command::new("kill")
+                .args(["-9", &pid.to_string()])
+                .status()
+                .unwrap();
+            assert!(killed.success());
+            heard.settled(conversation).await;
+        } else {
+            engine.stop(person, conversation).await.unwrap();
+        }
+        tokio::time::timeout(std::time::Duration::from_secs(30), async {
+            while !engine.is_idle(person, conversation).await.unwrap() || engine.any_at_work() {
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("at rest: kill {kill}, helper {helper}"));
+    }
+    engine.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_changed_job_never_works_with_what_it_could_do_before() {
     let Some(world) = World::new().await else {

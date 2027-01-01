@@ -601,6 +601,37 @@ impl Engine {
             .is_some_and(|c| locked(&c.journal).unfinished()))
     }
 
+    /// Whether something is being done or still to be done in a conversation, whatever omp has yet to write of it.
+    pub fn is_at_work(
+        &self,
+        person: AccountId,
+        conversation: ConversationId,
+    ) -> Result<bool, Error> {
+        Ok(self
+            .find(person, conversation)?
+            .is_some_and(|c| self.at_work(&c)))
+    }
+
+    /// Whether any conversation is at work.
+    pub fn any_at_work(&self) -> bool {
+        self.all().iter().any(|c| self.at_work(c))
+    }
+
+    /// What the journal still holds of a turn that is over may be in what omp saved by now.
+    fn at_work(&self, conversation: &Conversation) -> bool {
+        let stale = {
+            let journal = locked(&conversation.journal);
+            if !journal.at_work() {
+                return false;
+            }
+            !journal.working
+        };
+        if stale && let Err(error) = self.read_saved(conversation) {
+            tracing::warn!("{}: what was saved: {error}", conversation.id.0);
+        }
+        locked(&conversation.journal).at_work()
+    }
+
     /// Delivers a message of another job, which starts the conversation when it asks something.
     pub async fn note(
         &self,
@@ -751,7 +782,7 @@ impl Engine {
         let Some(found) = self.find(person, conversation)? else {
             return Ok(true);
         };
-        if locked(&found.journal).unfinished() {
+        if self.at_work(&found) {
             return Ok(false);
         }
         let live = found.live.lock().await;
@@ -1449,5 +1480,71 @@ mod tests {
         std::fs::write(&file, said("uno") + &said("due")).unwrap();
         assert_eq!(conversation.saved().unwrap().words, ["uno", "due"]);
         std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    /// The order of events a process lost before its answer can bring: the words were taken in, the turn is over, and
+    /// omp has not written them yet.
+    #[tokio::test]
+    async fn words_of_a_turn_that_is_over_are_no_work_while_omp_has_yet_to_write_them() {
+        let Some(omp) = std::env::var_os("VERA_OMP") else {
+            return;
+        };
+        let temporary = std::env::temp_dir().canonicalize().unwrap();
+        let data = temporary.join(format!("vera-rest-{}", Uuid::new_v4()));
+        let (person, id) = (AccountId::new(), ConversationId::new());
+        let folder = data
+            .join("people")
+            .join(person.0.to_string())
+            .join("conversations")
+            .join(id.0.to_string());
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut journal = Journal::new(Job {
+            folder: data.clone(),
+            settings: None,
+            models: None,
+            model: None,
+            tools: Vec::new(),
+            reach: Vec::new(),
+            branch: None,
+            in_place: false,
+            shared: false,
+            approval: Approval::Always,
+        });
+        journal.said("ciao", &Saved::default(), None);
+        journal.heard("ciao");
+        journal.write(&folder).unwrap();
+        let config = Config {
+            omp: omp.into(),
+            data: data.clone(),
+            idle: Duration::from_secs(1),
+            walls: crate::Walls::Off,
+        };
+        let (engine, _heard) = Engine::start_held(config).await.unwrap();
+        assert!(engine.is_idle(person, id).await.unwrap());
+        assert!(!engine.any_at_work());
+        // A note that asks is work until omp is seen to have written it.
+        let found = engine.find(person, id).unwrap().unwrap();
+        let note = Note {
+            id: "n1".into(),
+            from: "Other".into(),
+            title: "A question".into(),
+            text: "?".into(),
+            asks: true,
+        };
+        engine.record(&found, |j| j.notes.push(note)).unwrap();
+        assert!(!engine.is_idle(person, id).await.unwrap());
+        std::fs::create_dir_all(folder.join("session")).unwrap();
+        let written = serde_json::json!({"type": "custom_message", "customType": "job-message",
+            "details": {"id": "n1"}});
+        std::fs::write(
+            folder.join("session").join("1.jsonl"),
+            format!("{written}\n"),
+        )
+        .unwrap();
+        assert!(engine.is_idle(person, id).await.unwrap());
+        // Still to be taken up if the process is lost before omp has written them.
+        assert!(engine.is_unfinished(person, id).unwrap());
+        engine.shutdown().await;
+        std::fs::remove_dir_all(data).unwrap();
     }
 }

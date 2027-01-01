@@ -236,7 +236,8 @@ export function Models({ spaces, team }: { spaces: readonly Space[]; team?: Spac
 	const kind = useWords(kinds);
 	const [providers, setProviders] = useState<ModelProvider[]>();
 	const [accounts, setAccounts] = useState<ModelAccount[]>();
-	const [plans, setPlans] = useState<SpaceId[]>([]);
+	// Nothing until they are read: a yes already given is never shown as a no.
+	const [plans, setPlans] = useState<SpaceId[]>();
 	const [failed, setFailed] = useState<Failure>();
 	const [problem, setProblem] = useState<Problem>();
 	const [signIns, setSignIns] = useState<SigningIn[]>([]);
@@ -347,7 +348,7 @@ export function Models({ spaces, team }: { spaces: readonly Space[]; team?: Spac
 	};
 
 	// Sent here for one team's yes: it is brought into view and takes the keyboard, once it is drawn.
-	const drawn = !!accounts;
+	const drawn = !!accounts && !!plans;
 	useEffect(() => {
 		if (!drawn || !team) return;
 		const asked = document.querySelector<HTMLInputElement>(`[data-team="${team}"] input`);
@@ -364,7 +365,7 @@ export function Models({ spaces, team }: { spaces: readonly Space[]; team?: Spac
 	const others =
 		removing && accounts?.some((a) => a.id !== removing.id && a.provider === removing.provider && a.state === "ok");
 	/** The teams where an account of the person may serve. */
-	const shared = teams.filter((team) => plans.includes(team.id)).map((team) => team.name);
+	const shared = teams.filter((team) => plans?.includes(team.id)).map((team) => team.name);
 
 	return (
 		<div className={look.models}>
@@ -459,7 +460,7 @@ export function Models({ spaces, team }: { spaces: readonly Space[]; team?: Spac
 							{chooser && <Chooser key={chooser} providers={providers} keys={chooser === "key"} onPick={choose} />}
 						</section>
 					)}
-					{teams.length > 0 && (
+					{plans && teams.length > 0 && (
 						<section aria-labelledby="teams">
 							<h3 id="teams">{say.teams}</h3>
 							<p className={look.quiet}>{say.teamsHow}</p>
@@ -475,7 +476,7 @@ export function Models({ spaces, team }: { spaces: readonly Space[]; team?: Spac
 												setProblem(undefined);
 												// Shown at once, and put back if the server says no.
 												latest.current++;
-												setPlans((plans) => (yes ? [...plans, id] : plans.filter((one) => one !== id)));
+												setPlans(yes ? [...plans, id] : plans.filter((one) => one !== id));
 												setTeamPlan(id, yes).then(load, (error) => {
 													failing("teams", error);
 													load();

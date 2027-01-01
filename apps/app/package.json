@@ -5,7 +5,7 @@
 	"license": "AGPL-3.0-only",
 	"scripts": {
 		"dev": "vite",
-		"build": "vite build",
+		"build": "node ../../scripts/notices.mjs vera-app src/generated/notices.txt . && vite build",
 		"check": "tsc",
 		"tauri": "tauri"
 	},
