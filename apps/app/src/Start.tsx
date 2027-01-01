@@ -14,6 +14,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { begin } from "./actions";
 import { Composer } from "./Composer";
 import type { Drafts } from "./drafts";
+import { FolderLine, type Folders, useFolder } from "./FolderLine";
 import { CodesReminder } from "./Recovery";
 import look from "./Start.module.css";
 
@@ -52,6 +53,7 @@ export function Start({
 	fixed,
 	job = false,
 	origin,
+	folders,
 	me,
 	drafts,
 	limits,
@@ -65,6 +67,8 @@ export function Start({
 	job?: boolean;
 	/** The chat the job was asked from. */
 	origin?: ConversationId | undefined;
+	/** Where a job may work, for its field to say. */
+	folders?: Folders | undefined;
 	/** Who is signed in, on Today, where what they should keep is said. */
 	me?: Account | undefined;
 	drafts: Drafts;
@@ -93,6 +97,7 @@ export function Start({
 	const agent = usable.find((one) => one.id === owner) ?? meant;
 	const space = job || !agent?.space ? picked : spaces.find((s) => s.id === agent.space);
 	const placed = job || !agent;
+	const where = useFolder(job && agent ? folders : undefined, agent?.id);
 	return (
 		<div className={look.foot}>
 			{me && <CodesReminder key={me.id} me={me} />}
@@ -120,6 +125,9 @@ export function Start({
 					}}
 				/>
 			)}
+			{folders && where.folder && (
+				<FolderLine folders={folders} choices={where.choices} folder={where.folder} choose={where.choose} />
+			)}
 			<Composer
 				drafts={drafts}
 				field={null}
@@ -133,7 +141,10 @@ export function Start({
 					if (!job && agent) {
 						conversation = await chat(agent.id);
 						await send(conversation, text, null);
-					} else conversation = await begin(drafts, space.id, limits.title, text, agent?.id, origin);
+					} else {
+						const folder = where.folder && { computer: where.folder.computer, path: where.folder.path };
+						conversation = await begin(drafts, space.id, limits.title, text, agent?.id, origin, folder);
+					}
 					onStarted(conversation, agent?.id);
 				}}
 			/>

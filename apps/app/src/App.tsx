@@ -428,7 +428,14 @@ export function App() {
 								<NewAgent onMade={(made) => open({ agent: made })} />
 							) : route.fresh ? (
 								<div className={look.start}>
-									<Start {...start} key={`job-${asked?.id}`} fixed={asked} origin={route.origin} job />
+									<Start
+										{...start}
+										key={`job-${asked?.id}`}
+										fixed={asked}
+										origin={route.origin}
+										folders={{ computers: team.computers, jobs: list.conversations, here: computer }}
+										job
+									/>
 								</div>
 							) : asked ? (
 								// The chat is on its way. Where it could not be made, the field still takes the words.

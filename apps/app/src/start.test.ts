@@ -120,6 +120,63 @@ describe("before a first answer", () => {
 		await page.done();
 	}, 30_000);
 
+	test("a new job shows where it works, which can be changed, and a new folder is shared only by a yes", async () => {
+		const shared = (path: string, repository: boolean) => ({
+			path,
+			work: true,
+			repository,
+			missing: false,
+			not_shared: null,
+		});
+		const folders = [shared("/home/luca/Vera", false), shared("/home/luca/sito", true)];
+		const page = await open({
+			state: world({
+				team: { agents: [ELIA], computers: [{ ...PORTATILE, machine: { folders } }] },
+				accounts: [{ id: "m1", provider: "anthropic" }],
+				here: "connected",
+				local: { id: PORTATILE.id, folders },
+				pick: { path: "/home/luca/preventivi", repository: false, inside: null, keys: true, network: false },
+			}),
+		});
+		await press(page, "Nuovo lavoro", "nav button");
+		await has(page, "Scrive direttamente qui");
+		await page.click("button[aria-label^='Cartella del lavoro']");
+		await press(page, "sito/home/luca/sito", "[role=menuitemradio]");
+		await has(page, "In una copia, torna come commit");
+
+		// A new one: chosen in the system's picker, and shared only on the yes, which names no path.
+		await page.click("button[aria-label^='Cartella del lavoro']");
+		await press(page, "Nuova cartella", "[role^=menuitem]");
+		await has(page, "Contiene chiavi o password");
+		await page.evaluate(axe.source);
+		expect(await violations(page)).toEqual([]);
+		await press(page, "Annulla");
+		expect(await calls(page, "share_folder")).toEqual([]);
+		await page.click("button[aria-label^='Cartella del lavoro']");
+		await press(page, "Nuova cartella", "[role^=menuitem]");
+		await press(page, "Condividi");
+		expect(await calls(page, "share_folder")).toEqual([{ language: "it" }]);
+		await page.waitForSelector("button[aria-label='Cartella del lavoro: /home/luca/preventivi']");
+		await page.type("textarea", "Prepara il preventivo per Giulia Conti");
+		await page.keyboard.press("Enter");
+		await page.waitForFunction(() => window.core.calls.some(([name]) => name === "start_with"));
+		expect((await calls(page, "start_with"))[0]?.folder).toEqual({
+			computer: PORTATILE.id,
+			path: "/home/luca/preventivi",
+		});
+
+		// The next job of the same agent is proposed where it worked last, and a folder that cannot be shared says why.
+		await page.evaluate(() => {
+			window.core.state.pick = "La tua cartella personale non si affida agli agenti.";
+		});
+		await press(page, "Nuovo lavoro", "nav button");
+		await page.waitForSelector("button[aria-label='Cartella del lavoro: /home/luca/preventivi']");
+		await page.click("button[aria-label^='Cartella del lavoro']");
+		await press(page, "Nuova cartella", "[role^=menuitem]");
+		await has(page, "La tua cartella personale non si affida agli agenti.");
+		await page.done();
+	}, 30_000);
+
 	test("with a computer, agents and an account there is nothing to do first", async () => {
 		const page = await open({
 			state: world({

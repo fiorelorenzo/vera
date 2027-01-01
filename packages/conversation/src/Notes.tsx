@@ -26,6 +26,7 @@ const all = words({
 		unchecked: "Il lavoro è fermato: parte della cartella non si è potuta controllare. Guarda lì prima di usare git.",
 		replaced: "al suo posto c'è un'altra cartella",
 		tooDeep: "troppo in profondità",
+		notShared: "Il computer non condivide questa cartella: non è stato fatto nulla.",
 		toolsMissing: "Vera non dà ancora questi strumenti, e l'agente lavora senza:",
 		connected: "Si è collegato a:",
 		sent: "inviati",
@@ -89,6 +90,7 @@ const all = words({
 		unchecked: "The work is stopped: part of the folder could not be checked. Look there before using git.",
 		replaced: "another folder is at its place",
 		tooDeep: "too deep",
+		notShared: "The computer does not share this folder: nothing was done.",
 		toolsMissing: "Vera does not give these tools yet, and the agent works without them:",
 		connected: "It connected to:",
 		sent: "sent",
@@ -257,6 +259,8 @@ export function NoticeLine({ notice }: { notice: Notice }) {
 				return say.moreRunsLater(notice.more);
 			case "too_many_asks":
 				return `${notice.again ? say.askedAgain : say.tooManyAsks}: ${notice.to}.`;
+			case "not_shared":
+				return `${say.notShared} ${notice.folder}`;
 			case "tools_missing":
 				return `${say.toolsMissing} ${notice.tools.join(", ")}.`;
 			case "job_stopped":

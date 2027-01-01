@@ -1,10 +1,14 @@
 //! Connecting the computer the app runs on, with the runner that comes with it: see `vera_device::Runner`.
 
 use std::path::PathBuf;
+use std::sync::{Mutex, PoisonError};
 
-use tauri::State;
 use tauri::ipc::Channel;
+use tauri::{AppHandle, State};
+use tauri_plugin_dialog::DialogExt;
+use tokio::sync::oneshot;
 use vera_device::{Connecting, Failure, Here, Runner};
+use vera_protocol::{FolderLook, LocalComputer};
 
 use crate::door::Door;
 
@@ -50,4 +54,56 @@ pub async fn connect_computer(
             }
         }
     }))
+}
+
+/// The folder the person chose in the system's picker and has not said yes to yet. The page never names a folder to
+/// share: a yes shares this one.
+#[derive(Default)]
+pub struct Picked(Mutex<Option<PathBuf>>);
+
+impl Picked {
+    fn set(&self, folder: Option<PathBuf>) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = folder;
+    }
+
+    fn take(&self) -> Option<PathBuf> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).take()
+    }
+}
+
+/// This computer and the folders it shares, as its runner says. Nothing when it runs no agents or is not connected.
+#[tauri::command]
+pub async fn computer_local() -> Option<LocalComputer> {
+    runner()?.local().await
+}
+
+/// Lets the person choose a folder of this computer in the system's own picker, and says what sharing it would mean.
+/// Nothing when they chose none; the error is why it cannot be shared, in their language.
+#[tauri::command]
+pub async fn pick_folder(
+    app: AppHandle,
+    picked: State<'_, Picked>,
+    language: String,
+) -> Result<Option<FolderLook>, String> {
+    picked.set(None);
+    let runner = runner().ok_or_else(String::new)?;
+    let (chosen, choice) = oneshot::channel();
+    app.dialog().file().pick_folder(move |folder| {
+        let _ = chosen.send(folder);
+    });
+    let Some(folder) = choice.await.ok().flatten() else {
+        return Ok(None);
+    };
+    let folder = folder.into_path().map_err(|error| error.to_string())?;
+    let look = runner.look(&folder, &language).await?;
+    picked.set(Some(PathBuf::from(&look.path)));
+    Ok(Some(look))
+}
+
+/// The person's yes to the folder they just chose.
+#[tauri::command]
+pub async fn share_folder(picked: State<'_, Picked>, language: String) -> Result<(), String> {
+    let folder = picked.take().ok_or_else(String::new)?;
+    let runner = runner().ok_or_else(String::new)?;
+    runner.share(&folder, &language).await
 }

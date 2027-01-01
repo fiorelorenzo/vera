@@ -10,7 +10,7 @@ use conversation::{Accounts, Conversation, In};
 use futures_util::{SinkExt, StreamExt};
 use std::{
     collections::HashMap,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex, PoisonError},
     time::Duration,
 };
@@ -31,7 +31,7 @@ use tokio_tungstenite::{
 };
 use vera_omp::Event;
 use vera_protocol::{
-    AccountId, ConversationId, Ending, Machine, Missing, Update, VERSION,
+    AccountId, ComputerId, ConversationId, Ending, Machine, Missing, Update, VERSION,
     runner::{FromRunner, Hold, Models, ToRunner},
 };
 
@@ -44,6 +44,9 @@ const LONGEST_WAIT: Duration = Duration::from_secs(5);
 /// Messages that wait to leave. Past this a conversation keeps what it has and tries again.
 const LEAVING: usize = 256;
 
+/// Whether the computer's person shares a folder for jobs to work in.
+pub type MayWork = Arc<dyn Fn(&Path) -> bool + Send + Sync>;
+
 /// What a computer needs to run a person's agents for a server.
 pub struct Link {
     /// `https://`, the host and the port. `http://` only towards this machine itself.
@@ -53,6 +56,8 @@ pub struct Link {
     pub engine: Config,
     /// How jobs run on this computer: their folder, models, tools and how much they ask.
     pub job: Job,
+    /// Whether a job may work in a folder chosen for it, asked when it is about to.
+    pub may_work: MayWork,
     /// What the computer hears and says besides its jobs, when it is one that joined.
     pub host: Option<Host>,
 }
@@ -74,6 +79,8 @@ pub enum Heard {
         engine: Engine,
         /// The runner the server wants, when it says one.
         update: Option<Update>,
+        /// Which computer of its person this one is, told at each welcome.
+        computer: Option<ComputerId>,
     },
     /// A turn of a conversation ended well.
     Worked,
@@ -135,6 +142,7 @@ struct Conversations {
     /// Where the server is, as the models of a job name it.
     server: String,
     job: Job,
+    may_work: MayWork,
     books: PathBuf,
     out: Out,
     person: Option<AccountId>,
@@ -152,6 +160,7 @@ impl Conversations {
                 person,
                 conversation,
                 self.job.clone(),
+                self.may_work.clone(),
                 self.books.clone(),
                 self.out.clone(),
             );
@@ -289,6 +298,7 @@ pub async fn run(link: Link, stop: impl Future<Output = ()>) -> Result<(), Faile
         engine,
         server: link.server.trim_end_matches('/').to_owned(),
         job: link.job,
+        may_work: link.may_work,
         books,
         out: out.clone(),
         person: None,
@@ -330,9 +340,14 @@ async fn serve(
                         && let ToRunner::Welcome { update, .. } | ToRunner::Refused { update, .. } = &said
                     {
                         // Nobody may be listening: then nothing of the computer changes.
+                        let computer = match &said {
+                            ToRunner::Welcome { computer, .. } => Some(*computer),
+                            _ => None,
+                        };
                         let _ = host.heard.send(Heard::Said {
                             engine: conversations.engine.clone(),
                             update: update.clone(),
+                            computer,
                         });
                         if welcome && host.only_report {
                             return Ok(());

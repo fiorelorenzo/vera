@@ -7,7 +7,7 @@ use std::{
     io,
     path::{Path, PathBuf},
 };
-use vera_protocol::{NotShared, SharedFolder};
+use vera_protocol::{ComputerId, FolderLook, NotShared, SharedFolder};
 
 /// The name of the folder of the runner and of the default service.
 #[cfg(target_os = "macos")]
@@ -24,6 +24,8 @@ const MADE: &[&str] = &[
     "token.new",
     "computer.json",
     "computer.new",
+    "computer.id",
+    "computer.id.new",
     "missing.json",
     "probation.json",
     "probation.new",
@@ -66,8 +68,11 @@ pub struct Record {
     pub server: String,
     /// As the person's list of computers shows it.
     pub name: String,
-    /// Jobs work here, and write.
+    /// Jobs work here, and write, unless another folder was chosen for them.
     pub work: PathBuf,
+    /// Folders a job may work in and write too, when it was started there.
+    #[serde(default)]
+    pub more: Vec<PathBuf>,
     /// Jobs read these too, and write nothing in them.
     #[serde(default)]
     pub reads: Vec<PathBuf>,
@@ -85,6 +90,13 @@ pub struct Record {
     /// The runner asked for the person's services to stay when nobody is signed in: removing it takes that back.
     #[serde(default)]
     pub lingering: bool,
+}
+
+impl Record {
+    /// The folders jobs may work in: the usual one first.
+    pub fn works(&self) -> impl Iterator<Item = &PathBuf> {
+        std::iter::once(&self.work).chain(&self.more)
+    }
 }
 
 /// The data folder of a runner.
@@ -129,6 +141,24 @@ impl Data {
             Ok(read) => Ok(Some(serde_json::from_slice(&read)?)),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(error) => Err(error),
+        }
+    }
+
+    /// Which computer of its person this one is, once the server said. Apart from the record, which the person's
+    /// commands change while the runner works.
+    pub fn id(&self) -> Option<ComputerId> {
+        let read = std::fs::read_to_string(self.0.join("computer.id")).ok()?;
+        read.trim().parse().ok().map(ComputerId)
+    }
+
+    pub fn keep_id(&self, id: ComputerId) -> io::Result<()> {
+        vera_omp::leftovers::keep(&self.0.join("computer.id"), id.0.to_string().as_bytes())
+    }
+
+    pub fn forget_id(&self) -> io::Result<()> {
+        match std::fs::remove_file(self.0.join("computer.id")) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
         }
     }
 
@@ -222,10 +252,16 @@ pub enum Unfit {
     InWork(PathBuf),
 }
 
-/// A folder a person gives the jobs to read, besides `work`: not one inside it, which a job on a copy of it would not see.
-pub fn given_read(folder: &Path, work: &Path, home: &Path, data: &Data) -> Result<PathBuf, Unfit> {
+/// A folder a person gives the jobs to read, besides those they work in: not one inside any of these, which a job on a
+/// copy of it would not see.
+pub fn given_read<'a>(
+    folder: &Path,
+    mut works: impl Iterator<Item = &'a PathBuf>,
+    home: &Path,
+    data: &Data,
+) -> Result<PathBuf, Unfit> {
     let real = given(folder, home, data)?;
-    if real != work && real.starts_with(work) {
+    if works.any(|work| real != *work && real.starts_with(work)) {
         return Err(Unfit::InWork(real));
     }
     Ok(real)
@@ -269,7 +305,7 @@ pub fn withheld(record: &Record, home: &Path, data: &Data) -> Vec<(PathBuf, NotS
         .iter()
         .filter(|folder| there(folder))
         .filter_map(
-            |folder| match given_read(folder, &record.work, home, data) {
+            |folder| match given_read(folder, record.works(), home, data) {
                 Ok(real) if real == *folder => None,
                 Err(Unfit::Socket(_)) => Some((folder.clone(), NotShared::Socket)),
                 _ => Some((folder.clone(), NotShared::Rules)),
@@ -280,13 +316,16 @@ pub fn withheld(record: &Record, home: &Path, data: &Data) -> Vec<(PathBuf, NotS
 
 /// The folders of `record` as the computer reports them, with what [`withheld`] found of them.
 pub fn shared(record: &Record, withheld: &[(PathBuf, NotShared)]) -> Vec<SharedFolder> {
-    std::iter::once((&record.work, true))
+    record
+        .works()
+        .map(|folder| (folder, true))
         .chain(record.reads.iter().map(|folder| (folder, false)))
         .map(|(path, work)| {
             let missing = !there(path);
             SharedFolder {
                 path: path.display().to_string(),
                 work,
+                repository: !missing && crate::wall::is_repository(path),
                 missing,
                 not_shared: withheld
                     .iter()
@@ -295,6 +334,98 @@ pub fn shared(record: &Record, withheld: &[(PathBuf, NotShared)]) -> Vec<SharedF
             }
         })
         .collect()
+}
+
+/// Whether a job may work in `folder` now: one its person shared for that, still there as it was chosen and one that
+/// can be given.
+pub fn may_work(record: &Record, folder: &Path, home: &Path, data: &Data) -> bool {
+    record.works().any(|work| work == folder)
+        && there(folder)
+        && placed(folder, home, data).is_ok_and(|real| real == folder)
+}
+
+/// What a person is told of `folder` before they share it for jobs to work in, or why they cannot.
+pub fn look(record: &Record, folder: &Path, home: &Path, data: &Data) -> Result<FolderLook, Unfit> {
+    let real = given_work(folder, &record.reads, home, data)?;
+    let repository = crate::wall::is_repository(&real);
+    let inside = record
+        .works()
+        .find(|work| **work != real && real.starts_with(work))
+        .map(|work| work.display().to_string());
+    Ok(FolderLook {
+        path: real.display().to_string(),
+        repository,
+        inside,
+        // A job on a repository sees a copy of its last commit: files that were not committed are not in it.
+        keys: !repository && holds_keys(&real),
+        network: on_network(&real),
+    })
+}
+
+/// Whether keys or files of passwords are in the folder or in a folder right inside it: the ones whose name says so.
+fn holds_keys(folder: &Path) -> bool {
+    const MOST: usize = 5_000;
+    let named = |name: &str, dir: bool| {
+        let name = name.to_ascii_lowercase();
+        if dir {
+            return matches!(name.as_str(), ".ssh" | ".aws" | ".gnupg");
+        }
+        matches!(
+            name.as_str(),
+            "id_rsa" | "id_ed25519" | "id_ecdsa" | "id_dsa" | ".env" | ".netrc" | "credentials"
+        ) || name.starts_with(".env.") && !name.ends_with(".example")
+            || [".pem", ".key", ".p12", ".pfx", ".kdbx"]
+                .iter()
+                .any(|end| name.ends_with(end))
+    };
+    let mut seen = 0;
+    let mut waiting = VecDeque::from([(folder.to_owned(), 0)]);
+    while let Some((at, depth)) = waiting.pop_front() {
+        let Ok(entries) = std::fs::read_dir(&at) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            seen += 1;
+            if seen > MOST {
+                return false;
+            }
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if named(&entry.file_name().to_string_lossy(), kind.is_dir()) {
+                return true;
+            }
+            if kind.is_dir() && depth == 0 {
+                waiting.push_back((entry.path(), 1));
+            }
+        }
+    }
+    false
+}
+
+/// Whether the folder is on a disk reached over the network, as the system says.
+#[cfg(target_os = "macos")]
+fn on_network(folder: &Path) -> bool {
+    /// `MNT_LOCAL` of `sys/mount.h`.
+    const LOCAL: u32 = 0x1000;
+    rustix::fs::statfs(folder).is_ok_and(|disk| disk.f_flags & LOCAL == 0)
+}
+
+#[cfg(target_os = "linux")]
+fn on_network(folder: &Path) -> bool {
+    // NFS, SMB, CIFS and SMB2, as `linux/magic.h` numbers them.
+    const NETWORK: [u64; 4] = [0x6969, 0x517B, 0xFF53_4D42, 0xFE53_4D42];
+    rustix::fs::statfs(folder).is_ok_and(|disk| {
+        // The type is signed on some systems: its low 32 bits are the number.
+        #[allow(clippy::cast_sign_loss, clippy::unnecessary_cast)]
+        let kind = disk.f_type as u64 & 0xFFFF_FFFF;
+        NETWORK.contains(&kind)
+    })
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn on_network(_: &Path) -> bool {
+    false
 }
 
 /// The folder a person gives the jobs, with no link on the way to it. Never the home or what holds it, nor the runner's
@@ -586,7 +717,7 @@ mod tests {
         assert_eq!(given_work(&app, &[], &home, &data), Ok(app.clone()));
         let work = folder("Vera");
         assert!(matches!(
-            given_read(&app, &work, &home, &data),
+            given_read(&app, [&work].into_iter(), &home, &data),
             Err(Unfit::Socket(_))
         ));
 
@@ -597,6 +728,7 @@ mod tests {
             name: "Portatile".into(),
             work,
             reads: vec![lists.clone()],
+            more: Vec::new(),
             service: "s".into(),
             model: None,
             models: None,
@@ -722,10 +854,13 @@ mod tests {
             std::fs::create_dir_all(folder).unwrap();
         }
         assert_eq!(
-            given_read(&inside, &work, &home, &data),
+            given_read(&inside, [&work].into_iter(), &home, &data),
             Err(Unfit::InWork(inside.clone()))
         );
-        assert_eq!(given_read(&lists, &work, &home, &data), Ok(lists.clone()));
+        assert_eq!(
+            given_read(&lists, [&work].into_iter(), &home, &data),
+            Ok(lists.clone())
+        );
         assert_eq!(
             given_work(&work, std::slice::from_ref(&inside), &home, &data),
             Err(Unfit::InWork(inside.clone()))
@@ -735,6 +870,7 @@ mod tests {
             name: "Portatile".into(),
             work: work.clone(),
             reads: vec![lists.clone()],
+            more: Vec::new(),
             service: "s".into(),
             model: None,
             models: None,
@@ -748,6 +884,62 @@ mod tests {
         assert_eq!(missing(&record), [false, false]);
         std::fs::remove_dir(&lists).unwrap();
         assert_eq!(missing(&record), [false, true]);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_job_works_only_where_the_person_shared_and_is_told_what_a_folder_holds() {
+        let root = scratch();
+        let home = root.join("home");
+        let data = Data(root.join("data"));
+        let folder = |path: &str| {
+            let folder = home.join(path);
+            std::fs::create_dir_all(&folder).unwrap();
+            folder
+        };
+        std::fs::create_dir_all(&data.0).unwrap();
+        let (work, app, notes) = (folder("Vera"), folder("app"), folder("Note"));
+        folder("app/.git");
+        std::fs::write(app.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+        std::fs::write(app.join(".env"), "KEY=invented").unwrap();
+        folder("Note/chiavi");
+        let mut record = Record {
+            server: "https://vera.example.com".into(),
+            name: "Portatile".into(),
+            work: work.clone(),
+            more: Vec::new(),
+            reads: Vec::new(),
+            service: "s".into(),
+            model: None,
+            models: None,
+            omp: None,
+            lingering: false,
+        };
+        assert!(may_work(&record, &work, &home, &data));
+        assert!(!may_work(&record, &app, &home, &data), "not shared yet");
+        // A project is worked on through a copy, which its untracked files are not in.
+        let looked = look(&record, &app, &home, &data).unwrap();
+        assert!(looked.repository && !looked.keys && looked.inside.is_none());
+        std::fs::write(notes.join("chiavi/studio.pem"), "invented").unwrap();
+        let looked = look(&record, &notes, &home, &data).unwrap();
+        assert!(!looked.repository && looked.keys && !looked.network);
+        let within = folder("Vera/preventivi");
+        let looked = look(&record, &within, &home, &data).unwrap();
+        assert_eq!(looked.inside, Some(work.display().to_string()));
+        assert_eq!(look(&record, &home, &home, &data), Err(Unfit::Home));
+
+        record.more.push(app.clone());
+        assert!(may_work(&record, &app, &home, &data));
+        assert_eq!(
+            shared(&record, &[])
+                .iter()
+                .map(|f| (f.work, f.repository))
+                .collect::<Vec<_>>(),
+            [(true, false), (true, true)]
+        );
+        // Taken away, or no longer there: no job works in it.
+        std::fs::remove_dir_all(&app).unwrap();
+        assert!(!may_work(&record, &app, &home, &data));
         std::fs::remove_dir_all(root).unwrap();
     }
 

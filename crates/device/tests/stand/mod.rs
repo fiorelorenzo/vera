@@ -176,6 +176,7 @@ impl Stand {
             agent: None,
             chat: false,
             origin: None,
+            folder: None,
             unseen: None,
             yours: true,
             worker: None,
@@ -588,6 +589,7 @@ impl World {
                 agent,
                 chat,
                 origin,
+                folder,
             } => {
                 if *space != self.space.id {
                     reply(ToDevice::Refused {
@@ -609,6 +611,7 @@ impl World {
                         agent: *agent,
                         chat: *chat,
                         origin: *origin,
+                        folder: folder.clone(),
                         unseen: None,
                         yours: true,
                         worker: None,

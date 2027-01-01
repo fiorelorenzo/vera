@@ -28,8 +28,8 @@ use sha2::{Digest, Sha256};
 use tokio::sync::{Notify, mpsc, oneshot, watch};
 use tokio::task::{JoinHandle, JoinSet};
 use vera_protocol::{
-    AgentId, Asked, ConversationId, Decision, FromDevice, MessageId, Reach, Reply, RequestId,
-    SpaceId,
+    AgentId, Asked, ConversationId, Decision, FromDevice, JobFolder, MessageId, Reach, Reply,
+    RequestId, SpaceId,
 };
 
 use engine::{Act, Command, Engine, New};
@@ -183,6 +183,7 @@ impl Device {
             reach,
             agent: None,
             origin: None,
+            folder: None,
         };
         self.ask(|reply| Command::Start(new, reply)).await
     }
@@ -201,25 +202,29 @@ impl Device {
             reach,
             agent: Some(agent),
             origin: None,
+            folder: None,
         };
         self.ask(|reply| Command::Start(new, reply)).await
     }
 
-    /// Starts a job from another conversation, which it says it comes from to whoever reads both.
-    pub async fn start_from(
+    /// Starts a job. One asked from another conversation says so to whoever reads both, and one with a folder works
+    /// there, on its computer.
+    pub async fn start_job(
         &self,
-        origin: ConversationId,
         space: SpaceId,
         title: String,
         reach: Reach,
         agent: AgentId,
+        origin: Option<ConversationId>,
+        folder: Option<JobFolder>,
     ) -> Result<ConversationId, Error> {
         let new = New {
             space,
             title,
             reach,
             agent: Some(agent),
-            origin: Some(origin),
+            origin,
+            folder,
         };
         self.ask(|reply| Command::Start(new, reply)).await
     }

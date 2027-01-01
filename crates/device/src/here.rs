@@ -7,8 +7,7 @@
 //! socket or file by which anybody else can hand the app a code. A program that can change the app's files or read
 //! the server's is beyond this, as it is beyond any program run as the same person.
 
-use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
 
@@ -17,7 +16,7 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::{oneshot, watch};
 use ts_rs::TS;
-use vera_protocol::{JoinAsking, Joining};
+use vera_protocol::{FolderLook, JoinAsking, Joining, LocalComputer};
 
 use crate::{Failure, Gate};
 
@@ -88,6 +87,56 @@ impl Connect {
 }
 
 impl Runner {
+    /// A command of the runner that answers in JSON, or why not in its words, in `language`.
+    async fn answered<T: serde::de::DeserializeOwned>(
+        &self,
+        words: &[&str],
+        language: &str,
+    ) -> Result<T, String> {
+        let output = self.spoken(words, language).await?;
+        serde_json::from_slice(&output).map_err(|error| {
+            tracing::error!(%error, "the runner answered what is not understood");
+            error.to_string()
+        })
+    }
+
+    async fn spoken(&self, words: &[&str], language: &str) -> Result<Vec<u8>, String> {
+        let mut command = self.command(words);
+        command.env("LC_ALL", locale(language));
+        let output = command.output().await.map_err(|error| {
+            tracing::error!(%error, "the runner did not start");
+            error.to_string()
+        })?;
+        match output.status.success() {
+            true => Ok(output.stdout),
+            false => Err(last_lines(&output.stderr)),
+        }
+    }
+
+    /// This computer and the folders it shares. Nothing when it is not connected or the runner cannot say.
+    pub async fn local(&self) -> Option<LocalComputer> {
+        self.answered(&["folders", "--app"], "en").await.ok()
+    }
+
+    /// What the person is told of a folder before they share it, or why it cannot be shared.
+    pub async fn look(&self, folder: &Path, language: &str) -> Result<FolderLook, String> {
+        let folder = folder
+            .to_str()
+            .ok_or_else(|| folder.display().to_string())?;
+        self.answered(&["folders", "--app", "look", folder], language)
+            .await
+    }
+
+    /// Shares a folder for jobs to work in. Only on the person's yes, on this computer.
+    pub async fn share(&self, folder: &Path, language: &str) -> Result<(), String> {
+        let folder = folder
+            .to_str()
+            .ok_or_else(|| folder.display().to_string())?;
+        self.spoken(&["folders", "share", folder], language)
+            .await
+            .map(drop)
+    }
+
     fn command(&self, words: &[&str]) -> Command {
         let mut command = Command::new(&self.program);
         command.args(words).stdin(Stdio::null());
@@ -120,14 +169,7 @@ impl Gate {
         let server = self.session().ok_or(Failure::SignedOut)?.server;
         let mut command = runner.command(&["join", &server, "--app"]);
         command
-            .env(
-                "LC_ALL",
-                OsString::from(if language == "it" {
-                    "it_IT.UTF-8"
-                } else {
-                    "en_US.UTF-8"
-                }),
-            )
+            .env("LC_ALL", locale(language))
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         let child = command.spawn().map_err(|error| {
@@ -142,6 +184,15 @@ impl Gate {
             shown: watched,
             _give_up: give_up,
         })
+    }
+}
+
+/// The language the runner says its words in, as its variables name it.
+fn locale(language: &str) -> &'static str {
+    if language == "it" {
+        "it_IT.UTF-8"
+    } else {
+        "en_US.UTF-8"
     }
 }
 

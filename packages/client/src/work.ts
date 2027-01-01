@@ -4,6 +4,7 @@ import type { AgentId } from "./generated/AgentId";
 import type { ConversationId } from "./generated/ConversationId";
 import type { Decision } from "./generated/Decision";
 import type { Detail } from "./generated/Detail";
+import type { JobFolder } from "./generated/JobFolder";
 import type { Look } from "./generated/Look";
 import type { MessageId } from "./generated/MessageId";
 import type { Reach } from "./generated/Reach";
@@ -34,6 +35,7 @@ export type { FromDevice } from "./generated/FromDevice";
 export type { HelperNow } from "./generated/HelperNow";
 export type { HelperState } from "./generated/HelperState";
 export type { How } from "./generated/How";
+export type { JobFolder } from "./generated/JobFolder";
 export type { Later } from "./generated/Later";
 export type { Look } from "./generated/Look";
 export type { Missing } from "./generated/Missing";
@@ -47,6 +49,7 @@ export type { RefusedAction } from "./generated/RefusedAction";
 export type { Reply } from "./generated/Reply";
 export type { RequestId } from "./generated/RequestId";
 export type { Running } from "./generated/Running";
+export type { SharedFolder } from "./generated/SharedFolder";
 export type { StepResult } from "./generated/StepResult";
 export type { Team } from "./generated/Team";
 export type { Usage } from "./generated/Usage";
@@ -94,9 +97,18 @@ export function watchWork(
 	return watch("watch_work", { conversation }, apply, failed);
 }
 
-/** Starts a job, a conversation in which an agent works. `origin` is the conversation it is started from, if one is. */
-export const startWith = (space: SpaceId, title: string, reach: Reach, agent: AgentId, origin?: ConversationId) =>
-	invoke<ConversationId>("start_with", { space, title, reach, agent, origin });
+/**
+ * Starts a job, a conversation in which an agent works. `origin` is the conversation it is started from, if one is,
+ * and `folder` where it works: nothing leaves it to the computer.
+ */
+export const startWith = (
+	space: SpaceId,
+	title: string,
+	reach: Reach,
+	agent: AgentId,
+	origin?: ConversationId,
+	folder?: JobFolder,
+) => invoke<ConversationId>("start_with", { space, title, reach, agent, origin, folder });
 
 /**
  * The person's chat with an agent: the one there is, or one started now. Every device of theirs starts the same one,

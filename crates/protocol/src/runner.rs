@@ -141,6 +141,10 @@ pub struct Hold {
     /// The last report of this lease the server applied: the runner numbers the next ones after it.
     pub reported: i64,
     pub agent: AgentId,
+    /// The folder chosen for the job. The computer works in it only if it shares it. Nothing when none was chosen:
+    /// its usual folder then.
+    #[serde(default)]
+    pub folder: Option<String>,
     /// Others of the space see the conversation and may write in it: every change asks the person first.
     pub shared: bool,
     /// A stop waits for this computer, with the `reported` of its [`Order::Stop`]. It comes before anything that was

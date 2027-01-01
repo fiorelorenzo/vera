@@ -525,6 +525,9 @@ pub struct Summary {
     /// The conversation it was started from, told only to who reads that one too.
     #[serde(default)]
     pub origin: Option<ConversationId>,
+    /// The folder chosen for the job, told only to who started it: a path of their disk.
+    #[serde(default)]
+    pub folder: Option<JobFolder>,
     /// Work that ended in it and that no device of this person has shown yet.
     #[serde(default)]
     pub unseen: Option<Unseen>,
@@ -575,6 +578,9 @@ pub enum FromDevice {
         /// The conversation this one is started from.
         #[serde(default)]
         origin: Option<ConversationId>,
+        /// The folder a job works in, on the computer that is to run it.
+        #[serde(default)]
+        folder: Option<JobFolder>,
     },
     /// Words of the person. To an agent at work they correct the work at once.
     Say {

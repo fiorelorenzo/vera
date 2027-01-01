@@ -60,6 +60,11 @@ pub fn run() {
     #[cfg(desktop)]
     // Where a link starts a second copy, it hands the link to this one.
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)));
+    // Only the core calls it, to pick a folder: the page has none of its permissions.
+    #[cfg(desktop)]
+    let builder = builder
+        .plugin(tauri_plugin_dialog::init())
+        .manage(here::Picked::default());
     builder
         .plugin(tauri_plugin_deep_link::init())
         // Only the core calls it, from `open_link`: the page has none of its permissions.
@@ -119,6 +124,12 @@ pub fn run() {
             here::computer_here,
             #[cfg(desktop)]
             here::connect_computer,
+            #[cfg(desktop)]
+            here::computer_local,
+            #[cfg(desktop)]
+            here::pick_folder,
+            #[cfg(desktop)]
+            here::share_folder,
             way::watch_access,
             way::sign_in,
             way::cancel_sign_in,

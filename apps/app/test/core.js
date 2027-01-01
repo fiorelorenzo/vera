@@ -215,10 +215,11 @@
 			if (found) found.unseen = null;
 			listed();
 		},
-		start_with: ({ space, title, reach, agent, origin }) => {
+		start_with: ({ space, title, reach, agent, origin, folder }) => {
 			const id = commands.start({ space, title, reach });
 			state.conversations.find((c) => c.id === id).agent = agent;
 			state.conversations.find((c) => c.id === id).origin = origin ?? null;
+			state.conversations.find((c) => c.id === id).folder = folder ?? null;
 			listed();
 			return id;
 		},
@@ -317,6 +318,17 @@
 		},
 		/* This computer: `here` says whether it is connected, `null` where no runner comes with the app. */
 		computer_here: () => state.here ?? null,
+		/* The computer the app runs on and what it shares; `pick` is what the system's picker finds, or why not. */
+		computer_local: () => state.local ?? null,
+		pick_folder: () => {
+			if (typeof state.pick === "string") throw state.pick;
+			return state.pick ?? null;
+		},
+		share_folder: () => {
+			const folders = [...state.local.folders, { ...state.pick, work: true, missing: false, not_shared: null }];
+			state.local = { ...state.local, folders };
+			save();
+		},
 		/* Says nothing by itself: the test moves it with `core.connecting`, which then never races a first word. */
 		connect_computer: ({ to }) => {
 			const id = next++;

@@ -3,6 +3,7 @@ import type { ActionId } from "./ActionId";
 import type { AgentId } from "./AgentId";
 import type { ConversationId } from "./ConversationId";
 import type { Decision } from "./Decision";
+import type { JobFolder } from "./JobFolder";
 import type { MessageId } from "./MessageId";
 import type { Reach } from "./Reach";
 import type { Reply } from "./Reply";
@@ -25,7 +26,11 @@ chat: boolean,
 /**
  * The conversation this one is started from.
  */
-origin: ConversationId | null, } | { "do": "say", conversation: ConversationId, message: MessageId, text: string, } | { "do": "queue", conversation: ConversationId, message: MessageId, text: string, } | { "do": "send_now", conversation: ConversationId, action: ActionId, message: MessageId, } | { "do": "take_back", conversation: ConversationId, action: ActionId, message: MessageId, } | { "do": "stop", conversation: ConversationId, action: ActionId, 
+origin: ConversationId | null, 
+/**
+ * The folder a job works in, on the computer that is to run it.
+ */
+folder: JobFolder | null, } | { "do": "say", conversation: ConversationId, message: MessageId, text: string, } | { "do": "queue", conversation: ConversationId, message: MessageId, text: string, } | { "do": "send_now", conversation: ConversationId, action: ActionId, message: MessageId, } | { "do": "take_back", conversation: ConversationId, action: ActionId, message: MessageId, } | { "do": "stop", conversation: ConversationId, action: ActionId, 
 /**
  * The number of the last event the device held when the person pressed: a turn that ended after it was the
  * work meant, and nothing that came later is stopped.

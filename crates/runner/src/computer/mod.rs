@@ -13,8 +13,8 @@ mod testing;
 pub mod update;
 
 pub use record::{
-    Data, Record, Unfit, default_data, given, given_read, given_work, home, new_work, placed,
-    shared, there, withheld,
+    Data, Record, Unfit, default_data, given, given_read, given_work, home, look, may_work,
+    new_work, placed, shared, there, withheld,
 };
 
 use std::net::IpAddr;

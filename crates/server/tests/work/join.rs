@@ -18,7 +18,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use vera_protocol::Decision;
+use vera_protocol::{Decision, JobFolder, Notice, Reach};
 
 fn runner() -> PathBuf {
     let program = Path::new(env!("CARGO_BIN_EXE_vera-server")).with_file_name("vera-runner");
@@ -482,6 +482,173 @@ async fn a_computer_that_cannot_get_its_omp_waits_and_says_so() {
         assert!(work.running(), "it left: {}", work.said());
         assert!(Instant::now() < end, "never on: {}", work.said());
         tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_works_in_the_folder_chosen_for_it_and_only_in_one_the_computer_shares() {
+    let Some(omp) = omp() else { return };
+    let t = Fresh::new().await;
+    let model = Model::start().await;
+    let server = Server::start(&t);
+    let (luca, token, agent) = with_agent(&t, "Luca").await;
+    let studio = Laptop::new(&omp);
+    let models = studio.home.0.join("models.yml");
+    std::fs::write(&models, model.listing()).unwrap();
+    joined(
+        &server,
+        &token,
+        &studio,
+        &[
+            "--models",
+            models.to_str().unwrap(),
+            "--model",
+            "scripted/scripted",
+        ],
+    )
+    .await;
+    let folder = |name: &str| {
+        let folder = studio.home.0.join(name);
+        std::fs::create_dir(&folder).unwrap();
+        folder.canonicalize().unwrap()
+    };
+    let (site, notes, private) = (folder("sito"), folder("Note"), folder("Personale"));
+    let git = |words: &[&str]| {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(&site)
+            .args([
+                "-c",
+                "user.name=Luca Ferri",
+                "-c",
+                "user.email=luca@example.com",
+            ])
+            .args(words)
+            .env("HOME", &studio.home.0)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "git {words:?}: {output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    git(&["init", "--quiet", "--initial-branch=main"]);
+    std::fs::write(site.join("indice.html"), "<h1>Studio Nord</h1>\n").unwrap();
+    git(&["add", "."]);
+    git(&["commit", "--quiet", "-m", "pagina"]);
+
+    let _work = Running::start(studio.command(&["work"]));
+    let desk = Screen::new(&server.address, "desk", &token);
+    desk.ready().await;
+    // Shared as the person says yes on the computer: told to the app at once, with no start again.
+    for shared in [&site, &notes] {
+        let (exit, said) = studio.run(&["folders", "share", shared.to_str().unwrap()]);
+        assert_eq!(exit, 0, "{said}");
+    }
+    let told = || -> Vec<(String, bool)> {
+        let team = desk.team.lock().unwrap();
+        team.computers
+            .iter()
+            .filter_map(|computer| computer.machine.as_ref())
+            .flat_map(|machine| &machine.folders)
+            .map(|folder| (folder.path.clone(), folder.repository))
+            .collect()
+    };
+    let path = |folder: &Path| folder.display().to_string();
+    until(
+        "the folders shared",
+        || told().get(1..) == Some(&[(path(&site), true), (path(&notes), false)][..]),
+        || desk.team.lock().unwrap().clone(),
+    )
+    .await;
+
+    let computer = t.db.computers(luca).await.unwrap()[0].id;
+    let job = async |chosen: &Path, said: String| {
+        let space = desk.list.lock().unwrap().spaces[0].id;
+        let folder = JobFolder {
+            computer,
+            path: path(chosen),
+        };
+        let talk = desk
+            .app
+            .start_job(
+                space,
+                "Il sito".into(),
+                Reach::Private,
+                agent,
+                None,
+                Some(folder),
+            )
+            .await
+            .unwrap();
+        desk.app.say(talk, said, None).await.unwrap();
+        talk
+    };
+    let bash = |command: &str| json!({ "command": command, "i": "Working" });
+    let finish = async |talk| {
+        desk.until(talk, "asked", |s| !s.waiting().is_empty()).await;
+        let request = desk.shown(talk).waiting()[0];
+        desk.app
+            .decide(talk, request, Decision::Allow)
+            .await
+            .unwrap();
+        desk.until(talk, "done", |s| s.said("fatto")).await;
+    };
+
+    // A git project is worked on in a copy, and what was committed there comes back as a branch.
+    let commit = "echo contatti > contatti.html && git add contatti.html \
+        && git -c user.name=Vera -c user.email=vera@example.com commit -qm contatti";
+    let talk = job(&site, format!("@@bash {}\n@@say fatto", bash(commit))).await;
+    finish(talk).await;
+    let branch = format!("vera/{}", talk.0);
+    until(
+        "the commit come back",
+        || git(&["branch", "--list", &branch]).contains(&branch),
+        || desk.shown(talk),
+    )
+    .await;
+    assert_eq!(
+        git(&["show", &format!("{branch}:contatti.html")]),
+        "contatti\n"
+    );
+    assert!(
+        !site.join("contatti.html").exists(),
+        "the checkout is not touched"
+    );
+
+    // Any other folder is written in directly.
+    let talk = job(
+        &notes,
+        format!(
+            "@@bash {}\n@@say fatto",
+            bash("echo domani > promemoria.txt")
+        ),
+    )
+    .await;
+    finish(talk).await;
+    assert_eq!(
+        std::fs::read_to_string(notes.join("promemoria.txt")).unwrap(),
+        "domani\n"
+    );
+
+    // One never shared, and one taken back: nothing is done, there or in the usual folder.
+    let (exit, said) = studio.run(&["folders", "remove", notes.to_str().unwrap()]);
+    assert_eq!(exit, 0, "{said}");
+    for refused in [&private, &notes] {
+        let write = bash("echo qui > intruso.txt");
+        let talk = job(refused, format!("@@bash {write}\n@@say fatto")).await;
+        let not_shared = |s: &crate::stage::Shown| {
+            s.work.iter().any(|work| {
+                matches!(
+                    &work.did,
+                    vera_domain::conversation::Did::Notice {
+                        notice: Notice::NotShared { folder }
+                    } if *folder == path(refused)
+                )
+            })
+        };
+        desk.until(talk, "told it is not shared", not_shared).await;
+        assert!(desk.shown(talk).waiting().is_empty());
+        assert!(!refused.join("intruso.txt").exists());
+        assert!(!studio.home.0.join("Vera/intruso.txt").exists());
     }
 }
 

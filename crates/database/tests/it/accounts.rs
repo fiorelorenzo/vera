@@ -716,6 +716,7 @@ async fn a_computer_says_of_itself_and_only_its_person_reads_it() {
         folders: vec![SharedFolder {
             path: "/home/luca/lavori".into(),
             work: true,
+            repository: false,
             missing: false,
             not_shared: None,
         }],

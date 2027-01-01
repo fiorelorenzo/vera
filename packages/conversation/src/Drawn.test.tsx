@@ -79,6 +79,7 @@ const NOTICES: { [K in Notice["notice"]]: Extract<Notice, { notice: K }> } = {
 	too_large: { notice: "too_large" },
 	committed: { notice: "committed", branch: "branch-7", commit: "abc1234" },
 	unchecked: { notice: "unchecked", places: [{ path: "path-8", why: { why: "failed", error: "why-9" } }] },
+	not_shared: { notice: "not_shared", folder: "/folder-10" },
 	tools_missing: { notice: "tools_missing", tools: ["tool-10"] },
 	job_stopped: { notice: "job_stopped", tool: "tool-11", wrote: "path-12" },
 	connected: { notice: "connected", to: [{ host: "path-14", port: 443, sent: 10, received: 2000 }] },

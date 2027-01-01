@@ -4,7 +4,7 @@ use tauri::State;
 use tauri::ipc::Channel;
 use vera_device::{Detail, Problem, Team, WorkChange};
 use vera_protocol::{
-    AgentId, ConversationId, Decision, MessageId, Reach, Reply, RequestId, SpaceId,
+    AgentId, ConversationId, Decision, JobFolder, MessageId, Reach, Reply, RequestId, SpaceId,
 };
 
 use crate::door::{Door, forward};
@@ -33,12 +33,12 @@ pub async fn start_with(
     reach: Reach,
     agent: AgentId,
     origin: Option<ConversationId>,
+    folder: Option<JobFolder>,
 ) -> Result<ConversationId, Problem> {
     let device = door.device().await?;
-    let started = match origin {
-        Some(origin) => device.start_from(origin, space, title, reach, agent).await,
-        None => device.start_with(space, title, reach, agent).await,
-    };
+    let started = device
+        .start_job(space, title, reach, agent, origin, folder)
+        .await;
     started.map_err(|error| Problem::from(&error))
 }
 

@@ -3,9 +3,11 @@ import {
 	type Computer,
 	type Connecting,
 	computerHere,
+	computerLocal,
 	connectComputer,
 	type Here,
 	type JoinAsking,
+	type LocalComputer,
 	refuseComputer,
 } from "@vera/client";
 import { announce, Button, Icon, LanguageContext, Notice, Progress, useWords, words } from "@vera/ui";
@@ -53,6 +55,16 @@ export type ThisComputerState = ReturnType<typeof useThisComputer>;
 export function useThisComputer(computers: readonly Computer[]) {
 	const language = useContext(LanguageContext);
 	const [here, setHere] = useState<Here | null>(null);
+	/** This computer and what it shares, as it says itself. */
+	const [local, setLocal] = useState<LocalComputer | null>(null);
+	const readLocal = useCallback(
+		() =>
+			computerLocal().then(setLocal, () => {
+				// A device that runs no agents has no such command.
+				setLocal(null);
+			}),
+		[],
+	);
 	const [now, setNow] = useState<Connecting>();
 	const stop = useRef<() => void>(undefined);
 	const known = computers.map((computer) => computer.id).join();
@@ -60,6 +72,7 @@ export function useThisComputer(computers: readonly Computer[]) {
 	useEffect(() => {
 		// A device that runs no agents, as a phone, has no such command.
 		computerHere().then(setHere, () => setHere(null));
+		void readLocal();
 	}, [known, now?.is === "done"]);
 	const end = useCallback(() => {
 		stop.current?.();
@@ -79,7 +92,7 @@ export function useThisComputer(computers: readonly Computer[]) {
 		},
 		[end],
 	);
-	return { here, now, connect, refuse };
+	return { here, local, readLocal, now, connect, refuse };
 }
 
 /** The card that connects this computer, with the yes that lets it in. */

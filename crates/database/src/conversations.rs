@@ -7,9 +7,9 @@ use vera_domain::{
     conversation::{chat_id, is_chat_id},
 };
 use vera_protocol::{
-    AccountId, ActionId, Agent, AgentId, Author, ConversationId, Ending, Event, LONGEST_MESSAGE,
-    LONGEST_TITLE, Look, MessageId, Piece, Reach, Refusal, Role, SpaceId, Summary, Unseen, What,
-    runner::Order,
+    AccountId, ActionId, Agent, AgentId, Author, ComputerId, ConversationId, Ending, Event,
+    JobFolder, LONGEST_MESSAGE, LONGEST_TITLE, Look, MessageId, Piece, Reach, Refusal, Role,
+    SpaceId, Summary, Unseen, What, runner::Order,
 };
 
 /// One page of a conversation holds this many events at most, and stops after this much text.
@@ -368,7 +368,7 @@ fn unknown(n: i64) -> Error {
 }
 
 /// What a conversation is started with, besides its title and who sees it. An agent alone is a job.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct StartWith {
     /// The agent that works in it.
     pub agent: Option<AgentId>,
@@ -376,6 +376,8 @@ pub struct StartWith {
     pub chat: bool,
     /// The conversation it is started from. Kept when the person reads that one.
     pub origin: Option<ConversationId>,
+    /// The folder a job works in, on a computer of the person's.
+    pub folder: Option<JobFolder>,
 }
 
 impl From<Option<AgentId>> for StartWith {
@@ -408,6 +410,8 @@ struct SummaryRow {
     origin_author: Option<bool>,
     origin_opened: Option<bool>,
     origin_role: Option<String>,
+    folder_computer: Option<Uuid>,
+    folder_path: Option<String>,
     worker_name: Option<String>,
     worker_look: Option<String>,
     worker_space: Option<Uuid>,
@@ -467,6 +471,13 @@ impl SummaryRow {
             agent: self.agent_id.map(AgentId),
             chat: self.chat,
             origin,
+            folder: self
+                .folder_computer
+                .zip(self.folder_path)
+                .map(|(computer, path)| JobFolder {
+                    computer: ComputerId(computer),
+                    path,
+                }),
             unseen,
             yours: self.author,
             worker,
@@ -483,10 +494,12 @@ macro_rules! summaries {
                  c.chat and c.agent_id is not null as chat,
                  case when c.ended > coalesce(seen.n, 0) then c.ending end as ending, c.ended,
                  o.id as origin, o.reach as origin_reach, o.author as origin_author, o.opened as origin_opened,
-                 o.role as origin_role, w.name as worker_name, w.look as worker_look, w.space_id as worker_space
+                 o.role as origin_role, w.name as worker_name, w.look as worker_look, w.space_id as worker_space,
+                 f.computer_id as folder_computer, f.path as folder_path
              from conversation c join membership m on m.space_id = c.space_id and m.account_id = me()
              left join lateral worker(c.id) w on c.author_id is distinct from me()
              left join seen on seen.conversation_id = c.id and seen.account_id = me()
+             left join job_folder f on f.conversation_id = c.id
              left join lateral (
                  select s.id, s.reach, coalesce(s.author_id = me(), false) as author, sm.role,
                      case when sm.role = 'guest' then opened_to_me(s.id) else false end as opened
@@ -524,15 +537,24 @@ impl Database {
         reach: Reach,
         with: impl Into<StartWith>,
     ) -> Result<()> {
+        /// The longest path of a folder kept.
+        const LONGEST_PATH: usize = 4096;
         let StartWith {
             agent,
             chat,
             origin,
+            folder,
         } = with.into();
         if title.chars().count() > LONGEST_TITLE {
             return Err(Error::No(Refusal::TooLong));
         }
         fits(title)?;
+        if let Some(folder) = &folder {
+            if folder.path.chars().count() > LONGEST_PATH {
+                return Err(Error::No(Refusal::TooLong));
+            }
+            fits(&folder.path)?;
+        }
         let formed = match chat {
             true => {
                 reach == Reach::Private
@@ -606,18 +628,38 @@ impl Database {
             if !started(&mut tx, conversation, space).await? {
                 return Err(Error::No(Refusal::Unknown));
             }
-        } else if let Some(origin) = origin.filter(|&origin| !chat && origin != conversation) {
-            // One the person cannot read is not kept, and they are told nothing of it: the words still have their job.
-            match standing(&mut tx, origin).await {
-                Ok(_) => {
-                    sqlx::query("insert into origin (conversation_id, from_id) values ($1, $2)")
+        } else {
+            // A folder is of a job: a chat works in the computer's own.
+            if let Some(folder) = folder.filter(|_| !chat && agent.is_some()) {
+                let kept = sqlx::query(
+                    "insert into job_folder (conversation_id, account_id, computer_id, path)
+                     select $1, me(), id, $3 from computer where id = $2 and account_id = me()",
+                )
+                .bind(conversation.0)
+                .bind(folder.computer.0)
+                .bind(folder.path)
+                .execute(&mut *tx)
+                .await?;
+                // The computer is gone, or was never theirs: the words come back to them.
+                if kept.rows_affected() == 0 {
+                    return Err(Error::No(Refusal::Unknown));
+                }
+            }
+            if let Some(origin) = origin.filter(|&origin| !chat && origin != conversation) {
+                // One the person cannot read is not kept, and they are told nothing of it: the words still have their job.
+                match standing(&mut tx, origin).await {
+                    Ok(_) => {
+                        sqlx::query(
+                            "insert into origin (conversation_id, from_id) values ($1, $2)",
+                        )
                         .bind(conversation.0)
                         .bind(origin.0)
                         .execute(&mut *tx)
                         .await?;
+                    }
+                    Err(Error::No(_)) => {}
+                    Err(error) => return Err(error),
                 }
-                Err(Error::No(_)) => {}
-                Err(error) => return Err(error),
             }
         }
         tx.commit().await?;

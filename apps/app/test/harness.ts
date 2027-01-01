@@ -21,6 +21,7 @@ declare global {
 				drafts: Record<string, string>;
 				messages: Record<string, unknown[]>;
 				conversations: unknown[];
+				pick?: unknown;
 			};
 			calls: [string, Record<string, unknown>][];
 			access(now: object): void;
