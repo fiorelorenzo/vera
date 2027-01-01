@@ -180,15 +180,15 @@ export function Unprotected({ name, missing }: { name: string; missing: Missing 
 			? `${say.on} ${name}: ${say.new_git_folders}`
 			: `${say.on} ${name} ${say.unprotected}`;
 	return (
-		<Notice tone="warning">
-			{sentence}
+		<>
+			<Notice tone="warning">{sentence}</Notice>
 			{known && (
-				<details>
+				<details className={look.fix}>
 					<summary>{say.fix}</summary>
 					{known}
 				</details>
 			)}
-		</Notice>
+		</>
 	);
 }
 

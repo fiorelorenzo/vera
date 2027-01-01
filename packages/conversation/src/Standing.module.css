@@ -44,3 +44,19 @@
 	font: var(--text-caption);
 	color: var(--muted);
 }
+
+/* Under the notice it is about: the names of programs are for whoever sets the computer up. */
+.fix {
+	padding: 0 var(--space-4);
+	color: var(--muted);
+	font: var(--text-small);
+	overflow-wrap: anywhere;
+}
+.fix summary {
+	min-height: var(--button);
+	align-content: center;
+	cursor: pointer;
+}
+.fix pre {
+	white-space: pre-wrap;
+}

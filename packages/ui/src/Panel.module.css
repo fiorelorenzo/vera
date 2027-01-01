@@ -59,6 +59,10 @@
 	.foot[data-stacked] > button:last-of-type {
 		margin-left: 0;
 	}
+	.foot[data-stacked] > button:first-of-type,
+	.foot[data-stacked] > button:last-of-type {
+		flex-shrink: 0;
+	}
 }
 
 @container (max-width: 30rem) {
