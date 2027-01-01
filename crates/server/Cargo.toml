@@ -22,6 +22,8 @@ clap.workspace = true
 futures-util.workspace = true
 lettre.workspace = true
 openidconnect.workspace = true
+# To refuse a `VERA_RUNNER_VERSION` no runner could compare.
+semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -35,6 +37,8 @@ vera-protocol.workspace = true
 webauthn-rs.workspace = true
 
 [dev-dependencies]
+# The releases of the runner the tests sign with keys of their own.
+minisign.workspace = true
 # A stand-in for an outside provider signs with a key of its own; the passkeys bring OpenSSL already.
 openssl = "0.10"
 quoted_printable = "0.5"

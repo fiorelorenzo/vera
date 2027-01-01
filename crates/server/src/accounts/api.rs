@@ -124,8 +124,13 @@ pub async fn ask_to_join(
 ) -> Result<Json<JoinStarted>, Fail> {
     may(&app, Doing::AskingToJoin(client.network))?;
     let name = person::name(&body.name).ok_or(NAME_NEEDED)?;
+    // A stranger may write anything here: what does not fit is left out rather than refused.
+    let system = body.system.as_deref().and_then(person::name);
+    let missing = body.missing.as_ref().filter(|missing| {
+        serde_json::to_string(missing).is_ok_and(|written| written.len() <= 4096)
+    });
     let address = client.address.to_string();
-    let (code, secret) = app.db.ask_to_join(name, &address).await?;
+    let (code, secret) = app.db.ask_to_join(name, system, missing, &address).await?;
     Ok(Json(JoinStarted {
         code,
         secret,
@@ -159,6 +164,8 @@ pub async fn look(
     Ok(Json(JoinAsking {
         request: asking.request,
         name: asking.name,
+        system: asking.system,
+        missing: asking.missing,
         address: asking.address,
         asked_at: asking.asked_at,
     }))
@@ -173,6 +180,19 @@ pub async fn approve(
     let happened = Happened::ComputerLetIn(name.clone());
     tell(&app, me.account, happened, false);
     Ok(Json(Approved { name }))
+}
+
+/// The no to the computer that was looked at: its code lets nothing in any more.
+pub async fn refuse(
+    State(app): State<App>,
+    Signed(_): Signed,
+    Json(body): Json<Approve>,
+) -> Result<StatusCode, Fail> {
+    if app.db.refuse_join(body.request).await? {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(GONE)
+    }
 }
 
 /// What a person who runs a team is told when a team's request cannot be done.

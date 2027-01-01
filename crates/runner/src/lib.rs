@@ -84,6 +84,7 @@
 //! sockets of docker or an ssh agent, holds TCP by port and not by address, leaves UDP open and, before 6.12, signals
 //! too. Microsoft's MXC is a layer over bubblewrap and Seatbelt.
 
+pub mod computer;
 mod engine;
 mod journal;
 pub mod link;
@@ -97,4 +98,4 @@ pub use vera_omp::{
 };
 #[cfg(target_os = "linux")]
 pub use wall::inside;
-pub use wall::{Missing, Walls};
+pub use wall::{Missing, Walls, clear_temporary};

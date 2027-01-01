@@ -77,6 +77,7 @@ async fn steal(walls: bool) {
                 idle: Duration::from_secs(60),
                 walls: Walls::Off,
             },
+            host: None,
             job: Job {
                 folder: computer.folder.0.clone(),
                 settings: None,

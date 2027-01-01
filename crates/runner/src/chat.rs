@@ -93,6 +93,7 @@ pub async fn run(omp: PathBuf, chat: Chat) -> anyhow::Result<()> {
         idle: Duration::from_secs(chat.idle),
         walls: Walls::System {
             helper: std::env::current_exe()?,
+            reads: Vec::new(),
         },
     })
     .await?;

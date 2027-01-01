@@ -34,9 +34,30 @@ use tokio::{process::Command, time::timeout};
 
 /// The one version the product runs. omp has a stable release almost every day, and each can change its protocol.
 pub const VERSION: &str = "19.9.1";
-/// The checksum of the release of that version for Linux on x86-64, which `ci` downloads to try the crate.
+/// The checksums of the release of that version, for every system it runs on. `ci` downloads the one for Linux on x86-64
+/// to try the crate.
 pub const SHA256_LINUX_X64: &str =
     "5a6c34dd6c44b823592db6e1d01814e6faa1350ca3789dbe800abf4ff6ea6e46";
+pub const SHA256_LINUX_ARM64: &str =
+    "6ad67c90cc729bf432d5d9242c2d217c026f56b1929c85dedddc5e66221ebb86";
+pub const SHA256_DARWIN_X64: &str =
+    "bf664885052c0990e4ef745e8f2a754915c9f39a47ed46c7bff77cbc8f2b50b3";
+pub const SHA256_DARWIN_ARM64: &str =
+    "a4653c878286426d75613f17f7892c5012c99b59ff10eed4fb3712443b6a0a7f";
+
+/// The file of the release for this system and its checksum. Nothing for a system the product does not run on.
+pub fn release() -> Option<(&'static str, &'static str)> {
+    if cfg!(target_env = "musl") {
+        return None;
+    }
+    match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("linux", "x86_64") => Some(("omp-linux-x64", SHA256_LINUX_X64)),
+        ("linux", "aarch64") => Some(("omp-linux-arm64", SHA256_LINUX_ARM64)),
+        ("macos", "x86_64") => Some(("omp-darwin-x64", SHA256_DARWIN_X64)),
+        ("macos", "aarch64") => Some(("omp-darwin-arm64", SHA256_DARWIN_ARM64)),
+        _ => None,
+    }
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

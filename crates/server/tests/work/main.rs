@@ -18,6 +18,7 @@ mod model;
 mod ends;
 mod faults;
 mod flow;
+mod join;
 mod refused;
 mod stage;
 mod stolen;

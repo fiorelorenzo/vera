@@ -420,6 +420,8 @@ impl Database {
                     on,
                     since,
                     missing: missing.and_then(|m| serde_json::from_str(&m).ok()),
+                    // Its folders are the person's, and this is seen by whoever reads the conversation.
+                    machine: None,
                 });
                 // Nothing is going on in a computer that is off, whatever it last said.
                 let progress: Progress = match (&computer, progress) {

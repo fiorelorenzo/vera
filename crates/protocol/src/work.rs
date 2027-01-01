@@ -137,6 +137,15 @@ pub enum Why {
     Failed(String),
 }
 
+/// The version of the runner a server wants its computers to have, and where its releases are.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Update {
+    /// `0.2.0`: the release tagged `app-v0.2.0`.
+    pub version: String,
+    /// The address the releases are downloaded from: the files of one are at `<from>/app-v<version>/`.
+    pub from: String,
+}
+
 /// A computer of the person that runs agents.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -149,6 +158,46 @@ pub struct Computer {
     pub since: i64,
     /// The protection this computer said it lacks when it last connected.
     pub missing: Option<Missing>,
+    /// What it last said of itself. Nothing until it has.
+    // Boxed: most of what carries a computer carries none.
+    pub machine: Option<Box<Machine>>,
+}
+
+/// What a computer says of itself, for the page that shows it: when it connects and when something of it changes.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Machine {
+    /// Of the runner.
+    pub version: String,
+    /// The system and its version, as it names itself.
+    pub system: String,
+    /// Nothing when the system does not tell, as a server does not.
+    pub power: Option<Power>,
+    /// After how many minutes of nothing to do it goes to sleep. Nothing when it never does or the system does not tell.
+    pub sleeps_after: Option<u32>,
+    /// Bytes free on the disk the runner keeps its things on.
+    #[ts(type = "number | null")]
+    pub free: Option<u64>,
+    /// The folders its jobs may use, as its person chose them on the computer.
+    pub folders: Vec<SharedFolder>,
+    /// The version the runner tried to move to and came back from, until one is taken.
+    pub update_failed: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Power {
+    pub battery: bool,
+    /// Of the battery, when the system says it.
+    pub percent: Option<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SharedFolder {
+    pub path: String,
+    /// Jobs work here, and write. The others they only read.
+    pub work: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
