@@ -79,6 +79,9 @@ impl<T: PartialEq> Ring<T> {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub(crate) struct Word {
+    /// Its author took it back while it was not yet known whether the agent kept it.
+    #[serde(default)]
+    pub removing: bool,
     /// The order they came with, the latest when they were sent again.
     pub order: ActionId,
     /// As it was given to the agent.
