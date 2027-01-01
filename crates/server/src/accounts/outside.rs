@@ -264,6 +264,9 @@ pub async fn back(
     let language = pages::language(&headers);
     match returned(&app, &client, &headers, query).await {
         Ok(Came::Done(go, said)) => pages::done(language, &go, said).into_response(),
+        Ok(Came::Released(go, released, cookie)) => {
+            ([cookie], pages::released(language, &go, &released)).into_response()
+        }
         Ok(Came::Proven(cookie, page)) => {
             ([cookie], Redirect::to(&format!("/account?page={page}"))).into_response()
         }
@@ -274,6 +277,8 @@ pub async fn back(
 enum Came {
     /// The link into the app, and what the page says.
     Done(String, pages::Said),
+    /// What was born while held is gone: the link, what was removed and the leave to make a passkey.
+    Released(String, Vec<String>, (HeaderName, String)),
     /// The person of an account page is there: back to it, with the proof.
     Proven((HeaderName, String), String),
 }
@@ -313,6 +318,20 @@ async fn returned(
         .db
         .outside_account(outside.issuer(), &vouched.subject)
         .await?;
+    if let Some(account) = known
+        && let Some(removed) = app
+            .db
+            .signed_in_with_outside(account, outside.issuer())
+            .await?
+    {
+        // The page it may have been asked on was born since, and is gone with the rest.
+        if let Some(invite) = invite {
+            app.db.accept(&invite, account).await?;
+        }
+        let go = back_to_app(app, account, challenge).await?;
+        let (released, cookie) = super::back::released(app, account, removed, headers).await?;
+        return Ok(Came::Released(go, released, cookie));
+    }
     if let Some(page) = page {
         let account = owner(app, &page).await?;
         if proving {
@@ -323,7 +342,7 @@ async fn returned(
             if !app.db.passkeys(account).await?.is_empty() {
                 return Err(PASSKEY_ONLY);
             }
-            return Ok(Came::Proven(prove(app, account, &page, true).await?, page));
+            return Ok(Came::Proven(prove(app, account, &page, None).await?, page));
         }
         let proof = proven(app, headers, &page).await?;
         let account = proof.account;

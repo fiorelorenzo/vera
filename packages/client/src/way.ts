@@ -43,6 +43,8 @@ export const cancelSignIn = () => invoke<void>("cancel_sign_in");
 export const signOut = () => invoke<void>("sign_out");
 
 export const account = () => invoke<Account>("account");
+/** "It was not me", to a request to come back into the account by mail. */
+export const stopWayBack = () => invoke<void>("stop_way_back");
 /** This device first, then the others. */
 export const devices = () => invoke<DeviceSession[]>("devices");
 /** What new conversations take, and the models that can decide in auto. */

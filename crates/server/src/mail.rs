@@ -2,13 +2,18 @@
 //! `smtps://user:password@smtp.example.com` or `smtp://smtp.example.com:587?tls=required`, and VERA_MAIL_FROM. Without
 //! encryption only towards this machine itself: a mail carries the link that opens an account.
 
-use crate::{accounts::pages::escape, config, words::Language};
+use crate::{
+    accounts::pages::escape,
+    config,
+    words::{Language, Words},
+};
 use anyhow::{Context, bail};
 use lettre::{
     Address, AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor,
     message::{Mailbox, MultiPart},
 };
 use std::time::Duration;
+use vera_database::Removed;
 use webauthn_rs::prelude::Url;
 
 /// How long the SMTP server may take to accept a mail, all of it.
@@ -27,6 +32,12 @@ pub enum Notice<'a> {
     PasskeyRemoved,
     OutsideAdded(&'a str),
     OutsideRemoved(&'a str),
+    CodeUsed,
+    CameBack,
+    Released(&'a Removed),
+    Stripped(&'a Removed),
+    CodesMade,
+    Stopped,
 }
 
 /// A name that a person chose, as it is written in a mail: a mail program makes a link of anything that looks like
@@ -43,6 +54,33 @@ pub fn inert(name: &str) -> String {
         }
     }
     written
+}
+
+/// What a way of before removed, one line for each kind of thing. `name` writes a name somebody chose.
+pub fn removed_lines(
+    words: &Words,
+    removed: &Removed,
+    name: impl Fn(&str) -> String,
+) -> Vec<String> {
+    let named = |text: &str, names: &[String]| {
+        let all = names.iter().map(|n| name(n)).collect::<Vec<_>>().join(", ");
+        (!names.is_empty()).then(|| text.replace("{list}", &all))
+    };
+    let counted = |text: &str, n: u64| (n > 0).then(|| text.replace("{n}", &n.to_string()));
+    [
+        named(words.removed_devices, &removed.devices),
+        named(words.removed_computers, &removed.computers),
+        counted(words.removed_passkeys, removed.passkeys),
+        counted(words.removed_outside, removed.outside),
+        named(words.removed_models, &removed.models),
+        named(words.removed_vault, &removed.vault),
+        named(words.removed_agents, &removed.agents),
+        counted(words.removed_invites, removed.invites),
+        counted(words.removed_teams, removed.teams),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 /// The team somebody is invited to, and who invites them.
@@ -114,6 +152,46 @@ impl Mail {
         self.send(to, language, subject, plain, &html).await
     }
 
+    /// Somebody asked to get back into the account: nothing lets in yet, and `stop` says it was not them.
+    pub async fn way_back_asked(
+        &self,
+        to: &str,
+        language: Language,
+        stop: &str,
+    ) -> anyhow::Result<()> {
+        let words = language.words();
+        let (subject, said) = (words.back_asked_subject, words.back_asked);
+        let not_me = words.back_not_me;
+        let plain = format!("{said}\n\n{not_me}:\n{stop}\n");
+        let html = format!(
+            "<p>{}</p><p><a href=\"{stop}\">{}</a></p>",
+            escape(said),
+            escape(not_me)
+        );
+        self.send(to, language, subject.into(), plain, &html).await
+    }
+
+    /// The wait is over: the link that lets back in, and still the one that says no.
+    pub async fn way_back_link(
+        &self,
+        to: &str,
+        language: Language,
+        link: &str,
+        stop: &str,
+    ) -> anyhow::Result<()> {
+        let words = language.words();
+        let (subject, said) = (words.back_link_subject, words.back_link);
+        let (open, not_me) = (words.back_open, words.back_not_me);
+        let plain = format!("{said}\n\n{open}:\n{link}\n\n{not_me}:\n{stop}\n");
+        let html = format!(
+            "<p>{}</p><p><a href=\"{link}\">{}</a></p><p><a href=\"{stop}\">{}</a></p>",
+            escape(said),
+            escape(open),
+            escape(not_me)
+        );
+        self.send(to, language, subject.into(), plain, &html).await
+    }
+
     /// Tells the person of an account that a device joined it or that the ways into it changed, and what to do if it
     /// was not them. `only_outside` names the provider when a sign-in there was all the change asked for: that is less
     /// than a passkey, and the person should know.
@@ -125,6 +203,7 @@ impl Mail {
         only_outside: Option<&str>,
     ) -> anyhow::Result<()> {
         let words = language.words();
+        let stripped = matches!(notice, Notice::Stripped(_));
         let (subject, said) = match notice {
             Notice::Device(name) => (
                 words.notice_device_subject,
@@ -147,6 +226,24 @@ impl Mail {
                 words.notice_ways_subject,
                 words.notice_outside_removed.replace("{provider}", provider),
             ),
+            Notice::CodeUsed => (words.notice_ways_subject, words.notice_code_used.into()),
+            Notice::CameBack => (words.notice_ways_subject, words.notice_came_back.into()),
+            Notice::Released(removed) | Notice::Stripped(removed) => {
+                let mut said = if stripped {
+                    words.stripped
+                } else {
+                    words.released
+                }
+                .to_owned();
+                for line in removed_lines(words, removed, inert) {
+                    said.push(' ');
+                    said.push_str(&line);
+                    said.push('.');
+                }
+                (words.notice_ways_subject, said)
+            }
+            Notice::CodesMade => (words.notice_ways_subject, words.notice_codes_made.into()),
+            Notice::Stopped => (words.notice_ways_subject, words.notice_stopped.into()),
         };
         let said = match only_outside {
             Some(provider) => {
@@ -155,12 +252,14 @@ impl Mail {
             }
             None => said,
         };
-        let plain = format!("{said}\n\n{}\n", words.notice_not_you);
-        let html = format!(
-            "<p>{}</p><p>{}</p>",
-            escape(&said),
-            escape(words.notice_not_you)
-        );
+        // Who was stripped by a code has no device to open: what answers it is another code.
+        let then = if stripped {
+            words.stripped_not_you
+        } else {
+            words.notice_not_you
+        };
+        let plain = format!("{said}\n\n{then}\n");
+        let html = format!("<p>{}</p><p>{}</p>", escape(&said), escape(then));
         self.send(to, language, subject.into(), plain, &html).await
     }
 

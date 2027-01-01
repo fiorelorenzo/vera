@@ -6,6 +6,7 @@
 #![allow(clippy::unwrap_used, dead_code)]
 
 mod app;
+mod back;
 mod browser;
 mod devices;
 mod invitations;

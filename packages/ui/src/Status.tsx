@@ -1,5 +1,5 @@
 import { type ReactNode, useId } from "react";
-import { Button } from "./Button";
+import { Button, IconButton } from "./Button";
 import { Icon, type IconName } from "./Icon";
 import look from "./Status.module.css";
 
@@ -21,7 +21,8 @@ export function Notice({
 	icon?: IconName;
 	title?: string;
 	children: ReactNode;
-	action?: { label: string; onAct(): void; busy?: boolean } | undefined;
+	/** With a drawing, such as a cross that puts it away, the label is the button's name and not written. */
+	action?: { label: string; onAct(): void; busy?: boolean; icon?: IconName } | undefined;
 }) {
 	return (
 		<div className={look.notice} data-tone={tone}>
@@ -30,10 +31,14 @@ export function Notice({
 				{title && <strong>{title} </strong>}
 				{children}
 			</p>
-			{action && (
-				<Button busy={action.busy} onClick={action.onAct}>
-					{action.label}
-				</Button>
+			{action?.icon ? (
+				<IconButton icon={action.icon} label={action.label} busy={action.busy} onClick={action.onAct} />
+			) : (
+				action && (
+					<Button busy={action.busy} onClick={action.onAct}>
+						{action.label}
+					</Button>
+				)
 			)}
 		</div>
 	);

@@ -13,9 +13,12 @@ const all = words({
 		email: "Email",
 		passkeys: "Passkey",
 		count: plural({ one: "{n} passkey", other: "{n} passkey" }),
+		codes: "Codici di recupero",
+		left: plural({ one: "{n} da usare", other: "{n} da usare" }),
+		none: "non ancora creati",
 		joined: "collegato",
 		apart: "non collegato",
-		change: "Per aggiungere o togliere un modo di entrare si apre la pagina del server nel browser.",
+		change: "Per cambiare come si entra, o creare nuovi codici, si apre la pagina del server nel browser.",
 		open: "Gestisci nel browser",
 	},
 	en: {
@@ -25,9 +28,12 @@ const all = words({
 		email: "Email",
 		passkeys: "Passkeys",
 		count: plural({ one: "{n} passkey", other: "{n} passkeys" }),
+		codes: "Recovery codes",
+		left: plural({ one: "{n} left", other: "{n} left" }),
+		none: "not made yet",
 		joined: "connected",
 		apart: "not connected",
-		change: "To add or remove a way of signing in, the server's page opens in the browser.",
+		change: "To change how you sign in, or to make new codes, the server's page opens in the browser.",
 		open: "Manage in the browser",
 	},
 });
@@ -81,6 +87,8 @@ export function Ways() {
 					<dd>{account.email}</dd>
 					<dt>{say.passkeys}</dt>
 					<dd>{say.count(account.passkeys)}</dd>
+					<dt>{say.codes}</dt>
+					<dd>{account.codes_left === null ? say.none : say.left(account.codes_left)}</dd>
 					{account.outside && (
 						<>
 							<dt>{account.outside.provider}</dt>

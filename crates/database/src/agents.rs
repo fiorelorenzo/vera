@@ -53,6 +53,9 @@ impl Database {
         space: SpaceId,
         limit: Limit,
     ) -> Result<()> {
+        if self.held_since(me).await?.is_some() {
+            return Err(Error::Held);
+        }
         let mut tx = self.seen_by(me).await?;
         sqlx::query("delete from agent_limit where agent_id = $1 and space_id = $2")
             .bind(agent.0)

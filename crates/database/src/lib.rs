@@ -30,6 +30,7 @@ mod tokens;
 mod vault_walls;
 #[cfg(test)]
 mod walls;
+mod way_back;
 mod words;
 
 pub use conversations::{Page, StartWith};
@@ -41,13 +42,14 @@ pub use rotation::{Resealed, Rewrapped};
 pub use runner::{MOST_KEPT, MOST_KEPT_BY_ACCOUNT, Runner, Taken};
 pub use secrets::{Deed, RECORD_PAGE, Record, Secret, SecretId};
 pub use sessions::Session;
-pub use sign_ins::{AccountInfo, Asking, Gone, Join, PasskeyInfo, Way, Ways};
+pub use sign_ins::{AccountInfo, Asking, Join, PasskeyInfo, Way, Ways, Which};
 pub use sqlx::postgres::PgConnectOptions;
 use sqlx::{ConnectOptions, PgPool, Postgres, Transaction, postgres::PgPoolOptions};
 use std::time::Duration;
 pub use tokens::{Grant, LONGEST_TOKEN, Thing, TokenId, TokenInfo};
 use vera_domain::access::{self, Action, Who};
 use vera_protocol::{AccountId, Reach, Refusal, Role, SpaceKind};
+pub use way_back::{CODES, Due, DueMail, End, HELD_DAYS, Removed, Standing, Waiting};
 
 /// The tests of this crate use their own address like any other program.
 #[cfg(test)]
@@ -58,6 +60,15 @@ pub enum Error {
     /// The answer to a request that cannot be done, as whoever asked is told.
     #[error("refused: {0:?}")]
     No(Refusal),
+    /// The account was come back to by mail a few days ago, and what was there before is not touched yet.
+    #[error("held since the account was come back to by mail")]
+    Held,
+    /// A code removed every other way in a few days ago: no new codes yet.
+    #[error("new codes wait since a code removed every other way in")]
+    CodesWait,
+    /// A code was used a few days ago: this is done with a way in from before it.
+    #[error("only a way in from before a code was used does this for now")]
+    CodeGuard,
     /// The rules of the database do not allow it to this account.
     #[error("not allowed here")]
     Refused,

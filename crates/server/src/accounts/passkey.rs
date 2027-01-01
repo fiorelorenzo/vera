@@ -21,7 +21,7 @@ use webauthn_rs::prelude::{
     CreationChallengeResponse, Passkey, PublicKeyCredential, RegisterPublicKeyCredential, Uuid,
 };
 
-type Started = Result<([(HeaderName, String); 1], Json<Value>), Fail>;
+pub(super) type Started = Result<([(HeaderName, String); 1], Json<Value>), Fail>;
 
 #[derive(Deserialize)]
 pub struct Create {
@@ -30,6 +30,15 @@ pub struct Create {
     name: Option<String>,
     /// Or the page that a device asked for, to add one to its account.
     page: Option<String>,
+    /// Or somebody coming back: with the leave a code gave this browser, or the link of a mail.
+    #[serde(default)]
+    code: bool,
+    link: Option<String>,
+    /// With a code: remove every other way in, device and computer.
+    #[serde(default)]
+    only: bool,
+    /// Of the app they come back to.
+    challenge: Option<String>,
 }
 
 pub async fn create(
@@ -39,6 +48,14 @@ pub async fn create(
     Json(body): Json<Create>,
 ) -> Started {
     entering(&app, &client)?;
+    if body.code || body.link.is_some() {
+        let with = super::back::With {
+            code: body.code,
+            link: body.link,
+            only: body.only,
+        };
+        return super::back::create(&app, &headers, with, body.challenge).await;
+    }
     let (options, ceremony) = match (body.page, body.invite) {
         (Some(page), None) if is_token(&page) => {
             let account = proven(&app, &headers, &page).await?.account;
@@ -86,7 +103,7 @@ pub async fn create(
 }
 
 /// The library leaves this to the browser, and without it a key may need the address typed first: then it is no passkey.
-fn discoverable(options: CreationChallengeResponse) -> Result<Value, Fail> {
+pub(super) fn discoverable(options: CreationChallengeResponse) -> Result<Value, Fail> {
     let mut options = serde_json::to_value(options).map_err(Fail::fault)?;
     let selection = &mut options["publicKey"]["authenticatorSelection"];
     selection["residentKey"] = json!("required");
@@ -98,6 +115,9 @@ fn discoverable(options: CreationChallengeResponse) -> Result<Value, Fail> {
 #[derive(Serialize)]
 pub struct Done {
     go: String,
+    /// What a way of before removed, said line by line, when it did.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    released: Option<Vec<String>>,
 }
 
 pub async fn created(
@@ -145,9 +165,18 @@ pub async fn created(
             tell(&app, account, Happened::PasskeyAdded, proof.outside);
             format!("{APP_SCHEME}://account")
         }
+        Ceremony::Back {
+            account,
+            with,
+            challenge,
+            registration,
+        } => {
+            let (id, key) = finish(registration)?;
+            super::back::created(&app, account, with, challenge, &id, &key).await?
+        }
         _ => return Err(AGAIN),
     };
-    Ok(Json(Done { go }))
+    Ok(Json(Done { go, released: None }))
 }
 
 #[derive(Deserialize)]
@@ -223,16 +252,27 @@ pub async fn entered(
         let key = serde_json::to_string(&key).map_err(Fail::fault)?;
         app.db.update_passkey(credential, &key).await?;
     }
-    if let Some(page) = page {
+    // A way in that was there before: whoever came back by mail has none, so this is the person.
+    let removed = app.db.signed_in_with_passkey(account, credential).await?;
+    // The page they were on was born since, and is gone with the rest.
+    if let Some(page) = page.filter(|_| removed.is_none()) {
         if owner(&app, &page).await? != account {
             return Err(NOT_THIS_ACCOUNT);
         }
-        let cookie = prove(&app, account, &page, false).await?;
+        let cookie = prove(&app, account, &page, Some(credential.to_vec())).await?;
         return Ok(([cookie], Json(json!({ "reload": true }))).into_response());
     }
     if let Some(invite) = invite {
         app.db.accept(&invite, account).await?;
     }
     let go = back_to_app(&app, account, challenge).await?;
-    Ok(Json(Done { go }).into_response())
+    let Some(removed) = removed else {
+        return Ok(Json(Done { go, released: None }).into_response());
+    };
+    let (released, cookie) = super::back::released(&app, account, removed, &headers).await?;
+    let done = Done {
+        go,
+        released: Some(released),
+    };
+    Ok(([cookie], Json(done)).into_response())
 }

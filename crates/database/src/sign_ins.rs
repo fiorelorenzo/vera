@@ -16,8 +16,9 @@ pub enum Way<'a> {
 }
 
 /// A way of signing in that is taken away.
+/// One way in of an account, by its name.
 #[derive(Debug, Clone, Copy)]
-pub enum Gone<'a> {
+pub enum Which<'a> {
     Passkey(&'a [u8]),
     Outside(&'a str),
 }
@@ -104,6 +105,9 @@ impl Database {
 
     /// Takes an invitation with an account that is there. It must be the account of the invited address.
     pub async fn accept(&self, token: &str, account: AccountId) -> Result<()> {
+        if self.held_since(account).await?.is_some() {
+            return Err(Error::Held);
+        }
         let mut tx = self.gate.begin().await?;
         let claimed = invites::claim(&mut tx, token).await?;
         let own: Option<String> = sqlx::query_scalar("select email from account where id = $1")
@@ -152,19 +156,40 @@ impl Database {
     pub async fn remove_way(
         &self,
         account: AccountId,
-        way: Gone<'_>,
+        way: Which<'_>,
         issuer: Option<&str>,
         proof: &str,
+        by: Which<'_>,
     ) -> Result<()> {
         let mut tx = self.gate.begin().await?;
         spend(&mut tx, account, proof).await?;
+        // While the vault is held, the ways of before are how the person comes back: whoever came in by mail cannot
+        // take them away.
+        let before = match way {
+            Which::Passkey(id) => sqlx::query_scalar(
+                "select exists(select from passkey p join account a on a.id = p.account_id
+                     where a.id = $1 and p.id = $2 and a.held_until > now() and p.made_at < a.held_ways_since)",
+            )
+            .bind(account.0)
+            .bind(id),
+            Which::Outside(issuer) => sqlx::query_scalar(
+                "select exists(select from identity i join account a on a.id = i.account_id
+                     where a.id = $1 and i.issuer = $2 and a.held_until > now() and i.made_at < a.held_ways_since)",
+            )
+            .bind(account.0)
+            .bind(issuer),
+        };
+        if before.fetch_one(&mut *tx).await? {
+            return Err(Error::Held);
+        }
+        crate::way_back::guard(&mut tx, account, by, Some(way)).await?;
         let query = match way {
-            Gone::Passkey(id) => {
+            Which::Passkey(id) => {
                 sqlx::query("delete from passkey where account_id = $1 and id = $2")
                     .bind(account.0)
                     .bind(id)
             }
-            Gone::Outside(issuer) => {
+            Which::Outside(issuer) => {
                 sqlx::query("delete from identity where account_id = $1 and issuer = $2")
                     .bind(account.0)
                     .bind(issuer)
@@ -451,7 +476,7 @@ async fn same_address(tx: &mut PgConnection, one: &str, other: &str) -> Result<b
 
 /// Takes the proof, once. The account is held until the end of the transaction, so that two changes of its ways are
 /// made one after the other and never leave none.
-async fn spend(tx: &mut PgConnection, account: AccountId, proof: &str) -> Result<()> {
+pub(crate) async fn spend(tx: &mut PgConnection, account: AccountId, proof: &str) -> Result<()> {
     sqlx::query("select from account where id = $1 for update")
         .bind(account.0)
         .execute(&mut *tx)
