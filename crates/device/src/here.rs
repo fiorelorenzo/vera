@@ -73,8 +73,18 @@ pub enum Connecting {
 
 /// A connection under way. Dropped before the computer is let in, it is given up.
 pub struct Connect {
-    pub shown: watch::Receiver<Connecting>,
+    shown: watch::Receiver<Connecting>,
+    // Dropped with the rest, which tells the runner that nobody waits any more. Whoever takes only the states, as a
+    // task that captured one field would, has them through `next`, which keeps this with them.
     _give_up: oneshot::Sender<()>,
+}
+
+impl Connect {
+    /// Where it stands now, then after each change. Nothing once it ended and that was said.
+    pub async fn next(&mut self) -> Option<Connecting> {
+        self.shown.changed().await.ok()?;
+        Some(self.shown.borrow_and_update().clone())
+    }
 }
 
 impl Runner {
@@ -124,7 +134,8 @@ impl Gate {
             tracing::error!(%error, "the runner did not start");
             Failure::Failed
         })?;
-        let (shown, watched) = watch::channel(Connecting::Starting);
+        let (shown, mut watched) = watch::channel(Connecting::Starting);
+        watched.mark_changed();
         let (give_up, given_up) = oneshot::channel();
         tokio::spawn(drive(self.clone(), child, shown, given_up));
         Ok(Connect {

@@ -235,7 +235,7 @@ One page lists every site with an access kept by the app: which agents may use i
 
 ## Computers
 
-One page lists the cloud and every connected computer, with who is working there and on what. For each computer the person decides which folders are visible and whether they can be changed, whether a browser window may be used, and whether work continues in the cloud when it is off. A computer with a screen is connected with a code, a server with one command and no open port.
+One page lists the cloud and every connected computer, with who is working there and on what. For each computer the person decides which folders are visible and whether they can be changed, whether a browser window may be used, and whether work continues in the cloud when it is off. The computer the app runs on is connected from the app: it shows what asks to be let in, and one yes lets it in, with no code to type. Another computer with a screen is connected with a code, a server with one command and no open port.
 
 **The whole screen.** It opens when a program is needed that is not a web page. The person watches the agent's pointer, enlarges the picture, on a phone the view follows the pointer, and takes control with the same button as in the browser: windows are moved, cells are written, the row of keys appears on a phone.
 

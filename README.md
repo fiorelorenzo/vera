@@ -2,7 +2,29 @@
 
 An app where people and their agents work together: every job is a coding or assistant session that runs on your computer, on a server or in the cloud, and can be followed from anywhere.
 
-It is being built, and there is nothing to install yet.
+It is being built, and there are no releases yet. To use it for real work, [install it on your own Mac](#on-one-mac).
+
+## On one Mac
+
+Everything for one person on one Mac: the database, the server, the account service, the runner of the computer and the app, kept running by launchd agents of yours, on this machine only, with no Docker and no administrator password. It needs Xcode's command line tools (`xcode-select --install`), [Rust](https://rustup.rs), [Node.js](https://nodejs.org) 24 with [pnpm](https://pnpm.io), and about 10 GB free for the first build.
+
+```sh
+pnpm mac install
+```
+
+It builds everything, installs it, opens the app and opens in the browser the invitation of your own account: make your passkey there, then press Sign in in the app. The app connects this computer with one yes, no code; then connect your Claude or ChatGPT plan in Models and accounts, and make your first agent.
+
+|Command|What it does|
+|---|---|
+|`pnpm mac update`|Builds the sources as they are now (after a `git pull`), copies the data, and goes back to the version before if the new one does not start|
+|`pnpm mac status`|What runs, the free disk, the last copy|
+|`pnpm mac logs`|Gathers the logs in one file, without words, keys or addresses of people|
+|`pnpm mac backup`, `pnpm mac restore <copy>`|The database is copied every day and the last seven are kept; these make one now and put one back|
+|`pnpm mac remove`|Takes it all away, services, keychain items and folders; asks whether to keep the conversations|
+
+The programs are in `~/Applications/Vera` and the data in `~/Library/Application Support/Vera`; `~/Applications/Vera/vera` runs the same commands without the sources. The agents work in `~/Vera`, which is yours and is never removed.
+
+The app is built on your Mac and not downloaded, so macOS opens it without the warning for unsigned apps. After an update macOS may ask to let it use the keychain again: choose Always Allow. macOS also says that Vera added items that run in the background: they are these services. The copies of the database are on the same disk: Time Machine keeps them elsewhere too. The server answers on `http://localhost`, where passkeys work without a domain; the passkey is saved for `localhost`.
 
 ## Build it
 

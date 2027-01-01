@@ -64,6 +64,7 @@ const WORDS = {
 		kept: (data) => `Le conversazioni sono rimaste in ${data}: una nuova installazione le ritrova.`,
 		work: (folder) => `La cartella degli agenti, ${folder}, è tua e non l'ho toccata.`,
 		low: "Il disco è quasi pieno: Vera può smettere di salvare. Libera spazio.",
+		stopped: (why) => `Mi sono fermato, quello che c'era funziona come prima: ${why}`,
 		copyFailed: "La copia di oggi del database non è riuscita.",
 		copied: (file) => `Copia del database: ${file}`,
 		restoredFrom: (file) => `Database ripristinato da ${file}.`,
@@ -101,6 +102,7 @@ const WORDS = {
 		kept: (data) => `The conversations stay in ${data}: a new install finds them again.`,
 		work: (folder) => `The folder of the agents, ${folder}, is yours and was not touched.`,
 		low: "The disk is almost full: Vera may stop saving. Free some room.",
+		stopped: (why) => `I stopped, and what was there works as before: ${why}`,
 		copyFailed: "Today's copy of the database did not work.",
 		copied: (file) => `Copy of the database: ${file}`,
 		restoredFrom: (file) => `Database restored from ${file}.`,
@@ -235,7 +237,7 @@ exit $status
 		`set -a
 . ${quoted(env("server"))}
 set +a
-until ${quoted(pg(cfg, "pg_isready"))} -q -h 127.0.0.1 -p ${cfg.ports.postgres}; do sleep 1; done
+until ${quoted(pg(cfg, "pg_isready"))} -q -U postgres -h 127.0.0.1 -p ${cfg.ports.postgres}; do sleep 1; done
 exec ${quoted(bin("vera-server"))} serve --listen 127.0.0.1:${cfg.ports.server}
 `,
 	);
@@ -263,7 +265,7 @@ mkdir -p "$data/backups"
 today="$data/backups/vera-$(date +%Y-%m-%d).dump"
 if [ ! -f "$today" ] || [ "$1" = now ]; then
 	export PGPASSWORD=${quoted(secrets(cfg).postgres)}
-	until ${quoted(pg(cfg, "pg_isready"))} -q -h 127.0.0.1 -p ${cfg.ports.postgres}; do sleep 1; done
+	until ${quoted(pg(cfg, "pg_isready"))} -q -U postgres -h 127.0.0.1 -p ${cfg.ports.postgres}; do sleep 1; done
 	if ${quoted(pg(cfg, "pg_dump"))} -Fc -h 127.0.0.1 -p ${cfg.ports.postgres} -U postgres -f "$today.part" vera; then
 		mv "$today.part" "$today"
 	else
@@ -408,7 +410,7 @@ function preflight(cfg) {
 	const needs = [
 		["pnpm", ["--version"], "npm install -g pnpm"],
 		["cargo", ["--version"], "https://rustup.rs"],
-		["xcrun", ["-p"], "xcode-select --install"],
+		["xcode-select", ["-p"], "xcode-select --install"],
 	];
 	for (const [program, args, how] of needs) if (!ok(program, args)) throw new Stop(say.need(program, how));
 	if (freeBytes(cfg.source) < BUILD_NEEDS) throw new Stop(say.disk(gb(freeBytes(cfg.source)), gb(BUILD_NEEDS)));
@@ -588,7 +590,10 @@ async function update(cfg) {
 	}
 	console.log(say.step(say.updating));
 	const stage = `${cfg.programs}.next`;
-	await build(cfg, stage);
+	// Everything is built while what is installed goes on: a build that fails changes nothing.
+	await build(cfg, stage).catch((error) => {
+		throw new Stop(say.stopped(error.message));
+	});
 	// The copy shares its blocks at first; room for the database once more is kept free all the same.
 	const size = Number(out("du", ["-sk", path.join(cfg.data, "postgres")]).split("\t")[0]) * 1024;
 	if (freeBytes(cfg.data) < size + LOW_DISK) throw new Stop(say.disk(gb(freeBytes(cfg.data)), gb(size + LOW_DISK)));

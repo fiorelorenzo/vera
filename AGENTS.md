@@ -12,6 +12,7 @@
 
 ## Shape
 
+- The app connects the computer it runs on with the runner beside it (`vera_device::Runner`): it approves only the code that runner printed, and only on the person's yes. A change there never takes a code from anywhere else.
 - The README lists the folders. `server` and `runner` never depend on Tauri, and only `packages/client` knows that the core is reached through it. `ci` checks the first.
 - **A rule goes in `crates/domain`, once.** Server and app both use it. Who may do what is `access::allows`; the rules of the database are a second wall behind it, never the only one and never left out.
 - **Everything people write is read and written inside `Database::seen_by`.** A new table gets row-level security, a policy for `vera_app`, and a test where the query forgets its condition and still returns nothing of others.
@@ -32,6 +33,8 @@
 - Whatever ends work for good says so with `runner::ended`, or nobody is shown that it ended.
 - Whatever a computer begins has an end in the log, whoever dies: a process that is gone is said with `Report::Broke`, and a computer that loses a conversation goes through `agents::let_go`. Anything new that stays open until something else happens is closed there (`runner::close_work`).
 - What a computer that joined does (`vera-runner join`, the service, the self-update) is in `crates/runner/src/computer` and `joined.rs`. Its tests are `crates/server/tests/work/join.rs`; `cargo test -p vera-server --test work service -- --ignored --nocapture` installs a real service of whoever runs it under a test's name, builds the runner twice with a test key, downloads omp and removes all of it: run it after a change to the service, the update or the removal. The text a person reads from the runner is in `words.rs`, in both languages.
+- `scripts/mac/vera.mjs` installs everything on one Mac (`pnpm mac`): the server, the account service, Postgres, the app with the runner beside it. Try a change to it under `--data`, `--programs`, `--id` and `--port` of your own, and remove it after. A build of the app takes `VERA_DATA_HOME` to keep everything it has in one folder.
+- WebKit keeps no `Secure` cookie of `http://localhost`, so a server without `https` sets its cookies without `Secure` and `__Host-`.
 - **The protocol is Rust.** Change `crates/protocol`, or a type the page reads in `crates/domain` or `crates/device`, run `pnpm types`, commit what it writes. `packages/client/src/generated` is never edited.
 - The omp the product runs is `vera_omp::VERSION`, exactly that one.
 - Every process of omp runs behind the wall of `crates/runner/src/wall*`, with everything it starts: what each system holds is the table in the docs of `vera-runner`. It opens what a job needs and forbids nothing by a list. Something a job turns out to need is opened there, with a try in `crates/runner/tests/omp/probe.py` that shows it opens no more. The runner works on what a job writes (its session, its cache, its copy of a repository and the bundle of its commits) as on something hostile: no link there is followed, and no git runs on the copy outside the wall. A test of the wall first shows that the try works outside, and `VERA_REQUIRE_WALL` makes a wall that cannot be made a failure.

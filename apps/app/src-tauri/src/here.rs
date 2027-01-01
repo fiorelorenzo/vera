@@ -44,9 +44,8 @@ pub async fn connect_computer(
     let runner = runner().ok_or(Failure::Failed)?;
     let mut connect = door.gate.connect_here(&runner, &language)?;
     Ok(door.watch(async move {
-        loop {
-            let now = connect.shown.borrow_and_update().clone();
-            if to.send(now).is_err() || connect.shown.changed().await.is_err() {
+        while let Some(now) = connect.next().await {
+            if to.send(now).is_err() {
                 break;
             }
         }

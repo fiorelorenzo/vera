@@ -739,9 +739,18 @@ async fn stands(
     connect: &mut vera_device::Connect,
     wanted: impl Fn(&vera_device::Connecting) -> bool,
 ) -> vera_device::Connecting {
-    let found = tokio::time::timeout(Duration::from_secs(120), connect.shown.wait_for(&wanted));
-    let now = found.await.map(|found| found.unwrap().clone());
-    now.unwrap_or_else(|_| panic!("still {:?}", *connect.shown.borrow()))
+    let mut last = None;
+    let found = tokio::time::timeout(Duration::from_secs(120), async {
+        loop {
+            let now = connect.next().await.expect("the connection ended");
+            if wanted(&now) {
+                return now;
+            }
+            last = Some(now);
+        }
+    })
+    .await;
+    found.unwrap_or_else(|_| panic!("still {last:?}"))
 }
 
 #[cfg(unix)]
@@ -796,6 +805,7 @@ async fn the_app_connects_the_computer_it_runs_on_only_after_a_yes() {
     };
     gate.refuse_computer(asking.request).await.unwrap();
     stands(&mut connect, |now| matches!(now, Connecting::Refused)).await;
+    assert!(connect.next().await.is_none(), "nothing after the end");
     assert!(t.db.computers(luca).await.unwrap().is_empty());
 
     let mut connect = gate.connect_here(&beside, "en").unwrap();
