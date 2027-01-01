@@ -246,6 +246,8 @@ pub struct FolderLook {
     pub inside: Option<String>,
     /// Keys or files of passwords are in it, which jobs would read.
     pub keys: bool,
+    /// Programs its person runs are in it, which jobs could change.
+    pub programs: bool,
     /// It is on a disk of the network.
     pub network: bool,
 }

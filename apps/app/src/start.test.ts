@@ -142,6 +142,7 @@ describe("before a first answer", () => {
 					project: null,
 					inside: null,
 					keys: true,
+					programs: false,
 					network: false,
 				},
 			}),

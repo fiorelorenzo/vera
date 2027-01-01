@@ -368,6 +368,12 @@ impl Language {
             (Italian, false) => "gli agenti scrivono direttamente al suo interno",
         };
         let mut said = format!("{}: {how}.", look.path);
+        if look.programs {
+            said += match self {
+                English => "\nIt holds programs you run: agents could change them.",
+                Italian => "\nContiene programmi che esegui: gli agenti potrebbero cambiarli.",
+            };
+        }
         if let Some(project) = &look.project {
             said += &match self {
                 English => format!(
@@ -431,6 +437,14 @@ impl Language {
             ),
             (Italian, Unfit::Socket(path)) => format!(
                 "{} serve a parlare con un programma in esecuzione: agli agenti non si affida una cartella che lo contiene.",
+                path.display()
+            ),
+            (English, Unfit::Changed(path)) => format!(
+                "{} is not the folder you were shown any more: choose it again.",
+                path.display()
+            ),
+            (Italian, Unfit::Changed(path)) => format!(
+                "{} non è più la cartella che hai visto: sceglila di nuovo.",
                 path.display()
             ),
             (English, Unfit::Starts(path)) => format!(

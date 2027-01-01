@@ -278,6 +278,9 @@ pub enum Unfit {
     /// Something in it a program outside listens on.
     #[error("{0} is a way to talk to a program")]
     Socket(PathBuf),
+    /// The folder is not the one that was shown any more.
+    #[error("{0} is not the folder that was shown")]
+    Changed(PathBuf),
     /// Something in it the system starts by itself.
     #[error("the system starts {0} by itself")]
     Starts(PathBuf),
@@ -423,8 +426,31 @@ pub fn look(record: &Record, folder: &Path, home: &Path, data: &Data) -> Result<
         inside,
         // A job on a repository sees a copy of its last commit: files that were not committed are not in it.
         keys: !repository && holds_keys(&real),
+        programs: !repository && holds_programs(&real),
         network: on_network(&real),
     })
+}
+
+/// Whether programs its person runs are in the folder: in it when it is a `bin`, or in a `bin` of it. A job that
+/// writes there changes what they run.
+fn holds_programs(folder: &Path) -> bool {
+    let bin = |folder: &Path| {
+        folder.file_name().is_some_and(|name| name == "bin")
+            && std::fs::read_dir(folder).is_ok_and(|entries| entries.flatten().any(|e| runs(&e)))
+    };
+    bin(folder) || bin(&folder.join("bin"))
+}
+
+#[cfg(unix)]
+fn runs(entry: &std::fs::DirEntry) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    entry
+        .metadata()
+        .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+#[cfg(not(unix))]
+fn runs(_: &std::fs::DirEntry) -> bool {
+    false
 }
 
 /// Whether keys or files of passwords are in the folder or in a folder right inside it: the ones whose name says so.
@@ -553,6 +579,22 @@ const SYSTEM: &[&str] = &[
     "/System",
     "/Applications",
 ];
+/// Where Homebrew keeps the programs a person runs: never given, nor what holds it, as `/opt`.
+const BREW: &[&str] = &["/opt/homebrew", "/home/linuxbrew"];
+/// Where other disks are mounted: one of them is a folder like any other, all of them at once are not.
+const MOUNTS: &[&str] = &["/Volumes", "/media", "/mnt"];
+/// Folders where programs keep the keys and the sign-ins of their person, by name, wherever they are.
+const KEYS: &[&str] = &[
+    ".ssh",
+    ".gnupg",
+    ".aws",
+    ".config",
+    ".kube",
+    ".docker",
+    ".azure",
+    ".gcloud",
+    ".password-store",
+];
 /// Folders of the home with programs and what starts with the session. Every folder whose name starts with a dot is one
 /// too: there programs keep settings, keys and what they run.
 const OF_HOME: &[&str] = &["Applications", "Library", "bin"];
@@ -563,7 +605,12 @@ fn system(real: &Path, home: &Path) -> bool {
             .canonicalize()
             .unwrap_or_else(|_| PathBuf::from(path))
     };
-    let listed = SYSTEM.iter().any(|kept| {
+    let keyed = real.components().any(|part| {
+        let part = part.as_os_str();
+        KEYS.iter().any(|kept| part.eq_ignore_ascii_case(kept))
+    });
+    let all_mounted = MOUNTS.iter().any(|mount| real == full(mount));
+    let listed = SYSTEM.iter().chain(BREW).any(|kept| {
         let kept = full(kept);
         real.starts_with(&kept) || kept.starts_with(real)
     });
@@ -584,7 +631,7 @@ fn system(real: &Path, home: &Path) -> bool {
         .iter()
         .any(|place| real.starts_with(home.join(place)))
         || real.starts_with(&mounted) && real != mounted;
-    !own && (listed || temporary || of_home)
+    keyed || all_mounted || !own && (listed || temporary || of_home)
 }
 
 /// The first thing in a folder that a program listens on: a socket or a pipe. The nearest are looked at first, and not
@@ -850,6 +897,20 @@ mod tests {
             "/var/www/sito",
             "/opt/progetti/app",
         ];
+        // Keys by the name of their folder wherever it is, all the disks at once, and Homebrew with what holds it.
+        for home in ["/Users/sara", "/home/sara"] {
+            for path in [
+                "~/Documents/attrezzi/.ssh",
+                "/srv/www/sito/.aws/profili",
+                "~/Code/sito/.config",
+                "/Volumes",
+                "/mnt",
+                "/opt",
+                "/opt/homebrew/etc",
+            ] {
+                assert!(refused(home, path), "{home}: {path} is given");
+            }
+        }
         let mac = [
             "~/Movies/montaggio",
             "~/Developer/app",
