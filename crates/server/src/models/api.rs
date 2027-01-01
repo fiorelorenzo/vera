@@ -5,7 +5,6 @@ use super::{Models, Unusable};
 use crate::{
     App,
     accounts::{Fail, LATER, Signed, UNKNOWN},
-    models::service::Provider,
 };
 use axum::{
     Json,
@@ -17,7 +16,10 @@ use serde_json::Value;
 use std::{sync::Arc, time::Duration};
 use vera_database::{Connected, Error, ProviderAccount, SecretId, Thing, TokenId};
 use vera_domain::access;
-use vera_protocol::{Refusal, SpaceId};
+use vera_protocol::{
+    AccountLabel, LONGEST_ACCOUNT_LABEL, ModelAccount, ModelAccountState, ModelConnection,
+    ModelProvider, ModelUsage, Refusal, SpaceId,
+};
 use vera_vault::Plain;
 
 /// The sign-in has ended: it is connected again.
@@ -25,14 +27,16 @@ pub const EXPIRED: Fail = Fail::new(StatusCode::CONFLICT, "expired");
 pub const SWITCHED_OFF: Fail = Fail::new(StatusCode::FORBIDDEN, "switched_off");
 /// A team's work is paid by the team: no person's account is used for it.
 pub const TEAM_PAYS: Fail = Fail::new(StatusCode::FORBIDDEN, "team_pays");
+/// The server connects no account, or its account service does not answer.
 pub const NO_SERVICE: Fail = Fail::new(StatusCode::BAD_GATEWAY, "no_account_service");
+pub const TOO_LONG: Fail = Fail::new(StatusCode::BAD_REQUEST, "too_long");
 
 /// How long a runner's token for a job holds. It is written on the runner's disk with the job, so not longer than a
 /// turn takes: a runner asks again before it ends.
 const TOKEN_LASTS: Duration = Duration::from_secs(3600);
 
 pub fn models_of(app: &App) -> Result<Arc<Models>, Fail> {
-    app.models.clone().ok_or(UNKNOWN)
+    app.models.clone().ok_or(NO_SERVICE)
 }
 
 pub fn no_service(error: anyhow::Error) -> Fail {
@@ -51,7 +55,7 @@ pub fn known(error: Error) -> Fail {
 pub async fn providers(
     State(app): State<App>,
     Signed(_): Signed,
-) -> Result<Json<Vec<Provider>>, Fail> {
+) -> Result<Json<Vec<ModelProvider>>, Fail> {
     let models = models_of(&app)?;
     let mut providers = models.service.providers().await.map_err(no_service)?;
     for provider in &mut providers {
@@ -63,46 +67,25 @@ pub async fn providers(
     Ok(Json(providers))
 }
 
-#[derive(Serialize)]
-pub struct Account {
-    id: uuid::Uuid,
-    provider: String,
-    name: String,
-    /// The sign-in that connected it: signing in again with it renews an expired one.
-    way: String,
-    connection: &'static str,
-    /// Paid by a plan with a limit of its own: never counted as spending.
-    plan: bool,
-    who: Option<String>,
-    /// `ok`, `expired`, `limited` or `off`.
-    state: &'static str,
-    /// Why it expired.
-    why: Option<String>,
-    /// When the sign-in ends, renewed or not, in milliseconds since 1970.
-    ends_at: Option<i64>,
-    /// The limit of the plan is reached until then.
-    limited_until: Option<i64>,
-    connected_at: i64,
-}
-
-fn listed(models: &Models, providers: &[Provider], account: ProviderAccount) -> Account {
+fn listed(models: &Models, providers: &[ModelProvider], account: ProviderAccount) -> ModelAccount {
     let known = providers.iter().find(|p| p.provider == account.provider);
     let state = if models.off(&account.provider) || models.off(&account.way) {
-        "off"
+        ModelAccountState::Off
     } else if account.lost.is_some() || account.ended {
-        "expired"
+        ModelAccountState::Expired
     } else if account.limited_until.is_some() {
-        "limited"
+        ModelAccountState::Limited
     } else {
-        "ok"
+        ModelAccountState::Ok
     };
-    Account {
+    ModelAccount {
         id: account.id.0,
         name: known.map_or_else(|| account.provider.clone(), |p| p.name.clone()),
+        label: account.label,
         plan: known.is_some_and(|p| p.plan),
         connection: match account.connected {
-            Connected::SignIn => "sign_in",
-            Connected::Key => "key",
+            Connected::SignIn => ModelConnection::SignIn,
+            Connected::Key => ModelConnection::Key,
         },
         provider: account.provider,
         way: account.way,
@@ -118,7 +101,7 @@ fn listed(models: &Models, providers: &[Provider], account: ProviderAccount) -> 
 pub async fn accounts(
     State(app): State<App>,
     Signed(me): Signed,
-) -> Result<Json<Vec<Account>>, Fail> {
+) -> Result<Json<Vec<ModelAccount>>, Fail> {
     let models = models_of(&app)?;
     let accounts = app.db.provider_accounts(me.account).await?;
     // Without the service an account is still listed, by its id.
@@ -135,6 +118,25 @@ pub async fn accounts(
     Ok(Json(listed.collect()))
 }
 
+/// The name the person gives an account of theirs; an empty one takes it away.
+pub async fn name(
+    State(app): State<App>,
+    Signed(me): Signed,
+    Path(id): Path<uuid::Uuid>,
+    Json(body): Json<AccountLabel>,
+) -> Result<StatusCode, Fail> {
+    models_of(&app)?;
+    let label = body.label.as_deref().map(str::trim).filter(|l| !l.is_empty());
+    if label.is_some_and(|l| l.chars().count() > LONGEST_ACCOUNT_LABEL) {
+        return Err(TOO_LONG);
+    }
+    app.db
+        .name_provider_account(me.account, SecretId(id), label)
+        .await
+        .map_err(known)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub async fn remove(
     State(app): State<App>,
     Signed(me): Signed,
@@ -146,6 +148,15 @@ pub async fn remove(
         .await
         .map_err(known)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// The teams where the person said yes to their own plan.
+pub async fn plans(
+    State(app): State<App>,
+    Signed(me): Signed,
+) -> Result<Json<Vec<SpaceId>>, Fail> {
+    models_of(&app)?;
+    Ok(Json(app.db.plan_spaces(me.account).await?))
 }
 
 /// The person's yes to their own plan serving their words in the conversations of a team.
@@ -209,7 +220,7 @@ pub async fn usage(
     State(app): State<App>,
     Signed(me): Signed,
     Path(id): Path<uuid::Uuid>,
-) -> Result<Json<Value>, Fail> {
+) -> Result<Json<ModelUsage>, Fail> {
     let models = models_of(&app)?;
     let (account, credential) = ready(&app, &models, &me, id).await?;
     let usage = models

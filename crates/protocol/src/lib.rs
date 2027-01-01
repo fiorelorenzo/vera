@@ -30,9 +30,11 @@ impl About {
     }
 }
 
+mod models;
 pub mod runner;
 mod work;
 
+pub use models::*;
 pub use work::*;
 
 macro_rules! ids {

@@ -82,6 +82,8 @@ pub struct ProviderAccount {
     pub limited_until: Option<i64>,
     pub version: i32,
     pub made_at: i64,
+    /// The name the person gave it.
+    pub label: Option<String>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -91,6 +93,7 @@ struct Row {
     way: String,
     kind: String,
     who: Option<String>,
+    label: Option<String>,
     due: bool,
     ends_at: Option<i64>,
     ended: bool,
@@ -108,6 +111,7 @@ impl Row {
             provider: self.provider,
             way: self.way,
             who: self.who,
+            label: self.label,
             due: self.due,
             ends_at: self.ends_at,
             ended: self.ended,
@@ -122,7 +126,7 @@ impl Row {
 macro_rules! listed {
     ($rest:literal) => {
         concat!(
-            "select id, provider, way, kind, who, coalesce(renew_at <= now(), false) as due,
+            "select id, provider, way, kind, who, label, coalesce(renew_at <= now(), false) as due,
                     (extract(epoch from ends_at) * 1000)::bigint as ends_at,
                     coalesce(ends_at <= now(), false) as ended, lost,
                     case when limited_until > now() then (extract(epoch from limited_until) * 1000)::bigint end
@@ -330,6 +334,28 @@ impl Database {
         let value = secrets::open_and_record(&mut tx, keys, actor, id).await?;
         tx.commit().await?;
         Ok(value)
+    }
+
+    /// What the person calls an account of theirs, or nothing.
+    pub async fn name_provider_account(
+        &self,
+        actor: AccountId,
+        id: SecretId,
+        label: Option<&str>,
+    ) -> Result<()> {
+        let mut tx = self.seen_by(actor).await?;
+        let named = sqlx::query(
+            "update provider_account set label = $2 where id = $1 and account_id = me()",
+        )
+        .bind(id.0)
+        .bind(label)
+        .execute(&mut *tx)
+        .await?;
+        if named.rows_affected() == 0 {
+            return Err(Error::No(Refusal::Unknown));
+        }
+        tx.commit().await?;
+        Ok(())
     }
 
     /// Removes an account and its credential. What runs on it is cut.
@@ -789,6 +815,10 @@ mod tests {
                 .map(drop)
         ));
         assert!(unknown(t.db.remove_provider_account(luca, account).await));
+        assert!(unknown(
+            t.db.name_provider_account(luca, account, Some("Mine"))
+                .await
+        ));
         assert!(unknown(t.db.tell_sign_in(&keys, luca, sign_in, b"x").await));
         let again = Connect {
             replaces: Some(account),
@@ -827,6 +857,15 @@ mod tests {
         assert_eq!(again, first);
         let account = t.db.provider_account(sara, first).await.unwrap().unwrap();
         assert_eq!((account.version, account.lost), (2, None));
+        // Its name is the person's, and connecting it again keeps it.
+        t.db.name_provider_account(sara, first, Some("Studio Nord"))
+            .await
+            .unwrap();
+        t.db.connect_provider(&keys, sara, connect("sara@example.com"), b"four")
+            .await
+            .unwrap();
+        let account = t.db.provider_account(sara, first).await.unwrap().unwrap();
+        assert_eq!(account.label.as_deref(), Some("Studio Nord"));
 
         let lease = Duration::from_secs(60);
         assert!(t.db.claim_renewal(sara, first, 2, lease).await.unwrap());

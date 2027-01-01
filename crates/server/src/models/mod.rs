@@ -19,7 +19,7 @@ use crate::{
 use anyhow::{Context, bail};
 use axum::{
     Router, middleware,
-    routing::{any, delete, get, post},
+    routing::{any, delete, get, post, put},
 };
 use service::{Facts, Renewal, Service};
 use std::{
@@ -435,6 +435,7 @@ pub fn routes(app: App) -> Router<App> {
         .route("/api/models/providers", get(api::providers))
         .route("/api/models/accounts", get(api::accounts))
         .route("/api/models/accounts/{id}", delete(api::remove))
+        .route("/api/models/accounts/{id}/label", put(api::name))
         .route("/api/models/accounts/{id}/usage", get(api::usage))
         .route("/api/models/accounts/{id}/models", get(api::models))
         .route(
@@ -445,6 +446,7 @@ pub fn routes(app: App) -> Router<App> {
             "/api/models/sign-ins/{id}",
             get(signin::show).post(signin::tell).delete(signin::cancel),
         )
+        .route("/api/models/plans", get(api::plans))
         .route(
             "/api/spaces/{space}/plan",
             post(api::accept_plan).delete(api::withdraw_plan),

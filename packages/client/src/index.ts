@@ -40,6 +40,7 @@ export type { Summary } from "./generated/Summary";
 export const about = () => invoke<About>("about");
 
 export type { Failed, Stop } from "./watch";
+export * from "./models";
 export * from "./way";
 export * from "./work";
 

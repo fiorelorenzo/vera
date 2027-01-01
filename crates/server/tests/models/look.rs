@@ -379,6 +379,14 @@ async fn a_teams_words_spend_their_authors_plan_only_after_one_yes() {
     assert_eq!(status, 404, "somebody else's team");
     let (status, _) = world.api(&sara.session, "POST", &path, None).await;
     assert_eq!(status, 204);
+    let (_, plans) = world
+        .api(&sara.session, "GET", "/api/models/plans", None)
+        .await;
+    assert_eq!(plans, json!([team.0]));
+    let (_, plans) = world
+        .api(&luca.session, "GET", "/api/models/plans", None)
+        .await;
+    assert_eq!(plans, json!([]), "somebody else's yes");
     computer.new_token(first, None).await;
     // Once for the team, not for each conversation.
     let second = asked(&world, &sara, team, id).await;
@@ -389,6 +397,10 @@ async fn a_teams_words_spend_their_authors_plan_only_after_one_yes() {
     let (status, _) = world.api(&sara.session, "DELETE", &path, None).await;
     assert_eq!(status, 204);
     assert!(!good(&world, &token).await, "withdrawn");
+    let (_, plans) = world
+        .api(&sara.session, "GET", "/api/models/plans", None)
+        .await;
+    assert_eq!(plans, json!([]));
     computer.listen(Duration::from_millis(1500)).await;
     assert_eq!(tokens(&world, id).await, 0);
     assert!(

@@ -2,6 +2,7 @@
 
 mod door;
 mod keychain;
+mod models;
 mod way;
 mod work;
 
@@ -110,6 +111,19 @@ pub fn run() {
             way::approve_computer,
             way::refuse_computer,
             way::open_ways,
+            models::model_providers,
+            models::model_accounts,
+            models::model_usage,
+            models::name_model_account,
+            models::remove_model_account,
+            models::team_plans,
+            models::set_team_plan,
+            models::watch_model_sign_ins,
+            models::resume_model_sign_ins,
+            models::start_model_sign_in,
+            models::tell_model_sign_in,
+            models::cancel_model_sign_in,
+            models::forget_model_sign_in,
             work::watch_team,
             work::watch_work,
             work::start_with,
