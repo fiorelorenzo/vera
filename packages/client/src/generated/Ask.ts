@@ -14,7 +14,8 @@ step: string | null,
  */
 call: string, 
 /**
- * The input as the tool will get it, as JSON.
+ * The input as the tool will get it, as JSON, made safe to read: characters that would hide text or change
+ * its order are written `\uXXXX`. A yes covers this call, not the state of the files it touches.
  */
 input: string, 
 /**

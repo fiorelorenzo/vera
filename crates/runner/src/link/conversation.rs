@@ -866,7 +866,7 @@ impl Conversation {
 
     fn step(&mut self, step: String, tool: String, intent: Option<String>, input: &str) {
         self.book.underway = true;
-        let input = clean(input);
+        let input = visible(input);
         let (short, more) = shortened(&input, LONGEST_SHORT);
         if more {
             self.whole(&step, Part::Input, &input);
@@ -976,7 +976,7 @@ impl Conversation {
                 // The title omp gives leaves things out, some without saying: what is allowed is the input.
                 let (input, cut) = match &call {
                     Some((_, _, input)) => {
-                        let input = clean(input);
+                        let input = visible(input);
                         let (shown, more) = shortened(&input, LONGEST_CALL);
                         (shown, more.then(|| sha256(&input)))
                     }
@@ -985,7 +985,7 @@ impl Conversation {
                 };
                 let ask = Ask::Permission {
                     step: call.map(|(name, ..)| name),
-                    call: shortened(&clean(&permission.call), LONGEST_CALL).0,
+                    call: shortened(&visible(&permission.call), LONGEST_CALL).0,
                     input,
                     for_session: permission.for_session && !self.shared,
                     reaches: Vec::new(),
@@ -1342,6 +1342,47 @@ fn clean(text: &str) -> String {
     text.replace('\0', "")
 }
 
+/// What a person is asked to allow, as it is safe to read: a character that would hide text or show it in another
+/// order is written `\uXXXX`, which in JSON means the same. The joiner of an emoji stays.
+fn visible(text: &str) -> String {
+    let mut safe = String::with_capacity(text.len());
+    // The last character that shows by itself: a selector or a skin tone belongs to it.
+    let mut base = None;
+    let mut rest = text.chars();
+    while let Some(c) = rest.next() {
+        let joins = c == '\u{200d}'
+            && base.is_some_and(pictured)
+            && rest.clone().next().is_some_and(pictured);
+        if hides(c) && !joins {
+            for unit in c.encode_utf16(&mut [0; 2]) {
+                safe.push_str(&format!("\\u{unit:04x}"));
+            }
+        } else {
+            safe.push(c);
+        }
+        if !matches!(c, '\u{fe0f}' | '\u{1f3fb}'..='\u{1f3ff}') {
+            base = Some(c);
+        }
+    }
+    safe
+}
+
+/// Controls other than the new line and the tab, and the format characters of Unicode with its block of tags.
+fn hides(c: char) -> bool {
+    (c.is_control() && !matches!(c, '\n' | '\t'))
+        || matches!(c,
+            '\u{ad}' | '\u{600}'..='\u{605}' | '\u{61c}' | '\u{6dd}' | '\u{70f}' | '\u{890}'..='\u{891}'
+            | '\u{8e2}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{fff9}'..='\u{fffb}' | '\u{110bd}' | '\u{110cd}'
+            | '\u{13430}'..='\u{1343f}' | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}'
+            | '\u{e0000}'..='\u{e007f}')
+}
+
+/// Whether an emoji may be joined at this character.
+fn pictured(c: char) -> bool {
+    matches!(c, '\u{2300}'..='\u{23ff}' | '\u{2600}'..='\u{27bf}' | '\u{2b00}'..='\u{2bff}' | '\u{1f000}'..='\u{1faff}')
+}
+
 /// The longest start of `text` of at most `bytes` that ends a character.
 fn floor(text: &str, bytes: usize) -> usize {
     let mut at = bytes.min(text.len());
@@ -1467,6 +1508,40 @@ mod tests {
         assert!(one.gathering() && one.gathered + PIECES_EVERY > Instant::now());
         engine.shutdown().await;
         std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn what_would_hide_or_reorder_text_is_written_out() {
+        for (class, c, written) in [
+            ("bidirectional override", '\u{202e}', r"\u202e"),
+            ("bidirectional isolate", '\u{2067}', r"\u2067"),
+            ("bidirectional mark", '\u{200f}', r"\u200f"),
+            ("zero width space", '\u{200b}', r"\u200b"),
+            ("zero width, no break", '\u{feff}', r"\ufeff"),
+            ("joiner between letters", '\u{200d}', r"\u200d"),
+            ("delete", '\u{7f}', r"\u007f"),
+            ("C1", '\u{9b}', r"\u009b"),
+            ("carriage return", '\r', r"\u000d"),
+            ("other format", '\u{ad}', r"\u00ad"),
+            ("tag block", '\u{e0041}', r"\udb40\udc41"),
+        ] {
+            assert_eq!(
+                visible(&format!("rm {c}x")),
+                format!("rm {written}x"),
+                "{class}"
+            );
+        }
+        // In JSON it still says the same.
+        let json = serde_json::to_string("a\u{202e}\u{e0041}b").unwrap();
+        let read: String = serde_json::from_str(&visible(&json)).unwrap();
+        assert_eq!(read, "a\u{202e}\u{e0041}b");
+    }
+
+    #[test]
+    fn arabic_and_an_emoji_of_several_still_read_well() {
+        let text =
+            "مرحبا بكم في المكتب\n\t👨\u{200d}👩\u{200d}👧 🏳\u{fe0f}\u{200d}🌈 👩🏽\u{200d}💻 perché";
+        assert_eq!(visible(text), text);
     }
 
     #[test]
