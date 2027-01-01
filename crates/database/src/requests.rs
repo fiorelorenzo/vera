@@ -76,9 +76,10 @@ impl Database {
             return Ok(());
         }
         append(&mut tx, conversation, &What::Stop { by: me }).await?;
-        // Not given to the computer from now on. One it holds already says so itself if the agent read it after all.
+        // Not given to the computer from now on. One it has may have been read already: it says so, and stays marked as
+        // sent so that taking it back asks the computer.
         let held: Vec<(i64, Uuid)> = sqlx::query_as(
-            "update command set held = true, done = true, sent = false
+            "update command set held = true, done = true
              where conversation_id = $1 and words and fate is null and not held returning seq, id",
         )
         .bind(conversation.0)
@@ -148,7 +149,7 @@ impl Database {
             };
             // Last in line again, under an id no computer has seen.
             sqlx::query(
-                "update command set held = false, done = false, sent = false, what = $3, resent = $4, seq = default
+                "update command set held = false, done = false, what = $3, resent = $4, seq = default
                  where conversation_id = $1 and id = $2",
             )
             .bind(conversation.0)

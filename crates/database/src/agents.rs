@@ -291,6 +291,11 @@ pub(crate) async fn let_go(tx: &mut PgConnection, conversation: ConversationId) 
     for message in in_order(taken) {
         append(tx, conversation, &What::Unread { message }).await?;
     }
+    // Nobody can be asked any more about the words held: they are the server's alone.
+    sqlx::query("update command set sent = false where conversation_id = $1 and held")
+        .bind(conversation.0)
+        .execute(&mut *tx)
+        .await?;
     // Decisions and stops were for the work that ends; words not read are for the next computer.
     sqlx::query(
         "update command set

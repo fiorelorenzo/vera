@@ -569,7 +569,9 @@ impl Conversation {
     }
 
     async fn take_back(&mut self, message: MessageId) {
+        // Not one the agent may still come to read: held, or never arrived. Of one it read the server was told before.
         if !self.book.words.contains_key(&message) {
+            self.add(What::Removed { message });
             return;
         }
         match self.engine.withdraw(self.person, self.id, message.0).await {

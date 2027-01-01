@@ -591,3 +591,28 @@ async fn words_a_removed_computer_had_taken_do_not_stay_pending() {
     );
     s.t.end().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_held_message_its_computer_may_have_read_is_taken_back_by_asking_it() {
+    let s = by_hand().await;
+    let db = &s.t.db;
+    db.stop(s.luca, s.talk, ActionId::new(), i64::MAX)
+        .await
+        .unwrap();
+    db.take_back_words(s.luca, s.talk, ActionId::new(), s.message)
+        .await
+        .unwrap();
+    // Not said to be removed before the computer says whether the agent read it, which it had.
+    let removed = What::Removed { message: s.message };
+    assert!(!events(&s.t, s.luca, s.talk).await.contains(&removed));
+    for (seq, what) in [
+        (1, What::Heard { message: s.message }),
+        (2, removed.clone()),
+    ] {
+        s.report(seq, Report::Add { what }).await.unwrap();
+    }
+    let after = events(&s.t, s.luca, s.talk).await;
+    assert!(after.contains(&What::Heard { message: s.message }));
+    assert!(!after.contains(&removed), "{after:#?}");
+    s.t.end().await;
+}
