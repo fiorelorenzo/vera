@@ -2,7 +2,7 @@
 
 use crate::{
     Answer, Approval, Asked, Choice, Decision, Ending, Error, Event, Helper, HelperState, Note,
-    Paid, Permission, Question, Running, Step, Turn, Usage, process, project,
+    Outside, Paid, Permission, Question, Running, Step, Turn, Usage, process, project,
     rpc::{Inbox, Limits, Rpc, Said},
     words::{joined, unjoined},
 };
@@ -156,6 +156,9 @@ pub struct Setup {
 }
 
 /// A running omp with one conversation open. Dropping it ends the process.
+/// The name of the question by which the extension asks for a way outside the job.
+const OUTSIDE: &str = "vera:outside";
+
 pub struct Session {
     rpc: Arc<Rpc>,
     shared: Arc<Shared>,
@@ -171,6 +174,8 @@ struct Shared {
     permissions: Mutex<HashMap<String, Option<String>>>,
     /// Without a wall no answer covers more than the call it was given for.
     walled: bool,
+    /// The questions that ask for a way outside the job, waiting: they are answered as permissions.
+    outside: Mutex<HashSet<String>>,
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -293,6 +298,19 @@ impl Session {
     }
 
     pub fn decide(&self, id: &str, decision: Decision) -> Result<(), Error> {
+        if locked(&self.shared.outside).remove(id) {
+            // Never for longer than the call that asked.
+            let chosen = match decision {
+                Decision::Deny => "Deny",
+                Decision::Allow | Decision::AllowForSession => "Allow",
+            };
+            let answer = Answer {
+                id: OUTSIDE.to_owned(),
+                chosen: vec![chosen.to_owned()],
+                other: None,
+            };
+            return self.answer(id, vec![answer]);
+        }
         let for_session = locked(&self.shared.permissions).remove(id).flatten();
         let value = match decision {
             Decision::Allow => "Approve".to_owned(),
@@ -902,6 +920,29 @@ impl Listener {
                 self.tell(Event::Permission(permission)).await;
                 Ok(())
             }
+            // Ours, not the agent's: the extension keeps the name to itself.
+            ExtensionUiRequest::Ask(ask)
+                if ask.questions.len() == 1 && ask.questions[0].id == OUTSIDE =>
+            {
+                #[derive(serde::Deserialize)]
+                struct Reaching {
+                    tool: String,
+                    reaches: Vec<String>,
+                }
+                match serde_json::from_str::<Reaching>(&ask.questions[0].question) {
+                    Ok(Reaching { tool, reaches }) => {
+                        locked(&self.shared.outside).insert(ask.id.clone());
+                        self.tell(Event::Outside(Outside {
+                            id: ask.id,
+                            tool,
+                            reaches,
+                        }))
+                        .await;
+                        Ok(())
+                    }
+                    Err(_) => dismiss(&self.rpc, ask.id),
+                }
+            }
             ExtensionUiRequest::Ask(ask) => {
                 let questions = ask
                     .questions
@@ -931,6 +972,7 @@ impl Listener {
             }
             ExtensionUiRequest::Cancel(cancel) => {
                 locked(&self.shared.permissions).remove(&cancel.target_id);
+                locked(&self.shared.outside).remove(&cancel.target_id);
                 self.tell(Event::Withdrawn(cancel.target_id)).await;
                 Ok(())
             }

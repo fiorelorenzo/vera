@@ -131,6 +131,15 @@ pub(super) async fn configured(
         for name in ["config", "config.worktree"] {
             open.push((at.join(name), worktree.clone(), 0));
         }
+        // A linked worktree keeps the settings of its repository where `commondir` says.
+        let common = at.join("commondir");
+        if common.is_file()
+            && common.metadata().is_ok_and(|m| m.len() < 4096)
+            && let Ok(named) = std::fs::read_to_string(&common)
+        {
+            let common = at.join(named.trim_end_matches(['\n', '\r']));
+            open.push((common.join("config"), worktree.clone(), 0));
+        }
     }
     let settings = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
@@ -179,8 +188,10 @@ pub(super) async fn configured(
                     value
                         .split_whitespace()
                         .map(|word| word.trim_matches(['!', '"', '\'', ';']))
-                        .filter(|word| word.contains('/'))
-                        .map(|word| resolve(&worktree, word, home)),
+                        .filter(|word| word.contains('/') && !word.ends_with('/'))
+                        .map(|word| resolve(&worktree, word, home))
+                        // git runs a program: a folder named among the words of an alias is not one.
+                        .filter(|path| !path.is_dir()),
                 );
             }
             found.extend(named.iter().filter_map(|path| {
@@ -205,6 +216,7 @@ fn runs(key: &str) -> bool {
             | "credential.helper"
             | "diff.external"
             | "gpg.program"
+            | "gpg.ssh.program"
     ) || [
         (&"alias.", &""),
         (&"filter.", &".clean"),
@@ -214,6 +226,8 @@ fn runs(key: &str) -> bool {
         (&"diff.", &".textconv"),
         (&"merge.", &".driver"),
         (&"credential.", &".helper"),
+        (&"difftool.", &".cmd"),
+        (&"mergetool.", &".cmd"),
     ]
     .iter()
     .any(|(start, end)| key.starts_with(**start) && key.ends_with(**end))
@@ -435,7 +449,10 @@ impl Copy {
             .split('\0')
             .filter(|path| {
                 let path = Path::new(path);
-                runs_later(path) || self.kept.watched.iter().any(|w| path.starts_with(w))
+                // The second, for a link where a folder of an editor would be.
+                runs_later(path)
+                    || runs_later(&path.join("within"))
+                    || self.kept.watched.iter().any(|w| path.starts_with(w))
             })
             .map(|path| Later {
                 path: path.to_owned(),

@@ -15,7 +15,7 @@ use std::{
     sync::{Mutex, MutexGuard, PoisonError},
     time::{SystemTime, UNIX_EPOCH},
 };
-use vera_omp::Later;
+use vera_omp::{Later, Unchecked, Why};
 
 /// The names a moved git folder and its `HEAD` are given, before what makes them one of a kind.
 const ASIDE: &str = ".git-made-by-job";
@@ -90,7 +90,7 @@ pub(super) struct Look {
     /// The folder at the path is no longer the one that was given.
     pub gone: bool,
     /// What could not be moved or looked at: the job is not to go on.
-    pub lost: Vec<String>,
+    pub lost: Vec<Unchecked>,
 }
 
 impl Folder {
@@ -105,7 +105,7 @@ impl Folder {
             watched: Vec::new(),
             later: BTreeMap::new(),
         };
-        let mut look = folder.look(true);
+        let mut look = folder.look(true, None);
         folder.act = act;
         folder.known = std::mem::take(&mut look.entries);
         folder.later = std::mem::take(&mut look.later);
@@ -126,7 +126,7 @@ impl Folder {
             return;
         }
         self.watched = watched;
-        self.later = self.look(true).later;
+        self.later = self.look(true, None).later;
     }
 
     /// What is in the folder and not to be written: the git folders, and what git takes from the folder.
@@ -153,21 +153,13 @@ impl Folder {
 
     /// Puts an empty repository at the root of a folder that has no `.git`, so that git stops there.
     pub(super) fn put_placeholder(&mut self) -> io::Result<()> {
-        let git = self.at.join(".git");
         let mut shown = shown();
-        if git.symlink_metadata().is_err() {
-            std::fs::create_dir(&git)?;
-            std::fs::write(git.join(PLACEHOLDER), "")?;
-            for within in ["objects", "refs"] {
-                std::fs::create_dir(git.join(within))?;
-            }
-            std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n")?;
-            if let Some(put) = entry(&git) {
-                shown.insert(put, 1);
-                self.put = Some(put);
-            }
+        #[cfg(unix)]
+        if let Some(put) = unix::put_placeholder(self)? {
+            shown.insert(put, 1);
+            self.put = Some(put);
         } else if self.put.is_none()
-            && let Some(put) = entry(&git)
+            && let Some(put) = entry(&self.at.join(".git"))
             && let Some(jobs) = shown.get_mut(&put)
         {
             // Put there for another job in this folder.
@@ -192,31 +184,16 @@ impl Folder {
             }
         }
         shown.remove(&put);
-        let git = self.at.join(".git");
-        if entry(&self.at) != Some(self.id) || entry(&git) != Some(put) {
-            return;
-        }
-        let empty = |path: PathBuf| {
-            std::fs::read_dir(path).is_ok_and(|mut entries| entries.next().is_none())
-        };
-        let untouched = std::fs::read_dir(&git).is_ok_and(|entries| entries.count() == 4)
-            && empty(git.join("objects"))
-            && empty(git.join("refs"));
-        if untouched {
-            let _ = std::fs::remove_file(git.join("HEAD"));
-            let _ = std::fs::remove_file(git.join(PLACEHOLDER));
-            for within in ["objects", "refs", ""] {
-                let _ = std::fs::remove_dir(git.join(within));
-            }
-        } else {
-            // Somebody made something of it: it is theirs.
-            let _ = std::fs::remove_file(git.join(PLACEHOLDER));
-        }
+        #[cfg(unix)]
+        unix::remove_placeholder(self, put);
     }
 
     /// What appeared since the start, moved aside, and the files that run later which changed since they were last told.
-    pub(super) fn compare(&mut self) -> (Vec<Later>, Look) {
-        let mut look = self.look(false);
+    ///
+    /// `alive` is the last time the job is known to have run, when the folder is looked at long after: what is newer
+    /// than that is not the job's, and is listed and left as it is.
+    pub(super) fn compare(&mut self, alive: Option<u64>) -> (Vec<Later>, Look) {
+        let mut look = self.look(false, alive);
         // Without a wall nothing is moved, and what appeared is told once.
         if !self.act {
             self.known.extend(&look.entries);
@@ -254,11 +231,11 @@ impl Folder {
     /// Looks through the folder. The first time takes note of what is there; after that, what is new is moved aside
     /// when a wall holds the job, and listed in any case.
     #[cfg(unix)]
-    pub(super) fn look(&self, first: bool) -> Look {
-        unix::look(self, first)
+    pub(super) fn look(&self, first: bool, alive: Option<u64>) -> Look {
+        unix::look(self, first, alive)
     }
     #[cfg(not(unix))]
-    pub(super) fn look(&self, _: bool) -> Look {
+    pub(super) fn look(&self, _: bool, _: Option<u64>) -> Look {
         Look::default()
     }
 }
@@ -294,7 +271,7 @@ mod tests {
         let (watched, _) = Folder::start(&at, true);
         std::fs::create_dir_all(at.join("new/.git")).unwrap();
         std::os::unix::fs::symlink(&elsewhere, at.join("link")).unwrap();
-        let look = watched.look(false);
+        let look = watched.look(false, None);
         assert!(look.lost.is_empty(), "{:?}", look.lost);
         assert_eq!(look.moved.len(), 1);
         assert_eq!(look.moved[0].path, "new/.git");
@@ -320,6 +297,127 @@ mod tests {
         std::fs::remove_dir_all(&at).unwrap();
     }
 
+    /// Our rule against git's own, on folders made to look half like a repository.
+    #[test]
+    fn a_repository_is_what_git_takes_for_one() {
+        use rustix::fs::{Mode, OFlags, open};
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let root = folder();
+        let (dir, plain, run, closed) = (0, 0o644, 0o755, 0o600);
+        // What `HEAD` holds, and the mode of `objects` and `refs`: 0 for a folder.
+        let mut cases: Vec<(String, Option<&str>, u32, u32)> = Vec::new();
+        let mut case = |name: &str, head, objects, refs| {
+            cases.push((name.to_owned(), head, objects, refs));
+        };
+        let named = Some("ref: refs/heads/main\n");
+        case("folders", named, dir, dir);
+        case("executable-files", named, run, run);
+        case("plain-files", named, plain, plain);
+        case("one-plain", named, run, plain);
+        case("closed-folder", named, closed, dir);
+        case("no-space", Some("ref:refs/x"), dir, dir);
+        case(
+            "object",
+            Some("0123456789012345678901234567890123456789\n"),
+            dir,
+            dir,
+        );
+        case("short-object", Some("0123456789\n"), dir, dir);
+        case("other-ref", Some("ref: heads/main\n"), dir, dir);
+        case("words", Some("hello\n"), dir, dir);
+        case("empty", Some(""), dir, dir);
+        case("link-to-refs", None, dir, dir);
+        case("link-elsewhere", None, dir, dir);
+        let make = |at: &Path, mode: u32| {
+            if mode == dir || mode == closed {
+                std::fs::create_dir(at).unwrap();
+            } else {
+                std::fs::write(at, "").unwrap();
+            }
+            if mode != dir {
+                std::fs::set_permissions(at, std::fs::Permissions::from_mode(mode)).unwrap();
+            }
+        };
+        let mut names = Vec::new();
+        for (name, head, objects, refs) in cases {
+            let at = root.join(&name);
+            std::fs::create_dir(&at).unwrap();
+            match head {
+                Some(head) => std::fs::write(at.join("HEAD"), head).unwrap(),
+                None if name == "link-to-refs" => {
+                    symlink("refs/heads/main", at.join("HEAD")).unwrap()
+                }
+                None => symlink("objects", at.join("HEAD")).unwrap(),
+            }
+            make(&at.join("objects"), objects);
+            make(&at.join("refs"), refs);
+            names.push(name);
+        }
+        for (name, common) in [
+            ("borrows", "../folders\n"),
+            ("borrows-nothing", "../words-nowhere\n"),
+            ("borrows-files", "../executable-files"),
+        ] {
+            std::fs::create_dir(root.join(name)).unwrap();
+            std::fs::write(root.join(name).join("HEAD"), "ref: refs/heads/main\n").unwrap();
+            std::fs::write(root.join(name).join("commondir"), common).unwrap();
+            names.push(name.to_owned());
+        }
+        let mut agreed = Vec::new();
+        for name in &names {
+            let at = root.join(name);
+            let git = std::process::Command::new(git::GIT)
+                .args(["-c", "safe.bareRepository=all", "rev-parse", "--git-dir"])
+                .current_dir(&at)
+                .env("GIT_CEILING_DIRECTORIES", &root)
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .output()
+                .unwrap();
+            let theirs = git.status.success();
+            let opened = open(&at, OFlags::RDONLY | OFlags::DIRECTORY, Mode::empty()).unwrap();
+            agreed.push((name.as_str(), theirs, unix::repository(&opened)));
+        }
+        let differ: Vec<_> = agreed
+            .iter()
+            .filter(|(_, theirs, ours)| theirs != ours)
+            .collect();
+        assert!(differ.is_empty(), "(name, git, ours): {differ:?}");
+        // Both ways are tried.
+        assert!(
+            agreed
+                .iter()
+                .any(|(n, theirs, _)| *n == "executable-files" && *theirs)
+        );
+        assert!(
+            agreed
+                .iter()
+                .any(|(n, theirs, _)| *n == "plain-files" && !*theirs)
+        );
+        for name in &names {
+            let closed = root.join(name).join("objects");
+            let _ = std::fs::set_permissions(closed, std::fs::Permissions::from_mode(0o755));
+        }
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn what_is_newer_than_the_job_is_listed_and_left() {
+        let at = folder();
+        let (mut watched, _) = Folder::start(&at, true);
+        std::fs::create_dir_all(at.join("cloned/.git")).unwrap();
+        // The job was last alive before that was made.
+        let (later, look) = watched.compare(Some(now() - 60));
+        assert!(look.lost.is_empty(), "{:?}", look.lost);
+        assert!(at.join("cloned/.git").is_dir());
+        assert_eq!(later.len(), 1, "{later:?}");
+        assert_eq!(
+            (later[0].path.as_str(), later[0].aside.as_deref()),
+            ("cloned/.git", None)
+        );
+        std::fs::remove_dir_all(&at).unwrap();
+    }
+
     #[test]
     fn another_folder_at_the_path_is_not_touched() {
         let root = folder();
@@ -330,7 +428,7 @@ mod tests {
         // A job on the folder above puts a link where the middle one was.
         std::fs::rename(root.join("middle"), root.join("away")).unwrap();
         std::os::unix::fs::symlink(&person, root.join("middle")).unwrap();
-        let (later, look) = watched.compare();
+        let (later, look) = watched.compare(None);
         assert!(
             later.is_empty() && look.gone && look.lost.len() == 1,
             "{look:?}"
@@ -342,13 +440,23 @@ mod tests {
 
 #[cfg(unix)]
 mod unix {
-    use super::{ASIDE, DEEPEST, Folder, HEAD_ASIDE, Later, Look, Path, PathBuf, Seen, git, shown};
+    use super::{
+        ASIDE, DEEPEST, Entry, Folder, HEAD_ASIDE, Later, Look, PLACEHOLDER, Path, PathBuf, Seen,
+        Unchecked, Why, git, io, shown,
+    };
     use rustix::{
         fd::OwnedFd,
-        fs::{AtFlags, Dir, FileType, Mode, OFlags, Stat, fchmod, fstat, open, openat, statat},
+        fs::{
+            Access, AtFlags, Dir, FileType, Mode, OFlags, Stat, accessat, fchmod, fstat, mkdirat,
+            open, openat, statat, unlinkat,
+        },
         io::Errno,
     };
-    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+    use std::{
+        ffi::OsStr,
+        io::{Read, Write},
+        os::unix::ffi::OsStrExt,
+    };
 
     const FOLDER: OFlags = OFlags::RDONLY
         .union(OFlags::DIRECTORY)
@@ -439,13 +547,124 @@ mod unix {
         Ok(dir)
     }
 
-    /// Whether git takes the folder for a repository, whatever its name.
-    fn repository(dir: &OwnedFd) -> bool {
-        let there = |name| statat(dir, name, AtFlags::empty());
-        let folder = |name| there(name).is_ok_and(|s| kind(&s) == FileType::Directory);
-        statat(dir, "HEAD", AtFlags::SYMLINK_NOFOLLOW)
-            .is_ok_and(|s| kind(&s) != FileType::Directory)
-            && (there("commondir").is_ok() || (folder("objects") && folder("refs")))
+    /// The start of a plain file, not waiting for anybody to write in it.
+    fn text(dir: &OwnedFd, name: &str, flags: OFlags) -> Option<Vec<u8>> {
+        let flags = flags | OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC;
+        let file = std::fs::File::from(openat(dir, name, flags, Mode::empty()).ok()?);
+        if !file.metadata().ok()?.is_file() {
+            return None;
+        }
+        let mut read = Vec::new();
+        file.take(4096).read_to_end(&mut read).ok()?;
+        Some(read)
+    }
+
+    /// What git accepts as a `HEAD`: a link into `refs/`, a file that names a ref there, or one that names an object.
+    fn head(dir: &OwnedFd) -> bool {
+        let Ok(found) = statat(dir, "HEAD", AtFlags::SYMLINK_NOFOLLOW) else {
+            return false;
+        };
+        if kind(&found) == FileType::Symlink {
+            return rustix::fs::readlinkat(dir, "HEAD", Vec::new())
+                .is_ok_and(|to| to.to_bytes().starts_with(b"refs/"));
+        }
+        let Some(mut read) = text(dir, "HEAD", OFlags::NOFOLLOW) else {
+            return false;
+        };
+        read.truncate(255);
+        if let Some(named) = read.strip_prefix(b"ref:") {
+            let space = |b: &u8| matches!(b, b' ' | b'\t' | b'\n' | b'\r');
+            let from = named.iter().position(|b| !space(b)).unwrap_or(named.len());
+            return named[from..].starts_with(b"refs/");
+        }
+        read.len() >= 40 && read[..40].iter().all(u8::is_ascii_hexdigit)
+    }
+
+    /// Whether git takes the folder for a repository, whatever its name: a `HEAD` it accepts, and `objects` and `refs`
+    /// it may enter, here or where `commondir` says. Whatever they are: git asks no more than that.
+    pub(super) fn repository(dir: &OwnedFd) -> bool {
+        if !head(dir) {
+            return false;
+        }
+        let common = text(dir, "commondir", OFlags::empty()).map(|mut named| {
+            while matches!(named.last(), Some(b'\n' | b'\r')) {
+                named.pop();
+            }
+            PathBuf::from(OsStr::from_bytes(&named))
+        });
+        ["objects", "refs"].iter().all(|within| {
+            let within = common
+                .as_ref()
+                .map_or_else(|| PathBuf::from(within), |c| c.join(within));
+            accessat(dir, &within, Access::EXEC_OK, AtFlags::empty()).is_ok()
+        })
+    }
+
+    /// The folder of the job, when it is still that one.
+    fn given(folder: &Folder) -> Option<OwnedFd> {
+        open(&folder.at, FOLDER, Mode::empty())
+            .ok()
+            .filter(|root| fstat(root).is_ok_and(|s| id(&s) == folder.id))
+    }
+
+    /// Makes the empty repository at the root, in the folder that was given and no other. `None` when there is a `.git`.
+    pub(super) fn put_placeholder(folder: &Folder) -> io::Result<Option<Entry>> {
+        let root =
+            given(folder).ok_or_else(|| io::Error::other("the folder of the job is gone"))?;
+        match mkdirat(&root, ".git", Mode::from_raw_mode(0o755)) {
+            Ok(()) => {}
+            Err(Errno::EXIST) => return Ok(None),
+            Err(error) => return Err(error.into()),
+        }
+        let git = openat(&root, ".git", FOLDER, Mode::empty())?;
+        let write = |name: &str, content: &str| {
+            let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC;
+            let file = openat(&git, name, flags, Mode::from_raw_mode(0o644))?;
+            std::fs::File::from(file).write_all(content.as_bytes())
+        };
+        // The mark before the `HEAD` that makes it a repository.
+        write(PLACEHOLDER, "")?;
+        for within in ["objects", "refs"] {
+            mkdirat(&git, within, Mode::from_raw_mode(0o755))?;
+        }
+        write("HEAD", "ref: refs/heads/main\n")?;
+        Ok(Some(id(&fstat(&git)?)))
+    }
+
+    fn entries(dir: &OwnedFd, name: &str) -> Option<usize> {
+        let dir = openat(dir, name, FOLDER, Mode::empty()).ok()?;
+        let all = Dir::read_from(&dir).ok()?;
+        Some(
+            all.flatten()
+                .filter(|e| !matches!(e.file_name().to_bytes(), b"." | b".."))
+                .count(),
+        )
+    }
+
+    pub(super) fn remove_placeholder(folder: &Folder, put: Entry) {
+        let Some(root) = given(folder) else {
+            return;
+        };
+        let Ok(git) = openat(&root, ".git", FOLDER, Mode::empty()) else {
+            return;
+        };
+        if !fstat(&git).is_ok_and(|s| id(&s) == put) {
+            return;
+        }
+        let untouched = entries(&git, ".") == Some(4)
+            && entries(&git, "objects") == Some(0)
+            && entries(&git, "refs") == Some(0);
+        if untouched {
+            let _ = unlinkat(&git, "HEAD", AtFlags::empty());
+        }
+        // With more in it, somebody made something of it: it is theirs, and no longer marked.
+        let _ = unlinkat(&git, PLACEHOLDER, AtFlags::empty());
+        if untouched {
+            for within in ["objects", "refs"] {
+                let _ = unlinkat(&git, within, AtFlags::REMOVEDIR);
+            }
+            let _ = unlinkat(&root, ".git", AtFlags::REMOVEDIR);
+        }
     }
 
     /// Renames `name` to a free name that starts with `to`.
@@ -457,23 +676,22 @@ mod unix {
         Ok(to)
     }
 
-    pub(super) fn look(folder: &Folder, first: bool) -> Look {
+    pub(super) fn look(folder: &Folder, first: bool, alive: Option<u64>) -> Look {
         let mut look = Look::default();
         let act = folder.act && !first;
-        let said = |path: &Path, why: &str| {
-            let at = folder.at.join(path);
-            format!("{}: {why}", at.display())
+        let said = |path: &Path, why: Why| Unchecked {
+            path: folder.at.join(path).display().to_string(),
+            why,
         };
-        let root = match open(&folder.at, FOLDER, Mode::empty()) {
-            Ok(root) if fstat(&root).is_ok_and(|s| id(&s) == folder.id) => root,
-            _ => {
-                look.gone = true;
-                look.lost.push(said(
-                    Path::new(""),
-                    "it is not the folder the job was given any more, and nothing in it was touched",
-                ));
-                return look;
-            }
+        let failed = |path: &Path, error: Errno| said(path, Why::Failed(error.to_string()));
+        let Some(root) = given(folder) else {
+            look.gone = true;
+            look.lost.push(said(Path::new(""), Why::Replaced));
+            return look;
+        };
+        // Made after the job last ran: not the job's.
+        let late = |found: &Stat| {
+            alive.is_some_and(|alive| u64::try_from(found.st_ctime).is_ok_and(|at| at > alive))
         };
         let placeholders: Vec<_> = shown().keys().copied().collect();
         let new =
@@ -489,7 +707,7 @@ mod unix {
                     if first {
                         look.entries.insert(held);
                     } else if !closed {
-                        look.lost.push(said(&path, &error.to_string()));
+                        look.lost.push(failed(&path, error));
                     }
                     continue;
                 }
@@ -508,10 +726,10 @@ mod unix {
                 } else {
                     path.display().to_string()
                 };
-                if act {
+                if act && !late(&found) {
                     match rename(&dir, OsStr::new("HEAD"), HEAD_ASIDE, act) {
                         Ok(to) => look.moved.push(later(&found, name, Some(to))),
-                        Err(error) => look.lost.push(said(&path, &error.to_string())),
+                        Err(error) => look.lost.push(failed(&path, error)),
                     }
                 } else {
                     look.moved.push(later(&found, name, None));
@@ -525,7 +743,7 @@ mod unix {
             let names = match listed {
                 Ok(names) => names,
                 Err(error) => {
-                    look.lost.push(said(&path, &error.to_string()));
+                    look.lost.push(failed(&path, error));
                     continue;
                 }
             };
@@ -540,7 +758,7 @@ mod unix {
                         Ok(found) => found,
                         Err(Errno::NOENT) => continue,
                         Err(error) => {
-                            look.lost.push(said(&at, &error.to_string()));
+                            look.lost.push(failed(&at, error));
                             continue;
                         }
                     };
@@ -552,7 +770,7 @@ mod unix {
                     if !new(entry) {
                         continue;
                     }
-                    if !act {
+                    if !act || late(&found) {
                         look.moved
                             .push(later(&found, at.display().to_string(), None));
                         continue;
@@ -566,11 +784,11 @@ mod unix {
                             look.moved
                                 .push(later(&found, at.display().to_string(), Some(to)))
                         }
-                        Err(error) => look.lost.push(said(&at, &error.to_string())),
+                        Err(error) => look.lost.push(failed(&at, error)),
                     }
                 } else if folder_there {
                     if at.components().count() > DEEPEST {
-                        look.lost.push(said(&at, "it is too deep to look through"));
+                        look.lost.push(said(&at, Why::TooDeep));
                     } else {
                         open.push((at, entry));
                     }

@@ -18,7 +18,7 @@ use tokio::{
     process::{Child, Command},
 };
 use vera_protocol::{AccountId, ConversationId};
-use vera_runner::{Answer, Approval, Config, Decision, Ending, Engine, Event, Job, Missing, Walls};
+use vera_runner::{Approval, Config, Decision, Ending, Engine, Event, Job, Missing, Walls};
 
 const LONG: Duration = Duration::from_secs(300);
 const BEHIND: &str = "BEHIND-THE-WALL";
@@ -275,20 +275,15 @@ pub async fn allowing(
             .until(conversation, "a question or the end", |e| {
                 matches!(
                     e,
-                    Event::Permission(_) | Event::Question(_) | Event::Settled(_)
+                    Event::Permission(_) | Event::Outside(_) | Event::Settled(_)
                 )
             })
             .await
         {
             // Without a wall, what is outside the folder is asked too.
-            Event::Question(question) => {
-                let yes = Answer {
-                    id: question.questions[0].id.clone(),
-                    chosen: vec!["Allow".into()],
-                    other: None,
-                };
+            Event::Outside(outside) => {
                 engine
-                    .answer(person, conversation, &question.id, vec![yes])
+                    .decide(person, conversation, &outside.id, Decision::Allow)
                     .await
                     .unwrap();
             }

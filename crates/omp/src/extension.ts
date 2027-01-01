@@ -180,6 +180,9 @@ function signal(pid: number, name: "SIGSTOP" | "SIGKILL") {
 	}
 }
 
+/** The question the runner reads as a request for a way outside the job: the agent cannot ask one with this name. */
+const OUTSIDE = "vera:outside";
+
 /** The tools that run programs. */
 const RUNNING = ["bash", "eval", "debug", "browser", "ssh", "github", "computer"];
 /** And the ones that write files: without a wall they are asked too. */
@@ -269,11 +272,12 @@ export default function vera(omp: Host) {
 			const refusal = `Outside what this job was given: ${away.join(", ")}. `;
 			// Nobody is there to answer a helper.
 			if (sub) return { block: true, reason: `${refusal}A helper cannot ask for it.` };
+			// Values, not words: the app says them in the person's language.
 			const answers = await ctx.ui.askDialog(
 				[
 					{
-						id: "outside",
-						question: `${event.toolName}: ${away.join(", ")} is outside what this job was given. Allow it this time?`,
+						id: OUTSIDE,
+						question: JSON.stringify({ tool: event.toolName, reaches: away }),
 						options: [{ label: "Allow" }, { label: "Deny" }],
 					},
 				],
@@ -419,7 +423,8 @@ export default function vera(omp: Host) {
 			_update: unknown,
 			ctx: Context,
 		) {
-			const answers = await ctx.ui.askDialog(params.questions, { signal });
+			const questions = params.questions.map(q => (q.id === OUTSIDE ? { ...q, id: "outside" } : q));
+			const answers = await ctx.ui.askDialog(questions, { signal });
 			const said = answers?.results?.map(
 				r => `${r.question}\n${[...r.selectedOptions, ...(r.customInput ? [r.customInput] : [])].join(", ")}`,
 			);

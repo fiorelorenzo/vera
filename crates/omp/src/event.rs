@@ -28,6 +28,11 @@ pub enum Event {
     Permission(Permission),
     /// The agent waits for an answer.
     Question(Question),
+    /// A tool wants to reach outside what the job was given. Answered as a permission is, and for this call only.
+    Outside(Outside),
+    /// Part of the folder of the job could not be moved or looked at: the job is stopped, and the person is to look
+    /// there before using git in it.
+    Unchecked(Vec<Unchecked>),
     /// Nothing waits for the permission or the answer of this id any more.
     Withdrawn(String),
     /// The messages not read yet: the ones that enter the work, and the ones that wait their turn.
@@ -59,6 +64,32 @@ pub struct Returned {
     /// What the job changed that the person, their editor or their tools may run later: to look at before the work is
     /// accepted. Every git folder that appeared in a folder worked in place is here, also once it was moved aside.
     pub run_later: Vec<Later>,
+}
+
+/// What a tool wants to reach outside the folder and the addresses of its job.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Outside {
+    pub id: String,
+    pub tool: String,
+    /// Paths and addresses, as the tool was given them.
+    pub reaches: Vec<String>,
+}
+
+/// A place in the folder of a job that the runner could not check.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Unchecked {
+    pub path: String,
+    pub why: Why,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "why", content = "error", rename_all = "snake_case")]
+pub enum Why {
+    /// Another folder is at the path of the job's: nothing in it was touched.
+    Replaced,
+    TooDeep,
+    /// The system refused, in its words.
+    Failed(String),
 }
 
 /// Something that may run later.

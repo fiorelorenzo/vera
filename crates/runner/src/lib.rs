@@ -28,7 +28,7 @@
 //! - A job is given the name and the email of the person's global git settings, and nothing else of them.
 //!
 //! The tools of omp that read and write by themselves are inside the same wall. A `write` or `edit` of a file outside
-//! the folder is asked of the person also where writes are not.
+//! the folder is asked of the person also where writes are not ([`Event::Outside`], answered as a permission is).
 //!
 //! When a system cannot give this, [`Engine::missing`] says why, in a value an app can show. Then every command and every
 //! write of a job is asked first, and so is each path outside the folder and each web address a tool of omp would reach
@@ -49,11 +49,15 @@
 //! repository, whose history neither the job nor the person sees from it meanwhile). What appears anyway, a `.git` or
 //! a folder git would take for a repository, is moved out of git's sight after each command and write, its `HEAD`
 //! renamed, and listed in [`Returned::run_later`]; when the runner cannot move or look at something, the job stops and
-//! the person is told where. What was there is written down in the conversation, so it is compared also when omp or the
+//! the person is told where ([`Event::Unchecked`]); a folder too deep to look through is said before the job does
+//! anything. What was there is written down in the conversation, so it is compared also when omp or the
 //! runner died. What this does not hold:
 //! - A repository a job makes is usable until its command ends, and a command left running can make one that stays
 //!   until the next step.
-//! - A `.git` the person makes or clones there during a job is taken for the job's: renamed, with its `HEAD`, and listed.
+//! - A `.git` or a bare repository the person makes or clones there while the job's process lives, its idle minutes
+//!   included, is taken for the job's: renamed, with its `HEAD`, and listed. After the runner was stopped, only what
+//!   was made before the job was last known alive is renamed; what is newer, a process a Mac job left running
+//!   included, is listed and left as it is.
 //! - On Linux a `.git` file, or an included config, replaced from outside while the job runs can be written by it until
 //!   its next process: a changed included file is listed.
 //! - A hook or program the person's git settings name that is not there yet is listed when the job makes it, not
@@ -81,7 +85,7 @@ mod wall;
 pub use engine::{Config, Engine, Error, Happened, Job};
 pub use vera_omp::{
     Answer, Approval, Asked, Choice, Decision, Ending, Event, Helper, HelperState, Later, Note,
-    Paid, Permission, Question, Returned, Running, Step, Turn, Usage,
+    Outside, Paid, Permission, Question, Returned, Running, Step, Turn, Unchecked, Usage, Why,
 };
 #[cfg(target_os = "linux")]
 pub use wall::inside;

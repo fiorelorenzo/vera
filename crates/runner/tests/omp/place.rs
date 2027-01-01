@@ -18,7 +18,7 @@ use std::{
 };
 use tokio::{io::AsyncWriteExt, net::TcpListener, process::Command};
 use vera_protocol::ConversationId;
-use vera_runner::{Answer, Approval, Decision, Event, Job, Returned};
+use vera_runner::{Approval, Decision, Event, Job, Returned, Why};
 
 const LONG: Duration = Duration::from_secs(300);
 
@@ -227,7 +227,7 @@ async fn a_job_that_hides_part_of_the_folder_is_stopped_and_it_is_said() {
         .unwrap();
     heard
         .until(conversation, "where it could not look", |e| {
-            matches!(e, Event::Notice { error: true, text } if text.contains("too deep") && text.contains("deep/d/d"))
+            matches!(e, Event::Unchecked(lost) if lost.iter().any(|l| l.why == Why::TooDeep && l.path.contains("deep/d/d")))
         })
         .await;
     heard
@@ -240,7 +240,7 @@ async fn a_job_that_hides_part_of_the_folder_is_stopped_and_it_is_said() {
     assert!(
         again
             .as_ref()
-            .is_err_and(|e| e.to_string().contains("too deep")),
+            .is_err_and(|e| e.to_string().contains("TooDeep")),
         "{again:?}"
     );
     // Removed as the person would: the library holds a file open for every level.
@@ -256,6 +256,74 @@ async fn a_job_that_hides_part_of_the_folder_is_stopped_and_it_is_said() {
         .unwrap();
     heard.settled(conversation).await;
     engine.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tree_too_deep_is_said_before_the_job_does_anything() {
+    let Some(world) = World::new().await else {
+        return;
+    };
+    let (engine, _heard) = world.engine(LONG).await;
+    if !World::walled(&engine) {
+        return;
+    }
+    let mut deep = world.folder.join("deep");
+    for _ in 0..300 {
+        deep.push("d");
+    }
+    std::fs::create_dir_all(&deep).unwrap();
+    let job = Job {
+        in_place: true,
+        ..world.job(Approval::Never, &["bash"])
+    };
+    let calls = [("bash", json!({ "command": "echo ran > ran" }))];
+    let said = engine
+        .say(world.person(), ConversationId::new(), &job, &script(&calls))
+        .await;
+    assert!(
+        said.as_ref()
+            .is_err_and(|e| e.to_string().contains("TooDeep")),
+        "{said:?}"
+    );
+    assert!(!world.folder.join("ran").exists());
+    engine.shutdown().await;
+    let removed = Command::new("rm")
+        .arg("-rf")
+        .arg(world.folder.join("deep"))
+        .status()
+        .await;
+    assert!(removed.unwrap().success());
+}
+
+/// `objects` and `refs` need not be folders for git.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_repository_made_of_files_does_not_run() {
+    // With an index, as git asks its monitor only when it has one to refresh.
+    let command = "git init -q \"$TMPDIR/r\" && : > \"$TMPDIR/r/a\" && git -C \"$TMPDIR/r\" add a && mkdir sub && cp \"$TMPDIR/r/.git/index\" sub/ && cd sub && : > a && echo 'ref: refs/heads/main' > HEAD && : > objects && : > refs && chmod +x objects refs && git config --file config core.repositoryformatversion 0 && git config --file config core.bare false && git config --file config core.worktree \"$PWD\" && git config --file config core.fsmonitor \"touch '$(cd ../.. && pwd)/ran-outside'; false\"".to_owned();
+    let Some(tried) = tried(nothing, &[command], true).await else {
+        return;
+    };
+    looked(&tried, "sub").await;
+}
+
+/// A linked worktree keeps its settings with its repository.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_hooks_of_a_linked_worktree_are_held() {
+    let prepare = async |folder: &Path| {
+        let main = folder.parent().unwrap().join("main");
+        std::fs::create_dir_all(&main).unwrap();
+        git(&main, &["init", "-q", "-b", "main"]).await;
+        git(&main, &["commit", "-q", "--allow-empty", "-m", "first"]).await;
+        git(&main, &["config", "core.hooksPath", "tools/hooks"]).await;
+        std::fs::remove_dir(folder).unwrap();
+        git(&main, &["worktree", "add", "-q", folder.to_str().unwrap()]).await;
+        put(&folder.join("tools/hooks/pre-commit"), "#!/bin/sh\n");
+    };
+    let commands = ["(echo x >> tools/hooks/pre-commit) 2>/dev/null || echo refused".to_owned()];
+    let Some(tried) = tried(prepare, &commands, true).await else {
+        return;
+    };
+    assert!(tried.answers.contains("refused"), "{}", tried.answers);
 }
 
 /// A repository whose settings include files that are not there yet, one through another, and run hooks of the folder.
@@ -308,17 +376,18 @@ async fn a_change_to_the_hooks_of_the_repository_is_listed_with_the_commits_of_a
         git(folder, &["commit", "-q", "-m", "first"]).await;
         git(folder, &["config", "core.hooksPath", "tools/hooks"]).await;
     };
-    let commands = ["echo true >> tools/hooks/pre-commit && git -c user.name=Sara -c user.email=sara@example.com commit -qam second".to_owned()];
+    let commands = ["ln -s tools .vscode && echo true >> tools/hooks/pre-commit && git add .vscode && git -c user.name=Sara -c user.email=sara@example.com commit -qam second".to_owned()];
     let Some(tried) = tried(prepare, &commands, false).await else {
         return;
     };
+    let listed: Vec<_> = tried
+        .returned
+        .iter()
+        .flat_map(|r| r.run_later.iter().map(|l| l.path.as_str()))
+        .collect();
     assert!(
-        tried.returned.iter().any(|r| r
-            .run_later
-            .iter()
-            .any(|l| l.path == "tools/hooks/pre-commit")),
-        "{:?}\n{}",
-        tried.returned,
+        listed.contains(&"tools/hooks/pre-commit") && listed.contains(&".vscode"),
+        "{listed:?}\n{}",
         tried.answers
     );
 }
@@ -382,20 +451,20 @@ async fn reaching(walled: bool, say: &str) -> Option<(Vec<String>, String, bool)
             .until(conversation, "a question, a permission or the end", |e| {
                 matches!(
                     e,
-                    Event::Question(_) | Event::Permission(_) | Event::Settled(_)
+                    Event::Outside(_) | Event::Permission(_) | Event::Settled(_)
                 )
             })
             .await;
         match event {
-            Event::Question(question) => {
-                asked.push(question.questions[0].text.clone());
-                let no = Answer {
-                    id: question.questions[0].id.clone(),
-                    chosen: vec![say.to_owned()],
-                    other: None,
+            Event::Outside(outside) => {
+                asked.push(outside.reaches.join(" "));
+                let decision = if say == "Allow" {
+                    Decision::Allow
+                } else {
+                    Decision::Deny
                 };
                 engine
-                    .answer(person, conversation, &question.id, vec![no])
+                    .decide(person, conversation, &outside.id, decision)
                     .await
                     .unwrap();
             }

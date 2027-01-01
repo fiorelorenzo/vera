@@ -35,15 +35,7 @@ use tokio::{
     time::timeout,
 };
 use uuid::Uuid;
-use vera_omp::{Later, Returned};
-
-/// What the person is told when part of the folder of a job could not be moved or looked at.
-pub(crate) fn unchecked(lost: &[String]) -> String {
-    format!(
-        "Vera could not check all of the folder of this job. Look there before you use git in it: {}",
-        lost.join("; ")
-    )
-}
+use vera_omp::{Later, Returned, Unchecked};
 
 #[cfg(target_os = "linux")]
 pub use linux::inside;
@@ -177,6 +169,8 @@ pub(crate) struct Place {
     /// The folder the job works in as it is, when it does.
     watched: Mutex<Option<Folder>>,
     _held: Option<std::fs::File>,
+    /// What marks that the job is alive in its folder.
+    beat: Option<tokio::task::AbortHandle>,
     proxy: Proxy,
     made: Vec<PathBuf>,
 }
@@ -184,6 +178,19 @@ pub(crate) struct Place {
 /// Where the folder a job works in as it is, and what is still to be told of it, are kept in a conversation.
 const RECORD: &str = "in-place.json";
 const UNTOLD: &str = "untold.json";
+/// Written every few seconds while a job is in its folder: when it was last, if the runner is stopped meanwhile.
+const ALIVE: &str = "alive";
+const BEAT: Duration = Duration::from_secs(2);
+
+/// The last time the job of a folder left on record is known to have run, with the time between two marks of it.
+fn last_alive(conversation: &Path) -> Option<u64> {
+    let marked = std::fs::metadata(conversation.join(ALIVE))
+        .or_else(|_| std::fs::metadata(conversation.join(RECORD)))
+        .and_then(|m| m.modified())
+        .ok()?;
+    let since = marked.duration_since(std::time::UNIX_EPOCH).ok()?;
+    Some((since + BEAT + BEAT).as_secs())
+}
 
 fn read<T: serde::de::DeserializeOwned>(record: &Path) -> Option<T> {
     serde_json::from_slice(&std::fs::read(record).ok()?).ok()
@@ -218,8 +225,8 @@ fn take_untold(conversation: &Path) -> Vec<Later> {
 
 /// Compares a folder whose job's process is gone with what was in it, and leaves it. What could not be moved or looked
 /// at is given back, and the folder stays on record: it is compared again before a job goes on in it.
-fn leave(conversation: &Path, mut folder: Folder) -> Vec<String> {
-    let (later, look) = folder.compare();
+fn leave(conversation: &Path, mut folder: Folder, alive: Option<u64>) -> Vec<Unchecked> {
+    let (later, look) = folder.compare(alive);
     untold(conversation, later);
     folder.end();
     let record = conversation.join(RECORD);
@@ -234,9 +241,9 @@ fn leave(conversation: &Path, mut folder: Folder) -> Vec<String> {
 
 /// Compares the folder a conversation left behind, when the runner was stopped before it could: what appeared is moved
 /// aside, what changed is kept to be told.
-pub(crate) fn left_behind(conversation: &Path) -> (Vec<Later>, Vec<String>) {
+pub(crate) fn left_behind(conversation: &Path) -> (Vec<Later>, Vec<Unchecked>) {
     let lost = read::<Folder>(&conversation.join(RECORD))
-        .map(|folder| leave(conversation, folder))
+        .map(|folder| leave(conversation, folder, last_alive(conversation)))
         .unwrap_or_default();
     (take_untold(conversation), lost)
 }
@@ -291,23 +298,23 @@ impl Place {
 
     /// Moves aside the repositories that appeared in a folder worked in place, and gives what could not be: with any
     /// the job is not to go on.
-    pub(crate) fn sweep(&self) -> Vec<String> {
+    pub(crate) fn sweep(&self) -> Vec<Unchecked> {
         let watched = self.watched();
         // Without a wall nothing is moved: each command was allowed by the person.
         let Some(folder) = watched.as_ref().filter(|_| self.walled) else {
             return Vec::new();
         };
-        let look = folder.look(false);
+        let look = folder.look(false, None);
         untold(&self.conversation, look.moved);
         look.lost
     }
 
     /// What the job has done that the person has to know before taking it: the commits of a copy, brought into their
     /// repository, and what may run later which it changed. With it, what of the folder could not be looked at.
-    pub(crate) async fn returned(&self) -> Result<(Option<Returned>, Vec<String>), Error> {
+    pub(crate) async fn returned(&self) -> Result<(Option<Returned>, Vec<Unchecked>), Error> {
         let mut lost = Vec::new();
         if let Some(folder) = self.watched().as_mut() {
-            let (later, look) = folder.compare();
+            let (later, look) = folder.compare(None);
             untold(&self.conversation, later);
             write(&self.conversation.join(RECORD), folder)?;
             lost = look.lost;
@@ -406,11 +413,14 @@ impl Place {
     }
 
     /// Ends the proxy and what the place does to the folder of the job, once its processes are gone.
-    pub(crate) fn finish(&self) -> Vec<String> {
+    pub(crate) fn finish(&self) -> Vec<Unchecked> {
         self.proxy.stop();
+        if let Some(beat) = &self.beat {
+            beat.abort();
+        }
         let folder = self.watched().take();
         folder
-            .map(|folder| leave(&self.conversation, folder))
+            .map(|folder| leave(&self.conversation, folder, None))
             .unwrap_or_default()
     }
 }
@@ -695,9 +705,9 @@ impl Ground {
         link(&blobs, &home.join("agent/blobs"))?;
         // What a process that was not ended in order left in a folder it worked in.
         if let Some(left) = read::<Folder>(&conversation.join(RECORD)) {
-            let lost = leave(conversation, left);
+            let lost = leave(conversation, left, last_alive(conversation));
             if !lost.is_empty() {
-                return Err(wrong(unchecked(&lost)));
+                return Err(Error::Unchecked(lost));
             }
         }
 
@@ -796,6 +806,10 @@ impl Ground {
             ),
             None => {
                 let (mut there, look) = Folder::start(&works, walled);
+                // Said before the job does anything, not after its first command.
+                if walled && !look.lost.is_empty() {
+                    return Err(Error::Unchecked(look.lost));
+                }
                 there.watch(git::configured(&works, &look.gits, self.home.as_deref()).await);
                 if walled {
                     there.put_placeholder()?;
@@ -863,6 +877,17 @@ impl Ground {
                 routes,
             },
         );
+        let beat = watched.is_some().then(|| {
+            let mark = conversation.join(ALIVE);
+            let beating = tokio::spawn(async move {
+                loop {
+                    // One that cannot be written makes the job look older than it is: less is renamed, all is listed.
+                    let _ = std::fs::write(&mark, "alive");
+                    tokio::time::sleep(BEAT).await;
+                }
+            });
+            beating.abort_handle()
+        });
         let place = Place {
             home,
             work,
@@ -877,6 +902,7 @@ impl Ground {
             copy: copy.map(tokio::sync::Mutex::new),
             watched: Mutex::new(watched),
             _held: Some(held),
+            beat,
             proxy,
             made: made.keep(),
         };

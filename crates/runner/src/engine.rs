@@ -4,7 +4,7 @@
 
 use crate::{
     journal::Journal,
-    wall::{Ground, Missing, Place, Walls, left_behind, private, unchecked},
+    wall::{Ground, Missing, Place, Walls, left_behind, private},
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -22,7 +22,9 @@ use std::{
 };
 use tokio::sync::{Mutex as AsyncMutex, Notify, OwnedMutexGuard, mpsc};
 use uuid::Uuid;
-use vera_omp::{Answer, Approval, Decision, Event, Note, Returned, Running, Saved, Session, Setup};
+use vera_omp::{
+    Answer, Approval, Decision, Event, Note, Returned, Running, Saved, Session, Setup, Unchecked,
+};
 use vera_protocol::{AccountId, ConversationId};
 
 /// How many times in a row a lost turn is taken up again, so that one that brings omp down does not go round for ever.
@@ -87,6 +89,9 @@ pub enum Error {
     NotTheirs,
     #[error("the job cannot run so: {0}")]
     Wall(String),
+    /// Part of the folder of the job could not be moved or looked at: the person is to look there.
+    #[error("part of the folder of the job could not be checked: {0:?}")]
+    Unchecked(Vec<Unchecked>),
 }
 
 /// The sessions of one runner. A copy is the same engine.
@@ -228,7 +233,7 @@ impl Engine {
                     engine.tell(&conversation, Event::Returned(returned)).await;
                 }
                 if !lost.is_empty() {
-                    engine.tell(&conversation, notice(unchecked(&lost))).await;
+                    engine.tell(&conversation, Event::Unchecked(lost)).await;
                 }
             });
         }
@@ -710,7 +715,7 @@ impl Engine {
                         }
                         if !lost.is_empty() && !halted {
                             halted = true;
-                            unread.push_back(notice(unchecked(&lost)));
+                            unread.push_back(Event::Unchecked(lost));
                             tokio::spawn(self.clone().halt(conversation.clone(), number));
                         }
                         if matches!(event, Event::Closed(Some(_))) {
@@ -809,9 +814,9 @@ impl Engine {
             && !lost.is_empty()
         {
             // Whoever reads what happens may be waiting for the one who calls this.
-            let (engine, text) = (self.clone(), unchecked(&lost));
+            let engine = self.clone();
             let (person, id) = (conversation.person, conversation.id);
-            tokio::spawn(async move { engine.send(person, id, notice(text)).await });
+            tokio::spawn(async move { engine.send(person, id, Event::Unchecked(lost)).await });
         }
     }
 

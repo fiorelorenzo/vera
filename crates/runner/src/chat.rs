@@ -12,7 +12,7 @@ use tokio::sync::mpsc;
 use vera_protocol::{AccountId, ConversationId};
 use vera_runner::{
     Answer, Approval, Config, Decision, Ending, Engine, Event, HelperState, Job, Paid, Question,
-    Walls,
+    Walls, Why,
 };
 
 #[derive(clap::Args)]
@@ -278,6 +278,27 @@ fn show(event: Event, asked: &mut Asked) -> std::io::Result<()> {
             };
             writeln!(out, "? {}\n  :yes{always} or :no", permission.call)
         }
+        Event::Outside(outside) => {
+            asked.permission = Some(outside.id);
+            let reaches = outside.reaches.join(", ");
+            writeln!(
+                out,
+                "? {} wants to reach outside the job: {reaches}\n  :yes or :no",
+                outside.tool
+            )
+        }
+        Event::Unchecked(places) => places.iter().try_for_each(|place| {
+            let why = match &place.why {
+                Why::Replaced => "another folder is there, nothing in it was touched",
+                Why::TooDeep => "too deep to look through",
+                Why::Failed(error) => error,
+            };
+            writeln!(
+                out,
+                "! look here before you use git: {} ({why})",
+                place.path
+            )
+        }),
         Event::Question(question) => {
             for one in &question.questions {
                 writeln!(out, "? {}", one.text)?;
