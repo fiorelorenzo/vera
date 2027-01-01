@@ -96,10 +96,13 @@ impl Database {
             .bind(account.0)
             .execute(&self.gate)
             .await?;
-        if done.rows_affected() == 0 {
+        let computers = self.let_in_by(account, &[session.0]).await?;
+        // One already signed out still answers while a computer it let in is there: whoever asked and lost the reply
+        // has not been asked about it yet.
+        if done.rows_affected() == 0 && computers.is_empty() {
             return Ok(None);
         }
-        Ok(Some(self.let_in_by(account, &[session.0]).await?))
+        Ok(Some(computers))
     }
 
     /// Signs out every device of `account` but `keep`, the same way. Gives the computers they had let in that are

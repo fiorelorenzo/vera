@@ -3,37 +3,49 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use tauri::async_runtime::{JoinHandle, block_on, spawn};
 use tauri::ipc::{Channel, IpcResponse};
 use tauri::{AppHandle, State, Url};
 use tauri_plugin_opener::OpenerExt;
-use vera_device::{Change, Config, Connection, Device, Draft, Listing, Problem, copy_name};
+use vera_device::{Change, Connection, Draft, Gate, Listing, Problem, Settings, Using};
 use vera_protocol::{
-    Asked, ConversationId, LONGEST_MESSAGE, LONGEST_TITLE, MessageId, Reach, SpaceId,
+    Asked, ConversationId, DeviceKind, LONGEST_MESSAGE, LONGEST_TITLE, MessageId, Reach, SpaceId,
 };
 
-use crate::keychain;
+use crate::keychain::Keychain;
 
 pub struct Door {
-    /// Or why there is none.
-    device: Result<Device, Problem>,
+    /// Who is signed in, and their device.
+    pub(crate) gate: Arc<Gate>,
     watches: Mutex<HashMap<u32, JoinHandle<()>>>,
     next: AtomicU32,
 }
 
 impl Door {
     pub fn open(folder: PathBuf) -> Self {
+        let settings = Settings {
+            folder,
+            server: server(),
+            name: name(),
+            kind: if cfg!(mobile) {
+                DeviceKind::Phone
+            } else {
+                DeviceKind::Desktop
+            },
+            development: development(),
+        };
         Self {
-            device: connect(folder),
+            // The core starts its tasks on the runtime of the app.
+            gate: block_on(Gate::open(settings, Keychain)),
             watches: Mutex::default(),
             next: AtomicU32::new(0),
         }
     }
 
-    pub(crate) fn device(&self) -> Result<&Device, Problem> {
-        self.device.as_ref().map_err(|problem| *problem)
+    pub(crate) async fn device(&self) -> Result<Using, Problem> {
+        self.gate.device().await
     }
 
     fn watches(&self) -> MutexGuard<'_, HashMap<u32, JoinHandle<()>>> {
@@ -52,36 +64,39 @@ impl Door {
     }
 }
 
-/// Where the server is and who asks. Until sign-in exists only a development build can be told, by its environment.
+/// The server this build signs in to. A development build can be told another by its environment.
+fn server() -> Option<String> {
+    let told = cfg!(debug_assertions)
+        .then(|| std::env::var("VERA_SERVER").ok())
+        .flatten();
+    told.or_else(|| option_env!("VERA_SERVER").map(Into::into))
+}
+
+/// A development build can be given a session, made with `vera-server dev-session`, without signing in.
 fn development() -> Option<(String, String)> {
     if !cfg!(debug_assertions) {
         return None;
     }
-    Some((
-        std::env::var("VERA_SERVER").ok()?,
-        std::env::var("VERA_TOKEN").ok()?,
-    ))
+    Some((server()?, std::env::var("VERA_TOKEN").ok()?))
 }
 
-fn connect(folder: PathBuf) -> Result<Device, Problem> {
-    let (server, token) = development().ok_or(Problem::SignedOut)?;
-    // With no account to name yet, the token tells the copies apart. Only its hash reaches disk and keychain.
-    let key = keychain::key(&copy_name(&server, &token)).map_err(|error| {
-        tracing::error!(%error, "the keychain did not give the key");
-        Problem::Keychain
-    })?;
-    let config = Config {
-        folder,
-        server,
-        account: token.clone(),
-        token,
-        key,
-    };
-    // The core starts its tasks on the runtime of the app.
-    block_on(async { Device::open(config) }).map_err(|error| {
-        tracing::error!(%error, "the core of the device did not start");
-        Problem::from(&error)
-    })
+/// How the person's other devices call this one.
+fn name() -> String {
+    #[cfg(target_os = "ios")]
+    return "iPhone".into();
+    #[cfg(target_os = "android")]
+    return "Android".into();
+    #[cfg(desktop)]
+    {
+        let host = gethostname::gethostname().to_string_lossy().into_owned();
+        // macOS says "Name.local" or "Name.lan".
+        let short = host.split('.').next().unwrap_or_default().trim();
+        if short.is_empty() {
+            "Computer".into()
+        } else {
+            short.chars().take(60).collect()
+        }
+    }
 }
 
 /// Passes on what arrives until the page stops listening.
@@ -97,8 +112,11 @@ pub(crate) async fn forward<T: IpcResponse>(
 }
 
 #[tauri::command]
-pub fn watch_connection(door: State<'_, Door>, to: Channel<Connection>) -> Result<u32, Problem> {
-    let mut connection = door.device()?.connection();
+pub async fn watch_connection(
+    door: State<'_, Door>,
+    to: Channel<Connection>,
+) -> Result<u32, Problem> {
+    let mut connection = door.device().await?.connection();
     Ok(door.watch(async move {
         loop {
             let now = *connection.borrow_and_update();
@@ -110,18 +128,18 @@ pub fn watch_connection(door: State<'_, Door>, to: Channel<Connection>) -> Resul
 }
 
 #[tauri::command]
-pub fn watch_list(door: State<'_, Door>, to: Channel<Listing>) -> Result<u32, Problem> {
-    let list = door.device()?.list();
+pub async fn watch_list(door: State<'_, Door>, to: Channel<Listing>) -> Result<u32, Problem> {
+    let list = door.device().await?.list();
     Ok(door.watch(forward(list, to)))
 }
 
 #[tauri::command]
-pub fn watch_conversation(
+pub async fn watch_conversation(
     door: State<'_, Door>,
     conversation: ConversationId,
     to: Channel<Vec<Change>>,
 ) -> Result<u32, Problem> {
-    let changes = door.device()?.conversation(conversation);
+    let changes = door.device().await?.conversation(conversation);
     Ok(door.watch(forward(changes, to)))
 }
 
@@ -139,7 +157,7 @@ pub async fn start(
     title: String,
     reach: Reach,
 ) -> Result<ConversationId, Problem> {
-    let started = door.device()?.start(space, title, reach).await;
+    let started = door.device().await?.start(space, title, reach).await;
     started.map_err(|error| Problem::from(&error))
 }
 
@@ -150,19 +168,19 @@ pub async fn say(
     text: String,
     field: Option<ConversationId>,
 ) -> Result<MessageId, Problem> {
-    let said = door.device()?.say(conversation, text, field).await;
+    let said = door.device().await?.say(conversation, text, field).await;
     said.map_err(|error| Problem::from(&error))
 }
 
 #[tauri::command]
 pub async fn dismiss(door: State<'_, Door>, asked: Asked) -> Result<(), Problem> {
-    let done = door.device()?.dismiss(asked).await;
+    let done = door.device().await?.dismiss(asked).await;
     done.map_err(|error| Problem::from(&error))
 }
 
 #[tauri::command]
 pub async fn drafts(door: State<'_, Door>) -> Result<Vec<Draft>, Problem> {
-    let drafts = door.device()?.drafts().await;
+    let drafts = door.device().await?.drafts().await;
     drafts.map_err(|error| Problem::from(&error))
 }
 
@@ -172,7 +190,7 @@ pub async fn set_draft(
     conversation: Option<ConversationId>,
     text: String,
 ) -> Result<(), Problem> {
-    let kept = door.device()?.set_draft(conversation, text).await;
+    let kept = door.device().await?.set_draft(conversation, text).await;
     kept.map_err(|error| Problem::from(&error))
 }
 
@@ -214,17 +232,15 @@ pub fn open_link(app: AppHandle, address: String) -> Result<(), Problem> {
 }
 
 #[tauri::command]
-pub fn network_back(door: State<'_, Door>) {
-    if let Ok(device) = door.device() {
-        device.network_back();
-    }
+pub async fn network_back(door: State<'_, Door>) -> Result<(), Problem> {
+    door.device().await?.network_back();
+    Ok(())
 }
 
 #[tauri::command]
-pub fn in_view(door: State<'_, Door>, in_view: bool) {
-    if let Ok(device) = door.device() {
-        device.in_view(in_view);
-    }
+pub async fn in_view(door: State<'_, Door>, in_view: bool) -> Result<(), Problem> {
+    door.device().await?.in_view(in_view);
+    Ok(())
 }
 
 #[cfg(test)]

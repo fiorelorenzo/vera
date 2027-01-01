@@ -4,12 +4,15 @@
 //! Everything is written to the copy before the page hears of it, so that closing the app at any moment loses nothing
 //! that was on the screen.
 //!
-//! A copy belongs to one account on one server, and [`Config::account`] names it. Once sign-in exists that name is the
-//! account id and never the token: a token changes, and a copy named after it would be left behind with whatever still
-//! waited in it.
+//! A copy belongs to one account on one server, and [`Config::account`] names it: the account id and never the token,
+//! which changes, so that a copy named after it would be left behind with whatever still waited in it. [`Gate`] signs
+//! the person in and out and opens it.
 
+mod account;
 mod engine;
+mod gate;
 mod link;
+mod standing;
 mod store;
 mod view;
 
@@ -29,7 +32,10 @@ use engine::{Act, Command, Engine};
 use link::Server;
 use store::Store;
 
+pub use account::Failure;
+pub use gate::{Access, Gate, Note as AccessNote, Settings, Using, Vault};
 pub use link::{Dialing, Network, Stream, Tcp};
+pub use standing::{Standing, Todo, Unfinished};
 pub use store::Key;
 pub use view::{
     Change, Connection, Detail, Draft, Listed, Listing, Problem, RefusedAction, Returned, Team,
