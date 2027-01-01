@@ -1,6 +1,15 @@
-import type { Agent, Connection, ConversationId, Listed, Listing, SpaceId } from "@vera/client";
-import { Button, Face, List, plural, Row, useWords, words } from "@vera/ui";
-import { Fragment, type ReactNode, useState } from "react";
+import {
+	type Agent,
+	type Connection,
+	type ConversationId,
+	type Listed,
+	type Listing,
+	type SpaceId,
+	type Upkeep,
+	upkeep,
+} from "@vera/client";
+import { announce, Button, Face, List, Notice, plural, Row, useWords, words } from "@vera/ui";
+import { Fragment, type ReactNode, useEffect, useState } from "react";
 import { Asked } from "./Asked";
 import { FACE } from "./Jobs";
 import look from "./Today.module.css";
@@ -18,6 +27,8 @@ const all = words({
 		agent: "Agente",
 		unsent: "Non inviati",
 		show: "Mostra",
+		copyFailed: "La copia di oggi dei tuoi dati non è riuscita. Vera riprova da sola.",
+		diskLow: "Il disco di questo computer è quasi pieno: Vera può smettere di salvare. Libera spazio.",
 	},
 	en: {
 		requests: plural({ one: "One request for you", other: "{n} requests for you" }),
@@ -31,8 +42,26 @@ const all = words({
 		agent: "Agent",
 		unsent: "Not sent",
 		show: "Show",
+		copyFailed: "Today's copy of your data did not work. Vera tries again by itself.",
+		diskLow: "The disk of this computer is almost full: Vera may stop saving. Free some room.",
 	},
 });
+
+/** How often what is wrong with this computer is asked again. */
+const UPKEEP_MS = 60_000;
+
+/** What the program that keeps this computer's install running found wrong. Nothing on a phone. */
+function useUpkeep() {
+	const [wrong, setWrong] = useState<Upkeep>();
+	useEffect(() => {
+		// A phone has no such command.
+		const ask = () => void upkeep().then(setWrong, () => {});
+		ask();
+		const timer = window.setInterval(ask, UPKEEP_MS);
+		return () => window.clearInterval(timer);
+	}, []);
+	return wrong;
+}
 
 /**
  * What waits for the person, over every agent, then what stopped and what finished today. Only what the server knows:
@@ -58,6 +87,12 @@ export function Today({
 	first?: { requests: number; cards: ReactNode };
 }) {
 	const say = useWords(all);
+	const wrong = useUpkeep();
+	const wrongs = [wrong?.disk_low && say.diskLow, wrong?.copy_failed && say.copyFailed].filter(Boolean) as string[];
+	const said = wrongs.join(" ");
+	useEffect(() => {
+		if (said) announce(said);
+	}, [said]);
 	const mine = list.conversations.filter((talk) => talk.yours);
 	const asks = mine.filter((talk) => talk.stands === "asks");
 	// What ended and no device of the person has shown yet: once read, it leaves Today.
@@ -113,6 +148,11 @@ export function Today({
 		<div className={look.today}>
 			<div className={look.inside}>
 				<h2>{waiting ? say.requests(waiting) : say.none}</h2>
+				{wrongs.map((wrong) => (
+					<Notice key={wrong} tone="warning">
+						{wrong}
+					</Notice>
+				))}
 				{unsent && (
 					<p className={look.unsent}>
 						{say.unsent}

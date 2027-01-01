@@ -6,7 +6,7 @@ It is being built, and there are no releases yet. To use it for real work, [inst
 
 ## On one Mac
 
-Everything for one person on one Mac: the database, the server, the account service, the runner of the computer and the app, kept running by launchd agents of yours, on this machine only, with no Docker and no administrator password. It needs Xcode's command line tools (`xcode-select --install`), [Rust](https://rustup.rs), [Node.js](https://nodejs.org) 24 with [pnpm](https://pnpm.io), and about 10 GB free for the first build.
+Everything for one person on one Mac: the database, the server, the account service, the runner of the computer and the app, on this machine only, with no Docker and no administrator password. It needs Xcode's command line tools (`xcode-select --install`), [Rust](https://rustup.rs), [Node.js](https://nodejs.org) 24 with [pnpm](https://pnpm.io), and about 10 GB free for the first build.
 
 ```sh
 pnpm mac install
@@ -19,14 +19,14 @@ It needs Node 24, `pnpm`, `cargo` and the command line tools of Xcode, which it 
 |Command|What it does|
 |---|---|
 |`pnpm mac update`|Builds the sources as they are now (after a `git pull`), copies the data, and goes back to the version before if the new one does not start|
-|`pnpm mac status`|What runs, the free disk, the last copy|
+|`pnpm mac status`|What runs, the free disk, the last copy, and a copy that failed|
 |`pnpm mac logs`|Gathers the logs in one file, without words, keys or addresses of people|
 |`pnpm mac backup`, `pnpm mac restore <copy>`|The database is copied every day and the last seven are kept; these make one now and put one back|
-|`pnpm mac remove`|Takes it all away, services, keychain items and folders; asks whether to keep the conversations|
+|`pnpm mac remove`|Takes it all away, the background item, keychain items and folders; asks whether to keep the conversations|
 
 The programs are in `~/Applications/Vera` and the data in `~/Library/Application Support/Vera`; `~/Applications/Vera/vera` runs the same commands without the sources. The agents work in `~/Vera`, which is yours and is never removed.
 
-The app is built on your Mac and not downloaded, so macOS opens it without the warning for unsigned apps. After an update macOS may ask to let it use the keychain again: choose Always Allow. macOS also says that Vera added items that run in the background: they are these services. The copies of the database are on the same disk: Time Machine keeps them elsewhere too.
+The app is built on your Mac and not downloaded, so macOS opens it without the warning for unsigned apps. After an update macOS may ask to let it use the keychain again: choose Always Allow. macOS also says, once, that "Vera" can run in the background: that is the one item of it, a launchd agent of yours whose program is the app's own. It starts the database, the server, the account service, the computer's runner and the app, starts again what stops, copies the database every day and keeps the logs short; a copy that failed or a disk nearly full is said on Oggi in the app. The copies of the database are on the same disk: Time Machine keeps them elsewhere too.
 
 **A copy of the data folder opens everything.** The daily copies, the database, `secrets/secrets.json` and `secrets/master.keys` are all under `~/Library/Application Support/Vera`: whoever has one copy of that folder, a Time Machine one too, has the keys with what they lock, so keep it as you would keep the keys. A copy of the database alone does not open the secrets in it: to restore it on another Mac, `master.keys` is needed too. The server answers on `http://localhost`, where passkeys work without a domain; the passkey is saved for `localhost`.
 

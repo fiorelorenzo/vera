@@ -8,7 +8,7 @@ use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
 use tokio::sync::oneshot;
 use vera_device::{Connecting, Failure, Here, Runner};
-use vera_protocol::{FolderLook, LocalComputer};
+use vera_protocol::{FolderLook, LocalComputer, Upkeep};
 
 use crate::door::Door;
 
@@ -25,7 +25,23 @@ fn runner() -> Option<Runner> {
     Some(Runner {
         program: told.or_else(beside)?,
         data: crate::home().map(|home| home.join("runner")),
+        supervisor: supervisor(),
     })
+}
+
+/// The folder of the program that keeps an install of everything running, which the installer makes: see `services`.
+fn supervisor() -> Option<PathBuf> {
+    crate::home()
+        .map(|home| home.join("supervisor"))
+        .filter(|folder| folder.is_dir())
+}
+
+/// What that program found wrong. Nothing is wrong where there is none.
+#[tauri::command]
+pub async fn upkeep() -> Upkeep {
+    let said = supervisor().and_then(|folder| std::fs::read(folder.join(crate::UPKEEP)).ok());
+    said.and_then(|said| serde_json::from_slice(&said).ok())
+        .unwrap_or_default()
 }
 
 /// Nothing when no runner comes with this app, or it cannot say.

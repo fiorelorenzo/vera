@@ -432,6 +432,17 @@ pub struct Made {
     pub id: AgentId,
 }
 
+/// What the program that keeps an install of everything running on this computer found wrong, for Oggi.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(default)]
+#[ts(export)]
+pub struct Upkeep {
+    /// Today's copy of the database did not work.
+    pub copy_failed: bool,
+    /// The disk is nearly full.
+    pub disk_low: bool,
+}
+
 /// What `vera-runner join --app` says to the app that runs it, a JSON line for each step, on its output. What went
 /// wrong it says on its errors, in the person's language, and its exit code says which kind it was.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

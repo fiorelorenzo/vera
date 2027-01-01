@@ -1,7 +1,8 @@
 //! `Vera services`: the one program the system starts for an install of everything on one machine. It starts the
 //! database, the server, the account service, the computer's runner and the app, starts again what stops, copies the
-//! database once a day and keeps the logs short. The installer writes what it runs in a file only its person reads;
-//! no script and no other program of the product is known to the system.
+//! database once a day, watches the disk and keeps the logs short. The installer writes what it runs in a file only its
+//! person reads; no script and no other program of the product is known to the system. What is wrong it says in a file
+//! the app shows on Oggi: never with a notification of the system.
 
 use serde::Deserialize;
 use std::{
@@ -12,6 +13,9 @@ use std::{
     process::{Child, Command, ExitStatus, Stdio},
     time::{Duration, Instant, SystemTime},
 };
+use vera_protocol::Upkeep;
+
+use crate::UPKEEP;
 
 /// A service that stopped right after it started waits this long before the next start.
 const AGAIN_AFTER: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 10 });
@@ -20,12 +24,16 @@ const STOPS_WITHIN: Duration = Duration::from_secs(30);
 const TICK: Duration = Duration::from_millis(250);
 /// A log longer than this is moved aside, over the one moved before.
 const LONGEST_LOG: u64 = 10 * 1024 * 1024;
-/// How often the logs and the copy of the day are looked at.
+/// How often the logs, the disk and the copy of the day are looked at.
 const LOOK_EVERY: Duration = Duration::from_secs(60);
+/// Below this the disk is nearly full.
+const LOW_DISK: u64 = 2 << 30;
+/// In the control folder: what runs, and what is wrong.
+const RUNNING: &str = "state.json";
 
 #[derive(Debug, Deserialize)]
 struct Spec {
-    /// Where `state.json` says what runs.
+    /// Where `state.json` says what runs and `upkeep.json` what is wrong.
     control: PathBuf,
     /// In the order they start; they stop in the other.
     services: Vec<Wanted>,
@@ -60,7 +68,7 @@ struct Wanted {
     log: Option<PathBuf>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 struct Backup {
     dir: PathBuf,
     program: PathBuf,
@@ -194,18 +202,38 @@ fn appended(path: &Path) -> io::Result<File> {
 
 fn say(what: &str) {
     use io::Write;
+    let now = SystemTime::now();
+    let second = now
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs() % 86_400);
     // The system keeps what is said here; with nobody reading, there is nothing to do.
-    let _ = writeln!(io::stderr(), "{what}");
+    let _ = writeln!(
+        io::stderr(),
+        "{}T{:02}:{:02}:{:02}Z {what}",
+        date(now),
+        second / 3600,
+        second / 60 % 60,
+        second % 60
+    );
 }
 
 struct Services {
     control: PathBuf,
     services: Vec<Service>,
     backup: Option<Backup>,
-    copying: Option<(Child, PathBuf)>,
+    copying: Option<Copying>,
+    copy_failed: bool,
     logs: Vec<PathBuf>,
     look: Instant,
     told: String,
+    wrong: Upkeep,
+}
+
+/// A copy under way: written aside, and put in place when it is whole.
+struct Copying {
+    child: Child,
+    part: PathBuf,
+    file: PathBuf,
 }
 
 impl Services {
@@ -216,14 +244,29 @@ impl Services {
             .filter_map(|wanted| wanted.log.clone())
             .chain(spec.logs)
             .collect();
+        // What a supervisor that was killed left behind: the ids of processes that are gone, and half a copy.
+        for wanted in &spec.services {
+            if let Some(file) = &wanted.pid_file {
+                let _ = fs::remove_file(file);
+            }
+        }
+        if let Some(backup) = &spec.backup {
+            backup
+                .files(".part")
+                .iter()
+                .for_each(|part| drop(fs::remove_file(part)));
+        }
+        let _ = fs::remove_file(spec.control.join(UPKEEP));
         Self {
             control: spec.control,
             services: spec.services.into_iter().map(Service::new).collect(),
             backup: spec.backup,
             copying: None,
+            copy_failed: false,
             logs,
             look: Instant::now(),
             told: String::new(),
+            wrong: Upkeep::default(),
         }
     }
 
@@ -266,8 +309,22 @@ impl Services {
         if Instant::now() >= self.look {
             self.look = Instant::now() + LOOK_EVERY;
             self.logs.iter().for_each(|log| shorten(log));
+            self.wrong.disk_low = free(&self.control).is_some_and(|free| free < LOW_DISK);
+            self.warn();
         }
         self.tell();
+    }
+
+    /// Keeps in `upkeep.json` what is wrong, for the app.
+    fn warn(&self) {
+        let kept = serde_json::to_vec(&self.wrong).map_err(io::Error::other);
+        let part = self.control.join("upkeep.part");
+        let done = kept
+            .and_then(|bytes| fs::write(&part, bytes))
+            .and_then(|()| fs::rename(&part, self.control.join(UPKEEP)));
+        if let Err(error) = done {
+            say(&format!("what is wrong could not be written: {error}"));
+        }
     }
 
     /// Keeps in `state.json` what runs, for the installer's `status`.
@@ -279,7 +336,7 @@ impl Services {
             .collect();
         let told = serde_json::to_string(&running).unwrap_or_default();
         if told != self.told {
-            if let Err(error) = fs::write(self.control.join("state.json"), &told) {
+            if let Err(error) = fs::write(self.control.join(RUNNING), &told) {
                 say(&format!("what runs could not be written: {error}"));
             }
             self.told = told;
@@ -288,35 +345,44 @@ impl Services {
 
     /// The copy of the day, made while the rest goes on.
     fn copy(&mut self, served: bool) {
-        if let Some((child, part)) = &mut self.copying {
-            if let Ok(Some(status)) = child.try_wait() {
-                if let Some(backup) = &self.backup {
-                    backup.finish(part, status);
-                }
+        let Some(backup) = &self.backup else { return };
+        if let Some(copying) = &mut self.copying {
+            if let Ok(Some(status)) = copying.child.try_wait() {
+                self.copy_failed = !backup.finish(copying, status);
                 self.copying = None;
+                self.wrong.copy_failed = self.copy_failed;
+                self.warn();
             }
             return;
         }
-        let Some(backup) = &self.backup else { return };
-        if !served || Instant::now() < self.look || backup.today().exists() {
+        if Instant::now() < self.look {
             return;
         }
-        match backup.start() {
-            Ok(copying) => self.copying = Some(copying),
-            Err(error) => say(&format!("the copy of the database did not start: {error}")),
+        if backup.today().exists() {
+            // Made meanwhile by another, as before an update.
+            self.copy_failed = false;
+        } else if served {
+            match backup.start() {
+                Ok(copying) => self.copying = Some(copying),
+                Err(error) => {
+                    say(&format!("the copy of the database did not start: {error}"));
+                    self.copy_failed = true;
+                }
+            }
         }
+        self.wrong.copy_failed = self.copy_failed;
     }
 
     fn stop(mut self) {
-        if let Some((mut child, part)) = self.copying.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-            let _ = fs::remove_file(part);
+        if let Some(mut copying) = self.copying.take() {
+            let _ = copying.child.kill();
+            let _ = copying.child.wait();
+            let _ = fs::remove_file(copying.part);
         }
         for service in self.services.iter_mut().rev() {
             service.stop();
         }
-        let _ = fs::remove_file(self.control.join("state.json"));
+        let _ = fs::remove_file(self.control.join(RUNNING));
     }
 }
 
@@ -326,9 +392,27 @@ impl Backup {
             .join(format!("vera-{}.dump", date(SystemTime::now())))
     }
 
-    fn start(&self) -> io::Result<(Child, PathBuf)> {
+    /// The copies of the folder whose name ends so.
+    fn files(&self, end: &str) -> Vec<PathBuf> {
+        fs::read_dir(&self.dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| {
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                name.starts_with("vera-") && name.ends_with(end)
+            })
+            .collect()
+    }
+
+    fn start(&self) -> io::Result<Copying> {
         fs::create_dir_all(&self.dir)?;
-        let part = self.today().with_extension("dump.part");
+        let file = self.today();
+        // One of its own: the installer may copy while the supervisor does.
+        let mut part = file.clone().into_os_string();
+        part.push(format!(".{}.part", std::process::id()));
+        let part = PathBuf::from(part);
         let child = Command::new(&self.program)
             .args(&self.args)
             .arg("-f")
@@ -337,28 +421,17 @@ impl Backup {
             .envs(&self.env)
             .stdin(Stdio::null())
             .spawn()?;
-        Ok((child, part))
+        Ok(Copying { child, part, file })
     }
 
     /// Puts the copy in place and lets the oldest go, when it was made.
-    fn finish(&self, part: &Path, status: ExitStatus) -> bool {
-        let file = part.with_extension("");
-        if !status.success() || fs::rename(part, &file).is_err() {
-            let _ = fs::remove_file(part);
+    fn finish(&self, copying: &Copying, status: ExitStatus) -> bool {
+        if !status.success() || fs::rename(&copying.part, &copying.file).is_err() {
+            let _ = fs::remove_file(&copying.part);
             say("the copy of the database did not work");
             return false;
         }
-        let Ok(entries) = fs::read_dir(&self.dir) else {
-            return true;
-        };
-        let mut copies: Vec<PathBuf> = entries
-            .flatten()
-            .map(|entry| entry.path())
-            .filter(|path| {
-                let name = path.file_name().unwrap_or_default().to_string_lossy();
-                name.starts_with("vera-") && name.ends_with(".dump")
-            })
-            .collect();
+        let mut copies = self.files(".dump");
         // The names hold the dates, the newest last.
         copies.sort();
         for old in copies.iter().rev().skip(self.keep) {
@@ -388,6 +461,12 @@ fn date(at: SystemTime) -> String {
     };
     let year = year_of_era + era * 400 + u64::from(month <= 2);
     format!("{year:04}-{month:02}-{day:02}")
+}
+
+/// What is free for the person on the disk of `folder`.
+fn free(folder: &Path) -> Option<u64> {
+    let found = rustix::fs::statvfs(folder).ok()?;
+    Some(found.f_bavail.saturating_mul(found.f_frsize))
 }
 
 /// Moves a long log aside, over the one moved before. Whoever writes it goes on in the same file.
@@ -431,9 +510,9 @@ fn keep(spec: Spec) -> io::Result<()> {
 
 fn copy_now(backup: Option<&Backup>) -> io::Result<()> {
     let backup = backup.ok_or_else(|| io::Error::other("no copy is set up"))?;
-    let (mut child, part) = backup.start()?;
-    let status = child.wait()?;
-    match backup.finish(&part, status) {
+    let mut copying = backup.start()?;
+    let status = copying.child.wait()?;
+    match backup.finish(&copying, status) {
         true => Ok(()),
         false => Err(io::Error::other("the database could not be copied")),
     }
@@ -523,6 +602,64 @@ mod tests {
         fs::write(path("token"), "two").unwrap();
         run_for(&mut services, Duration::from_millis(1500));
         assert_eq!(runs("quitting"), 2);
+        services.stop();
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_copy_that_fails_is_said_until_one_works() {
+        let folder = std::env::temp_dir().join(format!("vera-services-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(folder.join("backups")).unwrap();
+        // The dump writes the file it is given after `-f`, which to `sh` is `$1`, and fails while `broken` is there.
+        let dump = format!(
+            "[ -e '{}' ] && exit 1; : > \"$1\"",
+            folder.join("broken").display()
+        );
+        let backup = Backup {
+            dir: folder.join("backups"),
+            program: "/bin/sh".into(),
+            args: vec!["-c".into(), dump],
+            database: "vera".into(),
+            env: BTreeMap::new(),
+            keep: 2,
+        };
+        let copies = |ended: &str| backup.files(ended).len();
+        fs::write(folder.join("broken"), "").unwrap();
+        for old in [
+            "vera-2000-01-01.dump",
+            "vera-2000-01-02.dump",
+            "vera-2000-01-01.dump.7.part",
+        ] {
+            fs::write(folder.join("backups").join(old), "").unwrap();
+        }
+        let mut services = Services::new(Spec {
+            control: folder.clone(),
+            services: Vec::new(),
+            backup: Some(backup.clone()),
+            logs: Vec::new(),
+        });
+        assert_eq!(copies(".part"), 0, "half a copy of before is gone");
+        let wrong = |services: &mut Services, wanted: bool| {
+            let until = Instant::now() + Duration::from_secs(10);
+            loop {
+                services.look = Instant::now();
+                services.tick();
+                std::thread::sleep(Duration::from_millis(20));
+                let said = fs::read(folder.join(UPKEEP)).unwrap_or_default();
+                let said: Upkeep = serde_json::from_slice(&said).unwrap_or_default();
+                if said.copy_failed == wanted && services.copying.is_none() {
+                    return;
+                }
+                assert!(Instant::now() < until, "copy_failed never was {wanted}");
+            }
+        };
+        wrong(&mut services, true);
+        assert_eq!(copies(".dump"), 2, "a failed copy takes nothing away");
+        assert_eq!(copies(".part"), 0);
+        fs::remove_file(folder.join("broken")).unwrap();
+        wrong(&mut services, false);
+        assert_eq!(copies(".dump"), 2, "the oldest went");
+        assert!(backup.today().exists());
         services.stop();
         fs::remove_dir_all(folder).unwrap();
     }

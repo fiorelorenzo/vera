@@ -340,6 +340,7 @@
 		},
 		/* This computer: `here` says whether it is connected, `null` where no runner comes with the app. */
 		computer_here: () => state.here ?? null,
+		upkeep: () => state.upkeep ?? { copy_failed: false, disk_low: false },
 		/* The computer the app runs on and what it shares; `pick` is what the system's picker finds, or why not. */
 		computer_local: () => state.local ?? null,
 		pick_folder: () => {

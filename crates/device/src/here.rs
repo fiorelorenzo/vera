@@ -33,6 +33,9 @@ pub struct Runner {
     pub program: PathBuf,
     /// Where it keeps its things. The system's folder for the data of programs unless given.
     pub data: Option<PathBuf>,
+    /// Where it speaks with the program that keeps an install of everything running, when one does: the runner then
+    /// makes no service of its own.
+    pub supervisor: Option<PathBuf>,
 }
 
 /// Whether the computer the app runs on works for the person.
@@ -142,6 +145,9 @@ impl Runner {
         command.args(words).stdin(Stdio::null());
         if let Some(data) = &self.data {
             command.arg("--data").arg(data);
+        }
+        if let Some(supervisor) = &self.supervisor {
+            command.env("VERA_SUPERVISOR", supervisor);
         }
         command
     }
