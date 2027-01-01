@@ -110,6 +110,11 @@
 	background: var(--surface-3);
 	color: var(--muted);
 }
+.message .stop,
+.message .stop:hover:not(:disabled) {
+	background: var(--surface-2);
+	color: var(--ink);
+}
 .message .talk,
 .message .talk:hover {
 	background: var(--ink);

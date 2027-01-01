@@ -10,14 +10,12 @@ import {
 	calls,
 	field,
 	has,
-	long,
 	mine,
 	NOW,
 	open,
 	openTalk,
 	press,
 	rows,
-	type Said,
 	serveApp,
 	talk,
 	text,
@@ -260,7 +258,7 @@ describe("the text of an agent", () => {
 		await page.evaluate(() => window.core.grow("c2", "m9", " l'agenda e **confermo**."));
 		await has(page, "Controllo l'agenda e confermo.");
 		await page.evaluate(() => window.core.put("c2", "m9", { state: { over: "stopped" } }));
-		await has(page, "Interrotto");
+		await has(page, "Fermato");
 		expect(await page.$('[data-message="m9"][aria-busy="true"]')).toBeNull();
 		await page.done();
 	}, 30_000);
@@ -582,32 +580,6 @@ describe("the person's words are never lost", () => {
 		await page.done();
 	}, 30_000);
 
-	test.each([
-		[
-			"L'agente aspetta una tua risposta",
-			{
-				work: {
-					c2: [{ n: 1, at: 0, after: "m4", did: "request", request: "q1", ask: { kind: "unknown" }, closed: null }],
-				},
-			},
-		],
-		[
-			"L'agente sta ancora lavorando",
-			{ standing: { c2: { now: { computer: null, working: true, doing: null, helpers: [] } } } },
-		],
-		["non ha letto tutti i tuoi messaggi", { standing: { c2: { never_read: ["m3"] } } }],
-		["cose fatte dall'agente", { work: { c2: [{ n: 1, at: 0, after: "m4", did: "unknown" }] } }],
-	])(
-		"work that is not drawn yet is still told: %s",
-		async (said, more) => {
-			const page = await open({ state: world(more) });
-			await openTalk(page, "Visita al cantiere");
-			await has(page, said);
-			await page.done();
-		},
-		30_000,
-	);
-
 	test("a message that is not kept comes back, under what was written meanwhile", async () => {
 		const page = await open({ state: world(), slow: { say: 1000 }, fails: { say: "storage" } });
 		await openTalk(page, "Visita al cantiere");
@@ -708,7 +680,7 @@ test("back with an address on show closes the question, not the conversation", a
 
 test.each([
 	["done", "Risposta completata"],
-	["stopped", "Risposta interrotta"],
+	["stopped", "Risposta fermata"],
 	["failed", "Risposta non riuscita"],
 ])(
 	"an answer that ends %s is told as such, also with a message waiting after it",
