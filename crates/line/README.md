@@ -41,7 +41,7 @@ vera-line answer <id> <request> --choose Friday   # a question: --choose, --writ
 vera-line read <id>                               # the last turn; --whole, or --since <number>
 vera-line stop <id>
 vera-line mode <id> yolo                          # auto, yolo, ask
-vera-line settings                                # what new conversations take; --mode, --model, --mark
+vera-line settings                                # what new conversations take; --mode, --mark
 vera-line sign-out
 ```
 
