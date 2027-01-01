@@ -412,3 +412,37 @@ async fn a_teams_words_spend_their_authors_plan_only_after_one_yes() {
     assert_eq!(kept, 0);
     world.end().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_list_that_fails_after_a_reconnection_gives_no_token_and_takes_none_away() {
+    let mut world = World::new().await;
+    let sara = world.person("Sara").await;
+    world.connect(&sara, "sara", "anthropic").await;
+    let db = &world.t.db;
+    let (id, secret) = db.add_computer(sara.account, "Portatile").await.unwrap();
+    let conversation = asked(&world, &sara, own(&world, &sara).await, id).await;
+    let computer = Computer::connect(&world, id, &secret).await;
+    let token = computer.new_token(conversation, None).await;
+    drop(computer);
+
+    // The account service is gone, so a new connection cannot learn which models there are.
+    world.service.stop();
+    let computer = Computer::connect(&world, id, &secret).await;
+    let unlisted = Notice::Account {
+        provider: "anthropic".into(),
+        fault: Fault::Unreachable,
+        other: false,
+    };
+    told(&world, &sara, &computer, conversation, unlisted).await;
+    computer.listen(Duration::from_millis(1500)).await;
+    assert!(
+        computer.token(conversation).is_none(),
+        "a token with no model"
+    );
+    assert!(
+        good(&world, &token).await,
+        "the turn under way lost its token"
+    );
+    assert_eq!(tokens(&world, id).await, 1);
+    world.end().await;
+}

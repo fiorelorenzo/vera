@@ -356,7 +356,15 @@ impl Conversation {
             || !self.progress.helpers.is_empty()
             || self.left
             || self.unlooked
-            || self.left_open()
+            || self.book.underway
+            || self.book.open.is_some()
+            || self
+                .book
+                .helpers
+                .values()
+                .any(|state| *state == HelperState::Working)
+            // A command left running that wakes nobody, such as a server, asks no model.
+            || self.book.behind.iter().any(|running| running.wakes)
     }
 
     fn waits_for_account(&self) -> bool {
@@ -1295,11 +1303,17 @@ impl Conversation {
                 }
             })
             .collect();
+        let woke = self.book.behind.iter().any(|one| one.wakes);
         if running != self.book.behind {
             self.book.behind.clone_from(&running);
             self.add(What::Behind { running });
         }
         self.look = (!self.book.behind.is_empty()).then(|| Instant::now() + LOOK_EVERY);
+        // What would wake the agent has ended: the turn it starts may not have said so yet.
+        if woke && !self.book.behind.iter().any(|one| one.wakes) {
+            self.unlooked = true;
+            self.look = Some(Instant::now() + Duration::from_millis(200));
+        }
     }
 
     async fn look_behind(&mut self) {
@@ -1309,7 +1323,11 @@ impl Conversation {
             // A process that is ending says so by itself.
             Err(error) => tracing::debug!("{}: {error}", self.id.0),
         }
-        self.unlooked = false;
+        // Busy until the engine is at rest: what ran behind may have ended with its turn still to begin.
+        self.unlooked = matches!(self.engine.is_idle(self.person, self.id).await, Ok(false));
+        if self.unlooked {
+            self.look = Some(Instant::now() + Duration::from_millis(500));
+        }
     }
 
     /// Says what became of the words the agent will not say anything about: the work they were in was stopped, or the
@@ -1747,6 +1765,44 @@ mod tests {
         assert!(one.gathering() && one.gathered + PIECES_EVERY > Instant::now());
         engine.shutdown().await;
         std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    fn running(wakes: bool) -> vera_protocol::Running {
+        vera_protocol::Running {
+            id: "a".into(),
+            kind: "bash".into(),
+            label: "pnpm dev".into(),
+            since: 0,
+            wakes,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_server_left_running_lets_the_token_go() {
+        let Some((mut one, folder, _)) = one(None).await else {
+            return;
+        };
+        one.book.behind.push(running(false));
+        assert!(!one.busy());
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_job_that_ends_behind_is_something_to_do_until_the_engine_is_at_rest() {
+        // The engine still has words to answer, as when the job's end has reached it and its turn has not begun.
+        for at_work in [true, false] {
+            let Some((mut one, folder, _)) = one(at_work.then(MessageId::new)).await else {
+                return;
+            };
+            one.book.behind.push(running(true));
+            // The look finds it gone.
+            one.behind(Vec::new());
+            assert!(one.busy(), "before the engine was asked");
+            one.look_behind().await;
+            assert_eq!(one.busy(), at_work);
+            assert_eq!(one.look.is_some(), at_work);
+            std::fs::remove_dir_all(folder).unwrap();
+        }
     }
 
     /// The server keeps a job's token while this holds, so everything that can have a model asked makes it so, from

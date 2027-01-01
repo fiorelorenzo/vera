@@ -473,6 +473,7 @@ impl Link {
             plan.providers.clear();
             plan.model = None;
             plan.pending = false;
+            plan.unlisted = false;
             plan.notice = Some(Notice::AskPlan { space });
         }
         // Still good, or gone for whatever reason.
@@ -480,8 +481,8 @@ impl Link {
             let (id, until) = job.token.filter(|(id, _)| look.tokens.contains(id))?;
             Some((job.given.token.clone()?, id, until))
         });
-        if plan.pending {
-            // What it had holds until the list comes.
+        if plan.pending || plan.unlisted {
+            // What it had holds until the list comes: no new token, and none taken away.
             if let (Some((token, id, until)), Some(before)) = (alive, before) {
                 job.given = before.given;
                 job.given.token = Some(token);
@@ -530,17 +531,17 @@ impl Link {
             }
             job.given.providers = plan.providers;
             job.given.model = plan.model;
-            if let Some(notice) = plan.notice {
-                let telling = Some((looked.turned, notice));
-                if job.told != telling {
-                    if let Some((_, notice)) = &telling {
-                        turn!(
-                            self,
-                            self.db.notice_once(person, conversation, notice.clone())
-                        )?;
-                    }
-                    job.told = telling;
+        }
+        if let Some(notice) = plan.notice {
+            let telling = Some((looked.turned, notice));
+            if job.told != telling {
+                if let Some((_, notice)) = &telling {
+                    turn!(
+                        self,
+                        self.db.notice_once(person, conversation, notice.clone())
+                    )?;
                 }
+                job.told = telling;
             }
         }
         let given = job.given.clone();

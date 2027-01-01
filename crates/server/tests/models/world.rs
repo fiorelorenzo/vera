@@ -109,6 +109,14 @@ impl Service {
     }
 }
 
+impl Service {
+    /// Ends the account service, as when it crashes.
+    pub fn stop(&mut self) {
+        drop(self.process.stdin.take());
+        let _ = self.process.wait();
+    }
+}
+
 impl Drop for Service {
     fn drop(&mut self) {
         // Closing its input ends it, and it takes its home with it.

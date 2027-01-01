@@ -22,6 +22,8 @@ pub struct Plan {
     pub notice: Option<Notice>,
     /// A model list is still being asked for: what the job has holds until it comes.
     pub pending: bool,
+    /// No model can be named because a list did not come: words wait, and what a turn under way has stays.
+    pub unlisted: bool,
 }
 
 /// The first model of each account, asked for apart from whoever waits for it: a provider that does not answer holds
@@ -176,6 +178,7 @@ impl Models {
             }),
         };
         // With no model to name, words wait as with no account.
+        let unlisted = model.is_none() && !pending && !usable.is_empty();
         if model.is_none() && !pending {
             providers.clear();
         }
@@ -184,6 +187,7 @@ impl Models {
             model,
             notice,
             pending,
+            unlisted,
         }
     }
 
