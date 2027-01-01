@@ -116,3 +116,8 @@
 	font: var(--text-caption);
 	color: var(--muted);
 }
+
+/* Only to disable what is in it. */
+.plain {
+	display: contents;
+}

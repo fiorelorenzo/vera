@@ -195,6 +195,7 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 			state: atWork(
 				[],
 				beside({ now: { computer: null, without: "none_yet", working: false, doing: null, helpers: [] } }),
+				{ computers: [] },
 			),
 		},
 		go: (page) => openTalk(page, "Catalogo di primavera"),

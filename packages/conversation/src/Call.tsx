@@ -161,7 +161,10 @@ function Fields({ of, say }: { of: [string, Part][]; say: Words }) {
 				return (
 					// biome-ignore lint/suspicious/noArrayIndexKey: two fields can have the same name
 					<div key={at}>
-						<dt className={look.name}>{name ? say[name] : field.replaceAll("_", " ")}</dt>
+						{/* An edit written as one text says its files and changes itself: a name over it says nothing. */}
+						{!(field === "input" && part.kind === "text" && patch(part.text)) && (
+							<dt className={look.name}>{name ? say[name] : field.replaceAll("_", " ")}</dt>
+						)}
 						<dd>
 							<Value part={part} field={field} say={say} />
 						</dd>
