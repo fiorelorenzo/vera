@@ -3,7 +3,10 @@ use sqlx::{AssertSqlSafe, ConnectOptions, types::Uuid};
 use vera_database::{
     CODES, Connect, Connected, DueMail, End, Error, Secret, SecretId, Times, Which,
 };
-use vera_protocol::{AccountId, DeviceKind, Refusal, Role};
+use vera_protocol::{
+    AccountId, ActionId, Character, Colour, ConversationId, DeviceKind, Figure, Look, Mode, Reach,
+    Refusal, Role,
+};
 use vera_vault::{Keyring, Kind, Owner};
 
 const KEY: &str = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
@@ -225,6 +228,26 @@ async fn while_held_what_was_there_is_neither_opened_nor_changed_nor_removed() {
     let (luca, _) = t.db.open_account("Luca", "luca@example.com").await.unwrap();
     let north = t.db.make_team(luca, "Studio Nord").await.unwrap();
     passkey(&t, luca, "old").await;
+    let talk = ConversationId::new();
+    let look = Look {
+        colour: Colour::Coral,
+        figure: Figure::Character(Character::Pebble),
+    };
+    let agent =
+        t.db.add_agent(luca, "Elia", Some(&look), None)
+            .await
+            .unwrap();
+    t.db.start_with(luca, talk, north, "Listino", Reach::Private, Some(agent))
+        .await
+        .unwrap();
+    let mode = async || {
+        let mut direct = t.place.connect().await.unwrap();
+        sqlx::query_scalar::<_, String>("select mode from conversation where id = $1")
+            .bind(talk.0)
+            .fetch_one(&mut direct)
+            .await
+            .unwrap()
+    };
     let own = add_secret(&t, &keys, luca, Owner::Person(luca)).await;
     let team = add_secret(&t, &keys, luca, Owner::Space(north)).await;
     let (_, token) =
@@ -281,6 +304,11 @@ async fn while_held_what_was_there_is_neither_opened_nor_changed_nor_removed() {
         t.db.open_session(luca, "Altro", DeviceKind::Desktop)
             .await
             .unwrap();
+    // Whoever came in may have loosened what an agent does unasked.
+    t.db.set_mode(luca, talk, ActionId::new(), Mode::Yolo, i64::MAX)
+        .await
+        .unwrap();
+    assert_eq!(mode().await, "yolo");
     let removed =
         t.db.signed_in_with_passkey(luca, b"old")
             .await
@@ -294,6 +322,7 @@ async fn while_held_what_was_there_is_neither_opened_nor_changed_nor_removed() {
     assert!(t.db.passkey(luca, b"new").await.unwrap().is_none());
     assert!(t.db.passkey(luca, b"old").await.unwrap().is_some());
     assert_eq!(t.db.standing(luca).await.unwrap().held_until, None);
+    assert_eq!(mode().await, "auto");
     t.db.use_secret(&keys, luca, own).await.unwrap();
     t.end().await;
 }

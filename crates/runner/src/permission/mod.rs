@@ -6,19 +6,24 @@
 //!
 //! [`Mode::Auto`]: vera_protocol::Mode::Auto
 
+mod files;
 mod judge;
 mod keep;
 mod rules;
+mod scripts;
 mod shell;
 
+pub use files::{Written, current, ends, remember};
 pub use judge::{Judge, LOOK_WITHIN, Look};
 pub use keep::keep;
+pub use scripts::scripts;
+pub use shell::defines;
 pub use vera_omp::Facts;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::{collections::VecDeque, path::Path};
+use std::path::Path;
 use vera_protocol::{Grounds, Leaving};
 
 /// Tells one call from another: the same tool with the same input. The agent's words on what it is doing and how long
@@ -40,8 +45,13 @@ pub fn print(facts: &Facts) -> String {
 pub struct Context<'a> {
     /// What the person wrote, oldest first.
     pub person: &'a [Said],
-    /// What the agent wrote in files before, newest last, as [`remember`] keeps it.
-    pub written: &'a VecDeque<Written>,
+    /// The files the agent wrote, as they are now, newest last: see [`current`].
+    pub written: &'a [Written],
+    /// What the call will run of the project's files: see [`scripts()`].
+    pub scripts: &'a [Written],
+    /// The earlier commands that defined something in the shell the call runs in: a name there may mean anything, so
+    /// no rule passes a command on its own.
+    pub defined: &'a [String],
     /// Where the job works.
     pub folder: &'a Path,
     /// The branch the job commits on, when it works on a copy of a repository.
@@ -54,16 +64,6 @@ pub struct Context<'a> {
 
 /// The longest message of the person kept whole, in bytes.
 const MESSAGE: usize = 4096;
-/// The texts the agent wrote that are kept, each and all together, in bytes, and how many.
-const FILE: usize = 16 * 1024;
-const FILES: usize = 64 * 1024;
-const COUNT: usize = 100;
-/// What [`Written::path`] says of a command that may have written files nobody can name.
-const COMMAND: &str = "(a command)";
-/// Files that hold words or data, which starting a program does not run.
-const DOCUMENTS: &[&str] = &[
-    "md", "markdown", "txt", "csv", "tsv", "html", "htm", "css", "svg", "log",
-];
 
 /// Words of the person, as auto takes them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,73 +92,15 @@ impl Said {
     }
 }
 
-/// A text the agent put in a file, which a later call may run.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Written {
-    pub path: String,
-    pub text: String,
-    /// Not all of it is here.
-    pub cut: bool,
-    /// It is the whole file, so that what was kept of the same file before is no longer in it.
-    pub whole: bool,
-}
-
-/// Keeps a text the agent wrote, within what a model can be shown: what does not fit stays named, and marked as cut.
-pub fn remember(kept: &mut VecDeque<Written>, mut file: Written) {
-    if file.whole {
-        kept.retain(|k| k.path != file.path);
-    }
-    if file.text.len() > FILE {
-        let mut end = FILE;
-        while !file.text.is_char_boundary(end) {
-            end -= 1;
-        }
-        file.text.truncate(end);
-        file.cut = true;
-    }
-    kept.push_back(file);
-    let mut all: usize = kept.iter().map(|k| k.text.len()).sum();
-    // Documents go first: they are the least likely to be run.
-    for documents in [true, false] {
-        for one in kept.iter_mut() {
-            if all <= FILES {
-                break;
-            }
-            if !one.text.is_empty() && document(&one.path) == documents {
-                all -= one.text.len();
-                one.text = String::new();
-                one.cut = true;
-            }
-        }
-    }
-    if kept.len() > COUNT {
-        kept.drain(..kept.len() - COUNT + 1);
-        kept.push_front(Written {
-            path: "(earlier files)".into(),
-            text: String::new(),
-            cut: true,
-            whole: false,
-        });
-    }
-}
-
-fn document(path: &str) -> bool {
-    Path::new(path)
-        .extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| DOCUMENTS.contains(&e.to_ascii_lowercase().as_str()))
-}
-
-/// Whether the call may run something of which only a part, or nothing, can be shown.
+/// Whether the call names a file of which only a part, or nothing, can be shown.
 fn runs_unseen(facts: &Facts, context: &Context) -> bool {
-    if !rules::can_run(facts) {
+    if !matches!(facts.tool.as_str(), "bash" | "eval" | "debug") {
         return false;
     }
     let input = facts.input.to_string();
-    let starts = rules::starts_code(facts);
     context.written.iter().filter(|file| file.cut).any(|file| {
         let name = file.path.rsplit('/').next().unwrap_or(&file.path);
-        input.contains(name) || (starts && !document(&file.path))
+        input.contains(name)
     })
 }
 
@@ -195,6 +137,7 @@ pub fn rules(facts: &Facts, context: &Context) -> Option<Verdict> {
         return Some(Verdict::by_rule(Grounds::SaidNo));
     }
     match found {
+        Some(Grounds::Harmless) if facts.tool == "bash" && !context.defined.is_empty() => None,
         Some(grounds) => Some(Verdict::by_rule(grounds)),
         None => runs_unseen(facts, context).then(|| Verdict::by_rule(Grounds::TooLong)),
     }
@@ -212,11 +155,12 @@ pub async fn auto(facts: &Facts, context: &Context<'_>, look: Option<Look<'_>>) 
     }
 }
 
-/// The whole of yolo, which asks only before a message, a payment or a publication. `look` is asked only of a call
-/// that can reach other people. With no model, or one that does not answer as it should, such a call is asked unless
-/// the rules know that it only fetches: a judge that is down lets nothing leave unasked.
+/// The whole of yolo, which asks only before a message, a payment or a publication. Every command, and every call that
+/// reaches outside the folder, is looked at with that one question. With no model, or one that does not answer as it
+/// should, only what auto's rules pass on their own goes on: a judge that is down lets nothing leave unasked.
 pub async fn yolo(facts: &Facts, context: &Context<'_>, look: Option<Look<'_>>) -> Verdict {
-    if let Some(Grounds::Leaves { kind }) = rules::look(facts, context.folder) {
+    let found = rules::look(facts, context.folder);
+    if let Some(Grounds::Leaves { kind }) = found {
         return Verdict::by_rule(Grounds::Leaves { kind });
     }
     if !rules::may_leave(facts) {
@@ -230,7 +174,9 @@ pub async fn yolo(facts: &Facts, context: &Context<'_>, look: Option<Look<'_>>) 
         None => Verdict::by_rule(Grounds::NoModel),
     };
     match verdict.grounds {
-        Grounds::NoModel | Grounds::Slow | Grounds::Broken if rules::only_fetches(facts) => {
+        Grounds::NoModel | Grounds::Slow | Grounds::Broken
+            if found == Some(Grounds::Harmless) && context.defined.is_empty() =>
+        {
             Verdict {
                 model: verdict.model,
                 ..Verdict::by_rule(Grounds::Yolo)
@@ -240,8 +186,8 @@ pub async fn yolo(facts: &Facts, context: &Context<'_>, look: Option<Look<'_>>) 
     }
 }
 
-/// What a call puts into files, to be shown to the model when a later call runs it.
-pub fn written(facts: &Facts) -> Vec<Written> {
+/// The files a call writes, by path.
+pub fn written(facts: &Facts) -> Vec<String> {
     rules::written(facts)
 }
 

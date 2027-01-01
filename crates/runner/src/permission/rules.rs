@@ -1,6 +1,6 @@
 //! The rules in code on tools: what passes in the folder of the job, and what is known of a command.
 
-use super::{COMMAND, Facts, Written, shell};
+use super::{Facts, shell};
 use serde_json::Value;
 use std::path::Path;
 use vera_protocol::Grounds;
@@ -9,27 +9,18 @@ use vera_protocol::Grounds;
 const READING: &[&str] = &["read", "glob", "grep", "ast_grep", "find"];
 /// Tools that change files.
 const EDITING: &[&str] = &["edit", "write", "ast_edit"];
-/// Whether a call can reach other people: in yolo only these are looked at. Files stay in the folder of the job, and
-/// what is only read or searched sends nothing.
+/// Whether a call can reach other people: in yolo these are looked at. A command can, and so can anything that names a
+/// place outside the folder, code, and a connector; reading, searching and editing the folder cannot.
 pub(super) fn may_leave(facts: &Facts) -> bool {
     let tool = facts.tool.as_str();
-    if tool == "bash" {
-        return facts.input["command"]
-            .as_str()
-            .is_none_or(|line| !shell::stays(line));
-    }
-    // Any other tool is code or a connector.
-    !(READING.contains(&tool)
-        || EDITING.contains(&tool)
-        || matches!(
-            tool,
-            "web_search" | "task" | "ask" | "wait" | "resolve" | "reject"
-        ))
-}
-
-/// Whether a command that can reach others is known only to bring things in.
-pub(super) fn only_fetches(facts: &Facts) -> bool {
-    facts.tool == "bash" && facts.input["command"].as_str().is_some_and(shell::fetches)
+    tool == "bash"
+        || !facts.outside.is_empty()
+        || !(READING.contains(&tool)
+            || EDITING.contains(&tool)
+            || matches!(
+                tool,
+                "web_search" | "task" | "ask" | "wait" | "resolve" | "reject"
+            ))
 }
 
 /// Whether what a reading tool is given may open a file of keys: any part of it, where its links lead, or a pattern
@@ -43,13 +34,6 @@ fn keys(path: &str, folder: &Path) -> bool {
                 .is_ok_and(|real| real.to_str().is_some_and(shell::secret))
     })
 }
-
-/// Commands that run code of the folder or of their arguments: what the job wrote before is shown with them.
-const RUNNERS: &[&str] = &[
-    "bash", "sh", "zsh", "python", "python3", "node", "bun", "deno", "ruby", "perl", "php", "npm",
-    "pnpm", "yarn", "npx", "bunx", "make", "just", "cargo", "go", "gradle", "mvn", "pytest",
-    "jest", "vitest", "tsx", "ts-node", "source", ".",
-];
 
 /// Folder or harmless pass, leaves is asked, nothing is for a model to say.
 pub(super) fn look(facts: &Facts, folder: &Path) -> Option<Grounds> {
@@ -107,53 +91,20 @@ fn sensitive(path: &str) -> bool {
         .any(|part| part.as_os_str().eq_ignore_ascii_case(".git"))
 }
 
-/// The files a call writes, with what it writes in them.
-pub(super) fn written(facts: &Facts) -> Vec<Written> {
-    let text = |name: &str| facts.input[name].as_str().map(str::to_owned);
-    let one = |path, text, whole| {
-        vec![Written {
-            path,
-            text,
-            cut: false,
-            whole,
-        }]
-    };
+/// The files a call writes, as far as its input names them.
+pub(super) fn written(facts: &Facts) -> Vec<String> {
     match facts.tool.as_str() {
-        "write" => text("path").map_or_else(Vec::new, |path| {
-            one(path, text("content").unwrap_or_default(), true)
-        }),
-        "edit" => {
-            let path = facts.writes.first().cloned().or_else(|| text("path"));
-            path.map_or_else(Vec::new, |path| one(path, facts.input.to_string(), false))
-        }
-        "bash" => text("command")
-            .filter(|command| leaves_files(command))
-            .map_or_else(Vec::new, |command| one(COMMAND.into(), command, false)),
+        tool if EDITING.contains(&tool) => match facts.writes.as_slice() {
+            [] => facts.input["path"]
+                .as_str()
+                .map(str::to_owned)
+                .into_iter()
+                .collect(),
+            writes => writes.to_vec(),
+        },
+        "bash" => facts.input["command"]
+            .as_str()
+            .map_or_else(Vec::new, shell::targets),
         _ => Vec::new(),
     }
-}
-
-/// Whether a command may leave a file that a later one runs.
-fn leaves_files(line: &str) -> bool {
-    line.contains(['>', '<'])
-        || line.split_whitespace().any(|word| {
-            matches!(word, "tee" | "wget" | "-o" | "-O" | "--output") || word.ends_with("/tee")
-        })
-}
-
-/// Whether a call can run what files hold, whichever they are.
-pub(super) fn can_run(facts: &Facts) -> bool {
-    matches!(facts.tool.as_str(), "bash" | "eval" | "debug")
-}
-
-/// Whether a call starts something that runs code by its name: what it runs may be any file the agent wrote.
-pub(super) fn starts_code(facts: &Facts) -> bool {
-    facts.input["command"].as_str().is_none_or(|command| {
-        command
-            .split([' ', ';', '&', '|', '\n', '(', ')'])
-            .any(|word| {
-                let name = word.rsplit('/').next().unwrap_or(word);
-                RUNNERS.contains(&name) || word.starts_with("./")
-            })
-    })
 }

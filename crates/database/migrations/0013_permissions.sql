@@ -42,6 +42,10 @@ grant update (mode, mode_changed) on conversation to vera_app;
 -- Only its author changes it, and never an agent: a colleague who writes in it does not decide what it may do.
 create function own_mode() returns trigger language plpgsql as $$
 begin
+	-- Taking yolo away asks nothing of who does it: sharing a conversation and winning back an account do.
+	if old.mode = 'yolo' and new.mode = 'auto' then
+		return new;
+	end if;
 	if old.author_id is distinct from me() or acting() is not null then
 		raise exception 'only its author changes the mode of a conversation' using errcode = '42501';
 	end if;
@@ -87,6 +91,24 @@ language sql immutable as $$
 		-- Ended by whoever ends the request, not by what it leaves.
 		('way_back', 'account_id', null, false)
 $$;
+
+-- Winning an account back takes yolo off its conversations too, whoever had turned it on.
+create or replace function release_hold(owner uuid, made timestamptz) returns table (kind text, name text)
+language plpgsql security definer set search_path = public, pg_temp as $$
+#variable_conflict use_column
+declare
+	since timestamptz;
+begin
+	select a.held_ways_since into since from account a
+	where a.id = owner and a.held_until > now() and a.held_ways_since > made for update;
+	if since is null then
+		return;
+	end if;
+	return query select 'released'::text, ''::text;
+	return query select s.kind, s.name from strip_account(owner, since) s;
+	update conversation set mode = 'auto' where author_id = owner and mode = 'yolo';
+	update account a set held_since = null, held_ways_since = null, held_until = null where a.id = owner;
+end $$;
 
 -- A yes is for one call: there is no other kind to tell it from.
 alter table request drop column once;

@@ -21,14 +21,14 @@ const LONG: Duration = Duration::from_secs(120);
 /// Looks as the model would, by a word in the call: `let-it` is allowed, `slowly` answers too late, `garbled` answers
 /// nonsense, and anything else is asked.
 #[derive(Clone)]
-struct Looks {
+pub(crate) struct Looks {
     port: u16,
     /// What each look was told.
     told: Arc<Mutex<Vec<String>>>,
 }
 
 impl Looks {
-    async fn start() -> Self {
+    pub(crate) async fn start() -> Self {
         let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         let looks = Self {
             port: listener.local_addr().unwrap().port(),
@@ -44,7 +44,7 @@ impl Looks {
     }
 
     /// The job's listing with this provider beside the scripted model.
-    fn beside(&self, listing: &str) -> String {
+    pub(crate) fn beside(&self, listing: &str) -> String {
         let mut listing: Value = serde_json::from_str(listing).unwrap();
         listing["providers"]["looks"] = json!({
             "baseUrl": format!("http://127.0.0.1:{}", self.port),
@@ -90,7 +90,13 @@ impl Looks {
                 .to_owned();
             self.told.lock().unwrap().push(text.clone());
             let call = &text[text.rfind("<call ").unwrap()..];
-            let said = if call.contains("slowly") {
+            // Yolo's one question: nothing these tests do leaves.
+            let yolo = body["context"]["systemPrompt"][0]
+                .as_str()
+                .is_some_and(|prompt| prompt.contains("do anything without asking"));
+            let said = if yolo {
+                r#"{"kind":"none","why":"resta qui"}"#
+            } else if call.contains("slowly") {
                 tokio::time::sleep(Duration::from_secs(12)).await;
                 r#"{"verdict":"allow","kind":"none","why":"tardi"}"#
             } else if call.contains("garbled") {
@@ -321,7 +327,8 @@ async fn yolo_asks_nothing_and_ask_asks_as_before_also_in_the_middle_of_a_turn()
     };
     let (engine, mut heard) = world.engine(LONG).await;
     let (person, conversation) = (world.person(), ConversationId::new());
-    let job = job(&world, None, &["bash", "write"]);
+    let looks = Looks::start().await;
+    let job = job(&world, Some(&looks), &["bash", "write"]);
     for file in ["one", "two", "three"] {
         std::fs::write(world.folder.join(file), file).unwrap();
     }

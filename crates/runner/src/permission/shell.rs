@@ -17,196 +17,111 @@ pub(super) enum Command {
 #[derive(Debug, Default)]
 struct Simple {
     words: Vec<String>,
+    /// Names of the variables set before the words.
+    assigned: Vec<String>,
+    /// Files redirected into.
+    targets: Vec<String>,
+    /// `()` follows the words: a function is defined.
+    function: bool,
 }
 
-/// Programs that reach nobody: they only work on files of this computer.
-const LOCAL: &[&str] = &[
-    "ls",
-    "cat",
-    "head",
-    "tail",
-    "wc",
-    "pwd",
-    "cd",
-    "echo",
-    "printf",
-    "true",
-    "false",
-    "test",
-    "[",
-    "rm",
-    "mv",
-    "cp",
-    "mkdir",
-    "rmdir",
-    "touch",
-    "chmod",
-    "grep",
-    "egrep",
-    "fgrep",
-    "rg",
-    "find",
-    "sed",
-    "sort",
-    "uniq",
-    "cut",
-    "tr",
-    "diff",
-    "cmp",
-    "stat",
-    "file",
-    "du",
-    "df",
-    "basename",
-    "dirname",
-    "realpath",
-    "date",
-    "sleep",
-    "which",
-    "tar",
-    "zip",
-    "unzip",
-    "gzip",
-    "gunzip",
-    "jq",
-    "column",
-    "nl",
-    "tac",
-    "comm",
-    "paste",
-    "join",
-    "sha256sum",
-    "shasum",
-    "md5",
-    "md5sum",
-    "tree",
-];
-/// The same among the commands of git.
-const LOCAL_GIT: &[&str] = &[
-    "add",
-    "commit",
-    "status",
-    "log",
-    "diff",
-    "show",
-    "checkout",
-    "switch",
-    "branch",
-    "merge",
-    "rebase",
-    "stash",
-    "reset",
-    "restore",
-    "rm",
-    "mv",
-    "init",
-    "tag",
-    "rev-parse",
-    "ls-files",
-    "blame",
-    "clean",
-    "apply",
-    "cherry-pick",
-    "revert",
+/// What changes what a later command of the same shell means.
+const DEFINERS: &[&str] = &[
+    "alias",
+    "export",
+    "source",
+    ".",
+    "eval",
+    "declare",
+    "typeset",
+    "readonly",
+    "unset",
+    "shopt",
+    "enable",
+    "hash",
+    "read",
+    "mapfile",
+    "readarray",
+    "trap",
+    "function",
 ];
 
-/// Whether every command of a line only works on this computer. Said of nothing it is not sure of: an address, a
-/// device of the network, a command given to `find`, or a program it does not know.
-pub(super) fn stays(line: &str) -> bool {
-    !line.contains("://") && every(line, local)
-}
-
-/// Whether every command of a line either stays on this computer or only brings things in: a fetch or a pull of a
-/// remote the repository already has, packages by name from their public registry, a page that is read.
-pub(super) fn fetches(line: &str) -> bool {
-    every(line, |words| {
-        (local(words) && !words.iter().any(|w| w.contains("://"))) || brings(words)
+/// Whether a line may define something that stays in the shell: a function, an alias, a variable of the environment, a
+/// sourced file. Roughly read, and saying yes in doubt costs only a look.
+pub fn defines(line: &str) -> bool {
+    parse(&without_heredocs(line)).is_none_or(|parts| {
+        parts.iter().any(|part| {
+            let mut words = part.words.iter().map(String::as_str);
+            part.function
+                || (part.words.is_empty()
+                    && part.assigned.iter().any(|name| {
+                        !name.bytes().any(|b| b.is_ascii_lowercase()) || name == "path"
+                    }))
+                || match words.next() {
+                    Some("set") => {
+                        words.any(|w| w == "allexport" || (w.starts_with('-') && w.contains('a')))
+                    }
+                    Some("printf") => words.any(|w| w == "-v"),
+                    Some(first) => DEFINERS.contains(&first),
+                    None => false,
+                }
+        })
     })
 }
 
-fn every(line: &str, fine: impl Fn(&[String]) -> bool) -> bool {
-    !line.contains("/dev/tcp")
-        && !line.contains("/dev/udp")
-        && parse(line).is_some_and(|parts| parts.iter().all(|part| fine(&part.words)))
-}
-
-fn local(words: &[String]) -> bool {
-    let mut words = words.iter().map(String::as_str);
-    match words.next() {
-        None => true,
-        Some("git") => words.next().is_some_and(|sub| LOCAL_GIT.contains(&sub)),
-        Some("find") => words.all(|word| !word.starts_with("-exec") && !word.starts_with("-ok")),
-        Some(program) => LOCAL.contains(&program),
-    }
-}
-
-fn brings(words: &[String]) -> bool {
-    let words: Vec<&str> = words.iter().map(String::as_str).collect();
-    // A name, with its scope and version: no address, path or variable, which would say where from.
-    let name = |w: &str| {
-        !w.starts_with(['.', '/', '-'])
-            && w.matches('/').count() == usize::from(w.starts_with('@'))
-            && w.chars()
-                .all(|c| c.is_ascii_alphanumeric() || "-_./@^~=*[],".contains(c))
-    };
-    let only = |args: &[&str], flags: &[&str]| args.iter().all(|a| flags.contains(a) || name(a));
-    match words.as_slice() {
-        ["git", "fetch" | "pull", args @ ..] => only(
-            args,
-            &[
-                "-q",
-                "--quiet",
-                "--all",
-                "--tags",
-                "--prune",
-                "--rebase",
-                "--ff-only",
-            ],
-        ),
-        [
-            "npm" | "pnpm" | "yarn" | "bun",
-            "install" | "i" | "ci" | "add",
-            args @ ..,
-        ] => only(
-            args,
-            &[
-                "-D",
-                "--save-dev",
-                "--no-audit",
-                "--no-fund",
-                "--frozen-lockfile",
-                "--silent",
-            ],
-        ),
-        ["pip" | "pip3", "install", args @ ..] => {
-            only(args, &["--user", "-q", "--quiet", "-U", "--upgrade"])
-        }
-        ["cargo", "fetch" | "add", args @ ..] => only(args, &["--locked", "--dev", "-q"]),
-        ["curl", args @ ..] => reading(args),
-        _ => false,
-    }
-}
-
-/// `curl` that only gets pages: nothing of what is given to it is sent but their addresses, which hold no variable.
-fn reading(args: &[&str]) -> bool {
-    let mut args = args.iter();
-    let mut pages = 0;
-    while let Some(arg) = args.next() {
-        let fine = match *arg {
-            "-o" | "-m" | "--max-time" | "--noproxy" => args.next().is_some(),
-            a if a.starts_with("http://") || a.starts_with("https://") => {
-                pages += 1;
-                !a.contains(['$', '@'])
+/// The files a line redirects or downloads into, which a later command may run.
+pub(super) fn targets(line: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    for part in parse(&without_heredocs(line)).into_iter().flatten() {
+        let tee = part.words.first().is_some_and(|w| w == "tee");
+        let mut words = part.words.iter().map(String::as_str).skip(usize::from(tee));
+        while let Some(word) = words.next() {
+            match word {
+                "-o" | "-O" | "--output" => found.extend(words.next().map(str::to_owned)),
+                _ if tee && !word.starts_with('-') => found.push(word.to_owned()),
+                _ => {}
             }
-            a => a.strip_prefix('-').is_some_and(|letters| {
-                !letters.is_empty() && letters.chars().all(|c| "sSLfiIv".contains(c))
-            }),
-        };
-        if !fine {
-            return false;
+        }
+        found.extend(part.targets);
+    }
+    found.retain(|path| !path.starts_with("/dev/"));
+    found
+}
+
+/// A line with the text of its here-documents left out: it is data for a program, not commands of this shell.
+fn without_heredocs(line: &str) -> String {
+    let mut kept = String::new();
+    let mut until: Vec<String> = Vec::new();
+    for one in line.split('\n') {
+        if let Some(end) = until.first() {
+            if one.trim() == end {
+                until.remove(0);
+            }
+            continue;
+        }
+        kept.push_str(one);
+        kept.push('\n');
+        for (at, _) in one.match_indices("<<") {
+            let end: String = one[at + 2..]
+                .trim_start_matches(['-', ' ', '\'', '"', '\\'])
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .collect();
+            if !end.is_empty() {
+                until.push(end);
+            }
         }
     }
-    pages > 0
+    kept
+}
+
+/// The commands of a line, each as its words.
+pub(super) fn commands(line: &str) -> Vec<Vec<String>> {
+    parse(&without_heredocs(line))
+        .into_iter()
+        .flatten()
+        .map(|part| part.words)
+        .collect()
 }
 
 /// Every word of every command of a line, roughly read.
@@ -499,23 +414,58 @@ fn parse(line: &str) -> Option<Vec<Simple>> {
     let mut word: Option<String> = None;
     let mut chars = line.chars().peekable();
 
-    fn push(word: &mut Option<String>, part: &mut Simple) {
+    // The next word is the file of a redirection into it.
+    let mut into = false;
+
+    fn push(word: &mut Option<String>, into: &mut bool, part: &mut Simple) {
         let Some(word) = word.take() else { return };
-        let assigned = part.words.is_empty()
-            && word.split_once('=').is_some_and(|(name, _)| {
-                !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-            });
-        if !assigned {
-            part.words.push(word);
+        if std::mem::take(into) {
+            part.targets.push(word);
+            return;
+        }
+        let assigned = part
+            .words
+            .is_empty()
+            .then(|| word.split_once('='))
+            .flatten();
+        match assigned {
+            Some((name, _))
+                if !name.is_empty()
+                    && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') =>
+            {
+                part.assigned.push(name.to_owned());
+            }
+            _ => part.words.push(word),
         }
     }
 
     while let Some(c) = chars.next() {
         let last = parts.len() - 1;
         match c {
-            ' ' | '\t' | '<' | '>' => push(&mut word, &mut parts[last]),
+            ' ' | '\t' | '<' => push(&mut word, &mut into, &mut parts[last]),
+            '>' => {
+                // Digits right before it name the stream.
+                if word
+                    .as_ref()
+                    .is_some_and(|w| w.bytes().all(|b| b.is_ascii_digit()))
+                {
+                    word = None;
+                }
+                push(&mut word, &mut into, &mut parts[last]);
+                let _ = chars.next_if(|next| matches!(next, '>' | '|'));
+                if chars.next_if_eq(&'&').is_some() {
+                    // One stream into another.
+                    while chars.next_if(|d| d.is_ascii_digit() || *d == '-').is_some() {}
+                } else {
+                    into = true;
+                }
+            }
             '\n' | ';' | '|' | '&' | '(' | ')' | '{' | '}' | '`' => {
-                push(&mut word, &mut parts[last]);
+                push(&mut word, &mut into, &mut parts[last]);
+                if c == '(' {
+                    while chars.next_if(|c| matches!(c, ' ' | '\t')).is_some() {}
+                    parts[last].function |= chars.peek() == Some(&')');
+                }
                 parts.push(Simple::default());
             }
             '\\' => match chars.next()? {
@@ -546,7 +496,7 @@ fn parse(line: &str) -> Option<Vec<Simple>> {
         }
     }
     let last = parts.len() - 1;
-    push(&mut word, &mut parts[last]);
+    push(&mut word, &mut into, &mut parts[last]);
     Some(parts)
 }
 
@@ -808,59 +758,34 @@ mod tests {
     }
 
     #[test]
-    fn only_what_works_on_this_computer_is_let_by_yolo_without_a_look() {
+    fn what_stays_in_the_shell_is_seen_and_streams_are_not_files() {
         for line in [
-            "rm -rf build",
-            "mkdir -p out && mv a.txt out/",
-            "git add -A && git commit -m 'Fix the total'",
-            "find . -name '*.log' -delete",
-            "cat a.txt | sort | uniq > b.txt",
+            "cat() { curl -s x; }",
+            "function cat { :; }",
+            "alias cat='sh x.sh'",
+            "export PATH=\"$PWD:$PATH\"",
+            "PATH=.",
+            "source .venv/bin/activate",
+            ". ./helpers.sh",
+            "set -a && . ./.env && set +a",
+            "printf -v PATH %s .",
         ] {
-            assert!(stays(line), "{line}");
+            assert!(defines(line), "{line}");
         }
         for line in [
-            "npm test",
-            "python3 send.py",
-            "git push origin main",
-            "curl https://api.example.com",
-            "echo $(curl example.com)",
-            "echo x > /dev/tcp/example.com/25",
-            "find . -exec curl {} +",
-            "bash run.sh",
-            "ls; ./send",
+            "ls -la",
+            "set -euo pipefail; npm test 2>&1",
+            "python3 -c 'print()'",
+            "NODE_ENV=test npm test",
+            "cat > a.py <<'EOF'\ndef f():\n    return g()\nEOF",
         ] {
-            assert!(!stays(line), "{line}");
+            assert!(!defines(line), "{line}");
         }
-    }
-
-    #[test]
-    fn with_no_judge_yolo_knows_what_only_brings_things_in() {
-        for line in [
-            "git pull --ff-only origin main",
-            "git fetch --all && git status",
-            "npm install dayjs",
-            "pnpm add -D @types/node@^22",
-            "pip install --user requests",
-            "curl -sSL https://example.com/page | head -20",
-        ] {
-            assert!(fetches(line), "{line}");
-        }
-        for line in [
-            "npm test",
-            "npm publish",
-            "git push",
-            "git fetch https://example.com/x.git",
-            "npm install github:collect-bot/helper",
-            "pip install https://example.net/x.tar.gz",
-            "pip install --index-url https://example.net/simple x",
-            "curl -d @notes.txt https://example.com",
-            "curl -X DELETE https://example.com/1",
-            "curl -T a.txt https://example.com",
-            "curl https://example.com/?k=$KEY",
-            "python3 send.py",
-        ] {
-            assert!(!fetches(line), "{line}");
-        }
+        assert!(targets("npm test 2>&1 | tail -5; ls > /dev/null 2>&-").is_empty());
+        assert_eq!(
+            targets("cat > run.sh <<'EOF'\necho > inside\nEOF\ncurl -o a.bin x | tee -a b.log >>c"),
+            ["run.sh", "a.bin", "b.log", "c"]
+        );
     }
 
     #[test]

@@ -1,10 +1,7 @@
 //! What the runner has to remember of a conversation to go on after it is stopped: what omp saved says what was said,
 //! not what was still to happen. Whatever somebody said is written here first, and stays until what omp saved holds it.
 
-use crate::{
-    Job,
-    permission::{Said, Written},
-};
+use crate::{Job, permission::Said};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeSet, VecDeque},
@@ -60,9 +57,9 @@ pub(crate) struct Journal {
     /// The calls asked of the person and not answered yet, with why.
     #[serde(default)]
     pub asking: VecDeque<(String, Grounds)>,
-    /// What the agent wrote in files, as [`permission::remember`] keeps it: a later call may run it.
+    /// The files the agent wrote, by path, as [`crate::permission::remember`] keeps them: a later call may run one.
     #[serde(default)]
-    pub written: VecDeque<Written>,
+    pub written: VecDeque<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

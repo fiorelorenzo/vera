@@ -1017,6 +1017,7 @@ impl Engine {
         let number = self.0.opened.fetch_add(1, Ordering::Relaxed);
         let touched = Arc::new(Notify::new());
         conversation.current.store(number, Ordering::SeqCst);
+        locked(&conversation.gates).new_shell();
         locked(&conversation.gates).forget();
         let gated = gate::Gated {
             session: Arc::downgrade(&session),

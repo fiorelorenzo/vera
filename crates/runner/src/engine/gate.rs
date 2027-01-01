@@ -22,6 +22,9 @@ use vera_omp::{
 };
 use vera_protocol::{Grounds, Mode, Permissions};
 
+/// How many commands that defined something are shown with the calls after them, and how much of each.
+const DEFINED: usize = 10;
+const LONGEST_DEFINED: usize = 1024;
 /// The longest summary of a call in the record, in bytes.
 const SUMMARY: usize = 400;
 
@@ -41,6 +44,9 @@ pub(super) struct Gates {
     asked: HashMap<String, Pending>,
     /// Steps said before omp said them, to be dropped when it does.
     told: HashSet<String>,
+    /// The commands run in the shell of this process that defined something in it, the latest last: after one, no rule
+    /// passes a command on its own.
+    defined: Vec<String>,
     /// What the agent asks the person and has no answer to yet, by the id of its question.
     questions: HashMap<String, Vec<Asked>>,
 }
@@ -52,6 +58,25 @@ impl Gates {
         self.asked.clear();
         self.told.clear();
         self.questions.clear();
+    }
+
+    /// A process with a shell of its own starts: nothing is defined in it.
+    pub(super) fn new_shell(&mut self) {
+        self.defined.clear();
+    }
+
+    fn ran(&mut self, facts: &Facts) {
+        let Some(command) = facts.input["command"].as_str() else {
+            return;
+        };
+        if facts.tool != "bash" || !permission::defines(command) {
+            return;
+        }
+        if self.defined.len() == DEFINED {
+            self.defined.remove(0);
+        }
+        self.defined
+            .push(permission::ends(command, LONGEST_DEFINED).0);
     }
 
     pub(super) fn asks(&mut self, question: &Question) {
@@ -152,10 +177,10 @@ fn summary(facts: &Facts) -> String {
     format!("{}…", &text[..end])
 }
 
-/// Keeps what a call that runs puts into files.
+/// Remembers the files a call that runs writes.
 fn wrote(journal: &mut Journal, facts: &Facts) {
-    for file in permission::written(facts) {
-        permission::remember(&mut journal.written, file);
+    for path in permission::written(facts) {
+        permission::remember(&mut journal.written, path);
     }
 }
 
@@ -293,9 +318,26 @@ impl Engine {
         if let Some(why) = waiting {
             return Ruling::Ask(Verdict::by_rule(why));
         }
+        let defined = locked(&conversation.gates).defined.clone();
+        // The files as they are now: read apart, for the job chose how large they are.
+        let folder = place.folder.clone();
+        let command = (facts.tool == "bash")
+            .then(|| facts.input["command"].as_str().map(str::to_owned))
+            .flatten();
+        let (written, scripts) = tokio::task::spawn_blocking(move || {
+            let scripts = command
+                .as_deref()
+                .map_or_else(Vec::new, |line| permission::scripts(line, &folder));
+            let call = command.as_deref().unwrap_or_default();
+            (permission::current(&written, &folder, call), scripts)
+        })
+        .await
+        .unwrap_or_default();
         let context = Context {
             person: &person,
             written: &written,
+            scripts: &scripts,
+            defined: &defined,
             folder: &place.folder,
             branch: place.branch.as_deref(),
             refused,
@@ -370,6 +412,7 @@ impl Engine {
                 if let Some(by) = by {
                     gates.allowed.insert(facts.call.clone(), by);
                 }
+                gates.ran(&facts);
                 if let Err(error) = self.record(conversation, |j| wrote(j, &facts)) {
                     said.push(super::failed(Error::Data(error).to_string()));
                 }
@@ -485,9 +528,12 @@ impl Engine {
                 wrote(j, &facts);
             }
         })?;
-        if allowed && approves {
+        if allowed {
             let mut gates = locked(&conversation.gates);
-            gates.allowed.insert(facts.call.clone(), By::Person);
+            gates.ran(&facts);
+            if approves {
+                gates.allowed.insert(facts.call.clone(), By::Person);
+            }
         }
         session.pass(id, allowed)?;
         // omp says nothing of the end of a helper's call.

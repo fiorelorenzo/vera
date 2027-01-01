@@ -1254,10 +1254,12 @@ async fn yolo_opens_what_is_near_but_for_mail() {
             model: None,
         },
     );
-    let job = Job {
+    let looks = crate::permission::Looks::start().await;
+    let mut job = Job {
         reach: vec![vera_runner::INTERNET.to_owned()],
         ..world.job(Approval::Never, &["bash"])
     };
+    job.models = job.models.map(|listing| looks.beside(&listing));
     let curl = |url: String| {
         (
             "bash",

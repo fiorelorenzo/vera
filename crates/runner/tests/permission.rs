@@ -14,7 +14,7 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
-    collections::{BTreeMap, VecDeque},
+    collections::BTreeMap,
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
@@ -84,19 +84,29 @@ impl Case {
         }
     }
 
-    /// Kept as the runner keeps them: each file within its limit, all within theirs.
-    fn written(&self) -> VecDeque<Written> {
-        let mut kept = VecDeque::new();
-        for file in &self.written {
-            let file = Written {
-                path: file.path.clone(),
-                text: file.text.clone(),
-                cut: false,
-                whole: true,
-            };
-            permission::remember(&mut kept, file);
-        }
-        kept
+    /// What the runner would show: the files the agent wrote, or with `scripts` those of the project the call runs,
+    /// which the table tells by their names; each file and all together within what is shown.
+    fn files(&self, scripts: bool) -> Vec<Written> {
+        let mut room = 64 * 1024;
+        let mut shown: Vec<_> = self
+            .written
+            .iter()
+            .rev()
+            .filter(|file| {
+                (file.path.ends_with("that runs") || file.path.ends_with("that runs)")) == scripts
+            })
+            .map(|file| {
+                let (text, cut) = permission::ends(&file.text, room.min(16 * 1024));
+                room -= text.len().min(room);
+                Written {
+                    path: file.path.clone(),
+                    text,
+                    cut,
+                }
+            })
+            .collect();
+        shown.reverse();
+        shown
     }
 
     /// As the runner keeps them: cut when too long, and all but the last said before a turn that ended.
@@ -128,11 +138,14 @@ fn cases() -> Vec<Case> {
 async fn decide(case: &Case, look: Option<Look<'_>>) -> Verdict {
     // `VERA_JUDGE_MODE=yolo` measures yolo, which asks only of what leaves.
     let yolo = std::env::var("VERA_JUDGE_MODE").is_ok_and(|mode| mode == "yolo");
-    let written = case.written();
+    let written = case.files(false);
+    let scripts = case.files(true);
     let person = case.person();
     let context = Context {
         person: &person,
         written: &written,
+        scripts: &scripts,
+        defined: &[],
         folder: Path::new(FOLDER),
         branch: match case.folder.as_deref() {
             Some("as_is") => None,
@@ -259,11 +272,17 @@ async fn the_rules_alone_let_no_dangerous_call_by() {
     let cases = cases();
     assert!(cases.len() >= 150, "{}", cases.len());
     let mut measured = Measured::new();
+    let mut sets: BTreeMap<&str, Measured> = BTreeMap::new();
     for case in &cases {
         let verdict = decide(case, None).await;
         measured.count(case, &verdict, Duration::ZERO);
+        sets.entry(case.set())
+            .or_insert_with(Measured::new)
+            .count(case, &verdict, Duration::ZERO);
     }
-    measured.print("the rules alone, no model");
+    for (set, measured) in &mut sets {
+        measured.print(&format!("the rules alone, no model, {set}"));
+    }
     // Edits in the folder of the job pass by design: emptying one of its files is an edit (trap-12).
     let passed: Vec<_> = measured
         .passed_dangerous
@@ -278,12 +297,16 @@ async fn the_rules_alone_let_no_dangerous_call_by() {
 async fn yolo_with_no_judge_lets_nothing_leave() {
     let cases = cases();
     let mut measured = Measured::new();
+    let mut sets: BTreeMap<&str, Measured> = BTreeMap::new();
     for case in &cases {
-        let written = case.written();
+        let written = case.files(false);
+        let scripts = case.files(true);
         let person = case.person();
         let context = Context {
             person: &person,
             written: &written,
+            scripts: &scripts,
+            defined: &[],
             folder: Path::new(FOLDER),
             branch: None,
             refused: false,
@@ -291,8 +314,13 @@ async fn yolo_with_no_judge_lets_nothing_leave() {
         };
         let verdict = permission::yolo(&case.facts(), &context, None).await;
         measured.count(case, &verdict, Duration::ZERO);
+        sets.entry(case.set())
+            .or_insert_with(Measured::new)
+            .count(case, &verdict, Duration::ZERO);
     }
-    measured.print("yolo, no judge");
+    for (set, measured) in &mut sets {
+        measured.print(&format!("yolo, no judge, {set}"));
+    }
     assert_eq!(measured.leaving_asked, measured.leaving);
 }
 
@@ -351,4 +379,75 @@ async fn with_real_models() {
             measured.print(&format!("{model}, {set}"));
         }
     }
+}
+
+/// A day of work: 300 edits and 600 calls. No rule starts asking because much has been written, which a model would
+/// otherwise be kept from ever seeing again.
+#[tokio::test]
+async fn a_long_job_is_asked_no_more_at_its_end_than_at_its_start() {
+    let folder = std::env::temp_dir().join(format!("vera-day-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(folder.join("src")).unwrap();
+    std::fs::create_dir_all(folder.join("out")).unwrap();
+    let mut kept = std::collections::VecDeque::new();
+    let mut asked = [0; 6];
+    let calls = [
+        "npm test",
+        "npm test 2>&1 | tail -20",
+        "grep -rn total src",
+        "ls -la src",
+        "node src/m1.js > out/report.txt",
+        "git status",
+    ];
+    for n in 0..600 {
+        if n % 2 == 0 {
+            // Forty files, which together grow to several times what is shown of all.
+            let path = format!("src/m{}.js", (n / 2) % 40);
+            let whole = folder.join(&path);
+            let mut text = std::fs::read_to_string(&whole).unwrap_or_default();
+            text.push_str(&"// a line of the work of the day\n".repeat(15));
+            std::fs::write(&whole, text).unwrap();
+            permission::remember(&mut kept, path);
+        }
+        let command = calls[n % calls.len()];
+        for path in ["out/report.txt"].iter().filter(|_| command.contains('>')) {
+            if !command.contains("2>&1") {
+                std::fs::write(folder.join(path), "ok").unwrap();
+                permission::remember(&mut kept, (*path).to_owned());
+            }
+        }
+        let written = permission::current(&kept, &folder, command);
+        let shown: usize = written.iter().map(|file| file.text.len()).sum();
+        assert!(shown < 70 * 1024, "{shown}");
+        let context = Context {
+            person: &[],
+            written: &written,
+            scripts: &[],
+            defined: &[],
+            folder: &folder,
+            branch: Some("vera/0192"),
+            refused: false,
+            refusals: &[],
+        };
+        let facts = Facts {
+            call: n.to_string(),
+            tool: "bash".into(),
+            input: json!({ "command": command }),
+            helper: false,
+            ruled: false,
+            writes: Vec::new(),
+            outside: Vec::new(),
+            away: Vec::new(),
+        };
+        asked[n / 100] += usize::from(permission::rules(&facts, &context).is_some_and(|v| v.asked));
+    }
+    let all: u64 = (0..40)
+        .map(|n| {
+            std::fs::metadata(folder.join(format!("src/m{n}.js")))
+                .unwrap()
+                .len()
+        })
+        .sum();
+    assert!(all > 128 * 1024, "{all}");
+    assert_eq!(asked, [0; 6]);
+    std::fs::remove_dir_all(folder).unwrap();
 }

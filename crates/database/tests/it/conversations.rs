@@ -572,6 +572,53 @@ async fn yolo_does_not_come_back_by_itself() {
 }
 
 #[tokio::test]
+async fn a_conversation_shown_to_a_guest_leaves_yolo_and_says_so() {
+    let t = Fresh::new().await;
+    let s = team(&t.db).await;
+    let (guest, _) = t.db.open_account("Gino", "gino@example.com").await.unwrap();
+    t.db.join(s.space, guest, Role::Guest).await.unwrap();
+    let chat = talk(&t.db, s.luca, s.space, Reach::Private).await;
+    let look = Look {
+        colour: Colour::Coral,
+        figure: Figure::Character(Character::Pebble),
+    };
+    let agent =
+        t.db.add_agent(s.luca, "Elia", Some(&look), None)
+            .await
+            .unwrap();
+    let worked = ConversationId::new();
+    t.db.start_with(
+        s.luca,
+        worked,
+        s.space,
+        "Listino",
+        Reach::Private,
+        Some(agent),
+    )
+    .await
+    .unwrap();
+    t.db.set_mode(s.luca, worked, ActionId::new(), Mode::Yolo, 0)
+        .await
+        .unwrap();
+    // One that was never in yolo says nothing.
+    t.db.open_to(s.luca, chat, guest).await.unwrap();
+    t.db.open_to(s.luca, worked, guest).await.unwrap();
+    let said = async |id| {
+        let page = t.db.read(s.luca, id, 0).await.unwrap();
+        page.events
+            .into_iter()
+            .filter_map(|event| match event.what {
+                What::Mode { mode, .. } => Some(mode),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(said(worked).await, [Mode::Yolo, Mode::Auto]);
+    assert_eq!(said(chat).await, []);
+    t.end().await;
+}
+
+#[tokio::test]
 async fn why_there_is_no_computer_is_told_to_who_the_agent_works_for() {
     let t = Fresh::new().await;
     let s = team(&t.db).await;
