@@ -9,7 +9,7 @@ use crate::{
 use serde_json::{Value, json};
 use vera_domain::conversation::{Did, State};
 use vera_protocol::{
-    Ask, Decision, DeviceKind, Ending, HelperState, How, LONGEST_MESSAGE, Reach, Reply,
+    Ask, Decision, DeviceKind, Ending, HelperState, How, LONGEST_MESSAGE, Reach, Refusal, Reply,
 };
 
 fn call(tool: &str, arguments: serde_json::Value) -> String {
@@ -440,9 +440,13 @@ async fn work_given_on_one_device_is_followed_answered_and_stopped_from_the_othe
         }
     );
     assert_eq!(seen.by.unwrap().device, "Telefono");
-    // And it changes nothing.
-    desk.until(talk, "the late answer dropped", |s| {
-        s.state.sending.is_empty() && s.state.refused.is_empty()
+    // And it changes nothing, and the one who gave it is told that theirs did not count.
+    desk.until(talk, "the late answer said not to count", |s| {
+        s.state.sending.is_empty()
+            && s.state
+                .refused
+                .iter()
+                .any(|refused| refused.why == Refusal::Answered)
     })
     .await;
     assert_eq!(closed(&desk.shown(talk)).unwrap().how, seen.how);

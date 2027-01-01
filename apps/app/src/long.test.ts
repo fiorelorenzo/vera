@@ -15,11 +15,9 @@ import {
 	openTalk,
 	press,
 	reading,
-	rows,
 	scroller,
 	serveApp,
 	talk,
-	text,
 	theirs,
 	world,
 } from "../test/harness";

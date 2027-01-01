@@ -455,12 +455,28 @@ pub enum Paid {
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct Now {
-    /// The computer the conversation was given to. Nothing when none of the person's has it yet. Words said while it is
+    /// The computer the conversation was given to. Nothing when none of the person's has it. Words said while it is
     /// off wait for it.
     pub computer: Option<Computer>,
+    /// Why there is no computer, told only to the person the agent works for. Nothing when there is one, and when one
+    /// of theirs is given it with the next words.
+    #[serde(default)]
+    pub without: Option<Without>,
     #[serde(flatten)]
     #[ts(flatten)]
     pub progress: Progress,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Without {
+    /// The person has no computer connected yet.
+    NoneYet,
+    /// The one that had it was removed.
+    Removed,
+    /// The agent is limited in this space: no computer is given its work there.
+    Limited,
 }
 
 /// The part of [`Now`] that the runner says.
