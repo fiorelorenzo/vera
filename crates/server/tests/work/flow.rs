@@ -9,7 +9,8 @@ use crate::{
 use serde_json::{Value, json};
 use vera_domain::conversation::{Did, State};
 use vera_protocol::{
-    Ask, Decision, DeviceKind, Ending, HelperState, How, LONGEST_MESSAGE, Reach, Refusal, Reply,
+    Ask, Decision, DeviceKind, Ending, HelperState, How, LONGEST_MESSAGE, Mode, Reach, Refusal,
+    Reply,
 };
 
 fn call(tool: &str, arguments: serde_json::Value) -> String {
@@ -59,6 +60,33 @@ fn offered(shown: &Shown) -> bool {
             }
         )
     })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn words_written_after_a_change_of_mode_reach_the_agent() {
+    let Some(omp) = omp() else { return };
+    let t = Fresh::new().await;
+    let model = Model::start().await;
+    let server = Server::start(&t);
+    let (luca, token, agent) = with_agent(&t, "Luca").await;
+    let mut computer = Computer::new(&t, luca, &model, &omp).await;
+    computer.run(&server.address);
+    let desk = Screen::new(&server.address, "desk", &token);
+    desk.ready().await;
+    let talk = desk.start(agent).await;
+    // A change that stays in the queue holds back all that the person writes after it.
+    desk.app.set_mode(talk, Mode::Ask).await.unwrap();
+    desk.app.say(talk, "@@say uno".into(), None).await.unwrap();
+    desk.until(talk, "the first answer", |s| s.turns() == 1)
+        .await;
+    desk.app.set_mode(talk, Mode::Auto).await.unwrap();
+    desk.app.say(talk, "@@say due".into(), None).await.unwrap();
+    desk.until(talk, "the second answer", |s| {
+        s.turns() == 2 && s.said("due") && s.state.sending.is_empty()
+    })
+    .await;
+    drop(computer);
+    t.end().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
