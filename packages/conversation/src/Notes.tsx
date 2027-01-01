@@ -31,6 +31,7 @@ const all = words({
 		sent: "inviati",
 		received: "ricevuti",
 		tooManyAsks: "Troppe richieste di collegamento aspettano risposta: rifiutato senza chiedere",
+		askedAgain: "In questo turno è già stato chiesto troppe volte: rifiutato senza chiedere",
 		tooManyPlaces: "Il lavoro ha provato troppi indirizzi: rifiutato",
 		moreRunsLater: plural({
 			one: "C'è anche {n} altro file da controllare, non elencato.",
@@ -92,6 +93,7 @@ const all = words({
 		sent: "sent",
 		received: "received",
 		tooManyAsks: "Too many connections already wait for an answer: refused without asking",
+		askedAgain: "Asked too many times in this turn: refused without asking",
 		tooManyPlaces: "The work tried too many addresses: refused",
 		moreRunsLater: plural({
 			one: "There is also {n} more file to look at, not listed.",
@@ -252,7 +254,7 @@ export function NoticeLine({ notice }: { notice: Notice }) {
 			case "more_runs_later":
 				return say.moreRunsLater(notice.more);
 			case "too_many_asks":
-				return `${say.tooManyAsks}: ${notice.to}.`;
+				return `${notice.again ? say.askedAgain : say.tooManyAsks}: ${notice.to}.`;
 			case "tools_missing":
 				return `${say.toolsMissing} ${notice.tools.join(", ")}.`;
 			case "job_stopped":

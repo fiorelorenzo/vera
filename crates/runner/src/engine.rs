@@ -1019,6 +1019,7 @@ impl Engine {
                             if !to.is_empty() {
                                 unread.push_back(Event::Connected(to));
                             }
+                            place.start_again();
                             match place.returned().await {
                                 Ok((returned, unseen)) => {
                                     unread.extend(returned.map(Event::Returned));

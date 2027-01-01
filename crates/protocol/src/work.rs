@@ -348,7 +348,8 @@ pub enum Notice {
     /// More files that may run later changed than are listed.
     MoreRunsLater { more: u32 },
     /// Too much already waits for the person to answer: this connection was refused without asking.
-    TooManyAsks { to: String },
+    /// `again` when it is that this was asked too often in this turn, and nothing may be waiting.
+    TooManyAsks { to: String, again: bool },
     /// The commits of the job are on a branch of the person's repository, up to this one.
     Committed { branch: String, commit: String },
     /// Part of the folder of the job could not be moved or looked at: the job is stopped, and the person is to look

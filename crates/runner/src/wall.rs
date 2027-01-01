@@ -239,12 +239,13 @@ fn untold(conversation: &Path, later: Vec<Later>) {
 /// The most files that may run later kept and told of one job at a time.
 const LATER: usize = 1000;
 
-/// Leaves out what is over the most, git folders that were moved aside last of all, and says how many it left out.
+/// Leaves out what is over the most and says how many it left out. Last of all what was moved aside, and then what is
+/// deepest: a job cannot push the files at the top of the folder out with a heap of its own.
 fn cap(all: &mut Vec<Later>) -> u32 {
     if all.len() <= LATER {
         return 0;
     }
-    all.sort_by_key(|later| later.aside.is_none());
+    all.sort_by_key(|later| (later.aside.is_none(), later.path.matches('/').count()));
     let more = all.len() - LATER;
     all.truncate(LATER);
     u32::try_from(more).unwrap_or(u32::MAX)
@@ -328,6 +329,11 @@ impl Place {
     /// A turn is over, or with `ended` the process: gives the asks that nobody can answer any more.
     pub(crate) fn turn_over(&self, ended: bool) -> Vec<String> {
         self.asks.over(ended || self.shared)
+    }
+
+    /// After a turn's connections are told: makes room for the places of the next.
+    pub(crate) fn start_again(&self) {
+        self.log.forget();
     }
 
     /// Where the job connected since this was last asked.
@@ -1262,4 +1268,26 @@ fn link(to: &Path, at: &Path) -> io::Result<()> {
     return std::os::unix::fs::symlink(to, at);
     #[cfg(windows)]
     return std::os::windows::fs::symlink_dir(to, at);
+}
+
+#[cfg(test)]
+mod cap_tests {
+    use super::*;
+
+    #[test]
+    fn the_files_at_the_top_of_the_folder_are_listed_however_many_others_there_are() {
+        let later = |path: String, aside: Option<&str>| Later {
+            path,
+            at: 0,
+            aside: aside.map(str::to_owned),
+        };
+        let mut all: Vec<_> = (0..LATER + 10)
+            .map(|n| later(format!("a/a/{n}/package.json"), None))
+            .collect();
+        all.push(later("package.json".into(), None));
+        all.push(later("z/z/z/z/.git".into(), Some("aside")));
+        assert_eq!(cap(&mut all), 12);
+        let first = (all[0].path.as_str(), all[1].path.as_str());
+        assert_eq!(first, ("z/z/z/z/.git", "package.json"));
+    }
 }

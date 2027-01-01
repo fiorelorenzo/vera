@@ -1594,7 +1594,7 @@ fn clipped(mut notice: Notice) -> Notice {
         Notice::Connected { to } => to
             .iter_mut()
             .for_each(|c| c.host = shortened(&visible(&c.host), LONGEST_SHORT).0),
-        Notice::TooManyAsks { to } | Notice::TooManyPlaces { to } => {
+        Notice::TooManyAsks { to, .. } | Notice::TooManyPlaces { to } => {
             *to = shortened(&visible(to), LONGEST_SHORT).0;
         }
         Notice::Unchecked { places } => {

@@ -280,6 +280,7 @@ impl Asks {
         let mut gone = Vec::new();
         let mut asked = self.asked();
         asked.raised.clear();
+        asked.full = false;
         asked.of.retain(|_, destination| {
             if destination.pending() {
                 gone.push(destination.id.clone());
@@ -299,14 +300,15 @@ impl Asks {
     }
 
     /// Where a connection to `host` may go once the person has answered: nowhere on a no, on none in time, or once the
-    /// client is `gone`. With a yes, what tells when it ends: the connection is to end with it.
+    /// client is `gone`. With a yes, what tells when it ends: the connection is to end with it. Refused without asking
+    /// for a limit, it says whether the limit is on asking again in this turn.
     async fn settle(
         &self,
         host: &str,
         port: u16,
         found: Vec<SocketAddr>,
         gone: impl Future<Output = ()>,
-    ) -> Option<(Vec<SocketAddr>, Yes)> {
+    ) -> Result<Option<(Vec<SocketAddr>, Yes)>, bool> {
         let key = (named(host), port);
         let (waiter, addresses, mut answer) = {
             let mut asked = self.asked();
@@ -314,10 +316,10 @@ impl Asks {
                 && !destination.pending()
             {
                 if destination.networks == networks() {
-                    return (*destination.answer.borrow() == Some(true)).then(|| {
+                    return Ok((*destination.answer.borrow() == Some(true)).then(|| {
                         let yes = Yes(destination.answer.subscribe());
                         (destination.addresses.clone(), yes)
-                    });
+                    }));
                 }
                 asked.of.remove(&key);
             }
@@ -326,13 +328,15 @@ impl Asks {
             let new = !asked.of.contains_key(&key);
             let often = asked.raised.iter().filter(|one| **one == key).count();
             let spent = asked.raised.len() >= RAISED || often >= AGAIN;
-            if waiting >= WAITING || (new && (pending >= ASKS || spent)) {
+            let again = new && spent;
+            if waiting >= WAITING || (new && pending >= ASKS) || again {
                 if !asked.full {
                     asked.full = true;
                     let to = format!("{host}:{port}");
-                    let _ = self.tell.send(Event::Notice(Notice::TooManyAsks { to }));
+                    let notice = Notice::TooManyAsks { to, again };
+                    let _ = self.tell.send(Event::Notice(notice));
                 }
-                return None;
+                return Err(again);
             }
             if new {
                 // Only a new ask lets a refusal be said again.
@@ -374,7 +378,7 @@ impl Asks {
             () = gone => false,
         };
         drop(waiter);
-        yes.then(|| (addresses, Yes(answer)))
+        Ok(yes.then(|| (addresses, Yes(answer))))
     }
 }
 
@@ -446,6 +450,20 @@ impl Log {
             return None;
         }
         Some(log.entry(key).or_default().counts.clone())
+    }
+
+    /// Makes room again, at the end of a turn: what was told and has no connection open is forgotten.
+    pub(crate) fn forget(&self) {
+        let mut log = self.places.lock().unwrap_or_else(PoisonError::into_inner);
+        log.retain(|_, logged| {
+            let counts = &logged.counts;
+            let now = (
+                counts.sent.load(Ordering::Relaxed),
+                counts.received.load(Ordering::Relaxed),
+            );
+            Arc::strong_count(counts) > 1 || logged.told != Some(now)
+        });
+        self.full.store(false, Ordering::Relaxed);
     }
 
     /// The destinations that are new, or to or from which more passed, since this was last asked.
@@ -549,14 +567,23 @@ async fn reach(
                 .tell
                 .send(Event::Notice(Notice::TooManyPlaces { to }));
         }
-        return Err(("403 Forbidden", closed_to(host, port)));
+        let why = "it has tried too many places in this turn";
+        return Err(("403 Forbidden", refused_for(host, port, why)));
     };
     let mut yes = None;
     let addresses = match gate.rules.check(host, port).await {
         Verdict::Open(addresses) => addresses,
         Verdict::Ask(found) => {
             let settled = gate.asks.settle(host, port, found, left(client, rest));
-            let (addresses, given) = settled.await.unzip();
+            let settled = settled.await.map_err(|again| {
+                let why = if again {
+                    "the person was asked too many times in this turn"
+                } else {
+                    "too many connections already wait for the person to answer"
+                };
+                ("403 Forbidden", refused_for(host, port, why))
+            })?;
+            let (addresses, given) = settled.unzip();
             yes = given;
             addresses.unwrap_or_default()
         }
@@ -724,6 +751,11 @@ async fn dial(addresses: &[SocketAddr]) -> io::Result<TcpStream> {
 
 fn closed_to(host: &str, port: u16) -> String {
     format!("Vera does not let this job reach {host}:{port}.\n")
+}
+
+/// A refusal for a limit, which a later turn lifts: the agent is to tell it from a rule.
+fn refused_for(host: &str, port: u16, why: &str) -> String {
+    format!("Vera does not let this job reach {host}:{port} now: {why}.\n")
 }
 
 async fn handle<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
@@ -1361,7 +1393,8 @@ mod tests {
         tokio::spawn(async move {
             let found = at("10.0.0.1");
             let settled = asks.settle(&host, port, found, std::future::pending());
-            settled.await.map(|(there, _)| there).unwrap_or_default()
+            let settled = settled.await.ok().flatten();
+            settled.map(|(there, _)| there).unwrap_or_default()
         })
     }
 
@@ -1382,6 +1415,7 @@ mod tests {
                 std::future::pending(),
             )
             .await;
+        let later = later.ok().flatten();
         assert_eq!(later.map(|(there, _)| there), Some(at("10.0.0.1")));
         assert!(asked.try_recv().is_err());
     }
@@ -1404,7 +1438,9 @@ mod tests {
         assert!(waiting(&asks, "near", 201).await.unwrap().is_empty());
         // Said once, not for every try.
         match asked.try_recv() {
-            Ok(Event::Notice(Notice::TooManyAsks { to })) => assert_eq!(to, "near:200"),
+            Ok(Event::Notice(Notice::TooManyAsks { to, again })) => {
+                assert_eq!((to.as_str(), again), ("near:200", false));
+            }
             other => panic!("not said: {other:?}"),
         }
         assert!(asked.try_recv().is_err());
@@ -1493,7 +1529,7 @@ mod tests {
         let (asks, mut asked) = Asks::new();
         let dropped = async |port: u16| {
             let settled = asks.settle("near", port, at("10.0.0.1"), std::future::ready(()));
-            assert!(settled.await.is_none());
+            assert!(!matches!(settled.await, Ok(Some(_))));
         };
         for _ in 0..100 {
             dropped(1).await;
@@ -1503,7 +1539,16 @@ mod tests {
                 .filter(|e| matches!(e, Event::Outside(_)))
                 .count()
         };
-        assert_eq!(cards(&mut asked), AGAIN);
+        // Said as what it is: nothing waits, it was asked too often.
+        let said: Vec<_> = std::iter::from_fn(|| asked.try_recv().ok()).collect();
+        let often =
+            |e: &&Event| matches!(e, Event::Notice(Notice::TooManyAsks { again: true, .. }));
+        assert_eq!(said.iter().filter(often).count(), 1, "{said:?}");
+        let raised = said
+            .iter()
+            .filter(|e| matches!(e, Event::Outside(_)))
+            .count();
+        assert_eq!(raised, AGAIN);
         for port in 2..200 {
             dropped(port).await;
         }
@@ -1526,11 +1571,10 @@ mod tests {
         assert!(tried("a".repeat(60_000)).await.starts_with("HTTP/1.1 400"));
         assert!(log.take().is_empty());
         for n in 0..PLACES + 20 {
-            assert!(
-                tried(format!("n{n}.test"))
-                    .await
-                    .starts_with("HTTP/1.1 403")
-            );
+            let answer = tried(format!("n{n}.test")).await;
+            assert!(answer.starts_with("HTTP/1.1 403"));
+            // The agent can tell a limit from a rule.
+            assert_eq!(answer.contains("too many places"), n >= PLACES, "{answer}");
         }
         assert_eq!(log.take().len(), PLACES);
         // Said once.
@@ -1541,6 +1585,11 @@ mod tests {
             other => panic!("not said: {other:?}"),
         }
         assert!(asked.try_recv().is_err());
+        // The next turn has room again, for what was told and holds nothing.
+        log.forget();
+        assert!(tried("later.test".into()).await.contains("403"));
+        let to = log.take();
+        assert_eq!((to.len(), to[0].host.as_str()), (1, "later.test"));
     }
 
     #[tokio::test]
