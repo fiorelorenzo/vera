@@ -345,6 +345,7 @@ pub struct JoinAsking {
     /// The network address it asked from.
     pub address: String,
     /// Milliseconds since 1970, by the server's clock.
+    #[ts(type = "number")]
     pub asked_at: i64,
 }
 

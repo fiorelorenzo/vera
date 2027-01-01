@@ -3,4 +3,4 @@
 /**
  * Why the person is signed out, when it is not that they asked to be.
  */
-export type Note = "ended" | "kept" | "offline" | "expired" | "later" | "failed";
+export type AccessNote = "ended" | "kept" | "offline" | "expired" | "later" | "failed";

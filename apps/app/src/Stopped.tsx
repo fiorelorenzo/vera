@@ -2,6 +2,9 @@ import type { Problem } from "@vera/client";
 import { Button, EmptyState, useWords, words } from "@vera/ui";
 import look from "./App.module.css";
 
+/** The core answers from the device: longer than this and it is not going to. */
+export const ANSWER_MS = 8000;
+
 /** `broken` is a core that does not answer at all. */
 export type Why = Problem | "broken";
 
@@ -12,8 +15,7 @@ const all = words({
 		inUseTitle: "Vera è già aperta",
 		inUse: "Un'altra finestra sta usando la copia delle conversazioni. Chiudila, poi riapri questa.",
 		signedOutTitle: "Accesso mancante",
-		signedOut:
-			"Questa versione di prova si collega solo con un codice di sviluppo, e non lo ha ricevuto. Impostalo, poi riapri Vera.",
+		signedOut: "L'accesso di questo dispositivo è terminato. Chiudi Vera e riaprila.",
 		wrongKeyTitle: "La copia non si apre",
 		wrongKey: "La chiave di questo dispositivo non apre la copia delle conversazioni.",
 		keychainTitle: "Il portachiavi non risponde",
@@ -28,8 +30,7 @@ const all = words({
 		inUseTitle: "Vera is already open",
 		inUse: "Another window is using the copy of the conversations. Close it, then open this one again.",
 		signedOutTitle: "Not signed in",
-		signedOut:
-			"This trial version connects only with a development token, and it got none. Set it, then open Vera again.",
+		signedOut: "This device is no longer signed in. Close Vera and open it again.",
 		wrongKeyTitle: "The copy does not open",
 		wrongKey: "The key of this device does not open the copy of the conversations.",
 		keychainTitle: "The keychain is not answering",

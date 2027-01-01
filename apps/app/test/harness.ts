@@ -22,6 +22,7 @@ declare global {
 				conversations: unknown[];
 			};
 			calls: [string, Record<string, unknown>][];
+			access(now: object): void;
 			connection(now: string): void;
 			sendAll(): void;
 			add(conversation: string, ...messages: unknown[]): void;

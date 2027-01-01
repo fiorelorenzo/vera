@@ -12,6 +12,21 @@
 		returned: [],
 		drafts: {},
 		connection: "online",
+		access: { is: "signed_in" },
+		account_of: {
+			id: "luca",
+			name: "Luca Ferri",
+			email: "luca@example.com",
+			passkeys: 2,
+			outside: { provider: "Google", joined: false },
+		},
+		devices: [
+			{ id: "d1", name: "studio", kind: "desktop", used_at: Date.now(), made_at: 0, current: true },
+			{ id: "d2", name: "iPhone", kind: "phone", used_at: Date.now() - 172800000, made_at: 0, current: false },
+		],
+		/* The computers each device had let in, and the codes computers are showing. */
+		letIn: {},
+		codes: {},
 		...seed.state,
 	};
 	const save = () => localStorage.setItem(KEPT, JSON.stringify(state));
@@ -58,6 +73,17 @@
 				tell(watch, [{ change: "from", from: at, messages: (state.messages[conversation] ?? []).slice(at) }]);
 	};
 	const offline = () => state.connection !== "online";
+	const access = (now) => {
+		state.access = now;
+		save();
+		each("access", () => now);
+	};
+	const signedOut = (gone) => {
+		const computers = gone.flatMap((device) => state.letIn[device.id] ?? []);
+		state.devices = state.devices.filter((device) => !gone.includes(device));
+		save();
+		return { computers };
+	};
 
 	const commands = {
 		about: () => ({ version: "0.0.0", protocol: 1 }),
@@ -135,6 +161,23 @@
 			}
 			listed();
 		},
+		watch_access: ({ to }) => watch({ what: "access", channel: to.id }, state.access),
+		sign_in: () => access({ is: "waiting" }),
+		cancel_sign_in: () => access({ is: "signed_out", note: null }),
+		sign_out: () => access({ is: "signed_out", note: null }),
+		account: () => state.account_of,
+		devices: () => state.devices,
+		sign_out_device: ({ device }) => signedOut(state.devices.filter((d) => d.id === device)),
+		sign_out_others: () => signedOut(state.devices.filter((d) => !d.current)),
+		remove_computer: () => null,
+		look_computer: ({ code }) => {
+			if (!state.codes[code]) throw "expired";
+			return state.codes[code];
+		},
+		approve_computer: ({ request }) => ({
+			name: Object.values(state.codes).find((asking) => asking.request === request).name,
+		}),
+		open_ways: () => null,
 		open_link: () => null,
 		network_back: () => null,
 		in_view: () => null,
@@ -174,6 +217,7 @@
 	window.core = {
 		state,
 		calls,
+		access,
 		connection(now) {
 			state.connection = now;
 			save();

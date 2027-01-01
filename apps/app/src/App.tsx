@@ -9,7 +9,7 @@ import {
 	watchConnection,
 	watchList,
 } from "@vera/client";
-import { Button, Icon, IconButton, useWords, words } from "@vera/ui";
+import { Button, Icon, IconButton, Menu, useWords, words } from "@vera/ui";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import look from "./App.module.css";
 import { writeAsNew } from "./actions";
@@ -18,16 +18,23 @@ import { Conversations, rowId } from "./Conversations";
 import { Drafts, type Field } from "./drafts";
 import { Home } from "./Home";
 import { useRoute } from "./route";
-import { reason, Stopped, type Why } from "./Stopped";
+import { Settings } from "./Settings";
+import { ANSWER_MS, reason, Stopped, type Why } from "./Stopped";
 import { Talk } from "./Talk";
 
 const all = words({
-	it: { back: "Indietro", new: "Nuova conversazione", conversation: "Conversazione" },
-	en: { back: "Back", new: "New conversation", conversation: "Conversation" },
+	it: {
+		back: "Indietro",
+		new: "Nuova conversazione",
+		conversation: "Conversazione",
+		you: "Il tuo menu",
+		settings: "Impostazioni",
+	},
+	en: { back: "Back", new: "New conversation", conversation: "Conversation", you: "Your menu", settings: "Settings" },
 });
 
-/** The core answers from the device: longer than this and it is not going to. */
-const ANSWER_MS = 8000;
+/** Whether the list of settings' pages is on the screen beside a page, as it is where there is room for both. */
+const besideThePage = () => !!document.querySelector("[data-settings-pages]")?.getClientRects().length;
 
 /** A keyboard is at hand, so a field can take the focus without one rising over the screen. */
 const keyboardAtHand = () => matchMedia("(pointer: fine)").matches;
@@ -43,7 +50,7 @@ export function App() {
 	const [stopped, setStopped] = useState<Why>();
 	const [connection, setConnection] = useState<Connection>("connecting");
 	const [since, setSince] = useState<number>();
-	const { talk, open, close } = useRoute();
+	const { talk, settings, open, close, openSettings, openPage, closeSettings } = useRoute();
 
 	useEffect(() => {
 		let live = true;
@@ -98,7 +105,9 @@ export function App() {
 		const key = (event: KeyboardEvent) => {
 			// Escape that ends the composing of a character is not about the conversation.
 			if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
-			if (!document.querySelector("dialog[open]")) close();
+			if (document.querySelector("dialog[open]")) return;
+			if (history.state?.settings) history.back();
+			else close();
 		};
 		addEventListener("keydown", key);
 		return () => removeEventListener("keydown", key);
@@ -120,63 +129,89 @@ export function App() {
 
 	const unsent = list.conversations.reduce((n, c) => n + c.unsent, 0);
 	return (
-		<div className={look.app} data-talk={talk ? "" : undefined}>
+		<div className={look.app} data-talk={talk && !settings ? "" : undefined} data-settings={settings ? "" : undefined}>
 			<header>
 				<div className={look.header}>
-					{talk && (
-						<>
-							<IconButton icon="back" label={say.back} className={look.back ?? ""} onClick={close} />
-							<Button className={look.new ?? ""} onClick={close}>
-								<Icon name="plus" />
-								{say.new}
-							</Button>
-						</>
+					{settings ? (
+						<IconButton
+							icon="back"
+							label={say.back}
+							className={look.back ?? ""}
+							// Where the list stands beside the page, back leaves settings; where not, it goes to the list first.
+							onClick={() => (!settings.page || besideThePage() ? closeSettings() : history.back())}
+						/>
+					) : (
+						talk && (
+							<>
+								<IconButton icon="back" label={say.back} className={look.back ?? ""} onClick={close} />
+								<Button className={look.new ?? ""} onClick={close}>
+									<Icon name="plus" />
+									{say.new}
+								</Button>
+							</>
+						)
 					)}
 					<h1 ref={heading} tabIndex={-1}>
-						{talk ? (listed?.title ?? say.conversation) : "Vera"}
+						{settings ? say.settings : talk ? (listed?.title ?? say.conversation) : "Vera"}
 					</h1>
+					{!settings && (
+						<div className={look.you}>
+							<Menu
+								label={say.you}
+								end
+								items={[{ id: "settings", label: say.settings, onSelect: openSettings }]}
+								trigger={(button) => <IconButton {...button} icon="person" label={say.you} />}
+							/>
+						</div>
+					)}
 				</div>
 				<div className={look.bar}>
 					<ConnectionBar connection={connection} unsent={unsent} sent={list.sent} />
 				</div>
 			</header>
-			<div className={look.columns}>
-				<Conversations
-					list={list}
-					drafted={drafted}
-					current={talk}
-					since={since}
-					onOpen={open}
-					onRewrite={rewriteAsNew}
-				/>
+			{settings ? (
 				<main className={look.stage}>
-					{talk ? (
-						<Talk
-							key={talk}
-							id={talk}
-							listed={listed}
-							gone={gone}
-							returned={returned}
-							drafts={core.drafts}
-							limits={core.limits}
-							connection={connection}
-							focus={keyboardAtHand()}
-							onRewriteAsNew={rewriteAsNew}
-						/>
-					) : (
-						<Home
-							spaces={list.spaces}
-							drafts={core.drafts}
-							limits={core.limits}
-							focus={keyboardAtHand()}
-							onStarted={(conversation) => {
-								fresh.current = conversation;
-								open(conversation);
-							}}
-						/>
-					)}
+					<Settings page={settings.page} onPage={openPage} list={list} drafts={drafted.size} />
 				</main>
-			</div>
+			) : (
+				<div className={look.columns}>
+					<Conversations
+						list={list}
+						drafted={drafted}
+						current={talk}
+						since={since}
+						onOpen={open}
+						onRewrite={rewriteAsNew}
+					/>
+					<main className={look.stage}>
+						{talk ? (
+							<Talk
+								key={talk}
+								id={talk}
+								listed={listed}
+								gone={gone}
+								returned={returned}
+								drafts={core.drafts}
+								limits={core.limits}
+								connection={connection}
+								focus={keyboardAtHand()}
+								onRewriteAsNew={rewriteAsNew}
+							/>
+						) : (
+							<Home
+								spaces={list.spaces}
+								drafts={core.drafts}
+								limits={core.limits}
+								focus={keyboardAtHand()}
+								onStarted={(conversation) => {
+									fresh.current = conversation;
+									open(conversation);
+								}}
+							/>
+						)}
+					</main>
+				</div>
+			)}
 		</div>
 	);
 }

@@ -1,0 +1,71 @@
+/* One column: the list of pages, and a page in its place. */
+.settings {
+	flex: 1;
+	min-height: 0;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	grid-template-rows: minmax(0, 1fr);
+}
+.pages,
+.page {
+	display: grid;
+	align-content: start;
+	gap: var(--space-3);
+	min-width: 0;
+	min-height: 0;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	padding: var(--space-2) var(--space-4) var(--space-6);
+}
+.pages ul {
+	display: grid;
+	gap: var(--space-05);
+	padding: 0;
+	list-style: none;
+}
+.pages button {
+	width: 100%;
+	min-height: var(--button-tall);
+	border: 0;
+	border-radius: var(--radius-button);
+	background: none;
+	padding: 0 var(--space-3-5);
+	font-weight: var(--weight-medium);
+	text-align: left;
+	cursor: pointer;
+}
+.pages button:hover {
+	background: var(--hover);
+}
+.pages > p {
+	color: var(--muted);
+}
+.settings:not([data-page]) .page,
+.settings[data-page] .pages {
+	display: none;
+}
+.page h2 {
+	font: var(--text-heading);
+}
+.page h2:focus-visible {
+	outline: none;
+}
+.page > * {
+	width: 100%;
+	max-width: var(--measure);
+	margin-inline: auto;
+}
+
+@container (min-width: 60rem) {
+	.settings {
+		grid-template-columns: minmax(0, var(--aside)) minmax(0, 1fr);
+	}
+	.settings:not([data-page]) .page,
+	.settings[data-page] .pages {
+		display: grid;
+	}
+	.pages button[aria-current] {
+		background: var(--ink);
+		color: var(--surface);
+	}
+}

@@ -1,0 +1,40 @@
+.join {
+	display: grid;
+	gap: var(--space-2);
+	border-radius: var(--radius-panel);
+	background: var(--surface);
+	padding: var(--space-4);
+}
+.join h3 {
+	font: var(--text-body);
+	font-weight: var(--weight-strong);
+}
+.join form,
+.asking {
+	display: grid;
+	gap: var(--space-3);
+}
+.asking h4 {
+	font: var(--text-body);
+	overflow-wrap: anywhere;
+}
+.asking h4:focus-visible {
+	outline: none;
+}
+.asking dl {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+	gap: var(--space-1) var(--space-4);
+}
+.asking dt {
+	color: var(--muted);
+}
+.asking dd {
+	overflow-wrap: anywhere;
+}
+.choice {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: var(--space-2);
+}

@@ -15,4 +15,4 @@ address: string,
 /**
  * Milliseconds since 1970, by the server's clock.
  */
-asked_at: bigint, };
+asked_at: number, };

@@ -117,8 +117,90 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 		go: (page) => openTalk(page, "Visita al cantiere"),
 	},
 	"in-use": { seed: { fails: { watch_list: "in_use", watch_connection: "in_use", drafts: "in_use" } } },
-	"signed-out": { seed: { fails: { watch_list: "signed_out", watch_connection: "signed_out", drafts: "signed_out" } } },
+	"stopped-signed-out": {
+		seed: { fails: { watch_list: "signed_out", watch_connection: "signed_out", drafts: "signed_out" } },
+	},
+	"way-in": { seed: { state: { access: { is: "signed_out", note: null } } } },
+	"way-ended": { seed: { state: { access: { is: "signed_out", note: "ended" } } } },
+	"way-kept": { seed: { state: { access: { is: "signed_out", note: "kept" } } } },
+	"way-offline": {
+		seed: { state: { access: { is: "signed_out", note: null } }, fails: { sign_in: "offline" } },
+		async go(page, lang) {
+			await press(page, lang === "it" ? "Accedi" : "Sign in");
+			await page.waitForSelector("[data-tone=warning]");
+		},
+	},
+	"way-waiting": { seed: { state: { access: { is: "waiting" } } } },
+	"way-entering": { seed: { state: { access: { is: "entering" } } } },
+	settings: { seed: { state: world() }, go: settings },
+	"settings-devices": {
+		seed: { state: world() },
+		async go(page, lang) {
+			await settings(page, lang);
+			await press(page, lang === "it" ? "Dispositivi" : "Devices", "[data-settings-pages] button");
+			await has(page, "iPhone");
+		},
+	},
+	"settings-ways": {
+		seed: { state: world() },
+		async go(page, lang) {
+			await settings(page, lang);
+			await press(page, lang === "it" ? "Accesso" : "Signing in", "[data-settings-pages] button");
+			await has(page, "luca@example.com");
+		},
+	},
+	"sign-out-asked": {
+		seed: {
+			state: world({
+				drafts: { c2: "Domanda" },
+				connection: "offline",
+				messages: { c2: [mine("m5", "Confermo", "waiting")] },
+			}),
+		},
+		async go(page, lang) {
+			await device(page, lang);
+			await press(page, lang === "it" ? "Esci da questo dispositivo" : "Sign out of this device");
+			await page.waitForSelector("dialog[open]");
+		},
+	},
+	"computer-asks": {
+		seed: {
+			state: world({
+				codes: {
+					"ABCD-EFGH": { request: "r1", name: "Server di casa", address: "192.0.2.14", asked_at: NOW },
+				},
+			}),
+		},
+		async go(page, lang) {
+			await device(page, lang);
+			await page.type('input[autocapitalize="characters"]', "ABCD-EFGH");
+			await page.keyboard.press("Enter");
+			await has(page, "192.0.2.14");
+		},
+	},
+	"computer-too": {
+		seed: { state: world({ letIn: { d2: [{ id: "k1", name: "Server di casa" }] } }) },
+		async go(page, lang) {
+			await device(page, lang);
+			await press(page, lang === "it" ? "Scollega iPhone" : "Sign out iPhone");
+			await page.waitForSelector("dialog[open]");
+			await press(page, lang === "it" ? "Scollega" : "Sign out", "dialog[open] button");
+			await has(page, "Server di casa");
+		},
+	},
 };
+
+async function settings(page: Page, lang: "it" | "en") {
+	await press(page, lang === "it" ? "Il tuo menu" : "Your menu");
+	await press(page, lang === "it" ? "Impostazioni" : "Settings", "[role=menu] button");
+	await page.waitForSelector("[data-settings-pages]");
+}
+/** The devices page, which a wide screen shows at once and a narrow one after its name is pressed. */
+async function device(page: Page, lang: "it" | "en") {
+	await settings(page, lang);
+	await press(page, lang === "it" ? "Dispositivi" : "Devices", "[data-settings-pages] button");
+	await has(page, "iPhone");
+}
 
 /** What the accessibility checker finds wrong. */
 async function violations(page: Page) {

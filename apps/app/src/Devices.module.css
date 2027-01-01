@@ -1,0 +1,20 @@
+.devices {
+	display: grid;
+	gap: var(--space-4);
+}
+.devices > button {
+	justify-self: start;
+}
+.loading {
+	color: var(--muted);
+}
+.name {
+	font-weight: var(--weight-strong);
+	overflow-wrap: anywhere;
+}
+.choice {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: var(--space-2);
+}
