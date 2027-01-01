@@ -55,6 +55,9 @@ People connect the model plans and keys they own through the account service (`s
 |`VERA_ACCOUNTS_SECRET`|32 characters or more, the same for both: only the server may speak to the service|
 |`VERA_MASTER_KEYS`|A file of master keys, one of `openssl rand -base64 32` on each line, the one that seals first. What it sealed opens with nothing else|
 |`VERA_PROVIDERS_OFF`|Optional, a file with one provider or way of signing in on each line. A line stops its use at once, with no restart|
+|`VERA_MODEL_TOKEN_SECONDS`|Optional, how long the token of a computer's job lasts unless the server keeps it going: an hour|
+
+A computer gets that token with each conversation it is given, for the accounts of the person the conversation belongs to. It is held in memory only, taken back when the computer is removed or the conversation moves, and an account that ends, reaches its limit or is removed in the middle is said in the conversation.
 
 The account service runs each sign-in, and the calls of each connected account, in a process of their own, since omp's library is made for one person with one account. An account's process takes about 75 MB while it is used and is kept five idle minutes. There are at most 32 at once (`VERA_ACCOUNTS_PROCESSES`, read by the service), four of them at most for one person: past that the longest idle one ends, and with none idle a request waits. Every connection of these processes leaves through the service, which resolves the name and refuses private and local addresses, so the machine needs a direct way out to the providers: a proxy set in the environment is not used. A custom or Enterprise address of a provider cannot be connected yet.
 
