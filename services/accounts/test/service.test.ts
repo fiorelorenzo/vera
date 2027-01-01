@@ -251,6 +251,15 @@ test("a provider that quotes the token back does not hand it to the caller", asy
 	expect(answer).not.toContain("raw-http-request");
 });
 
+test("a key too short to be taken for one is hidden from the words of a provider that refuses it", async () => {
+	await standIn({ settings: { quoteBearer: true } });
+	const state = await connect("deepseek", "sara", ["key-bad-7781"]);
+	await standIn({ settings: { quoteBearer: false } });
+	expect(state.status).toBe("failed");
+	expect(state.error).toContain("[hidden]");
+	expect(state.error).not.toContain("key-bad-7781");
+});
+
 test("nothing of a person, token or words, is written to disk", async () => {
 	const { issued } = await standIn();
 	expect(issued.length).toBeGreaterThan(10);

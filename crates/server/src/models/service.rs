@@ -5,45 +5,18 @@ use anyhow::{Context, bail};
 use axum::body::Bytes;
 use futures_util::stream;
 use reqwest::{Body, Method, RequestBuilder, Response, StatusCode, header};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::time::Duration;
 use vera_database::{SecretId, Times};
-use vera_protocol::AccountId;
+use vera_protocol::{
+    AccountId, ModelProvider, ModelUsage, SignInPage, SignInQuestion, SignInStatus,
+};
 use webauthn_rs::prelude::Url;
 
 /// For what is not a model's answer, which takes as long as the model does. Longer than the service waits for a
 /// provider to renew.
 const ANSWER: Duration = Duration::from_secs(40);
-
-/// How a person signs in, one of the ways of a provider.
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct Way {
-    pub id: String,
-    pub way: String,
-    /// What omp says of the risk to the person's own account, who has to say yes.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub warning: Option<String>,
-    /// To be switched on at the provider first.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub setting: Option<String>,
-    /// Switched off by the administrator.
-    #[serde(default)]
-    pub off: bool,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct Provider {
-    pub provider: String,
-    pub name: String,
-    pub plan: bool,
-    pub ways: Vec<Way>,
-    /// Why it cannot be connected, when it cannot.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub unavailable: Option<Value>,
-    #[serde(default)]
-    pub off: bool,
-}
 
 /// What the server keeps beside a credential.
 #[derive(Debug, Default, Deserialize)]
@@ -86,9 +59,9 @@ pub struct Done {
 #[derive(Deserialize)]
 pub struct SignInState {
     pub version: i64,
-    pub status: String,
-    pub show: Option<Value>,
-    pub ask: Option<Value>,
+    pub status: SignInStatus,
+    pub show: Option<SignInPage>,
+    pub ask: Option<SignInQuestion>,
     pub paste: bool,
     pub rejected: bool,
     pub progress: Option<String>,
@@ -174,7 +147,7 @@ impl Service {
         Ok(answer)
     }
 
-    pub async fn providers(&self) -> anyhow::Result<Vec<Provider>> {
+    pub async fn providers(&self) -> anyhow::Result<Vec<ModelProvider>> {
         Ok(Self::send(self.ask(Method::GET, "/providers"))
             .await?
             .json()
@@ -260,7 +233,7 @@ impl Service {
         account: SecretId,
         provider: &str,
         credential: &[u8],
-    ) -> anyhow::Result<Value> {
+    ) -> anyhow::Result<ModelUsage> {
         let body = Self::with(provider, credential)?;
         let request = self.of_account("/usage", person, account).json(&body);
         Ok(Self::send(request).await?.json().await?)

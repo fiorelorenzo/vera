@@ -29,7 +29,7 @@ fn browser() -> Option<String> {
         .flatten()
 }
 
-fn browse(app: &AppHandle, address: &str) -> Result<(), Failure> {
+pub(crate) fn browse(app: &AppHandle, address: &str) -> Result<(), Failure> {
     let opened = match browser() {
         Some(program) => std::process::Command::new(program)
             .arg(address)

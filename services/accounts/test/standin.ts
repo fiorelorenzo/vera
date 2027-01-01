@@ -449,14 +449,20 @@ export class StandIn {
 		// Model calls, and the small calls a key is checked with.
 		const model = /\/(chat\/completions|messages|responses)$/.exec(path)?.[1];
 		if (model) {
-			if (bearer.includes("bad")) return json({ error: { message: "wrong key" } }, 401);
+			if (bearer.includes("bad")) {
+				const message = this.settings.quoteBearer ? `wrong key: ${bearer}` : "wrong key";
+				return json({ error: { message } }, 401);
+			}
 			if (this.settings.thinkMs) await Bun.sleep(this.settings.thinkMs);
 			if (body.stream)
 				return this.#model(host, path, model, bearer, request.signal, raw, request.headers.get("x-probe") ?? "");
 			return json({ id: "standin", choices: [{ message: { role: "assistant", content: "ok" } }], content: [] });
 		}
 		if (path.endsWith("/models")) {
-			if (bearer.includes("bad")) return json({ error: { message: "wrong key" } }, 401);
+			if (bearer.includes("bad")) {
+				const message = this.settings.quoteBearer ? `wrong key: ${bearer}` : "wrong key";
+				return json({ error: { message } }, 401);
+			}
 			return json({ object: "list", data: checkedModels.map((id) => ({ id, object: "model" })) });
 		}
 		// Who a token belongs to, and everything a sign-in asks on the side.

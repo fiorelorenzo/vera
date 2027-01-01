@@ -1,5 +1,6 @@
-//! What a device asks of the server about its account: signing in, its devices and the computers it lets in. The same
-//! requests on the desktop and on the phone, over HTTPS, with the token of the session.
+//! What a device asks of the server about its account: signing in, its devices, the computers it lets in and the
+//! accounts of its models. The same requests on the desktop and on the phone, over HTTPS, with the token of the
+//! session.
 
 use reqwest::{Method, StatusCode, Url};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -8,6 +9,8 @@ use ts_rs::TS;
 
 /// A request that takes longer than this is not going to be answered.
 const PATIENCE: Duration = Duration::from_secs(15);
+/// A sign-in is answered when it changes, or after 25 seconds: longer than that, and it is lost.
+const SIGN_IN_PATIENCE: Duration = Duration::from_secs(40);
 
 /// What the server says when it refuses.
 #[derive(Deserialize)]
@@ -38,6 +41,15 @@ pub enum Failure {
     Keychain,
     #[error("the system did not open the browser")]
     Browser,
+    /// The server connects no account of a model, or cannot reach what connects them.
+    #[error("the server cannot connect accounts")]
+    NoAccounts,
+    /// The administrator switched it off.
+    #[error("it is switched off")]
+    SwitchedOff,
+    /// As many sign-ins are open as one person may have.
+    #[error("too many sign-ins are open")]
+    Busy,
     #[error("it did not work")]
     Failed,
 }
@@ -86,7 +98,29 @@ impl Api {
         token: Option<&str>,
         body: Option<&impl Serialize>,
     ) -> Result<(StatusCode, Vec<u8>), Failure> {
-        let mut request = self.http.request(method, self.url(path));
+        let (status, body) = self.answer(method, path, token, body, PATIENCE).await?;
+        if status.is_success() {
+            return Ok((status, body));
+        }
+        Err(refusal(status, &body))
+    }
+
+    /// The status and what was said, whatever they are.
+    async fn answer(
+        &self,
+        method: Method,
+        path: &str,
+        token: Option<&str>,
+        body: Option<&impl Serialize>,
+        patience: Duration,
+    ) -> Result<(StatusCode, Vec<u8>), Failure> {
+        // A path may carry a query.
+        let (path, query) = path
+            .split_once('?')
+            .map_or((path, None), |(path, query)| (path, Some(query)));
+        let mut url = self.url(path);
+        url.set_query(query);
+        let mut request = self.http.request(method, url).timeout(patience);
         if let Some(token) = token {
             request = request.bearer_auth(token);
         }
@@ -99,27 +133,19 @@ impl Api {
         let answer = request.send().await.map_err(|_| Failure::Offline)?;
         let status = answer.status();
         let body = answer.bytes().await.map_err(|_| Failure::Offline)?;
-        if status.is_success() {
-            return Ok((status, body.into()));
-        }
-        // That a session is over, or a thing gone, is taken only from the server's own words: a proxy in front of it,
-        // or a server that has no such route, answers with the same numbers.
-        let said = serde_json::from_slice::<Refused>(&body).ok();
-        let said = said.as_ref().map(|said| said.error.as_str());
-        Err(match (status, said) {
-            (StatusCode::UNAUTHORIZED, Some("signed_out")) => Failure::SignedOut,
-            (StatusCode::NOT_FOUND, Some("unknown")) => Failure::Unknown,
-            (StatusCode::GONE, _) => Failure::Expired,
-            (StatusCode::TOO_MANY_REQUESTS, _) => Failure::Later,
-            // A server that is restarting, or the proxy in front of it.
-            (
-                StatusCode::BAD_GATEWAY
-                | StatusCode::SERVICE_UNAVAILABLE
-                | StatusCode::GATEWAY_TIMEOUT,
-                _,
-            ) => Failure::Offline,
-            _ => Failure::Failed,
-        })
+        Ok((status, body.into()))
+    }
+
+    /// A request about a sign-in, which the server may take a while to answer.
+    pub(crate) async fn sign_in(
+        &self,
+        method: Method,
+        path: &str,
+        token: &str,
+        body: Option<&impl Serialize>,
+    ) -> Result<(StatusCode, Vec<u8>), Failure> {
+        self.answer(method, path, Some(token), body, SIGN_IN_PATIENCE)
+            .await
     }
 
     /// A request whose answer is read.
@@ -152,5 +178,27 @@ impl Api {
         self.send(method, path, Some(token), None::<&()>)
             .await
             .map(drop)
+    }
+}
+
+/// Why the server refused. That a session is over, or a thing gone, is taken only from the server's own words: a proxy
+/// in front of it, or a server that has no such route, answers with the same numbers.
+pub(crate) fn refusal(status: StatusCode, body: &[u8]) -> Failure {
+    let said = serde_json::from_slice::<Refused>(body).ok();
+    let said = said.as_ref().map(|said| said.error.as_str());
+    match (status, said) {
+        (StatusCode::UNAUTHORIZED, Some("signed_out")) => Failure::SignedOut,
+        (StatusCode::NOT_FOUND, Some("unknown")) => Failure::Unknown,
+        (StatusCode::GONE, _) | (StatusCode::CONFLICT, Some("expired")) => Failure::Expired,
+        (StatusCode::CONFLICT, Some("sign_ins_open")) => Failure::Busy,
+        (StatusCode::FORBIDDEN, Some("switched_off")) => Failure::SwitchedOff,
+        (StatusCode::TOO_MANY_REQUESTS, _) => Failure::Later,
+        (StatusCode::BAD_GATEWAY, Some("no_account_service")) => Failure::NoAccounts,
+        // A server that is restarting, or the proxy in front of it.
+        (
+            StatusCode::BAD_GATEWAY | StatusCode::SERVICE_UNAVAILABLE | StatusCode::GATEWAY_TIMEOUT,
+            _,
+        ) => Failure::Offline,
+        _ => Failure::Failed,
     }
 }
