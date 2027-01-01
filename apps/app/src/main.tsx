@@ -3,7 +3,7 @@ import { followVisibility } from "@vera/client";
 import { followSystemTheme, LanguageContext, languageOf } from "@vera/ui";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { App } from "./App";
+import { Entry } from "./Entry";
 
 const language = languageOf(navigator.languages);
 document.documentElement.lang = language;
@@ -27,7 +27,7 @@ if (!root) throw new Error("the page has no root");
 createRoot(root).render(
 	<StrictMode>
 		<LanguageContext value={language}>
-			<App />
+			<Entry />
 		</LanguageContext>
 	</StrictMode>,
 );

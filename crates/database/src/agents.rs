@@ -144,15 +144,36 @@ impl Database {
         )
         .fetch_all(&mut *tx)
         .await?;
+        // A runner that lacks something has no line, and says so again every minute while it waits.
+        let heard: Vec<Uuid> = sqlx::query_scalar(
+            "select id from computer where account_id = $1 and line is null
+               and seen_at > now() - interval '3 minutes'",
+        )
+        .bind(me.0)
+        .fetch_all(&self.gate)
+        .await?;
         Ok(rows
             .into_iter()
+            .map(|(id, name, on, since, missing, machine)| {
+                (
+                    id,
+                    name,
+                    on,
+                    since,
+                    missing,
+                    machine
+                        .and_then(|m| serde_json::from_str::<Box<vera_protocol::Machine>>(&m).ok()),
+                )
+            })
             .map(|(id, name, on, since, missing, machine)| Computer {
                 id: ComputerId(id),
                 name,
                 on,
+                waiting: heard.contains(&id)
+                    && machine.as_ref().is_some_and(|m| m.engine_missing.is_some()),
                 since,
                 missing: missing.and_then(|m| serde_json::from_str(&m).ok()),
-                machine: machine.and_then(|m| serde_json::from_str(&m).ok()),
+                machine,
             })
             .collect())
     }

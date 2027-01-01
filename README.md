@@ -12,7 +12,9 @@ You need [Rust](https://rustup.rs), [Node.js](https://nodejs.org) 24 or later wi
 pnpm build
 ```
 
-It installs what is missing and builds everything: the interface, the app, the server and the runner. `pnpm check` and `pnpm test` are what a pull request must pass; the tests start a Postgres in Docker and drive the gallery and the server's pages in the Chrome you have installed. `pnpm dev` opens the app. Until the app can sign in, a development build connects to the server named by `VERA_SERVER` (`http://127.0.0.1:…`) as the holder of `VERA_TOKEN`.
+It installs what is missing and builds everything: the interface, the app, the server and the runner. `pnpm check` and `pnpm test` are what a pull request must pass; the tests start a Postgres in Docker and drive the gallery and the server's pages in the Chrome you have installed. `pnpm dev` opens the app.
+
+The app signs in to the server its build names in `VERA_SERVER` (`https://…`, or `http://` to this machine); a development build also takes it from its environment. Signing in happens in the system's browser, which comes back through the app's `com.letsrebase.vera://` link; on macOS that needs the bundled app (`pnpm --filter @vera/app tauri build --debug --bundles app`). A development build can be given a program to run instead of the browser in `VERA_BROWSER`, and a session in `VERA_TOKEN` (from `dev-session` below) instead of signing in.
 
 To run a server on your machine, give a Postgres, its passwords and the address of the server in the environment. A developer needs no passkey and no mail server: `dev-session` opens an account on the server's machine.
 

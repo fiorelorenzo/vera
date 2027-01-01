@@ -342,7 +342,8 @@ pub struct JoinCode {
 }
 
 /// The computer that shows a code, for its person to see before letting it in.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
 pub struct JoinAsking {
     /// What the person says yes to: this request and no other, also if its code were given again.
     pub request: Uuid,
@@ -352,6 +353,7 @@ pub struct JoinAsking {
     /// The network address it asked from.
     pub address: String,
     /// Milliseconds since 1970, by the server's clock.
+    #[ts(type = "number")]
     pub asked_at: i64,
 }
 
@@ -361,7 +363,8 @@ pub struct Approve {
     pub request: Uuid,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
 pub struct Approved {
     pub name: String,
 }

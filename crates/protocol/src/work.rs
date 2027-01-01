@@ -153,6 +153,9 @@ pub struct Computer {
     pub id: ComputerId,
     pub name: String,
     pub on: bool,
+    /// Not on, yet heard from just now: it lacks something it runs jobs with, and says what in `machine`.
+    #[serde(default)]
+    pub waiting: bool,
     /// Since when it has been on, or off. Milliseconds since 1970.
     #[ts(type = "number")]
     pub since: i64,
