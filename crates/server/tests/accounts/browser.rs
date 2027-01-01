@@ -15,6 +15,15 @@ use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async, tungsten
 /// Long enough for a busy machine; a wait that reaches it has failed.
 pub const PATIENCE: Duration = Duration::from_secs(20);
 
+/// Chrome sends no answer and no error to a question that waits for a promise on a page which has only just arrived
+/// and is then left for another site: seen with Chrome 156 and 159, on one question in three when the page is a few
+/// milliseconds old. The news that the tab has a new page does come, so a question still unanswered this long after
+/// that news is over.
+const AFTER_LEAVING: Duration = Duration::from_secs(2);
+
+/// What such a question ends with.
+const LEFT: &str = "the page was left before it answered";
+
 /// Where Chrome is, unless CHROME_BIN says it.
 fn chrome() -> String {
     std::env::var("CHROME_BIN").unwrap_or_else(|_| {
@@ -117,22 +126,35 @@ impl Browser {
             .send(Message::text(message.to_string()))
             .await
             .unwrap();
-        time::timeout(PATIENCE, async {
-            loop {
-                let frame = self.socket.next().await.expect("Chrome closed").unwrap();
-                let Message::Text(text) = frame else { continue };
-                let mut said: Value = serde_json::from_str(&text).unwrap();
-                if said["id"] != id {
-                    continue;
+        let mut end = time::Instant::now() + PATIENCE;
+        let mut left = false;
+        loop {
+            let Ok(frame) = time::timeout_at(end, self.socket.next()).await else {
+                if left {
+                    return Err(json!(LEFT));
                 }
+                panic!("{method} was not answered: {params}");
+            };
+            let Message::Text(text) = frame.expect("Chrome closed").unwrap() else {
+                continue;
+            };
+            let mut said: Value = serde_json::from_str(&text).unwrap();
+            if said["id"] == id {
                 return match said.get_mut("error") {
                     Some(error) => Err(error.take()),
                     None => Ok(said["result"].take()),
                 };
             }
-        })
-        .await
-        .unwrap_or_else(|_| panic!("{method} was not answered"))
+            // A new page in the tab that was asked: the frames inside a page have a parent.
+            if method == "Runtime.evaluate"
+                && said["method"] == "Page.frameNavigated"
+                && said["sessionId"].as_str() == session
+                && said["params"]["frame"].get("parentId").is_none()
+            {
+                left = true;
+                end = end.min(time::Instant::now() + AFTER_LEAVING);
+            }
+        }
     }
 
     /// A person with a browser and an authenticator of their own.
@@ -255,30 +277,51 @@ impl Browser {
     }
 
     pub async fn visit(&mut self, tab: &Tab, url: &str) {
+        // The page that is there is complete too: it is marked, so that it is not taken for the one asked.
+        self.run(tab, "window.leaving = true;").await;
         self.call("Page.navigate", json!({ "url": url }), Some(&tab.session))
             .await;
-        self.until(tab, "document.readyState === 'complete'").await;
+        self.until(tab, "!window.leaving && document.readyState === 'complete'")
+            .await;
     }
 
-    /// Runs the body of an async function in the page and gives what it returns.
+    /// Runs the body of an async function in the page and gives what it returns. A page that was left before it
+    /// answered does not answer any more: the one that took its place is asked.
     pub async fn run(&mut self, tab: &Tab, body: &str) -> Value {
-        let mut answer = self
-            .call(
-                "Runtime.evaluate",
-                json!({
-                    "expression": format!("(async () => {{ {body} }})()"),
-                    "awaitPromise": true,
-                    "returnByValue": true,
-                }),
-                Some(&tab.session),
-            )
+        for _ in 0..3 {
+            if let Some(value) = self.run_once(tab, body).await {
+                return value;
+            }
+        }
+        panic!("{body}: {LEFT}, three times");
+    }
+
+    /// Nothing when the page was left first, and what it did there is not known.
+    async fn run_once(&mut self, tab: &Tab, body: &str) -> Option<Value> {
+        let asked = json!({
+            "expression": format!("(async () => {{ {body} }})()"),
+            "awaitPromise": true,
+            "returnByValue": true,
+        });
+        let answer = self
+            .ask("Runtime.evaluate", asked, Some(&tab.session))
             .await;
+        let mut answer = match answer {
+            Ok(answer) => answer,
+            // Chrome says the same itself of a page that had been there for a while.
+            Err(error)
+                if error == LEFT || error["message"] == "Inspected target navigated or closed" =>
+            {
+                return None;
+            }
+            Err(error) => panic!("{body}: {error}"),
+        };
         assert!(
             answer.get("exceptionDetails").is_none(),
             "{body}: {}",
             answer["exceptionDetails"]["exception"]["description"]
         );
-        answer["result"]["value"].take()
+        Some(answer["result"]["value"].take())
     }
 
     /// Waits until `condition` holds in the page. The page may be on its way to another one meanwhile.
@@ -308,7 +351,8 @@ impl Browser {
 
     pub async fn press(&mut self, tab: &Tab, does: &str) {
         let body = format!("document.querySelector('button[data-do=\"{does}\"]').click();");
-        self.run(tab, &body).await;
+        // A click that leaves the page has done what it does: it is not pressed again on the next.
+        self.run_once(tab, &body).await;
     }
 
     pub async fn write(&mut self, tab: &Tab, name: &str) {
