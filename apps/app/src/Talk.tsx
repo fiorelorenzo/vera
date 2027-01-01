@@ -49,6 +49,7 @@ import look from "./Talk.module.css";
 const all = words({
 	it: {
 		agent: "Agente",
+		messages: "Conversazione",
 		write: "Scrivi un messaggio",
 		writeWorking: "Scrivi per correggere il lavoro",
 		writeLater: "Scrivi per dopo",
@@ -88,6 +89,7 @@ const all = words({
 	},
 	en: {
 		agent: "Agent",
+		messages: "Conversation",
 		write: "Write a message",
 		writeWorking: "Write to correct the work",
 		writeLater: "Write for later",
@@ -395,6 +397,8 @@ export function Talk({
 	return (
 		<LiveContext value={live}>
 			<div className={look.talk}>
+				{/* The cards in the conversation have headings of their own, under this one. */}
+				<h2 className="unseen">{say.messages}</h2>
 				{unreadable ? (
 					<EmptyState failed title={say.goneTitle}>
 						{say.unreadable}

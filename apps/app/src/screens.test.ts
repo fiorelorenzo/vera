@@ -8,23 +8,28 @@ import axe from "axe-core";
 import type { Page } from "puppeteer-core";
 import { expect, test } from "vitest";
 import {
-	field,
+	atWork,
+	beside,
+	did,
 	frames,
-	has,
 	long,
 	mine,
 	NOW,
 	open,
 	openTalk,
+	PORTATILE,
+	permission,
 	press,
+	question,
 	type Seeded,
 	type Shown,
 	scroller,
 	serveApp,
 	settle,
+	step,
 	talk,
-	text,
 	theirs,
+	working,
 	world,
 } from "../test/harness";
 
@@ -118,6 +123,86 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 	},
 	"in-use": { seed: { fails: { watch_list: "in_use", watch_connection: "in_use", drafts: "in_use" } } },
 	"signed-out": { seed: { fails: { watch_list: "signed_out", watch_connection: "signed_out", drafts: "signed_out" } } },
+	"agent-working": {
+		seed: {
+			state: atWork(
+				[
+					step("m2", "s1", "Legge le pagine", true),
+					step("m2", "s2", "Esegue le prove", false),
+					did("m2", {
+						did: "helper",
+						helper: "h1",
+						kind: "task",
+						about: "Cerca le foto del cantiere",
+						state: "working",
+					}),
+				],
+				working({ behind: [{ id: "h1", kind: "task", label: "Cerca le foto", since: NOW, wakes: true }] }),
+			),
+		},
+		go: (page) => openTalk(page, "Catalogo di primavera"),
+	},
+	"agent-asks-permission": {
+		seed: {
+			state: atWork([step("m2", "s1", "Legge le pagine", true), permission("m2", "r1", { cut: "00", step: "s1" })]),
+		},
+		go: (page) => openTalk(page, "Catalogo di primavera"),
+	},
+	"agent-asks-question": {
+		seed: { state: atWork([question("m2", "r2")]) },
+		go: (page) => openTalk(page, "Catalogo di primavera"),
+	},
+	"agent-words-waiting": {
+		seed: {
+			state: atWork(
+				[did("m2", { did: "stop", by: "luca" })],
+				beside({
+					pending: [
+						{ message: "m5", later: true, held: false },
+						{ message: "m6", later: false, held: true },
+					],
+					never_read: ["m7"],
+					aside: ["m8"],
+				}),
+				{
+					messages: {
+						c1: [
+							mine("m1", "Prepara il catalogo"),
+							theirs("m2", "Guardo i file."),
+							mine("m5", "Poi il listino"),
+							mine("m6", "Usa le foto nuove"),
+							mine("m7", "E il logo"),
+							mine("m8", "Grazie a tutti"),
+						],
+					},
+				},
+			),
+		},
+		go: (page) => openTalk(page, "Catalogo di primavera"),
+	},
+	"agent-trouble": {
+		seed: {
+			state: atWork(
+				[
+					did("m2", { did: "notice", notice: { notice: "gave_up", tries: 3 } }),
+					did("m2", {
+						did: "runs_later",
+						files: [{ path: ".git/hooks/pre-commit", at: 0, aside: ".git/hooks/pre-commit.vera" }],
+					}),
+				],
+				beside({
+					now: {
+						computer: { ...PORTATILE, on: false, missing: { missing: "bubblewrap" } },
+						working: false,
+						doing: null,
+						helpers: [],
+					},
+				}),
+			),
+		},
+		go: (page) => openTalk(page, "Catalogo di primavera"),
+	},
+	"agents-to-choose": { seed: { state: atWork([]) } },
 };
 
 /** What the accessibility checker finds wrong. */
