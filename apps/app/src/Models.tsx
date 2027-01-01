@@ -51,17 +51,21 @@ const all = words({
 		none: "Nessun account collegato. Collegane uno qui sotto.",
 		works: "Funziona",
 		expired: "Accesso scaduto",
-		limited: "Limite raggiunto, riparte",
+		limited: "Limite raggiunto",
 		off: "Spento dall'amministratore",
 		signAgain: "Accedi di nuovo",
 		key: "Chiave API",
 		plan: "Abbonamento",
 		byUse: "A consumo",
-		since: "dal",
+		since: (date: string) => {
+			if (/^\D/.test(date)) return `da ${date}`;
+			return /^(8|11)\D/.test(date) ? `dall'${date}` : `dal ${date}`;
+		},
 		checking: "Controllo quanto resta…",
 		unread: "Consumo non disponibile",
 		used: "usato",
-		resets: "riparte",
+		resetsAt: (time: string) => `riparte alle ${time}`,
+		resetsOn: (day: string) => `riparte ${day}`,
 		hours: plural({ one: "{n} ora", other: "{n} ore" }),
 		days: plural({ one: "{n} giorno", other: "{n} giorni" }),
 		rename: "Rinomina",
@@ -109,17 +113,18 @@ const all = words({
 		none: "No account connected. Connect one below.",
 		works: "Working",
 		expired: "Sign-in expired",
-		limited: "Limit reached, starts again",
+		limited: "Limit reached",
 		off: "Switched off by the administrator",
 		signAgain: "Sign in again",
 		key: "API key",
 		plan: "Subscription",
 		byUse: "Paid by use",
-		since: "since",
+		since: (date: string) => `since ${date}`,
 		checking: "Checking what is left…",
 		unread: "Usage not available",
 		used: "used",
-		resets: "starts again",
+		resetsAt: (time: string) => `starts again at ${time}`,
+		resetsOn: (day: string) => `starts again ${day}`,
 		hours: plural({ one: "{n} hour", other: "{n} hours" }),
 		days: plural({ one: "{n} day", other: "{n} days" }),
 		rename: "Rename",
@@ -563,6 +568,7 @@ function Account({
 	useEffect(() => {
 		if (readable) read();
 	}, [readable, read]);
+	const resetting = useResetting();
 	const plan =
 		(usage !== "unread" && usage?.plan) ||
 		(account.plan ? say.plan : account.connection === "key" ? say.key : say.byUse);
@@ -570,7 +576,7 @@ function Account({
 		account.label ? name : undefined,
 		plan,
 		account.who,
-		`${say.since} ${format.date(account.connected_at)}`,
+		say.since(format.date(account.connected_at)),
 	]
 		.filter(Boolean)
 		.join(", ");
@@ -597,7 +603,8 @@ function Account({
 				<p className={look.quiet}>{say.off}</p>
 			) : account.state === "limited" ? (
 				<p className={look.limited}>
-					{`${say.limited} ${account.limited_until ? format.dateTime(account.limited_until) : ""}`}
+					{say.limited}
+					{account.limited_until !== null && `, ${resetting(account.limited_until)}`}
 				</p>
 			) : (
 				// Nothing to see where it works, as in the prototype; said to who does not see.
@@ -618,6 +625,16 @@ function Account({
 	);
 }
 
+/** When something starts again: today the time says enough, later the day does. */
+function useResetting() {
+	const say = useWords(all);
+	const format = useFormats();
+	return (at: number) =>
+		new Date(at).toDateString() === new Date().toDateString()
+			? say.resetsAt(format.time(at))
+			: say.resetsOn(format.weekday(at));
+}
+
 /** How long a window is, as omp names it: "5 Hour", "7 days". */
 const WINDOW = /^(\d+)\s*(hour|day)s?$/i;
 
@@ -631,9 +648,7 @@ function Limit({ limit }: { limit: ModelLimit }) {
 		? `${(window[2]?.toLowerCase() === "hour" ? say.hours : say.days)(Number(window[1]))}${models ? ` (${models})` : ""}`
 		: limit.label;
 	const used = limit.used === null ? undefined : Math.round(limit.used * 100);
-	const resets = limit.resets_at;
-	// Today the time says enough.
-	const today = resets !== null && new Date(resets).toDateString() === new Date().toDateString();
+	const resetting = useResetting();
 	return (
 		<div className={look.limit}>
 			<div>
@@ -641,7 +656,7 @@ function Limit({ limit }: { limit: ModelLimit }) {
 					<span {...(window ? {} : { lang: "en" })}>{name}</span>
 					{used !== undefined && `, ${format.number(used)}%`}
 				</span>
-				{resets !== null && <span>{`${say.resets} ${today ? format.time(resets) : format.day(resets)}`}</span>}
+				{limit.resets_at !== null && <span>{resetting(limit.resets_at)}</span>}
 			</div>
 			{used !== undefined && <Progress label={`${name}, ${used}% ${say.used}`} value={used} />}
 		</div>
