@@ -367,11 +367,16 @@ impl Conversation {
     /// The folder chosen for this job, when the computer does not share it: nothing is done then, there or elsewhere.
     fn unshared(&self) -> Option<String> {
         let folder = self.folder.as_deref()?;
-        (!(self.may_work)(folder)).then(|| folder.display().to_string())
+        (self.may_work)(folder).is_none().then(|| named(folder))
     }
 
     async fn take_up_left(&mut self) {
-        if self.unshared().is_some() {
+        if let Some(folder) = self.unshared() {
+            // What was at work there ends here, and says why.
+            if self.left || self.left_open() {
+                self.notice(Notice::NotShared { folder });
+                self.stop().await;
+            }
             self.left = false;
             return;
         }
@@ -472,6 +477,7 @@ impl Conversation {
         let mut job = self.job.clone();
         if let Some(folder) = &self.folder {
             job.folder.clone_from(folder);
+            job.project = (self.may_work)(folder).and_then(|permit| permit.project);
         }
         if let Some(accounts) = &self.accounts {
             job.models.clone_from(&accounts.listing);
@@ -1686,6 +1692,15 @@ pub(super) fn sha256(text: &str) -> String {
         .collect()
 }
 
+/// A folder as a conversation others read names it: its last part, and never the path of a person's disk.
+fn named(folder: &Path) -> String {
+    folder
+        .file_name()
+        .unwrap_or(folder.as_os_str())
+        .to_string_lossy()
+        .into_owned()
+}
+
 /// The notice with its texts short enough for an event, and without what the database cannot keep.
 fn clipped(mut notice: Notice) -> Notice {
     let clip = |text: &mut String| *text = shortened(&clean(text), LONGEST_SHORT).0;
@@ -1897,7 +1912,7 @@ mod tests {
 
     /// As [`one`], with what its engine tells.
     fn anywhere() -> MayWork {
-        std::sync::Arc::new(|_| true)
+        std::sync::Arc::new(|_| Some(crate::link::Permit::default()))
     }
 
     async fn one_heard(
@@ -1920,6 +1935,7 @@ mod tests {
             reach: Vec::new(),
             branch: None,
             in_place: false,
+            project: None,
             shared: false,
             approval: Approval::Always,
         };
@@ -2791,6 +2807,7 @@ mod tests {
             reach: Vec::new(),
             branch: None,
             in_place: false,
+            project: None,
             shared: false,
             approval: Approval::Always,
         };
@@ -2889,6 +2906,7 @@ mod tests {
             reach: Vec::new(),
             branch: None,
             in_place: false,
+            project: None,
             shared: false,
             approval: Approval::Always,
         };

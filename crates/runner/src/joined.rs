@@ -300,6 +300,7 @@ pub async fn join(omp: Option<PathBuf>, args: Join, say: Language) -> anyhow::Re
 
     let reads = known.map(|old| old.reads.clone()).unwrap_or_default();
     let more = known.map(|old| old.more.clone()).unwrap_or_default();
+    let projects = known.map(|old| old.projects.clone()).unwrap_or_default();
     let model = args.model.or_else(|| known?.model.clone());
     let models = models.or_else(|| known?.models.clone());
     let before = known.map(|old| old.work.clone());
@@ -308,6 +309,7 @@ pub async fn join(omp: Option<PathBuf>, args: Join, say: Language) -> anyhow::Re
         name,
         work: PathBuf::new(),
         more,
+        projects,
         reads,
         service: service.name.clone(),
         model,
@@ -574,6 +576,7 @@ pub fn folders(
                 Ok(folder) => {
                     record.reads.retain(|read| *read != folder);
                     record.more.retain(|more| *more != folder);
+                    record.agree(&folder, &home);
                     record.work = folder;
                 }
                 Err(error) => return unfit(error),
@@ -583,6 +586,7 @@ pub fn folders(
             match computer::given_work(&folder, &record.reads, &home, &data) {
                 Ok(folder) => {
                     record.reads.retain(|read| *read != folder);
+                    record.agree(&folder, &home);
                     if !record.works().any(|work| *work == folder) {
                         record.more.push(folder);
                     }
@@ -1088,6 +1092,7 @@ async fn run(data: &Data, own: &Path, trial: bool, installed: bool) -> anyhow::R
         reach: vec![vera_runner::INTERNET.to_owned()],
         branch: None,
         in_place: false,
+        project: None,
         shared: false,
         approval: Approval::Commands,
     };
@@ -1100,8 +1105,9 @@ async fn run(data: &Data, own: &Path, trial: bool, installed: bool) -> anyhow::R
             computer::home().context("there is no home folder")?,
         );
         Arc::new(move |folder| {
-            let record = data.record().ok().flatten();
-            record.is_some_and(|record| computer::may_work(&record, folder, &home, &data))
+            let record = data.record().ok().flatten()?;
+            let project = computer::may_work(&record, folder, &home, &data)?;
+            Some(link::Permit { project })
         })
     };
     let link = Link {

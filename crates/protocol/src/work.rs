@@ -240,6 +240,8 @@ pub struct FolderLook {
     /// With no link on the way to it.
     pub path: String,
     pub repository: bool,
+    /// The git project it is a part of, which a job there works on a copy of, whole and with its history.
+    pub project: Option<String>,
     /// The folder already shared that holds it.
     pub inside: Option<String>,
     /// Keys or files of passwords are in it, which jobs would read.

@@ -368,6 +368,16 @@ impl Language {
             (Italian, false) => "gli agenti scrivono direttamente al suo interno",
         };
         let mut said = format!("{}: {how}.", look.path);
+        if let Some(project) = &look.project {
+            said += &match self {
+                English => format!(
+                    "\nIt is a part of the project {project}: the whole of it is copied, with its history."
+                ),
+                Italian => format!(
+                    "\nFa parte del progetto {project}: viene copiato tutto, con la sua storia."
+                ),
+            };
+        }
         if let Some(inside) = &look.inside {
             said += &match self {
                 English => format!("\nIt is inside {inside}, which is shared already."),

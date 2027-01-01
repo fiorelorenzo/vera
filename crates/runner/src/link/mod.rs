@@ -45,8 +45,15 @@ const LONGEST_WAIT: Duration = Duration::from_secs(5);
 /// Messages that wait to leave. Past this a conversation keeps what it has and tries again.
 const LEAVING: usize = 256;
 
-/// Whether the computer's person shares a folder for jobs to work in.
-pub type MayWork = Arc<dyn Fn(&Path) -> bool + Send + Sync>;
+/// Whether the computer's person shares a folder for jobs to work in, and with which project.
+pub type MayWork = Arc<dyn Fn(&Path) -> Option<Permit> + Send + Sync>;
+
+/// A job may work in a folder.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Permit {
+    /// The git project the folder is a part of, as its person agreed: the job works on a copy of it.
+    pub project: Option<PathBuf>,
+}
 
 /// What a computer needs to run a person's agents for a server.
 pub struct Link {

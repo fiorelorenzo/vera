@@ -78,7 +78,7 @@ async fn steal(walls: bool) {
                 walls: Walls::Off,
             },
             host: None,
-            may_work: std::sync::Arc::new(|_| true),
+            may_work: std::sync::Arc::new(|_| Some(Default::default())),
             job: Job {
                 folder: computer.folder.0.clone(),
                 settings: None,
@@ -88,6 +88,7 @@ async fn steal(walls: bool) {
                 reach: Vec::new(),
                 branch: None,
                 in_place: false,
+                project: None,
                 shared: false,
                 approval: Approval::Commands,
             },

@@ -532,6 +532,9 @@ async fn a_job_works_in_the_folder_chosen_for_it_and_only_in_one_the_computer_sh
     };
     git(&["init", "--quiet", "--initial-branch=main"]);
     std::fs::write(site.join("indice.html"), "<h1>Studio Nord</h1>\n").unwrap();
+    let pages = site.join("pagine");
+    std::fs::create_dir(&pages).unwrap();
+    std::fs::write(pages.join("chi.html"), "<h2>Luca Ferri</h2>\n").unwrap();
     git(&["add", "."]);
     git(&["commit", "--quiet", "-m", "pagina"]);
 
@@ -614,6 +617,29 @@ async fn a_job_works_in_the_folder_chosen_for_it_and_only_in_one_the_computer_sh
         "the checkout is not touched"
     );
 
+    // A folder inside the project: a copy of the whole of it, begun in that folder, with what is beside it at hand.
+    let (exit, said) = studio.run(&["folders", "share", pages.to_str().unwrap()]);
+    assert_eq!(exit, 0, "{said}");
+    let inside = "cat chi.html ../indice.html > insieme.html && git add insieme.html \\
+        && git -c user.name=Vera -c user.email=vera@example.com commit -qm insieme";
+    let talk = job(&pages, format!("@@bash {}\n@@say fatto", bash(inside))).await;
+    finish(talk).await;
+    let branch = format!("vera/{}", talk.0);
+    until(
+        "the commit of the part come back",
+        || git(&["branch", "--list", &branch]).contains(&branch),
+        || desk.shown(talk),
+    )
+    .await;
+    assert_eq!(
+        git(&["show", &format!("{branch}:pagine/insieme.html")]),
+        "<h2>Luca Ferri</h2>\n<h1>Studio Nord</h1>\n"
+    );
+    assert!(
+        !pages.join("insieme.html").exists(),
+        "the checkout is not touched"
+    );
+
     // Any other folder is written in directly.
     let talk = job(
         &notes,
@@ -641,7 +667,7 @@ async fn a_job_works_in_the_folder_chosen_for_it_and_only_in_one_the_computer_sh
                     &work.did,
                     vera_domain::conversation::Did::Notice {
                         notice: Notice::NotShared { folder }
-                    } if *folder == path(refused)
+                    } if refused.file_name() == Some(folder.as_ref())
                 )
             })
         };

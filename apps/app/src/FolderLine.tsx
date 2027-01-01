@@ -35,6 +35,8 @@ const all = words({
 		yes: "Condividi",
 		no: "Annulla",
 		repository: "È un progetto git: gli agenti lavorano su una copia, che torna come commit.",
+		project: "È dentro il progetto git",
+		whole: "Gli agenti lavorano su una copia di tutto il progetto, con tutta la sua storia, partendo da questa cartella. Torna come commit.",
 		plain: "Gli agenti scrivono direttamente in questa cartella.",
 		keys: "Contiene chiavi o password: gli agenti potranno leggerle.",
 		inside: "È dentro una cartella già condivisa:",
@@ -50,6 +52,8 @@ const all = words({
 		yes: "Share",
 		no: "Cancel",
 		repository: "It is a git project: agents work on a copy, which comes back as commits.",
+		project: "It is inside the git project",
+		whole: "Agents work on a copy of the whole project, with all its history, starting in this folder. It comes back as commits.",
 		plain: "Agents write directly in this folder.",
 		keys: "It holds keys or passwords: agents will be able to read them.",
 		inside: "It is inside a folder that is shared already:",
@@ -161,7 +165,16 @@ export function FolderLine({
 				{asked && (
 					<>
 						<p className={look.path}>{asked.path}</p>
-						<p>{asked.repository ? say.repository : say.plain}</p>
+						{asked.project ? (
+							<>
+								<p>
+									{say.project} <strong className={look.path}>{asked.project}</strong>
+								</p>
+								<p>{say.whole}</p>
+							</>
+						) : (
+							<p>{asked.repository ? say.repository : say.plain}</p>
+						)}
 						{asked.inside && <p>{`${say.inside} ${asked.inside}`}</p>}
 						{asked.keys && <Notice tone="warning">{say.keys}</Notice>}
 						{asked.network && <Notice tone="warning">{say.network}</Notice>}

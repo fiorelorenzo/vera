@@ -135,7 +135,14 @@ describe("before a first answer", () => {
 				accounts: [{ id: "m1", provider: "anthropic" }],
 				here: "connected",
 				local: { id: PORTATILE.id, folders },
-				pick: { path: "/home/luca/preventivi", repository: false, inside: null, keys: true, network: false },
+				pick: {
+					path: "/home/luca/preventivi",
+					repository: false,
+					project: null,
+					inside: null,
+					keys: true,
+					network: false,
+				},
 			}),
 		});
 		await press(page, "Nuovo lavoro", "nav button");

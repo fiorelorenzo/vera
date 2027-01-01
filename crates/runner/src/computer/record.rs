@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::VecDeque,
+    collections::{BTreeMap, VecDeque},
     io,
     path::{Path, PathBuf},
 };
@@ -73,6 +73,9 @@ pub struct Record {
     /// Folders a job may work in and write too, when it was started there.
     #[serde(default)]
     pub more: Vec<PathBuf>,
+    /// Of those that are a part of a git project, the project the person agreed is copied for a job started there.
+    #[serde(default)]
+    pub projects: BTreeMap<PathBuf, PathBuf>,
     /// Jobs read these too, and write nothing in them.
     #[serde(default)]
     pub reads: Vec<PathBuf>,
@@ -96,6 +99,21 @@ impl Record {
     /// The folders jobs may work in: the usual one first.
     pub fn works(&self) -> impl Iterator<Item = &PathBuf> {
         std::iter::once(&self.work).chain(&self.more)
+    }
+
+    /// Keeps the project that a folder shared now is a part of, as the person was told when they shared it.
+    pub fn agree(&mut self, folder: &Path, home: &Path) {
+        match project_of(folder, home) {
+            Some(project) => self.projects.insert(folder.to_owned(), project),
+            None => self.projects.remove(folder),
+        };
+    }
+
+    /// The project of a shared folder that is still one, and still holds it.
+    fn project(&self, folder: &Path) -> Option<&PathBuf> {
+        self.projects
+            .get(folder)
+            .filter(|project| folder.starts_with(project) && crate::wall::is_repository(project))
     }
 }
 
@@ -280,6 +298,7 @@ pub fn given_work(
     }
     // A repository is worked on through a copy: no job reaches what is in the folder itself.
     if !crate::wall::is_repository(&real)
+        && project_of(&real, home).is_none()
         && let Some(found) = socket_in(&real)
     {
         return Err(Unfit::Socket(found));
@@ -325,7 +344,8 @@ pub fn shared(record: &Record, withheld: &[(PathBuf, NotShared)]) -> Vec<SharedF
             SharedFolder {
                 path: path.display().to_string(),
                 work,
-                repository: !missing && crate::wall::is_repository(path),
+                repository: !missing
+                    && (crate::wall::is_repository(path) || record.project(path).is_some()),
                 missing,
                 not_shared: withheld
                     .iter()
@@ -336,18 +356,46 @@ pub fn shared(record: &Record, withheld: &[(PathBuf, NotShared)]) -> Vec<SharedF
         .collect()
 }
 
-/// Whether a job may work in `folder` now: one its person shared for that, still there as it was chosen and one that
-/// can be given.
-pub fn may_work(record: &Record, folder: &Path, home: &Path, data: &Data) -> bool {
-    record.works().any(|work| work == folder)
+/// The git project a folder is a part of, when it is not its root: the nearest folder above it that is one, never the
+/// home or what holds it.
+pub fn project_of(folder: &Path, home: &Path) -> Option<PathBuf> {
+    if crate::wall::is_repository(folder) {
+        return None;
+    }
+    folder
+        .ancestors()
+        .skip(1)
+        .take_while(|above| !home.starts_with(above))
+        .find(|above| crate::wall::is_repository(above))
+        .map(Path::to_owned)
+}
+
+/// Whether a job may work in `folder` now, and with which project when it is a part of one: one its person shared for
+/// that, still there as it was chosen, one that can be given, and still a part of the project they were told of.
+pub fn may_work(
+    record: &Record,
+    folder: &Path,
+    home: &Path,
+    data: &Data,
+) -> Option<Option<PathBuf>> {
+    let shared = record.works().any(|work| work == folder)
         && there(folder)
-        && placed(folder, home, data).is_ok_and(|real| real == folder)
+        && placed(folder, home, data).is_ok_and(|real| real == folder);
+    if !shared {
+        return None;
+    }
+    match record.projects.get(folder) {
+        // The folder is its own repository now, or was never part of one: as it is found.
+        None => Some(None),
+        Some(_) => record.project(folder).map(|project| Some(project.clone())),
+    }
 }
 
 /// What a person is told of `folder` before they share it for jobs to work in, or why they cannot.
 pub fn look(record: &Record, folder: &Path, home: &Path, data: &Data) -> Result<FolderLook, Unfit> {
     let real = given_work(folder, &record.reads, home, data)?;
-    let repository = crate::wall::is_repository(&real);
+    let project = project_of(&real, home);
+    let repository = project.is_some() || crate::wall::is_repository(&real);
     let inside = record
         .works()
         .find(|work| **work != real && real.starts_with(work))
@@ -355,6 +403,7 @@ pub fn look(record: &Record, folder: &Path, home: &Path, data: &Data) -> Result<
     Ok(FolderLook {
         path: real.display().to_string(),
         repository,
+        project: project.map(|project| project.display().to_string()),
         inside,
         // A job on a repository sees a copy of its last commit: files that were not committed are not in it.
         keys: !repository && holds_keys(&real),
@@ -729,6 +778,7 @@ mod tests {
             work,
             reads: vec![lists.clone()],
             more: Vec::new(),
+            projects: BTreeMap::new(),
             service: "s".into(),
             model: None,
             models: None,
@@ -871,6 +921,7 @@ mod tests {
             work: work.clone(),
             reads: vec![lists.clone()],
             more: Vec::new(),
+            projects: BTreeMap::new(),
             service: "s".into(),
             model: None,
             models: None,
@@ -908,6 +959,7 @@ mod tests {
             name: "Portatile".into(),
             work: work.clone(),
             more: Vec::new(),
+            projects: BTreeMap::new(),
             reads: Vec::new(),
             service: "s".into(),
             model: None,
@@ -915,8 +967,12 @@ mod tests {
             omp: None,
             lingering: false,
         };
-        assert!(may_work(&record, &work, &home, &data));
-        assert!(!may_work(&record, &app, &home, &data), "not shared yet");
+        assert_eq!(may_work(&record, &work, &home, &data), Some(None));
+        assert_eq!(
+            may_work(&record, &app, &home, &data),
+            None,
+            "not shared yet"
+        );
         // A project is worked on through a copy, which its untracked files are not in.
         let looked = look(&record, &app, &home, &data).unwrap();
         assert!(looked.repository && !looked.keys && looked.inside.is_none());
@@ -929,7 +985,23 @@ mod tests {
         assert_eq!(look(&record, &home, &home, &data), Err(Unfit::Home));
 
         record.more.push(app.clone());
-        assert!(may_work(&record, &app, &home, &data));
+        assert_eq!(may_work(&record, &app, &home, &data), Some(None));
+        // A part of the project is worked on through a copy of the whole of it, which is what the person is told.
+        let pages = folder("app/pagine");
+        let looked = look(&record, &pages, &home, &data).unwrap();
+        assert!(looked.repository);
+        assert_eq!(looked.project, Some(app.display().to_string()));
+        record.more.push(pages.clone());
+        record.agree(&pages, &home);
+        assert_eq!(
+            may_work(&record, &pages, &home, &data),
+            Some(Some(app.clone()))
+        );
+        // Gone, or no longer a project: what the person agreed to is not what would happen.
+        std::fs::remove_file(app.join(".git/HEAD")).unwrap();
+        assert_eq!(may_work(&record, &pages, &home, &data), None);
+        std::fs::write(app.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+        record.more.pop();
         assert_eq!(
             shared(&record, &[])
                 .iter()
@@ -939,7 +1011,7 @@ mod tests {
         );
         // Taken away, or no longer there: no job works in it.
         std::fs::remove_dir_all(&app).unwrap();
-        assert!(!may_work(&record, &app, &home, &data));
+        assert_eq!(may_work(&record, &app, &home, &data), None);
         std::fs::remove_dir_all(root).unwrap();
     }
 

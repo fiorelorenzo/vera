@@ -9,6 +9,10 @@ export type FolderLook = {
  */
 path: string, repository: boolean, 
 /**
+ * The git project it is a part of, which a job there works on a copy of, whole and with its history.
+ */
+project: string | null, 
+/**
  * The folder already shared that holds it.
  */
 inside: string | null, 
