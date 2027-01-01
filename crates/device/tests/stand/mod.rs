@@ -1,6 +1,9 @@
 //! A stand-in for the server that follows the contract and can lose, delay, repeat and cut. It talks WebSocket over
 //! lines in memory, so that the clock of a test can be paused, or over a real socket.
 
+// Each file of tests uses a part of it.
+#![allow(dead_code)]
+
 use std::collections::{BTreeMap, HashMap};
 use std::future::pending;
 use std::io;
@@ -19,8 +22,10 @@ use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use vera_device::{Config, Dialing, Key, Network, Stream};
 use vera_domain::conversation::{Conversation, Message};
 use vera_protocol::{
-    AccountId, AgentId, Asked, Author, ConversationId, Ending, Event, FromDevice, MessageId, Piece,
-    Reach, Refusal, Role, Space, SpaceId, SpaceKind, Summary, TOO_MANY_CONNECTIONS, ToDevice, What,
+    AccountId, Agent, AgentId, Asked, Author, Character, Colour, Computer, ComputerId,
+    ConversationId, Ending, Event, Figure, FromDevice, Look, MessageId, Now, Piece, Progress,
+    Reach, Refusal, Role, Space, SpaceId, SpaceKind, Summary, TOO_MANY_CONNECTIONS, ToDevice,
+    Unseen, What,
 };
 
 pub const TOKEN: &str = "a-token-for-tests";
@@ -75,6 +80,8 @@ struct Line {
 pub struct World {
     pub account: AccountId,
     pub space: Space,
+    /// The agents of the space, said after `Welcome`.
+    pub agents: Vec<Agent>,
     pub talks: BTreeMap<ConversationId, Talk>,
     lines: Vec<Line>,
     pub faults: Faults,
@@ -121,6 +128,7 @@ impl Stand {
                 name: "Studio Nord".into(),
                 role: Role::Member,
             },
+            agents: Vec::new(),
             talks: BTreeMap::new(),
             lines: Vec::new(),
             faults: Faults::default(),
@@ -167,6 +175,9 @@ impl Stand {
             last: 0,
             at: 0,
             agent: None,
+            chat: false,
+            origin: None,
+            unseen: None,
             yours: true,
             worker: None,
         };
@@ -233,6 +244,63 @@ impl Stand {
                 how: Ending::Done,
             },
         );
+    }
+
+    /// A new agent of the space.
+    pub fn agent(&self) -> AgentId {
+        let mut world = self.world();
+        let id = AgentId::new();
+        let space = world.space.id;
+        world.agents.push(Agent {
+            id,
+            name: "Mattia".into(),
+            look: Look {
+                colour: Colour::Blue,
+                figure: Figure::Character(Character::Pebble),
+            },
+            space: Some(space),
+        });
+        id
+    }
+
+    /// Work ends in a conversation, and it is said to be news.
+    pub fn ended(&self, talk: ConversationId, ending: Ending) {
+        let mut world = self.world();
+        let n = world.happen(
+            talk,
+            What::Turn {
+                ending,
+                error: None,
+                model: None,
+                usage: Default::default(),
+                paid: None,
+            },
+        );
+        world.unseen(talk, Some(Unseen { ending, n }));
+    }
+
+    /// An agent is at work, or not, on the computer of a conversation.
+    pub fn working(&self, talk: ConversationId, working: bool) {
+        let now = Now {
+            without: None,
+            computer: Some(Computer {
+                id: ComputerId::new(),
+                name: "Portatile".into(),
+                on: true,
+                waiting: false,
+                since: 0,
+                missing: None,
+                machine: None,
+            }),
+            progress: Progress {
+                working,
+                ..Progress::default()
+            },
+        };
+        self.world().tell(ToDevice::Now {
+            conversation: talk,
+            now,
+        });
     }
 
     pub fn gone(&self, talk: ConversationId) {
@@ -404,6 +472,14 @@ impl World {
         );
     }
 
+    fn unseen(&mut self, talk: ConversationId, unseen: Option<Unseen>) {
+        if let Some(held) = self.talks.get_mut(&talk) {
+            held.summary.unseen = unseen;
+            let conversation = held.summary.clone();
+            self.tell(ToDevice::Changed { conversation });
+        }
+    }
+
     /// Says something to every device.
     pub fn tell(&mut self, say: ToDevice) {
         self.lines
@@ -443,6 +519,7 @@ impl World {
                     parts.push(&[]);
                 }
                 let count = parts.len();
+                let agents = self.agents.clone();
                 for (at, part) in parts.into_iter().enumerate() {
                     if self.welcome_cut_after == Some(at) {
                         let _ = down.send(Down::Cut);
@@ -457,6 +534,12 @@ impl World {
                         },
                         conversations: part.to_vec(),
                         more: at + 1 < count,
+                    });
+                }
+                if !agents.is_empty() {
+                    reply(ToDevice::Team {
+                        agents,
+                        computers: Vec::new(),
                     });
                 }
             }
@@ -503,7 +586,9 @@ impl World {
                 space,
                 title,
                 reach,
-                ..
+                agent,
+                chat,
+                origin,
             } => {
                 if *space != self.space.id {
                     reply(ToDevice::Refused {
@@ -523,7 +608,10 @@ impl World {
                         reach: *reach,
                         last: 0,
                         at: 0,
-                        agent: None,
+                        agent: *agent,
+                        chat: *chat,
+                        origin: *origin,
+                        unseen: None,
                         yours: true,
                         worker: None,
                     });
@@ -582,6 +670,20 @@ impl World {
                     conversation,
                     message,
                     n,
+                });
+            }
+            &FromDevice::Seen {
+                conversation,
+                action,
+                n,
+            } => {
+                let end = self.talks.get(&conversation).and_then(|t| t.summary.unseen);
+                if end.is_some_and(|end| end.n <= n) {
+                    self.unseen(conversation, None);
+                }
+                reply(ToDevice::Done {
+                    conversation,
+                    action,
                 });
             }
             // What only a server with agents answers.

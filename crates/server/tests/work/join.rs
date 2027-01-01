@@ -622,6 +622,38 @@ async fn a_file_or_a_disk_that_is_not_there_is_waited_for_and_said() {
     }
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_that_fails_says_why_to_the_server() {
+    let Some(omp) = omp() else { return };
+    let t = Fresh::new().await;
+    let server = Server::start(&t);
+    let (luca, token, _) = with_agent(&t, "Luca").await;
+    let studio = Laptop::new(&omp);
+    joined(&server, &token, &studio, &[]).await;
+    // Something in the data that the runner cannot read or throw away.
+    let _ = std::fs::remove_dir_all(studio.data.0.join("people"));
+    std::fs::write(studio.data.0.join("people"), "in the way").unwrap();
+    let mut work = Running::start(studio.command(&["work"]));
+    assert_eq!(work.left().await, 1, "{}", work.said());
+    let computer = t.db.computers(luca).await.unwrap().remove(0);
+    let lacks = computer.machine.and_then(|machine| machine.engine_missing);
+    assert!(lacks.is_some(), "{}", work.said());
+}
+
+/// What a runner killed in the middle of a trial leaves: the new one, which holds the data until it ends.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_trial_nobody_waits_for_any_more_ends_by_itself() {
+    let Some(omp) = omp() else { return };
+    let t = Fresh::new().await;
+    let server = Server::start(&t);
+    let (_, token, _) = with_agent(&t, "Luca").await;
+    let studio = Laptop::new(&omp);
+    joined(&server, &token, &studio, &[]).await;
+    drop(server);
+    let mut trial = Running::start(studio.command(&["work", "--trial"]));
+    assert_eq!(trial.left().await, 1, "{}", trial.said());
+}
+
 /// Answers every request with this status and body.
 async fn stand_in(status: &'static str, body: &'static str) -> String {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

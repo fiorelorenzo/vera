@@ -115,6 +115,8 @@ pub fn run() {
             work::watch_team,
             work::watch_work,
             work::start_with,
+            work::chat,
+            work::seen,
             work::queue,
             work::send_now,
             work::take_back,

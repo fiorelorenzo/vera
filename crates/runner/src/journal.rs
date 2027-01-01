@@ -8,7 +8,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeSet, VecDeque},
-    io::{self, Write},
+    io,
     path::Path,
 };
 use uuid::Uuid;
@@ -261,20 +261,7 @@ impl Journal {
     /// Whole or not at all: the runner can be stopped at any moment. For the runner's own user alone: the job it
     /// keeps names its models with the token that asks the server for them.
     pub(crate) fn write(&self, folder: &Path) -> io::Result<()> {
-        let beside = folder.join("journal.new");
-        // One left by a runner that stopped keeps the mode it was made with.
-        match std::fs::remove_file(&beside) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
-            _ => {}
-        }
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        options
-            .open(&beside)?
-            .write_all(&serde_json::to_vec(self)?)?;
-        std::fs::rename(beside, folder.join("journal.json"))
+        vera_omp::leftovers::keep(&folder.join("journal.json"), &serde_json::to_vec(self)?)
     }
 }
 

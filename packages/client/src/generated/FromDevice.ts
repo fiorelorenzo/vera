@@ -17,7 +17,16 @@ import type { SpaceId } from "./SpaceId";
  * twice. The id of a conversation is one in the whole of Vera, the id of a message is one in its conversation. An id
  * that already belongs to somebody else is `Refused` as `Unknown`: nothing says that it exists.
  */
-export type FromDevice = { "do": "hello", protocol: number, } | { "do": "read", conversation: ConversationId, after: number, } | { "do": "start", conversation: ConversationId, space: SpaceId, title: string, reach: Reach, agent: AgentId | null, } | { "do": "say", conversation: ConversationId, message: MessageId, text: string, } | { "do": "queue", conversation: ConversationId, message: MessageId, text: string, } | { "do": "send_now", conversation: ConversationId, action: ActionId, message: MessageId, } | { "do": "take_back", conversation: ConversationId, action: ActionId, message: MessageId, } | { "do": "stop", conversation: ConversationId, action: ActionId, 
+export type FromDevice = { "do": "hello", protocol: number, } | { "do": "read", conversation: ConversationId, after: number, } | { "do": "start", conversation: ConversationId, space: SpaceId, title: string, reach: Reach, agent: AgentId | null, 
+/**
+ * The chat of the person with the agent: its id is worked out from the two, so that every device starts the
+ * same one. It is private and has no title.
+ */
+chat: boolean, 
+/**
+ * The conversation this one is started from.
+ */
+origin: ConversationId | null, } | { "do": "say", conversation: ConversationId, message: MessageId, text: string, } | { "do": "queue", conversation: ConversationId, message: MessageId, text: string, } | { "do": "send_now", conversation: ConversationId, action: ActionId, message: MessageId, } | { "do": "take_back", conversation: ConversationId, action: ActionId, message: MessageId, } | { "do": "stop", conversation: ConversationId, action: ActionId, 
 /**
  * The number of the last event the device held when the person pressed: a turn that ended after it was the
  * work meant, and nothing that came later is stopped.
@@ -27,4 +36,4 @@ after: number, } | { "do": "decide", conversation: ConversationId, action: Actio
  * The number of the last event the device held when the person chose, as in `Stop`: a mode that lets more by
  * is not set over a change of mode they had not seen.
  */
-after: number, } | { "do": "open", conversation: ConversationId, step: string, };
+after: number, } | { "do": "open", conversation: ConversationId, step: string, } | { "do": "seen", conversation: ConversationId, action: ActionId, n: number, };

@@ -55,7 +55,7 @@ const all = words({
 });
 
 const AT = new Date(2026, 11, 30, 9, 41).getTime();
-const ELIA: Agent = { id: "a1", name: "Elia", look: { colour: "coral", shape: "leaf", eyes: "two" }, space: null };
+const ELIA: Agent = { id: "a1", name: "Elia", look: { colour: "coral", character: "shell" }, space: null };
 const PORTATILE: Computer = {
 	id: "k1",
 	name: "Portatile",

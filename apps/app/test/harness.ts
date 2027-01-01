@@ -141,8 +141,8 @@ export const world = (more: object = {}) => ({
 
 // ---- An agent at work.
 
-export const ELIA = { id: "a1", name: "Elia", look: { colour: "coral", shape: "leaf", eyes: "two" }, space: null };
-export const ADA = { id: "a2", name: "Ada", look: { colour: "yellow", shape: "circle", eyes: "one" }, space: null };
+export const ELIA = { id: "a1", name: "Elia", look: { colour: "coral", character: "shell" }, space: null };
+export const ADA = { id: "a2", name: "Ada", look: { colour: "yellow", character: "pebble" }, space: null };
 export const PORTATILE = { id: "k1", name: "Portatile", on: true, waiting: false, since: NOW - 60_000, missing: null };
 
 let numbered = 0;

@@ -88,7 +88,8 @@ impl Item {
             | FromDevice::Answer { conversation, .. }
             | FromDevice::Dismiss { conversation, .. }
             | FromDevice::StopRunning { conversation, .. }
-            | FromDevice::SetMode { conversation, .. } => *conversation,
+            | FromDevice::SetMode { conversation, .. }
+            | FromDevice::Seen { conversation, .. } => *conversation,
             // Nothing else is ever queued.
             FromDevice::Hello { .. } => ConversationId(Uuid::nil()),
         }
@@ -103,7 +104,8 @@ impl Item {
             | FromDevice::Decide { action, .. }
             | FromDevice::Answer { action, .. }
             | FromDevice::Dismiss { action, .. }
-            | FromDevice::StopRunning { action, .. } => Some(action),
+            | FromDevice::StopRunning { action, .. }
+            | FromDevice::Seen { action, .. } => Some(action),
             _ => None,
         }
     }

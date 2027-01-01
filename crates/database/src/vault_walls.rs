@@ -8,7 +8,7 @@ use crate::{
 };
 use sqlx::{postgres::PgPoolOptions, types::Uuid};
 use std::{fmt::Debug, time::Duration};
-use vera_protocol::{AccountId, Role, SpaceId};
+use vera_protocol::{AccountId, DeviceKind, Role, SpaceId};
 use vera_vault::{Keyring, Kind, Owner};
 
 const MASTER: &str = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
@@ -82,13 +82,19 @@ async fn story(db: &Database) -> Story {
     let team = add(luca, shared, Kind::Key, "5 Nord").await;
     let hers = add(marta, shared, Kind::Key, "6 Nord").await;
     let other = add(anna, Owner::Space(riva), Kind::Key, "7 Riva").await;
+    let (session, _) = db
+        .open_session(luca, "Portatile", DeviceKind::Desktop)
+        .await
+        .unwrap();
     let (token, _) = db
         .give_token(
             luca,
+            session,
             &[Thing::Provider("anthropic".into())],
             Duration::from_secs(600),
         )
         .await
+        .unwrap()
         .unwrap();
     db.remove(north, marta).await.unwrap();
     Story {

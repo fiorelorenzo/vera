@@ -13,6 +13,7 @@
 //! Without it each command is asked.
 
 mod event;
+pub mod leftovers;
 mod process;
 mod project;
 mod rpc;
@@ -94,6 +95,15 @@ impl Error {
 /// Unpacks the native part of omp into `natives`, once, for processes that may not write there: they are given the
 /// folder as `PI_NATIVES_DIR`. omp runs here in `scratch`, a folder of its own, with nothing to do.
 pub async fn unpack(program: &Path, natives: &Path, scratch: &Path) -> Result<(), Error> {
+    // Written once everything it unpacked was on the disk: without it, what is there may be half of it.
+    let whole = natives.join(VERSION).join(".whole");
+    if whole.is_file() {
+        return Ok(());
+    }
+    match tokio::fs::remove_dir_all(natives.join(VERSION)).await {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
+        _ => {}
+    }
     tokio::fs::create_dir_all(scratch).await?;
     let mut command = Command::new(program);
     command
@@ -112,13 +122,19 @@ pub async fn unpack(program: &Path, natives: &Path, scratch: &Path) -> Result<()
     // It is told nothing and leaves, with or without a model to answer with.
     run.map_err(|_| Error::Silent)??;
     tokio::fs::remove_dir_all(scratch).await?;
-    if natives.join(VERSION).is_dir() {
-        Ok(())
-    } else {
-        Err(Error::Start(io::Error::other(
+    let unpacked = natives.join(VERSION);
+    if !unpacked.is_dir() {
+        return Err(Error::Start(io::Error::other(
             "omp did not unpack its native part",
-        )))
+        )));
     }
+    tokio::task::spawn_blocking(move || {
+        leftovers::synced_below(&unpacked)?;
+        leftovers::keep(&whole, b"")
+    })
+    .await
+    .map_err(io::Error::other)??;
+    Ok(())
 }
 
 /// Refuses any omp that is not the one the product was tried with.
@@ -147,6 +163,25 @@ pub async fn check(program: &Path) -> Result<(), Error> {
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
+
+    #[tokio::test]
+    async fn natives_left_half_unpacked_are_thrown_away() {
+        let root = std::env::temp_dir().join(format!("vera-natives-{}", uuid::Uuid::new_v4()));
+        let (natives, scratch) = (root.join("natives"), root.join("unpack"));
+        let native = natives.join(VERSION).join("native");
+        std::fs::create_dir_all(native.parent().unwrap()).unwrap();
+        std::fs::write(&native, "ha").unwrap();
+        // As omp: what is there is not written again.
+        let program = root.join("omp.sh");
+        let script = format!(
+            "#!/bin/sh\nmkdir -p \"$PI_NATIVES_DIR/{VERSION}\"\nf=\"$PI_NATIVES_DIR/{VERSION}/native\"\n[ -f \"$f\" ] || printf whole > \"$f\"\n"
+        );
+        std::fs::write(&program, script).unwrap();
+        std::fs::set_permissions(&program, PermissionsExt::from_mode(0o755)).unwrap();
+        unpack(&program, &natives, &scratch).await.unwrap();
+        assert_eq!(std::fs::read_to_string(&native).unwrap(), "whole");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 
     async fn says(name: &str, script: &str) -> Result<(), Error> {
         let file = std::env::temp_dir().join(format!("vera-omp-{}-{name}", std::process::id()));

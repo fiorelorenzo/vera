@@ -11,6 +11,7 @@ use crate::{
     conversations::{append, json, parsed, place, standing},
     requests::LONGEST_ID,
     secret,
+    words::Word,
 };
 use sqlx::{Connection, PgConnection, Postgres, Transaction, types::Uuid};
 use std::time::Duration;
@@ -637,6 +638,7 @@ async fn add(
                 .bind(conversation.0)
                 .execute(&mut *tx)
                 .await?;
+            ended(tx, conversation, *ending).await?;
         }
         _ => event(tx, conversation, what).await?,
     }
@@ -755,6 +757,20 @@ async fn skipped(tx: &mut PgConnection, conversation: ConversationId) -> Result<
     if last.as_deref() != Some(&json(&notice)?) {
         append(tx, conversation, &notice).await?;
     }
+    Ok(())
+}
+
+/// Work ended with the last event: it is in front of each person until a device of theirs shows it.
+pub(crate) async fn ended(
+    tx: &mut PgConnection,
+    conversation: ConversationId,
+    how: Ending,
+) -> Result<()> {
+    sqlx::query("update conversation set ended = last, ending = $2 where id = $1")
+        .bind(conversation.0)
+        .bind(how.word())
+        .execute(tx)
+        .await?;
     Ok(())
 }
 

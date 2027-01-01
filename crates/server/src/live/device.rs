@@ -30,7 +30,7 @@ use tokio::{
     sync::{Notify, SemaphorePermit, broadcast, mpsc, watch},
     time::{self, Instant, MissedTickBehavior},
 };
-use vera_database::{Database, Error, Note, Session};
+use vera_database::{Database, Error, Note, Session, StartWith};
 use vera_protocol::{
     Asked, ConversationId, FromDevice, LONGEST_MESSAGE, LONGEST_TITLE, MessageId, Refusal,
     TOO_MANY_CONNECTIONS, ToDevice, VERSION, What, Where,
@@ -159,6 +159,11 @@ fn asked(request: &FromDevice) -> Asked {
             ..
         }
         | FromDevice::SetMode {
+            conversation,
+            action,
+            ..
+        }
+        | FromDevice::Seen {
             conversation,
             action,
             ..
@@ -502,11 +507,18 @@ impl Device {
                 title,
                 reach,
                 agent,
+                chat,
+                origin,
             } => {
+                let with = StartWith {
+                    agent,
+                    chat,
+                    origin,
+                };
                 let started = {
                     let _turn = turn(&self.account).await;
                     self.db
-                        .start_with(account, conversation, space, &title, reach, agent)
+                        .start_with(account, conversation, space, &title, reach, with)
                         .await
                 };
                 match started {
@@ -567,7 +579,8 @@ impl Device {
             | FromDevice::Answer { .. }
             | FromDevice::Dismiss { .. }
             | FromDevice::StopRunning { .. }
-            | FromDevice::SetMode { .. }) => {
+            | FromDevice::SetMode { .. }
+            | FromDevice::Seen { .. }) => {
                 let Asked::Action {
                     conversation,
                     action: id,
@@ -841,13 +854,16 @@ async fn act(db: &Database, session: Session, request: FromDevice) -> Result<(),
             action,
             running,
         } => db.stop_running(me, conversation, action, &running).await,
-        // Asked again it changes nothing, so nothing is kept of the action.
         FromDevice::SetMode {
             conversation,
             action,
             mode,
             after,
         } => db.set_mode(me, conversation, action, mode, after).await,
+        // Sending it again changes nothing: nothing has to be remembered of the action.
+        FromDevice::Seen {
+            conversation, n, ..
+        } => db.mark_seen(me, conversation, n).await,
         // Only actions come here.
         _ => Ok(()),
     }
@@ -879,6 +895,8 @@ mod tests {
             title: "à".repeat(LONGEST_TITLE + 1),
             reach: Reach::Private,
             agent: None,
+            chat: false,
+            origin: None,
         };
         let refused = Queued::TooLong(Asked::Conversation { conversation });
         assert_eq!(admit(start), refused);

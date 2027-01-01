@@ -3,9 +3,9 @@ use sqlx::{AssertSqlSafe, ConnectOptions};
 use vera_database::{Database, Error};
 use vera_domain::access::Limit;
 use vera_protocol::{
-    AccountId, ActionId, AgentId, Author, Colour, ConversationId, DeviceKind, Ending, Eyes,
-    LONGEST_MESSAGE, LONGEST_TITLE, Look, Mark, MessageId, Mode, Piece, Reach, Refusal, Role,
-    Shape, SpaceId, What, Without,
+    AccountId, ActionId, AgentId, Author, Character, Colour, ConversationId, DeviceKind, Ending,
+    Figure, LONGEST_MESSAGE, LONGEST_TITLE, Look, MessageId, Mode, Piece, Reach, Refusal, Role,
+    SpaceId, What, Without,
 };
 
 struct Team {
@@ -527,10 +527,12 @@ async fn yolo_does_not_come_back_by_itself() {
     let s = team(&t.db).await;
     let look = Look {
         colour: Colour::Coral,
-        shape: Shape::Circle,
-        mark: Mark::Eyes(Eyes::Two),
+        figure: Figure::Character(Character::Pebble),
     };
-    let agent = t.db.add_agent(s.luca, "Elia", &look, None).await.unwrap();
+    let agent =
+        t.db.add_agent(s.luca, "Elia", Some(&look), None)
+            .await
+            .unwrap();
     let chat = ConversationId::new();
     t.db.start_with(s.luca, chat, s.space, "Catalogo", Reach::Space, Some(agent))
         .await
@@ -573,10 +575,12 @@ async fn why_there_is_no_computer_is_told_to_who_the_agent_works_for() {
     let s = team(&t.db).await;
     let look = Look {
         colour: Colour::Coral,
-        shape: Shape::Circle,
-        mark: Mark::Eyes(Eyes::Two),
+        figure: Figure::Character(Character::Pebble),
     };
-    let agent = t.db.add_agent(s.luca, "Elia", &look, None).await.unwrap();
+    let agent =
+        t.db.add_agent(s.luca, "Elia", Some(&look), None)
+            .await
+            .unwrap();
     let chat = ConversationId::new();
     t.db.start_with(s.luca, chat, s.space, "Catalogo", Reach::Space, Some(agent))
         .await
@@ -629,11 +633,13 @@ async fn who_works_in_a_conversation_is_told_to_whoever_may_read_it_and_to_nobod
     t.db.join(s.space, gone, Role::Member).await.unwrap();
     let look = Look {
         colour: Colour::Coral,
-        shape: Shape::Leaf,
-        mark: Mark::Eyes(Eyes::Two),
+        figure: Figure::Character(Character::Pebble),
     };
     // Luca's own, which nobody else has in their team.
-    let agent = t.db.add_agent(s.luca, "Elia", &look, None).await.unwrap();
+    let agent =
+        t.db.add_agent(s.luca, "Elia", Some(&look), None)
+            .await
+            .unwrap();
     let chat = ConversationId::new();
     t.db.start_with(s.luca, chat, s.space, "Catalogo", Reach::Space, Some(agent))
         .await

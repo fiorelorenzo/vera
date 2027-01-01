@@ -152,6 +152,8 @@ What a person sees and what the product does. Whoever builds a surface follows i
 | 2026-12-30 | Deleting the account | Everything stops at once, the data is erased after 14 days |
 | 2026-12-31 | What the browser learns from other people | One setting, reciprocal: using what others' browsers learned also shares one's own. Off until the person turns it on, and turning it off stops both |
 | 2026-12-31 | Name | Vera for now. It is decided before the first test groups, because the app's identifier cannot change after the stores |
+| 2027-01-01 | Faces of the agents | Two eyes. Sixteen characters, small things of the world and invented animals, each in one of the colours; or a letter, or a picture of one's own. An agent nobody chose for takes one from its id. Replaces the shape with one eye |
+| 2027-01-01 | Motion of the faces | A face at rest blinks now and then, also in a list, never all together. It reads while it works and hops when it waits. No blink when the window is not in front, on a low battery where the system says so, or with reduced motion |
 
 ## Mini apps
 
