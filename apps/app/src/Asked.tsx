@@ -1,7 +1,24 @@
-import { type Agent, type Connection, type Listed, type Work, type WorkState, watchWork } from "@vera/client";
+import {
+	type Agent,
+	type Connection,
+	dismiss,
+	type Listed,
+	type RequestId,
+	type Work,
+	type WorkState,
+	watchWork,
+} from "@vera/client";
 import { asking, LiveContext, named, Request } from "@vera/conversation";
+import { Notice, useWords, words } from "@vera/ui";
 import { useEffect, useState } from "react";
 import { NO_STATE, useLive } from "./live";
+
+const all = words({
+	it: { refused: "La tua risposta non è valsa.", close: "Chiudi avviso" },
+	en: { refused: "Your answer did not count.", close: "Close the notice" },
+});
+
+type Asking = Extract<Work, { did: "request" }>;
 
 /** What an agent waits for, answered where it is read: the same card as in its conversation. */
 export function Asked({
@@ -9,13 +26,17 @@ export function Asked({
 	agent,
 	name,
 	connection,
+	over,
 }: {
 	talk: Listed;
 	agent: Agent | undefined;
 	/** What the agent is called where it is no longer there. */
 	name: string;
 	connection: Connection;
+	/** The screen has moved on: only what became of its request is said. */
+	over: boolean;
 }) {
+	const say = useWords(all);
 	const [{ work, state }, setWork] = useState<{ work: readonly Work[]; state: WorkState }>({
 		work: [],
 		state: NO_STATE,
@@ -38,22 +59,54 @@ export function Asked({
 		offline: connection !== "online",
 		yours: talk.yours,
 	});
-	const request = asking(work);
-	if (!request) return null;
-	const step = request.ask.kind === "permission" ? request.ask.step : null;
-	const tool = work.find((one) => one.did === "step" && one.step === step);
+
+	/** The request on the card, and the one that was there before it. */
+	const [shown, setShown] = useState<{ now?: RequestId; before?: RequestId }>({});
+	const find = (id: RequestId | undefined) =>
+		work.find((one): one is Asking => one.did === "request" && one.request === id);
+	// While the one on show waits, it stays: another that arrives does not take its place under the finger.
+	const there = find(shown.now);
+	const open = there && !there.closed ? there : asking(work);
+	if (open && open.request !== shown.now) setShown({ now: open.request, ...(shown.now ? { before: shown.now } : {}) });
+	const last = find(open ? shown.before : shown.now);
+	const refusal = state.refused.find(
+		({ send }) => (send.do === "decide" || send.do === "answer") && send.request === last?.request,
+	);
+
+	const card = (one: Asking) => {
+		const step = one.ask.kind === "permission" ? one.ask.step : null;
+		const ran = step === null ? undefined : work.find((item) => item.did === "step" && item.step === step);
+		return (
+			// By its request: what was chosen on one card is never carried to another.
+			<Request
+				key={one.request}
+				request={one.request}
+				ask={one.ask}
+				closed={one.closed}
+				tool={ran?.did === "step" ? ran.tool : one.ask.kind === "permission" ? named(one.ask.call) : undefined}
+			/>
+		);
+	};
 	return (
 		<LiveContext value={live}>
 			{/* The yes is the colour of the agent, as in its conversation. */}
 			<div data-colour={agent?.look.colour}>
-				<Request
-					request={request.request}
-					ask={request.ask}
-					closed={request.closed}
-					tool={
-						tool?.did === "step" ? tool.tool : request.ask.kind === "permission" ? named(request.ask.call) : undefined
-					}
-				/>
+				{last?.closed && card(last)}
+				{last?.closed && refusal && (
+					<Notice
+						tone="warning"
+						action={{
+							label: say.close,
+							icon: "close",
+							onAct: () =>
+								"action" in refusal.send &&
+								void dismiss({ kind: "action", conversation: talk.id, action: refusal.send.action }),
+						}}
+					>
+						{say.refused}
+					</Notice>
+				)}
+				{!over && open && card(open)}
 			</div>
 		</LiveContext>
 	);

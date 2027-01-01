@@ -469,10 +469,15 @@ const scheme = async (page: Page, theme: "light" | "dark") => {
 };
 
 // A screen is loaded once for each language and width, and looked at in every way: loading is what takes the time.
-test.each((["it", "en"] as const).flatMap((lang) => [390, 1280].map((width) => ({ lang, width }))))(
-	"every screen is accessible in both themes, can be hit, and fits larger text, in $lang at $width px",
-	async ({ lang, width }) => {
-		for (const name of Object.keys(SCREENS)) {
+// In two halves: on a slowed processor all of them in one take longer than a test is given.
+test.each(
+	(["it", "en"] as const).flatMap((lang) =>
+		[390, 1280].flatMap((width) => [1, 2].map((half) => ({ lang, width, half }))),
+	),
+)(
+	"every screen is accessible in both themes, can be hit, and fits larger text, in $lang at $width px, half $half",
+	async ({ lang, width, half }) => {
+		for (const name of Object.keys(SCREENS).filter((_, at) => at % 2 === half - 1)) {
 			// What a test presses is named in Italian.
 			if (lang === "en" && name === "link-asked") continue;
 			const page = await show(name, { lang, width });

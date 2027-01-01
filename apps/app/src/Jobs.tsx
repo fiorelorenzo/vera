@@ -20,10 +20,12 @@ const all = words({
 		forYou: "Per te",
 		inProgress: "In corso",
 		finished: "Finiti",
+		other: "Altri",
 		alone: "Senza agente",
 		personal: "Personale",
 		updated: "aggiornate alle",
 		none: "Nessun lavoro",
+		off: "spento",
 		waiting: "In attesa di invio",
 		refused: "Non inviato",
 		unsent: plural({ one: "{n} messaggio in attesa di invio", other: "{n} messaggi in attesa di invio" }),
@@ -41,10 +43,12 @@ const all = words({
 		forYou: "For you",
 		inProgress: "In progress",
 		finished: "Finished",
+		other: "Others",
 		alone: "No agent",
 		personal: "Personal",
 		updated: "updated at",
 		none: "No jobs",
+		off: "off",
 		waiting: "Waiting to be sent",
 		refused: "Not sent",
 		unsent: plural({ one: "{n} message waiting to be sent", other: "{n} messages waiting to be sent" }),
@@ -106,7 +110,7 @@ export const Jobs = memo(function Jobs({
 	const refused = new Set(list.returned.map((returned) => returned.conversation));
 	const row = (talk: Listed) => {
 		// What needs the person first, then what has not left, then where the work stands.
-		const detail =
+		const state =
 			talk.stands === "asks"
 				? say.asks
 				: talk.waiting
@@ -120,6 +124,9 @@ export const Jobs = memo(function Jobs({
 								: talk.stands
 									? say[talk.stands]
 									: undefined;
+		// Where it runs, and that it waits for a computer that is off.
+		const where = talk.computer && (talk.computer.on ? talk.computer.name : `${talk.computer.name}, ${say.off}`);
+		const detail = [state, where].filter(Boolean).join(" · ");
 		const tone =
 			talk.stands === "asks"
 				? ("waiting" as const)
@@ -131,7 +138,8 @@ export const Jobs = memo(function Jobs({
 			<Row
 				key={talk.id}
 				id={rowId(talk.id)}
-				title={talk.title}
+				// Somebody else's chat, opened to the person, has no title of its own.
+				title={talk.title || (agent?.name ?? say.jobs)}
 				{...(detail ? { detail } : {})}
 				{...(tone ? { tone } : {})}
 				{...(agent
@@ -172,11 +180,9 @@ export const Jobs = memo(function Jobs({
 		? [
 				{ key: "you", name: say.forYou, talks: mine.filter(needs) },
 				{ key: "running", name: say.inProgress, talks: mine.filter((talk) => talk.stands === "working") },
-				{
-					key: "finished",
-					name: say.finished,
-					talks: mine.filter((talk) => !needs(talk) && talk.stands !== "working"),
-				},
+				{ key: "finished", name: say.finished, talks: mine.filter((talk) => talk.stands === "done") },
+				// Not sent yet, or nothing said of them: not finished.
+				{ key: "other", name: say.other, talks: mine.filter((talk) => !talk.stands) },
 				// What others started, and shared.
 				...bySpace(withAgent.filter((talk) => !talk.yours)),
 				{ key: "alone", name: say.alone, talks: alone },

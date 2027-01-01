@@ -116,7 +116,6 @@ export function QuestionCard({ request, questions }: { request: RequestId; quest
 		>
 			<Panel
 				namedBy={named}
-				stacked
 				title={live.yours ? say.title(questions.length) : say.otherTitle(questions.length)}
 				foot={
 					live.yours && (

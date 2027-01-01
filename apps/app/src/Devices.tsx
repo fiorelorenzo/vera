@@ -256,14 +256,19 @@ export function Devices({ list, drafts, standing }: { list: Listing; drafts: num
 	return (
 		<div className={look.devices}>
 			{question && (
-				<section className={look.question} aria-labelledby="decide">
+				<section key={question.computer} className={look.question} aria-labelledby="decide">
 					<h3 id="decide">{say.computerTitle}</h3>
 					<p>{say.computerFrom}</p>
 					<p className={look.name}>{question.name}</p>
 					<p>{say.computerMore}</p>
 					<div className={look.choice}>
-						<Button onClick={() => void giveUp(question)}>{say.computerKeep}</Button>
-						<Button kind="main" onClick={() => void removeComputer(question.computer, question.name).then(removed)}>
+						<Button onClick={(event) => event.detail < 2 && void giveUp(question)}>{say.computerKeep}</Button>
+						<Button
+							kind="main"
+							onClick={(event) =>
+								event.detail < 2 && void removeComputer(question.computer, question.name).then(removed)
+							}
+						>
 							{say.computerRemove}
 						</Button>
 					</div>

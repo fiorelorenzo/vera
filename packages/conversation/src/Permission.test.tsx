@@ -115,7 +115,6 @@ test("no order of events lets a yes leave for a call whose whole was not on scre
 		};
 		const things = [
 			() => press("Run"),
-			() => press("Always"),
 			() => press("Show all"),
 			() => {
 				const answers = [

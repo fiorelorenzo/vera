@@ -356,6 +356,8 @@ export function Thread({
 					className={look.jump ?? ""}
 					// Drawn, not written: the name says it in words.
 					data-count={fresh || undefined}
+					// What is under it has not been seen.
+					data-covers=""
 					onClick={() => {
 						leave(false);
 						at.current = 0;

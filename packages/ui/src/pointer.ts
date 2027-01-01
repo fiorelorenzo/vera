@@ -27,3 +27,15 @@ export function isOutside(event: { currentTarget: Element; clientX: number; clie
 	const box = event.currentTarget.getBoundingClientRect();
 	return event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom;
 }
+
+let tabbed = false;
+if (typeof document !== "undefined") {
+	document.addEventListener("keydown", (event) => (tabbed = event.key === "Tab"), true);
+	document.addEventListener("pointerdown", () => (tabbed = false), true);
+}
+
+/**
+ * Whether the focus is moving because the person pressed Tab. A focus that a screen gives, as a dialog to its close
+ * button or a conversation to its field, is not one they went looking for.
+ */
+export const fromTab = () => tabbed;

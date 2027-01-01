@@ -1,7 +1,15 @@
-import type { Agent, AgentId, ConversationId, Limits, Space, SpaceId } from "@vera/client";
-import { say as send } from "@vera/client";
+import {
+	type Agent,
+	type AgentId,
+	type ConversationId,
+	chat,
+	type Limits,
+	type Space,
+	type SpaceId,
+	say as send,
+} from "@vera/client";
 import { Face, Segmented, useWords, words } from "@vera/ui";
-import { useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { begin } from "./actions";
 import { Composer } from "./Composer";
 import type { Drafts } from "./drafts";
@@ -28,6 +36,9 @@ const all = words({
 	},
 });
 
+/** Who the words in the start field were written for, kept beside them. */
+const FOR = "vera.start-for";
+
 /**
  * The field where something is begun, with the first thing written. It is there at once, connected or not. `job` starts
  * a job; otherwise the words go to the chat with the agent, which they start when there is none. With no agent at all
@@ -37,7 +48,6 @@ export function Start({
 	spaces,
 	agents,
 	fixed,
-	chat,
 	job = false,
 	drafts,
 	limits,
@@ -48,8 +58,6 @@ export function Start({
 	agents: readonly Agent[];
 	/** The one written to, where the screen is theirs: nothing to choose. */
 	fixed?: Agent | undefined;
-	/** The chat with an agent, when there is one already. */
-	chat(agent: Agent): ConversationId | undefined;
 	job?: boolean;
 	drafts: Drafts;
 	limits: Limits;
@@ -64,7 +72,17 @@ export function Start({
 	const picked = spaces.find((s) => s.id === (fixed?.space ?? chosen)) ?? own;
 	// One's own agents, and those of the space the job is in.
 	const usable = job ? agents.filter((one) => one.space === null || one.space === picked?.id) : agents;
-	const agent = fixed ?? usable.find((one) => one.id === who) ?? usable[0];
+	// One field for every place that starts something: words written for one agent stay theirs, and on show, wherever
+	// the field is seen next.
+	const text = useSyncExternalStore(drafts.subscribe, () => drafts.read(null));
+	const [owner, setOwner] = useState(() => (drafts.read(null) ? localStorage.getItem(FOR) : null));
+	const meant = fixed ?? usable.find((one) => one.id === who) ?? usable[0];
+	if (!text && owner) setOwner(null);
+	if (text && !owner && meant) setOwner(meant.id);
+	useEffect(() => {
+		if (owner) localStorage.setItem(FOR, owner);
+	}, [owner]);
+	const agent = usable.find((one) => one.id === owner) ?? meant;
 	const space = job || !agent?.space ? picked : spaces.find((s) => s.id === agent.space);
 	const placed = job || !agent;
 	return (
@@ -78,7 +96,7 @@ export function Start({
 					onChange={setChosen}
 				/>
 			)}
-			{!fixed && usable.length > 1 && (
+			{(!fixed || fixed.id !== agent?.id) && usable.length > 1 && (
 				<Segmented
 					label={say.who}
 					options={usable.map((one) => ({
@@ -87,7 +105,10 @@ export function Start({
 						icon: <Face look={one.look} size="small" />,
 					}))}
 					value={agent?.id}
-					onChange={setWho}
+					onChange={(id) => {
+						setWho(id);
+						setOwner(text ? id : null);
+					}}
 				/>
 			)}
 			<Composer
@@ -99,10 +120,11 @@ export function Start({
 				focus={focus}
 				onSend={async (text) => {
 					if (!space) throw new Error("there is no space to start in");
-					const there = !job && agent ? chat(agent) : undefined;
-					if (there) await send(there, text, there);
-					const conversation =
-						there ?? (await begin(drafts, space.id, limits.title, text, agent?.id, job ? undefined : agent?.name));
+					let conversation: ConversationId;
+					if (!job && agent) {
+						conversation = await chat(agent.id);
+						await send(conversation, text, null);
+					} else conversation = await begin(drafts, space.id, limits.title, text, agent?.id);
 					onStarted(conversation, agent?.id);
 				}}
 			/>

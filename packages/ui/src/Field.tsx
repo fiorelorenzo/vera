@@ -1,10 +1,10 @@
-import { type ComponentProps, type ReactNode, type Ref, useEffect, useId, useRef } from "react";
+import { type ComponentProps, type ReactNode, type Ref, useEffect, useId, useRef, useState } from "react";
 import { announce } from "./announce";
 import { IconButton } from "./Button";
 import look from "./Field.module.css";
 import { Icon } from "./Icon";
 import { useWords, words } from "./language";
-import { isOutside } from "./pointer";
+import { fromTab, isOutside } from "./pointer";
 
 const all = words({
 	it: { send: "Invia", talk: "Parla", stop: "Ferma" },
@@ -114,6 +114,8 @@ export function MessageField({
 	refused = false,
 	stop,
 	onKeyDown,
+	onFocus,
+	onBlur,
 	...textarea
 }: Omit<ComponentProps<"textarea">, "value" | "onChange" | "children"> & {
 	label: string;
@@ -135,6 +137,8 @@ export function MessageField({
 	const say = useWords(all);
 	const written = value.trim() !== "";
 	const about = useId();
+	/* A field one writes in shows its caret. The ring is for who came to it from another control with the keyboard. */
+	const [ring, setRing] = useState(false);
 	// A note that appears already written is often not read by itself, so it is said: once, not at each key.
 	// What refuses counts as the person types, and is one thing to be told.
 	const told = refused ? true : note;
@@ -156,7 +160,7 @@ export function MessageField({
 					{note}
 				</p>
 			)}
-			<div className={look.message}>
+			<div className={look.message} data-ring={ring || undefined}>
 				{before}
 				{/* The hidden copy of the text behind the field gives it its height. */}
 				<div className={look.grow} data-value={value || placeholder}>
@@ -169,6 +173,14 @@ export function MessageField({
 						placeholder={placeholder}
 						value={value}
 						disabled={disabled}
+						onFocus={(event) => {
+							setRing(fromTab());
+							onFocus?.(event);
+						}}
+						onBlur={(event) => {
+							setRing(false);
+							onBlur?.(event);
+						}}
 						onChange={(event) => onChange(event.target.value)}
 						onKeyDown={(event) => {
 							// A screen that used the key, like a menu of names, says so by preventing what it would do.

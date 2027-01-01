@@ -7,7 +7,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { isVirtualPointer } from "./pointer";
+import { fromTab, isVirtualPointer } from "./pointer";
 import look from "./Tip.module.css";
 
 /** How long a mouse rests on a button before its name shows. */
@@ -31,16 +31,6 @@ function place(at: Element, node: HTMLElement) {
 
 /** Takes away the one on show: there is one at a time on the page. */
 let hideShown: (() => void) | undefined;
-
-/**
- * Whether the focus is moving because the person pressed Tab. A focus that a screen gives, as a dialog to its close
- * button or back to whatever opened it, is not one they went looking at, and would take the first Escape for itself.
- */
-let tabbed = false;
-if (typeof document !== "undefined") {
-	document.addEventListener("keydown", (event) => (tabbed = event.key === "Tab"), true);
-	document.addEventListener("pointerdown", () => (tabbed = false), true);
-}
 
 type Handlers = ButtonHTMLAttributes<HTMLButtonElement>;
 
@@ -165,7 +155,7 @@ export function useTip(name: string, off: boolean) {
 				if (finger.current || held.current) event.preventDefault();
 			}, own.onContextMenu),
 			onFocus: both((event) => {
-				if (tabbed && event.currentTarget.matches(":focus-visible")) setAt(event.currentTarget);
+				if (fromTab() && event.currentTarget.matches(":focus-visible")) setAt(event.currentTarget);
 			}, own.onFocus),
 			onBlur: both(hide, own.onBlur),
 			onClickCapture: both((event) => {

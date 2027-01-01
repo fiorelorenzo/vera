@@ -64,8 +64,8 @@
 	background: var(--surface);
 	padding: var(--space-1-5);
 }
-.message:has(textarea:focus) {
-	box-shadow: 0 0 0 var(--stroke) var(--ring);
+.message[data-ring] {
+	box-shadow: 0 0 0 var(--stroke) var(--muted);
 	outline: var(--focus-width) solid transparent;
 }
 .grow {

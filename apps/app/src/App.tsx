@@ -1,12 +1,13 @@
 import {
 	type Account,
-	type Agent,
 	type AgentId,
 	type Connection,
 	type ConversationId,
 	drafts as keptDrafts,
 	type Limits,
 	type Listing,
+	seen as markSeen,
+	chat as openChat,
 	type Returned,
 	account as readAccount,
 	limits as readLimits,
@@ -23,7 +24,7 @@ import look from "./App.module.css";
 import { writeAsNew } from "./actions";
 import { ConnectionBar } from "./ConnectionBar";
 import { Drafts, type Field } from "./drafts";
-import { chatWith } from "./frame";
+import { chatsOf } from "./frame";
 import { Jobs, rowId } from "./Jobs";
 import { useRoute } from "./route";
 import { Settings } from "./Settings";
@@ -119,17 +120,7 @@ export function App() {
 		return () => window.clearTimeout(timer);
 	}, [ready]);
 
-	/** The chat of each agent, by the agent. */
-	const chats = useMemo(
-		() =>
-			new Map(
-				team.agents.flatMap((agent) => {
-					const chat = list && chatWith(list.conversations, list.spaces, agent);
-					return chat ? [[agent.id, chat] as const] : [];
-				}),
-			),
-		[list, team.agents],
-	);
+	const chats = useMemo(() => chatsOf(list?.conversations ?? []), [list]);
 	const chatIds = useMemo(() => new Set(chats.values()), [chats]);
 	/** The agent whose chat is in view, or for whom a job is being begun. */
 	const asked = team.agents.find((one) => one.id === route.agent);
@@ -137,9 +128,10 @@ export function App() {
 	const listed = useMemo(() => list?.conversations.find((c) => c.id === talk), [list, talk]);
 	// A colleague's agent is not of this person's team: the conversation says who it is.
 	const agent = team.agents.find((one) => one.id === listed?.agent) ?? listed?.worker ?? undefined;
-	const chat = !!talk && chatIds.has(talk);
+	const isChat = !!listed?.chat;
 	/** What is in view, for the focus to follow. */
 	const view = route.talk ?? (route.fresh ? "new" : (asked?.id ?? null));
+	const openTalk = useCallback((id: ConversationId) => open({ talk: id }), [open]);
 	const newJob = useCallback(
 		() => open({ fresh: true, ...(agent || asked ? { agent: (agent ?? asked)?.id as AgentId } : {}) }),
 		[open, agent, asked],
@@ -181,6 +173,9 @@ export function App() {
 			if (document.querySelector("dialog[open]")) return;
 			const number = /^Digit(\d)$/.exec(event.code)?.[1];
 			const to = number && number !== "0" ? team.agents[Number(number) - 1] : undefined;
+			// In a field, a system may write a character with these keys, as a Mac does: then it is the character.
+			const typing = event.target instanceof Element && event.target.closest("input, textarea, [contenteditable]");
+			if (typing && event.key.toLowerCase() !== (number ?? "n")) return;
 			if (to) open({ agent: to.id });
 			else if (number === "0") close();
 			else if (event.code === "KeyN") newJob();
@@ -215,6 +210,28 @@ export function App() {
 		else heading.current?.focus();
 	}, [view]);
 
+	// An agent with no chat yet has one as soon as it is opened, also with no line.
+	const wanted = asked && !route.fresh && !route.talk && list && !chats.has(asked.id) ? asked.id : undefined;
+	const [noChat, setNoChat] = useState<AgentId>();
+	useEffect(() => {
+		if (wanted) openChat(wanted).catch(() => setNoChat(wanted));
+	}, [wanted]);
+
+	// What ended in the conversation on screen has been seen, once the window can be seen.
+	const showing = talk && !settings && !jobs ? talk : undefined;
+	const unseen = listed?.unseen?.n;
+	const behind = listed?.behind;
+	// biome-ignore lint/correctness/useExhaustiveDependencies: another end, or having caught up, asks again
+	useEffect(() => {
+		if (!showing || unseen === undefined) return;
+		const tell = () => {
+			if (document.visibilityState === "visible") markSeen(showing).catch(() => {});
+		};
+		tell();
+		document.addEventListener("visibilitychange", tell);
+		return () => document.removeEventListener("visibilitychange", tell);
+	}, [showing, unseen, behind]);
+
 	if (stopped) return <Stopped why={stopped} />;
 	if (!list || !core) return null;
 
@@ -226,16 +243,16 @@ export function App() {
 		: listing
 			? say.jobs
 			: talk
-				? (listed?.title ?? say.conversation)
+				? // A chat has no title of its own: it is named by its agent.
+					((listed?.chat ? agent?.name : listed?.title) ?? say.conversation)
 				: route.fresh
 					? say.job
 					: (asked?.name ?? "Vera");
 	// A chat is named by its agent, at the top: only what is beside one has a title to read.
-	const titled = !!settings || (!listing && (!!route.fresh || (!!talk && !chat)));
+	const titled = !!settings || (!listing && (!!route.fresh || (!!talk && !isChat)));
 	const start = {
 		spaces: list.spaces,
 		agents: team.agents,
-		chat: (one: Agent) => chats.get(one.id),
 		drafts: core.drafts,
 		limits: core.limits,
 		focus: keyboardAtHand(),
@@ -334,7 +351,7 @@ export function App() {
 							drafted={drafted}
 							current={talk ?? null}
 							since={since}
-							onOpen={(id) => open({ talk: id })}
+							onOpen={openTalk}
 							onNew={newJob}
 							onRewrite={rewriteAsNew}
 						/>
@@ -357,12 +374,15 @@ export function App() {
 								/>
 							) : route.fresh ? (
 								<div className={look.start}>
-									<Start {...start} key="job" fixed={asked} job />
+									<Start {...start} key={`job-${asked?.id}`} fixed={asked} job />
 								</div>
 							) : asked ? (
-								<div className={look.start}>
-									<Start {...start} key={asked.id} fixed={asked} />
-								</div>
+								// The chat is on its way. Where it could not be made, the field still takes the words.
+								noChat === asked.id && (
+									<div className={look.start}>
+										<Start {...start} key={asked.id} fixed={asked} />
+									</div>
+								)
 							) : (
 								<>
 									<Today

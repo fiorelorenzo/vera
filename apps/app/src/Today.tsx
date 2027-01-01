@@ -1,5 +1,6 @@
 import type { Agent, Connection, ConversationId, Listed, Listing } from "@vera/client";
 import { Button, Face, List, plural, Row, useWords, words } from "@vera/ui";
+import { Fragment, useState } from "react";
 import { Asked } from "./Asked";
 import { FACE } from "./Jobs";
 import look from "./Today.module.css";
@@ -12,7 +13,7 @@ const all = words({
 		again: "Da riprendere",
 		stopped: "Fermato",
 		failed: "Non riuscito",
-		finished: "Finiti oggi",
+		finished: "Finiti",
 		done: "Completato",
 		agent: "Agente",
 		unsent: "Non inviati",
@@ -25,7 +26,7 @@ const all = words({
 		again: "To pick up again",
 		stopped: "Stopped",
 		failed: "Failed",
-		finished: "Finished today",
+		finished: "Finished",
 		done: "Done",
 		agent: "Agent",
 		unsent: "Not sent",
@@ -53,20 +54,40 @@ export function Today({
 }) {
 	const say = useWords(all);
 	const mine = list.conversations.filter((talk) => talk.yours);
-	const today = new Date().toDateString();
 	const asks = mine.filter((talk) => talk.stands === "asks");
-	const again = mine.filter((talk) => talk.stands === "stopped" || talk.stands === "failed");
-	const finished = mine.filter((talk) => talk.stands === "done" && new Date(talk.at).toDateString() === today);
+	// What ended and no device of the person has shown yet: once read, it leaves Today.
+	const ended = mine.filter((talk) => talk.stands !== "asks" && talk.unseen);
+	const again = ended.filter((talk) => talk.unseen?.ending !== "done");
+	const finished = ended.filter((talk) => talk.unseen?.ending === "done");
 	const here = new Set(list.conversations.map((talk) => talk.id));
 	const unsent = list.returned.some((returned) => !here.has(returned.conversation));
+	// The card stays with the conversation it is on while that one asks, whatever arrives meanwhile. The one before
+	// stays too, to say what became of its request.
+	const [held, setHeld] = useState<{ on?: ConversationId; before?: ConversationId }>({});
+	const first = asks.find((talk) => talk.id === held.on) ?? asks[0];
+	if (first?.id !== held.on) {
+		const before = held.on ?? held.before;
+		setHeld({ ...(first ? { on: first.id } : {}), ...(before ? { before } : {}) });
+	}
+	const past = first?.id === held.before ? undefined : list.conversations.find((talk) => talk.id === held.before);
+	const asked = (talk: Listed, over: boolean) => (
+		<Asked
+			key={talk.id}
+			talk={talk}
+			agent={agents.find((one) => one.id === talk.agent) ?? talk.worker ?? undefined}
+			name={say.agent}
+			connection={connection}
+			over={over}
+		/>
+	);
 	const row = (talk: Listed) => {
 		const agent = agents.find((one) => one.id === talk.agent) ?? talk.worker;
 		const stands = talk.stands as NonNullable<Listed["stands"]>;
 		return (
 			<Row
 				key={talk.id}
-				title={talk.title}
-				detail={say[stands === "working" ? "done" : stands]}
+				title={talk.title || (agent?.name ?? say.agent)}
+				detail={say[talk.unseen && stands !== "asks" ? talk.unseen.ending : stands === "working" ? "done" : stands]}
 				{...(stands === "asks" ? { tone: "waiting" as const } : {})}
 				{...(stands === "failed" ? { tone: "stopped" as const } : {})}
 				{...(agent ? { leading: <Face look={agent.look} state={FACE[stands]} name={agent.name} /> } : {})}
@@ -91,20 +112,17 @@ export function Today({
 						<Button onClick={onUnsent}>{say.show}</Button>
 					</p>
 				)}
-				{asks[0] && (
-					// The first is answered here, one thing closed after the other: the rest wait in line.
-					<div className={look.first}>
-						<List label={say.asks}>{row(asks[0])}</List>
-						<Asked
-							key={asks[0].id}
-							talk={asks[0]}
-							agent={agents.find((one) => one.id === asks[0]?.agent) ?? asks[0].worker ?? undefined}
-							name={say.agent}
-							connection={connection}
-						/>
-					</div>
-				)}
-				{asks.length > 1 && <List label={say.asks}>{asks.slice(1).map(row)}</List>}
+				{/* One array, so that a card keeps what it knows when its conversation is no longer the first. */}
+				{[
+					past && asked(past, true),
+					first && (
+						<Fragment key="row">
+							<List label={say.asks}>{row(first)}</List>
+						</Fragment>
+					),
+					first && asked(first, false),
+				]}
+				{asks.length > 1 && <List label={say.asks}>{asks.filter((talk) => talk !== first).map(row)}</List>}
 				{section(say.again, again)}
 				{section(say.finished, finished)}
 				{asks.length + again.length + finished.length === 0 && (

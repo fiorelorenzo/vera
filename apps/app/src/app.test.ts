@@ -800,13 +800,13 @@ const framed = () => {
 		team: { agents: [agent], computers: [] },
 		conversations: [
 			{ ...talk("c2", "Sito dello studio"), agent: "a1" },
-			{ ...talk("c1", "Elia", NOW - 90_000_000), agent: "a1" },
+			{ ...talk("c1", "", NOW - 90_000_000), agent: "a1", chat: true },
 		],
 	});
 };
 
 describe("the frame", () => {
-	test("opens an agent's oldest conversation as their chat, lists the others as jobs, and starts a new one", async () => {
+	test("opens an agent's chat from the top, lists the others as jobs, and starts a new one", async () => {
 		const page = await open({ state: framed() });
 		const jobs = () => page.$$eval("[data-list] li", (all) => all.map((row) => row.textContent));
 		expect(await jobs()).toEqual([expect.stringContaining("Sito dello studio")]);
