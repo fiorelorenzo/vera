@@ -269,7 +269,16 @@ impl Conversations {
                 lease,
                 order,
                 what,
-            } => self.tell(conversation, In::Order { lease, order, what }),
+                folder,
+            } => {
+                let order = In::Order {
+                    lease,
+                    order,
+                    what,
+                    folder,
+                };
+                self.tell(conversation, order);
+            }
             ToRunner::Ack {
                 conversation,
                 lease,

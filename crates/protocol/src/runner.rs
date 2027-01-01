@@ -123,6 +123,8 @@ pub enum ToRunner {
         /// The one of the action of the person, or of their message: the same order again carries the same.
         order: ActionId,
         what: Order,
+        /// The folder of the conversation now, as in `Hold`: words never run in one it has left.
+        folder: Option<String>,
     },
     /// Every report up to `seq` is applied.
     Ack {

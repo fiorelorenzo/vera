@@ -18,7 +18,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use vera_protocol::{Decision, JobFolder, Notice, Reach};
+use vera_protocol::{Decision, JobFolder, Mode, Notice, Reach};
 
 fn runner() -> PathBuf {
     let program = Path::new(env!("CARGO_BIN_EXE_vera-server")).with_file_name("vera-runner");
@@ -698,6 +698,22 @@ async fn a_job_works_in_the_folder_chosen_for_it_and_only_in_one_the_computer_sh
         computer,
         path: path(&notes),
     };
+    // A card left open when the folder changes is withdrawn: its yes would be for another place.
+    let old = format!(
+        "@@bash {}\n@@say vecchio",
+        bash("echo vecchio > vecchio.txt")
+    );
+    desk.app.say(talk, old, None).await.unwrap();
+    desk.until(talk, "asked", |s| !s.waiting().is_empty()).await;
+    desk.app
+        .set_folder(talk, Some(chosen.clone()))
+        .await
+        .unwrap();
+    desk.until(talk, "card withdrawn", |s| s.waiting().is_empty())
+        .await;
+    // And what was let by there is not let by here: the mode goes back to the person's own, which asks.
+    desk.app.set_folder(talk, None).await.unwrap();
+    desk.app.set_mode(talk, Mode::Yolo).await.unwrap();
     desk.app.set_folder(talk, Some(chosen)).await.unwrap();
     here("echo due > dove.txt", "due").await;
     desk.until(talk, "done", |s| s.said("due")).await;
@@ -705,6 +721,9 @@ async fn a_job_works_in_the_folder_chosen_for_it_and_only_in_one_the_computer_sh
         std::fs::read_to_string(notes.join("dove.txt")).unwrap(),
         "due\n"
     );
+    for there in [&notes, &studio.home.0.join("Vera")] {
+        assert!(!there.join("vecchio.txt").exists());
+    }
 
     // Taken back from the app while a command is at work there: it stops, says so, and the computer drops the folder.
     here(

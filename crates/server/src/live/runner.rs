@@ -625,13 +625,14 @@ impl Link {
             if orders.is_empty() {
                 return Ok(());
             }
-            for (conversation, lease, order, what) in orders {
+            for (conversation, lease, order, folder, what) in orders {
                 self.sent.insert((conversation, order));
                 let order = ToRunner::Order {
                     conversation,
                     lease,
                     order,
                     what,
+                    folder,
                 };
                 self.send(&order).await?;
             }
