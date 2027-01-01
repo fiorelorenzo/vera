@@ -357,8 +357,8 @@ function Row({
 									>
 										{art(one)}
 										<span className={look.words}>
-											{one.name}
-											{more && <small>{more}</small>}
+											{/* A space between the two, or they are read as one word. */}
+											{one.name} {more && <small>{more}</small>}
 										</span>
 									</button>
 								)}

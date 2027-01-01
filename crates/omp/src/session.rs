@@ -58,6 +58,20 @@ pub const SETTINGS: &str = r#"{
   "update": { "auto": false }
 }"#;
 
+/// A model as omp names it, without how much it thinks: `provider/model:medium` is `provider/model`. A `:` of the
+/// model's own name stays.
+fn bare(mut selector: String) -> String {
+    const LEVELS: &[&str] = &[
+        "off", "minimal", "low", "medium", "high", "xhigh", "max", "auto", "inherit",
+    ];
+    if let Some((model, level)) = selector.rsplit_once(':')
+        && LEVELS.contains(&level)
+    {
+        selector.truncate(model.len());
+    }
+    selector
+}
+
 /// Why omp left a model, as far as the status in its error says: the server knows more of the account.
 fn heard(why: &str) -> Fault {
     let status = why
@@ -898,8 +912,8 @@ impl Listener {
             RpcAgentEvent::RetryFallbackApplied(fallback) => {
                 let notice = Notice::FellBack {
                     why: fallback.reason.as_deref().map(heard),
-                    from: fallback.from,
-                    to: fallback.to,
+                    from: bare(fallback.from),
+                    to: bare(fallback.to),
                     paid: false,
                 };
                 self.notice(notice).await;
@@ -960,6 +974,14 @@ impl Listener {
                 let why = error.to_string();
                 self.notice(Notice::Failed { why }).await;
             }
+        }
+        // The answer names the provider that served it. Which of the job's models that was, one of two accounts of a
+        // provider included, only the session knows.
+        if turn.model.is_some()
+            && let Ok(state) = self.rpc.call(GetStateCommand {}).await
+            && let Some(model) = state.model
+        {
+            turn.model = Some(format!("{}/{}", model.provider, model.id));
         }
         if let Some((provider, _)) = turn.model.as_deref().and_then(|m| m.split_once('/')) {
             let command = GetLogoutAccountsCommand {

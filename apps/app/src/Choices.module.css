@@ -160,14 +160,11 @@
 	justify-content: center;
 	width: var(--touch);
 }
+/* The pointer is answered by an edge: a darker ground would leave the grey words too faint in the dark theme. */
 .chip:hover,
 .add:hover,
-.presets button:hover {
-	background: var(--surface-3);
-}
-/* The bars not lit stand out on the grey, also under the pointer. */
-.presets button:hover u:not([data-on]) {
-	background: var(--surface);
+.presets button:hover:not([aria-pressed="true"]) {
+	box-shadow: inset 0 0 0 var(--stroke) var(--surface-3);
 }
 
 @container (max-width: 40rem) {

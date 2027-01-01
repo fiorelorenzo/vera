@@ -1,13 +1,15 @@
 //! The chat of a person with each agent, where a job comes from, and what ended and was not shown yet.
 
 use crate::{Fresh, alone_with_roles};
+use sqlx::types::Uuid;
 use sqlx::{AssertSqlSafe, ConnectOptions, Connection, postgres::PgConnectOptions};
 use std::{path::Path, str::FromStr};
 use vera_database::{Database, Error, StartWith};
 use vera_domain::conversation::chat_id;
 use vera_protocol::{
-    AccountId, AgentId, Character, Colour, ConversationId, Ending, Figure, Look, MessageId, Reach,
-    Refusal, Role, SpaceId, SpaceKind, Summary, Unseen, What, runner::Report,
+    AccountId, AgentId, Character, Colour, ConversationId, Ending, Figure, Look, MessageId,
+    ModelChoice, ModelKind, ModelPick, ModelProfile, Reach, Refusal, Role, SpaceId, SpaceKind,
+    Summary, Unseen, What, runner::Report,
 };
 
 struct Story {
@@ -561,4 +563,72 @@ async fn a_computer_that_loses_work_stops_it_and_one_at_rest_says_nothing() {
     let stopped = summary(&t.db, s.luca, working.id).await.unseen.unwrap();
     assert_eq!(stopped.ending, Ending::Stopped);
     t.end().await;
+}
+
+#[tokio::test]
+async fn nobody_but_its_person_reads_or_writes_a_choice_of_models() {
+    let t = Fresh::new().await;
+    let s = story(&t.db).await;
+    let choice = ModelChoice {
+        profile: ModelProfile::Best,
+        chains: [(
+            ModelKind::Chat,
+            vec![ModelPick {
+                account: Uuid::new_v4(),
+                model: "opus".to_owned(),
+            }],
+        )]
+        .into(),
+    };
+    t.db.set_model_choice(s.luca, None, &choice).await.unwrap();
+    t.db.set_model_choice(s.luca, Some(s.elia), &choice)
+        .await
+        .unwrap();
+    // Sara sees the team's agent and has a choice of her own for it; Luca's own agent she does not see.
+    t.db.set_model_choice(s.sara, Some(s.mattia), &choice)
+        .await
+        .unwrap();
+    let refused = t.db.set_model_choice(s.sara, Some(s.elia), &choice).await;
+    assert_eq!(why(refused), Refusal::Unknown);
+    assert_eq!(t.db.model_choices(s.sara).await.unwrap().len(), 1);
+    assert_eq!(t.db.model_choices(s.luca).await.unwrap().len(), 2);
+
+    // A query that forgot whose rows it wants still reads and changes only its own.
+    let rows = async |who| {
+        let mut tx = t.db.seen_by(who).await.unwrap();
+        let rows: Vec<Uuid> = sqlx::query_scalar("select account_id from model_choice")
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap();
+        rows
+    };
+    assert_eq!(rows(s.sara).await, [s.sara.0]);
+    assert_eq!(rows(s.giulia).await, Vec::<Uuid>::new());
+    let mut tx = t.db.seen_by(s.sara).await.unwrap();
+    let gone = sqlx::query("delete from model_choice")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(gone.rows_affected(), 1);
+    let forged = sqlx::query(
+        "insert into model_choice (account_id, profile, chains) values ($1, 'fast', '{}')",
+    )
+    .bind(s.luca.0)
+    .execute(&mut *tx)
+    .await;
+    assert!(forged.is_err(), "a row in another's name was written");
+    drop(tx);
+
+    // An agent that acts for the person reads none of it.
+    let mut tx = t.db.seen_by(s.luca).await.unwrap();
+    sqlx::query("select set_config('app.agent', $1, true)")
+        .bind(s.elia.0.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let seen: i64 = sqlx::query_scalar("select count(*) from model_choice")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(seen, 0);
 }

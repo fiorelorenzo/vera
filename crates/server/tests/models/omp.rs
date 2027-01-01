@@ -12,8 +12,8 @@ use std::{
 };
 use tokio::time;
 use vera_protocol::{
-    Character, Colour, ConversationId, Ending, Figure, Look, MessageId, Notice, Reach, SpaceKind,
-    What,
+    Character, Colour, ConversationId, Ending, Fault, Figure, Look, MessageId, ModelChoice,
+    ModelKind, ModelPick, ModelProfile, Notice, Reach, SpaceKind, What,
 };
 
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -98,8 +98,14 @@ impl Drop for Computer {
     }
 }
 
-/// The person starts a conversation with an agent of theirs and says `text` to it.
-async fn say(world: &World, person: &Person, text: &str, model: Option<&str>) -> ConversationId {
+/// The person starts a conversation with an agent of theirs and says `text` to it. With `model`, as
+/// `provider/model`, the agent has a choice of its own: that one of that account.
+async fn say(
+    world: &World,
+    person: &Person,
+    text: &str,
+    model: Option<(&str, &str)>,
+) -> ConversationId {
     let db = &world.t.db;
     let look = Look {
         colour: Colour::Coral,
@@ -109,11 +115,17 @@ async fn say(world: &World, person: &Person, text: &str, model: Option<&str>) ->
         .add_agent(person.account, "Elia", Some(&look), None)
         .await
         .unwrap();
-    if let Some(model) = model {
-        sqlx::query("update agent set model = $2 where id = $1")
-            .bind(agent.0)
-            .bind(model)
-            .execute(&mut world.t.place.connect().await.unwrap())
+    if let Some((account, model)) = model {
+        let (_, model) = model.split_once('/').unwrap();
+        let pick = ModelPick {
+            account: account.parse().unwrap(),
+            model: model.to_owned(),
+        };
+        let choice = ModelChoice {
+            profile: ModelProfile::Balanced,
+            chains: [(ModelKind::Complex, vec![pick])].into(),
+        };
+        db.set_model_choice(person.account, Some(agent), &choice)
             .await
             .unwrap();
     }
@@ -240,7 +252,13 @@ async fn two_computers_answer_with_their_own_persons_plan_past_the_end_of_a_toke
         .set(serde_json::json!({ "thinkMs": 7000, "slowMs": 10_000 }))
         .await;
     let started = Instant::now();
-    let long = say(&world, &sara, "Tell me at length", Some(&chosen)).await;
+    let long = say(
+        &world,
+        &sara,
+        "Tell me at length",
+        Some((&account, &chosen)),
+    )
+    .await;
     let events = until(&world, &sara, long, turned).await;
     assert!(
         started.elapsed() > Duration::from_secs(9),
@@ -265,5 +283,239 @@ async fn two_computers_answer_with_their_own_persons_plan_past_the_end_of_a_toke
     }
 
     drop((saras, lucas));
+    world.end().await;
+}
+
+/// What the person sees of one turn: the one line of each model that passed to another, and what answered.
+struct Seen {
+    lines: Vec<(String, String, Option<Fault>)>,
+    /// The texts of the answers that came whole or were cut.
+    answers: Vec<String>,
+    turns: Vec<(Ending, Option<String>)>,
+    steps: usize,
+    backs: Vec<String>,
+}
+
+fn seen(events: &[What]) -> Seen {
+    let mut seen = Seen {
+        lines: Vec::new(),
+        answers: Vec::new(),
+        turns: Vec::new(),
+        steps: 0,
+        backs: Vec::new(),
+    };
+    for event in events {
+        match event {
+            What::Notice {
+                notice: Notice::FellBack { from, to, why, .. },
+            } => seen.lines.push((from.clone(), to.clone(), *why)),
+            What::Notice {
+                notice: Notice::Back { to },
+            } => seen.backs.push(to.clone()),
+            What::Notice { notice } => panic!("another line: {notice:?}"),
+            What::Ended { text, .. } if !text.is_empty() => seen.answers.push(text.clone()),
+            What::Turn { ending, model, .. } => seen.turns.push((*ending, model.clone())),
+            What::Step { .. } => seen.steps += 1,
+            _ => {}
+        }
+    }
+    seen
+}
+
+/// One turn, with its read of a file and its answer by `who`, said once.
+fn once(events: &[What], who: &str) -> Seen {
+    let seen = seen(events);
+    assert_eq!(seen.turns.len(), 1, "{events:#?}");
+    assert_eq!(seen.turns[0].0, Ending::Done, "{events:#?}");
+    assert_eq!(seen.steps, 1, "the tool ran again: {events:#?}");
+    let last = seen.answers.last().unwrap();
+    assert!(
+        last.starts_with(&format!("hello from {who}")),
+        "{events:#?}"
+    );
+    seen
+}
+
+/// A line that says the model of the account `from` passed to the one of `to`, by their places among the accounts.
+fn line(said: &(String, String, Option<Fault>), from: &str, to: &str) {
+    assert!(said.0.ends_with(from), "{said:?}");
+    assert!(said.1.ends_with(to), "{said:?}");
+}
+
+/// Each way the first model can stop, in the middle of a turn that has read a file: the next goes on in the same turn,
+/// with one line for each move, and the first answers again when it can.
+#[tokio::test(flavor = "multi_thread")]
+async fn whatever_stops_a_model_the_next_goes_on_in_the_same_turn() {
+    let Some(omp) = std::env::var_os("VERA_OMP").map(PathBuf::from) else {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "VERA_OMP is not set: ci has to try omp through the server"
+        );
+        eprintln!("skipped: VERA_OMP does not name the pinned omp");
+        return;
+    };
+    let world = World::new().await;
+    let sara = world.person("Sara").await;
+    // Two accounts of Claude and one of ChatGPT: the chain of a job goes through them in this order.
+    world.connect(&sara, "sara", "anthropic").await;
+    world.connect(&sara, "sara-work", "anthropic").await;
+    world.connect(&sara, "sara-gpt", "openai-codex").await;
+    let computer = Computer::new(&world, &sara, &omp).await;
+    std::fs::write(
+        computer.root.join("project/note.txt"),
+        "The catalogue goes out on Friday.",
+    )
+    .unwrap();
+    let words = "@@read note.txt and say hello";
+    let reset = async || {
+        world
+            .set(serde_json::json!({ "failing": {}, "thinkMs": 0, "slowMs": 0 }))
+            .await;
+        sqlx::raw_sql("update provider_account set limited_until = null, ends_at = null")
+            .execute(&mut world.t.place.connect().await.unwrap())
+            .await
+            .unwrap();
+    };
+    // Calls that arrived, counted before the model begins to answer.
+    let asked = async || {
+        world.stand_in(serde_json::json!({})).await["asked"]
+            .as_u64()
+            .unwrap()
+    };
+
+    // A limit of the plan, until a time.
+    world
+        .set(serde_json::json!({ "failing": { "sara": { "status": 429, "after": 1 } } }))
+        .await;
+    let conversation = say(&world, &sara, words, None).await;
+    let events = until(&world, &sara, conversation, turned).await;
+    let limited = once(&events, "sara-work");
+    assert_eq!(limited.lines.len(), 1, "{events:#?}");
+    line(&limited.lines[0], "(account 1)", "(account 2)");
+    assert!(
+        matches!(
+            limited.lines[0].2,
+            Some(Fault::Limited { back_at: Some(_) })
+        ),
+        "{events:#?}"
+    );
+
+    // A sign-in that ends while the file is read.
+    reset().await;
+    world.set(serde_json::json!({ "thinkMs": 3000 })).await;
+    let before = asked().await;
+    let conversation = say(&world, &sara, words, None).await;
+    let end = Instant::now() + PATIENCE;
+    while asked().await == before {
+        assert!(Instant::now() < end, "the model was never asked");
+        time::sleep(Duration::from_millis(100)).await;
+    }
+    world.set(serde_json::json!({ "thinkMs": 0 })).await;
+    sqlx::raw_sql(
+        "update provider_account set ends_at = now()
+         where made_at = (select min(made_at) from provider_account)",
+    )
+    .execute(&mut world.t.place.connect().await.unwrap())
+    .await
+    .unwrap();
+    let events = until(&world, &sara, conversation, turned).await;
+    let ended = once(&events, "sara-work");
+    assert_eq!(ended.lines.len(), 1, "{events:#?}");
+    line(&ended.lines[0], "(account 1)", "(account 2)");
+    assert_eq!(ended.lines[0].2, Some(Fault::Ended), "{events:#?}");
+
+    // A provider that is down for both of its accounts: the other provider goes on.
+    reset().await;
+    world
+        .set(serde_json::json!({ "failing": {
+            "sara": { "status": 503, "after": 1 },
+            "sara-work": { "status": 503 },
+        } }))
+        .await;
+    let conversation = say(&world, &sara, words, None).await;
+    let events = until(&world, &sara, conversation, turned).await;
+    let down = once(&events, "sara-gpt");
+    assert_eq!(down.lines.len(), 2, "{events:#?}");
+    line(&down.lines[0], "(account 1)", "(account 2)");
+    assert!(down.lines[1].0.ends_with("(account 2)"), "{events:#?}");
+    assert!(
+        down.lines
+            .iter()
+            .all(|said| said.2 == Some(Fault::Unreachable)),
+        "{events:#?}"
+    );
+
+    // A model that is not there any more.
+    reset().await;
+    world
+        .set(serde_json::json!({ "failing": { "sara": { "status": 404, "after": 1 } } }))
+        .await;
+    let conversation = say(&world, &sara, words, None).await;
+    let events = until(&world, &sara, conversation, turned).await;
+    let gone = once(&events, "sara-work");
+    assert_eq!(gone.lines.len(), 1, "{events:#?}");
+    assert_eq!(gone.lines[0].2, Some(Fault::Gone), "{events:#?}");
+
+    // A limit that ends: the first answers the next turn, and says so.
+    reset().await;
+    world
+        .set(serde_json::json!({ "failing": { "sara": { "status": 429, "retryAfter": 2 } } }))
+        .await;
+    let conversation = say(&world, &sara, "Say hello", None).await;
+    let events = until(&world, &sara, conversation, turned).await;
+    assert_eq!(seen(&events).lines.len(), 1, "{events:#?}");
+    reset().await;
+    time::sleep(Duration::from_secs(3)).await;
+    world
+        .t
+        .db
+        .say(sara.account, conversation, MessageId::new(), "Say it again")
+        .await
+        .unwrap();
+    let both = |events: &[What]| seen(events).turns.len() == 2 && !seen(events).backs.is_empty();
+    let events = until(&world, &sara, conversation, both).await;
+    let back = seen(&events);
+    assert!(
+        back.answers.last().unwrap().starts_with("hello from sara"),
+        "{events:#?}"
+    );
+    assert!(
+        !back.answers.last().unwrap().starts_with("hello from sara-"),
+        "{events:#?}"
+    );
+    assert_eq!(back.lines.len(), 1, "{events:#?}");
+    assert!(back.backs[0].ends_with("(account 1)"), "{events:#?}");
+
+    // An account removed while its answer is on the way.
+    reset().await;
+    world.set(serde_json::json!({ "slowMs": 8000 })).await;
+    let conversation = say(&world, &sara, "Tell me at length", None).await;
+    let writing = |events: &[What]| events.iter().any(|e| matches!(e, What::Began { .. }));
+    until(&world, &sara, conversation, writing).await;
+    time::sleep(Duration::from_secs(1)).await;
+    world.set(serde_json::json!({ "slowMs": 0 })).await;
+    let first = world.accounts(&sara).await[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let path = format!("/api/models/accounts/{first}");
+    let (status, _) = world.api(&sara.session, "DELETE", &path, None).await;
+    assert_eq!(status, 204);
+    let events = until(&world, &sara, conversation, turned).await;
+    let removed = seen(&events);
+    assert_eq!(removed.turns.len(), 1, "{events:#?}");
+    assert_eq!(removed.turns[0].0, Ending::Done, "{events:#?}");
+    assert!(
+        removed
+            .answers
+            .last()
+            .unwrap()
+            .starts_with("hello from sara-work"),
+        "{events:#?}"
+    );
+    assert_eq!(removed.lines.len(), 1, "{events:#?}");
+    assert_eq!(removed.lines[0].2, Some(Fault::Removed), "{events:#?}");
+
+    drop(computer);
     world.end().await;
 }

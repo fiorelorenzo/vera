@@ -32,7 +32,8 @@ pub struct Chain {
     pub chosen: Option<ModelPick>,
 }
 
-/// The account omp calls `name`: a provider's own name is its first connected account, and `provider~digits` another.
+/// The account omp calls `name`: `provider~digits` is that account, and a provider's own name its first connected one,
+/// which is its only one when the name was given.
 pub fn resolve<'a>(
     accounts: impl IntoIterator<Item = &'a ProviderAccount>,
     name: &str,
@@ -71,13 +72,13 @@ impl<'a> Owned<'a> {
         self.accounts.iter().copied().find(|a| a.id == id)
     }
 
-    /// As omp is to name the account.
+    /// As omp is to name the account: its provider's own name while it is the only one of it. With two, each name says
+    /// which, so that a request of a removed one never passes to the other unsaid.
     pub fn name(&self, account: &ProviderAccount) -> String {
-        let first = resolve(self.accounts.iter().copied(), &account.provider);
-        if first.is_some_and(|first| first.id == account.id) {
-            account.provider.clone()
-        } else {
+        if self.apart(account).is_some() {
             format!("{}~{}", account.provider, digits(account.id))
+        } else {
+            account.provider.clone()
         }
     }
 
@@ -170,6 +171,15 @@ impl<'a> Owned<'a> {
             .lists
             .kept(account)
             .is_some_and(|catalog| catalog.by_use)
+    }
+
+    /// The name of a model as any account that has it says it.
+    pub fn called(&self, model: &str) -> Option<String> {
+        self.accounts.iter().find_map(|account| {
+            let catalog = self.models.lists.kept(account.id)?;
+            let model = catalog.models.iter().find(|m| m.id == model)?;
+            Some(model.name.clone())
+        })
     }
 
     /// The model's own name, where its account said it.

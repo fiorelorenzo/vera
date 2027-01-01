@@ -64,6 +64,21 @@ function wordsOf(data: string | undefined): string | undefined {
 	}
 }
 
+/**
+ * A provider that is down is left at once: omp's libraries would ask it again and again here, for minutes, while the
+ * job has another model to pass to. omp itself, which knows the job's chain, decides whether to ask again.
+ */
+function once(upstream: typeof fetch | undefined): typeof fetch {
+	const asked = async (input: string | URL | Request, init?: RequestInit) => {
+		const answer = await (upstream ?? fetch)(input, init);
+		if (answer.status < 500) return answer;
+		const headers = new Headers(answer.headers);
+		headers.set("x-should-retry", "false");
+		return new Response(answer.body, { status: answer.status, headers });
+	};
+	return Object.assign(asked, { preconnect: fetch.preconnect });
+}
+
 export async function model(call: Call, upstream: typeof fetch | undefined, inUse: InUse): Promise<Response> {
 	const { provider, name, account, credential, request } = call;
 	const path = new URL(request.url).pathname;
@@ -85,7 +100,7 @@ export async function model(call: Call, upstream: typeof fetch | undefined, inUs
 	}
 	const router = createAuthGatewayRouter({
 		storage,
-		...(upstream && { fetch: upstream }),
+		fetch: once(upstream),
 		resolveModel: (id, options) => {
 			const found = list.find((m) => `${name}/${m.id}` === id);
 			return found && (options?.accepts?.(found) ?? true) ? found : undefined;

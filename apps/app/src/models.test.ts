@@ -9,13 +9,16 @@ import axe from "axe-core";
 import type { ElementHandle, Page } from "puppeteer-core";
 import { describe, expect, test } from "vitest";
 import {
+	ADA,
 	announced,
 	atWork,
 	beside,
 	calls,
 	did,
+	ELIA,
 	has,
 	misfits,
+	NOW,
 	open,
 	openTalk,
 	press,
@@ -28,7 +31,7 @@ import {
 	tooSmall,
 	violations,
 } from "../test/harness";
-import { ACCOUNTS, models, PAGE, PROVIDERS, SIGN_INS, signing, TEAM, USAGE } from "../test/models";
+import { ACCOUNTS, models, OFFERED, PAGE, PROVIDERS, SIGN_INS, signing, TEAM, USAGE } from "../test/models";
 
 serveApp();
 
@@ -53,7 +56,8 @@ async function holding(page: Page, words: string) {
 	const button = await page.waitForFunction(
 		(words) =>
 			[...document.querySelectorAll<HTMLButtonElement>("main button, dialog[open] button")].find(
-				(b) => b.textContent?.includes(words) && b.offsetParent !== null,
+				// The chains of the choice name models of the same providers: they are not what is meant.
+				(b) => b.textContent?.includes(words) && b.offsetParent !== null && !b.closest("[aria-labelledby=choices]"),
 			),
 		{},
 		words,
@@ -62,6 +66,19 @@ async function holding(page: Page, words: string) {
 	const element = button.asElement() as ElementHandle<Element>;
 	await element.click();
 }
+
+/** Presses one of the three profiles. */
+const profile = async (page: Page, words: string) => {
+	const found = await page.waitForFunction(
+		(words) =>
+			[...document.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")].find(
+				(b) => b.querySelector("b")?.textContent === words,
+			),
+		{},
+		words,
+	);
+	await (found.asElement() as ElementHandle<Element>).click();
+};
 
 /** Presses a drawing on one account's card: its name is the same on every card, and the card says of which it is. */
 const onAccount = (page: Page, id: string, name: string) =>
@@ -323,6 +340,117 @@ describe("accounts", () => {
 	}, 60_000);
 });
 
+/** The person's agents, so that one of them can have a choice of its own. */
+const withAgents = (more: object = {}) => models({ team: { agents: [ELIA, ADA], computers: [] }, ...more });
+
+/** What each chain of the page shows, place by place. */
+const chains = (page: Page) =>
+	page.$$eval("#choices ~ div fieldset", (all) =>
+		all
+			.filter((f) => f.querySelector("button[aria-label*=',']"))
+			.map((f) => [...f.querySelectorAll("button[data-state]")].map((b) => b.getAttribute("aria-label"))),
+	);
+
+const chip = (kind: string, place: string) => `button[aria-label^="${kind}, ${place}:"]`;
+
+/** Waits for the open menu and presses the item that says all of these words. */
+async function choose(page: Page, ...words: string[]) {
+	const item = await page.waitForFunction(
+		(words) =>
+			[...document.querySelectorAll<HTMLButtonElement>("[role=menu] button")].find((b) =>
+				words.every((w) => b.textContent?.includes(w)),
+			),
+		{},
+		words,
+	);
+	await (item.asElement() as ElementHandle<Element>).click();
+}
+
+describe("the choice of models", () => {
+	test("shows what the balanced profile chose for each kind of work, and saves another profile", async () => {
+		const page = await onModels();
+		await page.waitForSelector(chip("Conversazione", "principale"));
+		expect((await chains(page)).map((chain) => chain[0])).toEqual([
+			"Conversazione, principale: Claude Sonnet 5.6, luca@example.com",
+			"Lavori complessi, principale: Claude Opus 5.6, luca@example.com",
+			"Lavori semplici, principale: Claude Haiku 5.5, luca@example.com",
+			"Revisore, principale: GPT-6.2 Sol",
+			"Controllo dei permessi, principale: Claude Haiku 5.5, luca@example.com",
+		]);
+		const pressed = () =>
+			page.$$eval("button[aria-pressed=true]", (all) => all.map((b) => b.querySelector("b")?.textContent));
+		expect(await pressed()).toEqual(["Equilibrato"]);
+		await profile(page, "Veloce");
+		await page.waitForFunction(() => window.core.calls.some(([name]) => name === "set_model_choice"));
+		expect(await calls(page, "set_model_choice")).toEqual([{ agent: null, choice: { profile: "fast", chains: {} } }]);
+		await announced(page, "Scelta salvata.");
+		expect(await pressed()).toEqual(["Veloce"]);
+		await page.done();
+	}, 60_000);
+
+	test("changes a chain model by model and account by account, and no profile is the one shown then", async () => {
+		const page = await onModels();
+		await page.click(chip("Lavori complessi", "principale"));
+		await choose(page, "Claude Sonnet 5.6", "Studio");
+		const first = { account: "a2", model: "claude-sonnet-5-6" };
+		await page.waitForFunction(() => window.core.calls.some(([name]) => name === "set_model_choice"));
+		await page.waitForSelector(chip("Lavori complessi", "principale") + "[aria-label*=Studio]");
+		expect((await calls(page, "set_model_choice"))[0]).toMatchObject({
+			agent: null,
+			choice: { profile: "balanced", chains: { complex: expect.arrayContaining([first]) } },
+		});
+		expect(await page.$("button[aria-pressed=true]")).toBeNull();
+		await has(page, "Per ogni lavoro, personalizzato");
+		// A reserve added, used sooner, and taken away.
+		const before = (await chains(page))[1] as string[];
+		await page.click('button[aria-label="Aggiungi una riserva per Lavori complessi"]');
+		await choose(page, "DeepSeek V4 Pro");
+		await page.waitForSelector('button[aria-label*="DeepSeek V4 Pro"]');
+		const added = (await chains(page))[1] as string[];
+		expect(added).toHaveLength(before.length + 1);
+		const last = `riserva ${added.length - 1}`;
+		await page.click(chip("Lavori complessi", last));
+		await choose(page, "Usa prima");
+		await page.waitForFunction(
+			(place) => document.querySelector(`button[aria-label^="Lavori complessi, ${place}: DeepSeek"]`),
+			{},
+			`riserva ${added.length - 2}` === "riserva 0" ? "principale" : `riserva ${added.length - 2}`,
+		);
+		const moved = (await chains(page))[1] as string[];
+		expect(moved).toHaveLength(added.length);
+		await page.click('button[aria-label*="DeepSeek V4 Pro"]');
+		await choose(page, "Rimuovi");
+		await page.waitForFunction(() => !document.querySelector('button[aria-label*="DeepSeek V4 Pro"]'));
+		expect((await chains(page))[1]).toEqual(before);
+		await page.done();
+	}, 60_000);
+
+	test("gives an agent a choice of its own, and takes it back", async () => {
+		const page = await onModels({ state: withAgents() });
+		await page.click('button[aria-label="Scelta per: Tutti gli agenti"]');
+		await choose(page, "Ada");
+		await page.waitForSelector('button[aria-label="Scelta per: Ada"]');
+		await page.waitForFunction(() => window.core.calls.some(([name, a]) => name === "model_choices" && a.agent));
+		expect(await page.$('button[aria-label="Come per tutti gli agenti"]')).toBeNull();
+		await profile(page, "Migliore");
+		await page.waitForSelector('button[aria-label="Come per tutti gli agenti"]');
+		expect(await calls(page, "set_model_choice")).toEqual([{ agent: "a2", choice: { profile: "best", chains: {} } }]);
+		await press(page, "Come per tutti gli agenti");
+		await page.waitForFunction(() => window.core.calls.some(([name]) => name === "forget_model_choice"));
+		await page.waitForFunction(() => !document.querySelector('button[aria-label="Come per tutti gli agenti"]'));
+		expect(await calls(page, "forget_model_choice")).toEqual([{ agent: "a2" }]);
+		await page.done();
+	}, 60_000);
+
+	test("says nothing to choose with no account, and what to do first", async () => {
+		const page = await onModels({ state: models({ accounts: [] }) });
+		await has(page, "Prima collegane uno qui sotto");
+		expect(await page.$("#choices")).toBeNull();
+		expect(await calls(page, "model_choices")).toEqual([]);
+		await page.done();
+	}, 60_000);
+});
+
 // ---- Every state, in both languages and themes, on a phone and a desktop.
 
 type State = { seed: Seeded; go?(page: Page, lang: Lang): Promise<void> };
@@ -332,6 +460,34 @@ const say = (lang: Lang, it: string, en: string) => (lang === "it" ? it : en);
 const STATES: Record<string, State> = {
 	accounts: { seed: { state: models({ plans: ["s2"] }) } },
 	empty: { seed: { state: models({ accounts: [] }) } },
+	// A chain changed by hand, with places that cannot answer now, for an agent with a choice of its own.
+	"choices-states": {
+		seed: {
+			state: withAgents({
+				choices: {
+					"": {
+						profile: "balanced",
+						chains: {
+							chat: [
+								{ account: "a1", model: "claude-opus-5-6" },
+								{ account: "a4", model: "deepseek-v4-pro" },
+								{ account: "a3", model: "gpt-6.2-sol" },
+								{ account: "gone", model: "claude-sonnet-5-6" },
+							],
+						},
+					},
+				},
+				offered: OFFERED.map((one, at) => (at === 0 ? { ...one, state: "limited", back_at: NOW + 3_600_000 } : one)),
+			}),
+		},
+	},
+	"choices-menu": {
+		seed: { state: models() },
+		async go(page, lang) {
+			await page.click(chip(say(lang, "Lavori complessi", "Complex work"), say(lang, "principale", "first choice")));
+			await page.waitForSelector("[role=menu]");
+		},
+	},
 	"all-providers": {
 		seed: { state: models({ accounts: [] }) },
 		async go(page, lang) {

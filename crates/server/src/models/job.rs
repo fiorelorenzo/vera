@@ -170,7 +170,7 @@ impl Models {
                 .and_then(|pick| mine.account(SecretId(pick.account)))
         };
         let why = match account(&left) {
-            // A provider's own name passes to the next account of it once the first is removed.
+            // A provider's own name passes to another account of it once the one it stood for is removed.
             Some(left) if account(&went).is_none_or(|went| went.id != left.id) => {
                 self.fault(left).or(heard).unwrap_or(Fault::Unreachable)
             }
@@ -179,10 +179,11 @@ impl Models {
         let said = |selector: &str, pick: &Option<ModelPick>| {
             pick.as_ref().map_or_else(
                 || {
-                    selector
+                    let model = selector
                         .split_once('/')
-                        .map_or(selector, |(_, model)| model)
-                        .to_owned()
+                        .map_or(selector, |(_, model)| model);
+                    // The account is gone: another that has the model says what it is called.
+                    mine.called(model).unwrap_or_else(|| model.to_owned())
                 },
                 |pick| mine.said(pick),
             )
