@@ -59,17 +59,19 @@ async fn fifty_at_once_leave_no_gap_and_no_double() {
             assert_eq!(*given.entry(message).or_insert(n), n);
         }
     }
-    // The same new conversation asked for on many connections at once.
-    let id = ConversationId::new();
-    let starts: Vec<_> = (0..20)
-        .map(|_| {
-            let db = t.db.clone();
-            let (who, space) = (s.luca, s.space);
-            tokio::spawn(async move { db.start(who, id, space, "Listino", Reach::Space).await })
-        })
-        .collect();
-    for start in starts {
-        start.await.unwrap().unwrap();
+    // The same new conversation asked for on many connections at once, and again with others: they have to meet.
+    for _ in 0..12 {
+        let id = ConversationId::new();
+        let starts: Vec<_> = (0..10)
+            .map(|_| {
+                let db = t.db.clone();
+                let (who, space) = (s.luca, s.space);
+                tokio::spawn(async move { db.start(who, id, space, "Listino", Reach::Space).await })
+            })
+            .collect();
+        for start in starts {
+            start.await.unwrap().unwrap();
+        }
     }
     let mut numbers: Vec<_> = given.into_values().collect();
     numbers.sort();
