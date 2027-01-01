@@ -297,7 +297,8 @@ mod tests {
         std::fs::remove_dir_all(&at).unwrap();
     }
 
-    /// Our rule against git's own, on folders made to look half like a repository.
+    /// Our rule against git's own, on folders made to look half like a repository: by hand, and by the hundred from a
+    /// seed. Where the two differ, ours is the one that says "repository".
     #[test]
     fn a_repository_is_what_git_takes_for_one() {
         use rustix::fs::{Mode, OFlags, open};
@@ -353,7 +354,11 @@ mod tests {
             make(&at.join("refs"), refs);
             names.push(name);
         }
+        // git reads the file as one text that ends at a NUL, and all of it however long.
+        let long = format!("{}../folders\n", "./".repeat(2100));
         for (name, common) in [
+            ("borrows-past-a-nul", "../folders\0"),
+            ("borrows-from-afar", long.as_str()),
             ("borrows", "../folders\n"),
             ("borrows-nothing", "../words-nowhere\n"),
             ("borrows-files", "../executable-files"),
@@ -363,6 +368,12 @@ mod tests {
             std::fs::write(root.join(name).join("commondir"), common).unwrap();
             names.push(name.to_owned());
         }
+        // A repository for the generated ones to borrow from.
+        let base = root.join("base");
+        std::fs::create_dir_all(base.join("objects")).unwrap();
+        std::fs::create_dir_all(base.join("refs")).unwrap();
+        std::fs::write(base.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        names.extend(generated(&root, 400));
         let mut agreed = Vec::new();
         for name in &names {
             let at = root.join(name);
@@ -378,12 +389,24 @@ mod tests {
             let opened = open(&at, OFlags::RDONLY | OFlags::DIRECTORY, Mode::empty()).unwrap();
             agreed.push((name.as_str(), theirs, unix::repository(&opened)));
         }
-        let differ: Vec<_> = agreed
+        let missed: Vec<_> = agreed
             .iter()
-            .filter(|(_, theirs, ours)| theirs != ours)
+            .filter(|(_, theirs, ours)| *theirs && !ours)
             .collect();
-        assert!(differ.is_empty(), "(name, git, ours): {differ:?}");
-        // Both ways are tried.
+        assert!(missed.is_empty(), "(name, git, ours): {missed:?}");
+        // Both answers are tried, many times, and the rule does not say "repository" to everything.
+        let both = |yes: bool| {
+            agreed
+                .iter()
+                .filter(|(_, theirs, ours)| *theirs == yes && *ours == yes)
+                .count()
+        };
+        assert!(
+            both(true) > 40 && both(false) > 40,
+            "{} {}",
+            both(true),
+            both(false)
+        );
         assert!(
             agreed
                 .iter()
@@ -394,11 +417,137 @@ mod tests {
                 .iter()
                 .any(|(n, theirs, _)| *n == "plain-files" && !*theirs)
         );
-        for name in &names {
-            let closed = root.join(name).join("objects");
-            let _ = std::fs::set_permissions(closed, std::fs::Permissions::from_mode(0o755));
+        // So that all of it can be removed.
+        for entry in std::fs::read_dir(&root).unwrap().flatten() {
+            for within in ["objects", "refs"] {
+                let closed = entry.path().join(within);
+                let _ = std::fs::set_permissions(closed, std::fs::Permissions::from_mode(0o755));
+            }
         }
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Folders with `HEAD`, `commondir`, `objects` and `refs` made or left out in many ways: odd bytes, lengths round
+    /// each limit of git and of ours, links and modes. The same ones every time.
+    fn generated(root: &Path, many: usize) -> Vec<String> {
+        use std::os::unix::{
+            ffi::OsStrExt,
+            fs::{PermissionsExt, symlink},
+        };
+        let mut seed = 0x5EED_u64;
+        let mut below = move |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            usize::try_from(seed % n as u64).unwrap()
+        };
+        let link = |to: &[u8], at: &Path| symlink(std::ffi::OsStr::from_bytes(to), at).unwrap();
+        let mode = |at: &Path, mode| {
+            std::fs::set_permissions(at, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        let mut names = Vec::new();
+        for one in 0..many {
+            let name = format!("made-{one}");
+            let at = root.join(&name);
+            std::fs::create_dir(&at).unwrap();
+
+            let head = at.join("HEAD");
+            match below(12) {
+                0 => {}
+                1 => std::fs::create_dir(&head).unwrap(),
+                2 => {
+                    let to = [
+                        "refs/heads/x",
+                        "refs/",
+                        "refs",
+                        "objects",
+                        "/etc/hosts",
+                        "./refs/x",
+                    ];
+                    link(to[below(to.len())].as_bytes(), &head);
+                }
+                _ => {
+                    let odd_lead = ["ref:", "ref:\t", "ref:\n ", "ref:\0", " ref: ", "REF: ", ""];
+                    let lead = if below(2) == 0 {
+                        odd_lead[below(odd_lead.len())]
+                    } else {
+                        "ref: "
+                    };
+                    let mut content = lead.as_bytes().to_vec();
+                    // Space up to where git stops reading.
+                    if below(6) == 0 {
+                        let space = [200, 245, 250, 251, 256, 300, 5000][below(7)];
+                        content.resize(content.len() + space, b' ');
+                    }
+                    match below(8) {
+                        0 => content
+                            .extend(std::iter::repeat_n(b'a', [39, 40, 41, 63, 64][below(5)])),
+                        1 => content.extend(b"heads/main"),
+                        2 => content.extend(b"garbage"),
+                        _ => content.extend(b"refs/heads/main"),
+                    }
+                    if below(5) == 0 {
+                        let odd = [0, b'\n', b'\r', 0xff, b' '][below(5)];
+                        content.insert(below(content.len() + 1), odd);
+                    }
+                    std::fs::write(&head, content).unwrap();
+                }
+            }
+
+            let commondir = at.join("commondir");
+            match below(10) {
+                0..=3 => {}
+                4 => std::fs::create_dir(&commondir).unwrap(),
+                5 => link(
+                    [&b"../base/HEAD"[..], b"nowhere", b"HEAD"][below(3)],
+                    &commondir,
+                ),
+                _ => {
+                    let lengths = [0, 1, 100, 120, 127, 500, 511, 2040, 2047, 2048, 4000];
+                    let mut content = b"./".repeat(if below(2) == 0 {
+                        0
+                    } else {
+                        lengths[below(lengths.len())]
+                    });
+                    let to = [
+                        "../base",
+                        "../plain-files",
+                        "../executable-files",
+                        "../nowhere",
+                        "HEAD/../../base",
+                        "../base/HEAD/..",
+                        ".",
+                        "",
+                    ];
+                    content.extend(to[below(to.len())].as_bytes());
+                    let end = ["", "", "\n", "\r\n", "\0", "\0junk", "\n\0", "/", " "];
+                    content.extend(end[below(end.len())].as_bytes());
+                    std::fs::write(&commondir, content).unwrap();
+                }
+            }
+
+            for within in ["objects", "refs"] {
+                let within = at.join(within);
+                match below(12) {
+                    0 => {}
+                    1 => {
+                        std::fs::write(&within, "").unwrap();
+                        mode(&within, [0o644, 0o755, 0o111, 0o000][below(4)]);
+                    }
+                    2 => {
+                        let to = ["../base/objects", "../base/HEAD", "nowhere", "HEAD"];
+                        link(to[below(to.len())].as_bytes(), &within);
+                    }
+                    3 => {
+                        std::fs::create_dir(&within).unwrap();
+                        mode(&within, [0o600, 0o000, 0o111][below(3)]);
+                    }
+                    _ => std::fs::create_dir(&within).unwrap(),
+                }
+            }
+            names.push(name);
+        }
+        names
     }
 
     #[test]
@@ -548,14 +697,14 @@ mod unix {
     }
 
     /// The start of a plain file, not waiting for anybody to write in it.
-    fn text(dir: &OwnedFd, name: &str, flags: OFlags) -> Option<Vec<u8>> {
-        let flags = flags | OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC;
+    fn text(dir: &OwnedFd, name: &str) -> Option<Vec<u8>> {
+        let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
         let file = std::fs::File::from(openat(dir, name, flags, Mode::empty()).ok()?);
         if !file.metadata().ok()?.is_file() {
             return None;
         }
         let mut read = Vec::new();
-        file.take(4096).read_to_end(&mut read).ok()?;
+        file.take(255).read_to_end(&mut read).ok()?;
         Some(read)
     }
 
@@ -568,10 +717,9 @@ mod unix {
             return rustix::fs::readlinkat(dir, "HEAD", Vec::new())
                 .is_ok_and(|to| to.to_bytes().starts_with(b"refs/"));
         }
-        let Some(mut read) = text(dir, "HEAD", OFlags::NOFOLLOW) else {
+        let Some(read) = text(dir, "HEAD") else {
             return false;
         };
-        read.truncate(255);
         if let Some(named) = read.strip_prefix(b"ref:") {
             let space = |b: &u8| matches!(b, b' ' | b'\t' | b'\n' | b'\r');
             let from = named.iter().position(|b| !space(b)).unwrap_or(named.len());
@@ -580,24 +728,16 @@ mod unix {
         read.len() >= 40 && read[..40].iter().all(u8::is_ascii_hexdigit)
     }
 
-    /// Whether git takes the folder for a repository, whatever its name: a `HEAD` it accepts, and `objects` and `refs`
-    /// it may enter, here or where `commondir` says. Whatever they are: git asks no more than that.
+    /// Whether git may take the folder for a repository, whatever its name: a `HEAD` it accepts, and a `commondir`, or
+    /// `objects` and `refs` it may enter, whatever they are. git reads a path in `commondir` in ways of its own (a NUL
+    /// ends it, any length, `..` after a file), so what it leads to is not asked: a folder that has one is taken for a
+    /// repository. Taking more for one than git does only touches folders a job made.
     pub(super) fn repository(dir: &OwnedFd) -> bool {
-        if !head(dir) {
-            return false;
-        }
-        let common = text(dir, "commondir", OFlags::empty()).map(|mut named| {
-            while matches!(named.last(), Some(b'\n' | b'\r')) {
-                named.pop();
-            }
-            PathBuf::from(OsStr::from_bytes(&named))
-        });
-        ["objects", "refs"].iter().all(|within| {
-            let within = common
-                .as_ref()
-                .map_or_else(|| PathBuf::from(within), |c| c.join(within));
-            accessat(dir, &within, Access::EXEC_OK, AtFlags::empty()).is_ok()
-        })
+        head(dir)
+            && (statat(dir, "commondir", AtFlags::SYMLINK_NOFOLLOW).is_ok()
+                || ["objects", "refs"].iter().all(|within| {
+                    accessat(dir, *within, Access::EXEC_OK, AtFlags::empty()).is_ok()
+                }))
     }
 
     /// The folder of the job, when it is still that one.

@@ -64,6 +64,11 @@
 //! - A hook or program the person's git settings name that is not there yet is listed when the job makes it, not
 //!   refused. Settings that reach the folder in other ways (an environment variable, a setting of a tool) are not read.
 //! - What a symlinked folder of an editor leads to is not listed, only the link.
+//! - A project the person moves in while the runner is stopped keeps the older time of its `.git`, so it is renamed.
+//! - A runner that stops in the middle of a look leaves renames that are never listed: their names end in
+//!   `-made-by-job`.
+//! - A job in a folder below a linked worktree does not read the settings of that repository.
+//! - A job that cannot start after taking over an empty repository left behind leaves it until the runner restarts.
 //!
 //! On every system, an allowed address is trusted whole: what else it serves is reached too, another name behind the
 //! same address of a `CONNECT` included. Keys written in the settings of a job ([`Job::settings`]) are inside: only
