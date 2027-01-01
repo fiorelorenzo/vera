@@ -1,5 +1,7 @@
 import type { Notice, Work } from "@vera/client";
 import { Icon, plural, useFormats, useWords, words } from "@vera/ui";
+import { useContext } from "react";
+import { LiveContext } from "./context";
 import look from "./Work.module.css";
 
 const all = words({
@@ -25,6 +27,23 @@ const all = words({
 		toolsMissing: "Vera non dà ancora questi strumenti, e l'agente lavora senza:",
 		jobStopped: "Lavoro fermato: lo strumento",
 		wroteElsewhere: "ha scritto in un posto diverso da quello atteso:",
+		noAccount:
+			"Non hai ancora un account per i modelli: le tue parole aspettano. Collegane uno in Impostazioni, Modelli e account.",
+		askPlan:
+			"Il team non può ancora pagare questo lavoro: le tue parole aspettano. Per usare il tuo abbonamento personale, di' di sì in Impostazioni, Modelli e account.",
+		theirAccount: "Chi ha avviato il lavoro deve sistemare il suo account per i modelli.",
+		account: "Il tuo account",
+		ended: "non è più valido.",
+		reconnect: "Collegalo di nuovo in Impostazioni, Modelli e account.",
+		limited: "ha raggiunto il limite del piano.",
+		limitedUntil: "ha raggiunto il limite del piano fino a",
+		wait: "Aspetta, oppure collega un altro account in Impostazioni, Modelli e account.",
+		removed: "è stato rimosso.",
+		off: "è di un fornitore che chi gestisce il server ha spento.",
+		another: "Collega un altro account in Impostazioni, Modelli e account.",
+		unreachable: "non risponde, e non si sa quali modelli abbia.",
+		later: "Riprova tra poco, oppure usa un altro account da Impostazioni, Modelli e account.",
+		goesOn: "Intanto va avanti un altro dei tuoi account.",
 		newer: "Qui c'è qualcosa che questa versione di Vera non sa mostrare. Aggiorna l'app.",
 		stop: "Lavoro fermato",
 		stoppedAt: "alle",
@@ -59,6 +78,23 @@ const all = words({
 		toolsMissing: "Vera does not give these tools yet, and the agent works without them:",
 		jobStopped: "Work stopped: the tool",
 		wroteElsewhere: "wrote somewhere else than expected:",
+		noAccount:
+			"You have no model account connected yet: your words wait. Connect one in Settings, Models and accounts.",
+		askPlan:
+			"The team cannot pay for this work yet: your words wait. To use your own subscription, say yes in Settings, Models and accounts.",
+		theirAccount: "Who started the work has to see to their model account.",
+		account: "Your account",
+		ended: "is no longer valid.",
+		reconnect: "Connect it again in Settings, Models and accounts.",
+		limited: "has reached the limit of its plan.",
+		limitedUntil: "has reached the limit of its plan until",
+		wait: "Wait, or connect another account in Settings, Models and accounts.",
+		removed: "was removed.",
+		off: "is of a provider that whoever runs the server switched off.",
+		another: "Connect another account in Settings, Models and accounts.",
+		unreachable: "does not answer, and which models it has is not known.",
+		later: "Try again in a moment, or use another account from Settings, Models and accounts.",
+		goesOn: "Meanwhile another of your accounts goes on.",
 		newer: "There is something here that this version of Vera cannot show. Update the app.",
 		stop: "Work stopped",
 		stoppedAt: "at",
@@ -77,6 +113,33 @@ type Of<D extends Work["did"]> = Extract<Work, { did: D }>;
 /** What the agent or its computer has to say, in one sentence with its values. */
 export function NoticeLine({ notice }: { notice: Notice }) {
 	const say = useWords(all);
+	const format = useFormats();
+	// Outside a conversation there is nobody else it could be for.
+	const yours = useContext(LiveContext)?.yours !== false;
+	/** What happened to an account, and what the person can do about it. */
+	const account = ({ provider, fault, other }: Extract<Notice, { notice: "account" }>) => {
+		const [happened, todo] = ((): [string, string] => {
+			switch (fault.is) {
+				case "ended":
+					return [say.ended, say.reconnect];
+				case "limited":
+					return [
+						fault.back_at === null ? say.limited : `${say.limitedUntil} ${format.dateTime(fault.back_at)}.`,
+						say.wait,
+					];
+				case "removed":
+					return [say.removed, say.another];
+				case "off":
+					return [say.off, say.another];
+				case "unreachable":
+					return [say.unreachable, say.later];
+				default:
+					fault satisfies never;
+					return [say.unreachable, say.later];
+			}
+		})();
+		return `${say.account} ${provider} ${happened} ${other ? say.goesOn : todo}`;
+	};
 	const text = (): React.ReactNode => {
 		switch (notice.notice) {
 			case "gave_up":
@@ -122,6 +185,12 @@ export function NoticeLine({ notice }: { notice: Notice }) {
 				return `${say.toolsMissing} ${notice.tools.join(", ")}.`;
 			case "job_stopped":
 				return `${say.jobStopped} ${notice.tool} ${say.wroteElsewhere} ${notice.wrote}`;
+			case "no_account":
+				return yours ? say.noAccount : say.theirAccount;
+			case "ask_plan":
+				return yours ? say.askPlan : say.theirAccount;
+			case "account":
+				return yours ? account(notice) : say.theirAccount;
 			case "unknown":
 				return say.newer;
 			default:

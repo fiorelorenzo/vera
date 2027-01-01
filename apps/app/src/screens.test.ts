@@ -252,6 +252,23 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 		},
 		go: (page) => openTalk(page, "Catalogo di primavera"),
 	},
+	"agent-no-account": {
+		seed: {
+			state: atWork([
+				did("m2", { did: "notice", notice: { notice: "no_account" } }),
+				did("m2", { did: "notice", notice: { notice: "ask_plan", space: "s1" } }),
+				did("m2", {
+					did: "notice",
+					notice: { notice: "account", provider: "anthropic", fault: { is: "ended" }, other: false },
+				}),
+				did("m2", {
+					did: "notice",
+					notice: { notice: "account", provider: "openai", fault: { is: "unreachable" }, other: true },
+				}),
+			]),
+		},
+		go: (page) => openTalk(page, "Catalogo di primavera"),
+	},
 	"agent-trouble": {
 		seed: {
 			state: atWork(

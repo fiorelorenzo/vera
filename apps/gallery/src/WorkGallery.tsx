@@ -114,6 +114,10 @@ const NOTICES: Notice[] = [
 	},
 	{ notice: "tools_missing", tools: ["browser", "web_search"] },
 	{ notice: "job_stopped", tool: "write", wrote: "/home/luca/.profile" },
+	{ notice: "no_account" },
+	{ notice: "ask_plan", space: "s1" },
+	{ notice: "account", provider: "anthropic", fault: { is: "limited", back_at: AT }, other: false },
+	{ notice: "account", provider: "anthropic", fault: { is: "unreachable" }, other: true },
 	{ notice: "unknown" },
 ];
 

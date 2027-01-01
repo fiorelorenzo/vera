@@ -79,6 +79,9 @@ const NOTICES: { [K in Notice["notice"]]: Extract<Notice, { notice: K }> } = {
 	unchecked: { notice: "unchecked", places: [{ path: "path-8", why: { why: "failed", error: "why-9" } }] },
 	tools_missing: { notice: "tools_missing", tools: ["tool-10"] },
 	job_stopped: { notice: "job_stopped", tool: "tool-11", wrote: "path-12" },
+	no_account: { notice: "no_account" },
+	ask_plan: { notice: "ask_plan", space: "s" },
+	account: { notice: "account", provider: "provider-13", fault: { is: "ended" }, other: false },
 	unknown: { notice: "unknown" },
 };
 
