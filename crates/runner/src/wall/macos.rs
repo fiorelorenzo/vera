@@ -80,12 +80,13 @@ if _roots and ssl.OPENSSL_VERSION.startswith("LibreSSL"):
 # Python imports one sitecustomize: the one this stands in front of, as Homebrew's that adds its packages, still runs.
 _here = os.path.dirname(__file__)
 sys.path[:] = [p for p in sys.path if p != _here]
-del sys.modules["sitecustomize"]
+this = sys.modules.pop("sitecustomize")
 try:
     import sitecustomize
 except ImportError as error:
     if error.name != "sitecustomize":
         raise
+    sys.modules["sitecustomize"] = this
 "#;
 
 /// Writes into `folder` what a job needs to check certificates by itself. Behind the wall the system cannot be asked:

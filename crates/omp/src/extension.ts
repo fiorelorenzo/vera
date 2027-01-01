@@ -310,6 +310,10 @@ export default function vera(omp: Host) {
 			added.push(
 				"What you run is walled in: it writes only in the folder you work in and in $TMPDIR, reads little else of this computer, and reaches the network only through the proxy in HTTP_PROXY, to what this job is allowed: an address of this computer or of its network may wait for the person to say yes. A refusal of that kind is the wall, not a mistake of yours: say what you would need.",
 			);
+		if (config.walled && process.platform === "darwin")
+			added.push(
+				"Go programs, such as gh, cannot check certificates inside the wall on a Mac: when one fails on a certificate, reach the same address with curl or git, which can.",
+			);
 		return { systemPrompt: [...event.systemPrompt, ...added] };
 	});
 	// omp's own end of a session stops what it supervises, not what a command left behind.

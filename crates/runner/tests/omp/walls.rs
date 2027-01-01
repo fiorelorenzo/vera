@@ -1354,6 +1354,9 @@ for curl in /usr/bin/curl /opt/homebrew/opt/curl/bin/curl /usr/local/opt/curl/bi
 done
 for python in /usr/bin/python3 /opt/homebrew/bin/python3 /usr/local/bin/python3 "$(found python3)"; do
   try python "$python" -c "$fetch"
+  try quiet "$python" -c "import subprocess, sys
+said = subprocess.run([sys.executable, '-c', ''], capture_output=True, text=True).stderr
+assert not said, said"
   # The packages a Python finds are the ones it finds without what the wall tells it.
   try packages "$python" -c "import os, subprocess, sys
 ask = 'import sys; print([p for p in sys.path if p.endswith(\"-packages\")])'
