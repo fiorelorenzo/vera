@@ -440,7 +440,8 @@ export const covered = (page: Page) =>
 		};
 		// What is put over the text on purpose, as the button that jumps to the newest, says so.
 		const skipped = (e: Element) =>
-			!e.checkVisibility({ contentVisibilityAuto: true, opacityProperty: true, visibilityProperty: true }) || !!e.closest(".unseen, [data-covers]");
+			!e.checkVisibility({ contentVisibilityAuto: true, opacityProperty: true, visibilityProperty: true }) ||
+			!!e.closest(".unseen, [data-covers]");
 		const words = document.createTreeWalker(over, NodeFilter.SHOW_TEXT);
 		for (let node = words.nextNode(); node; node = words.nextNode()) {
 			const parent = node.parentElement;
@@ -451,7 +452,8 @@ export const covered = (page: Page) =>
 			for (const rect of range.getClientRects()) add(parent, text.slice(0, 40), rect);
 		}
 		for (const e of over.querySelectorAll('button, textarea, input:not([type="radio"], [type="checkbox"])'))
-			if (!skipped(e)) add(e, e.getAttribute("aria-label") ?? e.textContent?.slice(0, 40) ?? e.tagName, e.getBoundingClientRect());
+			if (!skipped(e))
+				add(e, e.getAttribute("aria-label") ?? e.textContent?.slice(0, 40) ?? e.tagName, e.getBoundingClientRect());
 		for (const e of over.querySelectorAll("[data-state] > svg"))
 			if (!skipped(e) && e.parentElement?.hasAttribute("data-lod"))
 				add(e, `face ${e.parentElement.getAttribute("data-character") ?? ""}`, e.getBoundingClientRect());
