@@ -63,18 +63,32 @@
 .app[data-talk] .stage {
 	flex: 1;
 }
+.app[data-settings] .stage {
+	flex: 1;
+}
 .app:not([data-talk]) .new,
-.app:not([data-talk]) .back {
+.app:not([data-talk]):not([data-settings]) .back {
 	display: none;
 }
 .app .new {
 	display: none;
 }
 
+.choice {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: var(--space-2);
+}
 .stopped {
 	min-height: 100dvh;
 	display: grid;
 	place-content: center;
+}
+
+/* A conversation on a narrow screen has its title to the edge: the menu waits for the list. */
+.app[data-talk] .you {
+	display: none;
 }
 
 /* Room for both: the list on the right, as approved. A bigger text takes the room away, and it is one column again. */
@@ -82,8 +96,11 @@
 	.app .header {
 		padding-top: var(--space-3-5);
 	}
-	.header .back {
+	.app:not([data-settings]) .header .back {
 		display: none;
+	}
+	.app[data-talk] .you {
+		display: block;
 	}
 	.app .new {
 		display: inline-flex;

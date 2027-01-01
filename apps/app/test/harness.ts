@@ -22,6 +22,7 @@ declare global {
 				conversations: unknown[];
 			};
 			calls: [string, Record<string, unknown>][];
+			access(now: object): void;
 			connection(now: string): void;
 			sendAll(): void;
 			add(conversation: string, ...messages: unknown[]): void;
@@ -70,6 +71,8 @@ export type Seeded = {
 	state?: object;
 	silent?: string[];
 	fails?: Record<string, string>;
+	/** Commands the server refuses, and why: the core keeps them as not done. */
+	refuse?: Record<string, string>;
 	slow?: Record<string, number>;
 	longest?: number;
 	idle?: boolean;

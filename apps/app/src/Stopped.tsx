@@ -1,6 +1,10 @@
-import type { Problem } from "@vera/client";
-import { Button, EmptyState, useWords, words } from "@vera/ui";
+import { type Problem, signOut } from "@vera/client";
+import { Button, Dialog, EmptyState, useWords, words } from "@vera/ui";
+import { useState } from "react";
 import look from "./App.module.css";
+
+/** The core answers from the device: longer than this and it is not going to. */
+export const ANSWER_MS = 8000;
 
 /** `broken` is a core that does not answer at all. */
 export type Why = Problem | "broken";
@@ -12,15 +16,19 @@ const all = words({
 		inUseTitle: "Vera è già aperta",
 		inUse: "Un'altra finestra sta usando la copia delle conversazioni. Chiudila, poi riapri questa.",
 		signedOutTitle: "Accesso mancante",
-		signedOut:
-			"Questa versione di prova si collega solo con un codice di sviluppo, e non lo ha ricevuto. Impostalo, poi riapri Vera.",
+		signedOut: "L'accesso di questo dispositivo è terminato.",
 		wrongKeyTitle: "La copia non si apre",
-		wrongKey: "La chiave di questo dispositivo non apre la copia delle conversazioni.",
+		wrongKey: "La copia salvata qui non si apre. Esci e accedi di nuovo: le conversazioni tornano dal server.",
 		keychainTitle: "Il portachiavi non risponde",
 		keychain: "Il sistema non ha dato la chiave della copia. Sbloccalo, poi riapri Vera.",
 		storageTitle: "La copia non si legge",
 		storage: "Non è possibile leggere o salvare sul dispositivo. Controlla lo spazio libero, poi riapri Vera.",
 		retry: "Riprova",
+		leave: "Esci",
+		leaveTitle: "Uscire da questo dispositivo?",
+		leaveMore:
+			"La copia su questo dispositivo viene cancellata: i messaggi mai partiti e le bozze vanno persi. Quello che è sul server resta.",
+		keep: "Annulla",
 	},
 	en: {
 		brokenTitle: "Vera is not answering",
@@ -28,15 +36,20 @@ const all = words({
 		inUseTitle: "Vera is already open",
 		inUse: "Another window is using the copy of the conversations. Close it, then open this one again.",
 		signedOutTitle: "Not signed in",
-		signedOut:
-			"This trial version connects only with a development token, and it got none. Set it, then open Vera again.",
+		signedOut: "This device is no longer signed in.",
 		wrongKeyTitle: "The copy does not open",
-		wrongKey: "The key of this device does not open the copy of the conversations.",
+		wrongKey:
+			"The copy saved here does not open. Sign out and sign in again: the conversations come back from the server.",
 		keychainTitle: "The keychain is not answering",
 		keychain: "The system did not give the key of the copy. Unlock it, then open Vera again.",
 		storageTitle: "The copy cannot be read",
 		storage: "The device cannot read or save. Check the free space, then open Vera again.",
 		retry: "Retry",
+		leave: "Sign out",
+		leaveTitle: "Sign out of this device?",
+		leaveMore:
+			"The copy on this device is erased: messages that never left and drafts are lost. What is on the server stays.",
+		keep: "Cancel",
 	},
 });
 
@@ -60,6 +73,9 @@ export const reason = (error: unknown): Why =>
 export function Stopped({ why }: { why: Why }) {
 	const say = useWords(all);
 	const kind = SAID[why];
+	// A copy that does not open has no other way out: signing out erases it, and signing in makes a new one.
+	const stuck = why === "wrong_key" || why === "storage";
+	const [asked, setAsked] = useState(false);
 	return (
 		<main className={look.stopped}>
 			<h1 className="unseen">Vera</h1>
@@ -68,9 +84,21 @@ export function Stopped({ why }: { why: Why }) {
 				title={say[`${kind}Title`]}
 				// The core opens the copy once, when the app starts: loading the page again helps only a page that got no answer.
 				{...(kind === "broken" ? { actions: <Button onClick={() => location.reload()}>{say.retry}</Button> } : {})}
+				{...(stuck ? { actions: <Button onClick={() => setAsked(true)}>{say.leave}</Button> } : {})}
 			>
 				{say[kind]}
 			</EmptyState>
+			<Dialog open={asked} onClose={() => setAsked(false)} title={say.leaveTitle}>
+				<p>{say.leaveMore}</p>
+				<div className={look.choice}>
+					<Button kind="quiet" data-autofocus onClick={() => setAsked(false)}>
+						{say.keep}
+					</Button>
+					<Button kind="main" onClick={() => void signOut()}>
+						{say.leave}
+					</Button>
+				</div>
+			</Dialog>
 		</main>
 	);
 }

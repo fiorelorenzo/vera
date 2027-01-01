@@ -94,6 +94,11 @@ impl Database {
 
     /// Keeps what the computer says of itself. The same again changes nothing and tells nobody.
     pub async fn described(&self, runner: Runner, machine: &Machine) -> Result<()> {
+        // One with no line is heard of only by this: noted before the change is told.
+        sqlx::query("update computer set seen_at = now() where id = $1 and line is null")
+            .bind(runner.computer.0)
+            .execute(&self.gate)
+            .await?;
         sqlx::query(
             "update computer set machine = $2 where id = $1 and machine is distinct from $2",
         )
