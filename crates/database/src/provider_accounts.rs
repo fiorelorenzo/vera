@@ -88,6 +88,13 @@ pub struct ProviderAccount {
     credential_at: i64,
 }
 
+impl ProviderAccount {
+    /// Added or signed in to again since this time, in microseconds since 1970.
+    pub(crate) fn added_since(&self, since: i64) -> bool {
+        self.credential_at >= since
+    }
+}
+
 #[derive(sqlx::FromRow)]
 struct Row {
     id: Uuid,
@@ -227,27 +234,36 @@ impl Database {
             .bind(connect.provider)
             .execute(&mut *tx)
             .await?;
+        // While the account is held, nothing of before is written over: what is signed in to again becomes another
+        // account, and naming the old one is refused.
+        let since = self.held_since(actor).await?;
         let found: Option<Uuid> = match connect.replaces {
-            Some(id) => Some(
-                sqlx::query_scalar(
-                    "select id from provider_account where id = $1 and account_id = me() and provider = $2
-                     for update",
+            Some(id) => {
+                let (found, put): (Uuid, i64) = sqlx::query_as(
+                    "select id, (extract(epoch from credential_at) * 1000000)::bigint from provider_account
+                     where id = $1 and account_id = me() and provider = $2 for update",
                 )
                 .bind(id.0)
                 .bind(connect.provider)
                 .fetch_optional(&mut *tx)
                 .await?
-                .ok_or(Error::No(Refusal::Unknown))?,
-            ),
+                .ok_or(Error::No(Refusal::Unknown))?;
+                if since.is_some_and(|since| put < since) {
+                    return Err(Error::Held);
+                }
+                Some(found)
+            }
             None => {
                 sqlx::query_scalar(
                     "select id from provider_account
                      where account_id = me() and provider = $1 and who = $2 and kind = $3
+                         and ($4::bigint is null or credential_at >= to_timestamp($4::bigint / 1000000.0))
                      order by made_at limit 1 for update",
                 )
                 .bind(connect.provider)
                 .bind(connect.who)
                 .bind(connect.connected.word())
+                .bind(since)
                 .fetch_optional(&mut *tx)
                 .await?
             }

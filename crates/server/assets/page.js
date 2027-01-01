@@ -74,10 +74,24 @@ addEventListener("DOMContentLoaded", () => {
 	const listed = () => [...document.querySelectorAll("#codes li")].map((li) => li.textContent);
 	const text = () => `${document.querySelector("#codes ol").dataset.file}\n\n${listed().join("\n")}\n`;
 
+	/** A way of before removed what was born while the account was held: say what, and offer a passkey. */
+	const released = ({ go, released }) => {
+		const section = document.getElementById("released");
+		section.querySelector("a").href = go;
+		section
+			.querySelector("ul")
+			.replaceChildren(
+				...released.map((line) => Object.assign(document.createElement("li"), { textContent: line })),
+			);
+		show("released");
+	};
+	const fresh = async (body) => finish((await passkey("/passkey/create", body, true)).go);
+
 	const actions = {
 		// On the page of an account: before any change, its person signs in to it here.
 		prove: async () => {
-			await passkey("/passkey/enter", { page }, false);
+			const said = await passkey("/passkey/enter", { page }, false);
+			if (said.released) return released(said);
 			location.reload();
 		},
 		"prove-outside": async () => {
@@ -92,11 +106,14 @@ addEventListener("DOMContentLoaded", () => {
 			if (!name.value.trim()) throw new Refused("name_needed");
 			finish((await passkey("/passkey/create", { invite, name: name.value }, true)).go);
 		},
-		enter: async () => finish((await passkey("/passkey/enter", { invite, challenge }, false)).go),
-		back: async () => {
-			const body = link ? { link } : { code: true, challenge };
-			finish((await passkey("/passkey/create", body, true)).go);
+		enter: async () => {
+			const said = await passkey("/passkey/enter", { invite, challenge }, false);
+			if (said.released) return released(said);
+			finish(said.go);
 		},
+		back: () =>
+			fresh(link ? { link } : { code: true, only: document.getElementById("only")?.checked, challenge }),
+		again: () => fresh({ code: true, challenge }),
 		"use-code": async () => {
 			await post("/way-back/code", { email: value("email"), code: value("code") });
 			location.reload();
@@ -134,7 +151,30 @@ addEventListener("DOMContentLoaded", () => {
 		},
 	};
 	for (const button of buttons) {
+		// Held down, a drawing says its name and does nothing.
+		let held;
+		let long = false;
+		if (button.dataset.tip) {
+			button.addEventListener("pointerdown", () => {
+				long = false;
+				held = setTimeout(() => {
+					long = true;
+					button.classList.add("tip");
+				}, 500);
+			});
+			for (const end of ["pointerup", "pointercancel", "pointerleave"]) {
+				button.addEventListener(end, () => {
+					clearTimeout(held);
+					setTimeout(() => button.classList.remove("tip"), 1000);
+				});
+			}
+			button.addEventListener("contextmenu", (event) => event.preventDefault());
+		}
 		button.addEventListener("click", async () => {
+			if (long) {
+				long = false;
+				return;
+			}
 			problem.hidden = true;
 			for (const other of buttons) other.disabled = true;
 			button.setAttribute("aria-busy", "true");

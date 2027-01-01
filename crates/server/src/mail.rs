@@ -2,13 +2,18 @@
 //! `smtps://user:password@smtp.example.com` or `smtp://smtp.example.com:587?tls=required`, and VERA_MAIL_FROM. Without
 //! encryption only towards this machine itself: a mail carries the link that opens an account.
 
-use crate::{accounts::pages::escape, config, words::Language};
+use crate::{
+    accounts::pages::escape,
+    config,
+    words::{Language, Words},
+};
 use anyhow::{Context, bail};
 use lettre::{
     Address, AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor,
     message::{Mailbox, MultiPart},
 };
 use std::time::Duration;
+use vera_database::Removed;
 use webauthn_rs::prelude::Url;
 
 /// How long the SMTP server may take to accept a mail, all of it.
@@ -29,6 +34,7 @@ pub enum Notice<'a> {
     OutsideRemoved(&'a str),
     CodeUsed,
     CameBack,
+    Released(&'a Removed),
     CodesMade,
     Stopped,
 }
@@ -47,6 +53,31 @@ pub fn inert(name: &str) -> String {
         }
     }
     written
+}
+
+/// What a way of before removed, one line for each kind of thing. `name` writes a name somebody chose.
+pub fn removed_lines(
+    words: &Words,
+    removed: &Removed,
+    name: impl Fn(&str) -> String,
+) -> Vec<String> {
+    let named = |text: &str, names: &[String]| {
+        let all = names.iter().map(|n| name(n)).collect::<Vec<_>>().join(", ");
+        (!names.is_empty()).then(|| text.replace("{list}", &all))
+    };
+    let counted = |text: &str, n: u64| (n > 0).then(|| text.replace("{n}", &n.to_string()));
+    [
+        named(words.removed_devices, &removed.devices),
+        named(words.removed_computers, &removed.computers),
+        counted(words.removed_passkeys, removed.passkeys),
+        counted(words.removed_outside, removed.outside),
+        named(words.removed_models, &removed.models),
+        counted(words.removed_invites, removed.invites),
+        counted(words.removed_teams, removed.teams),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 /// The team somebody is invited to, and who invites them.
@@ -193,6 +224,15 @@ impl Mail {
             ),
             Notice::CodeUsed => (words.notice_ways_subject, words.notice_code_used.into()),
             Notice::CameBack => (words.notice_ways_subject, words.notice_came_back.into()),
+            Notice::Released(removed) => {
+                let mut said = words.released.to_owned();
+                for line in removed_lines(words, removed, inert) {
+                    said.push(' ');
+                    said.push_str(&line);
+                    said.push('.');
+                }
+                (words.notice_ways_subject, said)
+            }
             Notice::CodesMade => (words.notice_ways_subject, words.notice_codes_made.into()),
             Notice::Stopped => (words.notice_ways_subject, words.notice_stopped.into()),
         };

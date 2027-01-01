@@ -4,7 +4,7 @@
 
 use super::{
     AGAIN, Back, Ceremony, Client, Fail, GONE, Happened, NEW_WAY, NOT_PROVEN, OVER, Signed,
-    UNKNOWN, WRONG_CODE, back_to_app, begin, cookie, is_challenge, is_token, may,
+    UNKNOWN, WRONG_CODE, back_to_app, begin, cookie, is_challenge, is_token, may, pages,
     passkey::{Started, discoverable},
     proven, set_cookie, tell,
 };
@@ -12,12 +12,13 @@ use crate::{App, limit::Doing, mail, words::Language};
 use axum::{
     Json,
     extract::State,
-    http::{HeaderMap, StatusCode},
+    http::{HeaderMap, HeaderName, StatusCode, header},
     response::IntoResponse,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::time::Duration;
+use vera_database::{Database, DueMail, Removed};
 use vera_protocol::{APP_SCHEME, AccountId};
 
 /// How often the requests whose wait is over are looked for.
@@ -58,7 +59,7 @@ pub struct Code {
     code: String,
 }
 
-/// A code, used once, gives this browser leave to make a passkey for a few minutes.
+/// A code gives this browser leave to make a passkey for a few minutes, and is spent when the passkey is made.
 pub async fn use_code(
     State(app): State<App>,
     client: Client,
@@ -66,14 +67,12 @@ pub async fn use_code(
 ) -> Result<impl IntoResponse, Fail> {
     may(&app, Doing::ComingBack(client.network))?;
     let email = mail::address(&body.email).ok_or(WRONG_CODE)?;
-    may(&app, Doing::TryingCode(email.to_lowercase()))?;
-    let account = app
+    let (_, leave) = app
         .db
-        .use_code(email, &body.code)
+        .check_code(email, &body.code)
         .await?
         .ok_or(WRONG_CODE)?;
-    tell(&app, account, Happened::CodeUsed, false);
-    let leave = app.db.keep("newway", &account.0.to_string(), None).await?;
+    let leave = app.db.keep("newway", &leave, None).await?;
     Ok((
         [set_cookie(NEW_WAY, &leave)],
         Json(json!({ "reload": true })),
@@ -86,15 +85,35 @@ pub(super) async fn left_to(app: &App, headers: &HeaderMap) -> Result<Option<Acc
         return Ok(None);
     };
     let kept = app.db.look("newway", leave).await?;
-    Ok(kept.and_then(|account| account.parse().ok().map(AccountId)))
+    Ok(kept.and_then(|leave| Database::leave_account(&leave)))
+}
+
+/// Says what a way of before removed, here and by mail, and lets this browser make a passkey: whoever had made one by
+/// mail and found their old key has lost the new one.
+pub(super) async fn released(
+    app: &App,
+    account: AccountId,
+    removed: Removed,
+    headers: &HeaderMap,
+) -> Result<(Vec<String>, (HeaderName, String)), Fail> {
+    let lines = mail::removed_lines(pages::language(headers).words(), &removed, str::to_owned);
+    tell(app, account, Happened::Released(removed), false);
+    let leave = app.db.keep("newway", &account.0.to_string(), None).await?;
+    Ok((lines, set_cookie(NEW_WAY, &leave)))
+}
+
+/// With what somebody coming back makes their passkey.
+pub(super) struct With {
+    pub code: bool,
+    pub link: Option<String>,
+    pub only: bool,
 }
 
 /// Starts the new passkey of somebody coming back.
 pub(super) async fn create(
     app: &App,
     headers: &HeaderMap,
-    code: bool,
-    link: Option<String>,
+    With { code, link, only }: With,
     challenge: Option<String>,
 ) -> Started {
     if challenge.as_deref().is_some_and(|c| !is_challenge(c)) {
@@ -108,7 +127,8 @@ pub(super) async fn create(
         None if code => {
             let account = left_to(app, headers).await?.ok_or(AGAIN)?;
             let leave = cookie(headers, NEW_WAY).ok_or(AGAIN)?;
-            (account, Back::Code(leave.into()))
+            let leave = leave.into();
+            (account, Back::Code { leave, only })
         }
         _ => return Err(AGAIN),
     };
@@ -139,8 +159,12 @@ pub(super) async fn created(
     key: &str,
 ) -> Result<String, Fail> {
     match with {
-        Back::Code(leave) => {
-            app.db.passkey_after_code(&leave, id, key).await?;
+        Back::Code { leave, only } => {
+            let (account, removed) = app.db.passkey_after_code(&leave, id, key, only).await?;
+            if let Some(removed) = removed {
+                tell(app, account, Happened::Released(removed), false);
+            }
+            tell(app, account, Happened::CodeUsed, false);
             tell(app, account, Happened::PasskeyAdded, false);
             back_to_app(app, account, challenge).await
         }
@@ -159,10 +183,11 @@ pub struct Ask {
 }
 
 /// Asks to come back by mail. The answer is the same, and as quick, whether or not the address has an account: what
-/// is done about it is done on the side.
+/// is done about it is done on the side, and the mails are sent by `send_links`.
 pub async fn ask(
     State(app): State<App>,
     client: Client,
+    headers: HeaderMap,
     Json(body): Json<Ask>,
 ) -> Result<StatusCode, Fail> {
     may(&app, Doing::ComingBack(client.network))?;
@@ -172,20 +197,48 @@ pub async fn ask(
     if app.mail.is_none() {
         return Err(super::NO_MAIL);
     }
+    let address = client.address.to_string();
+    let browser = headers
+        .get(header::USER_AGENT)
+        .and_then(|agent| browser(agent.to_str().ok()?));
     tokio::spawn(async move {
-        let asked = match app.db.ask_back(&email).await {
-            Ok(Some(asked)) => asked,
-            Ok(None) => return,
-            Err(error) => return tracing::warn!("a way back was not asked: {error}"),
-        };
-        let Some(mail) = &app.mail else { return };
-        let language = Language::from_code(&asked.language).unwrap_or(Language::English);
-        let stop = app.public.stop(&asked.stop);
-        if let Err(error) = mail.way_back_asked(&asked.email, language, &stop).await {
-            tracing::warn!("a way back was not told of: {error:#}");
+        let asked = app.db.ask_back(&email, &address, browser.as_deref()).await;
+        if let Err(error) = asked {
+            tracing::warn!("a way back was not asked: {error}");
         }
     });
     Ok(StatusCode::ACCEPTED)
+}
+
+/// The browser and its system, as a person knows them, from what the browser says of itself. Only known names: the
+/// rest of what it says is whatever the client wrote.
+fn browser(agent: &str) -> Option<String> {
+    let first = |names: &[(&str, &'static str)]| {
+        names
+            .iter()
+            .find(|(mark, _)| agent.contains(mark))
+            .map(|(_, name)| *name)
+    };
+    // Each names the ones it grew out of too: the most particular first.
+    let browser = first(&[
+        ("Edg", "Edge"),
+        ("OPR/", "Opera"),
+        ("Firefox", "Firefox"),
+        ("Chrome", "Chrome"),
+        ("Safari", "Safari"),
+    ]);
+    let system = first(&[
+        ("iPhone", "iPhone"),
+        ("iPad", "iPad"),
+        ("Android", "Android"),
+        ("Windows", "Windows"),
+        ("Mac OS X", "macOS"),
+        ("Linux", "Linux"),
+    ]);
+    match (browser, system) {
+        (Some(browser), Some(system)) => Some(format!("{browser}, {system}")),
+        (one, other) => one.or(other).map(str::to_owned),
+    }
 }
 
 #[derive(Deserialize)]
@@ -222,14 +275,15 @@ pub async fn stop_from_device(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Mails the link of every request whose day is over, for as long as the server runs.
+/// Mails what is due of the requests to come back, for as long as the server runs: the warning, and a day after it
+/// has left, the link. What does not leave is tried again, more and more slowly, and then given up.
 pub async fn send_links(app: App) {
     let mut round = tokio::time::interval(ROUND);
     round.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         round.tick().await;
         let Some(mail) = &app.mail else { return };
-        let due = match app.db.links_due().await {
+        let due = match app.db.mails_due().await {
             Ok(due) => due,
             Err(error) => {
                 tracing::warn!("the ways back could not be read: {error}");
@@ -238,13 +292,59 @@ pub async fn send_links(app: App) {
         };
         for due in due {
             let language = Language::from_code(&due.language).unwrap_or(Language::English);
-            let (link, stop) = (app.public.way_back(&due.link), app.public.stop(&due.stop));
-            if let Err(error) = mail.way_back_link(&due.email, language, &link, &stop).await {
-                tracing::warn!("a link to come back was not sent: {error:#}");
-                if let Err(error) = app.db.link_not_sent(due.account).await {
-                    tracing::warn!("a link to come back is lost: {error}");
+            let kept = match due.mail {
+                DueMail::Warning { stop } => {
+                    let stop = app.public.stop(&stop);
+                    match mail.way_back_asked(&due.email, language, &stop).await {
+                        Ok(()) => app.db.warned(due.account).await,
+                        Err(error) => {
+                            tracing::warn!("a way back was not told of: {error:#}");
+                            Ok(())
+                        }
+                    }
                 }
+                DueMail::Link { link, stop } => {
+                    let (link, stop) = (app.public.way_back(&link), app.public.stop(&stop));
+                    let sent = mail.way_back_link(&due.email, language, &link, &stop);
+                    match sent.await {
+                        Ok(()) => Ok(()),
+                        Err(error) => {
+                            tracing::warn!("a link to come back was not sent: {error:#}");
+                            app.db.link_not_sent(due.account).await
+                        }
+                    }
+                }
+            };
+            if let Err(error) = kept {
+                tracing::warn!("what was sent was not kept: {error}");
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_browser_is_named_as_a_person_knows_it() {
+        let cases = [
+            (
+                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131 Safari/537.36",
+                Some("Chrome, macOS"),
+            ),
+            (
+                "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Version/18.0 Safari/604.1",
+                Some("Safari, iPhone"),
+            ),
+            (
+                "Mozilla/5.0 (Windows NT 10.0) Chrome/131 Safari/537.36 Edg/131",
+                Some("Edge, Windows"),
+            ),
+            ("<b>anything</b>", None),
+        ];
+        for (agent, named) in cases {
+            assert_eq!(browser(agent).as_deref(), named, "{agent}");
         }
     }
 }

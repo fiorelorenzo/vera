@@ -1,6 +1,6 @@
 use crate::Fresh;
 use sqlx::{AssertSqlSafe, ConnectOptions, types::Uuid};
-use vera_database::{CODES, Error, Gone, Secret, SecretId};
+use vera_database::{CODES, DueMail, Error, Gone, Secret, SecretId};
 use vera_protocol::{AccountId, DeviceKind, Refusal};
 use vera_vault::{Keyring, Kind, Owner};
 
@@ -19,51 +19,146 @@ async fn codes(t: &Fresh, account: AccountId) -> Result<Vec<String>, Error> {
     t.db.new_codes(account, &proof).await
 }
 
+/// A passkey as if it had been there for a day.
+async fn passkey(t: &Fresh, account: AccountId, id: &str) {
+    sql(
+        t,
+        &format!(
+            "insert into passkey (id, account_id, key, made_at)
+             values ('{id}', '{}', 'k', now() - interval '1 day')",
+            account.0
+        ),
+    )
+    .await;
+}
+
+/// The leave that a code gives a browser.
+async fn leave(t: &Fresh, email: &str, code: &str) -> Option<String> {
+    let (_, leave) = t.db.check_code(email, code).await.unwrap()?;
+    Some(t.db.keep("newway", &leave, None).await.unwrap())
+}
+
+/// A request by mail whose warning left and whose day is over: the link.
+async fn link(t: &Fresh, email: &str) -> String {
+    assert!(t.db.ask_back(email, "203.0.113.7", None).await.unwrap());
+    let due = t.db.mails_due().await.unwrap().remove(0);
+    assert!(matches!(due.mail, DueMail::Warning { .. }));
+    t.db.warned(due.account).await.unwrap();
+    sql(t, "update way_back set ready_at = now()").await;
+    match t.db.mails_due().await.unwrap().remove(0).mail {
+        DueMail::Link { link, .. } => link,
+        DueMail::Warning { .. } => panic!("warned again"),
+    }
+}
+
 #[tokio::test]
-async fn a_code_works_once_and_new_ones_cancel_the_old() {
+async fn a_code_works_once_is_spent_with_the_passkey_and_new_ones_cancel_the_old() {
     let t = Fresh::new().await;
     let (luca, _) = t.db.open_account("Luca", "luca@example.com").await.unwrap();
     assert_eq!(t.db.standing(luca).await.unwrap().codes_left, None);
     let first = codes(&t, luca).await.unwrap();
     assert_eq!(first.len(), CODES);
-    let use_code = async |email: &str, code: &str| t.db.use_code(email, code).await.unwrap();
-    assert_eq!(use_code("sara@example.com", &first[0]).await, None);
+    assert_eq!(leave(&t, "sara@example.com", &first[0]).await, None);
     // As it was typed: without its dashes, in small letters.
     let typed = first[0].replace('-', " ").to_lowercase();
-    assert_eq!(use_code("LUCA@example.com", &typed).await, Some(luca));
-    assert_eq!(use_code("luca@example.com", &first[0]).await, None);
+    let given = leave(&t, "LUCA@example.com", &typed).await.unwrap();
+    // Typed and left there, it is still good.
+    assert_eq!(t.db.standing(luca).await.unwrap().codes_left, Some(8));
+    let (account, removed) =
+        t.db.passkey_after_code(&given, b"new", "k", false)
+            .await
+            .unwrap();
+    assert_eq!((account, removed), (luca, None));
+    assert_eq!(leave(&t, "luca@example.com", &first[0]).await, None);
     let standing = t.db.standing(luca).await.unwrap();
     assert_eq!(standing.codes_left, Some(7));
     assert!(standing.code_used_at.is_some());
     codes(&t, luca).await.unwrap();
-    assert_eq!(use_code("luca@example.com", &first[1]).await, None);
+    assert_eq!(leave(&t, "luca@example.com", &first[1]).await, None);
     assert_eq!(t.db.standing(luca).await.unwrap().codes_left, Some(8));
     t.end().await;
 }
 
 #[tokio::test]
-async fn a_request_by_mail_waits_a_day_and_asking_again_changes_nothing() {
+async fn a_code_can_remove_every_other_way_and_device_at_once() {
     let t = Fresh::new().await;
     let (luca, _) = t.db.open_account("Luca", "luca@example.com").await.unwrap();
-    assert_eq!(t.db.ask_back("nobody@example.com").await.unwrap(), None);
-    let asked = t.db.ask_back("luca@example.com").await.unwrap().unwrap();
-    assert_eq!(asked.account, luca);
-    let first = t.db.standing(luca).await.unwrap().asked.unwrap();
-    assert_eq!(first.1 - first.0, 24 * 60 * 60 * 1000);
-    assert_eq!(t.db.ask_back("luca@example.com").await.unwrap(), None);
-    assert_eq!(t.db.standing(luca).await.unwrap().asked, Some(first));
-    assert!(t.db.links_due().await.unwrap().is_empty());
+    passkey(&t, luca, "stolen").await;
+    let (_, token) =
+        t.db.open_session(luca, "Telefono", DeviceKind::Phone)
+            .await
+            .unwrap();
+    let first = codes(&t, luca).await.unwrap();
+    let given = leave(&t, "luca@example.com", &first[0]).await.unwrap();
+    let (_, removed) =
+        t.db.passkey_after_code(&given, b"new", "k", true)
+            .await
+            .unwrap();
+    let removed = removed.unwrap();
+    assert_eq!((removed.devices.len(), removed.passkeys), (1, 1));
+    assert!(t.db.session(&token).await.unwrap().is_none());
+    assert!(t.db.passkey(luca, b"stolen").await.unwrap().is_none());
+    assert!(t.db.passkey(luca, b"new").await.unwrap().is_some());
+    t.end().await;
+}
+
+#[tokio::test]
+async fn the_day_starts_when_the_warning_has_left_and_a_mail_that_does_not_leave_ends() {
+    let t = Fresh::new().await;
+    let (luca, _) = t.db.open_account("Luca", "luca@example.com").await.unwrap();
+    assert!(
+        !t.db
+            .ask_back("nobody@example.com", "203.0.113.7", None)
+            .await
+            .unwrap()
+    );
+    let ask = async || {
+        t.db.ask_back("luca@example.com", "203.0.113.7", Some("Firefox"))
+            .await
+            .unwrap()
+    };
+    assert!(ask().await);
+    assert!(!ask().await);
+    let asked = t.db.standing(luca).await.unwrap().asked.unwrap();
+    assert_eq!(
+        (asked.address.as_str(), asked.browser.as_deref()),
+        ("203.0.113.7", Some("Firefox"))
+    );
+    // Not sent: due again only later, and however long ago it was asked no link follows.
+    assert_eq!(t.db.mails_due().await.unwrap().len(), 1);
+    assert!(t.db.mails_due().await.unwrap().is_empty());
+    sql(
+        &t,
+        "update way_back set asked_at = now() - interval '2 days'",
+    )
+    .await;
+    for _ in 1..8 {
+        sql(&t, "update way_back set next_try_at = now()").await;
+        let due = t.db.mails_due().await.unwrap();
+        assert!(
+            matches!(due[..], [ref one] if matches!(one.mail, DueMail::Warning { .. })),
+            "{due:?}"
+        );
+    }
+    // Then it is given up, and can be asked again.
+    sql(&t, "update way_back set next_try_at = now()").await;
+    assert!(t.db.mails_due().await.unwrap().is_empty());
+    assert!(ask().await);
+    assert_eq!(t.db.mails_due().await.unwrap().len(), 1);
+    t.db.warned(luca).await.unwrap();
+    assert!(t.db.mails_due().await.unwrap().is_empty());
     sql(&t, "update way_back set ready_at = now()").await;
-    let due = t.db.links_due().await.unwrap();
-    assert_eq!(due.len(), 1);
-    // "It was not me" of the first mail still works once the link has left.
-    assert!(due[0].stop != asked.stop);
-    // One link is sent, once.
-    assert!(t.db.links_due().await.unwrap().is_empty());
-    let link = &due[0].link;
-    assert_eq!(t.db.link_account(link).await.unwrap(), Some(luca));
-    assert_eq!(t.db.stop_by_mail(&asked.stop).await.unwrap(), Some(luca));
-    assert_eq!(t.db.link_account(link).await.unwrap(), None);
+    // A link that did not leave is tried again, later.
+    assert_eq!(t.db.mails_due().await.unwrap().len(), 1);
+    t.db.link_not_sent(luca).await.unwrap();
+    assert!(t.db.mails_due().await.unwrap().is_empty());
+    sql(&t, "update way_back set next_try_at = now()").await;
+    let DueMail::Link { link, stop } = t.db.mails_due().await.unwrap().remove(0).mail else {
+        panic!("no link");
+    };
+    assert_eq!(t.db.link_account(&link).await.unwrap(), Some(luca));
+    assert_eq!(t.db.stop_by_mail(&stop).await.unwrap(), Some(luca));
+    assert_eq!(t.db.link_account(&link).await.unwrap(), None);
     t.end().await;
 }
 
@@ -71,20 +166,29 @@ async fn a_request_by_mail_waits_a_day_and_asking_again_changes_nothing() {
 async fn saying_it_was_not_me_ends_the_request_and_quiets_the_next_ones() {
     let t = Fresh::new().await;
     let (luca, _) = t.db.open_account("Luca", "luca@example.com").await.unwrap();
-    let asked = t.db.ask_back("luca@example.com").await.unwrap().unwrap();
-    assert_eq!(t.db.stop_by_mail(&asked.stop).await.unwrap(), Some(luca));
-    assert_eq!(t.db.stop_by_mail(&asked.stop).await.unwrap(), None);
+    let ask = async || {
+        t.db.ask_back("luca@example.com", "203.0.113.7", None)
+            .await
+            .unwrap()
+    };
+    assert!(ask().await);
+    let DueMail::Warning { stop } = t.db.mails_due().await.unwrap().remove(0).mail else {
+        panic!("no warning");
+    };
+    t.db.warned(luca).await.unwrap();
+    assert_eq!(t.db.stop_by_mail(&stop).await.unwrap(), Some(luca));
+    assert_eq!(t.db.stop_by_mail(&stop).await.unwrap(), None);
     assert!(!t.db.stop_from_device(luca).await.unwrap());
     sql(&t, "update way_back set ready_at = now()").await;
-    assert!(t.db.links_due().await.unwrap().is_empty());
+    assert!(t.db.mails_due().await.unwrap().is_empty());
     assert_eq!(t.db.standing(luca).await.unwrap().asked, None);
-    assert_eq!(t.db.ask_back("luca@example.com").await.unwrap(), None);
+    assert!(!ask().await);
     sql(
         &t,
         "update way_back set refused_at = now() - interval '25 hours'",
     )
     .await;
-    assert!(t.db.ask_back("luca@example.com").await.unwrap().is_some());
+    assert!(ask().await);
     assert!(t.db.stop_from_device(luca).await.unwrap());
     t.end().await;
 }
@@ -101,29 +205,19 @@ async fn add_secret(t: &Fresh, keys: &Keyring, by: AccountId, owner: Owner) -> S
 }
 
 #[tokio::test]
-async fn coming_back_by_mail_signs_everything_out_and_closes_the_vault_of_before() {
+async fn while_held_what_was_there_is_neither_opened_nor_changed_nor_removed() {
     let t = Fresh::new().await;
     let keys = Keyring::parse(KEY).unwrap();
     let (luca, _) = t.db.open_account("Luca", "luca@example.com").await.unwrap();
     let north = t.db.make_team(luca, "Studio Nord").await.unwrap();
-    sql(
-        &t,
-        &format!(
-            "insert into passkey (id, account_id, key, made_at)
-             values ('old', '{}', 'k', now() - interval '1 day')",
-            luca.0
-        ),
-    )
-    .await;
+    passkey(&t, luca, "old").await;
     let own = add_secret(&t, &keys, luca, Owner::Person(luca)).await;
     let team = add_secret(&t, &keys, luca, Owner::Space(north)).await;
     let (_, token) =
         t.db.open_session(luca, "Portatile", DeviceKind::Desktop)
             .await
             .unwrap();
-    t.db.ask_back("luca@example.com").await.unwrap().unwrap();
-    sql(&t, "update way_back set ready_at = now()").await;
-    let link = t.db.links_due().await.unwrap().remove(0).link;
+    let link = link(&t, "luca@example.com").await;
 
     assert_eq!(t.db.come_back(&link, b"new", "k").await.unwrap(), luca);
     assert!(matches!(
@@ -133,8 +227,12 @@ async fn coming_back_by_mail_signs_everything_out_and_closes_the_vault_of_before
     assert!(t.db.session(&token).await.unwrap().is_none());
     assert!(t.db.standing(luca).await.unwrap().held_until.is_some());
     for old in [own, team] {
-        let opened = t.db.use_secret(&keys, luca, old).await;
+        let opened = t.db.use_secret(&keys, luca, old).await.map(drop);
         assert!(matches!(opened, Err(Error::Held)), "{opened:?}");
+        let changed = t.db.change_secret(&keys, luca, old, b"altra").await;
+        assert!(matches!(changed, Err(Error::Held)), "{changed:?}");
+        let removed = t.db.remove_secret(luca, old).await;
+        assert!(matches!(removed, Err(Error::Held)), "{removed:?}");
     }
     let after = add_secret(&t, &keys, luca, Owner::Person(luca)).await;
     t.db.use_secret(&keys, luca, after).await.unwrap();
@@ -142,22 +240,39 @@ async fn coming_back_by_mail_signs_everything_out_and_closes_the_vault_of_before
     // Whoever came in can take neither the ways of before away nor make codes of their own.
     let proof = t.db.keep("proof", "{}", None).await.unwrap();
     let removed = t.db.remove_way(luca, Gone::Passkey(b"old"), None, &proof);
-    let removed = removed.await;
-    assert!(matches!(removed, Err(Error::Held)), "{removed:?}");
+    assert!(matches!(removed.await, Err(Error::Held)));
     assert!(matches!(codes(&t, luca).await, Err(Error::Held)));
 
     // Nor does coming back a second time make the passkey of the first into one of before.
-    t.db.ask_back("luca@example.com").await.unwrap().unwrap();
-    sql(&t, "update way_back set ready_at = now()").await;
-    let link = t.db.links_due().await.unwrap().remove(0).link;
+    let link = self::link(&t, "luca@example.com").await;
     t.db.come_back(&link, b"newer", "k").await.unwrap();
     assert!(matches!(
-        t.db.use_secret(&keys, luca, after).await,
+        t.db.use_secret(&keys, luca, after).await.map(drop),
         Err(Error::Held)
     ));
-    t.db.signed_in_with_passkey(luca, b"new").await.unwrap();
+    assert_eq!(
+        t.db.signed_in_with_passkey(luca, b"new").await.unwrap(),
+        None
+    );
     assert!(t.db.standing(luca).await.unwrap().held_until.is_some());
-    t.db.signed_in_with_passkey(luca, b"old").await.unwrap();
+
+    // The way of before wins: the vault opens and what was born since is gone.
+    let (_, theirs) =
+        t.db.open_session(luca, "Altro", DeviceKind::Desktop)
+            .await
+            .unwrap();
+    let removed =
+        t.db.signed_in_with_passkey(luca, b"old")
+            .await
+            .unwrap()
+            .unwrap();
+    assert_eq!(
+        (removed.devices, removed.passkeys),
+        (vec!["Altro".to_string()], 2)
+    );
+    assert!(t.db.session(&theirs).await.unwrap().is_none());
+    assert!(t.db.passkey(luca, b"new").await.unwrap().is_none());
+    assert!(t.db.passkey(luca, b"old").await.unwrap().is_some());
     assert_eq!(t.db.standing(luca).await.unwrap().held_until, None);
     t.db.use_secret(&keys, luca, own).await.unwrap();
     t.end().await;

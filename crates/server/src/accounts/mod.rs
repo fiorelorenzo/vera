@@ -26,6 +26,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::net::{IpAddr, SocketAddr};
+use vera_database::Removed;
 use vera_protocol::{APP_SCHEME, AccountId};
 use webauthn_rs::prelude::{DiscoverableAuthentication, PasskeyRegistration};
 
@@ -263,8 +264,11 @@ pub enum Ceremony {
 
 #[derive(Serialize, Deserialize)]
 pub enum Back {
-    /// The leave a code gave this browser.
-    Code(String),
+    /// The leave a code gave this browser, and whether every other way in is to go.
+    Code {
+        leave: String,
+        only: bool,
+    },
     Link(String),
 }
 
@@ -390,6 +394,8 @@ pub enum Happened {
     OutsideRemoved(String),
     CodeUsed,
     CameBack,
+    /// A way in of before removed what was born while the account was held.
+    Released(Removed),
     CodesMade,
     /// A request by mail was stopped.
     Stopped,
@@ -417,6 +423,7 @@ pub fn tell(app: &App, account: AccountId, happened: Happened, only_outside: boo
             Happened::OutsideRemoved(provider) => mail::Notice::OutsideRemoved(provider),
             Happened::CodeUsed => mail::Notice::CodeUsed,
             Happened::CameBack => mail::Notice::CameBack,
+            Happened::Released(removed) => mail::Notice::Released(removed),
             Happened::CodesMade => mail::Notice::CodesMade,
             Happened::Stopped => mail::Notice::Stopped,
         };

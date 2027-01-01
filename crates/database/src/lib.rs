@@ -48,7 +48,7 @@ use std::time::Duration;
 pub use tokens::{Grant, LONGEST_TOKEN, Thing, TokenId, TokenInfo};
 use vera_domain::access::{self, Action, Who};
 use vera_protocol::{AccountId, Reach, Refusal, Role, SpaceKind};
-pub use way_back::{Asked, CODES, Due, HELD_DAYS, Standing};
+pub use way_back::{CODES, Due, DueMail, HELD_DAYS, Removed, Standing, Waiting};
 
 /// The tests of this crate use their own address like any other program.
 #[cfg(test)]

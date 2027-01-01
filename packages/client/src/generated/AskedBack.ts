@@ -7,4 +7,8 @@ export type AskedBack = { asked_at: number,
 /**
  * When its link leaves.
  */
-ready_at: number, };
+ready_at: number, 
+/**
+ * From where it was asked.
+ */
+address: string, browser: string | null, };

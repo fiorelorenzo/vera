@@ -155,7 +155,9 @@ fn outcomes(into: &mut String, words: &Words, said: Said) {
     into.push_str("<section id=\"done\" hidden>\n");
     heading(into, words.done_title, Some(said.text(words)));
     open_app(into, words, &format!("{APP_SCHEME}://signin"));
-    into.push_str("</section>\n<p id=\"problem\" role=\"alert\" hidden></p>\n<ul hidden>\n");
+    into.push_str("</section>\n");
+    released_section(into, words, &format!("{APP_SCHEME}://signin"), &[], true);
+    into.push_str("<p id=\"problem\" role=\"alert\" hidden></p>\n<ul hidden>\n");
     for (code, text) in problems(words) {
         add!(into, "<li data-error=\"{code}\">{}</li>\n", escape(text));
     }
@@ -190,6 +192,35 @@ fn notice(
     }
     main.push_str("</section>\n");
     page(language, status, title, "", &main)
+}
+
+/// What a way of before removed, and another passkey for whoever lost the one just made.
+fn released_section(into: &mut String, words: &Words, link: &str, lines: &[String], hidden: bool) {
+    let hidden = if hidden { " hidden" } else { "" };
+    add!(into, "<section id=\"released\"{hidden}>\n");
+    heading(into, words.released_title, Some(words.released));
+    into.push_str("<ul class=\"card removed\">\n");
+    for line in lines {
+        add!(into, "<li>{}</li>\n", escape(line));
+    }
+    add!(
+        into,
+        "</ul>\n<p class=\"fine\">{}</p>\n<div class=\"actions\">\n",
+        escape(words.released_again)
+    );
+    open_app(into, words, link);
+    button(into, "again", false, words.add_passkey);
+    into.push_str("</div>\n</section>\n");
+}
+
+/// The end of a sign-in outside that removed what was born while the account was held.
+pub fn released(language: Language, go: &str, lines: &[String]) -> Response {
+    let words = language.words();
+    let mut main = String::new();
+    released_section(&mut main, words, go, lines, false);
+    // Where the new passkey says it is done, and what went wrong until then.
+    outcomes(&mut main, words, Said::BackToApp);
+    page(language, StatusCode::OK, words.released_title, "", &main)
 }
 
 /// The end of a sign-in that came back from outside.
@@ -556,11 +587,26 @@ fn codes(main: &mut String, words: &Words, standing: &Standing) {
     };
     add!(
         main,
-        "<p class=\"fine\">{}</p>\n<div class=\"actions\">\n",
-        escape(&left)
+        "<p class=\"fine\">{} {}</p>\n<div class=\"actions\">\n",
+        escape(&left),
+        escape(words.codes_theft)
     );
     button(main, "codes", false, words.codes_make);
     main.push_str("</div>\n");
+}
+
+const COPY: &str = "M7 7h10v10H7zM3 13V3h10";
+const SAVE: &str = "M10 3v10M6 9l4 4 4-4M4 17h12";
+const PRINT: &str = "M6 7V3h8v4M6 14H3V7h14v7h-3M6 11h8v6H6z";
+
+/// A button that is a drawing, with its name for a screen reader and in a small popover.
+fn icon(into: &mut String, does: &str, path: &str, name: &str) {
+    let name = escape(name);
+    add!(
+        into,
+        "<button type=\"button\" class=\"icon\" data-do=\"{does}\" aria-label=\"{name}\" data-tip=\"{name}\">\
+         <svg viewBox=\"0 0 20 20\" aria-hidden=\"true\"><path d=\"{path}\"/></svg></button>\n"
+    );
 }
 
 /// The codes once they are made: filled by the script, never by the server's HTML.
@@ -572,9 +618,11 @@ fn codes_shown(into: &mut String, words: &Words) {
         "<ol class=\"card codes\" data-file=\"{}\"></ol>\n<div class=\"actions\">\n",
         escape(words.codes_file)
     );
-    button(into, "copy", false, words.codes_copy);
-    button(into, "save", false, words.codes_save);
-    button(into, "print", false, words.codes_print);
+    into.push_str("<div class=\"icons\">\n");
+    icon(into, "copy", COPY, words.codes_copy);
+    icon(into, "save", SAVE, words.codes_save);
+    icon(into, "print", PRINT, words.codes_print);
+    into.push_str("</div>\n");
     add!(
         into,
         "<a class=\"button main\" href=\"{APP_SCHEME}://account\">{}</a>\n",
@@ -614,6 +662,11 @@ pub async fn way_back(
             Some(words.new_passkey_detail),
         );
         main.push_str("<div class=\"actions\">\n");
+        add!(
+            main,
+            "<label class=\"check\"><input id=\"only\" type=\"checkbox\">{}</label>\n",
+            escape(words.remove_others)
+        );
         button(&mut main, "back", true, words.add_passkey);
         main.push_str("</div>\n</section>\n");
         words.new_passkey_title

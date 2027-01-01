@@ -66,9 +66,12 @@ pub async fn account(State(app): State<App>, Signed(me): Signed) -> Result<Json<
     let standing = app.db.standing(me.account).await?;
     Ok(Json(Account {
         codes_left: standing.codes_left,
-        asked_back: standing
-            .asked
-            .map(|(asked_at, ready_at)| AskedBack { asked_at, ready_at }),
+        asked_back: standing.asked.map(|asked| AskedBack {
+            asked_at: asked.asked_at,
+            ready_at: asked.ready_at,
+            address: asked.address,
+            browser: asked.browser,
+        }),
         held_until: standing.held_until,
         code_used_at: standing.code_used_at,
         id: me.account,

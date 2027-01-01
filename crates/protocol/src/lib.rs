@@ -135,7 +135,7 @@ pub struct Account {
 }
 
 /// A request to come back by mail that waits. Times are milliseconds since 1970.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct AskedBack {
     #[ts(type = "number")]
@@ -143,6 +143,9 @@ pub struct AskedBack {
     /// When its link leaves.
     #[ts(type = "number")]
     pub ready_at: i64,
+    /// From where it was asked.
+    pub address: String,
+    pub browser: Option<String>,
 }
 
 /// The provider of outside accounts of a server, and whether this account is joined to one.

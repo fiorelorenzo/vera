@@ -334,7 +334,12 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 					passkeys: 1,
 					outside: null,
 					codes_left: null,
-					asked_back: { asked_at: 1798000000000, ready_at: 1798086400000 },
+					asked_back: {
+						asked_at: 1798000000000,
+						ready_at: 1798086400000,
+						address: "203.0.113.7",
+						browser: "Chrome, Windows",
+					},
 					held_until: null,
 					code_used_at: null,
 				},
@@ -343,6 +348,8 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 		async go(page, lang) {
 			await has(page, lang === "it" ? "Non sono io" : "Not me");
 			await has(page, "passkey");
+			await press(page, lang === "it" ? "Non sono io" : "Not me");
+			await has(page, "203.0.113.7 (Chrome, Windows)");
 		},
 	},
 	"recovery-held": {

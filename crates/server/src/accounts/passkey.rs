@@ -34,6 +34,9 @@ pub struct Create {
     #[serde(default)]
     code: bool,
     link: Option<String>,
+    /// With a code: remove every other way in, device and computer.
+    #[serde(default)]
+    only: bool,
     /// Of the app they come back to.
     challenge: Option<String>,
 }
@@ -46,7 +49,12 @@ pub async fn create(
 ) -> Started {
     entering(&app, &client)?;
     if body.code || body.link.is_some() {
-        return super::back::create(&app, &headers, body.code, body.link, body.challenge).await;
+        let with = super::back::With {
+            code: body.code,
+            link: body.link,
+            only: body.only,
+        };
+        return super::back::create(&app, &headers, with, body.challenge).await;
     }
     let (options, ceremony) = match (body.page, body.invite) {
         (Some(page), None) if is_token(&page) => {
@@ -107,6 +115,9 @@ pub(super) fn discoverable(options: CreationChallengeResponse) -> Result<Value, 
 #[derive(Serialize)]
 pub struct Done {
     go: String,
+    /// What a way of before removed, said line by line, when it did.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    released: Option<Vec<String>>,
 }
 
 pub async fn created(
@@ -165,7 +176,7 @@ pub async fn created(
         }
         _ => return Err(AGAIN),
     };
-    Ok(Json(Done { go }))
+    Ok(Json(Done { go, released: None }))
 }
 
 #[derive(Deserialize)]
@@ -242,8 +253,9 @@ pub async fn entered(
         app.db.update_passkey(credential, &key).await?;
     }
     // A way in that was there before: whoever came back by mail has none, so this is the person.
-    app.db.signed_in_with_passkey(account, credential).await?;
-    if let Some(page) = page {
+    let removed = app.db.signed_in_with_passkey(account, credential).await?;
+    // The page they were on was born since, and is gone with the rest.
+    if let Some(page) = page.filter(|_| removed.is_none()) {
         if owner(&app, &page).await? != account {
             return Err(NOT_THIS_ACCOUNT);
         }
@@ -254,5 +266,13 @@ pub async fn entered(
         app.db.accept(&invite, account).await?;
     }
     let go = back_to_app(&app, account, challenge).await?;
-    Ok(Json(Done { go }).into_response())
+    let Some(removed) = removed else {
+        return Ok(Json(Done { go, released: None }).into_response());
+    };
+    let (released, cookie) = super::back::released(&app, account, removed, &headers).await?;
+    let done = Done {
+        go,
+        released: Some(released),
+    };
+    Ok(([cookie], Json(done)).into_response())
 }

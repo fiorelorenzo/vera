@@ -3,7 +3,7 @@
  * a vault still closed, and, until they make them, the codes to keep.
  */
 import { type Account, openWays, stopWayBack } from "@vera/client";
-import { announce, Button, IconButton, Notice, useFormats, useWords, words } from "@vera/ui";
+import { announce, Button, Dialog, IconButton, Notice, useFormats, useWords, words } from "@vera/ui";
 import { useState } from "react";
 import { failureOf, failures } from "./failures";
 import look from "./Recovery.module.css";
@@ -13,6 +13,11 @@ const all = words({
 	it: {
 		asked: "Qualcuno ha chiesto di rientrare nel tuo account con la mail. Il link parte il {date}.",
 		notMe: "Non sono io",
+		sure: "Fermare la richiesta?",
+		who: "Chiesta il {date} da {address}",
+		block: "Chi l'ha chiesta non potrà richiederla per 24 ore. Se l'hai fatta tu, lascia stare.",
+		keep: "Lascia stare",
+		confirm: "Ferma",
 		stopped: "Richiesta fermata.",
 		codeUsed:
 			"Il {date} è stato usato un codice di recupero. Se non sei stato tu, controlla i dispositivi e i modi di accedere.",
@@ -26,6 +31,11 @@ const all = words({
 	en: {
 		asked: "Somebody asked to get back into your account by mail. The link leaves on {date}.",
 		notMe: "Not me",
+		sure: "Stop the request?",
+		who: "Asked on {date} from {address}",
+		block: "Whoever asked cannot ask again for 24 hours. If it was you, let it be.",
+		keep: "Let it be",
+		confirm: "Stop it",
 		stopped: "Request stopped.",
 		codeUsed: "A recovery code was used on {date}. If it was not you, check your devices and ways to sign in.",
 		seen: "I have seen it",
@@ -52,12 +62,14 @@ export function Warnings({ me, onChanged }: { me: Account; onChanged(): void }) 
 	const format = useFormats();
 	const [stopping, setStopping] = useState(false);
 	const [failed, setFailed] = useState<string>();
+	const [asking, setAsking] = useState(false);
 	const [seen, setSeen] = useState(() => kept("code-used", me));
 	const on = (at: number, text: string) => text.replace("{date}", format.dateTime(at));
 
 	const stop = () => {
 		setStopping(true);
 		setFailed(undefined);
+		setAsking(false);
 		stopWayBack()
 			.then(
 				() => announce(say.stopped),
@@ -73,11 +85,31 @@ export function Warnings({ me, onChanged }: { me: Account; onChanged(): void }) 
 	return (
 		<>
 			{me.asked_back && (
-				<Notice tone="danger" action={{ label: say.notMe, onAct: stop, busy: stopping }}>
+				<Notice tone="danger" action={{ label: say.notMe, onAct: () => setAsking(true), busy: stopping }}>
 					{failed ? `${failed} ` : ""}
 					{on(me.asked_back.ready_at, say.asked)}
 				</Notice>
 			)}
+			{/* A section of its own: the title of the dialog is a header, which in the one of the app would be a second. */}
+			<section>
+				<Dialog open={asking && !!me.asked_back} onClose={() => setAsking(false)} title={say.sure}>
+					{me.asked_back && (
+						<p>
+							{on(me.asked_back.asked_at, say.who).replace("{address}", me.asked_back.address)}
+							{me.asked_back.browser ? ` (${me.asked_back.browser})` : ""}
+						</p>
+					)}
+					<p>{say.block}</p>
+					<div className={look.choice}>
+						<Button kind="quiet" data-autofocus onClick={() => setAsking(false)}>
+							{say.keep}
+						</Button>
+						<Button kind="main" onClick={stop}>
+							{say.confirm}
+						</Button>
+					</div>
+				</Dialog>
+			</section>
 			{me.code_used_at !== null && me.code_used_at > seen && (
 				<Notice
 					tone="warning"
