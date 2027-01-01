@@ -46,7 +46,10 @@
 	color: var(--surface);
 	cursor: pointer;
 }
+/* Notices never push the field off the screen: past a share of what is seen, they scroll. */
 .bar:not(:empty) {
+	max-height: calc(var(--visible) * 0.3);
+	overflow-y: auto;
 	padding: 0 var(--space-3) var(--space-2);
 }
 .titled {
