@@ -334,9 +334,14 @@ export function App() {
 					/>
 					<div className={look.right}>
 						{!settings && (
-							<Button className={look.jobs} aria-expanded={!!jobs} onClick={() => (jobs ? history.back() : openJobs())}>
+							<Button
+								className={look.jobs}
+								aria-label={say.jobs}
+								aria-expanded={!!jobs}
+								onClick={() => (jobs ? history.back() : openJobs())}
+							>
 								<Icon name="jobs" />
-								{say.jobs}
+								<span>{say.jobs}</span>
 							</Button>
 						)}
 						<Menu
