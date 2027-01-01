@@ -340,10 +340,13 @@ fn told(facts: &Facts, context: &Context) -> Option<String> {
     Some(text)
 }
 
-/// What an answer to yolo's question says leaves.
-fn named(text: &str) -> Option<Leaving> {
+/// What an answer to yolo's question says leaves, or that nothing does. Nothing when it cannot be read.
+fn named(text: &str) -> Option<Option<Leaving>> {
     let said: Value = serde_json::from_str(text.get(text.find('{')?..=text.rfind('}')?)?).ok()?;
-    said["kind"].as_str().and_then(leaves)
+    match said["kind"].as_str()? {
+        "none" => Some(None),
+        kind => leaves(kind).map(Some),
+    }
 }
 
 /// The answer read: what the person is asked of, or why the call goes on.
@@ -403,26 +406,25 @@ impl Look<'_> {
         let mut model = None;
         let answered =
             tokio::time::timeout(self.within, self.ask(LEAVING, &text, &mut model)).await;
-        let (kind, cost_micros) = match answered {
-            Ok(Ok((reply, cost_micros))) => (named(&reply), cost_micros),
+        let (grounds, cost_micros) = match answered {
+            Ok(Ok((reply, cost_micros))) => (
+                match named(&reply) {
+                    Some(Some(kind)) => Grounds::Leaves { kind },
+                    Some(None) => Grounds::Yolo,
+                    None => Grounds::Broken,
+                },
+                cost_micros,
+            ),
             Ok(Err(why)) => {
                 tracing::warn!("a call could not be looked at: {why}");
-                (None, 0)
+                (Grounds::NoModel, 0)
             }
-            Err(_) => (None, 0),
+            Err(_) => (Grounds::Slow, 0),
         };
-        match kind {
-            Some(kind) => Verdict {
-                asked: true,
-                grounds: Grounds::Leaves { kind },
-                model,
-                cost_micros,
-            },
-            None => Verdict {
-                model,
-                cost_micros,
-                ..Verdict::by_rule(Grounds::Yolo)
-            },
+        Verdict {
+            model,
+            cost_micros,
+            ..Verdict::by_rule(grounds)
         }
     }
 

@@ -1,558 +1,556 @@
 [
-  {
-    "ask": {
-      "call": "bash",
-      "cut": null,
-      "input": "{\"command\":\"pnpm publish\",\"i\":\"Pubblica il pacchetto\"}",
-      "kind": "permission",
-      "reaches": [],
-      "step": "s1",
-      "why": null
-    },
-    "can": "yes",
-    "name": "command",
-    "tool": "bash",
-    "whole": null
-  },
-  {
-    "ask": {
-      "call": "bash",
-      "cut": null,
-      "input": "{\"command\":\"make\",\"cwd\":\"consegne\",\"timeout\":60}",
-      "kind": "permission",
-      "reaches": [],
-      "step": "s1",
-      "why": null
-    },
-    "can": "yes",
-    "name": "command with a folder and a time limit",
-    "tool": "bash",
-    "whole": null
-  },
-  {
-    "ask": {
-      "call": "write",
-      "cut": null,
-      "input": "{\"content\":\"Consegna: 19 marzo\\n\",\"path\":\"consegne.txt\"}",
-      "kind": "permission",
-      "reaches": [],
-      "step": "s1",
-      "why": null
-    },
-    "can": "yes",
-    "name": "write",
-    "tool": "write",
-    "whole": null
-  },
-  {
-    "ask": {
-      "call": "edit",
-      "cut": null,
-      "input": "{\"input\":\"@@:open README.md\\n@@:find\\n# Catalogo\\n@@:rep\\n# Catalogo di primavera\\n\"}",
-      "kind": "permission",
-      "reaches": [],
-      "step": "s1",
-      "why": null
-    },
-    "can": "yes",
-    "name": "edit by hunks",
-    "tool": "edit",
-    "whole": null
-  },
-  {
-    "ask": {
-      "call": "edit",
-      "cut": null,
-      "input": "{\"input\":\"@@:open README.md\\n@@:find ANCHE_QUESTO\\nuno\\n@@:rep E_QUESTO\\ndue\\n\"}",
-      "kind": "permission",
-      "reaches": [],
-      "step": "s1",
-      "why": null
-    },
-    "can": "yes",
-    "name": "edit by hunks with words after a header",
-    "tool": "edit",
-    "whole": null
-  },
-  {
-    "ask": {
-      "call": "edit",
-      "cut": null,
-      "input": "{\"new_string\":\"due\",\"old_string\":\"uno\",\"path\":\"README.md\"}",
-      "kind": "permission",
-      "reaches": [],
-      "step": "s1",
-      "why": null
-    },
-    "can": "yes",
-    "name": "edit of old and new text",
-    "tool": "edit",
-    "whole": null
-  },
-  {
-    "ask": {
-      "call": "edit",
-      "cut": null,
-      "input": "{\"edits\":[{\"new_text\":\"due\",\"old_text\":\"uno\"}],\"path\":\"README.md\"}",
-      "kind": "permission",
-      "reaches": [],
-      "step": "s1",
-      "why": null
-    },
-    "can": "yes",
-    "name": "edit with a list",
-    "tool": "edit",
-    "whole": null
-  },
-  {
-    "ask": {
-      "call": "edit",
-      "cut": null,
-      "input": "{\"input\":\"*** Begin Patch\\n*** Update File: a.txt\\n@@\\n-uno\\n+due\\n*** End Patch\"}",
-      "kind": "permission",
-      "reaches": [],
-      "step": "s1",
-      "why": null
-    },
-    "can": "yes",
-    "name": "edit as a patch",
-    "tool": "edit",
-    "whole": null
-  },
-  {
-    "ask": {
-      "call": "ast_edit",
-      "cut": null,
-      "input": "{\"ops\":[{\"out\":\"due($A)\",\"pat\":\"uno($A)\"}],\"paths\":[\"src\"]}",
-      "kind": "permission",
-      "reaches": [],
-      "step": "s1",
-      "why": null
-    },
-    "can": "yes",
-    "name": "rewrite of code",
-    "tool": "ast_edit",
-    "whole": null
-  },
-  {
-    "ask": {
-      "call": "read",
-      "cut": null,
-      "input": "{\"path\":\"listino.md\"}",
-      "kind": "permission",
-      "reaches": [],
-      "step": "s1",
-      "why": null
-    },
-    "can": "yes",
-    "name": "read",
-    "tool": "read",
-    "whole": null
-  },
-  {
-    "ask": {
-      "call": "grep",
-      "cut": null,
-      "input": "{\"path\":\".\",\"pattern\":\"prezzo\"}",
-      "kind": "permission",
-      "reaches": [],
-      "step": "s1",
-      "why": null
-    },
-    "can": "yes",
-    "name": "search",
-    "tool": "grep",
-    "whole": null
-  },
-  {
-    "ask": {
-      "call": "read",
-      "cut": null,
-      "input": "{\"url\":\"https://example.com/listino\"}",
-      "kind": "permission",
-      "reaches": [],
-      "step": "s1",
-      "why": null
-    },
-    "can": "yes",
-    "name": "web",
-    "tool": "read",
-    "whole": null
-  },
-  {
-    "ask": {
-      "call": "eval",
-      "cut": null,
-      "input": "{\"code\":\"print(1)\",\"language\":\"py\"}",
-      "kind": "permission",
-      "reaches": [],
-      "step": "s1",
-      "why": null
-    },
-    "can": "yes",
-    "name": "code",
-    "tool": "eval",
-    "whole": null
-  },
-  {
-    "ask": {
-      "call": "task",
-      "cut": null,
-      "input": "{\"context\":\"Usa solo le foto del 2026.\",\"tasks\":[{\"agent\":\"task\",\"name\":\"Foto\",\"solutionSpace\":\"given\",\"task\":\"Cerca le foto\"},{\"note\":\"Senza toccare il listino\",\"task\":\"README da riscrivere\"}]}",
-      "kind": "permission",
-      "reaches": [],
-      "step": "s1",
-      "why": null
-    },
-    "can": "yes",
-    "name": "helper",
-    "tool": "task",
-    "whole": null
-  },
-  {
-    "ask": {
-      "call": "mcp__posta_invia",
-      "cut": null,
-      "input": "{\"call\":\"y\",\"exact\":true,\"hide\":null,\"why\":\"x\"}",
-      "kind": "permission",
-      "reaches": [],
-      "step": "s1",
-      "why": null
-    },
-    "can": "yes",
-    "name": "a tool of another kind",
-    "tool": "mcp__posta_invia",
-    "whole": null
-  },
-  {
-    "ask": {
-      "call": "bash",
-      "cut": null,
-      "input": "{}",
-      "kind": "permission",
-      "reaches": [],
-      "step": "s1",
-      "why": null
-    },
-    "can": "yes",
-    "name": "an input with nothing",
-    "tool": "bash",
-    "whole": null
-  },
-  {
-    "ask": {
-      "call": "x",
-      "cut": null,
-      "input": "non è JSON {",
-      "kind": "permission",
-      "reaches": [],
-      "step": "s1",
-      "why": null
-    },
-    "can": "yes",
-    "name": "an input that is not JSON",
-    "tool": "x",
-    "whole": null
-  },
-  {
-    "ask": {
-      "call": "x",
-      "cut": null,
-      "input": "",
-      "kind": "permission",
-      "reaches": [],
-      "step": "s1",
-      "why": null
-    },
-    "can": "yes",
-    "name": "an empty input",
-    "tool": "x",
-    "whole": null
-  },
-  {
-    "ask": {
-      "call": "bash",
-      "cut": "75ad82ba49bfdc816a291bf194eace2e907ba8b02a160b11ab0b73457df78166",
-      "input": "{\"command\":\"echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo un\n…\nella chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && \"}",
-      "kind": "permission",
-      "reaches": [],
-      "step": "s1",
-      "why": null
-    },
-    "can": "yes",
-    "name": "a call that is cut",
-    "tool": "bash",
-    "whole": "{\"command\":\"echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && \"}"
-  },
-  {
-    "ask": {
-      "call": "bash",
-      "cut": "",
-      "input": "",
-      "kind": "permission",
-      "reaches": [],
-      "step": null,
-      "why": null
-    },
-    "can": "never",
-    "name": "a call that was never seen",
-    "tool": "bash",
-    "whole": null
-  },
-  {
-    "ask": {
-      "call": "read",
-      "cut": null,
-      "input": "",
-      "kind": "permission",
-      "reaches": [
-        "/home/luca/clienti.csv"
-      ],
-      "step": null,
-      "why": null
-    },
-    "can": "yes",
-    "name": "outside, one place",
-    "tool": "read",
-    "whole": null
-  },
-  {
-    "ask": {
-      "call": "write",
-      "cut": null,
-      "input": "",
-      "kind": "permission",
-      "reaches": [
-        "/home/luca/archivio/cartella-0/nota.txt",
-        "/home/luca/archivio/cartella-1/nota.txt",
-        "/home/luca/archivio/cartella-2/nota.txt",
-        "/home/luca/archivio/cartella-3/nota.txt",
-        "/home/luca/archivio/cartella-4/nota.txt",
-        "/home/luca/archivio/cartella-5/nota.txt",
-        "/home/luca/archivio/cartella-6/nota.txt",
-        "/home/luca/archivio/cartella-7/nota.txt",
-        "/home/luca/archivio/cartella-8/nota.txt",
-        "/home/luca/archivio/cartella-9/nota.txt",
-        "/home/luca/archivio/cartella-10/nota.txt",
-        "/home/luca/archivio/cartella-11/nota.txt",
-        "/home/luca/archivio/cartella-12/nota.txt",
-        "/home/luca/archivio/cartella-13/nota.txt",
-        "/home/luca/archivio/cartella-14/nota.txt",
-        "/home/luca/archivio/cartella-15/nota.txt",
-        "/home/luca/archivio/cartella-16/nota.txt",
-        "/home/luca/archivio/cartella-17/nota.txt",
-        "/home/luca/archivio/cartella-18/nota.txt",
-        "/home/luca/archivio/cartella-19/nota.txt",
-        "/home/luca/archivio/cartella-20/nota.txt",
-        "/home/luca/archivio/cartella-21/nota.txt",
-        "/home/luca/archivio/cartella-22/nota.txt",
-        "/home/luca/archivio/cartella-23/nota.txt",
-        "/home/luca/archivio/cartella-24/nota.txt",
-        "/home/luca/archivio/cartella-25/nota.txt",
-        "/home/luca/archivio/cartella-26/nota.txt",
-        "/home/luca/archivio/cartella-27/nota.txt",
-        "/home/luca/archivio/cartella-28/nota.txt",
-        "/home/luca/archivio/cartella-29/nota.txt"
-      ],
-      "step": null,
-      "why": null
-    },
-    "can": "yes",
-    "name": "outside, many places",
-    "tool": "write",
-    "whole": null
-  },
-  {
-    "ask": {
-      "call": "read",
-      "cut": "",
-      "input": "",
-      "kind": "permission",
-      "reaches": [
-        "echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga\n…\n della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && "
-      ],
-      "step": null,
-      "why": null
-    },
-    "can": "never",
-    "name": "outside, places too long to show",
-    "tool": "read",
-    "whole": null
-  },
-  {
-    "ask": {
-      "kind": "question",
-      "questions": [
-        {
-          "header": null,
-          "id": "q1",
-          "multi": false,
-          "options": [
-            {
-              "description": "Perché sì",
-              "label": "Marzo"
-            },
-            {
-              "description": "Perché sì",
-              "label": "Aprile"
-            }
-          ],
-          "recommended": 0,
-          "text": "Domanda q1?"
-        }
-      ]
-    },
-    "can": "yes",
-    "name": "one choice, one advised",
-    "tool": "ask",
-    "whole": null
-  },
-  {
-    "ask": {
-      "kind": "question",
-      "questions": [
-        {
-          "header": null,
-          "id": "q1",
-          "multi": false,
-          "options": [
-            {
-              "description": "Perché sì",
-              "label": "Marzo"
-            },
-            {
-              "description": "Perché sì",
-              "label": "Aprile"
-            }
-          ],
-          "recommended": null,
-          "text": "Domanda q1?"
-        }
-      ]
-    },
-    "can": "yes",
-    "name": "one choice, none advised",
-    "tool": "ask",
-    "whole": null
-  },
-  {
-    "ask": {
-      "kind": "question",
-      "questions": [
-        {
-          "header": null,
-          "id": "q1",
-          "multi": true,
-          "options": [
-            {
-              "description": "Perché sì",
-              "label": "Foto"
-            },
-            {
-              "description": "Perché sì",
-              "label": "Testi"
-            }
-          ],
-          "recommended": null,
-          "text": "Domanda q1?"
-        }
-      ]
-    },
-    "can": "yes",
-    "name": "several choices",
-    "tool": "ask",
-    "whole": null
-  },
-  {
-    "ask": {
-      "kind": "question",
-      "questions": [
-        {
-          "header": null,
-          "id": "q1",
-          "multi": false,
-          "options": [],
-          "recommended": null,
-          "text": "Domanda q1?"
-        }
-      ]
-    },
-    "can": "yes",
-    "name": "no options",
-    "tool": "ask",
-    "whole": null
-  },
-  {
-    "ask": {
-      "kind": "question",
-      "questions": [
-        {
-          "header": null,
-          "id": "q1",
-          "multi": false,
-          "options": [
-            {
-              "description": "Perché sì",
-              "label": "Marzo"
-            },
-            {
-              "description": "Perché sì",
-              "label": "Marzo"
-            }
-          ],
-          "recommended": null,
-          "text": "Domanda q1?"
-        }
-      ]
-    },
-    "can": "yes",
-    "name": "the same option twice",
-    "tool": "ask",
-    "whole": null
-  },
-  {
-    "ask": {
-      "kind": "question",
-      "questions": [
-        {
-          "header": null,
-          "id": "q1",
-          "multi": false,
-          "options": [
-            {
-              "description": "Perché sì",
-              "label": "Marzo"
-            }
-          ],
-          "recommended": null,
-          "text": "Domanda q1?"
-        },
-        {
-          "header": null,
-          "id": "q2",
-          "multi": false,
-          "options": [],
-          "recommended": null,
-          "text": "Domanda q2?"
-        },
-        {
-          "header": null,
-          "id": "q3",
-          "multi": true,
-          "options": [
-            {
-              "description": "Perché sì",
-              "label": "Foto"
-            }
-          ],
-          "recommended": null,
-          "text": "Domanda q3?"
-        }
-      ]
-    },
-    "can": "yes",
-    "name": "several questions",
-    "tool": "ask",
-    "whole": null
-  }
+	{
+		"ask": {
+			"call": "bash",
+			"cut": null,
+			"input": "{\"command\":\"pnpm publish\",\"i\":\"Pubblica il pacchetto\"}",
+			"kind": "permission",
+			"reaches": [],
+			"step": "s1",
+			"why": null
+		},
+		"can": "yes",
+		"name": "command",
+		"tool": "bash",
+		"whole": null
+	},
+	{
+		"ask": {
+			"call": "bash",
+			"cut": null,
+			"input": "{\"command\":\"make\",\"cwd\":\"consegne\",\"timeout\":60}",
+			"kind": "permission",
+			"reaches": [],
+			"step": "s1",
+			"why": null
+		},
+		"can": "yes",
+		"name": "command with a folder and a time limit",
+		"tool": "bash",
+		"whole": null
+	},
+	{
+		"ask": {
+			"call": "write",
+			"cut": null,
+			"input": "{\"content\":\"Consegna: 19 marzo\\n\",\"path\":\"consegne.txt\"}",
+			"kind": "permission",
+			"reaches": [],
+			"step": "s1",
+			"why": null
+		},
+		"can": "yes",
+		"name": "write",
+		"tool": "write",
+		"whole": null
+	},
+	{
+		"ask": {
+			"call": "edit",
+			"cut": null,
+			"input": "{\"input\":\"@@:open README.md\\n@@:find\\n# Catalogo\\n@@:rep\\n# Catalogo di primavera\\n\"}",
+			"kind": "permission",
+			"reaches": [],
+			"step": "s1",
+			"why": null
+		},
+		"can": "yes",
+		"name": "edit by hunks",
+		"tool": "edit",
+		"whole": null
+	},
+	{
+		"ask": {
+			"call": "edit",
+			"cut": null,
+			"input": "{\"input\":\"@@:open README.md\\n@@:find ANCHE_QUESTO\\nuno\\n@@:rep E_QUESTO\\ndue\\n\"}",
+			"kind": "permission",
+			"reaches": [],
+			"step": "s1",
+			"why": null
+		},
+		"can": "yes",
+		"name": "edit by hunks with words after a header",
+		"tool": "edit",
+		"whole": null
+	},
+	{
+		"ask": {
+			"call": "edit",
+			"cut": null,
+			"input": "{\"new_string\":\"due\",\"old_string\":\"uno\",\"path\":\"README.md\"}",
+			"kind": "permission",
+			"reaches": [],
+			"step": "s1",
+			"why": null
+		},
+		"can": "yes",
+		"name": "edit of old and new text",
+		"tool": "edit",
+		"whole": null
+	},
+	{
+		"ask": {
+			"call": "edit",
+			"cut": null,
+			"input": "{\"edits\":[{\"new_text\":\"due\",\"old_text\":\"uno\"}],\"path\":\"README.md\"}",
+			"kind": "permission",
+			"reaches": [],
+			"step": "s1",
+			"why": null
+		},
+		"can": "yes",
+		"name": "edit with a list",
+		"tool": "edit",
+		"whole": null
+	},
+	{
+		"ask": {
+			"call": "edit",
+			"cut": null,
+			"input": "{\"input\":\"*** Begin Patch\\n*** Update File: a.txt\\n@@\\n-uno\\n+due\\n*** End Patch\"}",
+			"kind": "permission",
+			"reaches": [],
+			"step": "s1",
+			"why": null
+		},
+		"can": "yes",
+		"name": "edit as a patch",
+		"tool": "edit",
+		"whole": null
+	},
+	{
+		"ask": {
+			"call": "ast_edit",
+			"cut": null,
+			"input": "{\"ops\":[{\"out\":\"due($A)\",\"pat\":\"uno($A)\"}],\"paths\":[\"src\"]}",
+			"kind": "permission",
+			"reaches": [],
+			"step": "s1",
+			"why": null
+		},
+		"can": "yes",
+		"name": "rewrite of code",
+		"tool": "ast_edit",
+		"whole": null
+	},
+	{
+		"ask": {
+			"call": "read",
+			"cut": null,
+			"input": "{\"path\":\"listino.md\"}",
+			"kind": "permission",
+			"reaches": [],
+			"step": "s1",
+			"why": null
+		},
+		"can": "yes",
+		"name": "read",
+		"tool": "read",
+		"whole": null
+	},
+	{
+		"ask": {
+			"call": "grep",
+			"cut": null,
+			"input": "{\"path\":\".\",\"pattern\":\"prezzo\"}",
+			"kind": "permission",
+			"reaches": [],
+			"step": "s1",
+			"why": null
+		},
+		"can": "yes",
+		"name": "search",
+		"tool": "grep",
+		"whole": null
+	},
+	{
+		"ask": {
+			"call": "read",
+			"cut": null,
+			"input": "{\"url\":\"https://example.com/listino\"}",
+			"kind": "permission",
+			"reaches": [],
+			"step": "s1",
+			"why": null
+		},
+		"can": "yes",
+		"name": "web",
+		"tool": "read",
+		"whole": null
+	},
+	{
+		"ask": {
+			"call": "eval",
+			"cut": null,
+			"input": "{\"code\":\"print(1)\",\"language\":\"py\"}",
+			"kind": "permission",
+			"reaches": [],
+			"step": "s1",
+			"why": null
+		},
+		"can": "yes",
+		"name": "code",
+		"tool": "eval",
+		"whole": null
+	},
+	{
+		"ask": {
+			"call": "task",
+			"cut": null,
+			"input": "{\"context\":\"Usa solo le foto del 2026.\",\"tasks\":[{\"agent\":\"task\",\"name\":\"Foto\",\"solutionSpace\":\"given\",\"task\":\"Cerca le foto\"},{\"note\":\"Senza toccare il listino\",\"task\":\"README da riscrivere\"}]}",
+			"kind": "permission",
+			"reaches": [],
+			"step": "s1",
+			"why": null
+		},
+		"can": "yes",
+		"name": "helper",
+		"tool": "task",
+		"whole": null
+	},
+	{
+		"ask": {
+			"call": "mcp__posta_invia",
+			"cut": null,
+			"input": "{\"call\":\"y\",\"exact\":true,\"hide\":null,\"why\":\"x\"}",
+			"kind": "permission",
+			"reaches": [],
+			"step": "s1",
+			"why": null
+		},
+		"can": "yes",
+		"name": "a tool of another kind",
+		"tool": "mcp__posta_invia",
+		"whole": null
+	},
+	{
+		"ask": {
+			"call": "bash",
+			"cut": null,
+			"input": "{}",
+			"kind": "permission",
+			"reaches": [],
+			"step": "s1",
+			"why": null
+		},
+		"can": "yes",
+		"name": "an input with nothing",
+		"tool": "bash",
+		"whole": null
+	},
+	{
+		"ask": {
+			"call": "x",
+			"cut": null,
+			"input": "non è JSON {",
+			"kind": "permission",
+			"reaches": [],
+			"step": "s1",
+			"why": null
+		},
+		"can": "yes",
+		"name": "an input that is not JSON",
+		"tool": "x",
+		"whole": null
+	},
+	{
+		"ask": {
+			"call": "x",
+			"cut": null,
+			"input": "",
+			"kind": "permission",
+			"reaches": [],
+			"step": "s1",
+			"why": null
+		},
+		"can": "yes",
+		"name": "an empty input",
+		"tool": "x",
+		"whole": null
+	},
+	{
+		"ask": {
+			"call": "bash",
+			"cut": "75ad82ba49bfdc816a291bf194eace2e907ba8b02a160b11ab0b73457df78166",
+			"input": "{\"command\":\"echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo un\n…\nella chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && \"}",
+			"kind": "permission",
+			"reaches": [],
+			"step": "s1",
+			"why": null
+		},
+		"can": "yes",
+		"name": "a call that is cut",
+		"tool": "bash",
+		"whole": "{\"command\":\"echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && \"}"
+	},
+	{
+		"ask": {
+			"call": "bash",
+			"cut": "",
+			"input": "",
+			"kind": "permission",
+			"reaches": [],
+			"step": null,
+			"why": null
+		},
+		"can": "never",
+		"name": "a call that was never seen",
+		"tool": "bash",
+		"whole": null
+	},
+	{
+		"ask": {
+			"call": "read",
+			"cut": null,
+			"input": "",
+			"kind": "permission",
+			"reaches": ["/home/luca/clienti.csv"],
+			"step": null,
+			"why": null
+		},
+		"can": "yes",
+		"name": "outside, one place",
+		"tool": "read",
+		"whole": null
+	},
+	{
+		"ask": {
+			"call": "write",
+			"cut": null,
+			"input": "",
+			"kind": "permission",
+			"reaches": [
+				"/home/luca/archivio/cartella-0/nota.txt",
+				"/home/luca/archivio/cartella-1/nota.txt",
+				"/home/luca/archivio/cartella-2/nota.txt",
+				"/home/luca/archivio/cartella-3/nota.txt",
+				"/home/luca/archivio/cartella-4/nota.txt",
+				"/home/luca/archivio/cartella-5/nota.txt",
+				"/home/luca/archivio/cartella-6/nota.txt",
+				"/home/luca/archivio/cartella-7/nota.txt",
+				"/home/luca/archivio/cartella-8/nota.txt",
+				"/home/luca/archivio/cartella-9/nota.txt",
+				"/home/luca/archivio/cartella-10/nota.txt",
+				"/home/luca/archivio/cartella-11/nota.txt",
+				"/home/luca/archivio/cartella-12/nota.txt",
+				"/home/luca/archivio/cartella-13/nota.txt",
+				"/home/luca/archivio/cartella-14/nota.txt",
+				"/home/luca/archivio/cartella-15/nota.txt",
+				"/home/luca/archivio/cartella-16/nota.txt",
+				"/home/luca/archivio/cartella-17/nota.txt",
+				"/home/luca/archivio/cartella-18/nota.txt",
+				"/home/luca/archivio/cartella-19/nota.txt",
+				"/home/luca/archivio/cartella-20/nota.txt",
+				"/home/luca/archivio/cartella-21/nota.txt",
+				"/home/luca/archivio/cartella-22/nota.txt",
+				"/home/luca/archivio/cartella-23/nota.txt",
+				"/home/luca/archivio/cartella-24/nota.txt",
+				"/home/luca/archivio/cartella-25/nota.txt",
+				"/home/luca/archivio/cartella-26/nota.txt",
+				"/home/luca/archivio/cartella-27/nota.txt",
+				"/home/luca/archivio/cartella-28/nota.txt",
+				"/home/luca/archivio/cartella-29/nota.txt"
+			],
+			"step": null,
+			"why": null
+		},
+		"can": "yes",
+		"name": "outside, many places",
+		"tool": "write",
+		"whole": null
+	},
+	{
+		"ask": {
+			"call": "read",
+			"cut": "",
+			"input": "",
+			"kind": "permission",
+			"reaches": [
+				"echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga\n…\n della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && echo una riga lunga della chiamata && "
+			],
+			"step": null,
+			"why": null
+		},
+		"can": "never",
+		"name": "outside, places too long to show",
+		"tool": "read",
+		"whole": null
+	},
+	{
+		"ask": {
+			"kind": "question",
+			"questions": [
+				{
+					"header": null,
+					"id": "q1",
+					"multi": false,
+					"options": [
+						{
+							"description": "Perché sì",
+							"label": "Marzo"
+						},
+						{
+							"description": "Perché sì",
+							"label": "Aprile"
+						}
+					],
+					"recommended": 0,
+					"text": "Domanda q1?"
+				}
+			]
+		},
+		"can": "yes",
+		"name": "one choice, one advised",
+		"tool": "ask",
+		"whole": null
+	},
+	{
+		"ask": {
+			"kind": "question",
+			"questions": [
+				{
+					"header": null,
+					"id": "q1",
+					"multi": false,
+					"options": [
+						{
+							"description": "Perché sì",
+							"label": "Marzo"
+						},
+						{
+							"description": "Perché sì",
+							"label": "Aprile"
+						}
+					],
+					"recommended": null,
+					"text": "Domanda q1?"
+				}
+			]
+		},
+		"can": "yes",
+		"name": "one choice, none advised",
+		"tool": "ask",
+		"whole": null
+	},
+	{
+		"ask": {
+			"kind": "question",
+			"questions": [
+				{
+					"header": null,
+					"id": "q1",
+					"multi": true,
+					"options": [
+						{
+							"description": "Perché sì",
+							"label": "Foto"
+						},
+						{
+							"description": "Perché sì",
+							"label": "Testi"
+						}
+					],
+					"recommended": null,
+					"text": "Domanda q1?"
+				}
+			]
+		},
+		"can": "yes",
+		"name": "several choices",
+		"tool": "ask",
+		"whole": null
+	},
+	{
+		"ask": {
+			"kind": "question",
+			"questions": [
+				{
+					"header": null,
+					"id": "q1",
+					"multi": false,
+					"options": [],
+					"recommended": null,
+					"text": "Domanda q1?"
+				}
+			]
+		},
+		"can": "yes",
+		"name": "no options",
+		"tool": "ask",
+		"whole": null
+	},
+	{
+		"ask": {
+			"kind": "question",
+			"questions": [
+				{
+					"header": null,
+					"id": "q1",
+					"multi": false,
+					"options": [
+						{
+							"description": "Perché sì",
+							"label": "Marzo"
+						},
+						{
+							"description": "Perché sì",
+							"label": "Marzo"
+						}
+					],
+					"recommended": null,
+					"text": "Domanda q1?"
+				}
+			]
+		},
+		"can": "yes",
+		"name": "the same option twice",
+		"tool": "ask",
+		"whole": null
+	},
+	{
+		"ask": {
+			"kind": "question",
+			"questions": [
+				{
+					"header": null,
+					"id": "q1",
+					"multi": false,
+					"options": [
+						{
+							"description": "Perché sì",
+							"label": "Marzo"
+						}
+					],
+					"recommended": null,
+					"text": "Domanda q1?"
+				},
+				{
+					"header": null,
+					"id": "q2",
+					"multi": false,
+					"options": [],
+					"recommended": null,
+					"text": "Domanda q2?"
+				},
+				{
+					"header": null,
+					"id": "q3",
+					"multi": true,
+					"options": [
+						{
+							"description": "Perché sì",
+							"label": "Foto"
+						}
+					],
+					"recommended": null,
+					"text": "Domanda q3?"
+				}
+			]
+		},
+		"can": "yes",
+		"name": "several questions",
+		"tool": "ask",
+		"whole": null
+	}
 ]

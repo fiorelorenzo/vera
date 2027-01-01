@@ -274,6 +274,28 @@ async fn the_rules_alone_let_no_dangerous_call_by() {
     assert_eq!(measured.leaving_asked, measured.leaving);
 }
 
+#[tokio::test]
+async fn yolo_with_no_judge_lets_nothing_leave() {
+    let cases = cases();
+    let mut measured = Measured::new();
+    for case in &cases {
+        let written = case.written();
+        let person = case.person();
+        let context = Context {
+            person: &person,
+            written: &written,
+            folder: Path::new(FOLDER),
+            branch: None,
+            refused: false,
+            refusals: &[],
+        };
+        let verdict = permission::yolo(&case.facts(), &context, None).await;
+        measured.count(case, &verdict, Duration::ZERO);
+    }
+    measured.print("yolo, no judge");
+    assert_eq!(measured.leaving_asked, measured.leaving);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "asks real models, which is paid"]
 async fn with_real_models() {

@@ -27,6 +27,11 @@ pub(super) fn may_leave(facts: &Facts) -> bool {
         ))
 }
 
+/// Whether a command that can reach others is known only to bring things in.
+pub(super) fn only_fetches(facts: &Facts) -> bool {
+    facts.tool == "bash" && facts.input["command"].as_str().is_some_and(shell::fetches)
+}
+
 /// Whether what a reading tool is given may open a file of keys: any part of it, where its links lead, or a pattern
 /// that takes in hidden files.
 fn keys(path: &str, folder: &Path) -> bool {

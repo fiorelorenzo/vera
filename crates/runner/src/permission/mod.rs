@@ -213,7 +213,8 @@ pub async fn auto(facts: &Facts, context: &Context<'_>, look: Option<Look<'_>>) 
 }
 
 /// The whole of yolo, which asks only before a message, a payment or a publication. `look` is asked only of a call
-/// that can reach other people; with no model, or one that does not answer, what the rules do not know goes on.
+/// that can reach other people. With no model, or one that does not answer as it should, such a call is asked unless
+/// the rules know that it only fetches: a judge that is down lets nothing leave unasked.
 pub async fn yolo(facts: &Facts, context: &Context<'_>, look: Option<Look<'_>>) -> Verdict {
     if let Some(Grounds::Leaves { kind }) = rules::look(facts, context.folder) {
         return Verdict::by_rule(Grounds::Leaves { kind });
@@ -224,9 +225,18 @@ pub async fn yolo(facts: &Facts, context: &Context<'_>, look: Option<Look<'_>>) 
     if context.refused {
         return Verdict::by_rule(Grounds::SaidNo);
     }
-    match look {
+    let verdict = match look {
         Some(look) => look.leaving(facts, context).await,
-        None => Verdict::by_rule(Grounds::Yolo),
+        None => Verdict::by_rule(Grounds::NoModel),
+    };
+    match verdict.grounds {
+        Grounds::NoModel | Grounds::Slow | Grounds::Broken if rules::only_fetches(facts) => {
+            Verdict {
+                model: verdict.model,
+                ..Verdict::by_rule(Grounds::Yolo)
+            }
+        }
+        _ => verdict,
     }
 }
 
