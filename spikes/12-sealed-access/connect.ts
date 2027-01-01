@@ -2,7 +2,7 @@
  * Connecting a site. The person signs in on a browser with an empty folder; what it then holds is captured, the browser
  * is closed, and the smallest packet that opens the site in a fresh space is looked for and sealed.
  */
-import { attempt, type Box, openBox, Silent } from "./box";
+import { again, attempt, type Box, openBox } from "./box";
 import { originsOf, inSpace, type Packet, save, withPacket } from "./open";
 import { judge, keep, type Look, own, ours, partsOf, PARTS, sentTo, type Site, smallest, type State } from "./packet";
 import { capture, newSpace, Page, restore, type View, VIEW } from "./space";
@@ -16,14 +16,6 @@ export type Connected = {
 	/** The person says the picture is not signed in: keep more. False when there is nothing more to keep. */
 	more(): Promise<Connected | false>;
 };
-
-/** A browser whose channel died is closed by whoever held it, and the step is done again, once. */
-const again = <T>(step: () => Promise<T>) =>
-	step().catch(e => {
-		if (!(e instanceof Silent)) throw e;
-		console.log(`starting the browser again: ${e.message}`);
-		return step();
-	});
 
 /** `moved` is told where the person's page is, origin and path, each time it changes: a site may leave by itself. */
 export const signIn = (vault: Vault, person: string, site: Site, view = VIEW, moved: (at: string) => void = () => {}) =>
@@ -74,14 +66,25 @@ async function started(vault: Vault, person: string, site: Site, view: View, box
 	 * tell, and only their eyes can.
 	 */
 	const finish = async ({ anyway = false } = {}): Promise<Connected | { stay: "stranger" | "refused"; status: number }> => {
-		const inLook = await page.go(site.url);
-		if (inLook.status >= 400) return { stay: "refused", status: inLook.status };
+		// A heavy site takes hundreds of MB for each of its pages: never two at once. Theirs gives way to the
+		// stranger's, and comes back.
+		const { targetInfos } = await cdp.send("Target.getTargets");
+		for (const t of targetInfos) if (t.type === "page" && t.targetId !== page.target) await cdp.send("Target.closeTarget", { targetId: t.targetId });
+		// Leaving a page frees its memory only when somebody sweeps: before the next heavy one, not some time after.
+		const leave = async () => {
+			await page.navigate("about:blank");
+			await page.send("HeapProfiler.collectGarbage", {}, 30_000);
+		};
+		await leave();
 		const empty = await newSpace(cdp);
 		const stranger = await Page.open(cdp, empty, view);
 		const outLook = await stranger.go(site.url);
 		await cdp.send("Target.disposeBrowserContext", { browserContextId: empty });
+		const inLook = await page.go(site.url);
+		if (inLook.status >= 400) return { stay: "refused", status: inLook.status };
 		if (judge(inLook, inLook, outLook) === null && !anyway) return { stay: "stranger", status: inLook.status };
 		const hosts = [...new Set([...origins].map(o => new URL(o).hostname).filter(h => !ours(site, h)))];
+		await leave();
 		const full = await capture(cdp, "", [...origins].filter(o => ours(site, new URL(o).hostname) || hosts.includes(new URL(o).hostname)), c => own(site, c) || sentTo(hosts, c));
 		// Should the folder be what is kept, it holds no cookie that is not the site's or its sign-in's.
 		await cdp.send("Storage.clearCookies");
@@ -89,7 +92,17 @@ async function started(vault: Vault, person: string, site: Site, view: View, box
 		const profile = (await box.close(true))!;
 		return again(() => keepIt(vault, person, site, { state: full, view, in: inLook, out: outLook, via: false, hosts }, profile));
 	};
-	return { box, page, finish, cancel: () => box.close() };
+	return {
+		box,
+		page,
+		// A check that fails closes its browser: one left open would keep every later one waiting.
+		finish: (how?: Parameters<typeof finish>[0]) =>
+			finish(how).catch(async e => {
+				await box.close();
+				throw e;
+			}),
+		cancel: () => box.close(),
+	};
 }
 
 /** Looks for the smallest packet, seals it and takes the picture the person judges. */

@@ -5,7 +5,7 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { join } from "node:path";
 import type { ServerWebSocket } from "bun";
-import { attempt, checkImage, tidy } from "./box";
+import { attempt, checkImage, LIMIT, MORE, OutOfMemory, room, tidy } from "./box";
 import { type Connected, signIn } from "./connect";
 import { daily } from "./daily";
 import { listed } from "./list";
@@ -65,7 +65,7 @@ const size = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024
 const kept = (site: string) => {
 	const meta = vault.meta(PERSON, site);
 	if (!meta?.connected) return meta?.keepAll ? { connected: false, text: "Da ricollegare: terrò tutto.", checks: [] } : null;
-	const what = meta.folder ? "cartella propria" : `pacchetto con ${meta.parts.map(p => PARTS[p]).join(", ")}${meta.via ? ", anche del servizio di accesso" : ""}`;
+	const what = meta.folder ? "cartella propria" : `pacchetto con ${meta.parts.map(p => PARTS[p]).join(", ")}${meta.via ? ", anche del servizio di accesso" : ", solo di questo sito"}`;
 	const out = meta.checks.findLast(c => c.at > meta.connected)?.in === false;
 	return { connected: true, text: `Collegato il ${new Date(meta.connected).toLocaleDateString("it-IT")}: ${what}, ${size(meta.bytes)}.${out ? " Il sito ti ha disconnesso: non lo controllo più." : ""}`, checks: meta.checks.slice(-10).map(c => ({ when: new Date(c.at).toLocaleDateString("it-IT", { day: "numeric", month: "numeric" }), in: c.in })) };
 };
@@ -77,6 +77,10 @@ const elsewhere = () => {
 	return host && !ours(sites.find(s => s.id === site)!, host) ? host : "";
 };
 const state = () => ({ phase: phase.at, site: "site" in phase ? phase.site : "", elsewhere: elsewhere(), at: phase.at === "signing" ? phase.signing.where.at : "", message, stayed: phase.at === "signing" && !!phase.stayed, sites: sites.map(s => ({ id: s.id, name: s.name, optional: !!s.optional, warning: s.warning ?? "", kept: kept(s.id) })) });
+
+/** Sites whose page did not fit: their next sign-in gets more room from the start. */
+const heavy = new Set<string>();
+const NO_ROOM = "La pagina ha finito la memoria.";
 
 /** The longest a step may take, in seconds, before the person is told and it is given up. */
 const LONGEST = { opening: 90, checking: 360 };
@@ -100,12 +104,18 @@ const run = (site: string, at: keyof typeof LONGEST, step: (given: AbortSignal) 
 		record(`${site}: failed, still ${at} after ${LONGEST[at]} s`);
 		void giveUp(at === "opening" ? `La pagina non si è aperta in ${LONGEST[at]} secondi: ho chiuso tutto. Riprova.` : `Il controllo non è finito in ${LONGEST[at] / 60} minuti: ho chiuso tutto. Riprova.`);
 	}, LONGEST[at] * 1000);
-	void attempt
-		.run(mine.signal, () => step(mine.signal))
+	void room
+		.run(heavy.has(site) ? MORE : LIMIT, () => attempt.run(mine.signal, () => step(mine.signal)))
 		.catch(e => {
 			if (mine.signal.aborted) return;
 			// Only what the program says: it never holds what was typed or what a site gave.
 			record(`${site}: failed while ${at}: ${(e as Error).message}`);
+			if (e instanceof OutOfMemory) {
+				// What was signed in to is gone with the browser: it cannot be tried again without the person.
+				const first = !heavy.has(site);
+				heavy.add(site);
+				return giveUp(`${NO_ROOM} ${first && at === "checking" ? "Accedi di nuovo: questa volta avrà più spazio." : "Non basta nemmeno lo spazio che posso darle."}`);
+			}
 			return giveUp(`Non è andata: ${/did not open/.test((e as Error).message) ? "il sito non ha risposto" : "il browser non ha risposto"}. Ho chiuso tutto: riprova.`);
 		})
 		.finally(() => clearTimeout(late));
@@ -125,10 +135,12 @@ const open = (id: string) => {
 		for (const w of watching) made.screen.watch(w);
 		become({ at: "signing", site: id, signing: made });
 		void signing.box.cdp.ended
-			.then(() => {
+			.then(why => {
 				if (phase.at !== "signing" || phase.signing !== made) return;
-				record(`${id}: failed while signing: the browser is gone`);
-				return giveUp("Il browser si è chiuso mentre entravi. Accedi di nuovo.");
+				record(`${id}: failed while signing: ${why.message}`);
+				if (!(why instanceof OutOfMemory)) return giveUp("Il browser si è chiuso mentre entravi. Accedi di nuovo.");
+				heavy.add(id);
+				return giveUp(`${NO_ROOM} Accedi di nuovo: questa volta avrà più spazio.`);
 			})
 			.catch(let_go);
 	});

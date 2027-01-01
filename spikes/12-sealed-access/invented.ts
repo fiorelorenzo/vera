@@ -56,6 +56,18 @@ document.title = "Area riservata"; document.querySelector("#page").innerHTML = $
 			const marks = () => [r.headers.get("user-agent"), r.headers.get("accept-language"), r.headers.get("sec-ch-ua")].join("\n");
 			if (host === "tracker") return new Response("", { headers: { "set-cookie": `trk=${token()}; Max-Age=86400; Path=/; SameSite=None; Secure` } });
 
+			// A page that has only just arrived when it leaves for another site.
+			if (host === "leaving") return html("Vado", "<p>un momento</p>", `setTimeout(() => location.href = "${at("arrived")}/", ${Math.floor(Math.random() * 30)})`);
+			if (host === "arrived") return html("Arrivato", "<p>eccomi</p>");
+			// An app of the weight of the big real ones: once someone is in, its one page holds 700 MB. "greedy" never stops.
+			if (host === "heavy" || host === "heavier" || host === "greedy") {
+				const grow = `window.held = []; const more = () => { held.push(new Uint8Array(10 << 20).fill(1)); if (held.length < ${host === "greedy" ? 600 : 70}) setTimeout(more) }; more();`;
+				const known = good(host, cookies.sid);
+				if (posted && right) return to("/", [`sid=${issue(host)}; Path=/; HttpOnly; Max-Age=2592000`]);
+				if (path === "/login") return html("Accedi", form(), host === "greedy" ? grow : "");
+				if (path === "/mark") return known ? mark() : no();
+				return known ? html("Area riservata", inside(), `${MARK}\n${grow}`) : to("/login");
+			}
 			// A cookie that lasts as long as the browser, one that lasts a month, two with a prefix, one bound to the browser.
 			const jar: Record<string, { names: string[]; attributes: string }> = {
 				session: { names: ["sid"], attributes: "Path=/; HttpOnly" },
@@ -189,6 +201,9 @@ document.title = "Area riservata"; document.querySelector("#page").innerHTML = $
 		site("rotating", "Rinnovato a ogni visita"),
 		site("shop", "Accesso da un altro dominio"),
 		site("bound", "Chiave che non esce"),
+		site("heavy", "Pesante"),
+		site("heavier", "Pesante, il secondo"),
+		site("greedy", "Senza fondo"),
 	];
 	/** As a site does from "sign out everywhere". */
 	const signOut = (id: string) => given.forEach((it, t) => it.site === id && ended.add(t));

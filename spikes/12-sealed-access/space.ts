@@ -1,6 +1,6 @@
 /** Pages of the browser, and what a space of it holds: read out, put into a fresh one. */
 import { join } from "node:path";
-import { type Cdp, Silent, Unanswered } from "./box";
+import { type Cdp, Left, Unanswered } from "./box";
 import type { Cookie, Look, State } from "./packet";
 
 export type View = { width: number; height: number };
@@ -40,10 +40,14 @@ export class Page {
 	size(view: View) {
 		return this.send("Emulation.setDeviceMetricsOverride", { ...view, deviceScaleFactor: 2, mobile: false });
 	}
-	async run(expression: string, longest?: number): Promise<any> {
-		const { result, exceptionDetails } = await this.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, longest);
+	/** Reads a value. What has to be waited for in the page goes through `later`: such a question is the one that gets lost. */
+	async run(expression: string, longest?: number, awaitPromise = false): Promise<any> {
+		const { result, exceptionDetails } = await this.send("Runtime.evaluate", { expression, awaitPromise, returnByValue: true }, longest);
 		if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
 		return result.value;
+	}
+	later(expression: string, longest?: number) {
+		return this.run(expression, longest, true);
 	}
 	/**
 	 * Until nothing has loaded and nothing written has changed for a moment, and never for long: an app of one page shows
@@ -56,7 +60,7 @@ export class Page {
 		while (Date.now() < end) {
 			await Bun.sleep(100);
 			const now = await this.run(`document.readyState + location.href + document.title + (document.body?.innerText.length ?? 0)`, 3000).catch(e => {
-				if (e instanceof Silent) throw e;
+				if (this.cdp.dead) throw this.cdp.dead;
 				return "";
 			});
 			if (now !== shown) (shown = now), (same = Date.now());
@@ -89,13 +93,16 @@ export class Page {
 				const seen = await this.run(`({ at: location.origin + location.pathname, title: document.title.replace(/^\\(\\d+\\+?\\)\\s*/, ""), form: [...document.querySelectorAll("input[type=password],input[type=email]")].some(e => e.checkVisibility({ visibilityProperty: true })) })`, 5000);
 				return { ...seen, status: this.#status };
 			} catch (e) {
-				if (tries > 3 || e instanceof Silent) throw e;
+				if (tries > 3 || this.cdp.dead) throw e;
 				await this.settle();
 			}
 		}
 	}
 	async picture(): Promise<Buffer> {
-		return Buffer.from((await this.send("Page.captureScreenshot", { format: "jpeg", quality: 70 })).data, "base64");
+		const take = () => this.send("Page.captureScreenshot", { format: "jpeg", quality: 70 });
+		// It only looks: asked again of the page that is there now.
+		const { data } = await take().catch(e => (e instanceof Left ? take() : Promise.reject(e)));
+		return Buffer.from(data, "base64");
 	}
 	async close() {
 		this.#off();
@@ -148,7 +155,7 @@ export async function cookies(cdp: Cdp, context: string): Promise<Cookie[]> {
 export async function capture(cdp: Cdp, context: string, origins: string[], wanted: (c: Cookie) => boolean): Promise<State> {
 	const state: State = { cookies: [], stores: {} };
 	await inOrigins(cdp, context, origins, async (helper, origin) => {
-		const kept = await helper.run(`(${store}).dump()`, 60_000);
+		const kept = await helper.later(`(${store}).dump()`, 60_000);
 		if (kept.local.length || kept.idb.length || kept.workers.length) state.stores[origin] = kept;
 	});
 	// After the pages: opening them sends nothing, so the cookies are those the site left.
@@ -159,5 +166,5 @@ export async function capture(cdp: Cdp, context: string, origins: string[], want
 export async function restore(cdp: Cdp, context: string, state: State) {
 	const set = state.cookies.map(({ expires, ...c }) => (expires > 0 ? { ...c, expires } : c));
 	if (set.length) await cdp.send("Storage.setCookies", { cookies: set, ...scope(context) });
-	await inOrigins(cdp, context, Object.keys(state.stores), (helper, origin) => helper.run(`(${store}).load(${JSON.stringify(state.stores[origin])})`, 60_000));
+	await inOrigins(cdp, context, Object.keys(state.stores), (helper, origin) => helper.later(`(${store}).load(${JSON.stringify(state.stores[origin])})`, 60_000));
 }

@@ -65,7 +65,7 @@ export class Hand {
 	async #learn() {
 		const state: State = { cookies: await cookies(this.cdp, this.context), stores: {} };
 		for (const [n, f] of this.#frames.entries()) {
-			const kept = await this.#in(f, `(${inStore}).dump()`).catch(() => null);
+			const kept = await this.#in(f, `(${inStore}).dump()`, true).catch(() => null);
 			if (kept) state.stores[n] = kept;
 		}
 		secrets(state, this.hidden);
@@ -85,8 +85,8 @@ export class Hand {
 		await this.cdp.send("Emulation.setDeviceMetricsOverride", { ...this.view, deviceScaleFactor: 2, mobile: false }, sessionId).catch(() => {});
 	}
 	/** Runs our own code in our own world of a frame. A question of the page stops everything, so it does not wait for it. */
-	async #in(f: Frame, code: string): Promise<any> {
-		const answer = this.cdp.send("Runtime.evaluate", { expression: code, contextId: f.world, awaitPromise: true, returnByValue: true }, f.session);
+	async #in(f: Frame, code: string, awaitPromise = false): Promise<any> {
+		const answer = this.cdp.send("Runtime.evaluate", { expression: code, contextId: f.world, awaitPromise, returnByValue: true }, f.session);
 		const asked = (async () => {
 			while (!this.#now.dialog) await Bun.sleep(30);
 			throw new Stop(this.#question());

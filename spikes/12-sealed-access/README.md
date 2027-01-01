@@ -4,7 +4,7 @@
 
 **Answer.** Yes for ten of the eleven ways tried on invented sites. The eleventh, a key that cannot leave the browser, gets a folder of its own, and the check finds that by itself. **No real site has been tried signed in yet:** the page for it is ready.
 
-Run on 31 December 2026 with Chromium 156 in a container of its own, 1 GB at most, with a window on a virtual screen.
+Run on 31 December 2026 with Chromium 156 in a container of its own, 1 GB at most then and 2 GB since 1 January (see below), with a window on a virtual screen.
 
 ## The invented sites
 
@@ -59,6 +59,35 @@ On 31 December the page stayed on "Apro…" for more than five minutes on a real
 Under load a browser once took more than 30 seconds to start; it now has 60.
 
 A site that goes by itself to another service's sign-in is shown as it is, with a line that says that going on would keep that account too. It did this once and was not seen to do it again, so no address that stays was looked for.
+
+## Memory
+
+On 1 January, on real sites with 1 GB for the browser, two sign-ins were kept and two were lost while being checked. One browser was killed by the system with its page at 700 MB. The other was never killed: held at its limit with no swap, it read its own programs from disk again and again (9 GB in 37 seconds) and answered nothing. The two that worked had already touched 1 GB.
+
+Measured on two invented apps that hold 700 MB once someone is in:
+
+|The most the browser held|While signing in and checking|While the search opens it|
+|---|---|---|
+|Before, 1 GB|no answer after 100 s||
+|Before, 4 GB|1.5 to 1.75 GB|1 GB|
+|Now, 2 GB|1 to 1.25 GB|1 to 1.1 GB|
+
+- **Never two heavy pages at once.** The person's page is closed before the stranger's look and before the search, its memory is swept, and each test closes its page before reading what it kept.
+- **2 GB, and 3 when that was not enough.** A step that can be done again is done again by itself; a sign-in that was lost is asked again, and gets 3 GB.
+- **No room is said, not waited for.** A page that crashes ends every question at once. The system's counts of the container say when a process was killed, and when the browser is held at its limit reading the same pages again: both end it with "La pagina ha finito la memoria".
+
+**For a computer in the cloud** this means 2 GB free for the browser while a person signs in or a job works on a heavy site, about twice what the architecture assumed from four public pages. A machine of 4 GB holds one such browser beside omp, not two.
+
+## Signing in with Google
+
+It is how people enter, whatever the page warns: both sites kept on 1 January were signed in to that way. What is in the two packets, by host and number of cookies, never a value:
+
+|Packet|Cookies|Of Google|
+|---|---|---|
+|A service for developers, entered with Google|13: 8 of its own hosts, 5 partitioned ones of a captcha and a payment service inside its pages|**None.** The sign-in passed through four hosts of Google, and the site opens without them|
+|The Google account itself|27: `.google.com` 16, `accounts.google.com` 6, `myaccount.google.com` 3, `gds.google.com` 1, `ogs.google.com` 1|All, and what two of its addresses stored|
+
+So "the sign-in service is kept too" need not be the ordinary case. **What the product should do:** keep only the site's own whenever the search finds it enough, which is what this trial does, and say which of the two it did. The page now writes "solo di questo sito" or "anche del servizio di accesso". More is kept only where the search cannot tell, where the person says the picture is not signed in, or in a folder; and where the site truly cannot renew without the service.
 
 ## The agent
 

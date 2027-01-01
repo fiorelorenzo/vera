@@ -1,5 +1,5 @@
 /** The one way a packet is used: lent, opened in a fresh space, and sealed again as the site left it. */
-import { type Box, type Cdp, openBox } from "./box";
+import { again, type Box, type Cdp, openBox } from "./box";
 import { judge, type Look, own, ours, sentTo, type Site, type State } from "./packet";
 import { capture, newSpace, Page, restore, type View } from "./space";
 import type { Checked, Vault } from "./vault";
@@ -31,8 +31,9 @@ export async function inSpace<T>(cdp: Cdp, site: Site, packet: Packet, use?: (op
 		const result = use && (await use({ cdp, context: space, page, look, signed }));
 		const hosts = [...new Set([...packet.hosts, ...[...visited].map(o => new URL(o).hostname).filter(h => !ours(site, h))])];
 		const belongs = (origin: string) => ours(site, new URL(origin).hostname) || (packet.via && hosts.includes(new URL(origin).hostname));
-		const state = await capture(cdp, space, originsOf(packet.state, visited).filter(belongs), c => own(site, c) || (packet.via && sentTo(hosts, c)));
+		// Closed before what it kept is read: its memory is not needed for that.
 		await page.close();
+		const state = await capture(cdp, space, originsOf(packet.state, visited).filter(belongs), c => own(site, c) || (packet.via && sentTo(hosts, c)));
 		return { signed, look, result, packet: { ...packet, state, hosts } };
 	} finally {
 		off();
@@ -80,7 +81,7 @@ export function record(vault: Vault, person: string, site: string, found: Checke
 
 /** The repeat check: opens one page and writes down only whether the person is still in, and the size. */
 export async function check(vault: Vault, person: string, site: Site, box?: Box) {
-	const { signed, bytes, look } = await withPacket(vault, person, site, undefined, box);
+	const { signed, bytes, look } = await again(() => withPacket(vault, person, site, undefined, box));
 	// A site in trouble, or asking to slow down, has not said that the person is out.
 	const found = look.status >= 500 || look.status === 429 ? "failed" : signed;
 	record(vault, person, site.id, found);

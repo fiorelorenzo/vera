@@ -2,7 +2,7 @@
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkImage, IMAGE, openBox } from "./box";
+import { checkImage, IMAGE, openBox, room, starved } from "./box";
 import { signIn } from "./connect";
 import { daily } from "./daily";
 import { Hand } from "./hand";
@@ -384,6 +384,64 @@ const checks: Record<string, () => Promise<string>> = {
 		}
 		return "killed while opening, signing and checking, it says so and opens another site";
 	},
+	async "two apps of 700 MB are connected and checked, and what they hold at most"() {
+		const said: string[] = [];
+		for (const id of ["heavy", "heavier"]) {
+			const before = printed.length;
+			const got = await connect(id);
+			need(got.how === "packet" && got.signed === true, `${id}: ${got.how}, signed ${got.signed}`);
+			need((await check(vault, who, world.site(id))).signed === true, `${id}: the repeat check`);
+			const peaks = printed.slice(before).flatMap(l => l.match(/held at most (\d+) MB/)?.[1] ?? []).map(Number);
+			need(peaks.length && Math.max(...peaks) > 700 && !printed.slice(before).some(l => l.includes("trying again")), `${id}: ${peaks}, ${printed.slice(before)}`);
+			said.push(`${id}: ${vault.meta(who, id)!.parts}, at most ${Math.max(...peaks)} MB of 2 GB`);
+		}
+		return said.join("\n     ");
+	},
+	async "no room is said before the browser stands still"() {
+		const at = (reread: number, hit: number, held: number) => ({ killed: 0, hit, reread, held: held * 2 ** 20, peak: 0 });
+		// As the real one went: 9 GB read again in 37 seconds at a limit of 1 GB, about 300,000 pages in five.
+		need(starved(at(0, 10, 1023), at(300_000, 900, 1024), 1), "a starved browser is not seen");
+		need(!starved(at(0, 0, 500), at(300_000, 0, 600), 1), "one with room, reading its programs, is taken for starved");
+		need(!starved(at(1000, 5, 1020), at(3000, 40, 1022), 1), "one that brushes its limit is taken for starved");
+		const began = performance.now();
+		const why = await room.run(0.8, () => connect("heavy")).then(() => "connected", e => e.message);
+		const took = (performance.now() - began) / 1000;
+		need(why === "the page ran out of memory" && took < 60, `${why} after ${took.toFixed(0)} s`);
+		need(!running(vault), "the browser that had no room is still there");
+		return `with 0.8 GB an app of 700 MB is said to be out of memory after ${took.toFixed(0)} s, not left waiting`;
+	},
+	async "a page that dies says so at once, and one out of memory says that"() {
+		// A page that crashes for any reason: whoever waits on it is told, with no time limit running out.
+		const box = await openBox(vault, world.site("session").url);
+		try {
+			const page = await Page.open(box.cdp, await newSpace(box.cdp));
+			await page.go(world.site("session").url);
+			const waiting = page.run("new Promise(done => setTimeout(done, 30000))", 60_000).then(() => "answered", e => e.message);
+			const began = performance.now();
+			page.send("Page.crash").catch(() => {});
+			const why = await within(10_000, waiting);
+			need(why === "the page crashed" && performance.now() - began < 5000, `${why} after ${performance.now() - began} ms`);
+		} finally {
+			await box.close();
+		}
+		const page = await startPage("greedy", ["greedy"]);
+		try {
+			const took: number[] = [];
+			for (const gb of [2, 3]) {
+				const began = Date.now();
+				await page.ask("api/open", { site: "greedy" });
+				let said: any;
+				for (let i = 0; i < 900 && !(said = await page.state()).message; i++) await Bun.sleep(100);
+				need(said.message.startsWith("La pagina ha finito la memoria."), `with ${gb} GB it said: ${said.message}`);
+				took.push((Date.now() - began) / 1000);
+				await Bun.sleep(1000);
+				need(page.output().includes(`MB of ${gb} GB`), `not opened with ${gb} GB: ${page.output()}`);
+			}
+			return `a crash is said at once; a page with no end says it ran out of memory after ${took.map(t => t.toFixed(0)).join(" and ")} s, the second time with more room`;
+		} finally {
+			await page.stop();
+		}
+	},
 	async "a second page on the same vault does not take the place of the first"() {
 		const first = await startPage("twice", ["local"]);
 		try {
@@ -700,7 +758,7 @@ async function fromAPhone() {
 		await phone.until(`document.querySelector("#site-local")`);
 		await shot("list");
 		const list: string[] = await phone.run(`return [...document.querySelectorAll(".site")].map(e => e.textContent)`);
-		need(list[0]!.startsWith("Accedi") && list[0]!.includes("Archivio locale") && list[1]!.includes("(facoltativo)") && list[1]!.includes(embed.warning) && list.every(e => e.includes("Continua con Google")), `the list: ${list}`);
+		need(list[0]!.startsWith("Accedi") && list[0]!.includes("Archivio locale") && list[1]!.includes("(facoltativo)") && list[1]!.includes(embed.warning) && list.every(e => e.includes("Puoi entrare con Google")), `the list: ${list}`);
 		const start: string = await phone.run(`return document.querySelector("#list").innerText`);
 		need(start.includes("agenti compresi") && start.includes("posta e file") && start.includes("una volta al giorno da questo server"), `the start: ${start}`);
 		await press(`document.querySelector("#site-local button")`);

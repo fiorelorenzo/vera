@@ -142,11 +142,11 @@ function show(s) {
 	$("#doing").textContent = s.phase === "opening" ? `Apro ${names[s.site]}…` : "Chiudo il browser e cerco il più piccolo accesso che funziona. Può volerci un minuto.";
 	$("#name").textContent = names[s.site] ?? "";
 	$("#done").textContent = s.stayed ? "Sono dentro, controlla" : "Sono dentro";
-	for (const [at, text] of [[$("#message"), s.message], [$("#note"), s.phase === "signing" ? app.note || (s.elsewhere ? `Ora la pagina è su ${s.elsewhere}, non su ${names[s.site]}. Se entri da qui, viene conservato anche quell'account. Se non vuoi, premi «Annulla».` : s.message || HINT) : ""]]) at.hidden = !text, (at.textContent = text);
+	for (const [at, text] of [[$("#message"), s.message], [$("#note"), s.phase === "signing" ? app.note || (s.elsewhere ? `Ora la pagina è su ${s.elsewhere}, non su ${names[s.site]}. Quell'account viene conservato solo se a ${names[s.site]} serve per restare collegato.` : s.message || HINT) : ""]]) at.hidden = !text, (at.textContent = text);
 	$("#sites").replaceChildren(...s.sites.map(site => make("div", { className: "site", id: `site-${site.id}` },
 		...(done ? [] : [make("button", { textContent: site.kept?.connected ? "Accedi di nuovo" : "Accedi", onclick: () => ((app.note = ""), post("open", { site: site.id })) })]),
 		make("h2", { textContent: site.optional ? `${site.name} (facoltativo)` : site.name }),
-		...(done ? [] : [...(site.warning ? [make("p", { className: "warning", textContent: site.warning })] : []), make("p", { className: "warning", textContent: "Non usare «Continua con Google» o GitHub, a meno che anche quell'account possa essere conservato." })]),
+		...(done ? [] : [...(site.warning ? [make("p", { className: "warning", textContent: site.warning })] : []), make("p", { className: "warning", textContent: "Puoi entrare con Google o GitHub: quell'account viene conservato solo se al sito serve per restare collegato, e in quel caso lo vedi scritto qui." })]),
 		make("p", { className: "small", textContent: site.kept?.text ?? "Non collegato." }),
 		make("p", { className: "small", textContent: (site.kept?.checks ?? []).map(c => `${c.when}: ${c.in === "failed" ? "non controllato" : c.in === null ? "non si può dire" : c.in ? "dentro" : "fuori"}`).join(" · ") }),
 	)));
