@@ -282,11 +282,23 @@ impl Screen {
             .or_insert_with(|| {
                 let page: Page = Arc::default();
                 let mut messages = self.app.conversation(id);
+                let mut work = self.app.work(id);
                 let drawn = page.clone();
+                // One hand draws both, so that a screen never shows a turn over without its words: the device sends
+                // the messages of a change before its work, and they are two channels.
                 tokio::spawn(async move {
-                    while let Some(group) = messages.recv().await {
+                    loop {
+                        let (said, done) = tokio::select! {
+                            Some(group) = messages.recv() => (vec![group], None),
+                            Some(group) = work.recv() => {
+                                // What was sent before this is there by now.
+                                let before = std::iter::from_fn(|| messages.try_recv().ok()).collect();
+                                (before, Some(group))
+                            }
+                            else => break,
+                        };
                         let mut page = drawn.lock().unwrap();
-                        for change in group {
+                        for change in said.into_iter().flatten() {
                             match change {
                                 Change::From { from, messages } => {
                                     page.messages.truncate(from as usize);
@@ -299,14 +311,7 @@ impl Screen {
                                 Change::Unreadable => panic!("the conversation cannot be read"),
                             }
                         }
-                    }
-                });
-                let mut work = self.app.work(id);
-                let drawn = page.clone();
-                tokio::spawn(async move {
-                    while let Some(group) = work.recv().await {
-                        let mut page = drawn.lock().unwrap();
-                        for change in group {
+                        for change in done.into_iter().flatten() {
                             match change {
                                 WorkChange::From { from, work } => {
                                     page.work.truncate(from as usize);
