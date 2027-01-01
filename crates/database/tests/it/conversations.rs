@@ -3,9 +3,9 @@ use sqlx::{AssertSqlSafe, ConnectOptions};
 use vera_database::{Database, Error};
 use vera_domain::access::Limit;
 use vera_protocol::{
-    AccountId, AgentId, Author, Character, Colour, ConversationId, DeviceKind, Ending, Figure,
-    LONGEST_MESSAGE, LONGEST_TITLE, Look, MessageId, Piece, Reach, Refusal, Role, SpaceId, What,
-    Without,
+    AccountId, ActionId, AgentId, Author, Character, Colour, ConversationId, DeviceKind, Ending,
+    Figure, LONGEST_MESSAGE, LONGEST_TITLE, Look, MessageId, Mode, Piece, Reach, Refusal, Role,
+    SpaceId, What, Without,
 };
 
 struct Team {
@@ -520,6 +520,101 @@ async fn the_tables_refuse_what_the_program_forgets() {
             .map_err(Error::from);
         assert!(matches!(answer, Err(Error::Refused)), "{table}");
     }
+    t.end().await;
+}
+
+#[tokio::test]
+async fn yolo_does_not_come_back_by_itself() {
+    let t = Fresh::new().await;
+    let s = team(&t.db).await;
+    let look = Look {
+        colour: Colour::Coral,
+        figure: Figure::Character(Character::Pebble),
+    };
+    let agent =
+        t.db.add_agent(s.luca, "Elia", Some(&look), None)
+            .await
+            .unwrap();
+    let chat = ConversationId::new();
+    t.db.start_with(s.luca, chat, s.space, "Catalogo", Reach::Space, Some(agent))
+        .await
+        .unwrap();
+    // Read past the rules of the database, as its owner.
+    let read = async |query: &'static str| {
+        let mut direct = t.place.connect().await.unwrap();
+        sqlx::query_scalar::<_, String>(query)
+            .bind(chat.0)
+            .fetch_one(&mut direct)
+            .await
+            .unwrap()
+    };
+    let mode = async || read("select mode from conversation where id = $1").await;
+    let set = async |action, new, after| {
+        t.db.set_mode(s.luca, chat, action, new, after)
+            .await
+            .unwrap();
+    };
+    let yolo = ActionId::new();
+    set(yolo, Mode::Yolo, 0).await;
+    assert_eq!(mode().await, "yolo");
+    set(ActionId::new(), Mode::Ask, 0).await;
+    // Sent again because its answer was lost.
+    set(yolo, Mode::Yolo, 0).await;
+    assert_eq!(mode().await, "ask");
+    // Chosen on a device that had not seen the ask: it loosens nothing.
+    set(ActionId::new(), Mode::Auto, 1).await;
+    assert_eq!(mode().await, "ask");
+    let seen = read("select last::text from conversation where id = $1").await;
+    let seen: i64 = seen.parse().unwrap();
+    set(ActionId::new(), Mode::Yolo, seen).await;
+    assert_eq!(mode().await, "yolo");
+    t.end().await;
+}
+
+#[tokio::test]
+async fn a_conversation_shown_to_a_guest_leaves_yolo_and_says_so() {
+    let t = Fresh::new().await;
+    let s = team(&t.db).await;
+    let (guest, _) = t.db.open_account("Gino", "gino@example.com").await.unwrap();
+    t.db.join(s.space, guest, Role::Guest).await.unwrap();
+    let chat = talk(&t.db, s.luca, s.space, Reach::Private).await;
+    let look = Look {
+        colour: Colour::Coral,
+        figure: Figure::Character(Character::Pebble),
+    };
+    let agent =
+        t.db.add_agent(s.luca, "Elia", Some(&look), None)
+            .await
+            .unwrap();
+    let worked = ConversationId::new();
+    t.db.start_with(
+        s.luca,
+        worked,
+        s.space,
+        "Listino",
+        Reach::Private,
+        Some(agent),
+    )
+    .await
+    .unwrap();
+    t.db.set_mode(s.luca, worked, ActionId::new(), Mode::Yolo, 0)
+        .await
+        .unwrap();
+    // One that was never in yolo says nothing.
+    t.db.open_to(s.luca, chat, guest).await.unwrap();
+    t.db.open_to(s.luca, worked, guest).await.unwrap();
+    let said = async |id| {
+        let page = t.db.read(s.luca, id, 0).await.unwrap();
+        page.events
+            .into_iter()
+            .filter_map(|event| match event.what {
+                What::Mode { mode, .. } => Some(mode),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(said(worked).await, [Mode::Yolo, Mode::Auto]);
+    assert_eq!(said(chat).await, []);
     t.end().await;
 }
 

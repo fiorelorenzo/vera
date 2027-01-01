@@ -7,6 +7,7 @@ import type { Detail } from "./generated/Detail";
 import type { JobFolder } from "./generated/JobFolder";
 import type { Look } from "./generated/Look";
 import type { MessageId } from "./generated/MessageId";
+import type { Mode } from "./generated/Mode";
 import type { Reach } from "./generated/Reach";
 import type { Reply } from "./generated/Reply";
 import type { RequestId } from "./generated/RequestId";
@@ -32,13 +33,16 @@ export type { Did } from "./generated/Did";
 export type { Doing } from "./generated/Doing";
 export type { Figure } from "./generated/Figure";
 export type { FromDevice } from "./generated/FromDevice";
+export type { Grounds } from "./generated/Grounds";
 export type { HelperNow } from "./generated/HelperNow";
 export type { HelperState } from "./generated/HelperState";
 export type { How } from "./generated/How";
 export type { JobFolder } from "./generated/JobFolder";
 export type { Later } from "./generated/Later";
+export type { Leaving } from "./generated/Leaving";
 export type { Look } from "./generated/Look";
 export type { Missing } from "./generated/Missing";
+export type { Mode } from "./generated/Mode";
 export type { Notice } from "./generated/Notice";
 export type { Now } from "./generated/Now";
 export type { Paid } from "./generated/Paid";
@@ -148,6 +152,9 @@ export const answer = (conversation: ConversationId, request: RequestId, answers
 /** Leaves a question without an answer. */
 export const dismissQuestion = (conversation: ConversationId, request: RequestId) =>
 	invoke<void>("dismiss_question", { conversation, request });
+
+/** Changes how much the agent of a conversation does before it asks, from its next call. */
+export const setMode = (conversation: ConversationId, mode: Mode) => invoke<void>("set_mode", { conversation, mode });
 
 /** Stops one thing that runs behind. */
 export const stopRunning = (conversation: ConversationId, running: string) =>

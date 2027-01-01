@@ -11,8 +11,8 @@ use sha2::{Digest, Sha256};
 use ts_rs::TS;
 use uuid::Uuid;
 use vera_protocol::{
-    AccountId, AgentId, Ask, Author, ConversationId, Ending, Event, HelperState, How, Later,
-    MessageId, Notice, Paid, Piece, RequestId, Running, Usage, What, Where,
+    AccountId, AgentId, Ask, Author, ConversationId, Ending, Event, Grounds, HelperState, How,
+    Later, MessageId, Mode, Notice, Paid, Piece, RequestId, Running, Usage, What, Where,
 };
 
 /// The id of the chat of a person with an agent. Every device and the server work it out by themselves, so that two
@@ -101,6 +101,22 @@ pub enum Did {
         closed: Option<Closed>,
     },
     Stop {
+        by: AccountId,
+    },
+    /// In auto or yolo, one call was let through or asked about: shown when the person wants to see it.
+    Judged {
+        tool: String,
+        input: String,
+        asked: bool,
+        grounds: Grounds,
+        #[ts(type = "number")]
+        ms: u64,
+        model: Option<String>,
+        #[ts(type = "number")]
+        cost_micros: u64,
+    },
+    Mode {
+        mode: Mode,
         by: AccountId,
     },
     Turn {
@@ -388,6 +404,29 @@ impl Conversation {
             }),
             What::Behind { running } => self.behind = running,
             What::Stop { by } => self.did(None, event.n, at, Did::Stop { by }),
+            What::Judged {
+                tool,
+                input,
+                asked,
+                grounds,
+                ms,
+                model,
+                cost_micros,
+            } => self.did(
+                None,
+                event.n,
+                at,
+                Did::Judged {
+                    tool,
+                    input,
+                    asked,
+                    grounds,
+                    ms,
+                    model,
+                    cost_micros,
+                },
+            ),
+            What::Mode { mode, by } => self.did(None, event.n, at, Did::Mode { mode, by }),
             What::Turn {
                 ending,
                 error,
@@ -578,10 +617,10 @@ mod tests {
             step: None,
             call: "bash ls".into(),
             input: r#"{"command":"ls"}"#.into(),
-            for_session: false,
             reaches: Vec::new(),
             lasts: None,
             cut: None,
+            why: None,
         };
         happen(&mut talk, What::Asked { request, ask });
         assert_eq!(talk.work()[0].after, Some(message));

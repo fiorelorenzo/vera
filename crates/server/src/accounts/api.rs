@@ -20,7 +20,8 @@ use vera_domain::person;
 use vera_protocol::{
     Account, AccountId, Approve, Approved, AskJoin, AskedBack, ComputerId, DeviceSession, Exchange,
     Invite, InviteId, JoinAsking, JoinCode, JoinSecret, JoinStarted, Missing, NewSession,
-    OutsideAccount, Page, PendingInvite, Refusal, SessionId, SignedOut, SpaceId,
+    OutsideAccount, Page, PendingInvite, PermissionSettings, Permissions, Refusal, SessionId,
+    SignedOut, SpaceId,
 };
 
 /// Whoever holds the token of a session.
@@ -56,6 +57,27 @@ pub async fn exchange(
     let (_, token) = app.db.open_session(account, name, body.kind).await?;
     tell(&app, account, Happened::DeviceSignedIn(name.into()), false);
     Ok(Json(NewSession { token, account }))
+}
+
+/// What new conversations of the person take, and the models that can decide in auto.
+pub async fn permissions(
+    State(app): State<App>,
+    Signed(me): Signed,
+) -> Result<Json<PermissionSettings>, Fail> {
+    let defaults = app.db.permission_defaults(me.account).await?;
+    let models = crate::models::offered(&app, &me).await;
+    Ok(Json(PermissionSettings { defaults, models }))
+}
+
+pub async fn set_permissions(
+    State(app): State<App>,
+    Signed(me): Signed,
+    Json(defaults): Json<Permissions>,
+) -> Result<StatusCode, Fail> {
+    app.db
+        .set_permission_defaults(me.account, &defaults)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// The address the caller is seen at. A computer asks over each family of addresses it has: behind a router it cannot

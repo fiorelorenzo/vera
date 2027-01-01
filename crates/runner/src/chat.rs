@@ -12,8 +12,8 @@ use std::{
 use tokio::sync::mpsc;
 use vera_protocol::{AccountId, Ask, ConversationId};
 use vera_runner::{
-    Answer, Approval, Config, Decision, Ending, Engine, Event, HelperState, Job, Paid, Question,
-    Walls, Why, consent,
+    Answer, Approval, Config, Decision, Ending, Engine, Event, HelperState, Job, Mode, Paid,
+    Permissions, Question, Walls, Why, consent,
 };
 
 #[derive(clap::Args)]
@@ -53,6 +53,12 @@ pub struct Chat {
     /// What the agent does before it asks: `always`, `commands` or `never`.
     #[arg(long, default_value = "always", value_parser = approval)]
     approval: Approval,
+    /// `ask`, as `--approval` says; `auto`, which decides by itself; or `yolo`, which asks nothing.
+    #[arg(long, default_value = "ask", value_parser = mode)]
+    mode: Mode,
+    /// The model that decides in auto, `provider/model`: a small fast one of `--models` by default.
+    #[arg(long)]
+    judge: Option<String>,
     /// Goes on with a conversation started before.
     #[arg(long)]
     conversation: Option<uuid::Uuid>,
@@ -67,6 +73,15 @@ pub(crate) fn approval(value: &str) -> Result<Approval, String> {
         "commands" => Ok(Approval::Commands),
         "never" => Ok(Approval::Never),
         other => Err(format!("{other} is not always, commands or never")),
+    }
+}
+
+fn mode(value: &str) -> Result<Mode, String> {
+    match value {
+        "ask" => Ok(Mode::Ask),
+        "auto" => Ok(Mode::Auto),
+        "yolo" => Ok(Mode::Yolo),
+        other => Err(format!("{other} is not ask, auto or yolo")),
     }
 }
 
@@ -112,6 +127,11 @@ pub async fn run(omp: PathBuf, chat: Chat) -> anyhow::Result<()> {
         .conversation
         .map_or_else(ConversationId::new, ConversationId);
     println!("conversation {}", conversation.0);
+    let permissions = Permissions {
+        mode: chat.mode,
+        model: chat.judge,
+    };
+    engine.permit(conversation, permissions);
 
     // A thread of its own: a read of the terminal cannot be cancelled, and must not hold the program when it ends.
     let (typed, mut lines) = mpsc::channel(16);
@@ -143,15 +163,14 @@ pub async fn run(omp: PathBuf, chat: Chat) -> anyhow::Result<()> {
                         (":stop", _) => engine.stop(person, conversation).await.map(|waiting| {
                             waiting.iter().for_each(|text| println!("not read: {text}"));
                         }),
-                        (":yes" | ":always", _) if asked.refuse_only && asked.permission.is_some() => {
+                        (":yes", _) if asked.refuse_only && asked.permission.is_some() => {
                             println!("not all of it is shown: :no");
                             Ok(())
                         }
-                        (":yes" | ":always" | ":no", _) => match asked.permission.take() {
+                        (":yes" | ":no", _) => match asked.permission.take() {
                             Some(id) => {
                                 let decision = match line.as_str() {
                                     ":yes" => Decision::Allow,
-                                    ":always" => Decision::AllowForSession,
                                     _ => Decision::Deny,
                                 };
                                 engine.decide(person, conversation, &id, decision).await
@@ -265,7 +284,6 @@ fn permission(out: &mut impl Write, ask: Ask, asked: &mut Asked) -> std::io::Res
     let Ask::Permission {
         call,
         input,
-        for_session,
         reaches,
         lasts: None,
         cut,
@@ -284,7 +302,6 @@ fn permission(out: &mut impl Write, ask: Ask, asked: &mut Asked) -> std::io::Res
     }
     match cut {
         Some(_) => writeln!(out, "  part of it is not shown here: :no"),
-        None if for_session => writeln!(out, "  :yes, :always or :no"),
         None => writeln!(out, "  :yes or :no"),
     }
 }
@@ -316,13 +333,21 @@ fn describe(mut out: &mut impl Write, event: Event, asked: &mut Asked) -> std::i
             };
             writeln!(out, "· helper {}: {state}", helper.id)
         }
+        Event::Judged(judged) => {
+            let what = if judged.asked { "asks" } else { "allows" };
+            writeln!(
+                out,
+                "~ {what} {} {}: {:?} ({} ms)",
+                judged.tool, judged.input, judged.grounds, judged.ms
+            )
+        }
         Event::Permission(one) => {
             let input = one.step.as_ref().and_then(|step| asked.inputs.get(step));
             let ask = consent::call(
                 one.step.clone(),
                 &one.call,
                 input.map(String::as_str),
-                one.for_session,
+                one.why,
             );
             asked.permission = Some(one.id);
             permission(&mut out, ask, asked)
@@ -408,6 +433,8 @@ fn describe(mut out: &mut impl Write, event: Event, asked: &mut Asked) -> std::i
         }
         Event::Closed(Some(why)) => writeln!(out, "! omp ended: {why}"),
         Event::Heard(_)
+        // The engine's own.
+        | Event::Gate(_)
         | Event::Working
         | Event::Stepped { .. }
         | Event::Waiting { .. }
@@ -436,7 +463,7 @@ mod tests {
             id: "p".into(),
             step: Some("1".into()),
             call: hidden.into(),
-            for_session: false,
+            why: None,
         };
         for event in [
             Event::Text(hidden.into()),

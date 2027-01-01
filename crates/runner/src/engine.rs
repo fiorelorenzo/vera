@@ -2,9 +2,12 @@
 //! running: it is started by a message, closed once it has been idle for a while and reopened with its past. All that
 //! opens or closes a process of a conversation holds its one lock, so there are never two.
 
+mod gate;
+
 use crate::{
     journal::Journal,
     models::Held,
+    permission::Judge,
     wall::{Ground, Missing, Place, Walls, left_behind, private},
 };
 use serde::{Deserialize, Serialize};
@@ -31,7 +34,7 @@ use vera_omp::{
     Answer, Approval, Decision, Event, Note, Notice, Returned, Running, Saved, Session, Setup,
     Unchecked, Written,
 };
-use vera_protocol::{AccountId, ConversationId};
+use vera_protocol::{AccountId, ConversationId, Permissions};
 
 /// How often the connections of a job are told between the ends of its turns.
 const TALLY: Duration = Duration::from_secs(30);
@@ -121,6 +124,10 @@ struct Inner {
     /// The token of each conversation's models, in memory only: a job that holds the marker of one is answered with
     /// it.
     tokens: Mutex<HashMap<ConversationId, Held>>,
+    /// The mode of each conversation, see [`Engine::permit`].
+    permissions: Mutex<HashMap<ConversationId, Permissions>>,
+    /// Looks at the calls the rules do not know, in auto.
+    judge: Judge,
     /// Held while the engine runs.
     lock: Mutex<Option<File>>,
     closed: AtomicBool,
@@ -151,6 +158,8 @@ struct Conversation {
     journal: Mutex<Journal>,
     /// The number of the process whose events count for the journal: none while one is being replaced.
     current: AtomicU64,
+    /// What is decided of the calls of the agent.
+    gates: Mutex<gate::Gates>,
     /// What omp had saved when it was last read, and how the files stood then: reading the whole of a long
     /// conversation again is not done twice for the same.
     read: Mutex<Option<(Stamp, Arc<Saved>)>>,
@@ -186,6 +195,7 @@ impl Conversation {
             live: Arc::default(),
             journal: Mutex::new(journal),
             current: AtomicU64::new(0),
+            gates: Mutex::default(),
             read: Mutex::new(None),
             over: Mutex::new(None),
         })
@@ -282,6 +292,8 @@ impl Engine {
             happened,
             conversations: Mutex::new(found),
             tokens: Mutex::default(),
+            permissions: Mutex::default(),
+            judge: Judge::default(),
             lock: Mutex::new(Some(lock)),
             closed: AtomicBool::new(false),
             opened: AtomicU64::new(1),
@@ -352,6 +364,14 @@ impl Engine {
                 }
             });
         }
+    }
+
+    /// The mode of a conversation, and the model that decides in auto, from the next call of its agent, also in the
+    /// middle of a turn. Until told, every call is asked, as [`Mode::Ask`] does.
+    ///
+    /// [`Mode::Ask`]: vera_protocol::Mode::Ask
+    pub fn permit(&self, conversation: ConversationId, permissions: Permissions) {
+        locked(&self.0.permissions).insert(conversation, permissions);
     }
 
     /// The token the models of a conversation's job are asked with from now on, also by the process it runs already:
@@ -777,8 +797,10 @@ impl Engine {
             },
         };
         let saved = known(&conversation);
+        locked(&conversation.gates).forget();
         *locked(&conversation.over) = live.is_some().then(Instant::now);
         self.record(&conversation, |j| {
+            j.asking.clear();
             j.working = false;
             j.helpers.clear();
             j.lost = 0;
@@ -788,6 +810,7 @@ impl Engine {
             // A process that is there may write what it took in: none of it is forgotten yet. What it gave back is
             // held, which forgets it.
             j.drop_words(saved.as_deref().filter(|_| live.is_none()));
+            j.turned();
             if live.is_none() {
                 j.notes.clear();
             }
@@ -805,12 +828,21 @@ impl Engine {
         let Some(found) = self.find(person, conversation)? else {
             return Ok(());
         };
-        if let Some(live) = &*found.live.lock().await {
+        let session = {
+            let live = found.live.lock().await;
+            let Some(live) = &*live else {
+                return Ok(());
+            };
             live.touched.notify_one();
-            // What the proxy of its process asked, or omp.
-            if !live.place.decide(id, decision) {
-                live.session.decide(id, decision)?;
+            // What the proxy of its process asked.
+            if live.place.decide(id, decision) {
+                return Ok(());
             }
+            live.session.clone()
+        };
+        // Asked here, or by omp.
+        if !self.decide_gate(&found, &session, id, decision).await? {
+            session.decide(id, decision)?;
         }
         Ok(())
     }
@@ -822,7 +854,20 @@ impl Engine {
         id: &str,
         answers: Vec<Answer>,
     ) -> Result<(), Error> {
-        if let Some((_, session)) = self.live(person, conversation).await? {
+        if let Some((found, session)) = self.live(person, conversation).await? {
+            // The words the person typed in an answer are theirs too; an option they chose is the agent's words.
+            let typed: Vec<(String, &str)> = {
+                let gates = locked(&found.gates);
+                answers
+                    .iter()
+                    .filter_map(|a| Some((gates.question(id, &a.id), a.other.as_deref()?)))
+                    .collect()
+            };
+            if !typed.is_empty() {
+                self.record(&found, |j| {
+                    typed.iter().for_each(|(asked, text)| j.typed(asked, text));
+                })?;
+            }
             session.answer(id, answers)?;
         }
         Ok(())
@@ -1051,12 +1096,19 @@ impl Engine {
         let number = self.0.opened.fetch_add(1, Ordering::Relaxed);
         let touched = Arc::new(Notify::new());
         conversation.current.store(number, Ordering::SeqCst);
+        locked(&conversation.gates).new_shell();
+        locked(&conversation.gates).forget();
+        let gated = gate::Gated {
+            session: Arc::downgrade(&session),
+            place: place.clone(),
+            job: Arc::new(job.clone()),
+        };
         tokio::spawn(self.clone().forward(
             conversation.clone(),
             number,
             events,
             touched.clone(),
-            place.clone(),
+            gated,
         ));
         *live = Some(Live {
             session: session.clone(),
@@ -1083,32 +1135,67 @@ impl Engine {
         Ok((session, true))
     }
 
-    /// Passes on what a session says, keeps the journal, and lets the session go once it has been idle long enough.
+    /// Passes on what a session says, keeps the journal, decides the calls that wait to be decided, and lets the
+    /// session go once it has been idle long enough.
     async fn forward(
         self,
         conversation: Arc<Conversation>,
         number: u64,
         mut events: mpsc::Receiver<Event>,
         touched: Arc<Notify>,
-        place: Arc<Place>,
+        gated: gate::Gated,
     ) {
+        let place = gated.place.clone();
         // The journal is kept as events come, whether or not somebody reads them yet.
         let mut unread = VecDeque::new();
         let mut over = false;
         let mut halted = false;
+        // Decided apart, so that a slow look holds nothing else back.
+        let (decided, mut decisions) = mpsc::unbounded_channel();
         let mut asked = place.asked();
         // What passed is said while it passes too: a command left behind may go on, and the runner may be stopped.
         let mut tally = tokio::time::interval_at(Instant::now() + TALLY, TALLY);
         let mut rest_at = Instant::now() + self.0.config.idle;
         while !over || !unread.is_empty() {
             tokio::select! {
+                decision = decisions.recv(), if !over => {
+                    if let Some(decision) = decision {
+                        for event in self.rule(&conversation, &gated.session, decision) {
+                            if conversation.current.load(Ordering::SeqCst) == number
+                                && let Err(error) = self.keep(&conversation, &event)
+                            {
+                                unread.push_back(failed(Error::Data(error).to_string()));
+                            }
+                            unread.push_back(event);
+                        }
+                    }
+                }
                 event = events.recv(), if !over && unread.len() < WAITING => match event {
+                    Some(Event::Gate(gate)) => {
+                        if conversation.current.load(Ordering::SeqCst) == number {
+                            self.weigh(&conversation, &gated, gate, decided.clone());
+                        }
+                    }
+                    Some(Event::Permission(asked)) if self.approves(&conversation, &place, &asked) => {
+                        if let Some(session) = gated.session.upgrade()
+                            && let Err(error) = session.decide(&asked.id, Decision::Allow)
+                        {
+                            unread.push_back(failed(Error::Omp(error).to_string()));
+                        }
+                    }
+                    // Told already, before the person was asked about it.
+                    Some(Event::Step(step)) if locked(&conversation.gates).told(&step.id) => {}
                     Some(event) => {
                         rest_at = Instant::now() + self.0.config.idle;
                         if conversation.current.load(Ordering::SeqCst) == number
                             && let Err(error) = self.keep(&conversation, &event)
                         {
                             unread.push_back(failed(Error::Data(error).to_string()));
+                        }
+                        match &event {
+                            Event::Settled(_) => locked(&conversation.gates).forget(),
+                            Event::Withdrawn(id) => locked(&conversation.gates).withdrawn(id),
+                            _ => {}
                         }
                         // After each command and each write, what appeared of git is taken out of sight.
                         let mut lost = Vec::new();
@@ -1152,6 +1239,7 @@ impl Engine {
                 },
                 Some(event) = async { asked.as_mut()?.recv().await }, if !over && unread.len() < WAITING => {
                     rest_at = Instant::now() + self.0.config.idle;
+                    let event = self.near(&conversation, &place, event);
                     if conversation.current.load(Ordering::SeqCst) == number
                         && let Err(error) = self.keep(&conversation, &event)
                     {
@@ -1197,6 +1285,9 @@ impl Engine {
     fn keep(&self, conversation: &Conversation, event: &Event) -> io::Result<()> {
         // A process that is being closed says its turn is over: for the journal it was cut off.
         let closing = self.0.closed.load(Ordering::SeqCst);
+        if let Event::Question(question) = event {
+            locked(&conversation.gates).asks(question);
+        }
         match event {
             Event::Settled(_) if !closing => *locked(&conversation.over) = Some(Instant::now()),
             Event::Closed(_) => *locked(&conversation.over) = None,
@@ -1214,6 +1305,8 @@ impl Engine {
             Event::Permission(_) | Event::Question(_) | Event::Outside(_) => j.waiting = true,
             Event::Stepped { .. } if !closing => j.waiting = false,
             Event::Settled(_) if !closing => {
+                j.turned();
+                j.asking.clear();
                 j.working = false;
                 j.helpers.clear();
                 j.lost = 0;
@@ -1310,6 +1403,7 @@ impl Engine {
         let cleared = self.record(&conversation, |j| {
             j.working = false;
             j.drop_words(saved.as_deref());
+            j.turned();
             j.notes.clear();
             j.helpers.clear();
             j.lost = 0;

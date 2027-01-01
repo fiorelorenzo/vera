@@ -29,6 +29,12 @@
 	font-weight: var(--weight-strong);
 	color: var(--muted);
 }
+/* A job that goes on without asking is told apart from the list. What is pressed on it opens the row under it. */
+.yolo {
+	display: grid;
+	color: var(--yolo);
+	pointer-events: none;
+}
 .refused {
 	display: grid;
 	gap: var(--space-2);

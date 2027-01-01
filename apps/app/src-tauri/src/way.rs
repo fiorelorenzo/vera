@@ -4,7 +4,10 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
 use vera_device::{Access, Failure, Standing, Todo};
-use vera_protocol::{Account, Approved, ComputerId, DeviceSession, JoinAsking, SessionId};
+use vera_protocol::{
+    Account, Approved, ComputerId, DeviceSession, JoinAsking, PermissionSettings, Permissions,
+    SessionId,
+};
 
 use crate::door::Door;
 
@@ -79,6 +82,16 @@ pub async fn account(door: State<'_, Door>) -> Result<Account, Failure> {
 #[tauri::command]
 pub async fn devices(door: State<'_, Door>) -> Result<Vec<DeviceSession>, Failure> {
     door.gate.devices().await
+}
+
+#[tauri::command]
+pub async fn permissions(door: State<'_, Door>) -> Result<PermissionSettings, Failure> {
+    door.gate.permissions().await
+}
+
+#[tauri::command]
+pub async fn set_permissions(door: State<'_, Door>, defaults: Permissions) -> Result<(), Failure> {
+    door.gate.set_permissions(&defaults).await
 }
 
 #[tauri::command]

@@ -4,7 +4,7 @@ use tauri::State;
 use tauri::ipc::Channel;
 use vera_device::{Detail, Problem, Team, WorkChange};
 use vera_protocol::{
-    AgentId, ConversationId, Decision, JobFolder, MessageId, Reach, Reply, RequestId, SpaceId,
+    AgentId, ConversationId, Decision, JobFolder, MessageId, Mode, Reach, Reply, RequestId, SpaceId,
 };
 
 use crate::door::{Door, forward};
@@ -132,6 +132,16 @@ pub async fn dismiss_question(
         .await?
         .dismiss_question(conversation, request)
         .await;
+    done.map_err(|error| Problem::from(&error))
+}
+
+#[tauri::command]
+pub async fn set_mode(
+    door: State<'_, Door>,
+    conversation: ConversationId,
+    mode: Mode,
+) -> Result<(), Problem> {
+    let done = door.device().await?.set_mode(conversation, mode).await;
     done.map_err(|error| Problem::from(&error))
 }
 

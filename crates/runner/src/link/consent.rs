@@ -5,7 +5,7 @@
 use super::conversation::{sha256, shortened, visible};
 use crate::wall::NETWORK;
 use vera_protocol::runner::Report;
-use vera_protocol::{Ask, Lasts, Notice, Progress, What};
+use vera_protocol::{Ask, Grounds, Lasts, Notice, Progress, What};
 
 /// A text as it may be put on a screen: nothing in it hides, moves the cursor or changes the order it is read in.
 pub fn plain(text: &str) -> String {
@@ -60,7 +60,7 @@ impl Shown<Vec<String>> {
 
 /// A yes or a no to a call of a tool. What is allowed is its `input`, which the step holds whole and can be opened:
 /// omp's `title` may leave out anything. A call that was never seen has none, and can only be refused.
-pub fn call(step: Option<String>, title: &str, input: Option<&str>, for_session: bool) -> Ask {
+pub fn call(step: Option<String>, title: &str, input: Option<&str>, why: Option<Grounds>) -> Ask {
     let input = input.map(Shown::text);
     let cut = match &input {
         Some(input) if input.complete() => None,
@@ -71,10 +71,10 @@ pub fn call(step: Option<String>, title: &str, input: Option<&str>, for_session:
         step,
         call: Shown::text(title).shown,
         input: input.map(|input| input.shown).unwrap_or_default(),
-        for_session,
         reaches: Vec::new(),
         lasts: None,
         cut,
+        why,
     }
 }
 
@@ -89,10 +89,10 @@ pub fn outside(tool: &str, reaches: &[String], shared: bool) -> Ask {
         step: None,
         call: tool.shown,
         input: String::new(),
-        for_session: false,
         reaches: reaches.shown,
         lasts,
         cut,
+        why: None,
     }
 }
 
@@ -265,7 +265,7 @@ mod tests {
                 );
             }
             for one in list {
-                let Ask::Permission { input, cut, .. } = call(None, "t", Some(one), false) else {
+                let Ask::Permission { input, cut, .. } = call(None, "t", Some(one), None) else {
                     unreachable!()
                 };
                 assert!(!hidden(&input), "seed {seed}");
@@ -394,33 +394,33 @@ mod tests {
             add(
                 name,
                 tool,
-                call(Some("s1".into()), tool, Some(&input.to_string()), true),
+                call(Some("s1".into()), tool, Some(&input.to_string()), None),
                 None,
             );
         }
         add(
             "an input that is not JSON",
             "x",
-            call(Some("s1".into()), "x", Some("non è JSON {"), false),
+            call(Some("s1".into()), "x", Some("non è JSON {"), None),
             None,
         );
         add(
             "an empty input",
             "x",
-            call(Some("s1".into()), "x", Some(""), false),
+            call(Some("s1".into()), "x", Some(""), None),
             None,
         );
         let cut = json!({ "command": long }).to_string();
         add(
             "a call that is cut",
             "bash",
-            call(Some("s1".into()), "bash", Some(&cut), true),
+            call(Some("s1".into()), "bash", Some(&cut), None),
             Some(visible(&cut)),
         );
         add(
             "a call that was never seen",
             "bash",
-            call(None, "bash", None, false),
+            call(None, "bash", None, None),
             None,
         );
         let one = vec!["/home/luca/clienti.csv".to_owned()];

@@ -8,10 +8,10 @@
 	left: 0;
 	z-index: 5;
 	display: grid;
-	/* As wide as what it says, not as its button, up to a line that is still read. */
+	/* As wide as its longest line, up to the screen less its margins: the button it hangs from is narrow. */
 	width: max-content;
 	min-width: var(--menu);
-	max-width: min(calc(100vw - var(--space-8)), var(--measure));
+	max-width: calc(100vw - var(--space-8));
 	border-radius: var(--radius-bubble);
 	background: var(--surface);
 	box-shadow: var(--lift);
@@ -48,7 +48,8 @@
 .list button[aria-checked="true"] {
 	background: var(--hover);
 }
-.list button > span {
+/* The words alone take the room: a drawing before them keeps its own width. */
+.list .text {
 	flex: 1;
 	min-width: 0;
 	overflow-wrap: anywhere;

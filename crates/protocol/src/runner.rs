@@ -9,7 +9,7 @@
 
 use crate::{
     AccountId, ActionId, AgentId, Ask, ComputerId, ConversationId, Decision, Ending, Machine,
-    MessageId, Missing, Piece, Progress, Refusal, Reply, RequestId, Update, What,
+    MessageId, Missing, Permissions, Piece, Progress, Refusal, Reply, RequestId, Update, What,
 };
 use serde::{Deserialize, Serialize};
 
@@ -96,6 +96,12 @@ pub enum ToRunner {
     },
     /// A conversation given to this computer now.
     Give { hold: Hold },
+    /// The mode of a conversation the computer holds, or the model that decides in it, changed.
+    Permissions {
+        conversation: ConversationId,
+        lease: i64,
+        permissions: Permissions,
+    },
     /// The accounts of a conversation the computer holds changed: which providers answer it, with which model, or a
     /// token where it had none.
     Models {
@@ -145,8 +151,11 @@ pub struct Hold {
     /// its usual folder then.
     #[serde(default)]
     pub folder: Option<String>,
-    /// Others of the space see the conversation and may write in it: every change asks the person first.
+    /// Others of the space see the conversation and may write in it: in [`crate::Mode::Ask`] every change asks the
+    /// person first.
     pub shared: bool,
+    #[serde(default)]
+    pub permissions: Permissions,
     /// A stop waits for this computer, with the `reported` of its [`Order::Stop`]. It comes before anything that was
     /// left is taken up again.
     pub stop: Option<i64>,

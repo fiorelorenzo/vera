@@ -11,7 +11,9 @@ use std::{
 };
 use vera_device::{Change, Config, Device, Key, Listing, Team, WorkChange, WorkState};
 use vera_domain::conversation::{Did, Message, Work};
-use vera_protocol::{AccountId, AgentId, Character, Colour, ConversationId, Figure, Look, Reach};
+use vera_protocol::{
+    AccountId, AgentId, Character, Colour, ConversationId, Figure, Look, Mode, Permissions, Reach,
+};
 
 /// Long enough for a busy machine and omp starting several times; a test that waits it out has failed.
 pub const PATIENCE: Duration = Duration::from_secs(60);
@@ -408,9 +410,15 @@ impl Line {
     }
 }
 
-/// A person with an agent of their own.
+/// A person with an agent of their own, who wants to be asked: these tests answer cards. What auto and yolo do is
+/// tried with the engine.
 pub async fn with_agent(t: &Fresh, name: &str) -> (AccountId, String, AgentId) {
     let (account, token) = kit::person(t, name).await;
+    let ask = Permissions {
+        mode: Mode::Ask,
+        model: None,
+    };
+    t.db.set_permission_defaults(account, &ask).await.unwrap();
     let look = Look {
         colour: Colour::Coral,
         figure: Figure::Character(Character::Pebble),

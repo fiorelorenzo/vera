@@ -18,8 +18,8 @@ use std::time::Duration;
 use vera_domain::access::Action;
 use vera_protocol::{
     AccountId, ActionId, AgentId, Author, ComputerId, ConversationId, Ending, HelperState, How,
-    LONGEST_MESSAGE, Machine, MessageId, Missing, Notice, Piece, Progress, Refusal, RequestId,
-    What,
+    LONGEST_MESSAGE, Machine, MessageId, Missing, Notice, Permissions, Piece, Progress, Refusal,
+    RequestId, What,
     runner::{Hold, LONGEST_SHORT, LONGEST_WHOLE, Order, Part, Report},
 };
 
@@ -166,13 +166,24 @@ impl Database {
         conversation: Option<ConversationId>,
     ) -> Result<Vec<Hold>> {
         let mut tx = self.seen_by(runner.account).await?;
-        type Row = (Uuid, i64, i64, Uuid, bool, Option<String>, Option<String>);
+        type Row = (
+            Uuid,
+            i64,
+            i64,
+            Uuid,
+            bool,
+            Option<String>,
+            String,
+            Option<String>,
+            Option<String>,
+        );
         let rows: Vec<Row> = sqlx::query_as(
             "select c.id, c.lease, c.reported, c.agent_id,
                     c.reach = 'space' and s.kind = 'team',
                     (select k.what from command k
                      where k.conversation_id = c.id and not k.done and k.what like '{\"do\":\"stop\"%'
                      order by k.seq desc limit 1),
+                    c.mode, (select model from permission_default where account_id = me()),
                     (select f.path from job_folder f where f.conversation_id = c.id)
              from conversation c join space s on s.id = c.space_id
              where c.computer_id = $1 and c.author_id = me() and c.agent_id is not null
@@ -184,22 +195,28 @@ impl Database {
         .fetch_all(&mut *tx)
         .await?;
         rows.into_iter()
-            .map(|(id, lease, reported, agent, shared, stop, folder)| {
-                let stop = match stop.map(|what| parsed(&what)).transpose()? {
-                    Some(Order::Stop { reported }) => Some(reported),
-                    _ => None,
-                };
-                Ok(Hold {
-                    conversation: ConversationId(id),
-                    lease,
-                    reported,
-                    agent: AgentId(agent),
-                    folder,
-                    shared,
-                    stop,
-                    models: None,
-                })
-            })
+            .map(
+                |(id, lease, reported, agent, shared, stop, mode, model, folder)| {
+                    let stop = match stop.map(|what| parsed(&what)).transpose()? {
+                        Some(Order::Stop { reported }) => Some(reported),
+                        _ => None,
+                    };
+                    Ok(Hold {
+                        conversation: ConversationId(id),
+                        lease,
+                        reported,
+                        agent: AgentId(agent),
+                        folder,
+                        shared,
+                        permissions: Permissions {
+                            mode: crate::permissions::mode(&mode)?,
+                            model,
+                        },
+                        stop,
+                        models: None,
+                    })
+                },
+            )
             .collect()
     }
 
@@ -518,8 +535,8 @@ async fn apply(
                 _ => (None, None),
             };
             let added = sqlx::query(
-                "insert into request (id, conversation_id, question, step, hash, once)
-                 values ($1, $2, $3, $4, $5, $6)
+                "insert into request (id, conversation_id, question, step, hash)
+                 values ($1, $2, $3, $4, $5)
                  on conflict (id) do nothing",
             )
             .bind(request.0)
@@ -527,13 +544,6 @@ async fn apply(
             .bind(question)
             .bind(step)
             .bind(hash)
-            .bind(matches!(
-                ask,
-                vera_protocol::Ask::Permission {
-                    for_session: false,
-                    ..
-                }
-            ))
             .execute(&mut *tx)
             .await?;
             if added.rows_affected() == 1 {
