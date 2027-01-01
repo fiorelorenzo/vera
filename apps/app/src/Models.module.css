@@ -259,3 +259,13 @@
 	font: var(--text-caption);
 	color: var(--muted);
 }
+
+/* A provider's own drawing, in the colour of the text so that it reads in both themes. */
+.mark i {
+	width: 60%;
+	aspect-ratio: 1;
+	background: currentColor;
+	mask-position: center;
+	mask-repeat: no-repeat;
+	mask-size: contain;
+}

@@ -39,6 +39,7 @@ import {
 } from "@vera/ui";
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { failureOf, failures } from "./failures";
+import { logoOf } from "./logos";
 import look from "./Models.module.css";
 import { SettingNote, SignIn } from "./SignIns";
 
@@ -252,18 +253,16 @@ export function Models({ spaces, team }: { spaces: readonly Space[]; team?: Spac
 	const latest = useRef(0);
 	const load = useCallback(() => {
 		const asked = ++latest.current;
-		Promise.all([modelProviders(), modelAccounts(), teamPlans()]).then(
-			([providers, accounts, plans]) => {
-				if (asked !== latest.current) return;
-				setProviders(providers);
-				setAccounts(accounts);
-				setPlans(plans);
-				setFailed(undefined);
-			},
-			(error) => {
-				if (asked === latest.current) setFailed(failureOf(error));
-			},
-		);
+		// Each on its own: the list of providers needs the account service, and what is connected, removing it and
+		// taking a yes back do not.
+		Promise.allSettled([modelProviders(), modelAccounts(), teamPlans()]).then(([providers, accounts, plans]) => {
+			if (asked !== latest.current) return;
+			if (providers.status === "fulfilled") setProviders(providers.value);
+			if (accounts.status === "fulfilled") setAccounts(accounts.value);
+			if (plans.status === "fulfilled") setPlans(plans.value);
+			const refused = [accounts, plans, providers].find((answer) => answer.status === "rejected");
+			setFailed(refused && failureOf(refused.reason));
+		});
 	}, []);
 	// Again on coming back to the window, and once there is a line: a sign-in goes on in the browser.
 	useEffect(() => {
@@ -348,7 +347,7 @@ export function Models({ spaces, team }: { spaces: readonly Space[]; team?: Spac
 	};
 
 	// Sent here for one team's yes: it is brought into view and takes the keyboard, once it is drawn.
-	const drawn = !!accounts && !!providers;
+	const drawn = !!accounts;
 	useEffect(() => {
 		if (!drawn || !team) return;
 		const asked = document.querySelector<HTMLInputElement>(`[data-team="${team}"] input`);
@@ -393,7 +392,7 @@ export function Models({ spaces, team }: { spaces: readonly Space[]; team?: Spac
 				</Notice>
 			)}
 			{!accounts && !failed && <p className={look.quiet}>{say.loading}</p>}
-			{accounts && providers && (
+			{accounts && (
 				<>
 					<section aria-labelledby="accounts">
 						<h3 id="accounts">{say.accounts}</h3>
@@ -416,48 +415,50 @@ export function Models({ spaces, team }: { spaces: readonly Space[]; team?: Spac
 							</div>
 						)}
 					</section>
-					<section aria-labelledby="connect">
-						<h3 id="connect">{say.connect}</h3>
-						{problem?.where === "connect" && <Notice tone="warning">{said[problem.why]}</Notice>}
-						{starting === "connect" && <p role="status">{say.starting}</p>}
-						<div className={look.tiles}>
-							{FIRST.map((first) => {
-								const provider = providers.find((p) => p.provider === first.provider);
-								const ways = provider?.ways.filter((w) => !w.off) ?? [];
-								return (
-									provider && (
-										<button
-											key={first.provider}
-											type="button"
-											disabled={!ways.length}
-											onClick={() => choose(provider, ways, null)}
-										>
-											<Mark name={first.name} />
-											{first.name}
-											{!ways.length && <small>{say.offShort}</small>}
-										</button>
-									)
-								);
-							})}
-							<button
-								type="button"
-								aria-expanded={chooser === "all"}
-								onClick={() => setChooser(chooser === "all" ? undefined : "all")}
-							>
-								<Icon name="plus" />
-								{say.other}
-							</button>
-							<button
-								type="button"
-								aria-expanded={chooser === "key"}
-								onClick={() => setChooser(chooser === "key" ? undefined : "key")}
-							>
-								<Icon name="key" />
-								{say.apiKey}
-							</button>
-						</div>
-						{chooser && <Chooser key={chooser} providers={providers} keys={chooser === "key"} onPick={choose} />}
-					</section>
+					{providers && (
+						<section aria-labelledby="connect">
+							<h3 id="connect">{say.connect}</h3>
+							{problem?.where === "connect" && <Notice tone="warning">{said[problem.why]}</Notice>}
+							{starting === "connect" && <p role="status">{say.starting}</p>}
+							<div className={look.tiles}>
+								{FIRST.map((first) => {
+									const provider = providers.find((p) => p.provider === first.provider);
+									const ways = provider?.ways.filter((w) => !w.off) ?? [];
+									return (
+										provider && (
+											<button
+												key={first.provider}
+												type="button"
+												disabled={!ways.length}
+												onClick={() => choose(provider, ways, null)}
+											>
+												<Mark provider={first.provider} name={first.name} />
+												{first.name}
+												{!ways.length && <small>{say.offShort}</small>}
+											</button>
+										)
+									);
+								})}
+								<button
+									type="button"
+									aria-expanded={chooser === "all"}
+									onClick={() => setChooser(chooser === "all" ? undefined : "all")}
+								>
+									<Icon name="plus" />
+									{say.other}
+								</button>
+								<button
+									type="button"
+									aria-expanded={chooser === "key"}
+									onClick={() => setChooser(chooser === "key" ? undefined : "key")}
+								>
+									<Icon name="key" />
+									{say.apiKey}
+								</button>
+							</div>
+							{chooser && <Chooser key={chooser} providers={providers} keys={chooser === "key"} onPick={choose} />}
+						</section>
+					)}
 					{teams.length > 0 && (
 						<section aria-labelledby="teams">
 							<h3 id="teams">{say.teams}</h3>
@@ -546,10 +547,11 @@ export function Models({ spaces, team }: { spaces: readonly Space[]; team?: Spac
 }
 
 /** The first letters of a provider, where a logo would be. */
-function Mark({ name }: { name: string }) {
+function Mark({ provider, name }: { provider: string; name: string }) {
+	const logo = logoOf(provider);
 	return (
 		<span className={look.mark} aria-hidden="true">
-			{name.slice(0, 2)}
+			{logo ? <i style={{ maskImage: `url("${logo}")`, WebkitMaskImage: `url("${logo}")` }} /> : name.slice(0, 2)}
 		</span>
 	);
 }
@@ -596,7 +598,7 @@ function Account({
 	return (
 		<article className={look.account} aria-labelledby={heading} data-state={account.state}>
 			<header>
-				<Mark name={name} />
+				<Mark provider={account.provider} name={name} />
 				<span>
 					<h4 id={heading}>{account.label ?? name}</h4>
 					<small>{detail}</small>

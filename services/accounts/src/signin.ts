@@ -15,7 +15,7 @@ import { getProviderDefinition } from "@oh-my-pi/pi-ai/registry/registry";
 import { authPolicyFor } from "@oh-my-pi/pi-catalog/compat/auth";
 import { setLogForwarder } from "@oh-my-pi/pi-utils/logger";
 import { keyOnly } from "./providers";
-import { short } from "./secrets";
+import { hide, short } from "./secrets";
 
 export type Question = { message: string; placeholder?: string | undefined; allowEmpty?: boolean | undefined };
 export type Said =
@@ -50,6 +50,8 @@ export async function signIn(way: string): Promise<void> {
 	setLogForwarder({ emit: () => {}, flush: () => {} });
 	const say = (message: Said) => process.stdout.write(`${JSON.stringify(message)}\n`);
 	const waiting: { answer?: (value: string) => void; paste?: (value: string) => void } = {};
+	/** What the person typed, and the code inside a pasted address: a provider's words of error may quote it. */
+	const typed: string[] = [];
 	void (async () => {
 		let rest = "";
 		for await (const chunk of Bun.stdin.stream().pipeThrough(new TextDecoderStream())) {
@@ -57,6 +59,10 @@ export async function signIn(way: string): Promise<void> {
 			rest = lines.pop()!;
 			for (const line of lines) {
 				const message = JSON.parse(line) as { answer: string } | { paste: string };
+				const given = "answer" in message ? message.answer : message.paste;
+				const inside = "paste" in message ? parseCallbackInput(given).code : undefined;
+				// A digit that picks from a list is no secret, and hiding it would mangle the sentence.
+				typed.push(...[given.trim(), inside ?? ""].filter((value) => value.length >= 6));
 				if ("answer" in message) waiting.answer?.(message.answer);
 				else waiting.paste?.(message.paste);
 			}
@@ -135,7 +141,9 @@ export async function signIn(way: string): Promise<void> {
 			},
 		});
 	} catch (error) {
-		say({ failed: short(error) });
+		// Before it is cut short, which could leave half of one standing.
+		const words = error instanceof Error ? error.message : String(error);
+		say({ failed: short(hide(words, typed)) });
 	}
 	process.exit(0);
 }
