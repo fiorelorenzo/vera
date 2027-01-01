@@ -857,16 +857,6 @@ mod tests {
         assert_eq!(again, first);
         let account = t.db.provider_account(sara, first).await.unwrap().unwrap();
         assert_eq!((account.version, account.lost), (2, None));
-        // Its name is the person's, and connecting it again keeps it.
-        t.db.name_provider_account(sara, first, Some("Studio Nord"))
-            .await
-            .unwrap();
-        t.db.connect_provider(&keys, sara, connect("sara@example.com"), b"four")
-            .await
-            .unwrap();
-        let account = t.db.provider_account(sara, first).await.unwrap().unwrap();
-        assert_eq!(account.label.as_deref(), Some("Studio Nord"));
-
         let lease = Duration::from_secs(60);
         assert!(t.db.claim_renewal(sara, first, 2, lease).await.unwrap());
         assert!(!t.db.claim_renewal(sara, first, 2, lease).await.unwrap());
@@ -890,6 +880,15 @@ mod tests {
                 .await
                 .unwrap();
         assert_eq!(kept.expose(), b"four");
+        // Its name is the person's, and connecting it again keeps it.
+        t.db.name_provider_account(sara, first, Some("Studio Nord"))
+            .await
+            .unwrap();
+        t.db.connect_provider(&keys, sara, connect("sara@example.com"), b"five")
+            .await
+            .unwrap();
+        let account = t.db.provider_account(sara, first).await.unwrap().unwrap();
+        assert_eq!(account.label.as_deref(), Some("Studio Nord"));
         t.end().await;
     }
 

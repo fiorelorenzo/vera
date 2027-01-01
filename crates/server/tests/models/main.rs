@@ -545,7 +545,7 @@ async fn a_plan_says_what_it_has_left_and_when_its_limit_is_reached() {
     assert_eq!(status, 200, "{usage}");
     let window = &usage["limits"][0];
     assert_eq!(window["used"], 0.42, "{usage}");
-    assert!(window["resets_at"].as_i64().unwrap() > 0, "{usage}");
+    assert!(window["resets_at"].as_f64().unwrap() > 0.0, "{usage}");
 
     let model = world.model(&sara, &account, "haiku").await;
     let token = world.token(&sara).await["token"]
