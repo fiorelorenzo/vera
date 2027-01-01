@@ -67,7 +67,8 @@ export function useThisComputer(computers: readonly Computer[]) {
 	);
 	const [now, setNow] = useState<Connecting>();
 	const stop = useRef<() => void>(undefined);
-	const known = computers.map((computer) => computer.id).join();
+	// Which computers there are, which are on and how many folders each shares: a change of any asks this one again.
+	const known = computers.map((c) => `${c.id} ${c.on} ${c.machine?.folders.length ?? 0}`).join();
 	// biome-ignore lint/correctness/useExhaustiveDependencies: asked again when the person's computers change
 	useEffect(() => {
 		// A device that runs no agents, as a phone, has no such command.

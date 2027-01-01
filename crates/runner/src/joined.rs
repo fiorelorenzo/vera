@@ -543,21 +543,21 @@ pub fn folders(
         Ok(Exit::Failed)
     };
     match change {
+        // The app asks where jobs may work, at each look: nothing walks the folders they only read.
+        None if app => {
+            let here = LocalComputer {
+                id: data.id(),
+                folders: computer::shared(&record, &[]),
+            };
+            println!("{}", serde_json::to_string(&here)?);
+            return Ok(Exit::Done);
+        }
         None => {
-            let folders = computer::shared(&record, &held(&record, &data)?);
-            if app {
-                let here = LocalComputer {
-                    id: data.id(),
-                    folders,
-                };
-                println!("{}", serde_json::to_string(&here)?);
-            } else {
-                for folder in folders {
-                    println!(
-                        "{}",
-                        say.folder(&folder.path, folder.work, folder.missing, folder.not_shared,)
-                    );
-                }
+            for folder in computer::shared(&record, &held(&record, &data)?) {
+                println!(
+                    "{}",
+                    say.folder(&folder.path, folder.work, folder.missing, folder.not_shared,)
+                );
             }
             return Ok(Exit::Done);
         }
