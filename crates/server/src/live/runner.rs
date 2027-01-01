@@ -510,7 +510,7 @@ impl Link {
             let now = Instant::now();
             let lasts = models.job_lasts;
             if !plan.providers.is_empty() {
-                let (token, held) = match alive {
+                let given = match alive {
                     Some((token, id, until)) => {
                         // Half its time gone, or other providers to name.
                         let stale = until < now + lasts / 2
@@ -521,24 +521,32 @@ impl Link {
                             keep.push(id);
                             named.clone_from(&plan.providers);
                         }
-                        (token, (id, if stale { now + lasts } else { until }))
+                        Some((token, (id, if stale { now + lasts } else { until })))
                     }
-                    None => {
-                        let (id, token) = turn!(
-                            self,
-                            self.db.give_job_token(
-                                person,
-                                computer,
-                                conversation,
-                                &plan.providers,
-                                lasts
-                            )
-                        )?;
-                        (token.expose().to_owned(), (id, now + lasts))
-                    }
+                    None => turn!(
+                        self,
+                        self.db.give_job_token(
+                            person,
+                            computer,
+                            conversation,
+                            hold.lease,
+                            &plan.providers,
+                            lasts
+                        )
+                    )?
+                    .map(|(id, token)| (token.expose().to_owned(), (id, now + lasts))),
                 };
-                job.given.token = Some(token);
-                job.token = Some(held);
+                match given {
+                    Some((token, held)) => {
+                        job.given.token = Some(token);
+                        job.token = Some(held);
+                    }
+                    // The right went since this look read it: words wait, and the next look says why.
+                    None => {
+                        plan.providers.clear();
+                        plan.model = None;
+                    }
+                }
             }
             if job.token.is_none() {
                 back.push(conversation);

@@ -16,19 +16,20 @@ impl Database {
         if !standing(&mut tx, conversation).await?.may(Action::Open) {
             return Err(Error::No(Refusal::NotAllowed));
         }
-        let role: Option<String> = sqlx::query_scalar(
-            "select m.role from conversation c join membership m on m.space_id = c.space_id
+        let found: Option<(String, bool)> = sqlx::query_as(
+            "select m.role, c.chat from conversation c join membership m on m.space_id = c.space_id
              where c.id = $1 and m.account_id = $2",
         )
         .bind(conversation.0)
         .bind(guest.0)
         .fetch_optional(&mut *tx)
         .await?;
-        match role.as_deref().map(Role::read).transpose()? {
-            Some(Role::Guest) => {}
-            // A member sees what its reach says, opened or not.
-            Some(_) => return Err(Error::No(Refusal::NotAllowed)),
-            None => return Err(Error::No(Refusal::Unknown)),
+        let Some((role, chat)) = found else {
+            return Err(Error::No(Refusal::Unknown));
+        };
+        // A member sees what its reach says, opened or not. A chat is shown to nobody.
+        if Role::read(&role)? != Role::Guest || chat {
+            return Err(Error::No(Refusal::NotAllowed));
         }
         sqlx::query(
             "insert into opening (conversation_id, space_id, account_id)

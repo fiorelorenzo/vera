@@ -47,7 +47,7 @@ tokio = { version = "1.55", features = ["rt-multi-thread", "macros", "net", "sig
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 ts-rs = { version = "12", features = ["no-serde-warnings", "uuid-impl"] }
-uuid = { version = "1", features = ["v4", "v7", "serde"] }
+uuid = { version = "1", features = ["v4", "v7", "v8", "serde"] }
 webauthn-rs = { version = "0.6", default-features = false, features = ["conditional-ui", "danger-allow-state-serialisation"] }
 webpki-roots = "1"
 zeroize = "1.9"

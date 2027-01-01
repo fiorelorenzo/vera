@@ -102,6 +102,8 @@ async fn two_people_in_overlapping_teams_see_their_own() {
         title: "Mia".into(),
         reach: Reach::Space,
         agent: None,
+        chat: false,
+        origin: None,
     };
     giulia_device.send(&say(opened)).await;
     assert_eq!(giulia_device.refusal().await, Refusal::NotAllowed);
@@ -297,6 +299,8 @@ async fn an_outdated_device_and_what_is_too_long_are_refused() {
         title: "a".repeat(LONGEST_TITLE + 1),
         reach: Reach::Private,
         agent: None,
+        chat: false,
+        origin: None,
     })
     .await;
     assert_eq!(old.refusal().await, Refusal::TooLong);

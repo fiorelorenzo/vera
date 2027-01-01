@@ -46,21 +46,14 @@ impl Database {
     /// keeps its person. An invitation waiting for their address is taken back, or it would bring them in again, and so
     /// are the ones they made. Their agents' work in the team stops: their computer has no part in it any more.
     pub async fn remove(&self, space: SpaceId, account: AccountId) -> Result<()> {
-        // Done as them, while they still may, and committed once they are out: the conversations stay held meanwhile,
-        // so that no word of theirs is placed in between.
+        // All as them and at once: the conversations stay held until they are out, so that no word of theirs is placed
+        // in between.
         let mut theirs = self.seen_by(account).await?;
         crate::agents::leave(&mut theirs, space, None).await?;
-        sqlx::query(
-            "with out as (
-                 delete from membership where space_id = $1 and account_id = $2 and space_kind = 'team'
-             )
-             delete from invite where space_id = $1
-                 and (made_by = $2 or lower(email) = (select lower(email) from account where id = $2))",
-        )
-        .bind(space.0)
-        .bind(account.0)
-        .execute(&self.gate)
-        .await?;
+        sqlx::query("select leave_team($1)")
+            .bind(space.0)
+            .execute(&mut *theirs)
+            .await?;
         theirs.commit().await?;
         Ok(())
     }

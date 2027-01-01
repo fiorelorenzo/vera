@@ -6650,7 +6650,9 @@ name = "vera-domain"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "sha2 0.11.3",
  "ts-rs",
+ "uuid",
  "vera-protocol",
 ]
 
