@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use keyring_core::{CredentialStore, Entry};
 use crate::Vault;
+use keyring_core::{CredentialStore, Entry};
 
 /// The keychain of the system, under the name of the program: two programs never read each other's session.
 pub struct Keychain {

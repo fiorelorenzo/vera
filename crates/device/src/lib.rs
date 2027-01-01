@@ -40,10 +40,10 @@ use store::Store;
 
 pub use account::Failure;
 pub use gate::{Access, Gate, Note as AccessNote, Settings, Using, Vault};
-#[cfg(feature = "keychain")]
-pub use keychain::Keychain;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub use here::{Connect, Connecting, Here, Runner};
+#[cfg(feature = "keychain")]
+pub use keychain::Keychain;
 pub use link::{Dialing, Network, Stream, Tcp};
 pub use models::{SigningIn, Started};
 pub use standing::{Standing, Todo, Unfinished};
