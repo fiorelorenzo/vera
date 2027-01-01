@@ -116,3 +116,17 @@
 	font: var(--text-caption);
 	color: var(--muted);
 }
+
+/* A quiet line at the end of a call, and still wide enough for a finger. */
+.exact {
+	align-self: start;
+	min-height: var(--button);
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--color-muted);
+	font: inherit;
+	font-size: var(--text-small);
+	text-decoration: underline;
+	cursor: pointer;
+}

@@ -86,6 +86,7 @@ export function QuestionCard({ request, questions }: { request: RequestId; quest
 		if (busy) return;
 		setPressed(true);
 		setNotSaved(false);
+		card.current?.dispatchEvent(new CustomEvent("vera-answered", { bubbles: true }));
 		doing().catch(() => {
 			setPressed(false);
 			setNotSaved(true);

@@ -128,6 +128,7 @@ const EVENTS: Record<Event["what"], "messages" | "a mark of a message" | "work" 
 	aside: "a mark of a message",
 	heard: "a mark of a message",
 	removed: "messages",
+	removing: "a mark of a message",
 	held: "a mark of a message",
 	unread: "a mark of a message",
 	step: "work",

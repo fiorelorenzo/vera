@@ -110,7 +110,7 @@ export const Conversations = memo(function Conversations({
 				: (!talk.waiting && refused.has(talk.id)) || talk.stands === "failed"
 					? ("stopped" as const)
 					: undefined;
-		const agent = agents.find((one) => one.id === talk.agent);
+		const agent = agents.find((one) => one.id === talk.agent) ?? talk.worker;
 		return (
 			<Row
 				key={talk.id}

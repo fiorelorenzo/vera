@@ -7,7 +7,7 @@ use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
-use vera_runner::{Approval, Config, Job, Walls, link::Link};
+use vera_runner::{Approval, Config, Job, Walls, computer::Data, link::Link};
 
 #[derive(clap::Args)]
 pub struct Serve {
@@ -54,33 +54,16 @@ pub struct Serve {
 /// environment or an argument, which other programs of the computer can read; what the agents run is kept out of the
 /// data folder.
 fn token(data: &Path, mut input: impl BufRead) -> anyhow::Result<String> {
-    let file = data.join("token");
-    let read = match std::fs::File::open(&file) {
-        Ok(mut open) => {
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                let mode = open.metadata()?.permissions().mode();
-                anyhow::ensure!(
-                    mode & 0o077 == 0,
-                    "others can read {}: make it yours alone, with chmod 600",
-                    file.display()
-                );
-            }
-            std::io::read_to_string(&mut open)?
-        }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            let mut line = String::new();
-            input.read_line(&mut line)?;
-            line
-        }
-        Err(error) => return Err(error).context(format!("{}", file.display())),
-    };
-    let token = read.trim();
+    if let Some(token) = Data(data.to_owned()).token()? {
+        return Ok(token);
+    }
+    let mut line = String::new();
+    input.read_line(&mut line)?;
+    let token = line.trim();
     anyhow::ensure!(
         !token.is_empty(),
         "put the computer's token in {}, readable by you alone, or give it on standard input",
-        file.display()
+        data.join("token").display()
     );
     Ok(token.to_owned())
 }
@@ -117,9 +100,11 @@ pub async fn run(omp: PathBuf, serve: Serve) -> anyhow::Result<()> {
             idle: Duration::from_secs(serve.idle),
             walls: Walls::System {
                 helper: std::env::current_exe()?,
+                reads: Vec::new(),
             },
         },
         job,
+        host: None,
     };
     vera_runner::link::run(link, interrupted()).await?;
     Ok(())

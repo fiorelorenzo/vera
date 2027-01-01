@@ -194,8 +194,16 @@ export function Thread({
 	useEffect(() => {
 		const node = scroller.current;
 		const reading = () => leave(true);
+		const answered = () => {
+			at.current = 0;
+			leave(false);
+		};
 		node?.addEventListener("vera-reading", reading);
-		return () => node?.removeEventListener("vera-reading", reading);
+		node?.addEventListener("vera-answered", answered);
+		return () => {
+			node?.removeEventListener("vera-reading", reading);
+			node?.removeEventListener("vera-answered", answered);
+		};
 	}, [leave]);
 	/** Puts the screen back where the person had it, after anything changed its height. */
 	const hold = useCallback(() => {

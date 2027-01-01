@@ -4,15 +4,16 @@
 //! A line is said to the agent as written. A line that starts with ":" is for this program.
 
 use std::{
+    collections::HashMap,
     io::{BufRead, Write},
     path::PathBuf,
     time::Duration,
 };
 use tokio::sync::mpsc;
-use vera_protocol::{AccountId, ConversationId};
+use vera_protocol::{AccountId, Ask, ConversationId};
 use vera_runner::{
     Answer, Approval, Config, Decision, Ending, Engine, Event, HelperState, Job, Paid, Question,
-    Walls, Why,
+    Walls, Why, consent,
 };
 
 #[derive(clap::Args)]
@@ -72,6 +73,10 @@ pub(crate) fn approval(value: &str) -> Result<Approval, String> {
 #[derive(Default)]
 struct Asked {
     permission: Option<String>,
+    /// Not all of the permission that waits could be shown: it can only be refused.
+    refuse_only: bool,
+    /// The input of each step, which is what a permission of it allows.
+    inputs: HashMap<String, String>,
     question: Option<Question>,
 }
 
@@ -93,6 +98,7 @@ pub async fn run(omp: PathBuf, chat: Chat) -> anyhow::Result<()> {
         idle: Duration::from_secs(chat.idle),
         walls: Walls::System {
             helper: std::env::current_exe()?,
+            reads: Vec::new(),
         },
     })
     .await?;
@@ -135,6 +141,10 @@ pub async fn run(omp: PathBuf, chat: Chat) -> anyhow::Result<()> {
                         (":stop", _) => engine.stop(person, conversation).await.map(|waiting| {
                             waiting.iter().for_each(|text| println!("not read: {text}"));
                         }),
+                        (":yes" | ":always", _) if asked.refuse_only && asked.permission.is_some() => {
+                            println!("not all of it is shown: :no");
+                            Ok(())
+                        }
                         (":yes" | ":always" | ":no", _) => match asked.permission.take() {
                             Some(id) => {
                                 let decision = match line.as_str() {
@@ -159,18 +169,18 @@ pub async fn run(omp: PathBuf, chat: Chat) -> anyhow::Result<()> {
                             }
                         },
                         (":running", _) => engine.running(person, conversation).await.map(|running| {
-                            running.iter().for_each(|r| println!("{} ({} s)", r.label, r.seconds));
+                            running.iter().for_each(|r| println!("{} ({} s)", consent::plain(&r.label), r.seconds));
                         }),
                         _ => engine.say(person, conversation, &job, &line).await,
                     };
                     if let Err(error) = done {
-                        println!("! {error}");
+                        println!("! {}", consent::plain(&error.to_string()));
                     }
                 }
                 // The end of what is typed: the work in hand is finished first.
                 None => ended = true,
             },
-            Some(one) = happened.recv() => show(one.event, &mut asked)?,
+            Some(one) = happened.recv() => show(&mut std::io::stdout().lock(), one.event, &mut asked)?,
             () = &mut interrupted => break,
         }
         if ended {
@@ -239,15 +249,49 @@ fn answers(question: &Question, typed: &str) -> Vec<Answer> {
         .collect()
 }
 
-fn show(event: Event, asked: &mut Asked) -> std::io::Result<()> {
-    let mut out = std::io::stdout().lock();
+/// Writes an event to the terminal. All of it goes through [`consent::plain`] in one place, so that nothing a model
+/// or a tool wrote can move the cursor, clear the screen or change the order in which a question is read.
+fn show(out: &mut impl Write, event: Event, asked: &mut Asked) -> std::io::Result<()> {
+    let mut text = Vec::new();
+    describe(&mut text, event, asked)?;
+    out.write_all(consent::plain(&String::from_utf8_lossy(&text)).as_bytes())?;
+    out.flush()
+}
+
+/// A permission as [`consent`] shows it.
+fn permission(out: &mut impl Write, ask: Ask, asked: &mut Asked) -> std::io::Result<()> {
+    let Ask::Permission {
+        call,
+        input,
+        for_session,
+        reaches,
+        cut,
+        ..
+    } = ask
+    else {
+        return Ok(());
+    };
+    asked.refuse_only = cut.is_some();
+    writeln!(out, "? {call}")?;
+    if !input.is_empty() {
+        writeln!(out, "{input}")?;
+    }
+    if !reaches.is_empty() {
+        writeln!(out, "  outside the job: {}", reaches.join(", "))?;
+    }
+    match cut {
+        Some(_) => writeln!(out, "  part of it is not shown here: :no"),
+        None if for_session => writeln!(out, "  :yes, :always or :no"),
+        None => writeln!(out, "  :yes or :no"),
+    }
+}
+
+fn describe(mut out: &mut impl Write, event: Event, asked: &mut Asked) -> std::io::Result<()> {
     match event {
-        Event::Text(text) => {
-            write!(out, "{text}")?;
-            out.flush()
-        }
+        Event::Text(text) => write!(out, "{text}"),
         Event::Said(_) => writeln!(out),
         Event::Step(step) => {
+            asked.inputs.insert(step.id, step.input.to_string());
             let doing = step.intent.unwrap_or_else(|| step.input.to_string());
             writeln!(out, "· {} {doing}", step.tool)
         }
@@ -269,23 +313,21 @@ fn show(event: Event, asked: &mut Asked) -> std::io::Result<()> {
             };
             writeln!(out, "· helper {}: {state}", helper.id)
         }
-        Event::Permission(permission) => {
-            asked.permission = Some(permission.id);
-            let always = if permission.for_session {
-                ", :always"
-            } else {
-                ""
-            };
-            writeln!(out, "? {}\n  :yes{always} or :no", permission.call)
+        Event::Permission(one) => {
+            let input = one.step.as_ref().and_then(|step| asked.inputs.get(step));
+            let ask = consent::call(
+                one.step.clone(),
+                &one.call,
+                input.map(String::as_str),
+                one.for_session,
+            );
+            asked.permission = Some(one.id);
+            permission(&mut out, ask, asked)
         }
         Event::Outside(outside) => {
+            let ask = consent::outside(&outside.tool, &outside.reaches);
             asked.permission = Some(outside.id);
-            let reaches = outside.reaches.join(", ");
-            writeln!(
-                out,
-                "? {} wants to reach outside the job: {reaches}\n  :yes or :no",
-                outside.tool
-            )
+            permission(&mut out, ask, asked)
         }
         Event::Unchecked(places) => places.iter().try_for_each(|place| {
             let why = match &place.why {
@@ -357,5 +399,53 @@ fn show(event: Event, asked: &mut Asked) -> std::io::Result<()> {
         | Event::Stepped { .. }
         | Event::Waiting { .. }
         | Event::Closed(None) => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    #[test]
+    fn the_terminal_shows_what_is_allowed_and_no_control_character() {
+        let mut asked = Asked::default();
+        let mut out = Vec::new();
+        let hidden = "rm -r .\u{1b}[2J\u{202e}\r";
+        let step = vera_runner::Step {
+            id: "1".into(),
+            tool: "bash".into(),
+            intent: Some(hidden.into()),
+            input: serde_json::json!({ "command": "rm -r ." }),
+        };
+        let permission = vera_runner::Permission {
+            id: "p".into(),
+            step: Some("1".into()),
+            call: hidden.into(),
+            for_session: false,
+        };
+        for event in [
+            Event::Text(hidden.into()),
+            Event::Step(step),
+            Event::Permission(permission),
+        ] {
+            show(&mut out, event, &mut asked).unwrap();
+        }
+        let shown = String::from_utf8(out).unwrap();
+        assert!(!shown.contains(['\u{1b}', '\u{202e}', '\r']), "{shown:?}");
+        assert!(shown.contains(r#"{"command":"rm -r ."}"#), "{shown}");
+        assert!(!asked.refuse_only);
+        // Too long to show whole: it says so, and takes no yes.
+        let reaches = vec!["x".repeat(20_000), "~/.ssh".into()];
+        let outside = vera_runner::Outside {
+            id: "o".into(),
+            tool: "read".into(),
+            reaches,
+        };
+        let mut out = Vec::new();
+        show(&mut out, Event::Outside(outside), &mut asked).unwrap();
+        assert!(asked.refuse_only);
+        assert!(String::from_utf8(out).unwrap().contains("not shown"));
     }
 }

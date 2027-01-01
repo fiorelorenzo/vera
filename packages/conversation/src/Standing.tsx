@@ -1,5 +1,6 @@
 import type { Agent, Computer, Missing, WorkState } from "@vera/client";
 import { Button, Face, type FaceState, Notice, plural, useFormats, useWords, words } from "@vera/ui";
+import type { ReactNode } from "react";
 import { useLive } from "./context";
 import look from "./Standing.module.css";
 import { sentence, toolWords } from "./tools";
@@ -15,9 +16,11 @@ const all = words({
 		off: "è spento dalle",
 		offSince: "è spento dal",
 		resumes: "Il lavoro riprende quando si riaccende.",
-		unprotected: "i comandi non sono isolati, e ogni comando e scrittura viene chiesto prima.",
+		unprotected: "manca una protezione: ogni comando e ogni scrittura viene chiesto prima.",
+		fix: "Come si risolve",
+		install: "Su Ubuntu un amministratore installa il pacchetto che serve:",
+		apparmor: "Su Ubuntu 24.04 e successivi di solito lo impedisce AppArmor. Un amministratore lo consente così:",
 		on: "Su",
-		bubblewrap: "Manca bubblewrap.",
 		refused: "Il sistema non ha permesso l'isolamento:",
 		system: "Il sistema non è ancora supportato:",
 		off_missing: "L'isolamento è spento.",
@@ -43,9 +46,11 @@ const all = words({
 		off: "has been off since",
 		offSince: "has been off since",
 		resumes: "The work resumes when it is on again.",
-		unprotected: "commands are not walled in, and each command and write is asked first.",
+		unprotected: "a protection is missing: each command and each write is asked first.",
+		fix: "How to fix it",
+		install: "On Ubuntu an administrator installs the package it needs:",
+		apparmor: "On Ubuntu 24.04 and later it is usually AppArmor that forbids it. An administrator allows it with:",
 		on: "On",
-		bubblewrap: "Bubblewrap is missing.",
 		refused: "The system did not let the wall be made:",
 		system: "This system is not supported yet:",
 		off_missing: "The wall is off.",
@@ -128,31 +133,61 @@ export function ComputerLines({
 	);
 }
 
+/* The same step the computer prints when it is AppArmor that stands in the way. Shown, never run. */
+const INSTALL = "sudo apt install bubblewrap";
+const APPARMOR = `sudo tee /etc/apparmor.d/bwrap >/dev/null <<'PROFILE'
+abi <abi/4.0>,
+include <tunables/global>
+
+profile bwrap /usr/bin/bwrap flags=(unconfined) {
+  userns,
+  include if exists <local/bwrap>
+}
+PROFILE
+sudo apparmor_parser -r /etc/apparmor.d/bwrap`;
+
 export function Unprotected({ name, missing }: { name: string; missing: Missing }) {
 	const say = useWords(all);
-	const why = (): string => {
+	/* Behind a press: what is missing by its name, for who sets the computer up. */
+	const how = (): ReactNode => {
 		switch (missing.missing) {
 			case "bubblewrap":
-				return say.bubblewrap;
+				return (
+					<>
+						<p>{say.install}</p>
+						<pre>{INSTALL}</pre>
+					</>
+				);
 			case "refused":
-				return `${say.refused} ${missing.why}.`;
+				return (
+					<>
+						<p>{`${say.refused} ${missing.why}`}</p>
+						<p>{say.apparmor}</p>
+						<pre>{APPARMOR}</pre>
+					</>
+				);
 			case "system":
-				return `${say.system} ${missing.system}.`;
+				return <p>{`${say.system} ${missing.system}.`}</p>;
 			case "off":
-				return say.off_missing;
-			case "new_git_folders":
-				return say.new_git_folders;
-			case "unknown":
-				return say.unknown;
+				return <p>{say.off_missing}</p>;
 			default:
-				missing satisfies never;
-				return say.unknown;
+				return undefined;
 		}
 	};
+	const known = how();
+	const sentence =
+		missing.missing === "new_git_folders"
+			? `${say.on} ${name}: ${say.new_git_folders}`
+			: `${say.on} ${name} ${say.unprotected}`;
 	return (
 		<Notice tone="warning">
-			{missing.missing === "new_git_folders" ? `${say.on} ${name}: ` : `${say.on} ${name} ${say.unprotected} `}
-			{why()}
+			{sentence}
+			{known && (
+				<details>
+					<summary>{say.fix}</summary>
+					{known}
+				</details>
+			)}
 		</Notice>
 	);
 }

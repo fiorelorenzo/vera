@@ -50,6 +50,17 @@
 	margin-left: auto;
 }
 
+/* Where there is room, the ways to answer stay on one line at the bottom right; a long one takes two lines of its own. */
+@container (min-width: 30.01rem) {
+	.foot[data-stacked] {
+		flex-wrap: nowrap;
+		justify-content: flex-end;
+	}
+	.foot[data-stacked] > button:last-of-type {
+		margin-left: 0;
+	}
+}
+
 @container (max-width: 30rem) {
 	.head {
 		padding-left: var(--space-4);

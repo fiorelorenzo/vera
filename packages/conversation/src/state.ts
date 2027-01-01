@@ -9,7 +9,8 @@ export function marksOf(state: WorkState): Map<MessageId, Mark> {
 	const marks = new Map<MessageId, Mark>();
 	for (const id of state.aside) marks.set(id, "aside");
 	for (const id of state.never_read) marks.set(id, "unread");
-	for (const one of state.pending) marks.set(one.message, one.held ? "held" : one.later ? "queued" : "pending");
+	for (const one of state.pending)
+		marks.set(one.message, one.removing ? "removing" : one.held ? "held" : one.later ? "queued" : "pending");
 	return marks;
 }
 

@@ -1,6 +1,7 @@
 //! What the server is told by its environment about the outside world. Secrets come from there only.
 
 use anyhow::{Context, bail};
+use vera_protocol::Update;
 use webauthn_rs::prelude::Url;
 
 /// Where people reach the server.
@@ -59,6 +60,35 @@ impl Public {
     }
 }
 
+/// The runner this server wants its computers to have, when it is told one: the version in `VERA_RUNNER_VERSION`, and in
+/// `VERA_RUNNER_DOWNLOADS` the address its releases are downloaded from. A runner takes only one signed with the key it
+/// was built with, and never an older one.
+pub fn runner_update() -> anyhow::Result<Option<Update>> {
+    let variable = |name| std::env::var(name).unwrap_or_default();
+    update(
+        &variable("VERA_RUNNER_VERSION"),
+        &variable("VERA_RUNNER_DOWNLOADS"),
+    )
+}
+
+fn update(version: &str, from: &str) -> anyhow::Result<Option<Update>> {
+    if version.is_empty() && from.is_empty() {
+        return Ok(None);
+    }
+    semver::Version::parse(version).context(
+        "VERA_RUNNER_VERSION is a version such as 0.2.0, set with VERA_RUNNER_DOWNLOADS",
+    )?;
+    let url = Url::parse(from)
+        .context("VERA_RUNNER_DOWNLOADS is an address, set with VERA_RUNNER_VERSION")?;
+    if !(url.scheme() == "https" || url.scheme() == "http" && local(&url)) {
+        bail!("VERA_RUNNER_DOWNLOADS is https, or http towards this machine itself");
+    }
+    Ok(Some(Update {
+        version: version.into(),
+        from: from.trim_end_matches('/').into(),
+    }))
+}
+
 /// Whether the host of the address is this machine.
 pub fn local(url: &Url) -> bool {
     // `localhost` and the loopback addresses, and nothing that merely starts like them.
@@ -76,6 +106,24 @@ pub fn local(url: &Url) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_wanted_runner_is_a_version_with_an_address_or_nothing() {
+        assert_eq!(update("", "").unwrap(), None);
+        let wanted = update("0.2.0", "https://downloads.example.com/releases/").unwrap();
+        assert_eq!(
+            wanted.unwrap().from,
+            "https://downloads.example.com/releases"
+        );
+        for (version, from) in [
+            ("0.2.0", ""),
+            ("", "https://downloads.example.com"),
+            ("latest", "https://downloads.example.com"),
+            ("0.2.0", "http://downloads.example.com"),
+        ] {
+            assert!(update(version, from).is_err(), "{version} {from}");
+        }
+    }
 
     #[test]
     fn a_public_server_is_reached_over_https_only() {

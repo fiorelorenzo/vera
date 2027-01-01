@@ -1,4 +1,4 @@
-import { Button, useWords, words } from "@vera/ui";
+import { useWords, words } from "@vera/ui";
 import { useMemo, useState } from "react";
 import { indented } from "./gate";
 import { type Part, parts, patch, visible } from "./parts";
@@ -103,7 +103,7 @@ const FIELDS = new Set<string>(
 	),
 );
 
-const known = (_say: Words, field: string): keyof Words | undefined =>
+const known = (field: string): keyof Words | undefined =>
 	Object.hasOwn(OTHER_NAMES, field) ? OTHER_NAMES[field] : FIELDS.has(field) ? (field as keyof Words) : undefined;
 
 function Value({ part, field, say }: { part: Part; field: string; say: Words }) {
@@ -130,7 +130,7 @@ function Value({ part, field, say }: { part: Part; field: string; say: Words }) 
 					))}
 				</div>
 			);
-		return CODE.has(known(say, field) ?? field) || part.text.includes("\n") ? (
+		return CODE.has(known(field) ?? field) || part.text.includes("\n") ? (
 			<pre>{part.text}</pre>
 		) : (
 			<span>{part.text}</span>
@@ -157,7 +157,7 @@ function Fields({ of, say }: { of: [string, Part][]; say: Words }) {
 	return (
 		<dl className={look.parts}>
 			{of.map(([field, part], at) => {
-				const name = known(say, field);
+				const name = known(field);
 				return (
 					// biome-ignore lint/suspicious/noArrayIndexKey: two fields can have the same name
 					<div key={at}>
@@ -175,11 +175,40 @@ function Fields({ of, say }: { of: [string, Part][]; say: Words }) {
 	);
 }
 
+/** One sentence for each helper a call starts, "Foto: cerca le foto". Nothing when one of them says no task. */
+function sentences(of: [string, Part][]): string[] | undefined {
+	const tasks = of.find(([field]) => field === "tasks")?.[1];
+	if (tasks?.kind !== "list" || !tasks.of.length) return;
+	const said: string[] = [];
+	for (const one of tasks.of) {
+		if (one.kind !== "fields") return;
+		const field = (name: string) => {
+			const part = one.of.find(([called]) => called === name)?.[1];
+			return part?.kind === "text" ? part.text.trim() : "";
+		};
+		const task = field("task");
+		if (!task) return;
+		const name = field("name");
+		said.push(name ? `${name}: ${task.charAt(0).toLowerCase()}${task.slice(1)}` : task);
+	}
+	return said;
+}
+
 /**
  * A call by its parts, every field of it: what the agent says it is for as a sentence, a command as a command, an edit
  * as what goes and what comes. The exact text is one press away, and is all there is when it cannot be read in parts.
  */
-export function Call({ input }: { input: string }) {
+export function Call({
+	input,
+	helpers = false,
+	more = false,
+}: {
+	input: string;
+	/** A call that starts helpers: each is a sentence, and the rest is in the exact call. */
+	helpers?: boolean;
+	/** There is more of the call to open first: then the way to it is the only one offered. */
+	more?: boolean;
+}) {
 	const say = useWords(all);
 	const [exact, setExact] = useState(false);
 	const read = useMemo(() => parts(input), [input]);
@@ -193,6 +222,7 @@ export function Call({ input }: { input: string }) {
 	// What the agent says it is for is the one field its program adds to every call.
 	const why = read.of.filter(([field, part]) => field === "i" && part.kind === "text");
 	const rest = read.of.filter((entry) => !why.includes(entry));
+	const named = helpers ? sentences(rest) : undefined;
 	return (
 		<div className={look.call} data-call="">
 			{why.map(([, part], at) => (
@@ -204,13 +234,24 @@ export function Call({ input }: { input: string }) {
 			))}
 			{rest.length > 0 && (
 				<figure className={look.input} aria-label={say.call}>
-					<Fields of={rest} say={say} />
+					{named ? (
+						<ul>
+							{named.map((one, at) => (
+								// biome-ignore lint/suspicious/noArrayIndexKey: the helpers of one call never move
+								<li key={at}>{one}</li>
+							))}
+						</ul>
+					) : (
+						<Fields of={rest} say={say} />
+					)}
 				</figure>
 			)}
-			<Button kind="quiet" aria-expanded={exact} onClick={() => setExact(!exact)}>
-				{exact ? say.hide : say.exact}
-			</Button>
-			{exact && text}
+			{!more && (
+				<button type="button" className={look.exact} aria-expanded={exact} onClick={() => setExact(!exact)}>
+					{exact ? say.hide : say.exact}
+				</button>
+			)}
+			{exact && !more && text}
 		</div>
 	);
 }

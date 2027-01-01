@@ -214,14 +214,19 @@ export function Talk({
 			),
 		[id],
 	);
+	// A colleague's card waits for who gave the work: nothing tells this person to come and answer it.
+	const yours = listed?.yours !== false;
 	const waitsFor = asking(work)?.request;
 	useEffect(() => {
-		if (waitsFor) announce(say.asks);
-	}, [waitsFor, say]);
+		if (waitsFor && yours) announce(say.asks);
+	}, [waitsFor, yours, say]);
 	// The way to a card is offered while one that waits is not on the screen, and goes to the first such.
 	const [away, setAway] = useState<string>();
 	// By the cards that are open and not by every change of the work, which with busy helpers never rests.
 	const open = work.flatMap((one) => (one.did === "request" && !one.closed ? [one.request] : [])).join("\n");
+	const said = messages?.length;
+	// Also when messages come: a card may be drawn anew after them.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `said` is what moves the cards
 	useEffect(() => {
 		if (!open) return setAway(undefined);
 		const seen = new Map<Element, boolean>();
@@ -241,7 +246,7 @@ export function Talk({
 			cancelAnimationFrame(frame);
 			watch?.disconnect();
 		};
-	}, [open]);
+	}, [open, said]);
 	// Not for the moment the conversation takes to follow its end.
 	const farAway = useLasting(!!away, 400);
 
@@ -252,7 +257,6 @@ export function Talk({
 	if (state.now) known.current = state.now.working;
 	else if (!offline) known.current = undefined;
 	const working = known.current === true;
-	const yours = listed?.yours !== false;
 
 	// A stop is over when the work says it stopped. One that finds the work over says so: nothing else would.
 	const [stopAsked, setStopAsked] = useState<number>();
@@ -447,7 +451,7 @@ export function Talk({
 				</Notice>
 			)}
 			{going.stop && <p className={look.quiet}>{offline ? say.stopOffline : say.stopLeaving}</p>}
-			{!gone && waitsFor && farAway && (
+			{!gone && yours && waitsFor && farAway && (
 				<div className={look.asks}>
 					<span>{say.asks}</span>
 					<Button

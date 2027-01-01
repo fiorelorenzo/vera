@@ -55,7 +55,7 @@ const all = words({
 
 const AT = new Date(2026, 11, 30, 9, 41).getTime();
 const ELIA: Agent = { id: "a1", name: "Elia", look: { colour: "coral", shape: "leaf", eyes: "two" }, space: null };
-const PORTATILE: Computer = { id: "k1", name: "Portatile", on: true, since: AT, missing: null };
+const PORTATILE: Computer = { id: "k1", name: "Portatile", on: true, since: AT, missing: null, machine: null };
 
 let n = 0;
 const work = (did: object): Work => ({ n: ++n, at: AT, after: null, ...did }) as Work;

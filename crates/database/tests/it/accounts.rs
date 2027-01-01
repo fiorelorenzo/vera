@@ -4,7 +4,9 @@ use crate::Fresh;
 use sqlx::ConnectOptions;
 use std::time::Duration;
 use vera_database::{Database, Error, Gone, Join, Thing, Way};
-use vera_protocol::{AccountId, DeviceKind, Refusal, Role, SpaceId, SpaceKind};
+use vera_protocol::{
+    AccountId, DeviceKind, Machine, Missing, Refusal, Role, SharedFolder, SpaceId, SpaceKind,
+};
 
 fn why<T: std::fmt::Debug>(result: Result<T, Error>) -> Option<Refusal> {
     match result {
@@ -457,7 +459,7 @@ async fn a_computer_with_no_browser_is_let_in_once_and_only_as_it_was_looked_at(
             .await
             .unwrap();
     let (code, secret) =
-        t.db.ask_to_join("Server dello studio", "203.0.113.9")
+        t.db.ask_to_join("Server dello studio", None, None, "203.0.113.9")
             .await
             .unwrap();
     assert_eq!(t.db.joined(&secret).await.unwrap(), Join::Waiting);
@@ -494,7 +496,10 @@ async fn a_computer_with_no_browser_is_let_in_once_and_only_as_it_was_looked_at(
     assert_eq!(t.db.joined(&secret).await.unwrap(), Join::Gone);
 
     // A yes is for the request that was looked at, not for whatever has its code later.
-    let (code, _) = t.db.ask_to_join("Mio", "203.0.113.9").await.unwrap();
+    let (code, _) =
+        t.db.ask_to_join("Mio", None, None, "203.0.113.9")
+            .await
+            .unwrap();
     let seen = t.db.look_join(&code).await.unwrap().unwrap();
     let mut db = t.place.connect().await.unwrap();
     sqlx::query("delete from joining")
@@ -502,7 +507,7 @@ async fn a_computer_with_no_browser_is_let_in_once_and_only_as_it_was_looked_at(
         .await
         .unwrap();
     let (_, other) =
-        t.db.ask_to_join("Di un altro", "198.51.100.1")
+        t.db.ask_to_join("Di un altro", None, None, "198.51.100.1")
             .await
             .unwrap();
     sqlx::query("update joining set code = $1")
@@ -514,14 +519,20 @@ async fn a_computer_with_no_browser_is_let_in_once_and_only_as_it_was_looked_at(
     assert_eq!(t.db.joined(&other).await.unwrap(), Join::Waiting);
 
     // Signing out whoever said yes, before the computer came back, takes the yes back.
-    let (code, secret) = t.db.ask_to_join("Altro", "203.0.113.9").await.unwrap();
+    let (code, secret) =
+        t.db.ask_to_join("Altro", None, None, "203.0.113.9")
+            .await
+            .unwrap();
     let seen = t.db.look_join(&code).await.unwrap().unwrap();
     t.db.approve(session, seen.request).await.unwrap();
     t.db.sign_out(luca, session).await.unwrap();
     assert_eq!(t.db.joined(&secret).await.unwrap(), Join::Gone);
 
     // Nor after ten minutes.
-    let (code, secret) = t.db.ask_to_join("Tardi", "203.0.113.9").await.unwrap();
+    let (code, secret) =
+        t.db.ask_to_join("Tardi", None, None, "203.0.113.9")
+            .await
+            .unwrap();
     let seen = t.db.look_join(&code).await.unwrap().unwrap();
     sqlx::query("update joining set expires_at = now()")
         .execute(&mut db)
@@ -622,7 +633,10 @@ async fn signing_a_device_out_names_the_computers_it_had_let_in() {
             .await
             .unwrap();
     let join = async |by, name| {
-        let (code, secret) = t.db.ask_to_join(name, "203.0.113.9").await.unwrap();
+        let (code, secret) =
+            t.db.ask_to_join(name, None, None, "203.0.113.9")
+                .await
+                .unwrap();
         let seen = t.db.look_join(&code).await.unwrap().unwrap();
         t.db.approve(by, seen.request).await.unwrap();
         assert!(matches!(
@@ -639,5 +653,67 @@ async fn signing_a_device_out_names_the_computers_it_had_let_in() {
     assert!(listed.iter().any(|computer| computer.id == stay[0].id));
     // Every other one at once: what is signed out with them is not named as still in.
     assert_eq!(t.db.sign_out_others(luca, desk).await.unwrap(), []);
+    t.end().await;
+}
+
+#[tokio::test]
+async fn a_computer_says_of_itself_and_only_its_person_reads_it() {
+    let t = Fresh::new().await;
+    let luca = account(&t.db, "Luca").await;
+    let sara = account(&t.db, "Sara").await;
+    let (_, token) =
+        t.db.add_computer(luca, "Server dello studio")
+            .await
+            .unwrap();
+    let runner = t.db.runner(&token).await.unwrap().unwrap();
+    assert_eq!(t.db.computers(luca).await.unwrap()[0].machine, None);
+    let said = Machine {
+        version: "0.2.0".into(),
+        system: "Ubuntu 24.04 (x86_64)".into(),
+        free: Some(12_000_000_000),
+        folders: vec![SharedFolder {
+            path: "/home/luca/lavori".into(),
+            work: true,
+            missing: false,
+            not_shared: None,
+        }],
+        ..Machine::default()
+    };
+    t.db.described(runner, &said).await.unwrap();
+    assert_eq!(
+        t.db.computers(luca).await.unwrap()[0].machine,
+        Some(Box::new(said))
+    );
+    assert!(t.db.computers(sara).await.unwrap().is_empty());
+    t.end().await;
+}
+
+#[tokio::test]
+async fn a_computer_that_was_refused_is_never_let_in() {
+    let t = Fresh::new().await;
+    let luca = account(&t.db, "Luca").await;
+    let (session, _) =
+        t.db.open_session(luca, "Telefono", DeviceKind::Phone)
+            .await
+            .unwrap();
+    let missing = Missing::Bubblewrap;
+    let (code, secret) =
+        t.db.ask_to_join(
+            "Server",
+            Some("Ubuntu 24.04"),
+            Some(&missing),
+            "203.0.113.9",
+        )
+        .await
+        .unwrap();
+    let seen = t.db.look_join(&code).await.unwrap().unwrap();
+    assert_eq!(
+        (seen.system.as_deref(), &seen.missing),
+        (Some("Ubuntu 24.04"), &Some(missing))
+    );
+    assert!(t.db.refuse_join(seen.request).await.unwrap());
+    assert_eq!(t.db.approve(session, seen.request).await.unwrap(), None);
+    assert_eq!(t.db.joined(&secret).await.unwrap(), Join::Gone);
+    assert!(t.db.computers(luca).await.unwrap().is_empty());
     t.end().await;
 }

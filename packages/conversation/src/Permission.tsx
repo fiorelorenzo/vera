@@ -166,6 +166,8 @@ export function PermissionCard({
 		if (busy || !still.accepts(event) || (decision !== "deny" && why)) return;
 		setPressed(true);
 		setProblem(undefined);
+		// Whoever answers from here goes on reading from the end.
+		card.current?.dispatchEvent(new CustomEvent("vera-answered", { bubbles: true }));
 		live.actions.decide(request, decision).catch(() => {
 			setPressed(false);
 			setProblem("notSaved");
@@ -261,7 +263,7 @@ export function PermissionCard({
 					<p id={named} className={shown ? "unseen" : look.call}>
 						{ask.call}
 					</p>
-					{shown && <Call input={shown} />}
+					{shown && <Call input={shown} helpers={family === "helper"} more={!!ask.cut && !whole} />}
 					{/* With nothing else to read, what is asked for is named, so that there is something to have seen. */}
 					{!shown && !ask.reaches.length && (
 						<p>

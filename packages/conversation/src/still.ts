@@ -27,6 +27,8 @@ export function useStill(card: RefObject<HTMLElement | null>) {
 		const stop = () => {
 			cancelAnimationFrame(frame);
 			frame = 0;
+			// Out of sight it may have gone anywhere: when it is back it has only just come, also to the same place.
+			place.current = { at: "", since: 0 };
 		};
 		if (typeof IntersectionObserver !== "function" || !card.current) {
 			watch();

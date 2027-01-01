@@ -8,8 +8,8 @@
 //! missed.
 
 use crate::{
-    AccountId, ActionId, AgentId, Ask, ComputerId, ConversationId, Decision, Ending, MessageId,
-    Missing, Piece, Progress, Refusal, Reply, RequestId, What,
+    AccountId, ActionId, AgentId, Ask, ComputerId, ConversationId, Decision, Ending, Machine,
+    MessageId, Missing, Piece, Progress, Refusal, Reply, RequestId, Update, What,
 };
 use serde::{Deserialize, Serialize};
 
@@ -30,6 +30,8 @@ pub enum FromRunner {
         #[serde(default)]
         missing: Option<Missing>,
     },
+    /// What the computer says of itself, after the welcome and when it changes.
+    Machine { machine: Machine },
     Report {
         conversation: ConversationId,
         lease: i64,
@@ -76,11 +78,12 @@ pub enum ToRunner {
         /// Whose computer it is.
         account: AccountId,
         holds: Vec<Hold>,
+        /// The runner the server wants, when it says one.
+        #[serde(default)]
+        update: Option<Update>,
     },
     /// A conversation given to this computer now.
-    Give {
-        hold: Hold,
-    },
+    Give { hold: Hold },
     Order {
         conversation: ConversationId,
         lease: i64,
@@ -102,11 +105,12 @@ pub enum ToRunner {
         upto: u64,
     },
     /// Not yours, or not yours any more: stop it and forget it.
-    Lost {
-        conversation: ConversationId,
-    },
+    Lost { conversation: ConversationId },
     Refused {
         why: Refusal,
+        /// With it, a runner that is too old can still move to the one the server wants.
+        #[serde(default)]
+        update: Option<Update>,
     },
 }
 
@@ -191,6 +195,11 @@ pub enum Report {
     Asked {
         request: RequestId,
         ask: Ask,
+    },
+    /// The words given by this order were not read and will not be by themselves: they are held for their author. It
+    /// names the order, so that one said late of words sent again since changes nothing.
+    Held {
+        order: ActionId,
     },
     /// Nothing waits for it any more.
     Withdrawn {

@@ -83,7 +83,8 @@ export function App() {
 	}, [ready]);
 
 	const listed = useMemo(() => list?.conversations.find((c) => c.id === talk), [list, talk]);
-	const agent = team.agents.find((one) => one.id === listed?.agent);
+	// A colleague's agent is not of this person's team: the conversation says who it is.
+	const agent = team.agents.find((one) => one.id === listed?.agent) ?? listed?.worker ?? undefined;
 	const returned = useMemo(() => list?.returned.filter((r) => r.conversation === talk) ?? [], [list, talk]);
 	/** Started a moment ago, and maybe not in the list yet. */
 	const fresh = useRef<ConversationId>(undefined);

@@ -13,6 +13,9 @@ mod macos;
 mod proxy;
 mod rules;
 
+/// Whether a job works on a copy of what is in the folder, and not on the folder.
+pub(crate) use git::is_repository;
+
 use crate::engine::{Error, Job};
 use folder::{Entry, Folder, of};
 use git::Copy;
@@ -44,7 +47,11 @@ pub use linux::inside;
 #[derive(Debug, Clone)]
 pub enum Walls {
     /// With what this system gives. `helper` is the program `vera-runner`, which on Linux finishes the wall from inside.
-    System { helper: PathBuf },
+    /// `reads` are folders of the person every job may read besides its own, and write nothing in.
+    System {
+        helper: PathBuf,
+        reads: Vec<PathBuf>,
+    },
     /// Not at all, to show what a wall stops. Jobs run as on a system that has none: each command is asked.
     Off,
 }
@@ -458,6 +465,37 @@ fn wrong(why: impl std::fmt::Display) -> Error {
     Error::Wall(why.to_string())
 }
 
+/// Where the short folders of a process are made.
+fn temporary() -> io::Result<PathBuf> {
+    if cfg!(unix) {
+        Path::new("/tmp").canonicalize()
+    } else {
+        Ok(std::env::temp_dir())
+    }
+}
+
+/// How the names of the short folders of the runner of `data` begin.
+fn prefix(data: &Path) -> String {
+    let mut hasher = DefaultHasher::new();
+    data.hash(&mut hasher);
+    format!("vera-{:08x}-", hasher.finish() as u32)
+}
+
+fn clear(temporary: &Path, prefix: &str) -> io::Result<()> {
+    for entry in std::fs::read_dir(temporary)?.flatten() {
+        if entry.file_name().to_string_lossy().starts_with(prefix) {
+            // What cannot be taken now is taken by the next start.
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+    Ok(())
+}
+
+/// Takes away what the runner of `data` left in the temporary folder, once nothing of it runs.
+pub fn clear_temporary(data: &Path) -> io::Result<()> {
+    clear(&temporary()?, &prefix(data))
+}
+
 impl Ground {
     /// Takes the data folder of a runner, clears what an earlier one left and finds out whether walls can be made.
     pub(crate) async fn new(walls: Walls, data: &Path, omp: &Path) -> Result<Self, Error> {
@@ -466,19 +504,9 @@ impl Ground {
             _ => omp.into(),
         };
         let omp = omp.canonicalize()?;
-        let temporary = if cfg!(unix) {
-            Path::new("/tmp").canonicalize()?
-        } else {
-            std::env::temp_dir()
-        };
-        let mut hasher = DefaultHasher::new();
-        data.hash(&mut hasher);
-        let prefix = format!("vera-{:08x}-", hasher.finish() as u32);
-        for entry in std::fs::read_dir(&temporary)?.flatten() {
-            if entry.file_name().to_string_lossy().starts_with(&prefix) {
-                let _ = std::fs::remove_dir_all(entry.path());
-            }
-        }
+        let temporary = temporary()?;
+        let prefix = prefix(data);
+        clear(&temporary, &prefix)?;
         let natives = data.join("natives");
         vera_omp::unpack(&omp, &natives, &data.join("unpack")).await?;
         let mut ground = Self {
@@ -619,6 +647,16 @@ impl Ground {
             .collect();
         for (real, path) in &toolchains {
             show(path.clone(), real.clone());
+        }
+        // The Xcode that is selected, whole and whatever it is named: its programs load what lies beside them.
+        let bundle = self.developer.as_deref().and_then(|tools| {
+            let mut above = tools.ancestors();
+            above.find(|folder| folder.extension().is_some_and(|kind| kind == "app"))
+        });
+        if let Some((bundle, real)) =
+            bundle.and_then(|bundle| Some((bundle, self.readable(bundle)?)))
+        {
+            show(bundle.to_owned(), real);
         }
         let listed = std::env::var_os("PATH");
         let listed = listed
@@ -799,7 +837,18 @@ impl Ground {
         let held = std::fs::File::open(&works)?;
         let mut watched = None;
         let mut kept = Vec::new();
-        let told = match &copy {
+        // Only the folder itself, as it was chosen: one replaced by a link would open what the link leads to, and a job
+        // can put one where a folder inside its own was.
+        let reads: Vec<PathBuf> = match &self.walls {
+            Walls::System { reads, .. } => reads
+                .iter()
+                .filter(|path| self.readable(path).as_ref() == Some(*path))
+                .filter(|path| !path.starts_with(&folder) && !self.temporary.starts_with(path))
+                .cloned()
+                .collect(),
+            Walls::Off => Vec::new(),
+        };
+        let mut told = match &copy {
             Some(copy) => format!(
                 "You work in a copy of the repository, on the branch {}, made from its last commit: what the person had not committed is not in it. Commit your work: your commits are what comes back to them.",
                 copy.branch()
@@ -835,8 +884,19 @@ impl Ground {
                 }
             }
         };
+        if !reads.is_empty() {
+            let named: Vec<_> = reads.iter().map(|p| p.display().to_string()).collect();
+            if !told.is_empty() {
+                told.push(' ');
+            }
+            told.push_str(&format!(
+                "The person also lets you read, and not change: {}.",
+                named.join(", ")
+            ));
+        }
         let wall = if walled {
             let mut allowed = self.allowed(&works, &[&saved, &cache, &home], &work, &temporary)?;
+            allowed.read.extend(reads);
             allowed.held = held
                 .metadata()
                 .ok()
@@ -968,7 +1028,7 @@ impl Ground {
         temporary: &Path,
         sockets: &Path,
     ) -> Result<Vec<OsString>, Error> {
-        let Walls::System { helper } = &self.walls else {
+        let Walls::System { helper, .. } = &self.walls else {
             return Ok(Vec::new());
         };
         #[cfg(target_os = "linux")]

@@ -2,9 +2,9 @@
 //! and the code that lets in a computer with no browser. All of it is the business of the role that knows who people
 //! are.
 
-use crate::{Database, Error, Result, invites, people, secret};
+use crate::{Database, Error, Result, conversations::json, invites, people, secret};
 use sqlx::{PgConnection, types::Uuid};
-use vera_protocol::{AccountId, Refusal, Role, SessionId, SpaceKind};
+use vera_protocol::{AccountId, Missing, Refusal, Role, SessionId, SpaceKind};
 
 /// One way of signing in.
 #[derive(Debug, Clone, Copy)]
@@ -42,6 +42,8 @@ pub struct PasskeyInfo {
 pub struct Asking {
     pub request: Uuid,
     pub name: String,
+    pub system: Option<String>,
+    pub missing: Option<Missing>,
     pub address: String,
     pub asked_at: i64,
 }
@@ -319,20 +321,41 @@ impl Database {
     }
 
     /// A computer asks to be let in: the code for its person, and the secret it comes back with.
-    pub async fn ask_to_join(&self, name: &str, address: &str) -> Result<(String, String)> {
+    pub async fn ask_to_join(
+        &self,
+        name: &str,
+        system: Option<&str>,
+        missing: Option<&Missing>,
+        address: &str,
+    ) -> Result<(String, String)> {
         let code = code();
         let secret = secret::new();
+        let missing = missing.map(json).transpose()?;
         sqlx::query("delete from joining where expires_at < now()")
             .execute(&self.gate)
             .await?;
-        sqlx::query("insert into joining (secret, code, name, address) values ($1, $2, $3, $4)")
-            .bind(secret::hash(&secret).as_slice())
-            .bind(&code)
-            .bind(name)
-            .bind(address)
+        sqlx::query(
+            "insert into joining (secret, code, name, system, missing, address)
+             values ($1, $2, $3, $4, $5, $6)",
+        )
+        .bind(secret::hash(&secret).as_slice())
+        .bind(&code)
+        .bind(name)
+        .bind(system)
+        .bind(missing)
+        .bind(address)
+        .execute(&self.gate)
+        .await?;
+        Ok((code, secret))
+    }
+
+    /// Says no to the computer that was looked at: it will not be let in with that code.
+    pub async fn refuse_join(&self, request: Uuid) -> Result<bool> {
+        let done = sqlx::query("delete from joining where request = $1 and approved_by is null")
+            .bind(request)
             .execute(&self.gate)
             .await?;
-        Ok((code, secret))
+        Ok(done.rows_affected() == 1)
     }
 
     /// The computer that shows `code`, for whoever typed it to see before letting it in.
@@ -342,19 +365,24 @@ impl Database {
             .filter(char::is_ascii_alphanumeric)
             .map(|c| c.to_ascii_uppercase())
             .collect();
-        let found: Option<(Uuid, String, String, i64)> = sqlx::query_as(
-            "select request, name, address, (extract(epoch from asked_at) * 1000)::bigint
+        type Row = (Uuid, String, Option<String>, Option<String>, String, i64);
+        let found: Option<Row> = sqlx::query_as(
+            "select request, name, system, missing, address, (extract(epoch from asked_at) * 1000)::bigint
              from joining where code = $1 and approved_by is null and expires_at > now()",
         )
         .bind(code)
         .fetch_optional(&self.gate)
         .await?;
-        Ok(found.map(|(request, name, address, asked_at)| Asking {
-            request,
-            name,
-            address,
-            asked_at,
-        }))
+        Ok(found.map(
+            |(request, name, system, missing, address, asked_at)| Asking {
+                request,
+                name,
+                system,
+                missing: missing.and_then(|m| serde_json::from_str(&m).ok()),
+                address,
+                asked_at,
+            },
+        ))
     }
 
     /// Lets in the computer that was looked at, from a device of the person it will belong to. Gives its name. Whoever

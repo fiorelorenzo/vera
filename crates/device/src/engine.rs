@@ -436,6 +436,7 @@ impl Engine {
             at,
             agent,
             yours: true,
+            worker: None,
         };
         let item = Item {
             send: FromDevice::Start {

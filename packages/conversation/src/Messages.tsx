@@ -14,6 +14,7 @@ const all = words({
 		waiting: "In attesa di invio",
 		cancel: "Annulla",
 		pending: "Non ancora letto dall'agente",
+		removing: "Lo stai ritirando: il computer non ha ancora risposto",
 		queued: "In coda: parte quando l'agente ha finito",
 		held: "In attesa: il lavoro si è fermato prima che l'agente lo leggesse",
 		unread: "Non si sa se l'agente l'ha letto: il computer che lo aveva si è perso",
@@ -31,6 +32,7 @@ const all = words({
 		waiting: "Waiting to be sent",
 		cancel: "Cancel",
 		pending: "Not read by the agent yet",
+		removing: "Being taken back: the computer has not answered yet",
 		queued: "Queued: it leaves when the agent has finished",
 		held: "Waiting: the work stopped before the agent read it",
 		unread: "Not known whether the agent read it: the computer that had it was lost",
@@ -49,7 +51,7 @@ const all = words({
 export const GROUP = 25;
 
 /** Where a message of the person stands with the agent, when there is something to say. */
-export type Mark = "pending" | "queued" | "held" | "unread" | "aside";
+export type Mark = "pending" | "queued" | "held" | "removing" | "unread" | "aside";
 
 export type Marked = {
 	marks: ReadonlyMap<MessageId, Mark>;

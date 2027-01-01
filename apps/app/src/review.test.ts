@@ -213,6 +213,9 @@ test("a colleague is not offered what only the one who gave the work may do", as
 		),
 	});
 	await has(page, "Decide chi ha avviato il lavoro.");
+	// Nothing tells them to come and answer: it is not theirs to answer.
+	await sleep(600);
+	expect(await page.evaluate(() => document.body.textContent)).not.toContain("L'agente aspetta");
 	expect(await page.$('button[aria-label^="Ferma"]')).toBeNull();
 	expect(await page.$$("[data-request] footer button")).toEqual([]);
 	expect(await page.$('button[aria-label="Ferma il lavoro"]')).toBeNull();

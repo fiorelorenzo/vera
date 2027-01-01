@@ -6,6 +6,11 @@ use super::conversation::{sha256, shortened, visible};
 use vera_protocol::runner::Report;
 use vera_protocol::{Ask, Notice, Progress, What};
 
+/// A text as it may be put on a screen: nothing in it hides, moves the cursor or changes the order it is read in.
+pub fn plain(text: &str) -> String {
+    visible(text)
+}
+
 /// The longest call, input and list of places a permission shows, in bytes.
 const LONGEST: usize = 16 * 1024;
 
@@ -54,12 +59,7 @@ impl Shown<Vec<String>> {
 
 /// A yes or a no to a call of a tool. What is allowed is its `input`, which the step holds whole and can be opened:
 /// omp's `title` may leave out anything. A call that was never seen has none, and can only be refused.
-pub(super) fn call(
-    step: Option<String>,
-    title: &str,
-    input: Option<&str>,
-    for_session: bool,
-) -> Ask {
+pub fn call(step: Option<String>, title: &str, input: Option<&str>, for_session: bool) -> Ask {
     let input = input.map(Shown::text);
     let cut = match &input {
         Some(input) if input.complete() => None,
@@ -78,7 +78,7 @@ pub(super) fn call(
 
 /// A yes or a no, for one call, to a tool reaching outside its job. Nothing else holds these places: when they are not
 /// all shown, as they are, the call can only be refused.
-pub(super) fn outside(tool: &str, reaches: &[String]) -> Ask {
+pub fn outside(tool: &str, reaches: &[String]) -> Ask {
     let tool = Shown::text(tool);
     let reaches = Shown::list(reaches);
     let cut = (!tool.complete() || !reaches.complete()).then(String::new);
@@ -92,13 +92,13 @@ pub(super) fn outside(tool: &str, reaches: &[String]) -> Ask {
     }
 }
 
-fn plain(text: &mut String) {
+fn tidy(text: &mut String) {
     *text = visible(text);
 }
 
-fn plain_some(text: &mut Option<String>) {
+fn tidy_some(text: &mut Option<String>) {
     if let Some(text) = text {
-        plain(text);
+        tidy(text);
     }
 }
 
@@ -109,7 +109,11 @@ pub(super) fn readable(report: &mut Report) {
     match report {
         Report::Add { what } => readable_event(what),
         Report::Asked { ask, .. } => readable_ask(ask),
-        Report::Cut { .. } | Report::Withdrawn { .. } | Report::Done { .. } | Report::Broke => {}
+        Report::Cut { .. }
+        | Report::Withdrawn { .. }
+        | Report::Held { .. }
+        | Report::Done { .. }
+        | Report::Broke => {}
     }
 }
 
@@ -121,26 +125,26 @@ fn readable_event(what: &mut What) {
             input,
             ..
         } => {
-            plain(tool);
-            plain_some(intent);
-            plain(input);
+            tidy(tool);
+            tidy_some(intent);
+            tidy(input);
         }
         What::Helper { kind, about, .. } => {
-            plain(kind);
-            plain_some(about);
+            tidy(kind);
+            tidy_some(about);
         }
         What::Behind { running } => {
             for one in running {
-                plain(&mut one.kind);
-                plain(&mut one.label);
+                tidy(&mut one.kind);
+                tidy(&mut one.label);
             }
         }
         What::RunsLater { files } => {
             for file in files {
-                plain(&mut file.path);
+                tidy(&mut file.path);
             }
         }
-        What::Turn { error, .. } => plain_some(error),
+        What::Turn { error, .. } => tidy_some(error),
         What::Notice { notice } => readable_notice(notice),
         What::Asked { ask, .. } => readable_ask(ask),
         _ => {}
@@ -152,21 +156,21 @@ fn readable_notice(notice: &mut Notice) {
         Notice::NotResumed { why }
         | Notice::NotDelivered { why, .. }
         | Notice::Failed { why }
-        | Notice::Retrying { why } => plain(why),
-        Notice::FellBack { to } => plain(to),
-        Notice::Said { text, .. } => plain(text),
-        Notice::ToolsMissing { tools } => tools.iter_mut().for_each(plain),
+        | Notice::Retrying { why } => tidy(why),
+        Notice::FellBack { to } => tidy(to),
+        Notice::Said { text, .. } => tidy(text),
+        Notice::ToolsMissing { tools } => tools.iter_mut().for_each(tidy),
         Notice::JobStopped { tool, wrote } => {
-            plain(tool);
-            plain(wrote);
+            tidy(tool);
+            tidy(wrote);
         }
         Notice::Committed { branch, commit } => {
-            plain(branch);
-            plain(commit);
+            tidy(branch);
+            tidy(commit);
         }
         Notice::Unchecked { places } => {
             for place in places {
-                plain(&mut place.path);
+                tidy(&mut place.path);
             }
         }
         _ => {}
@@ -177,16 +181,16 @@ fn readable_notice(notice: &mut Notice) {
 fn readable_ask(ask: &mut Ask) {
     match ask {
         Ask::Permission { call, reaches, .. } => {
-            plain(call);
-            reaches.iter_mut().for_each(plain);
+            tidy(call);
+            reaches.iter_mut().for_each(tidy);
         }
         Ask::Question { questions } => {
             for query in questions {
-                plain(&mut query.text);
-                plain_some(&mut query.header);
+                tidy(&mut query.text);
+                tidy_some(&mut query.header);
                 for option in &mut query.options {
-                    plain(&mut option.label);
-                    plain_some(&mut option.description);
+                    tidy(&mut option.label);
+                    tidy_some(&mut option.description);
                 }
             }
         }
@@ -197,11 +201,11 @@ fn readable_ask(ask: &mut Ask) {
 /// The same for what is said of the work while it runs.
 pub(super) fn readable_progress(progress: &mut Progress) {
     if let Some(doing) = &mut progress.doing {
-        plain(&mut doing.tool);
-        plain_some(&mut doing.intent);
+        tidy(&mut doing.tool);
+        tidy_some(&mut doing.intent);
     }
     for helper in &mut progress.helpers {
-        plain_some(&mut helper.doing);
+        tidy_some(&mut helper.doing);
     }
 }
 
