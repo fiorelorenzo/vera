@@ -27,6 +27,9 @@ pub struct News {
     pub spaces: HashSet<SpaceId>,
     changed: HashSet<ConversationId>,
     events: HashSet<ConversationId>,
+    /// Only what the list says of them changed. It follows their events, so that a device does not ask for what is on
+    /// its way, and the parts of an answer go on.
+    listed: HashSet<ConversationId>,
     pieces: HashMap<ConversationId, (MessageId, u64, u64)>,
     now: HashSet<ConversationId>,
     nows: bool,
@@ -45,6 +48,18 @@ impl News {
                 conversation,
                 account: whose,
             } if whose == account => self.changed(conversation),
+            Note::Seen {
+                account: whose,
+                conversation,
+            } if whose == account => {
+                self.listed.insert(conversation);
+            }
+            Note::Ended {
+                space,
+                conversation,
+            } if self.spaces.contains(&space) => {
+                self.listed.insert(conversation);
+            }
             Note::Event {
                 space,
                 conversation,
@@ -103,6 +118,7 @@ impl News {
     pub fn is_empty(&self) -> bool {
         self.changed.is_empty()
             && self.events.is_empty()
+            && self.listed.is_empty()
             && self.pieces.is_empty()
             && self.now.is_empty()
             && !self.nows
@@ -118,6 +134,10 @@ impl News {
         if let Some(&conversation) = self.events.iter().next() {
             self.events.remove(&conversation);
             return Some(Job::Events(conversation));
+        }
+        if let Some(&conversation) = self.listed.iter().next() {
+            self.listed.remove(&conversation);
+            return Some(Job::Changed(conversation));
         }
         if std::mem::take(&mut self.team) {
             return Some(Job::Team);
@@ -192,6 +212,36 @@ mod tests {
         assert_eq!(news.next(), Some(Job::Events(conversation)));
         assert_eq!(news.next(), Some(Job::Piece(conversation, message, 0, 999)));
         assert_eq!(news.next(), None);
+    }
+
+    #[test]
+    fn an_end_of_work_follows_its_events_and_cuts_no_answer() {
+        let (space, conversation, message) =
+            (SpaceId::new(), ConversationId::new(), MessageId::new());
+        let account = AccountId::new();
+        let mut news = News::default();
+        news.spaces.insert(space);
+        let piece = Note::Piece {
+            space,
+            conversation,
+            message,
+            from: 0,
+        };
+        news.hear(piece, account);
+        let ended = Note::Ended {
+            space,
+            conversation,
+        };
+        assert!(news.hear(ended, account));
+        let event = Note::Event {
+            space,
+            conversation,
+        };
+        news.hear(event, account);
+        assert_eq!(news.next(), Some(Job::Events(conversation)));
+        assert_eq!(news.next(), Some(Job::Changed(conversation)));
+        assert_eq!(news.next(), Some(Job::Piece(conversation, message, 0, 0)));
+        assert!(news.is_empty());
     }
 
     #[test]

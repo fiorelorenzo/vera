@@ -4,7 +4,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { announce } from "./announce";
 import { Button, HeldButton, HOLD_MS, IconButton } from "./Button";
 import { Dialog } from "./Dialog";
-import { Face } from "./Face";
+import { CHARACTERS, Face } from "./Face";
 import { Field, MessageField } from "./Field";
 import { List, Row } from "./List";
 import { LanguageContext } from "./language";
@@ -191,7 +191,7 @@ test("Enter sends what is written, and Shift+Enter or an empty field send nothin
 });
 
 test("the face of an agent says its name and state in the person's language", () => {
-	const face = { colour: "blue", shape: "square", eyes: "one" } as const;
+	const face = { colour: "blue", character: "owl" } as const;
 	const { rerender } = render(<Face look={face} name="Ada" state="waiting" />);
 	expect(screen.getByRole("img").getAttribute("aria-label")).toBe("Ada, Waiting for you");
 	rerender(
@@ -423,18 +423,12 @@ test("a panel that was just done takes the focus its button had", () => {
 	expect(document.activeElement?.textContent).toBe("Sent");
 });
 
-test("an agent that works looks to the rim of its eye, one that is ready looks ahead", () => {
-	const gaze = (eyes: "one" | "two" | "visor", state: "ready" | "working") => {
-		const { container, unmount } = render(<Face look={{ colour: "blue", shape: "circle", eyes }} state={state} />);
-		const at = Number(container.querySelector("circle")?.getAttribute("cx"));
-		unmount();
-		return at;
-	};
-	// How far a pupil can go inside its white: the radius of one less the radius of the other.
-	for (const [eyes, reach] of [
-		["one", 9.5 - 4.8],
-		["two", 6 - 3],
-		["visor", 12.5 - 3.8],
-	] as const)
-		expect(gaze(eyes, "working") - gaze(eyes, "ready")).toBeGreaterThanOrEqual(reach - 0.8);
+test("each of the sixteen is drawn with two eyes, and shut eyes to blink with below the largest size", () => {
+	for (const character of CHARACTERS)
+		for (const size of ["small", "medium", "large", "hero"] as const) {
+			const { container, unmount } = render(<Face look={{ colour: "blue", character }} size={size} />);
+			expect(container.querySelectorAll(".eye .sclera").length, character).toBe(2);
+			expect(container.querySelectorAll(".lash").length, character).toBe(size === "hero" ? 2 : 4);
+			unmount();
+		}
 });

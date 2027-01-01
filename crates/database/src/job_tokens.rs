@@ -336,7 +336,7 @@ mod tests {
 
     use super::*;
     use crate::{Thing, fresh::Fresh};
-    use vera_protocol::{Colour, Eyes, Look, Mark, Reach, Shape, SpaceKind};
+    use vera_protocol::{Character, Colour, Figure, Look, Reach, SpaceKind};
 
     #[tokio::test]
     async fn a_jobs_token_is_its_persons_and_ends_when_the_conversation_leaves_the_computer() {
@@ -350,10 +350,12 @@ mod tests {
             .unwrap();
         let look = Look {
             colour: Colour::Coral,
-            shape: Shape::Circle,
-            mark: Mark::Eyes(Eyes::Two),
+            figure: Figure::Character(Character::Pebble),
         };
-        let agent = t.db.add_agent(sara, "Elia", &look, None).await.unwrap();
+        let agent =
+            t.db.add_agent(sara, "Elia", Some(&look), None)
+                .await
+                .unwrap();
         let conversation = ConversationId::new();
         t.db.start_with(sara, conversation, own.id, "", Reach::Private, Some(agent))
             .await
@@ -429,10 +431,12 @@ mod tests {
             .unwrap();
         let look = Look {
             colour: Colour::Coral,
-            shape: Shape::Circle,
-            mark: Mark::Eyes(Eyes::Two),
+            figure: Figure::Character(Character::Pebble),
         };
-        let agent = t.db.add_agent(sara, "Elia", &look, None).await.unwrap();
+        let agent =
+            t.db.add_agent(sara, "Elia", Some(&look), None)
+                .await
+                .unwrap();
         let conversation = ConversationId::new();
         t.db.start_with(sara, conversation, team, "", Reach::Private, Some(agent))
             .await

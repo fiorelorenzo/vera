@@ -90,7 +90,7 @@ test("no order of events lets a yes leave for a call whose whole was not on scre
 				stopRunning: async () => {},
 			},
 			agent: "Elia",
-			look: { colour: "coral", shape: "leaf", eyes: "two" },
+			look: { colour: "coral", character: "owl" },
 			offline: false,
 			computer: "Portatile",
 			sending: new Set(),

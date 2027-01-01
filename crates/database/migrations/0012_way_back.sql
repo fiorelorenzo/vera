@@ -85,6 +85,8 @@ language sql immutable as $$
 		('provider_account', 'account_id', null, false),
 		-- Not born while held: invitations are refused, and so is taking one.
 		('membership', 'account_id', null, false),
+		-- How far the person has read.
+		('seen', 'account_id', null, false),
 		-- What was said stays said; what was done to a secret stays written; a count and a key of the server.
 		('conversation', 'author_id', null, false),
 		('secret_use', 'account_id', null, false),

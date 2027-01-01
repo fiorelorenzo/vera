@@ -238,11 +238,8 @@ impl Engine {
             .await
             .map_err(io::Error::other)?;
         let (happened, received) = mpsc::channel(256);
+        vera_omp::leftovers::throw_away(&data);
         let found = found(&data)?;
-        for conversation in found.values() {
-            // What a runner that was stopped had not the time to take away.
-            let _ = std::fs::remove_dir_all(conversation.folder.join("run"));
-        }
         let ground = Ground::new(config.walls.clone(), &data, &config.omp).await?;
         let engine = Self(Arc::new(Inner {
             config: Config { data, ..config },

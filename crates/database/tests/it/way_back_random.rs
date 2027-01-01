@@ -14,9 +14,7 @@ use std::collections::BTreeSet;
 use vera_database::{
     Connect, Connected, DueMail, End, Error, Gone, Join, Secret, SecretId, Times, Way,
 };
-use vera_protocol::{
-    AccountId, Colour, DeviceKind, Eyes, Look, Mark, Role, SessionId, Shape, SpaceId,
-};
+use vera_protocol::{AccountId, DeviceKind, Role, SessionId, SpaceId};
 use vera_vault::{Keyring, Kind, Owner};
 
 const KEY: &str = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
@@ -378,12 +376,7 @@ impl Story<'_> {
                 told(db.accept_plan(me, self.team).await);
             }
             9 => {
-                let look = Look {
-                    colour: Colour::Coral,
-                    shape: Shape::Circle,
-                    mark: Mark::Eyes(Eyes::Two),
-                };
-                db.add_agent(me, "Elia", &look, None).await.unwrap();
+                db.add_agent(me, "Elia", None, None).await.unwrap();
             }
             _ => {
                 db.accept_risk(me, "anthropic", "words").await.unwrap();

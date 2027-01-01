@@ -12,7 +12,7 @@ use std::{
 };
 use tokio::time;
 use vera_protocol::{
-    Colour, ConversationId, Ending, Eyes, Look, Mark, MessageId, Notice, Reach, Shape, SpaceKind,
+    Character, Colour, ConversationId, Ending, Figure, Look, MessageId, Notice, Reach, SpaceKind,
     What,
 };
 
@@ -103,11 +103,10 @@ async fn say(world: &World, person: &Person, text: &str, model: Option<&str>) ->
     let db = &world.t.db;
     let look = Look {
         colour: Colour::Coral,
-        shape: Shape::Circle,
-        mark: Mark::Eyes(Eyes::Two),
+        figure: Figure::Character(Character::Pebble),
     };
     let agent = db
-        .add_agent(person.account, "Elia", &look, None)
+        .add_agent(person.account, "Elia", Some(&look), None)
         .await
         .unwrap();
     if let Some(model) = model {

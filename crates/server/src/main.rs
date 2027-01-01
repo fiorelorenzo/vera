@@ -15,7 +15,7 @@ use clap::{Parser, Subcommand};
 use std::{net::SocketAddr, str::FromStr, sync::Arc, time::Duration};
 use tokio::{net::TcpListener, sync::mpsc, time};
 use vera_database::{Database, Passwords, PgConnectOptions};
-use vera_protocol::{About, AccountId, DeviceKind};
+use vera_protocol::{About, AccountId, DeviceKind, Look};
 use webauthn_rs::{Webauthn, WebauthnBuilder};
 
 /// Where the database is and its passwords come from the environment only, never from arguments, which everybody on
@@ -69,12 +69,9 @@ enum Command {
         email: String,
         #[arg(long)]
         name: String,
-        /// As `Face` draws it: colour, shape and eyes.
-        #[arg(
-            long,
-            default_value = r#"{"colour":"coral","shape":"circle","eyes":"two"}"#
-        )]
-        look: String,
+        /// As `Face` draws it: {"colour":"blue","character":"owl"}. Without it, one from the agent's id.
+        #[arg(long)]
+        look: Option<String>,
     },
     /// For development, without a signed-in device to type a code: lets in a computer of the person and prints its
     /// token. As `dev-session`.
@@ -150,12 +147,16 @@ async fn main() -> anyhow::Result<()> {
         }
         Command::DevAgent { email, name, look } => {
             local("dev-agent")?;
-            let look = serde_json::from_str(&look).context(
-                "the look is like {\"colour\":\"blue\",\"shape\":\"leaf\",\"eyes\":\"one\"}",
-            )?;
+            let look = look
+                .map(|look| serde_json::from_str::<Look>(&look))
+                .transpose()
+                .context("the look is like {\"colour\":\"blue\",\"character\":\"owl\"}")?;
             let db = database().await?;
             let account = account(&db, &email).await?;
-            println!("{}", db.add_agent(account, &name, &look, None).await?.0);
+            println!(
+                "{}",
+                db.add_agent(account, &name, look.as_ref(), None).await?.0
+            );
         }
         Command::DevComputer { email, name } => {
             local("dev-computer")?;

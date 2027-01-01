@@ -32,7 +32,7 @@ mod walls;
 mod way_back;
 mod words;
 
-pub use conversations::Page;
+pub use conversations::{Page, StartWith};
 pub use invites::{Invitation, InvitedTo};
 pub use notes::{Listener, Note};
 pub use provider_accounts::{Connect, Connected, Cut, Cuts, ProviderAccount, SignIn, Times};
