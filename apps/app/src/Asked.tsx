@@ -11,7 +11,7 @@ import {
 } from "@vera/client";
 import { asking, LiveContext, named, Request } from "@vera/conversation";
 import { Notice, useWords, words } from "@vera/ui";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { NO_STATE, useLive } from "./live";
 
 const all = words({
@@ -73,10 +73,11 @@ export function Asked({
 	const open = there && !there.closed ? there : asking(work);
 	if (open && open.request !== shown.now) setShown({ now: open.request, ...(shown.now ? { before: shown.now } : {}) });
 	const last = find(open ? shown.before : shown.now);
-	const refusal = state.refused.find(
-		({ send }) => (send.do === "decide" || send.do === "answer") && send.request === last?.request,
-	);
-
+	// Every answer that did not count is said, not only the last: two quick ones may both be refused.
+	const lost = state.refused.flatMap(({ send }) => {
+		const of = send.do === "decide" || send.do === "answer" ? find(send.request) : undefined;
+		return of?.closed && "action" in send ? [{ of, action: send.action }] : [];
+	});
 	const card = (one: Asking) => {
 		const step = one.ask.kind === "permission" ? one.ask.step : null;
 		const ran = step === null ? undefined : work.find((item) => item.did === "step" && item.step === step);
@@ -95,21 +96,22 @@ export function Asked({
 		<LiveContext value={live}>
 			{/* The yes is the colour of the agent, as in its conversation. */}
 			<div data-colour={agent?.look.colour}>
-				{last?.closed && card(last)}
-				{last?.closed && refusal && (
-					<Notice
-						tone="warning"
-						action={{
-							label: say.close,
-							icon: "close",
-							onAct: () =>
-								"action" in refusal.send &&
-								void dismiss({ kind: "action", conversation: talk.id, action: refusal.send.action }),
-						}}
-					>
-						{say.refused}
-					</Notice>
-				)}
+				{last?.closed && !lost.some(({ of }) => of === last) && card(last)}
+				{lost.map(({ of, action }) => (
+					<Fragment key={action}>
+						{card(of)}
+						<Notice
+							tone="warning"
+							action={{
+								label: say.close,
+								icon: "close",
+								onAct: () => void dismiss({ kind: "action", conversation: talk.id, action }),
+							}}
+						>
+							{say.refused}
+						</Notice>
+					</Fragment>
+				))}
 				{!over && open && card(open)}
 			</div>
 		</LiveContext>

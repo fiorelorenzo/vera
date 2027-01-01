@@ -810,15 +810,17 @@ describe("the frame", () => {
 		const page = await open({ state: framed() });
 		const jobs = () => page.$$eval("[data-list] li", (all) => all.map((row) => row.textContent));
 		expect(await jobs()).toEqual([expect.stringContaining("Sito dello studio")]);
-		await page.keyboard.down("Alt");
+		// Command on a Mac, where Option writes characters.
+		const held = (await page.evaluate(() => navigator.platform.startsWith("Mac"))) ? "Meta" : "Alt";
+		await page.keyboard.down(held);
 		await page.keyboard.press("Digit1");
-		await page.keyboard.up("Alt");
+		await page.keyboard.up(held);
 		await page.waitForFunction(() => document.querySelector("main")?.dataset.talk === "c1");
 		expect(await page.$eval('header [data-agent="a1"]', (e) => e.getAttribute("aria-current"))).toBe("page");
 		// A job of the same agent, from the list: Alt and N.
-		await page.keyboard.down("Alt");
+		await page.keyboard.down(held);
 		await page.keyboard.press("KeyN");
-		await page.keyboard.up("Alt");
+		await page.keyboard.up(held);
 		await page.waitForSelector('main textarea[placeholder="Che lavoro vuoi dare?"]');
 		await page.type("textarea", "Orari di gennaio");
 		await page.keyboard.press("Enter");
@@ -828,9 +830,9 @@ describe("the frame", () => {
 			title: "Orari di gennaio",
 			origin: "c1",
 		});
-		await page.keyboard.down("Alt");
+		await page.keyboard.down(held);
 		await page.keyboard.press("Digit0");
-		await page.keyboard.up("Alt");
+		await page.keyboard.up(held);
 		await page.waitForFunction(() => document.querySelector("h1")?.textContent === "Vera");
 		await page.done();
 	}, 30_000);

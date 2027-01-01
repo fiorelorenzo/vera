@@ -61,6 +61,10 @@
 	color: var(--surface);
 	cursor: pointer;
 }
+/* The edge fades while something is below it. */
+.bar[data-more] {
+	mask-image: linear-gradient(to bottom, var(--ink) calc(100% - var(--space-8)), transparent);
+}
 /* Notices never push the field off the screen: past a share of what is seen, they scroll. */
 .bar:not(:empty) {
 	max-height: calc(var(--visible) * 0.3);

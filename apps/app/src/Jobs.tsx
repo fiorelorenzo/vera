@@ -12,6 +12,7 @@ import { Face, type FaceState, IconButton, List, plural, Row, useFormats, useWor
 import { memo } from "react";
 import type { Field } from "./drafts";
 import look from "./Jobs.module.css";
+import { KEY, shortcut } from "./keys";
 
 const all = words({
 	it: {
@@ -197,7 +198,13 @@ export const Jobs = memo(function Jobs({
 					{say.jobs}
 					{since !== undefined && <small>{`, ${say.updated} ${format.time(since)}`}</small>}
 				</h2>
-				<IconButton icon="plus" label={say.new} tip={`${say.new} (Alt+N)`} aria-keyshortcuts="Alt+N" onClick={onNew} />
+				<IconButton
+					icon="plus"
+					label={say.new}
+					tip={`${say.new} (${shortcut("N")})`}
+					aria-keyshortcuts={`${KEY}+N`}
+					onClick={onNew}
+				/>
 			</div>
 			{homeless.length > 0 && (
 				<section className={look.refused} aria-label={say.notSent}>
