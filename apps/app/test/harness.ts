@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type axe from "axe-core";
 import puppeteer, { type Browser, type ElementHandle, type Page } from "puppeteer-core";
-import { build, type PreviewServer, preview } from "vite";
+import { build, type PluginOption, type PreviewServer, preview } from "vite";
 import { afterAll, beforeAll, expect } from "vitest";
 
 declare global {
@@ -45,11 +45,11 @@ let browser: Browser;
 let address: string;
 
 /** Builds the app once for the file that calls it, and serves it to a browser of its own. */
-export function serveApp(args: string[] = []) {
+export function serveApp(args: string[] = [], plugins: PluginOption[] = []) {
 	const built = mkdtempSync(join(tmpdir(), "vera-app-"));
 	beforeAll(async () => {
 		const root = fileURLToPath(new URL("..", import.meta.url));
-		await build({ root, logLevel: "error", build: { outDir: built, emptyOutDir: true } });
+		await build({ root, logLevel: "error", plugins, build: { outDir: built, emptyOutDir: true } });
 		server = await preview({
 			root,
 			logLevel: "error",
