@@ -139,6 +139,8 @@ struct Story {
     token: String,
     fake: Fake,
     request: RequestId,
+    /// Of the words it began with.
+    order: ActionId,
 }
 
 async fn story() -> Story {
@@ -153,7 +155,8 @@ async fn story() -> Story {
     t.db.start_with(luca, talk, north, "Il listino", Reach::Space, Some(agent))
         .await
         .unwrap();
-    t.db.say(luca, talk, MessageId::new(), "Aggiorna il listino")
+    let first = MessageId::new();
+    t.db.say(luca, talk, first, "Aggiorna il listino")
         .await
         .unwrap();
     let mut fake = Fake::connect(&server, &token).await.unwrap();
@@ -189,6 +192,8 @@ async fn story() -> Story {
         token,
         fake,
         request,
+        // The order of words carries the id of their message.
+        order: ActionId(first.0),
     }
 }
 
@@ -292,12 +297,17 @@ async fn a_stranger_and_a_colleague_cannot_answer_for_the_person_nor_claim_their
     // His words are the next thing the computer is asked: none of hers were before them.
     luca.say(talk, "Solo quelli di listino").await;
     let mut asked = Vec::new();
+    // An order can arrive twice on one connection, and a computer acts on it once: so does this one.
+    let mut seen = vec![s.order];
     s.fake
         .until(|said| match said {
+            ToRunner::Order { order, .. } if seen.contains(order) => None,
             ToRunner::Order {
+                order,
                 what: Order::Say { text, .. } | Order::Queue { text, .. },
                 ..
             } => {
+                seen.push(*order);
                 asked.push(text.clone());
                 (text == "Solo quelli di listino").then_some(())
             }

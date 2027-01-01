@@ -33,7 +33,7 @@ use tokio::{
 use vera_database::{Database, Error, Note, Session};
 use vera_protocol::{
     Asked, ConversationId, FromDevice, LONGEST_MESSAGE, LONGEST_TITLE, MessageId, Refusal,
-    TOO_MANY_CONNECTIONS, ToDevice, VERSION, Where,
+    TOO_MANY_CONNECTIONS, ToDevice, VERSION, What, Where,
 };
 
 const HELLO_WITHIN: Duration = Duration::from_secs(10);
@@ -659,7 +659,7 @@ impl Device {
                     None => self.gone(conversation).await,
                 }
             }
-            Job::Events(conversation) => self.events(conversation).await,
+            Job::Events(conversation) => self.events(conversation, inbox).await,
             Job::Piece(conversation, message, from, upto) => {
                 if !self.told.contains_key(&conversation) {
                     return Ok(());
@@ -729,7 +729,7 @@ impl Device {
     }
 
     /// Sends the events the device was not told of.
-    async fn events(&mut self, conversation: ConversationId) -> Result<(), End> {
+    async fn events(&mut self, conversation: ConversationId, inbox: &Inbox) -> Result<(), End> {
         let Some(&(mut after)) = self.told.get(&conversation) else {
             return Ok(());
         };
@@ -750,6 +750,12 @@ impl Device {
             };
             after = last.n;
             let more = page.more;
+            // Words for an agent that no computer has change nothing of the conversation's computer, which is when it
+            // is otherwise said: why there is none has to follow them.
+            let waits = page
+                .events
+                .iter()
+                .any(|event| matches!(event.what, What::Pending { .. }));
             let events = ToDevice::Events {
                 conversation,
                 events: page.events,
@@ -758,6 +764,10 @@ impl Device {
             };
             self.send(&events).await?;
             self.told.insert(conversation, after);
+            if waits {
+                lock(&inbox.news).again(Job::Now(conversation));
+                inbox.some.notify_one();
+            }
             if !more {
                 return Ok(());
             }

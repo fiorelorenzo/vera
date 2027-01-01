@@ -4,7 +4,7 @@ use crate::{Database, Error, Result, may, words::Word};
 use sqlx::{PgConnection, types::Uuid};
 use vera_domain::access::{self, Action, Limit, Who};
 use vera_protocol::{
-    AccountId, ActionId, AgentId, Author, ConversationId, Ending, Event, LONGEST_MESSAGE,
+    AccountId, ActionId, Agent, AgentId, Author, ConversationId, Ending, Event, LONGEST_MESSAGE,
     LONGEST_TITLE, MessageId, Piece, Reach, Refusal, Role, SpaceId, Summary, What, runner::Order,
 };
 
@@ -371,6 +371,9 @@ struct SummaryRow {
     role: String,
     agent_id: Option<Uuid>,
     mode: String,
+    worker_name: Option<String>,
+    worker_look: Option<String>,
+    worker_space: Option<Uuid>,
 }
 
 impl SummaryRow {
@@ -386,6 +389,15 @@ impl SummaryRow {
         if !may(who, reach, Action::Read) {
             return Ok(None);
         }
+        let worker = match (self.agent_id, self.worker_name, self.worker_look) {
+            (Some(id), Some(name), Some(look)) => Some(Box::new(Agent {
+                id: AgentId(id),
+                name,
+                look: parsed(&look)?,
+                space: self.worker_space.map(SpaceId),
+            })),
+            _ => None,
+        };
         Ok(Some(Summary {
             id: ConversationId(self.id),
             space: SpaceId(self.space_id),
@@ -395,6 +407,8 @@ impl SummaryRow {
             at: self.at_ms,
             agent: self.agent_id.map(AgentId),
             mode: crate::permissions::mode(&self.mode)?,
+            yours: self.author,
+            worker,
         }))
     }
 }
@@ -405,8 +419,9 @@ macro_rules! summaries {
             "select c.id, c.space_id, c.title, c.reach, c.last, (extract(epoch from c.at) * 1000)::bigint as at_ms,
                  coalesce(c.author_id = me(), false) as author,
                  case when m.role = 'guest' then opened_to_me(c.id) else false end as opened, m.role, c.agent_id,
-                 c.mode
-             from conversation c join membership m on m.space_id = c.space_id and m.account_id = me() ",
+                 c.mode, w.name as worker_name, w.look as worker_look, w.space_id as worker_space
+             from conversation c join membership m on m.space_id = c.space_id and m.account_id = me()
+             left join lateral worker(c.id) w on c.author_id is distinct from me() ",
             $rest
         )
     };
@@ -476,10 +491,11 @@ impl Database {
                 return Err(Error::No(Refusal::Unknown));
             }
         }
+        // No rule is named: the id is in two of them, and of two at once either can be the one that is met.
         let added = sqlx::query(
             "insert into conversation (id, space_id, author_id, title, reach, agent_id)
              values ($1, $2, me(), $3, $4, $5)
-             on conflict (id) do nothing",
+             on conflict do nothing",
         )
         .bind(conversation.0)
         .bind(space.0)

@@ -1,0 +1,62 @@
+.now {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2-5);
+	font: var(--text-small);
+	font-weight: var(--weight-medium);
+}
+.now span {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.behind {
+	display: grid;
+	gap: var(--space-1);
+	border-radius: var(--radius-row);
+	background: var(--surface);
+	padding: var(--space-2) var(--space-3);
+	max-height: var(--field-max);
+	overflow-y: auto;
+}
+.behind h2 {
+	font: var(--text-small);
+	font-weight: var(--weight-strong);
+}
+.behind ul {
+	list-style: none;
+	padding: 0;
+}
+.behind li {
+	display: flex;
+	align-items: center;
+	gap: var(--space-3);
+}
+.behind li > span {
+	display: grid;
+	flex: 1;
+	min-width: 0;
+}
+.behind code {
+	font: var(--text-code);
+	overflow-wrap: anywhere;
+}
+.behind small {
+	font: var(--text-caption);
+	color: var(--muted);
+}
+
+/* Under the notice it is about: the names of programs are for whoever sets the computer up. */
+.fix {
+	padding: 0 var(--space-4);
+	color: var(--muted);
+	font: var(--text-small);
+	overflow-wrap: anywhere;
+}
+.fix summary {
+	min-height: var(--button);
+	align-content: center;
+	cursor: pointer;
+}
+.fix pre {
+	white-space: pre-wrap;
+}
