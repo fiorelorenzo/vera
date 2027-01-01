@@ -191,7 +191,7 @@ describe("devices", () => {
 						since: 0,
 						missing: { missing: "bubblewrap" },
 						machine: {
-							engine_missing: "omp non si scarica",
+							engine_missing: "omp non si scarica in /srv/omp",
 							update_failed: "0.2.0",
 							folders: [
 								{ path: "/srv/progetti", work: true, missing: true, not_shared: null },

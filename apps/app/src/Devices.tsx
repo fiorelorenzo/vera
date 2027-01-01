@@ -220,7 +220,8 @@ export function Devices({ list, drafts, standing }: { list: Listing; drafts: num
 		...(machine?.engine_missing ? [`${say.engine} ${machine.engine_missing}`] : []),
 		...(machine?.folders ?? []).flatMap((folder) => {
 			const why = folder.missing ? say.gone : folder.not_shared ? say[folder.not_shared] : undefined;
-			return why ? [`${folder.path} ${why}`] : [];
+			// The folder the computer already says it cannot work without is not said twice.
+			return why && !machine?.engine_missing?.includes(folder.path) ? [`${folder.path} ${why}`] : [];
 		}),
 		...(machine?.update_failed ? [`${say.update} ${machine.update_failed}.`] : []),
 	];
