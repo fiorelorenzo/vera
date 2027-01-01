@@ -1889,6 +1889,7 @@ mod tests {
             agent: AgentId::new(),
             shared: false,
             stop: None,
+            models: None,
         };
         one.held(hold).await;
         let said: Vec<&Report> = one.book.outbox.iter().map(|(_, report)| report).collect();
@@ -2041,7 +2042,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_server_left_running_lets_the_token_go() {
-        let Some((mut one, folder, _)) = one(None).await else {
+        let Some((mut one, folder, _)) = one(&[]).await else {
             return;
         };
         one.book.behind.push(running(false));
@@ -2053,7 +2054,8 @@ mod tests {
     async fn a_job_that_ends_behind_is_something_to_do_until_the_engine_is_at_rest() {
         // The engine still has words to answer, as when the job's end has reached it and its turn has not begun.
         for at_work in [true, false] {
-            let Some((mut one, folder, _)) = one(at_work.then(MessageId::new)).await else {
+            let given: Vec<MessageId> = at_work.then(MessageId::new).into_iter().collect();
+            let Some((mut one, folder, _)) = one(&given).await else {
                 return;
             };
             one.book.behind.push(running(true));
