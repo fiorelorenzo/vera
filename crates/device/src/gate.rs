@@ -679,12 +679,11 @@ impl Gate {
         let session = self.session().ok_or(Failure::SignedOut)?;
         let api = Api::new(&session.server)?;
         let body = Approve { request };
+        // One that is gone may have been let in from another device: that is not "refused".
         match api
             .hand(Method::POST, "/api/join/refuse", &session.token, &body)
             .await
         {
-            // It ran out, or was refused already.
-            Err(Failure::Expired) => Ok(()),
             Err(Failure::SignedOut) => {
                 self.ended(&session.token).await;
                 Err(Failure::SignedOut)

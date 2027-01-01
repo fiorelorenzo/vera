@@ -305,6 +305,17 @@ async fn the_computers_a_device_let_in_are_given_back_and_can_be_removed() {
         "{pending:?}"
     );
 
+    // The same when the lost reply was of signing out all the others.
+    let (status, _) = world
+        .api("DELETE", "/api/devices", Some(&token), None)
+        .await;
+    assert_eq!(status, 200);
+    let (status, again) = world
+        .api("DELETE", "/api/devices", Some(&token), None)
+        .await;
+    assert_eq!(status, 200);
+    assert_eq!(again["computers"][0]["name"], "Server", "{again}");
+
     let page = desk.gate.ways_page("en", "light").await.unwrap();
     assert!(
         page.starts_with(&format!("{}/account?page=", world.origin)),

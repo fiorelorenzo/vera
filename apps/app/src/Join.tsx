@@ -14,7 +14,9 @@ const all = words({
 		asks: "chiede di collegarsi",
 		from: "Da",
 		at: "Quando",
-		only: "Fallo entrare solo se l'hai chiesto tu, adesso.",
+		only: "Nome e sistema li dichiara il computer. Fallo entrare solo se il codice è sullo schermo di un computer tuo e l'hai chiesto tu, adesso.",
+		seen: "Visto dal server",
+		closed: "La richiesta non è più aperta: guarda in «I tuoi computer».",
 		yes: "Fallo entrare",
 		no: "No",
 		in: "è collegato.",
@@ -31,7 +33,9 @@ const all = words({
 		asks: "asks to be let in",
 		from: "From",
 		at: "When",
-		only: "Let it in only if you asked for this, just now.",
+		only: "The computer states its own name and system. Let it in only if the code is on the screen of a computer of yours and you asked for this just now.",
+		seen: "Seen by the server",
+		closed: "The request is not open any more: look in “Your computers”.",
 		yes: "Let it in",
 		no: "No",
 		in: "is connected.",
@@ -51,6 +55,8 @@ export function Join() {
 	const [joined, setJoined] = useState<string>();
 	const [failed, setFailed] = useState<Failure>();
 	const [busy, setBusy] = useState(false);
+	/** "No" came after the request was over, one way or the other. */
+	const [closed, setClosed] = useState(false);
 	const answer = useRef<HTMLHeadingElement>(null);
 	useEffect(() => {
 		if (asking) answer.current?.focus();
@@ -63,6 +69,7 @@ export function Join() {
 		setBusy(true);
 		setFailed(undefined);
 		setJoined(undefined);
+		setClosed(false);
 		try {
 			setAsking(await lookComputer(code.trim()));
 		} catch (error) {
@@ -81,7 +88,13 @@ export function Join() {
 			setAsking(undefined);
 			setCode("");
 		} catch (error) {
-			setFailed(failureOf(error));
+			const why = failureOf(error);
+			if (why === "expired") {
+				setClosed(true);
+				announce(say.closed);
+				setAsking(undefined);
+				setCode("");
+			} else setFailed(why);
 		}
 		setBusy(false);
 	};
@@ -107,13 +120,14 @@ export function Join() {
 					<h4 ref={answer} tabIndex={-1}>
 						<strong>{asking.name}</strong> {say.asks}
 					</h4>
+					{asking.system && (
+						<dl>
+							<dt>{say.system}</dt>
+							<dd>{asking.system}</dd>
+						</dl>
+					)}
+					<p className={look.seen}>{say.seen}</p>
 					<dl>
-						{asking.system && (
-							<>
-								<dt>{say.system}</dt>
-								<dd>{asking.system}</dd>
-							</>
-						)}
 						<dt>{say.from}</dt>
 						<dd>{asking.address}</dd>
 						<dt>{say.at}</dt>
@@ -149,6 +163,7 @@ export function Join() {
 				</form>
 			)}
 			{failed && !wrong && <Notice tone="warning">{said[failed]}</Notice>}
+			{closed && <Notice tone="warning">{say.closed}</Notice>}
 			{joined && <Notice tone="warning" icon="check">{`${joined} ${say.in}`}</Notice>}
 		</section>
 	);

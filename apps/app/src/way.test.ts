@@ -194,7 +194,7 @@ describe("devices", () => {
 							engine_missing: "omp non si scarica in /srv/omp",
 							update_failed: "0.2.0",
 							folders: [
-								{ path: "/srv/progetti", work: true, missing: true, not_shared: null },
+								{ path: "/srv/progetti", work: false, missing: true, not_shared: null },
 								{ path: "/srv/dati", work: false, missing: false, not_shared: "socket" },
 							],
 						},
@@ -297,6 +297,55 @@ describe("devices", () => {
 		await press(page, "Fallo entrare");
 		await has(page, "Server di casa è collegato.");
 		expect(await calls(page, "approve_computer")).toEqual([{ request: "r1" }]);
+		await page.done();
+	}, 30_000);
+
+	test("a computer that is on with its work folder gone names the folder, and is not called unreachable", async () => {
+		const gone = "the folder the agents work in is not there: /srv/lavoro";
+		const page = await open({
+			state: world({
+				computers: [
+					{
+						id: "k1",
+						name: "Server di casa",
+						on: false,
+						waiting: true,
+						since: 0,
+						missing: null,
+						machine: {
+							engine_missing: gone,
+							update_failed: null,
+							folders: [{ path: "/srv/lavoro", work: true, missing: true, not_shared: null }],
+						},
+					},
+				],
+			}),
+		});
+		await devices(page);
+		await has(page, "Acceso, ma non può ancora lavorare");
+		await has(page, "/srv/lavoro non c'è più");
+		expect(await text(page)).not.toContain("Non raggiungibile");
+		expect(await text(page)).not.toContain(gone);
+		await page.done();
+	}, 30_000);
+
+	test("no to a request that is over does not claim it was refused", async () => {
+		const page = await open({
+			state: world({
+				codes: {
+					"ABCD-EFGH": { request: "r1", name: "Server di casa", address: "192.0.2.14", asked_at: Date.now() },
+				},
+			}),
+			fails: { refuse_computer: "expired" },
+		});
+		await devices(page);
+		await page.type('input[autocapitalize="characters"]', "ABCD-EFGH");
+		await page.keyboard.press("Enter");
+		await has(page, "Nome e sistema li dichiara il computer");
+		await has(page, "Visto dal server");
+		await press(page, "No");
+		await has(page, "La richiesta non è più aperta");
+		expect(await text(page)).not.toContain("non è entrato");
 		await page.done();
 	}, 30_000);
 

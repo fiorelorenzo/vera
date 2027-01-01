@@ -60,6 +60,7 @@ const all = words({
 		computers: "I tuoi computer",
 		on: "Raggiungibile",
 		off: "Non raggiungibile dal",
+		waiting: "Acceso, ma non può ancora lavorare",
 		asks: "Manca la protezione: Vera chiederà conferma ogni volta.",
 		engine: "Non può ancora far lavorare gli agenti:",
 		gone: "non c'è più: gli agenti non la vedono.",
@@ -117,6 +118,7 @@ const all = words({
 		computers: "Your computers",
 		on: "Reachable",
 		off: "Not reachable since",
+		waiting: "On, but it cannot work yet",
 		asks: "The protection is missing: Vera will ask each time.",
 		engine: "It cannot run agents yet:",
 		gone: "is not there any more: agents do not see it.",
@@ -217,11 +219,13 @@ export function Devices({ list, drafts, standing }: { list: Listing; drafts: num
 	/** What is wrong with a computer, a sentence each. */
 	const wrong = ({ missing, machine }: Computer) => [
 		...(missing ? [say.asks] : []),
-		...(machine?.engine_missing ? [`${say.engine} ${machine.engine_missing}`] : []),
+		// With the work folder gone, which one says it all: the computer's own words for it are not added.
+		...(machine?.engine_missing && !machine.folders.some((folder) => folder.work && folder.missing)
+			? [`${say.engine} ${machine.engine_missing}`]
+			: []),
 		...(machine?.folders ?? []).flatMap((folder) => {
 			const why = folder.missing ? say.gone : folder.not_shared ? say[folder.not_shared] : undefined;
-			// The folder the computer already says it cannot work without is not said twice.
-			return why && !machine?.engine_missing?.includes(folder.path) ? [`${folder.path} ${why}`] : [];
+			return why ? [`${folder.path} ${why}`] : [];
 		}),
 		...(machine?.update_failed ? [`${say.update} ${machine.update_failed}.`] : []),
 	];
@@ -292,7 +296,13 @@ export function Devices({ list, drafts, standing }: { list: Listing; drafts: num
 								<Row
 									key={computer.id}
 									title={computer.name}
-									detail={computer.on ? say.on : `${say.off} ${format.dateTime(computer.since)}`}
+									detail={
+										computer.on
+											? say.on
+											: computer.waiting
+												? say.waiting
+												: `${say.off} ${format.dateTime(computer.since)}`
+									}
 									trailing={
 										<Button
 											aria-label={`${say.remove} ${computer.name}`}

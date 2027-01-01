@@ -115,7 +115,25 @@ impl Database {
         .bind(keep.0)
         .fetch_all(&self.gate)
         .await?;
-        self.let_in_by(account, &gone).await
+        if !gone.is_empty() {
+            return self.let_in_by(account, &gone).await;
+        }
+        // Nothing left to sign out: whoever asked may have lost the reply of the time that did it, and has not been
+        // asked about the computers those devices had let in.
+        let rows: Vec<(Uuid, String)> = sqlx::query_as(
+            "select id, name from computer c where account_id = $1 and let_in_by is not null
+               and not exists (select from session s where s.id = c.let_in_by) order by made_at, id",
+        )
+        .bind(account.0)
+        .fetch_all(&self.gate)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(id, name)| LetIn {
+                id: ComputerId(id),
+                name,
+            })
+            .collect())
     }
 
     async fn let_in_by(&self, account: AccountId, sessions: &[Uuid]) -> Result<Vec<LetIn>> {
