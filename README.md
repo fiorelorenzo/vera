@@ -28,6 +28,8 @@ The programs are in `~/Applications/Vera` and the data in `~/Library/Application
 
 The app is built on your Mac and not downloaded, so macOS opens it without the warning for unsigned apps. It is signed ad hoc unless you give `--sign`, with the hash of a "Developer ID Application" certificate of your keychain or `auto` for the one that ends last: then every program of it is signed inside out, with the hardened runtime and a secure timestamp, `update` signs the same way, and what you allowed stays allowed. The signature runs in the session of your screen, where the keychain opens, also when the install is run over SSH. Nothing is registered with Apple and nothing is notarized. The copies of the database are on the same disk: Time Machine keeps them elsewhere too.
 
+For who develops Vera, `--development-sign-in` at `install` or `update` lets [`vera-line`](crates/line/README.md) be signed in with one touch: any program of the Mac can then ask for a sign-in, which the page says before it is given. `status` says when it is on, updates keep it, and `--no-development-sign-in` takes it back.
+
 One background item of Vera, "Vera", does all that runs in the background: a launchd agent of yours whose program is the app's own. It starts the database, the server, the account service, the computer's runner and the app, starts again what stops, copies the database every day and keeps the logs short; a copy that failed or a disk nearly full is said on Oggi in the app.
 
 Every window of macOS that Vera can cause says "Vera":
