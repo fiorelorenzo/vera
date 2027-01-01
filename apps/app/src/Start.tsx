@@ -49,6 +49,7 @@ export function Start({
 	agents,
 	fixed,
 	job = false,
+	origin,
 	drafts,
 	limits,
 	focus,
@@ -59,6 +60,8 @@ export function Start({
 	/** The one written to, where the screen is theirs: nothing to choose. */
 	fixed?: Agent | undefined;
 	job?: boolean;
+	/** The chat the job was asked from. */
+	origin?: ConversationId | undefined;
 	drafts: Drafts;
 	limits: Limits;
 	focus: boolean;
@@ -124,7 +127,7 @@ export function Start({
 					if (!job && agent) {
 						conversation = await chat(agent.id);
 						await send(conversation, text, null);
-					} else conversation = await begin(drafts, space.id, limits.title, text, agent?.id);
+					} else conversation = await begin(drafts, space.id, limits.title, text, agent?.id, origin);
 					onStarted(conversation, agent?.id);
 				}}
 			/>

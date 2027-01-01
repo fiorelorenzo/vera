@@ -197,9 +197,10 @@
 			if (found) found.unseen = null;
 			listed();
 		},
-		start_with: ({ space, title, reach, agent }) => {
+		start_with: ({ space, title, reach, agent, origin }) => {
 			const id = commands.start({ space, title, reach });
 			state.conversations.find((c) => c.id === id).agent = agent;
+			state.conversations.find((c) => c.id === id).origin = origin ?? null;
 			listed();
 			return id;
 		},

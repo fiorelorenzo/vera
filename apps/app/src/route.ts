@@ -4,7 +4,13 @@ import { useCallback, useEffect, useState } from "react";
 export type SettingsPage = "devices" | "ways";
 
 /** What is in view: a conversation, the chat with an agent, a new job, or with none of them Today. */
-export type Where = { talk?: ConversationId; agent?: AgentId; fresh?: boolean };
+export type Where = {
+	talk?: ConversationId;
+	agent?: AgentId;
+	fresh?: boolean;
+	/** The chat a new job was asked from. */
+	origin?: ConversationId;
+};
 
 type Step =
 	| (Where & {
@@ -22,12 +28,18 @@ const read = () => ({
 	talk: step()?.talk,
 	agent: step()?.agent,
 	fresh: step()?.fresh,
+	origin: step()?.origin,
 	jobs: step()?.jobs,
 	settings: step()?.settings,
 });
 const where = (): Where => {
-	const { talk, agent, fresh } = step() ?? {};
-	return { ...(talk ? { talk } : {}), ...(agent ? { agent } : {}), ...(fresh ? { fresh } : {}) };
+	const { talk, agent, fresh, origin } = step() ?? {};
+	return {
+		...(talk ? { talk } : {}),
+		...(agent ? { agent } : {}),
+		...(fresh ? { fresh } : {}),
+		...(origin ? { origin } : {}),
+	};
 };
 const away = () => !!(step()?.talk || step()?.agent || step()?.fresh || step()?.jobs);
 

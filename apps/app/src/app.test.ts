@@ -823,7 +823,11 @@ describe("the frame", () => {
 		await page.type("textarea", "Orari di gennaio");
 		await page.keyboard.press("Enter");
 		await page.waitForFunction(() => document.querySelector("h1")?.textContent === "Orari di gennaio");
-		expect((await calls(page, "start_with"))[0]).toMatchObject({ agent: "a1", title: "Orari di gennaio" });
+		expect((await calls(page, "start_with"))[0]).toMatchObject({
+			agent: "a1",
+			title: "Orari di gennaio",
+			origin: "c1",
+		});
 		await page.keyboard.down("Alt");
 		await page.keyboard.press("Digit0");
 		await page.keyboard.up("Alt");

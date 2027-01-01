@@ -132,10 +132,18 @@ export function App() {
 	/** What is in view, for the focus to follow. */
 	const view = route.talk ?? (route.fresh ? "new" : (asked?.id ?? null));
 	const openTalk = useCallback((id: ConversationId) => open({ talk: id }), [open]);
+	// A job asked from a chat remembers it.
+	const from = isChat ? talk : undefined;
 	const newJob = useCallback(
-		() => open({ fresh: true, ...(agent || asked ? { agent: (agent ?? asked)?.id as AgentId } : {}) }),
-		[open, agent, asked],
+		() =>
+			open({
+				fresh: true,
+				...(agent || asked ? { agent: (agent ?? asked)?.id as AgentId } : {}),
+				...(from ? { origin: from } : {}),
+			}),
+		[open, agent, asked, from],
 	);
+
 	const returned = useMemo(() => list?.returned.filter((r) => r.conversation === talk) ?? [], [list, talk]);
 	/** Started a moment ago, and maybe not in the list yet. */
 	const fresh = useRef<ConversationId>(undefined);
@@ -374,7 +382,7 @@ export function App() {
 								/>
 							) : route.fresh ? (
 								<div className={look.start}>
-									<Start {...start} key={`job-${asked?.id}`} fixed={asked} job />
+									<Start {...start} key={`job-${asked?.id}`} fixed={asked} origin={route.origin} job />
 								</div>
 							) : asked ? (
 								// The chat is on its way. Where it could not be made, the field still takes the words.
