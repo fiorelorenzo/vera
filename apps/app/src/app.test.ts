@@ -174,7 +174,9 @@ describe("the text of an agent", () => {
 		const requests: string[] = [];
 		page.on("request", (request) => requests.push(request.url()));
 		await openTalk(page, "Catalogo di primavera");
-		await page.waitForSelector("[data-how] table");
+		// Drawn and on show: it is built before the conversation is brought to its end, and seen only then.
+		await page.waitForSelector("[data-how] table", { visible: true });
+		await page.waitForFunction(() => document.querySelector<HTMLElement>('[data-message="m2"]')?.innerText);
 		const seen = await page.evaluate(() => {
 			const answer = document.querySelector('[data-message="m2"]') as HTMLElement;
 			return {
@@ -399,16 +401,14 @@ describe("the connection", () => {
 describe("when nothing can be shown", () => {
 	test.each([
 		["in_use", "Vera è già aperta"],
-		["signed_out", "Accesso mancante"],
-		["wrong_key", "La copia non si apre"],
 		["keychain", "Il portachiavi non risponde"],
-		["storage", "La copia non si legge"],
 	])(
 		"says why: %s",
 		async (problem, title) => {
 			const page = await open({ fails: { watch_list: problem, watch_connection: problem, drafts: problem } });
 			await has(page, title);
-			// Opening it again is the only thing that helps: there is no button that would do nothing.
+			// Opening it again is the only thing that helps: there is no button that would do nothing. (A copy that does
+			// not open is left by signing out, which `way.test.ts` tries.)
 			expect(await page.$("button")).toBeNull();
 			await page.done();
 		},

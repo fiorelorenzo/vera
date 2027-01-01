@@ -41,6 +41,7 @@ export type { Summary } from "./generated/Summary";
 export const about = () => invoke<About>("about");
 
 export type { Failed, Stop } from "./watch";
+export * from "./way";
 export * from "./work";
 
 /** Tells the core not to wait any longer before it tries again. */

@@ -1,17 +1,21 @@
 import {
+	type Account,
 	type Connection,
 	type ConversationId,
 	drafts as keptDrafts,
 	type Limits,
 	type Listing,
 	type Returned,
+	account as readAccount,
 	limits as readLimits,
+	type Standing,
 	type Team,
 	watchConnection,
 	watchList,
+	watchStanding,
 	watchTeam,
 } from "@vera/client";
-import { Button, Face, Icon, IconButton, useWords, words } from "@vera/ui";
+import { Button, Face, Icon, IconButton, Menu, plural, useWords, words } from "@vera/ui";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import look from "./App.module.css";
 import { writeAsNew } from "./actions";
@@ -20,16 +24,31 @@ import { Conversations, FACE, rowId } from "./Conversations";
 import { Drafts, type Field } from "./drafts";
 import { Home } from "./Home";
 import { useRoute } from "./route";
-import { reason, Stopped, type Why } from "./Stopped";
+import { Settings } from "./Settings";
+import { ANSWER_MS, reason, Stopped, type Why } from "./Stopped";
 import { Talk } from "./Talk";
 
 const all = words({
-	it: { back: "Indietro", new: "Nuova conversazione", conversation: "Conversazione" },
-	en: { back: "Back", new: "New conversation", conversation: "Conversation" },
+	it: {
+		back: "Indietro",
+		new: "Nuova conversazione",
+		conversation: "Conversazione",
+		you: "Il tuo menu",
+		settings: "Impostazioni",
+		undone: plural({ one: "{n} cosa da finire", other: "{n} cose da finire" }),
+	},
+	en: {
+		back: "Back",
+		new: "New conversation",
+		conversation: "Conversation",
+		you: "Your menu",
+		settings: "Settings",
+		undone: plural({ one: "{n} thing to finish", other: "{n} things to finish" }),
+	},
 });
 
-/** The core answers from the device: longer than this and it is not going to. */
-const ANSWER_MS = 8000;
+/** Whether the list of settings' pages is on the screen beside a page, as it is where there is room for both. */
+const besideThePage = () => !!document.querySelector("[data-settings-pages]")?.getClientRects().length;
 
 /** A keyboard is at hand, so a field can take the focus without one rising over the screen. */
 const keyboardAtHand = () => matchMedia("(pointer: fine)").matches;
@@ -46,12 +65,16 @@ export function App() {
 	const [stopped, setStopped] = useState<Why>();
 	const [connection, setConnection] = useState<Connection>("connecting");
 	const [since, setSince] = useState<number>();
-	const { talk, open, close } = useRoute();
+	const [standing, setStanding] = useState<Standing>({ pending: [], kept: 0 });
+	/** Who is signed in, for the person to see. */
+	const [me, setMe] = useState<Account>();
+	const { talk, settings, open, close, openSettings, openPage, closeSettings } = useRoute();
 
 	useEffect(() => {
 		let live = true;
 		const failed = (error: unknown) => {
-			if (live) setStopped(reason(error));
+			// A session that ended brings the signed-out screen by itself.
+			if (live && error !== "signed_out") setStopped(reason(error));
 		};
 		Promise.all([readLimits(), keptDrafts()]).then(([limits, kept]) => {
 			if (live) setCore({ limits, drafts: new Drafts(kept, setDrafted) });
@@ -59,6 +82,7 @@ export function App() {
 		const stopList = watchList(setList, failed);
 		// Without it the conversations still read: agents are only named and drawn from it.
 		const stopTeam = watchTeam(setTeam, () => {});
+		const stopStanding = watchStanding(setStanding, failed);
 		let online = false;
 		const stopConnection = watchConnection((now) => {
 			setConnection(now);
@@ -71,9 +95,15 @@ export function App() {
 			live = false;
 			stopList();
 			stopTeam();
+			stopStanding();
 			stopConnection();
 		};
 	}, []);
+
+	// Once there is a line, and until it is known: offline there is nobody to ask.
+	useEffect(() => {
+		if (connection === "online" && !me) readAccount().then(setMe, () => {});
+	}, [connection, me]);
 
 	const ready = !!list && !!core;
 	useEffect(() => {
@@ -106,11 +136,21 @@ export function App() {
 		const key = (event: KeyboardEvent) => {
 			// Escape that ends the composing of a character is not about the conversation.
 			if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
-			if (!document.querySelector("dialog[open]")) close();
+			if (document.querySelector("dialog[open]")) return;
+			if (history.state?.settings) history.back();
+			else close();
 		};
 		addEventListener("keydown", key);
 		return () => removeEventListener("keydown", key);
 	}, [close]);
+
+	// Into settings and out of them, the button that was pressed is gone: the focus goes to the title.
+	const inSettings = !!settings;
+	const wasInSettings = useRef(inSettings);
+	useLayoutEffect(() => {
+		if (inSettings !== wasInSettings.current) heading.current?.focus();
+		wasInSettings.current = inSettings;
+	}, [inSettings]);
 
 	// The focus follows: into a conversation, and back to its row.
 	const heading = useRef<HTMLHeadingElement>(null);
@@ -128,17 +168,27 @@ export function App() {
 
 	const unsent = list.conversations.reduce((n, c) => n + c.unsent, 0);
 	return (
-		<div className={look.app} data-talk={talk ? "" : undefined}>
+		<div className={look.app} data-talk={talk && !settings ? "" : undefined} data-settings={settings ? "" : undefined}>
 			<header>
 				<div className={look.header}>
-					{talk && (
-						<>
-							<IconButton icon="back" label={say.back} className={look.back ?? ""} onClick={close} />
-							<Button className={look.new ?? ""} onClick={close}>
-								<Icon name="plus" />
-								{say.new}
-							</Button>
-						</>
+					{settings ? (
+						<IconButton
+							icon="back"
+							label={say.back}
+							className={look.back ?? ""}
+							// Where the list stands beside the page, back leaves settings; where not, it goes to the list first.
+							onClick={() => (!settings.page || besideThePage() ? closeSettings() : history.back())}
+						/>
+					) : (
+						talk && (
+							<>
+								<IconButton icon="back" label={say.back} className={look.back ?? ""} onClick={close} />
+								<Button className={look.new ?? ""} onClick={close}>
+									<Icon name="plus" />
+									{say.new}
+								</Button>
+							</>
+						)
 					)}
 					{talk && agent && (
 						<Face
@@ -149,54 +199,90 @@ export function App() {
 						/>
 					)}
 					<h1 ref={heading} tabIndex={-1}>
-						{talk ? (listed?.title ?? say.conversation) : "Vera"}
+						{settings ? say.settings : talk ? (listed?.title ?? say.conversation) : "Vera"}
 					</h1>
+					{!settings && (
+						<div className={look.you}>
+							<Menu
+								label={say.you}
+								end
+								items={[
+									...(me
+										? [
+												{
+													id: "you",
+													label: me.name,
+													detail: me.email,
+													onSelect: () => {
+														openSettings();
+														openPage("ways");
+													},
+												},
+											]
+										: []),
+									{
+										id: "settings",
+										label: say.settings,
+										...(standing.pending.length ? { detail: say.undone(standing.pending.length) } : {}),
+										onSelect: openSettings,
+									},
+								]}
+								trigger={(button) => <IconButton {...button} icon="person" label={say.you} />}
+							/>
+						</div>
+					)}
 				</div>
 				<div className={look.bar}>
 					<ConnectionBar connection={connection} unsent={unsent} sent={list.sent} />
 				</div>
 			</header>
-			<div className={look.columns}>
-				<Conversations
-					list={list}
-					agents={team.agents}
-					drafted={drafted}
-					current={talk}
-					since={since}
-					onOpen={open}
-					onRewrite={rewriteAsNew}
-				/>
+			{settings ? (
 				<main className={look.stage}>
-					{talk ? (
-						<Talk
-							key={talk}
-							id={talk}
-							listed={listed}
-							agent={agent}
-							computers={team.computers}
-							gone={gone}
-							returned={returned}
-							drafts={core.drafts}
-							limits={core.limits}
-							connection={connection}
-							focus={keyboardAtHand()}
-							onRewriteAsNew={rewriteAsNew}
-						/>
-					) : (
-						<Home
-							spaces={list.spaces}
-							agents={team.agents}
-							drafts={core.drafts}
-							limits={core.limits}
-							focus={keyboardAtHand()}
-							onStarted={(conversation) => {
-								fresh.current = conversation;
-								open(conversation);
-							}}
-						/>
-					)}
+					<Settings page={settings.page} onPage={openPage} list={list} drafts={drafted.size} standing={standing} />
 				</main>
-			</div>
+			) : (
+				<div className={look.columns}>
+					<Conversations
+						list={list}
+						agents={team.agents}
+						drafted={drafted}
+						current={talk}
+						since={since}
+						onOpen={open}
+						onRewrite={rewriteAsNew}
+					/>
+					<main className={look.stage}>
+						{talk ? (
+							<Talk
+								key={talk}
+								id={talk}
+								listed={listed}
+								agent={agent}
+								computers={team.computers}
+								gone={gone}
+								returned={returned}
+								drafts={core.drafts}
+								limits={core.limits}
+								connection={connection}
+								focus={keyboardAtHand()}
+								onRewriteAsNew={rewriteAsNew}
+							/>
+						) : (
+							<Home
+								spaces={list.spaces}
+								agents={team.agents}
+								drafts={core.drafts}
+								limits={core.limits}
+								focus={keyboardAtHand()}
+								onStarted={(conversation) => {
+									fresh.current = conversation;
+									open(conversation);
+								}}
+							/>
+						)}
+					</main>
+				</div>
+			)}
 		</div>
 	);
 }

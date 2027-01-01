@@ -451,6 +451,7 @@ impl Database {
                         id: ComputerId(id),
                         name,
                         on,
+                        waiting: false,
                         since,
                         missing: missing.and_then(|m| serde_json::from_str(&m).ok()),
                         // Its folders are the person's, and this is seen by whoever reads the conversation.

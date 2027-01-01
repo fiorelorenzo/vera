@@ -2,10 +2,12 @@
 
 mod door;
 mod keychain;
+mod way;
 mod work;
 
 use tauri::Manager;
 use tauri::webview::PageLoadEvent;
+use tauri_plugin_deep_link::DeepLinkExt;
 use vera_protocol::About;
 
 use door::Door;
@@ -15,20 +17,38 @@ fn about() -> About {
     About::new(env!("CARGO_PKG_VERSION"))
 }
 
+fn show(app: &tauri::AppHandle) {
+    #[cfg(desktop)]
+    if let Some(window) = app.get_webview_window("main") {
+        // Showing the window that is there is a kindness: nothing depends on it.
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+    #[cfg(mobile)]
+    let _ = app;
+}
+
+/// The app's own links: the way back from the browser. The gate takes one only while it has asked.
+fn arrived(app: &tauri::AppHandle, links: Vec<tauri::Url>) {
+    show(app);
+    let gate = app.state::<Door>().gate.clone();
+    tauri::async_runtime::spawn(async move {
+        for link in links {
+            gate.link(link.as_str()).await;
+        }
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tracing_subscriber::fmt::init();
     let builder = tauri::Builder::default();
     // First of all plugins: a second copy of the app has to leave before it touches the keychain or the copy.
     #[cfg(desktop)]
-    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
-        if let Some(window) = app.get_webview_window("main") {
-            // Showing the window that is there is a kindness: nothing depends on it.
-            let _ = window.unminimize();
-            let _ = window.set_focus();
-        }
-    }));
+    // Where a link starts a second copy, it hands the link to this one.
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)));
     builder
+        .plugin(tauri_plugin_deep_link::init())
         // Only the core calls it, from `open_link`: the page has none of its permissions.
         .plugin(
             tauri_plugin_opener::Builder::new()
@@ -38,6 +58,18 @@ pub fn run() {
         .setup(|app| {
             let door = Door::open(app.path().app_data_dir()?);
             app.manage(door);
+            let handle = app.handle().clone();
+            app.deep_link()
+                .on_open_url(move |event| arrived(&handle, event.urls()));
+            // The link that started the app.
+            if let Some(links) = app.deep_link().get_current()? {
+                arrived(app.handle(), links);
+            }
+            // An installer writes the link in the system; a build run from where it is has to say it itself.
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            if let Err(error) = app.deep_link().register_all() {
+                tracing::warn!(%error, "the app's link was not registered");
+            }
             Ok(())
         })
         .on_page_load(|webview, load| {
@@ -62,6 +94,22 @@ pub fn run() {
             door::open_link,
             door::network_back,
             door::in_view,
+            way::watch_access,
+            way::sign_in,
+            way::cancel_sign_in,
+            way::sign_out,
+            way::account,
+            way::devices,
+            way::sign_out_device,
+            way::sign_out_others,
+            way::remove_computer,
+            way::watch_standing,
+            way::give_up,
+            way::erase_kept,
+            way::look_computer,
+            way::approve_computer,
+            way::refuse_computer,
+            way::open_ways,
             work::watch_team,
             work::watch_work,
             work::start_with,

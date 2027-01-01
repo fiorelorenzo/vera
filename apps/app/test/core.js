@@ -12,6 +12,23 @@
 		returned: [],
 		drafts: {},
 		connection: "online",
+		access: { is: "signed_in" },
+		account_of: {
+			id: "luca",
+			name: "Luca Ferri",
+			email: "luca@example.com",
+			passkeys: 2,
+			outside: { provider: "Google", joined: false },
+		},
+		devices: [
+			{ id: "d1", name: "studio", kind: "desktop", used_at: Date.now(), made_at: 0, current: true },
+			{ id: "d2", name: "iPhone", kind: "phone", used_at: Date.now() - 172800000, made_at: 0, current: false },
+		],
+		/* The computers each device had let in, and the codes computers are showing. */
+		letIn: {},
+		codes: {},
+		computers: [],
+		todo: { pending: [], kept: 0 },
 		...seed.state,
 	};
 	const save = () => localStorage.setItem(KEPT, JSON.stringify(state));
@@ -93,6 +110,37 @@
 		state.standing[conversation] = held;
 		worked(conversation);
 	};
+	const access = (now) => {
+		state.access = now;
+		save();
+		each("access", () => now);
+	};
+	/* What was asked and not done, as the core keeps it. `seed.refuse` names the commands the server refuses. */
+	const about = (todo) => todo.device ?? todo.computer ?? todo.what;
+	const stands = () => {
+		save();
+		each("standing", () => structuredClone(state.todo));
+	};
+	const drop = (todo) => {
+		state.todo.pending = state.todo.pending.filter((p) => about(p.todo) !== about(todo));
+	};
+	const ask = (command, todo, done) => {
+		drop(todo);
+		const failed = seed.refuse?.[command];
+		if (failed) state.todo.pending.push({ todo, failed, running: false });
+		else done();
+		stands();
+		return !failed;
+	};
+	const signedOut = (gone) => {
+		for (const computer of gone.flatMap((device) => state.letIn[device.id] ?? []))
+			state.todo.pending.push({
+				todo: { what: "decide", computer: computer.id, name: computer.name },
+				failed: null,
+				running: false,
+			});
+		state.devices = state.devices.filter((device) => !gone.includes(device));
+	};
 
 	const commands = {
 		about: () => ({ version: "0.0.0", protocol: 1 }),
@@ -118,7 +166,6 @@
 				{ change: "from", from: 0, work: state.work[conversation] ?? [] },
 				{ change: "state", state: standing(conversation) },
 			]),
-		watch_team: ({ to }) => watch({ what: "team", channel: to.id }, state.team ?? { agents: [], computers: [] }),
 		start_with: ({ space, title, reach, agent }) => {
 			const id = commands.start({ space, title, reach });
 			state.conversations.find((c) => c.id === id).agent = agent;
@@ -183,6 +230,46 @@
 			}
 			listed();
 		},
+		watch_access: ({ to }) => watch({ what: "access", channel: to.id }, state.access),
+		sign_in: () => access({ is: "waiting", note: null }),
+		cancel_sign_in: () => access({ is: "signed_out", note: null }),
+		sign_out: () => access({ is: "signed_out", note: null }),
+		account: () => state.account_of,
+		devices: () => state.devices,
+		watch_standing: ({ to }) => watch({ what: "standing", channel: to.id }, structuredClone(state.todo)),
+		watch_team: ({ to }) =>
+			watch({ what: "team", channel: to.id }, state.team ?? { agents: [], computers: state.computers }),
+		sign_out_device: ({ device, name }) =>
+			ask("sign_out_device", { what: "sign_out", device, name }, () =>
+				signedOut(state.devices.filter((d) => d.id === device)),
+			),
+		sign_out_others: ({ devices }) =>
+			ask("sign_out_others", { what: "sign_out_others", devices }, () =>
+				signedOut(state.devices.filter((d) => !d.current)),
+			),
+		remove_computer: ({ computer, name }) =>
+			ask("remove_computer", { what: "remove", computer, name }, () => {
+				state.computers = state.computers.filter((c) => c.id !== computer);
+				each("team", () => ({ agents: [], computers: state.computers }));
+			}),
+		give_up: ({ todo }) => {
+			drop(todo);
+			stands();
+		},
+		erase_kept: () => {
+			state.todo.kept = 0;
+			stands();
+			return true;
+		},
+		look_computer: ({ code }) => {
+			if (!state.codes[code]) throw "expired";
+			return state.codes[code];
+		},
+		refuse_computer: () => null,
+		approve_computer: ({ request }) => ({
+			name: Object.values(state.codes).find((asking) => asking.request === request).name,
+		}),
+		open_ways: () => null,
 		open_link: () => null,
 		network_back: () => null,
 		in_view: () => null,
@@ -222,6 +309,7 @@
 	window.core = {
 		state,
 		calls,
+		access,
 		connection(now) {
 			state.connection = now;
 			save();
