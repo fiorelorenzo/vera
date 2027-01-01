@@ -16,7 +16,7 @@ use std::{
     time::Duration,
 };
 use vera_database::{Error, Secret, SecretId, Thing};
-use vera_protocol::SpaceId;
+use vera_protocol::{DeviceKind, SpaceId};
 use vera_vault::{Keyring, Kind, Owner};
 
 const FIRST: &str = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
@@ -119,13 +119,19 @@ async fn no_error_and_no_log_holds_a_value_a_key_or_a_token() {
     let rewrapped = t.db.rewrap(&ring(&[SECOND, FIRST]), 10).await.unwrap();
     assert_eq!(rewrapped.left, 0);
     let anthropic = Thing::Provider("anthropic".into());
+    let (session, _) =
+        t.db.open_session(luca, "Portatile", DeviceKind::Desktop)
+            .await
+            .unwrap();
     let (id, token) =
         t.db.give_token(
             luca,
+            session,
             std::slice::from_ref(&anthropic),
             Duration::from_secs(60),
         )
         .await
+        .unwrap()
         .unwrap();
     t.db.token_grant(token.expose(), &anthropic).await.unwrap();
     t.db.tokens(luca).await.unwrap();
