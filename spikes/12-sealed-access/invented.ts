@@ -2,7 +2,8 @@
 import { randomBytes } from "node:crypto";
 import type { Site } from "./packet";
 
-export const PERSON = { email: "luca@example.com", password: "cavallo-batteria-42", name: "Luca Ferri" };
+// Invented, for the invented sites: nobody's password.
+export const PERSON = { email: "luca@example.com", password: "cavallo-batteria-42", name: "Luca Ferri" }; // gitleaks:allow
 const token = () => randomBytes(20).toString("hex");
 
 export function invented() {
