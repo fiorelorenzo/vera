@@ -264,7 +264,7 @@ async fn job(desk: &Screen, agent: vera_protocol::AgentId, work: &Path, file: &s
     let talk = desk.start(agent).await;
     let bash = serde_json::json!({ "command": format!("echo done > {file}"), "i": "Working" });
     desk.app
-        .say(talk, format!("@@bash {bash}\n@@say fatto"))
+        .say(talk, format!("@@bash {bash}\n@@say fatto"), None)
         .await
         .unwrap();
     desk.until(talk, "asked", |s| !s.waiting().is_empty()).await;
@@ -394,10 +394,10 @@ async fn the_service_runs_comes_back_updates_itself_and_leaves_nothing() {
     .await;
 
     // A release that is signed, says its version, gets ready and then does not report: the old one goes back.
-    // It leaves a mark when it is run as the computer, so that coming back is told from never having tried.
+    // It says which process it is when it is run as the computer, so that coming back is told from never having tried.
     let tried = studio.home.0.join("tried");
     let broken = format!(
-        "#!/bin/sh\ncase \"$1\" in\n--version) echo vera-runner 0.2.0 ;;\nprepare) exit 0 ;;\n*) : > '{}'; exec sleep 60137 ;;\nesac\n",
+        "#!/bin/sh\ncase \"$1\" in\n--version) echo vera-runner 0.2.0 ;;\nprepare) exit 0 ;;\n*) echo $$ > '{}'; exec sleep 600 ;;\nesac\n",
         tried.display()
     );
     releases.publish("0.2.0", broken.as_bytes(), &keys);
@@ -422,7 +422,12 @@ async fn the_service_runs_comes_back_updates_itself_and_leaves_nothing() {
     .await;
     // Given its whole minute to report.
     assert!(trying.elapsed() > Duration::from_secs(55), "{}", log());
-    assert_eq!(processes(Path::new("sleep 60137")), Vec::<String>::new());
+    let hung = std::fs::read_to_string(&tried).unwrap();
+    let alive = Command::new("ps")
+        .args(["-p", hung.trim()])
+        .output()
+        .unwrap();
+    assert!(!alive.status.success(), "the release that hung still runs");
     job(&desk, agent, &work, "third.txt").await;
 
     // One signed with another key is refused before anything of it runs.

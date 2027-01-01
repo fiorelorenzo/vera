@@ -306,7 +306,7 @@ async fn a_computer_joins_with_a_code_runs_a_job_and_stops_when_removed_in_the_a
     );
     let bash = json!({ "command": command, "i": "Working" });
     desk.app
-        .say(talk, format!("@@bash {bash}\n@@say fatto"))
+        .say(talk, format!("@@bash {bash}\n@@say fatto"), None)
         .await
         .unwrap();
     desk.until(talk, "asked", |s| !s.waiting().is_empty()).await;

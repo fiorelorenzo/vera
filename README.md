@@ -49,7 +49,7 @@ curl -s https://vera.example.com/api/join/look -H "Authorization: Bearer $TOKEN"
 curl -s https://vera.example.com/api/join/approve -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"request":"<from the first answer>"}'
 ```
 
-Agents work in a new folder, `~/Vera`, and see no other folder of yours. `vera-runner folders work <folder>` moves where they work, `folders add <folder>` lets them read one more. `status`, `stop`, `start` and `install` look after the service (what it says is in `journalctl --user -u vera-runner` on Linux, and in `log/runner.log` of its data folder on macOS); `remove` takes away the service, the runner's data, its token and its record on the server, and leaves your folders. A computer removed in Vera stops by itself. Until the account service gives models, `join --model <provider/model>` and `--models <models.yml>` name them.
+Agents work in a new folder, `~/Vera`, and in no other of your files. `vera-runner folders work <folder>` moves where they work, `folders add <folder>` lets them read one more. `status`, `stop`, `start` and `install` look after the service (what it says is in `journalctl --user -u vera-runner` on Linux, and in `log/runner.log` of its data folder on macOS); `remove` takes away the service, the runner's data, its token and its record on the server, and leaves your folders. A computer removed in Vera stops by itself. Until the account service gives models, `join --model <provider/model>` and `--models <models.yml>` name them.
 
 ### Updates of the runner
 

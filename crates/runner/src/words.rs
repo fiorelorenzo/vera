@@ -203,10 +203,10 @@ impl Language {
         let work = work.display();
         match self {
             English => format!(
-                "Connected: \"{name}\" is among your computers. Agents work in {work} and see no other folder of yours. To choose folders: vera-runner folders"
+                "Connected: \"{name}\" is among your computers. Agents work in {work}. To see and choose the folders they may use: vera-runner folders"
             ),
             Italian => format!(
-                "Collegato: \"{name}\" è tra i tuoi computer. Gli agenti lavorano in {work} e non vedono altre tue cartelle. Per scegliere le cartelle: vera-runner folders"
+                "Collegato: \"{name}\" è tra i tuoi computer. Gli agenti lavorano in {work}. Per vedere e scegliere le cartelle che possono usare: vera-runner folders"
             ),
         }
     }
