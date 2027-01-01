@@ -46,6 +46,16 @@
 	background: var(--surface);
 	padding: var(--space-4) var(--space-5);
 }
+/* On the white card of the settings an account is a grey card, as in the prototype; what stands on it turns white. */
+.account {
+	background: var(--surface-2);
+	--hover: var(--surface-3);
+}
+.account input,
+.account .mark,
+.tiles .mark {
+	background: var(--surface);
+}
 /* The drawings stand beside the name; what is said of the account goes under both, so that an address has room. */
 .account header {
 	display: grid;
@@ -142,7 +152,7 @@
 	min-height: calc(var(--row) + var(--space-6));
 	border: 0;
 	border-radius: var(--radius-row);
-	background: var(--surface);
+	background: var(--surface-2);
 	padding: var(--space-3);
 	font-weight: var(--weight-medium);
 	text-align: center;
@@ -150,10 +160,7 @@
 	cursor: pointer;
 }
 .tiles button:hover:not(:disabled) {
-	background: var(--surface-2);
-}
-.tiles button:hover:not(:disabled) .mark {
-	background: var(--surface);
+	background: var(--surface-3);
 }
 .tiles svg {
 	width: var(--avatar);
