@@ -805,8 +805,11 @@ mod unix {
         let Ok(git) = openat(root, ".git", FOLDER, Mode::empty()) else {
             return Ok(());
         };
-        let size = |name: &str| statat(&git, name, AtFlags::SYMLINK_NOFOLLOW).map(|s| s.st_size);
-        if size(PLACEHOLDER).is_err() || size("HEAD").is_ok_and(|size| size > 0) {
+        let found = |name: &str| statat(&git, name, AtFlags::SYMLINK_NOFOLLOW);
+        // A `HEAD` is written only where there is none, or an empty file: a pipe there would hold the runner.
+        let written = found("HEAD")
+            .is_ok_and(|head| head.st_size > 0 || kind(&head) != FileType::RegularFile);
+        if found(PLACEHOLDER).is_err() || written {
             return Ok(());
         }
         for within in ["objects", "refs"] {
@@ -815,8 +818,12 @@ mod unix {
                 Err(error) => return Err(error.into()),
             }
         }
-        let flags =
-            OFlags::WRONLY | OFlags::CREATE | OFlags::TRUNC | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+        let flags = OFlags::WRONLY
+            | OFlags::CREATE
+            | OFlags::TRUNC
+            | OFlags::NOFOLLOW
+            | OFlags::NONBLOCK
+            | OFlags::CLOEXEC;
         let head = openat(&git, "HEAD", flags, Mode::from_raw_mode(0o644))?;
         std::fs::File::from(head).write_all(b"ref: refs/heads/main\n")
     }

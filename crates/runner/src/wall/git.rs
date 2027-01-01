@@ -321,14 +321,21 @@ impl Copy {
                 }
                 let base = ask(repository, &["rev-parse", "--verify", "HEAD^{commit}"]).await?;
                 let format = ask(repository, &["rev-parse", "--show-object-format"]).await?;
-                // With no record of it, what is there is a copy that was being laid out.
-                match std::fs::remove_dir_all(&at) {
+                // Laid out where no wall lets a job write, and put in place whole.
+                let laying = conversation.join("copy.laying");
+                match std::fs::remove_dir_all(&laying) {
                     Err(error) if error.kind() != io::ErrorKind::NotFound => {
                         return Err(error.into());
                     }
                     _ => {}
                 }
-                lay_out(&at, &common, &shared, branch, &base, &format)?;
+                lay_out(&laying, &common, &shared, branch, &base, &format)?;
+                // What is there with no record of it may hold work that was never returned: it is kept aside.
+                if at.symlink_metadata().is_ok() {
+                    let aside = format!("copy-left-{}", uuid::Uuid::new_v4().simple());
+                    std::fs::rename(&at, conversation.join(aside))?;
+                }
+                std::fs::rename(laying, &at)?;
                 let watched = configured(repository, &[repository.join(".git")], home).await;
                 let kept = Kept {
                     from: Some(repository.to_owned()),
@@ -347,7 +354,7 @@ impl Copy {
             return Err(wrong("the copy of the repository is gone"));
         }
         // No process of the job is at work here yet.
-        leftovers::locks(&at.join(".git"));
+        leftovers::locks(&at);
         Ok(Self {
             repository: repository.to_owned(),
             at,
@@ -714,13 +721,19 @@ mod tests {
         }
         run(&person, &["init", "-q", "-b", "main"]).await;
         run(&person, &["commit", "-q", "--allow-empty", "-m", "first"]).await;
-        // Killed while the copy was being laid out: a folder and no record of it.
+        // A copy with no record of it, as an older runner cut while laying one out left it, or one with work in it.
         std::fs::create_dir_all(conversation.join("copy/.git/objects")).unwrap();
         std::fs::write(conversation.join("copy/half"), "ha").unwrap();
         let copy = Copy::of(&person, &conversation, "vera/one", None)
             .await
             .unwrap();
         assert!(!copy.at.join("half").exists());
+        let kept = std::fs::read_dir(&conversation).unwrap().flatten();
+        assert!(
+            kept.into_iter()
+                .any(|entry| std::fs::read(entry.path().join("half")).is_ok_and(|b| b == b"ha")),
+            "what was there is gone"
+        );
         // Killed while git worked in it: its locks stay, and no git of the job can run again.
         let locks = [
             "index.lock",

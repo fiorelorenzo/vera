@@ -89,23 +89,167 @@ pub fn throw_away(data: &Path) {
     }
 }
 
-/// Takes the locks a git that was killed left in the git folder of a copy, which no git works in now. No link is
-/// followed: a job writes in there.
-pub fn locks(git: &Path) {
-    fn under(folder: &Path, deeper: bool) {
-        for entry in entries(folder) {
-            let path = entry.path();
-            match entry.file_type() {
-                Ok(kind) if kind.is_dir() && deeper => under(&path, true),
-                Ok(kind) if !kind.is_dir() && path.extension().is_some_and(|x| x == "lock") => {
-                    let _ = fs::remove_file(path);
+/// Takes the locks a git that was killed left in the git folder of the copy at `copy`, which no git works in now.
+///
+/// A job writes in there, and one that outlived its runner may do so meanwhile: everything is reached through open
+/// folders, one name at a time, and no link is followed. What is taken is a name in a folder so opened.
+#[cfg(unix)]
+pub fn locks(copy: &Path) {
+    use rustix::{
+        fd::OwnedFd,
+        fs::{AtFlags, Dir, Mode, OFlags, open, openat, unlinkat},
+    };
+
+    const FOLDER: OFlags = OFlags::RDONLY
+        .union(OFlags::DIRECTORY)
+        .union(OFlags::NOFOLLOW)
+        .union(OFlags::CLOEXEC);
+
+    fn under(folder: &OwnedFd, deeper: u8) {
+        let Ok(entries) = Dir::read_from(folder) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            if matches!(name.to_bytes(), b"." | b"..") {
+                continue;
+            }
+            match openat(folder, name, FOLDER, Mode::empty()) {
+                Ok(below) if deeper > 0 => under(&below, deeper - 1),
+                // A folder is not a lock; a link is, by its name, and goes itself.
+                Ok(_) => {}
+                Err(_) if name.to_bytes().ends_with(b".lock") => {
+                    let _ = unlinkat(folder, name, AtFlags::empty());
                 }
-                _ => {}
+                Err(_) => {}
             }
         }
     }
-    if fs::symlink_metadata(git).is_ok_and(|found| found.is_dir()) {
-        under(git, false);
-        under(&git.join("refs"), true);
+
+    let Ok(copy) = open(copy, FOLDER, Mode::empty()) else {
+        return;
+    };
+    let Ok(git) = openat(&copy, ".git", FOLDER, Mode::empty()) else {
+        return;
+    };
+    under(&git, 0);
+    if let Ok(refs) = openat(&git, "refs", FOLDER, Mode::empty()) {
+        under(&refs, 32);
+    }
+}
+
+#[cfg(not(unix))]
+pub fn locks(_: &Path) {}
+
+#[cfg(all(test, unix))]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use std::{
+        os::unix::fs::symlink,
+        path::PathBuf,
+        sync::atomic::{AtomicBool, Ordering},
+    };
+
+    /// A copy a job writes in, and beside it what is not the job's: lock files that must stay.
+    fn laid() -> (PathBuf, PathBuf, PathBuf) {
+        let root = std::env::temp_dir().join(format!("vera-locks-{}", uuid::Uuid::new_v4()));
+        let (copy, outside) = (root.join("copy"), root.join("home"));
+        for folder in [
+            copy.join(".git/refs/heads/vera"),
+            copy.join(".git/objects"),
+            outside.join("heads/vera"),
+            outside.join("refs/heads"),
+        ] {
+            fs::create_dir_all(folder).unwrap();
+        }
+        for file in OUTSIDE {
+            fs::write(outside.join(file), "the person's").unwrap();
+        }
+        (root, copy, outside)
+    }
+
+    const OUTSIDE: [&str; 5] = [
+        "index.lock",
+        "Cargo.lock",
+        "heads/vera/one.lock",
+        "heads/b.lock",
+        "refs/heads/c.lock",
+    ];
+
+    fn untouched(outside: &Path, after: &str) {
+        for file in OUTSIDE {
+            assert!(outside.join(file).is_file(), "{after}: {file} was taken");
+        }
+    }
+
+    #[test]
+    fn locks_go_and_no_link_a_job_left_is_followed() {
+        let (root, copy, outside) = laid();
+        let git = copy.join(".git");
+        let mine = ["index.lock", "HEAD.lock", "refs/heads/vera/one.lock"];
+        for lock in mine {
+            fs::write(git.join(lock), "").unwrap();
+        }
+        // A link deeper down, one in the place of `objects`, and one that is itself a lock.
+        symlink(&outside, git.join("refs/heads/vera/deeper")).unwrap();
+        fs::remove_dir(git.join("objects")).unwrap();
+        symlink(&outside, git.join("objects")).unwrap();
+        symlink(outside.join("Cargo.lock"), git.join("config.lock")).unwrap();
+        locks(&copy);
+        for lock in mine {
+            assert!(!git.join(lock).exists(), "{lock}");
+        }
+        assert!(git.join("config.lock").symlink_metadata().is_err());
+        untouched(&outside, "links within");
+
+        fs::remove_dir_all(git.join("refs")).unwrap();
+        symlink(&outside, git.join("refs")).unwrap();
+        locks(&copy);
+        untouched(&outside, "refs is a link");
+
+        fs::remove_dir_all(&git).unwrap();
+        symlink(&outside, &git).unwrap();
+        locks(&copy);
+        untouched(&outside, ".git is a link");
+
+        fs::remove_file(&git).unwrap();
+        fs::write(&git, format!("gitdir: {}", outside.display())).unwrap();
+        locks(&copy);
+        untouched(&outside, ".git is a file");
+
+        fs::remove_dir_all(&copy).unwrap();
+        symlink(&outside, &copy).unwrap();
+        locks(&copy);
+        untouched(&outside, "the copy is a link");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_folder_swapped_for_a_link_in_the_middle_takes_nothing_outside() {
+        let (root, copy, outside) = laid();
+        let refs = copy.join(".git/refs");
+        for at in 0..200 {
+            fs::create_dir_all(refs.join(format!("heads/vera/{at}"))).unwrap();
+        }
+        let done = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                // A job that outlived its runner, putting a link where a folder was, over and over.
+                let (heads, aside) = (refs.join("heads"), refs.join("aside"));
+                while !done.load(Ordering::Relaxed) {
+                    fs::rename(&heads, &aside).unwrap();
+                    symlink(outside.join("heads"), &heads).unwrap();
+                    fs::remove_file(&heads).unwrap();
+                    fs::rename(&aside, &heads).unwrap();
+                }
+            });
+            for _ in 0..600 {
+                locks(&copy);
+            }
+            done.store(true, Ordering::Relaxed);
+        });
+        untouched(&outside, "a swap");
+        fs::remove_dir_all(root).unwrap();
     }
 }
