@@ -111,10 +111,13 @@ test("a call that is cut takes no yes until the whole was opened and seen", asyn
 	await has(page, "--access public");
 	// Read from its start to its end, half a screen at a time.
 	await page.$eval(scroller, async (view) => {
-		view.scrollTop = 0;
-		while (view.scrollTop + view.clientHeight < view.scrollHeight - 1) {
-			view.scrollBy(0, view.clientHeight / 2);
-			await new Promise((resolve) => setTimeout(resolve, 60));
+		// Twice over: on a loaded machine a picture may be late for one of the places.
+		for (let pass = 0; pass < 2; pass++) {
+			view.scrollTop = 0;
+			while (view.scrollTop + view.clientHeight < view.scrollHeight - 1) {
+				view.scrollBy(0, view.clientHeight / 3);
+				await new Promise((resolve) => setTimeout(resolve, 80));
+			}
 		}
 	});
 	await page.waitForFunction((yes) => !document.querySelector(yes)?.hasAttribute("aria-disabled"), {}, yes);

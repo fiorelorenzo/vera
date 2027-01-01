@@ -1354,14 +1354,13 @@ impl Engine {
     fn stands(&self, chat: &Chat) -> Option<Stands> {
         let id = chat.summary.id;
         chat.summary.agent?;
-        // A question to somebody else does not wait for this person.
-        if chat.summary.yours
-            && self
-                .asking
-                .get(&id)
-                .is_some_and(|waiting| !waiting.is_empty())
+        if self
+            .asking
+            .get(&id)
+            .is_some_and(|waiting| !waiting.is_empty())
         {
-            return Some(Stands::Asks);
+            // A question to somebody else does not wait for this person, and what waits is not at work either.
+            return chat.summary.yours.then_some(Stands::Asks);
         }
         if self.now.get(&id).is_some_and(|now| now.progress.working) {
             return Some(Stands::Working);

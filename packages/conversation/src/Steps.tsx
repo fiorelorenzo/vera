@@ -10,6 +10,7 @@ const all = words({
 	it: {
 		running: "In corso",
 		waiting: "Aspetta il tuo sì",
+		theirs: "Aspetta il sì di chi ha avviato il lavoro",
 		halted: "Fermo a metà",
 		unknown: "Senza un esito",
 		failed: "Non riuscito",
@@ -24,6 +25,7 @@ const all = words({
 	en: {
 		running: "Running",
 		waiting: "Waiting for your yes",
+		theirs: "Waiting for a yes of who gave the work",
 		halted: "Stopped halfway",
 		unknown: "No result yet",
 		failed: "Failed",
@@ -72,6 +74,13 @@ function useStateOf() {
 						: "halted";
 }
 
+/** What a state is called: a yes is asked of who gave the work, and of nobody else. */
+function useNameOf() {
+	const say = useWords(all);
+	const { yours } = useLive();
+	return (state: State) => (state === "waiting" && !yours ? say.theirs : say[state]);
+}
+
 /** One step, which opens to its input and result. */
 const One = memo(function One({ step }: { step: Step }) {
 	const say = useWords(all);
@@ -81,6 +90,7 @@ const One = memo(function One({ step }: { step: Step }) {
 	const [detail, setDetail] = useState<Detail>();
 	const [noLine, setNoLine] = useState(false);
 	const state = useStateOf()(step);
+	const name = useNameOf();
 	const more = step.more || !!step.result?.more;
 	const show = () => {
 		setNoLine(false);
@@ -99,15 +109,15 @@ const One = memo(function One({ step }: { step: Step }) {
 				onClick={() => setOpen(!open)}
 			>
 				<Icon name={ICONS[state]} />
-				<span>{sentence(tools, step.tool, step.intent, state === "done" || state === "failed")}</span>
-				<span className="unseen">{say[state]}</span>
+				<span>{sentence(tools, step.tool, step.intent, state === "done")}</span>
+				<span className="unseen">{name(state)}</span>
 			</button>
 			{open && (
 				<div className={look.detail}>
 					<p>{say.input}</p>
 					<Call input={detail?.input ?? step.input} />
 					<p>{say.output}</p>
-					<pre>{detail?.output ?? (step.result ? step.result.output || say.empty : say[state])}</pre>
+					<pre>{detail?.output ?? (step.result ? step.result.output || say.empty : name(state))}</pre>
 					{more && !detail && <Button onClick={show}>{say.whole}</Button>}
 					{noLine && <p role="status">{say.noLine}</p>}
 				</div>
@@ -126,6 +136,7 @@ export function Steps({ steps }: { steps: readonly Step[] }) {
 	const [open, setOpen] = useState(false);
 	const [shown, setShown] = useState(PAGE);
 	const stateOf = useStateOf();
+	const nameOf = useNameOf();
 	let failures = 0;
 	let lastFailed: Step | undefined;
 	let unfinished: Step | undefined;
@@ -148,8 +159,8 @@ export function Steps({ steps }: { steps: readonly Step[] }) {
 					{named && (
 						<span className={failed(named) ? look.bad : undefined}>
 							{only ? "" : ". "}
-							{state && state !== "done" && state !== "unknown" ? `${say[state]}: ` : ""}
-							{sentence(tools, named.tool, named.intent, !!named.result)}
+							{state && state !== "done" && state !== "unknown" ? `${nameOf(state)}: ` : ""}
+							{sentence(tools, named.tool, named.intent, state === "done")}
 						</span>
 					)}
 				</span>

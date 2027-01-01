@@ -188,6 +188,7 @@ export function Thread({
 			changes.current.any = false;
 		}
 	}, []);
+	const forCard = useRef(false);
 	/** The requests whose card has been placed once. */
 	const placed = useRef(new Set<string>());
 	useEffect(() => {
@@ -202,6 +203,11 @@ export function Thread({
 		if (!node) return;
 		// Scrolled up, and not heard of yet: theirs, not ours to undo.
 		if (stuck.current && scrolledUp(node) && !measure()) leave(true);
+		// The end was left for a card, not by the person: it is followed again once nothing waits.
+		if (forCard.current && !node.querySelector("[data-waiting]")) {
+			forCard.current = false;
+			leave(false);
+		}
 		if (stuck.current) {
 			node.scrollTop = node.scrollHeight;
 			// A card that has just come and does not fit is read from its top, and the end is not followed meanwhile.
@@ -213,6 +219,7 @@ export function Thread({
 				if (top < node.scrollTop - 1) {
 					node.scrollTop = top;
 					leave(true);
+					forCard.current = true;
 				}
 			}
 		} else {
@@ -306,7 +313,11 @@ export function Thread({
 				onScroll={() => {
 					const node = scroller.current as HTMLElement;
 					if (measure()) leave(false);
-					else if (scrolledUp(node)) leave(true);
+					else if (scrolledUp(node)) {
+						// Gone up on their own: where they are is theirs.
+						forCard.current = false;
+						leave(true);
+					}
 					// Moved away from the end without the person: back there.
 					else if (stuck.current && node.scrollTop < at.current - 1) return hold();
 					note(node);

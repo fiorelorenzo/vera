@@ -368,3 +368,17 @@ test("a refused stop is not later said to have found nothing to stop", async () 
 	expect(await text(page)).not.toContain("Il lavoro era già finito");
 	await page.done();
 }, 30_000);
+
+test("the end is followed again once a long card that stopped it is answered", async () => {
+	const ask = permission("m2", "r1", { input: LONG });
+	const page = await catalogue({ state: atWork([ask], working()) });
+	await page.waitForSelector(yesOf("r1"));
+	await rest();
+	await page.evaluate(
+		(work) => window.core.work("c1", work),
+		[{ ...ask, closed: { how: { kind: "decided", decision: "deny" }, by: null, at: NOW } }],
+	);
+	await sleep(300);
+	expect(await page.$eval(scroller, (e) => e.hasAttribute("data-at-end"))).toBe(true);
+	await page.done();
+}, 30_000);
