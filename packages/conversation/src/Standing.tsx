@@ -170,7 +170,13 @@ export function Unprotected({ name, missing }: { name: string; missing: Missing 
 				return <p>{`${say.system} ${missing.system}.`}</p>;
 			case "off":
 				return <p>{say.off_missing}</p>;
+			case "unknown":
+				return <p>{say.unknown}</p>;
+			// The sentence above says all there is of it.
+			case "new_git_folders":
+				return undefined;
 			default:
+				missing satisfies never;
 				return undefined;
 		}
 	};

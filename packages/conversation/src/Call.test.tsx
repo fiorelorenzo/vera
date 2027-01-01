@@ -14,8 +14,8 @@ const random = (seed: number) => () => {
 	return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 };
 
-const shown = (input: string) => {
-	const view = render(<Call input={input} />);
+const shown = (input: string, helpers = false) => {
+	const view = render(<Call input={input} helpers={helpers} />);
 	const text = view.container.textContent ?? "";
 	cleanup();
 	return text;
@@ -51,9 +51,11 @@ test("every name and every value of any input is shown", () => {
 				return `${JSON.stringify(field)}:${value(depth)}`;
 			}).join(",")}}`;
 		const input = object(0);
-		const on = shown(input);
-		for (const one of wanted) expect(on, `seed ${seed}: ${input}`).toContain(one);
-		expect(on).not.toContain("\u202e");
+		for (const helpers of [false, true]) {
+			const on = shown(input, helpers);
+			for (const one of wanted) expect(on, `seed ${seed}: ${input}`).toContain(one);
+			expect(on).not.toContain("\u202e");
+		}
 	}
 });
 
@@ -70,4 +72,33 @@ test("an edit shows the file, what goes and what comes, and every line of it", (
 test("a text that is not a whole call is shown as it is", () => {
 	for (const cut of ['{"command":"rm', "[1,", '{"a" 1}', '{"a":1} x', '"\\q"']) expect(parts(cut)).toBeUndefined();
 	expect(shown('{"command":"rm')).toContain('"command": "rm');
+});
+
+test("a call that starts helpers says each in a sentence and still shows every value, as it was written", () => {
+	for (let seed = 1; seed <= 300; seed++) {
+		const chance = random(seed);
+		const wanted: string[] = [];
+		let next = 0;
+		const text = () => {
+			const one = `README${next++}${["", " Due Parole", "\nSeconda riga", "\u202eback"][Math.floor(chance() * 4)]}`;
+			wanted.push(visible(one));
+			return JSON.stringify(one);
+		};
+		const field = (name: string, often: number) => (chance() < often ? [`"${name}":${text()}`] : []);
+		const task = () =>
+			`{${[
+				...field("name", 0.7),
+				...field("task", 1),
+				...field("agent", 0.5),
+				...field("solutionSpace", 0.5),
+				// The same names twice now and then.
+				...field("name", 0.2),
+				...field("task", 0.2),
+				...field("extra", 0.4),
+			].join(",")}}`;
+		const tasks = () => `"tasks":[${Array.from({ length: 1 + Math.floor(chance() * 3) }, task).join(",")}]`;
+		const input = `{${[...field("context", 0.7), tasks(), ...(chance() < 0.2 ? [tasks()] : []), ...field("extra", 0.4)].join(",")}}`;
+		const on = shown(input, true);
+		for (const one of wanted) expect(on, `seed ${seed}: ${input}`).toContain(one);
+	}
 });

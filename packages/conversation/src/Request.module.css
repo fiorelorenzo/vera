@@ -129,3 +129,8 @@
 	text-decoration: underline;
 	cursor: pointer;
 }
+
+/* The sentence of a helper, as it was written. */
+.said li > p {
+	white-space: pre-wrap;
+}

@@ -175,23 +175,32 @@ function Fields({ of, say }: { of: [string, Part][]; say: Words }) {
 	);
 }
 
-/** One sentence for each helper a call starts, "Foto: cerca le foto". Nothing when one of them says no task. */
-function sentences(of: [string, Part][]): string[] | undefined {
-	const tasks = of.find(([field]) => field === "tasks")?.[1];
-	if (tasks?.kind !== "list" || !tasks.of.length) return;
-	const said: string[] = [];
-	for (const one of tasks.of) {
+type Helper = { said: string; rest: [string, Part][] };
+
+/**
+ * One sentence for each helper a call starts, "Foto: Cerca le foto", with what the sentence does not say of it, and
+ * every other field of the call: nothing is left out, and nothing of a text is changed. Nothing when one helper says no
+ * task.
+ */
+function sentences(of: [string, Part][]): { helpers: Helper[]; others: [string, Part][] } | undefined {
+	const tasks = of.find(([field]) => field === "tasks");
+	if (tasks?.[1].kind !== "list" || !tasks[1].of.length) return;
+	const helpers: Helper[] = [];
+	for (const one of tasks[1].of) {
 		if (one.kind !== "fields") return;
-		const field = (name: string) => {
-			const part = one.of.find(([called]) => called === name)?.[1];
-			return part?.kind === "text" ? part.text.trim() : "";
-		};
-		const task = field("task");
-		if (!task) return;
-		const name = field("name");
-		said.push(name ? `${name}: ${task.charAt(0).toLowerCase()}${task.slice(1)}` : task);
+		// The first of each name: a second one is a field like any other.
+		const first = (name: string) => one.of.find(([called]) => called === name);
+		const said = (entry: [string, Part] | undefined) => (entry?.[1].kind === "text" ? entry[1].text : "");
+		const task = first("task");
+		const name = first("name");
+		if (!said(task).trim()) return;
+		const named = said(name).trim() !== "";
+		helpers.push({
+			said: named ? `${said(name)}: ${said(task)}` : said(task),
+			rest: one.of.filter((entry) => entry !== task && !(named && entry === name)),
+		});
 	}
-	return said;
+	return { helpers, others: of.filter((entry) => entry !== tasks) };
 }
 
 /**
@@ -204,7 +213,7 @@ export function Call({
 	more = false,
 }: {
 	input: string;
-	/** A call that starts helpers: each is a sentence, and the rest is in the exact call. */
+	/** A call that starts helpers: each is a sentence first, and what it does not say is under it. */
 	helpers?: boolean;
 	/** There is more of the call to open first: then the way to it is the only one offered. */
 	more?: boolean;
@@ -235,12 +244,18 @@ export function Call({
 			{rest.length > 0 && (
 				<figure className={look.input} aria-label={say.call}>
 					{named ? (
-						<ul>
-							{named.map((one, at) => (
-								// biome-ignore lint/suspicious/noArrayIndexKey: the helpers of one call never move
-								<li key={at}>{one}</li>
-							))}
-						</ul>
+						<>
+							<ul className={look.said}>
+								{named.helpers.map((helper, at) => (
+									// biome-ignore lint/suspicious/noArrayIndexKey: the helpers of one call never move
+									<li key={at}>
+										<p>{helper.said}</p>
+										{helper.rest.length > 0 && <Fields of={helper.rest} say={say} />}
+									</li>
+								))}
+							</ul>
+							{named.others.length > 0 && <Fields of={named.others} say={say} />}
+						</>
 					) : (
 						<Fields of={rest} say={say} />
 					)}

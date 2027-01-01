@@ -75,6 +75,16 @@ test.each(shapes)("$name", async (shape) => {
 		expect(view.container.textContent).toContain("ANCHE_QUESTO");
 		expect(view.container.textContent).toContain("E_QUESTO");
 	}
+	// Every text of a call that starts helpers is on the card before anything else is opened.
+	if (shape.tool === "task" && ask.kind === "permission") {
+		const texts = (value: unknown): string[] =>
+			typeof value === "string"
+				? [value]
+				: value && typeof value === "object"
+					? Object.values(value).flatMap(texts)
+					: [];
+		for (const one of texts(JSON.parse(ask.input))) expect(view.container.textContent).toContain(one);
+	}
 	// Not read: no yes.
 	fireEvent.click(yes());
 	expect(decide).not.toHaveBeenCalled();

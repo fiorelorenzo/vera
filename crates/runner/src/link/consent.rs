@@ -371,7 +371,13 @@ mod tests {
             (
                 "helper",
                 "task",
-                json!({ "context": "Catalogo.", "tasks": [{ "name": "Foto", "task": "Cerca le foto" }] }),
+                json!({
+                    "context": "Usa solo le foto del 2026.",
+                    "tasks": [
+                        { "name": "Foto", "agent": "task", "solutionSpace": "given", "task": "Cerca le foto" },
+                        { "task": "README da riscrivere", "note": "Senza toccare il listino" }
+                    ]
+                }),
             ),
             (
                 "a tool of another kind",
