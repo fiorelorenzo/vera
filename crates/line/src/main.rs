@@ -729,6 +729,7 @@ fn action_of(send: &FromDevice) -> Option<ActionId> {
         | FromDevice::Dismiss { action, .. }
         | FromDevice::StopRunning { action, .. }
         | FromDevice::SetMode { action, .. }
+        | FromDevice::SetFolder { action, .. }
         | FromDevice::Seen { action, .. } => Some(action),
         _ => None,
     }
