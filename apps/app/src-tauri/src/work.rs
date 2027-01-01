@@ -4,7 +4,7 @@ use tauri::State;
 use tauri::ipc::Channel;
 use vera_device::{Detail, Problem, Team, WorkChange};
 use vera_protocol::{
-    AgentId, ConversationId, Decision, MessageId, Mode, Reach, Reply, RequestId, SpaceId,
+    AgentId, ConversationId, Decision, JobFolder, MessageId, Mode, Reach, Reply, RequestId, SpaceId,
 };
 
 use crate::door::{Door, forward};
@@ -33,12 +33,12 @@ pub async fn start_with(
     reach: Reach,
     agent: AgentId,
     origin: Option<ConversationId>,
+    folder: Option<JobFolder>,
 ) -> Result<ConversationId, Problem> {
     let device = door.device().await?;
-    let started = match origin {
-        Some(origin) => device.start_from(origin, space, title, reach, agent).await,
-        None => device.start_with(space, title, reach, agent).await,
-    };
+    let started = device
+        .start_job(space, title, reach, agent, origin, folder)
+        .await;
     started.map_err(|error| Problem::from(&error))
 }
 
@@ -142,6 +142,16 @@ pub async fn set_mode(
     mode: Mode,
 ) -> Result<(), Problem> {
     let done = door.device().await?.set_mode(conversation, mode).await;
+    done.map_err(|error| Problem::from(&error))
+}
+
+#[tauri::command]
+pub async fn set_folder(
+    door: State<'_, Door>,
+    conversation: ConversationId,
+    folder: Option<JobFolder>,
+) -> Result<(), Problem> {
+    let done = door.device().await?.set_folder(conversation, folder).await;
     done.map_err(|error| Problem::from(&error))
 }
 

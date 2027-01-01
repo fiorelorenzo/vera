@@ -1,5 +1,5 @@
 import type { Agent, AgentId, Listing, Space } from "@vera/client";
-import { Dialog, Face, type FaceState, Icon, plural, useWords, words } from "@vera/ui";
+import { Dialog, Face, type FaceState, Icon, IconButton, plural, useWords, words } from "@vera/ui";
 import { useState } from "react";
 import { doing } from "./frame";
 import { KEY } from "./keys";
@@ -17,6 +17,7 @@ const all = words({
 		ready: "Pronto",
 		others: plural({ one: "Un altro agente attende", other: "{n} altri agenti attendono" }),
 		personal: "Personale",
+		newAgent: "Nuovo agente",
 	},
 	en: {
 		who: "With whom",
@@ -29,6 +30,7 @@ const all = words({
 		ready: "Ready",
 		others: plural({ one: "Another agent is waiting", other: "{n} other agents are waiting" }),
 		personal: "Personal",
+		newAgent: "New agent",
 	},
 });
 
@@ -36,8 +38,8 @@ const all = words({
 const IN_A_ROW = 6;
 
 /**
- * Where the person is, and the way to the rest: Today, then one place for each agent. Side by side where there is room,
- * one button that opens the list where there is not.
+ * Where the person is, and the way to the rest: Today, then one place for each agent, then the way to a new one. Side by
+ * side where there is room, one button that opens the list where there is not.
  */
 export function Top({
 	agents,
@@ -45,13 +47,15 @@ export function Top({
 	current,
 	onToday,
 	onAgent,
+	onNewAgent,
 }: {
 	agents: readonly Agent[];
 	list: Listing;
-	/** The agent in view, `today`, or nothing on a job that no agent works in and in settings. */
-	current: AgentId | "today" | undefined;
+	/** The agent in view, `today`, `new` while one is made, or nothing on a job that no agent works in and in settings. */
+	current: AgentId | "today" | "new" | undefined;
 	onToday(): void;
 	onAgent(agent: AgentId): void;
+	onNewAgent(): void;
 }) {
 	const say = useWords(all);
 	const [open, setOpen] = useState(false);
@@ -105,6 +109,15 @@ export function Top({
 						</button>
 					</li>
 				))}
+				<li>
+					<IconButton
+						icon="plus"
+						label={say.newAgent}
+						className={look.plus ?? ""}
+						aria-current={current === "new" ? "page" : undefined}
+						onClick={onNewAgent}
+					/>
+				</li>
 			</ul>
 			<button
 				type="button"
@@ -166,6 +179,20 @@ export function Top({
 						</ul>
 					</section>
 				))}
+				<ul className={look.sheet}>
+					<li>
+						<button
+							type="button"
+							aria-current={current === "new" ? "page" : undefined}
+							onClick={() => choose(onNewAgent)}
+						>
+							<span className={look.add} aria-hidden="true">
+								<Icon name="plus" />
+							</span>
+							<span className={look.name}>{say.newAgent}</span>
+						</button>
+					</li>
+				</ul>
 			</Dialog>
 		</div>
 	);

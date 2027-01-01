@@ -27,6 +27,12 @@
 .row .today {
 	padding-inline: var(--space-4);
 }
+/* A drawing on its own, round as it is everywhere. */
+.row .plus {
+	justify-content: center;
+	width: var(--button);
+	padding: 0;
+}
 .row button:hover,
 .row button[aria-current] {
 	background: var(--surface);
@@ -100,7 +106,8 @@
 	width: var(--face-list);
 	height: var(--face-list);
 }
-.date {
+.date,
+.add {
 	display: grid;
 	flex: none;
 	place-items: center;
@@ -110,6 +117,10 @@
 	background: var(--ink);
 	font-weight: var(--weight-strong);
 	color: var(--surface);
+}
+.add {
+	background: var(--surface-2);
+	color: var(--ink);
 }
 .name {
 	flex: 1;

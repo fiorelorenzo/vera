@@ -16,8 +16,9 @@ use tokio::sync::{OwnedRwLockReadGuard, RwLock, watch};
 use ts_rs::TS;
 use uuid::Uuid;
 use vera_protocol::{
-    APP_SCHEME, Account, AccountId, Approve, Approved, DeviceKind, DeviceSession, Exchange,
-    JoinAsking, JoinCode, NewSession, Page, Permissions,
+    APP_SCHEME, Account, AccountId, AgentId, Approve, Approved, ComputerId, DeviceKind,
+    DeviceSession, Exchange, JoinAsking, JoinCode, Look, Made, NewAgent, NewLook, NewSession, Page,
+    Permissions, Unshare,
 };
 
 use crate::account::{Api, Failure};
@@ -744,11 +745,35 @@ impl Gate {
         answer
     }
 
+    /// Takes back a folder one of the person's computers shares.
+    pub async fn unshare_folder(
+        &self,
+        computer: ComputerId,
+        folder: String,
+    ) -> Result<(), Failure> {
+        let body = Unshare { folder };
+        let path = format!("/api/computers/{}/unshare", computer.0);
+        self.done(Method::POST, &path, Some(&body)).await
+    }
+
     pub async fn refuse_computer(&self, request: Uuid) -> Result<(), Failure> {
         // One that is gone may have been let in from another device: that is not "refused".
         let body = Approve { request };
         self.done(Method::POST, "/api/join/refuse", Some(&body))
             .await
+    }
+
+    /// Makes an agent of the person's own.
+    pub async fn create_agent(&self, name: String, look: Look) -> Result<AgentId, Failure> {
+        let body = NewAgent { name, look };
+        let made: Made = self.ask(Method::POST, "/api/agents", Some(&body)).await?;
+        Ok(made.id)
+    }
+
+    /// Changes how an agent looks.
+    pub async fn change_look(&self, agent: AgentId, look: Look) -> Result<(), Failure> {
+        let path = format!("/api/agents/{}/look", agent.0);
+        self.done(Method::PUT, &path, Some(&NewLook { look })).await
     }
 
     /// The page of the server where the ways of signing in are changed, in the app's language and theme.

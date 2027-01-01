@@ -285,6 +285,7 @@ impl Device {
             agent: None,
             chat: false,
             origin: None,
+            folder: None,
         })
         .await;
         self.until(|m| (*m == ToDevice::Started { conversation }).then_some(()))

@@ -2,7 +2,7 @@
 //! says into reports. Everything goes through its [`Book`] first.
 
 use super::{
-    Out,
+    MayWork, Out,
     book::{Asking, Book, Verdict, Whole, Word, hashed, step_name},
     consent,
 };
@@ -10,7 +10,7 @@ use crate::{Approval, Engine, Event, Job, Kept, journal::told_by};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, VecDeque},
-    path::PathBuf,
+    path::{Path, PathBuf},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tokio::{
@@ -59,10 +59,17 @@ pub(super) enum In {
     Held(Hold),
     /// It is not any more.
     Lost,
+    /// The folder chosen for it changed.
+    Folder {
+        lease: i64,
+        folder: Option<String>,
+    },
     Order {
         lease: i64,
         order: ActionId,
         what: Order,
+        /// The folder of the conversation as the order left the server.
+        folder: Option<String>,
     },
     Ack {
         lease: i64,
@@ -95,6 +102,9 @@ pub(super) struct Conversation {
     id: ConversationId,
     /// How jobs run on this computer.
     job: Job,
+    may_work: MayWork,
+    /// The folder chosen for this one, in place of the computer's usual one.
+    folder: Option<PathBuf>,
     /// The accounts of its person, when the server has any.
     accounts: Option<Accounts>,
     /// Words that wait for an account that can answer them, as the server asked them.
@@ -165,6 +175,7 @@ impl Conversation {
         person: AccountId,
         id: ConversationId,
         job: Job,
+        may_work: MayWork,
         books: PathBuf,
         out: Out,
     ) -> Self {
@@ -178,6 +189,8 @@ impl Conversation {
             person,
             id,
             job,
+            may_work,
+            folder: None,
             accounts: None,
             waiting: Vec::new(),
             books,
@@ -250,8 +263,24 @@ impl Conversation {
         match got {
             In::Accounts(accounts) => self.accounts(accounts, waiting).await,
             In::Held(hold) => self.held(hold).await,
+            // Words from now on run there: the job that differs replaces the one that is open.
+            In::Folder { lease, folder } => {
+                if lease == self.book.lease {
+                    self.take_folder(folder).await;
+                }
+            }
             In::Lost => self.lost().await,
-            In::Order { lease, order, what } => self.order(lease, order, what, waiting).await,
+            In::Order {
+                lease,
+                order,
+                what,
+                folder,
+            } => {
+                if lease == self.book.lease {
+                    self.take_folder(folder).await;
+                }
+                self.order(lease, order, what, waiting).await;
+            }
             In::Ack { lease, seq } => {
                 if lease == self.book.lease {
                     self.book.confirm(seq);
@@ -275,6 +304,19 @@ impl Conversation {
             In::Happened(event) => self.happened(event).await,
             In::Close => {}
         }
+    }
+
+    /// The folder of the conversation from now on. What was asked for in the one it leaves does not hold in another:
+    /// the work that waits for an answer ends there, and its cards are withdrawn.
+    async fn take_folder(&mut self, folder: Option<String>) {
+        let folder = folder.map(PathBuf::from);
+        if folder == self.folder {
+            return;
+        }
+        if !self.book.requests.is_empty() {
+            self.stop().await;
+        }
+        self.folder = folder;
     }
 
     async fn held(&mut self, hold: Hold) {
@@ -325,6 +367,7 @@ impl Conversation {
         self.waiting.clear();
         self.changed = true;
         self.shared = hold.shared;
+        self.folder = hold.folder.as_ref().map(PathBuf::from);
         // A stop asked while this computer was away, for work it has not ended: before anything is taken up again.
         let stop = hold.stop.is_some_and(|asked| self.book.turned <= asked);
         self.hold = Some(hold);
@@ -359,7 +402,22 @@ impl Conversation {
         self.look = Some(Instant::now() + LOOK_EVERY);
     }
 
+    /// The folder chosen for this job, when the computer does not share it: nothing is done then, there or elsewhere.
+    fn unshared(&self) -> Option<String> {
+        let folder = self.folder.as_deref()?;
+        (self.may_work)(folder).is_none().then(|| named(folder))
+    }
+
     async fn take_up_left(&mut self) {
+        if let Some(folder) = self.unshared() {
+            // What was at work there ends here, and says why.
+            if self.left || self.left_open() {
+                self.notice(Notice::NotShared { folder });
+                self.stop().await;
+            }
+            self.left = false;
+            return;
+        }
         let job = self.job();
         if let Err(error) = self
             .engine
@@ -455,6 +513,10 @@ impl Conversation {
 
     fn job(&self) -> Job {
         let mut job = self.job.clone();
+        if let Some(folder) = &self.folder {
+            job.folder.clone_from(folder);
+            job.project = (self.may_work)(folder).and_then(|permit| permit.project);
+        }
         if let Some(accounts) = &self.accounts {
             job.models.clone_from(&accounts.listing);
             job.model = accounts.chains.own.first().cloned();
@@ -647,6 +709,7 @@ impl Conversation {
     }
 
     fn notice(&mut self, notice: Notice) {
+        let notice = said_plainly(notice, || free(self.engine.data()));
         self.add(What::Notice {
             notice: clipped(notice),
         });
@@ -709,6 +772,11 @@ impl Conversation {
             self.book.words.insert(message, word);
             self.changed = true;
             self.save();
+        }
+        if let Some(folder) = self.unshared() {
+            self.notice(Notice::NotShared { folder });
+            self.hold_words(message);
+            return;
         }
         let job = self.job();
         let mut wait = DELIVER_AGAIN;
@@ -1006,6 +1074,9 @@ impl Conversation {
 
     /// Something is asked: the same as a request left from before, or a new one.
     async fn asked(&mut self, live: String, tool: Option<String>, print: String, ask: Ask) {
+        // The same call in another folder is another request: a yes given for one never covers it.
+        let folder = self.folder.as_deref().unwrap_or(Path::new(""));
+        let print = format!("{}\n{print}", folder.display());
         let question = matches!(ask, Ask::Question { .. });
         let left = self
             .book
@@ -1663,6 +1734,15 @@ pub(super) fn sha256(text: &str) -> String {
         .collect()
 }
 
+/// A folder as a conversation others read names it: its last part, and never the path of a person's disk.
+fn named(folder: &Path) -> String {
+    folder
+        .file_name()
+        .unwrap_or(folder.as_os_str())
+        .to_string_lossy()
+        .into_owned()
+}
+
 /// The notice with its texts short enough for an event, and without what the database cannot keep.
 fn clipped(mut notice: Notice) -> Notice {
     let clip = |text: &mut String| *text = shortened(&clean(text), LONGEST_SHORT).0;
@@ -1676,6 +1756,7 @@ fn clipped(mut notice: Notice) -> Notice {
             clip(to);
         }
         Notice::Back { to } => clip(to),
+        Notice::NotShared { folder } => *folder = shortened(&visible(folder), LONGEST_PATH).0,
         Notice::Said { text, .. } => clip(text),
         Notice::ToolsMissing { tools } => tools.iter_mut().for_each(clip),
         Notice::JobStopped { tool, wrote } => {
@@ -1708,6 +1789,7 @@ fn clipped(mut notice: Notice) -> Notice {
         | Notice::TooLarge
         | Notice::NoAccount
         | Notice::AskPlan { .. }
+        | Notice::DiskFull
         | Notice::MoreRunsLater { .. }
         | Notice::Unknown => {}
     }
@@ -1828,6 +1910,38 @@ pub(super) fn known(books: &std::path::Path) -> std::io::Result<Vec<Conversation
     Ok(found)
 }
 
+/// Less room than this where the runner keeps its things, and it is full: the engine writes more than this to start.
+const FULL: u64 = 100_000_000;
+
+/// The bytes left where `folder` is, when the system says.
+fn free(folder: &Path) -> Option<u64> {
+    #[cfg(unix)]
+    {
+        let room = rustix::fs::statvfs(folder).ok()?;
+        Some(room.f_bavail.saturating_mul(room.f_frsize))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = folder;
+        None
+    }
+}
+
+/// A full disk breaks whatever writes, each part in words of its own: a person can act on "the disk is full" alone.
+fn said_plainly(notice: Notice, free: impl Fn() -> Option<u64>) -> Notice {
+    match notice {
+        Notice::NotDelivered { .. }
+        | Notice::NotResumed { .. }
+        | Notice::Failed { .. }
+        | Notice::GaveUp { .. }
+            if free().is_some_and(|free| free < FULL) =>
+        {
+            Notice::DiskFull
+        }
+        notice => notice,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1843,6 +1957,10 @@ mod tests {
     }
 
     /// As [`one`], with what its engine tells.
+    fn anywhere() -> MayWork {
+        std::sync::Arc::new(|_| Some(crate::link::Permit::default()))
+    }
+
     async fn one_heard(
         given: &[MessageId],
     ) -> Option<(Conversation, PathBuf, Out, mpsc::Receiver<Happened>)> {
@@ -1864,6 +1982,7 @@ mod tests {
             reach: Vec::new(),
             branch: None,
             in_place: false,
+            project: None,
             shared: false,
             approval: Approval::Always,
         };
@@ -1888,7 +2007,15 @@ mod tests {
         };
         let (engine, heard) = Engine::start_held(config).await.unwrap();
         let out = Out::default();
-        let one = Conversation::new(engine, person, id, job, folder.clone(), out.clone());
+        let one = Conversation::new(
+            engine,
+            person,
+            id,
+            job,
+            anywhere(),
+            folder.clone(),
+            out.clone(),
+        );
         Some((one, folder, out, heard))
     }
 
@@ -2088,6 +2215,7 @@ mod tests {
             lease: 1,
             reported: 0,
             agent: AgentId::new(),
+            folder: None,
             shared: false,
             permissions: Default::default(),
             stop: None,
@@ -2134,6 +2262,7 @@ mod tests {
             lease: 1,
             reported: 0,
             agent: AgentId::new(),
+            folder: None,
             shared: false,
             permissions: Default::default(),
             stop: None,
@@ -2180,7 +2309,15 @@ mod tests {
                 Err(error) => panic!("{error}"),
             }
         };
-        let mut one = Conversation::new(engine, person, id, job, folder.to_owned(), Out::default());
+        let mut one = Conversation::new(
+            engine,
+            person,
+            id,
+            job,
+            anywhere(),
+            folder.to_owned(),
+            Out::default(),
+        );
         one.accounts(accounts(there), &VecDeque::new()).await;
         (one, heard)
     }
@@ -2202,6 +2339,23 @@ mod tests {
         assert_eq!(one.waiting.len(), 1);
         assert_eq!(one.waiting[0].1, say(message));
         end(one, folder).await;
+    }
+
+    #[test]
+    fn a_full_disk_is_said_in_place_of_what_it_broke() {
+        let failed = || Notice::NotDelivered {
+            tries: 3,
+            why: "omp ended: SQLITE_FULL".into(),
+        };
+        assert_eq!(
+            said_plainly(failed(), || Some(17_000_000)),
+            Notice::DiskFull
+        );
+        assert_eq!(said_plainly(failed(), || Some(5_000_000_000)), failed());
+        assert_eq!(said_plainly(failed(), || None), failed());
+        // What is no failure stays as it is.
+        let said = Notice::NoAccount;
+        assert_eq!(said_plainly(said.clone(), || Some(0)), said);
     }
 
     #[tokio::test]
@@ -2656,6 +2810,7 @@ mod tests {
             lease: 1,
             reported: 7,
             agent: AgentId::new(),
+            folder: None,
             shared: false,
             permissions: Default::default(),
             stop: None,
@@ -2706,6 +2861,7 @@ mod tests {
             reach: Vec::new(),
             branch: None,
             in_place: false,
+            project: None,
             shared: false,
             approval: Approval::Always,
         };
@@ -2715,6 +2871,7 @@ mod tests {
             AccountId::new(),
             ConversationId::new(),
             job,
+            anywhere(),
             folder.clone(),
             Out::default(),
         );
@@ -2723,6 +2880,7 @@ mod tests {
             lease: 1,
             reported: 0,
             agent: AgentId::new(),
+            folder: None,
             shared: false,
             permissions: Default::default(),
             stop: None,
@@ -2803,6 +2961,7 @@ mod tests {
             reach: Vec::new(),
             branch: None,
             in_place: false,
+            project: None,
             shared: false,
             approval: Approval::Always,
         };
@@ -2812,6 +2971,7 @@ mod tests {
                 AccountId::new(),
                 ConversationId::new(),
                 job.clone(),
+                anywhere(),
                 folder.clone(),
                 Out::default(),
             )

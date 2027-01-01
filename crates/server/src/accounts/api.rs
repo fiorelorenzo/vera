@@ -20,7 +20,8 @@ use vera_domain::person;
 use vera_protocol::{
     Account, AccountId, Approve, Approved, AskJoin, AskedBack, ComputerId, DeviceSession, Exchange,
     Invite, InviteId, JoinAsking, JoinCode, JoinSecret, JoinStarted, Missing, NewSession,
-    OutsideAccount, Page, PendingInvite, Permissions, Refusal, SessionId, SignedOut, SpaceId,
+    OutsideAccount, Page, PendingInvite, Permissions, Refusal, SessionId,
+    SignedOut, SpaceId, Unshare,
 };
 
 /// Whoever holds the token of a session.
@@ -147,6 +148,21 @@ pub async fn remove_computer(
     Path(id): Path<ComputerId>,
 ) -> Result<StatusCode, Fail> {
     if app.db.remove_computer(me.account, id).await? {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(UNKNOWN)
+    }
+}
+
+/// Takes a folder back from one of the person's computers.
+pub async fn unshare(
+    State(app): State<App>,
+    Signed(me): Signed,
+    Path(id): Path<ComputerId>,
+    Json(body): Json<Unshare>,
+) -> Result<StatusCode, Fail> {
+    let named = !body.folder.is_empty() && body.folder.chars().count() <= 4096;
+    if named && app.db.unshare(me.account, id, &body.folder).await? {
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err(UNKNOWN)

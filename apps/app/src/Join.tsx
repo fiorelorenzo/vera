@@ -1,6 +1,7 @@
 import { approveComputer, type Failure, type JoinAsking, lookComputer, refuseComputer } from "@vera/client";
-import { announce, Button, Field, IconButton, Notice, useFormats, useWords, words } from "@vera/ui";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { announce, Field, IconButton, Notice, useWords, words } from "@vera/ui";
+import { type FormEvent, useState } from "react";
+import { Asking } from "./Asking";
 import { failureOf, failures } from "./failures";
 import look from "./Join.module.css";
 
@@ -11,18 +12,12 @@ const all = words({
 		code: "Codice del computer",
 		look: "Cerca",
 		wrong: "Codice non valido o scaduto. Controllalo sul computer, o chiedine uno nuovo.",
-		asks: "chiede di collegarsi",
-		from: "Da",
-		at: "Quando",
 		only: "Nome e sistema li dichiara il computer. Fallo entrare solo se il codice è sullo schermo di un computer tuo e l'hai chiesto tu, adesso.",
-		seen: "Visto dal server",
 		closed: "La richiesta non è più aperta: guarda in «I tuoi computer».",
 		yes: "Fallo entrare",
 		no: "No",
 		in: "è collegato.",
 		refused: "non è entrato.",
-		system: "Sistema",
-		open: "Su questo computer manca la protezione: Vera chiederà conferma ogni volta, prima di ogni comando e modifica.",
 	},
 	en: {
 		title: "Connect a computer",
@@ -30,18 +25,12 @@ const all = words({
 		code: "The computer's code",
 		look: "Find",
 		wrong: "The code is not valid or has expired. Check it on the computer, or ask for a new one.",
-		asks: "asks to be let in",
-		from: "From",
-		at: "When",
 		only: "The computer states its own name and system. Let it in only if the code is on the screen of a computer of yours and you asked for this just now.",
-		seen: "Seen by the server",
 		closed: "The request is not open any more: look in “Your computers”.",
 		yes: "Let it in",
 		no: "No",
 		in: "is connected.",
 		refused: "was not let in.",
-		system: "System",
-		open: "This computer lacks the protection: Vera will ask each time, before every command and change.",
 	},
 });
 
@@ -49,7 +38,6 @@ const all = words({
 export function Join() {
 	const say = useWords(all);
 	const said = useWords(failures);
-	const format = useFormats();
 	const [code, setCode] = useState("");
 	const [asking, setAsking] = useState<JoinAsking>();
 	const [joined, setJoined] = useState<string>();
@@ -57,11 +45,6 @@ export function Join() {
 	const [busy, setBusy] = useState(false);
 	/** "No" came after the request was over, one way or the other. */
 	const [closed, setClosed] = useState(false);
-	const answer = useRef<HTMLHeadingElement>(null);
-	useEffect(() => {
-		if (asking) answer.current?.focus();
-	}, [asking]);
-
 	const wrong = failed === "expired" ? say.wrong : undefined;
 	const find = async (event: FormEvent) => {
 		event.preventDefault();
@@ -116,34 +99,17 @@ export function Join() {
 		<section className={look.join} aria-labelledby="join">
 			<h3 id="join">{say.title}</h3>
 			{asking ? (
-				<div className={look.asking}>
-					<h4 ref={answer} tabIndex={-1}>
-						<strong>{asking.name}</strong> {say.asks}
-					</h4>
-					{asking.system && (
-						<dl>
-							<dt>{say.system}</dt>
-							<dd>{asking.system}</dd>
-						</dl>
-					)}
-					<p className={look.seen}>{say.seen}</p>
-					<dl>
-						<dt>{say.from}</dt>
-						<dd>{asking.address}</dd>
-						<dt>{say.at}</dt>
-						<dd>{format.dateTime(asking.asked_at)}</dd>
-					</dl>
-					{asking.missing && <Notice tone="warning">{say.open}</Notice>}
-					<p>{say.only}</p>
-					<div className={look.choice}>
-						<Button disabled={busy} onClick={() => refuse(asking)}>
-							{say.no}
-						</Button>
-						<Button kind="main" busy={busy} onClick={() => approve(asking)}>
-							{say.yes}
-						</Button>
-					</div>
-				</div>
+				<Asking
+					asking={asking}
+					yes={say.yes}
+					no={say.no}
+					busy={busy}
+					onYes={() => approve(asking)}
+					onNo={() => refuse(asking)}
+					level={4}
+				>
+					{say.only}
+				</Asking>
 			) : (
 				<form onSubmit={find}>
 					<p>{say.how}</p>

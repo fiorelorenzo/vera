@@ -491,14 +491,17 @@ async fn prepare(setup: &Setup) -> Result<Files, Error> {
             )));
         }
     };
-    // Among the data a job works only beside its own saved conversation: in its copy of a repository.
+    // Among the data a job works only beside its own saved conversation: in its copy of a repository, or in a folder
+    // of that copy.
     let own = setup.saved.parent().map(tokio::fs::canonicalize);
     let own = match own {
         Some(own) => own.await.ok(),
         None => None,
     };
-    let copy = own.is_some_and(|own| folder.parent() == Some(&*own) && folder.ends_with("copy"));
-    if (folder.starts_with(&data) && !copy) || data.starts_with(&folder) {
+    let copy = own
+        .map(|own| own.join("copy"))
+        .filter(|copy| folder.starts_with(copy));
+    if (folder.starts_with(&data) && copy.is_none()) || data.starts_with(&folder) {
         return Err(Error::Start(io::Error::new(
             io::ErrorKind::InvalidInput,
             format!(
@@ -543,7 +546,7 @@ async fn prepare(setup: &Setup) -> Result<Files, Error> {
         "walled": setup.walled,
         "told": setup.told,
         // A folder of the job among the data of the product: the one copy this conversation works on.
-        "copy": folder.starts_with(&data).then_some(&folder),
+        "copy": copy,
     });
     tokio::fs::write(&files.run, run.to_string()).await?;
     Ok(files)

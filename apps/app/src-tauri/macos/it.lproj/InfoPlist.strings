@@ -1,0 +1,6 @@
+"NSDocumentsFolderUsageDescription" = "Un tuo agente ha bisogno di un file in Documenti per un lavoro che gli hai dato.";
+"NSDesktopFolderUsageDescription" = "Un tuo agente ha bisogno di un file sulla Scrivania per un lavoro che gli hai dato.";
+"NSDownloadsFolderUsageDescription" = "Un tuo agente ha bisogno di un file in Download per un lavoro che gli hai dato.";
+"NSRemovableVolumesUsageDescription" = "Un tuo agente ha bisogno di un file su un disco esterno per un lavoro che gli hai dato.";
+"NSNetworkVolumesUsageDescription" = "Un tuo agente ha bisogno di un file su un disco di rete per un lavoro che gli hai dato.";
+"NSLocalNetworkUsageDescription" = "Un tuo agente sta contattando un dispositivo della tua rete locale per un lavoro che gli hai dato.";

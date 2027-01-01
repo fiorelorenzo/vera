@@ -84,6 +84,7 @@ async fn open_chat(
         agent: Some(agent),
         chat: true,
         origin: None,
+        ..StartWith::default()
     };
     db.start_with(who, id, space, "", Reach::Private, with)
         .await
@@ -102,6 +103,7 @@ async fn job(
         agent,
         chat: false,
         origin,
+        ..StartWith::default()
     };
     db.start_with(who, id, space, "Il listino", reach, with)
         .await
@@ -178,6 +180,7 @@ async fn a_chat_is_one_for_each_person_and_agent_and_private() {
         agent: Some(s.elia),
         chat: true,
         origin: None,
+        ..StartWith::default()
     };
     let shared =
         t.db.start_with(

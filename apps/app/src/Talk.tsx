@@ -14,6 +14,7 @@ import {
 	type SpaceId,
 	say as send,
 	sendNow,
+	setFolder,
 	setMode,
 	stop as stopWork,
 	takeBack,
@@ -45,6 +46,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Composer } from "./Composer";
 import type { Drafts } from "./drafts";
 import { Failed } from "./Failed";
+import { FolderButton, FolderChip, type Folders } from "./Folder";
+import { folderChoices, same } from "./folders";
 import { NO_STATE, useLive } from "./live";
 import look from "./Talk.module.css";
 
@@ -80,6 +83,7 @@ const all = words({
 		refused_take_back: "Il messaggio non si è potuto ritirare.",
 		refused_stop_running: "Non è stato possibile fermarlo.",
 		refused_other: "La richiesta non è stata accettata.",
+		refused_set_folder: "La cartella non è stata cambiata.",
 		not_allowed: "Non hai il permesso.",
 		outdated: "Aggiorna Vera.",
 		too_long: "Il testo è troppo lungo.",
@@ -118,6 +122,7 @@ const all = words({
 		refused_take_back: "The message could not be taken back.",
 		refused_stop_running: "It could not be stopped.",
 		refused_other: "The request was not accepted.",
+		refused_set_folder: "The folder was not changed.",
 		not_allowed: "You are not allowed to.",
 		outdated: "Update Vera.",
 		too_long: "The text is too long.",
@@ -150,6 +155,7 @@ export function Talk({
 	listed,
 	agent,
 	computers,
+	folders,
 	gone,
 	returned,
 	drafts,
@@ -164,6 +170,8 @@ export function Talk({
 	/** The one that works in it, when one does and it is still there. */
 	agent: Agent | undefined;
 	computers: readonly Computer[];
+	/** The folders its author can have the work done in. */
+	folders: Folders;
 	/** It was here and is no more. */
 	gone: boolean;
 	returned: readonly Returned[];
@@ -201,6 +209,11 @@ export function Talk({
 	);
 	// A colleague's card waits for who gave the work: nothing tells this person to come and answer it.
 	const yours = listed?.yours !== false;
+	// Where its agent works, which its author changes: a folder of the computer it is on, once it is on one.
+	const on = listed?.computer?.id;
+	const choices =
+		yours && listed?.agent ? folderChoices(computers, folders.here.local, folders.jobs, listed.agent, on) : [];
+	const folder = listed?.folder ?? undefined;
 	const waitsFor = asking(work)?.request;
 	useEffect(() => {
 		if (waitsFor && yours) announce(say.asks);
@@ -484,6 +497,13 @@ export function Talk({
 							</Notice>
 						)}
 						{foot}
+						{!gone && folder && (
+							<FolderChip
+								path={folder.path}
+								copy={choices.find((one) => same(folder, one))?.copy}
+								onRemove={yours ? () => act(setFolder(id, null)) : undefined}
+							/>
+						)}
 						{!gone && (
 							<Composer
 								drafts={drafts}
@@ -493,6 +513,15 @@ export function Talk({
 								stop={stoppable ? { label: say.stop, shortcut: STOP_KEYS, onStop: stop } : undefined}
 								before={
 									<>
+										{yours && listed?.agent && (
+											<FolderButton
+												folders={folders}
+												choices={choices}
+												chosen={folder}
+												choose={(picked) => act(setFolder(id, { computer: picked.computer, path: picked.path }))}
+												on={on}
+											/>
+										)}
 										{listed && (
 											<ModeMenu
 												mode={listed.mode}

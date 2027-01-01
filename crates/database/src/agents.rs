@@ -8,7 +8,7 @@ use crate::{
     secret,
 };
 use sqlx::{PgConnection, types::Uuid};
-use vera_domain::{access::Limit, person};
+use vera_domain::{access::Limit, look, person};
 use vera_protocol::{
     AccountId, Agent, AgentId, Computer, ComputerId, ConversationId, Ending, How, Look, Refusal,
     RequestId, SpaceId, What,
@@ -17,6 +17,19 @@ use vera_protocol::{
 /// An agent and a computer are named as a person and their devices are.
 fn named(name: &str) -> Result<&str> {
     person::name(name).ok_or(Error::No(Refusal::NotAllowed))
+}
+
+/// A look as the database keeps it, if an agent may have it.
+fn kept(look: &Look) -> Result<String> {
+    if !look::fits(look) {
+        return Err(Error::No(Refusal::NotAllowed));
+    }
+    let written = json(look)?;
+    // What surrounds a picture counts too: refused here, and not by the database with a fault.
+    if written.len() > look::LARGEST {
+        return Err(Error::No(Refusal::NotAllowed));
+    }
+    Ok(written)
 }
 
 impl Database {
@@ -30,6 +43,7 @@ impl Database {
     ) -> Result<AgentId> {
         let name = named(name)?;
         let id = AgentId::new();
+        let look = kept(&look.cloned().unwrap_or_else(|| Look::of(id)))?;
         let mut tx = self.seen_by(me).await?;
         sqlx::query(
             "insert into agent (id, name, look, account_id, space_id)
@@ -37,12 +51,26 @@ impl Database {
         )
         .bind(id.0)
         .bind(name)
-        .bind(json(&look.cloned().unwrap_or_else(|| Look::of(id)))?)
+        .bind(look)
         .bind(space.map(|space| space.0))
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
         Ok(id)
+    }
+
+    /// Changes how an agent looks, by whoever may make it. False when there is no such agent of theirs.
+    pub async fn set_look(&self, me: AccountId, agent: AgentId, look: &Look) -> Result<bool> {
+        let look = kept(look)?;
+        let mut tx = self.seen_by(me).await?;
+        let changed = sqlx::query("update agent set look = $2 where id = $1")
+            .bind(agent.0)
+            .bind(look)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+        tx.commit().await?;
+        Ok(changed > 0)
     }
 
     /// Lets the agent only read in a space, or do nothing there. [`Limit::AsPerson`] takes the limit away.
@@ -136,6 +164,31 @@ impl Database {
         computer(&self.gate, account, named(name)?, None).await
     }
 
+    /// Takes back a folder one of the person's computers shares. The computer is told, and until it has dropped it the
+    /// app no longer shows it. False when the computer is not theirs.
+    pub async fn unshare(&self, me: AccountId, computer: ComputerId, folder: &str) -> Result<bool> {
+        let mut tx = self.seen_by(me).await?;
+        let mine: bool = sqlx::query_scalar(
+            "select exists (select from computer where id = $1 and account_id = me())",
+        )
+        .bind(computer.0)
+        .fetch_one(&mut *tx)
+        .await?;
+        if !mine {
+            return Ok(false);
+        }
+        sqlx::query(
+            "insert into computer_unshare (computer_id, path) values ($1, $2)
+             on conflict do nothing",
+        )
+        .bind(computer.0)
+        .bind(folder)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
     /// The person's own computers.
     pub async fn computers(&self, me: AccountId) -> Result<Vec<Computer>> {
         let mut tx = self.seen_by(me).await?;
@@ -146,6 +199,10 @@ impl Database {
         )
         .fetch_all(&mut *tx)
         .await?;
+        let taken: Vec<(Uuid, String)> =
+            sqlx::query_as("select computer_id, path from computer_unshare")
+                .fetch_all(&mut *tx)
+                .await?;
         // A runner that lacks something has no line, and says so again every minute while it waits.
         let heard: Vec<Uuid> = sqlx::query_scalar(
             "select id from computer where account_id = $1 and line is null
@@ -164,7 +221,15 @@ impl Database {
                     since,
                     missing,
                     machine
-                        .and_then(|m| serde_json::from_str::<Box<vera_protocol::Machine>>(&m).ok()),
+                        .and_then(|m| serde_json::from_str::<Box<vera_protocol::Machine>>(&m).ok())
+                        .map(|mut machine| {
+                            machine.folders.retain(|folder| {
+                                !taken
+                                    .iter()
+                                    .any(|(computer, path)| *computer == id && *path == folder.path)
+                            });
+                            machine
+                        }),
                 )
             })
             .map(|(id, name, on, since, missing, machine)| Computer {

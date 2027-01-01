@@ -1,0 +1,50 @@
+/* In the row of the field, as the other drawings there. */
+.button {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	width: var(--button);
+	height: var(--button);
+	border: 0;
+	border-radius: 50%;
+	background: none;
+	color: var(--muted);
+	cursor: pointer;
+}
+.button:hover,
+.button:focus-visible,
+.button[aria-expanded="true"] {
+	background: var(--surface-2);
+	color: var(--ink);
+}
+.chip {
+	display: flex;
+	align-items: center;
+	justify-self: start;
+	gap: var(--space-2);
+	max-width: 100%;
+	min-height: var(--button);
+	border-radius: var(--radius-pill);
+	background: var(--surface);
+	padding-inline: var(--space-3) var(--space-1);
+	font: var(--text-small);
+	font-weight: var(--weight-strong);
+	--icon: var(--line);
+}
+.chip span {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.path {
+	overflow-wrap: anywhere;
+	font-weight: var(--weight-strong);
+}
+.choice {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: var(--space-2);
+}

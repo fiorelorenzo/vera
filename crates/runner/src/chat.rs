@@ -110,6 +110,7 @@ pub async fn run(omp: PathBuf, chat: Chat) -> anyhow::Result<()> {
         reach: chat.allow,
         branch: chat.branch,
         in_place: chat.in_place,
+        project: None,
         shared: false,
         approval: chat.approval,
     };

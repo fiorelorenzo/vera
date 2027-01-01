@@ -248,10 +248,11 @@
 			if (found) found.unseen = null;
 			listed();
 		},
-		start_with: ({ space, title, reach, agent, origin }) => {
+		start_with: ({ space, title, reach, agent, origin, folder }) => {
 			const id = commands.start({ space, title, reach });
 			state.conversations.find((c) => c.id === id).agent = agent;
 			state.conversations.find((c) => c.id === id).origin = origin ?? null;
+			state.conversations.find((c) => c.id === id).folder = folder ?? null;
 			listed();
 			return id;
 		},
@@ -336,6 +337,18 @@
 			ask("sign_out_others", { what: "sign_out_others", devices }, () =>
 				signedOut(state.devices.filter((d) => !d.current)),
 			),
+		set_folder: ({ conversation, folder }) => {
+			state.conversations = state.conversations.map((c) => (c.id === conversation ? { ...c, folder } : c));
+			listed();
+		},
+		unshare_folder: ({ computer, folder }) => {
+			state.computers = state.computers.map((c) =>
+				c.id === computer && c.machine
+					? { ...c, machine: { ...c.machine, folders: c.machine.folders.filter((f) => f.path !== folder) } }
+					: c,
+			);
+			each("team", () => ({ agents: [], computers: state.computers }));
+		},
 		remove_computer: ({ computer, name }) =>
 			ask("remove_computer", { what: "remove", computer, name }, () => {
 				state.computers = state.computers.filter((c) => c.id !== computer);
@@ -349,6 +362,37 @@
 			state.todo.kept = 0;
 			stands();
 			return true;
+		},
+		/* This computer: `here` says whether it is connected, `null` where no runner comes with the app. */
+		computer_here: () => state.here ?? null,
+		upkeep: () => state.upkeep ?? { copy_failed: false, disk_low: false },
+		/* The computer the app runs on and what it shares; `pick` is what the system's picker finds, or why not. */
+		computer_local: () => state.local ?? null,
+		pick_folder: () => {
+			if (typeof state.pick === "string") throw state.pick;
+			return state.pick ?? null;
+		},
+		share_folder: () => {
+			const folders = [
+				...state.local.folders,
+				{ ...state.pick, work: true, usual: false, missing: false, not_shared: null },
+			];
+			state.local = { ...state.local, folders };
+			save();
+		},
+		/* Says nothing by itself: the test moves it with `core.connecting`, which then never races a first word. */
+		connect_computer: ({ to }) => {
+			const id = next++;
+			watches.set(id, { what: "connect", channel: to.id, sent: 0 });
+			return id;
+		},
+		create_agent: ({ name, look }) => {
+			const id = `a${next++}`;
+			const team = state.team ?? { agents: [], computers: state.computers };
+			state.team = { ...team, agents: [...team.agents, { id, name, look, space: null }] };
+			save();
+			each("team", () => state.team);
+			return id;
 		},
 		look_computer: ({ code }) => {
 			if (!state.codes[code]) throw "expired";
@@ -521,6 +565,10 @@
 			state.work[conversation] = work;
 			if (beside) state.standing[conversation] = beside;
 			worked(conversation);
+		},
+		/** Where connecting this computer stands. */
+		connecting(now) {
+			each("connect", () => now);
 		},
 		team(team) {
 			state.team = team;

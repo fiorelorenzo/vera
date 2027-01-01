@@ -59,6 +59,11 @@ pub enum Note {
     },
     /// Which models do each kind of work changed for this person.
     Models { account: AccountId },
+    /// The folder chosen for a conversation the computer has changed.
+    Folder {
+        computer: ComputerId,
+        conversation: ConversationId,
+    },
     /// A person asked something of the computer that has the conversation. A nil id: none has it.
     Command {
         computer: ComputerId,
@@ -123,6 +128,10 @@ impl Note {
                 session: SessionId(id()?),
             },
             "mode" => Self::Mode {
+                computer: ComputerId(id()?),
+                conversation: ConversationId(id()?),
+            },
+            "folder" => Self::Folder {
                 computer: ComputerId(id()?),
                 conversation: ConversationId(id()?),
             },

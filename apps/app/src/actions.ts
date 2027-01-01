@@ -1,5 +1,14 @@
 /** What the screens do with the person's words, apart from the screens, so that it can be tried in any order. */
-import { type AgentId, type ConversationId, type Returned, type SpaceId, say, start, startWith } from "@vera/client";
+import {
+	type AgentId,
+	type ConversationId,
+	type JobFolder,
+	type Returned,
+	type SpaceId,
+	say,
+	start,
+	startWith,
+} from "@vera/client";
 import type { Drafts } from "./drafts";
 
 /** The longest a name made from a message is, so that it stays a name. */
@@ -25,10 +34,12 @@ export async function begin(
 	agent?: AgentId,
 	/** The conversation the job was asked from. */
 	origin?: ConversationId,
+	/** Where the job works. */
+	folder?: JobFolder,
 ): Promise<ConversationId> {
 	const title = nameOf(text, longestTitle);
 	const conversation = await (agent
-		? startWith(space, title, "private", agent, origin)
+		? startWith(space, title, "private", agent, origin, folder)
 		: start(space, title, "private"));
 	// The conversation is there also when the message was not saved: the text goes with it, to be sent from its field.
 	// It goes under what may already have been written there, and fails the whole send if it cannot be saved.

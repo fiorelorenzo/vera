@@ -36,6 +36,7 @@ const all = words({
 		unchecked: "Il lavoro è fermato: parte della cartella non si è potuta controllare. Guarda lì prima di usare git.",
 		replaced: "al suo posto c'è un'altra cartella",
 		tooDeep: "troppo in profondità",
+		notShared: "Il computer non condivide questa cartella: non è stato fatto nulla.",
 		toolsMissing: "Vera non dà ancora questi strumenti, e l'agente lavora senza:",
 		connected: "Si è collegato a:",
 		sent: "inviati",
@@ -49,6 +50,7 @@ const all = words({
 		}),
 		jobStopped: "Lavoro fermato: lo strumento",
 		wroteElsewhere: "ha scritto in un posto diverso da quello atteso:",
+		diskFull: "Il disco del computer è pieno: libera spazio, poi invia di nuovo.",
 		noAccount:
 			"Non hai ancora un account per i modelli: le tue parole aspettano. Collegane uno in Impostazioni, Modelli e account.",
 		askPlan:
@@ -107,6 +109,7 @@ const all = words({
 		unchecked: "The work is stopped: part of the folder could not be checked. Look there before using git.",
 		replaced: "another folder is at its place",
 		tooDeep: "too deep",
+		notShared: "The computer does not share this folder: nothing was done.",
 		toolsMissing: "Vera does not give these tools yet, and the agent works without them:",
 		connected: "It connected to:",
 		sent: "sent",
@@ -120,6 +123,7 @@ const all = words({
 		}),
 		jobStopped: "Work stopped: the tool",
 		wroteElsewhere: "wrote somewhere else than expected:",
+		diskFull: "The computer's disk is full: free some room, then send again.",
 		noAccount:
 			"You have no model account connected yet: your words wait. Connect one in Settings, Models and accounts.",
 		askPlan:
@@ -303,10 +307,14 @@ export function NoticeLine({ notice }: { notice: Notice }) {
 				return say.moreRunsLater(notice.more);
 			case "too_many_asks":
 				return `${notice.again ? say.askedAgain : say.tooManyAsks}: ${notice.to}.`;
+			case "not_shared":
+				return `${say.notShared} ${notice.folder}`;
 			case "tools_missing":
 				return `${say.toolsMissing} ${notice.tools.join(", ")}.`;
 			case "job_stopped":
 				return `${say.jobStopped} ${notice.tool} ${say.wroteElsewhere} ${notice.wrote}`;
+			case "disk_full":
+				return say.diskFull;
 			case "no_account":
 				return yours ? there(say.noAccount) : say.theirAccount;
 			case "ask_plan":
@@ -327,6 +335,7 @@ export function NoticeLine({ notice }: { notice: Notice }) {
 		notice.notice === "failed" ||
 		notice.notice === "unchecked" ||
 		notice.notice === "job_stopped" ||
+		notice.notice === "disk_full" ||
 		(notice.notice === "said" && notice.error);
 	return (
 		<div className={look.note} data-bad={bad || undefined} data-notice={notice.notice}>

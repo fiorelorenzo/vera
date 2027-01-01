@@ -61,7 +61,6 @@ language sql immutable as $$
 		('secret', 'added_by', 'made_at', false),
 		('agent', 'account_id', 'made_at', false),
 		('permission_default', 'account_id', 'made_at', false),
-		('model_choice', 'account_id', 'made_at', false),
 		('provider_account', 'account_id', null, false),
 		-- Not born while held: invitations are refused, and so is taking one.
 		('membership', 'account_id', null, false),
@@ -73,6 +72,9 @@ language sql immutable as $$
 		('account_kept', 'account_id', null, false),
 		('data_key', 'account_id', null, false),
 		-- Ended by whoever ends the request, not by what it leaves.
-		('way_back', 'account_id', null, false)
+		('way_back', 'account_id', null, false),
+		-- Where a job was to work: a path, of no use without a computer of theirs that shares it.
+		('job_folder', 'account_id', null, false),
+		('model_choice', 'account_id', 'made_at', false)
 $$;
 reset role;

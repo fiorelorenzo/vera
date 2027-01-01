@@ -124,6 +124,15 @@ pub async fn sign_out_others(
 }
 
 #[tauri::command]
+pub async fn unshare_folder(
+    door: State<'_, Door>,
+    computer: ComputerId,
+    folder: String,
+) -> Result<(), Failure> {
+    door.gate.unshare_folder(computer, folder).await
+}
+
+#[tauri::command]
 pub async fn remove_computer(
     door: State<'_, Door>,
     computer: ComputerId,

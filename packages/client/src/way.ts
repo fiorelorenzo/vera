@@ -56,6 +56,9 @@ export const signOutDevice = (device: SessionId, name: string) => invoke<boolean
 export const signOutOthers = (devices: SessionId[]) => invoke<boolean>("sign_out_others", { devices });
 export const removeComputer = (computer: ComputerId, name: string) =>
 	invoke<boolean>("remove_computer", { computer, name });
+/** Takes back a folder one of the person's computers shares: what runs there stops. */
+export const unshareFolder = (computer: ComputerId, folder: string) =>
+	invoke<void>("unshare_folder", { computer, folder });
 /** Lets it be: a computer is kept, what failed is not tried again. */
 export const giveUp = (todo: Todo) => invoke<void>("give_up", { todo });
 /** Erases the copies kept for other accounts, words that never left included. */

@@ -89,6 +89,7 @@ impl Item {
             | FromDevice::Dismiss { conversation, .. }
             | FromDevice::StopRunning { conversation, .. }
             | FromDevice::SetMode { conversation, .. }
+            | FromDevice::SetFolder { conversation, .. }
             | FromDevice::Seen { conversation, .. } => *conversation,
             // Nothing else is ever queued.
             FromDevice::Hello { .. } => ConversationId(Uuid::nil()),
@@ -106,6 +107,7 @@ impl Item {
             | FromDevice::Dismiss { action, .. }
             | FromDevice::StopRunning { action, .. }
             | FromDevice::SetMode { action, .. }
+            | FromDevice::SetFolder { action, .. }
             | FromDevice::Seen { action, .. } => Some(action),
             // Named one by one: an action taken for none is filed as its conversation, never leaves the queue and holds
             // back all that follows.

@@ -272,6 +272,7 @@ impl Link {
             seen_at: Some(self.seen_at),
         };
         self.send(&welcome).await?;
+        self.unshare().await?;
         self.give_orders().await?;
         let mut seen = time::interval(SEEN_EVERY);
         seen.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -351,12 +352,29 @@ impl Link {
             Note::Given {
                 from, conversation, ..
             } if from == mine => self.send(&ToRunner::Lost { conversation }).await,
-            Note::Computer { computer, .. } if computer == mine => self.still_mine().await,
+            Note::Computer { computer, .. } if computer == mine => {
+                self.still_mine().await?;
+                self.unshare().await
+            }
             Note::Mode {
                 computer,
                 conversation,
             } if computer == mine => self.permit(Some(conversation)).await,
             Note::Models { account } if account == self.runner.account => self.keep_jobs().await,
+            Note::Folder {
+                computer,
+                conversation,
+            } if computer == mine => {
+                for hold in turn!(self, self.db.held(self.runner, Some(conversation)))? {
+                    let news = ToRunner::Folder {
+                        conversation,
+                        lease: hold.lease,
+                        folder: hold.folder,
+                    };
+                    self.send(&news).await?;
+                }
+                Ok(())
+            }
             _ => Ok(()),
         }
     }
@@ -637,6 +655,15 @@ impl Link {
         })
     }
 
+    /// Tells the computer the folders its person took back that it still shares.
+    async fn unshare(&mut self) -> Result<(), End> {
+        let folders = turn!(self, self.db.unshared(self.runner))?;
+        if !folders.is_empty() {
+            self.send(&ToRunner::Unshare { folders }).await?;
+        }
+        Ok(())
+    }
+
     async fn give_orders(&mut self) -> Result<(), End> {
         loop {
             let sent = &self.sent;
@@ -645,13 +672,14 @@ impl Link {
             if orders.is_empty() {
                 return Ok(());
             }
-            for (conversation, lease, order, what) in orders {
+            for (conversation, lease, order, folder, what) in orders {
                 self.sent.insert((conversation, order));
                 let order = ToRunner::Order {
                     conversation,
                     lease,
                     order,
                     what,
+                    folder,
                 };
                 self.send(&order).await?;
             }
