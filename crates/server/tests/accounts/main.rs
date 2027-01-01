@@ -10,6 +10,7 @@ mod back;
 mod browser;
 mod devices;
 mod invitations;
+mod line;
 mod outside;
 mod pictures;
 mod provider;

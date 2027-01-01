@@ -44,6 +44,7 @@ const all = words({
 		here: "Questo dispositivo",
 		desktop: "Computer",
 		phone: "Telefono",
+		program: "Programma",
 		used: "ultimo uso",
 		leave: "Esci",
 		leaveOne: "Esci da questo dispositivo",
@@ -108,6 +109,7 @@ const all = words({
 		here: "This device",
 		desktop: "Computer",
 		phone: "Phone",
+		program: "Program",
 		used: "last used",
 		leave: "Sign out",
 		leaveOne: "Sign out of this device",
@@ -328,7 +330,7 @@ export function Devices({
 								key={device.id}
 								leading={
 									<span className={look.kind}>
-										<Icon name={device.kind === "phone" ? "phone" : "laptop"} />
+										<Icon name={({ desktop: "laptop", phone: "phone", program: "gear" } as const)[device.kind]} />
 									</span>
 								}
 								title={device.name}

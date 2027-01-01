@@ -81,6 +81,8 @@ pub const APP_SCHEME: &str = "com.letsrebase.vera";
 pub enum DeviceKind {
     Desktop,
     Phone,
+    /// A program that is not the app, on a computer: `vera-line`.
+    Program,
 }
 
 /// One of the devices where a person is signed in.

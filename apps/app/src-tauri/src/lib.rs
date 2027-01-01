@@ -4,7 +4,6 @@ mod agents;
 mod door;
 #[cfg(desktop)]
 mod here;
-mod keychain;
 mod models;
 mod way;
 mod work;
@@ -20,7 +19,7 @@ use vera_protocol::About;
 mod services;
 
 use door::Door;
-use keychain::Keychain;
+use vera_device::Keychain;
 
 /// The one folder of everything this build keeps on this computer, when it names one, as the install of everything on
 /// one machine does. The system's folders otherwise.

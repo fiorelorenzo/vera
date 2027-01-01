@@ -362,6 +362,18 @@ impl Gate {
         Ok(url.into())
     }
 
+    /// The address of a sign-in whose answer the page brings to `back`, for a program on the server's own machine.
+    /// Nothing when the page does not take it, as that of a server not started for development.
+    pub async fn sign_in_back(&self, address: &str, back: &str) -> Result<Option<String>, Failure> {
+        let mut url = Url::parse(address).map_err(|_| Failure::Failed)?;
+        url.query_pairs_mut()
+            .append_pair("back", back)
+            .append_pair("name", &self.settings.name);
+        let server = url.origin().ascii_serialization();
+        let page = Api::new(&server)?.page(&url).await?;
+        Ok(page.contains("data-back=").then(|| url.into()))
+    }
+
     /// Gives up the sign-in that was asked for: its link, if it still comes, opens nothing.
     pub async fn cancel(&self) {
         let _turn = self.turn.lock().await;

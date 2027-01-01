@@ -668,8 +668,11 @@ impl Engine {
                 self.out = Some(out);
                 self.unfinished = self.answers.keys().map(|(of, _)| *of).collect();
                 self.welcoming = Some(Welcoming::default());
+                // Online only once the list is taken in: whoever reads it then, as `vera-line` does before it acts,
+                // must not be shown the one of before, however slow the disk.
+                let taken = self.welcome(spaces, conversations, more);
                 self.connection.send_replace(Connection::Online);
-                self.welcome(spaces, conversations, more)
+                taken
             }
             FromLink::Said(said) => match said {
                 ToDevice::Welcome {

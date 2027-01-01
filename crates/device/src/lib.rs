@@ -14,6 +14,8 @@ mod gate;
 // A phone runs no agents of its own.
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod here;
+#[cfg(feature = "keychain")]
+mod keychain;
 mod link;
 mod models;
 mod standing;
@@ -40,6 +42,8 @@ pub use account::Failure;
 pub use gate::{Access, Gate, Note as AccessNote, Settings, Using, Vault};
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub use here::{Connect, Connecting, Here, Runner};
+#[cfg(feature = "keychain")]
+pub use keychain::Keychain;
 pub use link::{Dialing, Network, Stream, Tcp};
 pub use models::{SigningIn, Started};
 pub use standing::{Standing, Todo, Unfinished};
