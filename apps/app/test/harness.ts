@@ -464,7 +464,8 @@ export const covered = (page: Page) =>
 				const across = Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left);
 				const down = Math.min(a.box.bottom, b.box.bottom) - Math.max(a.box.top, b.box.top);
 				// A line's box and its neighbour's may share a pixel or two.
-				if (across > 3 && down > 3) found.add(`"${a.name}" is over "${b.name}"`);
+				if (across > 3 && down > 3)
+					found.add(`"${a.name}" is over "${b.name}" at ${Math.round(b.box.left)},${Math.round(b.box.top)}`);
 			}
 		return [...found];
 	});

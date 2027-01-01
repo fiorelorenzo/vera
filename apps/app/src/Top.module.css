@@ -41,6 +41,15 @@
 .one:not(:has([data-state])) {
 	padding-left: var(--space-4);
 }
+/* With a large text on a phone the agent, the jobs and the person still fit on one line. */
+@container (max-width: 20rem) {
+	.one {
+		gap: var(--space-1);
+	}
+	.one:has(.count) {
+		padding-right: var(--space-2);
+	}
+}
 .count {
 	display: grid;
 	place-items: center;

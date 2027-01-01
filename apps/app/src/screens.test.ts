@@ -485,8 +485,10 @@ test.each(
 		[390, 1280].flatMap((width) => [1, 2].map((half) => ({ lang, width, half }))),
 	),
 )(
-	"every screen is accessible in both themes, can be hit, and fits larger text, in $lang at $width px, half $half",
+	"every screen is accessible in both themes, can be hit, fits larger text and covers nothing, in $lang at $width px, half $half",
 	async ({ lang, width, half }) => {
+		// Words, faces and controls drawn over each other, gathered so that one run names them all.
+		const over: string[] = [];
 		for (const name of Object.keys(SCREENS).filter((_, at) => at % 2 === half - 1)) {
 			// What a test presses is named in Italian.
 			if (lang === "en" && name === "link-asked") continue;
@@ -497,37 +499,32 @@ test.each(
 			expect(await page.$eval("html", (e) => e.dataset.theme), name).toBe("dark");
 			expect(await violations(page), `${name}, dark`).toEqual([]);
 			if (width < 600) expect(await tooSmall(page), name).toEqual([]);
-			await page.addStyleTag({ content: ":root { font-size: 150%; }" });
+			const look = async (as: string) => over.push(...(await covered(page)).map((pair) => `${name}${as}: ${pair}`));
+			await look("");
+			const larger = await page.addStyleTag({ content: ":root { font-size: 150%; }" });
 			await frames(page);
 			await settle(page);
 			expect(await misfits(page), `${name}, larger text`).toEqual([]);
+			await look(", larger text");
+			// The wide page made narrower and wider, which spares loading every screen again.
+			if (width > 600) {
+				for (const other of [768, 1440]) {
+					await page.setViewport({ width: other, height: 900 });
+					await frames(page);
+					await settle(page);
+					await look(`, ${other} px, larger text`);
+				}
+				await larger.evaluate((style) => (style as HTMLStyleElement).remove());
+				for (const other of [1440, 768]) {
+					await page.setViewport({ width: other, height: 900 });
+					await frames(page);
+					await settle(page);
+					await look(`, ${other} px`);
+				}
+			}
 			await page.done();
 		}
-	},
-	180_000,
-);
-
-// ---- Nothing is drawn over anything else: a phone, a narrow window and a wide one, as written and with larger text.
-
-test.each(
-	(["it", "en"] as const).flatMap((lang) =>
-		[390, 768, 1440].flatMap((width) => [1, 2].map((half) => ({ lang, width, half }))),
-	),
-)(
-	"no words, face or control covers another, in $lang at $width px, half $half",
-	async ({ lang, width, half }) => {
-		const found: string[] = [];
-		for (const name of Object.keys(SCREENS).filter((_, at) => at % 2 === half - 1)) {
-			if (lang === "en" && name === "link-asked") continue;
-			const page = await show(name, { lang, width });
-			found.push(...(await covered(page)).map((pair) => `${name}: ${pair}`));
-			await page.addStyleTag({ content: ":root { font-size: 150%; }" });
-			await frames(page);
-			await settle(page);
-			found.push(...(await covered(page)).map((pair) => `${name}, larger text: ${pair}`));
-			await page.done();
-		}
-		expect(found).toEqual([]);
+		expect(over).toEqual([]);
 	},
 	180_000,
 );
