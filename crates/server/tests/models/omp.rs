@@ -312,6 +312,10 @@ fn seen(events: &[What]) -> Seen {
             What::Notice {
                 notice: Notice::Back { to },
             } => seen.backs.push(to.clone()),
+            // Where the wall counts what leaves it, as on Linux, the line of the network is said too.
+            What::Notice {
+                notice: Notice::Connected { .. },
+            } => {}
             What::Notice { notice } => panic!("another line: {notice:?}"),
             What::Ended { text, .. } if !text.is_empty() => seen.answers.push(text.clone()),
             What::Turn { ending, model, .. } => seen.turns.push((*ending, model.clone())),
