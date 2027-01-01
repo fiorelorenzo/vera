@@ -17,7 +17,8 @@ use std::time::Duration;
 use vera_domain::access::Action;
 use vera_protocol::{
     AccountId, ActionId, AgentId, Author, ComputerId, ConversationId, Ending, HelperState, How,
-    LONGEST_MESSAGE, MessageId, Missing, Notice, Piece, Progress, Refusal, RequestId, What,
+    LONGEST_MESSAGE, Machine, MessageId, Missing, Notice, Piece, Progress, Refusal, RequestId,
+    What,
     runner::{Hold, LONGEST_SHORT, LONGEST_WHOLE, Order, Part, Report},
 };
 
@@ -89,6 +90,18 @@ impl Database {
         .execute(&self.gate)
         .await?;
         Ok(done.rows_affected() == 1)
+    }
+
+    /// Keeps what the computer says of itself. The same again changes nothing and tells nobody.
+    pub async fn described(&self, runner: Runner, machine: &Machine) -> Result<()> {
+        sqlx::query(
+            "update computer set machine = $2 where id = $1 and machine is distinct from $2",
+        )
+        .bind(runner.computer.0)
+        .bind(json(machine)?)
+        .execute(&self.gate)
+        .await?;
+        Ok(())
     }
 
     /// The connection still lives. False when it does not hold the computer any more: removed, or another one does.

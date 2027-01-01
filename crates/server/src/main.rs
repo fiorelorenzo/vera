@@ -1,6 +1,7 @@
 //! The server: access, live events, jobs and tools.
 
 mod accounts;
+mod computers;
 mod config;
 mod limit;
 mod live;
@@ -75,8 +76,8 @@ enum Command {
         )]
         look: String,
     },
-    /// For development, until computers join with a code: lets in a computer of the person and prints its token. As
-    /// `dev-session`.
+    /// For development, without a signed-in device to type a code: lets in a computer of the person and prints its
+    /// token. As `dev-session`.
     DevComputer {
         #[arg(long)]
         email: String,
@@ -106,6 +107,8 @@ struct App {
     limits: Arc<limit::Limits>,
     /// Nothing when the environment names no account service: then no model account is connected here.
     models: Option<Arc<models::Models>>,
+    /// The runner the computers are told to have.
+    update: Option<Arc<vera_protocol::Update>>,
 }
 
 /// How long requests under way may take once the server is asked to stop.
@@ -255,6 +258,7 @@ async fn serve(listen: SocketAddr) -> anyhow::Result<()> {
         bail!("set VERA_SMTP and VERA_MAIL_FROM: a server that others reach sends mails");
     }
     let outside = accounts::Outside::from_env(&public)?;
+    let update = config::runner_update()?;
     let db = database().await?;
     let models = models::Models::from_env(db.clone()).await?;
     let hub = live::Hub::start(db.clone())
@@ -275,6 +279,7 @@ async fn serve(listen: SocketAddr) -> anyhow::Result<()> {
         outside: outside.map(Arc::new),
         limits: Arc::default(),
         models: models.clone(),
+        update: update.map(Arc::new),
     };
     let routes = routes(app).into_make_service_with_connect_info::<SocketAddr>();
     let server = axum::serve(listener, routes)
@@ -304,6 +309,12 @@ fn routes(app: App) -> Router {
         .route("/health", get(health))
         .route("/live", get(live::connect))
         .route("/runner", get(live::computer))
+        .route(
+            "/api/computer",
+            get(computers::there)
+                .put(computers::describe)
+                .delete(computers::leave),
+        )
         .merge(accounts::routes(app.clone()));
     if app.models.is_some() {
         routes = routes.merge(models::routes(app.clone()));

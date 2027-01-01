@@ -18,8 +18,8 @@ use vera_database::{Error, Join, Session};
 use vera_domain::person;
 use vera_protocol::{
     Account, AccountId, Approve, Approved, AskJoin, DeviceSession, Exchange, Invite, InviteId,
-    JoinAsking, JoinCode, JoinSecret, JoinStarted, NewSession, OutsideAccount, Page, PendingInvite,
-    Refusal, SessionId, SignedOut, SpaceId,
+    JoinAsking, JoinCode, JoinSecret, JoinStarted, Missing, NewSession, OutsideAccount, Page,
+    PendingInvite, Refusal, SessionId, SignedOut, SpaceId,
 };
 
 /// Whoever holds the token of a session.
@@ -124,8 +124,14 @@ pub async fn ask_to_join(
 ) -> Result<Json<JoinStarted>, Fail> {
     may(&app, Doing::AskingToJoin(client.network))?;
     let name = person::name(&body.name).ok_or(NAME_NEEDED)?;
+    // A stranger may write anything here: what does not fit is left out rather than refused.
+    let system = body.system.as_deref().and_then(person::name);
+    let missing = body.missing.map(shown);
     let address = client.address.to_string();
-    let (code, secret) = app.db.ask_to_join(name, &address).await?;
+    let (code, secret) = app
+        .db
+        .ask_to_join(name, system, missing.as_ref(), &address)
+        .await?;
     Ok(Json(JoinStarted {
         code,
         secret,
@@ -147,6 +153,28 @@ pub async fn joined(
     })
 }
 
+/// What a computer says it lacks, as it is safe to show: its words are a stranger's until the person says yes. No
+/// character that hides text or shows it in another order, and not without end.
+fn shown(missing: Missing) -> Missing {
+    let clean = |text: String| -> String {
+        text.chars()
+            .map(|c| if c == '\n' || c == '\t' { ' ' } else { c })
+            .filter(|&c| {
+                !c.is_control()
+                    && !matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+            })
+            .take(500)
+            .collect()
+    };
+    match missing {
+        Missing::Refused { why } => Missing::Refused { why: clean(why) },
+        Missing::System { system } => Missing::System {
+            system: clean(system),
+        },
+        other => other,
+    }
+}
+
 /// The computer that shows a code, so that its person sees what they let in before they do. Codes are the only thing
 /// here that can be guessed, and each look counts.
 pub async fn look(
@@ -159,6 +187,8 @@ pub async fn look(
     Ok(Json(JoinAsking {
         request: asking.request,
         name: asking.name,
+        system: asking.system,
+        missing: asking.missing,
         address: asking.address,
         asked_at: asking.asked_at,
     }))
@@ -173,6 +203,19 @@ pub async fn approve(
     let happened = Happened::ComputerLetIn(name.clone());
     tell(&app, me.account, happened, false);
     Ok(Json(Approved { name }))
+}
+
+/// The no to the computer that was looked at: its code lets nothing in any more.
+pub async fn refuse(
+    State(app): State<App>,
+    Signed(_): Signed,
+    Json(body): Json<Approve>,
+) -> Result<StatusCode, Fail> {
+    if app.db.refuse_join(body.request).await? {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(GONE)
+    }
 }
 
 /// What a person who runs a team is told when a team's request cannot be done.
@@ -255,4 +298,26 @@ pub async fn take_back(
 ) -> Result<StatusCode, Fail> {
     app.db.take_back(me.account, id).await.map_err(refused)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_a_stranger_says_is_shown_with_nothing_hidden_and_not_too_long() {
+        let why = format!("no\u{202e}xe.txt\n\u{1b}[2J{}", "a".repeat(2000));
+        let Missing::Refused { why } = shown(Missing::Refused { why }) else {
+            panic!("another thing lacks");
+        };
+        assert!(why.starts_with("noxe.txt [2Ja"), "{why:?}");
+        assert!(why.chars().count() <= 500);
+        let system = "a\u{200b}b".into();
+        assert_eq!(
+            shown(Missing::System { system }),
+            Missing::System {
+                system: "ab".into()
+            }
+        );
+    }
 }

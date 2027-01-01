@@ -6,6 +6,7 @@
 use super::{Shared, shared::Seat};
 use crate::{
     App,
+    computers::bounded,
     models::{Listed, Models},
 };
 use axum::{
@@ -29,7 +30,7 @@ use tokio::{
 use uuid::Uuid;
 use vera_database::{Database, Error, Looked, Note, ProviderAccount, Runner, Taken, TokenId};
 use vera_protocol::{
-    ActionId, ConversationId, Notice, Refusal, VERSION,
+    ActionId, ConversationId, Notice, Refusal, Update, VERSION,
     runner::{self, FromRunner, Hold, ToRunner},
 };
 
@@ -82,7 +83,11 @@ pub async fn connect(
     Ok(upgrade
         .max_message_size(LARGEST)
         .max_frame_size(LARGEST)
-        .on_upgrade(move |socket| serve(socket, app.db, app.models, runner, notes, app.shared)))
+        .on_upgrade(move |socket| {
+            serve(
+                socket, app.db, app.models, runner, notes, app.shared, app.update,
+            )
+        }))
 }
 
 /// Why the connection ends.
@@ -116,6 +121,8 @@ struct Link {
     listed: Listed,
     /// Whether the computer has something to do for a conversation, as it last said under a lease.
     said: HashMap<ConversationId, (i64, bool)>,
+    /// The runner this server wants its computers to have.
+    update: Option<Arc<Update>>,
 }
 
 /// What one look at the jobs reads once, however many they are.
@@ -144,6 +151,7 @@ async fn serve(
     runner: Runner,
     notes: broadcast::Receiver<Note>,
     shared: Arc<Shared>,
+    update: Option<Arc<Update>>,
 ) {
     let Some(seat) = shared.line(runner.account, runner.computer, (close_code::POLICY, TAKEN))
     else {
@@ -162,6 +170,7 @@ async fn serve(
         jobs: HashMap::new(),
         listed: Listed::new(came),
         said: HashMap::new(),
+        update,
     };
     let Err(end) = link.run(notes, &mut lists).await;
     let (code, reason) = match end {
@@ -218,7 +227,8 @@ impl Link {
             Some(FromRunner::Hello { protocol, missing }) if protocol >= VERSION => missing,
             Some(FromRunner::Hello { .. }) => {
                 let why = Refusal::Outdated;
-                self.send(&ToRunner::Refused { why }).await?;
+                let update = self.update.as_deref().cloned();
+                self.send(&ToRunner::Refused { why, update }).await?;
                 return Err(End::Close(close_code::POLICY, "update the runner"));
             }
             _ => return Err(End::Close(close_code::POLICY, "hello comes first")),
@@ -236,6 +246,7 @@ impl Link {
             computer: self.runner.computer,
             account: self.runner.account,
             holds,
+            update: self.update.as_deref().cloned(),
         };
         self.send(&welcome).await?;
         self.give_orders().await?;
@@ -574,6 +585,11 @@ impl Link {
                 if held && self.said.insert(conversation, (lease, busy)) != Some((lease, busy)) {
                     self.keep_jobs().await?;
                 }
+                Ok(())
+            }
+            FromRunner::Machine { machine } => {
+                let machine = bounded(machine);
+                turn!(self, self.db.described(self.runner, &machine))?;
                 Ok(())
             }
             FromRunner::Stale {

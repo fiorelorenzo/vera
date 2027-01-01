@@ -332,7 +332,12 @@ impl Conversation {
     }
 
     async fn take_up_left(&mut self) {
-        if let Err(error) = self.engine.take_up_left(self.person, self.id).await {
+        let job = self.job();
+        if let Err(error) = self
+            .engine
+            .take_up_left(self.person, self.id, Some(&job))
+            .await
+        {
             tracing::warn!("{}: {error}", self.id.0);
         }
         // Still so when the work was taken up; no more when there was none after all.
