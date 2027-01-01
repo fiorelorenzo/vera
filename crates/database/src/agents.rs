@@ -159,6 +159,31 @@ impl Database {
         computer(&self.gate, account, named(name)?, None).await
     }
 
+    /// Takes back a folder one of the person's computers shares. The computer is told, and until it has dropped it the
+    /// app no longer shows it. False when the computer is not theirs.
+    pub async fn unshare(&self, me: AccountId, computer: ComputerId, folder: &str) -> Result<bool> {
+        let mut tx = self.seen_by(me).await?;
+        let mine: bool = sqlx::query_scalar(
+            "select exists (select from computer where id = $1 and account_id = me())",
+        )
+        .bind(computer.0)
+        .fetch_one(&mut *tx)
+        .await?;
+        if !mine {
+            return Ok(false);
+        }
+        sqlx::query(
+            "insert into computer_unshare (computer_id, path) values ($1, $2)
+             on conflict do nothing",
+        )
+        .bind(computer.0)
+        .bind(folder)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
     /// The person's own computers.
     pub async fn computers(&self, me: AccountId) -> Result<Vec<Computer>> {
         let mut tx = self.seen_by(me).await?;
@@ -169,6 +194,10 @@ impl Database {
         )
         .fetch_all(&mut *tx)
         .await?;
+        let taken: Vec<(Uuid, String)> =
+            sqlx::query_as("select computer_id, path from computer_unshare")
+                .fetch_all(&mut *tx)
+                .await?;
         // A runner that lacks something has no line, and says so again every minute while it waits.
         let heard: Vec<Uuid> = sqlx::query_scalar(
             "select id from computer where account_id = $1 and line is null
@@ -187,7 +216,15 @@ impl Database {
                     since,
                     missing,
                     machine
-                        .and_then(|m| serde_json::from_str::<Box<vera_protocol::Machine>>(&m).ok()),
+                        .and_then(|m| serde_json::from_str::<Box<vera_protocol::Machine>>(&m).ok())
+                        .map(|mut machine| {
+                            machine.folders.retain(|folder| {
+                                !taken
+                                    .iter()
+                                    .any(|(computer, path)| *computer == id && *path == folder.path)
+                            });
+                            machine
+                        }),
                 )
             })
             .map(|(id, name, on, since, missing, machine)| Computer {

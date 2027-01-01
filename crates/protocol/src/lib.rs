@@ -379,6 +379,12 @@ pub struct JoinSecret {
     pub secret: String,
 }
 
+/// A folder of a computer that its person takes back.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Unshare {
+    pub folder: String,
+}
+
 /// The code a person types, to see which computer shows it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct JoinCode {

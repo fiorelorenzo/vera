@@ -308,6 +308,9 @@ pub struct SharedFolder {
     pub path: String,
     /// Jobs work here, and write. The others they only read.
     pub work: bool,
+    /// The computer's own work folder, which is not taken back.
+    #[serde(default)]
+    pub usual: bool,
     /// It is a git project: a job works on a copy of it, which comes back as commits. In any other it writes directly.
     #[serde(default)]
     pub repository: bool,

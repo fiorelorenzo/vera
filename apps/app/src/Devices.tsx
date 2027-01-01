@@ -12,6 +12,7 @@ import {
 	signOutDevice,
 	signOutOthers,
 	type Unfinished,
+	unshareFolder,
 	watchTeam,
 } from "@vera/client";
 import {
@@ -31,6 +32,7 @@ import {
 import { useCallback, useEffect, useState } from "react";
 import look from "./Devices.module.css";
 import { failureOf, failures } from "./failures";
+import { named } from "./folders";
 import { Join } from "./Join";
 import { ThisComputer, type ThisComputerState } from "./ThisComputer";
 
@@ -85,6 +87,11 @@ const all = words({
 		remove: "Rimuovi",
 		removeTitle: "Rimuovere il computer?",
 		removeMore: "Non potrà più lavorare per te finché non lo fai entrare di nuovo.",
+		unshare: "Smetti di condividere",
+		unshareTitle: "Smettere di condividere la cartella?",
+		unshareMore: "Gli agenti non la vedranno più, e il lavoro che la sta usando si ferma.",
+		unshareLater: "Il computer non è raggiungibile: la toglie appena torna.",
+		unshared: "Cartella non più condivisa.",
 		kept: "Su questo dispositivo è conservata la copia di un altro account, con messaggi mai partiti.",
 		erase: "Cancellala",
 		eraseTitle: "Cancellare la copia dell'altro account?",
@@ -144,6 +151,11 @@ const all = words({
 		remove: "Remove",
 		removeTitle: "Remove the computer?",
 		removeMore: "It will not work for you any more until you let it in again.",
+		unshare: "Stop sharing",
+		unshareTitle: "Stop sharing this folder?",
+		unshareMore: "Agents will not see it any more, and work that is using it stops.",
+		unshareLater: "The computer cannot be reached: it drops the folder as soon as it is back.",
+		unshared: "Folder no longer shared.",
 		kept: "This device keeps the copy of another account, with messages that never left.",
 		erase: "Erase it",
 		eraseTitle: "Erase the other account's copy?",
@@ -158,6 +170,7 @@ const all = words({
 type Confirm =
 	| { what: "one"; device: DeviceSession }
 	| { what: "computer"; computer: Computer }
+	| { what: "folder"; computer: Computer; folder: string }
 	| { what: "others" }
 	| { what: "this" }
 	| { what: "kept" };
@@ -224,6 +237,11 @@ export function Devices({
 		else if (confirm.what === "others") {
 			if (await signOutOthers(others.map((device) => device.id))) announce(say.doneOthers);
 		} else if (confirm.what === "computer") removed(await removeComputer(confirm.computer.id, confirm.computer.name));
+		else if (confirm.what === "folder")
+			await unshareFolder(confirm.computer.id, confirm.folder).then(
+				() => announce(say.unshared),
+				(error) => setFailed(failureOf(error)),
+			);
 		else setStuck(!(await eraseKept()));
 		load();
 	};
@@ -260,9 +278,17 @@ export function Devices({
 		others: say.othersTitle,
 		this: say.leaveTitle,
 		computer: say.removeTitle,
+		folder: say.unshareTitle,
 		kept: say.eraseTitle,
 	};
-	const verbs = { one: say.out, others: say.out, this: say.leave, computer: say.remove, kept: say.erase };
+	const verbs = {
+		one: say.out,
+		others: say.out,
+		this: say.leave,
+		computer: say.remove,
+		folder: say.unshare,
+		kept: say.erase,
+	};
 
 	return (
 		<div className={look.devices}>
@@ -361,6 +387,20 @@ export function Devices({
 											{sentence}
 										</span>
 									))}
+									{/* What is shared beyond its own work folder: each can be taken back. */}
+									{computer.machine?.folders
+										.filter((folder) => !folder.usual)
+										.map(({ path }) => (
+											<span key={path} className={look.folder}>
+												<Icon name="folder" />
+												<span title={path}>{named(path)}</span>
+												<IconButton
+													icon="close"
+													label={`${say.unshare} ${path}`}
+													onClick={() => setConfirm({ what: "folder", computer, folder: path })}
+												/>
+											</span>
+										))}
 								</Row>
 							))}
 						</List>
@@ -385,6 +425,12 @@ export function Devices({
 			>
 				{confirm?.what === "one" && <p className={look.name}>{confirm.device.name}</p>}
 				{confirm?.what === "computer" && <p className={look.name}>{confirm.computer.name}</p>}
+				{confirm?.what === "folder" && (
+					<>
+						<p className={look.name}>{confirm.folder}</p>
+						{!confirm.computer.on && <p>{say.unshareLater}</p>}
+					</>
+				)}
 				<p>
 					{confirm &&
 						{
@@ -392,6 +438,7 @@ export function Devices({
 							others: say.othersMore,
 							this: say.leaveMore,
 							computer: say.removeMore,
+							folder: say.unshareMore,
 							kept: say.eraseMore,
 						}[confirm.what]}
 				</p>

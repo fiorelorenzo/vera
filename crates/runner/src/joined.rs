@@ -1185,6 +1185,14 @@ async fn run(data: &Data, own: &Path, trial: bool, installed: bool) -> anyhow::R
                     }
                 }
                 Heard::Worked => update::worked(data)?,
+                // The next look at the record ends what used them.
+                Heard::Unshare(folders) => {
+                    if let Some(mut now) = data.record()?
+                        && now.unshare(&folders)
+                    {
+                        data.keep(&now)?;
+                    }
+                }
             },
             Some(got) = getting.join_next() => {
                 match got? {

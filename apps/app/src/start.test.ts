@@ -124,6 +124,7 @@ describe("before a first answer", () => {
 		const shared = (path: string, repository: boolean) => ({
 			path,
 			work: true,
+			usual: true,
 			repository,
 			missing: false,
 			not_shared: null,

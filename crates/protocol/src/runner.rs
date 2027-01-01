@@ -79,6 +79,8 @@ pub enum FromRunner {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "is", rename_all = "snake_case")]
 pub enum ToRunner {
+    /// Folders the person took back in the app: the computer drops them.
+    Unshare { folders: Vec<String> },
     /// Every conversation this computer has, at the start of each connection. Any other the runner knows is not its
     /// own any more.
     Welcome {

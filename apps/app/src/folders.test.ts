@@ -7,6 +7,7 @@ import { folderChoices } from "./folders";
 const folder = (path: string, more: Partial<SharedFolder> = {}): SharedFolder => ({
 	path,
 	work: true,
+	usual: false,
 	repository: false,
 	missing: false,
 	not_shared: null,

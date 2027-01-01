@@ -92,6 +92,8 @@ pub enum Heard {
     },
     /// A turn of a conversation ended well.
     Worked,
+    /// The person took these folders back in the app.
+    Unshare(Vec<String>),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -245,6 +247,8 @@ impl Conversations {
                 }
             }
             ToRunner::Give { hold } => self.held(hold),
+            // For whoever keeps the computer's record, which the line has told.
+            ToRunner::Unshare { .. } => {}
             ToRunner::Permissions {
                 conversation,
                 permissions,
@@ -384,6 +388,9 @@ async fn serve(
                         if welcome && host.only_report {
                             return Ok(());
                         }
+                    }
+                    if let (Some(host), ToRunner::Unshare { folders }) = (&host, &said) {
+                        let _ = host.heard.send(Heard::Unshare(folders.clone()));
                     }
                     conversations.hear(said).await?;
                     if welcome {

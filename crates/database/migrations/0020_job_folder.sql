@@ -19,6 +19,31 @@ create policy made on job_folder for insert to vera_app with check (
 	and exists (select from computer k where k.id = computer_id and k.account_id = me()));
 grant select, insert on job_folder to vera_app;
 
+-- A folder its person took back in the app, which the computer that shares it has not dropped yet. The computer is told
+-- while it is on, or at its next connection; the row goes once what it says of itself no longer lists the folder.
+create table computer_unshare (
+	computer_id uuid not null references computer on delete cascade,
+	path text not null check (char_length(path) between 1 and 4096),
+	primary key (computer_id, path)
+);
+alter table computer_unshare enable row level security;
+create policy mine on computer_unshare for select to vera_app using (
+	exists (select from computer k where k.id = computer_id and k.account_id = me()));
+create policy made on computer_unshare for insert to vera_app with check (
+	exists (select from computer k where k.id = computer_id and k.account_id = me()));
+create policy gate_all on computer_unshare to vera_gate using (true) with check (true);
+grant select, insert on computer_unshare to vera_app;
+grant select, delete on computer_unshare to vera_gate;
+
+create function tell_unshare() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+	perform pg_notify('vera', format('computer %s %s',
+		(select account_id from computer where id = new.computer_id), new.computer_id));
+	return null;
+end $$;
+revoke execute on function tell_unshare() from public;
+create trigger unshare_told after insert on computer_unshare for each row execute function tell_unshare();
+
 -- As before, and a job with a folder goes to the computer of that folder.
 create or replace function place(talk uuid) returns uuid language plpgsql security definer set search_path = public, pg_temp as $$
 declare

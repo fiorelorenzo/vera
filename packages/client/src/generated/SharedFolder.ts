@@ -7,6 +7,10 @@ export type SharedFolder = { path: string,
  */
 work: boolean, 
 /**
+ * The computer's own work folder, which is not taken back.
+ */
+usual: boolean, 
+/**
  * It is a git project: a job works on a copy of it, which comes back as commits. In any other it writes directly.
  */
 repository: boolean, 

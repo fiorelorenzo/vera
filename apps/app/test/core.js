@@ -310,6 +310,14 @@
 			ask("sign_out_others", { what: "sign_out_others", devices }, () =>
 				signedOut(state.devices.filter((d) => !d.current)),
 			),
+		unshare_folder: ({ computer, folder }) => {
+			state.computers = state.computers.map((c) =>
+				c.id === computer && c.machine
+					? { ...c, machine: { ...c.machine, folders: c.machine.folders.filter((f) => f.path !== folder) } }
+					: c,
+			);
+			each("team", () => ({ agents: [], computers: state.computers }));
+		},
 		remove_computer: ({ computer, name }) =>
 			ask("remove_computer", { what: "remove", computer, name }, () => {
 				state.computers = state.computers.filter((c) => c.id !== computer);
@@ -333,7 +341,10 @@
 			return state.pick ?? null;
 		},
 		share_folder: () => {
-			const folders = [...state.local.folders, { ...state.pick, work: true, missing: false, not_shared: null }];
+			const folders = [
+				...state.local.folders,
+				{ ...state.pick, work: true, usual: false, missing: false, not_shared: null },
+			];
 			state.local = { ...state.local, folders };
 			save();
 		},

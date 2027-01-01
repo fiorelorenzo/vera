@@ -263,6 +263,7 @@ impl Link {
             seen_at: Some(self.seen_at),
         };
         self.send(&welcome).await?;
+        self.unshare().await?;
         self.give_orders().await?;
         let mut seen = time::interval(SEEN_EVERY);
         seen.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -335,7 +336,10 @@ impl Link {
             Note::Given {
                 from, conversation, ..
             } if from == mine => self.send(&ToRunner::Lost { conversation }).await,
-            Note::Computer { computer, .. } if computer == mine => self.still_mine().await,
+            Note::Computer { computer, .. } if computer == mine => {
+                self.still_mine().await?;
+                self.unshare().await
+            }
             Note::Mode {
                 computer,
                 conversation,
@@ -588,6 +592,15 @@ impl Link {
         let given = job.given.clone();
         self.jobs.insert(conversation, job);
         Ok(given)
+    }
+
+    /// Tells the computer the folders its person took back that it still shares.
+    async fn unshare(&mut self) -> Result<(), End> {
+        let folders = turn!(self, self.db.unshared(self.runner))?;
+        if !folders.is_empty() {
+            self.send(&ToRunner::Unshare { folders }).await?;
+        }
+        Ok(())
     }
 
     async fn give_orders(&mut self) -> Result<(), End> {

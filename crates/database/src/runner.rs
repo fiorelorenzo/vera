@@ -107,7 +107,24 @@ impl Database {
         .bind(json(machine)?)
         .execute(&self.gate)
         .await?;
+        // A folder taken back that it no longer says it shares is dropped.
+        let shared: Vec<&str> = machine.folders.iter().map(|f| f.path.as_str()).collect();
+        sqlx::query("delete from computer_unshare where computer_id = $1 and path <> all($2)")
+            .bind(runner.computer.0)
+            .bind(shared)
+            .execute(&self.gate)
+            .await?;
         Ok(())
+    }
+
+    /// The folders of the computer its person took back that it has yet to drop.
+    pub async fn unshared(&self, runner: Runner) -> Result<Vec<String>> {
+        Ok(
+            sqlx::query_scalar("select path from computer_unshare where computer_id = $1")
+                .bind(runner.computer.0)
+                .fetch_all(&self.gate)
+                .await?,
+        )
     }
 
     /// The connection still lives. False when it does not hold the computer any more: removed, or another one does.

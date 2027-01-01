@@ -66,6 +66,7 @@ pub fn routes(app: App) -> Router<App> {
         .route("/api/devices/{id}", delete(api::sign_out))
         .route("/api/way-back", delete(back::stop_from_device))
         .route("/api/computers/{id}", delete(api::remove_computer))
+        .route("/api/computers/{id}/unshare", post(api::unshare))
         .route("/api/pages", post(api::page))
         .route("/api/join", post(api::ask_to_join))
         .route("/api/join/session", post(api::joined))

@@ -141,6 +141,7 @@ pub fn run() {
             way::sign_out_device,
             way::sign_out_others,
             way::remove_computer,
+            way::unshare_folder,
             way::stop_way_back,
             way::watch_standing,
             way::give_up,

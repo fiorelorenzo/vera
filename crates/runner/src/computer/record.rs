@@ -101,6 +101,21 @@ impl Record {
         std::iter::once(&self.work).chain(&self.more)
     }
 
+    /// Drops the folders among `paths`, as the app names them. The computer's own work folder stays. True when one was
+    /// shared.
+    pub fn unshare(&mut self, paths: &[String]) -> bool {
+        let taken = |folder: &PathBuf| {
+            paths
+                .iter()
+                .any(|path| *path == folder.display().to_string())
+        };
+        let before = self.more.len() + self.reads.len();
+        self.more.retain(|folder| !taken(folder));
+        self.reads.retain(|folder| !taken(folder));
+        self.projects.retain(|folder, _| !taken(folder));
+        before != self.more.len() + self.reads.len()
+    }
+
     /// Keeps the project that a folder shared now is a part of, as the person was told when they shared it.
     pub fn agree(&mut self, folder: &Path, home: &Path) {
         match project_of(folder, home) {
@@ -344,6 +359,7 @@ pub fn shared(record: &Record, withheld: &[(PathBuf, NotShared)]) -> Vec<SharedF
             SharedFolder {
                 path: path.display().to_string(),
                 work,
+                usual: *path == record.work,
                 repository: !missing
                     && (crate::wall::is_repository(path) || record.project(path).is_some()),
                 missing,
@@ -996,6 +1012,14 @@ mod tests {
         assert_eq!(
             may_work(&record, &pages, &home, &data),
             Some(Some(app.clone()))
+        );
+        let mut other = record.clone();
+        assert!(other.unshare(&[pages.display().to_string(), work.display().to_string()]));
+        assert_eq!(may_work(&other, &pages, &home, &data), None);
+        assert_eq!(
+            may_work(&other, &work, &home, &data),
+            Some(None),
+            "the usual one stays"
         );
         // Gone, or no longer a project: what the person agreed to is not what would happen.
         std::fs::remove_file(app.join(".git/HEAD")).unwrap();

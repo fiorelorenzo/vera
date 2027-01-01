@@ -16,9 +16,9 @@ use tokio::sync::{OwnedRwLockReadGuard, RwLock, watch};
 use ts_rs::TS;
 use uuid::Uuid;
 use vera_protocol::{
-    APP_SCHEME, Account, AccountId, AgentId, Approve, Approved, DeviceKind, DeviceSession,
-    Exchange, JoinAsking, JoinCode, Look, Made, NewAgent, NewLook, NewSession, Page,
-    PermissionSettings, Permissions,
+    APP_SCHEME, Account, AccountId, AgentId, Approve, Approved, ComputerId, DeviceKind,
+    DeviceSession, Exchange, JoinAsking, JoinCode, Look, Made, NewAgent, NewLook, NewSession, Page,
+    PermissionSettings, Permissions, Unshare,
 };
 
 use crate::account::{Api, Failure};
@@ -743,6 +743,17 @@ impl Gate {
             self.ended(&session.token).await;
         }
         answer
+    }
+
+    /// Takes back a folder one of the person's computers shares.
+    pub async fn unshare_folder(
+        &self,
+        computer: ComputerId,
+        folder: String,
+    ) -> Result<(), Failure> {
+        let body = Unshare { folder };
+        let path = format!("/api/computers/{}/unshare", computer.0);
+        self.done(Method::POST, &path, Some(&body)).await
     }
 
     pub async fn refuse_computer(&self, request: Uuid) -> Result<(), Failure> {
