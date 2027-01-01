@@ -46,21 +46,34 @@
 	background: var(--surface);
 	padding: var(--space-4) var(--space-5);
 }
+/* The drawings stand beside the name; what is said of the account goes under both, so that an address has room. */
 .account header {
-	display: flex;
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr) auto;
 	align-items: center;
-	gap: var(--space-3);
+	column-gap: var(--space-3);
+}
+.account header > :first-child {
+	grid-row: span 2;
+	align-self: start;
 }
 .account header > span:not(:first-child) {
-	flex: 1;
+	display: contents;
+}
+.account h4,
+.account small {
+	grid-column: 2;
 	min-width: 0;
 	overflow-wrap: anywhere;
 }
+.account small {
+	grid-column: 2 / -1;
+}
 /* The drawings of what can be done with it, at the top right. */
 .account header > div {
+	grid-column: 3;
+	grid-row: 1;
 	display: flex;
-	flex: none;
-	align-self: start;
 	margin-inline-end: calc(-1 * var(--space-2-5));
 }
 .account small {
