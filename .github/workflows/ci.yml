@@ -38,8 +38,8 @@ jobs:
           cat changed
           # A change to the checks themselves runs all of them.
           is() { if grep -qE "^(\.github/workflows/ci\.yml$|$2)" changed; then echo "$1=true"; else echo "$1=false"; fi >> "$GITHUB_OUTPUT"; }
-          is rust 'crates/|Cargo\.|\.cargo/|clippy\.toml|rust-toolchain|scripts/|packages/client/src/generated/|packages/ui/src/tokens\.css|third_party/'
-          is web 'packages/|apps/|scripts/|package\.json|pnpm-|biome\.json|tsconfig|vitest'
+          is rust 'crates/|Cargo\.|\.cargo/|clippy\.toml|rust-toolchain|scripts/|services/|pnpm-lock|packages/client/src/generated/|packages/ui/src/tokens\.css|third_party/'
+          is web 'packages/|apps/|services/|crates/omp/|scripts/|package\.json|pnpm-|biome\.json|tsconfig|vitest'
           is app 'apps/|crates/(protocol|domain|device)/|Cargo\.|\.cargo/|rust-toolchain|pnpm-'
           is trials 'spikes/'
 
@@ -85,6 +85,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm check:web
       - run: pnpm test:web
+      # The account service against stand-ins for every provider, on the bun that the install brought.
+      - run: pnpm test:services
       - run: pnpm --filter @vera/app build
 
   rust:
@@ -103,6 +105,13 @@ jobs:
       VERA_TEST_DATABASE: postgres://postgres:test@127.0.0.1:5432/postgres
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+          cache: pnpm
+      # The account service, which the server's tests of model accounts run, with its own bun.
+      - run: pnpm install --frozen-lockfile --filter @vera/accounts
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}

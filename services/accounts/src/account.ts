@@ -30,15 +30,19 @@ const YEARS_50 = 50 * 365 * 86_400_000;
 /** omp writes "never expires" as the last date there is; some old logins are in seconds. */
 const expiry = (expires: number) => (expires > 0 && expires < 10_000_000_000 ? expires * 1000 : expires);
 
+/** Whether omp can get a new access for it. */
+const renewable = (provider: string, credential: AuthCredential) =>
+	credential.type === "oauth" && !!credential.refresh && !!getProviderDefinition(provider)?.refreshToken;
+
 export function facts(provider: string, credential: AuthCredential): Facts {
 	if (credential.type === "api_key") return {};
 	const expires = expiry(credential.expires);
 	const ends = expires > 0 && expires < Date.now() + YEARS_50;
-	const renewable = !!credential.refresh && !!getProviderDefinition(provider)?.refreshToken;
+	const renews = renewable(provider, credential);
 	return {
 		who: credential.email ?? credential.accountId,
-		renew_at: renewable && ends ? Math.round(expires - oauthRefreshSkewMs(provider)) : undefined,
-		ends_at: credential.refreshExpires ?? (!renewable && ends ? Math.round(expires) : undefined),
+		renew_at: renews && ends ? Math.round(expires - oauthRefreshSkewMs(provider)) : undefined,
+		ends_at: credential.refreshExpires ?? (!renews && ends ? Math.round(expires) : undefined),
 	};
 }
 
@@ -97,7 +101,8 @@ export type Renewal =
 
 /** Throws when it did not work this time, and may another. */
 export async function renew(provider: string, credential: AuthCredential, signal: AbortSignal): Promise<Renewal> {
-	if (credential.type !== "oauth") return { credential, ...facts(provider, credential) };
+	// Asked for an access that the provider refused, and omp has no way to get another: the person signs in again.
+	if (credential.type !== "oauth" || !renewable(provider, credential)) return { ended: "the provider refused it" };
 	try {
 		const renewed = mergeRefreshedCredential(credential, await refreshProviderOAuthToken(provider, credential, signal));
 		return { credential: renewed, ...facts(provider, renewed) };

@@ -113,12 +113,24 @@ test("every provider of omp is connected by a sign-in that reaches its end, or s
 	expect(ways.length).toBeGreaterThan(90);
 }, 240_000);
 
-test("a device code that runs out ends the sign-in with why", async () => {
+test("an access with no way to renew it ends when the provider refuses it", async () => {
+	const done = (await connect("anthropic", "sara")).done!;
+	const credential = { ...done.credential, refresh: "" };
+	const answer = await post("/renew", { provider: "anthropic", credential });
+	expect([answer.status, await answer.json()]).toEqual([410, { ended: "the provider refused it" }]);
+});
+
+test("a device code that nobody types runs out, and the sign-in says why", async () => {
 	await standIn({ settings: { deviceSeconds: 2 } });
-	const state = await connect("kimi-code", "nobody-approves");
-	// Approved at once by the walk above unless the code is shorter than a poll: either way it says so.
-	expect(["connected", "failed"]).toContain(state.status);
+	const { id } = (await (await post("/sign-ins", { way: "kimi-code" })).json()) as { id: string };
+	let state: SignInState;
+	do {
+		await Bun.sleep(100);
+		state = (await (await service(`/sign-ins/${id}`)).json()) as SignInState;
+	} while (state.status === "working");
 	await standIn({ settings: { deviceSeconds: 600 } });
+	expect(state.status).toBe("failed");
+	expect(state.error).toMatch(/expired|timed out/i);
 });
 
 /** One model call, as the server passes it on. */

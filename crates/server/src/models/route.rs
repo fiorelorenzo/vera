@@ -186,7 +186,9 @@ async fn ask(
             .map_err(fault)?;
     }
     match answer.status() {
-        reqwest::StatusCode::UNAUTHORIZED => {
+        // A key the provider refuses is no good any more. A sign-in it refuses even after a renewal still renews:
+        // what it refused is the request, and the account stays.
+        reqwest::StatusCode::UNAUTHORIZED if account.connected == Connected::Key => {
             app.db
                 .lose_provider(
                     actor,

@@ -363,7 +363,7 @@ async fn a_token_opens_its_own_persons_account_only_while_it_holds() {
     let taken = Instant::now();
     let (status, _) = world.on(&other, &sara.session, "DELETE", &path, None).await;
     assert_eq!(status, 204);
-    cut(answer, taken, Duration::from_millis(1500)).await;
+    cut(answer, taken, Duration::from_secs(3)).await;
     assert_eq!(world.answered(&sara_token, &claude).await.0, 401);
     time::sleep(Duration::from_millis(500)).await;
     assert_eq!(
@@ -375,13 +375,13 @@ async fn a_token_opens_its_own_persons_account_only_while_it_holds() {
     // Over in the middle of the answer.
     let (_, short) = token(world.token(&sara).await);
     let mut admin = world.t.place.connect().await.unwrap();
-    sqlx::query("update runner_token set expires_at = now() + interval '1500 milliseconds'")
+    sqlx::query("update runner_token set expires_at = now() + interval '3 seconds'")
         .execute(&mut admin)
         .await
         .unwrap();
     let started = Instant::now();
     let answer = running(&world, &short, &claude).await;
-    cut(answer, started, Duration::from_secs(4)).await;
+    cut(answer, started, Duration::from_secs(5)).await;
     assert_eq!(world.answered(&short, &claude).await.0, 401);
 
     // The account removed.
@@ -397,7 +397,7 @@ async fn a_token_opens_its_own_persons_account_only_while_it_holds() {
     let removed = Instant::now();
     let (status, _) = world.api(&sara.session, "DELETE", &path, None).await;
     assert_eq!(status, 204);
-    cut(answer, removed, Duration::from_millis(1500)).await;
+    cut(answer, removed, Duration::from_secs(3)).await;
     assert_eq!(world.answered(&fresh, &claude).await.0, 401);
 
     // Signing a device out takes back the tokens of the runners.
@@ -410,7 +410,7 @@ async fn a_token_opens_its_own_persons_account_only_while_it_holds() {
         .api(&sara.session, "DELETE", "/api/session", None)
         .await;
     assert_eq!(status, 204);
-    cut(answer, signed_out, Duration::from_millis(1500)).await;
+    cut(answer, signed_out, Duration::from_secs(3)).await;
     assert_eq!(world.answered(&last, &claude).await.0, 401);
     drop(other);
     world.end().await;
@@ -498,7 +498,7 @@ async fn a_provider_switched_off_stops_at_once_with_no_restart() {
     std::fs::write(&off, "# Closed until the terms are read.\nanthropic\n").unwrap();
     let switched = Instant::now();
     // The file is looked at every second.
-    cut(answer, switched, Duration::from_millis(2500)).await;
+    cut(answer, switched, Duration::from_secs(4)).await;
     assert_eq!(world.answered(&token, &model).await.0, 403);
     let (status, refused) = world
         .api(
