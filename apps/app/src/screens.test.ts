@@ -111,7 +111,7 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 		async go(page) {
 			await openTalk(page, "Lunga");
 			await page.$eval(scroller, (e) => e.scrollBy(0, -600));
-			await page.waitForFunction(() => /Vai alla fine|Go to the end/.test(document.body.innerText));
+			await page.waitForSelector('button[aria-label="Vai alla fine"], button[aria-label="Go to the end"]');
 		},
 	},
 	"too-complex": {
@@ -129,6 +129,9 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 		go: (page) => openTalk(page, "Visita al cantiere"),
 	},
 	"in-use": { seed: { fails: { watch_list: "in_use", watch_connection: "in_use", drafts: "in_use" } } },
+	"today-asking": {
+		seed: { state: atWork([], beside(), { work: { c2: [permission("m4", "r9")] }, standing: { c2: beside() } }) },
+	},
 	"agent-working": {
 		seed: {
 			state: atWork(
@@ -475,10 +478,15 @@ async function show(name: string, shown: Shown) {
 }
 
 // A screen is loaded once for each language and width, and looked at in every way: loading is what takes the time.
-test.each((["it", "en"] as const).flatMap((lang) => [390, 1280].map((width) => ({ lang, width }))))(
-	"every screen is accessible in both themes, can be hit, and fits larger text, in $lang at $width px",
-	async ({ lang, width }) => {
-		for (const name of Object.keys(SCREENS)) {
+// In two halves: on a slowed processor all of them in one take longer than a test is given.
+test.each(
+	(["it", "en"] as const).flatMap((lang) =>
+		[390, 1280].flatMap((width) => [1, 2].map((half) => ({ lang, width, half }))),
+	),
+)(
+	"every screen is accessible in both themes, can be hit, and fits larger text, in $lang at $width px, half $half",
+	async ({ lang, width, half }) => {
+		for (const name of Object.keys(SCREENS).filter((_, at) => at % 2 === half - 1)) {
 			// What a test presses is named in Italian.
 			if (lang === "en" && name === "link-asked") continue;
 			const page = await show(name, { lang, width });

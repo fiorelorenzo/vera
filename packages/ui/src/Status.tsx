@@ -21,8 +21,8 @@ export function Notice({
 	icon?: IconName;
 	title?: string;
 	children: ReactNode;
-	/** With a drawing, such as a cross that puts it away, the label is the button's name and not written. */
-	action?: { label: string; onAct(): void; busy?: boolean; icon?: IconName } | undefined;
+	/** With `icon` the button is the drawing, and `label` its name. */
+	action?: { label: string; icon?: IconName; onAct(): void; busy?: boolean } | undefined;
 }) {
 	return (
 		<div className={look.notice} data-tone={tone}>
@@ -31,15 +31,14 @@ export function Notice({
 				{title && <strong>{title} </strong>}
 				{children}
 			</p>
-			{action?.icon ? (
-				<IconButton icon={action.icon} label={action.label} busy={action.busy} onClick={action.onAct} />
-			) : (
-				action && (
+			{action &&
+				(action.icon ? (
+					<IconButton icon={action.icon} label={action.label} busy={action.busy} onClick={action.onAct} />
+				) : (
 					<Button busy={action.busy} onClick={action.onAct}>
 						{action.label}
 					</Button>
-				)
-			)}
+				))}
 		</div>
 	);
 }

@@ -9,4 +9,4 @@ export { default as shapes } from "./shapes.json";
 export { asking, FACES, marksOf, onWay, type Standing, standingOf, tasksOf } from "./state";
 export { Thread } from "./Thread";
 export { sentence, toolWords } from "./tools";
-export { Segment, segments } from "./Work";
+export { named, Segment, segments } from "./Work";
