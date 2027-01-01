@@ -36,6 +36,11 @@ pub enum Note {
         space: SpaceId,
         conversation: ConversationId,
     },
+    /// Work ended in it.
+    Ended {
+        space: SpaceId,
+        conversation: ConversationId,
+    },
     /// The answer being written in it has more text, from this byte.
     Piece {
         space: SpaceId,
@@ -91,6 +96,10 @@ impl Note {
                 conversation: ConversationId(id()?),
             },
             "event" => Self::Event {
+                space: SpaceId(id()?),
+                conversation: ConversationId(id()?),
+            },
+            "ended" => Self::Ended {
                 space: SpaceId(id()?),
                 conversation: ConversationId(id()?),
             },

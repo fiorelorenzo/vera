@@ -93,12 +93,15 @@ begin
 	perform pg_notify('vera', format('seen %s %s', new.account_id, new.conversation_id));
 	return null;
 end $$;
-revoke execute on function tell_seen() from public;
 create trigger tell after insert or update on seen for each row execute function tell_seen();
 
--- The end of work is news of the conversation, as its title is: each device is told it anew.
-drop trigger tell_changed on conversation;
-create trigger tell_changed after update of title, reach, space_id, agent_id, ended on conversation for each row
-	execute function tell_conversation();
+-- The end of work is news of the conversation, told apart from a change of it: its events are passed on first.
+create function tell_ended() returns trigger language plpgsql as $$
+begin
+	perform pg_notify('vera', format('ended %s %s', new.space_id, new.id));
+	return null;
+end $$;
+create trigger tell_ended after update of ended on conversation for each row execute function tell_ended();
+revoke execute on function tell_seen(), tell_ended() from public;
 
 reset role;
