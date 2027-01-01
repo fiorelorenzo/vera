@@ -71,7 +71,7 @@ export const stateWords = words<Record<FaceState, string>>({
 		working: "Al lavoro",
 		waiting: "In attesa di te",
 		done: "Completato",
-		stopped: "Interrotto",
+		stopped: "Fermato",
 		asleep: "Inattivo",
 	},
 	en: {

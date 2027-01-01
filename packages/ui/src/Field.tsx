@@ -112,6 +112,7 @@ export function MessageField({
 	disabled = false,
 	note,
 	refused = false,
+	stop,
 	onKeyDown,
 	...textarea
 }: Omit<ComponentProps<"textarea">, "value" | "onChange" | "children"> & {
@@ -128,6 +129,8 @@ export function MessageField({
 	note?: string | undefined;
 	/** It cannot be sent as it is: the note says why. */
 	refused?: boolean;
+	/** Something is going on that can be stopped: the button stays beside Send, whatever is written. */
+	stop?: { label: string; shortcut: string; onStop(): void } | undefined;
 }) {
 	const say = useWords(all);
 	const written = value.trim() !== "";
@@ -178,6 +181,15 @@ export function MessageField({
 						}}
 					/>
 				</div>
+				{stop && (
+					<IconButton
+						icon="stop"
+						label={stop.label}
+						aria-keyshortcuts={stop.shortcut}
+						className={look.stop ?? ""}
+						onClick={stop.onStop}
+					/>
+				)}
 				{/* Two elements, so that a second tap where Send was does not reach the microphone. */}
 				{talk && (talk.listening || !written) ? (
 					<IconButton

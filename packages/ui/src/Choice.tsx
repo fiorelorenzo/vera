@@ -1,10 +1,10 @@
-import { useId } from "react";
+import { type ReactNode, useId } from "react";
 import look from "./Choice.module.css";
 
 /* Every one of these is a native radio, checkbox or range underneath: the keys and what a screen reader says come with
    it, and are the ones the person already knows. */
 
-export type Option<T extends string> = { value: T; label: string; detail?: string; lang?: string };
+export type Option<T extends string> = { value: T; label: string; detail?: string; lang?: string; icon?: ReactNode };
 
 type Pick<T extends string> = {
 	/** The question, or the name of what is chosen. */
@@ -24,7 +24,10 @@ export function Segmented<const T extends string>({ label, options, value, onCha
 			{options.map((option) => (
 				<label key={option.value} className={look.segment} lang={option.lang}>
 					<input type="radio" name={name} checked={option.value === value} onChange={() => onChange(option.value)} />
-					<span>{option.label}</span>
+					<span>
+						{option.icon}
+						{option.label}
+					</span>
 				</label>
 			))}
 		</fieldset>

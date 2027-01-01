@@ -1,0 +1,54 @@
+import type { Decision, Detail, HelperNow, Reply, RequestId, Running } from "@vera/client";
+import type { Look } from "@vera/ui";
+import { createContext, useContext } from "react";
+
+/** What the person can do about the work. Each resolves once it is safe in the core. */
+export type Actions = {
+	decide(request: RequestId, decision: Decision): Promise<void>;
+	answer(request: RequestId, replies: Reply[]): Promise<void>;
+	leave(request: RequestId): Promise<void>;
+	/** `null` without a line to the server. */
+	openStep(step: string): Promise<Detail | null>;
+	stopRunning(running: string): Promise<void>;
+};
+
+/** What changes while the work goes on. Only what draws it listens, so that a long conversation is not drawn again. */
+export type Live = {
+	actions: Actions;
+	/** The name of the agent, and how it looks. */
+	agent: string;
+	look: Look;
+	offline: boolean;
+	/** The computer the conversation runs on, when one has it. */
+	computer: string | undefined;
+	/** Requests answered here, on their way to the server. */
+	sending: ReadonlySet<RequestId>;
+	/** Requests whose answer the server refused, with the refusal's own id: a second one is news again. */
+	refused: ReadonlyMap<RequestId, string>;
+	/** The work is the person's to steer: only who gave it may answer, stop or send. */
+	yours: boolean;
+	helpers: readonly HelperNow[];
+	/** The first line of what each helper was asked, by its name. */
+	tasks: ReadonlyMap<string, string>;
+	behind: readonly Running[];
+	/** What is stopping, on its way to the server. */
+	stopping: ReadonlySet<string>;
+};
+
+/** What tells a step without a result from one that runs. It changes seldom, so that steps are not drawn for nothing. */
+export type Status = {
+	/** Steps a request of the person is open about. */
+	waiting: ReadonlySet<string>;
+	/** Something is running now. Nothing when the server has not said. */
+	running: boolean | undefined;
+};
+
+export const StatusContext = createContext<Status>({ waiting: new Set(), running: true });
+
+export const LiveContext = createContext<Live | null>(null);
+
+export function useLive(): Live {
+	const live = useContext(LiveContext);
+	if (!live) throw new Error("the work is drawn inside a LiveContext");
+	return live;
+}

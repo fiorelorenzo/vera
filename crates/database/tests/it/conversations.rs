@@ -1,9 +1,11 @@
 use crate::Fresh;
 use sqlx::{AssertSqlSafe, ConnectOptions};
 use vera_database::{Database, Error};
+use vera_domain::access::Limit;
 use vera_protocol::{
-    AccountId, AgentId, Author, ConversationId, DeviceKind, Ending, LONGEST_MESSAGE, LONGEST_TITLE,
-    MessageId, Piece, Reach, Refusal, Role, SpaceId, What,
+    AccountId, AgentId, Author, Colour, ConversationId, DeviceKind, Ending, Eyes, LONGEST_MESSAGE,
+    LONGEST_TITLE, Look, Mark, MessageId, Piece, Reach, Refusal, Role, Shape, SpaceId, What,
+    Without,
 };
 
 struct Team {
@@ -516,5 +518,98 @@ async fn the_tables_refuse_what_the_program_forgets() {
             .map_err(Error::from);
         assert!(matches!(answer, Err(Error::Refused)), "{table}");
     }
+    t.end().await;
+}
+
+#[tokio::test]
+async fn why_there_is_no_computer_is_told_to_who_the_agent_works_for() {
+    let t = Fresh::new().await;
+    let s = team(&t.db).await;
+    let look = Look {
+        colour: Colour::Coral,
+        shape: Shape::Circle,
+        mark: Mark::Eyes(Eyes::Two),
+    };
+    let agent = t.db.add_agent(s.luca, "Elia", &look, None).await.unwrap();
+    let chat = ConversationId::new();
+    t.db.start_with(s.luca, chat, s.space, "Catalogo", Reach::Space, Some(agent))
+        .await
+        .unwrap();
+    let without = async |who| t.db.now(who, chat).await.unwrap().unwrap().without;
+
+    t.db.say(s.luca, chat, MessageId::new(), "Ciao")
+        .await
+        .unwrap();
+    assert_eq!(without(s.luca).await, Some(Without::NoneYet));
+    // A colleague is told nothing of the computers of another.
+    assert_eq!(without(s.sara).await, None);
+
+    let (computer, _) = t.db.add_computer(s.luca, "Portatile").await.unwrap();
+    // The next words give it the conversation.
+    assert_eq!(without(s.luca).await, None);
+    t.db.say(s.luca, chat, MessageId::new(), "Ci sei?")
+        .await
+        .unwrap();
+    assert!(
+        t.db.now(s.luca, chat)
+            .await
+            .unwrap()
+            .unwrap()
+            .computer
+            .is_some()
+    );
+
+    assert!(t.db.remove_computer(s.luca, computer).await.unwrap());
+    assert_eq!(without(s.luca).await, Some(Without::Removed));
+
+    t.db.limit_agent(s.luca, agent, s.space, Limit::Nothing)
+        .await
+        .unwrap();
+    assert_eq!(without(s.luca).await, Some(Without::Limited));
+    t.end().await;
+}
+
+#[tokio::test]
+async fn who_works_in_a_conversation_is_told_to_whoever_may_read_it_and_to_nobody_else() {
+    let t = Fresh::new().await;
+    let s = team(&t.db).await;
+    let (guest, _) = t.db.open_account("Gino", "gino@example.com").await.unwrap();
+    let (gone, _) = t.db.open_account("Rita", "rita@example.com").await.unwrap();
+    let (stranger, _) =
+        t.db.open_account("Paolo", "paolo@example.com")
+            .await
+            .unwrap();
+    t.db.join(s.space, guest, Role::Guest).await.unwrap();
+    t.db.join(s.space, gone, Role::Member).await.unwrap();
+    let look = Look {
+        colour: Colour::Coral,
+        shape: Shape::Leaf,
+        mark: Mark::Eyes(Eyes::Two),
+    };
+    // Luca's own, which nobody else has in their team.
+    let agent = t.db.add_agent(s.luca, "Elia", &look, None).await.unwrap();
+    let chat = ConversationId::new();
+    t.db.start_with(s.luca, chat, s.space, "Catalogo", Reach::Space, Some(agent))
+        .await
+        .unwrap();
+    t.db.remove(s.space, gone).await.unwrap();
+    for (who, told) in [
+        (s.luca, true),
+        (s.sara, true),
+        (guest, false),
+        (gone, false),
+        (stranger, false),
+    ] {
+        let mut tx = t.db.seen_by(who).await.unwrap();
+        let names: Vec<String> = sqlx::query_scalar("select name from worker($1)")
+            .bind(chat.0)
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap();
+        assert_eq!(names, if told { vec!["Elia"] } else { Vec::new() });
+    }
+    let theirs = t.db.summaries(s.sara).await.unwrap();
+    assert_eq!(theirs[0].worker.as_ref().unwrap().name, "Elia");
+    assert!(t.db.summaries(s.luca).await.unwrap()[0].worker.is_none());
     t.end().await;
 }
