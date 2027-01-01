@@ -228,6 +228,16 @@ test("goes from a notice to where its account is, and for a team to the yes itse
 }, 60_000);
 
 describe("accounts", () => {
+	test("without the account service, what is connected can still be removed and a team's yes taken back", async () => {
+		const page = await onModels({ state: models({ plans: ["s2"] }), fails: { model_providers: "failed" } });
+		await page.waitForSelector("article button[aria-label=Scollega]");
+		await page.click("input[role=switch]");
+		await page.waitForFunction(() => window.core.calls.some(([name]) => name === "set_team_plan"));
+		expect(await calls(page, "set_team_plan")).toEqual([{ space: "s2", yes: false }]);
+		expect(await page.$("#connect")).toBeNull();
+		await page.done();
+	}, 60_000);
+
 	test("shows which works, what is left, and what each plan is called", async () => {
 		const page = await onModels();
 		await has(page, "42%");

@@ -226,6 +226,10 @@ impl Gate {
     fn follow(self: &Arc<Self>, session: &Session, sign_in: ModelSignIn) {
         let id = sign_in.id;
         let mut tasks = lock(&self.following.tasks);
+        // Signed out while it was asked: nothing of it is for whoever comes next.
+        if !self.session().is_some_and(|now| now.token == session.token) {
+            return;
+        }
         if tasks.contains_key(&id) {
             return;
         }
