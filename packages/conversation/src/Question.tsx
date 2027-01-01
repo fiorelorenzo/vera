@@ -139,65 +139,76 @@ export function QuestionCard({ request, questions }: { request: RequestId; quest
 				<span id={named} className="unseen">
 					{questions[0]?.text}
 				</span>
-				{/* A colleague reads the questions and what is offered, and chooses nothing. */}
-				<fieldset className={look.plain} disabled={!live.yours}>
-					{questions.map((asked, at) => {
-						// A model may give the same option twice: it is one answer.
-						const query = {
-							...asked,
-							options: asked.options.filter(
-								(option, index) => asked.options.findIndex((other) => other.label === option.label) === index,
-							),
-						};
-						const draft = of(query);
-						const detail = (description: string | null, index: number) =>
-							[index === query.recommended ? say.advised : undefined, description].filter(Boolean).join(". ");
+				{questions.map((asked, at) => {
+					// A model may give the same option twice: it is one answer.
+					const query = {
+						...asked,
+						options: asked.options.filter(
+							(option, index) => asked.options.findIndex((other) => other.label === option.label) === index,
+						),
+					};
+					const draft = of(query);
+					const detail = (description: string | null, index: number) =>
+						[index === query.recommended ? say.advised : undefined, description].filter(Boolean).join(". ");
+					// A colleague reads what is asked and what is offered, as text: there is nothing of theirs to choose.
+					if (!live.yours)
 						return (
 							<div key={query.id} className={look.query} data-query="">
-								{query.multi ? (
-									<fieldset>
-										<legend>{query.text}</legend>
-										{query.options.map((option, index) => (
-											<Check
-												key={option.label}
-												label={option.label}
-												detail={detail(option.description, index)}
-												checked={live.yours && draft.chosen.includes(option.label)}
-												onChange={(checked) =>
-													set(query, {
-														...draft,
-														chosen: checked
-															? [...draft.chosen, option.label]
-															: draft.chosen.filter((label) => label !== option.label),
-													})
-												}
-											/>
-										))}
-									</fieldset>
-								) : query.options.length ? (
-									<ChoiceCards
-										label={query.text}
-										options={query.options.map((option, index) => ({
-											value: option.label,
-											label: option.label,
-											detail: detail(option.description, index),
-										}))}
-										value={live.yours ? picked(query)[0] : undefined}
-										onChange={(label) => set(query, { chosen: [label], other: draft.other, own: false })}
-									/>
-								) : (
-									<p>{query.text}</p>
-								)}
-								<Field
-									label={say.other}
-									name={`other-${at}`}
-									value={draft.other}
-									onChange={(other) => set(query, { chosen: draft.chosen, other, own: other !== "" })}
-								/>
+								<p>{query.text}</p>
+								<ul>
+									{query.options.map((option, index) => (
+										<li key={option.label}>
+											{[option.label, detail(option.description, index)].filter(Boolean).join(": ")}
+										</li>
+									))}
+								</ul>
 							</div>
 						);
-					})}
-				</fieldset>
+					return (
+						<div key={query.id} className={look.query} data-query="">
+							{query.multi ? (
+								<fieldset>
+									<legend>{query.text}</legend>
+									{query.options.map((option, index) => (
+										<Check
+											key={option.label}
+											label={option.label}
+											detail={detail(option.description, index)}
+											checked={draft.chosen.includes(option.label)}
+											onChange={(checked) =>
+												set(query, {
+													...draft,
+													chosen: checked
+														? [...draft.chosen, option.label]
+														: draft.chosen.filter((label) => label !== option.label),
+												})
+											}
+										/>
+									))}
+								</fieldset>
+							) : query.options.length ? (
+								<ChoiceCards
+									label={query.text}
+									options={query.options.map((option, index) => ({
+										value: option.label,
+										label: option.label,
+										detail: detail(option.description, index),
+									}))}
+									value={picked(query)[0]}
+									onChange={(label) => set(query, { chosen: [label], other: draft.other, own: false })}
+								/>
+							) : (
+								<p>{query.text}</p>
+							)}
+							<Field
+								label={say.other}
+								name={`other-${at}`}
+								value={draft.other}
+								onChange={(other) => set(query, { chosen: draft.chosen, other, own: other !== "" })}
+							/>
+						</div>
+					);
+				})}
 				{!live.yours && <p className={look.why}>{say.theirs}</p>}
 				{live.yours && !complete && <p className={look.why}>{say.missing}</p>}
 				<p role="status" className={look.why}>

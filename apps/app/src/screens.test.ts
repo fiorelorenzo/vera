@@ -8,9 +8,11 @@ import axe from "axe-core";
 import type { Page } from "puppeteer-core";
 import { expect, test } from "vitest";
 import {
+	ADA,
 	atWork,
 	beside,
 	did,
+	ELIA,
 	frames,
 	long,
 	mine,
@@ -195,7 +197,7 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 			state: atWork(
 				[],
 				beside({ now: { computer: null, without: "none_yet", working: false, doing: null, helpers: [] } }),
-				{ computers: [] },
+				{ team: { agents: [ELIA, ADA], computers: [] } },
 			),
 		},
 		go: (page) => openTalk(page, "Catalogo di primavera"),
