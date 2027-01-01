@@ -1,7 +1,6 @@
 //! The core of the app, the same on the desktop and on the phone. The page only draws what the core tells it.
 
 mod door;
-mod keychain;
 mod models;
 mod way;
 mod work;

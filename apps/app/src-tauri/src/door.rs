@@ -8,12 +8,10 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tauri::async_runtime::{JoinHandle, block_on, spawn};
 use tauri::ipc::{Channel, IpcResponse};
 use tauri::{AppHandle, State, Url};
-use vera_device::{Change, Connection, Draft, Gate, Listing, Problem, Settings, Using};
+use vera_device::{Change, Connection, Draft, Gate, Keychain, Listing, Problem, Settings, Using};
 use vera_protocol::{
     Asked, ConversationId, DeviceKind, LONGEST_MESSAGE, LONGEST_TITLE, MessageId, Reach, SpaceId,
 };
-
-use crate::keychain::Keychain;
 
 pub struct Door {
     /// Who is signed in, and their device.
@@ -37,7 +35,7 @@ impl Door {
         };
         Self {
             // The core starts its tasks on the runtime of the app.
-            gate: block_on(Gate::open(settings, Keychain)),
+            gate: block_on(Gate::open(settings, Keychain("com.letsrebase.vera"))),
             watches: Mutex::default(),
             next: AtomicU32::new(0),
         }

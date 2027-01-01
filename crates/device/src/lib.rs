@@ -11,6 +11,8 @@
 mod account;
 mod engine;
 mod gate;
+#[cfg(feature = "keychain")]
+mod keychain;
 mod link;
 mod models;
 mod standing;
@@ -35,6 +37,8 @@ use store::Store;
 
 pub use account::Failure;
 pub use gate::{Access, Gate, Note as AccessNote, Settings, Using, Vault};
+#[cfg(feature = "keychain")]
+pub use keychain::Keychain;
 pub use link::{Dialing, Network, Stream, Tcp};
 pub use models::{SigningIn, Started};
 pub use standing::{Standing, Todo, Unfinished};
