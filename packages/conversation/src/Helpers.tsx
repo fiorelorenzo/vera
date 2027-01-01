@@ -48,7 +48,8 @@ export function Helpers({ helpers }: { helpers: readonly Helper[] }) {
 			{helpers.map((helper) => {
 				const now = live.helpers.find((one) => one.helper === helper.helper);
 				const running = live.behind.find((one) => one.id === helper.helper);
-				const name = helper.about?.trim() || `${say.helper} ${helper.kind}`;
+				// The kind that says nothing of its own is just a helper.
+				const name = helper.about?.trim() || (helper.kind === "task" ? say.helper : `${say.helper} ${helper.kind}`);
 				return (
 					<li key={helper.helper} data-state={helper.state}>
 						<Face look={live.look} state={FACE[helper.state]} />

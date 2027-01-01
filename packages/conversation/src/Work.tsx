@@ -6,6 +6,9 @@ import { Request } from "./Request";
 import { type Step, Steps } from "./Steps";
 import look from "./Work.module.css";
 
+/** The tool a title of the computer names, as in "Allow tool: bash" or just "bash". */
+const named = (call: string) => /^(?:Allow tool: )?([\w.-]+)/.exec(call)?.[1];
+
 /** Draws one thing that is neither a step nor a helper, which are drawn together with their neighbours. */
 function one(work: Exclude<Work, Step | Helper>, tools: ReadonlyMap<string, string>): ReactNode {
 	switch (work.did) {
@@ -19,7 +22,7 @@ function one(work: Exclude<Work, Step | Helper>, tools: ReadonlyMap<string, stri
 					ask={work.ask}
 					closed={work.closed}
 					// Without its step the title of the computer names the tool, as for a call that reaches outside.
-					tool={tool ?? (work.ask.kind === "permission" ? work.ask.call.split(/[\s:(]/)[0] : undefined)}
+					tool={tool ?? (work.ask.kind === "permission" ? named(work.ask.call) : undefined)}
 				/>
 			);
 		}
@@ -53,6 +56,8 @@ function draw(items: readonly Work[]): ReactNode[] {
 		helpers = [];
 	};
 	for (const work of items) {
+		// A question is its card: the step that asks it says the same twice, unless it failed.
+		if (work.did === "step" && work.tool === "ask" && work.result?.ok !== false) continue;
 		if (work.did === "step") {
 			if (helpers.length) flush();
 			tools.set(work.step, work.tool);

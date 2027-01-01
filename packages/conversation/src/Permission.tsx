@@ -195,8 +195,8 @@ export function PermissionCard({
 						<p>{say.once}</p>
 					</div>
 				)}
-				{/* A title that only repeats the name of the tool is said by the heading already. */}
-				<p id={named} className={ask.call === tool ? "unseen" : look.call}>
+				{/* The title of the computer may leave out anything: where the input is there, it is what is read. */}
+				<p id={named} className={shown ? "unseen" : look.call}>
 					{ask.call}
 				</p>
 				{shown && (

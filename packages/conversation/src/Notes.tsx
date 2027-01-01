@@ -177,9 +177,7 @@ export function TurnLine({ work }: { work: Of<"turn"> }) {
 					<div>{work.error ? `${say.turnFailed}: ${work.error}` : say.turnFailedBare}</div>
 				</div>
 			)}
-			{(work.model || cost) && (
-				<p className={look.cost}>{[work.model?.split("/").at(-1), cost].filter(Boolean).join(", ")}</p>
-			)}
+			{cost && <p className={look.cost}>{[work.model?.split("/").at(-1), cost].filter(Boolean).join(", ")}</p>}
 		</>
 	);
 }

@@ -202,16 +202,19 @@ function Standing({
 	return (
 		<span className={look.standing} data-mark={kind}>
 			<span>{leaving ? say.leaving : say[kind]}</span>
-			{!leaving && (kind === "queued" || kind === "held") && onSendNow && (
-				<Button kind="quiet" onClick={() => onSendNow(message)}>
-					{kind === "held" ? say.sendHeld : say.sendNow}
-				</Button>
-			)}
-			{!leaving && (kind === "queued" || kind === "held" || kind === "pending") && onTakeBack && (
-				<Button kind="quiet" onClick={() => onTakeBack(message)}>
-					{say.takeBack}
-				</Button>
-			)}
+			{/* Together, so that one never goes on a line without the other. */}
+			<span>
+				{!leaving && (kind === "queued" || kind === "held") && onSendNow && (
+					<Button kind="quiet" onClick={() => onSendNow(message)}>
+						{kind === "held" ? say.sendHeld : say.sendNow}
+					</Button>
+				)}
+				{!leaving && (kind === "queued" || kind === "held" || kind === "pending") && onTakeBack && (
+					<Button kind="quiet" onClick={() => onTakeBack(message)}>
+						{say.takeBack}
+					</Button>
+				)}
+			</span>
 		</span>
 	);
 }

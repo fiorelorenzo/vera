@@ -12,6 +12,7 @@ import {
 	calls,
 	did,
 	distance,
+	ELIA,
 	field,
 	frames,
 	has,
@@ -19,6 +20,7 @@ import {
 	NOW,
 	open,
 	openTalk,
+	PORTATILE,
 	permission,
 	press,
 	question,
@@ -226,6 +228,50 @@ test("steps fold into one line with the failure in it, and open to what each did
 	await has(page, "1 failed");
 	await press(page, "Mostra tutto");
 	await has(page, "tutto il risultato");
+	await page.done();
+}, 30_000);
+
+test("what is missing for the work to go on is said in one sentence", async () => {
+	const page = await catalogue({ state: atWork([]) });
+	await page.waitForSelector('header svg[aria-label="Elia, Al lavoro"]');
+	const now = (computer: object | null) => ({ computer, working: false, doing: null, helpers: [] });
+	const says = async (said: string, standing: object, work: unknown[] = [], team?: object) => {
+		await page.evaluate(
+			(work, standing, team) => {
+				if (team) window.core.team(team);
+				window.core.work("c1", work, standing);
+			},
+			work,
+			standing,
+			team,
+		);
+		await has(page, said).catch(async () => expect(await text(page)).toContain(said));
+	};
+	const ran = [step("m2", "s1", "Legge", true)];
+	const waiting = { pending: [{ message: "m1", later: false, held: false }], now: now(null) };
+	await says("Elia non può lavorare in questo spazio", beside(waiting));
+	await says("Il prossimo messaggio va a un altro.", beside({ now: now(null) }), ran);
+	await says("Non hai ancora un computer collegato", beside({ now: now(null) }), [], { agents: [ELIA], computers: [] });
+	await says("è stato rimosso. Collegane un altro", beside({ now: now(null) }), ran);
+	await says("Portatile è spento dal", beside({ now: now({ ...PORTATILE, on: false, since: 0 }) }), ran);
+	await page.done();
+}, 30_000);
+
+test("the end is kept when a line goes away for a moment, as the system moves the text by itself", async () => {
+	const messages = Array.from({ length: 30 }, (_, i) => mine(`m${i}`, `Riga ${i}`));
+	const page = await catalogue({ state: atWork([], beside(), { messages: { c1: messages } }) }, 390);
+	await frames(page);
+	// One message goes and comes back in the same moment, with the layout read in between.
+	await page.evaluate(() => {
+		const row = [...document.querySelectorAll<HTMLElement>("[data-message]")].at(-1) as HTMLElement;
+		const beside = row.parentElement as HTMLElement;
+		row.remove();
+		void (document.querySelector("main section") as HTMLElement).scrollTop;
+		beside.append(row);
+	});
+	await frames(page, 6);
+	expect(await distance(page)).toBeLessThan(8);
+	expect(await text(page)).not.toContain("Vai alla fine");
 	await page.done();
 }, 30_000);
 

@@ -31,6 +31,9 @@ const all = words({
 	},
 });
 
+/** A scroll this soon after a finger, a wheel or a key is theirs. */
+const ACTING_MS = 1000;
+
 /** Closer to the end than this is at the end: a finger rarely stops on the last dot. */
 const AT_END = 8;
 
@@ -103,6 +106,8 @@ export function Thread({
 	const stuck = useRef(true);
 	/** The last position seen: a smaller one that nothing of ours asked for is the person scrolling up. */
 	const at = useRef(0);
+	/** How tall the scrolling part was then, and the text in it. */
+	const box = useRef({ seen: 0, text: 0 });
 	const anchor = useRef<{ row: Element; offset: number }>(undefined);
 	/** How many messages there were when the person left the end, nothing while they are there. */
 	const [left, setLeft] = useState<number>();
@@ -150,12 +155,45 @@ export function Thread({
 		stuck.current = !away;
 		setLeft((was) => (away ? (was ?? count.current) : undefined));
 	}, []);
+	/** When the person last did something that scrolls. */
+	const acted = useRef(Number.NEGATIVE_INFINITY);
+	/** What changed in the text since the place was last noted. */
+	const changes = useRef<{ observer: MutationObserver; any: boolean }>(undefined);
+	useLayoutEffect(() => {
+		const observer = new MutationObserver(() => {
+			if (changes.current) changes.current.any = true;
+		});
+		changes.current = { observer, any: false };
+		if (content.current)
+			observer.observe(content.current, { subtree: true, childList: true, characterData: true, attributes: true });
+		return () => observer.disconnect();
+	}, []);
+	/**
+	 * Whether the person went up. What is on the screen also moves by itself, when the part becomes taller or something
+	 * in the text goes away for a moment, as a line of a message that gives way to another: after such a change only a
+	 * finger, a wheel or a key says that it was them.
+	 */
+	const scrolledUp = useCallback((node: HTMLElement) => {
+		if (node.scrollTop >= at.current - 1) return false;
+		if (performance.now() - acted.current < ACTING_MS) return true;
+		const changed = changes.current;
+		if (changed?.observer.takeRecords().length) changed.any = true;
+		return !changed?.any && node.clientHeight <= box.current.seen && node.scrollHeight >= box.current.text;
+	}, []);
+	const note = useCallback((node: HTMLElement) => {
+		at.current = node.scrollTop;
+		box.current = { seen: node.clientHeight, text: node.scrollHeight };
+		if (changes.current) {
+			changes.current.observer.takeRecords();
+			changes.current.any = false;
+		}
+	}, []);
 	/** Puts the screen back where the person had it, after anything changed its height. */
 	const hold = useCallback(() => {
 		const node = scroller.current;
 		if (!node) return;
 		// Scrolled up, and not heard of yet: theirs, not ours to undo.
-		if (stuck.current && node.scrollTop < at.current - 1 && !measure()) leave(true);
+		if (stuck.current && scrolledUp(node) && !measure()) leave(true);
 		if (stuck.current) node.scrollTop = node.scrollHeight;
 		else {
 			// Where the browser holds the place by itself it is left to it, which does not stop a finger's scrolling. It
@@ -167,8 +205,8 @@ export function Thread({
 			}
 			remember();
 		}
-		at.current = node.scrollTop;
-	}, [measure, remember, leave]);
+		note(node);
+	}, [measure, remember, leave, scrolledUp, note]);
 
 	const sentBefore = useRef(sent);
 	useLayoutEffect(() => {
@@ -192,12 +230,12 @@ export function Thread({
 		return later(() => {
 			// Scrolled up and not heard of yet: seen before anything changes above, or it cannot be told any more.
 			const node = scroller.current;
-			if (node && stuck.current && node.scrollTop < at.current - 1 && !measure()) leave(true);
+			if (node && stuck.current && scrolledUp(node) && !measure()) leave(true);
 			remember();
 			// Each piece costs more the more is there, so a long conversation is built in larger ones.
 			setFrom(Math.max(0, first - Math.min(4, 1 + Math.floor((groups - first) / 20))));
 		});
-	}, [first, groups, remember, measure, leave]);
+	}, [first, groups, remember, measure, leave, scrolledUp]);
 
 	// An answer that ends is told to whoever does not see the screen; each piece of it would be noise. It is found by
 	// its id: something may have been written after it.
@@ -221,6 +259,10 @@ export function Thread({
 	const orphans = [...by].filter(([after]) => after !== null && !ids?.has(after)).flatMap(([, items]) => items);
 	const head = first === 0 ? by.get(null) : undefined;
 
+	const act = () => {
+		acted.current = performance.now();
+	};
+
 	const fresh = left === undefined ? 0 : Math.max(0, messages.length - left);
 	return (
 		<div className={look.thread}>
@@ -232,11 +274,18 @@ export function Thread({
 				data-at-end={left === undefined || undefined}
 				// biome-ignore lint/a11y/noNoninteractiveTabindex: a part that scrolls has to be reached
 				tabIndex={0}
+				onWheel={act}
+				onTouchStart={act}
+				onTouchMove={act}
+				onKeyDown={act}
+				onPointerDown={act}
 				onScroll={() => {
 					const node = scroller.current as HTMLElement;
 					if (measure()) leave(false);
-					else if (node.scrollTop < at.current - 1) leave(true);
-					at.current = node.scrollTop;
+					else if (scrolledUp(node)) leave(true);
+					// Moved away from the end without the person: back there.
+					else if (stuck.current && node.scrollTop < at.current - 1) return hold();
+					note(node);
 					remember();
 				}}
 			>

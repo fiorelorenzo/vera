@@ -16,7 +16,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import look from "./App.module.css";
 import { writeAsNew } from "./actions";
 import { ConnectionBar } from "./ConnectionBar";
-import { Conversations, rowId } from "./Conversations";
+import { Conversations, FACE, rowId } from "./Conversations";
 import { Drafts, type Field } from "./drafts";
 import { Home } from "./Home";
 import { useRoute } from "./route";
@@ -139,7 +139,14 @@ export function App() {
 							</Button>
 						</>
 					)}
-					{talk && agent && <Face look={agent.look} size="small" name={agent.name} />}
+					{talk && agent && (
+						<Face
+							look={agent.look}
+							state={listed?.stands ? FACE[listed.stands] : "ready"}
+							size="small"
+							name={agent.name}
+						/>
+					)}
 					<h1 ref={heading} tabIndex={-1}>
 						{talk ? (listed?.title ?? say.conversation) : "Vera"}
 					</h1>

@@ -51,7 +51,7 @@ const all = words({
 });
 
 /** How the face of the agent says where its work stands. */
-const FACE: Record<NonNullable<Listed["stands"]>, FaceState> = {
+export const FACE: Record<NonNullable<Listed["stands"]>, FaceState> = {
 	asks: "waiting",
 	working: "working",
 	done: "done",

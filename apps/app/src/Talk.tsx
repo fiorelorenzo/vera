@@ -232,6 +232,8 @@ export function Talk({
 			watch?.disconnect();
 		};
 	}, [waitsFor]);
+	// Not for the moment the conversation takes to follow its end.
+	const farAway = useLasting(away, 400);
 
 	const going = useMemo(() => onWay(state), [state]);
 	const working = !!state.now?.working;
@@ -359,10 +361,8 @@ export function Talk({
 	const after = (
 		<>
 			{catching && <p className={look.quiet}>{fetching}</p>}
-			{!gone && agent && <NowLine agent={agent} state={face} now={state.now} />}
-			{!gone && agent && (
-				<ComputerLines agent={agent.name} computers={computers} now={state.now} ran={ran} waiting={nowhere} />
-			)}
+			{/* While it waits for the person the card says so, not what it was doing. */}
+			{!gone && agent && !waitsFor && <NowLine agent={agent} state={face} now={state.now} />}
 			{returned.map((back) => (
 				<Refused
 					key={back.asked.kind === "message" ? back.asked.message : back.conversation}
@@ -395,11 +395,14 @@ export function Talk({
 						</Notice>
 					);
 				})}
+			{!gone && agent && (
+				<ComputerLines agent={agent.name} computers={computers} now={state.now} ran={ran} waiting={nowhere} />
+			)}
 			{notDone && <Notice tone="warning">{say.notDone}</Notice>}
 			{missed && <p className={look.quiet}>{say.missed}</p>}
 			{lateToTake && <p className={look.quiet}>{say.read}</p>}
 			{going.stop && <p className={look.quiet}>{offline ? say.stopOffline : say.stopLeaving}</p>}
-			{!gone && waitsFor && away && (
+			{!gone && waitsFor && farAway && (
 				<div className={look.asks}>
 					<span>{say.asks}</span>
 					<Button
