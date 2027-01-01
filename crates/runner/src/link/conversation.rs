@@ -242,7 +242,8 @@ impl Conversation {
         }
         if hold.lease != self.book.lease {
             // Given anew: nothing of an earlier time is this computer's to say or to do.
-            if self.book.lease != 0 || std::mem::take(&mut self.stale) {
+            let stale = std::mem::take(&mut self.stale);
+            if self.book.lease != 0 || stale {
                 if let Err(error) = self.engine.let_go(self.person, self.id).await {
                     tracing::warn!(
                         "{}: the earlier work could not be ended: {error}",
@@ -268,7 +269,7 @@ impl Conversation {
         }
         self.started = true;
         // Read only when something may be missing: a conversation at rest costs nothing at a start.
-        let unfinished = self.book.underway
+        let unfinished = self.left_open()
             || !self.book.words.is_empty()
             || self
                 .engine
@@ -625,20 +626,25 @@ impl Conversation {
     fn end_turn(&mut self, turn: What) {
         self.book.turned = self.book.report(Report::Add { what: turn });
         self.set_aside.clear();
-        // A helper or a command may go on behind it.
-        self.book.underway = !self.book.behind.is_empty() || self.helpers_work();
+        self.book.underway = false;
         self.changed = true;
     }
 
-    fn helpers_work(&self) -> bool {
-        self.book
-            .helpers
-            .values()
-            .any(|state| *state == HelperState::Working)
+    /// Something was reported as begun and not as ended.
+    fn left_open(&self) -> bool {
+        self.book.underway
+            || self.book.open.is_some()
+            || !self.book.behind.is_empty()
+            || self
+                .book
+                .helpers
+                .values()
+                .any(|state| *state == HelperState::Working)
     }
 
     /// The process that did the work is gone: what it had begun is over, and what waits for the person stays.
     fn broke(&mut self) {
+        let open = self.left_open();
         self.book.open = None;
         self.clear_text();
         self.calls.clear();
@@ -648,7 +654,7 @@ impl Conversation {
         for asking in &mut self.book.requests {
             asking.live = None;
         }
-        if self.book.underway {
+        if open {
             self.report(Report::Broke);
         }
     }
@@ -1038,7 +1044,6 @@ impl Conversation {
             }
             (None, _) => {}
         }
-        self.book.underway |= state == HelperState::Working;
         if self.book.helpers.insert(helper.id.clone(), state) != Some(state) {
             self.add(What::Helper {
                 helper: helper.id,
@@ -1067,7 +1072,6 @@ impl Conversation {
             })
             .collect();
         if running != self.book.behind {
-            self.book.underway |= !running.is_empty();
             self.book.behind.clone_from(&running);
             self.add(What::Behind { running });
         }

@@ -38,7 +38,7 @@ pub(crate) struct Book {
     /// was since, by its hash. What omp saved after these and was not is reported after a restart.
     pub mark: Option<String>,
     pub said: BTreeMap<u64, u32>,
-    /// A turn, a step, a helper or something behind was reported and its end was not.
+    /// A turn was reported as begun, by anything it did, and not as over.
     pub underway: bool,
     /// The number of the last report that ended a turn: a stop asked before the server had it was for that turn.
     pub turned: i64,
