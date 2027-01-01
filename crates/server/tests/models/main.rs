@@ -1045,10 +1045,12 @@ async fn a_job_whose_account_cannot_answer_says_so_in_its_conversation() {
             sara.account,
             computer,
             conversation,
+            1,
             &["anthropic".into()],
             Duration::from_secs(600),
         )
         .await
+        .unwrap()
         .unwrap();
     let token = token.expose();
     let notices = || async {
