@@ -28,6 +28,7 @@ test("a log that leaves the computer names nobody and opens nothing", () => {
 		"Catalogo",
 	])
 		expect(line).not.toContain(secret);
+	expect(redacted("Name: MacBook-di-Luca", HOME)).toBe("Name: <name>");
 	expect(line).toContain("~/Library/x");
 	expect(line).toContain("0190f3a4-1b2c-7d3e-8f90-123456789abc");
 	expect(line).toContain("ERROR a mail to <email> was not sent");

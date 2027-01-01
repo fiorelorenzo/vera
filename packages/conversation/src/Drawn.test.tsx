@@ -81,6 +81,7 @@ const NOTICES: { [K in Notice["notice"]]: Extract<Notice, { notice: K }> } = {
 	tools_missing: { notice: "tools_missing", tools: ["tool-10"] },
 	job_stopped: { notice: "job_stopped", tool: "tool-11", wrote: "path-12" },
 	no_account: { notice: "no_account" },
+	disk_full: { notice: "disk_full" },
 	ask_plan: { notice: "ask_plan", space: "s" },
 	account: { notice: "account", provider: "provider-13", fault: { is: "ended" }, other: false },
 	unknown: { notice: "unknown" },

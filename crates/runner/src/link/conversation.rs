@@ -10,7 +10,7 @@ use crate::{Approval, Engine, Event, Job, journal::told_by};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, VecDeque},
-    path::PathBuf,
+    path::{Path, PathBuf},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tokio::{
@@ -638,6 +638,7 @@ impl Conversation {
     }
 
     fn notice(&mut self, notice: Notice) {
+        let notice = said_plainly(notice, || free(self.engine.data()));
         self.add(What::Notice {
             notice: clipped(notice),
         });
@@ -1588,6 +1589,7 @@ fn clipped(mut notice: Notice) -> Notice {
         | Notice::TooLarge
         | Notice::NoAccount
         | Notice::AskPlan { .. }
+        | Notice::DiskFull
         | Notice::Unknown => {}
     }
     notice
@@ -1705,6 +1707,38 @@ pub(super) fn known(books: &std::path::Path) -> std::io::Result<Vec<Conversation
         found.extend(id.map(ConversationId));
     }
     Ok(found)
+}
+
+/// Less room than this where the runner keeps its things, and it is full: the engine writes more than this to start.
+const FULL: u64 = 100_000_000;
+
+/// The bytes left where `folder` is, when the system says.
+fn free(folder: &Path) -> Option<u64> {
+    #[cfg(unix)]
+    {
+        let room = rustix::fs::statvfs(folder).ok()?;
+        Some(room.f_bavail.saturating_mul(room.f_frsize))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = folder;
+        None
+    }
+}
+
+/// A full disk breaks whatever writes, each part in words of its own: a person can act on "the disk is full" alone.
+fn said_plainly(notice: Notice, free: impl Fn() -> Option<u64>) -> Notice {
+    match notice {
+        Notice::NotDelivered { .. }
+        | Notice::NotResumed { .. }
+        | Notice::Failed { .. }
+        | Notice::GaveUp { .. }
+            if free().is_some_and(|free| free < FULL) =>
+        {
+            Notice::DiskFull
+        }
+        notice => notice,
+    }
 }
 
 #[cfg(test)]
@@ -2069,6 +2103,23 @@ mod tests {
         assert_eq!(one.waiting.len(), 1);
         assert_eq!(one.waiting[0].1, say(message));
         end(one, folder).await;
+    }
+
+    #[test]
+    fn a_full_disk_is_said_in_place_of_what_it_broke() {
+        let failed = || Notice::NotDelivered {
+            tries: 3,
+            why: "omp ended: SQLITE_FULL".into(),
+        };
+        assert_eq!(
+            said_plainly(failed(), || Some(17_000_000)),
+            Notice::DiskFull
+        );
+        assert_eq!(said_plainly(failed(), || Some(5_000_000_000)), failed());
+        assert_eq!(said_plainly(failed(), || None), failed());
+        // What is no failure stays as it is.
+        let said = Notice::NoAccount;
+        assert_eq!(said_plainly(said.clone(), || Some(0)), said);
     }
 
     #[tokio::test]

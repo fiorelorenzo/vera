@@ -350,6 +350,8 @@ pub enum Notice {
         fault: Fault,
         other: bool,
     },
+    /// The disk of the computer is full: what was to be done could not be written, and waits.
+    DiskFull,
     /// Something this app is too old to understand.
     #[serde(other)]
     Unknown,

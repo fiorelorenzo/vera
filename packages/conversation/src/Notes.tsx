@@ -29,6 +29,7 @@ const all = words({
 		toolsMissing: "Vera non dà ancora questi strumenti, e l'agente lavora senza:",
 		jobStopped: "Lavoro fermato: lo strumento",
 		wroteElsewhere: "ha scritto in un posto diverso da quello atteso:",
+		diskFull: "Il disco del computer è pieno: libera spazio, poi invia di nuovo.",
 		noAccount:
 			"Non hai ancora un account per i modelli: le tue parole aspettano. Collegane uno in Impostazioni, Modelli e account.",
 		askPlan:
@@ -81,6 +82,7 @@ const all = words({
 		toolsMissing: "Vera does not give these tools yet, and the agent works without them:",
 		jobStopped: "Work stopped: the tool",
 		wroteElsewhere: "wrote somewhere else than expected:",
+		diskFull: "The computer's disk is full: free some room, then send again.",
 		noAccount:
 			"You have no model account connected yet: your words wait. Connect one in Settings, Models and accounts.",
 		askPlan:
@@ -211,6 +213,8 @@ export function NoticeLine({ notice }: { notice: Notice }) {
 				return `${say.toolsMissing} ${notice.tools.join(", ")}.`;
 			case "job_stopped":
 				return `${say.jobStopped} ${notice.tool} ${say.wroteElsewhere} ${notice.wrote}`;
+			case "disk_full":
+				return say.diskFull;
 			case "no_account":
 				return yours ? there(say.noAccount) : say.theirAccount;
 			case "ask_plan":
@@ -231,6 +235,7 @@ export function NoticeLine({ notice }: { notice: Notice }) {
 		notice.notice === "failed" ||
 		notice.notice === "unchecked" ||
 		notice.notice === "job_stopped" ||
+		notice.notice === "disk_full" ||
 		(notice.notice === "said" && notice.error);
 	return (
 		<div className={look.note} data-bad={bad || undefined} data-notice={notice.notice}>

@@ -6,6 +6,7 @@ const OURS = /^(\d{4}-\d\d-\d\d[T ]|Error:|error:|thread '.*' panicked|.*panicke
 /** One line, with everything that could name a person or open a door taken out. */
 export function redacted(line, home) {
 	const clean = line
+		.replace(/^(Name|Nome): .*/, "$1: <name>")
 		.replaceAll(home, "~")
 		.replace(/\/Users\/[^/\s"']+/g, "/Users/<user>")
 		.replace(/[\w.+%-]+@[\w-]+(\.[\w-]+)+/g, "<email>")
