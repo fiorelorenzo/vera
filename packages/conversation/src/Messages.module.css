@@ -50,10 +50,13 @@
 	gap: var(--space-1-5);
 	min-width: 0;
 }
+/* As tall as the face at least: what a group of messages holds is cut at its edge. */
 .theirs[data-faced] {
+	align-content: start;
+	min-height: var(--face);
 	padding-left: var(--space-12);
 }
-.theirs > svg {
+.theirs > [data-state] {
 	position: absolute;
 	left: 0;
 	top: 0;
@@ -61,10 +64,21 @@
 /* On a narrow screen the face sits over the words, which take the whole width. */
 @container (max-width: 30rem) {
 	.theirs[data-faced] {
+		min-height: 0;
 		padding-left: 0;
 	}
-	.theirs > svg {
-		position: static;
+	.theirs > [data-state] {
+		/* Not static: its drawing is placed against it, and would cover the words. */
+		position: relative;
+	}
+}
+/* A card or the steps of an agent start where its words do. */
+.after[data-faced] {
+	padding-left: var(--space-12);
+}
+@container (max-width: 30rem) {
+	.after[data-faced] {
+		padding-left: 0;
 	}
 }
 .writing {

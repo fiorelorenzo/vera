@@ -1,0 +1,131 @@
+.top {
+	display: flex;
+	align-items: center;
+	min-width: 0;
+}
+.row {
+	display: none;
+	flex-wrap: wrap;
+	gap: var(--space-1);
+	padding: 0;
+	list-style: none;
+}
+.row button,
+.one {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2-5);
+	min-height: var(--button);
+	border: 0;
+	border-radius: var(--radius-pill);
+	background: none;
+	padding: var(--space-1) var(--space-3-5) var(--space-1) var(--space-1);
+	font-weight: var(--weight-medium);
+	color: var(--muted);
+	cursor: pointer;
+}
+.row .today {
+	padding-inline: var(--space-4);
+}
+.row button:hover,
+.row button[aria-current] {
+	background: var(--surface);
+	color: var(--ink);
+}
+.one {
+	background: var(--surface);
+	padding-right: var(--space-4);
+	font-weight: var(--weight-strong);
+	color: var(--ink);
+}
+.one:not(:has([data-state])) {
+	padding-left: var(--space-4);
+}
+/* With a large text on a phone the agent, the jobs and the person still fit on one line. */
+@container (max-width: 20rem) {
+	.one {
+		gap: var(--space-1);
+	}
+	.one:has(.count) {
+		padding-right: var(--space-2);
+	}
+}
+.count {
+	display: grid;
+	place-items: center;
+	min-width: var(--check);
+	height: var(--check);
+	border-radius: var(--radius-pill);
+	background: var(--ink);
+	padding: 0 var(--space-1-5);
+	font: var(--text-caption);
+	font-weight: var(--weight-strong);
+	color: var(--surface);
+}
+.count[data-count]::after {
+	content: attr(data-count);
+}
+.space {
+	padding: var(--space-3) var(--space-3) var(--space-1);
+	font: var(--text-small);
+	font-weight: var(--weight-strong);
+	color: var(--muted);
+}
+.sheet {
+	display: grid;
+	gap: var(--space-05);
+	padding: 0;
+	list-style: none;
+}
+.sheet button {
+	display: flex;
+	align-items: center;
+	gap: var(--space-4);
+	width: 100%;
+	min-height: var(--row);
+	border: 0;
+	border-radius: var(--radius-bubble);
+	background: none;
+	padding: var(--space-2) var(--space-3);
+	font-weight: var(--weight-strong);
+	text-align: left;
+	cursor: pointer;
+}
+.sheet button:hover,
+.sheet button[aria-current] {
+	background: var(--surface-2);
+}
+/* The faces of the list, and the day beside Today, in one column. */
+.sheet button > [data-state] {
+	width: var(--face-list);
+	height: var(--face-list);
+}
+.date {
+	display: grid;
+	flex: none;
+	place-items: center;
+	width: var(--face-list);
+	height: var(--face-list);
+	border-radius: var(--radius-button);
+	background: var(--ink);
+	font-weight: var(--weight-strong);
+	color: var(--surface);
+}
+.name {
+	flex: 1;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.sheet small {
+	display: block;
+	font: var(--text-small);
+	color: var(--muted);
+}
+@container (min-width: 60rem) {
+	.top:not([data-many]) .row {
+		display: flex;
+	}
+	.top:not([data-many]) .one {
+		display: none;
+	}
+}

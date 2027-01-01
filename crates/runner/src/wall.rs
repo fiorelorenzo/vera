@@ -165,6 +165,21 @@ pub(crate) struct Ground {
     prefix: String,
 }
 
+/// What git is told in a job, above what the files of a repository say, so that looking at one runs nothing of it: no
+/// hooks, no watcher of files, no pager, no signature to check, and no bare repository found by walking into a folder.
+const QUIET_GIT: [(&str, &str); 10] = [
+    ("GIT_CONFIG_COUNT", "4"),
+    ("GIT_CONFIG_KEY_0", "safe.bareRepository"),
+    ("GIT_CONFIG_VALUE_0", "explicit"),
+    ("GIT_CONFIG_KEY_1", "core.hooksPath"),
+    ("GIT_CONFIG_VALUE_1", "/dev/null"),
+    ("GIT_CONFIG_KEY_2", "core.fsmonitor"),
+    ("GIT_CONFIG_VALUE_2", "false"),
+    ("GIT_CONFIG_KEY_3", "log.showSignature"),
+    ("GIT_CONFIG_VALUE_3", "false"),
+    ("GIT_PAGER", "cat"),
+];
+
 /// The folders and the wall of one process of omp: they go when dropped, after it.
 pub(crate) struct Place {
     pub home: PathBuf,
@@ -172,12 +187,16 @@ pub(crate) struct Place {
     pub saved: PathBuf,
     /// Where the job works: its folder, or its copy of the repository there.
     pub folder: PathBuf,
+    /// The temporary folder of the job, as this computer names it.
+    pub temporary: PathBuf,
     /// What the agent is told of where it works.
     pub told: String,
     pub models: Option<String>,
     pub wall: Vec<OsString>,
     pub env: Vec<(&'static str, OsString)>,
     pub walled: bool,
+    /// The branch the job commits on, when it works on a copy.
+    pub branch: Option<String>,
     /// Runner's own, beside what the job writes.
     conversation: PathBuf,
     /// The copy the job works on, when it works on one.
@@ -316,6 +335,11 @@ impl Place {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take()
+    }
+
+    /// Yolo's answer to one of those, see [`proxy::Asks::let_by`].
+    pub(crate) fn let_by(&self, id: &str) -> bool {
+        self.asks.let_by(id)
     }
 
     /// The answer to one of those. Whether the id was one of them.
@@ -920,6 +944,8 @@ impl Ground {
             env.push((linux::TOKEN, token.clone().into()));
         }
 
+        env.extend(QUIET_GIT.map(|(name, value)| (name, value.into())));
+
         env.extend(
             self.identity
                 .iter()
@@ -1063,11 +1089,13 @@ impl Ground {
             work,
             saved,
             folder: works,
+            temporary: temporary.clone(),
             told,
             models,
             wall,
             env,
             walled,
+            branch: copy.as_ref().map(|copy| copy.branch().to_owned()),
             conversation: conversation.to_owned(),
             copy: copy.map(tokio::sync::Mutex::new),
             git: self.git(),

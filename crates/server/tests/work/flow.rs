@@ -47,20 +47,22 @@ async fn same(
     }
 }
 
-/// The permission waiting on a screen: whether a yes for the whole session is offered.
-fn offered(shown: &Shown) -> Option<bool> {
-    shown.work.iter().find_map(|w| match &w.did {
-        Did::Request {
-            ask: Ask::Permission { for_session, .. },
-            closed: None,
-            ..
-        } => Some(*for_session),
-        _ => None,
+/// Whether a permission waits on a screen.
+fn offered(shown: &Shown) -> bool {
+    shown.work.iter().any(|w| {
+        matches!(
+            &w.did,
+            Did::Request {
+                ask: Ask::Permission { .. },
+                closed: None,
+                ..
+            }
+        )
     })
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn where_others_write_every_change_is_asked_and_never_for_the_whole_session() {
+async fn where_others_write_every_change_is_asked() {
     let Some(omp) = omp() else { return };
     let t = Fresh::new().await;
     let model = Model::start().await;
@@ -83,15 +85,13 @@ async fn where_others_write_every_change_is_asked_and_never_for_the_whole_sessio
     };
     let file = |name: &str| computer.folder.0.join(name);
 
-    // Alone, on this computer, a file is written without asking, and a command asks and may be allowed for good.
+    // Alone, on this computer, a file is written without asking, and a command asks.
     let alone = desk.start(agent).await;
     desk.app.say(alone, write("solo.txt"), None).await.unwrap();
     desk.until(alone, "written", |s| s.turns() == 1).await;
     assert!(file("solo.txt").exists() && desk.shown(alone).waiting().is_empty());
     desk.app.say(alone, bash("echo ciao"), None).await.unwrap();
-    desk.until(alone, "a permission", |s| offered(s).is_some())
-        .await;
-    assert_eq!(offered(&desk.shown(alone)), Some(true));
+    desk.until(alone, "a permission", offered).await;
     let request = desk.shown(alone).waiting()[0];
     desk.app
         .decide(alone, request, Decision::Allow)
@@ -159,7 +159,7 @@ async fn where_others_write_every_change_is_asked_and_never_for_the_whole_sessio
     desk.until(alone, "written", |s| s.turns() == 3).await;
     assert!(file("lungo.txt").exists());
 
-    // Where others write, the same file is asked first, and only for that once.
+    // Where others write, the same file is asked first.
     let shared = desk
         .app
         .start_with(north, "Il listino".into(), Reach::Space, agent)
@@ -167,9 +167,7 @@ async fn where_others_write_every_change_is_asked_and_never_for_the_whole_sessio
         .unwrap();
     for name in ["primo.txt", "secondo.txt"] {
         desk.app.say(shared, write(name), None).await.unwrap();
-        desk.until(shared, "a permission", |s| offered(s).is_some())
-            .await;
-        assert_eq!(offered(&desk.shown(shared)), Some(false));
+        desk.until(shared, "a permission", offered).await;
         assert!(!file(name).exists(), "nothing happens before the yes");
         let request = desk.shown(shared).waiting()[0];
         desk.app

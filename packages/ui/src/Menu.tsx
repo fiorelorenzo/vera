@@ -130,7 +130,7 @@ export function Menu({
 							}}
 						>
 							{item.art}
-							<span>
+							<span className={look.text}>
 								{item.label}
 								{item.detail && <small>{item.detail}</small>}
 							</span>

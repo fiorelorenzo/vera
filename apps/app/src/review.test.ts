@@ -129,7 +129,7 @@ test("no press reaches a card the finger did not aim at, while cards come and go
 		let open: string[] = [];
 		const cards = async () => {
 			const work = open.map((id) => ({
-				...permission("m2", id, { input: `{"command":"echo ${id}"}`, for_session: true }),
+				...permission("m2", id, { input: `{"command":"echo ${id}"}` }),
 			}));
 			await page.evaluate((work, standing) => window.core.work("c1", work, standing), work, working());
 		};
@@ -277,7 +277,7 @@ test("a step that waits for a yes is not said to run, nor one on a computer that
 
 test("losing the line does not turn words that were to wait into a correction", async () => {
 	const page = await catalogue({ state: atWork([], working()) });
-	await press(page, "Quando finisce", "label");
+	await press(page, "Quando finisce");
 	await page.evaluate(
 		(standing) => {
 			window.core.connection("offline");
@@ -313,7 +313,7 @@ test("an answer of one's own is kept, past an option and past leaving the conver
 	await page.type("[data-request] input[name^=other]", "Il 5 marzo");
 	await press(page, "Il 19 marzoconsigliata", "label").catch(() => {});
 	await page.$eval('[data-request] input[type="radio"]', (e) => (e as HTMLElement).click());
-	await page.click('button[aria-label="Indietro"]');
+	await page.goBack();
 	await openTalk(page, "Catalogo di primavera");
 	expect(await page.$eval("[data-request] input[name^=other]", (e) => (e as HTMLInputElement).value)).toBe(
 		"Il 5 marzo",

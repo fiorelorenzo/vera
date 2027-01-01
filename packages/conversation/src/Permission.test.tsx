@@ -52,10 +52,10 @@ test("no order of events lets a yes leave for a call whose whole was not on scre
 			step: "s1",
 			call: "bash",
 			input,
-			for_session: true,
 			reaches: [],
 			lasts: null,
 			cut,
+			why: null,
 		});
 		let current = ask();
 		/* What the person was shown from its start to its end, as it was on the screen. */
@@ -116,8 +116,7 @@ test("no order of events lets a yes leave for a call whose whole was not on scre
 			if (button) fireEvent.click(button);
 		};
 		const things = [
-			() => press("Run the command"),
-			() => press("Allow commands for the whole session"),
+			() => press("Run"),
 			() => press("Show all"),
 			() => {
 				const answers = [

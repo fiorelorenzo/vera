@@ -89,13 +89,13 @@
 	background: var(--surface);
 	padding: var(--space-2) var(--space-3);
 }
-.helpers li > svg {
+.helpers li > [data-state] {
 	flex: none;
 }
 .helpers li[data-state="failed"] small {
 	color: var(--danger);
 }
-.helpers li > span {
+.helpers li > span:not([data-state]) {
 	display: grid;
 	flex: 1;
 	min-width: 0;

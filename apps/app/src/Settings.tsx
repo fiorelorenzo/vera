@@ -1,8 +1,9 @@
 import type { Listing, SpaceId, Standing } from "@vera/client";
-import { Dialog, Field, useWords, words } from "@vera/ui";
+import { Dialog, Field, Icon, type IconName, useWords, words } from "@vera/ui";
 import { useEffect, useRef, useState } from "react";
 import { Devices } from "./Devices";
 import { Models } from "./Models";
+import { Permissions } from "./Permissions";
 import type { SettingsPage } from "./route";
 import look from "./Settings.module.css";
 import { Ways } from "./Ways";
@@ -10,7 +11,7 @@ import { Ways } from "./Ways";
 const all = words({
 	it: {
 		pages: "Pagine delle impostazioni",
-		search: "Cerca nelle impostazioni",
+		search: "Cerca",
 		none: "Nessuna pagina parla di questo.",
 		licences: "Licenze di terze parti",
 		models: "Modelli e account",
@@ -19,10 +20,12 @@ const all = words({
 		devicesMore: "computer telefono scollega esci sessione collega codice",
 		ways: "Accesso",
 		waysMore: "passkey google password email account entrare",
+		permissions: "Permessi",
+		permissionsMore: "auto yolo chiedi autorizzazioni modello comandi",
 	},
 	en: {
 		pages: "Settings pages",
-		search: "Search settings",
+		search: "Search",
 		none: "No page is about this.",
 		licences: "Third-party licences",
 		models: "Models and accounts",
@@ -31,10 +34,24 @@ const all = words({
 		devicesMore: "computer phone sign out session connect code",
 		ways: "Signing in",
 		waysMore: "passkey google password email account",
+		permissions: "Permissions",
+		permissionsMore: "auto yolo ask model commands",
 	},
 });
 
-const PAGES = ["models", "devices", "ways"] as const satisfies readonly SettingsPage[];
+const PAGES = ["models", "devices", "ways", "permissions"] as const satisfies readonly SettingsPage[];
+const ICONS: Record<SettingsPage, IconName> = {
+	models: "key",
+	devices: "laptop",
+	ways: "person",
+	permissions: "shield",
+};
+
+/** The pages of settings, each with its name and the other words it is found by. */
+export function useSettingsPages() {
+	const say = useWords(all);
+	return PAGES.map((id) => ({ id, name: say[id], more: say[`${id}More`], icon: ICONS[id] }));
+}
 
 /** One place for settings: the list of pages beside the page where there is room, one at a time where there is not. */
 export function Settings({
@@ -85,6 +102,7 @@ export function Settings({
 					{found.map((id) => (
 						<li key={id}>
 							<button type="button" aria-current={id === shown ? "page" : undefined} onClick={() => onPage(id)}>
+								<Icon name={ICONS[id]} />
 								{say[id]}
 							</button>
 						</li>
@@ -110,8 +128,10 @@ export function Settings({
 					<Models spaces={list.spaces} team={team} />
 				) : shown === "devices" ? (
 					<Devices list={list} drafts={drafts} standing={standing} />
-				) : (
+				) : shown === "ways" ? (
 					<Ways />
+				) : (
+					<Permissions />
 				)}
 			</section>
 		</div>

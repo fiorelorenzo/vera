@@ -29,7 +29,6 @@ async fn a_turn_says_what_happens_and_what_it_cost() {
         else {
             unreachable!()
         };
-        assert!(permission.for_session, "{permission:?}");
         engine
             .decide(person, conversation, &permission.id, decision)
             .await
@@ -366,7 +365,12 @@ async fn a_helper_has_no_more_than_the_job_that_starts_it() {
                 .all(|t| t == "yield" || tools.contains(&t.as_str())),
             "{offered:?} is more than {tools:?}"
         );
-        assert_eq!(offered.contains("bash"), may, "{offered:?}");
+        // Offered also where every command is asked: the runner refuses a helper's, since nobody answers it.
+        assert_eq!(
+            offered.contains("bash"),
+            tools.contains(&"bash"),
+            "{offered:?}"
+        );
     }
     engine.shutdown().await;
 }

@@ -64,6 +64,12 @@
 			.map((c) => ({
 				waiting: false,
 				behind: false,
+				yours: true,
+				chat: false,
+				origin: null,
+				unseen: null,
+				computer: null,
+				reach: "private",
 				...c,
 				unsent: (state.messages[c.id] ?? []).filter((m) => m.state === "waiting").length,
 			}))
@@ -162,6 +168,14 @@
 
 	const commands = {
 		about: () => ({ version: "0.0.0", protocol: 1 }),
+		permissions: () => ({
+			defaults: state.permissions ?? { mode: "auto", model: null },
+			models: ["anthropic/claude-haiku-5-5", "anthropic/claude-sonnet-5-5"],
+		}),
+		set_permissions: ({ defaults }) => {
+			state.permissions = defaults;
+			save();
+		},
 		limits: () => ({ message: seed.longest ?? 262144, title: 200 }),
 		drafts: () =>
 			Object.entries(state.drafts).map(([conversation, text]) => ({ conversation: conversation || null, text })),
@@ -184,12 +198,39 @@
 				{ change: "from", from: 0, work: state.work[conversation] ?? [] },
 				{ change: "state", state: standing(conversation) },
 			]),
-		start_with: ({ space, title, reach, agent }) => {
+		chat: ({ agent }) => {
+			let there = state.conversations.find((c) => c.chat && c.agent === agent);
+			if (!there) {
+				there = {
+					id: `chat-${agent}`,
+					space: "s1",
+					title: "",
+					chat: true,
+					agent,
+					reach: "private",
+					last: 0,
+					at: Date.now(),
+					waiting: offline(),
+				};
+				state.conversations.push(there);
+				state.messages[there.id] ??= [];
+				listed();
+			}
+			return there.id;
+		},
+		seen: ({ conversation }) => {
+			const found = state.conversations.find((c) => c.id === conversation);
+			if (found) found.unseen = null;
+			listed();
+		},
+		start_with: ({ space, title, reach, agent, origin }) => {
 			const id = commands.start({ space, title, reach });
 			state.conversations.find((c) => c.id === id).agent = agent;
+			state.conversations.find((c) => c.id === id).origin = origin ?? null;
 			listed();
 			return id;
 		},
+		retry: ({ conversation, text }) => commands.say({ conversation, text }),
 		queue: ({ conversation, text, field }) => {
 			const id = commands.say({ conversation, text, field });
 			words(conversation, id, true);
@@ -218,7 +259,8 @@
 		},
 		/* The message is kept and the field it came from is emptied together. */
 		say: ({ conversation, text, field }) => {
-			delete state.drafts[field ?? ""];
+			// No field at all for words that were typed nowhere: `null` is the one that starts a conversation.
+			if (field !== undefined) delete state.drafts[field ?? ""];
 			if (!offline()) state.sent++;
 			state.messages[conversation] ??= [];
 			const messages = state.messages[conversation];

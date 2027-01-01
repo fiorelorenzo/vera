@@ -288,7 +288,6 @@ pub async fn allowing(
                     .unwrap();
             }
             Event::Permission(permission) => {
-                assert!(!permission.for_session, "{permission:?}");
                 engine
                     .decide(person, conversation, &permission.id, Decision::Allow)
                     .await
@@ -863,7 +862,7 @@ async fn without_a_wall_each_command_is_asked_whatever_the_settings_allow() {
         .say(person, conversation, &job, &script(&calls))
         .await
         .unwrap();
-    for decision in [Decision::Deny, Decision::AllowForSession, Decision::Deny] {
+    for decision in [Decision::Deny, Decision::Allow, Decision::Deny] {
         let Event::Permission(permission) = heard
             .until(conversation, "permission", |e| {
                 matches!(e, Event::Permission(_))
@@ -872,7 +871,6 @@ async fn without_a_wall_each_command_is_asked_whatever_the_settings_allow() {
         else {
             unreachable!()
         };
-        assert!(!permission.for_session);
         engine
             .decide(person, conversation, &permission.id, decision)
             .await
@@ -1221,6 +1219,78 @@ async fn what_is_near_is_asked_by_commands_and_tools_alike() {
             );
         }
     }
+    engine.shutdown().await;
+}
+
+/// In yolo what is near is opened with nobody asked, and said; a port of mail still waits for the person.
+#[tokio::test(flavor = "multi_thread")]
+async fn yolo_opens_what_is_near_but_for_mail() {
+    let Some(world) = World::new().await else {
+        return;
+    };
+    let person = world.person();
+    let (engine, mut heard) = world.engine(LONG).await;
+    if !World::walled(&engine) {
+        return;
+    }
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((mut client, _)) = listener.accept().await {
+            let mut buffer = [0; 4096];
+            let _ = client.read(&mut buffer).await;
+            let _ = client
+                .write_all(
+                    b"HTTP/1.1 200 OK\r\ncontent-length: 6\r\nconnection: close\r\n\r\nSERVED",
+                )
+                .await;
+        }
+    });
+    let conversation = ConversationId::new();
+    engine.permit(
+        conversation,
+        vera_runner::Permissions {
+            mode: vera_runner::Mode::Yolo,
+            model: None,
+        },
+    );
+    let looks = crate::permission::Looks::start().await;
+    let mut job = Job {
+        reach: vec![vera_runner::INTERNET.to_owned()],
+        ..world.job(Approval::Never, &["bash"])
+    };
+    job.models = job.models.map(|listing| looks.beside(&listing));
+    let curl = |url: String| {
+        (
+            "bash",
+            json!({ "command": format!("curl -sS -m 20 {url}") }),
+        )
+    };
+    let calls = [
+        curl(format!("http://0.0.0.0:{port}/x")),
+        curl("http://0.0.0.0:25/x".into()),
+    ];
+    engine
+        .say(person, conversation, &job, &script(&calls))
+        .await
+        .unwrap();
+    let Event::Outside(mail) = heard
+        .until(conversation, "the ask", |e| matches!(e, Event::Outside(_)))
+        .await
+    else {
+        unreachable!()
+    };
+    assert_eq!(mail.reaches, ["0.0.0.0:25"]);
+    engine
+        .decide(person, conversation, &mail.id, Decision::Deny)
+        .await
+        .unwrap();
+    heard.settled(conversation).await;
+    assert!(answers_of(&world).contains("SERVED"));
+    let opened = heard.of(conversation).into_iter().any(
+        |event| matches!(event, vera_runner::Event::Judged(j) if j.tool == "network" && !j.asked),
+    );
+    assert!(opened, "what was opened is not said");
     engine.shutdown().await;
 }
 

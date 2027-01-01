@@ -52,6 +52,13 @@ pub enum Note {
     Membership { account: AccountId },
     /// It was closed.
     Session { session: SessionId },
+    /// The mode of a conversation the computer has changed.
+    Mode {
+        computer: ComputerId,
+        conversation: ConversationId,
+    },
+    /// The model this person wants to decide in auto changed.
+    Judge { account: AccountId },
     /// A person asked something of the computer that has the conversation. A nil id: none has it.
     Command {
         computer: ComputerId,
@@ -114,6 +121,13 @@ impl Note {
             },
             "session" => Self::Session {
                 session: SessionId(id()?),
+            },
+            "mode" => Self::Mode {
+                computer: ComputerId(id()?),
+                conversation: ConversationId(id()?),
+            },
+            "judge" => Self::Judge {
+                account: AccountId(id()?),
             },
             "command" => Self::Command {
                 computer: ComputerId(id()?),

@@ -1,5 +1,5 @@
 import type { Agent, Computer, Missing, WorkState } from "@vera/client";
-import { Button, Face, type FaceState, Notice, plural, useFormats, useWords, words } from "@vera/ui";
+import { Face, type FaceState, IconButton, Notice, plural, useFormats, useWords, words } from "@vera/ui";
 import type { ReactNode } from "react";
 import { useLive } from "./context";
 import look from "./Standing.module.css";
@@ -217,13 +217,12 @@ export function Behind() {
 							</small>
 						</span>
 						{live.yours && (
-							<Button
-								aria-label={`${say.stop}: ${one.label}`}
+							<IconButton
+								icon="stop"
+								label={`${say.stop}: ${one.label}`}
 								busy={live.stopping.has(one.id)}
 								onClick={() => live.actions.stopRunning(one.id).catch(() => {})}
-							>
-								{say.stop}
-							</Button>
+							/>
 						)}
 					</li>
 				))}

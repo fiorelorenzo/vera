@@ -50,10 +50,11 @@ type Context = {
 		setStatus(key: string, text: string): void;
 		notify(message: string, type: "warning" | "error"): void;
 		askDialog(questions: Question[], options: { signal?: AbortSignal }): Promise<Answers | undefined>;
+		select(title: string, options: string[]): Promise<string | undefined>;
 	};
 };
 type Message = { role: string; content: unknown };
-type Call = { toolName: string; input: Record<string, unknown> };
+type Call = { toolName: string; toolCallId: string; input: Record<string, unknown> };
 type Result = { toolName: string; toolCallId: string; details?: unknown };
 type Replaced = { content: { type: "text"; text: string }[]; isError: true } | undefined;
 type Decision = { block: true; reason: string } | { input: Record<string, unknown> } | undefined;
@@ -180,8 +181,15 @@ function signal(pid: number, name: "SIGSTOP" | "SIGKILL") {
 	}
 }
 
-/** The question the runner reads as a request for a way outside the job: the agent cannot ask one with this name. */
-const OUTSIDE = "vera:outside";
+/** The question the runner reads as a call it is to decide on: the agent cannot ask one with this name. */
+const GATE = "vera:gate";
+/** Calls of the agent that only steer itself: nothing to decide. A helper's calls are decided one by one. */
+const OWN = ["ask", "todo", "wait", "yield", "resolve", "reject"];
+type Asking = (facts: object) => Promise<boolean>;
+declare global {
+	/** Where the session of the job leaves its way to the runner: helpers have no one to ask. */
+	var veraGate: Asking | undefined;
+}
 
 /** The tools that run programs. */
 const RUNNING = ["bash", "eval", "debug", "browser", "ssh", "github", "computer"];
@@ -202,11 +210,14 @@ function turnedOn(file: string): string[] {
 export default function vera(omp: Host) {
 	const config = JSON.parse(readFileSync(process.env.VERA_SESSION ?? "", "utf8")) as Config;
 	const mark = process.env.VERA_MARK ?? "";
+	/** The tools the person's own settings ask for, in every mode but yolo. */
+	let ruled = new Set<string>();
 
-	// omp gives a helper a terminal and file editing of its own, and every tool of an extension. It also lets a helper
-	// do anything without asking: with the approval of the job back, omp judges each call by its input, and a call
-	// that would ask is refused, because nobody is there to answer a helper.
+	// omp gives a helper a terminal and file editing of its own, and every tool of an extension. It also asks nobody
+	// about them: nobody is there to answer a helper. The runner decides each of its calls instead, see the gate.
 	omp.on("session_start", async (_, ctx) => {
+		const own = cfgToolsApproval.get(findScopedSettings()) as Record<string, unknown>;
+		ruled = new Set(Object.keys(own).filter(tool => own[tool] === "prompt"));
 		// Without a wall each command and each write is asked, whatever the settings of the job or a rule on commands would let pass.
 		if (!config.walled) {
 			const settings = findScopedSettings();
@@ -220,6 +231,10 @@ export default function vera(omp: Host) {
 			);
 		}
 		if (ctx.agent.kind !== "sub") {
+			// `select` is looked up when it is called: the `askDialog` of this context is the one of this moment, before
+			// the runner has asked for it.
+			globalThis.veraGate = async facts =>
+				(await ctx.ui.select(`${GATE}\n${JSON.stringify(facts)}`, ["Allow", "Deny"])) === "Allow";
 			// omp has two ways out when the program that drives it is gone: its input ends, and the session shuts down
 			// (below), or a write of its own fails first, and it leaves through here without ending the session.
 			if (mark) postmortem.register("vera", () => end(mark));
@@ -232,7 +247,13 @@ export default function vera(omp: Host) {
 				ctx.ui.notify(JSON.stringify({ notice: "tools_missing", tools: wanted }), "warning");
 			return;
 		}
-		cfgToolsApprovalMode.override(findScopedSettings(), config.approval);
+		const settings = findScopedSettings();
+		cfgToolsApprovalMode.override(settings, "yolo");
+		const policies = cfgToolsApproval.get(settings) as Record<string, unknown>;
+		cfgToolsApproval.override(
+			settings,
+			Object.fromEntries(Object.entries(policies).filter(([, policy]) => policy !== "prompt")),
+		);
 		await omp.setActiveTools(omp.getActiveTools().filter(n => config.helpers.includes(n)));
 	});
 	// A wall under the rule: where omp says it wrote is compared with what the rule took the call to mean.
@@ -252,7 +273,7 @@ export default function vera(omp: Host) {
 		const sub = ctx.agent.kind !== "main";
 		if (!(sub ? config.helpers : config.tools).includes(event.toolName))
 			return { block: true, reason: "This tool cannot be used here." };
-		if (sub && cfgToolsApprovalMode.get(findScopedSettings()) !== config.approval)
+		if (sub && cfgToolsApprovalMode.get(findScopedSettings()) !== "yolo")
 			return { block: true, reason: "A helper cannot work here." };
 		let why: string | undefined;
 		const understood = understanding();
@@ -262,34 +283,29 @@ export default function vera(omp: Host) {
 			why = `Where this leads could not be checked: ${error}`;
 		}
 		if (why) return { block: true, reason: why };
-		// What omp lets through without asking and no wall holds is asked here: with a wall, a write outside the folder;
-		// without one, anything outside the folder and any address. Writes without a wall omp asks itself.
-		const writes = WRITING.includes(event.toolName);
-		const unasked = writes ? config.walled && config.approval !== "always-ask" : !config.walled;
-		// A write to an address is omp's to ask and the wall's to hold: here writes are of files.
-		const away = [...understood.outside].filter(value => !writes || !addressOf(value));
-		if (event.toolName === "web_search") away.push(JSON.stringify(event.input));
-		if (unasked && away.length) {
-			const refusal = `Outside what this job was given: ${away.join(", ")}. `;
-			// Nobody is there to answer a helper.
-			if (sub) return { block: true, reason: `${refusal}A helper cannot ask for it.` };
-			// Values, not words: the app says them in the person's language.
-			const answers = await ctx.ui.askDialog(
-				[
-					{
-						id: OUTSIDE,
-						question: JSON.stringify({ tool: event.toolName, reaches: away }),
-						options: [{ label: "Allow" }, { label: "Deny" }],
-					},
-				],
-				{},
-			);
-			const chosen = answers?.results?.[0]?.selectedOptions ?? [];
-			if (chosen.length !== 1 || chosen[0] !== "Allow")
-				return { block: true, reason: `${refusal}The person did not allow it.` };
+		const call = event.toolCallId;
+		if (!OWN.includes(event.toolName)) {
+			// What omp lets through without asking and no wall holds, which the runner asks where every call is asked:
+			// with a wall, a write outside the folder; without one, anything outside the folder and any address. Writes
+			// without a wall omp asks itself.
+			const writes = WRITING.includes(event.toolName);
+			const unasked = writes ? config.walled && config.approval !== "always-ask" : !config.walled;
+			// A write to an address is omp's to ask and the wall's to hold: here writes are of files.
+			const away = [...understood.outside].filter(value => !writes || !addressOf(value));
+			if (event.toolName === "web_search") away.push(JSON.stringify(event.input));
+			const allowed = await globalThis.veraGate?.({
+				call,
+				tool: event.toolName,
+				input: event.input,
+				helper: sub,
+				ruled: ruled.has(event.toolName),
+				writes: writes ? [...understood.at] : [],
+				outside: [...understood.outside],
+				away: unasked ? away : [],
+			});
+			if (!allowed) return { block: true, reason: "This call requires approval and was not allowed." };
 		}
-		if (event.toolName === "write" || event.toolName === "edit")
-			written.set((event as { toolCallId: string } & Call).toolCallId, understood);
+		if (event.toolName === "write" || event.toolName === "edit") written.set(call, understood);
 		// What the agent writes to a helper is a message too, where "@" would open a file past the check above.
 		if (event.toolName === "task") return { input: joined(event.input) as Record<string, unknown> };
 		if (event.toolName === "write" && addressOf(String(event.input.path)) === "agent")
@@ -435,8 +451,7 @@ export default function vera(omp: Host) {
 			_update: unknown,
 			ctx: Context,
 		) {
-			const questions = params.questions.map(q => (q.id === OUTSIDE ? { ...q, id: "outside" } : q));
-			const answers = await ctx.ui.askDialog(questions, { signal });
+			const answers = await ctx.ui.askDialog(params.questions, { signal });
 			const said = answers?.results?.map(
 				r => `${r.question}\n${[...r.selectedOptions, ...(r.customInput ? [r.customInput] : [])].join(", ")}`,
 			);

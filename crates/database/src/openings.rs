@@ -1,8 +1,12 @@
 //! Conversations shown to a guest of their space, one by one. There is nothing else a guest sees.
 
-use crate::{Database, Error, Result, conversations::standing, words::Word};
+use crate::{
+    Database, Error, Result,
+    conversations::{append, hold, standing},
+    words::Word,
+};
 use vera_domain::access::Action;
-use vera_protocol::{AccountId, ConversationId, Refusal, Role};
+use vera_protocol::{AccountId, ConversationId, Mode, Refusal, Role, What};
 
 impl Database {
     /// Shows a conversation to one guest. Whoever may write in it decides.
@@ -40,6 +44,26 @@ impl Database {
         .bind(guest.0)
         .execute(&mut *tx)
         .await?;
+        // Yolo does not hold where others read and write unless its author turns it on again, and the conversation
+        // says that it went.
+        hold(&mut tx, conversation).await?;
+        let was =
+            sqlx::query("update conversation set mode = 'auto' where id = $1 and mode = 'yolo'")
+                .bind(conversation.0)
+                .execute(&mut *tx)
+                .await?;
+        if was.rows_affected() == 1 {
+            let said = What::Mode {
+                mode: Mode::Auto,
+                by: me,
+            };
+            let n = append(&mut tx, conversation, &said).await?;
+            sqlx::query("update conversation set mode_changed = $2 where id = $1")
+                .bind(conversation.0)
+                .bind(n)
+                .execute(&mut *tx)
+                .await?;
+        }
         tx.commit().await?;
         Ok(())
     }

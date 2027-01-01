@@ -13,7 +13,7 @@ use vera_domain::conversation::{
 };
 use vera_protocol::{
     AccountId, ActionId, AgentId, Asked, Author, ConversationId, Ending, Event, FromDevice,
-    LONGEST_MESSAGE, LONGEST_TITLE, MessageId, Now, Piece, Reach, Refusal, RequestId, Space,
+    LONGEST_MESSAGE, LONGEST_TITLE, MessageId, Mode, Now, Piece, Reach, Refusal, RequestId, Space,
     SpaceId, SpaceKind, Summary, ToDevice, VERSION, What,
 };
 
@@ -48,6 +48,11 @@ pub(crate) enum Command {
         String,
         Option<ConversationId>,
         bool,
+        oneshot::Sender<Result<MessageId, Error>>,
+    ),
+    Retry(
+        ConversationId,
+        String,
         oneshot::Sender<Result<MessageId, Error>>,
     ),
     Dismiss(Asked, oneshot::Sender<Result<(), Error>>),
@@ -309,6 +314,9 @@ impl Engine {
             Command::Say(conversation, text, field, later, reply) => {
                 drop(reply.send(self.say(conversation, text, field, later)));
             }
+            Command::Retry(conversation, text, reply) => {
+                drop(reply.send(self.leave(conversation, text, None, false)));
+            }
             Command::Dismiss(asked, reply) => drop(reply.send(self.dismiss(asked))),
             Command::Drafts(reply) => drop(reply.send(self.store.drafts())),
             Command::SetDraft(draft, reply) => drop(reply.send(self.set_draft(draft))),
@@ -368,7 +376,7 @@ impl Engine {
         }
         let mut send = (act.send)(act.conversation, ActionId::new());
         // A stop is for the work there is on this screen now.
-        if let FromDevice::Stop { after, .. } = &mut send {
+        if let FromDevice::Stop { after, .. } | FromDevice::SetMode { after, .. } = &mut send {
             *after = self.chats[&act.conversation].held;
         }
         if let FromDevice::Seen { n, .. } = &mut send {
@@ -495,6 +503,8 @@ impl Engine {
             last: 0,
             at,
             agent,
+            // What the server gives it is not known until it has it.
+            mode: Mode::default(),
             chat,
             origin,
             unseen: None,
@@ -537,6 +547,17 @@ impl Engine {
         field: Option<ConversationId>,
         later: bool,
     ) -> Result<MessageId, Error> {
+        self.leave(conversation, text, Some(emptied(field)), later)
+    }
+
+    /// Puts a message in the queue, and empties what it was written in where it was written at all.
+    fn leave(
+        &mut self,
+        conversation: ConversationId,
+        text: String,
+        written: Option<Draft>,
+        later: bool,
+    ) -> Result<MessageId, Error> {
         if text.len() > LONGEST_MESSAGE {
             return Err(Error::TooLong);
         }
@@ -557,7 +578,7 @@ impl Engine {
             },
         };
         // Together, so that a stop in between cannot leave the text both waiting to leave and in its field.
-        self.enqueue(send, Some(emptied(field)))?;
+        self.enqueue(send, written)?;
         Ok(message)
     }
 

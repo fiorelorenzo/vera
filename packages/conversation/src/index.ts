@@ -1,12 +1,15 @@
 export { type Actions, type Live, LiveContext, type Status, StatusContext } from "./context";
+export { Decided } from "./Decided";
 export { safeAddress } from "./Markdown";
 export { GROUP, type Mark, type Marked, Messages } from "./Messages";
+export { MODE_ICONS, ModeLine, ModeMenu } from "./Mode";
 export { NoticeLine, RunsLater, StopLine, TurnLine, Unknown } from "./Notes";
 export { Refused } from "./Refused";
 export { Request } from "./Request";
 export { Behind, ComputerLines, NowLine, Unprotected } from "./Standing";
 export { default as shapes } from "./shapes.json";
 export { asking, FACES, marksOf, onWay, type Standing, standingOf, tasksOf } from "./state";
+export { useStill } from "./still";
 export { Thread } from "./Thread";
 export { sentence, toolWords } from "./tools";
-export { Segment, segments } from "./Work";
+export { named, Segment, segments } from "./Work";

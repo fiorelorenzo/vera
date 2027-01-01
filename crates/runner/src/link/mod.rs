@@ -31,7 +31,7 @@ use tokio_tungstenite::{
 };
 use vera_omp::Event;
 use vera_protocol::{
-    AccountId, ConversationId, Ending, Machine, Missing, Update, VERSION,
+    AccountId, ConversationId, Ending, Machine, Missing, Mode, Permissions, Update, VERSION,
     runner::{FromRunner, Hold, Models, ToRunner},
 };
 
@@ -139,6 +139,8 @@ struct Conversations {
     out: Out,
     person: Option<AccountId>,
     live: HashMap<ConversationId, mpsc::UnboundedSender<In>>,
+    /// The mode of each conversation, as the server last said.
+    modes: HashMap<ConversationId, Permissions>,
     tasks: JoinSet<()>,
 }
 
@@ -175,8 +177,15 @@ impl Conversations {
         self.tell(conversation, In::Accounts(accounts));
     }
 
-    /// What is given is heard with its accounts first: nothing starts without them.
+    /// The engine takes it at once, also in the middle of a turn: what the server sends after it is decided by it.
+    fn permit(&mut self, conversation: ConversationId, permissions: Permissions) {
+        self.engine.permit(conversation, permissions.clone());
+        self.modes.insert(conversation, permissions);
+    }
+
+    /// What is given is heard with its mode and accounts first: nothing starts without them.
     fn held(&mut self, mut hold: Hold) {
+        self.permit(hold.conversation, std::mem::take(&mut hold.permissions));
         if let Some(models) = hold.models.take() {
             self.accounts(hold.conversation, models);
         }
@@ -219,6 +228,11 @@ impl Conversations {
                 }
             }
             ToRunner::Give { hold } => self.held(hold),
+            ToRunner::Permissions {
+                conversation,
+                permissions,
+                ..
+            } => self.permit(conversation, permissions),
             ToRunner::Models {
                 conversation,
                 models,
@@ -248,6 +262,15 @@ impl Conversations {
     }
 
     fn cut(&mut self) {
+        // Nobody can turn yolo off while the server is not heard: auto until it says again.
+        for (conversation, permissions) in &self.modes {
+            if permissions.mode == Mode::Yolo {
+                let mode = Mode::Auto;
+                let model = permissions.model.clone();
+                self.engine
+                    .permit(*conversation, Permissions { mode, model });
+            }
+        }
         for to in self.live.values() {
             let _ = to.send(In::Cut);
         }
@@ -293,6 +316,7 @@ pub async fn run(link: Link, stop: impl Future<Output = ()>) -> Result<(), Faile
         out: out.clone(),
         person: None,
         live: HashMap::new(),
+        modes: HashMap::new(),
         tasks: JoinSet::new(),
     };
     let ended = serve(server, &out, &mut conversations, happened, host, stop).await;

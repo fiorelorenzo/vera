@@ -1,24 +1,20 @@
 import {
 	type Agent,
-	answer,
 	type Computer,
 	type Connection,
 	type ConversationId,
-	decide,
 	dismiss,
-	dismissQuestion,
 	type Limits,
 	type Listed,
 	type Message,
 	openLink,
-	openStep,
 	queue,
-	type RequestId,
 	type Returned,
+	retry,
 	type SpaceId,
 	say as send,
 	sendNow,
-	stopRunning,
+	setMode,
 	stop as stopWork,
 	takeBack,
 	type Work,
@@ -27,14 +23,14 @@ import {
 	watchWork,
 } from "@vera/client";
 import {
-	type Actions,
 	asking,
 	Behind,
 	ComputerLines,
+	Decided,
 	FACES,
-	type Live,
 	LiveContext,
 	type Marked,
+	ModeMenu,
 	marksOf,
 	NowLine,
 	onWay,
@@ -43,12 +39,13 @@ import {
 	StatusContext,
 	standingOf,
 	Thread,
-	tasksOf,
 } from "@vera/conversation";
-import { announce, Button, EmptyState, Notice, Segmented, useWords, words } from "@vera/ui";
+import { announce, Button, EmptyState, IconButton, Notice, useWords, words } from "@vera/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Composer } from "./Composer";
 import type { Drafts } from "./drafts";
+import { Failed } from "./Failed";
+import { NO_STATE, useLive } from "./live";
 import look from "./Talk.module.css";
 
 const all = words({
@@ -68,8 +65,6 @@ const all = words({
 		go: "Vai",
 		notOpened: "Il sistema non ha aperto l'indirizzo.",
 		close: "Chiudi avviso",
-		when: "Quando l'agente legge il messaggio",
-		now: "Adesso",
 		after: "Quando finisce",
 		stop: "Ferma il lavoro",
 		stopLeaving: "Richiesta di fermare in invio…",
@@ -108,8 +103,6 @@ const all = words({
 		go: "Go",
 		notOpened: "The system did not open the address.",
 		close: "Close the notice",
-		when: "When the agent reads the message",
-		now: "Now",
 		after: "When it finishes",
 		stop: "Stop the work",
 		stopLeaving: "Sending the request to stop…",
@@ -133,19 +126,6 @@ const all = words({
 		answered: "It already had an answer.",
 	},
 });
-
-const NO_STATE: WorkState = {
-	pending: [],
-	never_read: [],
-	aside: [],
-	behind: [],
-	now: null,
-	sending: [],
-	refused: [],
-};
-
-/** An agent that is no longer in the team. */
-const NOBODY: Agent["look"] = { colour: "sand", character: "pebble" };
 
 /** Ctrl and the full stop, or Command on a Mac, as the systems stop what runs. */
 const STOP_KEYS = "Control+. Meta+.";
@@ -201,6 +181,7 @@ export function Talk({
 	const [unreadable, setUnreadable] = useState(false);
 	const [sent, setSent] = useState(0);
 	const [notOpened, setNotOpened] = useState(false);
+	const [decided, setDecided] = useState(false);
 
 	useEffect(() => watchConversation(id, setMessages, () => setUnreadable(true)), [id]);
 
@@ -356,39 +337,16 @@ export function Talk({
 	const handlers = useRef({ letGo, sendNow: (message: Message) => act(sendNow(id, message.id)) });
 	handlers.current = { letGo, sendNow: (message) => act(sendNow(id, message.id)) };
 
-	const actions: Actions = useMemo(
-		() => ({
-			decide: (request, decision) => decide(id, request, decision),
-			answer: (request, replies) => answer(id, request, replies),
-			leave: (request) => dismissQuestion(id, request),
-			openStep: (step) => openStep(id, step),
-			stopRunning: (running) => stopRunning(id, running),
-		}),
-		[id],
-	);
-	const tasks = useMemo(() => tasksOf(work), [work]);
-	const live: Live = useMemo(
-		() => ({
-			actions,
-			agent: agent?.name ?? say.agent,
-			look: agent?.look ?? NOBODY,
-			offline,
-			computer: state.now?.computer?.name,
-			sending: going.requests,
-			refused: new Map(
-				state.refused.flatMap(({ send }): [RequestId, string][] =>
-					send.do === "decide" || send.do === "answer" || send.do === "dismiss" ? [[send.request, send.action]] : [],
-				),
-			),
-			yours,
-			openModels: onModels,
-			helpers: state.now?.helpers ?? [],
-			tasks,
-			behind: state.behind,
-			stopping: going.running,
-		}),
-		[actions, agent, say, offline, state, going, tasks, yours, onModels],
-	);
+	const judged = work.some((one) => one.did === "judged");
+	const live = useLive(id, {
+		name: agent?.name ?? say.agent,
+		look: agent?.look,
+		work,
+		state,
+		offline,
+		yours,
+		openModels: onModels,
+	});
 	const standing = standingOf(work, state, working);
 	const waitingSteps = work
 		.flatMap((one) => (one.did === "request" && !one.closed && one.ask.kind === "permission" ? [one.ask.step] : []))
@@ -415,6 +373,16 @@ export function Talk({
 			{catching && <p className={look.quiet}>{fetching}</p>}
 			{/* While it waits for the person the card says so, not what it was doing. */}
 			{!gone && agent && standing === "working" && <NowLine agent={agent} state={FACES[standing]} now={state.now} />}
+			{/* Not while something written here is still to leave: it may already be asking. */}
+			{!gone && yours && listed?.stands === "failed" && !listed.unsent && !returned.length && (
+				<Failed
+					key={work.findLast((one) => one.did === "turn")?.n}
+					conversation={id}
+					agent={agent}
+					work={work}
+					onRetry={(text) => retry(id, text).then(() => setSent((n) => n + 1))}
+				/>
+			)}
 			{returned.map((back) => (
 				<Refused
 					key={back.asked.kind === "message" ? back.asked.message : back.conversation}
@@ -440,6 +408,7 @@ export function Talk({
 							tone="danger"
 							action={{
 								label: say.close,
+								icon: "close",
 								onAct: () => act(dismiss({ kind: "action", conversation: id, action: send.action })),
 							}}
 						>
@@ -451,7 +420,7 @@ export function Talk({
 			{notDone && <Notice tone="warning">{say.notDone}</Notice>}
 			{missed && <p className={look.quiet}>{say.missed}</p>}
 			{lateToTake && (
-				<Notice tone="warning" action={{ label: say.close, onAct: () => setTookBack(new Set()) }}>
+				<Notice tone="warning" action={{ label: say.close, icon: "close", onAct: () => setTookBack(new Set()) }}>
 					{say.read}
 				</Notice>
 			)}
@@ -510,22 +479,11 @@ export function Talk({
 					)}
 					<div className={look.foot}>
 						{notOpened && (
-							<Notice tone="warning" action={{ label: say.close, onAct: () => setNotOpened(false) }}>
+							<Notice tone="warning" action={{ label: say.close, icon: "close", onAct: () => setNotOpened(false) }}>
 								{say.notOpened}
 							</Notice>
 						)}
 						{foot}
-						{stoppable && (
-							<Segmented
-								label={say.when}
-								options={[
-									{ value: "now", label: say.now },
-									{ value: "after", label: say.after },
-								]}
-								value={later}
-								onChange={setLater}
-							/>
-						)}
 						{!gone && (
 							<Composer
 								drafts={drafts}
@@ -533,6 +491,27 @@ export function Talk({
 								limits={limits}
 								placeholder={queued ? say.writeLater : stoppable ? say.writeWorking : say.write}
 								stop={stoppable ? { label: say.stop, shortcut: STOP_KEYS, onStop: stop } : undefined}
+								before={
+									<>
+										{listed && (
+											<ModeMenu
+												mode={listed.mode}
+												onMode={yours ? (mode) => act(setMode(id, mode)) : undefined}
+												unwalled={!!state.now?.computer?.missing}
+												onDecided={judged ? () => setDecided(true) : undefined}
+											/>
+										)}
+										{/* While the agent works, words can wait until it has finished. */}
+										{stoppable && (
+											<IconButton
+												icon="clock"
+												label={say.after}
+												aria-pressed={later === "after"}
+												onClick={() => setLater(later === "after" ? "now" : "after")}
+											/>
+										)}
+									</>
+								}
 								focus={focus}
 								onSend={async (text) => {
 									await (queued ? queue : send)(id, text, id);
@@ -541,6 +520,7 @@ export function Talk({
 							/>
 						)}
 					</div>
+					<Decided open={decided} onClose={() => setDecided(false)} work={work} />
 				</div>
 			</StatusContext>
 		</LiveContext>

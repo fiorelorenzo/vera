@@ -10,7 +10,6 @@ import look from "./Request.module.css";
 const all = words({
 	it: {
 		allow: "Consentito",
-		allow_for_session: "Consentito per la sessione",
 		deny: "Rifiutato",
 		answered: "Risposta inviata",
 		dismissed: "Lasciata senza risposta",
@@ -23,7 +22,6 @@ const all = words({
 	},
 	en: {
 		allow: "Allowed",
-		allow_for_session: "Allowed for the session",
 		deny: "Refused",
 		answered: "Answer sent",
 		dismissed: "Left without an answer",

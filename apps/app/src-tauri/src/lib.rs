@@ -88,6 +88,7 @@ pub fn run() {
             door::unwatch,
             door::start,
             door::say,
+            door::retry,
             door::dismiss,
             door::drafts,
             door::set_draft,
@@ -101,6 +102,8 @@ pub fn run() {
             way::sign_out,
             way::account,
             way::devices,
+            way::permissions,
+            way::set_permissions,
             way::sign_out_device,
             way::sign_out_others,
             way::remove_computer,
@@ -138,6 +141,7 @@ pub fn run() {
             work::answer,
             work::dismiss_question,
             work::stop_running,
+            work::set_mode,
             work::open_step,
         ])
         .run(tauri::generate_context!())

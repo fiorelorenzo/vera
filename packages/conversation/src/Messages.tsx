@@ -1,5 +1,5 @@
 import type { Message, MessageId, Work } from "@vera/client";
-import { Button, Face, type Look, useWords, words } from "@vera/ui";
+import { Face, IconButton, type Look, useWords, words } from "@vera/ui";
 import { Fragment, memo } from "react";
 import { inParts, Markdown } from "./Markdown";
 import look from "./Messages.module.css";
@@ -161,7 +161,7 @@ const Group = memo(
 							/>
 							{after && (
 								// biome-ignore lint/a11y/useSemanticElements: see the list above
-								<div role="listitem" data-after={message.id}>
+								<div role="listitem" className={look.after} data-after={message.id} data-faced={!!face || undefined}>
 									<Segment items={after} />
 								</div>
 							)}
@@ -207,14 +207,14 @@ function Standing({
 			{/* Together, so that one never goes on a line without the other. */}
 			<span>
 				{!leaving && (kind === "queued" || kind === "held") && onSendNow && (
-					<Button kind="quiet" onClick={() => onSendNow(message)}>
-						{kind === "held" ? say.sendHeld : say.sendNow}
-					</Button>
+					<IconButton
+						icon="send"
+						label={kind === "held" ? say.sendHeld : say.sendNow}
+						onClick={() => onSendNow(message)}
+					/>
 				)}
 				{!leaving && (kind === "queued" || kind === "held" || kind === "pending") && onTakeBack && (
-					<Button kind="quiet" onClick={() => onTakeBack(message)}>
-						{say.takeBack}
-					</Button>
+					<IconButton icon="undo" label={say.takeBack} onClick={() => onTakeBack(message)} />
 				)}
 			</span>
 		</span>
@@ -246,9 +246,7 @@ const Row = memo(
 					<span className={look.ending}>
 						{say[how]}
 						{how === "waiting" && onCancel && (
-							<Button kind="quiet" onClick={() => onCancel(message)}>
-								{say.cancel}
-							</Button>
+							<IconButton icon="close" label={say.cancel} onClick={() => onCancel(message)} />
 						)}
 					</span>
 				)}

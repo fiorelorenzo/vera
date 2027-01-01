@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 /// Grows when an older app could no longer understand the server. New kinds of event and of message do not need it: an
 /// app that does not know them reads `Unknown` and goes on.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 /// What a program says of itself.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -275,6 +275,23 @@ pub enum What {
     Behind { running: Vec<Running> },
     /// The person stopped the work.
     Stop { by: AccountId },
+    /// In auto or yolo, one call was let through or asked about, before it ran.
+    Judged {
+        tool: String,
+        /// The command, the path or the input of the call, shortened.
+        input: String,
+        asked: bool,
+        grounds: Grounds,
+        /// How long the look took.
+        #[ts(type = "number")]
+        ms: u64,
+        /// The model that looked, when one did, and what it cost at list prices.
+        model: Option<String>,
+        #[ts(type = "number")]
+        cost_micros: u64,
+    },
+    /// The person changed the mode of the conversation.
+    Mode { mode: Mode, by: AccountId },
     /// A turn of the agent is over: why, and what it cost.
     Turn {
         ending: Ending,
@@ -307,6 +324,7 @@ impl What {
                 | Self::Step { .. }
                 | Self::Stepped { .. }
                 | Self::Helper { .. }
+                | Self::Judged { .. }
                 | Self::Behind { .. }
                 | Self::Turn { .. }
                 | Self::Notice { .. }
@@ -479,6 +497,9 @@ pub struct Summary {
     pub at: i64,
     /// The agent that works in it, when one does.
     pub agent: Option<AgentId>,
+    /// How much its agent does before it asks.
+    #[serde(default)]
+    pub mode: Mode,
     /// The person this is told to started it: its agent works for them, and they alone steer it.
     #[serde(default = "mine")]
     pub yours: bool,
@@ -600,6 +621,16 @@ pub enum FromDevice {
         conversation: ConversationId,
         action: ActionId,
         running: String,
+    },
+    /// Changes the mode of a conversation, from the next call of its agent. Only its author.
+    SetMode {
+        conversation: ConversationId,
+        action: ActionId,
+        mode: Mode,
+        /// The number of the last event the device held when the person chose, as in `Stop`: a mode that lets more by
+        /// is not set over a change of mode they had not seen.
+        #[ts(type = "number")]
+        after: i64,
     },
     /// The whole input and output of a step.
     Open {

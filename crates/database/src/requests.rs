@@ -29,7 +29,7 @@ struct Words {
 
 impl Database {
     /// The conversation held, for something its person asks of the agent. Nothing when they asked it before.
-    async fn acting(
+    pub(crate) async fn acting(
         &self,
         me: AccountId,
         conversation: ConversationId,
@@ -297,16 +297,11 @@ impl Database {
         from: &Where,
         order: Order,
     ) -> Result<()> {
-        let Some((mut tx, talk)) = self.acting(me, conversation, action).await? else {
+        let Some((mut tx, _)) = self.acting(me, conversation, action).await? else {
             return Ok(());
         };
-        // What omp keeps for a session it keeps for the whole tool: in a shared conversation each call is asked.
-        let for_session = Decision::AllowForSession;
-        if talk.shared && matches!(how, How::Decided { decision } if decision == for_session) {
-            return Err(Error::No(Refusal::NotAllowed));
-        }
-        let found: Option<(bool, bool, bool, bool)> = sqlx::query_as(
-            "select question, closed, hash is not null and not opened, once from request
+        let found: Option<(bool, bool, bool)> = sqlx::query_as(
+            "select question, closed, hash is not null and not opened from request
              where id = $1 and conversation_id = $2",
         )
         .bind(request.0)
@@ -320,12 +315,7 @@ impl Database {
             }
             Some((_, true, ..)) => return Err(Error::No(Refusal::Answered)),
             // Nobody says yes to what they could not read.
-            Some((_, _, true, _)) if matches!(how, How::Decided { decision } if decision != Decision::Deny) =>
-            {
-                return Err(Error::No(Refusal::NotAllowed));
-            }
-            // A yes that is for one call is not taken as one for the session.
-            Some((.., true)) if matches!(how, How::Decided { decision } if decision == for_session) =>
+            Some((_, _, true)) if matches!(how, How::Decided { decision } if decision != Decision::Deny) =>
             {
                 return Err(Error::No(Refusal::NotAllowed));
             }

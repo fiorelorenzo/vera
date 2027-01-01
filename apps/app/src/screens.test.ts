@@ -11,6 +11,7 @@ import {
 	ADA,
 	atWork,
 	beside,
+	covered,
 	did,
 	ELIA,
 	frames,
@@ -111,7 +112,7 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 		async go(page) {
 			await openTalk(page, "Lunga");
 			await page.$eval(scroller, (e) => e.scrollBy(0, -600));
-			await page.waitForFunction(() => /Vai alla fine|Go to the end/.test(document.body.innerText));
+			await page.waitForSelector('button[aria-label="Vai alla fine"], button[aria-label="Go to the end"]');
 		},
 	},
 	"too-complex": {
@@ -129,6 +130,9 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 		go: (page) => openTalk(page, "Visita al cantiere"),
 	},
 	"in-use": { seed: { fails: { watch_list: "in_use", watch_connection: "in_use", drafts: "in_use" } } },
+	"today-asking": {
+		seed: { state: atWork([], beside(), { work: { c2: [permission("m4", "r9")] }, standing: { c2: beside() } }) },
+	},
 	"agent-working": {
 		seed: {
 			state: atWork(
@@ -144,6 +148,25 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 					}),
 				],
 				working({ behind: [{ id: "h1", kind: "task", label: "Cerca le foto", since: NOW, wakes: true }] }),
+			),
+		},
+		go: (page) => openTalk(page, "Catalogo di primavera"),
+	},
+	// A job that goes on by itself: the drawing by the field, the bolt in the list, and what it still asks.
+	"job-yolo": {
+		seed: {
+			state: atWork(
+				[
+					did("m2", { did: "mode", mode: "yolo", by: "me" }),
+					permission("m2", "r1", { why: { by: "leaves", kind: "publication" } }),
+				],
+				working(),
+				{
+					conversations: [
+						{ ...talk("c1", "Catalogo di primavera"), agent: "a1", stands: "working", mode: "yolo", yours: true },
+						{ ...talk("c2", "Visita al cantiere", NOW - 90_000_000), agent: "a2", stands: "done", mode: "auto" },
+					],
+				},
 			),
 		},
 		go: (page) => openTalk(page, "Catalogo di primavera"),
@@ -273,6 +296,39 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 		},
 		go: (page) => openTalk(page, "Catalogo di primavera"),
 	},
+	"agent-job-failed": {
+		seed: {
+			state: atWork(
+				[
+					step("m2", "s1", "Legge le pagine", true),
+					step("m2", "s2", "Esegue le prove", false),
+					did("m2", {
+						did: "turn",
+						ending: "failed",
+						error: "Il server di stampa non risponde",
+						model: null,
+						usage: { input: 0, output: 0, cache_read: 0, cache_write: 0, cost_micros: 0 },
+						paid: null,
+					}),
+				],
+				beside(),
+				{ conversations: [{ ...talk("c1", "Catalogo di primavera"), agent: "a1", stands: "failed" }] },
+			),
+		},
+		go: async (page, lang) => {
+			await openTalk(page, "Catalogo di primavera");
+			await has(page, lang === "it" ? "Riprova" : "Try again");
+		},
+	},
+	search: {
+		seed: { state: atWork([]) },
+		go: async (page, lang) => {
+			await press(page, lang === "it" ? "Cerca" : "Search", "header button");
+			await page.waitForSelector("dialog[open] input");
+			await page.type("dialog[open] input", "ca");
+			await has(page, "Catalogo di primavera");
+		},
+	},
 	"agent-trouble": {
 		seed: {
 			state: atWork(
@@ -325,6 +381,14 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 			await settings(page, lang);
 			await press(page, lang === "it" ? "Accesso" : "Signing in", "[data-settings-pages] button");
 			await has(page, "luca@example.com");
+		},
+	},
+	"settings-permissions": {
+		seed: { state: world({ permissions: { mode: "yolo", model: null } }) },
+		async go(page, lang) {
+			await settings(page, lang);
+			await press(page, lang === "it" ? "Permessi" : "Permissions", "[data-settings-pages] button");
+			await has(page, "Yolo");
 		},
 	},
 	"recovery-asked": {
@@ -475,10 +539,17 @@ async function show(name: string, shown: Shown) {
 }
 
 // A screen is loaded once for each language and width, and looked at in every way: loading is what takes the time.
-test.each((["it", "en"] as const).flatMap((lang) => [390, 1280].map((width) => ({ lang, width }))))(
-	"every screen is accessible in both themes, can be hit, and fits larger text, in $lang at $width px",
-	async ({ lang, width }) => {
-		for (const name of Object.keys(SCREENS)) {
+// In two halves: on a slowed processor all of them in one take longer than a test is given.
+test.each(
+	(["it", "en"] as const).flatMap((lang) =>
+		[390, 1280].flatMap((width) => [1, 2].map((half) => ({ lang, width, half }))),
+	),
+)(
+	"every screen is accessible in both themes, can be hit, fits larger text and covers nothing, in $lang at $width px, half $half",
+	async ({ lang, width, half }) => {
+		// Words, faces and controls drawn over each other, gathered so that one run names them all.
+		const over: string[] = [];
+		for (const name of Object.keys(SCREENS).filter((_, at) => at % 2 === half - 1)) {
 			// What a test presses is named in Italian.
 			if (lang === "en" && name === "link-asked") continue;
 			const page = await show(name, { lang, width });
@@ -488,12 +559,32 @@ test.each((["it", "en"] as const).flatMap((lang) => [390, 1280].map((width) => (
 			expect(await page.$eval("html", (e) => e.dataset.theme), name).toBe("dark");
 			expect(await violations(page), `${name}, dark`).toEqual([]);
 			if (width < 600) expect(await tooSmall(page), name).toEqual([]);
-			await page.addStyleTag({ content: ":root { font-size: 150%; }" });
+			const look = async (as: string) => over.push(...(await covered(page)).map((pair) => `${name}${as}: ${pair}`));
+			await look("");
+			const larger = await page.addStyleTag({ content: ":root { font-size: 150%; }" });
 			await frames(page);
 			await settle(page);
 			expect(await misfits(page), `${name}, larger text`).toEqual([]);
+			await look(", larger text");
+			// The wide page made narrower and wider, which spares loading every screen again.
+			if (width > 600) {
+				for (const other of [768, 1440]) {
+					await page.setViewport({ width: other, height: 900 });
+					await frames(page);
+					await settle(page);
+					await look(`, ${other} px, larger text`);
+				}
+				await larger.evaluate((style) => (style as HTMLStyleElement).remove());
+				for (const other of [1440, 768]) {
+					await page.setViewport({ width: other, height: 900 });
+					await frames(page);
+					await settle(page);
+					await look(`, ${other} px`);
+				}
+			}
 			await page.done();
 		}
+		expect(over).toEqual([]);
 	},
 	180_000,
 );
