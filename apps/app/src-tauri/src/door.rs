@@ -8,7 +8,6 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tauri::async_runtime::{JoinHandle, block_on, spawn};
 use tauri::ipc::{Channel, IpcResponse};
 use tauri::{AppHandle, State, Url};
-use tauri_plugin_opener::OpenerExt;
 use vera_device::{Change, Connection, Draft, Gate, Listing, Problem, Settings, Using};
 use vera_protocol::{
     Asked, ConversationId, DeviceKind, LONGEST_MESSAGE, LONGEST_TITLE, MessageId, Reach, SpaceId,
@@ -223,12 +222,7 @@ fn web_or_mail(address: &str) -> Option<Url> {
 #[tauri::command]
 pub fn open_link(app: AppHandle, address: String) -> Result<(), Problem> {
     let url = web_or_mail(&address).ok_or(Problem::Unknown)?;
-    app.opener()
-        .open_url(url.as_str(), None::<&str>)
-        .map_err(|error| {
-            tracing::error!(%error, "the system did not open the address");
-            Problem::Unknown
-        })
+    crate::way::browse(&app, url.as_str()).map_err(|_| Problem::Unknown)
 }
 
 #[tauri::command]

@@ -9,7 +9,7 @@ import { isDefinitiveOAuthFailure, status } from "@oh-my-pi/pi-ai/error";
 import { refreshProviderOAuthToken } from "@oh-my-pi/pi-ai/registry/oauth";
 import { getProviderDefinition } from "@oh-my-pi/pi-ai/registry/registry";
 import type { Api, Model } from "@oh-my-pi/pi-ai/types";
-import { usageSubscriptionPlan } from "@oh-my-pi/pi-ai/usage";
+import { resolveUsedFraction, usageSubscriptionPlan } from "@oh-my-pi/pi-ai/usage";
 import { createModelManager } from "@oh-my-pi/pi-catalog/model-manager";
 import { getBundledModels } from "@oh-my-pi/pi-catalog/models";
 import { PROVIDER_DESCRIPTORS } from "@oh-my-pi/pi-catalog/provider-models/descriptors";
@@ -177,12 +177,11 @@ export async function usageOf(
 	return {
 		plan: usageSubscriptionPlan(mine[0]),
 		limits: mine.flatMap((report) =>
-			report.limits.map(({ label, window, amount }) => ({
-				label,
-				window: window?.label,
-				used:
-					amount.usedFraction ?? (amount.used !== undefined && amount.limit ? amount.used / amount.limit : undefined),
-				resets_at: window?.resetsAt,
+			report.limits.map((limit) => ({
+				label: limit.label,
+				window: limit.window?.label,
+				used: resolveUsedFraction(limit),
+				resets_at: limit.window?.resetsAt,
 			})),
 		),
 	};

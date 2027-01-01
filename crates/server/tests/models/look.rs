@@ -26,7 +26,7 @@ const PATIENCE: Duration = Duration::from_secs(30);
 
 type Given = Arc<Mutex<HashMap<ConversationId, Models>>>;
 
-struct Computer {
+pub(crate) struct Computer {
     /// What it says of its conversations.
     says: mpsc::UnboundedSender<FromRunner>,
     id: ComputerId,
@@ -43,7 +43,7 @@ impl Drop for Computer {
 
 impl Computer {
     /// Its line is kept apart from the test, pinging so that it is not taken for gone.
-    async fn connect(world: &World, id: ComputerId, token: &str) -> Self {
+    pub(crate) async fn connect(world: &World, id: ComputerId, token: &str) -> Self {
         let mut request = format!("ws://{}/runner", world.server.address)
             .into_client_request()
             .unwrap();
@@ -115,7 +115,7 @@ impl Computer {
         self.says.send(said).unwrap();
     }
 
-    fn token(&self, conversation: ConversationId) -> Option<String> {
+    pub(crate) fn token(&self, conversation: ConversationId) -> Option<String> {
         self.given.lock().unwrap().get(&conversation)?.token.clone()
     }
 
@@ -166,7 +166,12 @@ async fn agent(world: &World, person: &Person, space: Option<SpaceId>) -> vera_p
 }
 
 /// A conversation of the person with words waiting, which the computer holds.
-async fn asked(world: &World, person: &Person, space: SpaceId, on: ComputerId) -> ConversationId {
+pub(crate) async fn asked(
+    world: &World,
+    person: &Person,
+    space: SpaceId,
+    on: ComputerId,
+) -> ConversationId {
     let db = &world.t.db;
     let agent = agent(world, person, None).await;
     let conversation = ConversationId::new();
@@ -196,7 +201,11 @@ async fn own(world: &World, person: &Person) -> SpaceId {
         .id
 }
 
-async fn notices(world: &World, person: &Person, conversation: ConversationId) -> Vec<Notice> {
+pub(crate) async fn notices(
+    world: &World,
+    person: &Person,
+    conversation: ConversationId,
+) -> Vec<Notice> {
     let page = world.t.db.read(person.account, conversation, 0).await;
     page.unwrap()
         .events
@@ -381,6 +390,14 @@ async fn a_teams_words_spend_their_authors_plan_only_after_one_yes() {
     assert_eq!(status, 404, "somebody else's team");
     let (status, _) = world.api(&sara.session, "POST", &path, None).await;
     assert_eq!(status, 204);
+    let (_, plans) = world
+        .api(&sara.session, "GET", "/api/models/plans", None)
+        .await;
+    assert_eq!(plans, json!([team.0]));
+    let (_, plans) = world
+        .api(&luca.session, "GET", "/api/models/plans", None)
+        .await;
+    assert_eq!(plans, json!([]), "somebody else's yes");
     computer.new_token(first, None).await;
     // Once for the team, not for each conversation.
     let second = asked(&world, &sara, team, id).await;
@@ -391,6 +408,10 @@ async fn a_teams_words_spend_their_authors_plan_only_after_one_yes() {
     let (status, _) = world.api(&sara.session, "DELETE", &path, None).await;
     assert_eq!(status, 204);
     assert!(!good(&world, &token).await, "withdrawn");
+    let (_, plans) = world
+        .api(&sara.session, "GET", "/api/models/plans", None)
+        .await;
+    assert_eq!(plans, json!([]));
     computer.listen(Duration::from_millis(1500)).await;
     assert_eq!(tokens(&world, id).await, 0);
     assert!(

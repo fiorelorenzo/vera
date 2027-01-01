@@ -11,6 +11,8 @@ import { getBundledModels } from "@oh-my-pi/pi-catalog/models";
 export type Way = {
 	/** The sign-in of omp. */
 	id: string;
+	/** What omp calls it, which tells two ways of one kind apart. */
+	name: string;
 	/**
 	 * What the person does: paste a key; sign in on a page that returns to this device or whose address they paste;
 	 * the same where only pasting works; type a code on a page; or steps the sign-in says one by one.
@@ -131,7 +133,13 @@ function way(policy: CompiledAuthProvider): Way {
 		kind = back && !/^https?:/.test(back) ? "paste" : "browser";
 	} else if (login?.kind === "device-code" || policy.id === "openai-codex-device") kind = "device";
 	else if (login?.kind === "custom") kind = "steps";
-	return { id: policy.id, way: kind, warning: loginRiskWarning(policy.id), setting: SETTINGS[policy.id] };
+	return {
+		id: policy.id,
+		name: policy.name,
+		way: kind,
+		warning: loginRiskWarning(policy.id),
+		setting: SETTINGS[policy.id],
+	};
 }
 
 export function providers(): Provider[] {

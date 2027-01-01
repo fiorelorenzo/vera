@@ -1,4 +1,4 @@
-import type { Notice, Work } from "@vera/client";
+import type { Notice, SpaceId, Work } from "@vera/client";
 import { Icon, plural, useFormats, useWords, words } from "@vera/ui";
 import { useContext } from "react";
 import { LiveContext } from "./context";
@@ -6,6 +6,8 @@ import look from "./Work.module.css";
 
 const all = words({
 	it: {
+		/** Where model accounts are looked after, as the sentences below name it. */
+		models: "Impostazioni, Modelli e account",
 		gaveUp: plural({
 			one: "Il lavoro si è interrotto {n} volta senza nulla di nuovo ed è stato lasciato lì.",
 			other: "Il lavoro si è interrotto {n} volte di fila senza nulla di nuovo ed è stato lasciato lì.",
@@ -66,6 +68,7 @@ const all = words({
 		under: "meno di",
 	},
 	en: {
+		models: "Settings, Models and accounts",
 		gaveUp: plural({
 			one: "The work was cut off {n} time with nothing new and was left there.",
 			other: "The work was cut off {n} times in a row with nothing new and was left there.",
@@ -140,8 +143,31 @@ type Of<D extends Work["did"]> = Extract<Work, { did: D }>;
 export function NoticeLine({ notice }: { notice: Notice }) {
 	const say = useWords(all);
 	const format = useFormats();
+	const live = useContext(LiveContext);
 	// Outside a conversation there is nobody else it could be for.
-	const yours = useContext(LiveContext)?.yours !== false;
+	const yours = live?.yours !== false;
+	/** The sentence, where the place it names is the way there. */
+	const there = (sentence: string, team?: SpaceId) => {
+		const at = sentence.indexOf(say.models);
+		if (!live || at < 0) return sentence;
+		return (
+			<>
+				{sentence.slice(0, at)}
+				{/* It goes somewhere, and back returns: a link, though the app has no address for its places. */}
+				{/* biome-ignore lint/a11y/useValidAnchor: see above */}
+				<a
+					href="#models"
+					onClick={(event) => {
+						event.preventDefault();
+						live.openModels(team);
+					}}
+				>
+					{say.models}
+				</a>
+				{sentence.slice(at + say.models.length)}
+			</>
+		);
+	};
 	/** What happened to an account, and what the person can do about it. */
 	const account = ({ provider, fault, other }: Extract<Notice, { notice: "account" }>) => {
 		const [happened, todo] = ((): [string, string] => {
@@ -164,7 +190,7 @@ export function NoticeLine({ notice }: { notice: Notice }) {
 					return [say.unreachable, say.later];
 			}
 		})();
-		return `${say.account} ${provider} ${happened} ${other ? say.goesOn : todo}`;
+		return there(`${say.account} ${provider} ${happened} ${other ? say.goesOn : todo}`);
 	};
 	const text = (): React.ReactNode => {
 		switch (notice.notice) {
@@ -232,9 +258,9 @@ export function NoticeLine({ notice }: { notice: Notice }) {
 			case "job_stopped":
 				return `${say.jobStopped} ${notice.tool} ${say.wroteElsewhere} ${notice.wrote}`;
 			case "no_account":
-				return yours ? say.noAccount : say.theirAccount;
+				return yours ? there(say.noAccount) : say.theirAccount;
 			case "ask_plan":
-				return yours ? say.askPlan : say.theirAccount;
+				return yours ? there(say.askPlan, notice.space) : say.theirAccount;
 			case "account":
 				return yours ? account(notice) : say.theirAccount;
 			case "unknown":

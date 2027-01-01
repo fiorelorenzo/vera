@@ -294,6 +294,14 @@ describe("with the keyboard alone", () => {
 				),
 			).toBe(true);
 		}
+		// On a button that is only a drawing, its name shows, and the first Escape takes only that away.
+		const close = await named(page, "dialog[open] button", "Close");
+		await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+		await close.focus();
+		await page.waitForSelector("[popover]");
+		await page.keyboard.press("Escape");
+		await page.waitForFunction(() => !document.querySelector("[popover]"));
+		expect(await page.$("dialog[open]")).not.toBeNull();
 		await page.keyboard.press("Escape");
 		await page.waitForFunction(() => !document.querySelector("dialog[open]"));
 		expect(await trigger.evaluate((e) => e === document.activeElement)).toBe(true);
@@ -625,3 +633,72 @@ test("a message that has not left yet says that it is waiting", async () => {
 	expect(await page.$eval('[data-how="waiting"]', (row) => row.textContent)).toContain("Waiting");
 	await page.close();
 }, 30_000);
+
+describe("the name of a button that is only a drawing", () => {
+	/** The popover on show, and where it stands against the button it explains. */
+	const shown = (page: Page) =>
+		page.evaluate(() => {
+			const tips = [...document.querySelectorAll<HTMLElement>("[popover]")];
+			const button = document.activeElement?.getBoundingClientRect() as DOMRect;
+			const bubble = tips[0]?.firstElementChild?.getBoundingClientRect();
+			return {
+				names: tips.map((t) => t.textContent),
+				hidden: tips.map((t) => t.getAttribute("aria-hidden")),
+				over: !!bubble && bubble.bottom > button.top && bubble.top < button.bottom,
+				inside: !!bubble && bubble.left >= 0 && bubble.right <= document.documentElement.clientWidth,
+			};
+		});
+	const first = "[data-tips] button";
+	const tabbed = async (page: Page) => {
+		await page.$eval(first, (e) => e.scrollIntoView({ block: "center" }));
+		await page.focus(first);
+		await page.keyboard.press("Tab");
+		await page.keyboard.down("Shift");
+		await page.keyboard.press("Tab");
+		await page.keyboard.up("Shift");
+	};
+
+	test("shows at once with the keyboard, over nothing it explains, inside the window, until Escape", async () => {
+		const page = await open("it", "light", 390);
+		await tabbed(page);
+		expect(await shown(page)).toEqual({ names: ["Allega"], hidden: ["true"], over: false, inside: true });
+		await page.keyboard.press("Escape");
+		expect((await shown(page)).names).toEqual([]);
+		await page.close();
+	}, 30_000);
+
+	test("shows when the pointer rests, stays while the pointer goes onto it, and there is one at a time", async () => {
+		const page = await open("it", "light");
+		await tabbed(page);
+		const second = (await page.$$(first))[1] as ElementHandle<Element>;
+		await second.hover();
+		await page.waitForFunction(() => document.querySelector("[popover]")?.textContent === "Chiudi");
+		expect((await shown(page)).names).toEqual(["Chiudi"]);
+		const bubble = await page.$("[popover] > span");
+		await bubble?.hover();
+		await sleep(100);
+		expect((await shown(page)).names).toEqual(["Chiudi"]);
+		await page.mouse.move(0, 0);
+		await page.waitForFunction(() => !document.querySelector("[popover]"));
+		await page.close();
+	}, 30_000);
+
+	test("shows on a long press, which then does not act", async () => {
+		const page = await open("it", "light", 390);
+		await page.setViewport({ width: 390, height: 900, hasTouch: true, isMobile: true });
+		const menu = (await named(page, "button[aria-haspopup=menu]", "Altre azioni")) as ElementHandle<Element>;
+		await menu.scrollIntoView();
+		const box = (await menu.boundingBox()) as { x: number; y: number; width: number; height: number };
+		const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+		await page.touchscreen.touchStart(x, y);
+		await sleep(700);
+		await page.touchscreen.touchEnd();
+		await sleep(100);
+		expect(await page.$eval("[popover]", (e) => e.textContent)).toBe("Altre azioni");
+		expect(await menu.evaluate((e) => e.getAttribute("aria-expanded"))).toBe("false");
+		// A tap after it acts.
+		await page.touchscreen.tap(x, y);
+		await page.waitForSelector("[role=menu]");
+		await page.close();
+	}, 30_000);
+});
