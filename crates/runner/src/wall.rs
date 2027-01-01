@@ -910,8 +910,10 @@ impl Ground {
                 let unset = |name: &&str| std::env::var_os(name).is_none();
                 let told = macos::ROOTS.iter().copied().filter(unset);
                 env.extend(told.map(|name| (name, OsString::from(&roots))));
-                if unset(&"PYTHONPATH") {
-                    env.push(("PYTHONPATH", folder.into()));
+                for name in ["PYTHONPATH", "CURL_HOME"] {
+                    if unset(&name) {
+                        env.push((name, folder.into()));
+                    }
                 }
             }
             #[cfg(target_os = "linux")]

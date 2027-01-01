@@ -46,8 +46,8 @@
 //!   cargo and Python where it is, unless the person told them of another, and Apple's Python, which reads no variable,
 //!   by a `sitecustomize` of its own. No keychain is read. Not held: a root an administrator added to the computer is
 //!   not in the file; a root the system trusts only partly is trusted whole; Go programs (`gh`) ask the system and
-//!   fail. Open: Homebrew's curl ends with error 100, before it connects, on a Mac where it cannot read something in
-//!   the home folder.
+//!   fail. A curl built with SSH, as Homebrew's, opens `~/.ssh/known_hosts` before any transfer and ends with error 100
+//!   when it cannot: it is shown an empty one of the runner's through `CURL_HOME`, never the person's.
 //! - **Sign-ins.** No key of a model is inside: the session is given an address of the proxy and a token that ends with
 //!   the process and asks a model, nothing else of the service. The key goes where a provider takes it, a header or
 //!   `key=`, and is taken out of what comes back.

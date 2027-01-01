@@ -97,7 +97,11 @@ pub(crate) async fn certificates(folder: &Path) -> io::Result<()> {
     let new = folder.join("roots.new");
     tokio::fs::write(&new, roots).await?;
     tokio::fs::rename(new, folder.join(ROOTS_FILE)).await?;
-    tokio::fs::write(folder.join("sitecustomize.py"), SITE).await
+    tokio::fs::write(folder.join("sitecustomize.py"), SITE).await?;
+    // A curl built with SSH, as Homebrew's, ends with error 100 before any transfer when it cannot open this file of the
+    // home folder; it looks for it under `CURL_HOME` first.
+    tokio::fs::create_dir_all(folder.join(".ssh")).await?;
+    tokio::fs::write(folder.join(".ssh/known_hosts"), "").await
 }
 
 const FILES: &[&str] = &[

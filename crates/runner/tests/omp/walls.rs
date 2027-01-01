@@ -1410,8 +1410,6 @@ async fn programs_check_certificates_behind_the_wall_as_outside_it() {
     let lost: Vec<_> = outside
         .lines()
         .filter_map(|line| line.strip_suffix(" ok"))
-        // Open: Homebrew's curl ends with error 100 behind the wall, see the crate's table.
-        .filter(|tried| !tried.ends_with("/opt/curl/bin/curl"))
         .filter(|tried| {
             let failed = format!("{tried} failed:");
             inside.lines().any(|l| l.starts_with(&failed))
