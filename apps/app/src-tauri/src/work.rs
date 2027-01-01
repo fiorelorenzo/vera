@@ -42,8 +42,9 @@ pub async fn queue(
     door: State<'_, Door>,
     conversation: ConversationId,
     text: String,
+    field: Option<ConversationId>,
 ) -> Result<MessageId, Problem> {
-    let queued = door.device()?.queue(conversation, text).await;
+    let queued = door.device()?.queue(conversation, text, field).await;
     queued.map_err(|error| Problem::from(&error))
 }
 

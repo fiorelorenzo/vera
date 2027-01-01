@@ -90,7 +90,8 @@ export const startWith = (space: SpaceId, title: string, reach: Reach, agent: Ag
 	invoke<ConversationId>("start_with", { space, title, reach, agent });
 
 /** Writes a message that waits until the agent's work in hand is done. `say` instead corrects the work at once. */
-export const queue = (conversation: ConversationId, text: string) => invoke<MessageId>("queue", { conversation, text });
+export const queue = (conversation: ConversationId, text: string, field: ConversationId | null) =>
+	invoke<MessageId>("queue", { conversation, text, field });
 
 /** Lets a queued message enter the work now. */
 export const sendNow = (conversation: ConversationId, message: MessageId) =>

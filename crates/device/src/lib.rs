@@ -32,7 +32,7 @@ use store::Store;
 pub use link::{Dialing, Network, Stream, Tcp};
 pub use store::Key;
 pub use view::{
-    Change, Connection, Detail, Listed, Listing, Problem, RefusedAction, Returned, Team,
+    Change, Connection, Detail, Draft, Listed, Listing, Problem, RefusedAction, Returned, Team,
     WorkChange, WorkState,
 };
 
@@ -181,13 +181,30 @@ impl Device {
     }
 
     /// Writes a message. When this returns it is in the copy and will leave, in the order it was written. To an agent
-    /// at work it corrects the work at once.
+    /// at work it corrects the work at once. The draft of the field it was written in is gone with it: `field` is `None`
+    /// for the one that starts a conversation.
     pub async fn say(
         &self,
         conversation: ConversationId,
         text: String,
+        field: Option<ConversationId>,
     ) -> Result<MessageId, Error> {
-        self.ask(|reply| Command::Say(conversation, text, false, reply))
+        self.ask(|reply| Command::Say(conversation, text, field, false, reply))
+            .await
+    }
+
+    /// Everything that was begun and not sent.
+    pub async fn drafts(&self) -> Result<Vec<Draft>, Error> {
+        self.ask(Command::Drafts).await
+    }
+
+    /// Keeps what is in the field of a conversation, or of the one that starts a new one. An empty text forgets it.
+    pub async fn set_draft(
+        &self,
+        conversation: Option<ConversationId>,
+        text: String,
+    ) -> Result<(), Error> {
+        self.ask(|reply| Command::SetDraft(Draft { conversation, text }, reply))
             .await
     }
 
@@ -196,8 +213,9 @@ impl Device {
         &self,
         conversation: ConversationId,
         text: String,
+        field: Option<ConversationId>,
     ) -> Result<MessageId, Error> {
-        self.ask(|reply| Command::Say(conversation, text, true, reply))
+        self.ask(|reply| Command::Say(conversation, text, field, true, reply))
             .await
     }
 

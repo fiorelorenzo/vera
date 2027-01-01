@@ -20,10 +20,16 @@ export function Row({
 	current,
 	onOpen,
 	children,
+	id,
+	meta,
 }: {
 	leading?: ReactNode;
 	title: string;
 	detail?: string;
+	/** Of the row, so that a screen can find it again, to give it the focus. */
+	id?: string;
+	/** A short fact beside the title, like when. Part of what opens the row. */
+	meta?: string;
 	/** `waiting` for the person, or `stopped` and saying why. */
 	tone?: "waiting" | "stopped";
 	/** Beside the row and not inside what opens it, so it can be a button of its own. */
@@ -39,7 +45,10 @@ export function Row({
 		<>
 			{leading}
 			<span className={look.text}>
-				<span className={look.title}>{title}</span>
+				<span className={look.head}>
+					<span className={look.title}>{title}</span>
+					{meta && <span className={look.meta}>{meta}</span>}
+				</span>
 				{detail && (
 					<span className={look.detail} data-tone={tone}>
 						{detail}
@@ -50,7 +59,7 @@ export function Row({
 		</>
 	);
 	return (
-		<li className={look.row} data-current={current || undefined}>
+		<li id={id} className={look.row} data-current={current || undefined}>
 			{onOpen ? (
 				<button type="button" className={look.main} aria-current={current || undefined} onClick={onOpen}>
 					{inside}

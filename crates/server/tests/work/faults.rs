@@ -218,9 +218,9 @@ async fn run(lasts: Duration) {
                 let app = &screens[who].app;
                 let message = if queued {
                     done.queued += 1;
-                    app.queue(talk, text.clone()).await
+                    app.queue(talk, text.clone(), None).await
                 } else {
-                    app.say(talk, text.clone()).await
+                    app.say(talk, text.clone(), None).await
                 };
                 done.messages += 1;
                 sent.push(Sent {

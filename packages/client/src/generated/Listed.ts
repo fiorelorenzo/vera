@@ -8,7 +8,15 @@ export type Listed = {
 /**
  * Started here and not on the server yet.
  */
-waiting: boolean, id: ConversationId, space: SpaceId, title: string, reach: Reach, 
+waiting: boolean, 
+/**
+ * How many messages written here have not reached the server yet.
+ */
+unsent: number, 
+/**
+ * The server has more of it than the copy: it is being caught up, or will be.
+ */
+behind: boolean, id: ConversationId, space: SpaceId, title: string, reach: Reach, 
 /**
  * The number of its last event, 0 when it is empty. A device that holds fewer asks for the rest.
  */
