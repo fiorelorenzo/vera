@@ -3,7 +3,11 @@
 
 use crate::Job;
 use serde::{Deserialize, Serialize};
-use std::{collections::VecDeque, io, path::Path};
+use std::{
+    collections::{BTreeSet, VecDeque},
+    io,
+    path::Path,
+};
 use uuid::Uuid;
 use vera_omp::{Note, Saved};
 
@@ -26,6 +30,9 @@ pub(crate) struct Journal {
     /// How many calls had ended when the work was last taken up: more now, and it went on since.
     #[serde(default)]
     pub ended: usize,
+    /// The calls found cut when the work was taken up, whose end omp writes by itself.
+    #[serde(default)]
+    pub cut: BTreeSet<String>,
     /// The runner was stopped in good order: taking the work up again is not a try.
     #[serde(default)]
     pub stopped: bool,
@@ -59,6 +66,7 @@ impl Journal {
             helpers: Vec::new(),
             lost: 0,
             ended: 0,
+            cut: BTreeSet::new(),
             stopped: false,
             given: VecDeque::new(),
             waiting: false,

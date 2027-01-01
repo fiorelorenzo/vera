@@ -25,6 +25,11 @@ fn long(file: &str) -> String {
     bash(&format!("echo start >> {file}; sleep 120"))
 }
 
+/// The same command again and again: with [`Model::again`], what the agent calls after each cut.
+fn again_and_again(file: &str) -> String {
+    vec![long(file); 10].join("\n")
+}
+
 struct Story {
     t: Fresh,
     server: Server,
@@ -86,6 +91,17 @@ impl Story {
         .await;
     }
 
+    /// Waits until the computer has confirmed every order, the ones of these messages among them.
+    async fn taken(&self, talk: ConversationId, messages: &[MessageId]) {
+        self.desk
+            .until(talk, "the server has them", |shown| {
+                let there = |m: &MessageId| shown.state.pending.iter().any(|p| p.message == *m);
+                messages.iter().all(there)
+            })
+            .await;
+        until_done(&mut self.t.place.connect().await.unwrap()).await;
+    }
+
     async fn events(&self, talk: ConversationId) -> Vec<What> {
         events(&self.t, self.luca, talk).await
     }
@@ -143,7 +159,11 @@ async fn after_three_tries_with_nothing_new_the_work_ends_and_says_why() {
     let Some(mut s) = story().await else { return };
     s.model.again();
     let talk = s.desk.start(s.agent).await;
-    s.desk.app.say(talk, long("b.txt")).await.unwrap();
+    s.desk
+        .app
+        .say(talk, again_and_again("b.txt"))
+        .await
+        .unwrap();
     // The first run and three more tries, each cut before anything came of it.
     for times in 1..=4 {
         s.allow(talk).await;
@@ -172,7 +192,11 @@ async fn ordinary_restarts_never_make_the_runner_give_up() {
     let Some(mut s) = story().await else { return };
     s.model.again();
     let talk = s.desk.start(s.agent).await;
-    s.desk.app.say(talk, long("c.txt")).await.unwrap();
+    s.desk
+        .app
+        .say(talk, again_and_again("c.txt"))
+        .await
+        .unwrap();
     for times in 1..=6 {
         s.allow(talk).await;
         s.started("c.txt", times).await;
@@ -196,8 +220,7 @@ async fn a_deleted_data_folder_leaves_nothing_waiting() {
         .until(talk, "a permission", |shown| !shown.waiting().is_empty())
         .await;
     let later = s.desk.app.queue(talk, "@@say dopo".into()).await.unwrap();
-    let mut admin = s.t.place.connect().await.unwrap();
-    until_done(&mut admin).await;
+    s.taken(talk, &[later]).await;
     s.computer.kill();
     std::fs::remove_dir_all(&s.computer.data.0).unwrap();
     std::fs::create_dir_all(&s.computer.data.0).unwrap();
@@ -366,8 +389,10 @@ async fn stop_keeps_what_waited_until_its_author_sends_it() {
     let Some(mut s) = story().await else { return };
     let talk = s.desk.start(s.agent).await;
     s.desk.app.say(talk, long("h.txt")).await.unwrap();
-    s.allow(talk).await;
-    s.started("h.txt", 1).await;
+    // While it waits for a yes, the agent reads nothing new.
+    s.desk
+        .until(talk, "a permission", |shown| !shown.waiting().is_empty())
+        .await;
     let queued = s.desk.app.queue(talk, "@@say dopo".into()).await.unwrap();
     let correction = s.desk.app.say(talk, "@@say correggo".into()).await.unwrap();
     let held = |shown: &Shown, message| {
@@ -377,8 +402,7 @@ async fn stop_keeps_what_waited_until_its_author_sends_it() {
             .iter()
             .any(|p| p.message == message && p.held)
     };
-    let mut admin = s.t.place.connect().await.unwrap();
-    until_done(&mut admin).await;
+    s.taken(talk, &[queued, correction]).await;
     s.desk.app.stop(talk).await.unwrap();
     s.desk
         .until(talk, "both held", |shown| {

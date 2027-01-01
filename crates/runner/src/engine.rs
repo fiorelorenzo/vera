@@ -5,7 +5,7 @@
 use crate::journal::Journal;
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     fs::File,
     future::Future,
     io,
@@ -949,11 +949,22 @@ impl Engine {
         live: &mut Option<Live>,
     ) -> Result<(), Error> {
         let saved = conversation.saved()?;
-        let ended = saved
-            .history
-            .iter()
-            .filter(|written| matches!(written, Written::Result { .. }))
-            .count();
+        // A call that was cut gets a result from omp when it opens again, saying so: that is nothing new.
+        let cut = locked(&conversation.journal).cut.clone();
+        let mut open = HashSet::new();
+        let mut ended = 0;
+        for written in &saved.history {
+            match written {
+                Written::Call { id, .. } => {
+                    open.insert(id);
+                }
+                Written::Result { id, .. } => {
+                    open.remove(id);
+                    ended += usize::from(!cut.contains(id));
+                }
+                Written::Said(_) => {}
+            }
+        }
         self.record(conversation, |j| {
             j.held(&saved);
             // What the lost process had taken in and not saved, it has lost.
@@ -963,6 +974,7 @@ impl Engine {
                 j.lost = 0;
             }
             j.ended = ended;
+            j.cut.extend(open.into_iter().cloned());
         })?;
         let journal = locked(&conversation.journal).clone();
         if journal.lost >= TRIES && !journal.stopped {
