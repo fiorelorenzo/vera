@@ -85,9 +85,22 @@ export function watchWork(
 	return watch("watch_work", { conversation }, apply, failed);
 }
 
-/** Starts a conversation in which an agent works. */
-export const startWith = (space: SpaceId, title: string, reach: Reach, agent: AgentId) =>
-	invoke<ConversationId>("start_with", { space, title, reach, agent });
+/** Starts a job, a conversation in which an agent works. `origin` is the conversation it is started from, if one is. */
+export const startWith = (space: SpaceId, title: string, reach: Reach, agent: AgentId, origin?: ConversationId) =>
+	invoke<ConversationId>("start_with", { space, title, reach, agent, origin });
+
+/**
+ * The person's chat with an agent: the one there is, or one started now. Every device of theirs starts the same one,
+ * also without a line.
+ */
+export const chat = (agent: AgentId) => invoke<ConversationId>("chat", { agent });
+
+/**
+ * The person was shown the conversation: what ended in it is no longer `unseen`, on any of their devices. While the end
+ * is not on this device yet nothing happens, so it is called for as long as the conversation on screen is `unseen`,
+ * also after it catches up (`behind`).
+ */
+export const seen = (conversation: ConversationId) => invoke<void>("seen", { conversation });
 
 /** Writes a message that waits until the agent's work in hand is done. `say` instead corrects the work at once. */
 export const queue = (conversation: ConversationId, text: string, field: ConversationId | null) =>

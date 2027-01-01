@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used)]
 
 mod accounts;
+mod chat;
 mod conversations;
 mod fresh;
 mod people;

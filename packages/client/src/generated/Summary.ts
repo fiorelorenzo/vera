@@ -3,6 +3,7 @@ import type { AgentId } from "./AgentId";
 import type { ConversationId } from "./ConversationId";
 import type { Reach } from "./Reach";
 import type { SpaceId } from "./SpaceId";
+import type { Unseen } from "./Unseen";
 
 /**
  * A conversation as it appears in a list.
@@ -19,4 +20,16 @@ at: number,
 /**
  * The agent that works in it, when one does.
  */
-agent: AgentId | null, };
+agent: AgentId | null, 
+/**
+ * It is the continuous chat of its author with its agent, of which there is one. The others are jobs.
+ */
+chat: boolean, 
+/**
+ * The conversation it was started from, told only to who reads that one too.
+ */
+origin: ConversationId | null, 
+/**
+ * Work that ended in it and that no device of this person has shown yet.
+ */
+unseen: Unseen | null, };

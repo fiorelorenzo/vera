@@ -4,8 +4,8 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use vera_domain::conversation::{Did, Message, Pending, State, Work};
 use vera_protocol::{
-    AccountId, Agent, Ask, Asked, Computer, ConversationId, FromDevice, MessageId, Now, Refusal,
-    Running, Space, Summary,
+    AccountId, Agent, Ask, Asked, Computer, ComputerId, ConversationId, FromDevice, MessageId, Now,
+    Refusal, Running, Space, Summary,
 };
 
 use crate::Error;
@@ -53,6 +53,19 @@ pub struct Listed {
     pub unsent: u32,
     /// The server has more of it than the copy: it is being caught up, or will be.
     pub behind: bool,
+    /// The computer it was given to, as the server last said on this line.
+    pub computer: Option<ListedComputer>,
+    /// Its agent is at work in it now.
+    pub working: bool,
+}
+
+/// As much of a computer as a list shows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct ListedComputer {
+    pub id: ComputerId,
+    pub name: String,
+    pub on: bool,
 }
 
 /// What the person had begun to write and not sent. It stays on the device.

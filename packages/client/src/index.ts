@@ -23,6 +23,7 @@ export type { ConversationId } from "./generated/ConversationId";
 export type { Draft } from "./generated/Draft";
 export type { Ending } from "./generated/Ending";
 export type { Listed } from "./generated/Listed";
+export type { ListedComputer } from "./generated/ListedComputer";
 export type { Listing } from "./generated/Listing";
 export type { Message } from "./generated/Message";
 export type { MessageId } from "./generated/MessageId";
@@ -36,6 +37,7 @@ export type { SpaceId } from "./generated/SpaceId";
 export type { SpaceKind } from "./generated/SpaceKind";
 export type { State } from "./generated/State";
 export type { Summary } from "./generated/Summary";
+export type { Unseen } from "./generated/Unseen";
 
 export const about = () => invoke<About>("about");
 

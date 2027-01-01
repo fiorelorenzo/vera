@@ -92,6 +92,8 @@ async fn starting_too_much_is_put_off() {
                 title: "Ancora".into(),
                 reach: Reach::Private,
                 agent: None,
+                chat: false,
+                origin: None,
             })
             .await;
     }

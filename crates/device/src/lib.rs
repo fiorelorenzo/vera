@@ -28,7 +28,7 @@ use vera_protocol::{
     SpaceId,
 };
 
-use engine::{Act, Command, Engine};
+use engine::{Act, Command, Engine, New};
 use link::Server;
 use store::Store;
 
@@ -38,8 +38,8 @@ pub use link::{Dialing, Network, Stream, Tcp};
 pub use standing::{Standing, Todo, Unfinished};
 pub use store::Key;
 pub use view::{
-    Change, Connection, Detail, Draft, Listed, Listing, Problem, RefusedAction, Returned, Team,
-    WorkChange, WorkState,
+    Change, Connection, Detail, Draft, Listed, ListedComputer, Listing, Problem, RefusedAction,
+    Returned, Team, WorkChange, WorkState,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -170,8 +170,14 @@ impl Device {
         title: String,
         reach: Reach,
     ) -> Result<ConversationId, Error> {
-        self.ask(|reply| Command::Start(space, title, reach, None, reply))
-            .await
+        let new = New {
+            space,
+            title,
+            reach,
+            agent: None,
+            origin: None,
+        };
+        self.ask(|reply| Command::Start(new, reply)).await
     }
 
     /// Starts a conversation in which an agent works.
@@ -182,8 +188,52 @@ impl Device {
         reach: Reach,
         agent: AgentId,
     ) -> Result<ConversationId, Error> {
-        self.ask(|reply| Command::Start(space, title, reach, Some(agent), reply))
-            .await
+        let new = New {
+            space,
+            title,
+            reach,
+            agent: Some(agent),
+            origin: None,
+        };
+        self.ask(|reply| Command::Start(new, reply)).await
+    }
+
+    /// Starts a job from another conversation, which it says it comes from to whoever reads both.
+    pub async fn start_from(
+        &self,
+        origin: ConversationId,
+        space: SpaceId,
+        title: String,
+        reach: Reach,
+        agent: AgentId,
+    ) -> Result<ConversationId, Error> {
+        let new = New {
+            space,
+            title,
+            reach,
+            agent: Some(agent),
+            origin: Some(origin),
+        };
+        self.ask(|reply| Command::Start(new, reply)).await
+    }
+
+    /// The person's chat with an agent: the one there is, or one started now, which is in the list at once. Every
+    /// device of theirs starts the same one, also without a line. `Unknown` for an agent this device was not told of.
+    pub async fn chat(&self, agent: AgentId) -> Result<ConversationId, Error> {
+        self.ask(|reply| Command::Chat(agent, reply)).await
+    }
+
+    /// The person was shown the conversation as this device has it: work that ended in it is news no longer, on any
+    /// device of theirs. Nothing happens while its end is not here yet, so it is called again as the conversation
+    /// changes.
+    pub async fn seen(&self, conversation: ConversationId) -> Result<(), Error> {
+        // The engine puts in the last event it holds.
+        self.act(conversation, |conversation, action| FromDevice::Seen {
+            conversation,
+            action,
+            n: 0,
+        })
+        .await
     }
 
     /// Writes a message. When this returns it is in the copy and will leave, in the order it was written. To an agent

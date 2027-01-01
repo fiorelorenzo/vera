@@ -2,10 +2,14 @@
 
 use crate::{Database, Error, Result, may, words::Word};
 use sqlx::{PgConnection, types::Uuid};
-use vera_domain::access::{self, Action, Limit, Who};
+use vera_domain::{
+    access::{self, Action, Limit, Who},
+    conversation::{chat_id, is_chat_id},
+};
 use vera_protocol::{
     AccountId, ActionId, AgentId, Author, ConversationId, Ending, Event, LONGEST_MESSAGE,
-    LONGEST_TITLE, MessageId, Piece, Reach, Refusal, Role, SpaceId, Summary, What, runner::Order,
+    LONGEST_TITLE, MessageId, Piece, Reach, Refusal, Role, SpaceId, Summary, Unseen, What,
+    runner::Order,
 };
 
 /// One page of a conversation holds this many events at most, and stops after this much text.
@@ -358,6 +362,26 @@ fn unknown(n: i64) -> Error {
     Error::Database(sqlx::Error::Decode(unknown.into()))
 }
 
+/// What a conversation is started with, besides its title and who sees it. An agent alone is a job.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct StartWith {
+    /// The agent that works in it.
+    pub agent: Option<AgentId>,
+    /// It is the person's chat with that agent, whose id is [`chat_id`].
+    pub chat: bool,
+    /// The conversation it is started from. Kept when the person reads that one.
+    pub origin: Option<ConversationId>,
+}
+
+impl From<Option<AgentId>> for StartWith {
+    fn from(agent: Option<AgentId>) -> Self {
+        Self {
+            agent,
+            ..Self::default()
+        }
+    }
+}
+
 #[derive(sqlx::FromRow)]
 struct SummaryRow {
     id: Uuid,
@@ -370,21 +394,52 @@ struct SummaryRow {
     opened: bool,
     role: String,
     agent_id: Option<Uuid>,
+    chat: bool,
+    /// How work ended here, when no device of the person has shown it.
+    ending: Option<String>,
+    ended: i64,
+    origin: Option<Uuid>,
+    origin_reach: Option<String>,
+    origin_author: Option<bool>,
+    origin_opened: Option<bool>,
+    origin_role: Option<String>,
+}
+
+/// Whether a person who stands so to a conversation reads it.
+fn reads(role: &str, author: bool, opened: bool, reach: Reach) -> Result<bool> {
+    let who = Who {
+        role: Some(Role::read(role)?),
+        author,
+        opened,
+        agent: None,
+    };
+    Ok(may(who, reach, Action::Read))
 }
 
 impl SummaryRow {
     /// The summary, when the person may see it.
     fn summary(self) -> Result<Option<Summary>> {
         let reach = Reach::read(&self.reach)?;
-        let who = Who {
-            role: Some(Role::read(&self.role)?),
-            author: self.author,
-            opened: self.opened,
-            agent: None,
-        };
-        if !may(who, reach, Action::Read) {
+        if !reads(&self.role, self.author, self.opened, reach)? {
             return Ok(None);
         }
+        let origin = match (self.origin, self.origin_reach, self.origin_role) {
+            (Some(origin), Some(reach), Some(role)) => reads(
+                &role,
+                self.origin_author == Some(true),
+                self.origin_opened == Some(true),
+                Reach::read(&reach)?,
+            )?
+            .then_some(ConversationId(origin)),
+            _ => None,
+        };
+        let unseen = match self.ending {
+            Some(ending) => Some(Unseen {
+                ending: Ending::read(&ending)?,
+                n: self.ended,
+            }),
+            None => None,
+        };
         Ok(Some(Summary {
             id: ConversationId(self.id),
             space: SpaceId(self.space_id),
@@ -393,6 +448,9 @@ impl SummaryRow {
             last: self.last,
             at: self.at_ms,
             agent: self.agent_id.map(AgentId),
+            chat: self.chat,
+            origin,
+            unseen,
         }))
     }
 }
@@ -402,8 +460,20 @@ macro_rules! summaries {
         concat!(
             "select c.id, c.space_id, c.title, c.reach, c.last, (extract(epoch from c.at) * 1000)::bigint as at_ms,
                  coalesce(c.author_id = me(), false) as author,
-                 case when m.role = 'guest' then opened_to_me(c.id) else false end as opened, m.role, c.agent_id
-             from conversation c join membership m on m.space_id = c.space_id and m.account_id = me() ",
+                 case when m.role = 'guest' then opened_to_me(c.id) else false end as opened, m.role, c.agent_id,
+                 c.chat and c.agent_id is not null as chat,
+                 case when c.ended > coalesce(seen.n, 0) then c.ending end as ending, c.ended,
+                 o.id as origin, o.reach as origin_reach, o.author as origin_author, o.opened as origin_opened,
+                 o.role as origin_role
+             from conversation c join membership m on m.space_id = c.space_id and m.account_id = me()
+             left join seen on seen.conversation_id = c.id and seen.account_id = me()
+             left join lateral (
+                 select s.id, s.reach, coalesce(s.author_id = me(), false) as author, sm.role,
+                     case when sm.role = 'guest' then opened_to_me(s.id) else false end as opened
+                 from origin f join conversation s on s.id = f.from_id
+                     join membership sm on sm.space_id = s.space_id and sm.account_id = me()
+                 where f.conversation_id = c.id
+             ) o on true ",
             $rest
         )
     };
@@ -423,7 +493,8 @@ impl Database {
             .await
     }
 
-    /// Starts a conversation in which `agent` works: the person's own, or one of the space.
+    /// Starts a conversation in which an agent works: the person's own, or one of the space. A job, or the chat of the
+    /// person with it, which two devices may both start: there is one.
     pub async fn start_with(
         &self,
         me: AccountId,
@@ -431,12 +502,30 @@ impl Database {
         space: SpaceId,
         title: &str,
         reach: Reach,
-        agent: Option<AgentId>,
+        with: impl Into<StartWith>,
     ) -> Result<()> {
+        let StartWith {
+            agent,
+            chat,
+            origin,
+        } = with.into();
         if title.chars().count() > LONGEST_TITLE {
             return Err(Error::No(Refusal::TooLong));
         }
         fits(title)?;
+        let formed = match chat {
+            true => {
+                reach == Reach::Private
+                    && agent.is_some_and(|agent| conversation == chat_id(me, agent))
+            }
+            // Or somebody could start a conversation with the id of another's chat.
+            false => !is_chat_id(conversation),
+        };
+        if !formed {
+            return Err(Error::No(Refusal::NotAllowed));
+        }
+        // A chat goes by the name of its agent.
+        let title = if chat { "" } else { title };
         let mut tx = self.seen_by(me).await?;
         // The first answer again, whatever changed since.
         if started(&mut tx, conversation, space).await? {
@@ -462,11 +551,15 @@ impl Database {
             return Err(Error::No(why));
         }
         if let Some(agent) = agent {
+            // A chat is in the agent's space, or in the person's own when the agent is theirs.
             let usable: bool = sqlx::query_scalar(
-                "select exists (select from agent where id = $1 and (account_id = me() or space_id = $2))",
+                "select exists (select from agent a, space s where a.id = $1 and s.id = $2
+                     and (a.account_id = me() or a.space_id = s.id)
+                     and (not $3 or a.space_id = s.id or a.space_id is null and s.kind = 'personal'))",
             )
             .bind(agent.0)
             .bind(space.0)
+            .bind(chat)
             .fetch_one(&mut *tx)
             .await?;
             if !usable {
@@ -474,21 +567,62 @@ impl Database {
             }
         }
         let added = sqlx::query(
-            "insert into conversation (id, space_id, author_id, title, reach, agent_id)
-             values ($1, $2, me(), $3, $4, $5)
-             on conflict (id) do nothing",
+            "insert into conversation (id, space_id, author_id, title, reach, agent_id, chat)
+             values ($1, $2, me(), $3, $4, $5, $6)
+             on conflict do nothing",
         )
         .bind(conversation.0)
         .bind(space.0)
         .bind(title)
         .bind(reach.word())
         .bind(agent.map(|agent| agent.0))
+        .bind(chat)
         .execute(&mut *tx)
         .await?;
-        // Somebody took the id in between: the same request from another connection, or somebody else.
-        if added.rows_affected() == 0 && !started(&mut tx, conversation, space).await? {
-            return Err(Error::No(Refusal::Unknown));
+        if added.rows_affected() == 0 {
+            // Somebody took the id in between: the same request from another connection, or somebody else. Or the
+            // person has a chat with this agent under another id.
+            if !started(&mut tx, conversation, space).await? {
+                return Err(Error::No(Refusal::Unknown));
+            }
+        } else if let Some(origin) = origin.filter(|&origin| !chat && origin != conversation) {
+            // One the person cannot read is not kept, and they are told nothing of it: the words still have their job.
+            match standing(&mut tx, origin).await {
+                Ok(_) => {
+                    sqlx::query("insert into origin (conversation_id, from_id) values ($1, $2)")
+                        .bind(conversation.0)
+                        .bind(origin.0)
+                        .execute(&mut *tx)
+                        .await?;
+                }
+                Err(Error::No(_)) => {}
+                Err(error) => return Err(error),
+            }
         }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// A device of the person has shown the conversation up to event `upto`: work that ended by then is no longer in
+    /// front of them, on any of their devices.
+    pub async fn mark_seen(
+        &self,
+        me: AccountId,
+        conversation: ConversationId,
+        upto: i64,
+    ) -> Result<()> {
+        let mut tx = self.seen_by(me).await?;
+        standing(&mut tx, conversation).await?;
+        // Never past what there is, and never back: an end that comes later is news again.
+        sqlx::query(
+            "insert into seen (conversation_id, account_id, n)
+             select id, me(), least(greatest($2, 0), last) from conversation where id = $1
+             on conflict (conversation_id, account_id) do update set n = excluded.n where seen.n < excluded.n",
+        )
+        .bind(conversation.0)
+        .bind(upto)
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
         Ok(())
     }

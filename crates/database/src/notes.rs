@@ -26,6 +26,11 @@ pub enum Note {
         conversation: ConversationId,
         account: AccountId,
     },
+    /// A device of this person showed more of it.
+    Seen {
+        account: AccountId,
+        conversation: ConversationId,
+    },
     /// It has events that were not there.
     Event {
         space: SpaceId,
@@ -80,6 +85,10 @@ impl Note {
             "opening" => Self::Opening {
                 conversation: ConversationId(id()?),
                 account: AccountId(id()?),
+            },
+            "seen" => Self::Seen {
+                account: AccountId(id()?),
+                conversation: ConversationId(id()?),
             },
             "event" => Self::Event {
                 space: SpaceId(id()?),

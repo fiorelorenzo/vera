@@ -45,6 +45,13 @@ impl News {
                 conversation,
                 account: whose,
             } if whose == account => self.changed(conversation),
+            // Only what the list says of it changed: the parts of an answer go on.
+            Note::Seen {
+                account: whose,
+                conversation,
+            } if whose == account => {
+                self.changed.insert(conversation);
+            }
             Note::Event {
                 space,
                 conversation,
