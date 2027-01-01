@@ -12,8 +12,8 @@ const all = words({
 		otherTitle: plural({ one: "{n} domanda", other: "{n} domande" }),
 		advised: "consigliata",
 		other: "Oppure scrivi la tua risposta",
-		confirm: plural({ one: "Conferma la risposta", other: "Conferma le risposte" }),
-		leave: "Lascia senza risposta",
+		confirm: "Conferma",
+		leave: "Non rispondere",
 		missing: "Rispondi a ogni domanda per confermare.",
 		theirs: "Risponde chi ha avviato il lavoro.",
 		early: "La scheda si era appena mossa: premi di nuovo.",
@@ -27,8 +27,8 @@ const all = words({
 		otherTitle: plural({ one: "{n} question", other: "{n} questions" }),
 		advised: "advised",
 		other: "Or write your own answer",
-		confirm: plural({ one: "Confirm the answer", other: "Confirm the answers" }),
-		leave: "Leave without an answer",
+		confirm: "Confirm",
+		leave: "Don't answer",
 		missing: "Answer every question to confirm.",
 		theirs: "Who gave the work answers.",
 		early: "The card had just moved: press again.",
@@ -116,7 +116,6 @@ export function QuestionCard({ request, questions }: { request: RequestId; quest
 		>
 			<Panel
 				namedBy={named}
-				stacked
 				title={live.yours ? say.title(questions.length) : say.otherTitle(questions.length)}
 				foot={
 					live.yours && (
@@ -131,7 +130,7 @@ export function QuestionCard({ request, questions }: { request: RequestId; quest
 								{say.leave}
 							</Button>
 							<Button kind="main" aria-disabled={busy || !complete || undefined} onClick={confirm}>
-								{say.confirm(questions.length)}
+								{say.confirm}
 							</Button>
 						</>
 					)

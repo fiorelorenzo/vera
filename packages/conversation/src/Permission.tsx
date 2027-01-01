@@ -13,18 +13,18 @@ import { type Family, familyOf } from "./tools";
 
 const all = words({
 	it: {
-		command: ["vuole eseguire un comando", "Esegui il comando", "Non eseguire"],
-		write: ["vuole scrivere un file", "Scrivi il file", "Non scrivere"],
-		edit: ["vuole modificare un file", "Modifica il file", "Non modificare"],
-		read: ["vuole leggere un file", "Consenti la lettura", "Non consentire"],
-		search: ["vuole cercare nei file", "Consenti la ricerca", "Non consentire"],
-		web: ["vuole aprire un indirizzo web", "Apri l'indirizzo", "Non aprire"],
-		helper: ["vuole avviare un aiutante", "Avvia l'aiutante", "Non avviare"],
-		other: ["vuole usare lo strumento", "Consenti lo strumento", "Non consentire"],
+		command: ["vuole eseguire un comando", "Esegui", "Non eseguire"],
+		write: ["vuole scrivere un file", "Scrivi", "Non scrivere"],
+		edit: ["vuole modificare un file", "Modifica", "Non modificare"],
+		read: ["vuole leggere un file", "Leggi", "Non leggere"],
+		search: ["vuole cercare nei file", "Cerca", "Non cercare"],
+		web: ["vuole aprire un indirizzo web", "Apri", "Non aprire"],
+		helper: ["vuole avviare un aiutante", "Avvia", "Non avviare"],
+		other: ["vuole usare lo strumento", "Consenti", "Non consentire"],
 		on: "Sul computer",
 		reaches: "Arriva fuori dalla cartella del lavoro:",
 		once: "Il sì vale solo per questa chiamata.",
-		network: ["vuole collegarsi a questo computer o alla sua rete", "Consenti il collegamento", "Non consentire"],
+		network: ["vuole collegarsi a questo computer o alla sua rete", "Collega", "Non collegare"],
 		near: "È vicino al tuo computer:",
 		turn: "Il sì vale fino alla fine di questo turno.",
 		running: "Il sì vale finché il lavoro resta acceso, su questa rete.",
@@ -43,18 +43,18 @@ const all = words({
 		notSaved: "La risposta non è stata salvata sul dispositivo. Riprova.",
 	},
 	en: {
-		command: ["wants to run a command", "Run the command", "Do not run"],
-		write: ["wants to write a file", "Write the file", "Do not write"],
-		edit: ["wants to edit a file", "Edit the file", "Do not edit"],
-		read: ["wants to read a file", "Allow reading", "Do not allow"],
-		search: ["wants to search the files", "Allow the search", "Do not allow"],
-		web: ["wants to open a web address", "Open the address", "Do not open"],
-		helper: ["wants to start a helper", "Start the helper", "Do not start"],
-		other: ["wants to use the tool", "Allow the tool", "Do not allow"],
+		command: ["wants to run a command", "Run", "Don't run"],
+		write: ["wants to write a file", "Write", "Don't write"],
+		edit: ["wants to edit a file", "Edit", "Don't edit"],
+		read: ["wants to read a file", "Read", "Don't read"],
+		search: ["wants to search the files", "Search", "Don't search"],
+		web: ["wants to open a web address", "Open", "Don't open"],
+		helper: ["wants to start a helper", "Start", "Don't start"],
+		other: ["wants to use the tool", "Allow", "Don't allow"],
 		on: "On the computer",
 		reaches: "It reaches outside the folder of the work:",
 		once: "A yes covers this call only.",
-		network: ["wants to connect to this computer or its network", "Allow the connection", "Do not allow"],
+		network: ["wants to connect to this computer or its network", "Connect", "Do not connect"],
 		near: "It is near your computer:",
 		turn: "A yes lasts until this turn ends.",
 		running: "A yes lasts while the work keeps running, on this network.",
@@ -177,7 +177,6 @@ export function PermissionCard({
 		>
 			<Panel
 				namedBy={named}
-				stacked
 				title={`${live.agent} ${title}${tool && family === "other" && !ask.lasts ? ` ${tool}` : ""}`}
 				foot={
 					live.yours && (

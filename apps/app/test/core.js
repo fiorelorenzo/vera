@@ -64,6 +64,12 @@
 			.map((c) => ({
 				waiting: false,
 				behind: false,
+				yours: true,
+				chat: false,
+				origin: null,
+				unseen: null,
+				computer: null,
+				reach: "private",
 				...c,
 				unsent: (state.messages[c.id] ?? []).filter((m) => m.state === "waiting").length,
 			}))
@@ -192,9 +198,35 @@
 				{ change: "from", from: 0, work: state.work[conversation] ?? [] },
 				{ change: "state", state: standing(conversation) },
 			]),
-		start_with: ({ space, title, reach, agent }) => {
+		chat: ({ agent }) => {
+			let there = state.conversations.find((c) => c.chat && c.agent === agent);
+			if (!there) {
+				there = {
+					id: `chat-${agent}`,
+					space: "s1",
+					title: "",
+					chat: true,
+					agent,
+					reach: "private",
+					last: 0,
+					at: Date.now(),
+					waiting: offline(),
+				};
+				state.conversations.push(there);
+				state.messages[there.id] ??= [];
+				listed();
+			}
+			return there.id;
+		},
+		seen: ({ conversation }) => {
+			const found = state.conversations.find((c) => c.id === conversation);
+			if (found) found.unseen = null;
+			listed();
+		},
+		start_with: ({ space, title, reach, agent, origin }) => {
 			const id = commands.start({ space, title, reach });
 			state.conversations.find((c) => c.id === id).agent = agent;
+			state.conversations.find((c) => c.id === id).origin = origin ?? null;
 			listed();
 			return id;
 		},

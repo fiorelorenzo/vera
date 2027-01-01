@@ -51,6 +51,7 @@ export function Composer({
 	/** Takes the focus when it appears: where there is a keyboard, not where it would cover the screen. */
 	focus?: boolean;
 	stop?: Parameters<typeof MessageField>[0]["stop"];
+	/** What goes left of the text. */
 	before?: Parameters<typeof MessageField>[0]["before"];
 	/** Resolves once the text is safe in the core. */
 	onSend(text: string): Promise<void>;

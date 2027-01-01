@@ -1,5 +1,5 @@
 import type { Refusal } from "@vera/client";
-import { announce, Button, Icon, useWords, words } from "@vera/ui";
+import { announce, Icon, IconButton, useWords, words } from "@vera/ui";
 import look from "./Refused.module.css";
 
 const all = words({
@@ -76,13 +76,11 @@ export function Refused({
 			<p className={look.text}>{text}</p>
 			<p>{say[REASONS[why]]}</p>
 			<div className={look.actions}>
-				<Button kind="quiet" onClick={onRemove}>
-					{say.remove}
-				</Button>
-				<Button onClick={copy}>{say.copy}</Button>
+				<IconButton icon="trash" label={say.remove} onClick={onRemove} />
+				<IconButton icon="copy" label={say.copy} onClick={copy} />
 				{/* Sending it again, or shorter, cannot help where there is no leave to write. */}
 				{((why !== "unknown" && why !== "not_allowed") || of === "conversation") && (
-					<Button onClick={onRewrite}>{of === "message" ? say.edit : say.again}</Button>
+					<IconButton icon="edit" label={of === "message" ? say.edit : say.again} onClick={onRewrite} />
 				)}
 			</div>
 		</div>

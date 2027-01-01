@@ -35,7 +35,7 @@
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
 	gap: var(--space-3);
-	padding: var(--space-1-5) var(--space-5-5) var(--space-4);
+	padding: var(--space-1-5) var(--space-5-5) var(--space-2-5);
 }
 .foot {
 	display: flex;
@@ -45,24 +45,13 @@
 	gap: var(--space-3-5);
 	padding: 0 var(--space-3-5) var(--space-3-5);
 }
-/* The main button is the last one, on the right, also when it is alone. A held one brings hidden words after it. */
-.foot > button:last-of-type {
+/* The main button is the last one, on the right, also when it is alone; the way to say no stands apart at the left. A
+   held one brings hidden words after it. */
+.foot > button:only-of-type {
 	margin-left: auto;
 }
-
-/* Where there is room, the ways to answer stay on one line at the bottom right; a long one takes two lines of its own. */
-@container (min-width: 30.01rem) {
-	.foot[data-stacked] {
-		flex-wrap: nowrap;
-		justify-content: flex-end;
-	}
-	.foot[data-stacked] > button:last-of-type {
-		margin-left: 0;
-	}
-	.foot[data-stacked] > button:first-of-type,
-	.foot[data-stacked] > button:last-of-type {
-		flex-shrink: 0;
-	}
+.foot > button:first-of-type:not(:last-of-type) {
+	margin-right: auto;
 }
 
 @container (max-width: 30rem) {
@@ -77,21 +66,15 @@
 		padding: 0 var(--space-3) var(--space-3);
 	}
 	/* A held button is as wide as the thumb can want, with the way out under it. */
-	.foot:has([data-held]),
-	.foot[data-stacked] {
+	.foot:has([data-held]) {
 		flex-direction: column-reverse;
 		align-items: stretch;
 		gap: var(--space-05);
 	}
-	.foot:has([data-held]) > button,
-	.foot[data-stacked] > button {
+	.foot:has([data-held]) > button {
 		margin: 0;
 	}
-	.foot[data-stacked] {
-		gap: var(--space-2);
-	}
-	.foot [data-held],
-	.foot[data-stacked] > button:last-of-type {
+	.foot [data-held] {
 		min-height: var(--button-tall);
 	}
 }

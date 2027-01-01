@@ -62,6 +62,8 @@
 	--text-caption: 400 0.875rem / 1.3 var(--family);
 	--text-title: 600 1.875rem / 1.15 var(--family);
 	--text-heading: 600 1.5rem / 1.2 var(--family);
+	/* The one line of a screen that holds nothing else. */
+	--text-hero: 600 2.375rem / 1.1 var(--family);
 	--text-number: 600 2.75rem / 1.05 var(--family);
 	--text-code: 400 0.875rem / 1.5 ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
 	--tracking-title: -0.015em;
@@ -107,7 +109,13 @@
 	/* The narrowest a panel or a conversation is. */
 	--least: 16rem;
 	/* The list beside a conversation. */
-	--aside: 20rem;
+	--aside: 21.25rem;
+	/* The list of the pages of settings, beside a page. */
+	--pages: 15.625rem;
+	/* The widest a surface over the whole of a large screen is. */
+	--sheet-wide: 67.5rem;
+	/* The buttons of the way in. */
+	--entry: 22.5rem;
 	--sheet-height: 82dvh;
 	/* The height a group of messages is given before it has been laid out. */
 	--group-estimate: 90rem;
@@ -116,8 +124,11 @@
 	--phone-tall: 52.75rem;
 	--field-max: 10.625rem;
 	--line: 1.5rem;
-	--face-small: 1.625rem;
-	--face: 2.25rem;
+	--face-small: 1.75rem;
+	/* The drawing of a character leaves room around itself: the box is larger than what is seen. */
+	--face: 2.5rem;
+	/* Where an agent is chosen from a list. */
+	--face-list: 2.75rem;
 	--face-large: 3.25rem;
 	--face-hero: 8.25rem;
 	--avatar-small: 1.75rem;

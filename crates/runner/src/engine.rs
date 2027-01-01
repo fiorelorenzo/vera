@@ -134,6 +134,21 @@ struct Inner {
     opened: AtomicU64,
 }
 
+/// How long after a turn is over omp is waited for to write what it took in.
+pub(crate) const WRITES_WITHIN: Duration = Duration::from_secs(10);
+
+/// Whether omp kept words of the person.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kept {
+    Yes,
+    /// `waited`: a process that could have written them was given its time and did not.
+    No {
+        waited: bool,
+    },
+    /// omp may still write them: nothing that cannot be taken back is decided on this.
+    NotYet,
+}
+
 struct Conversation {
     person: AccountId,
     id: ConversationId,
@@ -148,6 +163,8 @@ struct Conversation {
     /// What omp had saved when it was last read, and how the files stood then: reading the whole of a long
     /// conversation again is not done twice for the same.
     read: Mutex<Option<(Stamp, Arc<Saved>)>>,
+    /// Since when the turn of the process that is there has been over: omp may write what it took in a little later.
+    over: Mutex<Option<Instant>>,
 }
 
 /// How the files of a saved conversation stand: how many, their bytes and the last change.
@@ -180,6 +197,7 @@ impl Conversation {
             current: AtomicU64::new(0),
             gates: Mutex::default(),
             read: Mutex::new(None),
+            over: Mutex::new(None),
         })
     }
 
@@ -196,6 +214,12 @@ impl Conversation {
         let saved = Arc::new(vera_omp::saved(&folder)?);
         *locked(&self.read) = Some((stamp, saved.clone()));
         Ok(saved)
+    }
+
+    /// Whether the process may still write something it took in.
+    fn may_write(&self) -> bool {
+        locked(&self.journal).working
+            || locked(&self.over).is_some_and(|over| over.elapsed() < WRITES_WITHIN)
     }
 }
 
@@ -649,7 +673,59 @@ impl Engine {
         if stale && let Err(error) = self.read_saved(conversation) {
             tracing::warn!("{}: what was saved: {error}", conversation.id.0);
         }
-        locked(&conversation.journal).at_work()
+        let journal = locked(&conversation.journal);
+        let unwritten = !journal.pending.is_empty();
+        let at_work = journal.at_work();
+        drop(journal);
+        at_work || unwritten && conversation.may_write()
+    }
+
+    /// Whether omp kept words of the person, said when `before` copies of them were saved already. The one place that
+    /// answers it.
+    pub fn kept(
+        &self,
+        person: AccountId,
+        conversation: ConversationId,
+        text: &str,
+        before: usize,
+    ) -> Result<Kept, Error> {
+        let Some(found) = self.find(person, conversation)? else {
+            return Ok(Kept::No { waited: false });
+        };
+        // Asked before the file is read: what is written meanwhile is then not missed.
+        let may_write = found.may_write();
+        let waited = locked(&found.over).is_some();
+        let saved = found.saved()?;
+        Ok(
+            match saved.words.iter().filter(|w| *w == text).count() > before {
+                true => Kept::Yes,
+                false if may_write => Kept::NotYet,
+                false => Kept::No { waited },
+            },
+        )
+    }
+
+    /// As the engine lets go of words at a stop whose process is there: none is forgotten.
+    #[cfg(test)]
+    pub(crate) fn drop_words_of(&self, person: AccountId, conversation: ConversationId) {
+        let found = self.find(person, conversation).ok().flatten();
+        if let Some(found) = found {
+            let _ = self.record(&found, |j| j.drop_words(None));
+        }
+    }
+
+    /// As if the process had ended its turn `ago`: the order of events put by hand.
+    #[cfg(test)]
+    pub(crate) fn turn_over_since(
+        &self,
+        person: AccountId,
+        conversation: ConversationId,
+        ago: Duration,
+    ) {
+        let found = self.find(person, conversation).ok().flatten();
+        if let Some(found) = found {
+            *locked(&found.over) = Instant::now().checked_sub(ago);
+        }
     }
 
     /// Delivers a message of another job, which starts the conversation when it asks something.
@@ -722,6 +798,7 @@ impl Engine {
         };
         let saved = known(&conversation);
         locked(&conversation.gates).forget();
+        *locked(&conversation.over) = live.is_some().then(Instant::now);
         self.record(&conversation, |j| {
             j.asking.clear();
             j.working = false;
@@ -730,7 +807,9 @@ impl Engine {
             j.waiting = false;
             // What the agent had not read is dropped with the work, also when omp did not say it was waiting. What
             // it read is in what omp saved.
-            j.drop_words(saved.as_deref());
+            // A process that is there may write what it took in: none of it is forgotten yet. What it gave back is
+            // held, which forgets it.
+            j.drop_words(saved.as_deref().filter(|_| live.is_none()));
             j.turned();
             if live.is_none() {
                 j.notes.clear();
@@ -1209,6 +1288,11 @@ impl Engine {
         if let Event::Question(question) = event {
             locked(&conversation.gates).asks(question);
         }
+        match event {
+            Event::Settled(_) if !closing => *locked(&conversation.over) = Some(Instant::now()),
+            Event::Closed(_) => *locked(&conversation.over) = None,
+            _ => {}
+        }
         self.record(conversation, |j| match event {
             Event::Heard(text) => j.heard(text),
             Event::Working => j.working = true,
@@ -1266,6 +1350,7 @@ impl Engine {
             open.session.close().await;
             self.leave(&conversation, &open.place).await;
             *live = None;
+            *locked(&conversation.over) = None;
         }
     }
 
@@ -1313,6 +1398,7 @@ impl Engine {
         open.session.close().await;
         open.place.finish();
         *live = None;
+        *locked(&conversation.over) = None;
         let saved = known(&conversation);
         let cleared = self.record(&conversation, |j| {
             j.working = false;

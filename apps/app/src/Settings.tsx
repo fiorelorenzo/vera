@@ -1,5 +1,5 @@
 import type { Listing, SpaceId, Standing } from "@vera/client";
-import { Field, useWords, words } from "@vera/ui";
+import { Dialog, Field, Icon, type IconName, useWords, words } from "@vera/ui";
 import { useEffect, useRef, useState } from "react";
 import { Devices } from "./Devices";
 import { Models } from "./Models";
@@ -11,8 +11,9 @@ import { Ways } from "./Ways";
 const all = words({
 	it: {
 		pages: "Pagine delle impostazioni",
-		search: "Cerca nelle impostazioni",
+		search: "Cerca",
 		none: "Nessuna pagina parla di questo.",
+		licences: "Licenze di terze parti",
 		models: "Modelli e account",
 		modelsMore: "abbonamento claude chatgpt gemini copilot chiave api fornitore accesso limite consumo piano team",
 		devices: "Dispositivi",
@@ -24,8 +25,9 @@ const all = words({
 	},
 	en: {
 		pages: "Settings pages",
-		search: "Search settings",
+		search: "Search",
 		none: "No page is about this.",
+		licences: "Third-party licences",
 		models: "Models and accounts",
 		modelsMore: "subscription claude chatgpt gemini copilot api key provider sign in limit usage plan team",
 		devices: "Devices",
@@ -38,6 +40,12 @@ const all = words({
 });
 
 const PAGES = ["models", "devices", "ways", "permissions"] as const satisfies readonly SettingsPage[];
+const ICONS: Record<SettingsPage, IconName> = {
+	models: "key",
+	devices: "laptop",
+	ways: "person",
+	permissions: "shield",
+};
 
 /** One place for settings: the list of pages beside the page where there is room, one at a time where there is not. */
 export function Settings({
@@ -64,6 +72,16 @@ export function Settings({
 	const found = PAGES.filter((id) => `${say[id]} ${say[`${id}More`]}`.toLocaleLowerCase().includes(asked));
 	const shown = page ?? "models";
 
+	// Read apart from the app, for they are long. A build that is given to nobody has none, and no line for them.
+	const [notices, setNotices] = useState("");
+	const [reading, setReading] = useState(false);
+	useEffect(() => {
+		import("virtual:notices").then(
+			(found) => setNotices(found.default),
+			() => {},
+		);
+	}, []);
+
 	// A page chosen is read from its name.
 	const heading = useRef<HTMLHeadingElement>(null);
 	useEffect(() => {
@@ -78,12 +96,23 @@ export function Settings({
 					{found.map((id) => (
 						<li key={id}>
 							<button type="button" aria-current={id === shown ? "page" : undefined} onClick={() => onPage(id)}>
+								<Icon name={ICONS[id]} />
 								{say[id]}
 							</button>
 						</li>
 					))}
 				</ul>
 				{found.length === 0 && <p role="status">{say.none}</p>}
+				{notices && (
+					<button type="button" className={look.licences} onClick={() => setReading(true)}>
+						{say.licences}
+					</button>
+				)}
+				<Dialog open={reading} onClose={() => setReading(false)} title={say.licences}>
+					<pre className={look.notices} lang="en">
+						{notices}
+					</pre>
+				</Dialog>
 			</nav>
 			<section className={look.page} aria-labelledby="settings-page">
 				<h2 id="settings-page" ref={heading} tabIndex={-1}>

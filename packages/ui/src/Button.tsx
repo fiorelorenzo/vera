@@ -38,14 +38,30 @@ const whileBusy = ({ busy, onClick }: Acting) =>
 			}
 		: { onClick };
 
-export function Button({ kind = "second", className = "", busy, onClick, ...button }: Acting & { kind?: ButtonKind }) {
+export function Button({
+	kind = "second",
+	className = "",
+	busy,
+	onClick,
+	tip,
+	...button
+}: Acting & {
+	kind?: ButtonKind;
+	/** The whole of what it does, where its one word leaves something out. */
+	tip?: string | undefined;
+}) {
+	const shown = useTip(tip ?? "", !tip || !!button.disabled);
 	return (
-		<button
-			type="button"
-			{...button}
-			{...whileBusy({ busy, onClick })}
-			className={`${look.button} ${look[kind]} ${className}`}
-		/>
+		<>
+			<button
+				type="button"
+				{...button}
+				{...whileBusy({ busy, onClick })}
+				{...shown.handlers(button)}
+				className={`${look.button} ${look[kind]} ${className}`}
+			/>
+			{shown.node}
+		</>
 	);
 }
 
@@ -61,10 +77,10 @@ export function IconButton({
 }: Omit<Acting, "children" | "aria-label"> & {
 	icon: IconName;
 	label: string;
-	/** False where holding the button does something of its own, as the microphone. */
-	tip?: boolean;
+	/** What the popover says when it is more than the name, as a shortcut. False where holding does something of its own. */
+	tip?: string | boolean;
 }) {
-	const shown = useTip(label, !tip || !!button.disabled);
+	const shown = useTip(typeof tip === "string" ? tip : label, tip === false || !!button.disabled);
 	return (
 		<>
 			<button

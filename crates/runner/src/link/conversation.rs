@@ -6,7 +6,7 @@ use super::{
     book::{Asking, Book, Verdict, Whole, Word, hashed, step_name},
     consent,
 };
-use crate::{Approval, Engine, Event, Job, journal::told_by};
+use crate::{Approval, Engine, Event, Job, Kept, journal::told_by};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, VecDeque},
@@ -31,6 +31,8 @@ const PIECES_EVERY: Duration = Duration::from_millis(150);
 /// Reports on their way and not confirmed.
 const IN_FLIGHT: i64 = 64;
 /// How often what runs behind is looked at, while something does.
+/// How soon what is not yet known, or not yet at rest, is asked again.
+const LOOK_AGAIN: Duration = Duration::from_millis(500);
 const LOOK_EVERY: Duration = Duration::from_secs(1);
 
 /// How many times words are tried on the agent before they are held for their person, and the wait before the second.
@@ -364,11 +366,14 @@ impl Conversation {
         {
             tracing::warn!("{}: {error}", self.id.0);
         }
-        // Still so when the work was taken up; no more when there was none after all.
+        // Until the engine is at rest again, which the next look asks.
         self.left = self
             .engine
-            .is_at_work(self.person, self.id)
+            .is_unfinished(self.person, self.id)
             .unwrap_or(false);
+        if self.left {
+            self.look = Some(Instant::now() + LOOK_AGAIN);
+        }
     }
 
     /// Whether there is something to do, which a model may be asked for: see `FromRunner::Busy`.
@@ -867,6 +872,8 @@ impl Conversation {
         } else {
             self.finish(Ending::Stopped);
             self.settle_words();
+            // Also what ran helpers is gone.
+            self.look = Some(Instant::now() + LOOK_AGAIN);
             // Cut before this run of the runner, and never to go on: its turn ends here.
             if self.book.underway {
                 self.turn(Ending::Stopped);
@@ -1460,38 +1467,90 @@ impl Conversation {
             Err(error) => tracing::debug!("{}: {error}", self.id.0),
         }
         // Busy until the engine is at rest: what ran behind may have ended with its turn still to begin.
-        self.unlooked = matches!(self.engine.is_idle(self.person, self.id).await, Ok(false));
+        let idle = self.engine.is_idle(self.person, self.id).await;
+        self.unlooked = matches!(idle, Ok(false));
         if self.unlooked {
-            self.look = Some(Instant::now() + Duration::from_millis(500));
+            self.look = Some(Instant::now() + LOOK_AGAIN);
+        } else if matches!(idle, Ok(true)) {
+            // Asked once whoever was taking the work up has let go of it.
+            self.left = false;
+            self.helpers_ended();
+        }
+        self.settle_words();
+    }
+
+    /// Nothing is at work: a helper that never said its end, as after a stop, has ended.
+    fn helpers_ended(&mut self) {
+        self.progress.helpers.clear();
+        let open: Vec<String> = self
+            .book
+            .helpers
+            .iter()
+            .filter(|(_, state)| **state == HelperState::Working)
+            .map(|(helper, _)| helper.clone())
+            .collect();
+        for helper in open {
+            self.book
+                .helpers
+                .insert(helper.clone(), HelperState::Stopped);
+            self.add(What::Helper {
+                helper,
+                kind: String::new(),
+                about: None,
+                state: HelperState::Stopped,
+            });
         }
     }
 
-    /// Says what became of the words the agent will not say anything about: the work they were in was stopped, or the
-    /// engine gave up on them. Those it did not read are held.
+    /// Says what became of the words the agent will not say anything about: the work they were in was stopped, the
+    /// engine gave up on them, or their turn is over. Nothing is decided while omp may still write them: they are
+    /// looked at again.
     fn settle_words(&mut self) {
-        let lost: Vec<MessageId> = self
+        let over = !self.progress.working && !self.stopping;
+        let unsure: Vec<(MessageId, bool)> = self
             .book
             .words
             .iter()
-            .filter(|(message, word)| {
-                // Only once they reached the engine: before a restart they may not have.
-                word.given
-                    && matches!(
-                        self.engine.holds_words(self.person, self.id, message.0),
-                        Ok(false)
-                    )
+            // Only once they reached the engine: before a restart they may not have.
+            .filter(|(_, word)| word.given)
+            .filter_map(|(message, word)| {
+                let dropped = matches!(
+                    self.engine.holds_words(self.person, self.id, message.0),
+                    Ok(false)
+                );
+                (dropped || word.heard && over).then_some((*message, dropped))
             })
-            .map(|(message, _)| *message)
             .collect();
-        if lost.is_empty() {
-            return;
-        }
         // Where it cannot be told which the agent has, they wait on.
-        if !self.ask_saved() {
+        if unsure.is_empty() || !self.ask_saved() {
             return;
         }
-        for message in lost {
-            self.hold_words(message);
+        let mut again = false;
+        for (message, dropped) in unsure {
+            let Some(word) = self.book.words.get(&message) else {
+                continue;
+            };
+            match self
+                .engine
+                .kept(self.person, self.id, &word.text, word.before)
+            {
+                Ok(Kept::No { .. }) if dropped => self.hold_words(message),
+                // Its turn is over and it was taken in: the agent had it, whether or not omp ever writes it.
+                Ok(Kept::No { waited: true }) => {
+                    self.book.words.remove(&message);
+                    self.add(What::Heard { message });
+                    let why = "the agent took a message in and did not save it".into();
+                    self.notice(Notice::Failed { why });
+                }
+                // Said by what is read of the file, or by what becomes of the lost process.
+                Ok(Kept::Yes | Kept::No { waited: false }) => {}
+                Ok(Kept::NotYet) => again = true,
+                Err(error) => self.failed(&error),
+            }
+        }
+        if again {
+            let soon = Instant::now() + LOOK_AGAIN;
+            self.look = Some(self.look.map_or(soon, |look| look.min(soon)));
         }
     }
 
@@ -1744,6 +1803,7 @@ pub(super) fn known(books: &std::path::Path) -> std::io::Result<Vec<Conversation
 mod tests {
     use super::*;
     use crate::Happened;
+    use std::collections::HashSet;
     use tokio::sync::mpsc;
     use vera_protocol::AgentId;
 
@@ -2154,7 +2214,8 @@ mod tests {
     /// Accounts that come and go, among everything else that moves words, in an order drawn from a seed: also the line
     /// lost, the runner restarted, and the conversation taken to another computer or back. The server is kept as the real
     /// one keeps itself. A word the person was told is held or removed is never the agent's, none is in two places,
-    /// and what waits is said or queued as the person was last told.
+    /// and what waits is said or queued as the person was last told. And every word is somewhere: waiting, given and
+    /// followed, told to the person, or still to be asked again and carried out.
     #[tokio::test]
     async fn wherever_words_are_what_is_said_of_them_is_true() {
         for seed in 1..=4u64 {
@@ -2180,12 +2241,21 @@ mod tests {
             let mut asked: Vec<(ActionId, MessageId, Order)> = Vec::new();
             let mut words: HashMap<ActionId, MessageId> = HashMap::new();
             let mut not_given: Vec<MessageId> = Vec::new();
+            // Every word said under the lease with its text, and what the person was told became of some.
+            let mut said: Vec<(MessageId, String)> = Vec::new();
+            let mut heard_of: HashSet<MessageId> = HashSet::new();
+            let mut removed: HashSet<MessageId> = HashSet::new();
+            // Of the words removed, those the engine did not have then.
+            let mut never_given: HashSet<MessageId> = HashSet::new();
+            // The server is behind: what the runner last said has not reached it.
+            let mut behind = false;
             let mut there = false;
             for step in 0..60 {
                 let moved = match some(11) {
                     0..=2 => {
                         let message = MessageId::new();
                         let text = format!("parola {step}");
+                        said.push((message, text.clone()));
                         let what = match some(2) {
                             0 => Order::Say { message, text },
                             _ => Order::Queue { message, text },
@@ -2227,10 +2297,31 @@ mod tests {
                         asked.clear();
                         false
                     }
-                    6 if !asked.is_empty() => {
-                        let (_, message, _) = asked[some(asked.len() as u64) as usize];
+                    // Any word may be taken back, given or not, that the person is not told was read.
+                    6 if !said.is_empty() => {
+                        let (message, _) = said[some(said.len() as u64) as usize];
+                        // Nobody takes back what they are told was read.
+                        if heard_of.contains(&message) {
+                            continue;
+                        }
+                        // One the agent took in may have been put to the model: it is not called removed.
+                        let taken_in = one
+                            .book
+                            .words
+                            .get(&message)
+                            .is_some_and(|w| w.heard || w.lost);
                         let take_back = Order::TakeBack { message };
                         one.order(lease, ActionId::new(), take_back, &none).await;
+                        let gone = What::Removed { message };
+                        let said_gone = one
+                            .book
+                            .outbox
+                            .iter()
+                            .any(|(_, r)| matches!(r, Report::Add { what } if *what == gone));
+                        assert!(
+                            !(taken_in && said_gone),
+                            "seed {seed}, step {step}: removed, and the agent had taken it in"
+                        );
                         false
                     }
                     7 if !asked.is_empty() => {
@@ -2252,6 +2343,7 @@ mod tests {
                         asked.clear();
                         words.clear();
                         not_given.clear();
+                        said.clear();
                         let mut hold = held_again(&one);
                         hold.lease = lease;
                         one.held(hold).await;
@@ -2271,25 +2363,69 @@ mod tests {
                 if moved {
                     continue;
                 }
+                // A line about to drop takes with it, now and then, what the runner last said.
+                behind = !behind && some(2) == 0;
                 for (_, report) in &one.book.outbox {
                     let told = match report {
                         Report::Held { order } => words.get(order).copied(),
                         Report::Add {
                             what: What::Removed { message },
-                        } => Some(*message),
+                        } => {
+                            removed.insert(*message);
+                            Some(*message)
+                        }
+                        Report::Add {
+                            what: What::Heard { message },
+                        } => {
+                            heard_of.insert(*message);
+                            None
+                        }
                         _ => None,
                     };
                     not_given.extend(told.filter(|message| !not_given.contains(message)));
-                    if let Report::Done { order } = report {
+                    if let Report::Done { order } = report
+                        && !behind
+                    {
                         asked.retain(|(asked, ..)| asked != order);
                     }
                 }
-                for message in &not_given {
+                // What was taken back stays known as taken, so that it is never given again: judged below.
+                for message in not_given.iter().filter(|m| !removed.contains(m)) {
                     let has = one.engine.has_taken(one.person, one.id, message.0).unwrap();
                     assert!(
                         !has,
                         "seed {seed}, step {step}: told not the agent's, and it is"
                     );
+                }
+                let saved = one.engine.saved(one.person, one.id).unwrap();
+                for (message, text) in &said {
+                    let taken = one.engine.has_taken(one.person, one.id, message.0).unwrap();
+                    if removed.contains(message) {
+                        let holds = one
+                            .engine
+                            .holds_words(one.person, one.id, message.0)
+                            .unwrap();
+                        assert!(
+                            !holds && !heard_of.contains(message) && !saved.words.contains(text),
+                            "seed {seed}, step {step}: removed, and the agent had it"
+                        );
+                    }
+                    if removed.contains(message) && !taken {
+                        never_given.insert(*message);
+                    }
+                    assert!(
+                        !(taken && never_given.contains(message)),
+                        "seed {seed}, step {step}: removed before it was given, and given after"
+                    );
+                    let order = ActionId(message.0);
+                    let somewhere = one.waiting.iter().filter_map(of).any(|m| m == *message)
+                        || one.book.words.contains_key(message)
+                        || not_given.contains(message)
+                        || heard_of.contains(message)
+                        || asked.iter().any(|(asked, ..)| *asked == order)
+                            && !taken
+                            && !one.book.done.contains(&order);
+                    assert!(somewhere, "seed {seed}, step {step}: {text} is nowhere");
                 }
                 for (order, waits) in &one.waiting {
                     let Some(message) = of(&(*order, waits.clone())) else {
@@ -2317,6 +2453,94 @@ mod tests {
             Order::Say { message, .. } | Order::Queue { message, .. } => Some(*message),
             _ => None,
         }
+    }
+
+    /// A turn ended with nothing from the model, and omp has not written the words yet.
+    #[tokio::test]
+    async fn words_omp_may_still_write_are_neither_read_nor_held_and_keep_the_job_at_work() {
+        let message = MessageId::new();
+        let Some((mut one, folder, _)) = one(&[message]).await else {
+            return;
+        };
+        one.book.words.insert(message, taken_in());
+        one.engine
+            .turn_over_since(one.person, one.id, Duration::ZERO);
+        one.look_behind().await;
+        assert!(one.book.outbox.is_empty(), "{:?}", one.book.outbox);
+        assert!(one.busy() && one.look.is_some());
+        omp_saved(&one, &folder, "ciao");
+        one.look_behind().await;
+        let heard = Report::Add {
+            what: What::Heard { message },
+        };
+        assert_eq!(one.book.outbox.front().map(|(_, r)| r), Some(&heard));
+        assert!(!one.busy());
+        end(one, folder).await;
+    }
+
+    /// A stop before the model's first output: omp writes the words a moment after.
+    #[tokio::test]
+    async fn words_a_stop_dropped_are_held_only_once_omp_can_write_them_no_more() {
+        for written in [true, false] {
+            let message = MessageId::new();
+            let Some((mut one, folder, _)) = one(&[message]).await else {
+                return;
+            };
+            let word = Word {
+                heard: false,
+                ..taken_in()
+            };
+            one.book.words.insert(message, word);
+            // The engine has let go of them, as after its stop, and its process is still there.
+            one.engine.drop_words_of(one.person, one.id);
+            one.engine
+                .turn_over_since(one.person, one.id, Duration::ZERO);
+            one.settle_words();
+            assert!(one.book.outbox.is_empty(), "{:?}", one.book.outbox);
+            assert!(one.busy());
+            assert!(one.engine.has_taken(one.person, one.id, message.0).unwrap());
+            if written {
+                omp_saved(&one, &folder, "ciao");
+            } else {
+                let long = crate::engine::WRITES_WITHIN;
+                one.engine.turn_over_since(one.person, one.id, long);
+            }
+            one.look_behind().await;
+            let held = one
+                .book
+                .outbox
+                .iter()
+                .any(|(_, r)| matches!(r, Report::Held { .. }));
+            assert_eq!(held, !written, "{:?}", one.book.outbox);
+            let taken = one.engine.has_taken(one.person, one.id, message.0).unwrap();
+            assert_eq!(taken, written);
+            end(one, folder).await;
+        }
+    }
+
+    /// After a stop omp may never say that a helper ended.
+    #[tokio::test]
+    async fn a_helper_that_never_said_its_end_ends_when_the_engine_is_at_rest() {
+        let Some((mut one, folder, _)) = one(&[]).await else {
+            return;
+        };
+        one.book.helpers.insert("a".into(), HelperState::Working);
+        assert!(one.busy());
+        one.look_behind().await;
+        assert!(!one.busy(), "{:?}", one.book.outbox);
+        let stopped = one.book.outbox.iter().any(|(_, r)| {
+            matches!(
+                r,
+                Report::Add {
+                    what: What::Helper {
+                        state: HelperState::Stopped,
+                        ..
+                    }
+                }
+            )
+        });
+        assert!(stopped, "{:?}", one.book.outbox);
+        end(one, folder).await;
     }
 
     async fn end(one: Conversation, folder: PathBuf) {

@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type axe from "axe-core";
 import puppeteer, { type Browser, type ElementHandle, type Page } from "puppeteer-core";
-import { build, type PreviewServer, preview } from "vite";
+import { build, type PluginOption, type PreviewServer, preview } from "vite";
 import { afterAll, beforeAll, expect } from "vitest";
 
 declare global {
@@ -45,11 +45,11 @@ let browser: Browser;
 let address: string;
 
 /** Builds the app once for the file that calls it, and serves it to a browser of its own. */
-export function serveApp(args: string[] = []) {
+export function serveApp(args: string[] = [], plugins: PluginOption[] = []) {
 	const built = mkdtempSync(join(tmpdir(), "vera-app-"));
 	beforeAll(async () => {
 		const root = fileURLToPath(new URL("..", import.meta.url));
-		await build({ root, logLevel: "error", build: { outDir: built, emptyOutDir: true } });
+		await build({ root, logLevel: "error", plugins, build: { outDir: built, emptyOutDir: true } });
 		server = await preview({
 			root,
 			logLevel: "error",
@@ -312,16 +312,22 @@ export async function press(page: Page, name: string, selector = "button, a, [ro
 	if (!element) throw new Error(`nothing to press named ${name}`);
 	await (element as ElementHandle<Element>).click();
 }
+/** Opens a conversation as a person does: its row among the jobs, or, for the chat with an agent, the agent at the top. */
 export const openTalk = async (page: Page, title: string) => {
 	await page.evaluate((title) => {
-		const row = [...document.querySelectorAll("nav button")].find((b) => b.textContent?.includes(title));
-		(row as HTMLElement).click();
+		const row = [...document.querySelectorAll<HTMLElement>("[data-list] li button")].find((b) =>
+			b.textContent?.includes(title),
+		);
+		if (row) return row.click();
+		const talks = window.core.state.conversations as { title: string; agent?: string }[];
+		const agent = talks.find((talk) => talk.title === title)?.agent;
+		(document.querySelector(`header [data-agent="${agent}"]`) as HTMLElement).click();
 	}, title);
 	await page.waitForFunction((title) => document.querySelector("h1")?.textContent === title, {}, title);
 	// The messages arrive after the screen: what a test does next is done to them.
 	await page.waitForFunction(() => {
-		const row = document.querySelector("nav [aria-current]")?.closest("li");
-		const held = window.core.state.messages[row?.id.replace("talk-", "") ?? ""]?.length;
+		const talk = document.querySelector("main")?.dataset.talk ?? "";
+		const held = window.core.state.messages[talk]?.length;
 		return !held || window.__seed.unreadable || !!document.querySelector("main [data-message]");
 	});
 };
