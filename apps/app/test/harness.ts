@@ -31,6 +31,7 @@ declare global {
 			put(conversation: string, message: string, change: object): void;
 			work(conversation: string, work: unknown[], standing?: object): void;
 			team(team: object): void;
+			connecting(now: object): void;
 			list(change: object): void;
 			gone(conversation: string): void;
 			signIns(signIns: object[]): void;

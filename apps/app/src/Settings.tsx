@@ -5,6 +5,7 @@ import { Devices } from "./Devices";
 import { Models } from "./Models";
 import type { SettingsPage } from "./route";
 import look from "./Settings.module.css";
+import type { ThisComputerState } from "./ThisComputer";
 import { Ways } from "./Ways";
 
 const all = words({
@@ -42,6 +43,7 @@ export function Settings({
 	list,
 	drafts,
 	standing,
+	computer,
 }: {
 	/** Nothing is the list itself, and where there is room for both, the first page. */
 	page: SettingsPage | null;
@@ -52,6 +54,7 @@ export function Settings({
 	/** Fields with something begun and not sent. */
 	drafts: number;
 	standing: Standing;
+	computer: ThisComputerState;
 }) {
 	const say = useWords(all);
 	const [search, setSearch] = useState("");
@@ -87,7 +90,7 @@ export function Settings({
 				{shown === "models" ? (
 					<Models spaces={list.spaces} team={team} />
 				) : shown === "devices" ? (
-					<Devices list={list} drafts={drafts} standing={standing} />
+					<Devices list={list} drafts={drafts} standing={standing} computer={computer} />
 				) : (
 					<Ways />
 				)}

@@ -4,6 +4,7 @@ import type { AgentId } from "./generated/AgentId";
 import type { ConversationId } from "./generated/ConversationId";
 import type { Decision } from "./generated/Decision";
 import type { Detail } from "./generated/Detail";
+import type { Look } from "./generated/Look";
 import type { MessageId } from "./generated/MessageId";
 import type { Reach } from "./generated/Reach";
 import type { Reply } from "./generated/Reply";
@@ -53,6 +54,11 @@ export type { Where } from "./generated/Where";
 export type { Without } from "./generated/Without";
 export type { Work } from "./generated/Work";
 export type { WorkState } from "./generated/WorkState";
+
+/** Makes an agent of the person's own: it is in the team as soon as the server has it. */
+export const createAgent = (name: string, look: Look) => invoke<AgentId>("create_agent", { name, look });
+/** Changes how an agent looks: a character, one or two characters, or a small picture. */
+export const changeLook = (agent: AgentId, look: Look) => invoke<void>("change_look", { agent, look });
 
 /** The agents the person can give work to and their computers: now, and again whenever they change. */
 export const watchTeam = (on: (team: Team) => void, failed: Failed): Stop => watch("watch_team", {}, on, failed);

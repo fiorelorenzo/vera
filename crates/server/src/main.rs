@@ -1,6 +1,7 @@
 //! The server: access, live events, jobs and tools.
 
 mod accounts;
+mod agents;
 mod computers;
 mod config;
 mod limit;
@@ -49,6 +50,10 @@ enum Command {
         /// Of the mail, `it` or `en`.
         #[arg(long, default_value = "en")]
         language: String,
+        /// Prints the link of the invitation instead of mailing it. For a server on this machine only, whose person
+        /// sets it up and has no mail server.
+        #[arg(long)]
+        link: bool,
     },
     /// Takes back an invitation to open an account of one's own.
     Uninvite {
@@ -126,7 +131,19 @@ async fn main() -> anyhow::Result<()> {
             tracing::info!("the database is up to date");
         }
         Command::Serve { listen } => serve(listen).await?,
-        Command::Invite { email, language } => invite(&email, &language).await?,
+        Command::Invite {
+            email,
+            language,
+            link: false,
+        } => invite(&email, &language).await?,
+        Command::Invite {
+            email, link: true, ..
+        } => {
+            local("invite --link")?;
+            let email = mail::address(&email).context("not a mail address")?;
+            let (_, token) = database().await?.invite_account(email).await?;
+            println!("{}", config::Public::from_env()?.invitation(&token));
+        }
         Command::Uninvite { email } => {
             if !database()
                 .await?
@@ -316,6 +333,7 @@ fn routes(app: App) -> Router {
                 .put(computers::describe)
                 .delete(computers::leave),
         )
+        .merge(agents::routes())
         .merge(accounts::routes(app.clone()));
     if app.models.is_some() {
         routes = routes.merge(models::routes(app.clone()));

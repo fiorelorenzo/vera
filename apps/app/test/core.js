@@ -275,6 +275,22 @@
 			stands();
 			return true;
 		},
+		/* This computer: `here` says whether it is connected, `null` where no runner comes with the app. */
+		computer_here: () => state.here ?? null,
+		/* Says nothing by itself: the test moves it with `core.connecting`, which then never races a first word. */
+		connect_computer: ({ to }) => {
+			const id = next++;
+			watches.set(id, { what: "connect", channel: to.id, sent: 0 });
+			return id;
+		},
+		create_agent: ({ name, look }) => {
+			const id = `a${next++}`;
+			const team = state.team ?? { agents: [], computers: state.computers };
+			state.team = { ...team, agents: [...team.agents, { id, name, look, space: null }] };
+			save();
+			each("team", () => state.team);
+			return id;
+		},
 		look_computer: ({ code }) => {
 			if (!state.codes[code]) throw "expired";
 			return state.codes[code];
@@ -436,6 +452,10 @@
 			state.work[conversation] = work;
 			if (beside) state.standing[conversation] = beside;
 			worked(conversation);
+		},
+		/** Where connecting this computer stands. */
+		connecting(now) {
+			each("connect", () => now);
 		},
 		team(team) {
 			state.team = team;

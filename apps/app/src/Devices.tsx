@@ -19,6 +19,7 @@ import { useCallback, useEffect, useState } from "react";
 import look from "./Devices.module.css";
 import { failureOf, failures } from "./failures";
 import { Join } from "./Join";
+import { ThisComputer, type ThisComputerState } from "./ThisComputer";
 
 const all = words({
 	it: {
@@ -147,7 +148,17 @@ type Confirm =
 	| { what: "kept" };
 
 /** Where the person is signed in, this device first, their computers, and the computers to let in. */
-export function Devices({ list, drafts, standing }: { list: Listing; drafts: number; standing: Standing }) {
+export function Devices({
+	list,
+	drafts,
+	standing,
+	computer,
+}: {
+	list: Listing;
+	drafts: number;
+	standing: Standing;
+	computer: ThisComputerState;
+}) {
 	const say = useWords(all);
 	const said = useWords(failures);
 	const format = useFormats();
@@ -322,6 +333,9 @@ export function Devices({ list, drafts, standing }: { list: Listing; drafts: num
 						</List>
 					</div>
 				</section>
+			)}
+			{(computer.here === "not_connected" || (computer.now && computer.now.is !== "done")) && (
+				<ThisComputer computer={computer} level={3} />
 			)}
 			<Join />
 			{stuck && <Notice tone="warning">{say.notErased}</Notice>}

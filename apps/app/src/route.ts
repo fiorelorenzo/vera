@@ -8,12 +8,14 @@ type Step = {
 	/** Settings are on show: the page chosen, or the list of pages. `deep` when the list is a step of its own. `team`
 	 * is whose yes the person was sent to. */
 	settings?: { page: SettingsPage | null; deep: boolean; team?: SpaceId };
+	/** A new agent is being made, a step over where the person was. */
+	making?: boolean;
 	/** A question about an address is on show, which has a step of the history to itself. */
 	asking?: boolean;
 } | null;
 
 const step = () => history.state as Step;
-const read = () => ({ talk: step()?.talk ?? null, settings: step()?.settings });
+const read = () => ({ talk: step()?.talk ?? null, settings: step()?.settings, making: step()?.making ?? false });
 
 // A page loaded again with a question on show keeps that step in the history, and nothing shows it: leave it.
 if (step()?.asking) history.back();
@@ -65,9 +67,15 @@ export function useRoute() {
 		},
 		[go],
 	);
+	const openNewAgent = useCallback(() => {
+		const talk = step()?.talk;
+		go({ ...(talk ? { talk } : {}), making: true }, true);
+	}, [go]);
+	/** The agent is made: to where a conversation with it starts. */
+	const made = useCallback(() => go({}, false), [go]);
 	const closeSettings = useCallback(() => {
 		const settings = step()?.settings;
 		if (settings) history.go(settings.deep ? -2 : -1);
 	}, []);
-	return { ...route, open, close, openSettings, openPage, openModels, closeSettings };
+	return { ...route, open, close, openSettings, openPage, openModels, openNewAgent, made, closeSettings };
 }

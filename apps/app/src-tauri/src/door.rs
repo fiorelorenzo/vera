@@ -23,7 +23,7 @@ pub struct Door {
 }
 
 impl Door {
-    pub fn open(folder: PathBuf) -> Self {
+    pub fn open(folder: PathBuf, keychain: Keychain) -> Self {
         let settings = Settings {
             folder,
             server: server(),
@@ -37,7 +37,7 @@ impl Door {
         };
         Self {
             // The core starts its tasks on the runtime of the app.
-            gate: block_on(Gate::open(settings, Keychain)),
+            gate: block_on(Gate::open(settings, keychain)),
             watches: Mutex::default(),
             next: AtomicU32::new(0),
         }

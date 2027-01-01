@@ -1,6 +1,6 @@
 import type { Agent, AgentId, ConversationId, Limits, Space, SpaceId } from "@vera/client";
 import { Face, Segmented, useWords, words } from "@vera/ui";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { begin } from "./actions";
 import { Composer } from "./Composer";
 import type { Drafts } from "./drafts";
@@ -30,6 +30,8 @@ export function Home({
 	drafts,
 	limits,
 	focus,
+	preferred,
+	start,
 	onStarted,
 }: {
 	spaces: readonly Space[];
@@ -37,17 +39,24 @@ export function Home({
 	drafts: Drafts;
 	limits: Limits;
 	focus: boolean;
+	/** The agent to start with, chosen a moment ago. */
+	preferred?: AgentId | undefined;
+	/** What is still missing before a first answer. */
+	start: ReactNode;
 	onStarted(conversation: ConversationId): void;
 }) {
 	const say = useWords(all);
 	const [chosen, setChosen] = useState<SpaceId>();
 	const space = spaces.find((s) => s.id === chosen) ?? spaces.find((s) => s.kind === "personal") ?? spaces[0];
-	const [who, setWho] = useState<AgentId>();
+	const [who, setWho] = useState(preferred);
 	// One's own agents, and those of the space the conversation is in.
 	const usable = agents.filter((one) => one.space === null || one.space === space?.id);
 	const agent = usable.find((one) => one.id === who) ?? usable[0];
 	return (
 		<div className={look.home}>
+			<div className={look.above}>
+				<div className={look.start}>{start}</div>
+			</div>
 			<div className={look.foot}>
 				{!space && <p className={look.never}>{say.never}</p>}
 				{spaces.length > 1 && (

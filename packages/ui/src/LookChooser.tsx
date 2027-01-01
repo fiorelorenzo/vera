@@ -1,6 +1,6 @@
 import type { Character, Colour, Look } from "@vera/client";
 import { useId, useState } from "react";
-import { CHARACTERS, COLOURS, Face } from "./Face";
+import { CHARACTERS, COLOURS, Face, type FaceState, stateWords } from "./Face";
 import look from "./LookChooser.module.css";
 import { useWords, words } from "./language";
 
@@ -71,6 +71,7 @@ const chooserWords = words({
 		letter: "Solo una lettera",
 		picture: "Una tua immagine",
 		unread: "Questa immagine non si legge: scegline un'altra.",
+		state: "Anteprima dello stato",
 	},
 	en: {
 		figure: "Look",
@@ -78,6 +79,7 @@ const chooserWords = words({
 		letter: "Just a letter",
 		picture: "A picture of yours",
 		unread: "This picture cannot be read: choose another one.",
+		state: "Preview of a state",
 	},
 });
 
@@ -115,22 +117,30 @@ async function small(file: File): Promise<string> {
 	throw new Error("the picture does not fit");
 }
 
+/** The states a look can be tried in. */
+const STATES = ["listening", "working", "waiting", "done", "stopped", "asleep"] as const satisfies FaceState[];
+
 /** Chooses how an agent looks: a character or a letter or a picture, and a colour. */
 export function LookChooser({
 	look: chosen,
 	onChange,
 	name,
+	states = false,
 }: {
 	look: Look;
 	onChange: (look: Look) => void;
 	/** The agent's name, whose first letter is the mark for who wants something sober. */
 	name: string;
+	/** Lets the person see the face in each state, as while it works. */
+	states?: boolean;
 }) {
 	const say = useWords(chooserWords);
 	const characters = useWords(characterWords);
 	const colours = useWords(colourWords);
 	const group = useId();
 	const [unread, setUnread] = useState(false);
+	const [shown, setShown] = useState<FaceState>("ready");
+	const stateNames = useWords(stateWords);
 	const { colour } = chosen;
 	const letter = name.trim().charAt(0).toUpperCase() || "A";
 	const figures: { key: string; label: string; of: Look; checked: boolean }[] = [
@@ -145,7 +155,22 @@ export function LookChooser({
 	return (
 		<div className={look.chooser}>
 			<div className={look.preview}>
-				<Face look={chosen} size="hero" name={name} />
+				<Face look={chosen} size="hero" name={name} state={shown} />
+				{states && (
+					<fieldset className={look.states}>
+						<legend className="unseen">{say.state}</legend>
+						{STATES.map((one) => (
+							<button
+								key={one}
+								type="button"
+								aria-pressed={one === shown}
+								onClick={() => setShown(one === shown ? "ready" : one)}
+							>
+								{stateNames[one]}
+							</button>
+						))}
+					</fieldset>
+				)}
 			</div>
 			<fieldset className={look.figures}>
 				<legend>{say.figure}</legend>

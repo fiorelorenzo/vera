@@ -371,6 +371,40 @@ pub struct Approved {
     pub name: String,
 }
 
+/// A new agent of the person's own.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NewAgent {
+    pub name: String,
+    pub look: Look,
+}
+
+/// The agent that was made.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Made {
+    pub id: AgentId,
+}
+
+/// What `vera-runner join --app` says to the app that runs it, a JSON line for each step, on its output. What went
+/// wrong it says on its errors, in the person's language, and its exit code says which kind it was.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "step", rename_all = "snake_case")]
+pub enum Joining {
+    /// The engine is being downloaded, in bytes.
+    Downloading { done: u64, whole: Option<u64> },
+    /// The code of the computer, which the app lets in once its person says yes.
+    Code { code: String },
+    /// Let in: the service is being set up.
+    Connected { name: String },
+    /// The service runs the computer from now on.
+    Running,
+}
+
+/// How an agent looks from now on.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NewLook {
+    pub look: Look,
+}
+
 /// A page of the server to open in the browser, good once and for a few minutes.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Page {

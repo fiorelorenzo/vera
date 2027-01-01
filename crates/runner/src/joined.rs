@@ -3,6 +3,7 @@
 use crate::{chat::interrupted, words::Language};
 use anyhow::Context;
 use std::{
+    ffi::{OsStr, OsString},
     path::{Path, PathBuf},
     pin::Pin,
     sync::Arc,
@@ -13,7 +14,7 @@ use tokio::{
     task::JoinSet,
     time::{self, MissedTickBehavior},
 };
-use vera_protocol::{Machine, Missing, NotShared, SharedFolder, Update};
+use vera_protocol::{Joining, Machine, Missing, NotShared, SharedFolder, Update};
 use vera_runner::{
     Approval, Config, Engine, Job, Walls,
     computer::{
@@ -111,6 +112,9 @@ pub struct Join {
     /// The name of the service, for a second runner on this computer or a test.
     #[arg(long, hide = true)]
     service: Option<String>,
+    /// For the desktop app, which runs this and shows each step: see [`Joining`].
+    #[arg(long, hide = true)]
+    app: bool,
     #[command(flatten)]
     at: Place,
 }
@@ -161,18 +165,31 @@ async fn probe(omp: &Path, data: &Data) -> anyhow::Result<Option<Missing>> {
     Ok(missing)
 }
 
-/// The omp of the runner's own, downloaded with its progress said on a line of the terminal.
-async fn download(data: &Data, say: Language) -> Result<PathBuf, omp::Error> {
+/// Says a step to the app.
+fn step(step: &Joining) {
+    println!(
+        "{}",
+        serde_json::to_string(step).expect("a step can be written as JSON")
+    );
+}
+
+/// The omp of the runner's own, downloaded with its progress said on a line of the terminal, or step by step to the app.
+async fn download(data: &Data, say: Language, app: bool) -> Result<PathBuf, omp::Error> {
     let mut last = None;
     let installed = omp::install(data, &mut |done, whole| {
+        // Once for each per cent that the terminal would show anew.
         let line = say.downloading(vera_omp::VERSION, done, whole);
         if last.as_ref() != Some(&line) {
-            eprint!("\r{line}");
+            if app {
+                step(&Joining::Downloading { done, whole });
+            } else {
+                eprint!("\r{line}");
+            }
             last = Some(line);
         }
     })
     .await;
-    if last.is_some() {
+    if last.is_some() && !app {
         eprintln!();
     }
     installed
@@ -240,7 +257,7 @@ pub async fn join(omp: Option<PathBuf>, args: Join, say: Language) -> anyhow::Re
     let given = omp.map(|omp| omp.canonicalize().unwrap_or(omp));
     let program = match &given {
         Some(omp) => omp.clone(),
-        None => download(&data, say).await?,
+        None => download(&data, say, args.app).await?,
     };
     let missing = probe(&program, &data).await?;
     let name = args
@@ -248,19 +265,27 @@ pub async fn join(omp: Option<PathBuf>, args: Join, say: Language) -> anyhow::Re
         .or_else(|| known.map(|old| old.name.clone()))
         .unwrap_or_else(machine::name);
     let system = machine::system().await;
-    println!("{}", say.this_computer(&name, &system));
-    if let Some(missing) = &missing {
-        println!("{}", say.missing(missing));
-        if let Some(step) = machine::apparmor_step(missing) {
-            println!("{}", say.apparmor(step));
+    if !args.app {
+        println!("{}", say.this_computer(&name, &system));
+        if let Some(missing) = &missing {
+            println!("{}", say.missing(missing));
+            if let Some(step) = machine::apparmor_step(missing) {
+                println!("{}", say.apparmor(step));
+            }
         }
     }
     let asked = match join::ask(&server, &name, &system, missing).await {
         Ok(asked) => asked,
         Err(error) => return Ok(cannot(say, &server, &error)),
     };
-    let minutes = asked.valid.as_secs() / 60;
-    println!("\n{}\n", say.code(&server, &asked.code, minutes));
+    if args.app {
+        step(&Joining::Code {
+            code: asked.code.clone(),
+        });
+    } else {
+        let minutes = asked.valid.as_secs() / 60;
+        println!("\n{}\n", say.code(&server, &asked.code, minutes));
+    }
     let token = tokio::select! {
         token = asked.wait() => match token {
             Ok(token) => token,
@@ -290,15 +315,28 @@ pub async fn join(omp: Option<PathBuf>, args: Join, say: Language) -> anyhow::Re
         let _ = join::leave(&record.server, &token).await;
         return Err(error);
     }
-    println!(
-        "{}",
-        say.connected(&record.name, &record.work, &record.reads)
-    );
+    if args.app {
+        step(&Joining::Connected {
+            name: record.name.clone(),
+        });
+    } else {
+        println!(
+            "{}",
+            say.connected(&record.name, &record.work, &record.reads)
+        );
+    }
     if args.no_service {
         println!("{}", say.start_by_hand(&data.0));
         return Ok(Exit::Done);
     }
-    match run_as_service(&service, &data, &mut record, say).await {
+    // The jobs get the PATH of the person's shell: an app is started with one of the system's programs alone.
+    let path = match args.app {
+        true => login_shell_path().await,
+        false => None,
+    };
+    let path = path.unwrap_or_else(|| std::env::var_os("PATH").unwrap_or_default());
+    let told = if args.app { Told::App } else { Told::Terminal };
+    match run_as_service(&service, &data, &mut record, &path, say, told).await {
         Ok(()) => Ok(Exit::Done),
         Err(error) => {
             eprintln!("{}", say.service_failed(&format!("{error:#}")));
@@ -337,27 +375,63 @@ fn cannot(say: Language, server: &str, error: &join::Error) -> Exit {
     }
 }
 
+/// Who reads what [`run_as_service`] says.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Told {
+    Terminal,
+    App,
+}
+
 /// Installs and starts the service, and keeps it running when the person is signed out where the system lets them.
 async fn run_as_service(
     service: &Service,
     data: &Data,
     record: &mut Record,
+    path: &OsStr,
     say: Language,
+    told: Told,
 ) -> anyhow::Result<()> {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    service.install(&std::env::current_exe()?, &path).await?;
-    println!("{}", say.service_runs());
+    service.install(&std::env::current_exe()?, path).await?;
+    let said = |text: &str| {
+        if told == Told::Terminal {
+            println!("{text}");
+        }
+    };
+    said(say.service_runs());
     match service.linger().await? {
         Lingering::Asked => {
             record.lingering = true;
             data.keep(record)?;
-            println!("{}", say.lingering());
+            said(say.lingering());
         }
-        Lingering::Already => println!("{}", say.lingering()),
-        Lingering::Refused => println!("{}", say.not_lingering()),
+        Lingering::Already => said(say.lingering()),
+        Lingering::Refused => said(say.not_lingering()),
         Lingering::NotAsked => {}
     }
+    if told == Told::App {
+        step(&Joining::Running);
+    }
     Ok(())
+}
+
+/// The `PATH` of the person's login shell, as it is after their own files of it. Nothing when the shell does not say
+/// it in a few seconds.
+async fn login_shell_path() -> Option<OsString> {
+    const MARK: &str = "__vera_path__";
+    let shell = std::env::var_os("SHELL").filter(|shell| Path::new(shell).is_absolute())?;
+    let mut command = tokio::process::Command::new(shell);
+    command
+        .args(["-ilc", &format!("printf '\\n{MARK}%s\\n' \"$PATH\"")])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true);
+    let output = time::timeout(Duration::from_secs(10), command.output())
+        .await
+        .ok()?
+        .ok()?;
+    let said = String::from_utf8(output.stdout).ok()?;
+    let path = said.lines().find_map(|line| line.strip_prefix(MARK))?;
+    (!path.is_empty()).then(|| path.into())
 }
 
 pub async fn install(at: Place, say: Language) -> anyhow::Result<Exit> {
@@ -369,7 +443,8 @@ pub async fn install(at: Place, say: Language) -> anyhow::Result<Exit> {
         name: record.service.clone(),
         data: data.0.clone(),
     };
-    run_as_service(&service, &data, &mut record, say).await?;
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    run_as_service(&service, &data, &mut record, &path, say, Told::Terminal).await?;
     Ok(Exit::Done)
 }
 

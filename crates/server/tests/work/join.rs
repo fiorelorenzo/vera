@@ -696,3 +696,124 @@ async fn a_join_that_cannot_happen_says_why_and_changes_nothing() {
         assert!(!computer.home.0.join("Vera").exists());
     }
 }
+
+/// What a device's keychain keeps, in memory.
+#[derive(Default)]
+struct Kept(Mutex<std::collections::HashMap<String, Vec<u8>>>);
+
+impl vera_device::Vault for Kept {
+    fn read(&self, name: &str) -> Result<Option<Vec<u8>>, String> {
+        Ok(self.0.lock().unwrap().get(name).cloned())
+    }
+    fn write(&self, name: &str, secret: &[u8]) -> Result<(), String> {
+        self.0.lock().unwrap().insert(name.into(), secret.into());
+        Ok(())
+    }
+    fn erase(&self, name: &str) -> Result<(), String> {
+        self.0.lock().unwrap().remove(name);
+        Ok(())
+    }
+}
+
+/// The runner that comes with an app, here with a home of its own, its engine given and no service.
+#[cfg(unix)]
+fn beside_the_app(computer: &Laptop) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let script = computer.home.0.join("vera-runner-beside");
+    let pid = computer.home.0.join("pid");
+    let text = format!(
+        "#!/bin/sh\nexport HOME='{}' VERA_OMP='{}'\nif [ \"$1\" = join ]; then\n  echo $$ > '{}'\n  exec '{}' \"$@\" --no-service\nfi\nexec '{}' \"$@\"\n",
+        computer.home.0.display(),
+        computer.omp.display(),
+        pid.display(),
+        runner().display(),
+        runner().display(),
+    );
+    std::fs::write(&script, text).unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+    script
+}
+
+/// Where the connection stands once `wanted` holds of it.
+async fn stands(
+    connect: &mut vera_device::Connect,
+    wanted: impl Fn(&vera_device::Connecting) -> bool,
+) -> vera_device::Connecting {
+    let found = tokio::time::timeout(Duration::from_secs(120), connect.shown.wait_for(&wanted));
+    let now = found.await.map(|found| found.unwrap().clone());
+    now.unwrap_or_else(|_| panic!("still {:?}", *connect.shown.borrow()))
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn the_app_connects_the_computer_it_runs_on_only_after_a_yes() {
+    use vera_device::{Connecting, Gate, Here, Runner, Settings};
+    let Some(omp) = omp() else { return };
+    let t = Fresh::new().await;
+    let server = Server::spawn({
+        let mut command = program(&t);
+        command.args(["serve", "--listen", "127.0.0.1:0"]);
+        command
+    });
+    let (luca, token, _) = with_agent(&t, "Luca").await;
+    let computer = Laptop::new(&omp);
+    let address = format!("http://{}", server.address);
+    let folder = Folder::new("app");
+    let settings = Settings {
+        folder: folder.0.clone(),
+        server: Some(address.clone()),
+        name: "Portatile".into(),
+        kind: vera_protocol::DeviceKind::Desktop,
+        development: Some((address, token)),
+    };
+    let gate = Gate::open(settings, Kept::default()).await;
+    let beside = Runner {
+        program: beside_the_app(&computer),
+        data: Some(computer.data.0.clone()),
+    };
+    assert_eq!(beside.here().await, Some(Here::NotConnected));
+
+    // Given up before the yes, the runner is gone and nothing was let in.
+    let mut connect = gate.connect_here(&beside, "en").unwrap();
+    stands(&mut connect, |now| matches!(now, Connecting::Asking { .. })).await;
+    let pid = std::fs::read_to_string(computer.home.0.join("pid")).unwrap();
+    let pid = pid.trim().to_owned();
+    drop(connect);
+    let gone = || {
+        !Command::new("kill")
+            .args(["-0", &pid])
+            .status()
+            .unwrap()
+            .success()
+    };
+    until("the runner that was given up to end", gone, String::new).await;
+
+    // A no says so to the runner.
+    let mut connect = gate.connect_here(&beside, "en").unwrap();
+    let asked = stands(&mut connect, |now| matches!(now, Connecting::Asking { .. })).await;
+    let Connecting::Asking { asking } = asked else {
+        unreachable!("the state that was waited for")
+    };
+    gate.refuse_computer(asking.request).await.unwrap();
+    stands(&mut connect, |now| matches!(now, Connecting::Refused)).await;
+    assert!(t.db.computers(luca).await.unwrap().is_empty());
+
+    let mut connect = gate.connect_here(&beside, "en").unwrap();
+    let asked = stands(&mut connect, |now| matches!(now, Connecting::Asking { .. })).await;
+    let Connecting::Asking { asking } = asked else {
+        unreachable!("the state that was waited for")
+    };
+    assert_eq!(asking.address, "127.0.0.1");
+    assert!(
+        t.db.computers(luca).await.unwrap().is_empty(),
+        "before the yes"
+    );
+    gate.approve_computer(asking.request).await.unwrap();
+    let done = stands(&mut connect, |now| {
+        matches!(now, Connecting::Done { .. } | Connecting::Failed { .. })
+    })
+    .await;
+    assert!(matches!(done, Connecting::Done { .. }), "{done:?}");
+    assert_eq!(t.db.computers(luca).await.unwrap().len(), 1);
+    assert_eq!(beside.here().await, Some(Here::Connected));
+}

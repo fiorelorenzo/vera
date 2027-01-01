@@ -1,5 +1,6 @@
 import {
 	type Account,
+	type AgentId,
 	type Connection,
 	type ConversationId,
 	drafts as keptDrafts,
@@ -23,10 +24,13 @@ import { ConnectionBar } from "./ConnectionBar";
 import { Conversations, FACE, rowId } from "./Conversations";
 import { Drafts, type Field } from "./drafts";
 import { Home } from "./Home";
+import { NewAgent } from "./NewAgent";
 import { useRoute } from "./route";
 import { Settings } from "./Settings";
+import { Start } from "./Start";
 import { ANSWER_MS, reason, Stopped, type Why } from "./Stopped";
 import { Talk } from "./Talk";
+import { useThisComputer } from "./ThisComputer";
 
 const all = words({
 	it: {
@@ -35,6 +39,7 @@ const all = words({
 		conversation: "Conversazione",
 		you: "Il tuo menu",
 		settings: "Impostazioni",
+		newAgent: "Nuovo agente",
 		undone: plural({ one: "{n} cosa da finire", other: "{n} cose da finire" }),
 	},
 	en: {
@@ -43,6 +48,7 @@ const all = words({
 		conversation: "Conversation",
 		you: "Your menu",
 		settings: "Settings",
+		newAgent: "New agent",
 		undone: plural({ one: "{n} thing to finish", other: "{n} things to finish" }),
 	},
 });
@@ -68,7 +74,11 @@ export function App() {
 	const [standing, setStanding] = useState<Standing>({ pending: [], kept: 0 });
 	/** Who is signed in, for the person to see. */
 	const [me, setMe] = useState<Account>();
-	const { talk, settings, open, close, openSettings, openPage, openModels, closeSettings } = useRoute();
+	const { talk, settings, making, open, close, openSettings, openPage, openModels, openNewAgent, made, closeSettings } =
+		useRoute();
+	const computer = useThisComputer(team.computers);
+	/** The agent made a moment ago, chosen where the next conversation starts. */
+	const [preferred, setPreferred] = useState<AgentId>();
 
 	useEffect(() => {
 		let live = true;
@@ -137,7 +147,7 @@ export function App() {
 			// Escape that ends the composing of a character is not about the conversation.
 			if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
 			if (document.querySelector("dialog[open]")) return;
-			if (history.state?.settings) history.back();
+			if (history.state?.settings || history.state?.making) history.back();
 			else close();
 		};
 		addEventListener("keydown", key);
@@ -168,7 +178,11 @@ export function App() {
 
 	const unsent = list.conversations.reduce((n, c) => n + c.unsent, 0);
 	return (
-		<div className={look.app} data-talk={talk && !settings ? "" : undefined} data-settings={settings ? "" : undefined}>
+		<div
+			className={look.app}
+			data-talk={talk && !settings && !making ? "" : undefined}
+			data-settings={settings || making ? "" : undefined}
+		>
 			<header>
 				<div className={look.header}>
 					{settings ? (
@@ -179,6 +193,8 @@ export function App() {
 							// Where the list stands beside the page, back leaves settings; where not, it goes to the list first.
 							onClick={() => (!settings.page || besideThePage() ? closeSettings() : history.back())}
 						/>
+					) : making ? (
+						<IconButton icon="back" label={say.back} className={look.back ?? ""} onClick={() => history.back()} />
 					) : (
 						talk && (
 							<>
@@ -199,9 +215,9 @@ export function App() {
 						/>
 					)}
 					<h1 ref={heading} tabIndex={-1}>
-						{settings ? say.settings : talk ? (listed?.title ?? say.conversation) : "Vera"}
+						{settings ? say.settings : making ? say.newAgent : talk ? (listed?.title ?? say.conversation) : "Vera"}
 					</h1>
-					{!settings && (
+					{!settings && !making && (
 						<div className={look.you}>
 							<Menu
 								label={say.you}
@@ -226,6 +242,7 @@ export function App() {
 										...(standing.pending.length ? { detail: say.undone(standing.pending.length) } : {}),
 										onSelect: openSettings,
 									},
+									{ id: "agent", label: say.newAgent, onSelect: openNewAgent },
 								]}
 								trigger={(button) => <IconButton {...button} icon="person" label={say.you} />}
 							/>
@@ -245,6 +262,16 @@ export function App() {
 						list={list}
 						drafts={drafted.size}
 						standing={standing}
+						computer={computer}
+					/>
+				</main>
+			) : making ? (
+				<main className={look.stage}>
+					<NewAgent
+						onMade={(agent) => {
+							setPreferred(agent);
+							made();
+						}}
 					/>
 				</main>
 			) : (
@@ -279,6 +306,16 @@ export function App() {
 							<Home
 								spaces={list.spaces}
 								agents={team.agents}
+								preferred={preferred}
+								start={
+									<Start
+										computer={computer}
+										computers={team.computers}
+										agents={team.agents}
+										onModels={openModels}
+										onNewAgent={openNewAgent}
+									/>
+								}
 								drafts={core.drafts}
 								limits={core.limits}
 								focus={keyboardAtHand()}

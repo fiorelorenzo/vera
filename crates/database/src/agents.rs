@@ -8,7 +8,7 @@ use crate::{
     secret,
 };
 use sqlx::{PgConnection, types::Uuid};
-use vera_domain::{access::Limit, person};
+use vera_domain::{access::Limit, look, person};
 use vera_protocol::{
     AccountId, Agent, AgentId, Computer, ComputerId, ConversationId, Ending, How, Look, Refusal,
     RequestId, SpaceId, What,
@@ -17,6 +17,14 @@ use vera_protocol::{
 /// An agent and a computer are named as a person and their devices are.
 fn named(name: &str) -> Result<&str> {
     person::name(name).ok_or(Error::No(Refusal::NotAllowed))
+}
+
+/// A look as the database keeps it, if an agent may have it.
+fn kept(look: &Look) -> Result<String> {
+    if !look::fits(look) {
+        return Err(Error::No(Refusal::NotAllowed));
+    }
+    json(look)
 }
 
 impl Database {
@@ -30,6 +38,7 @@ impl Database {
     ) -> Result<AgentId> {
         let name = named(name)?;
         let id = AgentId::new();
+        let look = kept(&look.cloned().unwrap_or_else(|| Look::of(id)))?;
         let mut tx = self.seen_by(me).await?;
         sqlx::query(
             "insert into agent (id, name, look, account_id, space_id)
@@ -37,12 +46,26 @@ impl Database {
         )
         .bind(id.0)
         .bind(name)
-        .bind(json(&look.cloned().unwrap_or_else(|| Look::of(id)))?)
+        .bind(look)
         .bind(space.map(|space| space.0))
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
         Ok(id)
+    }
+
+    /// Changes how an agent looks, by whoever may make it. False when there is no such agent of theirs.
+    pub async fn set_look(&self, me: AccountId, agent: AgentId, look: &Look) -> Result<bool> {
+        let look = kept(look)?;
+        let mut tx = self.seen_by(me).await?;
+        let changed = sqlx::query("update agent set look = $2 where id = $1")
+            .bind(agent.0)
+            .bind(look)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+        tx.commit().await?;
+        Ok(changed > 0)
     }
 
     /// Lets the agent only read in a space, or do nothing there. [`Limit::AsPerson`] takes the limit away.

@@ -14,11 +14,11 @@
 	display: grid;
 	gap: var(--space-3);
 }
-.asking h4 {
+.asking :is(h3, h4) {
 	font: var(--text-body);
 	overflow-wrap: anywhere;
 }
-.asking h4:focus-visible {
+.asking :is(h3, h4):focus-visible {
 	outline: none;
 }
 .asking dl {

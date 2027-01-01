@@ -1,10 +1,15 @@
 //! The core of the app, the same on the desktop and on the phone. The page only draws what the core tells it.
 
+mod agents;
 mod door;
+#[cfg(desktop)]
+mod here;
 mod keychain;
 mod models;
 mod way;
 mod work;
+
+use std::path::PathBuf;
 
 use tauri::Manager;
 use tauri::webview::PageLoadEvent;
@@ -12,6 +17,13 @@ use tauri_plugin_deep_link::DeepLinkExt;
 use vera_protocol::About;
 
 use door::Door;
+use keychain::Keychain;
+
+/// The one folder of everything this build keeps on this computer, when it names one, as the install of everything on
+/// one machine does. The system's folders otherwise.
+fn home() -> Option<PathBuf> {
+    option_env!("VERA_DATA_HOME").map(PathBuf::from)
+}
 
 #[tauri::command]
 fn about() -> About {
@@ -57,7 +69,13 @@ pub fn run() {
                 .build(),
         )
         .setup(|app| {
-            let door = Door::open(app.path().app_data_dir()?);
+            let folder = match home() {
+                Some(home) => home.join("app"),
+                None => app.path().app_data_dir()?,
+            };
+            // What the system keeps for the app is under the app's own name: a build of another name has its own.
+            let keychain = Keychain::new(&app.config().identifier);
+            let door = Door::open(folder, keychain);
             app.manage(door);
             let handle = app.handle().clone();
             app.deep_link()
@@ -95,6 +113,12 @@ pub fn run() {
             door::open_link,
             door::network_back,
             door::in_view,
+            agents::create_agent,
+            agents::change_look,
+            #[cfg(desktop)]
+            here::computer_here,
+            #[cfg(desktop)]
+            here::connect_computer,
             way::watch_access,
             way::sign_in,
             way::cancel_sign_in,
