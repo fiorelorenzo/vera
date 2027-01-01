@@ -3,6 +3,7 @@ import type { AgentId } from "./AgentId";
 import type { ConversationId } from "./ConversationId";
 import type { Reach } from "./Reach";
 import type { SpaceId } from "./SpaceId";
+import type { Stands } from "./Stands";
 
 export type Listed = { 
 /**
@@ -16,7 +17,11 @@ unsent: number,
 /**
  * The server has more of it than the copy: it is being caught up, or will be.
  */
-behind: boolean, id: ConversationId, space: SpaceId, title: string, reach: Reach, 
+behind: boolean, 
+/**
+ * Where the work of its agent stands, when it has one and there is something to say.
+ */
+stands: Stands | null, id: ConversationId, space: SpaceId, title: string, reach: Reach, 
 /**
  * The number of its last event, 0 when it is empty. A device that holds fewer asks for the rest.
  */

@@ -27,6 +27,8 @@ declare global {
 			add(conversation: string, ...messages: unknown[]): void;
 			grow(conversation: string, message: string, text: string): void;
 			put(conversation: string, message: string, change: object): void;
+			work(conversation: string, work: unknown[], standing?: object): void;
+			team(team: object): void;
 			list(change: object): void;
 			gone(conversation: string): void;
 		};

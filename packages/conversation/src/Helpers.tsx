@@ -1,0 +1,70 @@
+import type { Work } from "@vera/client";
+import { Button, Icon, plural, useWords, words } from "@vera/ui";
+import { useLive } from "./context";
+import { sentence, toolWords } from "./tools";
+import look from "./Work.module.css";
+
+const all = words({
+	it: {
+		helpers: "Aiutanti",
+		helper: "Aiutante",
+		working: "Al lavoro",
+		done: "Completato",
+		failed: "Non riuscito",
+		stopped: "Fermato",
+		used: plural({ one: "{n} passaggio", other: "{n} passaggi" }),
+		stop: "Ferma",
+		stopping: "Fermo in corso…",
+	},
+	en: {
+		helpers: "Helpers",
+		helper: "Helper",
+		working: "Working",
+		done: "Done",
+		failed: "Failed",
+		stopped: "Stopped",
+		used: plural({ one: "{n} step", other: "{n} steps" }),
+		stop: "Stop",
+		stopping: "Stopping…",
+	},
+});
+
+export type Helper = Extract<Work, { did: "helper" }>;
+
+/** The helpers of the agent, with their progress and the last thing done. */
+export function Helpers({ helpers }: { helpers: readonly Helper[] }) {
+	const say = useWords(all);
+	const tools = useWords(toolWords);
+	const live = useLive();
+	return (
+		<ul className={look.helpers} aria-label={say.helpers}>
+			{helpers.map((helper) => {
+				const now = live.helpers.find((one) => one.helper === helper.helper);
+				const running = live.behind.find((one) => one.id === helper.helper);
+				const name = helper.about?.trim() || `${say.helper} ${helper.kind}`;
+				return (
+					<li key={helper.helper} data-state={helper.state}>
+						<Icon name={helper.state === "working" ? "busy" : helper.state === "done" ? "check" : "warning"} />
+						<span>
+							<strong>{name}</strong>
+							<small>
+								{say[helper.state]}
+								{now && `. ${say.used(now.steps)}`}
+								{now?.doing && `. ${sentence(tools, now.doing, null)}`}
+							</small>
+						</span>
+						{helper.state === "working" && running && (
+							<Button
+								aria-label={`${say.stop}: ${name}`}
+								busy={live.stopping.has(running.id)}
+								onClick={() => live.actions.stopRunning(running.id).catch(() => {})}
+							>
+								{say.stop}
+							</Button>
+						)}
+					</li>
+				);
+			})}
+		</ul>
+	);
+}

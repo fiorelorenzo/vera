@@ -1,6 +1,14 @@
-import { type ConversationId, dismiss, type Listed, type Listing, type Returned, type Space } from "@vera/client";
+import {
+	type Agent,
+	type ConversationId,
+	dismiss,
+	type Listed,
+	type Listing,
+	type Returned,
+	type Space,
+} from "@vera/client";
 import { Refused } from "@vera/conversation";
-import { EmptyState, List, plural, Row, useFormats, useWords, words } from "@vera/ui";
+import { EmptyState, Face, type FaceState, List, plural, Row, useFormats, useWords, words } from "@vera/ui";
 import { memo } from "react";
 import look from "./Conversations.module.css";
 import type { Field } from "./drafts";
@@ -17,6 +25,11 @@ const all = words({
 		unsent: plural({ one: "{n} messaggio in attesa di invio", other: "{n} messaggi in attesa di invio" }),
 		draft: "Bozza",
 		notSent: "Non inviati",
+		asks: "Aspetta te",
+		working: "Al lavoro",
+		done: "Completato",
+		stopped: "Interrotto",
+		failed: "Non riuscito",
 	},
 	en: {
 		conversations: "Conversations",
@@ -29,14 +42,29 @@ const all = words({
 		unsent: plural({ one: "{n} message waiting to be sent", other: "{n} messages waiting to be sent" }),
 		draft: "Draft",
 		notSent: "Not sent",
+		asks: "Waiting for you",
+		working: "Working",
+		done: "Done",
+		stopped: "Stopped",
+		failed: "Failed",
 	},
 });
+
+/** How the face of the agent says where its work stands. */
+const FACE: Record<NonNullable<Listed["stands"]>, FaceState> = {
+	asks: "waiting",
+	working: "working",
+	done: "done",
+	stopped: "stopped",
+	failed: "stopped",
+};
 
 export const rowId = (conversation: ConversationId) => `talk-${conversation}`;
 
 /** The list, by space when there are several, the last one touched first. */
 export const Conversations = memo(function Conversations({
 	list,
+	agents,
 	drafted,
 	current,
 	since,
@@ -44,6 +72,7 @@ export const Conversations = memo(function Conversations({
 	onRewrite,
 }: {
 	list: Listing;
+	agents: readonly Agent[];
 	drafted: ReadonlySet<Field>;
 	current: ConversationId | null;
 	/** When the connection was lost: what is listed is as it was then. */
@@ -60,15 +89,28 @@ export const Conversations = memo(function Conversations({
 	const refused = new Set(list.returned.map((returned) => returned.conversation));
 	const today = new Date().toDateString();
 	const row = (talk: Listed) => {
-		const detail = talk.waiting
-			? say.waiting
-			: refused.has(talk.id)
-				? say.refused
-				: talk.unsent
-					? say.unsent(talk.unsent)
-					: drafted.has(talk.id)
-						? say.draft
-						: undefined;
+		// What needs the person first, then what has not left, then where the work stands.
+		const detail =
+			talk.stands === "asks"
+				? say.asks
+				: talk.waiting
+					? say.waiting
+					: refused.has(talk.id)
+						? say.refused
+						: talk.unsent
+							? say.unsent(talk.unsent)
+							: drafted.has(talk.id)
+								? say.draft
+								: talk.stands
+									? say[talk.stands]
+									: undefined;
+		const tone =
+			talk.stands === "asks"
+				? ("waiting" as const)
+				: (!talk.waiting && refused.has(talk.id)) || talk.stands === "failed"
+					? ("stopped" as const)
+					: undefined;
+		const agent = agents.find((one) => one.id === talk.agent);
 		return (
 			<Row
 				key={talk.id}
@@ -76,7 +118,19 @@ export const Conversations = memo(function Conversations({
 				title={talk.title}
 				meta={new Date(talk.at).toDateString() === today ? format.time(talk.at) : format.day(talk.at)}
 				{...(detail ? { detail } : {})}
-				{...(!talk.waiting && refused.has(talk.id) ? { tone: "stopped" as const } : {})}
+				{...(tone ? { tone } : {})}
+				{...(agent
+					? {
+							leading: (
+								<Face
+									look={agent.look}
+									state={talk.stands ? FACE[talk.stands] : "ready"}
+									size="small"
+									name={agent.name}
+								/>
+							),
+						}
+					: {})}
 				current={talk.id === current}
 				onOpen={() => onOpen(talk.id)}
 			/>

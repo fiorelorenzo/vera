@@ -1,9 +1,10 @@
-import type { Message } from "@vera/client";
+import type { Message, Work } from "@vera/client";
 import { announce, Button, Dialog, Icon, type Look, plural, useWords, words } from "@vera/ui";
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { LinkContext } from "./Markdown";
-import { GROUP, Messages } from "./Messages";
+import { GROUP, type Marked, Messages } from "./Messages";
 import look from "./Thread.module.css";
+import { Segment, segments } from "./Work";
 
 const all = words({
 	it: {
@@ -78,6 +79,8 @@ export function Thread({
 	sent = 0,
 	onOpenLink,
 	onCancel,
+	work,
+	marked,
 	children,
 }: {
 	messages: readonly Message[];
@@ -88,6 +91,9 @@ export function Thread({
 	/** Opens an address the person has read and confirmed. */
 	onOpenLink(address: string): void;
 	onCancel?: ((message: Message) => void) | undefined;
+	/** What the agent did. It is drawn inside a `LiveContext`. */
+	work?: readonly Work[] | undefined;
+	marked?: Marked | undefined;
 	/** What follows the last message: what was refused, what is still to come. */
 	children?: ReactNode;
 }) {
@@ -206,6 +212,15 @@ export function Thread({
 	cancel.current = onCancel;
 	const takeBack = useCallback((message: Message) => cancel.current?.(message), []);
 
+	const by = useMemo(() => segments(work ?? []), [work]);
+	// What comes after a message that is not here yet, or no more, is not lost.
+	const ids = useMemo(
+		() => (by.size ? new Set<string | null>(messages.map((message) => message.id)) : undefined),
+		[messages, by],
+	);
+	const orphans = [...by].filter(([after]) => after !== null && !ids?.has(after)).flatMap(([, items]) => items);
+	const head = first === 0 ? by.get(null) : undefined;
+
 	const fresh = left === undefined ? 0 : Math.max(0, messages.length - left);
 	return (
 		<div className={look.thread}>
@@ -227,7 +242,17 @@ export function Thread({
 			>
 				<div ref={content} className={look.content}>
 					<LinkContext value={ask}>
-						<Messages messages={messages} agent={agent} face={face} from={first} onCancel={onCancel && takeBack} />
+						{head && <Segment items={head} />}
+						<Messages
+							messages={messages}
+							agent={agent}
+							face={face}
+							from={first}
+							onCancel={onCancel && takeBack}
+							work={by}
+							marked={marked}
+						/>
+						{orphans.length > 0 && <Segment items={orphans} />}
 					</LinkContext>
 					{children}
 				</div>

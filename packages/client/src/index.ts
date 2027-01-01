@@ -34,6 +34,7 @@ export type { Role } from "./generated/Role";
 export type { Space } from "./generated/Space";
 export type { SpaceId } from "./generated/SpaceId";
 export type { SpaceKind } from "./generated/SpaceKind";
+export type { Stands } from "./generated/Stands";
 export type { State } from "./generated/State";
 export type { Summary } from "./generated/Summary";
 

@@ -10,17 +10,17 @@ use tokio::time::{Instant, MissedTickBehavior, interval, sleep_until};
 use uuid::Uuid;
 use vera_domain::conversation::{Conversation, Message, Outcome, State, breaks, fresh, place};
 use vera_protocol::{
-    AccountId, ActionId, AgentId, Asked, Author, ConversationId, Event, FromDevice,
-    LONGEST_MESSAGE, LONGEST_TITLE, MessageId, Now, Piece, Reach, Refusal, Space, SpaceId, Summary,
-    ToDevice, VERSION, What,
+    AccountId, ActionId, AgentId, Asked, Author, ConversationId, Ending, Event, FromDevice,
+    LONGEST_MESSAGE, LONGEST_TITLE, MessageId, Now, Piece, Reach, Refusal, RequestId, Space,
+    SpaceId, Summary, ToDevice, VERSION, What,
 };
 
 use crate::Error;
 use crate::link::{FromLink, Out};
 use crate::store::{Item, Store};
 use crate::view::{
-    Change, Connection, Detail, Draft, Held, Listed, Listing, RefusedAction, Returned, Team,
-    WorkChange, WorkPage, WorkState, changes, work_changes,
+    Change, Connection, Detail, Draft, Held, Listed, Listing, RefusedAction, Returned, Stands,
+    Team, WorkChange, WorkPage, WorkState, changes, work_changes,
 };
 
 /// The page is told at most once in this time: once a picture.
@@ -127,6 +127,10 @@ pub(crate) struct Engine {
     chats: HashMap<ConversationId, Chat>,
     /// What was asked for and is not confirmed, and what was refused, in the order it was written.
     queue: Vec<Item>,
+    /// The requests that wait for the person, by conversation.
+    asking: HashMap<ConversationId, HashSet<RequestId>>,
+    /// How the last turn ended, until something else is asked of the agent.
+    turns: HashMap<ConversationId, Ending>,
     /// The answers being written, each with how many bytes of its text are here.
     answers: HashMap<(ConversationId, MessageId), u64>,
     /// The one opened last is at the end.
@@ -186,7 +190,14 @@ impl Engine {
             .into_iter()
             .map(|(conversation, message, until)| ((conversation, message), until))
             .collect();
+        let mut asking: HashMap<ConversationId, HashSet<RequestId>> = HashMap::new();
+        for (conversation, request) in store.asking()? {
+            asking.entry(conversation).or_default().insert(request);
+        }
+        let turns = store.turns()?.into_iter().collect();
         Ok(Self {
+            asking,
+            turns,
             account: store.account()?,
             spaces: store.spaces()?,
             team: store.team()?,
@@ -532,7 +543,12 @@ impl Engine {
             }
             Asked::Hello => {}
         }
-        self.store.scrub()
+        // The removal is done whatever happens to the log beside the copy: to say that it failed would have the page take
+        // the text out of the field it moved it to.
+        if let Err(error) = self.store.scrub() {
+            tracing::warn!(%error, "what was removed may still be in the log of the copy");
+        }
+        Ok(())
     }
 
     fn hear(&mut self, news: FromLink) -> Result<(), Error> {
@@ -744,7 +760,13 @@ impl Engine {
             chat.unread = None;
         }
         self.drop_text(conversation);
+        self.drop_standing(conversation);
         Ok(())
+    }
+
+    fn drop_standing(&mut self, conversation: ConversationId) {
+        self.asking.remove(&conversation);
+        self.turns.remove(&conversation);
     }
 
     /// Erases a conversation the person no longer sees. What they wrote and had not left is given back.
@@ -788,6 +810,7 @@ impl Engine {
 
     fn drop_chat(&mut self, conversation: ConversationId) {
         self.chats.remove(&conversation);
+        self.drop_standing(conversation);
         self.drop_text(conversation);
     }
 
@@ -893,6 +916,20 @@ impl Engine {
                     }
                     What::Ended { message, .. } => {
                         self.answers.remove(&(conversation, message));
+                    }
+                    What::Asked { request, .. } => {
+                        self.asking.entry(conversation).or_default().insert(request);
+                    }
+                    What::Closed { request, .. } => {
+                        if let Some(waiting) = self.asking.get_mut(&conversation) {
+                            waiting.remove(&request);
+                        }
+                    }
+                    What::Turn { ending, .. } => {
+                        self.turns.insert(conversation, ending);
+                    }
+                    What::Pending { .. } => {
+                        self.turns.remove(&conversation);
                     }
                     _ => {}
                 }
@@ -1297,10 +1334,31 @@ impl Engine {
         }
     }
 
+    /// What the list says of a conversation with an agent, from what the copy and the server's last word hold.
+    fn stands(&self, chat: &Chat) -> Option<Stands> {
+        let id = chat.summary.id;
+        chat.summary.agent?;
+        if self
+            .asking
+            .get(&id)
+            .is_some_and(|waiting| !waiting.is_empty())
+        {
+            return Some(Stands::Asks);
+        }
+        if self.now.get(&id).is_some_and(|now| now.progress.working) {
+            return Some(Stands::Working);
+        }
+        self.turns.get(&id).map(|ending| match ending {
+            Ending::Done => Stands::Done,
+            Ending::Stopped => Stands::Stopped,
+            Ending::Failed => Stands::Failed,
+        })
+    }
+
     fn listing(&self) -> Listing {
         let mut unsent: HashMap<ConversationId, u32> = HashMap::new();
         for item in &self.queue {
-            if item.to_send() && !item.is_start() {
+            if item.to_send() && item.words().is_some() {
                 *unsent.entry(item.conversation()).or_default() += 1;
             }
         }
@@ -1312,6 +1370,7 @@ impl Engine {
                 waiting: self.starting(chat.summary.id),
                 unsent: unsent.get(&chat.summary.id).copied().unwrap_or_default(),
                 behind: chat.held < chat.known,
+                stands: self.stands(chat),
             })
             .collect();
         conversations.sort_unstable_by_key(|listed| {

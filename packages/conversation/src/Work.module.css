@@ -1,0 +1,167 @@
+.segment {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--space-2);
+	min-width: 0;
+}
+/* A turn that says nothing leaves nothing behind. */
+.segment:empty {
+	display: none;
+}
+.steps {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--space-1);
+}
+.fold,
+.step {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2-5);
+	width: 100%;
+	min-height: var(--touch);
+	border: 0;
+	border-radius: var(--radius-item);
+	background: none;
+	padding: var(--space-1) var(--space-2);
+	text-align: left;
+	cursor: pointer;
+	font: var(--text-small);
+	color: var(--muted);
+}
+.fold:hover,
+.step:hover {
+	background: var(--hover);
+	color: var(--ink);
+}
+.fold svg,
+.step svg {
+	flex: none;
+}
+.fold > span,
+.step > span:first-of-type {
+	flex: 1;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.bad,
+.fold:hover .bad,
+.step[data-state="failed"] {
+	color: var(--danger);
+}
+.fold[aria-expanded="true"] > svg:last-child {
+	rotate: 180deg;
+}
+.steps ol {
+	list-style: none;
+	padding: 0 0 0 var(--space-5);
+}
+.detail {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--space-1);
+	padding: var(--space-1) var(--space-2) var(--space-3);
+	font: var(--text-caption);
+	color: var(--muted);
+}
+.detail pre {
+	border-radius: var(--radius-field);
+	background: var(--surface);
+	padding: var(--space-3);
+	font: var(--text-code);
+	color: var(--ink);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+.helpers {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--space-1);
+	list-style: none;
+	padding: 0;
+}
+.helpers li {
+	display: flex;
+	align-items: center;
+	gap: var(--space-3);
+	min-height: var(--button-tall);
+	border-radius: var(--radius-row);
+	background: var(--surface);
+	padding: var(--space-2) var(--space-3);
+}
+.helpers li > svg {
+	flex: none;
+}
+.helpers li[data-state="failed"] > svg {
+	color: var(--danger);
+}
+.helpers li > span {
+	display: grid;
+	flex: 1;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.helpers small {
+	font: var(--text-caption);
+	color: var(--muted);
+}
+.note {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--space-2-5);
+	padding: var(--space-1) var(--space-2);
+	font: var(--text-small);
+	color: var(--muted);
+}
+.note svg {
+	flex: none;
+}
+.note > div {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.note ul {
+	padding-left: var(--space-5);
+}
+.note[data-bad] {
+	color: var(--danger);
+}
+.note code,
+.later code {
+	font: var(--text-code);
+	overflow-wrap: anywhere;
+}
+.cost {
+	padding: 0 var(--space-2);
+	font: var(--text-caption);
+	color: var(--muted);
+}
+.later {
+	display: grid;
+	gap: var(--space-2);
+	border-radius: var(--radius-panel);
+	background: var(--surface);
+	padding: var(--space-4);
+}
+.later > p {
+	display: flex;
+	gap: var(--space-2-5);
+	font-weight: var(--weight-strong);
+}
+.later > p svg {
+	flex: none;
+	color: var(--warning);
+}
+.later ul {
+	list-style: none;
+	display: grid;
+	gap: var(--space-2);
+	padding: 0;
+}
+.later li {
+	display: grid;
+}
+.later small {
+	font: var(--text-caption);
+	color: var(--muted);
+}

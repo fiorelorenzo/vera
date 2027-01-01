@@ -6,10 +6,12 @@ import {
 	type Listing,
 	type Returned,
 	limits as readLimits,
+	type Team,
 	watchConnection,
 	watchList,
+	watchTeam,
 } from "@vera/client";
-import { Button, Icon, IconButton, useWords, words } from "@vera/ui";
+import { Button, Face, Icon, IconButton, useWords, words } from "@vera/ui";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import look from "./App.module.css";
 import { writeAsNew } from "./actions";
@@ -38,6 +40,7 @@ const keyboardAtHand = () => matchMedia("(pointer: fine)").matches;
 export function App() {
 	const say = useWords(all);
 	const [list, setList] = useState<Listing>();
+	const [team, setTeam] = useState<Team>({ agents: [], computers: [] });
 	const [core, setCore] = useState<{ limits: Limits; drafts: Drafts }>();
 	const [drafted, setDrafted] = useState<ReadonlySet<Field>>(new Set());
 	const [stopped, setStopped] = useState<Why>();
@@ -54,6 +57,8 @@ export function App() {
 			if (live) setCore({ limits, drafts: new Drafts(kept, setDrafted) });
 		}, failed);
 		const stopList = watchList(setList, failed);
+		// Without it the conversations still read: agents are only named and drawn from it.
+		const stopTeam = watchTeam(setTeam, () => {});
 		let online = false;
 		const stopConnection = watchConnection((now) => {
 			setConnection(now);
@@ -65,6 +70,7 @@ export function App() {
 		return () => {
 			live = false;
 			stopList();
+			stopTeam();
 			stopConnection();
 		};
 	}, []);
@@ -77,6 +83,7 @@ export function App() {
 	}, [ready]);
 
 	const listed = useMemo(() => list?.conversations.find((c) => c.id === talk), [list, talk]);
+	const agent = team.agents.find((one) => one.id === listed?.agent);
 	const returned = useMemo(() => list?.returned.filter((r) => r.conversation === talk) ?? [], [list, talk]);
 	/** Started a moment ago, and maybe not in the list yet. */
 	const fresh = useRef<ConversationId>(undefined);
@@ -132,6 +139,7 @@ export function App() {
 							</Button>
 						</>
 					)}
+					{talk && agent && <Face look={agent.look} size="small" name={agent.name} />}
 					<h1 ref={heading} tabIndex={-1}>
 						{talk ? (listed?.title ?? say.conversation) : "Vera"}
 					</h1>
@@ -143,6 +151,7 @@ export function App() {
 			<div className={look.columns}>
 				<Conversations
 					list={list}
+					agents={team.agents}
 					drafted={drafted}
 					current={talk}
 					since={since}
@@ -155,6 +164,8 @@ export function App() {
 							key={talk}
 							id={talk}
 							listed={listed}
+							agent={agent}
+							computers={team.computers}
 							gone={gone}
 							returned={returned}
 							drafts={core.drafts}
@@ -166,6 +177,7 @@ export function App() {
 					) : (
 						<Home
 							spaces={list.spaces}
+							agents={team.agents}
 							drafts={core.drafts}
 							limits={core.limits}
 							focus={keyboardAtHand()}
