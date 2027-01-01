@@ -126,7 +126,11 @@ pub async fn name(
     Json(body): Json<AccountLabel>,
 ) -> Result<StatusCode, Fail> {
     models_of(&app)?;
-    let label = body.label.as_deref().map(str::trim).filter(|l| !l.is_empty());
+    let label = body
+        .label
+        .as_deref()
+        .map(str::trim)
+        .filter(|l| !l.is_empty());
     if label.is_some_and(|l| l.chars().count() > LONGEST_ACCOUNT_LABEL) {
         return Err(TOO_LONG);
     }
@@ -151,10 +155,7 @@ pub async fn remove(
 }
 
 /// The teams where the person said yes to their own plan.
-pub async fn plans(
-    State(app): State<App>,
-    Signed(me): Signed,
-) -> Result<Json<Vec<SpaceId>>, Fail> {
+pub async fn plans(State(app): State<App>, Signed(me): Signed) -> Result<Json<Vec<SpaceId>>, Fail> {
     models_of(&app)?;
     Ok(Json(app.db.plan_spaces(me.account).await?))
 }

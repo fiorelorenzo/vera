@@ -1,0 +1,215 @@
+.models {
+	display: grid;
+	align-content: start;
+	gap: var(--space-6);
+}
+.models section {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--space-2);
+}
+.models h3 {
+	font: var(--text-body);
+	font-weight: var(--weight-strong);
+}
+.models h4 {
+	font: var(--text-body);
+	font-weight: var(--weight-strong);
+	overflow-wrap: anywhere;
+}
+.models h4:focus-visible {
+	outline: none;
+}
+.quiet {
+	color: var(--muted);
+	overflow-wrap: anywhere;
+}
+.name {
+	font-weight: var(--weight-strong);
+	overflow-wrap: anywhere;
+}
+
+/* Accounts: two side by side where there is room, as in the prototype. */
+.accounts {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--least)), 1fr));
+	gap: var(--space-2);
+}
+.account,
+.signIn {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	align-content: start;
+	gap: var(--space-2-5);
+	min-width: 0;
+	border-radius: var(--radius-panel);
+	background: var(--surface);
+	padding: var(--space-4) var(--space-5);
+}
+.account header {
+	display: flex;
+	align-items: center;
+	gap: var(--space-3);
+}
+.account header > span:last-child {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.account small,
+.limit small {
+	display: block;
+	font: var(--text-small);
+	color: var(--muted);
+}
+.account > button {
+	justify-self: start;
+}
+.works {
+	color: var(--good);
+	font-weight: var(--weight-medium);
+}
+.limit {
+	display: grid;
+	gap: var(--space-1);
+}
+.limit > div {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	column-gap: var(--space-2);
+	font: var(--text-small);
+}
+.end {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: var(--space-2);
+}
+.mark {
+	display: inline-grid;
+	flex: none;
+	place-items: center;
+	width: var(--avatar);
+	height: var(--avatar);
+	border-radius: var(--radius-item);
+	background: var(--surface-2);
+	font-weight: var(--weight-strong);
+}
+
+/* Connect: the providers looked for first, then the others and keys. */
+/* Three a row on a phone and four where there is room, as in the prototype; fewer with larger text. */
+.tiles {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(2 * var(--button-tall))), 1fr));
+	gap: var(--space-2);
+}
+@container (min-width: 60rem) {
+	.tiles {
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+	}
+}
+.tiles button {
+	display: grid;
+	justify-items: center;
+	align-content: center;
+	gap: var(--space-2);
+	min-height: var(--row);
+	border: 0;
+	border-radius: var(--radius-row);
+	background: var(--surface);
+	padding: var(--space-3);
+	font-weight: var(--weight-medium);
+	text-align: center;
+	overflow-wrap: anywhere;
+	cursor: pointer;
+}
+.tiles button:hover:not(:disabled) {
+	background: var(--surface-2);
+}
+.tiles button:hover:not(:disabled) .mark {
+	background: var(--surface);
+}
+.tiles button[aria-expanded="true"] {
+	box-shadow: inset 0 0 0 var(--stroke) var(--ink);
+}
+.tiles button:disabled {
+	color: var(--muted);
+	cursor: default;
+}
+.tiles small {
+	font: var(--text-caption);
+	color: var(--muted);
+}
+.chooser {
+	display: grid;
+	gap: var(--space-3);
+	margin-top: var(--space-2);
+}
+.chooser h4 {
+	font: var(--text-small);
+	font-weight: var(--weight-strong);
+	color: var(--muted);
+}
+.teams {
+	display: grid;
+	gap: var(--space-1);
+}
+
+/* A sign-in under way. */
+.models .signIn {
+	gap: var(--space-3);
+}
+.code {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--space-3);
+}
+.code output {
+	font: var(--text-number);
+	user-select: all;
+	overflow-wrap: anywhere;
+}
+.actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-2);
+}
+.setting {
+	display: grid;
+	justify-items: start;
+	gap: var(--space-2);
+	border-radius: var(--radius-field);
+	background: var(--surface-2);
+	padding: var(--space-3) var(--space-4);
+	font: var(--text-small);
+}
+.setting button {
+	background: var(--surface);
+}
+.form {
+	display: grid;
+	gap: var(--space-2);
+}
+.form > button {
+	justify-self: end;
+}
+.choice {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: var(--space-2);
+}
+.way {
+	display: grid;
+	gap: var(--space-2);
+}
+.way > button {
+	justify-content: flex-start;
+	text-align: left;
+}
+.way small {
+	display: block;
+	font: var(--text-caption);
+	color: var(--muted);
+}

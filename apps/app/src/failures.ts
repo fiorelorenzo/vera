@@ -13,6 +13,9 @@ export const failures = words({
 			"Questa versione di Vera non sa a quale server collegarsi. Scarica l'app dal tuo server o chiedi a chi lo gestisce.",
 		keychain: "Il portachiavi del sistema non risponde. Sbloccalo e riprova.",
 		browser: "Il sistema non ha aperto il browser. Imposta un browser predefinito e riprova.",
+		no_accounts: "Questo server non riesce a collegare account. Avvisa chi lo gestisce.",
+		switched_off: "L'amministratore del server l'ha spento.",
+		busy: "Hai già due collegamenti in corso. Chiudine uno, poi riprova.",
 		failed: "Non è riuscito. Riprova; se succede ancora, avvisa chi gestisce il server.",
 	},
 	en: {
@@ -25,6 +28,9 @@ export const failures = words({
 			"This version of Vera does not know which server to use. Get the app from your server, or ask whoever runs it.",
 		keychain: "The system's keychain does not answer. Unlock it and try again.",
 		browser: "The system did not open the browser. Set a default browser and try again.",
+		no_accounts: "This server cannot connect accounts. Tell whoever runs it.",
+		switched_off: "The server's administrator has switched it off.",
+		busy: "You already have two connections in progress. Close one, then try again.",
 		failed: "It did not work. Try again; if it happens again, tell whoever runs the server.",
 	},
 });

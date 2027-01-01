@@ -113,11 +113,7 @@ impl Gate {
         self.ask(Method::GET, &path, None::<&()>).await
     }
 
-    pub async fn name_model_account(
-        &self,
-        id: Uuid,
-        label: Option<String>,
-    ) -> Result<(), Failure> {
+    pub async fn name_model_account(&self, id: Uuid, label: Option<String>) -> Result<(), Failure> {
         let path = format!("/api/models/accounts/{id}/label");
         self.done(Method::PUT, &path, Some(&AccountLabel { label }))
             .await
@@ -275,7 +271,10 @@ async fn follow(gate: Arc<Gate>, session: Session, id: Uuid) {
             break;
         }
         if listening.is_none()
-            && let Some(back) = now.show.as_ref().and_then(|show| show.returns_to.as_deref())
+            && let Some(back) = now
+                .show
+                .as_ref()
+                .and_then(|show| show.returns_to.as_deref())
             && let Some(returned) = Return::listen(back).await
         {
             let (stop, stopped) = oneshot::channel();
@@ -446,10 +445,14 @@ mod tests {
 
     #[test]
     fn only_a_return_to_the_address_of_the_sign_in_is_one() {
-        let address = Url::parse("http://localhost:54545/callback").unwrap_or_else(|e| panic!("{e}"));
+        let address =
+            Url::parse("http://localhost:54545/callback").unwrap_or_else(|e| panic!("{e}"));
         let of = |line: &str| {
-            returned(&address, format!("{line}\r\nHost: localhost\r\n\r\n").as_bytes())
-                .map(String::from)
+            returned(
+                &address,
+                format!("{line}\r\nHost: localhost\r\n\r\n").as_bytes(),
+            )
+            .map(String::from)
         };
         assert_eq!(
             of("GET /callback?code=abc&state=s HTTP/1.1").as_deref(),

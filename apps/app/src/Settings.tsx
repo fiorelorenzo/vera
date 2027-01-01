@@ -2,6 +2,7 @@ import type { Listing, Standing } from "@vera/client";
 import { Field, useWords, words } from "@vera/ui";
 import { useEffect, useRef, useState } from "react";
 import { Devices } from "./Devices";
+import { Models } from "./Models";
 import type { SettingsPage } from "./route";
 import look from "./Settings.module.css";
 import { Ways } from "./Ways";
@@ -11,6 +12,8 @@ const all = words({
 		pages: "Pagine delle impostazioni",
 		search: "Cerca nelle impostazioni",
 		none: "Nessuna pagina parla di questo.",
+		models: "Modelli e account",
+		modelsMore: "abbonamento claude chatgpt gemini copilot chiave api fornitore accesso limite consumo piano team",
 		devices: "Dispositivi",
 		devicesMore: "computer telefono scollega esci sessione collega codice",
 		ways: "Accesso",
@@ -20,6 +23,8 @@ const all = words({
 		pages: "Settings pages",
 		search: "Search settings",
 		none: "No page is about this.",
+		models: "Models and accounts",
+		modelsMore: "subscription claude chatgpt gemini copilot api key provider sign in limit usage plan team",
 		devices: "Devices",
 		devicesMore: "computer phone sign out session connect code",
 		ways: "Signing in",
@@ -27,7 +32,7 @@ const all = words({
 	},
 });
 
-const PAGES = ["devices", "ways"] as const satisfies readonly SettingsPage[];
+const PAGES = ["models", "devices", "ways"] as const satisfies readonly SettingsPage[];
 
 /** One place for settings: the list of pages beside the page where there is room, one at a time where there is not. */
 export function Settings({
@@ -49,7 +54,7 @@ export function Settings({
 	const [search, setSearch] = useState("");
 	const asked = search.trim().toLocaleLowerCase();
 	const found = PAGES.filter((id) => `${say[id]} ${say[`${id}More`]}`.toLocaleLowerCase().includes(asked));
-	const shown = page ?? "devices";
+	const shown = page ?? "models";
 
 	// A page chosen is read from its name.
 	const heading = useRef<HTMLHeadingElement>(null);
@@ -76,7 +81,13 @@ export function Settings({
 				<h2 id="settings-page" ref={heading} tabIndex={-1}>
 					{say[shown]}
 				</h2>
-				{shown === "devices" ? <Devices list={list} drafts={drafts} standing={standing} /> : <Ways />}
+				{shown === "models" ? (
+					<Models spaces={list.spaces} />
+				) : shown === "devices" ? (
+					<Devices list={list} drafts={drafts} standing={standing} />
+				) : (
+					<Ways />
+				)}
 			</section>
 		</div>
 	);

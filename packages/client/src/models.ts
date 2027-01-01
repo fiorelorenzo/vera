@@ -3,8 +3,8 @@ import { invoke } from "@tauri-apps/api/core";
 import type { ModelAccount } from "./generated/ModelAccount";
 import type { ModelProvider } from "./generated/ModelProvider";
 import type { ModelUsage } from "./generated/ModelUsage";
-import type { SigningIn } from "./generated/SigningIn";
 import type { SignInTyped } from "./generated/SignInTyped";
+import type { SigningIn } from "./generated/SigningIn";
 import type { SpaceId } from "./generated/SpaceId";
 import type { Started } from "./generated/Started";
 import { type Failed, type Stop, watch } from "./watch";
@@ -16,9 +16,9 @@ export type { ModelProvider } from "./generated/ModelProvider";
 export type { ModelSignIn } from "./generated/ModelSignIn";
 export type { ModelUsage } from "./generated/ModelUsage";
 export type { ModelWay } from "./generated/ModelWay";
-export type { SigningIn } from "./generated/SigningIn";
 export type { SignInKind } from "./generated/SignInKind";
 export type { SignInTyped } from "./generated/SignInTyped";
+export type { SigningIn } from "./generated/SigningIn";
 export type { Started } from "./generated/Started";
 
 export const modelProviders = () => invoke<ModelProvider[]>("model_providers");
@@ -26,8 +26,7 @@ export const modelAccounts = () => invoke<ModelAccount[]>("model_accounts");
 /** What the plan of an account has left, where its provider says so: it can take a while. */
 export const modelUsage = (id: string) => invoke<ModelUsage>("model_usage", { id });
 /** `null` takes the name away. */
-export const nameModelAccount = (id: string, label: string | null) =>
-	invoke<void>("name_model_account", { id, label });
+export const nameModelAccount = (id: string, label: string | null) => invoke<void>("name_model_account", { id, label });
 export const removeModelAccount = (id: string) => invoke<void>("remove_model_account", { id });
 /** The teams where the person said yes to their own plan. */
 export const teamPlans = () => invoke<SpaceId[]>("team_plans");

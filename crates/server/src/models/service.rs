@@ -5,7 +5,7 @@ use anyhow::{Context, bail};
 use axum::body::Bytes;
 use futures_util::stream;
 use reqwest::{Body, Method, RequestBuilder, Response, StatusCode, header};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::time::Duration;
 use vera_database::{SecretId, Times};

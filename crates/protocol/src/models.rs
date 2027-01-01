@@ -29,6 +29,8 @@ pub enum SignInKind {
 #[ts(export)]
 pub struct ModelWay {
     pub id: String,
+    /// What omp calls it, which tells two ways of one kind apart.
+    pub name: String,
     pub way: SignInKind,
     /// What omp says of the risk to the person's own account, who has to say yes to it.
     #[serde(default)]

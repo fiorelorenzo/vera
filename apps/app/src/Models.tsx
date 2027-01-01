@@ -1,0 +1,732 @@
+import {
+	type Failure,
+	type ModelAccount,
+	type ModelLimit,
+	type ModelProvider,
+	type ModelUsage,
+	type ModelWay,
+	modelAccounts,
+	modelProviders,
+	modelUsage,
+	nameModelAccount,
+	removeModelAccount,
+	resumeModelSignIns,
+	type SignInKind,
+	type SigningIn,
+	type Space,
+	type SpaceId,
+	setTeamPlan,
+	startModelSignIn,
+	teamPlans,
+	watchModelSignIns,
+} from "@vera/client";
+import {
+	announce,
+	Button,
+	Dialog,
+	Field,
+	List,
+	Notice,
+	Progress,
+	plural,
+	Row,
+	Switch,
+	useFormats,
+	useWords,
+	words,
+} from "@vera/ui";
+import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { failureOf, failures } from "./failures";
+import look from "./Models.module.css";
+import { SettingNote, SignIn } from "./SignIns";
+
+const all = words({
+	it: {
+		connecting: "Collegamenti in corso",
+		accounts: "I tuoi account",
+		loading: "Carico i tuoi account…",
+		retry: "Riprova",
+		none: "Nessun account collegato. Collegane uno qui sotto.",
+		works: "Funziona",
+		expired: "L'accesso è scaduto: i tuoi agenti non lo usano più.",
+		limited: "Limite del piano raggiunto: riparte",
+		off: "Spento dall'amministratore del server: i tuoi agenti non lo usano.",
+		signAgain: "Accedi di nuovo",
+		key: "Chiave API",
+		plan: "Abbonamento",
+		byUse: "A consumo",
+		since: "Collegato:",
+		checking: "Controllo quanto resta…",
+		unsaid: "Il fornitore non dice quanto resta.",
+		unread: "Non riesco a leggere quanto resta.",
+		used: "usato",
+		resets: "riparte",
+		hours: plural({ one: "{n} ora", other: "{n} ore" }),
+		days: plural({ one: "{n} giorno", other: "{n} giorni" }),
+		rename: "Rinomina",
+		remove: "Scollega",
+		renameTitle: "Dai un nome all'account",
+		nameLabel: "Nome dell'account",
+		nameHelp: "Serve a distinguere due account dello stesso fornitore. Lascialo vuoto per toglierlo.",
+		save: "Salva",
+		cancel: "Annulla",
+		removeTitle: "Scollegare l'account?",
+		removeNow: "Vera cancella l'accesso, e le risposte in corso che lo usano si fermano subito.",
+		removeOther: "Poi i tuoi agenti usano il tuo altro account di",
+		removeLast: "I lavori che lo usano si fermano finché non colleghi di nuovo",
+		removeTeams: "Vale anche nei team dove hai dato il consenso:",
+		removeProvider: "L'abbonamento o la chiave restano dal fornitore: se non ti servono, chiudili lì.",
+		removed: "Account scollegato.",
+		renamed: "Nome salvato.",
+		connect: "Collega un account",
+		other: "Altro fornitore",
+		apiKey: "Chiave API",
+		search: "Cerca un fornitore",
+		plans: "Abbonamenti",
+		keys: "A consumo",
+		keysOnly: "Con una chiave API",
+		noneFound: "Nessun fornitore con questo nome.",
+		offShort: "Spento dall'amministratore",
+		how: "Come vuoi collegare",
+		started: "Collegamento avviato.",
+		starting: "Avvio il collegamento: il fornitore può metterci qualche secondo.",
+		riskTitle: "Rischio per il tuo account",
+		riskSays: "Il fornitore avverte:",
+		accept: "Accetto il rischio e continuo",
+		teams: "Il tuo piano nei team",
+		teamsHow:
+			"Nelle conversazioni di un team, il tuo agente può usare i tuoi account solo se dici di sì. Rispondono così solo le tue parole, con il tuo abbonamento o la tua chiave.",
+		use: "Usa i miei account in",
+		useDetail: "Puoi toglierlo quando vuoi: le risposte in corso si fermano.",
+		unavailable: "Non si può collegare.",
+	},
+	en: {
+		connecting: "Connections in progress",
+		accounts: "Your accounts",
+		loading: "Loading your accounts…",
+		retry: "Retry",
+		none: "No account connected. Connect one below.",
+		works: "Working",
+		expired: "The sign-in has expired: your agents no longer use it.",
+		limited: "The plan's limit is reached: it starts again",
+		off: "Switched off by the server's administrator: your agents do not use it.",
+		signAgain: "Sign in again",
+		key: "API key",
+		plan: "Subscription",
+		byUse: "Paid by use",
+		since: "Connected:",
+		checking: "Checking what is left…",
+		unsaid: "The provider does not say what is left.",
+		unread: "What is left could not be read.",
+		used: "used",
+		resets: "starts again",
+		hours: plural({ one: "{n} hour", other: "{n} hours" }),
+		days: plural({ one: "{n} day", other: "{n} days" }),
+		rename: "Rename",
+		remove: "Disconnect",
+		renameTitle: "Name this account",
+		nameLabel: "Account name",
+		nameHelp: "It tells two accounts of one provider apart. Leave it empty to take the name away.",
+		save: "Save",
+		cancel: "Cancel",
+		removeTitle: "Disconnect the account?",
+		removeNow: "Vera deletes the sign-in, and the answers under way that use it stop at once.",
+		removeOther: "Your agents then use your other account of",
+		removeLast: "Work that uses it stops until you connect again",
+		removeTeams: "This holds in the teams where you said yes too:",
+		removeProvider: "The subscription or key stays with the provider: if you do not need it, end it there.",
+		removed: "Account disconnected.",
+		renamed: "Name saved.",
+		connect: "Connect an account",
+		other: "Another provider",
+		apiKey: "API key",
+		search: "Find a provider",
+		plans: "Subscriptions",
+		keys: "Paid by use",
+		keysOnly: "With an API key",
+		noneFound: "No provider has this name.",
+		offShort: "Switched off by the administrator",
+		how: "How do you want to connect",
+		started: "Connection started.",
+		starting: "Starting the connection: the provider can take a few seconds.",
+		riskTitle: "Risk to your account",
+		riskSays: "The provider warns:",
+		accept: "I accept the risk, continue",
+		teams: "Your plan in teams",
+		teamsHow:
+			"In a team's conversations your agent can use your accounts only if you say yes. Only your words are answered that way, on your subscription or key.",
+		use: "Use my accounts in",
+		useDetail: "You can take it back at any time: the answers under way stop.",
+		unavailable: "It cannot be connected.",
+	},
+});
+
+/** Each way of signing in: its name where one is chosen, and what a provider's row says of it. */
+const kinds = words<Record<SignInKind, { way: string; how: string }>>({
+	it: {
+		key: { way: "Con una chiave API", how: "si collega con una chiave" },
+		browser: { way: "Accedendo dal sito", how: "accedi dal browser" },
+		paste: { way: "Dal sito, incollando l'indirizzo", how: "accedi dal browser" },
+		device: { way: "Con un codice", how: "con un codice" },
+		steps: { way: "Un passo alla volta", how: "a domande" },
+	},
+	en: {
+		key: { way: "With an API key", how: "connects with a key" },
+		browser: { way: "By signing in on its site", how: "sign in in the browser" },
+		paste: { way: "On its site, pasting the address", how: "sign in in the browser" },
+		device: { way: "With a code", how: "with a code" },
+		steps: { way: "One step at a time", how: "by questions" },
+	},
+});
+
+/** Why a provider cannot be connected, by its code: one newer than these words says only that it cannot. */
+const reasons = words<Record<string, string>>({
+	it: {
+		disabled: "Spento in omp.",
+		own_server: "È un server di modelli che gestisci tu: un server condiviso non lo raggiunge.",
+		cloud_credentials: "Vuole le credenziali cloud di una macchina, non un accesso.",
+		on_machine: "Gira sul computer stesso: non c'è un account da collegare.",
+		needs_address: "Chiede un indirizzo tuo, che per ora non si può collegare.",
+		other_program: "Legge l'accesso di un altro programma sul computer.",
+		runs_a_program: "Richiede un programma del fornitore sul server.",
+		environment: "Legge una variabile del computer dove lavora.",
+	},
+	en: {
+		disabled: "Switched off in omp.",
+		own_server: "A model server you run yourself: a shared server cannot reach it.",
+		cloud_credentials: "It takes the cloud credentials of a machine, not a sign-in.",
+		on_machine: "It runs on the computer itself: there is no account to connect.",
+		needs_address: "It asks for an address of yours, which cannot be connected yet.",
+		other_program: "It reads the sign-in of another program on the computer.",
+		runs_a_program: "It needs the provider's own program on the server.",
+		environment: "It reads a variable of the computer where it works.",
+	},
+});
+
+/** The providers a person most likely looks for first, as the prototype shows them: a shortcut, not the list. */
+const FIRST = [
+	{ provider: "anthropic", name: "Claude" },
+	{ provider: "openai-codex", name: "ChatGPT" },
+	{ provider: "google-ai-ultra", name: "Gemini" },
+	{ provider: "github-copilot", name: "Copilot" },
+];
+
+/** The longest name of an account the server takes. */
+const LONGEST_NAME = 60;
+
+/** What the person was doing when it failed, to say it beside it. */
+type Problem = { where: "accounts" | "connect" | "teams"; why: Failure };
+
+type Start = { way: string; replaces: string | null };
+
+/** Models and accounts: what the person has connected, what they can connect, and their yes for a team. */
+export function Models({ spaces }: { spaces: readonly Space[] }) {
+	const say = useWords(all);
+	const said = useWords(failures);
+	const kind = useWords(kinds);
+	const [providers, setProviders] = useState<ModelProvider[]>();
+	const [accounts, setAccounts] = useState<ModelAccount[]>();
+	const [plans, setPlans] = useState<SpaceId[]>([]);
+	const [failed, setFailed] = useState<Failure>();
+	const [problem, setProblem] = useState<Problem>();
+	const [signIns, setSignIns] = useState<SigningIn[]>([]);
+	const [started, setStarted] = useState<string>();
+	/** Where the person asked for a sign-in that has not answered yet. */
+	const [starting, setStarting] = useState<Problem["where"]>();
+	const [chooser, setChooser] = useState<"all" | "key">();
+	const [pick, setPick] = useState<{ provider: ModelProvider; ways: ModelWay[]; replaces: string | null }>();
+	const [risk, setRisk] = useState<Start & { warning: string }>();
+	const [removing, setRemoving] = useState<ModelAccount>();
+	const [naming, setNaming] = useState<ModelAccount>();
+
+	const load = useCallback(() => {
+		Promise.all([modelProviders(), modelAccounts(), teamPlans()]).then(
+			([providers, accounts, plans]) => {
+				setProviders(providers);
+				setAccounts(accounts);
+				setPlans(plans);
+				setFailed(undefined);
+			},
+			(error) => setFailed(failureOf(error)),
+		);
+	}, []);
+	// Again on coming back to the window, and once there is a line: a sign-in goes on in the browser.
+	useEffect(() => {
+		const again = () => {
+			load();
+			resumeModelSignIns().catch(() => {});
+		};
+		again();
+		addEventListener("focus", again);
+		addEventListener("online", again);
+		return () => {
+			removeEventListener("focus", again);
+			removeEventListener("online", again);
+		};
+	}, [load]);
+	useEffect(() => watchModelSignIns(setSignIns, () => {}), []);
+	// An account just connected is in the list.
+	const connected = signIns.filter((s) => s.sign_in.status === "connected").length;
+	useEffect(() => {
+		if (connected) load();
+	}, [connected, load]);
+
+	const failing = (where: Problem["where"], cause: unknown) => {
+		const why = failureOf(cause);
+		setProblem({ where, why });
+		announce(said[why]);
+	};
+	const start = async ({ way, replaces }: Start, acceptRisk = false) => {
+		if (starting) return;
+		setStarting(replaces ? "accounts" : "connect");
+		setProblem(undefined);
+		try {
+			const answer = await startModelSignIn(way, replaces, acceptRisk);
+			setPick(undefined);
+			setRisk(undefined);
+			if (answer.is === "risk") setRisk({ way, replaces, warning: answer.warning });
+			else {
+				setStarted(answer.id);
+				setChooser(undefined);
+				announce(say.started);
+			}
+		} catch (error) {
+			setPick(undefined);
+			setRisk(undefined);
+			failing(replaces ? "accounts" : "connect", error);
+		}
+		setStarting(undefined);
+	};
+	/** Starts the only way there is, or asks which one, and says first what has to be switched on. */
+	const choose = (provider: ModelProvider, ways: ModelWay[], replaces: string | null) => {
+		const [only] = ways;
+		if (ways.length === 1 && only && !only.setting) void start({ way: only.id, replaces });
+		else setPick({ provider, ways, replaces });
+	};
+	const signAgain = (account: ModelAccount) => {
+		const provider = providers?.find((p) => p.provider === account.provider);
+		const way = provider?.ways.find((w) => w.id === account.way);
+		if (provider && way) choose(provider, [way], account.id);
+		else void start({ way: account.way, replaces: account.id });
+	};
+	const remove = async (account: ModelAccount) => {
+		setRemoving(undefined);
+		setProblem(undefined);
+		try {
+			await removeModelAccount(account.id);
+			announce(say.removed);
+			load();
+		} catch (error) {
+			failing("accounts", error);
+		}
+	};
+	const rename = async (account: ModelAccount, label: string) => {
+		setNaming(undefined);
+		setProblem(undefined);
+		try {
+			await nameModelAccount(account.id, label.trim() || null);
+			announce(say.renamed);
+			load();
+		} catch (error) {
+			failing("accounts", error);
+		}
+	};
+
+	const teams = spaces.filter((space) => space.kind === "team");
+	// What waits for the person first.
+	const sorted = useMemo(
+		() => [...(accounts ?? [])].sort((a, b) => Number(b.state === "expired") - Number(a.state === "expired")),
+		[accounts],
+	);
+	const others =
+		removing && accounts?.some((a) => a.id !== removing.id && a.provider === removing.provider && a.state === "ok");
+	/** The teams where an account of the person may serve. */
+	const shared = teams.filter((team) => plans.includes(team.id)).map((team) => team.name);
+
+	return (
+		<div className={look.models}>
+			{signIns.length > 0 && (
+				<section aria-labelledby="connecting">
+					<h3 id="connecting">{say.connecting}</h3>
+					{signIns.map((signing) => (
+						<SignIn
+							key={signing.sign_in.id}
+							signing={signing}
+							provider={providers?.find((p) => p.provider === signing.sign_in.provider)}
+							focus={signing.sign_in.id === started}
+							onRestart={(way, replaces) => void start({ way, replaces })}
+						/>
+					))}
+				</section>
+			)}
+			{failed && (
+				<Notice tone="warning" action={{ label: say.retry, onAct: load }}>
+					{said[failed]}
+				</Notice>
+			)}
+			{!accounts && !failed && <p className={look.quiet}>{say.loading}</p>}
+			{accounts && providers && (
+				<>
+					<section aria-labelledby="accounts">
+						<h3 id="accounts">{say.accounts}</h3>
+						{problem?.where === "accounts" && <Notice tone="warning">{said[problem.why]}</Notice>}
+						{starting === "accounts" && <p role="status">{say.starting}</p>}
+						{sorted.length === 0 ? (
+							<p className={look.quiet}>{say.none}</p>
+						) : (
+							<div className={look.accounts}>
+								{sorted.map((account) => (
+									<Account
+										key={account.id}
+										account={account}
+										onSignAgain={() => signAgain(account)}
+										onName={() => setNaming(account)}
+										onRemove={() => setRemoving(account)}
+										onEnded={load}
+									/>
+								))}
+							</div>
+						)}
+					</section>
+					<section aria-labelledby="connect">
+						<h3 id="connect">{say.connect}</h3>
+						{problem?.where === "connect" && <Notice tone="warning">{said[problem.why]}</Notice>}
+						{starting === "connect" && <p role="status">{say.starting}</p>}
+						<div className={look.tiles}>
+							{FIRST.map((first) => {
+								const provider = providers.find((p) => p.provider === first.provider);
+								const ways = provider?.ways.filter((w) => !w.off) ?? [];
+								return (
+									provider && (
+										<button
+											key={first.provider}
+											type="button"
+											disabled={!ways.length}
+											onClick={() => choose(provider, ways, null)}
+										>
+											<Mark name={first.name} />
+											{first.name}
+											{!ways.length && <small>{say.offShort}</small>}
+										</button>
+									)
+								);
+							})}
+							<button
+								type="button"
+								aria-expanded={chooser === "all"}
+								onClick={() => setChooser(chooser === "all" ? undefined : "all")}
+							>
+								<Mark name="+" />
+								{say.other}
+							</button>
+							<button
+								type="button"
+								aria-expanded={chooser === "key"}
+								onClick={() => setChooser(chooser === "key" ? undefined : "key")}
+							>
+								<Mark name="•••" />
+								{say.apiKey}
+							</button>
+						</div>
+						{chooser && <Chooser key={chooser} providers={providers} keys={chooser === "key"} onPick={choose} />}
+					</section>
+					{teams.length > 0 && (
+						<section aria-labelledby="teams">
+							<h3 id="teams">{say.teams}</h3>
+							<p className={look.quiet}>{say.teamsHow}</p>
+							{problem?.where === "teams" && <Notice tone="warning">{said[problem.why]}</Notice>}
+							<div className={look.teams}>
+								{teams.map((team) => (
+									<Switch
+										key={team.id}
+										label={`${say.use} ${team.name}`}
+										detail={say.useDetail}
+										checked={plans.includes(team.id)}
+										onChange={(yes) => {
+											setProblem(undefined);
+											// Shown at once, and put back if the server says no.
+											setPlans((plans) => (yes ? [...plans, team.id] : plans.filter((id) => id !== team.id)));
+											setTeamPlan(team.id, yes).catch((error) => {
+												failing("teams", error);
+												load();
+											});
+										}}
+									/>
+								))}
+							</div>
+						</section>
+					)}
+				</>
+			)}
+
+			<Dialog open={!!pick} onClose={() => setPick(undefined)} title={pick ? `${say.how} ${pick.provider.name}?` : ""}>
+				{pick?.ways.map((way) => (
+					<div key={way.id} className={look.way}>
+						<Button busy={!!starting} onClick={() => void start({ way: way.id, replaces: pick.replaces })}>
+							<span>
+								{kind[way.way].way}
+								<small lang="en">{way.name}</small>
+							</span>
+						</Button>
+						{way.setting && <SettingNote setting={way.setting} />}
+					</div>
+				))}
+			</Dialog>
+			<Dialog open={!!risk} onClose={() => setRisk(undefined)} title={say.riskTitle}>
+				<p>
+					{say.riskSays} <span lang="en">{risk?.warning}</span>
+				</p>
+				<div className={look.choice}>
+					<Button kind="quiet" data-autofocus onClick={() => setRisk(undefined)}>
+						{say.cancel}
+					</Button>
+					<Button kind="main" busy={!!starting} onClick={() => risk && void start(risk, true)}>
+						{say.accept}
+					</Button>
+				</div>
+			</Dialog>
+			<Dialog open={!!removing} onClose={() => setRemoving(undefined)} title={say.removeTitle}>
+				{removing && (
+					<>
+						<p className={look.name}>{removing.label ?? removing.name}</p>
+						<p>{say.removeNow}</p>
+						<p>{`${others ? say.removeOther : say.removeLast} ${removing.name}.`}</p>
+						{shared.length > 0 && <p>{`${say.removeTeams} ${shared.join(", ")}.`}</p>}
+						<p className={look.quiet}>{say.removeProvider}</p>
+					</>
+				)}
+				<div className={look.choice}>
+					<Button kind="quiet" data-autofocus onClick={() => setRemoving(undefined)}>
+						{say.cancel}
+					</Button>
+					<Button kind="main" onClick={() => removing && void remove(removing)}>
+						{say.remove}
+					</Button>
+				</div>
+			</Dialog>
+			<Dialog open={!!naming} onClose={() => setNaming(undefined)} title={say.renameTitle}>
+				{naming && <Name key={naming.id} account={naming} onSave={rename} onCancel={() => setNaming(undefined)} />}
+			</Dialog>
+		</div>
+	);
+}
+
+/** The first letters of a provider, where a logo would be. */
+function Mark({ name }: { name: string }) {
+	return (
+		<span className={look.mark} aria-hidden="true">
+			{/\p{L}/u.test(name) ? name.slice(0, 2) : name}
+		</span>
+	);
+}
+
+/** One account, with what is left of its use where the provider says it. */
+function Account({
+	account,
+	onSignAgain,
+	onName,
+	onRemove,
+	onEnded,
+}: {
+	account: ModelAccount;
+	onSignAgain(): void;
+	onName(): void;
+	onRemove(): void;
+	/** The server found that its sign-in has ended. */
+	onEnded(): void;
+}) {
+	const say = useWords(all);
+	const format = useFormats();
+	const title = account.label ?? account.name;
+	const heading = `account-${account.id}`;
+	const readable = account.state === "ok" || account.state === "limited";
+	const [usage, setUsage] = useState<ModelUsage | "unread">();
+	const read = useCallback(() => {
+		setUsage(undefined);
+		modelUsage(account.id).then(setUsage, (error) => {
+			setUsage("unread");
+			if (failureOf(error) === "expired") onEnded();
+		});
+	}, [account.id, onEnded]);
+	useEffect(() => {
+		if (readable) read();
+	}, [readable, read]);
+	const plan =
+		(usage !== "unread" && usage?.plan) ||
+		(account.plan ? say.plan : account.connection === "key" ? say.key : say.byUse);
+	const detail = [account.label ? account.name : undefined, plan, account.who].filter(Boolean).join(", ");
+
+	return (
+		<article className={look.account} aria-labelledby={heading} data-state={account.state}>
+			<header>
+				<Mark name={account.name} />
+				<span>
+					<h4 id={heading}>{title}</h4>
+					<small>{detail}</small>
+				</span>
+			</header>
+			<p className={look.quiet}>
+				{say.since} {format.date(account.connected_at)}
+			</p>
+			{account.state === "expired" ? (
+				<>
+					<Notice tone="warning">{say.expired}</Notice>
+					<Button kind="main" onClick={onSignAgain}>
+						{say.signAgain}
+					</Button>
+				</>
+			) : account.state === "off" ? (
+				<Notice tone="warning">{say.off}</Notice>
+			) : account.state === "limited" ? (
+				<Notice tone="warning">{`${say.limited} ${account.limited_until ? format.dateTime(account.limited_until) : ""}`}</Notice>
+			) : (
+				<p className={look.works}>{say.works}</p>
+			)}
+			{readable &&
+				(usage === undefined ? (
+					<p className={look.quiet}>{say.checking}</p>
+				) : usage === "unread" ? (
+					<>
+						<p className={look.quiet}>{say.unread}</p>
+						<Button kind="quiet" onClick={read}>
+							{say.retry}
+						</Button>
+					</>
+				) : usage.limits.length === 0 ? (
+					<p className={look.quiet}>{say.unsaid}</p>
+				) : (
+					usage.limits.map((limit) => <Limit key={`${limit.label} ${limit.window}`} limit={limit} />)
+				))}
+			<div className={look.end}>
+				<Button kind="quiet" onClick={onName} aria-label={`${say.rename} ${title}`}>
+					{say.rename}
+				</Button>
+				<Button kind="quiet" onClick={onRemove} aria-label={`${say.remove} ${title}`}>
+					{say.remove}
+				</Button>
+			</div>
+		</article>
+	);
+}
+
+/** How long a window is, as omp names it: "5 Hour", "7 days". */
+const WINDOW = /^(\d+)\s*(hour|day)s?$/i;
+
+function Limit({ limit }: { limit: ModelLimit }) {
+	const say = useWords(all);
+	const format = useFormats();
+	const window = limit.window?.match(WINDOW);
+	// What is in brackets says which models the window counts.
+	const models = limit.label.match(/\(([^)]+)\)$/)?.[1];
+	const name = window
+		? `${(window[2]?.toLowerCase() === "hour" ? say.hours : say.days)(Number(window[1]))}${models ? ` (${models})` : ""}`
+		: limit.label;
+	const used = limit.used === null ? undefined : Math.round(limit.used * 100);
+	return (
+		<div className={look.limit}>
+			<div>
+				<span {...(window ? {} : { lang: "en" })}>{name}</span>
+				{used !== undefined && <span>{`${format.number(used)}% ${say.used}`}</span>}
+			</div>
+			{used !== undefined && <Progress label={`${name}, ${used}% ${say.used}`} value={used} />}
+			{limit.resets_at !== null && (
+				<small>
+					{say.resets} {format.dateTime(limit.resets_at)}
+				</small>
+			)}
+		</div>
+	);
+}
+
+/** Every provider omp has, by how it is paid, with why the ones that cannot be connected cannot. */
+function Chooser({
+	providers,
+	keys,
+	onPick,
+}: {
+	providers: readonly ModelProvider[];
+	/** Only the ways with a key. */
+	keys: boolean;
+	onPick(provider: ModelProvider, ways: ModelWay[], replaces: string | null): void;
+}) {
+	const say = useWords(all);
+	const kind = useWords(kinds);
+	const reason = useWords(reasons);
+	const [search, setSearch] = useState("");
+	const field = useRef<HTMLInputElement | HTMLTextAreaElement>(null);
+	useEffect(() => field.current?.focus(), []);
+	const asked = search.trim().toLocaleLowerCase();
+	const found = providers
+		.filter((p) => !keys || p.ways.some((w) => w.way === "key"))
+		.filter((p) => `${p.name} ${p.provider}`.toLocaleLowerCase().includes(asked))
+		.sort((a, b) => Number(!a.ways.length) - Number(!b.ways.length) || a.name.localeCompare(b.name));
+	const row = (provider: ModelProvider) => {
+		const ways = provider.ways.filter((w) => !w.off && (!keys || w.way === "key"));
+		const why = provider.unavailable;
+		const detail = why
+			? `${reason[why.code] ?? say.unavailable}${why.words ? ` ${why.words}` : ""}`
+			: !ways.length
+				? say.offShort
+				: [...new Set(ways.map((w) => kind[w.way].how))].join(", ");
+		return (
+			<Row
+				key={provider.provider}
+				title={provider.name}
+				detail={detail}
+				{...(ways.length ? { onOpen: () => onPick(provider, ways, null) } : {})}
+			/>
+		);
+	};
+	const groups = keys
+		? [{ title: say.keysOnly, of: found }]
+		: [
+				{ title: say.plans, of: found.filter((p) => p.plan) },
+				{ title: say.keys, of: found.filter((p) => !p.plan) },
+			];
+	return (
+		<div className={look.chooser}>
+			<Field ref={field} type="search" label={say.search} value={search} onChange={setSearch} />
+			{found.length === 0 && <p role="status">{say.noneFound}</p>}
+			{groups.map(
+				(group) =>
+					group.of.length > 0 && (
+						<section key={group.title} aria-label={group.title}>
+							<h4>{group.title}</h4>
+							<List label={group.title}>{group.of.map(row)}</List>
+						</section>
+					),
+			)}
+		</div>
+	);
+}
+
+function Name({
+	account,
+	onSave,
+	onCancel,
+}: {
+	account: ModelAccount;
+	onSave(account: ModelAccount, label: string): void;
+	onCancel(): void;
+}) {
+	const say = useWords(all);
+	const [label, setLabel] = useState(account.label ?? "");
+	const save = (event: FormEvent) => {
+		event.preventDefault();
+		onSave(account, label);
+	};
+	return (
+		<form className={look.form} onSubmit={save}>
+			<p>{say.nameHelp}</p>
+			<Field label={say.nameLabel} value={label} onChange={setLabel} maxLength={LONGEST_NAME} data-autofocus />
+			<div className={look.choice}>
+				<Button kind="quiet" onClick={onCancel}>
+					{say.cancel}
+				</Button>
+				<Button type="submit" kind="main">
+					{say.save}
+				</Button>
+			</div>
+		</form>
+	);
+}

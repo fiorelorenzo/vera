@@ -29,6 +29,12 @@
 		codes: {},
 		computers: [],
 		todo: { pending: [], kept: 0 },
+		/* Model accounts: what the server lists, what each plan has left, and the sign-ins the core follows. */
+		providers: [],
+		accounts: [],
+		usage: {},
+		plans: [],
+		signIns: [],
 		...seed.state,
 	};
 	const save = () => localStorage.setItem(KEPT, JSON.stringify(state));
@@ -96,6 +102,14 @@
 		else done();
 		stands();
 		return !failed;
+	};
+	const signingIn = () => {
+		save();
+		each("signIns", () => structuredClone(state.signIns));
+	};
+	const dropSignIn = ({ id }) => {
+		state.signIns = state.signIns.filter((s) => s.sign_in.id !== id);
+		signingIn();
 	};
 	const signedOut = (gone) => {
 		for (const computer of gone.flatMap((device) => state.letIn[device.id] ?? []))
@@ -222,9 +236,87 @@
 			name: Object.values(state.codes).find((asking) => asking.request === request).name,
 		}),
 		open_ways: () => null,
+		model_providers: () => state.providers,
+		model_accounts: () => state.accounts,
+		/* What a plan has left, or the failure of asking. */
+		model_usage: ({ id }) => {
+			const usage = state.usage[id] ?? { plan: null, limits: [] };
+			if (typeof usage === "string") throw usage;
+			return usage;
+		},
+		name_model_account: ({ id, label }) => {
+			state.accounts = state.accounts.map((a) => (a.id === id ? { ...a, label } : a));
+			save();
+		},
+		remove_model_account: ({ id }) => {
+			state.accounts = state.accounts.filter((a) => a.id !== id);
+			save();
+		},
+		team_plans: () => state.plans,
+		set_team_plan: ({ space, yes }) => {
+			state.plans = yes ? [...state.plans, space] : state.plans.filter((id) => id !== space);
+			save();
+		},
+		watch_model_sign_ins: ({ to }) => watch({ what: "signIns", channel: to.id }, structuredClone(state.signIns)),
+		resume_model_sign_ins: () => null,
+		/* A way with a warning starts only once it is accepted; what the sign-in then shows, the test says. */
+		start_model_sign_in: ({ way, replaces, acceptRisk }) => {
+			const of = state.providers.find((p) => p.ways.some((w) => w.id === way));
+			const warning = of.ways.find((w) => w.id === way).warning;
+			if (warning && !acceptRisk) return { is: "risk", warning };
+			const id = `s${next++}`;
+			state.signIns.push({
+				sign_in: {
+					id,
+					way,
+					provider: of.provider,
+					replaces,
+					version: 0,
+					status: "working",
+					show: null,
+					ask: null,
+					paste: false,
+					rejected: false,
+					progress: null,
+					error: null,
+					account: null,
+				},
+				offline: false,
+				listening: false,
+			});
+			signingIn();
+			return { is: "going", id };
+		},
+		tell_model_sign_in: () => null,
+		cancel_model_sign_in: dropSignIn,
+		forget_model_sign_in: dropSignIn,
 		open_link: () => null,
 		network_back: () => null,
 		in_view: () => null,
+	};
+
+	/* Answered by a real core outside the page, when a test has one (`window.__bridge`). */
+	const bridged = async (command, args) => {
+		const { ok, err } = await window.__bridge(command, args);
+		if (err !== undefined) throw err;
+		return ok;
+	};
+	/* The sign-ins of that core, asked for again and again while they are watched. */
+	const followed = (to) => {
+		const id = watch({ what: "bridged", channel: to.id }, []);
+		const held = watches.get(id);
+		let last = "[]";
+		const poll = async () => {
+			if (!watches.has(id)) return;
+			const now = await bridged("model_sign_ins", {});
+			if (JSON.stringify(now) !== last) {
+				last = JSON.stringify(now);
+				tell(held, now);
+			}
+			setTimeout(poll, 100);
+		};
+		setTimeout(poll, 100);
+		return id;
 	};
 
 	function watch(of, first) {
@@ -252,7 +344,12 @@
 				if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
 				throw seed.fails[command];
 			}
-			const answer = commands[command](args);
+			const answer =
+				seed.bridge && /model|team_plan/.test(command)
+					? command === "watch_model_sign_ins"
+						? followed(args.to)
+						: await bridged(command, args)
+					: commands[command](args);
 			if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
 			return answer;
 		},
@@ -262,6 +359,10 @@
 		state,
 		calls,
 		access,
+		signIns(signIns) {
+			state.signIns = signIns;
+			signingIn();
+		},
 		connection(now) {
 			state.connection = now;
 			save();

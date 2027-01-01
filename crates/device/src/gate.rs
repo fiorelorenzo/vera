@@ -468,7 +468,11 @@ impl Gate {
             // A sign-in begun before the app was closed is followed again, and caught if the browser comes back now.
             let (gate, mut line) = (self.clone(), connection.clone());
             tokio::spawn(async move {
-                if line.wait_for(|now| *now == Connection::Online).await.is_ok() {
+                if line
+                    .wait_for(|now| *now == Connection::Online)
+                    .await
+                    .is_ok()
+                {
                     // The page asks again when it shows them.
                     let _ = gate.resume_model_sign_ins().await;
                 }

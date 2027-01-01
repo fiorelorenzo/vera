@@ -13,6 +13,7 @@ mod fresh;
 
 mod look;
 mod omp;
+mod page;
 mod world;
 
 use serde_json::{Value, json};
