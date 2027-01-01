@@ -7,7 +7,9 @@ import {
 	type Mark,
 	Messages,
 	NowLine,
+	Request,
 	Segment,
+	shapes,
 } from "@vera/conversation";
 import { MessageField, useWords, words } from "@vera/ui";
 import type { ReactNode } from "react";
@@ -306,6 +308,23 @@ export function WorkStates() {
 				onSend={() => {}}
 				stop={{ label: say.stop, shortcut: "Control+.", onStop: () => {} }}
 			/>
+			{/* Every shape of request the runner can send, from the runner's own list. Each says which it is, so that no
+			    two cards of the page have the same name. */}
+			{shapes.map((shape) => {
+				const ask = shape.ask as Ask;
+				const named: Ask =
+					ask.kind === "question"
+						? {
+								...ask,
+								questions: ask.questions.map((one) => ({ ...one, text: `${shape.name}: ${one.text}` })),
+							}
+						: ask;
+				return (
+					<With key={shape.name} value={{ agent: `${ELIA.name} (${shape.name})` }}>
+						<Request request={shape.name} ask={named} closed={null} tool={shape.tool} />
+					</With>
+				);
+			})}
 		</>
 	);
 }

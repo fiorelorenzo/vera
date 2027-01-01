@@ -39,8 +39,8 @@ export type Live = {
 export type Status = {
 	/** Steps a request of the person is open about. */
 	waiting: ReadonlySet<string>;
-	/** Something is running now. */
-	running: boolean;
+	/** Something is running now. Nothing when the server has not said. */
+	running: boolean | undefined;
 };
 
 export const StatusContext = createContext<Status>({ waiting: new Set(), running: true });

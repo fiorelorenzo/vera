@@ -65,7 +65,7 @@ export function Helpers({ helpers }: { helpers: readonly Helper[] }) {
 								{now?.doing && `. ${sentence(tools, now.doing, null)}`}
 							</small>
 						</span>
-						{helper.state === "working" && running && (
+						{live.yours && helper.state === "working" && running && (
 							<Button
 								aria-label={`${say.stop}: ${name}`}
 								busy={live.stopping.has(running.id)}

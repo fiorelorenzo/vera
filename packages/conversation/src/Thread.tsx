@@ -333,6 +333,7 @@ export function Thread({
 			{left !== undefined && (
 				<Button
 					className={look.jump ?? ""}
+					data-covers=""
 					onClick={() => {
 						leave(false);
 						at.current = 0;

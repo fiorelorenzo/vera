@@ -64,6 +64,7 @@ const all = words({
 		never: "La chiamata completa non è disponibile: si può solo rifiutare.",
 		unseen: "Leggi tutta la chiamata, dall'inizio alla fine, per dire sì.",
 		theirs: "Decide chi ha avviato il lavoro.",
+		early: "La scheda si era appena mossa: premi di nuovo.",
 		show: "Mostra tutto",
 		noLine: "Per vedere il resto serve la connessione.",
 		other_call: "Il testo ricevuto non corrisponde alla chiamata: si può solo rifiutare.",
@@ -95,6 +96,7 @@ const all = words({
 		never: "The whole call is not available: it can only be refused.",
 		unseen: "Read the whole call, from its start to its end, to say yes.",
 		theirs: "Who gave the work decides.",
+		early: "The card had just moved: press again.",
 		show: "Show all",
 		noLine: "To see the rest a connection is needed.",
 		other_call: "What arrived does not match the call: it can only be refused.",
@@ -143,7 +145,9 @@ export function PermissionCard({
 	const whole = opened?.of === ask ? opened.text : undefined;
 	const shown = whole ?? ask.input;
 	const call = useRef<HTMLDivElement>(null);
-	const seen = useSeenWhole(call, shown);
+	/* All that a yes is given to has to be seen: the computer, the places it reaches and the call. */
+	const key = `${shown}\0${ask.reaches.join("\0")}`;
+	const seen = useSeenWhole(call, key);
 	const card = useRef<HTMLDivElement>(null);
 	const still = useStill(card);
 
@@ -153,7 +157,7 @@ export function PermissionCard({
 	useEffect(() => {
 		if (onWay || refusal) setPressed(false);
 	}, [onWay, refusal]);
-	const why = held(ask.input, ask.cut, whole, seen);
+	const why = held(ask.input, ask.cut, whole, seen === key ? shown : undefined);
 	const family = familyOf(tool);
 	const [title, yes, no, session] = verbs(say, family);
 	const busy = onWay || pressed;
@@ -231,36 +235,40 @@ export function PermissionCard({
 					)
 				}
 			>
-				{live.computer && (
-					<p className={look.where}>
-						{say.on} <strong>{live.computer}</strong>
-					</p>
-				)}
-				{ask.reaches.length > 0 && (
-					<div className={look.reaches}>
-						<p>
-							<Icon name="warning" />
-							{say.reaches}
+				<div ref={call} data-read="">
+					{live.computer && (
+						<p className={look.where}>
+							{say.on} <strong>{live.computer}</strong>
 						</p>
-						<ul>
-							{ask.reaches.map((place) => (
-								<li key={place}>
-									<code>{place}</code>
-								</li>
-							))}
-						</ul>
-						<p>{say.once}</p>
-					</div>
-				)}
-				{/* The title of the computer may leave out anything: where the input is there, it is what is read. */}
-				<p id={named} className={shown ? "unseen" : look.call}>
-					{ask.call}
-				</p>
-				{shown && (
-					<div ref={call}>
-						<Call input={shown} />
-					</div>
-				)}
+					)}
+					{ask.reaches.length > 0 && (
+						<div className={look.reaches}>
+							<p>
+								<Icon name="warning" />
+								{say.reaches}
+							</p>
+							<ul>
+								{ask.reaches.map((place) => (
+									<li key={place}>
+										<code>{place}</code>
+									</li>
+								))}
+							</ul>
+							<p>{say.once}</p>
+						</div>
+					)}
+					{/* The title of the computer may leave out anything: where the input is there, it is what is read. */}
+					<p id={named} className={shown ? "unseen" : look.call}>
+						{ask.call}
+					</p>
+					{shown && <Call input={shown} />}
+					{/* With nothing else to read, what is asked for is named, so that there is something to have seen. */}
+					{!shown && !ask.reaches.length && (
+						<p>
+							<code>{ask.call}</code>
+						</p>
+					)}
+				</div>
 				{live.yours && ask.cut && !whole && ask.step && (
 					<Button busy={opening} onClick={show}>
 						{say.show}
@@ -273,6 +281,7 @@ export function PermissionCard({
 					</p>
 				)}
 				<p role="status" className={look.why}>
+					{still.early ? say.early : ""}
 					{onWay ? (live.offline ? say.offline : say.onWay) : ""}
 					{refusal ? say.refused : ""}
 					{problem ? say[problem] : ""}

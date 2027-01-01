@@ -17,7 +17,7 @@ beforeEach(() => {
 	offset = 0;
 	vi.stubGlobal("innerHeight", VIEW);
 	vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
-		return (this.querySelector(":scope > [data-call]") ? rect(-offset, LONG) : rect(0, VIEW)) as DOMRect;
+		return (this.hasAttribute("data-read") ? rect(-offset, LONG) : rect(0, VIEW)) as DOMRect;
 	});
 });
 afterEach(() => {

@@ -15,6 +15,7 @@ const all = words({
 		leave: "Lascia senza risposta",
 		missing: "Rispondi a ogni domanda per confermare.",
 		theirs: "Risponde chi ha avviato il lavoro.",
+		early: "La scheda si era appena mossa: premi di nuovo.",
 		onWay: "Invio della risposta…",
 		offline: "La risposta parte quando torna la connessione.",
 		refused: "La risposta non è stata accettata. Riprova.",
@@ -28,6 +29,7 @@ const all = words({
 		leave: "Leave without an answer",
 		missing: "Answer every question to confirm.",
 		theirs: "Who gave the work answers.",
+		early: "The card had just moved: press again.",
 		onWay: "Sending the answer…",
 		offline: "The answer leaves when the connection is back.",
 		refused: "The answer was not accepted. Try again.",
@@ -147,7 +149,7 @@ export function QuestionCard({ request, questions }: { request: RequestId; quest
 					const detail = (description: string | null, index: number) =>
 						[index === query.recommended ? say.advised : undefined, description].filter(Boolean).join(". ");
 					return (
-						<div key={query.id} className={look.query}>
+						<div key={query.id} className={look.query} data-query="">
 							{query.multi ? (
 								<fieldset>
 									<legend>{query.text}</legend>
@@ -194,6 +196,7 @@ export function QuestionCard({ request, questions }: { request: RequestId; quest
 				{!live.yours && <p className={look.why}>{say.theirs}</p>}
 				{live.yours && !complete && <p className={look.why}>{say.missing}</p>}
 				<p role="status" className={look.why}>
+					{still.early ? say.early : ""}
 					{onWay ? (live.offline ? say.offline : say.onWay) : ""}
 					{refusal ? say.refused : ""}
 					{notSaved ? say.notSaved : ""}

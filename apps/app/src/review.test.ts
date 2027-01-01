@@ -204,11 +204,16 @@ test("no press reaches a card the finger did not aim at, while cards come and go
 
 test("a colleague is not offered what only the one who gave the work may do", async () => {
 	const page = await catalogue({
-		state: atWork([permission("m2", "r1"), question("m2", "r2")], working(), {
-			conversations: [{ ...talk("c1", "Catalogo di primavera"), agent: "a1", yours: false }],
-		}),
+		state: atWork(
+			[permission("m2", "r1"), question("m2", "r2")],
+			working({ behind: [{ id: "b1", kind: "bash", label: "sleep 300", since: NOW, wakes: false }] }),
+			{
+				conversations: [{ ...talk("c1", "Catalogo di primavera"), agent: "a1", yours: false }],
+			},
+		),
 	});
 	await has(page, "Decide chi ha avviato il lavoro.");
+	expect(await page.$('button[aria-label^="Ferma"]')).toBeNull();
 	expect(await page.$$("[data-request] footer button")).toEqual([]);
 	expect(await page.$('button[aria-label="Ferma il lavoro"]')).toBeNull();
 	await page.done();

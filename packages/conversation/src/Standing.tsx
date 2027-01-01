@@ -175,13 +175,15 @@ export function Behind() {
 								{`${one.kind === "bash" ? say.command : one.kind === "task" ? say.task : say.job}, ${say.since} ${format.time(one.since)}. ${one.wakes ? say.wakes : say.left}`}
 							</small>
 						</span>
-						<Button
-							aria-label={`${say.stop}: ${one.label}`}
-							busy={live.stopping.has(one.id)}
-							onClick={() => live.actions.stopRunning(one.id).catch(() => {})}
-						>
-							{say.stop}
-						</Button>
+						{live.yours && (
+							<Button
+								aria-label={`${say.stop}: ${one.label}`}
+								busy={live.stopping.has(one.id)}
+								onClick={() => live.actions.stopRunning(one.id).catch(() => {})}
+							>
+								{say.stop}
+							</Button>
+						)}
 					</li>
 				))}
 			</ul>

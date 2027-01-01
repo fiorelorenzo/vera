@@ -5,6 +5,7 @@ export { NoticeLine, RunsLater, StopLine, TurnLine, Unknown } from "./Notes";
 export { Refused } from "./Refused";
 export { Request } from "./Request";
 export { Behind, ComputerLines, NowLine, Unprotected } from "./Standing";
+export { default as shapes } from "./shapes.json";
 export { asking, FACES, marksOf, onWay, type Standing, standingOf, tasksOf } from "./state";
 export { Thread } from "./Thread";
 export { sentence, toolWords } from "./tools";

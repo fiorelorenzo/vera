@@ -220,16 +220,16 @@ export function Talk({
 	}, [waitsFor, say]);
 	// The way to a card is offered while one that waits is not on the screen, and goes to the first such.
 	const [away, setAway] = useState<string>();
+	// By the cards that are open and not by every change of the work, which with busy helpers never rests.
+	const open = work.flatMap((one) => (one.did === "request" && !one.closed ? [one.request] : [])).join("\n");
 	useEffect(() => {
-		setAway(undefined);
-		if (!waitsFor) return;
+		if (!open) return setAway(undefined);
 		const seen = new Map<Element, boolean>();
 		let watch: IntersectionObserver | undefined;
 		// A card is drawn a picture after the work that has it.
 		const frame = requestAnimationFrame(() => {
-			const cards = work.flatMap((one) => (one.did === "request" && !one.closed ? [one.request as string] : []));
 			const drawn = [...document.querySelectorAll<HTMLElement>("[data-waiting]")];
-			const missing = cards.find((id) => !drawn.some((card) => card.dataset.request === id));
+			const missing = open.split("\n").find((id) => !drawn.some((card) => card.dataset.request === id));
 			if (missing) return setAway(missing);
 			watch = new IntersectionObserver((entries) => {
 				for (const entry of entries) seen.set(entry.target, entry.isIntersecting);
@@ -241,17 +241,17 @@ export function Talk({
 			cancelAnimationFrame(frame);
 			watch?.disconnect();
 		};
-	}, [waitsFor, work]);
+	}, [open]);
 	// Not for the moment the conversation takes to follow its end.
 	const farAway = useLasting(!!away, 400);
 
 	const going = useMemo(() => onWay(state), [state]);
 	const offline = connection !== "online";
 	// Without a line the server says nothing of now: what it said last stays, so that words meant to wait still wait.
-	const known = useRef(false);
+	const known = useRef<boolean>(undefined);
 	if (state.now) known.current = state.now.working;
-	else if (!offline) known.current = false;
-	const working = known.current;
+	else if (!offline) known.current = undefined;
+	const working = known.current === true;
 	const yours = listed?.yours !== false;
 
 	// A stop is over when the work says it stopped. One that finds the work over says so: nothing else would.
@@ -261,10 +261,13 @@ export function Talk({
 		if (stopAsked === undefined || going.stop) return;
 		const since = work.filter((one) => one.n > stopAsked);
 		if (since.some((one) => one.did === "stop")) setStopAsked(undefined);
-		else if (!working && since.some((one) => one.did === "turn" && one.ending !== "stopped")) {
+		// A turn that has ended since is what was to be stopped: the next press is about what runs after it.
+		else if (since.some((one) => one.did === "turn")) {
 			setStopAsked(undefined);
-			setMissed(true);
-			announce(say.missed);
+			if (!working && since.some((one) => one.did === "turn" && one.ending !== "stopped")) {
+				setMissed(true);
+				announce(say.missed);
+			}
 		}
 	}, [stopAsked, going.stop, work, working, say]);
 	useEffect(() => {
@@ -293,7 +296,10 @@ export function Talk({
 		// One is enough: each one asked is written down.
 		if (going.stop || stopAsked !== undefined) return;
 		setStopAsked(work.at(-1)?.n ?? 0);
-		act(stopWork(id));
+		const asked = stopWork(id);
+		// One that could not be written down can be pressed again.
+		asked.catch(() => setStopAsked(undefined));
+		act(asked);
 	};
 	const stopNow = useRef(stop);
 	stopNow.current = stop;
@@ -378,7 +384,11 @@ export function Talk({
 	const waitingSteps = work
 		.flatMap((one) => (one.did === "request" && !one.closed && one.ask.kind === "permission" ? [one.ask.step] : []))
 		.join("\n");
-	const running = standing === "working" || standing === "asks";
+	// Nothing is claimed of a step before the server has said whether anything runs.
+	const running =
+		known.current === undefined
+			? undefined
+			: standing === "working" || (standing === "asks" && state.now?.computer?.on !== false);
 	const status: Status = useMemo(
 		() => ({ waiting: new Set(waitingSteps.split("\n")), running }),
 		[waitingSteps, running],

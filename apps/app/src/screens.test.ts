@@ -154,6 +154,7 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 				permission("m2", "r1", { input: `{"command":"echo ${"una riga lunga della chiamata; ".repeat(60)}"}` }),
 			]),
 		},
+		go: (page) => openTalk(page, "Catalogo di primavera"),
 	},
 	"agent-of-a-colleague": {
 		seed: {
@@ -161,6 +162,60 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 				conversations: [{ ...talk("c1", "Catalogo di primavera"), agent: "a1", yours: false }],
 			}),
 		},
+		go: (page) => openTalk(page, "Catalogo di primavera"),
+	},
+	"agent-asks-edit": {
+		seed: {
+			state: atWork([
+				permission("m2", "r1", {
+					call: "edit",
+					input: JSON.stringify({
+						input:
+							"@@:open catalogo/README.md\n@@:find\n# Catalogo\nUscita: 2 marzo\n@@:rep\n# Catalogo di primavera\nUscita: 19 marzo\n",
+					}),
+				}),
+			]),
+		},
+		go: (page) => openTalk(page, "Catalogo di primavera"),
+	},
+	"agent-asks-dangerous-start": {
+		seed: {
+			state: atWork([
+				permission("m2", "r1", {
+					input: JSON.stringify({
+						command: `rm -rf ~/catalogo/originali && ${"cp bozze/pagina.pdf consegne/ && ".repeat(50)}echo fatto`,
+					}),
+				}),
+			]),
+		},
+		go: (page) => openTalk(page, "Catalogo di primavera"),
+	},
+	"agent-no-computer-none-yet": {
+		seed: {
+			state: atWork(
+				[],
+				beside({ now: { computer: null, without: "none_yet", working: false, doing: null, helpers: [] } }),
+			),
+		},
+		go: (page) => openTalk(page, "Catalogo di primavera"),
+	},
+	"agent-no-computer-removed": {
+		seed: {
+			state: atWork(
+				[],
+				beside({ now: { computer: null, without: "removed", working: false, doing: null, helpers: [] } }),
+			),
+		},
+		go: (page) => openTalk(page, "Catalogo di primavera"),
+	},
+	"agent-no-computer-limited": {
+		seed: {
+			state: atWork(
+				[],
+				beside({ now: { computer: null, without: "limited", working: false, doing: null, helpers: [] } }),
+			),
+		},
+		go: (page) => openTalk(page, "Catalogo di primavera"),
 	},
 	"agent-asks-question": {
 		seed: { state: atWork([question("m2", "r2")]) },

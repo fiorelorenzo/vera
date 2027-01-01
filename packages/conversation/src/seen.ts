@@ -17,8 +17,23 @@ function add(spans: readonly Span[], next: Span): Span[] {
 
 /** What of a box can be seen: what is left of it inside the window and everything around it that cuts. */
 function visiblePart(node: HTMLElement, box: DOMRect): Span {
-	let top = Math.max(box.top, 0);
-	let bottom = Math.min(box.bottom, innerHeight);
+	// A screen pinched larger shows a part of the window only.
+	const zoomed = window.visualViewport;
+	const from = zoomed?.offsetTop ?? 0;
+	if (
+		zoomed &&
+		zoomed.scale > 1.01 &&
+		(box.left < zoomed.offsetLeft - 1 || box.right > zoomed.offsetLeft + zoomed.width + 1)
+	)
+		return [0, 0];
+	let top = Math.max(box.top, from);
+	let bottom = Math.min(box.bottom, from + (zoomed?.height ?? innerHeight));
+	// What lies over the text hides it, as the way back to the end does.
+	for (const over of document.querySelectorAll("[data-covers]")) {
+		const covered = over.getBoundingClientRect();
+		if (covered.height > 0 && covered.left < box.right && covered.right > box.left && covered.top < bottom)
+			bottom = Math.max(top, Math.min(bottom, covered.top));
+	}
 	for (let around = node.parentElement; around; around = around.parentElement) {
 		const overflow = getComputedStyle(around).overflowY;
 		if (overflow === "" || overflow === "visible") continue;
@@ -60,6 +75,8 @@ export function useSeenWhole(box: RefObject<HTMLElement | null>, key: string): s
 		};
 		document.addEventListener("scroll", soon, { capture: true, passive: true });
 		addEventListener("resize", soon);
+		window.visualViewport?.addEventListener("resize", soon);
+		window.visualViewport?.addEventListener("scroll", soon);
 		const resized = typeof ResizeObserver === "function" ? new ResizeObserver(soon) : undefined;
 		resized?.observe(node);
 		// A part of the page that was not laid out comes on the screen without a scroll.
@@ -70,6 +87,8 @@ export function useSeenWhole(box: RefObject<HTMLElement | null>, key: string): s
 			cancelAnimationFrame(frame);
 			document.removeEventListener("scroll", soon, { capture: true });
 			removeEventListener("resize", soon);
+			window.visualViewport?.removeEventListener("resize", soon);
+			window.visualViewport?.removeEventListener("scroll", soon);
 			resized?.disconnect();
 			arrived?.disconnect();
 		};

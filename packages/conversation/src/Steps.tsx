@@ -11,6 +11,7 @@ const all = words({
 		running: "In corso",
 		waiting: "Aspetta il tuo sì",
 		halted: "Fermo a metà",
+		unknown: "Senza un esito",
 		failed: "Non riuscito",
 		done: "Completato",
 		input: "Richiesta",
@@ -24,6 +25,7 @@ const all = words({
 		running: "Running",
 		waiting: "Waiting for your yes",
 		halted: "Stopped halfway",
+		unknown: "No result yet",
 		failed: "Failed",
 		done: "Done",
 		input: "Input",
@@ -42,9 +44,16 @@ const PAGE = 100;
 
 const failed = (step: Step) => step.result?.ok === false;
 
-type State = "running" | "waiting" | "halted" | "done" | "failed";
+type State = "running" | "waiting" | "halted" | "unknown" | "done" | "failed";
 
-const ICONS = { running: "busy", waiting: "lock", halted: "stop", done: "check", failed: "warning" } as const;
+const ICONS = {
+	running: "busy",
+	waiting: "lock",
+	halted: "stop",
+	unknown: "chevron",
+	done: "check",
+	failed: "warning",
+} as const;
 
 /** A step with no result runs only while something runs and nothing of it waits for the person. */
 function useStateOf() {
@@ -56,9 +65,11 @@ function useStateOf() {
 				: "failed"
 			: status.waiting.has(step.step)
 				? "waiting"
-				: status.running
-					? "running"
-					: "halted";
+				: status.running === undefined
+					? "unknown"
+					: status.running
+						? "running"
+						: "halted";
 }
 
 /** One step, which opens to its input and result. */
@@ -137,7 +148,7 @@ export function Steps({ steps }: { steps: readonly Step[] }) {
 					{named && (
 						<span className={failed(named) ? look.bad : undefined}>
 							{only ? "" : ". "}
-							{state && state !== "done" ? `${say[state]}: ` : ""}
+							{state && state !== "done" && state !== "unknown" ? `${say[state]}: ` : ""}
 							{sentence(tools, named.tool, named.intent, !!named.result)}
 						</span>
 					)}

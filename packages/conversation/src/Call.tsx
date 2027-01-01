@@ -96,12 +96,15 @@ const OTHER_NAMES: Record<string, keyof Words> = {
 /* Read as code, character by character. */
 const CODE = new Set<string>(["command", "code", "content", "find", "rep", "env", "pat", "out"]);
 
-const known = (say: Words, field: string): keyof Words | undefined =>
-	Object.hasOwn(OTHER_NAMES, field)
-		? OTHER_NAMES[field]
-		: Object.hasOwn(say, field)
-			? (field as keyof Words)
-			: undefined;
+/* The names of inputs that have words of their own: never one of the card's own words, whatever a tool calls a field. */
+const FIELDS = new Set<string>(
+	"file find rep before after command content cwd timeout url pattern query paths context tasks name agent task solutionSpace env pty code input ops pat out".split(
+		" ",
+	),
+);
+
+const known = (_say: Words, field: string): keyof Words | undefined =>
+	Object.hasOwn(OTHER_NAMES, field) ? OTHER_NAMES[field] : FIELDS.has(field) ? (field as keyof Words) : undefined;
 
 function Value({ part, field, say }: { part: Part; field: string; say: Words }) {
 	if (part.kind === "word") {
@@ -120,7 +123,8 @@ function Value({ part, field, say }: { part: Part; field: string; say: Words }) 
 							<p className={look.name}>
 								{change.op === "open" ? say.file : change.op === "other" ? change.head : say[change.op]}
 							</p>
-							{change.op === "open" && <code>{change.head}</code>}
+							{/* Also what stands beside another word than open: nothing of the call is left out. */}
+							{change.op !== "other" && change.head !== "" && <code>{change.head}</code>}
 							{change.body !== "" && <pre data-op={change.op}>{change.body}</pre>}
 						</div>
 					))}
