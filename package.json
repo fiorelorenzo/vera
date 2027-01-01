@@ -12,8 +12,9 @@
 		"check": "pnpm check:web && pnpm check:rust",
 		"check:web": "biome ci . && pnpm -r check",
 		"check:rust": "cargo fmt --check && cargo clippy --workspace --all-targets --locked",
-		"test": "pnpm test:web && pnpm test:rust",
+		"test": "pnpm test:web && pnpm test:services && pnpm test:rust",
 		"test:web": "vitest run",
+		"test:services": "pnpm --filter @vera/accounts test",
 		"test:rust": "node scripts/with-postgres.mjs cargo test --workspace --locked",
 		"types": "node scripts/types.mjs",
 		"dev": "pnpm --filter @vera/app tauri dev"

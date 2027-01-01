@@ -6,6 +6,7 @@
 			"biome.json",
 			"scripts/**",
 			"packages/**",
+			"services/**",
 			"apps/**",
 			"!**/generated",
 			"!**/dist",

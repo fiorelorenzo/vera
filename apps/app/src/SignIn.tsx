@@ -18,7 +18,8 @@ const all = words({
 		ended:
 			"L'accesso di questo dispositivo è terminato, da un altro dispositivo o perché scaduto. La copia delle conversazioni è stata cancellata: accedi di nuovo per riaverle.",
 		kept: "L'accesso di questo dispositivo è terminato, ma alcuni messaggi non erano partiti: restano qui. Accedi con lo stesso account per inviarli.",
-		offline: "Il server non ha risposto al ritorno dal browser. Controlla la connessione, poi apri di nuovo il browser.",
+		offline:
+			"Il server non ha risposto al ritorno dal browser. Controlla la connessione, poi apri di nuovo il browser.",
 		expired: "Il ritorno dal browser non era più valido. Apri di nuovo il browser e rifai l'accesso.",
 	},
 	en: {

@@ -49,6 +49,32 @@ A server that people reach takes, beside those:
 
 The first person is invited from the server's machine with `vera-server invite --email …`, which mails them the link. The others are invited by who runs their team.
 
+People connect the model plans and keys they own through the account service (`services/accounts`), which runs beside the server on the same machine and keeps nothing: the server seals what it gives back. The server uses it once it is told where it is:
+
+|Variable|What it is|
+|---|---|
+|`VERA_ACCOUNTS_URL`|`http://127.0.0.1:8741`: the service listens on this machine only|
+|`VERA_ACCOUNTS_SECRET`|32 characters or more, the same for both: only the server may speak to the service|
+|`VERA_MASTER_KEYS`|A file of master keys, one of `openssl rand -base64 32` on each line, the one that seals first. What it sealed opens with nothing else|
+|`VERA_PROVIDERS_OFF`|Optional, a file with one provider or way of signing in on each line. A line stops its use at once, with no restart|
+
+The account service runs each sign-in, and the calls of each connected account, in a process of their own, since omp's library is made for one person with one account. An account's process takes about 75 MB while it is used and is kept five idle minutes. There are at most 32 at once (`VERA_ACCOUNTS_PROCESSES`, read by the service), four of them at most for one person: past that the longest idle one ends, and with none idle a request waits. Every connection of these processes leaves through the service, which resolves the name and refuses private and local addresses, so the machine needs a direct way out to the providers: a proxy set in the environment is not used. A custom or Enterprise address of a provider cannot be connected yet.
+
+To try it with your own accounts on a developer's server as above:
+
+```sh
+export VERA_ACCOUNTS_SECRET="$(openssl rand -base64 32)"
+pnpm --filter @vera/accounts start &          # port 8741, or VERA_ACCOUNTS_PORT
+openssl rand -base64 32 > master.keys          # keep it outside the repository
+export VERA_ACCOUNTS_URL=http://127.0.0.1:8741 VERA_MASTER_KEYS=$PWD/master.keys
+cargo run -p vera-server -- serve &
+export VERA_TOKEN="$(cargo run -p vera-server -- dev-session --name "Luca Ferri" --email luca@example.com)"
+node scripts/try-accounts.mjs                  # the ways of signing in
+node scripts/try-accounts.mjs anthropic        # Claude; openai-codex is ChatGPT
+```
+
+For Claude and for ChatGPT from its site, the browser ends on a `localhost` address that does not load: copy the whole address and paste it. The script then says what the plan has left and asks one short question, which uses the plan.
+
 Adding or removing a way of signing in asks first for a passkey of that account. An account with no passkey, made with an outside account, is asked for that instead: it is the one proof there is and not as good, since a provider says no more than that the browser has a session with it. The mail about such a change says that nothing else was needed. Nobody who has lost their only passkey can change how they sign in yet.
 
 Once the domain is chosen the app gets back from the browser through App Links and Universal Links on it (`/.well-known/assetlinks.json` and `apple-app-site-association`, and the domain in the app's configuration), because any app on a phone can claim the scheme alone. Either way the app takes a returned code only while it has asked for one.
@@ -59,6 +85,7 @@ Once the domain is chosen the app gets back from the browser through App Links a
 |`crates/domain`|The rules of the product, with no network, no database and no clock|
 |`crates/database`|Postgres: tables, roles, and the one way in|
 |`crates/vault`|Sealed values: a key for each space and person, wrapped by a master key, and the tokens of runners|
+|`services/accounts`|The account service: what only omp's library knows of model providers, sign-in, renewal and each one's language|
 |`crates/server`|The server|
 |`crates/omp`|Drives omp, the engine of every agent|
 |`crates/settings`|omp's settings as the product offers them: who sees each, what wins, and the file omp reads|
