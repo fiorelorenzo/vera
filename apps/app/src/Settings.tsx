@@ -1,5 +1,5 @@
 import type { Listing, SpaceId, Standing } from "@vera/client";
-import { Dialog, Field, useWords, words } from "@vera/ui";
+import { Dialog, Field, Icon, type IconName, useWords, words } from "@vera/ui";
 import { useEffect, useRef, useState } from "react";
 import { Devices } from "./Devices";
 import { Models } from "./Models";
@@ -11,7 +11,7 @@ import { Ways } from "./Ways";
 const all = words({
 	it: {
 		pages: "Pagine delle impostazioni",
-		search: "Cerca nelle impostazioni",
+		search: "Cerca",
 		none: "Nessuna pagina parla di questo.",
 		licences: "Licenze di terze parti",
 		models: "Modelli e account",
@@ -23,7 +23,7 @@ const all = words({
 	},
 	en: {
 		pages: "Settings pages",
-		search: "Search settings",
+		search: "Search",
 		none: "No page is about this.",
 		licences: "Third-party licences",
 		models: "Models and accounts",
@@ -36,6 +36,7 @@ const all = words({
 });
 
 const PAGES = ["models", "devices", "ways"] as const satisfies readonly SettingsPage[];
+const ICONS: Record<SettingsPage, IconName> = { models: "key", devices: "laptop", ways: "person" };
 
 /** One place for settings: the list of pages beside the page where there is room, one at a time where there is not. */
 export function Settings({
@@ -88,6 +89,7 @@ export function Settings({
 					{found.map((id) => (
 						<li key={id}>
 							<button type="button" aria-current={id === shown ? "page" : undefined} onClick={() => onPage(id)}>
+								<Icon name={ICONS[id]} />
 								{say[id]}
 							</button>
 						</li>

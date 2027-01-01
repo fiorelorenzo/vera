@@ -11,9 +11,9 @@ import {
 import { announce, Button, Icon, LanguageContext, Notice, Progress, useWords, words } from "@vera/ui";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Asking } from "./Asking";
+import look from "./FirstUse.module.css";
 import { failureOf, failures } from "./failures";
 import join from "./Join.module.css";
-import look from "./Start.module.css";
 
 const all = words({
 	it: {
@@ -109,7 +109,7 @@ export function ThisComputer({ computer, level }: { computer: ThisComputerState;
 	return (
 		<section className={look.card} aria-label={say.title}>
 			<div className={look.step}>
-				<Icon name="computer" />
+				<Icon name="laptop" />
 				<div className={look.text}>
 					<Heading>{say.title}</Heading>
 					<span>{done ?? say.what}</span>

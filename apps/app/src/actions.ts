@@ -23,9 +23,13 @@ export async function begin(
 	longestTitle: number,
 	text: string,
 	agent?: AgentId,
+	/** The conversation the job was asked from. */
+	origin?: ConversationId,
 ): Promise<ConversationId> {
 	const title = nameOf(text, longestTitle);
-	const conversation = await (agent ? startWith(space, title, "private", agent) : start(space, title, "private"));
+	const conversation = await (agent
+		? startWith(space, title, "private", agent, origin)
+		: start(space, title, "private"));
 	// The conversation is there also when the message was not saved: the text goes with it, to be sent from its field.
 	// It goes under what may already have been written there, and fails the whole send if it cannot be saved.
 	await say(conversation, text, null).catch(() => drafts.reclaim(conversation, text));

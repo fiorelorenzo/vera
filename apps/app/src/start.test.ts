@@ -1,7 +1,8 @@
 // @vitest-environment node
 // biome-ignore-all lint/performance/useDomNodeTextContent: what is on the screen is what is asked for
 /// <reference types="node" />
-/* What is still missing before a first answer: this computer, a model account and a first agent. */
+/* What is still missing before a first answer: this computer, a model account and a first agent. And a new agent,
+   from the top on a desktop and from the list of agents on a phone. */
 import axe from "axe-core";
 import { describe, expect, test } from "vitest";
 import { ADA, calls, ELIA, has, open, PORTATILE, press, serveApp, text, violations, world } from "../test/harness";
@@ -22,6 +23,8 @@ describe("before a first answer", () => {
 	test("this computer is let in only by the yes on its card", async () => {
 		const page = await open({ state: world({ ...bare, here: "not_connected" }) });
 		await has(page, "Questo computer");
+		// A request on Today, counted as one.
+		await has(page, "Una richiesta per te");
 		await press(page, "Collega");
 		await has(page, "Preparo il computer");
 		expect(await calls(page, "connect_computer")).toMatchObject([{ language: "it" }]);
@@ -42,6 +45,8 @@ describe("before a first answer", () => {
 		}, PORTATILE);
 		// With the computer there, its card is gone.
 		await page.waitForFunction(() => !document.body.innerText.includes("Questo computer"));
+		await has(page, "Nessuna richiesta");
+		await page.done();
 	}, 30_000);
 
 	test("a no lets nothing in and gives up", async () => {
@@ -70,10 +75,18 @@ describe("before a first answer", () => {
 		expect(await calls(page, "connect_computer")).toHaveLength(2);
 	}, 30_000);
 
-	test("a first agent is made with its name and look, and chosen for the next words", async () => {
+	test("with no account, Today leads to the page of models and accounts", async () => {
+		const page = await open({ state: world({ team: { agents: [ELIA], computers: [PORTATILE] }, accounts: [] }) });
+		await has(page, "Modelli e account");
+		await press(page, "Apri Modelli e account");
+		await page.waitForFunction(() => document.querySelector("h1")?.textContent === "Impostazioni");
+		await page.done();
+	}, 30_000);
+
+	test("a first agent is made with its name and look, and its chat opens", async () => {
 		const page = await open({ state: world(bare) });
 		await has(page, "Il tuo primo agente");
-		await press(page, "Crea");
+		await press(page, "Nuovo agente", "header button");
 		await page.waitForSelector("input[maxlength='12']");
 		await page.evaluate(axe.source);
 		expect(await violations(page)).toEqual([]);
@@ -84,8 +97,27 @@ describe("before a first answer", () => {
 		await page.click("input[aria-label='Gufetto']");
 		await page.click("input[aria-label='Verde']");
 		await press(page, "Crea Nina");
-		await page.waitForFunction(() => !document.body.innerText.includes("Il tuo primo agente"));
+		await page.waitForFunction(() => document.querySelector("h1")?.textContent === "Nina");
 		expect(await calls(page, "create_agent")).toEqual([{ name: "Nina", look: { colour: "green", character: "owl" } }]);
+		expect(await calls(page, "chat")).toHaveLength(1);
+		// Back goes to Today, not to the form.
+		await page.goBack();
+		await page.waitForFunction(() => document.querySelector("h1")?.textContent === "Vera");
+		expect(await text(page)).not.toContain("Il tuo primo agente");
+		await page.done();
+	}, 30_000);
+
+	test("on a phone a new agent is asked from the list of agents", async () => {
+		const page = await open(
+			{ state: world({ team: { agents: [ELIA, ADA], computers: [PORTATILE] } }) },
+			{ width: 390 },
+		);
+		await page.click("header button[aria-haspopup='dialog']");
+		await press(page, "Nuovo agente", "dialog button");
+		await page.waitForSelector("input[maxlength='12']");
+		await page.goBack();
+		await page.waitForFunction(() => !document.querySelector("input[maxlength='12']"));
+		await page.done();
 	}, 30_000);
 
 	test("with a computer, agents and an account there is nothing to do first", async () => {
@@ -100,5 +132,6 @@ describe("before a first answer", () => {
 		const shown = await text(page);
 		for (const step of ["Questo computer", "Modelli e account", "Il tuo primo agente"])
 			expect(shown).not.toContain(step);
+		await page.done();
 	}, 30_000);
 });

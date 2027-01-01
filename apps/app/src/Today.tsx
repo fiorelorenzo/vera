@@ -1,0 +1,146 @@
+import type { Agent, Connection, ConversationId, Listed, Listing, SpaceId } from "@vera/client";
+import { Button, Face, List, plural, Row, useWords, words } from "@vera/ui";
+import { Fragment, type ReactNode, useState } from "react";
+import { Asked } from "./Asked";
+import { FACE } from "./Jobs";
+import look from "./Today.module.css";
+
+const all = words({
+	it: {
+		requests: plural({ one: "Una richiesta per te", other: "{n} richieste per te" }),
+		none: "Nessuna richiesta",
+		asks: "Aspetta te",
+		again: "Da riprendere",
+		stopped: "Fermato",
+		failed: "Non riuscito",
+		finished: "Finiti",
+		done: "Completato",
+		agent: "Agente",
+		unsent: "Non inviati",
+		show: "Mostra",
+	},
+	en: {
+		requests: plural({ one: "One request for you", other: "{n} requests for you" }),
+		none: "No requests",
+		asks: "Waiting for you",
+		again: "To pick up again",
+		stopped: "Stopped",
+		failed: "Failed",
+		finished: "Finished",
+		done: "Done",
+		agent: "Agent",
+		unsent: "Not sent",
+		show: "Show",
+	},
+});
+
+/**
+ * What waits for the person, over every agent, then what stopped and what finished today. Only what the server knows:
+ * nothing is proposed.
+ */
+export function Today({
+	list,
+	agents,
+	connection,
+	onOpen,
+	onUnsent,
+	onModels,
+	first: setup,
+}: {
+	list: Listing;
+	agents: readonly Agent[];
+	connection: Connection;
+	onOpen(conversation: ConversationId): void;
+	/** Shows what was refused with its conversation, where there is no room for it beside. */
+	onUnsent(): void;
+	onModels(team?: SpaceId): void;
+	/** What is still missing before a first answer, and how many of it wait for the person's yes. */
+	first?: { requests: number; cards: ReactNode };
+}) {
+	const say = useWords(all);
+	const mine = list.conversations.filter((talk) => talk.yours);
+	const asks = mine.filter((talk) => talk.stands === "asks");
+	// What ended and no device of the person has shown yet: once read, it leaves Today.
+	const ended = mine.filter((talk) => talk.stands !== "asks" && talk.unseen);
+	const again = ended.filter((talk) => talk.unseen?.ending !== "done");
+	const finished = ended.filter((talk) => talk.unseen?.ending === "done");
+	const here = new Set(list.conversations.map((talk) => talk.id));
+	const unsent = list.returned.some((returned) => !here.has(returned.conversation));
+	// The card stays with the conversation it is on while that one asks, whatever arrives meanwhile. The one before
+	// stays too, to say what became of its request.
+	const [held, setHeld] = useState<{ on?: ConversationId; before?: ConversationId }>({});
+	const first = asks.find((talk) => talk.id === held.on) ?? asks[0];
+	if (first?.id !== held.on) {
+		const before = held.on ?? held.before;
+		setHeld({ ...(first ? { on: first.id } : {}), ...(before ? { before } : {}) });
+	}
+	const past = first?.id === held.before ? undefined : list.conversations.find((talk) => talk.id === held.before);
+	const asked = (talk: Listed, over: boolean) => (
+		<Asked
+			key={talk.id}
+			talk={talk}
+			agent={agents.find((one) => one.id === talk.agent) ?? talk.worker ?? undefined}
+			name={say.agent}
+			connection={connection}
+			over={over}
+			onModels={onModels}
+		/>
+	);
+	const row = (talk: Listed) => {
+		const agent = agents.find((one) => one.id === talk.agent) ?? talk.worker;
+		const stands = talk.stands as NonNullable<Listed["stands"]>;
+		return (
+			<Row
+				key={talk.id}
+				title={talk.title || (agent?.name ?? say.agent)}
+				detail={say[talk.unseen && stands !== "asks" ? talk.unseen.ending : stands === "working" ? "done" : stands]}
+				{...(stands === "asks" ? { tone: "waiting" as const } : {})}
+				{...(stands === "failed" ? { tone: "stopped" as const } : {})}
+				{...(agent ? { leading: <Face look={agent.look} state={FACE[stands]} name={agent.name} /> } : {})}
+				onOpen={() => onOpen(talk.id)}
+			/>
+		);
+	};
+	const section = (title: string, talks: readonly Listed[]) =>
+		talks.length > 0 && (
+			<section>
+				<h3>{title}</h3>
+				<List label={title}>{talks.map(row)}</List>
+			</section>
+		);
+	const waiting = asks.length + (setup?.requests ?? 0);
+	return (
+		<div className={look.today}>
+			<div className={look.inside}>
+				<h2>{waiting ? say.requests(waiting) : say.none}</h2>
+				{unsent && (
+					<p className={look.unsent}>
+						{say.unsent}
+						<Button onClick={onUnsent}>{say.show}</Button>
+					</p>
+				)}
+				{setup?.cards}
+				{/* One array, so that a card keeps what it knows when its conversation is no longer the first. */}
+				{[
+					past && asked(past, true),
+					first && (
+						<Fragment key="row">
+							<List label={say.asks}>{row(first)}</List>
+						</Fragment>
+					),
+					first && asked(first, false),
+				]}
+				{asks.length > 1 && <List label={say.asks}>{asks.filter((talk) => talk !== first).map(row)}</List>}
+				{section(say.again, again)}
+				{section(say.finished, finished)}
+				{asks.length + again.length + finished.length === 0 && !setup?.cards && (
+					<div className={look.asleep}>
+						{agents.map((agent) => (
+							<Face key={agent.id} look={agent.look} state="asleep" size="large" />
+						))}
+					</div>
+				)}
+			</div>
+		</div>
+	);
+}

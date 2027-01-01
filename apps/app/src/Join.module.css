@@ -1,9 +1,7 @@
 .join {
 	display: grid;
 	gap: var(--space-2);
-	border-radius: var(--radius-panel);
-	background: var(--surface);
-	padding: var(--space-4);
+	padding-top: var(--space-2);
 }
 .join h3 {
 	font: var(--text-body);

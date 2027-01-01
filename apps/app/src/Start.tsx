@@ -1,78 +1,142 @@
-import { type Agent, type Computer, modelAccounts } from "@vera/client";
-import { Button, Icon, useWords, words } from "@vera/ui";
-import { useEffect, useState } from "react";
+import {
+	type Account,
+	type Agent,
+	type AgentId,
+	type ConversationId,
+	chat,
+	type Limits,
+	type Space,
+	type SpaceId,
+	say as send,
+} from "@vera/client";
+import { Face, Segmented, useWords, words } from "@vera/ui";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { begin } from "./actions";
+import { Composer } from "./Composer";
+import type { Drafts } from "./drafts";
+import { CodesReminder } from "./Recovery";
 import look from "./Start.module.css";
-import { ThisComputer, type ThisComputerState } from "./ThisComputer";
 
 const all = words({
 	it: {
-		models: "Modelli e account",
-		modelsMore: "Collega il tuo piano di Claude o di ChatGPT.",
-		modelsDo: "Apri",
-		agent: "Il tuo primo agente",
-		agentMore: "Scegli il nome e l'aspetto.",
-		agentDo: "Crea",
+		ask: "Cosa posso fare per te?",
+		write: "Scrivi a",
+		job: "Che lavoro vuoi dare?",
+		where: "In quale spazio",
+		personal: "Personale",
+		never: "Per iniziare una conversazione serve collegarsi al server almeno una volta.",
+		who: "Con quale agente",
 	},
 	en: {
-		models: "Models and accounts",
-		modelsMore: "Connect your Claude or ChatGPT plan.",
-		modelsDo: "Open",
-		agent: "Your first agent",
-		agentMore: "Choose its name and look.",
-		agentDo: "Create",
+		ask: "What can I do for you?",
+		write: "Write to",
+		job: "Which job do you want to give?",
+		where: "In which space",
+		personal: "Personal",
+		never: "To start a conversation, connect to the server once first.",
+		who: "With which agent",
 	},
 });
 
-/** What is still missing before a first answer, each with what does it. Nothing once all is there. */
+/** Who the words in the start field were written for, kept beside them. */
+const FOR = "vera.start-for";
+
+/**
+ * The field where something is begun, with the first thing written. It is there at once, connected or not. `job` starts
+ * a job; otherwise the words go to the chat with the agent, which they start when there is none. With no agent at all
+ * they start a conversation among people.
+ */
 export function Start({
-	computer,
-	computers,
+	spaces,
 	agents,
-	onModels,
-	onNewAgent,
+	fixed,
+	job = false,
+	origin,
+	me,
+	drafts,
+	limits,
+	focus,
+	onStarted,
 }: {
-	computer: ThisComputerState;
-	computers: readonly Computer[];
+	spaces: readonly Space[];
 	agents: readonly Agent[];
-	onModels(): void;
-	onNewAgent(): void;
+	/** The one written to, where the screen is theirs: nothing to choose. */
+	fixed?: Agent | undefined;
+	job?: boolean;
+	/** The chat the job was asked from. */
+	origin?: ConversationId | undefined;
+	/** Who is signed in, on Today, where what they should keep is said. */
+	me?: Account | undefined;
+	drafts: Drafts;
+	limits: Limits;
+	focus: boolean;
+	onStarted(conversation: ConversationId, agent: AgentId | undefined): void;
 }) {
 	const say = useWords(all);
-	/** Whether no account is connected. Unknown where the server connects none, or does not answer. */
-	const [noAccount, setNoAccount] = useState(false);
+	const [chosen, setChosen] = useState<SpaceId>();
+	const [who, setWho] = useState<AgentId>();
+	const own = spaces.find((s) => s.kind === "personal") ?? spaces[0];
+	// A job goes where the person chooses. A chat is where its agent is: the agent's space, or one's own.
+	const picked = spaces.find((s) => s.id === (fixed?.space ?? chosen)) ?? own;
+	// One's own agents, and those of the space the job is in.
+	const usable = job ? agents.filter((one) => one.space === null || one.space === picked?.id) : agents;
+	// One field for every place that starts something: words written for one agent stay theirs, and on show, wherever
+	// the field is seen next.
+	const text = useSyncExternalStore(drafts.subscribe, () => drafts.read(null));
+	const [owner, setOwner] = useState(() => (drafts.read(null) ? localStorage.getItem(FOR) : null));
+	const meant = fixed ?? usable.find((one) => one.id === who) ?? usable[0];
+	if (!text && owner) setOwner(null);
+	if (text && !owner && meant) setOwner(meant.id);
 	useEffect(() => {
-		modelAccounts().then(
-			(accounts) => setNoAccount(accounts.length === 0),
-			() => {},
-		);
-	}, []);
-	const joining = computer.now !== undefined && !(computer.now.is === "done" && computers.length > 0);
-	const noComputer = computer.here === "not_connected" && computers.length === 0;
-	const steps = [
-		noAccount && { id: "models", title: say.models, more: say.modelsMore, action: say.modelsDo, act: onModels },
-		agents.length === 0 && {
-			id: "agent",
-			title: say.agent,
-			more: say.agentMore,
-			action: say.agentDo,
-			act: onNewAgent,
-		},
-	].filter((step) => !!step);
+		if (owner) localStorage.setItem(FOR, owner);
+	}, [owner]);
+	const agent = usable.find((one) => one.id === owner) ?? meant;
+	const space = job || !agent?.space ? picked : spaces.find((s) => s.id === agent.space);
+	const placed = job || !agent;
 	return (
-		<>
-			{(noComputer || joining) && <ThisComputer computer={computer} level={2} />}
-			{steps.map((step) => (
-				<section key={step.id} className={look.card} aria-label={step.title}>
-					<div className={look.step}>
-						<Icon name={step.id === "models" ? "key" : "plus"} />
-						<div className={look.text}>
-							<h2>{step.title}</h2>
-							<span>{step.more}</span>
-						</div>
-						<Button onClick={step.act}>{step.action}</Button>
-					</div>
-				</section>
-			))}
-		</>
+		<div className={look.foot}>
+			{me && <CodesReminder key={me.id} me={me} />}
+			{!space && <p className={look.never}>{say.never}</p>}
+			{placed && !fixed?.space && spaces.length > 1 && (
+				<Segmented
+					label={say.where}
+					options={spaces.map((s) => ({ value: s.id, label: s.kind === "personal" ? say.personal : s.name }))}
+					value={space?.id}
+					onChange={setChosen}
+				/>
+			)}
+			{(!fixed || fixed.id !== agent?.id) && usable.length > 1 && (
+				<Segmented
+					label={say.who}
+					options={usable.map((one) => ({
+						value: one.id,
+						label: one.name,
+						icon: <Face look={one.look} size="small" />,
+					}))}
+					value={agent?.id}
+					onChange={(id) => {
+						setWho(id);
+						setOwner(text ? id : null);
+					}}
+				/>
+			)}
+			<Composer
+				drafts={drafts}
+				field={null}
+				limits={limits}
+				placeholder={job ? say.job : fixed ? `${say.write} ${fixed.name}` : say.ask}
+				disabled={!space}
+				focus={focus}
+				onSend={async (text) => {
+					if (!space) throw new Error("there is no space to start in");
+					let conversation: ConversationId;
+					if (!job && agent) {
+						conversation = await chat(agent.id);
+						await send(conversation, text, null);
+					} else conversation = await begin(drafts, space.id, limits.title, text, agent?.id, origin);
+					onStarted(conversation, agent?.id);
+				}}
+			/>
+		</div>
 	);
 }

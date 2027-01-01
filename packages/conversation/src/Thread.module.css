@@ -43,6 +43,15 @@
 	border-radius: var(--radius-pill);
 	box-shadow: var(--lift);
 	background: var(--surface);
+	color: var(--ink);
+}
+.jump[data-count]::after {
+	content: attr(data-count);
+	position: absolute;
+	top: 0;
+	right: 0;
+	font: var(--text-caption);
+	font-weight: var(--weight-strong);
 }
 .address {
 	overflow-wrap: anywhere;

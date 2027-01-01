@@ -7,7 +7,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { isVirtualPointer } from "./pointer";
+import { fromTab, isVirtualPointer } from "./pointer";
 import look from "./Tip.module.css";
 
 /** How long a mouse rests on a button before its name shows. */
@@ -31,16 +31,6 @@ function place(at: Element, node: HTMLElement) {
 
 /** Takes away the one on show: there is one at a time on the page. */
 let hideShown: (() => void) | undefined;
-
-/**
- * Whether the focus is moving because the person pressed Tab. A focus that a screen gives, as a dialog to its close
- * button or back to whatever opened it, is not one they went looking at, and would take the first Escape for itself.
- */
-let tabbed = false;
-if (typeof document !== "undefined") {
-	document.addEventListener("keydown", (event) => (tabbed = event.key === "Tab"), true);
-	document.addEventListener("pointerdown", () => (tabbed = false), true);
-}
 
 type Handlers = ButtonHTMLAttributes<HTMLButtonElement>;
 
@@ -125,9 +115,6 @@ export function useTip(name: string, off: boolean) {
 	const handlers = (own: Handlers): Handlers => {
 		if (off) return {};
 		return {
-			onPointerEnter: both((event) => {
-				if (event.pointerType === "mouse" && !isVirtualPointer(event.nativeEvent)) show(event.currentTarget, TIP_MS);
-			}, own.onPointerEnter),
 			onPointerOut: both((event) => {
 				// A finger leaves when it lifts, and the name stays to be read.
 				if (event.pointerType === "mouse" && leaves(event.currentTarget, event.relatedTarget)) hide();
@@ -144,6 +131,10 @@ export function useTip(name: string, off: boolean) {
 				}, TIP_HOLD_MS);
 			}, own.onPointerDown),
 			onPointerMove: both((event) => {
+				// A mouse that moves on it, and rests: not a button that came under a mouse that was not moving, whose name
+				// would cover what stands over it.
+				if (event.pointerType === "mouse" && !isVirtualPointer(event.nativeEvent))
+					return show(event.currentTarget, TIP_MS);
 				const from = finger.current;
 				if (!from || Math.hypot(event.clientX - from.x, event.clientY - from.y) <= SLOP) return;
 				finger.current = undefined;
@@ -164,7 +155,7 @@ export function useTip(name: string, off: boolean) {
 				if (finger.current || held.current) event.preventDefault();
 			}, own.onContextMenu),
 			onFocus: both((event) => {
-				if (tabbed && event.currentTarget.matches(":focus-visible")) setAt(event.currentTarget);
+				if (fromTab() && event.currentTarget.matches(":focus-visible")) setAt(event.currentTarget);
 			}, own.onFocus),
 			onBlur: both(hide, own.onBlur),
 			onClickCapture: both((event) => {

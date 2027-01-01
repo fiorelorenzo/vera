@@ -9,7 +9,7 @@
 	text-align: center;
 }
 .way h1 {
-	font: var(--text-title);
+	font: var(--text-hero);
 	letter-spacing: var(--tracking-title);
 	text-wrap: balance;
 }
@@ -31,5 +31,11 @@
 	display: grid;
 	gap: var(--space-2);
 	width: 100%;
-	max-width: var(--measure-text);
+	max-width: var(--entry);
+}
+.actions .enter {
+	min-height: var(--button-tall);
+	border-radius: var(--radius-row);
+	background: var(--surface);
+	font-weight: var(--weight-strong);
 }

@@ -1,5 +1,5 @@
 import { approveComputer, type Failure, type JoinAsking, lookComputer, refuseComputer } from "@vera/client";
-import { announce, Button, Field, Notice, useWords, words } from "@vera/ui";
+import { announce, Field, IconButton, Notice, useWords, words } from "@vera/ui";
 import { type FormEvent, useState } from "react";
 import { Asking } from "./Asking";
 import { failureOf, failures } from "./failures";
@@ -120,11 +120,7 @@ export function Join() {
 						autoCapitalize="characters"
 						spellCheck={false}
 						error={wrong}
-						end={
-							<Button type="submit" busy={busy}>
-								{say.look}
-							</Button>
-						}
+						end={<IconButton type="submit" icon="forward" label={say.look} busy={busy} />}
 					/>
 				</form>
 			)}

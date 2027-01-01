@@ -7,7 +7,7 @@ import { type Step, Steps } from "./Steps";
 import look from "./Work.module.css";
 
 /** The tool a title of the computer names, as in "Allow tool: bash" or just "bash". */
-const named = (call: string) => /^(?:Allow tool: )?([\w.-]+)/.exec(call)?.[1];
+export const named = (call: string) => /^(?:Allow tool: )?([\w.-]+)/.exec(call)?.[1];
 
 /** Draws one thing that is neither a step nor a helper, which are drawn together with their neighbours. */
 function one(work: Exclude<Work, Step | Helper>, tools: ReadonlyMap<string, string>): ReactNode {

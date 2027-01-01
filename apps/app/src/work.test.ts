@@ -132,7 +132,7 @@ test("a question has the advised answer chosen, and takes another or one's own",
 	await has(page, "consigliata. È un lunedì e Sara Riva lo aspetta");
 	await page.focus("[data-request] input:checked");
 	await page.keyboard.press("ArrowDown");
-	await tabTo(page, "Conferma la risposta");
+	await tabTo(page, "Conferma");
 	await page.keyboard.press("Enter");
 	expect(await calls(page, "answer")).toEqual([
 		{ conversation: "c1", request: "r2", answers: [{ id: "q1", chosen: ["Il 19 marzo"], other: null }] },
@@ -163,7 +163,7 @@ test("writing corrects the work, or waits its turn, and the queued words can go 
 	await page.type("textarea", "Usa le foto nuove");
 	await page.keyboard.press("Enter");
 	await page.waitForFunction(() => window.core.calls.some(([name]) => name === "say"));
-	await press(page, "Quando finisce", "label");
+	await press(page, "Quando finisce");
 	await page.type("textarea", "Poi il listino");
 	await page.keyboard.press("Enter");
 	await has(page, "In coda: parte quando l'agente ha finito");
@@ -249,7 +249,7 @@ test("steps fold into one line with the failure in it, and open to what each did
 
 test("what is missing for the work to go on is said in one sentence", async () => {
 	const page = await catalogue({ state: atWork([]) });
-	await page.waitForSelector('header [role=img][aria-label="Elia, Al lavoro"]');
+	await page.waitForSelector('header button[aria-label="Elia, Al lavoro"]');
 	const now = (computer: object | null, without: string | null = null) => ({
 		computer,
 		without,
@@ -291,7 +291,7 @@ test("the end is kept when a line goes away for a moment, as the system moves th
 	});
 	await frames(page, 6);
 	expect(await distance(page)).toBeLessThan(8);
-	expect(await text(page)).not.toContain("Vai alla fine");
+	expect(await page.$('button[aria-label="Vai alla fine"]')).toBeNull();
 	await page.done();
 }, 30_000);
 
@@ -316,3 +316,22 @@ test("a conversation of ten thousand steps draws only a few of them", async () =
 	await page.waitForFunction(() => document.querySelectorAll('[data-after="t599"] li').length === 100);
 	await page.done();
 }, 90_000);
+
+test("what an agent waits for is answered on Today, in its own conversation", async () => {
+	const page = await open({
+		state: atWork([], beside(), {
+			work: { c2: [permission("m4", "r9")] },
+			standing: { c2: beside() },
+		}),
+	});
+	await has(page, "Una richiesta per te");
+	await has(page, "Ada vuole eseguire un comando");
+	const yes = "main [data-request] footer button:last-of-type";
+	await page.waitForFunction((yes) => !document.querySelector(yes)?.hasAttribute("aria-disabled"), {}, yes);
+	// A card takes a press once it has been still.
+	await sleep(700);
+	await page.click(yes);
+	await page.waitForFunction(() => window.core.calls.some(([name]) => name === "decide"));
+	expect(await calls(page, "decide")).toEqual([{ conversation: "c2", request: "r9", decision: "allow" }]);
+	await page.done();
+}, 30_000);
