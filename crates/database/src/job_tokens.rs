@@ -14,6 +14,9 @@ use std::{
 use vera_protocol::{AccountId, ComputerId, ConversationId, Fault, Notice, Refusal, SpaceId, What};
 use vera_vault::Token;
 
+/// Its id, model, team, whether its author said yes to it, whether it is busy, and where its last turn ended.
+type LookedRow = (Uuid, Option<String>, Option<Uuid>, bool, bool, i64);
+
 /// A conversation of a computer, as far as its token and accounts go.
 #[derive(Debug, Clone)]
 pub struct Looked {
@@ -177,7 +180,7 @@ impl Database {
     /// What decides the token and the accounts of each conversation of the computer, all at once.
     pub async fn looked(&self, runner: Runner) -> Result<HashMap<ConversationId, Looked>> {
         let mut tx = self.seen_by(runner.account).await?;
-        let rows: Vec<(Uuid, Option<String>, Option<Uuid>, bool, bool, i64)> = sqlx::query_as(
+        let rows: Vec<LookedRow> = sqlx::query_as(
             "select c.id, a.model, case when s.kind = 'team' then s.id end,
                     exists (select from plan_yes y where y.space_id = s.id and y.account_id = me()),
                     exists (select from command k where k.conversation_id = c.id and not k.done)
