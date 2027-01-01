@@ -99,8 +99,42 @@ pub enum Missing {
         system: String,
     },
     Off,
+    /// A job in a folder as it is: a new git folder there is moved aside after it appears and not refused.
+    NewGitFolders,
     #[serde(other)]
     Unknown,
+}
+
+/// Something in the folder of a job that the person, their editor or their tools may run later.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Later {
+    /// As it is, or was, in the folder of the job or in the repository.
+    pub path: String,
+    /// When it was made or last changed, in seconds since 1970.
+    #[ts(type = "number")]
+    pub at: u64,
+    /// The name it has now beside where it was, when the runner moved it out of git's sight.
+    pub aside: Option<String>,
+}
+
+/// A place in the folder of a job that the runner could not check.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Unchecked {
+    pub path: String,
+    pub why: Why,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "why", content = "error", rename_all = "snake_case")]
+#[ts(export)]
+pub enum Why {
+    /// Another folder is at the path of the job's: nothing in it was touched.
+    Replaced,
+    TooDeep,
+    /// The system refused, in its words.
+    Failed(String),
 }
 
 /// A computer of the person that runs agents.
@@ -166,6 +200,11 @@ pub enum Notice {
     Said { error: bool, text: String },
     /// Something the agent's program said or sent was too large and was left out.
     TooLarge,
+    /// The commits of the job are on a branch of the person's repository, up to this one.
+    Committed { branch: String, commit: String },
+    /// Part of the folder of the job could not be moved or looked at: the job is stopped, and the person is to look
+    /// there before using git in it.
+    Unchecked { places: Vec<Unchecked> },
     /// The job asks for tools Vera does not give yet: it works without them.
     ToolsMissing { tools: Vec<String> },
     /// The job was stopped: a tool wrote somewhere else than its call was taken to mean.
@@ -188,6 +227,10 @@ pub enum Ask {
         call: String,
         /// The person may also say yes to every later call of this tool in this session.
         for_session: bool,
+        /// The paths and addresses outside the job that the call would reach, when that is why it is asked. Then
+        /// `call` names the tool, and a yes is for this call alone.
+        #[serde(default)]
+        reaches: Vec<String>,
         /// Part of `call` is left out, and this many bytes of the step's input hold all of it: a yes is taken
         /// only after the person has opened the step and been given them.
         #[ts(type = "number | null")]

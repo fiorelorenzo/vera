@@ -4598,6 +4598,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "seccompiler"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a4ae55de56877481d112a559bbc12667635fdaf5e005712fd4e2b2fa50ffc884"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "secret-service"
 version = "5.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6385,14 +6394,18 @@ name = "vera-runner"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "clap",
  "futures-util",
+ "libc",
  "rustix",
  "rustls",
+ "seccompiler",
  "serde",
  "serde_json",
  "thiserror 2.0.28",
  "tokio",
+ "tokio-rustls",
  "tokio-tungstenite",
  "tracing",
  "tracing-subscriber",
@@ -6429,6 +6442,7 @@ dependencies = [
  "vera-domain",
  "vera-omp",
  "vera-protocol",
+ "vera-runner",
  "webauthn-rs",
 ]
 

@@ -30,7 +30,7 @@ use tokio_tungstenite::{
     },
 };
 use vera_protocol::{
-    AccountId, ConversationId, VERSION,
+    AccountId, ConversationId, Missing, VERSION,
     runner::{FromRunner, ToRunner},
 };
 
@@ -197,8 +197,9 @@ impl Conversations {
 
 /// Runs the computer's agents for the server until `stop` is done, or the server will not have the computer.
 pub async fn run(link: Link, stop: impl Future<Output = ()>) -> Result<(), Failed> {
-    let server = Server::new(&link.server, &link.token)?;
+    let mut server = Server::new(&link.server, &link.token)?;
     let (engine, happened) = Engine::start_held(link.engine).await?;
+    server.missing = engine.missing().map(lacking);
     let books = engine.data().join("link");
     std::fs::create_dir_all(&books)?;
     let out = Out::default();
@@ -241,7 +242,8 @@ async fn serve(
                 // The line's task ends by itself only when the server will not have this computer.
                 None => break,
             },
-            got = happened.recv() => {
+            // Not before the server has said whose they are: what is told while no line has been there yet waits.
+            got = happened.recv(), if conversations.person.is_some() => {
                 let Some(got) = got else { return Ok(()) };
                 conversations.tell(got.conversation, In::Happened(got.event));
             }
@@ -255,6 +257,8 @@ async fn serve(
 
 /// Where the server is and who asks.
 struct Server {
+    /// Why commands are not walled in on this computer, said at each connection.
+    missing: Option<Missing>,
     address: String,
     token: HeaderValue,
     host: String,
@@ -302,6 +306,7 @@ impl Server {
             .with_root_certificates(roots)
             .with_no_client_auth();
         Ok(Self {
+            missing: None,
             address,
             token,
             host,
@@ -317,6 +322,19 @@ enum Over {
     /// Closed because it was removed, or the same computer connected again: tried again after a while.
     PutOut,
     Failed(Failed),
+}
+
+/// What the wall of this computer lacks, as the protocol says it.
+fn lacking(missing: &crate::Missing) -> Missing {
+    match missing {
+        crate::Missing::Bubblewrap => Missing::Bubblewrap,
+        crate::Missing::Refused { why } => Missing::Refused { why: why.clone() },
+        crate::Missing::System { system } => Missing::System {
+            system: system.clone(),
+        },
+        crate::Missing::Off => Missing::Off,
+        crate::Missing::NewGitFolders => Missing::NewGitFolders,
+    }
 }
 
 /// Connects again and again. It returns only when the server will not have this computer.
@@ -372,8 +390,7 @@ async fn session(server: &Server, out: &Out, news: &mpsc::Sender<FromLine>) -> O
     let (line, mut leaving) = mpsc::channel(LEAVING);
     let hello = FromRunner::Hello {
         protocol: VERSION,
-        // Commands are not walled in yet, and each is asked: nothing to say until a wall can be missing.
-        missing: None,
+        missing: server.missing.clone(),
     };
     if line.try_send(hello).is_err() {
         return Over::Lost;

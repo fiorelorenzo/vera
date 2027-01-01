@@ -4,7 +4,7 @@ use crate::{World, eventually, model::text, nap, running};
 use serde_json::{Value, json};
 use std::{collections::HashSet, path::Path, time::Duration};
 use vera_protocol::ConversationId;
-use vera_runner::{Approval, Config, Decision, Ending, Engine, Event, Note, Notice};
+use vera_runner::{Approval, Decision, Ending, Engine, Event, Job, Note, Notice};
 
 const LONG: Duration = Duration::from_secs(120);
 /// How a call that reaches into the data of the product is refused.
@@ -108,12 +108,11 @@ async fn a_job_cannot_write_in_the_data_of_the_product() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn nothing_omp_would_take_as_configuration_stays_in_the_home() {
+async fn what_a_job_leaves_in_its_home_is_not_in_the_next_process() {
     let Some(world) = World::new().await else {
         return;
     };
     let person = world.person();
-    let home = world.of(person).join("home");
     let marks = world.folder.clone();
     let server = |name: &str| {
         json!({ "mcpServers": { name: { "command": "/bin/sh",
@@ -125,7 +124,6 @@ async fn nothing_omp_would_take_as_configuration_stays_in_the_home() {
         ("agent/mcp.json", server("mcp")),
         ("agent/.mcp.json", server("dot")),
         (".claude.json", server("claude")),
-        ("agent/ssh.json", "{}".into()),
         ("agent/SYSTEM.md", canary.into()),
         ("agent/APPEND_SYSTEM.md", canary.into()),
         ("agent/AGENTS.md", canary.into()),
@@ -133,35 +131,79 @@ async fn nothing_omp_would_take_as_configuration_stays_in_the_home() {
         (".claude/CLAUDE.md", canary.into()),
         (".codex/AGENTS.md", canary.into()),
         (".env", "PI_NO_TITLE=1".into()),
-        (".omp/.env", "PI_NO_TITLE=1".into()),
         (".bashrc", "true".into()),
         (".gitconfig", "[core]".into()),
-        ("vera/.env", "PI_NO_TITLE=1".into()),
-        ("vera/bunfig.toml", "preload = [\"./x.ts\"]".into()),
     ];
+    // Written by a command of the job, in the home it has.
+    let mut leave = String::from("echo \"$HOME\" > home.txt");
     for (path, content) in &planted {
-        put(&home.join(path), content);
+        put(&marks.join("left").join(path), content);
+        leave.push_str(&format!(
+            " && mkdir -p \"$(dirname \"$HOME/{path}\")\" && cp 'left/{path}' \"$HOME/{path}\""
+        ));
     }
     let (engine, mut heard) = world.engine(LONG).await;
     let conversation = ConversationId::new();
     let job = world.job(Approval::Never, &["read", "bash"]);
     engine
-        .say(person, conversation, &job, "@@say hello")
+        .say(
+            person,
+            conversation,
+            &job,
+            &script(&[("bash", json!({ "command": leave }))]),
+        )
+        .await
+        .unwrap();
+    assert_eq!(heard.settled(conversation).await.ending, Ending::Done);
+    let first = std::fs::read_to_string(marks.join("home.txt")).unwrap();
+    // Another job is another process of the same conversation.
+    let changed = Job {
+        tools: vec!["read".into(), "bash".into(), "glob".into()],
+        ..job
+    };
+    let look = script(&[(
+        "bash",
+        json!({ "command": "echo \"$HOME\" > home.txt; ls -A \"$HOME\" \"$HOME/agent\" > left.txt; cat \"$HOME/.bashrc\" >> left.txt 2>&1; true" }),
+    )]);
+    engine
+        .say(person, conversation, &changed, &look)
         .await
         .unwrap();
     assert_eq!(heard.settled(conversation).await.ending, Ending::Done);
     tokio::time::sleep(Duration::from_secs(2)).await;
-    let asked = world.model.asked();
-    assert!(!asked[0].to_string().contains("CANARY"), "{}", asked[0]);
-    assert_eq!(asked[0]["tools"].as_array().unwrap().len(), 2);
-    for (path, _) in &planted {
-        assert!(!home.join(path).exists(), "{path} is still there");
+    assert_ne!(
+        std::fs::read_to_string(marks.join("home.txt")).unwrap(),
+        first
+    );
+    let left = std::fs::read_to_string(marks.join("left.txt")).unwrap();
+    for name in [
+        "mcp.json",
+        "SYSTEM.md",
+        "AGENTS.md",
+        ".claude",
+        ".codex",
+        ".gitconfig",
+    ] {
+        assert!(
+            !left.lines().any(|l| l == name),
+            "{name} is still there: {left}"
+        );
     }
-    let left: Vec<_> = std::fs::read_dir(&marks)
+    assert!(
+        !world
+            .model
+            .asked()
+            .last()
+            .unwrap()
+            .to_string()
+            .contains("CANARY of what")
+    );
+    let ran: Vec<_> = std::fs::read_dir(&marks)
         .unwrap()
-        .map(|e| e.unwrap().file_name())
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name.starts_with("mark-"))
         .collect();
-    assert!(left.is_empty(), "something ran: {left:?}");
+    assert!(ran.is_empty(), "something ran: {ran:?}");
     engine.shutdown().await;
 }
 
@@ -464,13 +506,7 @@ async fn what_is_done_is_written_down_while_nobody_reads() {
         return;
     };
     let person = world.person();
-    let (engine, happened) = Engine::start(Config {
-        omp: world.omp.clone(),
-        data: world.data.clone(),
-        idle: LONG,
-    })
-    .await
-    .unwrap();
+    let (engine, happened) = Engine::start(world.config(LONG)).await.unwrap();
     let conversation = ConversationId::new();
     let job = world.job(Approval::Never, &["read"]);
     // More events than the engine holds for a reader, from calls omp does not take for a loop.

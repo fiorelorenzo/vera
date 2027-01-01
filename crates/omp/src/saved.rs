@@ -3,7 +3,11 @@
 
 use crate::words::unjoined;
 use serde_json::Value;
-use std::{collections::BTreeMap, io, path::Path};
+use std::{
+    collections::BTreeMap,
+    io::{self, Read},
+    path::Path,
+};
 
 /// The custom message of the runner, see [`crate::Session::tell`]: what was cut before it has been told.
 const TOLD: &str = "vera-notice";
@@ -43,7 +47,9 @@ pub enum Written {
 pub fn saved(directory: &Path) -> io::Result<Saved> {
     let mut files = match std::fs::read_dir(directory) {
         Ok(entries) => entries
-            .filter_map(|e| Some(e.ok()?.path()))
+            // A job writes in this folder, and a link it left there would have the runner read something else for it.
+            .filter_map(|e| e.ok().filter(|e| e.file_type().is_ok_and(|t| t.is_file())))
+            .map(|e| e.path())
             .filter(|p| p.extension().is_some_and(|x| x == "jsonl"))
             .collect::<Vec<_>>(),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
@@ -54,7 +60,35 @@ pub fn saved(directory: &Path) -> io::Result<Saved> {
     let Some(file) = files.pop() else {
         return Ok(Saved::default());
     };
-    Ok(read(&std::fs::read_to_string(file)?))
+    Ok(read(&contents(&file)?))
+}
+
+/// The most of a conversation that is read back.
+const LARGEST: u64 = 256 * 1024 * 1024;
+
+/// Reads a file a job may write: no link is followed, a pipe does not hold the runner and an endless file does not fill
+/// its memory, also when one took the place of the file a moment ago.
+fn contents(file: &Path) -> io::Result<String> {
+    let mut open = std::fs::OpenOptions::new();
+    open.read(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(
+        &mut open,
+        (rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK)
+            .bits()
+            .cast_signed(),
+    );
+    let file = open.open(file)?;
+    let found = file.metadata()?;
+    if !found.is_file() || found.len() > LARGEST {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "the saved conversation is not a file that can be read",
+        ));
+    }
+    let mut text = String::new();
+    file.take(LARGEST).read_to_string(&mut text)?;
+    Ok(text)
 }
 
 fn read(lines: &str) -> Saved {
@@ -130,6 +164,25 @@ fn text(content: &Value, between: &str) -> String {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_or_a_pipe_in_place_of_a_file_is_not_read() {
+        let folder = std::env::temp_dir().join(format!("vera-saved-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::os::unix::fs::symlink("/dev/zero", folder.join("link.jsonl")).unwrap();
+        assert!(contents(&folder.join("link.jsonl")).is_err());
+        let pipe = folder.join("pipe.jsonl");
+        assert!(
+            std::process::Command::new("mkfifo")
+                .arg(&pipe)
+                .status()
+                .unwrap()
+                .success()
+        );
+        assert!(contents(&pipe).is_err());
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
 
     #[test]
     fn a_call_without_a_result_is_cut_until_it_is_told() {

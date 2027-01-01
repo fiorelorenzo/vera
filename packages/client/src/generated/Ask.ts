@@ -18,6 +18,11 @@ call: string,
  */
 for_session: boolean, 
 /**
+ * The paths and addresses outside the job that the call would reach, when that is why it is asked. Then
+ * `call` names the tool, and a yes is for this call alone.
+ */
+reaches: Array<string>, 
+/**
  * Part of `call` is left out, and this many bytes of the step's input hold all of it: a yes is taken
  * only after the person has opened the step and been given them.
  */

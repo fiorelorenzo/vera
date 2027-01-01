@@ -12,8 +12,8 @@ use std::time::Duration;
 use vera_database::{Runner, Taken};
 use vera_domain::conversation::Did;
 use vera_protocol::{
-    AccountId, ActionId, ConversationId, Decision, DeviceKind, Ending, How, MessageId, Notice,
-    Reach, What, runner::Report,
+    AccountId, ActionId, Ask, ConversationId, Decision, DeviceKind, Ending, How, MessageId, Notice,
+    Reach, Refusal, RequestId, What, Where, runner::Report,
 };
 
 fn bash(command: &str) -> String {
@@ -614,5 +614,34 @@ async fn a_held_message_its_computer_may_have_read_is_taken_back_by_asking_it() 
     let after = events(&s.t, s.luca, s.talk).await;
     assert!(after.contains(&What::Heard { message: s.message }));
     assert!(!after.contains(&removed), "{after:#?}");
+    s.t.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_yes_offered_for_one_call_is_not_taken_for_the_session() {
+    let s = by_hand().await;
+    let request = RequestId::new();
+    let ask = Ask::Permission {
+        step: None,
+        call: "read".into(),
+        for_session: false,
+        reaches: vec!["/elsewhere".into()],
+        cut: None,
+    };
+    s.report(1, Report::Asked { request, ask }).await.unwrap();
+    let from = Where {
+        account: s.luca,
+        device: "Portatile".into(),
+    };
+    let decide = async |decision| {
+        s.t.db
+            .decide(s.luca, s.talk, ActionId::new(), request, decision, &from)
+            .await
+    };
+    assert!(matches!(
+        decide(Decision::AllowForSession).await,
+        Err(vera_database::Error::No(Refusal::NotAllowed))
+    ));
+    decide(Decision::Allow).await.unwrap();
     s.t.end().await;
 }

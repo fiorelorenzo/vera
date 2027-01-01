@@ -43,3 +43,5 @@ tokio-tungstenite.workspace = true
 vera-device.workspace = true
 # The end to end tests run the real runner, which has to be built, and compare what omp saved with the server's log.
 vera-omp.workspace = true
+# The runner in the test's own process, for what its program cannot be told to do: run without a wall.
+vera-runner = { path = "../runner" }

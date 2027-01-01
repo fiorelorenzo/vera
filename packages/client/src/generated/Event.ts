@@ -5,6 +5,7 @@ import type { Author } from "./Author";
 import type { Ending } from "./Ending";
 import type { HelperState } from "./HelperState";
 import type { How } from "./How";
+import type { Later } from "./Later";
 import type { MessageId } from "./MessageId";
 import type { Notice } from "./Notice";
 import type { Paid } from "./Paid";
@@ -37,4 +38,4 @@ by: Where | null, } | { "what": "behind", running: Array<Running>, } | { "what":
 /**
  * As `provider/model`.
  */
-model: string | null, usage: Usage, paid: Paid | null, } | { "what": "notice", notice: Notice, } | { "what": "runs_later", files: Array<string>, } | { "what": "unknown" });
+model: string | null, usage: Usage, paid: Paid | null, } | { "what": "notice", notice: Notice, } | { "what": "runs_later", files: Array<Later>, } | { "what": "unknown" });

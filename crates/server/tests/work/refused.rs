@@ -163,6 +163,7 @@ async fn story() -> Story {
         step: None,
         call: "bash rm listino.txt".into(),
         for_session: false,
+        reaches: Vec::new(),
         cut: None,
     };
     fake.send(&FromRunner::Report {

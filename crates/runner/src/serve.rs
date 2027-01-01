@@ -7,7 +7,7 @@ use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
-use vera_runner::{Approval, Config, Job, link::Link};
+use vera_runner::{Approval, Config, Job, Walls, link::Link};
 
 #[derive(clap::Args)]
 pub struct Serve {
@@ -20,6 +20,12 @@ pub struct Serve {
     /// Where the jobs work.
     #[arg(long)]
     folder: PathBuf,
+    /// Work in the folder as it is, also when it is a repository: otherwise a copy, on a branch of its own.
+    #[arg(long)]
+    in_place: bool,
+    /// An address the commands of the jobs may reach: `host`, `host:port` or `localhost:port`. Repeatable.
+    #[arg(long)]
+    allow: Vec<String>,
     /// As omp names it, `provider/model`. The one of the settings when absent.
     #[arg(long)]
     model: Option<String>,
@@ -97,6 +103,9 @@ pub async fn run(omp: PathBuf, serve: Serve) -> anyhow::Result<()> {
         models: read(serve.models)?,
         model: serve.model,
         tools: serve.tools,
+        reach: serve.allow,
+        branch: None,
+        in_place: serve.in_place,
         approval: serve.approval,
     };
     let link = Link {
@@ -106,6 +115,9 @@ pub async fn run(omp: PathBuf, serve: Serve) -> anyhow::Result<()> {
             omp,
             data: serve.data,
             idle: Duration::from_secs(serve.idle),
+            walls: Walls::System {
+                helper: std::env::current_exe()?,
+            },
         },
         job,
     };

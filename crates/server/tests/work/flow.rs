@@ -328,7 +328,8 @@ async fn work_given_on_one_device_is_followed_answered_and_stopped_from_the_othe
     let whole = loop {
         let detail = pocket.app.open_step(long, step.clone()).await.unwrap();
         match detail.and_then(|detail| detail.output) {
-            Some(output) if output.ends_with("3000\n") => break output,
+            // omp adds how long it took to a command that took long.
+            Some(output) if output.contains("\n3000\n") => break output,
             _ => assert!(
                 std::time::Instant::now() < end,
                 "the whole output never came"

@@ -1,7 +1,8 @@
 /**
  * What no tool of a session or of its helpers may reach: the data folder of the product, which holds the sign-ins, the
- * settings and everybody's conversations. The conversation's own session folder in it can be read. Commands of a shell
- * or of a code tool get round this, until they run contained.
+ * settings and everybody's conversations. The conversation's own session folder in it can be read. This is the first
+ * wall, on what a tool is asked for. What a shell, a code tool or a program does is held by the wall the runner puts
+ * around the whole process.
  *
  * The rule does not guess how omp reads a value: only one that can be read in a single way is let through, a plain
  * path or glob, or an address that starts with a known "scheme://". Everything else is refused, to be written plainly,
@@ -17,7 +18,7 @@ import { editInspect } from "@oh-my-pi/pi-natives";
 import { splitPathAndSel } from "@oh-my-pi/pi-utils";
 import table from "./arguments.json";
 
-export type Private = { data: string; saved: string };
+export type Private = { data: string; saved: string; copy?: string | null };
 
 /** What the arguments of each tool hold, or "any" for one that takes no path whatever it is given. */
 const ARGUMENTS: Record<string, { paths?: string[]; other?: string[]; any?: boolean }> = table;
@@ -29,6 +30,10 @@ const SEARCHING = ["grep", "glob", "ast_grep", "ast_edit", "find"];
 const LISTING = ["read", "grep", "glob", "ast_grep", "ast_edit"];
 /** Addresses omp itself asks the person for, or that lead to no file. */
 const ASKED = ["http", "https", "ssh", "agent", "proc", "issue", "pr", "mr", "conflict"];
+/** The ones of them that are reached through the network. */
+const NETWORK = ["http", "https", "ssh", "issue", "pr", "mr"];
+/** What omp takes for a page of the web without a scheme: "www.host", or "host:port/". */
+const BARE = /^(www\.|(\d{1,3}\.){3}\d{1,3}(:\d+)?\/|[a-z0-9.-]+:\d+\/)/i;
 /** Addresses that only give something of this session or of omp itself. */
 const LOOKED = ["local", "history", "artifact", "omp", "help", "attachment", "cfg", "git"];
 const SEPARATOR = process.platform === "win32" ? /[\\/]/ : "/";
@@ -47,8 +52,14 @@ export function addressOf(value: string): string | undefined {
 }
 
 /** What the rule took the paths of a call to be, kept to compare with where omp says it wrote. */
-export type Understood = { at: Set<string>; written: string[]; addressed: boolean };
-export const understanding = (): Understood => ({ at: new Set(), written: [], addressed: false });
+export type Understood = {
+	at: Set<string>;
+	written: string[];
+	addressed: boolean;
+	/** What the call reaches outside the folder of the job: paths, and addresses of the network. */
+	outside: Set<string>;
+};
+export const understanding = (): Understood => ({ at: new Set(), written: [], addressed: false, outside: new Set() });
 
 /**
  * The first path omp says a call wrote that is not one the rule had understood, or that is in the data. One under the
@@ -58,11 +69,13 @@ export function elsewhere(details: unknown, cwd: string, kept: Private, understo
 	type File = { path?: unknown; sourcePath?: unknown; move?: unknown; resolvedPath?: unknown };
 	const result = (details ?? {}) as File & { perFileResults?: File[] };
 	const data = identity(kept.data);
+	const copy = kept.copy ? identity(kept.copy) : undefined;
 	for (const file of [result, ...(result.perFileResults ?? [])]) {
 		for (const named of [file.resolvedPath, file.path, file.sourcePath, file.move]) {
 			if (typeof named !== "string" || addressOf(named)) continue;
 			const at = follow(resolve(cwd, named));
 			for (let above = at; ; above = dirname(above)) {
+				if (copy !== undefined && identity(above) === copy) break;
 				if (identity(above) === data) return named;
 				if (dirname(above) === above) break;
 			}
@@ -112,12 +125,14 @@ export async function refused(
 
 	const data = identity(kept.data);
 	const saved = identity(kept.saved);
+	const copy = kept.copy ? identity(kept.copy) : undefined;
 	/** Whether the path is in the data folder, and not in what the session may look at. */
 	const within = (path: string) => {
 		for (let at = path; ; at = dirname(at)) {
 			const found = identity(at);
 			if (found !== undefined) {
 				if (found === saved) return !READING.includes(tool);
+				if (found === copy) return false;
 				if (found === data) return true;
 			}
 			if (dirname(at) === at) return false;
@@ -134,6 +149,15 @@ export async function refused(
 	};
 	const reading = READING.includes(tool);
 	const searching = SEARCHING.includes(tool);
+	/** The folder of the job, what the session may look at, and its temporary folder. */
+	const own = [cwd, kept.saved, process.env.TMPDIR].flatMap(folder => (folder ? (identity(folder) ?? []) : []));
+	const outside = (path: string) => {
+		for (let at = path; ; at = dirname(at)) {
+			const found = identity(at);
+			if (found !== undefined && own.includes(found)) return false;
+			if (dirname(at) === at) return true;
+		}
+	};
 
 	/** Why this one path or address is refused. */
 	const one = async (value: string): Promise<string | undefined> => {
@@ -143,9 +167,11 @@ export async function refused(
 		const address = addressOf(value);
 		if (address && address !== "file") {
 			understood.addressed = true;
+			if (NETWORK.includes(address)) understood.outside.add(value);
 			if (ASKED.includes(address) || (LOOKED.includes(address) && reading)) return undefined;
 			return `${address}:// cannot be used here.`;
 		}
+		if (reading && BARE.test(value) && identity(resolve(cwd, value)) === undefined) understood.outside.add(value);
 		const read = expandPath(value);
 		const names = new Set([value, read, splitPathAndSel(read).path]);
 		// A member of an archive or a database, or a question about a file, follows its name.
@@ -166,6 +192,7 @@ export async function refused(
 					const at = follow(spot);
 					if (within(at) || ((searching || tool === "read") && each === basePath && holds(at))) return KEPT;
 					understood.at.add(at);
+					if (outside(at)) understood.outside.add(value);
 				}
 			}
 		}

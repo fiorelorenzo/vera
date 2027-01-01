@@ -124,6 +124,8 @@ create table request (
 	conversation_id uuid not null references conversation on delete cascade,
 	question boolean not null,
 	closed boolean not null default false,
+	-- A yes is for one call: the whole session is not offered.
+	once boolean not null default false,
 	-- For a permission whose call was too long to show: the step whose whole input holds it, how many bytes that
 	-- is, and whether the author has been given all of them. No yes before.
 	step text check (char_length(step) <= 200),

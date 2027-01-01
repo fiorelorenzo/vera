@@ -259,7 +259,7 @@ pub enum What {
     /// Something the agent or its computer has to say, such as another model taking over.
     Notice { notice: Notice },
     /// The work changed files that something on the computer may run later: the person is to look at them.
-    RunsLater { files: Vec<String> },
+    RunsLater { files: Vec<Later> },
     /// Something this app is too old to understand. It still counts as an event, so that the list has no hole, and the
     /// app reads the conversation again once it is updated.
     #[serde(other)]

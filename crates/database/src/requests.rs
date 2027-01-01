@@ -278,8 +278,8 @@ impl Database {
         if talk.shared && matches!(how, How::Decided { decision } if decision == for_session) {
             return Err(Error::No(Refusal::NotAllowed));
         }
-        let found: Option<(bool, bool, bool)> = sqlx::query_as(
-            "select question, closed, whole is not null and not opened from request
+        let found: Option<(bool, bool, bool, bool)> = sqlx::query_as(
+            "select question, closed, whole is not null and not opened, once from request
              where id = $1 and conversation_id = $2",
         )
         .bind(request.0)
@@ -291,9 +291,14 @@ impl Database {
             Some((is_question, ..)) if is_question != question => {
                 return Err(Error::No(Refusal::NotAllowed));
             }
-            Some((_, true, _)) => return Err(Error::No(Refusal::Answered)),
+            Some((_, true, ..)) => return Err(Error::No(Refusal::Answered)),
             // Nobody says yes to what they could not read.
-            Some((.., true)) if matches!(how, How::Decided { decision } if decision != Decision::Deny) =>
+            Some((_, _, true, _)) if matches!(how, How::Decided { decision } if decision != Decision::Deny) =>
+            {
+                return Err(Error::No(Refusal::NotAllowed));
+            }
+            // A yes that is for one call is not taken as one for the session.
+            Some((.., true)) if matches!(how, How::Decided { decision } if decision == for_session) =>
             {
                 return Err(Error::No(Refusal::NotAllowed));
             }

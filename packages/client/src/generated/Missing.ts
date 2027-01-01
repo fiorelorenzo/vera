@@ -3,4 +3,4 @@
 /**
  * Why what runs on a computer is not walled in. Each command and each write is then asked first.
  */
-export type Missing = { "missing": "bubblewrap" } | { "missing": "refused", why: string, } | { "missing": "system", system: string, } | { "missing": "off" } | { "missing": "unknown" };
+export type Missing = { "missing": "bubblewrap" } | { "missing": "refused", why: string, } | { "missing": "system", system: string, } | { "missing": "off" } | { "missing": "new_git_folders" } | { "missing": "unknown" };

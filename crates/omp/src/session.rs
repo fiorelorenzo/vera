@@ -2,7 +2,7 @@
 
 use crate::{
     Answer, Approval, Asked, Choice, Decision, Ending, Error, Event, Helper, HelperState, Note,
-    Notice, Paid, Permission, Question, Running, Step, Turn, Usage, home, process,
+    Notice, Outside, Paid, Permission, Question, Running, Step, Turn, Usage, process, project,
     rpc::{Inbox, Limits, Rpc, Said},
     words::{joined, unjoined},
 };
@@ -20,7 +20,7 @@ use std::{
     collections::{HashMap, HashSet},
     ffi::OsString,
     io,
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, Ordering},
@@ -120,8 +120,10 @@ const PAUSES: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(3)];
 pub struct Setup {
     /// The omp program itself, checked with [`crate::check`].
     pub program: PathBuf,
-    /// The home of the product for one person. omp keeps there what it would keep in theirs.
+    /// omp's home for this process: empty when it starts, so that nothing of an earlier one is read as settings.
     pub home: PathBuf,
+    /// Where the files of this start are written, which omp only reads.
+    pub work: PathBuf,
     /// Where this conversation is saved.
     pub saved: PathBuf,
     pub conversation: Uuid,
@@ -143,9 +145,20 @@ pub struct Setup {
     pub data: PathBuf,
     /// Marks every process, so that whoever runs the sessions finds them again after a crash.
     pub owner: String,
+    /// What holds omp in: a program and its arguments, with omp and its own after them. Empty runs omp itself.
+    pub wall: Vec<OsString>,
+    /// Variables besides the product's own, and over them: the way to the network, the folders of caches.
+    pub env: Vec<(&'static str, OsString)>,
+    /// What the agent is told of where it works, or nothing.
+    pub told: String,
+    /// Commands cannot reach past their wall. Without one, each command is asked, every time.
+    pub walled: bool,
 }
 
 /// A running omp with one conversation open. Dropping it ends the process.
+/// The name of the question by which the extension asks for a way outside the job.
+const OUTSIDE: &str = "vera:outside";
+
 pub struct Session {
     rpc: Arc<Rpc>,
     shared: Arc<Shared>,
@@ -159,6 +172,10 @@ struct Shared {
     left: Mutex<HashSet<String>>,
     /// The answer "for this session" of each permission waiting.
     permissions: Mutex<HashMap<String, Option<String>>>,
+    /// Without a wall no answer covers more than the call it was given for.
+    walled: bool,
+    /// The questions that ask for a way outside the job, waiting: they are answered as permissions.
+    outside: Mutex<HashSet<String>>,
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -192,7 +209,10 @@ impl Session {
             return Err(error);
         }
         let rpc = Arc::new(rpc);
-        let shared = Arc::new(Shared::default());
+        let shared = Arc::new(Shared {
+            walled: setup.walled,
+            ..Shared::default()
+        });
         let (events, received) = mpsc::channel(64);
         tokio::spawn(
             Listener {
@@ -278,6 +298,19 @@ impl Session {
     }
 
     pub fn decide(&self, id: &str, decision: Decision) -> Result<(), Error> {
+        if locked(&self.shared.outside).remove(id) {
+            // Never for longer than the call that asked.
+            let chosen = match decision {
+                Decision::Deny => "Deny",
+                Decision::Allow | Decision::AllowForSession => "Allow",
+            };
+            let answer = Answer {
+                id: OUTSIDE.to_owned(),
+                chosen: vec![chosen.to_owned()],
+                other: None,
+            };
+            return self.answer(id, vec![answer]);
+        }
         let for_session = locked(&self.shared.permissions).remove(id).flatten();
         let value = match decision {
             Decision::Allow => "Approve".to_owned(),
@@ -344,8 +377,6 @@ impl Drop for Session {
 }
 
 struct Files {
-    /// Where omp is started: never a folder of the person, which omp would read for settings.
-    work: PathBuf,
     extension: PathBuf,
     settings: PathBuf,
     needed: PathBuf,
@@ -354,13 +385,12 @@ struct Files {
 }
 
 async fn prepare(setup: &Setup) -> Result<Files, Error> {
-    let work = setup.home.join("vera");
+    let work = &setup.work;
     let files = Files {
         extension: work.join("extension.ts"),
-        settings: work.join(format!("run-{}.yml", setup.conversation)),
+        settings: work.join("settings.yml"),
         needed: work.join("needed.yml"),
-        run: work.join(format!("run-{}.json", setup.conversation)),
-        work,
+        run: work.join("run.json"),
     };
     // Sign-ins live in the home: nobody else of the computer reads it.
     let mut private = tokio::fs::DirBuilder::new();
@@ -369,7 +399,7 @@ async fn prepare(setup: &Setup) -> Result<Files, Error> {
     private.mode(0o700);
     private.create(&setup.home).await?;
     private.create(setup.home.join("agent")).await?;
-    private.create(&files.work).await?;
+    private.create(work).await?;
     private.create(&setup.saved).await?;
     let data = tokio::fs::canonicalize(&setup.data).await?;
     let folder = match tokio::fs::canonicalize(&setup.folder).await {
@@ -381,7 +411,14 @@ async fn prepare(setup: &Setup) -> Result<Files, Error> {
             )));
         }
     };
-    if folder.starts_with(&data) || data.starts_with(&folder) {
+    // Among the data a job works only beside its own saved conversation: in its copy of a repository.
+    let own = setup.saved.parent().map(tokio::fs::canonicalize);
+    let own = match own {
+        Some(own) => own.await.ok(),
+        None => None,
+    };
+    let copy = own.is_some_and(|own| folder.parent() == Some(&*own) && folder.ends_with("copy"));
+    if (folder.starts_with(&data) && !copy) || data.starts_with(&folder) {
         return Err(Error::Start(io::Error::new(
             io::ErrorKind::InvalidInput,
             format!(
@@ -390,17 +427,15 @@ async fn prepare(setup: &Setup) -> Result<Files, Error> {
             ),
         )));
     }
-    home::tidy(&setup.home, setup.models.is_some()).await?;
-    let beside = &files.work;
-    write(beside, &files.extension, EXTENSION).await?;
-    write(beside, &files.work.join("reach.ts"), REACH).await?;
-    write(beside, &files.work.join("arguments.json"), crate::ARGUMENTS).await?;
-    write(beside, &files.needed, NEEDED).await?;
-    write(beside, &files.settings, &setup.settings).await?;
+    tokio::fs::write(&files.extension, EXTENSION).await?;
+    tokio::fs::write(work.join("reach.ts"), REACH).await?;
+    tokio::fs::write(work.join("arguments.json"), crate::ARGUMENTS).await?;
+    tokio::fs::write(&files.needed, NEEDED).await?;
+    tokio::fs::write(&files.settings, &setup.settings).await?;
     if let Some(models) = &setup.models {
-        write(beside, &setup.home.join("agent/models.yml"), models).await?;
+        tokio::fs::write(setup.home.join("agent/models.yml"), models).await?;
     }
-    let project: Vec<_> = home::instructions(&folder, &data)
+    let project: Vec<_> = project::instructions(&folder, &data)
         .await?
         .into_iter()
         .map(|(file, text)| json!({ "file": file, "text": text }))
@@ -421,22 +456,13 @@ async fn prepare(setup: &Setup) -> Result<Files, Error> {
         "data": data,
         "saved": tokio::fs::canonicalize(&setup.saved).await?,
         "project": project,
+        "walled": setup.walled,
+        "told": setup.told,
+        // A folder of the job among the data of the product: the one copy this conversation works on.
+        "copy": folder.starts_with(&data).then_some(&folder),
     });
-    write(beside, &files.run, &run.to_string()).await?;
+    tokio::fs::write(&files.run, run.to_string()).await?;
     Ok(files)
-}
-
-/// Writes a file whole or not at all: other sessions of the same person read it meanwhile.
-async fn write(beside: &Path, path: &Path, content: &str) -> io::Result<()> {
-    if tokio::fs::read(path)
-        .await
-        .is_ok_and(|have| have == content.as_bytes())
-    {
-        return Ok(());
-    }
-    let whole = beside.join(format!("tmp.{}", Uuid::new_v4()));
-    tokio::fs::write(&whole, content).await?;
-    tokio::fs::rename(whole, path).await
 }
 
 /// omp's name of the approval of a job.
@@ -482,7 +508,14 @@ fn tools(setup: &Setup) -> (Vec<String>, Vec<String>) {
 }
 
 fn command(setup: &Setup, files: &Files) -> Command {
-    let mut command = Command::new(&setup.program);
+    let mut command = match setup.wall.split_first() {
+        Some((wall, arguments)) => {
+            let mut command = Command::new(wall);
+            command.args(arguments).arg(&setup.program);
+            command
+        }
+        None => Command::new(&setup.program),
+    };
     command.env_clear();
     command.envs(
         KEPT.iter()
@@ -496,7 +529,8 @@ fn command(setup: &Setup, files: &Files) -> Command {
         .env("PI_EDIT_VARIANT", "sloppy")
         .env(process::OWNER, &setup.owner)
         .env("VERA_SESSION", &files.run)
-        .current_dir(&files.work);
+        .envs(setup.env.iter().map(|(name, value)| (name, value)))
+        .current_dir(&setup.work);
     let conversation = setup.conversation.to_string();
     let listed = given(setup).join(",");
     // No flag says what the settings can say: a flag would win over them.
@@ -628,6 +662,9 @@ impl Listener {
             drop(permit);
             match said {
                 Said::Frame(frame) => self.frame(*frame).await,
+                Said::Retry(why) => {
+                    self.notice(Notice::Retrying { why }).await;
+                }
                 Said::Unreadable(what) => {
                     let why = format!("omp said what we cannot read, {what}");
                     self.notice(Notice::Failed { why }).await;
@@ -789,10 +826,6 @@ impl Listener {
                 })
                 .await;
             }
-            RpcAgentEvent::AutoRetryStart(retry) => {
-                let why = retry.error_message;
-                self.notice(Notice::Retrying { why }).await;
-            }
             RpcAgentEvent::Notice(notice) => {
                 let error = notice.level.as_str() == "error";
                 let text = notice.message;
@@ -885,7 +918,7 @@ impl Listener {
             }) => {
                 let for_session = options
                     .into_iter()
-                    .find(|o| o.ends_with("for this session"));
+                    .find(|o| self.shared.walled && o.ends_with("for this session"));
                 let permission = Permission {
                     id: id.clone(),
                     step: tool_call_id,
@@ -895,6 +928,29 @@ impl Listener {
                 locked(&self.shared.permissions).insert(id, for_session);
                 self.tell(Event::Permission(permission)).await;
                 Ok(())
+            }
+            // Ours, not the agent's: the extension keeps the name to itself.
+            ExtensionUiRequest::Ask(ask)
+                if ask.questions.len() == 1 && ask.questions[0].id == OUTSIDE =>
+            {
+                #[derive(serde::Deserialize)]
+                struct Reaching {
+                    tool: String,
+                    reaches: Vec<String>,
+                }
+                match serde_json::from_str::<Reaching>(&ask.questions[0].question) {
+                    Ok(Reaching { tool, reaches }) => {
+                        locked(&self.shared.outside).insert(ask.id.clone());
+                        self.tell(Event::Outside(Outside {
+                            id: ask.id,
+                            tool,
+                            reaches,
+                        }))
+                        .await;
+                        Ok(())
+                    }
+                    Err(_) => dismiss(&self.rpc, ask.id),
+                }
             }
             ExtensionUiRequest::Ask(ask) => {
                 let questions = ask
@@ -925,6 +981,7 @@ impl Listener {
             }
             ExtensionUiRequest::Cancel(cancel) => {
                 locked(&self.shared.permissions).remove(&cancel.target_id);
+                locked(&self.shared.outside).remove(&cancel.target_id);
                 self.tell(Event::Withdrawn(cancel.target_id)).await;
                 Ok(())
             }

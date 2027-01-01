@@ -104,6 +104,18 @@ read -r line
 }
 
 #[tokio::test]
+async fn a_delay_with_a_fraction_is_read() {
+    let script = Script::new(
+        r#"echo '{"type":"auto_retry_start","attempt":1,"maxAttempts":3,"delayMs":476.61,"errorMessage":"busy"}'
+read -r line
+"#,
+    );
+    let (rpc, mut inbox) = script.start(Limits::default()).await;
+    assert!(matches!(next(&mut inbox).await, Said::Retry(error) if error == "busy"));
+    rpc.close().await;
+}
+
+#[tokio::test]
 async fn a_command_without_an_answer_times_out() {
     let script = Script::new("while read -r line; do :; done");
     let limits = Limits {

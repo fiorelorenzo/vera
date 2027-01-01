@@ -19,8 +19,8 @@ use uuid::Uuid;
 use vera_omp::{Saved, Written};
 use vera_protocol::{
     AccountId, ActionId, Ask, Author, Choice, ConversationId, Decision, Doing, Ending, HelperNow,
-    HelperState, LONGEST_MESSAGE, MessageId, Notice, Paid, Piece, Progress, Query, Reply,
-    RequestId, Running, Usage, What,
+    HelperState, LONGEST_MESSAGE, Later, MessageId, Notice, Paid, Piece, Progress, Query, Reply,
+    RequestId, Running, Usage, What, Why,
     runner::{FromRunner, Hold, LONGEST_PART, LONGEST_SHORT, LONGEST_WHOLE, Order, Part, Report},
 };
 
@@ -35,6 +35,9 @@ const LONGEST_CALL: usize = 16 * 1024;
 /// How many times words are tried on the agent before they are held for their person, and the wait before the second.
 const DELIVERIES: u32 = 3;
 const DELIVER_AGAIN: Duration = Duration::from_millis(300);
+/// The files one event lists as to be looked at, and the longest path of one, in bytes.
+const FILES_A_NOTICE: usize = 100;
+const LONGEST_PATH: usize = 1024;
 
 /// What reaches a conversation.
 pub(super) enum In {
@@ -494,8 +497,15 @@ impl Conversation {
     }
 
     fn failed(&mut self, error: &crate::Error) {
-        let why = error.to_string();
-        self.notice(Notice::Failed { why });
+        let notice = match error {
+            crate::Error::Unchecked(places) => Notice::Unchecked {
+                places: places.clone(),
+            },
+            error => Notice::Failed {
+                why: error.to_string(),
+            },
+        };
+        self.notice(notice);
     }
 
     async fn words(
@@ -544,6 +554,9 @@ impl Conversation {
             match delivered {
                 Ok(()) => break,
                 Err(error) if tries == DELIVERIES => {
+                    if matches!(error, crate::Error::Unchecked(_)) {
+                        self.failed(&error);
+                    }
                     let why = error.to_string();
                     self.notice(Notice::NotDelivered { tries, why });
                     self.hold_words(message);
@@ -891,8 +904,9 @@ impl Conversation {
     }
 
     async fn happened(&mut self, event: Event) {
-        // Nothing of a conversation that is not this computer's any more.
-        if !self.started {
+        // Nothing of a conversation that is not this computer's any more. What was found in a folder while the runner
+        // was away is the person's to see all the same.
+        if !self.started && !matches!(event, Event::Returned(_) | Event::Unchecked(_)) {
             return;
         }
         match event {
@@ -963,10 +977,38 @@ impl Conversation {
                     step: permission.step,
                     call: shown,
                     for_session: permission.for_session && !self.shared,
+                    reaches: Vec::new(),
                     cut,
                 };
                 self.asked(permission.id, tool, print, ask).await;
             }
+            Event::Outside(outside) => {
+                let print = format!("{}\n{}", outside.tool, outside.reaches.join("\n"));
+                let tool = Some(format!("outside {}", outside.tool));
+                let whole: usize = outside.reaches.iter().map(String::len).sum();
+                // Nothing holds the whole of a list too long to show: then it can only be refused.
+                let cut = (whole > LONGEST_CALL).then_some(whole as u64);
+                let mut room = LONGEST_CALL;
+                let mut reaches = Vec::new();
+                for reach in &outside.reaches {
+                    if room < 64 {
+                        break;
+                    }
+                    let (shown, _) = shortened(&clean(reach), room);
+                    room = room.saturating_sub(shown.len());
+                    reaches.push(shown);
+                }
+                let ask = Ask::Permission {
+                    step: None,
+                    call: shortened(&clean(&outside.tool), LONGEST_SHORT).0,
+                    for_session: false,
+                    reaches,
+                    cut,
+                };
+                self.asked(outside.id, tool, print, ask).await;
+            }
+            Event::Returned(returned) => self.returned(returned),
+            Event::Unchecked(places) => self.notice(Notice::Unchecked { places }),
             Event::Question(question) => {
                 let questions: Vec<Query> = question.questions.into_iter().map(query).collect();
                 let print = serde_json::to_string(&questions).unwrap_or_default();
@@ -1043,6 +1085,26 @@ impl Conversation {
                 }
                 self.look = Some(Instant::now() + LOOK_EVERY);
             }
+        }
+    }
+
+    /// What the job left for the person to look at.
+    fn returned(&mut self, returned: vera_omp::Returned) {
+        if let (Some(branch), Some(commit)) = (returned.branch, returned.commit) {
+            self.notice(Notice::Committed { branch, commit });
+        }
+        // In groups that fit an event.
+        for files in returned.run_later.chunks(FILES_A_NOTICE) {
+            let clip = |text: &str| shortened(&clean(text), LONGEST_PATH).0;
+            let files = files
+                .iter()
+                .map(|file| Later {
+                    path: clip(&file.path),
+                    at: file.at,
+                    aside: file.aside.as_deref().map(clip),
+                })
+                .collect();
+            self.add(What::RunsLater { files });
         }
     }
 
@@ -1208,6 +1270,19 @@ fn clipped(mut notice: Notice) -> Notice {
             clip(tool);
             clip(wrote);
         }
+        Notice::Committed { branch, commit } => {
+            clip(branch);
+            clip(commit);
+        }
+        Notice::Unchecked { places } => {
+            places.truncate(FILES_A_NOTICE);
+            for place in places {
+                place.path = shortened(&clean(&place.path), LONGEST_PATH).0;
+                if let Why::Failed(error) = &mut place.why {
+                    clip(error);
+                }
+            }
+        }
         Notice::GaveUp { .. } | Notice::Skipped | Notice::TooLarge | Notice::Unknown => {}
     }
     notice
@@ -1304,6 +1379,7 @@ mod tests {
             omp: omp.into(),
             data: folder.clone(),
             idle: Duration::from_secs(1),
+            walls: crate::Walls::Off,
         };
         let (engine, _heard) = Engine::start_held(config).await.unwrap();
         let job = Job {
@@ -1312,6 +1388,9 @@ mod tests {
             models: None,
             model: None,
             tools: Vec::new(),
+            reach: Vec::new(),
+            branch: None,
+            in_place: false,
             approval: Approval::Always,
         };
         // A line that takes nothing.

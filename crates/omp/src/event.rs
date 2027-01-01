@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-pub use vera_protocol::{Ending, Notice};
+pub use vera_protocol::{Ending, Later, Notice, Unchecked, Why};
 
 /// Something that happened in a session, in the order it did.
 #[derive(Debug, Clone, PartialEq)]
@@ -28,6 +28,11 @@ pub enum Event {
     Permission(Permission),
     /// The agent waits for an answer.
     Question(Question),
+    /// A tool wants to reach outside what the job was given. Answered as a permission is, and for this call only.
+    Outside(Outside),
+    /// Part of the folder of the job could not be moved or looked at: the job is stopped, and the person is to look
+    /// there before using git in it.
+    Unchecked(Vec<Unchecked>),
     /// Nothing waits for the permission or the answer of this id any more.
     Withdrawn(String),
     /// The messages not read yet: the ones that enter the work, and the ones that wait their turn.
@@ -38,10 +43,33 @@ pub enum Event {
     /// What still runs when a turn is over.
     Behind(Vec<Running>),
     Notice(Notice),
+    /// What the job has done that the person has to know before taking it. It comes before the end of the turn.
+    Returned(Returned),
     /// The turn is over, and nothing will start it again by itself.
     Settled(Turn),
     /// The process is gone. `None` when it was asked to.
     Closed(Option<String>),
+}
+
+/// What a turn left for the person to look at.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Returned {
+    /// The branch of their repository that now holds the commits of the job, and the last of them: none for a job in
+    /// place.
+    pub branch: Option<String>,
+    pub commit: Option<String>,
+    /// What the job changed that the person, their editor or their tools may run later: to look at before the work is
+    /// accepted. Every git folder that appeared in a folder worked in place is here, also once it was moved aside.
+    pub run_later: Vec<Later>,
+}
+
+/// What a tool wants to reach outside the folder and the addresses of its job.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Outside {
+    pub id: String,
+    pub tool: String,
+    /// Paths and addresses, as the tool was given them.
+    pub reaches: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

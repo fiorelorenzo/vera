@@ -9,7 +9,7 @@ use std::collections::hash_map::Entry;
 use serde::Serialize;
 use ts_rs::TS;
 use vera_protocol::{
-    AccountId, Ask, Author, Ending, Event, HelperState, How, MessageId, Notice, Paid, Piece,
+    AccountId, Ask, Author, Ending, Event, HelperState, How, Later, MessageId, Notice, Paid, Piece,
     RequestId, Running, Usage, What, Where,
 };
 
@@ -94,7 +94,7 @@ pub enum Did {
         notice: Notice,
     },
     RunsLater {
-        files: Vec<String>,
+        files: Vec<Later>,
     },
     /// Something this app is too old to understand: the page says that something is there.
     Unknown,
@@ -550,6 +550,7 @@ mod tests {
             step: None,
             call: "bash ls".into(),
             for_session: false,
+            reaches: Vec::new(),
             cut: None,
         };
         happen(&mut talk, What::Asked { request, ask });
