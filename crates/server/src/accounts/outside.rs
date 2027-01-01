@@ -342,7 +342,7 @@ async fn returned(
             if !app.db.passkeys(account).await?.is_empty() {
                 return Err(PASSKEY_ONLY);
             }
-            return Ok(Came::Proven(prove(app, account, &page, true).await?, page));
+            return Ok(Came::Proven(prove(app, account, &page, None).await?, page));
         }
         let proof = proven(app, headers, &page).await?;
         let account = proof.account;

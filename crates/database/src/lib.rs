@@ -41,7 +41,7 @@ pub use rotation::{Resealed, Rewrapped};
 pub use runner::{MOST_KEPT, MOST_KEPT_BY_ACCOUNT, Runner, Taken};
 pub use secrets::{Deed, RECORD_PAGE, Record, Secret, SecretId};
 pub use sessions::Session;
-pub use sign_ins::{AccountInfo, Asking, Gone, Join, PasskeyInfo, Way, Ways};
+pub use sign_ins::{AccountInfo, Asking, Join, PasskeyInfo, Way, Ways, Which};
 pub use sqlx::postgres::PgConnectOptions;
 use sqlx::{ConnectOptions, PgPool, Postgres, Transaction, postgres::PgPoolOptions};
 use std::time::Duration;
@@ -65,6 +65,9 @@ pub enum Error {
     /// A code removed every other way in a few days ago: no new codes yet.
     #[error("new codes wait since a code removed every other way in")]
     CodesWait,
+    /// A code was used a few days ago: this is done with a way in from before it.
+    #[error("only a way in from before a code was used does this for now")]
+    CodeGuard,
     /// The rules of the database do not allow it to this account.
     #[error("not allowed here")]
     Refused,

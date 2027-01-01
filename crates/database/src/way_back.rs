@@ -12,6 +12,7 @@
 //! | Computers | Stay, or all are removed if asked | Removed: nothing runs on them for whoever came in; each is let in again with its code |
 //! | Vault and model accounts | Stay | What was there before is not opened, changed, replaced or removed for seven days; what is added after works |
 //! | Ways in made before | Stay removable | Not removable while held |
+//! | New codes and removing ways | For 7 days only with a way from before the code was used | As above, while held |
 //! | Codes | The one used is spent | The old ones stay, and only they can end the hold; new ones wait for the hold to end |
 //!
 //! While held, whoever signs in with a passkey, an outside account or a code that was there before wins: that is the
@@ -22,6 +23,10 @@
 //! not make the passkey of the first time into one of before. While held nobody invites, makes or limits in a team, or
 //! accepts into one.
 //!
+//! Whoever has a found sheet and leaves the box unticked gets in, and for seven days can neither make new codes,
+//! which would end the sheet, nor take the person's ways away one by one: only the box removes them, and it leaves the
+//! other codes good. So does it for the person themself, who lost every way and came back with a code: they wait too.
+//!
 //! What this does not cover: a phone stolen with its passkey. By mail alone nobody wins against whoever holds an old
 //! key, which is the price of that rule; and they can make new codes, which ends the person's. The move that works is a
 //! code, which can remove every other way in at once. A found sheet of codes: after one of them removed every other
@@ -29,7 +34,7 @@
 //! answer with one and the same box; who has no copy cannot answer. Conversations are read by whoever comes in: the
 //! vault and the computers are what is closed to them.
 
-use crate::{Database, Error, Result, secret};
+use crate::{Database, Error, Result, Which, secret};
 use sha2::{Digest, Sha256};
 use sqlx::types::Uuid;
 use vera_protocol::{AccountId, ConversationId, Refusal, SessionId};
@@ -89,6 +94,18 @@ pub struct Removed {
 }
 
 impl Removed {
+    fn add(&mut self, other: Removed) {
+        self.devices.extend(other.devices);
+        self.computers.extend(other.computers);
+        self.passkeys += other.passkeys;
+        self.outside += other.outside;
+        self.models.extend(other.models);
+        self.vault.extend(other.vault);
+        self.agents.extend(other.agents);
+        self.invites += other.invites;
+        self.teams += other.teams;
+    }
+
     /// From what the database says went.
     fn read(rows: Vec<(String, String)>) -> Self {
         let mut removed = Self::default();
@@ -178,7 +195,12 @@ fn code() -> String {
 impl Database {
     /// New codes, which cancel the ones before, on the proof that the person is there. While the vault is held they
     /// are refused: new codes would end the way back of whoever the request was not from.
-    pub async fn new_codes(&self, account: AccountId, proof: &str) -> Result<Vec<String>> {
+    pub async fn new_codes(
+        &self,
+        account: AccountId,
+        proof: &str,
+        by: Which<'_>,
+    ) -> Result<Vec<String>> {
         let mut tx = self.gate.begin().await?;
         crate::sign_ins::spend(&mut tx, account, proof).await?;
         let held: bool = sqlx::query_scalar(
@@ -199,6 +221,7 @@ impl Database {
         if waits {
             return Err(Error::CodesWait);
         }
+        guard(&mut tx, account, by, None).await?;
         sqlx::query("delete from recovery_code where account_id = $1")
             .bind(account.0)
             .execute(&mut *tx)
@@ -304,11 +327,11 @@ impl Database {
         if taken.rows_affected() != 1 || spent.rows_affected() != u64::from(made.is_some()) {
             return Err(Error::No(Refusal::Unknown));
         }
-        let mut end = match made {
-            Some(made) => release(&mut tx, account, made).await?.map(End::Released),
+        let released = match made {
+            Some(made) => release(&mut tx, account, made).await?,
             None => None,
         };
-        if only {
+        let end = if only {
             let rows: Vec<(String, String)> = sqlx::query_as("select * from remove_every_way($1)")
                 .bind(account.0)
                 .fetch_all(&mut *tx)
@@ -320,10 +343,27 @@ impl Database {
             .bind(HELD_DAYS)
             .execute(&mut *tx)
             .await?;
-            // One telling: of the box, which takes what the release left.
-            end = Some(End::Stripped(Removed::read(rows)));
-        }
+            // One telling, of both: what the release removed, and what the box then took.
+            let mut removed = Removed::read(rows);
+            if let Some(released) = released {
+                removed.add(released);
+            }
+            Some(End::Stripped(removed))
+        } else {
+            released.map(End::Released)
+        };
         if made.is_some() {
+            // From the first use of these days: a later one does not make the ways of the first into ways of before.
+            sqlx::query(
+                "update account set
+                     code_guard_since = case when code_guard_until > now() then code_guard_since else clock_timestamp() end,
+                     code_guard_until = now() + make_interval(days => $2)
+                 where id = $1",
+            )
+            .bind(account.0)
+            .bind(HELD_DAYS)
+            .execute(&mut *tx)
+            .await?;
             sqlx::query("update account set code_used_at = now() where id = $1")
                 .bind(account.0)
                 .execute(&mut *tx)
@@ -696,6 +736,62 @@ async fn lock(tx: &mut sqlx::PgConnection, account: AccountId) -> Result<()> {
         .execute(tx)
         .await?;
     Ok(())
+}
+
+/// For a few days after a code is used, whoever signs in with a way born with it or since makes no new codes and
+/// removes none of the ways from before one by one. `by` is the way that proved the person is there, `removing` the
+/// one to be removed.
+pub(crate) async fn guard(
+    tx: &mut sqlx::PgConnection,
+    account: AccountId,
+    by: Which<'_>,
+    removing: Option<Which<'_>>,
+) -> Result<()> {
+    let since: Option<i64> = sqlx::query_scalar(
+        "select case when code_guard_until > now() then (extract(epoch from code_guard_since) * 1000000)::bigint end
+         from account where id = $1",
+    )
+    .bind(account.0)
+    .fetch_one(&mut *tx)
+    .await?;
+    let Some(since) = since else { return Ok(()) };
+    // A way that is not there is not one of before.
+    if born(tx, account, by)
+        .await?
+        .is_some_and(|born| born < since)
+    {
+        return Ok(());
+    }
+    if let Some(removing) = removing
+        && born(tx, account, removing)
+            .await?
+            .is_some_and(|born| born >= since)
+    {
+        return Ok(());
+    }
+    Err(Error::CodeGuard)
+}
+
+/// When a way in was made, in microseconds since 1970.
+async fn born(
+    tx: &mut sqlx::PgConnection,
+    account: AccountId,
+    way: Which<'_>,
+) -> Result<Option<i64>> {
+    let query = match way {
+        Which::Passkey(id) => sqlx::query_scalar(
+            "select (extract(epoch from made_at) * 1000000)::bigint from passkey where account_id = $1 and id = $2",
+        )
+        .bind(account.0)
+        .bind(id),
+        Which::Outside(issuer) => sqlx::query_scalar(
+            "select (extract(epoch from made_at) * 1000000)::bigint from identity
+             where account_id = $1 and issuer = $2",
+        )
+        .bind(account.0)
+        .bind(issuer),
+    };
+    Ok(query.fetch_optional(tx).await?)
 }
 
 /// Ends the hold when what was used was there before it, and removes what was born since. `made` is in microseconds

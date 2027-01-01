@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::net::{IpAddr, SocketAddr};
-use vera_database::Removed;
+use vera_database::{Removed, Which};
 use vera_protocol::{APP_SCHEME, AccountId};
 use webauthn_rs::prelude::{DiscoverableAuthentication, PasskeyRegistration};
 
@@ -140,6 +140,7 @@ pub const MAIL_FAILED: Fail = Fail::new(StatusCode::BAD_GATEWAY, "mail_failed");
 pub const WRONG_CODE: Fail = Fail::new(StatusCode::UNAUTHORIZED, "wrong_code");
 pub const OVER: Fail = Fail::new(StatusCode::GONE, "over");
 pub const CODES_WAIT: Fail = Fail::new(StatusCode::CONFLICT, "codes_wait");
+pub const CODE_GUARD: Fail = Fail::new(StatusCode::CONFLICT, "code_guard");
 pub const HELD: Fail = Fail::new(StatusCode::CONFLICT, "held");
 
 impl IntoResponse for Fail {
@@ -162,6 +163,7 @@ impl From<vera_database::Error> for Fail {
             Error::Busy => LATER,
             Error::Held => HELD,
             Error::CodesWait => CODES_WAIT,
+            Error::CodeGuard => CODE_GUARD,
             Error::Conflict(rule) => match rule.as_str() {
                 "account_email" => TAKEN,
                 // Two invitations of one address at the same moment.
@@ -340,8 +342,8 @@ struct Proof {
     account: AccountId,
     /// The page it was given on, by its hash.
     page: [u8; 32],
-    /// An outside account proved it, and no passkey.
-    outside: bool,
+    /// The passkey that proved it; without one, an outside account did.
+    passkey: Option<Vec<u8>>,
 }
 
 /// What a browser showed of itself to change how an account signs in.
@@ -350,6 +352,8 @@ pub struct Proven<'a> {
     /// To spend on the change.
     pub token: &'a str,
     pub outside: bool,
+    /// The passkey that proved it, if one did.
+    pub passkey: Option<Vec<u8>>,
 }
 
 /// Gives the browser the proof, to spend on one change.
@@ -357,16 +361,24 @@ async fn prove(
     app: &App,
     account: AccountId,
     page: &str,
-    outside: bool,
+    passkey: Option<Vec<u8>>,
 ) -> Result<(HeaderName, String), Fail> {
     let state = serde_json::to_string(&Proof {
         account,
         page: Sha256::digest(page.as_bytes()).into(),
-        outside,
+        passkey,
     })
     .map_err(Fail::fault)?;
     let token = app.db.prove(page, &state).await?.ok_or(GONE)?;
     Ok(set_cookie(PROOF, &token))
+}
+
+/// The way that proved the person is there: a passkey, or the account at the outside provider of this server.
+fn proved_by<'a>(app: &'a App, proof: &'a Proven<'_>) -> Which<'a> {
+    match &proof.passkey {
+        Some(id) => Which::Passkey(id),
+        None => Which::Outside(app.outside.as_ref().map_or("", |outside| outside.issuer())),
+    }
 }
 
 /// The account of the page and the proof this browser holds for it.
@@ -382,7 +394,8 @@ async fn proven<'a>(app: &App, headers: &'a HeaderMap, page: &str) -> Result<Pro
     Ok(Proven {
         account,
         token,
-        outside: proof.outside,
+        outside: proof.passkey.is_none(),
+        passkey: proof.passkey,
     })
 }
 

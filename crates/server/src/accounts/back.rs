@@ -6,7 +6,7 @@ use super::{
     AGAIN, Back, Ceremony, Client, Fail, GONE, Happened, NEW_WAY, NOT_PROVEN, OVER, Signed,
     UNKNOWN, WRONG_CODE, back_to_app, begin, cookie, is_challenge, is_token, may, pages,
     passkey::{Started, discoverable},
-    proven, set_cookie, tell,
+    proved_by, proven, set_cookie, tell,
 };
 use crate::{App, limit::Doing, mail, words::Language};
 use axum::{
@@ -41,14 +41,14 @@ pub async fn codes(
         return Err(NOT_PROVEN);
     }
     let proof = proven(&app, &headers, &body.page).await?;
-    let codes =
-        app.db
-            .new_codes(proof.account, proof.token)
-            .await
-            .map_err(|error| match error {
-                vera_database::Error::No(_) => NOT_PROVEN,
-                error => error.into(),
-            })?;
+    let codes = app
+        .db
+        .new_codes(proof.account, proof.token, proved_by(&app, &proof))
+        .await
+        .map_err(|error| match error {
+            vera_database::Error::No(_) => NOT_PROVEN,
+            error => error.into(),
+        })?;
     tell(&app, proof.account, Happened::CodesMade, proof.outside);
     Ok(Json(json!({ "codes": codes })))
 }

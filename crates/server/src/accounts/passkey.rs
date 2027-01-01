@@ -259,7 +259,7 @@ pub async fn entered(
         if owner(&app, &page).await? != account {
             return Err(NOT_THIS_ACCOUNT);
         }
-        let cookie = prove(&app, account, &page, false).await?;
+        let cookie = prove(&app, account, &page, Some(credential.to_vec())).await?;
         return Ok(([cookie], Json(json!({ "reload": true }))).into_response());
     }
     if let Some(invite) = invite {

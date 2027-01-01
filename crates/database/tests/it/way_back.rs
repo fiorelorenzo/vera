@@ -1,7 +1,7 @@
 use crate::Fresh;
 use sqlx::{AssertSqlSafe, ConnectOptions, types::Uuid};
 use vera_database::{
-    CODES, Connect, Connected, DueMail, End, Error, Gone, Secret, SecretId, Times,
+    CODES, Connect, Connected, DueMail, End, Error, Secret, SecretId, Times, Which,
 };
 use vera_protocol::{AccountId, DeviceKind, Refusal, Role};
 use vera_vault::{Keyring, Kind, Owner};
@@ -18,7 +18,9 @@ async fn sql(t: &Fresh, query: &str) {
 
 async fn codes(t: &Fresh, account: AccountId) -> Result<Vec<String>, Error> {
     let proof = t.db.keep("proof", "{}", None).await.unwrap();
-    t.db.new_codes(account, &proof).await
+    // Proved by the passkey the person always had, where the test gave them one.
+    t.db.new_codes(account, &proof, Which::Passkey(b"old"))
+        .await
 }
 
 /// A passkey as if it had been there for a day.
@@ -58,6 +60,7 @@ async fn a_code_works_once_is_spent_with_the_passkey_and_new_ones_cancel_the_old
     let t = Fresh::new().await;
     let (luca, _) = t.db.open_account("Luca", "luca@example.com").await.unwrap();
     assert_eq!(t.db.standing(luca).await.unwrap().codes_left, None);
+    passkey(&t, luca, "old").await;
     let first = codes(&t, luca).await.unwrap();
     assert_eq!(first.len(), CODES);
     assert_eq!(leave(&t, "sara@example.com", &first[0]).await, None);
@@ -250,7 +253,13 @@ async fn while_held_what_was_there_is_neither_opened_nor_changed_nor_removed() {
 
     // Whoever came in can take neither the ways of before away nor make codes of their own.
     let proof = t.db.keep("proof", "{}", None).await.unwrap();
-    let removed = t.db.remove_way(luca, Gone::Passkey(b"old"), None, &proof);
+    let removed = t.db.remove_way(
+        luca,
+        Which::Passkey(b"old"),
+        None,
+        &proof,
+        Which::Passkey(b"new"),
+    );
     assert!(matches!(removed.await, Err(Error::Held)));
     assert!(matches!(codes(&t, luca).await, Err(Error::Held)));
 
@@ -322,6 +331,69 @@ async fn a_way_of_before_gets_in_after_two_returns_and_a_model_account() {
             .unwrap();
     assert_eq!(removed.models, ["anthropic"]);
     assert!(t.db.provider_accounts(luca).await.unwrap().is_empty());
+    t.end().await;
+}
+
+#[tokio::test]
+async fn the_box_beside_a_code_of_before_tells_what_the_release_removed_too() {
+    let t = Fresh::new().await;
+    let keys = Keyring::parse(KEY).unwrap();
+    let (luca, _) = t.db.open_account("Luca", "luca@example.com").await.unwrap();
+    passkey(&t, luca, "old").await;
+    let first = codes(&t, luca).await.unwrap();
+    let back = link(&t, "luca@example.com").await;
+    t.db.come_back(&back, b"mail", "k").await.unwrap();
+    add_secret(&t, &keys, luca, Owner::Person(luca)).await;
+    let given = leave(&t, "luca@example.com", &first[0]).await.unwrap();
+    let (_, end) =
+        t.db.passkey_after_code(&given, b"new", "k", true)
+            .await
+            .unwrap();
+    let Some(End::Stripped(removed)) = end else {
+        panic!("{end:?}");
+    };
+    // The vault item and the passkey of the mail went with the release, the passkey of before with the box.
+    assert_eq!(removed.vault, ["Posta"]);
+    assert_eq!(removed.passkeys, 2);
+    t.end().await;
+}
+
+#[tokio::test]
+async fn after_a_code_only_a_way_of_before_makes_codes_or_removes_the_ways_of_before() {
+    let t = Fresh::new().await;
+    let (luca, _) = t.db.open_account("Luca", "luca@example.com").await.unwrap();
+    passkey(&t, luca, "old").await;
+    let first = codes(&t, luca).await.unwrap();
+    let given = leave(&t, "luca@example.com", &first[0]).await.unwrap();
+    t.db.passkey_after_code(&given, b"new", "k", false)
+        .await
+        .unwrap();
+    // A second code does not make the passkey of the first into one of before.
+    let given = leave(&t, "luca@example.com", &first[1]).await.unwrap();
+    t.db.passkey_after_code(&given, b"newer", "k", false)
+        .await
+        .unwrap();
+    let proof = async || t.db.keep("proof", "{}", None).await.unwrap();
+    let made =
+        t.db.new_codes(luca, &proof().await, Which::Passkey(b"new"))
+            .await;
+    assert!(matches!(made, Err(Error::CodeGuard)), "{made:?}");
+    let remove = async |way: &[u8], by: &[u8]| {
+        t.db.remove_way(
+            luca,
+            Which::Passkey(way),
+            None,
+            &proof().await,
+            Which::Passkey(by),
+        )
+        .await
+    };
+    let removed = remove(b"old", b"new").await;
+    assert!(matches!(removed, Err(Error::CodeGuard)), "{removed:?}");
+    // What was made with the codes is theirs to remove, and the way of before does everything.
+    remove(b"newer", b"new").await.unwrap();
+    remove(b"new", b"old").await.unwrap();
+    codes(&t, luca).await.unwrap();
     t.end().await;
 }
 

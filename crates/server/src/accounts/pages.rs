@@ -47,7 +47,7 @@ impl Said {
 }
 
 /// The refusals a page can be told of, with what to do about each.
-fn problems(words: &Words) -> [(&'static str, &'static str); 24] {
+fn problems(words: &Words) -> [(&'static str, &'static str); 25] {
     [
         ("gone", words.gone),
         ("taken", words.taken),
@@ -72,6 +72,7 @@ fn problems(words: &Words) -> [(&'static str, &'static str); 24] {
         ("held", words.held),
         ("over", words.over),
         ("codes_wait", words.codes_wait),
+        ("code_guard", words.code_guard),
         ("fault", words.fault),
     ]
 }
@@ -588,9 +589,10 @@ fn codes(main: &mut String, words: &Words, standing: &Standing) {
     };
     add!(
         main,
-        "<p class=\"fine\">{} {}</p>\n<div class=\"actions\">\n",
+        "<p class=\"fine\">{} {} {}</p>\n<div class=\"actions\">\n",
         escape(&left),
-        escape(words.codes_theft)
+        escape(words.codes_theft),
+        escape(words.code_guard)
     );
     button(main, "codes", false, words.codes_make);
     main.push_str("</div>\n");

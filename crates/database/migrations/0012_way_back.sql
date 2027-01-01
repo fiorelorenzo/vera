@@ -16,6 +16,10 @@ alter table account
 	-- After a code removed every other way in, no new codes until then: the sheet's other codes stay good, so that
 	-- whoever was removed and has a copy can answer.
 	add column codes_wait_until timestamptz,
+	-- For a few days after a code is used, only a way in from before it makes new codes or removes the ways of
+	-- before: the sheet stays good for whoever else has it.
+	add column code_guard_since timestamptz,
+	add column code_guard_until timestamptz,
 	add constraint held_for_a_time
 		check ((held_since is null) = (held_until is null) and (held_since is null) = (held_ways_since is null));
 
@@ -151,7 +155,9 @@ create function remove_every_way(who uuid) returns table (kind text, name text)
 language sql security definer set search_path = public, pg_temp
 as $$ select * from strip_account(who, null) $$;
 
--- Who knows who people are removes only what these two do: what was born in a hold, or every way in.
+-- What the role that knows who people are can remove through them: what was born in a hold, or every way in. This
+-- assumes an honest server: one that lies could move a hold back and erase a vault, as it can already erase the whole
+-- account.
 revoke execute on function account_kinds(), strip_account(uuid, timestamptz), release_hold(uuid, timestamptz),
 	remove_every_way(uuid) from public;
 grant execute on function release_hold(uuid, timestamptz), remove_every_way(uuid) to vera_gate;

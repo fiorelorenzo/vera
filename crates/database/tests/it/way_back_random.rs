@@ -12,7 +12,7 @@ use crate::Fresh;
 use sqlx::{AssertSqlSafe, Connection, PgConnection, types::Uuid};
 use std::collections::BTreeSet;
 use vera_database::{
-    Connect, Connected, DueMail, End, Error, Gone, Join, Secret, SecretId, Times, Way,
+    Connect, Connected, DueMail, End, Error, Join, Secret, SecretId, Times, Way, Which,
 };
 use vera_protocol::{AccountId, DeviceKind, Role, SessionId, SpaceId};
 use vera_vault::{Keyring, Kind, Owner};
@@ -40,6 +40,8 @@ impl Dice {
 #[derive(Default, Clone)]
 struct Hand {
     passkeys: Vec<Vec<u8>>,
+    /// Issuers of outside accounts they joined.
+    outside: Vec<String>,
     codes: Vec<String>,
 }
 
@@ -50,13 +52,15 @@ enum Move {
     SignIn,
     Add(usize),
     Meddle(usize),
+    SignInOutside,
+    Invited,
     NotMe,
     Days(i64),
 }
 
 impl Move {
     fn roll(dice: &mut Dice) -> Self {
-        match dice.below(20) {
+        match dice.below(23) {
             0..=3 => Self::ByMail,
             4..=5 => Self::ByCode { every_other: false },
             6 => Self::ByCode { every_other: true },
@@ -64,6 +68,8 @@ impl Move {
             10..=14 => Self::Add(dice.below(11)),
             15..=16 => Self::Meddle(dice.below(5)),
             17 => Self::NotMe,
+            18..=19 => Self::SignInOutside,
+            20 => Self::Invited,
             _ => Self::Days([1, 2, 3, 8][dice.below(4)]),
         }
     }
@@ -79,13 +85,20 @@ struct Story<'a> {
     /// The passkey the person had from the start, which nothing but a removal on purpose may take.
     first: Vec<u8>,
     first_taken: bool,
+    /// The codes that are good: of the last ones made, those not spent.
+    good: BTreeSet<String>,
+    /// Somebody else, whose team invites the person.
+    other: AccountId,
+    other_team: SpaceId,
 }
 
 /// An error a person is told, and no fault: held, waiting, or a rule of the database about what is there already.
 fn told<T>(result: Result<T, Error>) -> Option<T> {
     match result {
         Ok(done) => Some(done),
-        Err(Error::Held | Error::CodesWait | Error::Conflict(_) | Error::No(_)) => None,
+        Err(
+            Error::Held | Error::CodesWait | Error::CodeGuard | Error::Conflict(_) | Error::No(_),
+        ) => None,
         Err(error) => panic!("a fault: {error:?}"),
     }
 }
@@ -165,6 +178,14 @@ impl Story<'_> {
         lines.into_iter().collect()
     }
 
+    async fn memberships(&self, db: &mut PgConnection) -> i64 {
+        sqlx::query_scalar("select count(*) from membership where account_id = $1")
+            .bind(self.account.0)
+            .fetch_one(db)
+            .await
+            .unwrap()
+    }
+
     /// Every moment kept anywhere moves back, as if that long had passed.
     async fn days(&self, days: i64) {
         // `days` is a number of ours: a block takes no parameters.
@@ -239,12 +260,23 @@ impl Story<'_> {
 
     /// A code typed and its passkey made. What it did besides.
     async fn by_code(
-        &self,
+        &mut self,
         hand: &mut Hand,
         code: &str,
         every_other: bool,
+        trail: &str,
+        // Somebody signing in at the same moment may remove the leave: the code stays good, and is typed again.
+        at_once: bool,
     ) -> Option<(Vec<u8>, Option<End>)> {
-        let (_, leave) = self.t.db.check_code(&self.email, code).await.unwrap()?;
+        let good = self.good.contains(code);
+        let checked = self.t.db.check_code(&self.email, code).await.unwrap();
+        assert_eq!(
+            checked.is_some(),
+            good,
+            "a code of {} refused or taken\n{trail}",
+            if good { "the good ones" } else { "no use" }
+        );
+        let (_, leave) = checked?;
         let leave = self.t.db.keep("newway", &leave, None).await.unwrap();
         let new = id();
         let made = self
@@ -252,13 +284,18 @@ impl Story<'_> {
             .db
             .passkey_after_code(&leave, &new, "k", every_other)
             .await;
-        let (_, end) = told(made)?;
+        let (_, end) = match made {
+            Ok(made) => made,
+            Err(Error::No(_)) if at_once => return None,
+            Err(error) => panic!("a good code was refused: {error:?}\n{trail}"),
+        };
+        self.good.remove(code);
         hand.passkeys.push(new.clone());
         Some((new, end))
     }
 
-    /// A device signed in with one of the passkeys in hand that the account still has.
-    async fn session(&self, hand: &Hand, dice: &mut Dice) -> Option<SessionId> {
+    /// One of the ways in hand that the account still has, as what proves the person is there.
+    async fn way(&self, hand: &Hand, dice: &mut Dice) -> Option<Vec<u8>> {
         let mut known = Vec::new();
         for key in &hand.passkeys {
             if self
@@ -269,10 +306,29 @@ impl Story<'_> {
                 .unwrap()
                 .is_some()
             {
-                known.push(key);
+                known.push(key.clone());
             }
         }
-        dice.of(&known)?;
+        dice.of(&known).cloned()
+    }
+
+    /// Whether the few days after a code hold this way back.
+    async fn newer_than_code(&self, key: &[u8]) -> bool {
+        sqlx::query_scalar(
+            "select coalesce(a.code_guard_until > now() and p.made_at >= a.code_guard_since, false)
+             from account a join passkey p on p.account_id = a.id where a.id = $1 and p.id = $2",
+        )
+        .bind(self.account.0)
+        .bind(key)
+        .fetch_optional(&mut self.admin().await)
+        .await
+        .unwrap()
+        .unwrap_or(false)
+    }
+
+    /// A device signed in with one of the passkeys in hand that the account still has.
+    async fn session(&self, hand: &Hand, dice: &mut Dice) -> Option<SessionId> {
+        self.way(hand, dice).await?;
         let opened = self
             .t
             .db
@@ -297,11 +353,12 @@ impl Story<'_> {
     }
 
     /// One more of one of the kinds of thing an account has.
-    async fn add(&self, what: usize, hand: &mut Hand, dice: &mut Dice) {
+    async fn add(&mut self, what: usize, hand: &mut Hand, dice: &mut Dice) {
         let Some(session) = self.session(hand, dice).await else {
             return;
         };
-        let db = &self.t.db;
+        let t = self.t;
+        let db = &t.db;
         let me = self.account;
         match what {
             0 => {
@@ -340,11 +397,19 @@ impl Story<'_> {
                     issuer: &format!("https://{subject}.example.com"),
                     subject: &subject,
                 };
-                told(db.add_way(me, way, &proof).await);
+                if told(db.add_way(me, way, &proof).await).is_some() {
+                    hand.outside.push(format!("https://{subject}.example.com"));
+                }
             }
             3 => {
+                let Some(by) = self.way(hand, dice).await else {
+                    return;
+                };
+                let newer = self.newer_than_code(&by).await;
                 let proof = db.keep("proof", "{}", None).await.unwrap();
-                if let Some(codes) = told(db.new_codes(me, &proof).await) {
+                if let Some(codes) = told(db.new_codes(me, &proof, Which::Passkey(&by)).await) {
+                    assert!(!newer, "new codes by a way born with a code just used");
+                    self.good = codes.iter().cloned().collect();
                     hand.codes = codes;
                 }
             }
@@ -390,7 +455,13 @@ impl Story<'_> {
             return;
         }
         let held = self.held(&mut self.admin().await).await;
-        let db = &self.t.db;
+        let Some(by) = self.way(hand, dice).await else {
+            return;
+        };
+        let newer = self.newer_than_code(&by).await;
+        let first_newer = self.newer_than_code(&self.first).await;
+        let t = self.t;
+        let db = &t.db;
         let me = self.account;
         let mut admin = self.admin().await;
         let secrets: Vec<Uuid> =
@@ -415,8 +486,18 @@ impl Story<'_> {
             }
             2 => {
                 let proof = db.keep("proof", "{}", None).await.unwrap();
-                let removed = db.remove_way(me, Gone::Passkey(&self.first), None, &proof);
+                let removed = db.remove_way(
+                    me,
+                    Which::Passkey(&self.first),
+                    None,
+                    &proof,
+                    Which::Passkey(&by),
+                );
                 if told(removed.await).is_some() {
+                    assert!(
+                        !newer || first_newer,
+                        "a way of before removed by one born with a code"
+                    );
                     // On purpose: by the person, or once nothing held the account any more.
                     assert_eq!(held, None, "a way of before was removed while held");
                     self.first_taken = true;
@@ -462,7 +543,13 @@ async fn tell(story: &mut Story<'_>, seed: u64) {
     let first = story.first.clone();
     hands[0].passkeys.push(first);
     let proof = story.t.db.keep("proof", "{}", None).await.unwrap();
-    hands[0].codes = story.t.db.new_codes(story.account, &proof).await.unwrap();
+    hands[0].codes = story
+        .t
+        .db
+        .new_codes(story.account, &proof, Which::Passkey(&story.first))
+        .await
+        .unwrap();
+    story.good = hands[0].codes.iter().cloned().collect();
     // The sheet is found, or it is not.
     if dice.below(3) == 0 {
         hands[1].codes = hands[0].codes.clone();
@@ -479,6 +566,7 @@ async fn tell(story: &mut Story<'_>, seed: u64) {
             Some(since) => Some(story.of_before(&mut db, since).await),
             None => None,
         };
+        let members = story.memberships(&mut db).await;
         // Whether a code took ways of before away on purpose.
         let mut stripped = false;
         // Whether whoever moved holds only what was born in the hold: what is of before is safe from them.
@@ -489,8 +577,9 @@ async fn tell(story: &mut Story<'_>, seed: u64) {
             }
             Move::ByCode { every_other } => {
                 if let Some(code) = dice.of(&hands[who].codes).cloned()
-                    && let Some((new, end)) =
-                        story.by_code(&mut hands[who], &code, every_other).await
+                    && let Some((new, end)) = story
+                        .by_code(&mut hands[who], &code, every_other, &trail, false)
+                        .await
                 {
                     // A code of before is a way of before.
                     newcomer = false;
@@ -500,6 +589,56 @@ async fn tell(story: &mut Story<'_>, seed: u64) {
                     if let (Some(End::Released(_)), Some(since)) = (&end, since) {
                         let left = story.born_since(&mut db, since, &new).await;
                         assert!(left.is_empty(), "left after a code: {left:?}\n{trail}");
+                    }
+                }
+            }
+            Move::SignInOutside => {
+                if let Some(issuer) = dice.of(&hands[who].outside).cloned()
+                    && let Some(of_before) = sqlx::query_scalar::<_, bool>(
+                        "select made_at < to_timestamp($3::bigint / 1000000.0) from identity
+                         where account_id = $1 and issuer = $2",
+                    )
+                    .bind(story.account.0)
+                    .bind(&issuer)
+                    .bind(since.unwrap_or(0))
+                    .fetch_optional(&mut db)
+                    .await
+                    .unwrap()
+                {
+                    newcomer &= !of_before;
+                    let removed = story
+                        .t
+                        .db
+                        .signed_in_with_outside(story.account, &issuer)
+                        .await
+                        .unwrap_or_else(|error| panic!("a way did not get in: {error:?}\n{trail}"));
+                    if let (Some(_), Some(since)) = (removed, since) {
+                        let left = story.born_since(&mut db, since, b"").await;
+                        assert!(
+                            left.is_empty(),
+                            "left after an outside account: {left:?}\n{trail}"
+                        );
+                    }
+                }
+            }
+            Move::Invited => {
+                if story.session(&hands[who], &mut dice).await.is_some() {
+                    let (_, token) = told(
+                        story
+                            .t
+                            .db
+                            .invite(story.other, story.other_team, &story.email, Role::Member)
+                            .await,
+                    )
+                    .expect("somebody else invites");
+                    let accepted = story.t.db.accept(&token, story.account).await;
+                    if since.is_some() {
+                        assert!(
+                            matches!(accepted, Err(Error::Held)),
+                            "accepted while held: {accepted:?}\n{trail}"
+                        );
+                    } else {
+                        told(accepted);
                     }
                 }
             }
@@ -555,6 +694,14 @@ async fn tell(story: &mut Story<'_>, seed: u64) {
                 "of before, lost or changed: {lost:?}\n{trail}"
             );
         }
+        // No membership appears during a hold.
+        if since.is_some() && story.held(&mut db).await.is_some() {
+            let now = story.memberships(&mut db).await;
+            assert!(
+                now <= members,
+                "a membership appeared during a hold\n{trail}"
+            );
+        }
         // Both at once: nothing of it may be a fault, and what follows holds all the same.
         if dice.below(6) == 0 {
             let other = dice.below(2);
@@ -564,24 +711,20 @@ async fn tell(story: &mut Story<'_>, seed: u64) {
             let key = left.passkeys.first().cloned();
             let code = right.codes.first().cloned();
             trail.push_str(&format!("\n  at once: sign in, and {other}"));
+            let (t, account) = (story.t, story.account);
             let signing = async {
                 if let Some(key) = &key
-                    && story
-                        .t
-                        .db
-                        .passkey(story.account, key)
-                        .await
-                        .unwrap()
-                        .is_some()
+                    && t.db.passkey(account, key).await.unwrap().is_some()
                 {
-                    told(story.t.db.signed_in_with_passkey(story.account, key).await);
+                    told(t.db.signed_in_with_passkey(account, key).await);
                 }
             };
             let meanwhile = async {
                 if other == 0 {
                     story.by_mail(right).await;
                 } else if let Some(code) = code.clone() {
-                    story.by_code(right, &code, dice.below(2) == 0).await;
+                    let every_other = dice.below(2) == 0;
+                    story.by_code(right, &code, every_other, &trail, true).await;
                 }
             };
             tokio::join!(signing, meanwhile);
@@ -649,6 +792,9 @@ async fn whatever_is_done_the_rules_of_coming_back_hold() {
         let email = format!("p{seed}@example.com");
         let (account, _) = t.db.open_account("Luca", &email).await.unwrap();
         let team = t.db.make_team(account, "Studio Nord").await.unwrap();
+        let email_of_other = format!("s{seed}@example.com");
+        let (other, _) = t.db.open_account("Sara", &email_of_other).await.unwrap();
+        let other_team = t.db.make_team(other, "Officina Riva").await.unwrap();
         let first = id();
         sqlx::query(
             "insert into passkey (id, account_id, key, made_at) values ($1, $2, 'k', now() - interval '1 day')",
@@ -667,6 +813,9 @@ async fn whatever_is_done_the_rules_of_coming_back_hold() {
             kinds: &kinds,
             first,
             first_taken: false,
+            good: BTreeSet::new(),
+            other,
+            other_team,
         };
         tell(&mut story, seed).await;
     }
