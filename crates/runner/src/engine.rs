@@ -645,7 +645,7 @@ impl Engine {
     fn at_work(&self, conversation: &Conversation) -> bool {
         let stale = {
             let journal = locked(&conversation.journal);
-            if !journal.at_work() {
+            if !journal.at_work() && journal.pending.is_empty() {
                 return false;
             }
             !journal.working
@@ -1608,6 +1608,11 @@ mod tests {
         let (engine, _heard) = Engine::start_held(config).await.unwrap();
         assert!(engine.is_idle(person, id).await.unwrap());
         assert!(!engine.any_at_work());
+        // While omp may still write them it is not known that they are no work.
+        engine.turn_over_since(person, id, Duration::ZERO);
+        assert!(!engine.is_idle(person, id).await.unwrap());
+        engine.turn_over_since(person, id, WRITES_WITHIN);
+        assert!(engine.is_idle(person, id).await.unwrap());
         // A note that asks is work until omp is seen to have written it.
         let found = engine.find(person, id).unwrap().unwrap();
         let note = Note {
