@@ -130,7 +130,8 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 			await page.waitForSelector("[data-tone=warning]");
 		},
 	},
-	"way-waiting": { seed: { state: { access: { is: "waiting" } } } },
+	"way-waiting": { seed: { state: { access: { is: "waiting", note: null } } } },
+	"way-back-refused": { seed: { state: { access: { is: "waiting", note: "expired" } } } },
 	"way-entering": { seed: { state: { access: { is: "entering" } } } },
 	settings: { seed: { state: world() }, go: settings },
 	"settings-devices": {

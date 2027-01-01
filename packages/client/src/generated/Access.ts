@@ -5,4 +5,4 @@ import type { Problem } from "./Problem";
 /**
  * What the page shows of the way in.
  */
-export type Access = { "is": "signed_out", note: AccessNote | null, } | { "is": "waiting" } | { "is": "entering" } | { "is": "signed_in" } | { "is": "stopped", problem: Problem, };
+export type Access = { "is": "signed_out", note: AccessNote | null, } | { "is": "waiting", note: AccessNote | null, } | { "is": "entering" } | { "is": "signed_in" } | { "is": "stopped", problem: Problem, };

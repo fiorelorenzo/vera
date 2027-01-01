@@ -30,6 +30,8 @@ describe("the way in", () => {
 		expect(await calls(page, "sign_in")).toEqual([{ language: "it", theme: "dark" }]);
 		await press(page, "Apri di nuovo il browser");
 		await page.waitForFunction(() => window.core.calls.filter(([name]) => name === "sign_in").length === 2);
+		await page.evaluate(() => window.core.access({ is: "waiting", note: "expired" }));
+		await has(page, "Il ritorno dal browser non era più valido");
 		await press(page, "Annulla");
 		await title(page, "Vera");
 		// The core says what becomes of it: the link, then the app.

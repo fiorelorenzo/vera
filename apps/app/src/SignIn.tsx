@@ -18,8 +18,8 @@ const all = words({
 		ended:
 			"L'accesso di questo dispositivo è terminato, da un altro dispositivo o perché scaduto. La copia delle conversazioni è stata cancellata: accedi di nuovo per riaverle.",
 		kept: "L'accesso di questo dispositivo è terminato, ma alcuni messaggi non erano partiti: restano qui. Accedi con lo stesso account per inviarli.",
-		offline: "Il server non ha risposto al ritorno dal browser. Controlla la connessione e accedi di nuovo.",
-		expired: "Il ritorno dal browser non era più valido. Accedi di nuovo.",
+		offline: "Il server non ha risposto al ritorno dal browser. Controlla la connessione, poi apri di nuovo il browser.",
+		expired: "Il ritorno dal browser non era più valido. Apri di nuovo il browser e rifai l'accesso.",
 	},
 	en: {
 		title: "Vera",
@@ -33,8 +33,8 @@ const all = words({
 		ended:
 			"This device is no longer signed in, ended from another device or by time. Its copy of the conversations was erased: sign in again to have them back.",
 		kept: "This device is no longer signed in, but some messages had not left: they stay here. Sign in with the same account to send them.",
-		offline: "The server did not answer on the way back from the browser. Check your connection and sign in again.",
-		expired: "The way back from the browser was no longer valid. Sign in again.",
+		offline: "The server did not answer on the way back from the browser. Check your connection, then open it again.",
+		expired: "The way back from the browser was no longer valid. Open the browser again and sign in.",
 	},
 });
 
@@ -57,7 +57,7 @@ export function SignIn({ access }: { access: Exclude<Access, { is: "signed_in" |
 		);
 	};
 
-	const note = access.is === "signed_out" ? access.note : null;
+	const note = access.is === "entering" ? null : access.note;
 	const noted = (note: AccessNote) => (note === "later" || note === "failed" ? said[note] : say[note]);
 	const why = failed ? said[failed] : note ? noted(note) : undefined;
 	useEffect(() => {

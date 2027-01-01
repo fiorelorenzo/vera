@@ -23,8 +23,26 @@ pub fn watch_access(door: State<'_, Door>, to: Channel<Access>) -> u32 {
     })
 }
 
+/// The program that a development build runs with the address instead of opening the system's browser, if
+/// `VERA_BROWSER` names one: a test drives a browser of its own with it.
+fn browser() -> Option<String> {
+    cfg!(debug_assertions)
+        .then(|| std::env::var("VERA_BROWSER").ok())
+        .flatten()
+}
+
 fn browse(app: &AppHandle, address: &str) -> Result<(), Failure> {
-    let opened = app.opener().open_url(address, None::<&str>);
+    let opened = match browser() {
+        Some(program) => std::process::Command::new(program)
+            .arg(address)
+            .spawn()
+            .map(drop)
+            .map_err(|error| error.to_string()),
+        None => app
+            .opener()
+            .open_url(address, None::<&str>)
+            .map_err(|error| error.to_string()),
+    };
     opened.map_err(|error| {
         tracing::error!(%error, "the system did not open the browser");
         Failure::Browser

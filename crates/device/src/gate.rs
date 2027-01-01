@@ -41,8 +41,10 @@ pub enum Access {
     SignedOut {
         note: Option<Note>,
     },
-    /// The browser was opened, and the app waits for its link.
-    Waiting,
+    /// The browser was opened, and the app waits for its link. A note says why the last one did not finish.
+    Waiting {
+        note: Option<Note>,
+    },
     /// The link arrived, and the server is asked for the session.
     Entering,
     SignedIn,
@@ -52,7 +54,7 @@ pub enum Access {
     },
 }
 
-/// Why the person is signed out, when it is not that they asked to be.
+/// Why the person is signed out, or still waiting, when it is not that they asked to be.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export, rename = "AccessNote")]
@@ -61,7 +63,7 @@ pub enum Note {
     Ended,
     /// The same, with words that had not left: the copy is kept for the same account.
     Kept,
-    /// The sign-in did not finish, for this reason.
+    /// The link came and the sign-in did not finish, for this reason.
     Offline,
     Expired,
     Later,
@@ -186,7 +188,8 @@ impl Gate {
             Ok(None) => {
                 // Still waiting, if the system stopped the app while the browser was in front.
                 if gate.asked().is_some() {
-                    gate.state.send_replace(Access::Waiting);
+                    let waiting = Access::Waiting { note: None };
+                    gate.state.send_replace(waiting);
                 }
             }
             Err(_) => {
@@ -246,7 +249,7 @@ impl Gate {
         }
         let waiting = self
             .asked()
-            .filter(|_| *self.state.borrow() == Access::Waiting);
+            .filter(|_| matches!(*self.state.borrow(), Access::Waiting { .. }));
         let asked = match waiting {
             Some(asked) => asked,
             None => {
@@ -266,7 +269,7 @@ impl Gate {
             .append_pair("challenge", &challenge(&asked.verifier))
             .append_pair("lang", language)
             .append_pair("theme", theme);
-        self.state.send_replace(Access::Waiting);
+        self.state.send_replace(Access::Waiting { note: None });
         Ok(url.into())
     }
 
@@ -294,6 +297,7 @@ impl Gate {
                 self.forget(ASKED);
                 self.enter(session).await;
             }
+            // What was asked for is still asked for: anybody can send a link, and a wrong one must not spend it.
             Err(failure) => {
                 let note = Some(match failure {
                     Failure::Offline => Note::Offline,
@@ -301,8 +305,7 @@ impl Gate {
                     Failure::Later => Note::Later,
                     _ => Note::Failed,
                 });
-                self.forget(ASKED);
-                self.state.send_replace(Access::SignedOut { note });
+                self.state.send_replace(Access::Waiting { note });
             }
         }
     }

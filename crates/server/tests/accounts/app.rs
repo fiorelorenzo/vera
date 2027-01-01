@@ -83,7 +83,14 @@ impl Device {
     /// The browser is opened at the app's address and the person proves who they are; the link comes back.
     async fn enters(&self, world: &mut World, tab: &Tab) {
         let address = self.gate.sign_in("it", "dark").await.unwrap();
-        assert_eq!(*self.gate.access().borrow(), Access::Waiting);
+        let waiting = Access::Waiting { note: None };
+        assert_eq!(*self.gate.access().borrow(), waiting);
+        // Anybody can send a link: a wrong code spends nothing.
+        self.gate
+            .link("com.letsrebase.vera://signin?code=whatever")
+            .await;
+        let note = Some(AccessNote::Expired);
+        assert_eq!(*self.gate.access().borrow(), Access::Waiting { note });
         world.visit(tab, &address).await;
         world.browser.press(tab, "enter").await;
         let link = world.browser.done(tab).await;

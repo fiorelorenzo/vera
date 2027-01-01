@@ -162,7 +162,7 @@
 			listed();
 		},
 		watch_access: ({ to }) => watch({ what: "access", channel: to.id }, state.access),
-		sign_in: () => access({ is: "waiting" }),
+		sign_in: () => access({ is: "waiting", note: null }),
 		cancel_sign_in: () => access({ is: "signed_out", note: null }),
 		sign_out: () => access({ is: "signed_out", note: null }),
 		account: () => state.account_of,
