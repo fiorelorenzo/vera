@@ -287,7 +287,9 @@ describe("what did not go", () => {
 			await openTalk(page, "Visita al cantiere");
 			await has(page, reason);
 			await has(page, "Sposta a venerdì");
-			const actions = await page.$$eval("main button", (all) => all.map((b) => b.textContent));
+			const actions = await page.$$eval("main button", (all) =>
+				all.map((b) => b.getAttribute("aria-label") ?? b.textContent),
+			);
 			expect(actions.includes("Modifica")).toBe(rewritable);
 			await press(page, rewritable ? "Modifica" : "Elimina", "main button");
 			await page.waitForFunction(() => !document.body.innerText.includes("Messaggio non inviato"));

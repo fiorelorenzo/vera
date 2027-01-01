@@ -104,7 +104,6 @@ export const Jobs = memo(function Jobs({
 	// What was refused with its conversation has no other place to be shown.
 	const homeless = list.returned.filter((returned) => !here.has(returned.conversation));
 	const refused = new Set(list.returned.map((returned) => returned.conversation));
-	const today = new Date().toDateString();
 	const row = (talk: Listed) => {
 		// What needs the person first, then what has not left, then where the work stands.
 		const detail =
@@ -133,7 +132,6 @@ export const Jobs = memo(function Jobs({
 				key={talk.id}
 				id={rowId(talk.id)}
 				title={talk.title}
-				meta={new Date(talk.at).toDateString() === today ? format.time(talk.at) : format.day(talk.at)}
 				{...(detail ? { detail } : {})}
 				{...(tone ? { tone } : {})}
 				{...(agent

@@ -38,7 +38,7 @@
 	font-weight: var(--weight-strong);
 	color: var(--ink);
 }
-.one:not(:has(svg[data-state])) {
+.one:not(:has([data-state])) {
 	padding-left: var(--space-4);
 }
 .count {

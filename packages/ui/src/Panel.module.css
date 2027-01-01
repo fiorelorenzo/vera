@@ -63,6 +63,10 @@
 	.foot[data-stacked] > button:last-of-type {
 		flex-shrink: 0;
 	}
+	/* The way to say no stands apart, at the left. */
+	.foot[data-stacked] > button:first-of-type {
+		margin-right: auto;
+	}
 }
 
 @container (max-width: 30rem) {

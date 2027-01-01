@@ -9,7 +9,7 @@ import { Ways } from "./Ways";
 const all = words({
 	it: {
 		pages: "Pagine delle impostazioni",
-		search: "Cerca nelle impostazioni",
+		search: "Cerca",
 		none: "Nessuna pagina parla di questo.",
 		devices: "Dispositivi",
 		devicesMore: "computer telefono scollega esci sessione collega codice",
@@ -18,7 +18,7 @@ const all = words({
 	},
 	en: {
 		pages: "Settings pages",
-		search: "Search settings",
+		search: "Search",
 		none: "No page is about this.",
 		devices: "Devices",
 		devicesMore: "computer phone sign out session connect code",

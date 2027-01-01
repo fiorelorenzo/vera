@@ -125,9 +125,6 @@ export function useTip(name: string, off: boolean) {
 	const handlers = (own: Handlers): Handlers => {
 		if (off) return {};
 		return {
-			onPointerEnter: both((event) => {
-				if (event.pointerType === "mouse" && !isVirtualPointer(event.nativeEvent)) show(event.currentTarget, TIP_MS);
-			}, own.onPointerEnter),
 			onPointerOut: both((event) => {
 				// A finger leaves when it lifts, and the name stays to be read.
 				if (event.pointerType === "mouse" && leaves(event.currentTarget, event.relatedTarget)) hide();
@@ -144,6 +141,10 @@ export function useTip(name: string, off: boolean) {
 				}, TIP_HOLD_MS);
 			}, own.onPointerDown),
 			onPointerMove: both((event) => {
+				// A mouse that moves on it, and rests: not a button that came under a mouse that was not moving, whose name
+				// would cover what stands over it.
+				if (event.pointerType === "mouse" && !isVirtualPointer(event.nativeEvent))
+					return show(event.currentTarget, TIP_MS);
 				const from = finger.current;
 				if (!from || Math.hypot(event.clientX - from.x, event.clientY - from.y) <= SLOP) return;
 				finger.current = undefined;

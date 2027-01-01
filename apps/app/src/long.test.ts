@@ -71,11 +71,11 @@ describe("a long conversation", () => {
 			expect(Math.abs(after.top - before.top)).toBeLessThanOrEqual(2);
 
 			// The way back says how much is new.
-			await has(page, "2 nuovi messaggi");
+			await page.waitForSelector('button[aria-label="2 nuovi messaggi"]');
 			await press(page, "2 nuovi messaggi");
 			await frames(page);
 			expect(await distance(page)).toBeLessThan(2);
-			await page.waitForFunction(() => !document.body.innerText.includes("nuovi messaggi"));
+			await page.waitForFunction(() => !document.querySelector('button[aria-label*="nuovi messaggi"]'));
 			await page.done();
 		},
 		60_000,
