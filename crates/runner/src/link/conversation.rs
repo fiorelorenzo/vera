@@ -6,7 +6,7 @@ use super::{
     book::{Asking, Book, Verdict, Whole, Word, hashed, step_name},
     consent,
 };
-use crate::{Approval, Engine, Event, Job, journal::told_by};
+use crate::{Approval, Engine, Event, Job, Kept, journal::told_by};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, VecDeque},
@@ -31,6 +31,8 @@ const PIECES_EVERY: Duration = Duration::from_millis(150);
 /// Reports on their way and not confirmed.
 const IN_FLIGHT: i64 = 64;
 /// How often what runs behind is looked at, while something does.
+/// How soon what is not yet known, or not yet at rest, is asked again.
+const LOOK_AGAIN: Duration = Duration::from_millis(500);
 const LOOK_EVERY: Duration = Duration::from_secs(1);
 
 /// How many times words are tried on the agent before they are held for their person, and the wait before the second.
@@ -364,11 +366,14 @@ impl Conversation {
         {
             tracing::warn!("{}: {error}", self.id.0);
         }
-        // Still so when the work was taken up; no more when there was none after all.
+        // Until the engine is at rest again, which the next look asks.
         self.left = self
             .engine
-            .is_at_work(self.person, self.id)
+            .is_unfinished(self.person, self.id)
             .unwrap_or(false);
+        if self.left {
+            self.look = Some(Instant::now() + LOOK_AGAIN);
+        }
     }
 
     /// Whether there is something to do, which a model may be asked for: see `FromRunner::Busy`.
@@ -867,6 +872,8 @@ impl Conversation {
         } else {
             self.finish(Ending::Stopped);
             self.settle_words();
+            // Also what ran helpers is gone.
+            self.look = Some(Instant::now() + LOOK_AGAIN);
             // Cut before this run of the runner, and never to go on: its turn ends here.
             if self.book.underway {
                 self.turn(Ending::Stopped);
@@ -1452,38 +1459,90 @@ impl Conversation {
             Err(error) => tracing::debug!("{}: {error}", self.id.0),
         }
         // Busy until the engine is at rest: what ran behind may have ended with its turn still to begin.
-        self.unlooked = matches!(self.engine.is_idle(self.person, self.id).await, Ok(false));
+        let idle = self.engine.is_idle(self.person, self.id).await;
+        self.unlooked = matches!(idle, Ok(false));
         if self.unlooked {
-            self.look = Some(Instant::now() + Duration::from_millis(500));
+            self.look = Some(Instant::now() + LOOK_AGAIN);
+        } else if matches!(idle, Ok(true)) {
+            // Asked once whoever was taking the work up has let go of it.
+            self.left = false;
+            self.helpers_ended();
+        }
+        self.settle_words();
+    }
+
+    /// Nothing is at work: a helper that never said its end, as after a stop, has ended.
+    fn helpers_ended(&mut self) {
+        self.progress.helpers.clear();
+        let open: Vec<String> = self
+            .book
+            .helpers
+            .iter()
+            .filter(|(_, state)| **state == HelperState::Working)
+            .map(|(helper, _)| helper.clone())
+            .collect();
+        for helper in open {
+            self.book
+                .helpers
+                .insert(helper.clone(), HelperState::Stopped);
+            self.add(What::Helper {
+                helper,
+                kind: String::new(),
+                about: None,
+                state: HelperState::Stopped,
+            });
         }
     }
 
-    /// Says what became of the words the agent will not say anything about: the work they were in was stopped, or the
-    /// engine gave up on them. Those it did not read are held.
+    /// Says what became of the words the agent will not say anything about: the work they were in was stopped, the
+    /// engine gave up on them, or their turn is over. Nothing is decided while omp may still write them: they are
+    /// looked at again.
     fn settle_words(&mut self) {
-        let lost: Vec<MessageId> = self
+        let over = !self.progress.working && !self.stopping;
+        let unsure: Vec<(MessageId, bool)> = self
             .book
             .words
             .iter()
-            .filter(|(message, word)| {
-                // Only once they reached the engine: before a restart they may not have.
-                word.given
-                    && matches!(
-                        self.engine.holds_words(self.person, self.id, message.0),
-                        Ok(false)
-                    )
+            // Only once they reached the engine: before a restart they may not have.
+            .filter(|(_, word)| word.given)
+            .filter_map(|(message, word)| {
+                let dropped = matches!(
+                    self.engine.holds_words(self.person, self.id, message.0),
+                    Ok(false)
+                );
+                (dropped || word.heard && over).then_some((*message, dropped))
             })
-            .map(|(message, _)| *message)
             .collect();
-        if lost.is_empty() {
-            return;
-        }
         // Where it cannot be told which the agent has, they wait on.
-        if !self.ask_saved() {
+        if unsure.is_empty() || !self.ask_saved() {
             return;
         }
-        for message in lost {
-            self.hold_words(message);
+        let mut again = false;
+        for (message, dropped) in unsure {
+            let Some(word) = self.book.words.get(&message) else {
+                continue;
+            };
+            match self
+                .engine
+                .kept(self.person, self.id, &word.text, word.before)
+            {
+                Ok(Kept::No { .. }) if dropped => self.hold_words(message),
+                // Its turn is over and it was taken in: the agent had it, whether or not omp ever writes it.
+                Ok(Kept::No { waited: true }) => {
+                    self.book.words.remove(&message);
+                    self.add(What::Heard { message });
+                    let why = "the agent took a message in and did not save it".into();
+                    self.notice(Notice::Failed { why });
+                }
+                // Said by what is read of the file, or by what becomes of the lost process.
+                Ok(Kept::Yes | Kept::No { waited: false }) => {}
+                Ok(Kept::NotYet) => again = true,
+                Err(error) => self.failed(&error),
+            }
+        }
+        if again {
+            let soon = Instant::now() + LOOK_AGAIN;
+            self.look = Some(self.look.map_or(soon, |look| look.min(soon)));
         }
     }
 
@@ -2307,6 +2366,94 @@ mod tests {
             Order::Say { message, .. } | Order::Queue { message, .. } => Some(*message),
             _ => None,
         }
+    }
+
+    /// A turn ended with nothing from the model, and omp has not written the words yet.
+    #[tokio::test]
+    async fn words_omp_may_still_write_are_neither_read_nor_held_and_keep_the_job_at_work() {
+        let message = MessageId::new();
+        let Some((mut one, folder, _)) = one(&[message]).await else {
+            return;
+        };
+        one.book.words.insert(message, taken_in());
+        one.engine
+            .turn_over_since(one.person, one.id, Duration::ZERO);
+        one.look_behind().await;
+        assert!(one.book.outbox.is_empty(), "{:?}", one.book.outbox);
+        assert!(one.busy() && one.look.is_some());
+        omp_saved(&one, &folder, "ciao");
+        one.look_behind().await;
+        let heard = Report::Add {
+            what: What::Heard { message },
+        };
+        assert_eq!(one.book.outbox.front().map(|(_, r)| r), Some(&heard));
+        assert!(!one.busy());
+        end(one, folder).await;
+    }
+
+    /// A stop before the model's first output: omp writes the words a moment after.
+    #[tokio::test]
+    async fn words_a_stop_dropped_are_held_only_once_omp_can_write_them_no_more() {
+        for written in [true, false] {
+            let message = MessageId::new();
+            let Some((mut one, folder, _)) = one(&[message]).await else {
+                return;
+            };
+            let word = Word {
+                heard: false,
+                ..taken_in()
+            };
+            one.book.words.insert(message, word);
+            // The engine has let go of them, as after its stop, and its process is still there.
+            one.engine.drop_words_of(one.person, one.id);
+            one.engine
+                .turn_over_since(one.person, one.id, Duration::ZERO);
+            one.settle_words();
+            assert!(one.book.outbox.is_empty(), "{:?}", one.book.outbox);
+            assert!(one.busy());
+            assert!(one.engine.has_taken(one.person, one.id, message.0).unwrap());
+            if written {
+                omp_saved(&one, &folder, "ciao");
+            } else {
+                let long = crate::engine::WRITES_WITHIN;
+                one.engine.turn_over_since(one.person, one.id, long);
+            }
+            one.look_behind().await;
+            let held = one
+                .book
+                .outbox
+                .iter()
+                .any(|(_, r)| matches!(r, Report::Held { .. }));
+            assert_eq!(held, !written, "{:?}", one.book.outbox);
+            let taken = one.engine.has_taken(one.person, one.id, message.0).unwrap();
+            assert_eq!(taken, written);
+            end(one, folder).await;
+        }
+    }
+
+    /// After a stop omp may never say that a helper ended.
+    #[tokio::test]
+    async fn a_helper_that_never_said_its_end_ends_when_the_engine_is_at_rest() {
+        let Some((mut one, folder, _)) = one(&[]).await else {
+            return;
+        };
+        one.book.helpers.insert("a".into(), HelperState::Working);
+        assert!(one.busy());
+        one.look_behind().await;
+        assert!(!one.busy(), "{:?}", one.book.outbox);
+        let stopped = one.book.outbox.iter().any(|(_, r)| {
+            matches!(
+                r,
+                Report::Add {
+                    what: What::Helper {
+                        state: HelperState::Stopped,
+                        ..
+                    }
+                }
+            )
+        });
+        assert!(stopped, "{:?}", one.book.outbox);
+        end(one, folder).await;
     }
 
     async fn end(one: Conversation, folder: PathBuf) {
