@@ -41,6 +41,8 @@ const ways: Record<string, (done: () => void) => void> = {
 	"net.createConnection by name": (done) => net.default.createConnection({ port, host: "localhost" }, done).on("error", done),
 	"new Socket": (done) => new net.Socket().connect(port, "127.0.0.1", done).on("error", done),
 	"tls.connect": (done) => tls.connect({ port, host: "127.0.0.1" }, done).on("error", done),
+	"net.connect that names a socket too": (done) =>
+		net.connect({ port, host: "127.0.0.1", socket: new net.Socket() } as never, done).on("error", done),
 	"http2.connect": (done) => http2.connect(secure).on("error", done).on("connect", done),
 	"http2.connect plain": (done) => http2.default.connect(url).on("error", done).on("connect", done),
 	WebSocket: (done) => {

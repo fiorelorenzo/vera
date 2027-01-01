@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import http2 from "node:http2";
 import net from "node:net";
-import { networkInterfaces } from "node:os";
+import { networkInterfaces, tmpdir } from "node:os";
 import { isPublic, openDoor } from "../src/door";
 
 /** A listener of this machine that counts who reaches it, and answers each with `answer`. */
@@ -101,4 +103,53 @@ test("a process with the guard reaches nothing but the door", async () => {
 	expect(knocked.length).toBeGreaterThan(3);
 	door.close();
 	other.server.close();
+}, 60_000);
+
+test("Cursor's HTTP/2, which opens its own connection, goes through the door too", async () => {
+	const folder = mkdtempSync(`${tmpdir()}/door-h2-`);
+	const made = Bun.spawnSync([
+		...["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=api2.cursor.sh"],
+		...["-addext", "subjectAltName=DNS:api2.cursor.sh", "-keyout", `${folder}/key`, "-out", `${folder}/cert`],
+	]);
+	expect(made.exitCode).toBe(0);
+	const provider = http2.createSecureServer({
+		key: readFileSync(`${folder}/key`),
+		cert: readFileSync(`${folder}/cert`),
+	});
+	provider.on("stream", (stream: http2.ServerHttp2Stream) => {
+		stream.respond({ ":status": 200 });
+		stream.end("answered over h2");
+	});
+	const listening = Promise.withResolvers<void>();
+	provider.listen(0, "127.0.0.1", listening.resolve);
+	await listening.promise;
+	const { port } = provider.address() as net.AddressInfo;
+	// Stands where the door stands, and takes Cursor's name to the server above.
+	const asked: string[] = [];
+	const proxy = net.createServer((client) => {
+		client.once("data", (head) => {
+			asked.push(head.toString().split("\r\n")[0]!);
+			const there = net.connect(port, "127.0.0.1", () => {
+				client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+				client.pipe(there).pipe(client);
+			});
+		});
+	});
+	const ready = Promise.withResolvers<void>();
+	proxy.listen(0, "127.0.0.1", ready.resolve);
+	await ready.promise;
+	const child = Bun.spawn([process.execPath, `${import.meta.dir}/cursor-h2.ts`], {
+		env: {
+			DOOR: `http://127.0.0.1:${(proxy.address() as net.AddressInfo).port}`,
+			NODE_EXTRA_CA_CERTS: `${folder}/cert`,
+			PATH: process.env.PATH!,
+		},
+		stdout: "pipe",
+		stderr: "inherit",
+	});
+	expect(await new Response(child.stdout).text()).toBe("answered over h2");
+	expect(asked).toEqual(["CONNECT api2.cursor.sh:443 HTTP/1.1"]);
+	proxy.close();
+	provider.close();
+	rmSync(folder, { recursive: true });
 }, 60_000);

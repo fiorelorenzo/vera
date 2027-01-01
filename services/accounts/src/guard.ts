@@ -42,8 +42,10 @@ export function guard(door: string): void {
 		const first = Array.isArray(args[0]) ? args[0][0] : args[0];
 		const to = (
 			typeof first === "object" && first ? first : { port: first, host: typeof args[1] === "string" ? args[1] : "" }
-		) as { host?: string; port?: number | string; path?: string };
-		if (to.path || to.host !== hostname || Number(to.port) !== Number(port)) refuse();
+		) as { host?: string; port?: number | string; path?: string; socket?: object };
+		// TLS over a socket that is open already, as inside a tunnel of the door, opens nothing.
+		const wraps = to.socket && !to.host && !to.port && !to.path;
+		if (!wraps && (to.path || to.host !== hostname || Number(to.port) !== Number(port))) refuse();
 		return connect.apply(this, args);
 	} as typeof net.Socket.prototype.connect;
 
