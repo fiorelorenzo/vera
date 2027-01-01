@@ -4,7 +4,7 @@ import { PLANS, SETTINGS, STOPPED } from "../src/providers";
 import { serve } from "../src/service";
 import { StandIn } from "./standin";
 
-export async function world() {
+export async function world(most?: number) {
 	const standIn = new StandIn();
 	const secret = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64");
 	// ChatGPT over a WebSocket would not pass through the stand-in's `fetch`, so it is switched off.
@@ -16,7 +16,9 @@ export async function world() {
 		// Nothing but the stand-ins: a check that misses them fails, and never reaches a provider.
 		door: { allow: [new URL(standIn.url).host], only: true },
 		signIn: { entry: `${import.meta.dir}/sign-in-to-standin.ts`, env },
-		person: { entry: `${import.meta.dir}/person-to-standin.ts`, env },
+		place: { entry: `${import.meta.dir}/place-to-standin.ts`, env },
+		// A test of the waiting for a place gives itself few.
+		...(most && { places: { most } }),
 	});
 	// What we wrote about omp's providers, for the test that it still is omp's.
 	standIn.facts = {

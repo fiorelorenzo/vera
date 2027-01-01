@@ -1,11 +1,11 @@
 /**
  * The account service: what only omp's library knows, for `vera-server` and nobody else. It keeps nothing on disk and
- * runs no provider's code itself. Each sign-in and each person's model calls run in a process of their own, which
- * reaches the providers only through the door.
+ * runs no provider's code itself. Each sign-in and each account's calls run in a process of their own, which reaches
+ * the providers only through the door.
  */
 import { timingSafeEqual } from "node:crypto";
 import { openDoor, type Rules } from "./door";
-import { type Limits, People, type Spawn } from "./people";
+import { type Limits, Places, type Spawn } from "./places";
 import { findWay, providers } from "./providers";
 import { SignIn } from "./signins";
 
@@ -13,20 +13,20 @@ export type Options = {
 	/** Only whoever sends it is served. */
 	secret: string;
 	port: number;
-	/** How many processes of people, and for how long. */
-	people?: Limits;
+	/** How many processes of accounts, and for how long. */
+	places?: Limits;
 	/** In tests only: what the door lets through, and the processes sent to the stand-ins. */
 	door?: Rules;
 	signIn?: Spawn;
-	person?: Spawn;
+	place?: Spawn;
 	/** In tests only: omp 19.9.1 warns of no sign-in a server can run, and the yes to a warning is still to be tried. */
 	warnings?: Record<string, string>;
 };
 
 export type Service = {
 	port: number;
-	/** The processes of people there are now. */
-	people(): number;
+	/** The processes of accounts there are now. */
+	places(): number;
 	close(): void;
 };
 
@@ -34,14 +34,14 @@ export type Service = {
 const MOST_SIGN_INS = 16;
 /** How long the end of a sign-in waits to be read. */
 const KEPT_MS = 60_000;
-/** What is done with a person's account, in their own process. */
-const OF_A_PERSON: Record<string, true> = { model: true, renew: true, usage: true, models: true };
+/** What is done with an account's credential, in its own process. */
+const OF_AN_ACCOUNT: Record<string, true> = { model: true, renew: true, usage: true, models: true };
 
 const no = (status: number, error: string) => Response.json({ error }, { status });
 
 export async function serve(options: Options): Promise<Service> {
 	const door = await openDoor(options.door);
-	const people = new People({ ...options.person, door: door.url }, options.people);
+	const places = new Places({ ...options.place, door: door.url }, options.places);
 	const signIns = new Map<string, SignIn>();
 	const expected = new Bun.CryptoHasher("sha256").update(options.secret).digest();
 
@@ -61,18 +61,28 @@ export async function serve(options: Options): Promise<Service> {
 			return Response.json(listed);
 		}
 		if (first === "sign-ins") return signInRoute(request, second);
-		if (request.method !== "POST" || !OF_A_PERSON[first]) return no(404, "unknown");
-		return toPerson(request, url);
+		if (request.method !== "POST" || !OF_AN_ACCOUNT[first]) return no(404, "unknown");
+		return toPlace(request, url, first === "renew");
 	}
 
-	/** Passes the request on to the process of the person it is of, and holds their place until the answer ends. */
-	async function toPerson(request: Request, url: URL): Promise<Response> {
+	/**
+	 * Passes the request on to the process of its account, and holds the place until the answer ends. A renewal may
+	 * have reached the provider, which then has spent the old token: once passed on it runs to its end whoever stops
+	 * waiting, and its place stays held meanwhile.
+	 */
+	async function toPlace(request: Request, url: URL, renewal: boolean): Promise<Response> {
+		const account = request.headers.get("x-vera-account");
 		const person = request.headers.get("x-vera-person");
-		if (!person) return no(400, "no_person");
-		const place = await people.take(person, request.signal);
+		if (!account || !person) return no(400, "no_account");
+		const place = await places.take(account, person, request.signal);
 		if (!place) return no(503, "busy");
+		// Gone while it waited: nothing was asked yet, and nothing is.
+		if (request.signal.aborted) {
+			place.done();
+			return no(503, "busy");
+		}
 		// A caller that goes away ends the hold, whether or not the answer was being read.
-		request.signal.addEventListener("abort", place.done, { once: true });
+		if (!renewal) request.signal.addEventListener("abort", place.done, { once: true });
 		const headers = new Headers(request.headers);
 		headers.set("authorization", `Bearer ${place.secret}`);
 		headers.delete("host");
@@ -81,14 +91,19 @@ export async function serve(options: Options): Promise<Service> {
 			response = await fetch(`${place.url}${url.pathname}${url.search}`, {
 				method: "POST",
 				headers,
-				body: request.body,
-				signal: request.signal,
+				body: renewal ? await request.arrayBuffer() : request.body,
+				signal: renewal ? null : request.signal,
 				// A model may think for a long while before its next word.
 				timeout: false,
 			} as RequestInit);
+			if (renewal) {
+				const answer = await response.arrayBuffer();
+				place.done();
+				return new Response(answer, response);
+			}
 		} catch (error) {
 			place.done();
-			if (!request.signal.aborted) process.stderr.write(`a person's process did not answer: ${error}\n`);
+			if (!request.signal.aborted) process.stderr.write(`an account's process did not answer: ${error}\n`);
 			return no(502, "provider_failed");
 		}
 		if (!response.body) {
@@ -161,10 +176,10 @@ export async function serve(options: Options): Promise<Service> {
 	});
 	return {
 		port: server.port!,
-		people: () => people.size,
+		places: () => places.size,
 		close: () => {
 			void server.stop(true);
-			people.close();
+			places.close();
 			for (const signIn of signIns.values()) signIn.cancel();
 			door.close();
 		},

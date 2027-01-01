@@ -895,3 +895,87 @@ async fn a_person_has_two_sign_ins_open_at_most() {
     world.start_sign_in(&sara, third).await;
     world.end().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn requests_announced_and_never_sent_hold_nobody_up() {
+    let world = World::new().await;
+    let (sara, luca) = (world.person("Sara").await, world.person("Luca").await);
+    world.connect(&sara, "sara", "anthropic").await;
+    let lucas = world.connect(&luca, "luca", "anthropic").await;
+    let lucas = world.model(&luca, &lucas, "haiku").await;
+    let sara_token = world.token(&sara).await["token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let luca_token = world.token(&luca).await["token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    // As many as one account takes at once, each as large as a request may be, and not a byte of any.
+    let head = format!(
+        "POST /model/anthropic/v1/messages HTTP/1.1\r\nhost: vera\r\nauthorization: Bearer {sara_token}\r\n\
+         content-type: application/json\r\ncontent-length: {}\r\n\r\n",
+        32 * 1024 * 1024
+    );
+    let mut announced = Vec::new();
+    for _ in 0..16 {
+        let mut one = TcpStream::connect(world.server.address.to_string())
+            .await
+            .unwrap();
+        one.write_all(head.as_bytes()).await.unwrap();
+        announced.push(one);
+    }
+    // Until each has got as far as it goes: nothing of the server says when, and the database is asked first.
+    time::sleep(Duration::from_secs(5)).await;
+    let (status, answer) =
+        time::timeout(Duration::from_secs(10), world.answered(&luca_token, &lucas))
+            .await
+            .expect("somebody else's request waits behind them");
+    assert_eq!(status, 200, "{answer}");
+    drop(announced);
+    world.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_renewal_runs_to_its_end_when_whoever_asked_has_left() {
+    let world = World::new().await;
+    let sara = world.person("Sara").await;
+    let account = world.connect(&sara, "sara", "anthropic").await;
+    let model = world.model(&sara, &account, "haiku").await;
+    let token = world.token(&sara).await["token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let renewals = || async {
+        let seen = world.stand_in(json!({})).await;
+        (
+            seen["renewals"].as_array().unwrap().len(),
+            seen["renewalsLost"].as_u64().unwrap(),
+        )
+    };
+    let (before, _) = renewals().await;
+    world.set(json!({ "slowRefreshMs": 3000 })).await;
+    let mut admin = world.t.place.connect().await.unwrap();
+    sqlx::query("update provider_account set renew_at = now()")
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    // The runner gives up while the provider is still answering.
+    let left = time::timeout(
+        Duration::from_secs(1),
+        world.ask(&world.server, &token, &model),
+    )
+    .await;
+    assert!(left.is_err(), "answered before the runner left");
+    time::sleep(Duration::from_secs(3)).await;
+    assert_eq!(renewals().await, (before + 1, 0));
+    let (status, answer) = world.answered(&token, &model).await;
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(
+        renewals().await,
+        (before + 1, 0),
+        "the new token was not written"
+    );
+    assert_eq!(world.accounts(&sara).await[0]["state"], "ok");
+    world.end().await;
+}

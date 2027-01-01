@@ -120,6 +120,8 @@ export class StandIn {
 		deviceSeconds: 600,
 		/** The provider no longer renews: `invalid_grant`. */
 		refuseRefresh: false,
+		/** How long a renewal takes at the provider. */
+		slowRefreshMs: 0,
 		/** A model answer drips for this long. */
 		slowMs: 0,
 		/** A model call is refused with the bearer quoted back, as a careless provider could. */
@@ -134,6 +136,8 @@ export class StandIn {
 	/** Model calls received, and renewals granted. */
 	calls: Call[] = [];
 	renewals: string[] = [];
+	/** Renewals whose caller hung up before the answer: the old token spent, the new one received by nobody. */
+	renewalsLost = 0;
 	/** Model answers the other side gave up on before the end. */
 	abandoned = 0;
 	/** Every secret given out, for a check that none is kept or logged. */
@@ -401,7 +405,8 @@ export class StandIn {
 			this.#spent.add(token);
 			const who = token.split(".")[1]!;
 			this.renewals.push(who);
-			await Bun.sleep(100);
+			await Bun.sleep(this.settings.slowRefreshMs || 100);
+			if (request.signal.aborted) this.renewalsLost++;
 			const answer = this.#tokens(who);
 			return json({
 				...answer,
@@ -465,8 +470,8 @@ export class StandIn {
 		if (body.browse) return { back: await this.browse(body.browse.url, body.browse.account) };
 		if (body.approve) this.approve(body.approve.shown, body.approve.account);
 		if (body.settings) Object.assign(this.settings, body.settings);
-		const { calls, renewals, abandoned, issued, facts } = this;
-		return { calls, renewals, abandoned, issued: [...issued], facts };
+		const { calls, renewals, renewalsLost, abandoned, issued, facts } = this;
+		return { calls, renewals, renewalsLost, abandoned, issued: [...issued], facts };
 	}
 
 	#run(id: string) {

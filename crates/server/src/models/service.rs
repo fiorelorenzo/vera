@@ -96,10 +96,45 @@ pub struct SignInState {
     pub done: Option<Done>,
 }
 
+/// What the server gives a step on top of what it has to hold, so that the later limit is never the first to run out.
+const SPARE: Duration = Duration::from_secs(15);
+
+/// The account service's own limits on a renewal, from the file it reads them from too. The server's follow from them,
+/// each longer than all it has to wait for.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Limits {
+    /// A place for the account's process.
+    place_wait_ms: u64,
+    /// Its start.
+    start_ms: u64,
+    /// The provider's answer.
+    provider_ms: u64,
+}
+
+const LIMITS: &str = include_str!("../../../../services/accounts/times.json");
+
+impl Limits {
+    fn read() -> serde_json::Result<Self> {
+        serde_json::from_str(LIMITS)
+    }
+
+    /// How long the server waits for the service to renew: giving up sooner would lose a token the provider rotated.
+    fn answer(self) -> Duration {
+        Duration::from_millis(self.place_wait_ms + self.start_ms + self.provider_ms) + SPARE
+    }
+
+    /// How long a renewal is one caller's, so that nobody else spends the same token while it waits.
+    fn lease(self) -> Duration {
+        self.answer() + SPARE
+    }
+}
+
 pub struct Service {
     url: Url,
     secret: String,
     http: reqwest::Client,
+    limits: Limits,
 }
 
 impl Service {
@@ -107,6 +142,7 @@ impl Service {
         Ok(Self {
             url,
             secret,
+            limits: Limits::read().context("the account service's times.json")?,
             http: reqwest::Client::builder()
                 // It is on this machine: no proxy of the environment is between the two.
                 .no_proxy()
@@ -114,6 +150,11 @@ impl Service {
                 .connect_timeout(Duration::from_secs(5))
                 .build()?,
         })
+    }
+
+    /// Longer than a renewal can take, its wait for a place included.
+    pub fn renewal_lease(&self) -> Duration {
+        self.limits.lease()
     }
 
     fn ask(&self, method: Method, path: &str) -> RequestBuilder {
@@ -180,32 +221,30 @@ impl Service {
         let _ = Self::send(self.ask(Method::DELETE, &format!("/sign-ins/{id}"))).await;
     }
 
-    /// What is done with an account, in the process the service keeps for its person alone.
-    fn of_person(&self, path: &str, person: AccountId) -> RequestBuilder {
+    /// What is done with an account, in the process the service keeps for it alone.
+    fn of_account(&self, path: &str, person: AccountId, account: SecretId) -> RequestBuilder {
         self.ask(Method::POST, path)
             .header("x-vera-person", person.0.to_string())
+            .header("x-vera-account", account.0.to_string())
     }
 
-    /// `{"account", "provider", "credential"}`, with the credential as it was sealed.
-    fn of_account(
-        provider: &str,
-        account: Option<&str>,
-        credential: &[u8],
-    ) -> anyhow::Result<Value> {
+    /// `{"provider", "credential"}`, with the credential as it was sealed.
+    fn with(provider: &str, credential: &[u8]) -> anyhow::Result<Value> {
         let credential: Value = serde_json::from_slice(credential).context("not a credential")?;
-        Ok(json!({ "provider": provider, "account": account, "credential": credential }))
+        Ok(json!({ "provider": provider, "credential": credential }))
     }
 
     pub async fn renew(
         &self,
         person: AccountId,
+        account: SecretId,
         provider: &str,
         credential: &[u8],
     ) -> anyhow::Result<Renewal> {
         let answer = self
-            .of_person("/renew", person)
-            .json(&Self::of_account(provider, None, credential)?)
-            .timeout(ANSWER)
+            .of_account("/renew", person, account)
+            .json(&Self::with(provider, credential)?)
+            .timeout(self.limits.answer())
             .send()
             .await
             .context("the account service does not answer")?;
@@ -218,23 +257,24 @@ impl Service {
     pub async fn usage(
         &self,
         person: AccountId,
+        account: SecretId,
         provider: &str,
         credential: &[u8],
     ) -> anyhow::Result<Value> {
-        let body = Self::of_account(provider, None, credential)?;
-        let request = self.of_person("/usage", person).json(&body);
+        let body = Self::with(provider, credential)?;
+        let request = self.of_account("/usage", person, account).json(&body);
         Ok(Self::send(request).await?.json().await?)
     }
 
     pub async fn models(
         &self,
         person: AccountId,
+        account: SecretId,
         provider: &str,
-        account: &str,
         credential: &[u8],
     ) -> anyhow::Result<Value> {
-        let body = Self::of_account(provider, Some(account), credential)?;
-        let request = self.of_person("/models", person).json(&body);
+        let body = Self::with(provider, credential)?;
+        let request = self.of_account("/models", person, account).json(&body);
         Ok(Self::send(request).await?.json().await?)
     }
 
@@ -254,17 +294,35 @@ impl Service {
         let length = credential.len() + body.len();
         let parts =
             [Bytes::copy_from_slice(credential), body].map(Ok::<_, std::convert::Infallible>);
-        self.of_person(&format!("/model/{path}"), person)
+        self.of_account(&format!("/model/{path}"), person, account)
             .headers(headers)
             .header("x-vera-method", method)
             .header("x-vera-provider", provider)
-            // Names what the service remembers of it: never one account's list of models for another.
-            .header("x-vera-account", account.0.to_string())
             .header("x-vera-credential-bytes", credential.len())
             .header(header::CONTENT_LENGTH, length)
             .body(Body::wrap_stream(stream::iter(parts)))
             .send()
             .await
             .context("the account service does not answer")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    #[test]
+    fn each_limit_of_a_renewal_outlasts_what_it_waits_for() {
+        let limits = Limits::read().unwrap();
+        let service = Duration::from_millis(limits.place_wait_ms)
+            + Duration::from_millis(limits.start_ms)
+            + Duration::from_millis(limits.provider_ms);
+        assert!(service < limits.answer(), "the server gives up too soon");
+        assert!(
+            limits.answer() < limits.lease(),
+            "another caller is let in too soon"
+        );
     }
 }

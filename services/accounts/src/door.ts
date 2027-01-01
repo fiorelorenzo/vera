@@ -2,7 +2,10 @@
  * The one way out of the account service: a proxy on this machine that every connection of omp's code goes through.
  * It resolves the name itself, refuses everything that is not a public address, and connects to the address it has
  * checked, so a name that changes its answer changes nothing. A redirect is a new connection, and is checked again.
+ * It opens to who has its secret only: no other program of the machine tunnels through it.
  */
+
+import { timingSafeEqual } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import net from "node:net";
 import { networkInterfaces } from "node:os";
@@ -36,6 +39,8 @@ for (const [network, bits] of [
 	["203.0.113.0", 24],
 	["224.0.0.0", 4],
 	["240.0.0.0", 4],
+	// Azure's address for the platform itself, public by its number and reachable from inside only.
+	["168.63.129.16", 32],
 ] as const)
 	inside.addSubnet(network, bits, "ipv4");
 
@@ -105,8 +110,12 @@ function reach(addresses: string[], port: number): Promise<net.Socket> {
 	return promise;
 }
 
-async function serve(client: net.Socket, head: string, rest: Buffer, rules: Rules): Promise<void> {
+const digest = (text: string) => new Bun.CryptoHasher("sha256").update(text).digest();
+
+async function serve(client: net.Socket, head: string, rest: Buffer, rules: Rules, pass: Buffer): Promise<void> {
 	const [line = "", ...headers] = head.split("\r\n");
+	const given = headers.find((header) => /^proxy-authorization:/i.test(header))?.replace(/^[^:]*:\s*/, "");
+	if (!timingSafeEqual(digest(given ?? ""), pass)) return void client.end(ANSWER("407 Proxy Authentication Required"));
 	const [method = "", target = "", version = ""] = line.split(" ");
 	const tunnel = method === "CONNECT";
 	const url = URL.parse(tunnel ? `https://${target}` : target);
@@ -137,7 +146,7 @@ async function serve(client: net.Socket, head: string, rest: Buffer, rules: Rule
 	if (tunnel) client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
 	else {
 		// One request per connection, so that each one names where it goes.
-		const kept = headers.filter((header) => !/^(proxy-)?connection:/i.test(header));
+		const kept = headers.filter((header) => !/^(proxy-authorization|(proxy-)?connection):/i.test(header));
 		there.write(
 			`${method} ${url.pathname}${url.search} ${version}\r\n${[...kept, "connection: close"].join("\r\n")}\r\n\r\n`,
 		);
@@ -149,6 +158,8 @@ async function serve(client: net.Socket, head: string, rest: Buffer, rules: Rule
 }
 
 export async function openDoor(rules: Rules = {}): Promise<Door> {
+	const secret = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("hex");
+	const pass = digest(`Basic ${Buffer.from(`vera:${secret}`).toString("base64")}`);
 	const open = new Set<net.Socket>();
 	const server = net.createServer((client) => {
 		open.add(client);
@@ -164,7 +175,7 @@ export async function openDoor(rules: Rules = {}): Promise<Door> {
 			}
 			client.off("data", onData);
 			client.pause();
-			void serve(client, seen.toString("latin1", 0, end), seen.subarray(end + 4), rules);
+			void serve(client, seen.toString("latin1", 0, end), seen.subarray(end + 4), rules, pass);
 		};
 		client.on("data", onData);
 	});
@@ -173,7 +184,7 @@ export async function openDoor(rules: Rules = {}): Promise<Door> {
 	await listening.promise;
 	const { port } = server.address() as net.AddressInfo;
 	return {
-		url: `http://127.0.0.1:${port}`,
+		url: `http://vera:${secret}@127.0.0.1:${port}`,
 		close: () => {
 			server.close();
 			for (const client of open) client.destroy();

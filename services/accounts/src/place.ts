@@ -1,10 +1,11 @@
 /**
- * Inside the process of one person: what is done with the credentials of their accounts. The renewal of one, what a
+ * Inside the process of one account: what is done with its credential. The renewal of one, what a
  * plan has left, the models it has, and the model calls. It keeps nothing on disk: every credential comes with its
  * request and leaves with its answer.
  */
 import { timingSafeEqual } from "node:crypto";
 import type { AuthCredential } from "@oh-my-pi/pi-ai/auth-storage";
+import times from "../times.json";
 import { modelsOf, renew, storageOf, usageOf } from "./account";
 import { model } from "./model";
 import { hide, InUse, logClean, secretsOf, short } from "./secrets";
@@ -12,10 +13,10 @@ import { hide, InUse, logClean, secretsOf, short } from "./secrets";
 const no = (status: number, error: string) => Response.json({ error }, { status });
 
 /** Listens on this machine, for the service only, and says where on its output. `upstream` is for tests. */
-export function servePerson(upstream?: typeof fetch): void {
+export function servePlace(upstream?: typeof fetch): void {
 	const inUse = new InUse();
 	logClean(inUse);
-	const expected = new Bun.CryptoHasher("sha256").update(process.env.VERA_PERSON_SECRET!).digest();
+	const expected = new Bun.CryptoHasher("sha256").update(process.env.VERA_PLACE_SECRET!).digest();
 
 	async function handle(request: Request): Promise<Response> {
 		const bearer = request.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
@@ -23,18 +24,16 @@ export function servePerson(upstream?: typeof fetch): void {
 		const url = new URL(request.url);
 		const first = url.pathname.split("/")[1];
 		if (first === "model") return modelCall(request, url);
-		const { provider, credential, account } = (await request.json()) as {
-			provider: string;
-			credential: AuthCredential;
-			account: string;
-		};
+		const { provider, credential } = (await request.json()) as { provider: string; credential: AuthCredential };
+		const account = request.headers.get("x-vera-account")!;
 		let release = () => {};
 		let secrets: string[] = [];
 		try {
 			secrets = secretsOf(credential);
 			release = inUse.add(secrets);
 			if (first === "renew") {
-				const renewed = await renew(provider, credential, AbortSignal.timeout(30_000));
+				// Not the caller's signal: a renewal the provider may have heard of runs to its end.
+				const renewed = await renew(provider, credential, AbortSignal.timeout(times.providerMs));
 				return Response.json(renewed, { status: "ended" in renewed ? 410 : 200 });
 			}
 			const storage = await storageOf(provider, credential, upstream, {});

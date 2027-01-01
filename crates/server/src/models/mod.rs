@@ -26,7 +26,7 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    sync::{RwLock, Semaphore, broadcast, watch},
+    sync::{RwLock, broadcast, watch},
     time::{self, Instant},
 };
 use vera_database::{Connected, Cut, Database, ProviderAccount, SecretId, TokenId};
@@ -36,9 +36,6 @@ use webauthn_rs::prelude::Url;
 
 /// A model request carries a whole conversation, with its pictures.
 const LARGEST_REQUEST: usize = 32 * 1024 * 1024;
-/// Held while a renewal is under way: longer than the account service waits for the provider, so that no other server
-/// spends the same renewal token.
-const RENEWAL_LEASE: Duration = Duration::from_secs(60);
 /// How long a request waits for the renewal another one is making.
 const WAIT_FOR_RENEWAL: Duration = Duration::from_secs(45);
 /// How often the file of the switched off providers is read.
@@ -49,8 +46,6 @@ const REQUESTS: Rate = Rate {
     a_second: 2.0,
 };
 const AT_ONCE: usize = 16;
-/// The bytes of model requests held at once, in MiB, over every account.
-const HELD_REQUESTS: usize = 512;
 /// How long a runner has to send its request.
 const SENDS_WITHIN: Duration = Duration::from_secs(60);
 
@@ -94,8 +89,8 @@ pub struct Models {
     used: Mutex<HashMap<SecretId, Used>>,
     /// One renewal of an account at a time in this process, so that the others wait without a connection each.
     renewing: Mutex<HashMap<SecretId, Arc<tokio::sync::Mutex<()>>>>,
-    /// The room for the requests being read and sent on, a share for each MiB.
-    room: Arc<Semaphore>,
+    /// The bytes of the requests being read and sent on.
+    room: Arc<route::Room>,
     /// Held shared by what has to end before the server does: a renewed credential that is not written is lost.
     under_way: Arc<RwLock<()>>,
 }
@@ -152,14 +147,14 @@ impl Models {
             stops,
             used: Mutex::default(),
             renewing: Mutex::default(),
-            room: Arc::new(Semaphore::new(HELD_REQUESTS)),
+            room: Arc::default(),
             under_way: Arc::default(),
         })))
     }
 
     /// Waits a little for the renewals under way, as the server stops.
     pub async fn settle(&self) {
-        let _ = time::timeout(RENEWAL_LEASE, self.under_way.write()).await;
+        let _ = time::timeout(self.service.renewal_lease(), self.under_way.write()).await;
     }
 
     fn off(&self, id: &str) -> bool {
@@ -223,7 +218,7 @@ impl Models {
                 continue;
             }
             if db
-                .claim_renewal(actor, account.id, seen, RENEWAL_LEASE)
+                .claim_renewal(actor, account.id, seen, self.service.renewal_lease())
                 .await?
             {
                 // In a task of its own: a request that is given up must not drop a renewal whose old token is spent.
@@ -284,7 +279,7 @@ impl Models {
         };
         match self
             .service
-            .renew(actor, &account.provider, old.expose())
+            .renew(actor, account.id, &account.provider, old.expose())
             .await
         {
             Ok(Renewal::Renewed { credential, facts }) => {
@@ -337,7 +332,12 @@ impl Models {
             }
             // With the database away this fails too, and no other server can claim the renewal either.
             let held = db
-                .hold_renewal(actor, account.id, account.version, RENEWAL_LEASE)
+                .hold_renewal(
+                    actor,
+                    account.id,
+                    account.version,
+                    self.service.renewal_lease(),
+                )
                 .await;
             if let Err(error) = held {
                 tracing::warn!("a renewal is not held: {error}");

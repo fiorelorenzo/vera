@@ -3,7 +3,7 @@
 //! switched off, the answer under way ends at once, without the words that close a whole one.
 
 use super::{LARGEST_REQUEST, Models, Running, SENDS_WITHIN, Stop, Unusable};
-use crate::App;
+use crate::{App, limit::lock};
 use axum::{
     Json,
     body::{Body, Bytes},
@@ -13,9 +13,13 @@ use axum::{
 };
 use futures_util::{StreamExt, stream, stream::BoxStream};
 use serde_json::json;
-use std::{sync::Arc, time::Duration};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 use tokio::{
-    sync::{OwnedSemaphorePermit, Semaphore, broadcast, mpsc},
+    sync::{broadcast, mpsc},
     time::{self, Instant},
 };
 use vera_database::{Connected, ProviderAccount, SecretId, Thing, TokenId};
@@ -237,39 +241,93 @@ async fn ask(
     Ok(answer)
 }
 
+/// The bytes of one person's requests held at once, and of everybody's: a runner cannot have the server hold more of
+/// its own, nor all there is.
+const HELD_OF_ONE_PERSON: usize = 64 << 20;
+const HELD: usize = 512 << 20;
+
+/// The bytes of requests held now: over all, and of each person who has some.
+#[derive(Default)]
+pub struct Room(Mutex<(usize, HashMap<AccountId, usize>)>);
+
+/// What one request holds of the room, until it is let go.
+struct Share {
+    room: Arc<Room>,
+    person: AccountId,
+    bytes: usize,
+}
+
+impl Share {
+    fn new(room: Arc<Room>, person: AccountId) -> Self {
+        Self {
+            room,
+            person,
+            bytes: 0,
+        }
+    }
+
+    /// Room for `more` bytes that are here: never for ones that are only announced, and never by waiting.
+    fn take(&mut self, more: usize) -> Result<(), Unread> {
+        let mut held = lock(&self.room.0);
+        let (all, of) = &mut *held;
+        let theirs = of.get(&self.person).copied().unwrap_or_default();
+        if theirs + more > HELD_OF_ONE_PERSON {
+            return Err(Unread::TooMuch);
+        }
+        if *all + more > HELD {
+            return Err(Unread::NoRoom);
+        }
+        *all += more;
+        of.insert(self.person, theirs + more);
+        self.bytes += more;
+        Ok(())
+    }
+}
+
+impl Drop for Share {
+    fn drop(&mut self) {
+        let mut held = lock(&self.room.0);
+        let (all, of) = &mut *held;
+        *all -= self.bytes;
+        if let Some(theirs) = of.get_mut(&self.person) {
+            *theirs -= self.bytes;
+            if *theirs == 0 {
+                of.remove(&self.person);
+            }
+        }
+    }
+}
+
 /// Why a runner's request was not read.
 enum Unread {
     /// Too large, or cut off on its way.
     Broken,
     TooSlow,
-    /// The server holds as many requests as it may, and none made room in time.
+    /// The person has as much held as one may.
+    TooMuch,
+    /// The server holds as much as it may.
     NoRoom,
 }
 
-/// The whole body, sent within `within`, and a share of `room` as large as it is: kept until the body is let go, so
-/// that requests sent together, or a byte at a time, never fill the server's memory.
-async fn read(
-    body: Body,
-    length: Option<u64>,
-    room: Arc<Semaphore>,
-    within: Duration,
-) -> Result<(Bytes, OwnedSemaphorePermit), Unread> {
-    const SHARE: usize = 1 << 20;
-    let largest = LARGEST_REQUEST as u64;
-    // Its length, where it says it; the most it may be, where it does not.
-    let size = length.unwrap_or(largest).min(largest) as usize;
-    let shares = u32::try_from(size.div_ceil(SHARE).max(1)).unwrap_or(u32::MAX);
-    let until = Instant::now() + within;
-    let held = time::timeout_at(until, room.acquire_many_owned(shares))
+/// The whole body, sent within `within`, and its share of the room, which grows as the bytes come: kept until the body
+/// is let go.
+async fn read(body: Body, mut share: Share, within: Duration) -> Result<(Bytes, Share), Unread> {
+    let mut pieces = body.into_data_stream();
+    let whole = async move {
+        let mut read = Vec::new();
+        while let Some(piece) = pieces.next().await {
+            let piece = piece.map_err(|_| Unread::Broken)?;
+            if read.len() + piece.len() > LARGEST_REQUEST {
+                return Err(Unread::Broken);
+            }
+            share.take(piece.len())?;
+            read.extend_from_slice(&piece);
+        }
+        Ok((Bytes::from(read), share))
+    };
+    time::timeout(within, whole)
         .await
-        .ok()
-        .and_then(Result::ok)
-        .ok_or(Unread::NoRoom)?;
-    match time::timeout_at(until, axum::body::to_bytes(body, LARGEST_REQUEST)).await {
-        Ok(Ok(bytes)) => Ok((bytes, held)),
-        Ok(Err(_)) => Err(Unread::Broken),
-        Err(_) => Err(Unread::TooSlow),
-    }
+        .unwrap_or(Err(Unread::TooSlow))
 }
 
 /// The answer as it comes, carried by a task of its own: a cut is heard, and the account's place is free, also while
@@ -368,13 +426,11 @@ pub async fn model(
         provider: provider.into(),
         way: account.way.clone(),
     };
-    let length = headers
-        .get(header::CONTENT_LENGTH)
-        .and_then(|value| value.to_str().ok()?.parse().ok());
+    let share = Share::new(models.room.clone(), grant.account);
     let read = tokio::select! {
         biased;
         () = cutter.cut() => return not_valid(),
-        read = read(body, length, models.room.clone(), SENDS_WITHIN) => read,
+        read = read(body, share, SENDS_WITHIN) => read,
     };
     let (body, held) = match read {
         Ok(read) => read,
@@ -391,6 +447,15 @@ pub async fn model(
                 "invalid_request_error",
                 "the request took too long to arrive",
             );
+        }
+        Err(Unread::TooMuch) => {
+            let mut answer = refuse(
+                StatusCode::TOO_MANY_REQUESTS,
+                "rate_limit_error",
+                "too much is being sent at once",
+            );
+            answer.headers_mut().insert(header::RETRY_AFTER, 5.into());
+            return answer;
         }
         Err(Unread::NoRoom) => return fault("too many requests are being read at once"),
     };
@@ -440,22 +505,43 @@ mod tests {
         Body::from_stream(first.chain(stream::pending()))
     }
 
-    #[tokio::test]
-    async fn a_request_that_does_not_arrive_is_let_go_and_only_so_many_are_held_at_once() {
-        let room = Arc::new(Semaphore::new(40));
-        let soon = Duration::from_millis(100);
-        let slow = read(stalled(), Some(10), room.clone(), soon).await;
-        assert!(matches!(slow, Err(Unread::TooSlow)));
-        assert_eq!(room.available_permits(), 40, "its share is free again");
+    fn held(room: &Room) -> (usize, usize) {
+        let held = lock(&room.0);
+        (held.0, held.1.len())
+    }
 
-        // One that says no length may be the largest there is, and takes that much room.
-        let (_, held) = read(Body::from("{}"), None, room.clone(), soon)
-            .await
-            .unwrap_or_else(|_| panic!("not read"));
-        assert_eq!(room.available_permits(), 8);
-        let second = read(Body::from("{}"), None, room.clone(), soon).await;
-        assert!(matches!(second, Err(Unread::NoRoom)));
-        drop(held);
-        assert!(read(Body::from("{}"), None, room, soon).await.is_ok());
+    #[tokio::test]
+    async fn room_is_taken_as_bytes_come_and_one_person_never_takes_it_all() {
+        let room = Arc::<Room>::default();
+        let (sara, luca) = (AccountId::new(), AccountId::new());
+        let soon = Duration::from_millis(100);
+        let slow = read(stalled(), Share::new(room.clone(), sara), soon).await;
+        assert!(matches!(slow, Err(Unread::TooSlow)));
+        assert_eq!(held(&room), (0, 0), "its share is free again");
+
+        let mut of_sara = Share::new(room.clone(), sara);
+        assert!(of_sara.take(HELD_OF_ONE_PERSON - 1).is_ok());
+        let mut more = Share::new(room.clone(), sara);
+        assert!(matches!(more.take(2), Err(Unread::TooMuch)));
+        let whole = read(Body::from("{}"), Share::new(room.clone(), luca), soon).await;
+        assert!(whole.is_ok(), "somebody else's is still read");
+        drop(whole);
+        drop((of_sara, more));
+        assert_eq!(held(&room), (0, 0));
+
+        // Enough people together fill it, and then nobody's is taken until one is let go.
+        let mut full: Vec<_> = (0..HELD / HELD_OF_ONE_PERSON)
+            .map(|_| {
+                let mut share = Share::new(room.clone(), AccountId::new());
+                assert!(share.take(HELD_OF_ONE_PERSON).is_ok());
+                share
+            })
+            .collect();
+        assert!(matches!(
+            Share::new(room.clone(), luca).take(1),
+            Err(Unread::NoRoom)
+        ));
+        full.pop();
+        assert!(Share::new(room, luca).take(1).is_ok());
     }
 }

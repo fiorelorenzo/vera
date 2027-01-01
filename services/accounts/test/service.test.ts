@@ -7,12 +7,12 @@ import type { SignInState } from "../src/signins";
 import { reply } from "./person";
 
 const root = `${import.meta.dir}/../../..`;
-let child: Bun.Subprocess<"pipe", "pipe", "inherit">;
 let world: { service: string; standIn: string; secret: string; home: string };
 
-beforeAll(async () => {
-	child = Bun.spawn([process.execPath, `${import.meta.dir}/world.ts`], {
-		env: { PATH: process.env.PATH! },
+/** The service and its stand-ins, in a process of their own. */
+async function startWorld(env: Record<string, string> = {}) {
+	const child = Bun.spawn([process.execPath, `${import.meta.dir}/world.ts`], {
+		env: { PATH: process.env.PATH!, ...env },
 		stdin: "pipe",
 		stdout: "pipe",
 	});
@@ -24,18 +24,29 @@ beforeAll(async () => {
 		line += new TextDecoder().decode(value);
 	}
 	reader.releaseLock();
-	world = JSON.parse(line.split("\n")[0]!);
-});
+	const said = JSON.parse(line.split("\n")[0]!) as typeof world;
+	const end = async () => {
+		child.stdin.end();
+		await child.exited;
+	};
+	return { ...said, end };
+}
 
-afterAll(async () => {
-	child.stdin.end();
-	await child.exited;
+let end: () => Promise<void>;
+beforeAll(async () => {
+	({ end, ...world } = await startWorld());
 });
+afterAll(() => end());
 
 const service = (path: string, init: RequestInit = {}) =>
 	fetch(`${world.service}${path}`, { ...init, headers: { authorization: `Bearer ${world.secret}`, ...init.headers } });
-const post = (path: string, body: unknown, person = "sara") =>
-	service(path, { method: "POST", headers: { "x-vera-person": person }, body: JSON.stringify(body) });
+/** What the server asks of one account: whose it is and which it is go with it. */
+const post = (path: string, body: unknown, account = "sara-account") =>
+	service(path, {
+		method: "POST",
+		headers: { "x-vera-person": "sara", "x-vera-account": account },
+		body: JSON.stringify(body),
+	});
 
 type Control = {
 	back?: string;
@@ -211,9 +222,9 @@ const ask = (credential: object, body: object) => {
 
 test("a provider that quotes the token back does not hand it to the caller", async () => {
 	const done = (await connect("anthropic", "sara")).done!;
-	const [model] = (await (
-		await post("/models", { account: "a", provider: "anthropic", credential: done.credential })
-	).json()) as { id: string }[];
+	const [model] = (await (await post("/models", { provider: "anthropic", credential: done.credential })).json()) as {
+		id: string;
+	}[];
 	const request = {
 		model: model!.id,
 		max_tokens: 10,
@@ -241,8 +252,13 @@ test("nothing of a person, token or words, is written to disk", async () => {
 	expect(holding).toEqual([]);
 });
 
-/** One call in the form every provider's is translated from, as the server passes it on for a person. */
-const chat = (person: string, done: { provider: string; credential: object }, model: string) => {
+/** One call in the form every provider's is translated from, as the server passes it on for an account. */
+const chat = (
+	person: string,
+	done: { provider: string; credential: object },
+	model: string,
+	account = `${person}-${done.provider}`,
+) => {
 	const sealed = new TextEncoder().encode(JSON.stringify(done.credential));
 	const body = {
 		model,
@@ -260,7 +276,7 @@ const chat = (person: string, done: { provider: string; credential: object }, mo
 			"x-vera-method": "POST",
 			"x-vera-person": person,
 			"x-vera-provider": done.provider,
-			"x-vera-account": `${person}-${done.provider}`,
+			"x-vera-account": account,
 			"x-vera-credential-bytes": `${sealed.length}`,
 		},
 		body: new Blob([sealed, JSON.stringify(body)]),
@@ -282,9 +298,9 @@ test("two people with the same key and the same words share nothing, through any
 				const answers = way === "kiro" ? ["2"] : [];
 				const people: [string, NonNullable<SignInState["done"]>][] = [];
 				for (const name of ["sara", "luca"]) people.push([name, (await connect(way, name, answers)).done!]);
-				const models = (await (
-					await post("/models", { account: `sara-${provider.provider}`, ...people[0]![1] })
-				).json()) as { id: string }[];
+				const models = (await (await post("/models", people[0]![1], `sara-${provider.provider}`)).json()) as {
+					id: string;
+				}[];
 				if (!models.length) continue;
 				// Sara, then Luca with the same key and words, then Sara again.
 				for (const [name, done] of [people[0]!, people[1]!, people[0]!]) {
@@ -296,6 +312,14 @@ test("two people with the same key and the same words share nothing, through any
 			}
 		}),
 	);
+	// Two accounts of one person, a work one and a home one, share no more than two people do.
+	const [work, home] = [(await connect("deepseek", "sara")).done!, (await connect("deepseek", "luca")).done!];
+	const [first] = (await (await post("/models", work, "work")).json()) as { id: string }[];
+	for (const [account, done] of [
+		["work", work],
+		["home", home],
+	] as const)
+		await (await chat("sara", done, first!.id, account)).text();
 	const { calls } = await standIn();
 	for (const call of calls) {
 		const other = call.account === "sara" ? "luca" : "sara";
@@ -306,3 +330,33 @@ test("two people with the same key and the same words share nothing, through any
 	expect(new Set(reached)).toContain("cursor");
 	expect(new Set(reached).size).toBeGreaterThan(60);
 }, 240_000);
+
+test("a renewal whose caller leaves runs to its end, and keeps its place while it does", async () => {
+	// One process at a time: another account's request wants the only place.
+	const few = await startWorld({ VERA_TEST_PLACES: "1" });
+	const control = async (said: object = {}) =>
+		(await (await fetch(`${few.standIn}/__control`, { method: "POST", body: JSON.stringify(said) })).json()) as {
+			renewals: string[];
+			renewalsLost: number;
+		};
+	const ask = (path: string, account: string, body: object, signal?: AbortSignal) =>
+		fetch(`${few.service}${path}`, {
+			method: "POST",
+			headers: { authorization: `Bearer ${few.secret}`, "x-vera-person": account, "x-vera-account": account },
+			body: JSON.stringify(body),
+			...(signal && { signal }),
+		});
+	const credential = { type: "oauth", access: "a.b.c", refresh: "rt.sara.1", expires: Date.now() + 60_000 };
+	await control({ settings: { slowRefreshMs: 1_500 } });
+	const gone = new AbortController();
+	const left = ask("/renew", "sara", { provider: "anthropic", credential }, gone.signal).catch(() => "left");
+	while (!(await control()).renewals.length) await Bun.sleep(20);
+	gone.abort();
+	expect(await left).toBe("left");
+	await ask("/usage", "luca", { provider: "deepseek", credential: { type: "api_key", key: "key-luca" } });
+	// Past the time the provider takes, so that it has answered whoever is still there.
+	await Bun.sleep(2_000);
+	const { renewals, renewalsLost } = await control();
+	expect([renewals, renewalsLost]).toEqual([["sara"], 0]);
+	await few.end();
+}, 60_000);

@@ -8,10 +8,10 @@
 import { ownHome } from "../src/home";
 
 if (!process.env.VERA_TEST_WORLD) {
-	await ownHome(import.meta.path, { VERA_TEST_WORLD: "1" });
+	await ownHome(import.meta.path, { VERA_TEST_WORLD: "1", VERA_TEST_PLACES: process.env.VERA_TEST_PLACES ?? "" });
 } else {
 	const { world } = await import("./start");
-	const { service, standIn, secret } = await world();
+	const { service, standIn, secret } = await world(Number(process.env.VERA_TEST_PLACES) || undefined);
 	process.stdout.write(
 		`${JSON.stringify({ service: `http://127.0.0.1:${service.port}`, standIn: standIn.url, secret, home: process.env.HOME })}\n`,
 	);

@@ -31,6 +31,7 @@ test("only public addresses are public", () => {
 		"172.31.255.1",
 		"192.168.1.1",
 		"169.254.169.254",
+		"168.63.129.16",
 		"100.100.100.100",
 		"0.0.0.0",
 		"224.0.0.1",
@@ -126,9 +127,11 @@ test("Cursor's HTTP/2, which opens its own connection, goes through the door too
 	const { port } = provider.address() as net.AddressInfo;
 	// Stands where the door stands, and takes Cursor's name to the server above.
 	const asked: string[] = [];
+	let head = "";
 	const proxy = net.createServer((client) => {
-		client.once("data", (head) => {
-			asked.push(head.toString().split("\r\n")[0]!);
+		client.once("data", (data) => {
+			head = data.toString();
+			asked.push(head.split("\r\n")[0]!);
 			const there = net.connect(port, "127.0.0.1", () => {
 				client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
 				client.pipe(there).pipe(client);
@@ -140,7 +143,7 @@ test("Cursor's HTTP/2, which opens its own connection, goes through the door too
 	await ready.promise;
 	const child = Bun.spawn([process.execPath, `${import.meta.dir}/cursor-h2.ts`], {
 		env: {
-			DOOR: `http://127.0.0.1:${(proxy.address() as net.AddressInfo).port}`,
+			DOOR: `http://vera:secret@127.0.0.1:${(proxy.address() as net.AddressInfo).port}`,
 			NODE_EXTRA_CA_CERTS: `${folder}/cert`,
 			PATH: process.env.PATH!,
 		},
@@ -149,7 +152,26 @@ test("Cursor's HTTP/2, which opens its own connection, goes through the door too
 	});
 	expect(await new Response(child.stdout).text()).toBe("answered over h2");
 	expect(asked).toEqual(["CONNECT api2.cursor.sh:443 HTTP/1.1"]);
+	// The door's secret goes with it.
+	expect(head).toContain(`Proxy-Authorization: Basic ${btoa("vera:secret")}`);
 	proxy.close();
 	provider.close();
 	rmSync(folder, { recursive: true });
 }, 60_000);
+
+test("the door opens to who has its secret only", async () => {
+	const provider = await listener(OK);
+	const door = await openDoor({ allow: [provider.at] });
+	const { port } = new URL(door.url);
+	const through = (proxy: string) =>
+		fetch(`http://${provider.at}/`, { proxy, signal: AbortSignal.timeout(5_000) } as RequestInit).then(
+			(response) => response.status,
+			() => "failed",
+		);
+	expect(await through(`http://127.0.0.1:${port}`)).toBe(407);
+	expect(await through(`http://vera:guessed@127.0.0.1:${port}`)).toBe(407);
+	expect(provider.reached).toEqual([]);
+	expect(await through(door.url)).toBe(200);
+	door.close();
+	provider.server.close();
+});
