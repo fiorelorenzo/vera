@@ -303,7 +303,7 @@ export default function vera(omp: Host) {
 				outside: [...understood.outside],
 				away: unasked ? away : [],
 			});
-			if (!allowed) return { block: true, reason: "This call was not allowed." };
+			if (!allowed) return { block: true, reason: "This call requires approval and was not allowed." };
 		}
 		if (event.toolName === "write" || event.toolName === "edit") written.set(call, understood);
 		// What the agent writes to a helper is a message too, where "@" would open a file past the check above.

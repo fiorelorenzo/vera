@@ -193,11 +193,17 @@ impl Engine {
             Mode::Ask => {
                 let tool = facts.tool.as_str();
                 // What a helper may do where nobody answers it: what the job may do without asking.
-                let free = LOOKING.contains(&tool)
-                    || job.approval == Approval::Never
-                    || (job.approval == Approval::Commands && EDITING.contains(&tool));
+                let path = facts.input["path"].as_str().unwrap_or_default();
+                // What omp asks about by the address alone: another machine, and stopping what runs.
+                let reaching = path.starts_with("ssh://")
+                    || (EDITING.contains(&tool) && path.starts_with("proc://"));
+                let free = job.approval == Approval::Never
+                    || (!reaching
+                        && (LOOKING.contains(&tool)
+                            || (job.approval == Approval::Commands && EDITING.contains(&tool))));
                 match (facts.helper, facts.away.is_empty()) {
-                    (true, _) if !free => Ruling::Deny,
+                    // Also what the person's own rules ask about.
+                    (true, _) if !free || facts.ruled => Ruling::Deny,
                     (true, false) => Ruling::Deny,
                     (false, false) => Ruling::Outside,
                     (_, true) => Ruling::Go {
