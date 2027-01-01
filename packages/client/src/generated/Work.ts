@@ -5,6 +5,7 @@ import type { Closed } from "./Closed";
 import type { Ending } from "./Ending";
 import type { HelperState } from "./HelperState";
 import type { MessageId } from "./MessageId";
+import type { Notice } from "./Notice";
 import type { Paid } from "./Paid";
 import type { RequestId } from "./RequestId";
 import type { StepResult } from "./StepResult";
@@ -37,4 +38,4 @@ result: StepResult | null, } | { "did": "helper", helper: string, kind: string, 
 /**
  * Nothing while it waits for the person.
  */
-closed: Closed | null, } | { "did": "stop", by: AccountId, } | { "did": "turn", ending: Ending, error: string | null, model: string | null, usage: Usage, paid: Paid | null, } | { "did": "notice", error: boolean, text: string, } | { "did": "runs_later", files: Array<string>, } | { "did": "unknown" });
+closed: Closed | null, } | { "did": "stop", by: AccountId, } | { "did": "turn", ending: Ending, error: string | null, model: string | null, usage: Usage, paid: Paid | null, } | { "did": "notice", notice: Notice, } | { "did": "runs_later", files: Array<string>, } | { "did": "unknown" });

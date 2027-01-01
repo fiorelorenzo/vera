@@ -6,13 +6,14 @@ import type { Ending } from "./Ending";
 import type { HelperState } from "./HelperState";
 import type { How } from "./How";
 import type { MessageId } from "./MessageId";
+import type { Notice } from "./Notice";
 import type { Paid } from "./Paid";
 import type { RequestId } from "./RequestId";
 import type { Running } from "./Running";
 import type { Usage } from "./Usage";
 import type { Where } from "./Where";
 
-export type What = { "what": "said", message: MessageId, author: Author, text: string, } | { "what": "began", message: MessageId, author: Author, } | { "what": "ended", message: MessageId, text: string, how: Ending, } | { "what": "pending", message: MessageId, later: boolean, } | { "what": "aside", message: MessageId, } | { "what": "heard", message: MessageId, } | { "what": "removed", message: MessageId, } | { "what": "unread", message: MessageId, } | { "what": "step", step: string, tool: string, 
+export type What = { "what": "said", message: MessageId, author: Author, text: string, } | { "what": "began", message: MessageId, author: Author, } | { "what": "ended", message: MessageId, text: string, how: Ending, } | { "what": "pending", message: MessageId, later: boolean, } | { "what": "aside", message: MessageId, } | { "what": "heard", message: MessageId, } | { "what": "removed", message: MessageId, } | { "what": "held", message: MessageId, } | { "what": "unread", message: MessageId, } | { "what": "step", step: string, tool: string, 
 /**
  * What the agent says it is doing.
  */
@@ -28,4 +29,4 @@ by: Where | null, } | { "what": "behind", running: Array<Running>, } | { "what":
 /**
  * As `provider/model`.
  */
-model: string | null, usage: Usage, paid: Paid | null, } | { "what": "notice", error: boolean, text: string, } | { "what": "runs_later", files: Array<string>, } | { "what": "unknown" };
+model: string | null, usage: Usage, paid: Paid | null, } | { "what": "notice", notice: Notice, } | { "what": "runs_later", files: Array<string>, } | { "what": "unknown" };

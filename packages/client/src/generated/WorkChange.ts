@@ -5,4 +5,4 @@ import type { WorkState } from "./WorkState";
 /**
  * How what an agent does in a conversation changed. Applied in order to what the page holds.
  */
-export type WorkChange = { "change": "from", from: number, work: Array<Work>, } | { "change": "set", at: number, work: Work, } | { "change": "state", state: WorkState, };
+export type WorkChange = { "change": "from", from: number, work: Array<Work>, } | { "change": "set", at: number, work: Work, } | { "change": "earlier", work: Array<Work>, } | { "change": "state", state: WorkState, };

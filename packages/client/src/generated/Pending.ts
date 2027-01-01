@@ -8,4 +8,8 @@ export type Pending = { message: MessageId,
 /**
  * It waits for the work in hand to be done.
  */
-later: boolean, };
+later: boolean, 
+/**
+ * The work it waited for was stopped, or could not go on: it leaves only when its author sends it.
+ */
+held: boolean, };
