@@ -535,8 +535,10 @@ async fn a_computer_that_loses_work_stops_it_and_one_at_rest_says_nothing() {
     let s = story(&t.db).await;
     let runner = computer(&t, &s).await;
     let mut resting = Working::new(&t, &s, runner).await;
-    let n = resting.turn(&t, &s, Ending::Done).await;
-    t.db.mark_seen(s.luca, resting.id, n).await.unwrap();
+    let done = Some(Unseen {
+        n: resting.turn(&t, &s, Ending::Done).await,
+        ending: Ending::Done,
+    });
     let mut working = Working::new(&t, &s, runner).await;
     working
         .report(
@@ -552,7 +554,8 @@ async fn a_computer_that_loses_work_stops_it_and_one_at_rest_says_nothing() {
         .await;
     let removed = t.db.remove_computer(s.luca, runner.computer).await;
     assert!(removed.unwrap());
-    assert_eq!(summary(&t.db, s.luca, resting.id).await.unseen, None);
+    // What was at rest ended as it had: nothing says that it was stopped.
+    assert_eq!(summary(&t.db, s.luca, resting.id).await.unseen, done);
     let stopped = summary(&t.db, s.luca, working.id).await.unseen.unwrap();
     assert_eq!(stopped.ending, Ending::Stopped);
     t.end().await;
