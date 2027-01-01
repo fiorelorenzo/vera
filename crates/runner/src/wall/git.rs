@@ -94,7 +94,7 @@ pub(super) async fn identity() -> Vec<(&'static str, String)> {
 }
 
 /// Whether `folder` is the root of a repository. The empty one the runner puts there is none.
-pub(super) fn is_repository(folder: &Path) -> bool {
+pub(crate) fn is_repository(folder: &Path) -> bool {
     let git = folder.join(".git");
     // The `HEAD` first, as `is_placeholder` asks.
     git.symlink_metadata()

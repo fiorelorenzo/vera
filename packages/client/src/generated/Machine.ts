@@ -35,6 +35,7 @@ folders: Array<SharedFolder>,
  */
 update_failed: string | null, 
 /**
- * Why the computer cannot run agents yet: its omp could not be brought, and it goes on trying.
+ * Why the computer cannot run agents yet, as a file or a folder that is not there, or its omp that could not be
+ * brought: it waits, and goes on trying.
  */
 engine_missing: string | null, };

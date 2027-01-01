@@ -564,6 +564,64 @@ async fn a_folder_taken_back_is_gone_while_the_work_that_used_it_goes_on_elsewhe
     assert!(!old.join("late.txt").exists() && !old.join("where.txt").exists());
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_or_a_disk_that_is_not_there_is_waited_for_and_said() {
+    let Some(omp) = omp() else { return };
+    let t = Fresh::new().await;
+    let server = Server::start(&t);
+    let (luca, token, _) = with_agent(&t, "Luca").await;
+    let studio = Laptop::new(&omp);
+    let models = studio.home.0.join("models.yml");
+    std::fs::write(&models, "{}").unwrap();
+    joined(
+        &server,
+        &token,
+        &studio,
+        &["--models", models.to_str().unwrap(), "--model", "a/b"],
+    )
+    .await;
+    let disk = studio.home.0.join("disco");
+    let project = disk.join("Progetto");
+    std::fs::create_dir_all(&project).unwrap();
+    let (exit, said) = studio.run(&["folders", "work", project.to_str().unwrap()]);
+    assert_eq!(exit, 0, "{said}");
+    std::fs::remove_file(&models).unwrap();
+    let unplugged = studio.home.0.join("staccato");
+    std::fs::rename(&disk, &unplugged).unwrap();
+
+    let mut work = Running::start(studio.command(&["work"]));
+    let computer = async || t.db.computers(luca).await.unwrap().remove(0);
+    let end = Instant::now() + Duration::from_secs(60);
+    for (named, mended) in [("Progetto", &unplugged), ("models.yml", &models)] {
+        loop {
+            let now = computer().await;
+            assert!(work.running(), "it left: {}", work.said());
+            assert!(Instant::now() < end, "never said {named}: {}", work.said());
+            let lacks = now.machine.and_then(|machine| machine.engine_missing);
+            if !now.on && lacks.is_some_and(|why| why.contains(named)) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        // Not made where the disk is to come back.
+        assert_eq!(disk.exists(), mended == &models);
+        if mended == &models {
+            std::fs::write(&models, "{}").unwrap();
+        } else {
+            std::fs::rename(&unplugged, &disk).unwrap();
+        }
+    }
+    loop {
+        let now = computer().await;
+        if now.on && now.machine.is_some_and(|m| m.engine_missing.is_none()) {
+            break;
+        }
+        assert!(work.running(), "it left: {}", work.said());
+        assert!(Instant::now() < end, "never on: {}", work.said());
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
 /// Answers every request with this status and body.
 async fn stand_in(status: &'static str, body: &'static str) -> String {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

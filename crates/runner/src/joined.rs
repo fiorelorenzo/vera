@@ -13,7 +13,7 @@ use tokio::{
     task::JoinSet,
     time::{self, MissedTickBehavior},
 };
-use vera_protocol::{Machine, Missing, SharedFolder, Update};
+use vera_protocol::{Machine, Missing, NotShared, SharedFolder, Update};
 use vera_runner::{
     Approval, Config, Engine, Job, Walls,
     computer::{
@@ -33,6 +33,8 @@ const LOOK_EVERY: Duration = Duration::from_secs(5);
 const DESCRIBE_EVERY: Duration = Duration::from_secs(60);
 /// A server of another protocol is asked again after this, when it offers no runner to move to.
 const OUTDATED_AGAIN: Duration = Duration::from_secs(10 * 60);
+/// A release the server let in and that stayed up this long starts: what ends it later is not held against it.
+const SETTLED_AFTER: Duration = Duration::from_secs(3 * 60);
 /// The waits between two tries for an omp that cannot be had, from the first to the longest.
 const OMP_AGAIN: Duration = Duration::from_secs(10);
 const OMP_LONGEST: Duration = Duration::from_secs(60 * 60);
@@ -130,23 +132,19 @@ fn walls(reads: &[PathBuf]) -> anyhow::Result<Walls> {
     })
 }
 
-/// The folders of the record that the jobs can still be given to read.
-fn usable(record: &Record, data: &Data) -> anyhow::Result<Vec<PathBuf>> {
+/// What of the read folders the jobs are not given. Looking into them is a long walk: once, as the runner starts.
+fn held(record: &Record, data: &Data) -> anyhow::Result<Vec<(PathBuf, NotShared)>> {
     let home = computer::home().context("there is no home folder")?;
-    let usable = record.reads.iter().filter(|folder| {
-        computer::given_read(folder, &record.work, &home, data).is_ok_and(|real| real == **folder)
-    });
-    Ok(usable.cloned().collect())
+    Ok(computer::withheld(record, &home, data))
 }
 
-/// The folders of the record, with those marked that the jobs do not get.
-fn folders_of(record: &Record, usable: &[PathBuf]) -> Vec<SharedFolder> {
-    let mut folders = computer::shared(record);
-    // The first is the work folder.
-    for (folder, path) in folders.iter_mut().skip(1).zip(&record.reads) {
-        folder.missing |= !usable.contains(path);
-    }
-    folders
+/// The folders the jobs may read.
+fn usable(record: &Record, held: &[(PathBuf, NotShared)]) -> Vec<PathBuf> {
+    let usable = record
+        .reads
+        .iter()
+        .filter(|folder| computer::there(folder) && !held.iter().any(|(one, _)| one == *folder));
+    usable.cloned().collect()
 }
 
 /// What the wall of this computer lacks, found by making one.
@@ -428,8 +426,11 @@ pub async fn status(at: Place, say: Language) -> anyhow::Result<Exit> {
         say.reachable(reachable),
     );
     println!("{status}");
-    for folder in folders_of(&record, &usable(&record, &data)?) {
-        println!("{}", say.folder(&folder.path, folder.work, folder.missing));
+    for folder in computer::shared(&record, &held(&record, &data)?) {
+        println!(
+            "{}",
+            say.folder(&folder.path, folder.work, folder.missing, folder.not_shared,)
+        );
     }
     let missing: Option<Missing> = std::fs::read(data.0.join("missing.json"))
         .ok()
@@ -451,8 +452,11 @@ pub fn folders(at: Place, change: Option<Change>, say: Language) -> anyhow::Resu
     let home = computer::home().context("there is no home folder")?;
     match change {
         None => {
-            for folder in folders_of(&record, &usable(&record, &data)?) {
-                println!("{}", say.folder(&folder.path, folder.work, folder.missing));
+            for folder in computer::shared(&record, &held(&record, &data)?) {
+                println!(
+                    "{}",
+                    say.folder(&folder.path, folder.work, folder.missing, folder.not_shared,)
+                );
             }
             return Ok(Exit::Done);
         }
@@ -616,13 +620,13 @@ async fn now(
 async fn describe(
     data: Data,
     record: Record,
-    usable: Vec<PathBuf>,
+    held: Vec<(PathBuf, NotShared)>,
     machine: watch::Sender<Option<Machine>>,
     changed: Arc<Notify>,
 ) {
     let system = machine::system().await;
     loop {
-        let now = now(&data, &system, folders_of(&record, &usable), None).await;
+        let now = now(&data, &system, computer::shared(&record, &held), None).await;
         machine.send_if_modified(|said| {
             let changed = said.as_ref() != Some(&now);
             if changed {
@@ -745,47 +749,106 @@ async fn switch(
     }
 }
 
-/// The omp of the runner's own. Where it cannot be had the computer waits, longer each time, and says to the server
-/// what it lacks: it does not end to be started again and download for ever. None when it is to end.
-async fn brought(
+/// What the runner needs of this computer before it can take a job.
+struct Needed {
+    record: Record,
+    /// The omp it runs.
+    program: PathBuf,
+    /// What the models file holds, when one was named.
+    models: Option<String>,
+}
+
+/// The folder the jobs work in and the models file that `record` names. What is not there is said.
+fn at_hand(record: &Record) -> Result<Option<String>, String> {
+    if !record.work.is_dir() {
+        // The folder in the home is the runner's to make again. Another is waited for: its disk may be unplugged.
+        let own = computer::home().is_some_and(|home| record.work.parent() == Some(home.as_path()));
+        if !own || std::fs::create_dir_all(&record.work).is_err() {
+            return Err(format!(
+                "the folder the agents work in is not there: {}",
+                record.work.display()
+            ));
+        }
+    }
+    let models = record.models.as_ref().map(|path| {
+        std::fs::read_to_string(path)
+            .map_err(|error| format!("the models file {}: {error}", path.display()))
+    });
+    models.transpose()
+}
+
+/// Waits for what the jobs need, and says to the server what lacks: a file that was moved, a disk that is not plugged
+/// in or an omp that cannot be downloaded is no reason to end, to be started again for ever and held against the
+/// release. None when the runner is to end.
+async fn needed(
     data: &Data,
-    record: &Record,
     token: &str,
-    usable: &[PathBuf],
     trial: bool,
     mut asked: Asked<'_>,
-) -> anyhow::Result<Option<PathBuf>> {
+) -> anyhow::Result<Option<Needed>> {
+    // A download is asked again later each time; what is looked for here costs nothing to look at.
     let mut wait = OMP_AGAIN;
+    let mut told: Option<(String, time::Instant)> = None;
     loop {
-        let mut unsaid = |_, _| {};
-        let installed = tokio::select! {
-            installed = omp::install(data, &mut unsaid) => installed,
-            () = &mut asked => return Ok(None),
+        // Read each time: its person may choose another folder rather than bring this one back.
+        let Some(record) = data.record()? else {
+            return Ok(None);
         };
-        let error = match installed {
-            Ok(program) => return Ok(Some(program)),
-            // The trial of a new runner: the old one goes on.
-            Err(error) if trial => return Err(error.into()),
-            Err(error) => error.to_string(),
-        };
-        tracing::warn!("omp could not be had, trying again in {wait:?}: {error}");
-        let system = machine::system().await;
-        let folders = folders_of(record, usable);
-        let lacks = now(data, &system, folders, Some(error)).await;
-        match join::tell(&record.server, token, &lacks).await {
-            Ok(true) => {}
-            Ok(false) => {
-                data.forget_token()?;
-                tracing::info!("this computer was removed in Vera: its token is forgotten");
-                return Ok(None);
+        let mut pause = LOOK_EVERY;
+        let lacks = match at_hand(&record) {
+            Err(lacks) => lacks,
+            Ok(models) => {
+                let mut unsaid = |_, _| {};
+                let program = match &record.omp {
+                    Some(omp) => vera_omp::check(omp)
+                        .await
+                        .map(|()| omp.clone())
+                        .map_err(|error| format!("{}: {error}", omp.display())),
+                    None => tokio::select! {
+                        installed = omp::install(data, &mut unsaid) => installed.map_err(|error| {
+                            pause = wait;
+                            wait = (wait * 2).min(OMP_LONGEST);
+                            error.to_string()
+                        }),
+                        () = &mut asked => return Ok(None),
+                    },
+                };
+                match program {
+                    Ok(program) => {
+                        return Ok(Some(Needed {
+                            record,
+                            program,
+                            models,
+                        }));
+                    }
+                    Err(lacks) => lacks,
+                }
             }
-            Err(error) => tracing::warn!("the server was not told: {error}"),
+        };
+        // The trial of a new runner: the old one goes on.
+        anyhow::ensure!(!trial, "{lacks}");
+        if told
+            .as_ref()
+            .is_none_or(|(said, at)| *said != lacks || at.elapsed() >= DESCRIBE_EVERY)
+        {
+            tracing::warn!("waiting: {lacks}");
+            let system = machine::system().await;
+            let folders = computer::shared(&record, &[]);
+            let machine = now(data, &system, folders, Some(lacks.clone())).await;
+            match join::tell(&record.server, token, &machine).await {
+                Ok(true) => told = Some((lacks, time::Instant::now())),
+                Ok(false) => {
+                    data.forget_token()?;
+                    tracing::info!("this computer was removed in Vera: its token is forgotten");
+                    return Ok(None);
+                }
+                Err(error) => tracing::warn!("the server was not told: {error}"),
+            }
         }
         tokio::select! {
-            () = time::sleep(wait) => {}
+            () = time::sleep(pause) => {}
             () = &mut asked => return Ok(None),
         }
-        wait = (wait * 2).min(OMP_LONGEST);
     }
 }
 
@@ -810,15 +873,17 @@ pub async fn work(at: Place, trial: bool) -> anyhow::Result<Exit> {
     // Taken before anything can rename it.
     let own = std::env::current_exe()?.canonicalize()?;
     let data = at.make()?;
-    // Only the runner its service runs is watched for crashes.
-    let installed = !trial && own == data.program();
+    // Only the runner its service runs is watched for crashes: not one started by hand while that one works.
+    let another =
+        std::fs::File::open(data.0.join("lock")).is_ok_and(|lock| lock.try_lock().is_err());
+    let installed = !trial && !another && own == data.program();
     if installed && update::starting(&data)? {
         tracing::warn!("this release ends in a crash over and over: back to the one before");
         update::go_back(&data)?;
         return again(&own);
     }
-    // An error leaves the start unanswered: the next one counts it.
-    let next = run(&data, &own, trial).await?;
+    // An error leaves the start unanswered: the next one counts it, unless the release had settled.
+    let next = run(&data, &own, trial, installed).await?;
     if installed {
         update::stopped(&data)?;
     }
@@ -828,31 +893,31 @@ pub async fn work(at: Place, trial: bool) -> anyhow::Result<Exit> {
     }
 }
 
-/// The work itself, until it is asked to end or another process is to take its place.
-async fn run(data: &Data, own: &Path, trial: bool) -> anyhow::Result<Next> {
+/// The work itself, until it is asked to end or another process is to take its place. `installed` says this is the
+/// runner its service runs.
+async fn run(data: &Data, own: &Path, trial: bool, installed: bool) -> anyhow::Result<Next> {
     // Leaving with success keeps the service from starting again for nothing.
-    let (Some(record), Some(token)) = (data.record()?, data.token()?) else {
+    let (Some(_), Some(token)) = (data.record()?, data.token()?) else {
         tracing::info!("this computer is not connected to Vera: nothing to do");
         return ENDED;
     };
     let mut asked = std::pin::pin!(interrupted());
-    let usable = usable(&record, data)?;
-    let program = match &record.omp {
-        Some(omp) => omp.clone(),
-        None => match brought(data, &record, &token, &usable, trial, asked.as_mut()).await? {
-            Some(program) => program,
-            None => return ENDED,
-        },
+    let Some(Needed {
+        record,
+        program,
+        models,
+    }) = needed(data, &token, trial, asked.as_mut()).await?
+    else {
+        return ENDED;
     };
-    // Given as it was chosen: the wall refuses a link put in its place.
-    if !record.work.exists() {
-        std::fs::create_dir_all(&record.work).with_context(|| record.work.display().to_string())?;
-    }
-    let models = record
-        .models
-        .as_ref()
-        .map(|path| std::fs::read_to_string(path).with_context(|| path.display().to_string()))
-        .transpose()?;
+    let held = held(&record, data)?;
+    // Folders that were not there: a disk plugged in later is given from the start after it.
+    let away: Vec<PathBuf> = record
+        .reads
+        .iter()
+        .filter(|folder| !computer::there(folder))
+        .cloned()
+        .collect();
     let job = Job {
         folder: record.work.clone(),
         settings: None,
@@ -873,7 +938,7 @@ async fn run(data: &Data, own: &Path, trial: bool) -> anyhow::Result<Next> {
             omp: program,
             data: data.0.clone(),
             idle: IDLE,
-            walls: walls(&usable)?,
+            walls: walls(&usable(&record, &held))?,
         },
         job,
         host: Some(Host {
@@ -893,7 +958,7 @@ async fn run(data: &Data, own: &Path, trial: bool) -> anyhow::Result<Next> {
         tasks.spawn(describe(
             data.clone(),
             record.clone(),
-            usable,
+            held,
             said,
             took.clone(),
         ));
@@ -901,6 +966,8 @@ async fn run(data: &Data, own: &Path, trial: bool) -> anyhow::Result<Next> {
     let here = computer::is_here(&record.server);
 
     let mut engine: Option<Engine> = None;
+    // When the server last answered a connection, until the release counts as settled.
+    let mut let_in: Option<time::Instant> = None;
     let mut offered: Option<Update> = None;
     let mut ready: Option<Again> = None;
     let mut look = time::interval(LOOK_EVERY);
@@ -919,6 +986,7 @@ async fn run(data: &Data, own: &Path, trial: bool) -> anyhow::Result<Next> {
                         welcomed(data, &started);
                     }
                     engine = Some(started);
+                    let_in.get_or_insert_with(time::Instant::now);
                     offered = wanted;
                     if let Some(wanted) = &offered
                         && getting.is_empty()
@@ -938,6 +1006,12 @@ async fn run(data: &Data, own: &Path, trial: bool) -> anyhow::Result<Next> {
                 }
             }
             _ = look.tick(), if !trial => {
+                if installed && let_in.take_if(|at| at.elapsed() >= SETTLED_AFTER).is_some() {
+                    update::settled(data)?;
+                }
+                if away.iter().any(|folder| computer::there(folder)) {
+                    ready.get_or_insert(Again::Reload);
+                }
                 if update::confirm(data)? {
                     tracing::info!("this release holds: the one before is let go of");
                     if let Some(engine) = &engine {

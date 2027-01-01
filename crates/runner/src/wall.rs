@@ -13,6 +13,9 @@ mod macos;
 mod proxy;
 mod rules;
 
+/// Whether a job works on a copy of what is in the folder, and not on the folder.
+pub(crate) use git::is_repository;
+
 use crate::engine::{Error, Job};
 use folder::{Entry, Folder, of};
 use git::Copy;

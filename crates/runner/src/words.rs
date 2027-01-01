@@ -1,7 +1,7 @@
 //! What the runner says to its person, in Italian and in English. A sentence one language lacks does not compile.
 
 use std::path::{Path, PathBuf};
-use vera_protocol::Missing;
+use vera_protocol::{Missing, NotShared};
 use vera_runner::computer::{Unfit, join};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -328,21 +328,33 @@ impl Language {
         }
     }
 
-    pub fn folder(self, folder: &str, work: bool, missing: bool) -> String {
+    pub fn folder(
+        self,
+        folder: &str,
+        work: bool,
+        missing: bool,
+        not_shared: Option<NotShared>,
+    ) -> String {
         let how = match (self, work) {
             (English, true) => "agents work here",
             (Italian, true) => "qui lavorano gli agenti",
             (English, false) => "read only",
             (Italian, false) => "sola lettura",
         };
-        let gone = match self {
-            _ if !missing => "",
-            English => "  MISSING: not there, or not one that can be given; agents do not see it",
-            Italian => {
-                "  MANCA: non c'è, o non è una che si può affidare; gli agenti non la vedono"
+        let held = match (self, missing, not_shared) {
+            (English, true, _) => "  MISSING: not there, agents do not see it",
+            (Italian, true, _) => "  MANCA: non c'è, gli agenti non la vedono",
+            (English, false, Some(NotShared::Socket)) => "  NOT SHARED: it holds a socket",
+            (Italian, false, Some(NotShared::Socket)) => "  NON CONDIVISA: contiene un socket",
+            (English, false, Some(NotShared::Rules)) => {
+                "  NOT SHARED: it is not one that can be given"
             }
+            (Italian, false, Some(NotShared::Rules)) => {
+                "  NON CONDIVISA: non è una che si può affidare"
+            }
+            (_, false, None) => "",
         };
-        format!("{folder}  ({how}){gone}")
+        format!("{folder}  ({how}){held}")
     }
 
     pub fn unfit(self, unfit: &Unfit) -> String {
@@ -371,12 +383,20 @@ impl Language {
                 "{} contiene file di sistema, programmi o le loro impostazioni: agli agenti non si affida.",
                 path.display()
             ),
-            (English, Unfit::Opens(path)) => format!(
-                "{} can start programs or talk to them: agents are never given a folder with it.",
+            (English, Unfit::Socket(path)) => format!(
+                "{} is a way to talk to a program that is running: agents are not given a folder that holds it.",
                 path.display()
             ),
-            (Italian, Unfit::Opens(path)) => format!(
-                "{} può avviare programmi o parlare con loro: agli agenti non si affida una cartella che lo contiene.",
+            (Italian, Unfit::Socket(path)) => format!(
+                "{} serve a parlare con un programma in esecuzione: agli agenti non si affida una cartella che lo contiene.",
+                path.display()
+            ),
+            (English, Unfit::Starts(path)) => format!(
+                "Your computer starts {} by itself, and it is in that folder: agents are not given it.",
+                path.display()
+            ),
+            (Italian, Unfit::Starts(path)) => format!(
+                "Il computer avvia da sé {}, che sta in quella cartella: agli agenti non si affida.",
                 path.display()
             ),
             (English, Unfit::InWork(path)) => format!(

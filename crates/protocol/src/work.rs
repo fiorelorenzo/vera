@@ -182,7 +182,8 @@ pub struct Machine {
     pub folders: Vec<SharedFolder>,
     /// The version the runner tried to move to and came back from, until one is taken.
     pub update_failed: Option<String>,
-    /// Why the computer cannot run agents yet: its omp could not be brought, and it goes on trying.
+    /// Why the computer cannot run agents yet, as a file or a folder that is not there, or its omp that could not be
+    /// brought: it waits, and goes on trying.
     pub engine_missing: Option<String>,
 }
 
@@ -202,6 +203,19 @@ pub struct SharedFolder {
     pub work: bool,
     /// It is not there as it was chosen: jobs do not see it.
     pub missing: bool,
+    /// Why it is there and jobs are not given it, when they are not.
+    #[serde(default)]
+    pub not_shared: Option<NotShared>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum NotShared {
+    /// Something in it a program listens on: a socket or a pipe.
+    Socket,
+    /// The rules of what can be given refuse it now.
+    Rules,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

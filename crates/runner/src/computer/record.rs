@@ -7,7 +7,7 @@ use std::{
     io::{self, Write},
     path::{Path, PathBuf},
 };
-use vera_protocol::SharedFolder;
+use vera_protocol::{NotShared, SharedFolder};
 
 /// The name of the folder of the runner and of the default service.
 #[cfg(target_os = "macos")]
@@ -220,9 +220,12 @@ pub enum Unfit {
     /// A folder of the system, of programs or of their settings.
     #[error("{0} holds system files, programs or their settings")]
     System(PathBuf),
-    /// Something in it a program outside listens on, or runs later by itself.
-    #[error("{0} can start programs or talk to them")]
-    Opens(PathBuf),
+    /// Something in it a program outside listens on.
+    #[error("{0} is a way to talk to a program")]
+    Socket(PathBuf),
+    /// Something in it the system starts by itself.
+    #[error("the system starts {0} by itself")]
+    Starts(PathBuf),
     #[error("{0} is inside the folder the agents work in, where they would not see it")]
     InWork(PathBuf),
 }
@@ -243,7 +246,16 @@ pub fn given_work(
     home: &Path,
     data: &Data,
 ) -> Result<PathBuf, Unfit> {
-    let real = given(folder, home, data)?;
+    let real = placed(folder, home, data)?;
+    if let Some(found) = linked_from_the_start(&real, home) {
+        return Err(Unfit::Starts(found));
+    }
+    // A repository is worked on through a copy: no job reaches what is in the folder itself.
+    if !crate::wall::is_repository(&real)
+        && let Some(found) = socket_in(&real)
+    {
+        return Err(Unfit::Socket(found));
+    }
     match reads
         .iter()
         .find(|read| **read != real && read.starts_with(&real))
@@ -254,29 +266,55 @@ pub fn given_work(
 }
 
 /// Whether the folder is still there as it was chosen: itself, and no link put in its place.
-fn there(folder: &Path) -> bool {
+pub fn there(folder: &Path) -> bool {
     folder.is_dir() && folder.canonicalize().is_ok_and(|real| real == folder)
 }
 
-/// The folders of `record` as the computer reports them.
-pub fn shared(record: &Record) -> Vec<SharedFolder> {
+/// The read folders of `record` that are there and not given to the jobs, and why. It looks through each of them.
+pub fn withheld(record: &Record, home: &Path, data: &Data) -> Vec<(PathBuf, NotShared)> {
+    record
+        .reads
+        .iter()
+        .filter(|folder| there(folder))
+        .filter_map(
+            |folder| match given_read(folder, &record.work, home, data) {
+                Ok(real) if real == *folder => None,
+                Err(Unfit::Socket(_)) => Some((folder.clone(), NotShared::Socket)),
+                _ => Some((folder.clone(), NotShared::Rules)),
+            },
+        )
+        .collect()
+}
+
+/// The folders of `record` as the computer reports them, with what [`withheld`] found of them.
+pub fn shared(record: &Record, withheld: &[(PathBuf, NotShared)]) -> Vec<SharedFolder> {
     std::iter::once((&record.work, true))
         .chain(record.reads.iter().map(|folder| (folder, false)))
-        .map(|(path, work)| SharedFolder {
-            path: path.display().to_string(),
-            work,
-            missing: !there(path),
+        .map(|(path, work)| {
+            let missing = !there(path);
+            SharedFolder {
+                path: path.display().to_string(),
+                work,
+                missing,
+                not_shared: withheld
+                    .iter()
+                    .find(|(held, _)| !work && !missing && held == path)
+                    .map(|(_, why)| *why),
+            }
         })
         .collect()
 }
 
 /// The folder a person gives the jobs, with no link on the way to it. Never the home or what holds it, nor the runner's
-/// own, nor a folder of the system, of programs or of their settings, nor one with something in it that a program
-/// outside listens on or runs by itself.
+/// own, nor a folder of the system, of programs or of their settings, nor one with something in it that the system
+/// starts by itself or that a program outside listens on.
 pub fn given(folder: &Path, home: &Path, data: &Data) -> Result<PathBuf, Unfit> {
     let real = placed(folder, home, data)?;
-    match opens(&real).or_else(|| linked_from_the_start(&real, home)) {
-        Some(found) => Err(Unfit::Opens(found)),
+    if let Some(found) = linked_from_the_start(&real, home) {
+        return Err(Unfit::Starts(found));
+    }
+    match socket_in(&real) {
+        Some(found) => Err(Unfit::Socket(found)),
         None => Ok(real),
     }
 }
@@ -351,12 +389,19 @@ fn system(real: &Path, home: &Path) -> bool {
             let first = first.as_os_str().to_string_lossy();
             first.starts_with('.') || OF_HOME.iter().any(|kept| first.eq_ignore_ascii_case(kept))
         });
-    listed || temporary || of_home
+    // Under folders that are not given, and yet a person's own files: the cloud drives of macOS, and the disks that
+    // Linux desktops mount.
+    let mounted = full("/run/media");
+    let own = ["Library/CloudStorage", "Library/Mobile Documents"]
+        .iter()
+        .any(|place| real.starts_with(home.join(place)))
+        || real.starts_with(&mounted) && real != mounted;
+    !own && (listed || temporary || of_home)
 }
 
-/// The first thing in a folder that a program outside listens on, or that is run by itself once linked where the system
-/// looks: a socket, a pipe, a folder of units or of login items. The nearest are looked at first, and not without end.
-fn opens(folder: &Path) -> Option<PathBuf> {
+/// The first thing in a folder that a program listens on: a socket or a pipe. The nearest are looked at first, and not
+/// without end.
+fn socket_in(folder: &Path) -> Option<PathBuf> {
     const MOST: usize = 50_000;
     let mut waiting = VecDeque::from([folder.to_owned()]);
     let mut seen = 0;
@@ -373,16 +418,6 @@ fn opens(folder: &Path) -> Option<PathBuf> {
                 continue;
             };
             if kind.is_dir() {
-                let name = entry.file_name();
-                let units = (name == "user" || name == "system")
-                    && at.file_name().is_some_and(|parent| parent == "systemd");
-                if units
-                    || ["LaunchAgents", "LaunchDaemons", "autostart"]
-                        .iter()
-                        .any(|kept| name == *kept)
-                {
-                    return Some(entry.path());
-                }
                 waiting.push_back(entry.path());
             } else if listens(kind) {
                 return Some(entry.path());
@@ -533,24 +568,155 @@ mod tests {
         let _socket = std::os::unix::net::UnixListener::bind(listened.join("s")).unwrap();
         assert!(matches!(
             given(&home.join("p"), &home, &data),
-            Err(Unfit::Opens(_))
+            Err(Unfit::Socket(_))
         ));
-        folder("q/Backup/LaunchAgents");
+        // A repository of units is a folder like any other, until the system starts one of them.
+        let units = folder("servizi/deploy/systemd/user");
+        folder("servizi/autostart");
+        assert_eq!(
+            given(&home.join("servizi"), &home, &data),
+            Ok(home.join("servizi"))
+        );
+        std::fs::write(units.join("sync.service"), "").unwrap();
+        let started = folder(".config/systemd/user");
+        std::os::unix::fs::symlink(units.join("sync.service"), started.join("sync.service"))
+            .unwrap();
         assert!(matches!(
-            given(&home.join("q"), &home, &data),
-            Err(Unfit::Opens(_))
+            given(&home.join("servizi"), &home, &data),
+            Err(Unfit::Starts(_))
         ));
-        folder("r/dotfiles/systemd/user");
+
+        // A repository is worked on through a copy, which no socket of it reaches; read, it is the folder itself.
+        let project = folder("app/.git");
+        std::fs::write(project.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        let _server = std::os::unix::net::UnixListener::bind(home.join("app/dev.sock")).unwrap();
+        let app = home.join("app");
+        assert_eq!(given_work(&app, &[], &home, &data), Ok(app.clone()));
+        let work = folder("Vera");
         assert!(matches!(
-            given(&home.join("r"), &home, &data),
-            Err(Unfit::Opens(_))
+            given_read(&app, &work, &home, &data),
+            Err(Unfit::Socket(_))
         ));
-        let plain = folder("lavori/systemd-notes/src");
-        assert!(
-            given(&home.join("lavori"), &home, &data).is_ok(),
-            "{plain:?}"
+
+        // One that gained a socket since it was added is there, and said to be held back for it.
+        let lists = folder("l");
+        let record = Record {
+            server: "https://vera.example.com".into(),
+            name: "Portatile".into(),
+            work,
+            reads: vec![lists.clone()],
+            service: "s".into(),
+            model: None,
+            models: None,
+            omp: None,
+            lingering: false,
+        };
+        assert_eq!(withheld(&record, &home, &data), []);
+        let _late = std::os::unix::net::UnixListener::bind(lists.join("s")).unwrap();
+        let held = withheld(&record, &home, &data);
+        let told = &shared(&record, &held)[1];
+        assert_eq!(
+            (told.missing, told.not_shared),
+            (false, Some(NotShared::Socket))
         );
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Where people of the two systems keep their work, and what is never given. The home is the person's, written
+    /// as it is on each system.
+    #[cfg(unix)]
+    #[test]
+    fn the_places_people_keep_their_work_are_accepted_and_those_of_the_system_are_not() {
+        let refused = |home: &str, path: &str| {
+            let path = match path.strip_prefix("~/") {
+                Some(inside) => Path::new(home).join(inside),
+                None => PathBuf::from(path),
+            };
+            // As `given` sees it: what of it is there, with no link on the way.
+            let there = path.ancestors().find(|part| part.exists()).unwrap();
+            let real = match there.canonicalize().unwrap() {
+                start if !path.starts_with("/home") => {
+                    start.join(path.strip_prefix(there).unwrap())
+                }
+                _ => path.clone(),
+            };
+            system(&real, Path::new(home))
+        };
+        let both = [
+            "~/Vera",
+            "~/Documents/Progetti",
+            "~/Desktop/Lavoro",
+            "~/Downloads/fatture",
+            "~/Pictures/Foto",
+            "~/Music/demo",
+            "~/Projects/app",
+            "~/Code/sito",
+            "~/src/api",
+            "~/Dropbox/Clienti",
+            "~/OneDrive/Contabilità",
+            "~/Nextcloud/Studio",
+            "~/lavori/infra/systemd/user",
+            "/srv/www/sito",
+            "/var/www/sito",
+            "/opt/progetti/app",
+        ];
+        let mac = [
+            "~/Movies/montaggio",
+            "~/Developer/app",
+            "~/Library/CloudStorage/GoogleDrive-sara@example.com/My Drive/Clienti",
+            "~/Library/CloudStorage/Dropbox/Studio",
+            "~/Library/CloudStorage/OneDrive-Personal/Documenti",
+            "~/Library/Mobile Documents/com~apple~CloudDocs/Lavoro",
+            "/Volumes/Disco/Progetti",
+            "/Users/Shared/Studio",
+        ];
+        let linux = [
+            "~/Documenti/Progetti",
+            "~/Scrivania/Lavoro",
+            "/media/sara/Disco/Progetti",
+            "/run/media/sara/Disco/Progetti",
+            "/run/media/sara",
+            "/mnt/nas/clienti",
+            "/home/condivisa/studio",
+        ];
+        for (home, own) in [("/Users/sara", &mac[..]), ("/home/sara", &linux[..])] {
+            for path in both.iter().chain(own) {
+                assert!(!refused(home, path), "{home}: {path} is refused");
+            }
+        }
+        let never = [
+            "/etc",
+            "/etc/nginx",
+            "/usr/share",
+            "/usr/local/bin",
+            "/bin",
+            "/boot",
+            "/var/run",
+            "/run",
+            "/run/media",
+            "/run/user/1000",
+            "/proc/1",
+            "/sys",
+            "/dev/shm",
+            "/Library/LaunchDaemons",
+            "/System/Library",
+            "/Applications/Vera.app",
+            "/tmp",
+            "~/.ssh",
+            "~/.config/systemd/user",
+            "~/.local/bin",
+            "~/bin",
+            "~/Applications",
+            "~/Library",
+            "~/Library/Keychains",
+            "~/Library/LaunchAgents",
+            "~/Library/Application Support/Firefox",
+        ];
+        for home in ["/Users/sara", "/home/sara"] {
+            for path in never {
+                assert!(refused(home, path), "{home}: {path} is accepted");
+            }
+        }
     }
 
     #[test]
@@ -584,7 +750,8 @@ mod tests {
             lingering: false,
         };
         let missing = |record: &Record| -> Vec<bool> {
-            shared(record).iter().map(|folder| folder.missing).collect()
+            let folders = shared(record, &[]);
+            folders.iter().map(|folder| folder.missing).collect()
         };
         assert_eq!(missing(&record), [false, false]);
         std::fs::remove_dir(&lists).unwrap();

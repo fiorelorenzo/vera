@@ -342,6 +342,15 @@ pub fn starting(data: &Data) -> io::Result<bool> {
     Ok(crashed && previous(data).is_file())
 }
 
+/// The installed runner has been let in by the server and has stayed up: what ends it from now on is not counted
+/// against its release, until it is started again.
+pub fn settled(data: &Data) -> io::Result<()> {
+    change(data, |probation| {
+        probation.running = false;
+        probation.crashes = 0;
+    })
+}
+
 /// The installed runner ends in good order.
 pub fn stopped(data: &Data) -> io::Result<()> {
     change(data, |probation| probation.running = false)
@@ -634,6 +643,31 @@ mod tests {
         worked(&data).unwrap();
         assert!(confirm(&data).unwrap());
         assert!(!previous.exists() && !on_probation(&data));
+        std::fs::remove_dir_all(data.0).unwrap();
+    }
+
+    #[test]
+    fn only_what_ends_a_release_before_it_has_settled_counts_against_it() {
+        let data = Data(scratch("settled"));
+        std::fs::create_dir_all(data.0.join("bin")).unwrap();
+        std::fs::write(data.program(), "one").unwrap();
+        std::fs::create_dir_all(data.0.join("update")).unwrap();
+        std::fs::write(data.0.join("update/vera-runner"), "two").unwrap();
+        install(&data.0.join("update/vera-runner"), &data, "999.0.0").unwrap();
+        // Two early crashes, then it holds for a while.
+        for _ in 0..3 {
+            assert!(!starting(&data).unwrap());
+        }
+        settled(&data).unwrap();
+        // Weeks of a computer that is switched off by its button, with no work for it in between.
+        for _ in 0..8 {
+            assert!(!starting(&data).unwrap());
+            settled(&data).unwrap();
+        }
+        assert!(on_probation(&data));
+        // One that dies every time before it gets there still goes back.
+        let back = (0..6).any(|_| starting(&data).unwrap());
+        assert!(back);
         std::fs::remove_dir_all(data.0).unwrap();
     }
 
