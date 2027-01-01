@@ -6,6 +6,7 @@ import {
 	LiveContext,
 	type Mark,
 	Messages,
+	ModeMenu,
 	NowLine,
 	Request,
 	Segment,
@@ -87,6 +88,7 @@ const permission = (more: Partial<Extract<Ask, { kind: "permission" }>> = {}): A
 	for_session: true,
 	reaches: [],
 	cut: null,
+	why: null,
 	...more,
 });
 
@@ -249,6 +251,33 @@ export function WorkStates() {
 			<With value={{ offline: true, sending: new Set(["r5"]) }}>
 				<Segment items={[request("r5", permission({ call: "bash: pnpm deploy" }))]} />
 			</With>
+			<With>
+				<Segment
+					items={[
+						work({ did: "mode", mode: "auto", by: "luca" }),
+						request(
+							"r11",
+							permission({
+								call: "bash: pnpm publish --access public",
+								input: '{"command":"pnpm publish --access public"}',
+								for_session: false,
+								why: { by: "leaves", kind: "publication" },
+							}),
+						),
+						work({ did: "mode", mode: "yolo", by: "luca" }),
+					]}
+				/>
+			</With>
+			{(["auto", "yolo", "ask"] as const).map((mode) => (
+				<MessageField
+					key={mode}
+					label={say.message}
+					value=""
+					onChange={() => {}}
+					onSend={() => {}}
+					before={<ModeMenu mode={mode} onMode={() => {}} />}
+				/>
+			))}
 			<With>
 				<Segment
 					items={[

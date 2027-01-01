@@ -399,33 +399,39 @@ mod tests {
             add(
                 name,
                 tool,
-                call(Some("s1".into()), tool, Some(&input.to_string()), true),
+                call(
+                    Some("s1".into()),
+                    tool,
+                    Some(&input.to_string()),
+                    true,
+                    None,
+                ),
                 None,
             );
         }
         add(
             "an input that is not JSON",
             "x",
-            call(Some("s1".into()), "x", Some("non è JSON {"), false),
+            call(Some("s1".into()), "x", Some("non è JSON {"), false, None),
             None,
         );
         add(
             "an empty input",
             "x",
-            call(Some("s1".into()), "x", Some(""), false),
+            call(Some("s1".into()), "x", Some(""), false, None),
             None,
         );
         let cut = json!({ "command": long }).to_string();
         add(
             "a call that is cut",
             "bash",
-            call(Some("s1".into()), "bash", Some(&cut), true),
+            call(Some("s1".into()), "bash", Some(&cut), true, None),
             Some(visible(&cut)),
         );
         add(
             "a call that was never seen",
             "bash",
-            call(None, "bash", None, false),
+            call(None, "bash", None, false, None),
             None,
         );
         let one = vec!["/home/luca/clienti.csv".to_owned()];

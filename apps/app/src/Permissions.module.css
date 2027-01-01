@@ -1,0 +1,21 @@
+.permissions {
+	display: grid;
+	justify-items: start;
+	gap: var(--space-2);
+}
+.permissions p {
+	margin: 0;
+}
+.permissions label {
+	margin-top: var(--space-3);
+}
+.permissions select {
+	min-height: var(--button);
+	max-width: 100%;
+	border: 0;
+	border-radius: var(--radius-field);
+	background: var(--surface-2);
+	color: var(--ink);
+	font: inherit;
+	padding: 0 var(--space-3);
+}

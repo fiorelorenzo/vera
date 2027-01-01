@@ -63,6 +63,7 @@ const permission: Ask = {
 	for_session: false,
 	reaches: [],
 	cut: null,
+	why: null,
 };
 
 const NOTICES: { [K in Notice["notice"]]: Extract<Notice, { notice: K }> } = {
@@ -90,6 +91,17 @@ const DID: { [K in Work["did"]]: object } = {
 	helper: { did: "helper", helper: "h", kind: "task", about: null, state: "working" },
 	request: { did: "request", request: "r", ask: permission, closed: null },
 	stop: { did: "stop", by: "a" },
+	judged: {
+		did: "judged",
+		tool: "bash",
+		input: "ls",
+		asked: false,
+		grounds: { by: "harmless" },
+		ms: 1,
+		model: null,
+		cost_micros: 0,
+	},
+	mode: { did: "mode", mode: "yolo", by: "a" },
 	turn: { did: "turn", ending: "failed", error: "why", model: null, usage, paid: "account" },
 	notice: { did: "notice", notice: NOTICES.skipped },
 	runs_later: { did: "runs_later", files: [{ path: "package.json", at: 0, aside: null }] },
@@ -142,6 +154,8 @@ const EVENTS: Record<Event["what"], "messages" | "a mark of a message" | "work" 
 	behind: "behind",
 	stop: "work",
 	turn: "work",
+	judged: "work",
+	mode: "work",
 	notice: "work",
 	runs_later: "work",
 	unknown: "work",
@@ -153,7 +167,8 @@ test("there is a place for every kind of event", () => {
 
 test("every kind of thing done is drawn", () => {
 	expect(Object.keys(DID).sort()).toEqual(kinds("Work", "did"));
-	for (const [kind, work] of Object.entries(DID)) expect(drawn(work), kind).not.toBe("");
+	// What was decided is in its own list, not in the thread.
+	for (const [kind, work] of Object.entries(DID)) if (kind !== "judged") expect(drawn(work), kind).not.toBe("");
 });
 
 test("every notice is said, with its values", () => {

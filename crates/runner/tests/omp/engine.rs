@@ -367,7 +367,11 @@ async fn a_helper_has_no_more_than_the_job_that_starts_it() {
             "{offered:?} is more than {tools:?}"
         );
         // Offered also where every command is asked: the runner refuses a helper's, since nobody answers it.
-        assert_eq!(offered.contains("bash"), tools.contains(&"bash"), "{offered:?}");
+        assert_eq!(
+            offered.contains("bash"),
+            tools.contains(&"bash"),
+            "{offered:?}"
+        );
     }
     engine.shutdown().await;
 }

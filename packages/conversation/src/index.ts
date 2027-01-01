@@ -1,6 +1,8 @@
 export { type Actions, type Live, LiveContext, type Status, StatusContext } from "./context";
+export { Decided } from "./Decided";
 export { safeAddress } from "./Markdown";
 export { GROUP, type Mark, type Marked, Messages } from "./Messages";
+export { ModeLine, ModeMenu } from "./Mode";
 export { NoticeLine, RunsLater, StopLine, TurnLine, Unknown } from "./Notes";
 export { Refused } from "./Refused";
 export { Request } from "./Request";

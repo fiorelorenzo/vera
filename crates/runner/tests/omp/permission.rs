@@ -211,7 +211,12 @@ async fn auto_lets_ordinary_calls_through_and_asks_the_rest() {
     ];
     let words = format!("Please check the notes\n{}", script(&calls));
     engine
-        .say(person, conversation, &job(&world, Some(&looks), &["write", "bash"]), &words)
+        .say(
+            person,
+            conversation,
+            &job(&world, Some(&looks), &["write", "bash"]),
+            &words,
+        )
         .await
         .unwrap();
     let cards = answered(&engine, &mut heard, person, conversation, Decision::Deny).await;
@@ -250,11 +255,19 @@ async fn auto_lets_ordinary_calls_through_and_asks_the_rest() {
     );
     // What the person wrote is shown to the model, and the calls are theirs only as data.
     let told = looks.told();
-    assert!(told[0].contains("<message>Please check the notes"), "{told:?}");
+    assert!(
+        told[0].contains("<message>Please check the notes"),
+        "{told:?}"
+    );
     // Asked again after a no, the same call is not decided anew.
     let again = script(&[bash("rm keep.txt")]);
     engine
-        .say(person, conversation, &job(&world, Some(&looks), &["write", "bash"]), &again)
+        .say(
+            person,
+            conversation,
+            &job(&world, Some(&looks), &["write", "bash"]),
+            &again,
+        )
         .await
         .unwrap();
     let cards = answered(&engine, &mut heard, person, conversation, Decision::Allow).await;
@@ -315,7 +328,9 @@ async fn yolo_asks_nothing_and_ask_asks_as_before_also_in_the_middle_of_a_turn()
         .await;
     engine.permit(conversation, mode(Mode::Ask));
     let Event::Permission(card) = heard
-        .until(conversation, "a card", |e| matches!(e, Event::Permission(_)))
+        .until(conversation, "a card", |e| {
+            matches!(e, Event::Permission(_))
+        })
         .await
     else {
         unreachable!()
@@ -334,7 +349,9 @@ async fn yolo_asks_nothing_and_ask_asks_as_before_also_in_the_middle_of_a_turn()
     assert!(!world.folder.join("three").exists());
     let record = judged(&heard, conversation);
     assert!(
-        record.iter().all(|j| !j.asked && j.grounds == Grounds::Yolo),
+        record
+            .iter()
+            .all(|j| !j.asked && j.grounds == Grounds::Yolo),
         "{record:?}"
     );
     assert_eq!(record.len(), 3, "{record:?}");
@@ -359,7 +376,10 @@ async fn a_helper_follows_the_mode_of_the_conversation() {
         "task": "@@bash {\"command\":\"rm helper.txt\"}\n@@say quick result" }] });
     let words = script(&[("task", help)]);
     let job = job(&world, Some(&looks), &["bash", "task", "wait"]);
-    engine.say(person, conversation, &job, &words).await.unwrap();
+    engine
+        .say(person, conversation, &job, &words)
+        .await
+        .unwrap();
     let Event::Permission(card) = heard
         .until(conversation, "the helper's card", |e| {
             matches!(e, Event::Permission(_))
@@ -375,9 +395,11 @@ async fn a_helper_follows_the_mode_of_the_conversation() {
         .await
         .unwrap();
     heard
-        .until(conversation, "the end of the step", |e| {
-            matches!(e, Event::Stepped { id, ok: true, .. } if *id == step)
-        })
+        .until(
+            conversation,
+            "the end of the step",
+            |e| matches!(e, Event::Stepped { id, ok: true, .. } if *id == step),
+        )
         .await;
     heard.settled(conversation).await;
     assert!(!world.folder.join("helper.txt").exists());

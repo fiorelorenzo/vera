@@ -2,6 +2,7 @@ import type { Listing, Standing } from "@vera/client";
 import { Field, useWords, words } from "@vera/ui";
 import { useEffect, useRef, useState } from "react";
 import { Devices } from "./Devices";
+import { Permissions } from "./Permissions";
 import type { SettingsPage } from "./route";
 import look from "./Settings.module.css";
 import { Ways } from "./Ways";
@@ -15,6 +16,8 @@ const all = words({
 		devicesMore: "computer telefono scollega esci sessione collega codice",
 		ways: "Accesso",
 		waysMore: "passkey google password email account entrare",
+		permissions: "Permessi",
+		permissionsMore: "auto yolo chiedi autorizzazioni modello comandi",
 	},
 	en: {
 		pages: "Settings pages",
@@ -24,10 +27,12 @@ const all = words({
 		devicesMore: "computer phone sign out session connect code",
 		ways: "Signing in",
 		waysMore: "passkey google password email account",
+		permissions: "Permissions",
+		permissionsMore: "auto yolo ask model commands",
 	},
 });
 
-const PAGES = ["devices", "ways"] as const satisfies readonly SettingsPage[];
+const PAGES = ["devices", "ways", "permissions"] as const satisfies readonly SettingsPage[];
 
 /** One place for settings: the list of pages beside the page where there is room, one at a time where there is not. */
 export function Settings({
@@ -76,7 +81,13 @@ export function Settings({
 				<h2 id="settings-page" ref={heading} tabIndex={-1}>
 					{say[shown]}
 				</h2>
-				{shown === "devices" ? <Devices list={list} drafts={drafts} standing={standing} /> : <Ways />}
+				{shown === "devices" ? (
+					<Devices list={list} drafts={drafts} standing={standing} />
+				) : shown === "ways" ? (
+					<Ways />
+				) : (
+					<Permissions />
+				)}
 			</section>
 		</div>
 	);

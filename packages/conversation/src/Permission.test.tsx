@@ -55,6 +55,7 @@ test("no order of events lets a yes leave for a call whose whole was not on scre
 			for_session: true,
 			reaches: [],
 			cut,
+			why: null,
 		});
 		let current = ask();
 		/* What the person was shown from its start to its end, as it was on the screen. */

@@ -5,6 +5,7 @@ import { Call } from "./Call";
 import { useLive } from "./context";
 import { focused } from "./focus";
 import { held, sha256 } from "./gate";
+import { useGrounds } from "./Mode";
 import look from "./Request.module.css";
 import { useSeenWhole } from "./seen";
 import { useStill } from "./still";
@@ -134,6 +135,7 @@ export function PermissionCard({
 	tool: string | undefined;
 }) {
 	const say = useWords(all);
+	const grounds = useGrounds();
 	const live = useLive();
 	const reason = useId();
 	const named = useId();
@@ -243,6 +245,7 @@ export function PermissionCard({
 							{say.on} <strong>{live.computer}</strong>
 						</p>
 					)}
+					{ask.why && <p className={look.why}>{grounds(ask.why)}</p>}
 					{ask.reaches.length > 0 && (
 						<div className={look.reaches}>
 							<p>

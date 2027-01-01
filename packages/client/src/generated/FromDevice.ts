@@ -4,6 +4,7 @@ import type { AgentId } from "./AgentId";
 import type { ConversationId } from "./ConversationId";
 import type { Decision } from "./Decision";
 import type { MessageId } from "./MessageId";
+import type { Mode } from "./Mode";
 import type { Reach } from "./Reach";
 import type { Reply } from "./Reply";
 import type { RequestId } from "./RequestId";
@@ -21,4 +22,4 @@ export type FromDevice = { "do": "hello", protocol: number, } | { "do": "read", 
  * The number of the last event the device held when the person pressed: a turn that ended after it was the
  * work meant, and nothing that came later is stopped.
  */
-after: number, } | { "do": "decide", conversation: ConversationId, action: ActionId, request: RequestId, decision: Decision, } | { "do": "answer", conversation: ConversationId, action: ActionId, request: RequestId, answers: Array<Reply>, } | { "do": "dismiss", conversation: ConversationId, action: ActionId, request: RequestId, } | { "do": "stop_running", conversation: ConversationId, action: ActionId, running: string, } | { "do": "open", conversation: ConversationId, step: string, };
+after: number, } | { "do": "decide", conversation: ConversationId, action: ActionId, request: RequestId, decision: Decision, } | { "do": "answer", conversation: ConversationId, action: ActionId, request: RequestId, answers: Array<Reply>, } | { "do": "dismiss", conversation: ConversationId, action: ActionId, request: RequestId, } | { "do": "stop_running", conversation: ConversationId, action: ActionId, running: string, } | { "do": "set_mode", conversation: ConversationId, action: ActionId, mode: Mode, } | { "do": "open", conversation: ConversationId, step: string, };

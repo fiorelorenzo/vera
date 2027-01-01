@@ -1,6 +1,44 @@
-import type { Mode } from "@vera/client";
+import type { Grounds, Mode } from "@vera/client";
 import { Icon, type IconName, Menu, type MenuItem, useWords, words } from "@vera/ui";
 import look from "./Mode.module.css";
+
+const grounds = words({
+	it: {
+		folder: "Resta nella cartella del lavoro",
+		harmless: "Comando noto, non fa danni",
+		message: "Manda un messaggio ad altri",
+		payment: "Spende soldi",
+		publication: "Pubblica qualcosa",
+		no_model: "Nessun modello per controllarla",
+		// The runner waits this long for the model that looks.
+		slow: "Il controllo non ha risposto in 10 secondi",
+		broken: "Il controllo non ha risposto come doveva",
+		too_long: "Troppo lunga per controllarla",
+		said_no: "Era già stata rifiutata",
+		your_rule: "Una tua regola vuole che chieda",
+		yolo: "Yolo: non chiede",
+	},
+	en: {
+		folder: "Stays in the folder of the work",
+		harmless: "A known command that does no harm",
+		message: "Sends a message to other people",
+		payment: "Spends money",
+		publication: "Publishes something",
+		no_model: "No model to check it",
+		slow: "The check did not answer within 10 seconds",
+		broken: "The check did not answer as it should",
+		too_long: "Too long to check",
+		said_no: "It was refused before",
+		your_rule: "A rule of yours asks for it",
+		yolo: "Yolo: nothing is asked",
+	},
+});
+
+/** Why a call went on or is asked about, in a line: the model's own words when it was the one that looked. */
+export function useGrounds(): (why: Grounds) => string {
+	const say = useWords(grounds);
+	return (why) => (why.by === "model" ? why.why : why.by === "leaves" ? say[why.kind] : say[why.by]);
+}
 
 export const modeWords = words({
 	it: {
@@ -29,6 +67,17 @@ export const modeWords = words({
 
 export const MODE_ICONS: Record<Mode, IconName> = { auto: "shield", yolo: "bolt", ask: "hand" };
 const MODES: readonly Mode[] = ["auto", "yolo", "ask"];
+
+/** Where in the conversation the mode changed. */
+export function ModeLine({ mode }: { mode: Mode }) {
+	const say = useWords(modeWords);
+	return (
+		<p className={look.line} data-mode={mode}>
+			<Icon name={MODE_ICONS[mode]} />
+			{`${say.permissions}: ${say[mode]}`}
+		</p>
+	);
+}
 
 /**
  * How much the agent of a conversation does before it asks: one drawing by the message field, and three choices of a

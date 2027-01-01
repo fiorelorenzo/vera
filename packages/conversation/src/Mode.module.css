@@ -32,3 +32,40 @@ button.mode[data-mode="yolo"][aria-expanded="true"] {
 .art[data-mode="yolo"] {
 	color: var(--yolo);
 }
+.line {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2);
+	margin: 0;
+	color: var(--muted);
+	font: var(--text-small);
+}
+.line[data-mode="yolo"] {
+	color: var(--yolo);
+}
+.decided {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-3);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+.decided li {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+	align-items: center;
+	column-gap: var(--space-2);
+}
+.decided code {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.decided small {
+	grid-column: 2;
+	color: var(--muted);
+}
+.decided li[data-asked] small {
+	color: var(--ink);
+}

@@ -1,7 +1,7 @@
 import type { ConversationId } from "@vera/client";
 import { useCallback, useEffect, useState } from "react";
 
-export type SettingsPage = "devices" | "ways";
+export type SettingsPage = "devices" | "ways" | "permissions";
 
 type Step = {
 	talk?: ConversationId;

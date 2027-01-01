@@ -17,6 +17,7 @@ import {
 	type Returned,
 	say as send,
 	sendNow,
+	setMode,
 	stopRunning,
 	stop as stopWork,
 	takeBack,
@@ -30,10 +31,12 @@ import {
 	asking,
 	Behind,
 	ComputerLines,
+	Decided,
 	FACES,
 	type Live,
 	LiveContext,
 	type Marked,
+	ModeMenu,
 	marksOf,
 	NowLine,
 	onWay,
@@ -197,6 +200,7 @@ export function Talk({
 	const [unreadable, setUnreadable] = useState(false);
 	const [sent, setSent] = useState(0);
 	const [notOpened, setNotOpened] = useState(false);
+	const [decided, setDecided] = useState(false);
 
 	useEffect(() => watchConversation(id, setMessages, () => setUnreadable(true)), [id]);
 
@@ -363,6 +367,7 @@ export function Talk({
 		[id],
 	);
 	const tasks = useMemo(() => tasksOf(work), [work]);
+	const judged = work.some((one) => one.did === "judged");
 	const live: Live = useMemo(
 		() => ({
 			actions,
@@ -528,6 +533,16 @@ export function Talk({
 								limits={limits}
 								placeholder={queued ? say.writeLater : stoppable ? say.writeWorking : say.write}
 								stop={stoppable ? { label: say.stop, shortcut: STOP_KEYS, onStop: stop } : undefined}
+								before={
+									listed && (
+										<ModeMenu
+											mode={listed.mode}
+											onMode={yours ? (mode) => act(setMode(id, mode)) : undefined}
+											unwalled={!!state.now?.computer?.missing}
+											onDecided={judged ? () => setDecided(true) : undefined}
+										/>
+									)
+								}
 								focus={focus}
 								onSend={async (text) => {
 									await (queued ? queue : send)(id, text, id);
@@ -536,6 +551,7 @@ export function Talk({
 							/>
 						)}
 					</div>
+					<Decided open={decided} onClose={() => setDecided(false)} work={work} />
 				</div>
 			</StatusContext>
 		</LiveContext>
