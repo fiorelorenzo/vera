@@ -87,12 +87,15 @@ async fn ended((mut child, mut lines): (Child, Lines<BufReader<ChildStdout>>)) -
 }
 
 /// The sign-in by hand: the address the command prints, a yes in the browser, the link brought back with `--link`.
-/// A server on this machine also brings it back by itself, which is tried with the pages, in a browser.
+/// A server for development also brings it back by itself, which is tried with the pages, in a browser.
 async fn sign_in(t: &Fresh, line: &Line, server: &str, account: AccountId) {
     let address = format!("http://{server}");
-    let mut waiting = line.command(&["sign-in", &address]).spawn().unwrap();
-    let mut lines = BufReader::new(waiting.stdout.take().unwrap()).lines();
-    let asked: Value = serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+    // This server was not started for development: the command says to bring the link, and does not wait.
+    let asked = line.ok(&["sign-in", &address]).await;
+    assert!(
+        asked["then"].as_str().unwrap().contains("--link"),
+        "{asked}"
+    );
     let open = asked["open"].as_str().unwrap();
     assert!(
         open.starts_with(&format!("{address}/signin?challenge=")),
@@ -106,7 +109,6 @@ async fn sign_in(t: &Fresh, line: &Line, server: &str, account: AccountId) {
     let link = format!("com.letsrebase.vera://signin?code={code}");
     let done = line.ok(&["sign-in", &address, "--link", &link]).await;
     assert_eq!(done["signed_in"], "luca@example.com");
-    waiting.kill().await.unwrap();
 }
 
 /// The message of `text` among the lines.

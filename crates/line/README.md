@@ -14,13 +14,13 @@ cargo build -p vera-line          # target/debug/vera-line
 vera-line sign-in https://vera.example.com
 ```
 
-It opens the address in the browser, and prints it for when it cannot. With a server on the same machine (`localhost`) that is all: the command waits, the person signs in, and the page brings the answer back to it by itself, over a loopback port (RFC 8252). With a server elsewhere the person signs in there, then copies the address of the button that opens Vera (`com.letsrebase.vera://signin?code=…`, right click or long press) and gives it back within five minutes:
+It opens the address in the browser, and prints it for when it cannot. With a server for development on the same machine (`localhost`, started with `VERA_DEVELOPMENT_SIGN_IN=true`) that is all: the command waits, the page says that a program asks and not the app, the person signs in, and the page brings the answer back by itself over a loopback port (RFC 8252). The switch is off unless set, since with it any program of that machine can ask the same. With any other server the person signs in there, then copies the address of the button that opens Vera (`com.letsrebase.vera://signin?code=…`, right click or long press) and gives it back within five minutes:
 
 ```sh
 vera-line sign-in https://vera.example.com --link 'com.letsrebase.vera://signin?code=…'
 ```
 
-It is listed as `Agente di sviluppo` (`--name` changes it). It marks the title of each conversation it starts with `[dev]` (`--mark`, or `settings --mark`); a chat has no title, so no mark.
+It is listed among their devices as a program called `Agente di sviluppo` (`--name` changes it). It marks the title of each conversation it starts with `[dev]` (`--mark`, or `settings --mark`); a chat has no title, so no mark.
 
 The session is kept in the system's keychain, under `com.letsrebase.vera.line` and never in the app's place. Where there is no keychain to open, as over SSH, it goes in `secrets.json`, a file only its user reads (mode 0600), and once that file is there it is the one used. Settings and the encrypted copy are beside it: `~/Library/Application Support/com.letsrebase.vera.line` on macOS, `~/.local/share/vera-line` on Linux. `VERA_LINE_HOME` names another folder, which then holds everything and touches no keychain. The app may be open on the same machine: the two are two devices.
 

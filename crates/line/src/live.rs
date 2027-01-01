@@ -59,7 +59,7 @@ pub async fn gate(home: &Home, follow: bool) -> Result<Arc<Gate>, Stop> {
             folder: folder.clone(),
             server: kept.server.clone(),
             name: kept.name.clone(),
-            kind: DeviceKind::Desktop,
+            kind: DeviceKind::Program,
             development: None,
         };
         Gate::open(settings, home.vault())

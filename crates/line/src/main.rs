@@ -388,9 +388,16 @@ async fn sign_in(
     let link = match link {
         Some(link) => link,
         None => {
-            let mut address = gate.sign_in("en", "light").await?;
-            let next = format!("vera-line sign-in {server} --link '<link>'");
-            if !loopback::is(&server) {
+            let address = gate.sign_in("en", "light").await?;
+            // A server for development on this machine brings the answer back by itself.
+            let mut back = None;
+            if loopback::is(&server) {
+                let listener = loopback::Listener::open().await?;
+                let taken = gate.sign_in_back(&address, &listener.address).await?;
+                back = taken.map(|address| (address, listener));
+            }
+            let Some((address, listener)) = back else {
+                let next = format!("vera-line sign-in {server} --link '<link>'");
                 browse(&address);
                 out.say(
                     &json!({ "open": address, "then": next }),
@@ -400,9 +407,7 @@ async fn sign_in(
                     ),
                 );
                 return Ok(DONE);
-            }
-            let listener = loopback::Listener::open().await?;
-            address = format!("{address}&back={}", listener.address);
+            };
             browse(&address);
             out.say(
                 &json!({ "open": address, "waiting": true }),
@@ -417,16 +422,22 @@ async fn sign_in(
             link
         }
     };
-    let done = entered(&gate, &link).await;
-    if let Some(browser) = browser {
-        browser.tell(done.is_ok()).await;
+    let account = async {
+        entered(&gate, &link).await?;
+        // A copy of an earlier session has nothing to say to this one.
+        remove(&home.copy(true))?;
+        let mut live = Live::over(gate.clone(), turn).await?;
+        live.settle().await?;
+        Ok::<_, Stop>(gate.account().await?)
     }
-    done?;
-    // A copy of an earlier session has nothing to say to this one.
-    remove(&home.copy(true))?;
-    let mut live = Live::over(gate.clone(), turn).await?;
-    live.settle().await?;
-    let account = gate.account().await?;
+    .await;
+    // The page says whose account it was, which a code sent by somebody else would not match.
+    if let Some(browser) = browser {
+        browser
+            .tell(account.as_ref().ok().map(|account| account.email.as_str()))
+            .await;
+    }
+    let account = account?;
     out.say(
         &json!({ "signed_in": account.email, "name": settings.name, "server": server }),
         format!("signed in as {} ({})", account.name, account.email),

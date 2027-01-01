@@ -85,6 +85,13 @@ impl Api {
         url
     }
 
+    /// A page of the server, as it is written.
+    pub(crate) async fn page(&self, url: &Url) -> Result<String, Failure> {
+        let path = format!("{}?{}", url.path(), url.query().unwrap_or_default());
+        let (_, body) = self.send(Method::GET, &path, None, None::<&()>).await?;
+        String::from_utf8(body).map_err(|_| Failure::Failed)
+    }
+
     pub async fn reachable(&self) -> Result<(), Failure> {
         self.send(Method::GET, "/health", None, None::<&()>)
             .await

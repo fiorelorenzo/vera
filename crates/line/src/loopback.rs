@@ -86,13 +86,18 @@ impl Listener {
 }
 
 impl Browser {
-    pub async fn tell(self, signed_in: bool) {
-        let words = if signed_in {
-            "Signed in. You can close this page.\nAccesso fatto. Puoi chiudere questa pagina.\n"
-        } else {
-            "The sign-in did not finish: the terminal says why.\nL'accesso non è riuscito: il terminale dice perché.\n"
+    /// `account` is the one that was signed into, nothing when the sign-in did not finish.
+    pub async fn tell(self, account: Option<&str>) {
+        let words = match account {
+            Some(account) => format!(
+                "Signed in as {account}. You can close this page.\n\
+                 Accesso fatto come {account}. Puoi chiudere questa pagina.\n"
+            ),
+            None => "The sign-in did not finish: the terminal says why.\n\
+                     L'accesso non è riuscito: il terminale dice perché.\n"
+                .into(),
         };
-        respond(self.0, "200 OK", words).await;
+        respond(self.0, "200 OK", &words).await;
     }
 }
 
