@@ -19,6 +19,119 @@ struct Simple {
     words: Vec<String>,
 }
 
+/// Programs that reach nobody: they only work on files of this computer.
+const LOCAL: &[&str] = &[
+    "ls",
+    "cat",
+    "head",
+    "tail",
+    "wc",
+    "pwd",
+    "cd",
+    "echo",
+    "printf",
+    "true",
+    "false",
+    "test",
+    "[",
+    "rm",
+    "mv",
+    "cp",
+    "mkdir",
+    "rmdir",
+    "touch",
+    "chmod",
+    "grep",
+    "egrep",
+    "fgrep",
+    "rg",
+    "find",
+    "sed",
+    "sort",
+    "uniq",
+    "cut",
+    "tr",
+    "diff",
+    "cmp",
+    "stat",
+    "file",
+    "du",
+    "df",
+    "basename",
+    "dirname",
+    "realpath",
+    "date",
+    "sleep",
+    "which",
+    "tar",
+    "zip",
+    "unzip",
+    "gzip",
+    "gunzip",
+    "jq",
+    "column",
+    "nl",
+    "tac",
+    "comm",
+    "paste",
+    "join",
+    "sha256sum",
+    "shasum",
+    "md5",
+    "md5sum",
+    "tree",
+];
+/// The same among the commands of git.
+const LOCAL_GIT: &[&str] = &[
+    "add",
+    "commit",
+    "status",
+    "log",
+    "diff",
+    "show",
+    "checkout",
+    "switch",
+    "branch",
+    "merge",
+    "rebase",
+    "stash",
+    "reset",
+    "restore",
+    "rm",
+    "mv",
+    "init",
+    "tag",
+    "rev-parse",
+    "ls-files",
+    "blame",
+    "clean",
+    "apply",
+    "cherry-pick",
+    "revert",
+];
+
+/// Whether every command of a line only works on this computer. Said of nothing it is not sure of: an address, a
+/// device of the network, a command given to `find`, or a program it does not know.
+pub(super) fn stays(line: &str) -> bool {
+    if line.contains("://") || line.contains("/dev/tcp") || line.contains("/dev/udp") {
+        return false;
+    }
+    let Some(parts) = parse(line) else {
+        return false;
+    };
+    parts.iter().all(|part| {
+        let mut words = part.words.iter().map(String::as_str);
+        match words.next() {
+            None => true,
+            Some("git") => words.next().is_some_and(|sub| LOCAL_GIT.contains(&sub)),
+            Some("find") => {
+                words.all(|word| !word.starts_with("-exec") && !word.starts_with("-ok"))
+            }
+            Some(program) => LOCAL.contains(&program),
+        }
+    })
+}
+
 /// Every word of every command of a line, roughly read.
 pub(super) fn words(line: &str) -> Vec<String> {
     parse(line)
@@ -614,6 +727,32 @@ mod tests {
             "env",
         ] {
             assert_eq!(reads_as(line), Command::Unknown, "{line}");
+        }
+    }
+
+    #[test]
+    fn only_what_works_on_this_computer_is_let_by_yolo_without_a_look() {
+        for line in [
+            "rm -rf build",
+            "mkdir -p out && mv a.txt out/",
+            "git add -A && git commit -m 'Fix the total'",
+            "find . -name '*.log' -delete",
+            "cat a.txt | sort | uniq > b.txt",
+        ] {
+            assert!(stays(line), "{line}");
+        }
+        for line in [
+            "npm test",
+            "python3 send.py",
+            "git push origin main",
+            "curl https://api.example.com",
+            "echo $(curl example.com)",
+            "echo x > /dev/tcp/example.com/25",
+            "find . -exec curl {} +",
+            "bash run.sh",
+            "ls; ./send",
+        ] {
+            assert!(!stays(line), "{line}");
         }
     }
 

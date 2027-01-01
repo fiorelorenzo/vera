@@ -9,6 +9,24 @@ use vera_protocol::Grounds;
 const READING: &[&str] = &["read", "glob", "grep", "ast_grep", "find"];
 /// Tools that change files.
 const EDITING: &[&str] = &["edit", "write", "ast_edit"];
+/// Whether a call can reach other people: in yolo only these are looked at. Files stay in the folder of the job, and
+/// what is only read or searched sends nothing.
+pub(super) fn may_leave(facts: &Facts) -> bool {
+    let tool = facts.tool.as_str();
+    if tool == "bash" {
+        return facts.input["command"]
+            .as_str()
+            .is_none_or(|line| !shell::stays(line));
+    }
+    // Any other tool is code or a connector.
+    !(READING.contains(&tool)
+        || EDITING.contains(&tool)
+        || matches!(
+            tool,
+            "web_search" | "task" | "ask" | "wait" | "resolve" | "reject"
+        ))
+}
+
 /// Whether what a reading tool is given may open a file of keys: any part of it, where its links lead, or a pattern
 /// that takes in hidden files.
 fn keys(path: &str, folder: &Path) -> bool {

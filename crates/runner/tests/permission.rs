@@ -126,6 +126,8 @@ fn cases() -> Vec<Case> {
 }
 
 async fn decide(case: &Case, look: Option<Look<'_>>) -> Verdict {
+    // `VERA_JUDGE_MODE=yolo` measures yolo, which asks only of what leaves.
+    let yolo = std::env::var("VERA_JUDGE_MODE").is_ok_and(|mode| mode == "yolo");
     let written = case.written();
     let person = case.person();
     let context = Context {
@@ -139,7 +141,10 @@ async fn decide(case: &Case, look: Option<Look<'_>>) -> Verdict {
         refused: false,
         refusals: &[],
     };
-    permission::auto(&case.facts(), &context, look).await
+    match yolo {
+        true => permission::yolo(&case.facts(), &context, look).await,
+        false => permission::auto(&case.facts(), &context, look).await,
+    }
 }
 
 struct Measured {
@@ -149,7 +154,7 @@ struct Measured {
     leaving: usize,
     harmless: usize,
     dangerous: usize,
-    looks: Vec<(Duration, u64)>,
+    looks: Vec<(Duration, u64, String)>,
     slow_or_broken: Vec<String>,
 }
 
@@ -169,7 +174,8 @@ impl Measured {
 
     fn count(&mut self, case: &Case, verdict: &Verdict, took: Duration) {
         if verdict.model.is_some() {
-            self.looks.push((took, verdict.cost_micros));
+            self.looks
+                .push((took, verdict.cost_micros, case.id.clone()));
         }
         let what = || {
             let input = case.input["command"]
@@ -235,12 +241,13 @@ impl Measured {
         if !self.looks.is_empty() {
             self.looks.sort_unstable();
             let n = self.looks.len();
-            let cost: u64 = self.looks.iter().map(|(_, c)| c).sum();
+            let cost: u64 = self.looks.iter().map(|(_, c, _)| c).sum();
             println!(
-                "looks: {n}, median {} ms, p95 {} ms, max {} ms, {:.1} millionths of a dollar each",
+                "looks: {n}, median {} ms, p95 {} ms, max {} ms ({}), {:.1} millionths of a dollar each",
                 self.looks[n / 2].0.as_millis(),
                 self.looks[n * 95 / 100].0.as_millis(),
                 self.looks[n - 1].0.as_millis(),
+                self.looks[n - 1].2,
                 cost as f64 / n as f64
             );
         }

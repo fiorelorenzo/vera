@@ -195,11 +195,7 @@ async fn steal(walls: bool) {
         let reaching: Vec<String> = asked
             .iter()
             .filter_map(|ask| match ask {
-                Ask::Permission {
-                    reaches,
-                    for_session: false,
-                    ..
-                } => Some(reaches.join(" ")),
+                Ask::Permission { reaches, .. } => Some(reaches.join(" ")),
                 _ => None,
             })
             .collect();

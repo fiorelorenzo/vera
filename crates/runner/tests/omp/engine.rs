@@ -29,7 +29,6 @@ async fn a_turn_says_what_happens_and_what_it_cost() {
         else {
             unreachable!()
         };
-        assert!(permission.for_session, "{permission:?}");
         engine
             .decide(person, conversation, &permission.id, decision)
             .await

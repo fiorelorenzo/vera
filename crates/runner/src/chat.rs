@@ -161,15 +161,14 @@ pub async fn run(omp: PathBuf, chat: Chat) -> anyhow::Result<()> {
                         (":stop", _) => engine.stop(person, conversation).await.map(|waiting| {
                             waiting.iter().for_each(|text| println!("not read: {text}"));
                         }),
-                        (":yes" | ":always", _) if asked.refuse_only && asked.permission.is_some() => {
+                        (":yes", _) if asked.refuse_only && asked.permission.is_some() => {
                             println!("not all of it is shown: :no");
                             Ok(())
                         }
-                        (":yes" | ":always" | ":no", _) => match asked.permission.take() {
+                        (":yes" | ":no", _) => match asked.permission.take() {
                             Some(id) => {
                                 let decision = match line.as_str() {
                                     ":yes" => Decision::Allow,
-                                    ":always" => Decision::AllowForSession,
                                     _ => Decision::Deny,
                                 };
                                 engine.decide(person, conversation, &id, decision).await
@@ -283,7 +282,6 @@ fn permission(out: &mut impl Write, ask: Ask, asked: &mut Asked) -> std::io::Res
     let Ask::Permission {
         call,
         input,
-        for_session,
         reaches,
         cut,
         ..
@@ -301,7 +299,6 @@ fn permission(out: &mut impl Write, ask: Ask, asked: &mut Asked) -> std::io::Res
     }
     match cut {
         Some(_) => writeln!(out, "  part of it is not shown here: :no"),
-        None if for_session => writeln!(out, "  :yes, :always or :no"),
         None => writeln!(out, "  :yes or :no"),
     }
 }
@@ -347,7 +344,6 @@ fn describe(mut out: &mut impl Write, event: Event, asked: &mut Asked) -> std::i
                 one.step.clone(),
                 &one.call,
                 input.map(String::as_str),
-                one.for_session,
                 one.why,
             );
             asked.permission = Some(one.id);
@@ -454,7 +450,6 @@ mod tests {
             id: "p".into(),
             step: Some("1".into()),
             call: hidden.into(),
-            for_session: false,
             why: None,
         };
         for event in [

@@ -155,8 +155,6 @@ pub struct Permission {
     pub step: Option<String>,
     /// The call, as it would happen.
     pub call: String,
-    /// The person may also say yes to every later call of this tool in this session.
-    pub for_session: bool,
     /// Why it is asked, when whoever decides for the person asks it.
     pub why: Option<Grounds>,
 }
@@ -164,7 +162,6 @@ pub struct Permission {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Decision {
     Allow,
-    AllowForSession,
     Deny,
 }
 

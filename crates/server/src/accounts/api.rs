@@ -18,9 +18,8 @@ use vera_database::{Error, Join, Session};
 use vera_domain::person;
 use vera_protocol::{
     Account, AccountId, Approve, Approved, AskJoin, ComputerId, DeviceSession, Exchange, Invite,
-    InviteId, JoinAsking, JoinCode, JoinSecret, JoinStarted, Missing, Mode, NewSession,
-    OutsideAccount, Page, PendingInvite, PermissionSettings, Permissions, Refusal, SessionId,
-    SignedOut, SpaceId,
+    InviteId, JoinAsking, JoinCode, JoinSecret, JoinStarted, Missing, NewSession, OutsideAccount,
+    Page, PendingInvite, PermissionSettings, Permissions, Refusal, SessionId, SignedOut, SpaceId,
 };
 
 /// Whoever holds the token of a session.
@@ -73,10 +72,6 @@ pub async fn set_permissions(
     Signed(me): Signed,
     Json(defaults): Json<Permissions>,
 ) -> Result<StatusCode, Fail> {
-    // Yolo is turned on in one conversation, never as a default.
-    if defaults.mode == Mode::Yolo {
-        return Err(NOT_ALLOWED);
-    }
     app.db
         .set_permission_defaults(me.account, &defaults)
         .await?;

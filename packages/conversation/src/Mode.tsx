@@ -17,7 +17,7 @@ const grounds = words({
 		unkept: "Non può tenerne una copia prima di cambiarlo",
 		said_no: "Era già stata rifiutata",
 		your_rule: "Una tua regola vuole che chieda",
-		yolo: "Yolo: non chiede",
+		yolo: "Yolo: va da sé",
 	},
 	en: {
 		folder: "Stays in the folder of the work",
@@ -32,7 +32,7 @@ const grounds = words({
 		unkept: "No copy can be kept before changing it",
 		said_no: "It was refused before",
 		your_rule: "A rule of yours asks for it",
-		yolo: "Yolo: nothing is asked",
+		yolo: "Yolo: goes on",
 	},
 });
 
@@ -49,7 +49,7 @@ export const modeWords = words({
 		yolo: "Yolo",
 		ask: "Chiedi",
 		autoMore: "Decide da sé e chiede nel dubbio",
-		yoloMore: "Non chiede nulla, finché non lo spegni",
+		yoloMore: "Chiede solo per soldi, messaggi e pubblicazioni. Senza modello, solo quelli noti",
 		askMore: "Chiede prima di ogni comando",
 		decided: "Cosa ha deciso",
 		unwalled: "Su questo computer chiede ogni comando",
@@ -60,7 +60,7 @@ export const modeWords = words({
 		yolo: "Yolo",
 		ask: "Ask",
 		autoMore: "Decides by itself, asks in doubt",
-		yoloMore: "Asks nothing, until you turn it off",
+		yoloMore: "Asks only for money, messages, publishing. Without a model, only known ones",
 		askMore: "Asks before every command",
 		decided: "What it decided",
 		unwalled: "On this computer every command is asked",

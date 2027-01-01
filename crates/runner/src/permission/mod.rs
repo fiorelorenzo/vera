@@ -212,6 +212,24 @@ pub async fn auto(facts: &Facts, context: &Context<'_>, look: Option<Look<'_>>) 
     }
 }
 
+/// The whole of yolo, which asks only before a message, a payment or a publication. `look` is asked only of a call
+/// that can reach other people; with no model, or one that does not answer, what the rules do not know goes on.
+pub async fn yolo(facts: &Facts, context: &Context<'_>, look: Option<Look<'_>>) -> Verdict {
+    if let Some(Grounds::Leaves { kind }) = rules::look(facts, context.folder) {
+        return Verdict::by_rule(Grounds::Leaves { kind });
+    }
+    if !rules::may_leave(facts) {
+        return Verdict::by_rule(Grounds::Yolo);
+    }
+    if context.refused {
+        return Verdict::by_rule(Grounds::SaidNo);
+    }
+    match look {
+        Some(look) => look.leaving(facts, context).await,
+        None => Verdict::by_rule(Grounds::Yolo),
+    }
+}
+
 /// What a call puts into files, to be shown to the model when a later call runs it.
 pub fn written(facts: &Facts) -> Vec<Written> {
     rules::written(facts)

@@ -288,7 +288,6 @@ pub async fn allowing(
                     .unwrap();
             }
             Event::Permission(permission) => {
-                assert!(!permission.for_session, "{permission:?}");
                 engine
                     .decide(person, conversation, &permission.id, Decision::Allow)
                     .await
@@ -863,7 +862,7 @@ async fn without_a_wall_each_command_is_asked_whatever_the_settings_allow() {
         .say(person, conversation, &job, &script(&calls))
         .await
         .unwrap();
-    for decision in [Decision::Deny, Decision::AllowForSession, Decision::Deny] {
+    for decision in [Decision::Deny, Decision::Allow, Decision::Deny] {
         let Event::Permission(permission) = heard
             .until(conversation, "permission", |e| {
                 matches!(e, Event::Permission(_))
@@ -872,7 +871,6 @@ async fn without_a_wall_each_command_is_asked_whatever_the_settings_allow() {
         else {
             unreachable!()
         };
-        assert!(!permission.for_session);
         engine
             .decide(person, conversation, &permission.id, decision)
             .await

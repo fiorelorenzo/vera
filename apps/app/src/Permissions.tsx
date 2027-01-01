@@ -7,8 +7,11 @@ const all = words({
 	it: {
 		start: "Le conversazioni nuove partono in",
 		auto: "Auto",
+		yolo: "Yolo",
 		ask: "Chiedi",
-		judge: "Chi controlla in Auto",
+		yoloMeans:
+			"L'agente non chiede, salvo per pagare, scrivere ad altri o pubblicare. Dove scrivono anche altri si parte in Auto.",
+		judge: "Chi controlla in Auto e Yolo",
 		automatic: "Automatico: un modello piccolo e veloce",
 		failed: "Non salvato: serve la connessione.",
 		unread: "Queste scelte si leggono quando c'è la connessione.",
@@ -16,15 +19,18 @@ const all = words({
 	en: {
 		start: "New conversations start in",
 		auto: "Auto",
+		yolo: "Yolo",
 		ask: "Ask",
-		judge: "Who checks in Auto",
+		yoloMeans:
+			"The agent does not ask, except to pay, write to others or publish. Where others write too, Auto is used.",
+		judge: "Who checks in Auto and Yolo",
 		automatic: "Automatic: a small fast model",
 		failed: "Not saved: a connection is needed.",
 		unread: "These choices are read when there is a connection.",
 	},
 });
 
-/** What new conversations take. Yolo is not among them: it is turned on in one conversation at a time. */
+/** What new conversations take. */
 export function Permissions() {
 	const say = useWords(all);
 	const judge = useId();
@@ -54,11 +60,13 @@ export function Permissions() {
 				label={say.start}
 				options={[
 					{ value: "auto", label: say.auto },
+					{ value: "yolo", label: say.yolo },
 					{ value: "ask", label: say.ask },
 				]}
-				value={defaults.mode === "ask" ? "ask" : "auto"}
+				value={defaults.mode}
 				onChange={(mode) => save({ ...defaults, mode })}
 			/>
+			{defaults.mode === "yolo" && <p>{say.yoloMeans}</p>}
 			<label htmlFor={judge}>{say.judge}</label>
 			<select
 				id={judge}

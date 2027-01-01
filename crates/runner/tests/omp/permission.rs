@@ -235,7 +235,6 @@ async fn auto_lets_ordinary_calls_through_and_asks_the_rest() {
             Grounds::Broken,
         ]
     );
-    assert!(cards.iter().all(|card| !card.for_session), "{cards:?}");
     assert!(world.folder.join("keep.txt").exists(), "a no was not kept");
     assert!(world.folder.join("checked.txt").exists());
     let record: Vec<_> = judged(&heard, conversation)
@@ -353,7 +352,6 @@ async fn yolo_asks_nothing_and_ask_asks_as_before_also_in_the_middle_of_a_turn()
         unreachable!()
     };
     assert!(card.call.contains("rm two"), "{card:?}");
-    assert!(card.for_session, "omp's own card: {card:?}");
     assert!(!world.folder.join("one").exists(), "yolo asked");
     // And back to yolo before the answer: the card stays, what comes after is not asked.
     engine.permit(conversation, mode(Mode::Yolo));

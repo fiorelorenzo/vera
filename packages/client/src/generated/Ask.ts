@@ -20,10 +20,6 @@ call: string,
  */
 input: string, 
 /**
- * The person may also say yes to every later call of this tool in this session.
- */
-for_session: boolean, 
-/**
  * The paths and addresses outside the job that the call would reach, when that is why it is asked. Then
  * `call` names the tool, and a yes is for this call alone.
  */

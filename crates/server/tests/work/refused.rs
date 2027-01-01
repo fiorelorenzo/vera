@@ -167,7 +167,6 @@ async fn story() -> Story {
         step: None,
         call: "bash rm listino.txt".into(),
         input: r#"{"command":"rm listino.txt"}"#.into(),
-        for_session: false,
         reaches: Vec::new(),
         cut: None,
         why: None,
@@ -284,16 +283,7 @@ async fn a_stranger_and_a_colleague_cannot_answer_for_the_person_nor_claim_their
             "{request:?}"
         );
     }
-    // Luca's own yes for the whole session is refused too: others write here.
     let mut luca = Device::connect(&s.server, &s.luca_token).await;
-    luca.send(&FromDevice::Decide {
-        conversation: talk,
-        action: ActionId::new(),
-        request: s.request,
-        decision: Decision::AllowForSession,
-    })
-    .await;
-    assert_eq!(luca.refusal().await, Refusal::NotAllowed);
     // His words are the next thing the computer is asked: none of hers were before them.
     luca.say(talk, "Solo quelli di listino").await;
     let mut asked = Vec::new();
@@ -578,7 +568,6 @@ async fn a_yes_is_for_the_input_of_its_own_permission() {
             step: Some("call_1".into()),
             call: "bash".into(),
             input: String::new(),
-            for_session: false,
             reaches: Vec::new(),
             cut: Some(hash(input)),
             why: None,

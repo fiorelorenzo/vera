@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 /// Grows when an older app could no longer understand the server. New kinds of event and of message do not need it: an
 /// app that does not know them reads `Unknown` and goes on.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 /// What a program says of itself.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

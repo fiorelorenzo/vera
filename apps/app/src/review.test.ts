@@ -129,7 +129,7 @@ test("no press reaches a card the finger did not aim at, while cards come and go
 		let open: string[] = [];
 		const cards = async () => {
 			const work = open.map((id) => ({
-				...permission("m2", id, { input: `{"command":"echo ${id}"}`, for_session: true }),
+				...permission("m2", id, { input: `{"command":"echo ${id}"}` }),
 			}));
 			await page.evaluate((work, standing) => window.core.work("c1", work, standing), work, working());
 		};

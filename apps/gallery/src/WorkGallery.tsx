@@ -85,7 +85,6 @@ const permission = (more: Partial<Extract<Ask, { kind: "permission" }>> = {}): A
 	step: "s9",
 	call: "bash: pnpm publish",
 	input: '{"command":"pnpm publish --filter catalogo","timeout":600}',
-	for_session: true,
 	reaches: [],
 	cut: null,
 	why: null,
@@ -242,8 +241,8 @@ export function WorkStates() {
 				<Segment
 					items={[
 						request("r1", permission()),
-						request("r2", permission({ call: "bash: pnpm release", cut: "0".repeat(64), for_session: false })),
-						request("r3", permission({ cut: "", reaches: ["/home/luca/.ssh"], for_session: false, call: "read" })),
+						request("r2", permission({ call: "bash: pnpm release", cut: "0".repeat(64) })),
+						request("r3", permission({ cut: "", reaches: ["/home/luca/.ssh"], call: "read" })),
 						request("r4", { kind: "question", questions: [query, many] }),
 					]}
 				/>
@@ -260,7 +259,6 @@ export function WorkStates() {
 							permission({
 								call: "bash: pnpm publish --access public",
 								input: '{"command":"pnpm publish --access public"}',
-								for_session: false,
 								why: { by: "leaves", kind: "publication" },
 							}),
 						),

@@ -206,57 +206,53 @@ impl Engine {
         job: &Job,
         facts: &Facts,
     ) -> Ruling {
-        let permissions = self.permissions(conversation, place.walled);
-        match permissions.mode {
-            Mode::Ask => {
-                let tool = facts.tool.as_str();
-                // What a helper may do where nobody answers it: what the job may do without asking.
-                let path = facts.input["path"].as_str().unwrap_or_default();
-                // What omp asks about by the address alone: another machine, and stopping what runs.
-                let reaching = path.starts_with("ssh://")
-                    || (EDITING.contains(&tool) && path.starts_with("proc://"));
-                let free = job.approval == Approval::Never
-                    || (!reaching
-                        && (LOOKING.contains(&tool)
-                            || (job.approval == Approval::Commands && EDITING.contains(&tool))));
-                match (facts.helper, facts.away.is_empty()) {
-                    // Also what the person's own rules ask about.
-                    (true, _) if !free || facts.ruled => Ruling::Deny,
-                    (true, false) => Ruling::Deny,
-                    (false, false) => Ruling::Outside,
-                    (_, true) => Ruling::Go {
-                        by: None,
-                        verdict: None,
-                    },
-                }
-            }
-            Mode::Yolo => Ruling::Go {
-                by: Some(By::Rule(Mode::Yolo)),
-                verdict: Some(Verdict::by_rule(Grounds::Yolo)),
-            },
-            Mode::Auto => {
-                let ruling = self
-                    .auto(conversation, place, job, facts, permissions)
-                    .await;
-                // A look takes seconds: whoever chose meanwhile to be asked is asked of this call too.
-                match (self.permissions(conversation, place.walled).mode, ruling) {
-                    (Mode::Ask, Ruling::Go { verdict, .. }) => match facts.helper {
-                        true => Ruling::Deny,
-                        false => match facts.away.is_empty() {
-                            false => Ruling::Outside,
-                            true => Ruling::Ask(Verdict {
-                                asked: true,
-                                ..verdict.unwrap_or_else(|| Verdict::by_rule(Grounds::YourRule))
-                            }),
+        loop {
+            let permissions = self.permissions(conversation, place.walled);
+            let mode = permissions.mode;
+            let ruling = match mode {
+                Mode::Ask => {
+                    let tool = facts.tool.as_str();
+                    // What a helper may do where nobody answers it: what the job may do without asking.
+                    let path = facts.input["path"].as_str().unwrap_or_default();
+                    // What omp asks about by the address alone: another machine, and stopping what runs.
+                    let reaching = path.starts_with("ssh://")
+                        || (EDITING.contains(&tool) && path.starts_with("proc://"));
+                    let free = job.approval == Approval::Never
+                        || (!reaching
+                            && (LOOKING.contains(&tool)
+                                || (job.approval == Approval::Commands
+                                    && EDITING.contains(&tool))));
+                    match (facts.helper, facts.away.is_empty()) {
+                        // Also what the person's own rules ask about.
+                        (true, _) if !free || facts.ruled => Ruling::Deny,
+                        (true, false) => Ruling::Deny,
+                        (false, false) => Ruling::Outside,
+                        (_, true) => Ruling::Go {
+                            by: None,
+                            verdict: None,
                         },
-                    },
-                    (_, ruling) => ruling,
+                    }
                 }
+                Mode::Yolo | Mode::Auto => {
+                    self.weighed(conversation, place, job, facts, permissions)
+                        .await
+                }
+            };
+            // A look takes seconds: one who chose meanwhile to be asked more is, of this call too.
+            let stricter = |mode| match mode {
+                Mode::Yolo => 0,
+                Mode::Auto => 1,
+                Mode::Ask => 2,
+            };
+            let now = self.permissions(conversation, place.walled).mode;
+            if !matches!(ruling, Ruling::Go { .. }) || stricter(now) <= stricter(mode) {
+                return ruling;
             }
         }
     }
 
-    async fn auto(
+    /// Auto and yolo.
+    async fn weighed(
         &self,
         conversation: &Conversation,
         place: &Place,
@@ -264,8 +260,9 @@ impl Engine {
         facts: &Facts,
         permissions: Permissions,
     ) -> Ruling {
-        // The person's own settings ask for it: omp shows its card, but to a helper it cannot.
-        if facts.ruled {
+        let yolo = permissions.mode == Mode::Yolo;
+        // The person's own settings ask for it: omp shows its card, but to a helper it cannot. Yolo answers it.
+        if facts.ruled && !yolo {
             let verdict = Verdict::by_rule(Grounds::YourRule);
             return match facts.helper {
                 true => Ruling::Ask(verdict),
@@ -313,9 +310,13 @@ impl Engine {
             fallback: job.model.as_deref(),
             within: LOOK_WITHIN,
         });
-        let mut verdict = permission::auto(facts, &context, look).await;
+        let mut verdict = match yolo {
+            true => permission::yolo(facts, &context, look).await,
+            false => permission::auto(facts, &context, look).await,
+        };
         // With no repository behind the folder, what an edit replaces is nowhere else unless it is kept first.
-        if !verdict.asked
+        if !yolo
+            && !verdict.asked
             && place.branch.is_none()
             && EDITING.contains(&facts.tool.as_str())
             && !permission::keep(
@@ -329,7 +330,7 @@ impl Engine {
         match verdict.asked {
             true => Ruling::Ask(verdict),
             false => Ruling::Go {
-                by: Some(By::Rule(Mode::Auto)),
+                by: Some(By::Rule(permissions.mode)),
                 verdict: Some(verdict),
             },
         }
@@ -404,7 +405,6 @@ impl Engine {
                     id: id.clone(),
                     step: Some(facts.call.clone()),
                     call: format!("Allow tool: {}", facts.tool),
-                    for_session: false,
                     why: Some(why.clone()),
                 }));
                 let print = permission::print(&facts);

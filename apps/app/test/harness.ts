@@ -167,7 +167,6 @@ export const permission = (after: string, request: string, more: object = {}) =>
 			step: null,
 			call: "bash",
 			input: '{"command":"pnpm publish --filter catalogo"}',
-			for_session: true,
 			reaches: [],
 			cut: null,
 			why: null,

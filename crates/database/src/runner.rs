@@ -529,8 +529,8 @@ async fn apply(
                 _ => (None, None),
             };
             let added = sqlx::query(
-                "insert into request (id, conversation_id, question, step, hash, once)
-                 values ($1, $2, $3, $4, $5, $6)
+                "insert into request (id, conversation_id, question, step, hash)
+                 values ($1, $2, $3, $4, $5)
                  on conflict (id) do nothing",
             )
             .bind(request.0)
@@ -538,13 +538,6 @@ async fn apply(
             .bind(question)
             .bind(step)
             .bind(hash)
-            .bind(matches!(
-                ask,
-                vera_protocol::Ask::Permission {
-                    for_session: false,
-                    ..
-                }
-            ))
             .execute(&mut *tx)
             .await?;
             if added.rows_affected() == 1 {

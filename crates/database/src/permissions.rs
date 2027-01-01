@@ -32,15 +32,12 @@ impl Database {
         }
     }
 
-    /// Yolo is turned on in one conversation, never as what every new one takes.
+    /// What new conversations take. Yolo among them holds only where nobody else writes, which the database sees to.
     pub async fn set_permission_defaults(
         &self,
         me: AccountId,
         defaults: &Permissions,
     ) -> Result<()> {
-        if defaults.mode == Mode::Yolo {
-            return Err(Error::No(Refusal::NotAllowed));
-        }
         if defaults
             .model
             .as_ref()

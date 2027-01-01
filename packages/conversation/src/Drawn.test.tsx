@@ -60,7 +60,6 @@ const permission: Ask = {
 	step: null,
 	call: "bash",
 	input: "{}",
-	for_session: false,
 	reaches: [],
 	cut: null,
 	why: null,

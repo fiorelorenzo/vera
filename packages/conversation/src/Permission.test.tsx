@@ -52,7 +52,6 @@ test("no order of events lets a yes leave for a call whose whole was not on scre
 			step: "s1",
 			call: "bash",
 			input,
-			for_session: true,
 			reaches: [],
 			cut,
 			why: null,
@@ -116,7 +115,6 @@ test("no order of events lets a yes leave for a call whose whole was not on scre
 		};
 		const things = [
 			() => press("Run the command"),
-			() => press("Allow commands for the whole session"),
 			() => press("Show all"),
 			() => {
 				const answers = [

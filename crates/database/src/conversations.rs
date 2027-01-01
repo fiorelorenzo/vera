@@ -29,8 +29,6 @@ pub(crate) struct Standing {
     writing: Option<Uuid>,
     /// The agent that works in it.
     pub(crate) agent: Option<AgentId>,
-    /// Others of its space see it and may write in it.
-    pub(crate) shared: bool,
 }
 
 impl Standing {
@@ -58,7 +56,6 @@ struct StandingRow {
     last: i64,
     writing: Option<Uuid>,
     agent_id: Option<Uuid>,
-    team: bool,
     /// What an agent that acts may do here, when one does.
     limit: Option<String>,
 }
@@ -71,7 +68,6 @@ pub(crate) async fn standing(
     let found: Option<StandingRow> = sqlx::query_as(
         "select my_role(space_id) as role, coalesce(author_id = me(), false) as author, opened_to_me(id) as opened,
              reach, last, writing, agent_id,
-             exists (select from space s where s.id = space_id and s.kind = 'team') as team,
              case when acting() is not null then agent_in(space_id) end as limit
          from conversation where id = $1",
     )
@@ -94,7 +90,6 @@ pub(crate) async fn standing(
         last: found.last,
         writing: found.writing,
         agent: found.agent_id.map(AgentId),
-        shared: found.team && found.reach == "space",
     };
     if !standing.may(Action::Read) {
         return Err(Error::No(Refusal::Unknown));

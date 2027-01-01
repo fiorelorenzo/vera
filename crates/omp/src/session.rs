@@ -172,10 +172,6 @@ struct Shared {
     stopped: AtomicBool,
     /// Jobs left behind on purpose: their end wakes nobody, and stopping the work leaves them.
     left: Mutex<HashSet<String>>,
-    /// The answer "for this session" of each permission waiting.
-    permissions: Mutex<HashMap<String, Option<String>>>,
-    /// Without a wall no answer covers more than the call it was given for.
-    walled: bool,
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -210,7 +206,6 @@ impl Session {
         }
         let rpc = Arc::new(rpc);
         let shared = Arc::new(Shared {
-            walled: setup.walled,
             ..Shared::default()
         });
         let (events, received) = mpsc::channel(64);
@@ -308,10 +303,9 @@ impl Session {
     }
 
     pub fn decide(&self, id: &str, decision: Decision) -> Result<(), Error> {
-        let for_session = locked(&self.shared.permissions).remove(id).flatten();
+        // Never omp's "for this session": a yes is for the one call.
         let value = match decision {
             Decision::Allow => "Approve".to_owned(),
-            Decision::AllowForSession => for_session.unwrap_or_else(|| "Approve".to_owned()),
             Decision::Deny => "Deny".to_owned(),
         };
         self.rpc
@@ -906,22 +900,16 @@ impl Listener {
             ExtensionUiRequest::Select(SelectUiRequest {
                 id,
                 title,
-                options,
                 approval: Some(true),
                 tool_call_id,
                 ..
             }) => {
-                let for_session = options
-                    .into_iter()
-                    .find(|o| self.shared.walled && o.ends_with("for this session"));
                 let permission = Permission {
-                    id: id.clone(),
+                    id,
                     step: tool_call_id,
                     call: unjoined(&title),
-                    for_session: for_session.is_some(),
                     why: None,
                 };
-                locked(&self.shared.permissions).insert(id, for_session);
                 self.tell(Event::Permission(permission)).await;
                 Ok(())
             }
@@ -971,7 +959,6 @@ impl Listener {
                 Ok(())
             }
             ExtensionUiRequest::Cancel(cancel) => {
-                locked(&self.shared.permissions).remove(&cancel.target_id);
                 self.tell(Event::Withdrawn(cancel.target_id)).await;
                 Ok(())
             }

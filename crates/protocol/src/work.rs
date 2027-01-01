@@ -404,8 +404,6 @@ pub enum Ask {
         /// The input as the tool will get it, as JSON, made safe to read: characters that would hide text or change
         /// its order are written `\uXXXX`. A yes covers this call, not the state of the files it touches.
         input: String,
-        /// The person may also say yes to every later call of this tool in this session.
-        for_session: bool,
         /// The paths and addresses outside the job that the call would reach, when that is why it is asked. Then
         /// `call` names the tool, and a yes is for this call alone.
         #[serde(default)]
@@ -460,8 +458,8 @@ pub struct Reply {
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
 pub enum Decision {
+    /// For this one call: what lets more go by is the mode of the conversation.
     Allow,
-    AllowForSession,
     Deny,
 }
 
