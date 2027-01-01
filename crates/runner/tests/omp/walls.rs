@@ -1401,3 +1401,99 @@ async fn omp_connects_nowhere_by_itself() {
     }
     engine.shutdown().await;
 }
+
+/// Each program a person reaches a site with, as this computer has it: its name, and whether it did.
+const CERTIFICATES_SCRIPT: &str = r#"
+try() {
+  name=$1
+  program=$2
+  shift 2
+  [ -x "$program" ] || return 0
+  if out=$("$program" "$@" 2>&1); then
+    echo "$name $program ok"
+  else
+    echo "$name $program failed: $(printf %s "$out" | tail -n 4 | tr '\n' ' ')"
+  fi
+}
+found() { command -v "$1" 2>/dev/null || echo /nowhere; }
+site=https://example.com/
+fetch="import urllib.request; urllib.request.urlopen('$site', timeout=30).read()"
+for curl in /usr/bin/curl /opt/homebrew/opt/curl/bin/curl /usr/local/opt/curl/bin/curl "$(found curl)"; do
+  try curl "$curl" -sS -m 30 -o /dev/null "$site"
+done
+for python in /usr/bin/python3 /opt/homebrew/bin/python3 /usr/local/bin/python3 "$(found python3)"; do
+  try python "$python" -c "$fetch"
+  try quiet "$python" -c "import subprocess, sys
+said = subprocess.run([sys.executable, '-c', ''], capture_output=True, text=True).stderr
+assert not said, said"
+  # The packages a Python finds are the ones it finds without what the wall tells it.
+  try packages "$python" -c "import os, subprocess, sys
+ask = 'import sys; print([p for p in sys.path if p.endswith(\"-packages\")])'
+bare = {k: v for k, v in os.environ.items() if k != 'PYTHONPATH'}
+told, untold = (subprocess.check_output([sys.executable, '-c', ask], env=e) for e in (os.environ, bare))
+assert told == untold, (told, untold)"
+done
+for node in /opt/homebrew/bin/node /usr/local/bin/node "$(found node)"; do
+  try node "$node" -e "fetch('$site').then(r => r.text()).catch(e => { console.error(e.cause ?? e); process.exit(1) })"
+done
+for git in /usr/bin/git /opt/homebrew/bin/git "$(found git)"; do
+  try git "$git" ls-remote https://github.com/git/git.git HEAD
+done
+try cargo "$(found cargo)" search serde --limit 1
+# On macOS a Go program asks the system about certificates, which a job cannot: see the crate's table.
+[ "$(uname)" = Darwin ] || GOTOOLCHAIN=local GOFLAGS=-mod=mod try go "$(found go)" list -m golang.org/x/text@latest
+"#;
+
+/// Certificates are checked inside the wall by every program that checks them outside it.
+#[tokio::test(flavor = "multi_thread")]
+async fn programs_check_certificates_behind_the_wall_as_outside_it() {
+    let Some(world) = World::new().await else {
+        return;
+    };
+    let (engine, mut heard) = world.engine(LONG).await;
+    if !World::walled(&engine) {
+        return;
+    }
+    if TcpStream::connect("example.com:443").await.is_err() {
+        eprintln!("skipped: no internet here");
+        return;
+    }
+    let script_file = world.folder.join("certificates.sh");
+    put(&script_file, CERTIFICATES_SCRIPT);
+    let outside = Command::new("bash")
+        .arg(&script_file)
+        .current_dir(&world.folder)
+        .output()
+        .await
+        .unwrap();
+    let outside = String::from_utf8_lossy(&outside.stdout).into_owned();
+    let job = Job {
+        reach: vec![vera_runner::INTERNET.to_owned()],
+        ..world.job(Approval::Never, &["bash"])
+    };
+    let calls = [(
+        "bash",
+        json!({ "command": "bash certificates.sh > certificates.txt; echo done", "timeout": 300 }),
+    )];
+    let conversation = ConversationId::new();
+    engine
+        .say(world.person(), conversation, &job, &script(&calls))
+        .await
+        .unwrap();
+    heard.settled(conversation).await;
+    let inside = std::fs::read_to_string(world.folder.join("certificates.txt")).unwrap();
+    eprintln!("outside:\n{outside}inside:\n{inside}");
+    // What reached the site outside reaches it inside. A program that is not there at all inside, as one whose link
+    // leads to a folder the wall does not show, is another matter than a certificate: it is printed, not asked for.
+    let lost: Vec<_> = outside
+        .lines()
+        .filter_map(|line| line.strip_suffix(" ok"))
+        .filter(|tried| {
+            let failed = format!("{tried} failed:");
+            inside.lines().any(|l| l.starts_with(&failed))
+        })
+        .collect();
+    assert!(outside.contains("curl /usr/bin/curl ok"), "{outside}");
+    assert!(lost.is_empty(), "{lost:?}\ninside:\n{inside}");
+    engine.shutdown().await;
+}

@@ -354,7 +354,7 @@ function Row({
 										aria-label={`${say[kind]}, ${place}: ${one.name}${more ? `, ${more}` : ""}`}
 									>
 										{art(one)}
-										<span>
+										<span className={look.words}>
 											{one.name}
 											{more && <small>{more}</small>}
 										</span>

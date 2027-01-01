@@ -296,6 +296,39 @@ const SCREENS: Record<string, { seed: Seeded; go?(page: Page, lang: "it" | "en")
 		},
 		go: (page) => openTalk(page, "Catalogo di primavera"),
 	},
+	"agent-job-failed": {
+		seed: {
+			state: atWork(
+				[
+					step("m2", "s1", "Legge le pagine", true),
+					step("m2", "s2", "Esegue le prove", false),
+					did("m2", {
+						did: "turn",
+						ending: "failed",
+						error: "Il server di stampa non risponde",
+						model: null,
+						usage: { input: 0, output: 0, cache_read: 0, cache_write: 0, cost_micros: 0 },
+						paid: null,
+					}),
+				],
+				beside(),
+				{ conversations: [{ ...talk("c1", "Catalogo di primavera"), agent: "a1", stands: "failed" }] },
+			),
+		},
+		go: async (page, lang) => {
+			await openTalk(page, "Catalogo di primavera");
+			await has(page, lang === "it" ? "Riprova" : "Try again");
+		},
+	},
+	search: {
+		seed: { state: atWork([]) },
+		go: async (page, lang) => {
+			await press(page, lang === "it" ? "Cerca" : "Search", "header button");
+			await page.waitForSelector("dialog[open] input");
+			await page.type("dialog[open] input", "ca");
+			await has(page, "Catalogo di primavera");
+		},
+	},
 	"agent-trouble": {
 		seed: {
 			state: atWork(

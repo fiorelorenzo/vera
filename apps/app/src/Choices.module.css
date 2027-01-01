@@ -1,5 +1,5 @@
 /* The upper half of Models and accounts, as in the prototype: three profiles side by side, then one line for each kind
-   of work with its chain. */
+   of work with its chain. They are grey on the white card of the settings, as the accounts are. */
 .choices {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
@@ -32,7 +32,7 @@
 	min-width: 0;
 	border: 0;
 	border-radius: var(--radius-bubble);
-	background: var(--surface);
+	background: var(--surface-2);
 	padding: var(--space-4) var(--space-5);
 	text-align: left;
 	overflow-wrap: anywhere;
@@ -114,7 +114,7 @@
 	max-width: 100%;
 	border: 0;
 	border-radius: var(--radius-item);
-	background: var(--surface);
+	background: var(--surface-2);
 	cursor: pointer;
 }
 .chip {
@@ -124,7 +124,13 @@
 	text-align: left;
 	overflow-wrap: anywhere;
 }
-.chip > span {
+/* The logo beside a name is the size of its line, on the chip's own grey. */
+.chip > [aria-hidden="true"]:first-child {
+	width: var(--line);
+	height: var(--line);
+	background: none;
+}
+.words {
 	min-width: 0;
 }
 .chip small {
@@ -151,7 +157,11 @@
 .chip:hover,
 .add:hover,
 .presets button:hover {
-	background: var(--surface-2);
+	background: var(--surface-3);
+}
+/* The bars not lit stand out on the grey, also under the pointer. */
+.presets button:hover u:not([data-on]) {
+	background: var(--surface);
 }
 
 @container (max-width: 40rem) {
