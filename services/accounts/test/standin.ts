@@ -122,6 +122,8 @@ export class StandIn {
 		refuseRefresh: false,
 		/** How long a renewal takes at the provider. */
 		slowRefreshMs: 0,
+		/** How long a model keeps silent before its answer begins. */
+		thinkMs: 0,
 		/** A model answer drips for this long. */
 		slowMs: 0,
 		/** A model call is refused with the bearer quoted back, as a careless provider could. */
@@ -448,6 +450,7 @@ export class StandIn {
 		const model = /\/(chat\/completions|messages|responses)$/.exec(path)?.[1];
 		if (model) {
 			if (bearer.includes("bad")) return json({ error: { message: "wrong key" } }, 401);
+			if (this.settings.thinkMs) await Bun.sleep(this.settings.thinkMs);
 			if (body.stream)
 				return this.#model(host, path, model, bearer, request.signal, raw, request.headers.get("x-probe") ?? "");
 			return json({ id: "standin", choices: [{ message: { role: "assistant", content: "ok" } }], content: [] });

@@ -279,9 +279,42 @@ pub enum Notice {
     ToolsMissing { tools: Vec<String> },
     /// The job was stopped: a tool wrote somewhere else than its call was taken to mean.
     JobStopped { tool: String, wrote: String },
+    /// The person has no model account connected: their words wait until they connect one.
+    NoAccount,
+    /// The conversation is a team's and the team cannot pay yet: the words wait until their author says their own
+    /// plan may serve the team's conversations (`POST /api/spaces/{space}/plan`, taken back with `DELETE`). Asked once
+    /// for each team, and again after it is taken back or they leave the team.
+    AskPlan { space: SpaceId },
+    /// An account of theirs cannot answer. Another of theirs goes on in its place when `other` says so; with none,
+    /// the words wait or the work stops there.
+    Account {
+        provider: String,
+        fault: Fault,
+        other: bool,
+    },
     /// Something this app is too old to understand.
     #[serde(other)]
     Unknown,
+}
+
+/// Why an account cannot answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "is", rename_all = "snake_case")]
+#[ts(export)]
+pub enum Fault {
+    /// Its sign-in ended or its key is refused: the person connects it again in Models and accounts.
+    Ended,
+    /// The limit of its plan is reached until then, in milliseconds since 1970 where the provider said.
+    Limited {
+        #[ts(type = "number | null")]
+        back_at: Option<i64>,
+    },
+    /// The person removed it.
+    Removed,
+    /// Whoever runs the server switched its provider off.
+    Off,
+    /// It does not say which models it has: the provider or the account service did not answer.
+    Unreachable,
 }
 
 /// What the agent waits for the person about.

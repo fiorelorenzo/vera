@@ -51,6 +51,14 @@ pub enum FromRunner {
     },
     /// What the folder of the runner holds of this conversation is behind what the server was told: it was deleted,
     /// or brought back from a copy. The server gives the conversation anew.
+    /// Whether the computer has something to do for a conversation it holds: words to give or answer, a turn, a
+    /// helper, something behind that will wake it, a request waiting for its person, work left to take up. Said on
+    /// each connection and at every change, before the reports that follow from it. Its token is given by this.
+    Busy {
+        conversation: ConversationId,
+        lease: i64,
+        busy: bool,
+    },
     Stale {
         conversation: ConversationId,
         lease: i64,
@@ -84,6 +92,13 @@ pub enum ToRunner {
     },
     /// A conversation given to this computer now.
     Give { hold: Hold },
+    /// The accounts of a conversation the computer holds changed: which providers answer it, with which model, or a
+    /// token where it had none.
+    Models {
+        conversation: ConversationId,
+        lease: i64,
+        models: Models,
+    },
     Order {
         conversation: ConversationId,
         lease: i64,
@@ -127,6 +142,33 @@ pub struct Hold {
     /// A stop waits for this computer, with the `reported` of its [`Order::Stop`]. It comes before anything that was
     /// left is taken up again.
     pub stop: Option<i64>,
+    /// The model accounts its job runs on. Nothing when the server has none for people to connect: the computer then
+    /// uses the models it was set up with.
+    #[serde(default)]
+    pub models: Option<Models>,
+}
+
+/// The model accounts of the person a conversation belongs to, as its job reaches them: through the server, with a
+/// token for this conversation alone. Held in memory only.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Models {
+    /// Opens these providers at the server while the computer holds the conversation, which keeps it going. Nothing
+    /// when no account of the person can answer now: their words wait.
+    pub token: Option<String>,
+    pub providers: Vec<String>,
+    /// As omp names it, `provider/model`: the agent's, or else the first that works.
+    pub model: Option<String>,
+}
+
+/// Never the token: a message is written in logs as it is.
+impl std::fmt::Debug for Models {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Models")
+            .field("token", &self.token.as_ref().map(|_| "…"))
+            .field("providers", &self.providers)
+            .field("model", &self.model)
+            .finish()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
