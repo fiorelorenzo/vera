@@ -2,6 +2,7 @@
 
 mod door;
 mod keychain;
+mod work;
 
 use tauri::Manager;
 use tauri::webview::PageLoadEvent;
@@ -61,6 +62,18 @@ pub fn run() {
             door::open_link,
             door::network_back,
             door::in_view,
+            work::watch_team,
+            work::watch_work,
+            work::start_with,
+            work::queue,
+            work::send_now,
+            work::take_back,
+            work::stop,
+            work::decide,
+            work::answer,
+            work::dismiss_question,
+            work::stop_running,
+            work::open_step,
         ])
         .run(tauri::generate_context!())
         .expect("the app did not start");

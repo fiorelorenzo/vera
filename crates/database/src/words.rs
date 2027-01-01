@@ -49,11 +49,8 @@ impl Word for Ending {
     ];
 }
 impl Word for DeviceKind {
-    const ALL: &'static [(Self, &'static str)] = &[
-        (Self::Desktop, "desktop"),
-        (Self::Phone, "phone"),
-        (Self::Headless, "headless"),
-    ];
+    const ALL: &'static [(Self, &'static str)] =
+        &[(Self::Desktop, "desktop"), (Self::Phone, "phone")];
 }
 impl Word for Kind {
     const ALL: &'static [(Self, &'static str)] = &[

@@ -1,4 +1,5 @@
-//! The live connection: `GET /live`, a WebSocket that carries one message of the protocol in each text.
+//! The live connections: `GET /live` for devices and `GET /runner` for computers, WebSockets that carry one message
+//! of the protocol in each text.
 //!
 //! Any number of server processes may run. What changes reaches all of them through the database, and each tells its
 //! own devices, reading for each what its person may see.
@@ -6,9 +7,11 @@
 mod device;
 mod hub;
 mod news;
+mod runner;
 mod shared;
 
 pub use hub::Hub;
+pub use runner::{connect as computer, watch_computers};
 pub use shared::Shared;
 
 use crate::App;
@@ -17,7 +20,6 @@ use axum::{
     http::{HeaderMap, StatusCode, header},
     response::Response,
 };
-use vera_domain::access;
 use vera_protocol::LONGEST_MESSAGE;
 
 /// The longest thing a device may send: the longest text with every byte written as six in JSON, and what is around it.
@@ -39,10 +41,6 @@ pub async fn connect(
         StatusCode::SERVICE_UNAVAILABLE
     })?;
     let session = session.ok_or(StatusCode::UNAUTHORIZED)?;
-    // A computer with no browser is let in to run agents, and reads none of its person's conversations here.
-    if !access::acts_for_the_person(session.kind) {
-        return Err(StatusCode::FORBIDDEN);
-    }
     let seat = app
         .shared
         .seat(session, device::TOO_MANY)

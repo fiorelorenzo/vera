@@ -582,6 +582,18 @@ describe("the person's words are never lost", () => {
 		await page.done();
 	}, 30_000);
 
+	test.each([
+		["L'agente aspetta una tua risposta", { work: { c2: [{ n: 1, at: 0, after: "m4", did: "request", request: "q1", ask: { kind: "unknown" }, closed: null }] } }],
+		["L'agente sta ancora lavorando", { standing: { c2: { now: { computer: null, working: true, doing: null, helpers: [] } } } }],
+		["non ha letto tutti i tuoi messaggi", { standing: { c2: { never_read: ["m3"] } } }],
+		["cose fatte dall'agente", { work: { c2: [{ n: 1, at: 0, after: "m4", did: "unknown" }] } }],
+	])("work that is not drawn yet is still told: %s", async (said, more) => {
+		const page = await open({ state: world(more) });
+		await openTalk(page, "Visita al cantiere");
+		await has(page, said);
+		await page.done();
+	}, 30_000);
+
 	test("a message that is not kept comes back, under what was written meanwhile", async () => {
 		const page = await open({ state: world(), slow: { say: 1000 }, fails: { say: "storage" } });
 		await openTalk(page, "Visita al cantiere");

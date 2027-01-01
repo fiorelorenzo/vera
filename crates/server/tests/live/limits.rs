@@ -91,6 +91,7 @@ async fn starting_too_much_is_put_off() {
                 space: own,
                 title: "Ancora".into(),
                 reach: Reach::Private,
+                agent: None,
             })
             .await;
     }

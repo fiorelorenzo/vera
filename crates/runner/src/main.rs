@@ -1,6 +1,7 @@
 //! Runs a person's agents on one computer: a laptop, a server or the cloud.
 
 mod chat;
+mod serve;
 
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
@@ -21,6 +22,9 @@ enum Command {
     Check,
     /// For developers: one conversation in the terminal, to try the engine by hand. No interface for people.
     Chat(Box<chat::Chat>),
+    /// Runs the person's agents on this computer for a server, until stopped. The computer's token is read from the
+    /// file `token` of the data folder, readable by its owner alone, or from standard input.
+    Run(Box<serve::Serve>),
     /// Finishes the wall of a job from inside it, and runs what follows. The runner starts it.
     #[cfg(target_os = "linux")]
     #[command(hide = true)]
@@ -64,6 +68,7 @@ async fn main() -> anyhow::Result<()> {
             std::process::exit(vera_runner::inside(proxy, &forward, held, &command).await?)
         }
         Command::Chat(chat) => chat::run(arguments.omp, *chat).await?,
+        Command::Run(serve) => serve::run(arguments.omp, *serve).await?,
     }
     Ok(())
 }

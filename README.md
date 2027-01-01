@@ -26,6 +26,16 @@ cargo run -p vera-server -- dev-session --name "Luca Ferri" --email luca@example
 
 The last one prints a token, and is refused when `VERA_URL` names anything but this machine. A device connects to `ws://127.0.0.1:8740/live` with `Authorization: Bearer <token>`.
 
+A computer runs a person's agent for them. Until the app can make both, the server's machine does:
+
+```sh
+cargo run -p vera-server -- dev-agent --email luca@example.com --name Elia
+cargo run -p vera-server -- dev-computer --email luca@example.com --name Portatile
+cargo run -p vera-runner -- run --server http://127.0.0.1:8740 --data <its own folder> --folder <where the agent works> --model <provider/model>
+```
+
+`dev-computer` prints the computer's token: the runner reads it from the file `token` in its `--data` folder, which only you may read (`chmod 600`), or from standard input. `remove-computer` with the same two arguments takes the computer away at once.
+
 A server that people reach takes, beside those:
 
 |Variable|What it is|

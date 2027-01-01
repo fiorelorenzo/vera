@@ -78,6 +78,23 @@
 					? [{ change: "unreadable" }]
 					: [{ change: "from", from: 0, messages: state.messages[conversation] ?? [] }],
 			),
+		watch_work: ({ conversation, to }) =>
+			watch({ what: "work", conversation, channel: to.id }, [
+				{ change: "from", from: 0, work: state.work?.[conversation] ?? [] },
+				{
+					change: "state",
+					state: {
+						pending: [],
+						never_read: [],
+						aside: [],
+						behind: [],
+						now: null,
+						sending: [],
+						refused: [],
+						...state.standing?.[conversation],
+					},
+				},
+			]),
 		unwatch: ({ id }) => void watches.delete(id),
 		start: ({ space, title, reach }) => {
 			const id = `c${Date.now()}-${next++}`;

@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-pub use vera_protocol::Ending;
+pub use vera_protocol::{Ending, Later, Notice, Unchecked, Why};
 
 /// Something that happened in a session, in the order it did.
 #[derive(Debug, Clone, PartialEq)]
@@ -42,10 +42,7 @@ pub enum Event {
     },
     /// What still runs when a turn is over.
     Behind(Vec<Running>),
-    Notice {
-        error: bool,
-        text: String,
-    },
+    Notice(Notice),
     /// What the job has done that the person has to know before taking it. It comes before the end of the turn.
     Returned(Returned),
     /// The turn is over, and nothing will start it again by itself.
@@ -73,34 +70,6 @@ pub struct Outside {
     pub tool: String,
     /// Paths and addresses, as the tool was given them.
     pub reaches: Vec<String>,
-}
-
-/// A place in the folder of a job that the runner could not check.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Unchecked {
-    pub path: String,
-    pub why: Why,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "why", content = "error", rename_all = "snake_case")]
-pub enum Why {
-    /// Another folder is at the path of the job's: nothing in it was touched.
-    Replaced,
-    TooDeep,
-    /// The system refused, in its words.
-    Failed(String),
-}
-
-/// Something that may run later.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Later {
-    /// As it is, or was, in the folder of the job or in the repository.
-    pub path: String,
-    /// When it was made or last changed, in seconds since 1970.
-    pub at: u64,
-    /// The name it has now beside where it was, when the runner moved it out of git's sight.
-    pub aside: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

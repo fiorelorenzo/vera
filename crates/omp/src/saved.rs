@@ -22,6 +22,25 @@ pub struct Saved {
     pub words: Vec<String>,
     /// The messages of other jobs it holds, by their id.
     pub notes: Vec<String>,
+    /// What the agent wrote and did, in order: whoever passes it on can tell what it missed.
+    pub history: Vec<Written>,
+}
+
+/// One thing the agent wrote or did.
+#[derive(Debug, PartialEq)]
+pub enum Written {
+    /// The text of one of its messages.
+    Said(String),
+    Call {
+        id: String,
+        tool: String,
+        input: Value,
+    },
+    Result {
+        id: String,
+        ok: bool,
+        output: String,
+    },
 }
 
 /// Reads the conversation saved in `directory`, the one of [`crate::Setup::saved`].
@@ -86,18 +105,19 @@ fn read(lines: &str) -> Saved {
                 let message = &entry["message"];
                 if let Some(id) = message["toolCallId"].as_str() {
                     open.remove(id);
+                    saved.history.push(Written::Result {
+                        id: id.to_owned(),
+                        ok: message["isError"] != true,
+                        output: text(&message["content"], "\n"),
+                    });
                 }
                 if message["role"] == "user" {
-                    let text = match &message["content"] {
-                        Value::String(text) => text.clone(),
-                        parts => parts
-                            .as_array()
-                            .into_iter()
-                            .flatten()
-                            .filter_map(|p| p["text"].as_str())
-                            .collect(),
-                    };
-                    saved.words.push(unjoined(&text));
+                    saved.words.push(unjoined(&text(&message["content"], "")));
+                } else if message["role"] == "assistant" {
+                    let said = text(&message["content"], "");
+                    if !said.is_empty() {
+                        saved.history.push(Written::Said(said));
+                    }
                 }
             }
             Some("custom_message") if entry["customType"] == "job-message" => {
@@ -111,6 +131,11 @@ fn read(lines: &str) -> Saved {
                     (call["toolCallId"].as_str(), call["toolName"].as_str())
                 {
                     open.insert(id.to_owned(), format!("{tool} {}", call["args"]));
+                    saved.history.push(Written::Call {
+                        id: id.to_owned(),
+                        tool: tool.to_owned(),
+                        input: call["args"].clone(),
+                    });
                 }
             }
             Some("custom_message") if entry["customType"] == TOLD => open.clear(),
@@ -119,6 +144,20 @@ fn read(lines: &str) -> Saved {
     }
     saved.cut = open.into_values().collect();
     saved
+}
+
+/// The text of the content of a message.
+fn text(content: &Value, between: &str) -> String {
+    match content {
+        Value::String(text) => text.clone(),
+        parts => parts
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|p| p["text"].as_str())
+            .collect::<Vec<_>>()
+            .join(between),
+    }
 }
 
 #[cfg(test)]
@@ -156,13 +195,21 @@ mod tests {
         let told = r#"{"type":"custom_message","customType":"vera-notice"}"#;
         let half = r#"{"type":"message","mess"#;
         let lines = [start("done"), result.into(), start("lost"), half.into()].join("\n");
+        let saved = read(&lines);
+        assert!(saved.spoken && saved.words.is_empty() && saved.notes.is_empty());
+        assert_eq!(saved.cut, [r#"bash {"command":"lost"}"#]);
+        let history: Vec<_> = saved
+            .history
+            .iter()
+            .map(|written| match written {
+                Written::Call { id, .. } => ("call", id.as_str()),
+                Written::Result { id, .. } => ("result", id.as_str()),
+                Written::Said(_) => ("said", ""),
+            })
+            .collect();
         assert_eq!(
-            read(&lines),
-            Saved {
-                spoken: true,
-                cut: vec![r#"bash {"command":"lost"}"#.into()],
-                ..Saved::default()
-            }
+            history,
+            [("call", "done"), ("result", "done"), ("call", "lost")]
         );
         let again = [start("lost"), told.into(), start("later")].join("\n");
         assert_eq!(read(&again).cut, [r#"bash {"command":"later"}"#]);

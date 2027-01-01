@@ -38,6 +38,7 @@ async fn fifty_at_once_from_two_processes_are_numbered_without_gaps() {
             space: north,
             title: "Il catalogo di primavera".into(),
             reach: Reach::Space,
+            agent: None,
         })
         .await;
     devices[0]
