@@ -61,6 +61,10 @@
 	flex: none;
 	width: var(--touch);
 	height: var(--touch);
+	/* A long press shows the name and selects nothing. */
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
 	border: 0;
 	border-radius: var(--radius-pill);
 	padding: 0;
