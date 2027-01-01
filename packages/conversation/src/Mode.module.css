@@ -57,13 +57,31 @@ button.mode[data-mode="yolo"][aria-expanded="true"] {
 	align-items: center;
 	column-gap: var(--space-2);
 }
+.decided button {
+	display: grid;
+	min-width: 0;
+	min-height: var(--button);
+	align-content: center;
+	border: 0;
+	border-radius: var(--radius-item);
+	background: none;
+	padding: var(--space-1) var(--space-2);
+	text-align: left;
+	cursor: pointer;
+}
+.decided button:hover {
+	background: var(--surface-2);
+}
 .decided code {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
+.decided button[aria-expanded="true"] code {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
 .decided small {
-	grid-column: 2;
 	color: var(--muted);
 }
 .decided li[data-asked] small {

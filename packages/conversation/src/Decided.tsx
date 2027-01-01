@@ -1,5 +1,6 @@
 import type { Work } from "@vera/client";
 import { Dialog, Icon, useWords, words } from "@vera/ui";
+import { useState } from "react";
 import { MODE_ICONS, useGrounds } from "./Mode";
 import look from "./Mode.module.css";
 import { visible } from "./parts";
@@ -13,6 +14,8 @@ const all = words({
 export function Decided({ open, onClose, work }: { open: boolean; onClose(): void; work: readonly Work[] }) {
 	const say = useWords(all);
 	const grounds = useGrounds();
+	// The one read whole: a line holds the start of a long command.
+	const [whole, setWhole] = useState<number>();
 	return (
 		<Dialog open={open} onClose={onClose} title={say.title}>
 			<ul className={look.decided}>
@@ -24,11 +27,17 @@ export function Decided({ open, onClose, work }: { open: boolean; onClose(): voi
 							<span className={look.art} data-mode={one.grounds.by === "yolo" ? "yolo" : "auto"}>
 								<Icon name={one.asked ? "hand" : MODE_ICONS[one.grounds.by === "yolo" ? "yolo" : "auto"]} />
 							</span>
-							<code title={visible(one.input)}>{visible(one.input)}</code>
-							<small>
-								<span className="unseen">{`${one.asked ? say.asked : say.passed}: `}</span>
-								{`${one.tool} · ${visible(grounds(one.grounds))}`}
-							</small>
+							<button
+								type="button"
+								aria-expanded={whole === one.n}
+								onClick={() => setWhole(whole === one.n ? undefined : one.n)}
+							>
+								<code>{visible(one.input)}</code>
+								<small>
+									<span className="unseen">{`${one.asked ? say.asked : say.passed}: `}</span>
+									{`${one.tool} · ${visible(grounds(one.grounds))}`}
+								</small>
+							</button>
 						</li>
 					))}
 			</ul>

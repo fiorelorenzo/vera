@@ -8,6 +8,8 @@
 	left: 0;
 	z-index: 5;
 	display: grid;
+	/* As wide as its longest line, up to the screen less its margins: the button it hangs from is narrow. */
+	width: max-content;
 	min-width: var(--menu);
 	max-width: calc(100vw - var(--space-8));
 	border-radius: var(--radius-bubble);

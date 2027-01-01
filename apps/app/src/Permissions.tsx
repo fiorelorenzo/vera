@@ -1,6 +1,6 @@
 import { type PermissionSettings, permissions, setPermissions } from "@vera/client";
-import { Segmented, useWords, words } from "@vera/ui";
-import { useEffect, useId, useState } from "react";
+import { Icon, Menu, Segmented, useWords, words } from "@vera/ui";
+import { useEffect, useState } from "react";
 import look from "./Permissions.module.css";
 
 const all = words({
@@ -37,7 +37,6 @@ const all = words({
 /** What new conversations take. */
 export function Permissions() {
 	const say = useWords(all);
-	const judge = useId();
 	const [settings, setSettings] = useState<PermissionSettings>();
 	const [problem, setProblem] = useState<"unread" | "failed">();
 
@@ -57,6 +56,8 @@ export function Permissions() {
 		});
 	};
 	const { defaults, models } = settings;
+	// The one chosen stays among them when its account is gone.
+	const judges = defaults.model && !models.includes(defaults.model) ? [defaults.model, ...models] : models;
 	return (
 		<div className={look.permissions}>
 			<p aria-hidden="true">{say.start}</p>
@@ -72,20 +73,29 @@ export function Permissions() {
 			/>
 			{defaults.mode === "yolo" && <p>{say.yoloMeans}</p>}
 			{defaults.mode !== "ask" && <p>{say[`${defaults.mode}Risk`]}</p>}
-			<label htmlFor={judge}>{say.judge}</label>
-			<select
-				id={judge}
-				value={defaults.model ?? ""}
-				onChange={(event) => save({ ...defaults, model: event.target.value || null })}
-			>
-				<option value="">{say.automatic}</option>
-				{defaults.model && !models.includes(defaults.model) && <option value={defaults.model}>{defaults.model}</option>}
-				{models.map((model) => (
-					<option key={model} value={model}>
-						{model}
-					</option>
-				))}
-			</select>
+			<p className={look.judge} aria-hidden="true">
+				{say.judge}
+			</p>
+			<Menu
+				label={say.judge}
+				items={[null, ...judges].map((model) => ({
+					id: model ?? "",
+					label: model ?? say.automatic,
+					checked: model === defaults.model,
+					onSelect: () => save({ ...defaults, model }),
+				}))}
+				trigger={(button) => (
+					<button
+						{...button}
+						type="button"
+						className={look.who}
+						aria-label={`${say.judge}: ${defaults.model ?? say.automatic}`}
+					>
+						<span>{defaults.model ?? say.automatic}</span>
+						<Icon name="chevron" />
+					</button>
+				)}
+			/>
 			<p role="status">{problem ? say[problem] : ""}</p>
 		</div>
 	);

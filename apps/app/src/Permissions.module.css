@@ -8,17 +8,21 @@
 .permissions p {
 	margin: 0;
 }
-.permissions label {
+.permissions .judge {
 	margin-top: var(--space-3);
 }
-.permissions select {
+.who {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--space-3);
 	min-height: var(--button);
-	width: 100%;
-	min-width: 0;
+	max-width: 100%;
 	border: 0;
 	border-radius: var(--radius-field);
 	background: var(--surface-2);
-	color: var(--ink);
-	font: inherit;
-	padding: 0 var(--space-3);
+	padding: var(--space-1) var(--space-3);
+	text-align: left;
+	overflow-wrap: anywhere;
+	cursor: pointer;
 }
