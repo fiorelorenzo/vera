@@ -14,7 +14,7 @@ use anyhow::{Context, bail};
 use axum::{Json, Router, extract::State, http::StatusCode, routing::get};
 use clap::{Parser, Subcommand};
 use std::{net::SocketAddr, str::FromStr, sync::Arc, time::Duration};
-use tokio::{net::TcpListener, sync::mpsc, time};
+use tokio::{net::TcpListener, sync::mpsc, task::JoinSet, time};
 use vera_database::{Database, Passwords, PgConnectOptions};
 use vera_protocol::{About, AccountId, DeviceKind, Look};
 use webauthn_rs::{Webauthn, WebauthnBuilder};
@@ -40,8 +40,14 @@ enum Command {
     /// Makes the roles and brings the tables up to date.
     Migrate,
     Serve {
-        #[arg(long, env = "VERA_LISTEN", default_value = "127.0.0.1:8740")]
-        listen: SocketAddr,
+        /// Where to listen; given more than once, at each address.
+        #[arg(
+            long,
+            env = "VERA_LISTEN",
+            value_delimiter = ',',
+            default_value = "127.0.0.1:8740"
+        )]
+        listen: Vec<SocketAddr>,
     },
     /// Sends the invitation to open an account of one's own. The way in for the first person.
     Invite {
@@ -267,7 +273,7 @@ fn passkeys(public: &config::Public) -> anyhow::Result<Webauthn> {
 
 /// Serves until asked to stop. Then it takes nothing new and waits a little for the requests under way: asked again,
 /// or after that wait, it ends anyway. Live connections are cut, and their devices connect to another process.
-async fn serve(listen: SocketAddr) -> anyhow::Result<()> {
+async fn serve(listen: Vec<SocketAddr>) -> anyhow::Result<()> {
     let public = config::Public::from_env()?;
     let webauthn = passkeys(&public)?;
     let mail = mail::Mail::from_env()?;
@@ -284,9 +290,16 @@ async fn serve(listen: SocketAddr) -> anyhow::Result<()> {
         .context("the database's changes cannot be heard")?;
     tokio::spawn(live::watch_computers(db.clone()));
     let mut stops = stops()?;
-    let listener = TcpListener::bind(listen).await?;
-    tracing::info!("listening on {}", listener.local_addr()?);
-    let (stop, stopping) = tokio::sync::oneshot::channel::<()>();
+    // All or none: a server that answers at one address of a name and not at another is not up.
+    let mut listeners = Vec::new();
+    for address in listen {
+        let listener = TcpListener::bind(address)
+            .await
+            .with_context(|| format!("{address} cannot be listened on"))?;
+        tracing::info!("listening on {}", listener.local_addr()?);
+        listeners.push(listener);
+    }
+    let (stop, stopping) = tokio::sync::watch::channel(false);
     let app = App {
         db,
         hub,
@@ -301,17 +314,26 @@ async fn serve(listen: SocketAddr) -> anyhow::Result<()> {
     };
     tokio::spawn(accounts::send_links(app.clone()));
     let routes = routes(app).into_make_service_with_connect_info::<SocketAddr>();
-    let server = axum::serve(listener, routes)
-        .with_graceful_shutdown(async move {
-            let _ = stopping.await;
-        })
-        .into_future();
+    let mut serving = JoinSet::new();
+    for listener in listeners {
+        let mut stopping = stopping.clone();
+        let server = axum::serve(listener, routes.clone()).with_graceful_shutdown(async move {
+            let _ = stopping.wait_for(|stop| *stop).await;
+        });
+        serving.spawn(server.into_future());
+    }
+    let server = async {
+        while let Some(ended) = serving.join_next().await {
+            ended??;
+        }
+        anyhow::Ok(())
+    };
     let mut server = std::pin::pin!(server);
     tokio::select! {
-        ended = &mut server => return Ok(ended?),
+        ended = &mut server => return ended,
         _ = stops.recv() => {}
     }
-    let _ = stop.send(());
+    let _ = stop.send(true);
     tokio::select! {
         ended = server => ended?,
         _ = stops.recv() => {}
